@@ -12,7 +12,7 @@ The [Intelligence Pack Model](intelligence-pack-model.md) retains the v0.2 exten
 
 The agreed approach is breadth before detail: first describe the complete platform at component and responsibility level, then prioritise detailed contracts, pilot scope, algorithms, and implementation decisions. The [Architecture Roadmap](architecture-roadmap.md) records coverage, the next areas, and the conceptual coverage check. Remaining OPEN QUESTIONS do not imply that every later feature must be fully specified now.
 
-The [Source Ingestion and Document Processing](source-ingestion-and-document-processing.md) document describes upload, URL/API acquisition, original capture, derived processing, structure, Fragments/Chunks, quality, and analysis hand-off. It does not commit to supported formats, a pilot, connector products, or a chunking implementation.
+The [Source Ingestion and Document Processing](source-ingestion-and-document-processing.md) document describes upload and URL/API acquisition of document, record/dataset, media, and composite input; original capture and integrity; lineage and near-duplicates; compound relationships; multimodal and privacy transformations; Fragments/Chunks and location mappings; quality; usage/disclosure restrictions; and analysis hand-off. No universal Document or text conversion is required. It does not commit to supported formats, a pilot, connector products, or a chunking implementation.
 
 ## Decision Categories
 

@@ -6,8 +6,8 @@ The following boundaries describe responsibilities, not a commitment to separate
 
 | Component | Responsibility | EU Funding Example |
 | --- | --- | --- |
-| Source Ingestion | Acquire authorised uploads, URL/API content, or other input; preserve originals and acquisition context | Funding guidelines, FAQ, programme page, company Document |
-| Document Processing, Fragmentation, and Chunking | Produce derived representations, structure, addressable Fragments, and task-appropriate content units with original mappings and quality context | OCR of a scan, paragraph and table Fragments |
+| Source Ingestion | Acquire authorised document, record/dataset, media, or composite input through uploads, URL/API retrieval, or other paths; preserve originals, acquisition context, and meaningful resource relationships | Funding guidelines, FAQ, programme page, company Document |
+| Document Processing, Fragmentation, and Chunking | Produce derived representations, structural/spatial/temporal context, addressable Fragments, and task-appropriate content units with original mappings, quality context, and applicable restrictions | OCR of a scan, paragraph and table Fragments |
 | Knowledge Extraction | Propose Claims and Evidence links according to active Pack specifications, the execution contract, and host policy; retain Entity references and Claim-grounded Relationship/Event candidates | Deadline, funding rate, eligible company type |
 | Core Information Model | Manage identity, versions, Evidence links, and separate information layers | Retain two conflicting deadline assertions |
 | Pack Execution | Apply the schemas, rules, analysis goals, and Discovery of a particular Pack | Match company and project profiles against conditions |
@@ -20,8 +20,8 @@ The following boundaries describe responsibilities, not a commitment to separate
 
 ```mermaid
 flowchart TD
-    S[Source] --> D[Document: Original version]
-    D --> T[Derived representation]
+    S[Source] --> D[Captured original: Document or other acquired-content context]
+    D --> T[Derived representation across content types and modalities]
     T --> F[Fragment with original source location]
     F --> E[Evidence: Source-location link and role]
     E --> C[Claim: Proposed assertion]
@@ -42,7 +42,7 @@ flowchart TD
     EV -. checks .-> I
 ```
 
-The conceptual dependency is Source → Document → Fragment → Evidence → Claim → Entity references → Relationship / Event representations or projections → Interpretation. This is neither a prescribed technical pipeline nor a storage architecture. Entity references may be used during Claim proposal, and a Claim may contain a value rather than a second Entity reference. Derived representations preserve their links to original Documents.
+The conceptual dependency is Source → Document → Fragment → Evidence → Claim → Entity references → Relationship / Event representations or projections → Interpretation. This is neither a prescribed technical pipeline nor a storage architecture. Entity references may be used during Claim proposal, and a Claim may contain a value rather than a second Entity reference. Derived representations preserve their links to captured originals. The Document path illustrates document-oriented content; record/dataset, media, and composite input need not become a Document or text. Appropriate original-location contexts may instead include a record/field, image region, or audio/video interval; their final representation remains open.
 
 Relationships must remain traceable to Claims and Evidence. Events are described or supported by Claims and Evidence. Multiple Claims may support, contradict, constrain, or temporally qualify either representation. The diagram does not assign persistent Claim-writing authority to a Pack or treat Relationships and Events as unsupported Core facts.
 
@@ -88,7 +88,7 @@ More Packs do not automatically improve Intelligence. Compositions require Evalu
 
 ## v0.4 Source Ingestion and Document Processing
 
-[Source Ingestion and Document Processing](source-ingestion-and-document-processing.md) describes the complete conceptual path from authorised input to analysis availability. It covers manual/recurring acquisition, original-version context, duplicates and changes, format recognition, extraction/OCR, tables and metadata, structure, Fragment/Chunk roles, quality outcomes, reprocessing, privacy, and hand-off. These responsibilities do not prescribe services, physical storage, supported formats, a pilot, or algorithms.
+[Source Ingestion and Document Processing](source-ingestion-and-document-processing.md) describes the complete conceptual path from authorised input to analysis availability. It covers manual/recurring acquisition across document, record/dataset, media, and composite input; compound relationships; original-version integrity; Source lineage; duplicates/near-duplicates; multimodal derived processing and privacy transformations; structure and location mappings; Fragment/Chunk roles; quality, reprocessing, and usage/disclosure/retention restrictions through hand-off. These responsibilities do not prescribe services, physical storage, supported formats, a pilot, or algorithms.
 
 Processing readiness is purpose-dependent and not a verification of source truth. Derived content must retain original context and limitations; denied access, failed processing, or incomplete acquisition must not appear as absent domain facts. Pack specifications guide downstream analysis without deciding persistent Claim-writing authority.
 

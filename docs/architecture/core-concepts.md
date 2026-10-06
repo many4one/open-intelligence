@@ -1,4 +1,4 @@
-# Core Concepts – v0.3
+# Core Concepts – v0.4
 
 The v0.1 concepts below remain the foundation. Architecture v0.3 refines their epistemic meaning in the [Knowledge Architecture](knowledge-architecture.md) without choosing storage or making the Core a truth authority.
 
@@ -17,8 +17,8 @@ The model distinguishes the assertion “The guidelines specify 50%” from “T
 | Concept | Meaning | EU Funding Example |
 | --- | --- | --- |
 | Source | Origin and capture context of an information resource | Official programme portal or private upload |
-| Document | Specific imported original version of content | Guidelines in the version available at the time of import |
-| Fragment | Addressable excerpt linked to the original version | Paragraph on eligible applicants |
+| Document | Specific imported original version of document-oriented content | Guidelines in the version available at the time of import |
+| Fragment | Addressable excerpt linked to an original version and its appropriate location context | Paragraph on eligible applicants |
 | Entity | Referenceable object with a type defined by a schema | Programme, company, project |
 | Claim | Individual assertion with a subject, predicate, and value or object | Programme X targets companies in a particular size category |
 | Evidence | Link between a Claim and a specific source location, including its evidentiary role | Paragraph supports the Claim; FAQ contradicts another deadline |
@@ -26,6 +26,16 @@ The model distinguishes the assertion “The guidelines specify 50%” from “T
 | Event | Representation of an occurrence situated in time with participants, grounded in Claims and Evidence | Funding call opens, deadline is extended |
 
 Relationships are Claim-grounded projections, and Events are described or supported by Claims and Evidence. Multiple Claims may support, contradict, constrain, or temporally qualify either representation. The conceptual dependency Source → Document → Fragment → Evidence → Claim → Entity references → Relationship / Event representations or projections → Interpretation is not a technical pipeline or storage model. Entity references may already be used during Claim proposal; not every Claim needs a second Entity reference or has confirmed Evidence.
+
+## v0.4 Acquired Content Beyond Documents
+
+A Source or acquisition result need not be a Document. Acquired content may be document-oriented, record-oriented, media-oriented, or composite, including datasets, API records/collections, images, audio/video, and containers. Document remains the established document-oriented concept; no final persisted Dataset, Record, Media, or Resource types are introduced.
+
+The document-oriented dependency chains above illustrate that case, not a requirement to wrap every original as a Document. Evidence must eventually be able to refer to appropriate original page/paragraph/cell, record/field, image-region, or audio/video-interval context. Fragments preserve addressability to originals across these contexts; Chunks serve processing/retrieval roles and need not be text-only. Their final representations and relationships remain open in [Source Ingestion and Document Processing](source-ingestion-and-document-processing.md).
+
+Source lineage, content similarity, and compound membership are distinct contextual relationships, not automatic proof of independent Evidence. Stable integrity information detects unintended change without proving authenticity or truth. Accessible content is not automatically reusable or publishable, and derived results retain applicable usage/disclosure/retention restrictions.
+
+**OPEN QUESTION:** How are heterogeneous captured originals, appropriate Evidence locations, Fragment/Chunk roles, Source lineage, and usage-constraint propagation formally represented? No locator schema, object model, or algorithm is selected.
 
 ## Assertions, Context, and Identity
 
