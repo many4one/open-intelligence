@@ -1,4 +1,4 @@
-# Overall Architecture – v0.2
+# Overall Architecture – v0.3
 
 ## Logical Components
 
@@ -64,6 +64,18 @@ The host/runtime checks compatible Pack versions and components, selects models 
 Execution records identify actual Pack versions, composition, mappings, rules, extensions, model and model version, configuration, and grants. Required capabilities govern whether the Pack or specified workflow can operate correctly; missing preferred capabilities alone do not prevent the Pack from running. Recommended models are distinct from configurations actually tested in Evaluation Runs. Missing requirements or denied capabilities are visible, including any resulting incomplete workflow. Outputs remain extracted knowledge or Interpretation with traceable inputs; custom ranking does not become a truth source.
 
 Self-hosted administrators retain ultimate execution-policy control and may deliberately grant broader permissions. The conceptual grant boundary is defined; its enforcement, isolation, and sandboxing implementation remain undecided. No programming language, database, framework, container technology, Vector Store, graph database, AI provider, or cloud provider is selected.
+
+## v0.3 Knowledge and Analysis Boundary
+
+The [Knowledge Architecture](knowledge-architecture.md) refines the logical information flow: Source → Document → Fragment → Evidence → Claim, with Entity references and Claim-grounded Relationship projections and Events. The earlier diagram remains a component-flow overview, not a storage model or permission policy for Claim creation. Claims and Evidence can feed multiple Interpretations rather than one authoritative truth record.
+
+The Core manages objects and history. General analysis is supplied by the default General Intelligence Pack, not by an epistemic authority inside the Core. It can support general extraction, contradiction detection, temporal analysis, identity proposals, and consolidation. Specialised Packs may produce alternative or more precise Interpretations with the same underlying Evidence; consolidation remains a scoped Interpretation.
+
+Temporal context, multidimensional uncertainty, reversible Entity Resolution, and Human Review remain traceable across extraction and analysis. Claim creation responsibilities across extraction-oriented and analysis-oriented Packs are intentionally open; described extraction capabilities do not settle the final policy.
+
+Recurring Discovery may lead to AI-generated Pack drafts that require Human / Expert Review and Evaluation before possible publication. Generation does not approve, verify, install, publish, or grant permissions; private discoveries are not automatically shared.
+
+More Packs do not automatically improve Intelligence. Compositions require Evaluation of both absolute performance and marginal changes against meaningful baselines. A future selection capability may recommend tested combinations but must not assume that every available Pack should run; no selection algorithm is defined.
 
 ## Open Questions
 

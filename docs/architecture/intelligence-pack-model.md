@@ -1,8 +1,8 @@
-# Intelligence Pack Model – Architecture v0.2
+# Intelligence Pack Model – Architecture v0.3
 
-## Scope and Relationship to v0.1
+## Historical Scope and v0.3 Extension
 
-Architecture v0.2 extends the [v0.1 Intelligence Pack concepts](intelligence-packs.md). It focuses exclusively on the Pack model and its interaction with the Core. The [Vision](vision.md), [Core Concepts](core-concepts.md), and existing Evidence First principles remain the foundation.
+Architecture v0.2 extended the [v0.1 Intelligence Pack concepts](intelligence-packs.md), focusing exclusively on the Pack model and its interaction with the Core. Those decisions remain in force. Architecture v0.3 adds the [Knowledge Architecture](knowledge-architecture.md) and the clarifications below. The [Vision](vision.md), [Core Concepts](core-concepts.md), and existing Evidence First principles remain the foundation.
 
 This document defines conceptual responsibilities and constraints, not a package format, executable interface, Pack Builder UI, or implementation technology. All programmes and results in the EU Funding Intelligence Pack example remain hypothetical.
 
@@ -57,7 +57,7 @@ The Pack supplies domain meaning, specifications, workflows, and optional algori
 
 The host/runtime interprets Pack requirements, selects compatible components, applies administrator policy, and mediates execution within granted capabilities. A Pack declares what it needs; it cannot decide what it is authorised to access or do. Domain rules and AI instructions remain subject to the same authority boundary.
 
-Outputs preserve the distinction between extracted knowledge and Interpretation. A custom eligibility score or funding ranking is an Interpretation or derived calculation with traceable inputs and method, not a new authoritative Source. Writing derived Claims does not bypass Evidence requirements or review, and no Pack component may overwrite Raw Sources.
+Outputs preserve the distinction between extracted knowledge and Interpretation. A custom eligibility score or funding ranking is an Interpretation or derived calculation with traceable inputs and method, not a new authoritative Source. Where Claim creation is permitted, writing derived Claims does not bypass Evidence requirements or review, and no Pack component may overwrite Raw Sources. The v0.3 responsibility policy for which Packs or components may create Claims remains an **OPEN QUESTION**; the capability examples below do not decide that policy.
 
 Conceptually, a run identifies the selected Pack versions and composition, checks compatibility, resolves granted capabilities and AI requirements, executes permitted workflow steps, and records outputs and failures with Provenance. This is a responsibility model, not a fixed scheduling or execution algorithm. An unmet requirement must remain visible rather than silently producing an apparently complete result; a permitted partial workflow must disclose its omissions.
 
@@ -162,7 +162,7 @@ Extension or inheritance may add or specialise domain definitions and rules. It 
 | Provenance | Trace outputs through contributing Pack versions, mappings, rules, and extensions to the original Evidence |
 | Evaluation | Evaluate the composed configuration; individual Pack results do not verify the combination |
 
-No final conflict-resolution algorithm or precedence hierarchy is defined. Unresolved conflicts must not disappear behind an apparently definitive recommendation. Compatibility of a composition does not establish its domain correctness.
+No final conflict-resolution algorithm or precedence hierarchy is defined. Unresolved conflicts must not disappear behind an apparently definitive recommendation. Compatibility of a composition does not establish its domain correctness. v0.3 further requires that composition quality be measured rather than assumed: more Packs can add no benefit, cause regressions, increase uncertainty or cost, or degrade model performance through unnecessary context and complexity. Evaluate both absolute performance and marginal changes relative to meaningful baselines, keeping quality and cost dimensions separate; there is no universal Intelligence Score.
 
 ### Running Composition Example
 
@@ -248,3 +248,13 @@ The Pack model remains technically capable of supporting open Community Packs an
 | Technology, licensing, and business-model review | No implementation technology, licence selection, product tier, pricing, or business model is selected. Pack characteristics are descriptive, not commercial editions. No application code or Pack Builder UI is introduced. |
 
 The new decisions above are conceptual constraints requested for v0.2. They extend v0.1 rather than replacing its principles. This review does not turn any `OPEN QUESTION` into an implementation assumption.
+
+## v0.3 General Analysis, Knowledge Outputs, and Pack Evolution
+
+The General Intelligence Pack is a default Pack under the same model, separate from the Core and not a new Pack class; it confers no epistemic authority on the Core. It provides domain-independent analysis; specialised Packs can produce alternative Interpretations from the same Claims and Evidence. Each retains its version, actual model/configuration, reasoning, Evaluation scope, and Provenance. Neither overwrites competing Claims or Interpretations.
+
+Recurring Discovery can motivate a proposed domain model or Pack draft, followed by Human / Expert Review, Evaluation, and possible publication. AI generation does not approve, verify, install, publish, or grant permissions. The v0.2 private-by-default and explicit-contribution rules remain unchanged.
+
+The [Knowledge Architecture](knowledge-architecture.md) analyses alternatives for Claim creation by Packs, semantic duplication, and specialised refinement. All remain **OPEN QUESTION**: extraction responsibilities might apply to all Packs, to extraction-oriented Packs, or to explicit workflow components. No example workflow or requested capability grants universal authority to create factual Claims.
+
+Future Pack selection may consider task relevance, compatibility, Evaluation Evidence, regressions, costs, and limitations rather than run all available Packs. Selection and composition algorithms remain **OPEN QUESTION**; a recommendation does not verify an untested combination or grant permissions.

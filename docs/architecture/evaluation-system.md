@@ -1,4 +1,4 @@
-# Evaluation System – v0.2
+# Evaluation System – v0.3
 
 ## No intelligence without evaluation
 
@@ -61,6 +61,20 @@ For EU Funding Base Pack + Germany Funding Pack + Energy Efficiency Pack + Priva
 Unevaluated Packs remain usable and clearly `UNVERIFIED`, subject to host-granted capabilities. Evaluation is not permission to execute. Private failures and corrections become community cases only through explicit voluntary contribution, human review, sanitisation, and rights checks; the existing error-to-test lifecycle does not authorise automatic sharing.
 
 **OPEN QUESTION:** Which re-evaluation scope and minimum coverage are required for changes to models, extensions, mappings, dependencies, or composed configurations? Final scoring thresholds remain undecided.
+
+## v0.3 Knowledge and Composition Quality
+
+The [Knowledge Architecture](knowledge-architecture.md) requires comparison of general and specialised Interpretations without assigning the Core a single truth. Evaluation can assess Claim extraction, Evidence roles and source locations, Entity Resolution proposals and reversible history, Relationship traceability, Event and temporal Interpretation, contradiction handling, and Human Review outcomes. The General Intelligence Pack has its own version and Evaluation status; “default” confers no verification.
+
+More Packs do not automatically improve Intelligence. A composed configuration may improve, leave unchanged, or degrade task performance; introduce contradictions, false positives/negatives, or uncertainty; and increase runtime or computational/AI cost. Unnecessary context or complexity may degrade model performance. Each composition needs independent Evaluation of absolute performance and marginal change against meaningful baselines.
+
+For EU Funding Pack versus EU Funding Pack + Energy Efficiency Pack, a report may show improved eligibility decisions alongside higher runtime, or a regression. Record the task, benchmark and input scope, actual Pack versions and dependencies, model/version/configuration, and relevant execution differences. A benefit for one task cannot be claimed for another untested task.
+
+Keep extraction accuracy, Evidence accuracy, Entity Resolution quality, decision quality, false positives, false negatives, handling of unknowns, runtime, and computational/AI cost separate where appropriate. No universal Intelligence Score or combined confidence formula is introduced. Uncertainty dimensions in individual outputs are distinct from measured benchmark quality. Reference answers and expert judgements retain their basis and limitations rather than becoming authoritative Core truth.
+
+Evaluation results apply only to the tested Pack versions + model + configuration + benchmark and task scope. A future Pack selection mechanism may use these results and known limitations but must not assume all available Packs are optimal; its algorithm remains undecided.
+
+**OPEN QUESTION:** Which meaningful baselines, comparative protocols, and task-specific measures establish marginal changes, including uncertainty and non-deterministic variation? No final thresholds are selected.
 
 ## Open Questions
 

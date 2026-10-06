@@ -1,4 +1,4 @@
-# Provenance and Evidence – v0.2
+# Provenance and Evidence – v0.3
 
 ## Evidence Chain
 
@@ -53,6 +53,18 @@ Private algorithm details and private project facts need not be published. Limit
 User and organisation data are private by default. Explicit contribution creates a distinct reviewed and sanitised community proposal or test case only after rights checks and authorised disclosure; it does not automatically expose the private record.
 
 **OPEN QUESTION:** How are cross-Pack rule, mapping, extension, capability, and contribution records represented while preserving private access boundaries?
+
+## v0.3 Knowledge History and Competing Views
+
+The [Knowledge Architecture](knowledge-architecture.md) defines Evidence roles as support, contradiction, qualification, or context. The Source assertion, its extracted Claim, and any resulting Interpretation remain distinct. Contradictions and corrections add traceable history rather than deleting competing Claims. Relationship projections retain Relationship → Claim(s) → Evidence → Fragment → Document → Source, together with their producing view and selection context. Events retain Claims about occurrence, participants, and time.
+
+Entity Resolution retains original mentions/references, Evidence and matching signals, producing context, uncertainty, review decisions, and later reversals. Merges and splits preserve original Claims, Evidence, and historical result inputs. Claimed real-world validity, Source statement/publication time, capture/observation time, and analysis/Interpretation time are separate; an earlier-knowledge reconstruction must not silently include later discoveries.
+
+General, specialised, and human-produced Interpretations retain inputs, reasoning, assumptions, Pack/component versions where applicable, actual model/configuration where used, identity and temporal context, Evaluation status, and review history. Human confirmation is an attributed decision, not a rewrite of the Source or a Core truth verdict. Uncertainty records distinguish extraction, identity resolution, Source reliability/modality, Evidence quality, domain uncertainty, and Interpretation confidence without a universal score.
+
+Generated Pack drafts preserve their originating discoveries and Evidence but do not trigger publication, installation, permission grants, or community contribution. The existing private access, retention, explicit sharing, sanitisation, and rights-check boundaries continue to apply.
+
+**OPEN QUESTION:** How are Claim refinements, equivalence links, projection membership, identity reversals, review revisions, and temporal availability formally referenced while preserving complete Provenance?
 
 ## Open Questions
 

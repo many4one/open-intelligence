@@ -1,24 +1,24 @@
-# Open Intelligence – Architecture v0.2
+# Open Intelligence – Architecture v0.3
 
 Status: architectural documentation draft. This architecture describes domain boundaries and responsibilities; it does not prescribe implementation technologies.
 
 ## Revision Scope
 
-Architecture v0.2 extends v0.1 exclusively around the Intelligence Pack model. The Vision, Core Concepts, and ADR foundation remain at v0.1; their principles are unchanged. The updated documents retain the existing architecture and add the relevant Pack clarifications.
+Architecture v0.3 extends the current architecture on `main`, including v0.1 and v0.2, with the Knowledge Architecture. v0.1 established the principles and Core Concepts; v0.2 refined the Intelligence Pack model. Their historical scope and decisions remain in force. The Vision and ADR foundation remain at v0.1, while updated documents add the relevant v0.3 clarifications.
 
-The [Intelligence Pack Model](intelligence-pack-model.md) defines the v0.2 extension and includes an explicit review against v0.1: preserved principles, refinements, new conceptual decisions, and unresolved questions. No application code, Pack Builder UI, technology selection, licensing choice, or business model is introduced.
+The [Intelligence Pack Model](intelligence-pack-model.md) retains the v0.2 extension and its review against v0.1, with v0.3 clarifications. The [Knowledge Architecture](knowledge-architecture.md) defines the Claim/Evidence foundation, projections, identity, time, uncertainty, competing Interpretations, and general/specialised analysis, and includes the v0.3 architectural review. No application code, Pack Builder UI, technology selection, licensing choice, or business model is introduced.
 
 ## Reading Guide
 
 1. [Vision](vision.md): goals, principles, and scope.
 2. [Overall Architecture](overall-architecture.md): components and information flow.
-3. [Core Concepts](core-concepts.md): domain-neutral information model.
+3. [Core Concepts](core-concepts.md): domain-neutral information model; [Knowledge Architecture](knowledge-architecture.md): the detailed v0.3 epistemic and analytical model.
 4. [Provenance and Evidence](provenance-evidence.md): Evidence chains, source locations, and reproducibility.
 5. [Intelligence Packs](intelligence-packs.md): domain knowledge, Discovery, and versioning; [Intelligence Pack Model](intelligence-pack-model.md): the detailed v0.2 model, execution capabilities, composition, and evolution.
 6. [Evaluation System](evaluation-system.md): quality, review, and learning from errors.
 7. [Community Registry](community-registry.md): publication, comparison, and open governance.
 8. [Architecture Decision Records](decisions/README.md): foundation for future decisions.
 
-The running example is an **EU Funding Intelligence Pack**. All programmes, companies, conditions, and results mentioned in this example are hypothetical and do not constitute funding advice.
+The main running example is an **EU Funding Intelligence Pack**. v0.3 also uses investigative / corporate network analysis to illustrate identity, contradictory Claims, Relationships, and temporal knowledge. All examples are hypothetical; funding examples do not constitute funding advice.
 
 `OPEN QUESTION` marks an explicitly unresolved architectural question. The principles and domain boundaries of this draft must be distinguished from future ADRs and technical decisions. Databases, programming languages, frameworks, container technologies, Vector Stores, graph databases, AI providers, cloud providers, and isolation or sandboxing implementations remain undecided.
