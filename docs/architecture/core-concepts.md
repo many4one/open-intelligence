@@ -25,7 +25,7 @@ The model distinguishes the assertion “The guidelines specify 50%” from “T
 | Relationship | Typed graph view or projection between Entities grounded in Claims and their Evidence | Organisation administers Programme X |
 | Event | Representation of an occurrence situated in time with participants, grounded in Claims and Evidence | Funding call opens, deadline is extended |
 
-Relationships and Events are subject to the same Provenance and Evidence requirements as other extracted assertions. The arrow chain of the core model does not assert that every Source has an Entity or every Claim has confirmed Evidence.
+Relationships are Claim-grounded projections, and Events are described or supported by Claims and Evidence. Multiple Claims may support, contradict, constrain, or temporally qualify either representation. The conceptual dependency Source → Document → Fragment → Evidence → Claim → Entity references → Relationship / Event representations or projections → Interpretation is not a technical pipeline or storage model. Entity references may already be used during Claim proposal; not every Claim needs a second Entity reference or has confirmed Evidence.
 
 ## Assertions, Context, and Identity
 
@@ -53,7 +53,7 @@ Entity Resolution proposals are reviewable and reversible, with Evidence, matchi
 
 The General Intelligence Pack provides domain-independent analysis outside the Core. General and specialised Interpretations may coexist. Human Review records its own Provenance and never rewrites a Raw Source or establishes global truth.
 
-**OPEN QUESTION:** Which Packs or components may create Claims, how are equivalent Claims linked while preserving Provenance, and when should a derived result be a Claim rather than an Interpretation? See the alternatives in the [Knowledge Architecture](knowledge-architecture.md).
+**OPEN QUESTION:** Which Packs or components may create Claims, and under what extraction, derivation, refinement, and review responsibilities? Equivalent Claim handling and the boundary between derived Claims and Interpretations also remain open. See the alternatives in the [Knowledge Architecture](knowledge-architecture.md).
 
 ## Open Questions
 

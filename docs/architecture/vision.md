@@ -19,7 +19,7 @@ The platform makes visible **which Source asserts what**, which information was 
 
 ## Running Example
 
-An EU Funding Intelligence Pack imports funding programmes and related Documents. It extracts funding conditions supported by Evidence, such as target groups, deadlines, eligible costs, and exclusion criteria. This information is matched against company characteristics and project objectives.
+An EU Funding Intelligence Pack specifies the programme information to import and analyse, including target groups, deadlines, eligible costs, and exclusion criteria. The Knowledge Extraction component proposes Claims and Evidence links under active Pack specifications, the execution contract, and host policy. Which Packs or components may create persistent Claims remains an **OPEN QUESTION**. This information is matched against company characteristics and project objectives.
 
 A recommendation shows satisfied, unsatisfied, and unknown conditions, the Sources used, and the domain rules applied. A strong match does not establish legally binding funding eligibility or a probability of approval. Later, application drafts may be produced whose assertions are also traceable to Sources or explicitly confirmed information.
 

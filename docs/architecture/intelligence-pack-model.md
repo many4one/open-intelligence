@@ -57,7 +57,7 @@ The Pack supplies domain meaning, specifications, workflows, and optional algori
 
 The host/runtime interprets Pack requirements, selects compatible components, applies administrator policy, and mediates execution within granted capabilities. A Pack declares what it needs; it cannot decide what it is authorised to access or do. Domain rules and AI instructions remain subject to the same authority boundary.
 
-Outputs preserve the distinction between extracted knowledge and Interpretation. A custom eligibility score or funding ranking is an Interpretation or derived calculation with traceable inputs and method, not a new authoritative Source. Where Claim creation is permitted, writing derived Claims does not bypass Evidence requirements or review, and no Pack component may overwrite Raw Sources. The v0.3 responsibility policy for which Packs or components may create Claims remains an **OPEN QUESTION**; the capability examples below do not decide that policy.
+Outputs preserve the distinction between extracted knowledge and Interpretation. A custom eligibility score or funding ranking is an Interpretation or derived calculation with traceable inputs and method, not a new authoritative Source. Where Claim creation is permitted, writing derived Claims does not bypass Evidence requirements or review, and no Pack component may overwrite Raw Sources. **OPEN QUESTION:** Which Packs or components may create Claims, and under what extraction, derivation, refinement, and review responsibilities? Pack specifications guide proposals; neither specifications nor the illustrative capabilities below grant every Pack permission to persist Claims.
 
 Conceptually, a run identifies the selected Pack versions and composition, checks compatibility, resolves granted capabilities and AI requirements, executes permitted workflow steps, and records outputs and failures with Provenance. This is a responsibility model, not a fixed scheduling or execution algorithm. An unmet requirement must remain visible rather than silently producing an apparently complete result; a permitted partial workflow must disclose its omissions.
 
@@ -211,7 +211,7 @@ A Pack version can reference benchmarks, Evaluation Runs, Human / Expert Reviews
 
 Verification of **Pack 2.1 + Model A + Configuration X** does not automatically verify **Pack 2.2**, **Pack 2.1 + Model B**, a fork, or a composed Pack configuration. Changes to executable extensions, dependencies, mappings, or prompts must be identifiable in the evaluated state. Individual Pack Evaluation may inform composition review but does not replace Evaluation of the combination.
 
-Evaluation retains v0.1's distinct benchmark, expert review, Community Rating, and real-world outcome perspectives. Evaluation Boards can publish scoped verification statements without controlling publication. There are no final scoring thresholds in v0.2.
+Evaluation retains v0.1's distinct benchmark, expert review, Community Rating, and real-world outcome perspectives. Evaluation Boards can publish scoped verification statements without controlling publication. Final scoring thresholds remain undecided in Architecture v0.3.
 
 **OPEN QUESTION:** Which configuration changes require which scope of re-evaluation, without allowing verification to transfer automatically?
 
@@ -235,7 +235,7 @@ For example, a consultant may find a missed exception while analysing a private 
 
 The Pack model remains technically capable of supporting open Community Packs and private proprietary Packs. Public Community Packs remain intended to be freely usable under v0.1. This revision introduces no commercial paywalls or licensing restrictions and does not select a business model.
 
-**OPEN QUESTION:** Future business and licensing decisions include paid features, possible Enterprise editions, commercial licensing terms, AGPL versus another licence, SaaS pricing, private Registry pricing, and support pricing. None is decided in v0.2.
+**OPEN QUESTION:** Future business and licensing decisions include paid features, possible Enterprise editions, commercial licensing terms, AGPL versus another licence, SaaS pricing, private Registry pricing, and support pricing. None is decided in Architecture v0.3.
 
 ## Review Against Architecture v0.1
 
@@ -251,7 +251,7 @@ The new decisions above are conceptual constraints requested for v0.2. They exte
 
 ## v0.3 General Analysis, Knowledge Outputs, and Pack Evolution
 
-The General Intelligence Pack is a default Pack under the same model, separate from the Core and not a new Pack class; it confers no epistemic authority on the Core. It provides domain-independent analysis; specialised Packs can produce alternative Interpretations from the same Claims and Evidence. Each retains its version, actual model/configuration, reasoning, Evaluation scope, and Provenance. Neither overwrites competing Claims or Interpretations.
+The General Intelligence Pack is a default Pack under the same model, separate from the Core and not a new Pack class; it confers no epistemic authority on the Core. “Default” means a generally available baseline Pack for domain-independent analysis. It does not imply automatic activation for every analysis, mandatory participation in every composition, privileged trust, or authority over specialised Packs. Future Pack selection may assess whether it is useful for a particular task; not every analysis must run it. The exact activation and selection policy remains an **OPEN QUESTION**. It provides domain-independent analysis; specialised Packs can produce alternative Interpretations from the same Claims and Evidence. Each retains its version, actual model/configuration, reasoning, Evaluation scope, and Provenance. Neither overwrites competing Claims or Interpretations. Relationships remain Claim-grounded projections, and Events remain described or supported by Claims and Evidence; multiple Claims may support, contradict, constrain, or temporally qualify them. Entity references can be used during Claim proposal. These dependencies do not prescribe a pipeline or physical storage representation.
 
 Recurring Discovery can motivate a proposed domain model or Pack draft, followed by Human / Expert Review, Evaluation, and possible publication. AI generation does not approve, verify, install, publish, or grant permissions. The v0.2 private-by-default and explicit-contribution rules remain unchanged.
 

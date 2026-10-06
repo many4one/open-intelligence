@@ -34,7 +34,7 @@ The recommendation “Programme X is suitable, subject to verification of the co
 - The matching rule of the specific Pack version.
 - The unresolved company size and the resulting unknown satisfaction of this condition.
 
-A later FAQ with a different deadline produces another Claim and a visible conflict check. It does not silently replace the earlier guidelines. The domain-specific hierarchy of Sources is a Pack rule that must be supported by Evidence and evaluated.
+A later FAQ with a different deadline can lead the Knowledge Extraction component to propose another Claim with Evidence under the active specifications, execution contract, and host policy, followed by a visible conflict check. It does not silently replace the earlier guidelines. The domain-specific hierarchy of Sources is a Pack rule that must be supported by Evidence and evaluated.
 
 ## Reproduction, Access, and Boundaries
 
@@ -56,7 +56,7 @@ User and organisation data are private by default. Explicit contribution creates
 
 ## v0.3 Knowledge History and Competing Views
 
-The [Knowledge Architecture](knowledge-architecture.md) defines Evidence roles as support, contradiction, qualification, or context. The Source assertion, its extracted Claim, and any resulting Interpretation remain distinct. Contradictions and corrections add traceable history rather than deleting competing Claims. Relationship projections retain Relationship → Claim(s) → Evidence → Fragment → Document → Source, together with their producing view and selection context. Events retain Claims about occurrence, participants, and time.
+The [Knowledge Architecture](knowledge-architecture.md) defines Evidence roles as support, contradiction, qualification, or context. The Source assertion, its extracted Claim, and any resulting Interpretation remain distinct. Contradictions and corrections add traceable history rather than deleting competing Claims. Relationship projections retain Relationship → Claim(s) → Evidence → Fragment → Document → Source, together with their producing view and selection context. Events retain Claims about occurrence, participants, and time. Multiple Claims can support, contradict, constrain, or temporally qualify both Relationship and Event representations. Entity references may be used during Claim proposal; these dependencies are not a prescribed pipeline or physical storage design.
 
 Entity Resolution retains original mentions/references, Evidence and matching signals, producing context, uncertainty, review decisions, and later reversals. Merges and splits preserve original Claims, Evidence, and historical result inputs. Claimed real-world validity, Source statement/publication time, capture/observation time, and analysis/Interpretation time are separate; an earlier-knowledge reconstruction must not silently include later discoveries.
 

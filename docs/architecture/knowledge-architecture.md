@@ -24,11 +24,17 @@ flowchart TD
     C --> B[Entity reference B]
     C --> R[Relationship projection]
     C --> V[Event representation]
-    C --> I[Interpretation]
+    A --> R
+    B --> R
+    A --> V
+    B --> V
+    R --> I[Interpretation]
+    V --> I
+    C --> I
     E --> I
 ```
 
-This is a conceptual dependency view, not a required processing sequence or storage structure. A Claim may have a value rather than a second Entity reference. Evidence connects Claims to Fragments in specific Document versions; a Source URL alone is insufficient. Proposals without adequate Evidence remain identifiable as such and must not be presented as fully supported knowledge.
+The conceptual dependency is Source → Document → Fragment → Evidence → Claim → Entity references → Relationship / Event representations or projections → Interpretation. This is a conceptual dependency view, not a required processing sequence or storage structure. Entity references may already be used during Claim proposal. A Claim may have a value rather than a second Entity reference. Evidence connects Claims to Fragments in specific Document versions; a Source URL alone is insufficient. Proposals without adequate Evidence remain identifiable as such and must not be presented as fully supported knowledge.
 
 Contradictory Claims may coexist. An additional Claim, new Evidence, correction, or review adds traceable history rather than deleting or overwriting a competing assertion. Supersession and source priority are contextual analytical judgements that must remain visible. Historical results retain their original inputs even when later information changes an Interpretation.
 
@@ -52,7 +58,7 @@ No graph database, graph technology, or final projection algorithm is selected.
 
 ## Events
 
-An **Event** represents an occurrence with participating Entities, roles, temporal information, and supporting or conflicting Claims. Claims may describe that an Event occurred, who participated, when it happened, and how it affected a Relationship. Evidence retains the source locations for those assertions.
+An **Event** represents an occurrence with participating Entities, roles, temporal information, and supporting or conflicting Claims. Claims may describe that an Event occurred, who participated, when it happened, and how it affected a Relationship. Evidence retains the source locations for those assertions. Multiple Claims may support, contradict, constrain, or temporally qualify an Event representation, just as they can a Relationship projection.
 
 An appointment Event might support a managing-director Relationship over a claimed period. A later departure Event might constrain that period. Conflicting appointment dates or participants remain visible; an Event representation is not proof that all its details are settled. Interpretations can differ about whether two reports describe the same Event.
 
@@ -117,7 +123,7 @@ These dimensions need not share a representation and are not combined by a unive
 
 ## Default General Intelligence Pack
 
-The **General Intelligence Pack** is the default Pack for domain-independent analytical capabilities. It remains an Intelligence Pack separate from the Core, confers no epistemic authority on the Core, and is governed by the same identity, versioning, permissions, AI capability, privacy, and Evaluation requirements as other Packs. “Default” does not imply inherent trust, verification, or unrestricted execution.
+The **General Intelligence Pack** is the default Pack for domain-independent analytical capabilities. It remains an Intelligence Pack separate from the Core, confers no epistemic authority on the Core, and is governed by the same identity, versioning, permissions, AI capability, privacy, and Evaluation requirements as other Packs. “Default” does not imply inherent trust, verification, or unrestricted execution. “Default” means a generally available baseline Pack for domain-independent analysis. It does not imply automatic activation for every analysis, mandatory participation in every composition, privileged trust, or authority over specialised Packs. Future Pack selection may assess whether it is useful for a particular task; not every analysis must run it. The exact activation and selection policy remains an **OPEN QUESTION**.
 
 Its capabilities include general Entity recognition, general Claim extraction, Relationship and Event discovery, temporal information extraction, contradiction detection, general Entity Resolution proposals, source comparison, general knowledge consolidation, and Discovery of recurring structures and concepts.
 
@@ -202,7 +208,7 @@ Review decisions retain reviewer identity or accountable review context, target 
 
 ### EU Funding
 
-1. The General Intelligence Pack analyses specific programme Documents and identifies conditions, dates, applicant categories, and possible Claims with supporting Fragments and Evidence. Its own producer and Evaluation context remain visible.
+1. General Intelligence Pack specifications guide analysis of specific programme Documents for conditions, dates, and applicant categories. The Knowledge Extraction component proposes Claims and Evidence links according to active specifications, the execution contract, and host policy. Producer and Evaluation context remain visible; this example does not settle persistent Claim-writing responsibilities.
 2. A specialised EU Funding Pack interprets eligibility against private company and project information. Exceptions, unknown facts, and contrary Claims remain visible rather than being reduced to a confident recommendation.
 3. Germany Funding and Energy Efficiency Packs may add national applicability and project-specific analysis using explicit mappings and versioned rules. Competing Interpretations are retained; composition does not automatically improve quality.
 4. Evaluation compares the relevant configured baseline with the full composition, showing eligibility performance, false positives/negatives, handling of unknowns, and runtime/cost separately.
