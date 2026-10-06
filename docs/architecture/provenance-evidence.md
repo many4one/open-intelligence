@@ -44,7 +44,7 @@ Public reports may contain Evidence references or sanitised examples without exp
 
 ## v0.2 Provenance Across Packs and Extensions
 
-The [Intelligence Pack Model](intelligence-pack-model.md) extends the existing Evidence chain with the origins of contributing definitions, rules, mappings, workflow steps, prompts, and optional executable extensions. Execution records distinguish requested capabilities from actual grants and identify exact Pack versions, actual model, configuration, and extension state.
+The [Intelligence Pack Model](intelligence-pack-model.md) extends the existing Evidence chain with the origins of contributing definitions, rules, mappings, workflow steps, prompts, and optional executable extensions. Execution records distinguish requested capabilities from actual grants and identify exact Pack versions, actual model and model version, configuration, and extension state. For Evaluation, the actual provider and parameters are also recorded; required or preferred AI capabilities and recommended models do not replace the record of what was actually tested.
 
 In EU Funding Base Pack + Germany Funding Pack + Energy Efficiency Pack + Private Funding Consultancy Pack, eligibility Claims retain references to programme Document versions and Fragments. German schema mappings retain their originating Pack and transformation context; energy checks retain their rules and inputs. The private ranking retains input Claims, algorithm state, configuration, and assumptions without altering Community Pack Evidence. Its score is an Interpretation or derived calculation, not Evidence that funding will be approved.
 

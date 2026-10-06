@@ -102,23 +102,45 @@ In self-hosted installations, the system administrator retains ultimate control 
 
 ## Pack Characteristics and Trust
 
-Declarative Packs, Packs with Executable Extensions, and Private / Enterprise Packs are useful descriptive distinctions, not fixed, mutually exclusive product tiers. A private Pack can be declarative or contain executable extensions; a public Pack can also contain extensions.
+Open Intelligence has one conceptual Intelligence Pack model. Visibility, executable content, content openness, Evaluation status, trust, and requested or granted capabilities are independent characteristics, not separate Pack classes or commercial tiers.
 
-Visibility, execution characteristics, and trust are separate dimensions. Private does not automatically mean trusted, and public does not automatically mean untrusted. Declarative content can still request consequential workflows or AI operations, so declarative authoring is not a blanket security guarantee.
+| Characteristic | Illustrative values or distinctions |
+| --- | --- |
+| Visibility | Public or private |
+| Executable extensions | Present or absent |
+| Content | Open, proprietary, or mixed |
+| Evaluation status | Unevaluated (`UNVERIFIED`) or evaluated; other future statuses remain an **OPEN QUESTION** |
+| Capabilities | Requested capabilities versus capabilities actually granted by the host or administrator |
+
+These examples are conceptual, not final field names, manifest syntax, or an implementation format. A public Pack may contain executable extensions; a private Pack may be completely declarative. Proprietary content does not make a Pack an Enterprise product. Evaluated status does not itself establish verification or trust.
+
+Neither public nor private visibility automatically establishes trust. Trust depends on Provenance, Evaluation, review, execution characteristics, and permissions rather than visibility or commercial status. Declarative content can still request consequential workflows or AI operations, so declarative authoring is not a blanket security guarantee.
 
 The model supports both open Community Packs and private proprietary Packs without requiring publication of private knowledge or introducing a paywall or licensing restriction.
 
-**OPEN QUESTION:** Which descriptive trust and execution characteristics should be exposed consistently without hard-coding a final Pack taxonomy?
+**OPEN QUESTION:** How should independent Pack characteristics and trust information be described consistently without defining separate Pack classes?
 
 ## AI Provider Independence
 
-Packs should normally declare required AI capabilities rather than hard-code a vendor or model. Requirements may include reasoning, structured output, vision, minimum context capacity, multilingual support, and tool use. Capability requirements are distinct from permissions: tool-use support does not grant authority to use a tool, and AI access does not authorise unrestricted data disclosure.
+Packs should normally describe AI capabilities rather than require a specific vendor or model. They distinguish the following concepts:
 
-The Core/runtime may satisfy requirements with different compatible models. Packs may document recommended or tested models without making the Pack fundamentally dependent on one provider. Selection of a compatible model is not proof of equivalent quality.
+| Concept | Meaning | Illustrative examples |
+| --- | --- | --- |
+| Required capabilities | Capabilities without which the Pack or a specified workflow cannot operate correctly | Structured output, minimum context capacity, required language or multilingual capability |
+| Preferred capabilities | Capabilities that improve quality or enable optional functionality but are not mandatory for the Pack to run | Vision support, higher reasoning capability, a larger context window |
+| Tested configurations | Specific models, model versions, providers, parameters, and configurations actually used in Evaluation Runs | A specific model and version with the configuration recorded in an Evaluation Run |
 
-Evaluation identifies the actual model and configuration used, including relevant AI instructions and component states. The conceptual unit of comparison is **Pack version + model + configuration + benchmark**. A model substitution creates a different execution configuration whose quality cannot inherit verification automatically.
+These distinctions are conceptual only; they do not define YAML, JSON, final field names, or a manifest format. Whether a capability is required or preferred depends on the Pack and workflow; the examples do not assign a universal category to vision, reasoning, or other capabilities. Missing preferred capabilities do not by themselves prevent the Pack from running; limitations affecting optional functionality or quality must remain visible.
 
-**OPEN QUESTION:** How are AI capability requirements expressed and compatibility assessed across models?
+AI capabilities are distinct from execution permissions: tool-use support does not grant authority to use a tool, and AI access does not authorise unrestricted data disclosure.
+
+The Core/runtime may satisfy required capabilities with different compatible models and consider preferred capabilities separately. Maintainers may document recommended or tested models without making the Pack fundamentally dependent on one provider. A recommendation is not evidence of a tested configuration, and selection of a compatible model is not proof of equivalent quality. If a Pack truly needs a model-specific feature that cannot be expressed as a general capability, that dependency must be explicit and visible rather than hidden.
+
+Evaluation always records the actual model, model version, provider, parameters, and configuration used, including relevant AI instructions and component states; required or preferred capabilities and recommended models cannot substitute for this record. The conceptual unit of comparison is **Pack version + model + configuration + benchmark**. A model substitution creates a different execution configuration whose quality cannot inherit verification automatically.
+
+**OPEN QUESTION:** How are required and preferred AI capabilities expressed and compatibility assessed across models?
+
+**OPEN QUESTION:** Should explicit model-specific requirements that cannot be expressed as general capabilities be allowed or restricted?
 
 **OPEN QUESTION:** Which model and configuration details are needed for meaningful reproducibility when a provider changes model behaviour?
 
