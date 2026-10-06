@@ -1,0 +1,50 @@
+# Provenance and Evidence – v0.1
+
+## Evidence Chain
+
+Where possible, a result must expose the following chain:
+
+**Output → Interpretation and applied rules → Claims → Evidence → Fragment → specific Document version → Source.**
+
+Additional inputs, such as company self-reports and assumptions, remain explicitly identifiable. Without a complete Evidence chain, a result may exist as a proposal, but must not be presented as fully supported by Evidence.
+
+Provenance describes where an object comes from and how it was produced. Evidence describes how a specific source location supports, refutes, or contextualises a particular assertion. Correct Provenance alone proves neither the truth of the Source nor the correctness of the Interpretation.
+
+## Minimum Domain Requirements
+
+| Object | Required traceable information |
+| --- | --- |
+| Original version | Provenance, capture time, known publication/validity information, integrity verification, and access conditions |
+| Derived artefact | Input reference, transformation, component version, parameters, and known losses |
+| Fragment | Document version, position-based locator, and traceable link to the original |
+| Claim / Evidence | Assertion, source location, evidentiary role, extraction run, context, and review history |
+| Interpretation / Output | Input objects, Pack version, rules, components, assumptions, and result status |
+
+A locator may identify, for example, a PDF page and region, an HTML section, a table cell, or a media time span. It must address a specific version; a mutable URL alone is insufficient. Integrity verification detects changes but does not guarantee authenticity or truth.
+
+OCR, translation, and normalisation are derived content. Uncertainty in the mapping to the original location is made visible. Extraction errors are handled through new versions or corrections to derived knowledge, not by editing the original version.
+
+## Example: Funding Recommendation
+
+The recommendation “Programme X is suitable, subject to verification of the company size category” references:
+
+- The Claim about the target group and the original paragraph that supports it.
+- The Claim about eligible activities and the corresponding table.
+- The project objectives from a private Document with its own Provenance.
+- The matching rule of the specific Pack version.
+- The unresolved company size and the resulting unknown satisfaction of this condition.
+
+A later FAQ with a different deadline produces another Claim and a visible conflict check. It does not silently replace the earlier guidelines. The domain-specific hierarchy of Sources is a Pack rule that must be supported by Evidence and evaluated.
+
+## Reproduction, Access, and Boundaries
+
+A run records inputs, versions, configuration, and the components actually used. Where permitted, artefacts needed for repetition are retained. For non-deterministic components, an exactly repeatable run is distinguished from a comparable Evaluation; identical generated text is not promised.
+
+Public reports may contain Evidence references or sanitised examples without exposing private Sources. Missing access rights must remain visible: a referenced Source that is inaccessible to the reader cannot be independently checked. Deletion or retention restrictions can limit reproducibility and must be disclosed in the report. Immutability does not imply indefinite retention.
+
+## Open Questions
+
+- **OPEN QUESTION:** Which locator, integrity, and exchange formats are mandatory?
+- **OPEN QUESTION:** How are deletion obligations, rights to Sources, and historical Evidence chains reconciled?
+- **OPEN QUESTION:** How can a public result supported by private Evidence be meaningfully reviewed?
+- **OPEN QUESTION:** Which reproducibility levels apply to non-deterministic analyses?
