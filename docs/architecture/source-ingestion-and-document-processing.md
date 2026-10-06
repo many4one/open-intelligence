@@ -12,11 +12,11 @@ Source Ingestion and Document Processing are related logical responsibilities, n
 
 An acquired information resource may be document-oriented, record-oriented, media-oriented, or composite. The architecture must not require every Source or acquisition result to be converted conceptually into a Document. Input may include documents, structured datasets, individual API records, record collections, images, audio, video, and composite or container resources.
 
-Document remains the established concept for document-oriented captured content. The terms dataset, record, media, and resource here describe conceptual input characteristics, not final persisted object types. Source Ingestion and Document Processing includes preparation of these different content types without requiring conversion to text or a universal document wrapper.
+Source denotes the information origin/Provenance context. A captured original is the concrete content/version observed or acquired from that Source during acquisition. Document remains the established document-oriented form of captured original content. The terms dataset, record, media, and resource here describe conceptual input characteristics, not final persisted object types. Source Ingestion and Document Processing includes preparation of these different content types without requiring conversion to text or a universal document wrapper.
 
-Evidence must eventually be able to reference appropriate original locations: a page, paragraph, or table cell; a structured record or field; an image region; or an audio/video time interval. The exact representations and locator contracts remain open; existing document-oriented examples do not restrict all acquired content to that path.
+Evidence must eventually be able to reference appropriate original locations: a page, paragraph, or table cell; a structured record or field; an image region; an audio/video time interval; or a compound-resource part or other future addressable original-location context. The general dependency is Source → captured original / original location context → Fragment or addressable location → Evidence → Claim. Source → captured Document version → Fragment → Evidence → Claim is the document-oriented special case, not a mandatory processing sequence. The exact representations and locator contracts remain open; existing document-oriented examples do not restrict all acquired content to that path.
 
-**OPEN QUESTION:** How are document-oriented, record-oriented, media-oriented, and composite acquired content represented while preserving original capture, versions, location context, and Evidence traceability? No final Dataset, Record, Media, or Resource object model is defined.
+**OPEN QUESTION:** How are document-oriented, record-oriented, media-oriented, and composite acquired content represented while preserving original capture, versions, location context, and Evidence traceability? Captured original is a conceptual role, not a mandatory persisted CapturedOriginal Core object. No final CapturedOriginal, Dataset, Record, Media, or Resource object model is defined.
 
 ## Conceptual Flow
 
@@ -44,7 +44,7 @@ This is a conceptual overview, not a mandatory technical pipeline. Some inputs m
 | --- | --- | --- |
 | Source Ingestion | Accept authorised input, acquire content, and record capture context | Does not establish the truth of acquired information |
 | Original capture | Preserve acquired originals, meaningful resource relationships, version context, and stable integrity information | Does not silently overwrite earlier originals or equate integrity with authenticity or truth |
-| Document Processing | Produce derived, usable representations across content types and modalities; preserve structural, spatial, and temporal context | Does not turn cleaned or AI-produced content into an original Source |
+| Document Processing | Produce derived, usable representations across content types and modalities; preserve structural, spatial, and temporal context | Does not present cleaned or AI-produced content as the captured original |
 | Fragmentation / Chunking | Provide addressable locations and task-appropriate content units | Does not itself establish Claims or determine Evidence support |
 | Quality assessment | Expose acquisition and processing limitations | Does not certify downstream domain conclusions |
 | Analysis hand-off | Make permitted inputs and their context available | Does not grant Pack permissions or decide Claim-writing responsibilities |
@@ -58,7 +58,7 @@ This is a conceptual overview, not a mandatory technical pipeline. Some inputs m
 | API retrieval | Authorised endpoint and operation, structured responses, collection boundaries, pagination, incomplete responses, and linked content |
 | Other authorised connectors | Additional source types can use the same acquisition responsibilities without a final connector taxonomy |
 
-Manual acquisition and recurring acquisition are both within the conceptual scope. Recurring access must not be assumed to retain valid credentials, rights, or an unchanged Source. Following links, expanding a collection, or acquiring private content requires the applicable host policy; input content cannot authorise those actions itself.
+Manual acquisition and recurring acquisition are both within the conceptual scope. Recurring access must not be assumed to retain valid credentials, rights, or unchanged content available from a Source. Following links, expanding a collection, or acquiring private content requires the applicable host policy; input content cannot authorise those actions itself.
 
 An API response may contain multiple records, a partial collection, metadata, or references to separate Documents. A website may expose a programme page, guidelines, and attachments. One acquisition request can result in multiple related captured resources and is not necessarily one Source or one Document. Their relationships to each other and to acquisition context must remain traceable without fixing a universal representation or cardinality here.
 
@@ -88,9 +88,9 @@ A successful response or completed import does not imply complete source coverag
 
 ## Original Capture, Versions, and Duplicates
 
-Raw Sources remain unchanged. The actual acquired original content and capture context must remain distinguishable from later processing. Capture records identify origin, observation time, applicable access/usage/disclosure/retention restrictions, available publication/version metadata, and sufficient stable integrity information to detect unintended changes to captured content after acquisition.
+The existing unchanged Raw Sources principle preserves captured originals and their origin references: later processing must not silently rewrite them. The actual acquired original content and capture context must remain distinguishable from later processing. Capture records identify origin, observation time, applicable access/usage/disclosure/retention restrictions, available publication/version metadata, and sufficient stable integrity information to detect unintended changes to captured content after acquisition.
 
-Acquisition and duplicate handling must conceptually distinguish identical content, changed versions, transformed or translated content, partial copies, near-duplicates, and independently produced content; later acquisition can also encounter an unavailable resource. A corrected or newly published Source does not silently erase an earlier captured version. Content equality is not proof of equal origin or independent corroboration: the same content can arrive through different paths or be copied between Sources.
+Acquisition and duplicate handling must conceptually distinguish identical content, changed versions, transformed or translated content, partial copies, near-duplicates, and independently produced content; later acquisition can also encounter an unavailable resource. Corrected or newly published content from a Source does not silently erase an earlier captured version. Content equality is not proof of equal origin or independent corroboration: the same content can arrive through different paths or be copied between Sources.
 
 Duplicate handling must preserve acquisition history and Provenance even if a future implementation reuses equivalent content. A stable URL is not a stable captured version. Similarity does not itself prove common origin, while different URLs, publishers, systems, or formatting do not prove independence.
 

@@ -20,9 +20,9 @@ The following boundaries describe responsibilities, not a commitment to separate
 
 ```mermaid
 flowchart TD
-    S[Source] --> D[Captured original: Document or other acquired-content context]
+    S[Source: information origin / Provenance context] --> D[Captured original: Document or other acquired-content context]
     D --> T[Derived representation across content types and modalities]
-    T --> F[Fragment with original source location]
+    T --> F[Fragment or addressable original location]
     F --> E[Evidence: Source-location link and role]
     E --> C[Claim: Proposed assertion]
     C --> N[Entity references]
@@ -42,7 +42,7 @@ flowchart TD
     EV -. checks .-> I
 ```
 
-The conceptual dependency is Source → Document → Fragment → Evidence → Claim → Entity references → Relationship / Event representations or projections → Interpretation. This is neither a prescribed technical pipeline nor a storage architecture. Entity references may be used during Claim proposal, and a Claim may contain a value rather than a second Entity reference. Derived representations preserve their links to captured originals. The Document path illustrates document-oriented content; record/dataset, media, and composite input need not become a Document or text. Appropriate original-location contexts may instead include a record/field, image region, or audio/video interval; their final representation remains open.
+The conceptual dependency is Source → captured original / original location context → Fragment or addressable location → Evidence → Claim → Entity references → Relationship / Event representations or projections → Interpretation. This is neither a prescribed technical pipeline nor a storage architecture. Entity references may be used during Claim proposal, and a Claim may contain a value rather than a second Entity reference. Source denotes origin/Provenance context; captured original denotes the concrete observed or acquired content/version, not a mandatory persisted Core object. Derived representations preserve their links to captured originals. The document-oriented special case is Source → captured Document version → Fragment → Evidence → Claim; record/dataset, media, and composite input need not become a Document or text. Appropriate original-location contexts may instead include a record/field, image region, audio/video interval, or compound-resource part; their final representation remains open.
 
 Relationships must remain traceable to Claims and Evidence. Events are described or supported by Claims and Evidence. Multiple Claims may support, contradict, constrain, or temporally qualify either representation. The diagram does not assign persistent Claim-writing authority to a Pack or treat Relationships and Events as unsupported Core facts.
 
@@ -76,7 +76,7 @@ Self-hosted administrators retain ultimate execution-policy control and may deli
 
 ## v0.3 Knowledge and Analysis Boundary
 
-The [Knowledge Architecture](knowledge-architecture.md) refines the logical information flow: Source → Document → Fragment → Evidence → Claim, with Entity references and Claim-grounded Relationship projections and Events. The diagram above makes epistemic dependencies explicit, not a technical pipeline, storage model, or permission policy for Claim creation. Claims and Evidence can feed multiple Interpretations rather than one authoritative truth record.
+The [Knowledge Architecture](knowledge-architecture.md) refines the logical information flow: Source → captured original / original location context → Fragment or addressable location → Evidence → Claim, with Entity references and Claim-grounded Relationship projections and Events. The diagram above makes epistemic dependencies explicit, not a technical pipeline, storage model, or permission policy for Claim creation. Claims and Evidence can feed multiple Interpretations rather than one authoritative truth record.
 
 The Core manages objects and history. General analysis is supplied by the default General Intelligence Pack, not by an epistemic authority inside the Core. “Default” means a generally available baseline Pack for domain-independent analysis. It does not imply automatic activation for every analysis, mandatory participation in every composition, privileged trust, or authority over specialised Packs. Future Pack selection may assess whether it is useful for a particular task; not every analysis must run it. The exact activation and selection policy remains an **OPEN QUESTION**. It can support general extraction, contradiction detection, temporal analysis, identity proposals, and consolidation. Specialised Packs may produce alternative or more precise Interpretations with the same underlying Evidence; consolidation remains a scoped Interpretation.
 

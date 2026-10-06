@@ -2,9 +2,11 @@
 
 ## Evidence Chain
 
-Where possible, a result must expose the following chain:
+Where possible, a result must expose the following general conceptual chain:
 
-**Output → Interpretation and applied rules → Claims → Evidence → Fragment → specific Document version → Source.**
+**Output → Interpretation and applied rules → Claims → Evidence → Fragment or addressable location → captured original / original location context → Source.**
+
+Source denotes the information origin/Provenance context; captured original denotes the concrete content/version observed or acquired from it. Document is the established document-oriented form of captured original content. The document-oriented special case is Source → captured Document version → Fragment → Evidence. Non-document Evidence may instead reference captured structured/media content through an addressable original location.
 
 Additional inputs, such as company self-reports and assumptions, remain explicitly identifiable. Without a complete Evidence chain, a result may exist as a proposal, but must not be presented as fully supported by Evidence.
 
@@ -12,15 +14,15 @@ Provenance describes where an object comes from and how it was produced. Evidenc
 
 ## Minimum Domain Requirements
 
-| Object | Required traceable information |
+| Conceptual target | Required traceable information |
 | --- | --- |
-| Original version | Provenance, capture time, known publication/validity information, integrity verification, and access conditions |
+| Captured original version | Provenance, capture time, known publication/validity information, integrity verification, and applicable access/usage/disclosure/retention conditions |
 | Derived artefact | Input reference, transformation, component version, parameters, and known losses |
-| Fragment | Document version, position-based locator, and traceable link to the original |
+| Fragment / addressable location | Captured original version, appropriate original-location context, and traceable link to the original |
 | Claim / Evidence | Assertion, source location, evidentiary role, extraction run, context, and review history |
 | Interpretation / Output | Input objects, Pack version, rules, components, assumptions, and result status |
 
-A locator may identify, for example, a PDF page and region, an HTML section, a table cell, or a media time span. It must address a specific version; a mutable URL alone is insufficient. Integrity verification detects changes but does not guarantee authenticity or truth.
+A locator may identify, for example, a PDF page and region, an HTML section, a table cell, a structured record/field, an image region, a media time span, or a compound-resource part. It must address a specific version; a mutable URL alone is insufficient. Integrity verification detects changes but does not guarantee authenticity or truth.
 
 OCR, translation, and normalisation are derived content. Uncertainty in the mapping to the original location is made visible. Extraction errors are handled through new versions or corrections to derived knowledge, not by editing the original version.
 
@@ -56,11 +58,11 @@ User and organisation data are private by default. Explicit contribution creates
 
 ## v0.3 Knowledge History and Competing Views
 
-The [Knowledge Architecture](knowledge-architecture.md) defines Evidence roles as support, contradiction, qualification, or context. The Source assertion, its extracted Claim, and any resulting Interpretation remain distinct. Contradictions and corrections add traceable history rather than deleting competing Claims. Relationship projections retain Relationship → Claim(s) → Evidence → Fragment → Document → Source, together with their producing view and selection context. Events retain Claims about occurrence, participants, and time. Multiple Claims can support, contradict, constrain, or temporally qualify both Relationship and Event representations. Entity references may be used during Claim proposal; these dependencies are not a prescribed pipeline or physical storage design.
+The [Knowledge Architecture](knowledge-architecture.md) defines Evidence roles as support, contradiction, qualification, or context. The Source assertion, its extracted Claim, and any resulting Interpretation remain distinct. Contradictions and corrections add traceable history rather than deleting competing Claims. Relationship projections retain Relationship → Claim(s) → Evidence → Fragment or addressable location → captured original / original location context → Source, together with their producing view and selection context. Events retain Claims about occurrence, participants, and time. Multiple Claims can support, contradict, constrain, or temporally qualify both Relationship and Event representations. Entity references may be used during Claim proposal; these dependencies are not a prescribed pipeline or physical storage design.
 
 Entity Resolution retains original mentions/references, Evidence and matching signals, producing context, uncertainty, review decisions, and later reversals. Merges and splits preserve original Claims, Evidence, and historical result inputs. Claimed real-world validity, Source statement/publication time, capture/observation time, and analysis/Interpretation time are separate; an earlier-knowledge reconstruction must not silently include later discoveries.
 
-General, specialised, and human-produced Interpretations retain inputs, reasoning, assumptions, Pack/component versions where applicable, actual model/configuration where used, identity and temporal context, Evaluation status, and review history. Human confirmation is an attributed decision, not a rewrite of the Source or a Core truth verdict. Uncertainty records distinguish extraction, identity resolution, Source reliability/modality, Evidence quality, domain uncertainty, and Interpretation confidence without a universal score.
+General, specialised, and human-produced Interpretations retain inputs, reasoning, assumptions, Pack/component versions where applicable, actual model/configuration where used, identity and temporal context, Evaluation status, and review history. Human confirmation is an attributed decision, not a rewrite of captured original content or a Core truth verdict. Uncertainty records distinguish extraction, identity resolution, Source reliability/modality, Evidence quality, domain uncertainty, and Interpretation confidence without a universal score.
 
 Generated Pack drafts preserve their originating discoveries and Evidence but do not trigger publication, installation, permission grants, or community contribution. The existing private access, retention, explicit sharing, sanitisation, and rights-check boundaries continue to apply.
 
@@ -76,6 +78,7 @@ Private content remains restricted through derived processing and analysis prepa
 
 ## Open Questions
 
+- **OPEN QUESTION:** How are captured originals and addressable original locations represented across content types? Captured original remains a conceptual role, not a mandatory persisted CapturedOriginal Core object; no universal locator schema is selected.
 - **OPEN QUESTION:** Which locator, integrity, and exchange formats are mandatory?
 - **OPEN QUESTION:** How are deletion obligations, rights to Sources, and historical Evidence chains reconciled?
 - **OPEN QUESTION:** How can a public result supported by private Evidence be meaningfully reviewed?

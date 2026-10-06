@@ -6,8 +6,8 @@ The v0.1 concepts below remain the foundation. Architecture v0.3 refines their e
 
 | Layer | Content | Boundary |
 | --- | --- | --- |
-| Source | Imported original version and descriptive Provenance | Unchanged; no subsequent correction of the original |
-| Extracted knowledge | Structured assertions about what Sources contain | May be incomplete, incorrectly extracted, or contradictory |
+| Source context and captured originals | Information origin and descriptive Provenance, distinct from the concrete content/version observed or acquired | Captured originals are not silently rewritten by later processing |
+| Extracted knowledge | Structured assertions about content captured from Sources | May be incomplete, incorrectly extracted, or contradictory |
 | Interpretation | Interpretation, hypothesis, assessment, recommendation, or draft | Must show inputs, rules, assumptions, and uncertainty |
 
 The model distinguishes the assertion “The guidelines specify 50%” from “This project should apply”. A source location supporting a funding rate does not automatically support the recommendation.
@@ -16,7 +16,7 @@ The model distinguishes the assertion “The guidelines specify 50%” from “T
 
 | Concept | Meaning | EU Funding Example |
 | --- | --- | --- |
-| Source | Origin and capture context of an information resource | Official programme portal or private upload |
+| Source | Information origin and Provenance context | Official programme portal or private upload |
 | Document | Specific imported original version of document-oriented content | Guidelines in the version available at the time of import |
 | Fragment | Addressable excerpt linked to an original version and its appropriate location context | Paragraph on eligible applicants |
 | Entity | Referenceable object with a type defined by a schema | Programme, company, project |
@@ -25,21 +25,21 @@ The model distinguishes the assertion “The guidelines specify 50%” from “T
 | Relationship | Typed graph view or projection between Entities grounded in Claims and their Evidence | Organisation administers Programme X |
 | Event | Representation of an occurrence situated in time with participants, grounded in Claims and Evidence | Funding call opens, deadline is extended |
 
-Relationships are Claim-grounded projections, and Events are described or supported by Claims and Evidence. Multiple Claims may support, contradict, constrain, or temporally qualify either representation. The conceptual dependency Source → Document → Fragment → Evidence → Claim → Entity references → Relationship / Event representations or projections → Interpretation is not a technical pipeline or storage model. Entity references may already be used during Claim proposal; not every Claim needs a second Entity reference or has confirmed Evidence.
+Relationships are Claim-grounded projections, and Events are described or supported by Claims and Evidence. Multiple Claims may support, contradict, constrain, or temporally qualify either representation. The conceptual dependency Source → captured original / original location context → Fragment or addressable location → Evidence → Claim → Entity references → Relationship / Event representations or projections → Interpretation is not a technical pipeline or storage model. Entity references may already be used during Claim proposal; not every Claim needs a second Entity reference or has confirmed Evidence.
 
 ## v0.4 Acquired Content Beyond Documents
 
-A Source or acquisition result need not be a Document. Acquired content may be document-oriented, record-oriented, media-oriented, or composite, including datasets, API records/collections, images, audio/video, and containers. Document remains the established document-oriented concept; no final persisted Dataset, Record, Media, or Resource types are introduced.
+A Source is the information origin/Provenance context, not the acquired content version. A captured original is the concrete content/version observed or acquired from that Source; Document is its established document-oriented form. Acquired content may be document-oriented, record-oriented, media-oriented, or composite, including datasets, API records/collections, images, audio/video, and containers. Document remains the established document-oriented concept; no final persisted Dataset, Record, Media, or Resource types are introduced.
 
-The document-oriented dependency chains above illustrate that case, not a requirement to wrap every original as a Document. Evidence must eventually be able to refer to appropriate original page/paragraph/cell, record/field, image-region, or audio/video-interval context. Fragments preserve addressability to originals across these contexts; Chunks serve processing/retrieval roles and need not be text-only. Their final representations and relationships remain open in [Source Ingestion and Document Processing](source-ingestion-and-document-processing.md).
+The document-oriented special case is Source → captured Document version → Fragment → Evidence → Claim, not a requirement to wrap every original as a Document. Evidence must eventually be able to refer to appropriate original page/paragraph/cell, record/field, image-region, audio/video-interval, or compound-resource-part context. Fragments preserve addressability to originals across these contexts; Chunks serve processing/retrieval roles and need not be text-only. Their final representations and relationships remain open in [Source Ingestion and Document Processing](source-ingestion-and-document-processing.md).
 
 Source lineage, content similarity, and compound membership are distinct contextual relationships, not automatic proof of independent Evidence. Stable integrity information detects unintended change without proving authenticity or truth. Accessible content is not automatically reusable or publishable, and derived results retain applicable usage/disclosure/retention restrictions.
 
-**OPEN QUESTION:** How are heterogeneous captured originals, appropriate Evidence locations, Fragment/Chunk roles, Source lineage, and usage-constraint propagation formally represented? No locator schema, object model, or algorithm is selected.
+**OPEN QUESTION:** How are heterogeneous captured originals, appropriate Evidence locations, Fragment/Chunk roles, Source lineage, and usage-constraint propagation formally represented? Captured original is a conceptual role, not a mandatory persisted CapturedOriginal Core object. Its final representation remains open; no locator schema, object model, or algorithm is selected.
 
 ## Assertions, Context, and Identity
 
-A Claim needs enough context to avoid being misleading: source version, domain validity, temporal context, restrictions, and extraction Provenance. Quantitative information preserves its unit and reference basis. “Up to 50% of eligible costs” must not be reduced to “50% of project costs”.
+A Claim needs enough context to avoid being misleading: captured original version, domain validity, temporal context, restrictions, and extraction Provenance. Quantitative information preserves its unit and reference basis. “Up to 50% of eligible costs” must not be reduced to “50% of project costs”.
 
 Identity resolution is a reviewable assignment. Identical names are not sufficient proof of identity. Merges and subsequent splits must remain traceable; earlier source locations and assertions must not be lost in the process.
 
@@ -49,7 +49,7 @@ The Core does not store fixed funding terminology as a universal schema. The EU 
 
 ## Interpretations and Revisions
 
-Interpretations are distinct, versionable results with references to Claims, Evidence, rules, and assumptions. A review decision adds to the history. It neither automatically makes a Source assertion true nor modifies the Raw Source.
+Interpretations are distinct, versionable results with references to Claims, Evidence, rules, and assumptions. A review decision adds to the history. It neither automatically makes a Source assertion true nor modifies the captured original.
 
 An updated Document can provide Evidence for an Interpretation that supersedes or restricts an earlier Claim within a stated scope; it does not overwrite that Claim. Historical results remain traceable in the context of the knowledge available at the time. Claimed real-world validity, Source statement/publication time, capture/observation time, and analysis/Interpretation time are distinct.
 
@@ -57,17 +57,17 @@ An updated Document can provide Evidence for an Interpretation that supersedes o
 
 Claims and Evidence form the primary epistemic foundation. Evidence describes support, contradiction, qualification, or context at a concrete source location. “The Source says X” is distinct from an Interpretation that concludes X. Contradictory Claims coexist; a consolidated or current knowledge state is an Interpretation, not a Core truth record.
 
-Relationships are Claim-grounded projections with the chain Relationship → Claim(s) → Evidence → Fragment → Document → Source. Events retain Claims about occurrences, participants, and temporal constraints without imposing a final representation. Identity decisions and graph views preserve their producing and review context.
+Relationships are Claim-grounded projections with the chain Relationship → Claim(s) → Evidence → Fragment or addressable location → captured original / original location context → Source. Events retain Claims about occurrences, participants, and temporal constraints without imposing a final representation. Identity decisions and graph views preserve their producing and review context.
 
 Entity Resolution proposals are reviewable and reversible, with Evidence, matching signals, uncertainty, accepted/rejected decisions, and history. Merge/split operations preserve original assertions and historical results. Uncertainty distinguishes extraction, resolution, Source reliability and modality, Evidence quality, domain uncertainty, and Interpretation confidence; no universal confidence formula is defined.
 
-The General Intelligence Pack provides domain-independent analysis outside the Core. General and specialised Interpretations may coexist. Human Review records its own Provenance and never rewrites a Raw Source or establishes global truth.
+The General Intelligence Pack provides domain-independent analysis outside the Core. General and specialised Interpretations may coexist. Human Review records its own Provenance and never rewrites captured original content or establishes global truth.
 
 **OPEN QUESTION:** Which Packs or components may create Claims, and under what extraction, derivation, refinement, and review responsibilities? Equivalent Claim handling and the boundary between derived Claims and Interpretations also remain open. See the alternatives in the [Knowledge Architecture](knowledge-architecture.md).
 
 ## Open Questions
 
-- **OPEN QUESTION:** How are Source identity, Document versions, and stable Fragment addresses formally specified?
+- **OPEN QUESTION:** How are Source identity, captured original versions (including Documents), and stable original-location references formally specified?
 - **OPEN QUESTION:** What minimal Claim structure represents negation, conditions, modality, and multilingual assertions?
 - **OPEN QUESTION:** How are Claim-grounded Relationship projections and Event representations formally specified without losing contradictory or historical assertions?
 - **OPEN QUESTION:** Which schema compatibility and identity rules does the Core need across Packs?
