@@ -60,6 +60,14 @@ Missing, unavailable, or inaccessible content must be distinguishable from an em
 
 **OPEN QUESTION:** What policies govern recurring acquisition, collection completeness, link traversal, external-service constraints, and credential renewal?
 
+## Acquisition Scope and Coverage
+
+An acquisition must distinguish what was requested, what was actually captured, and known omissions. Relevant scope may include pages, attachments, API records, collection segments, filters, and the acquisition period. Requested scope is not proof that the Source exposes all relevant content or that the acquisition captured it completely.
+
+A successful response or completed import does not imply complete source coverage. Access restrictions, failed requests, interrupted pagination, exclusions, and resource constraints may limit coverage; where total extent is unknown, that uncertainty must remain visible. Downstream consumers receive this context rather than inferring that uncaptured content does not exist.
+
+**OPEN QUESTION:** How are requested and observed coverage, known omissions, and unknown collection extent represented and assessed across acquisition paths?
+
 ## Original Capture, Versions, and Duplicates
 
 Raw Sources remain unchanged. The actual acquired original content and capture context must remain distinguishable from later processing. Capture records identify origin, observation time, applicable access restrictions, available publication/version metadata, and integrity information as appropriate to the Source.
@@ -91,6 +99,14 @@ Processing may improve readability without validating the source assertions. If 
 **OPEN QUESTION:** What processing representations and quality requirements are needed for different content types, including OCR and tables?
 
 **OPEN QUESTION:** Which transformations are available, optional, or required for a task, and how are their compatibility and losses described?
+
+## Untrusted Inputs and Processing Boundaries
+
+Uploads, remote responses, embedded content, and declared metadata remain untrusted inputs, including when acquisition is authorised. Inputs may be malformed, harmful, misleading about their format, or unusually large or complex. Acquisition and processing need an explicit boundary for handling such content under host policy and granted capabilities.
+
+An input must not implicitly authorise execution of embedded code, expansion into unrelated resources, or unrestricted resource consumption. Rejected, restricted, or interrupted processing must be distinguishable from content absence and complete processing. Preserving an original does not require executing its contents or declaring it safe; handling must respect the existing access, retention, and privacy constraints.
+
+**OPEN QUESTION:** Which handling policies and resource limits apply to untrusted inputs, and how are decisions and incomplete outcomes reported? Validation, protective mechanisms, isolation, and sandbox implementations remain undecided.
 
 ## Structure and Original Locations
 
@@ -126,9 +142,19 @@ The future runtime architecture will describe scheduling, retries, budgets, and 
 
 **OPEN QUESTION:** How does orchestration handle retry, cancellation, partial results, and reprocessing without hiding history?
 
+## Evaluation of Acquisition and Document Processing
+
+Acquisition and processing quality belong in the [Evaluation System](evaluation-system.md), independently of the truth of source assertions or the quality of later domain conclusions. Evaluation can examine capture coverage, omitted or altered content, OCR fidelity, preserved table structure and context, original-location mappings, and the suitability of fragmentation/chunking for a stated task.
+
+A processing Evaluation references the captured original versions, processing components and configuration, transformations performed, task scope, and benchmark or review basis. Reprocessing or a different chunking strategy cannot automatically inherit an earlier assessment. Quality dimensions and limitations remain separate rather than being reduced to one universal score.
+
+In the hypothetical funding example, Evaluation may identify a missed footnote, a funding rate detached from its table header, or a Chunk mapped to the wrong original page. A successful import alone would not detect these failures. Reference expectations and reviews must retain their own Provenance and must not disclose private Documents automatically.
+
+**OPEN QUESTION:** Which reference materials, comparison methods, quality dimensions, and task-specific criteria evaluate acquisition and processing? Final metrics, thresholds, and benchmark execution mechanisms remain open.
+
 ## Hand-off to Analysis and Retrieval
 
-The hand-off conceptually provides permitted original-version references, derived content, relevant structure, Fragments/Chunks and mappings, acquisition/processing context, quality limitations, and access restrictions. This is not an API schema or final list of fields.
+The hand-off conceptually provides permitted original-version references, derived content, relevant structure, Fragments/Chunks and mappings, acquisition/processing context, requested and observed coverage with known omissions, quality limitations, and access restrictions. This is not an API schema or final list of fields.
 
 Downstream tasks need to distinguish “available for this purpose” from “complete” or “verified”. Retrieval makes selected content accessible under task and access constraints; the retrieval architecture remains separate. Neither processing nor retrieval decides what a Source proves.
 

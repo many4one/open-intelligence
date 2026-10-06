@@ -1,4 +1,4 @@
-# Evaluation System – v0.3
+# Evaluation System – v0.4
 
 ## No intelligence without evaluation
 
@@ -75,6 +75,16 @@ Keep extraction accuracy, Evidence accuracy, Entity Resolution quality, decision
 Evaluation results apply only to the tested Pack versions + model + configuration + benchmark and task scope. A future Pack selection mechanism may use these results and known limitations but must not assume all available Packs are optimal; its algorithm remains undecided.
 
 **OPEN QUESTION:** Which meaningful baselines, comparative protocols, and task-specific measures establish marginal changes, including uncertainty and non-deterministic variation? No final thresholds are selected.
+
+## v0.4 Acquisition and Processing Evaluation
+
+[Source Ingestion and Document Processing](source-ingestion-and-document-processing.md) requires Evaluation of the preparation of analysis inputs, not only later Claim extraction and Interpretation. Relevant dimensions include acquisition coverage and omissions, text/OCR fidelity, table and contextual preservation, original-location mapping correctness, and fragmentation/chunking suitability for a specified task.
+
+A processing Evaluation identifies original Document versions, the actual processing components and configuration, transformations, task scope, and benchmark or review basis. Any AI-assisted processing retains the actual model/version/configuration under the existing Evaluation requirements. Results do not establish Source truth, input safety, or quality of an untested downstream analysis; reprocessing does not automatically inherit verification.
+
+Coverage limitations and restricted or incomplete handling of untrusted input must remain visible, rather than count as successful complete processing. Human reviews and reference materials retain Provenance and private access boundaries. There is no universal processing score.
+
+**OPEN QUESTION:** Which reference materials, comparison protocols, processing metrics, and task-specific thresholds are appropriate? No final Evaluation formula or implementation is selected.
 
 ## Open Questions
 
