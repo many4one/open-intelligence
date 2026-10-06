@@ -1,4 +1,4 @@
-# Overall Architecture – v0.3
+# Overall Architecture – v0.4
 
 ## Logical Components
 
@@ -6,8 +6,8 @@ The following boundaries describe responsibilities, not a commitment to separate
 
 | Component | Responsibility | EU Funding Example |
 | --- | --- | --- |
-| Source Ingestion | Capture Sources and preserve original versions and import metadata | Funding guidelines, FAQ, programme page, company Document |
-| Transformation and Fragmentation | Produce derived representations and addressable source locations | OCR of a scan, paragraph and table Fragments |
+| Source Ingestion | Acquire authorised document, record/dataset, media, or composite input through uploads, URL/API retrieval, or other paths; preserve originals, acquisition context, and meaningful resource relationships | Funding guidelines, FAQ, programme page, company Document |
+| Document Processing, Fragmentation, and Chunking | Produce derived representations, structural/spatial/temporal context, addressable Fragments, and task-appropriate content units with original mappings, quality context, and applicable restrictions | OCR of a scan, paragraph and table Fragments |
 | Knowledge Extraction | Propose Claims and Evidence links according to active Pack specifications, the execution contract, and host policy; retain Entity references and Claim-grounded Relationship/Event candidates | Deadline, funding rate, eligible company type |
 | Core Information Model | Manage identity, versions, Evidence links, and separate information layers | Retain two conflicting deadline assertions |
 | Pack Execution | Apply the schemas, rules, analysis goals, and Discovery of a particular Pack | Match company and project profiles against conditions |
@@ -20,9 +20,9 @@ The following boundaries describe responsibilities, not a commitment to separate
 
 ```mermaid
 flowchart TD
-    S[Source] --> D[Document: Original version]
-    D --> T[Derived representation]
-    T --> F[Fragment with original source location]
+    S[Source: information origin / Provenance context] --> D[Captured original: Document or other acquired-content context]
+    D --> T[Derived representation across content types and modalities]
+    T --> F[Fragment or addressable original location]
     F --> E[Evidence: Source-location link and role]
     E --> C[Claim: Proposed assertion]
     C --> N[Entity references]
@@ -42,7 +42,7 @@ flowchart TD
     EV -. checks .-> I
 ```
 
-The conceptual dependency is Source → Document → Fragment → Evidence → Claim → Entity references → Relationship / Event representations or projections → Interpretation. This is neither a prescribed technical pipeline nor a storage architecture. Entity references may be used during Claim proposal, and a Claim may contain a value rather than a second Entity reference. Derived representations preserve their links to original Documents.
+The conceptual dependency is Source → captured original / original location context → Fragment or addressable location → Evidence → Claim → Entity references → Relationship / Event representations or projections → Interpretation. This is neither a prescribed technical pipeline nor a storage architecture. Entity references may be used during Claim proposal, and a Claim may contain a value rather than a second Entity reference. Source denotes origin/Provenance context; captured original denotes the concrete observed or acquired content/version, not a mandatory persisted Core object. Derived representations preserve their links to captured originals. The document-oriented special case is Source → captured Document version → Fragment → Evidence → Claim; record/dataset, media, and composite input need not become a Document or text. Appropriate original-location contexts may instead include a record/field, image region, audio/video interval, or compound-resource part; their final representation remains open.
 
 Relationships must remain traceable to Claims and Evidence. Events are described or supported by Claims and Evidence. Multiple Claims may support, contradict, constrain, or temporally qualify either representation. The diagram does not assign persistent Claim-writing authority to a Pack or treat Relationships and Events as unsupported Core facts.
 
@@ -76,7 +76,7 @@ Self-hosted administrators retain ultimate execution-policy control and may deli
 
 ## v0.3 Knowledge and Analysis Boundary
 
-The [Knowledge Architecture](knowledge-architecture.md) refines the logical information flow: Source → Document → Fragment → Evidence → Claim, with Entity references and Claim-grounded Relationship projections and Events. The diagram above makes epistemic dependencies explicit, not a technical pipeline, storage model, or permission policy for Claim creation. Claims and Evidence can feed multiple Interpretations rather than one authoritative truth record.
+The [Knowledge Architecture](knowledge-architecture.md) refines the logical information flow: Source → captured original / original location context → Fragment or addressable location → Evidence → Claim, with Entity references and Claim-grounded Relationship projections and Events. The diagram above makes epistemic dependencies explicit, not a technical pipeline, storage model, or permission policy for Claim creation. Claims and Evidence can feed multiple Interpretations rather than one authoritative truth record.
 
 The Core manages objects and history. General analysis is supplied by the default General Intelligence Pack, not by an epistemic authority inside the Core. “Default” means a generally available baseline Pack for domain-independent analysis. It does not imply automatic activation for every analysis, mandatory participation in every composition, privileged trust, or authority over specialised Packs. Future Pack selection may assess whether it is useful for a particular task; not every analysis must run it. The exact activation and selection policy remains an **OPEN QUESTION**. It can support general extraction, contradiction detection, temporal analysis, identity proposals, and consolidation. Specialised Packs may produce alternative or more precise Interpretations with the same underlying Evidence; consolidation remains a scoped Interpretation.
 
@@ -85,6 +85,14 @@ Temporal context, multidimensional uncertainty, reversible Entity Resolution, an
 Recurring Discovery may lead to AI-generated Pack drafts that require Human / Expert Review and Evaluation before possible publication. Generation does not approve, verify, install, publish, or grant permissions; private discoveries are not automatically shared.
 
 More Packs do not automatically improve Intelligence. Compositions require Evaluation of both absolute performance and marginal changes against meaningful baselines. A future selection capability may recommend tested combinations but must not assume that every available Pack should run; no selection algorithm is defined.
+
+## v0.4 Source Ingestion and Document Processing
+
+[Source Ingestion and Document Processing](source-ingestion-and-document-processing.md) describes the complete conceptual path from authorised input to analysis availability. It covers manual/recurring acquisition across document, record/dataset, media, and composite input; compound relationships; original-version integrity; Source lineage; duplicates/near-duplicates; multimodal derived processing and privacy transformations; structure and location mappings; Fragment/Chunk roles; quality, reprocessing, and usage/disclosure/retention restrictions through hand-off. These responsibilities do not prescribe services, physical storage, supported formats, a pilot, or algorithms.
+
+Processing readiness is purpose-dependent and not a verification of source truth. Derived content must retain original context and limitations; denied access, failed processing, or incomplete acquisition must not appear as absent domain facts. Pack specifications guide downstream analysis without deciding persistent Claim-writing authority.
+
+The [Architecture Roadmap](architecture-roadmap.md) continues platform-wide conceptual coverage before detailed design, beginning next with Analysis Runtime and Orchestration and its interactions with Packs and AI Components. The remaining areas are planned documentation, not already completed architectures.
 
 ## Open Questions
 

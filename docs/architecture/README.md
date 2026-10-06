@@ -1,12 +1,18 @@
-# Open Intelligence – Architecture v0.3
+# Open Intelligence – Architecture v0.4
 
 Status: architectural documentation draft. This architecture describes domain boundaries and responsibilities; it does not prescribe implementation technologies.
 
 ## Revision Scope
 
-Architecture v0.3 extends the current architecture on `main`, including v0.1 and v0.2, with the Knowledge Architecture. v0.1 established the principles and Core Concepts; v0.2 refined the Intelligence Pack model. Their historical scope and decisions remain in force. The Vision retains its v0.1 scope with a Claim-responsibility clarification. Updated documents add the relevant v0.3 clarifications, and the ADR index now records already accepted principles from v0.1 through v0.3.
+Architecture v0.3 extended v0.1 and v0.2 with the Knowledge Architecture. Architecture v0.4 adds the conceptual Source Ingestion and Document Processing path and a roadmap for completing platform-wide conceptual coverage before detailed design. v0.1 established the principles and Core Concepts; v0.2 refined the Intelligence Pack model. Their historical scope and decisions remain in force. The Vision retains its v0.1 scope with a Claim-responsibility clarification. Updated documents retain the v0.3 clarifications and add the v0.4 acquisition/processing overview. The ADR index records already accepted principles from v0.1 through v0.3.
 
 The [Intelligence Pack Model](intelligence-pack-model.md) retains the v0.2 extension and its review against v0.1, with v0.3 clarifications. The [Knowledge Architecture](knowledge-architecture.md) defines the Claim/Evidence foundation, projections, identity, time, uncertainty, competing Interpretations, and general/specialised analysis, and includes the v0.3 architectural review. No application code, Pack Builder UI, technology selection, licensing choice, or business model is introduced.
+
+## Architecture Development Approach
+
+The agreed approach is breadth before detail: first describe the complete platform at component and responsibility level, then prioritise detailed contracts, pilot scope, algorithms, and implementation decisions. The [Architecture Roadmap](architecture-roadmap.md) records coverage, the next areas, and the conceptual coverage check. Remaining OPEN QUESTIONS do not imply that every later feature must be fully specified now.
+
+The [Source Ingestion and Document Processing](source-ingestion-and-document-processing.md) document describes upload and URL/API acquisition of document, record/dataset, media, and composite input; original capture and integrity; lineage and near-duplicates; compound relationships; multimodal and privacy transformations; Fragments/Chunks and location mappings; quality; usage/disclosure restrictions; and analysis hand-off. No universal Document or text conversion is required. It does not commit to supported formats, a pilot, connector products, or a chunking implementation.
 
 ## Decision Categories
 
@@ -24,6 +30,8 @@ The [Intelligence Pack Model](intelligence-pack-model.md) retains the v0.2 exten
 6. [Evaluation System](evaluation-system.md): quality, review, and learning from errors.
 7. [Community Registry](community-registry.md): publication, comparison, and open governance.
 8. [Architecture Decision Records](decisions/README.md): index of accepted decisions and the process for future decisions.
+9. [Source Ingestion and Document Processing](source-ingestion-and-document-processing.md): the complete conceptual input-to-analysis path in v0.4.
+10. [Architecture Roadmap](architecture-roadmap.md): platform coverage and subsequent conceptual work.
 
 The main running example is an **EU Funding Intelligence Pack**. v0.3 also uses investigative / corporate network analysis to illustrate identity, contradictory Claims, Relationships, and temporal knowledge. All examples are hypothetical; funding examples do not constitute funding advice.
 

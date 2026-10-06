@@ -16,8 +16,8 @@ A **Claim** represents an assertion. **Evidence** links an assertion to a concre
 
 ```mermaid
 flowchart TD
-    S[Source] --> D[Document]
-    D --> F[Fragment]
+    S[Source: information origin / Provenance context] --> D[Captured original / original location context]
+    D --> F[Fragment or addressable original location]
     F --> E[Evidence]
     E --> C[Claim]
     C --> A[Entity reference A]
@@ -34,9 +34,11 @@ flowchart TD
     E --> I
 ```
 
-The conceptual dependency is Source → Document → Fragment → Evidence → Claim → Entity references → Relationship / Event representations or projections → Interpretation. This is a conceptual dependency view, not a required processing sequence or storage structure. Entity references may already be used during Claim proposal. A Claim may have a value rather than a second Entity reference. Evidence connects Claims to Fragments in specific Document versions; a Source URL alone is insufficient. Proposals without adequate Evidence remain identifiable as such and must not be presented as fully supported knowledge.
+The conceptual dependency is Source → captured original / original location context → Fragment or addressable location → Evidence → Claim → Entity references → Relationship / Event representations or projections → Interpretation. This is a conceptual dependency view, not a required processing sequence or storage structure. Entity references may already be used during Claim proposal. A Claim may have a value rather than a second Entity reference. Source denotes information origin/Provenance context, while captured original denotes the concrete content/version observed or acquired from it. Evidence connects Claims to addressable locations in that captured content; a Source URL alone is insufficient. Source → captured Document version → Fragment → Evidence → Claim is the document-oriented special case. Non-document locations may use record/field context, an image region, an audio/video interval, a compound-resource part, or other future addressable contexts. The Document chains in earlier architectural decisions describe the document-oriented case; they do not require every captured original to be a Document. Proposals without adequate Evidence remain identifiable as such and must not be presented as fully supported knowledge.
 
 Contradictory Claims may coexist. An additional Claim, new Evidence, correction, or review adds traceable history rather than deleting or overwriting a competing assertion. Supersession and source priority are contextual analytical judgements that must remain visible. Historical results retain their original inputs even when later information changes an Interpretation.
+
+**OPEN QUESTION:** How are captured originals and their addressable original-location contexts represented across document and non-document content? Captured original is a conceptual role, not a mandatory persisted CapturedOriginal Core object; no universal locator schema is defined.
 
 **OPEN QUESTION:** What formal Claim and Evidence structures represent attribution, qualifiers, negation, modality, and semantic equivalence without losing source context?
 
@@ -46,7 +48,7 @@ A **Relationship** is conceptually a typed graph view or projection grounded in 
 
 The representation must retain the chain:
 
-**Relationship → Claim(s) → Evidence → Fragment → Document → Source.**
+**Relationship → Claim(s) → Evidence → Fragment or addressable location → captured original / original location context → Source.**
 
 Multiple Claims can support, contradict, qualify, or temporally constrain a Relationship. A projection must disclose which Claims it includes, which identity decisions and temporal constraints it uses, and any unresolved conflicts. A policy that selects one view over another belongs to an identifiable Interpretation; it does not erase excluded or conflicting Claims.
 
@@ -200,7 +202,7 @@ Whichever policy is chosen, the producing Pack/version, model/version/configurat
 
 Human Review is first-class. Humans may review extracted Claims, Evidence links, Entity Resolution proposals, contradiction handling, temporal Interpretation, Discovery proposals, Pack-generated Interpretations, and proposed Pack improvements.
 
-Review decisions retain reviewer identity or accountable review context, target and version, inputs considered, rationale, scope, timing, and subsequent revisions. Human confirmation does not rewrite the original Source, remove competing Claims, establish global Core truth, or automatically publish private information. Disagreement and reconsideration remain part of history.
+Review decisions retain reviewer identity or accountable review context, target and version, inputs considered, rationale, scope, timing, and subsequent revisions. Human confirmation does not rewrite captured original content, remove competing Claims, establish global Core truth, or automatically publish private information. Disagreement and reconsideration remain part of history.
 
 **OPEN QUESTION:** Which review responsibilities, states, and disagreement procedures are needed across the knowledge lifecycle?
 
