@@ -1,8 +1,8 @@
-# Intelligence Packs – v0.2
+# Intelligence Packs – v0.3
 
 ## Role and Conceptual Content
 
-An Intelligence Pack is a versioned, primarily declarative package of domain knowledge and analysis capabilities for a defined task. It uses the domain-neutral Core and does not silently change its meaning. Declarative content is the default; executable extensions are optional. The [Intelligence Pack Model](intelligence-pack-model.md) specifies the v0.2 conceptual requirements.
+An Intelligence Pack is a versioned, primarily declarative package of domain knowledge and analysis capabilities for a defined task. It uses the domain-neutral Core and does not silently change its meaning. Declarative content is the default; executable extensions are optional. The [Intelligence Pack Model](intelligence-pack-model.md) retains the v0.2 conceptual requirements with v0.3 clarifications.
 
 | Part | Purpose | EU Funding Example |
 | --- | --- | --- |
@@ -24,13 +24,13 @@ This is a domain contract, not yet a package format or executable manifest.
 
 ## Schema-guided Discovery
 
-Known structures guide extraction and analysis. The system may also propose new Entity types, Claim types, Relationships, and patterns. These candidates carry Provenance, uncertainty, and a distinct proposal status.
+Known structures guide extraction and analysis. The system may also propose new Entity types, Claim types, Relationships, and patterns. These candidates carry Provenance, uncertainty, and a distinct proposal status. Relationship candidates remain grounded in Claims, and Event candidates are described or supported by Claims and Evidence; neither is an unsupported Core fact.
 
 An unknown criterion, “a cross-border consortium is required”, must not be discarded because the current schema does not recognise it. It is captured as a structural proposal supported by Evidence. Before inclusion in the schema, maintainers or domain experts review its meaning, compatibility, and Evaluation. Discovery does not automatically change published Packs or existing benchmarks.
 
 ## Example Workflow
 
-The EU Funding Intelligence Pack extracts conditions from programme versions and separates declared company data from programme information supported by Evidence. Rules provide a status and reasoning for each condition. A ranking Interpretation can prioritise programmes, but must show assumptions and missing information.
+The EU Funding Intelligence Pack specifies which conditions to seek in programme versions. The Knowledge Extraction component proposes Claims and Evidence links according to those specifications, the execution contract, and host policy, keeping declared company data separate from programme information supported by Evidence. Specifications do not grant a Pack permission to persist Claims. **OPEN QUESTION:** Which Packs or components may create Claims, and under what extraction, derivation, refinement, and review responsibilities? Rules provide a status and reasoning for each condition. A ranking Interpretation can prioritise programmes, but must show assumptions and missing information.
 
 A later application draft references the Provenance of its assertions. Missing company facts remain unresolved information; an LLM must not supply them as if they were known. Handing over or submitting an application is a separate, explicitly authorised operation.
 

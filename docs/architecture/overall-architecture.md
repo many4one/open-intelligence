@@ -1,4 +1,4 @@
-# Overall Architecture – v0.2
+# Overall Architecture – v0.3
 
 ## Logical Components
 
@@ -8,7 +8,7 @@ The following boundaries describe responsibilities, not a commitment to separate
 | --- | --- | --- |
 | Source Ingestion | Capture Sources and preserve original versions and import metadata | Funding guidelines, FAQ, programme page, company Document |
 | Transformation and Fragmentation | Produce derived representations and addressable source locations | OCR of a scan, paragraph and table Fragments |
-| Knowledge Extraction | Produce Entities, Claims, Relationships, and Events as candidates carrying Provenance | Deadline, funding rate, eligible company type |
+| Knowledge Extraction | Propose Claims and Evidence links according to active Pack specifications, the execution contract, and host policy; retain Entity references and Claim-grounded Relationship/Event candidates | Deadline, funding rate, eligible company type |
 | Core Information Model | Manage identity, versions, Evidence links, and separate information layers | Retain two conflicting deadline assertions |
 | Pack Execution | Apply the schemas, rules, analysis goals, and Discovery of a particular Pack | Match company and project profiles against conditions |
 | Interpretation and Outputs | Produce recommendations and, later, drafts with reasoning and unresolved points | Evidence-supported recommendation with missing proof of company size category |
@@ -20,28 +20,37 @@ The following boundaries describe responsibilities, not a commitment to separate
 
 ```mermaid
 flowchart TD
-    S[Source / Document: Original version] --> T[Derived representation]
+    S[Source] --> D[Document: Original version]
+    D --> T[Derived representation]
     T --> F[Fragment with original source location]
-    F --> K[Extracted knowledge: Entity, Claim, Relationship, Event]
-    F --> E[Evidence: Evidence link]
-    E --> K
-    P[Intelligence Pack: Schema, rules, goals] --> K
-    K --> I[Interpretation: Matching and recommendation]
+    F --> E[Evidence: Source-location link and role]
+    E --> C[Claim: Proposed assertion]
+    C --> N[Entity references]
+    N --> R[Relationship projections / Event representations]
+    C --> R
+    R --> I[Interpretation: Matching and recommendation]
+    C --> I
+    E --> I
+    P[Intelligence Pack: Specifications, rules, goals] -. guides proposals under execution contract and host policy .-> C
     P --> I
     I --> O[Traceable output / later application draft]
-    H[Human Review] --> K
+    H[Human Review] --> C
+    H --> R
     H --> I
-    EV[Evaluation] -. checks .-> K
+    EV[Evaluation] -. checks .-> C
+    EV -. checks .-> R
     EV -. checks .-> I
 ```
 
-The chain `Source/Document → Fragment → Entity → Claim → Evidence` describes the conceptual core model, not a rigid execution sequence. Evidence links Claims to source locations; an Entity does not need to be fully resolved before every Claim. Relationships and Events complement the model.
+The conceptual dependency is Source → Document → Fragment → Evidence → Claim → Entity references → Relationship / Event representations or projections → Interpretation. This is neither a prescribed technical pipeline nor a storage architecture. Entity references may be used during Claim proposal, and a Claim may contain a value rather than a second Entity reference. Derived representations preserve their links to original Documents.
+
+Relationships must remain traceable to Claims and Evidence. Events are described or supported by Claims and Evidence. Multiple Claims may support, contradict, constrain, or temporally qualify either representation. The diagram does not assign persistent Claim-writing authority to a Pack or treat Relationships and Events as unsupported Core facts.
 
 ## Representative Workflow
 
 1. Programme guidelines are imported as a specific original version. A new publication creates a new version.
 2. Transformation and fragmentation preserve references to the page, paragraph, or table cell.
-3. The Pack extracts conditions as Claims about the funding programme and creates Evidence with the corresponding source location.
+3. The Knowledge Extraction component proposes Claims about funding conditions and corresponding Evidence links according to the active Pack specifications, execution contract, and host policy. Pack specifications define what to seek; they do not imply that every Pack may persist Claims.
 4. Company and project information is captured with its own Provenance. Self-reported information is not independently confirmed fact.
 5. Rules check conditions. Missing information produces an unknown result; contradictions become visible.
 6. The Interpretation produces a recommendation including prerequisites, reasons for exclusion, and required clarifications.
@@ -64,6 +73,18 @@ The host/runtime checks compatible Pack versions and components, selects models 
 Execution records identify actual Pack versions, composition, mappings, rules, extensions, model and model version, configuration, and grants. Required capabilities govern whether the Pack or specified workflow can operate correctly; missing preferred capabilities alone do not prevent the Pack from running. Recommended models are distinct from configurations actually tested in Evaluation Runs. Missing requirements or denied capabilities are visible, including any resulting incomplete workflow. Outputs remain extracted knowledge or Interpretation with traceable inputs; custom ranking does not become a truth source.
 
 Self-hosted administrators retain ultimate execution-policy control and may deliberately grant broader permissions. The conceptual grant boundary is defined; its enforcement, isolation, and sandboxing implementation remain undecided. No programming language, database, framework, container technology, Vector Store, graph database, AI provider, or cloud provider is selected.
+
+## v0.3 Knowledge and Analysis Boundary
+
+The [Knowledge Architecture](knowledge-architecture.md) refines the logical information flow: Source → Document → Fragment → Evidence → Claim, with Entity references and Claim-grounded Relationship projections and Events. The diagram above makes epistemic dependencies explicit, not a technical pipeline, storage model, or permission policy for Claim creation. Claims and Evidence can feed multiple Interpretations rather than one authoritative truth record.
+
+The Core manages objects and history. General analysis is supplied by the default General Intelligence Pack, not by an epistemic authority inside the Core. “Default” means a generally available baseline Pack for domain-independent analysis. It does not imply automatic activation for every analysis, mandatory participation in every composition, privileged trust, or authority over specialised Packs. Future Pack selection may assess whether it is useful for a particular task; not every analysis must run it. The exact activation and selection policy remains an **OPEN QUESTION**. It can support general extraction, contradiction detection, temporal analysis, identity proposals, and consolidation. Specialised Packs may produce alternative or more precise Interpretations with the same underlying Evidence; consolidation remains a scoped Interpretation.
+
+Temporal context, multidimensional uncertainty, reversible Entity Resolution, and Human Review remain traceable across extraction and analysis. Claim creation responsibilities across extraction-oriented and analysis-oriented Packs are intentionally open; described extraction capabilities do not settle the final policy. **OPEN QUESTION:** Which Packs or components may create Claims, and under what extraction, derivation, refinement, and review responsibilities?
+
+Recurring Discovery may lead to AI-generated Pack drafts that require Human / Expert Review and Evaluation before possible publication. Generation does not approve, verify, install, publish, or grant permissions; private discoveries are not automatically shared.
+
+More Packs do not automatically improve Intelligence. Compositions require Evaluation of both absolute performance and marginal changes against meaningful baselines. A future selection capability may recommend tested combinations but must not assume that every available Pack should run; no selection algorithm is defined.
 
 ## Open Questions
 
