@@ -1,8 +1,8 @@
-# Intelligence Packs – v0.1
+# Intelligence Packs – v0.2
 
 ## Role and Conceptual Content
 
-An Intelligence Pack is a versioned package of domain knowledge and analysis for a defined task. It uses the domain-neutral Core and does not silently change its meaning.
+An Intelligence Pack is a versioned, primarily declarative package of domain knowledge and analysis capabilities for a defined task. It uses the domain-neutral Core and does not silently change its meaning. Declarative content is the default; executable extensions are optional. The [Intelligence Pack Model](intelligence-pack-model.md) specifies the v0.2 conceptual requirements.
 
 | Part | Purpose | EU Funding Example |
 | --- | --- | --- |
@@ -10,10 +10,15 @@ An Intelligence Pack is a versioned package of domain knowledge and analysis for
 | Schema | Known Entity, Claim, Relationship, and Event types | Programme, applicant, deadline, exclusion condition |
 | Extraction specifications | Information sought, context, and Evidence requirements | Funding rate with reference basis and exception |
 | Rules | Domain checks and traceable conclusions | Match conditions against company and project characteristics |
+| AI instructions / prompts | Guide compatible AI components within granted capabilities | Extract conditions with supporting Fragments |
+| Workflows | Describe steps, inputs, outputs, and review points | Extract, review, match, rank, and later draft |
 | Analysis goals and outputs | Tasks, result structure, and boundaries | Reasoned recommendation, later an application draft |
 | Discovery specifications | Handling of previously unknown structures | Proposal for a new type of funding condition |
-| Evaluation references | Benchmarks, reports, reviews, and known weaknesses | Tests for exceptions and conflicting deadlines |
-| Compatibility and requirements | Required Core capabilities and components | Processing of tables and dated versions |
+| Schema and Pack mappings | Make semantic correspondence explicit | Map applicant categories across funding Packs |
+| Evaluation references and assets | Benchmarks, test cases, Evaluation Runs, and reviews | Tests for exceptions and conflicting deadlines |
+| Known limitations | Identify failures, coverage gaps, and scope restrictions | Programme categories not yet reviewed |
+| Compatibility and capability requirements | Required Core capabilities, components, compatible versions, and requested permissions | Processing of tables and dated versions with scoped access |
+| Optional executable extensions | Implement custom algorithms or specialised processing | Private proprietary funding ranking |
 
 This is a domain contract, not yet a package format or executable manifest.
 
@@ -37,9 +42,21 @@ Forks reference their origin and may pursue different Interpretations or goals. 
 
 Packs and Evaluation belong together. A Pack that has not yet been evaluated remains accessible, but carries the label `UNVERIFIED`. A bundled test collection or a maintainer's own assertion alone does not constitute independent verification.
 
+## v0.2 Authoring, Execution, and Evolution
+
+Domain experts must be able to create and maintain useful declarative Packs without programming knowledge. AI-assisted authoring produces reviewable content, while optional executable extensions support custom algorithms. The conceptual model supports a future Pack Builder without defining its UI.
+
+Private proprietary algorithms are first-class capabilities and need not be published. AI-generated and human-written code receive the same permissions and trust treatment. A Pack declares required capabilities; only the host or administrator grants them. One Intelligence Pack model supports independent visibility, executable content, open/proprietary/mixed content, Evaluation status, and requested/granted capability characteristics. These are not Pack classes or commercial tiers. Neither public nor private visibility automatically establishes trust.
+
+Packs normally describe AI capabilities rather than require a vendor. Required capabilities are necessary for the Pack or a specified workflow to operate correctly; preferred capabilities improve quality or enable optional functionality without being mandatory for the Pack to run. Tested configurations identify models and configurations actually used in Evaluation Runs. Recommended models may also be documented, but are not automatically tested. Evaluation always records the actual model, version, provider, parameters, and configuration. A necessary model-specific feature that cannot be expressed as a general capability must be an explicit, visible dependency; whether such requirements are allowed or restricted remains an **OPEN QUESTION**. A Pack identity, a published version, and an execution configuration are distinct.
+
+Composition records exact member versions, dependencies, mappings, conflicts, and documented precedence without altering the underlying Packs. The running combination is EU Funding Base Pack + Germany Funding Pack + Energy Efficiency Pack + Private Funding Consultancy Pack. Its private ranking extension preserves the Evidence and Provenance of the Community Pack results; the combination needs its own Evaluation.
+
+Discovery follows a conceptual discovered → proposed → reviewed → accepted/rejected lifecycle, with possible inclusion in a future version. Acceptance of a concept is distinct from confirming a Claim. Every proposal retains Evidence, Provenance, and context. Private discoveries and corrections are contributed only explicitly and after appropriate review, sanitisation, and rights checks.
+
 ## Open Questions
 
 - **OPEN QUESTION:** Which Pack format, versioning scheme, and compatibility rules will be mandatory?
-- **OPEN QUESTION:** Which types of declarative or executable rules are allowed, and how are they isolated?
+- **OPEN QUESTION:** What declarative rule expressiveness and optional extension contracts are supported, and how are execution permissions and isolation implemented?
 - **OPEN QUESTION:** How are Pack dependencies, schema conflicts, and combined analyses resolved?
 - **OPEN QUESTION:** Which licensing requirements apply to freely usable public Community Packs?

@@ -1,4 +1,4 @@
-# Evaluation System – v0.1
+# Evaluation System – v0.2
 
 ## No intelligence without evaluation
 
@@ -49,6 +49,18 @@ Evaluation Boards have no central monopoly on publication. Publication, evaluate
 5. A corrected Pack is evaluated again. Improvements and potential regressions are reported comparably.
 
 Example: A footnote containing an exception to the funding rate was overlooked. After domain review, a test for exception handling is added. The original error is not concealed by retroactively changing old test results.
+
+## v0.2 Pack Configuration Scope
+
+The [Intelligence Pack Model](intelligence-pack-model.md) makes Pack identity, Pack version, and execution configuration distinct. A version can reference benchmarks, Evaluation Runs, Human / Expert Reviews, known failures, known limitations, and compatible configurations. Supported compatibility is not verification.
+
+An Evaluation always records the actual model, model version, provider, parameters, and configuration, including relevant prompts, executable extension states, dependencies, mappings, and any granted capabilities affecting the workflow. Required capabilities, preferred capabilities, and model recommendations are distinct from these actually tested configurations and cannot substitute for the execution record. The comparison unit is Pack version + model + configuration + benchmark. Verification of Pack 2.1 + Model A + Configuration X does not automatically verify Pack 2.2, Pack 2.1 + Model B, a fork, or a composed configuration.
+
+For EU Funding Base Pack + Germany Funding Pack + Energy Efficiency Pack + Private Funding Consultancy Pack, Evaluation checks the full configured combination, including private ranking, conflicting conditions, and traceability to original Evidence. Member-Pack results provide context but do not verify the combination. Private code and data need not be published; restricted evaluator access and reproducibility limitations must be disclosed.
+
+Unevaluated Packs remain usable and clearly `UNVERIFIED`, subject to host-granted capabilities. Evaluation is not permission to execute. Private failures and corrections become community cases only through explicit voluntary contribution, human review, sanitisation, and rights checks; the existing error-to-test lifecycle does not authorise automatic sharing.
+
+**OPEN QUESTION:** Which re-evaluation scope and minimum coverage are required for changes to models, extensions, mappings, dependencies, or composed configurations? Final scoring thresholds remain undecided.
 
 ## Open Questions
 
