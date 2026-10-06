@@ -1,4 +1,4 @@
-# Provenance and Evidence – v0.3
+# Provenance and Evidence – v0.4
 
 ## Evidence Chain
 
@@ -65,6 +65,14 @@ General, specialised, and human-produced Interpretations retain inputs, reasonin
 Generated Pack drafts preserve their originating discoveries and Evidence but do not trigger publication, installation, permission grants, or community contribution. The existing private access, retention, explicit sharing, sanitisation, and rights-check boundaries continue to apply.
 
 **OPEN QUESTION:** How are Claim refinements, equivalence links, projection membership, identity reversals, review revisions, and temporal availability formally referenced while preserving complete Provenance?
+
+## v0.4 Acquisition and Processing Context
+
+[Source Ingestion and Document Processing](source-ingestion-and-document-processing.md) extends the existing Provenance requirements to acquisition attempts, original-version context, derived representations, structure, quality outcomes, and processing/retrieval Chunks. Repeated capture, copied content, and overlapping Chunks do not automatically establish independent corroboration.
+
+A Chunk is conceptually a content unit for processing or retrieval; it does not automatically serve as a canonical Evidence location. Original-location and context mappings must remain available, including uncertain or lossy transformations. Whether Chunks and Fragments coincide, require separate identities, or use particular mappings remains an **OPEN QUESTION**.
+
+Private content remains restricted through derived processing and analysis preparation. Acquisition and processing history remain identifiable when content is refreshed or reprocessed; source rights, deletion, and retention limitations still apply. This adds no final locator, schema, API, storage, or implementation decision.
 
 ## Open Questions
 

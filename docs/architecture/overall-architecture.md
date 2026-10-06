@@ -1,4 +1,4 @@
-# Overall Architecture – v0.3
+# Overall Architecture – v0.4
 
 ## Logical Components
 
@@ -6,8 +6,8 @@ The following boundaries describe responsibilities, not a commitment to separate
 
 | Component | Responsibility | EU Funding Example |
 | --- | --- | --- |
-| Source Ingestion | Capture Sources and preserve original versions and import metadata | Funding guidelines, FAQ, programme page, company Document |
-| Transformation and Fragmentation | Produce derived representations and addressable source locations | OCR of a scan, paragraph and table Fragments |
+| Source Ingestion | Acquire authorised uploads, URL/API content, or other input; preserve originals and acquisition context | Funding guidelines, FAQ, programme page, company Document |
+| Document Processing, Fragmentation, and Chunking | Produce derived representations, structure, addressable Fragments, and task-appropriate content units with original mappings and quality context | OCR of a scan, paragraph and table Fragments |
 | Knowledge Extraction | Propose Claims and Evidence links according to active Pack specifications, the execution contract, and host policy; retain Entity references and Claim-grounded Relationship/Event candidates | Deadline, funding rate, eligible company type |
 | Core Information Model | Manage identity, versions, Evidence links, and separate information layers | Retain two conflicting deadline assertions |
 | Pack Execution | Apply the schemas, rules, analysis goals, and Discovery of a particular Pack | Match company and project profiles against conditions |
@@ -85,6 +85,14 @@ Temporal context, multidimensional uncertainty, reversible Entity Resolution, an
 Recurring Discovery may lead to AI-generated Pack drafts that require Human / Expert Review and Evaluation before possible publication. Generation does not approve, verify, install, publish, or grant permissions; private discoveries are not automatically shared.
 
 More Packs do not automatically improve Intelligence. Compositions require Evaluation of both absolute performance and marginal changes against meaningful baselines. A future selection capability may recommend tested combinations but must not assume that every available Pack should run; no selection algorithm is defined.
+
+## v0.4 Source Ingestion and Document Processing
+
+[Source Ingestion and Document Processing](source-ingestion-and-document-processing.md) describes the complete conceptual path from authorised input to analysis availability. It covers manual/recurring acquisition, original-version context, duplicates and changes, format recognition, extraction/OCR, tables and metadata, structure, Fragment/Chunk roles, quality outcomes, reprocessing, privacy, and hand-off. These responsibilities do not prescribe services, physical storage, supported formats, a pilot, or algorithms.
+
+Processing readiness is purpose-dependent and not a verification of source truth. Derived content must retain original context and limitations; denied access, failed processing, or incomplete acquisition must not appear as absent domain facts. Pack specifications guide downstream analysis without deciding persistent Claim-writing authority.
+
+The [Architecture Roadmap](architecture-roadmap.md) continues platform-wide conceptual coverage before detailed design, beginning next with Analysis Runtime and Orchestration and its interactions with Packs and AI Components. The remaining areas are planned documentation, not already completed architectures.
 
 ## Open Questions
 
