@@ -1,36 +1,36 @@
 # Vision – v0.1
 
-## Ziel
+## Goal
 
-Open Intelligence soll eine domain-neutrale Open-Source-Plattform für evidenzbasierte Analyse heterogener Informationsquellen werden. Sie unterstützt die Untersuchung öffentlicher Daten und privater Dokumente, das Erkennen von Zusammenhängen und die Entwicklung nachvollziehbarer Handlungsvorschläge.
+Open Intelligence aims to become a domain-neutral open-source platform for evidence-based analysis of heterogeneous information sources. It supports the investigation of public data and private Documents, the discovery of connections, and the development of traceable recommendations for action.
 
-Die Plattform macht sichtbar, **welche Quelle was behauptet**, welche Informationen daraus extrahiert wurden und welche Interpretation zu einem Ergebnis geführt hat. Ein plausibel klingender Text allein ist kein verlässliches Analyseergebnis.
+The platform makes visible **which Source asserts what**, which information was extracted from it, and which Interpretation led to a result. Plausible-sounding text alone is not a reliable analytical result.
 
-## Leitprinzipien
+## Guiding Principles
 
-- **Evidence First:** Ergebnisse sollen bis zu einer konkreten Fundstelle in einer bestimmten Originalfassung zurückverfolgbar sein. Fehlende Belege werden sichtbar, nicht durch generierte Aussagen ersetzt.
-- **Getrennte Ebenen:** Quellen, extrahiertes Wissen und Interpretation bleiben unterscheidbar.
-- **Unveränderte Raw Sources:** Importierte Originalfassungen werden nicht überschrieben. Bereinigung, OCR und andere Transformationen erzeugen abgeleitete Artefakte.
-- **Austauschbare KI:** LLMs und andere Analysekomponenten unterstützen Extraktion und Interpretation. Sie sind keine Wahrheitsquelle und keine automatische Verifikationsinstanz.
-- **Domain-neutraler Core:** Der Core verwaltet allgemeine Informationsobjekte, Herkunft, Ausführung und Evaluation. Fachbegriffe und fachliche Regeln kommen aus Intelligence Packs.
-- **Schema-guided Discovery:** Packs geben bekannte Strukturen und Ziele vor; neue Entities, Claim-Typen und Muster können als prüfbare Vorschläge entstehen.
-- **Offene Vielfalt:** Packs können versioniert, geforkt, verbessert und verglichen werden. Konkurrierende Packs für dieselbe Aufgabe sind erwünscht.
-- **No intelligence without evaluation:** Qualitätsaussagen müssen auf nachvollziehbare Evaluationen verweisen. Nicht evaluierte Packs dürfen veröffentlicht werden, tragen aber `UNVERIFIED`.
+- **Evidence First:** Results should be traceable to a specific source location in a particular original version. Missing Evidence is made visible rather than replaced with generated assertions.
+- **Separate layers:** Sources, extracted knowledge, and Interpretation remain distinguishable.
+- **Unchanged Raw Sources:** Imported original versions are not overwritten. Cleaning, OCR, and other transformations produce derived artefacts.
+- **Interchangeable AI:** LLMs and other analysis components support extraction and Interpretation. They are neither a source of truth nor an automatic verification authority.
+- **Domain-neutral Core:** The Core manages general information objects, Provenance, execution, and Evaluation. Domain terminology and domain rules come from Intelligence Packs.
+- **Schema-guided Discovery:** Packs define known structures and goals; new Entities, Claim types, and patterns can emerge as proposals that can be reviewed.
+- **Open diversity:** Packs can be versioned, forked, improved, and compared. Competing Packs for the same task are encouraged.
+- **No intelligence without evaluation:** Quality assertions must reference traceable Evaluations. Unevaluated Packs may be published, but carry the label `UNVERIFIED`.
 
-## Durchgehendes Beispiel
+## Running Example
 
-Ein EU Funding Intelligence Pack importiert Förderprogramme und zugehörige Dokumente. Es extrahiert belegbare Förderbedingungen, etwa Zielgruppen, Fristen, förderfähige Kosten und Ausschlusskriterien. Diese Informationen werden mit Unternehmensmerkmalen und Projektzielen abgeglichen.
+An EU Funding Intelligence Pack imports funding programmes and related Documents. It extracts funding conditions supported by Evidence, such as target groups, deadlines, eligible costs, and exclusion criteria. This information is matched against company characteristics and project objectives.
 
-Eine Empfehlung zeigt erfüllte, nicht erfüllte und unbekannte Bedingungen, die verwendeten Quellen und fachlichen Regeln. Eine hohe Übereinstimmung bedeutet noch keine rechtlich verbindliche Förderfähigkeit oder Bewilligungswahrscheinlichkeit. Später können Antragsentwürfe entstehen, deren Aussagen ebenfalls auf Quellen oder ausdrücklich bestätigte Angaben zurückgeführt werden.
+A recommendation shows satisfied, unsatisfied, and unknown conditions, the Sources used, and the domain rules applied. A strong match does not establish legally binding funding eligibility or a probability of approval. Later, application drafts may be produced whose assertions are also traceable to Sources or explicitly confirmed information.
 
-## Umfang von v0.1
+## Scope of v0.1
 
-Dieser Entwurf definiert das konzeptionelle Modell, Verantwortlichkeiten und Qualitätsanforderungen. Er enthält weder Anwendungscode noch technische Produktauswahl. Ein Community Registry / Open Intelligence Hub ist ein langfristiges Ziel; seine Betriebsform wird nicht vorausgesetzt.
+This draft defines the conceptual model, responsibilities, and quality requirements. It contains neither application code nor technology product selections. A Community Registry / Open Intelligence Hub is a long-term goal; its operating model is not assumed.
 
-Öffentliche Community Packs sollen frei nutzbar sein. Private Packs und kommerzielle Dienste sind mögliche spätere Geschäftsmodelle. Zugriffs- und Herkunftsgrenzen müssen berücksichtigt werden, ohne heute deren technische oder kommerzielle Umsetzung festzulegen.
+Public Community Packs should be freely usable. Private Packs and commercial services are possible future business models. Access and Provenance boundaries must be considered without deciding their technical or commercial implementation today.
 
-## Offene Fragen
+## Open Questions
 
-- **OPEN QUESTION:** Welche erste Nutzergruppe und welcher eng begrenzte Förderworkflow dienen als Pilot?
-- **OPEN QUESTION:** Welches offene Lizenzmodell sichert die freie Nutzung von Packs und Evaluationen bei unterschiedlichen Rechten an Quelldaten?
-- **OPEN QUESTION:** Welche Aufgaben benötigen zwingend fachliche Freigabe, insbesondere vor extern verwendeten Antragsentwürfen?
+- **OPEN QUESTION:** Which initial user group and narrowly scoped funding workflow will serve as the pilot?
+- **OPEN QUESTION:** Which open licensing model ensures free use of Packs and Evaluations when rights to source data differ?
+- **OPEN QUESTION:** Which tasks require domain expert approval, particularly before application drafts are used externally?

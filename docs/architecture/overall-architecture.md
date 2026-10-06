@@ -1,62 +1,62 @@
-# Gesamtarchitektur – v0.1
+# Overall Architecture – v0.1
 
-## Logische Komponenten
+## Logical Components
 
-Die folgenden Grenzen beschreiben Verantwortlichkeiten, keine Festlegung auf getrennte Dienste oder Deployment-Einheiten.
+The following boundaries describe responsibilities, not a commitment to separate services or deployment units.
 
-| Komponente | Verantwortung | Beispiel EU Funding |
+| Component | Responsibility | EU Funding Example |
 | --- | --- | --- |
-| Source Ingestion | Quellen erfassen, Originalfassungen und Importmetadaten sichern | Förderrichtlinie, FAQ, Programmseite, Unternehmensdokument |
-| Transformation und Fragmentierung | Abgeleitete Darstellungen und adressierbare Fundstellen erzeugen | OCR eines Scans, Absatz- und Tabellenfragmente |
-| Knowledge Extraction | Entities, Claims, Relationships und Events als Herkunft tragende Kandidaten erzeugen | Frist, Förderquote, antragsberechtigter Unternehmenstyp |
-| Core Information Model | Identität, Versionen, Belegbeziehungen und getrennte Informationsebenen verwalten | Zwei widersprüchliche Fristangaben behalten |
-| Pack Execution | Schemas, Regeln, Analyseziele und Discovery eines bestimmten Packs anwenden | Unternehmens- und Projektprofil mit Bedingungen abgleichen |
-| Interpretation und Outputs | Empfehlungen und später Entwürfe mit Begründung und offenen Punkten erzeugen | Belegte Empfehlung mit fehlendem Größenklassennachweis |
-| Human Review | Kandidaten, Identitätszuordnung und Schlussfolgerungen nachvollziehbar prüfen | Fachperson prüft Auslegung eines Ausschlusskriteriums |
-| Evaluation | Reproduzierbare Prüfungen und differenzierte Qualitätsberichte erstellen | Extraktions- und Matching-Benchmark |
-| Registry / Hub | Packs und Evaluationen auffindbar, versionierbar und vergleichbar machen | Konkurrierende Förderpacks nebeneinander anzeigen |
+| Source Ingestion | Capture Sources and preserve original versions and import metadata | Funding guidelines, FAQ, programme page, company Document |
+| Transformation and Fragmentation | Produce derived representations and addressable source locations | OCR of a scan, paragraph and table Fragments |
+| Knowledge Extraction | Produce Entities, Claims, Relationships, and Events as candidates carrying Provenance | Deadline, funding rate, eligible company type |
+| Core Information Model | Manage identity, versions, Evidence links, and separate information layers | Retain two conflicting deadline assertions |
+| Pack Execution | Apply the schemas, rules, analysis goals, and Discovery of a particular Pack | Match company and project profiles against conditions |
+| Interpretation and Outputs | Produce recommendations and, later, drafts with reasoning and unresolved points | Evidence-supported recommendation with missing proof of company size category |
+| Human Review | Review candidates, identity assignments, and conclusions in a traceable way | Expert reviews the Interpretation of an exclusion criterion |
+| Evaluation | Perform reproducible checks and produce differentiated quality reports | Extraction and matching benchmark |
+| Community Registry / Hub | Make Packs and Evaluations discoverable, versionable, and comparable | Display competing funding Packs side by side |
 
-## Informationsfluss
+## Information Flow
 
 ```mermaid
 flowchart TD
-    S[Source / Document: Originalfassung] --> T[Abgeleitete Darstellung]
-    T --> F[Fragment mit Originalfundstelle]
-    F --> K[Extrahiertes Wissen: Entity, Claim, Relationship, Event]
-    F --> E[Evidence: Belegbeziehung]
+    S[Source / Document: Original version] --> T[Derived representation]
+    T --> F[Fragment with original source location]
+    F --> K[Extracted knowledge: Entity, Claim, Relationship, Event]
+    F --> E[Evidence: Evidence link]
     E --> K
-    P[Intelligence Pack: Schema, Regeln, Ziele] --> K
-    K --> I[Interpretation: Abgleich und Empfehlung]
+    P[Intelligence Pack: Schema, rules, goals] --> K
+    K --> I[Interpretation: Matching and recommendation]
     P --> I
-    I --> O[Nachvollziehbarer Output / später Antragsentwurf]
+    I --> O[Traceable output / later application draft]
     H[Human Review] --> K
     H --> I
-    EV[Evaluation] -. prüft .-> K
-    EV -. prüft .-> I
+    EV[Evaluation] -. checks .-> K
+    EV -. checks .-> I
 ```
 
-Die Kette `Source/Document → Fragment → Entity → Claim → Evidence` beschreibt das fachliche Kernmodell, keine starre Ausführungsreihenfolge. Evidence verbindet Claims mit Fundstellen; eine Entity muss nicht vor jedem Claim endgültig aufgelöst sein. Relationships und Events ergänzen das Modell.
+The chain `Source/Document → Fragment → Entity → Claim → Evidence` describes the conceptual core model, not a rigid execution sequence. Evidence links Claims to source locations; an Entity does not need to be fully resolved before every Claim. Relationships and Events complement the model.
 
-## Repräsentativer Ablauf
+## Representative Workflow
 
-1. Eine Programmrichtlinie wird als konkrete Originalfassung importiert. Eine neue Veröffentlichung erzeugt eine neue Fassung.
-2. Transformation und Fragmentierung bewahren den Bezug zu Seite, Absatz oder Tabellenzelle.
-3. Das Pack extrahiert Bedingungen als Claims über das Förderprogramm und erzeugt Evidence mit passender Fundstelle.
-4. Unternehmens- und Projektangaben werden mit eigener Herkunft erfasst. Selbstangaben sind keine unabhängig bestätigten Tatsachen.
-5. Regeln prüfen Bedingungen. Fehlende Angaben erzeugen ein unbekanntes Ergebnis; Widersprüche werden sichtbar.
-6. Die Interpretation erstellt eine Empfehlung einschließlich Voraussetzungen, Ausschlussgründen und benötigter Klärungen.
-7. Review und Evaluation prüfen die Ergebnisse. Spätere Entwürfe übernehmen nur nachvollziehbare Aussagen und kennzeichnen Lücken.
+1. Programme guidelines are imported as a specific original version. A new publication creates a new version.
+2. Transformation and fragmentation preserve references to the page, paragraph, or table cell.
+3. The Pack extracts conditions as Claims about the funding programme and creates Evidence with the corresponding source location.
+4. Company and project information is captured with its own Provenance. Self-reported information is not independently confirmed fact.
+5. Rules check conditions. Missing information produces an unknown result; contradictions become visible.
+6. The Interpretation produces a recommendation including prerequisites, reasons for exclusion, and required clarifications.
+7. Review and Evaluation check the results. Later drafts include only traceable assertions and identify gaps.
 
-## Ausführung und Grenzen
+## Execution and Boundaries
 
-Jeder Analyselauf referenziert die verwendeten Quellfassungen, Pack-Version, Komponenten, Parameter und Regelstände. Austauschbare Adapter kapseln Import, Extraktion und KI-Aufrufe. Ein Komponentenwechsel verlangt erneute Evaluation der betroffenen Aufgaben.
+Each analysis run references the source versions, Pack version, components, parameters, and rule versions used. Interchangeable adapters encapsulate import, extraction, and AI calls. A component change requires a new Evaluation of the affected tasks.
 
-Quellinhalte und Pack-Inhalte sind Eingaben, keine privilegierten Systemanweisungen. Ein Dokument darf keine Werkzeuge, Berechtigungen oder externen Aktionen autorisieren. Schreibende oder externe Aktionen müssen von der Analyse getrennt und ausdrücklich legitimiert sein. Private Inhalte dürfen nicht allein durch Veröffentlichung eines Packs oder Evaluationsberichts öffentlich werden.
+Source content and Pack content are inputs, not privileged system instructions. A Document must not authorise tools, permissions, or external actions. Write operations or external actions must be separated from analysis and explicitly authorised. Private content must not become public merely through publication of a Pack or Evaluation report.
 
-Ein fehlerhafter Import oder eine gescheiterte Extraktion wird als solcher dokumentiert; er darf nicht als fehlende Förderbedingung interpretiert werden. Wiederholte Läufe erzeugen nachvollziehbare Resultate statt stiller Überschreibungen.
+A failed import or extraction is documented as such; it must not be interpreted as an absent funding condition. Repeated runs produce traceable results rather than silently overwriting them.
 
-## Offene Fragen
+## Open Questions
 
-- **OPEN QUESTION:** Welche Ausführungs-, Isolations- und Berechtigungsmodelle gelten für Pack-Komponenten?
-- **OPEN QUESTION:** Wie werden wiederholte Importe, laufende Aktualisierungen und abhängige Neuberechnungen koordiniert?
-- **OPEN QUESTION:** Welche technischen Speicher-, Such- und Laufzeitarchitekturen erfüllen die fachlichen Anforderungen?
+- **OPEN QUESTION:** Which execution, isolation, and permission models apply to Pack components?
+- **OPEN QUESTION:** How are repeated imports, ongoing updates, and dependent recalculations coordinated?
+- **OPEN QUESTION:** Which technical storage, search, and runtime architectures meet the domain requirements?

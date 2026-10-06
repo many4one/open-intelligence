@@ -1,18 +1,18 @@
-# Open Intelligence – Architektur v0.1
+# Open Intelligence – Architecture v0.1
 
-Status: dokumentarischer Entwurf. Diese Architektur beschreibt fachliche Grenzen und Verantwortlichkeiten; sie legt keine Implementierungstechnologien fest.
+Status: architectural documentation draft. This architecture describes domain boundaries and responsibilities; it does not prescribe implementation technologies.
 
-## Lesepfad
+## Reading Guide
 
-1. [Vision](vision.md): Ziele, Prinzipien und Umfang.
-2. [Gesamtarchitektur](overall-architecture.md): Komponenten und Informationsfluss.
-3. [Core Concepts](core-concepts.md): domain-neutrales Informationsmodell.
-4. [Provenance und Evidence](provenance-evidence.md): Belegketten, Fundstellen und Reproduzierbarkeit.
-5. [Intelligence Packs](intelligence-packs.md): Fachwissen, Discovery und Versionierung.
-6. [Evaluation System](evaluation-system.md): Qualität, Prüfung und Lernen aus Fehlern.
-7. [Community Registry](community-registry.md): Veröffentlichung, Vergleich und offene Governance.
-8. [Architecture Decision Records](decisions/README.md): Grundlage für spätere Entscheidungen.
+1. [Vision](vision.md): goals, principles, and scope.
+2. [Overall Architecture](overall-architecture.md): components and information flow.
+3. [Core Concepts](core-concepts.md): domain-neutral information model.
+4. [Provenance and Evidence](provenance-evidence.md): Evidence chains, source locations, and reproducibility.
+5. [Intelligence Packs](intelligence-packs.md): domain knowledge, Discovery, and versioning.
+6. [Evaluation System](evaluation-system.md): quality, review, and learning from errors.
+7. [Community Registry](community-registry.md): publication, comparison, and open governance.
+8. [Architecture Decision Records](decisions/README.md): foundation for future decisions.
 
-Das durchgehende Beispiel ist ein **EU Funding Intelligence Pack**. Alle darin genannten Programme, Unternehmen, Bedingungen und Ergebnisse sind hypothetisch und keine Förderberatung.
+The running example is an **EU Funding Intelligence Pack**. All programmes, companies, conditions, and results mentioned in this example are hypothetical and do not constitute funding advice.
 
-`OPEN QUESTION` bezeichnet eine ausdrücklich unentschiedene Architekturfrage. Die Prinzipien und fachlichen Grenzen dieses Entwurfs sind von späteren ADRs und technischen Entscheidungen zu unterscheiden. Datenbanken, Programmiersprachen, Frameworks, Vector Stores, Graph-Datenbanken und LLM-Anbieter bleiben offen.
+`OPEN QUESTION` marks an explicitly unresolved architectural question. The principles and domain boundaries of this draft must be distinguished from future ADRs and technical decisions. Databases, programming languages, frameworks, Vector Stores, graph databases, and LLM providers remain undecided.

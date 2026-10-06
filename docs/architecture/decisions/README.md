@@ -1,44 +1,44 @@
-# Architecture Decision Records – Grundlage v0.1
+# Architecture Decision Records – Foundation v0.1
 
-Dieser Ordner ist die Grundlage für spätere Architecture Decision Records (ADRs). Der Architekturentwurf v0.1 trifft noch keine Entscheidungen über Datenbanken, Programmiersprachen, Frameworks, Vector Stores, Graph-Datenbanken oder LLM-Anbieter.
+This directory provides the foundation for future Architecture Decision Records (ADRs). The architecture draft v0.1 does not yet make decisions about databases, programming languages, frameworks, Vector Stores, graph databases, or LLM providers.
 
-## Vorgehen
+## Process
 
-Eine offene Frage wird erst durch eine nachvollziehbar dokumentierte Entscheidung geschlossen. Ein ADR beschreibt Kontext, Anforderungen, Alternativen, Entscheidung und Konsequenzen. Technische Auswahl soll durch den Entwicklungsworkflow, fachliche Anforderungen und passende Evaluation begründet werden.
+An open question is closed only by a traceably documented decision. An ADR describes context, requirements, alternatives, the decision, and consequences. Technology selection should be justified by the development workflow, domain requirements, and appropriate Evaluation.
 
-Vorgeschlagene Konvention: `NNNN-kurzer-titel.md`, fortlaufend nummeriert. Ein akzeptiertes ADR wird bei späterem Richtungswechsel durch ein neues ADR abgelöst; der historische Entscheidungsgrund bleibt erhalten. Der zugehörige Architekturtext und seine `OPEN QUESTION` werden anschließend aktualisiert.
+Proposed convention: `NNNN-short-title.md`, numbered sequentially. If the direction later changes, an accepted ADR is superseded by a new ADR; the historical rationale is retained. The corresponding architecture text and its `OPEN QUESTION` are then updated.
 
-## Vorlage für spätere ADRs
+## Template for Future ADRs
 
 ```markdown
-# NNNN – Titel
+# NNNN – Title
 
 Status: Proposed | Accepted | Rejected | Superseded
-Datum: YYYY-MM-DD
-Verantwortliche / Beteiligte:
-Bezug: Architekturfrage, Aufgabe oder frühere ADRs
+Date: YYYY-MM-DD
+Responsible parties / Participants:
+Reference: Architectural question, task, or earlier ADRs
 
-## Kontext und Problem
+## Context and Problem
 
-## Anforderungen und Entscheidungskriterien
+## Requirements and Decision Criteria
 
-## Betrachtete Alternativen
+## Alternatives Considered
 
-## Entscheidung und Begründung
+## Decision and Rationale
 
-## Konsequenzen und Grenzen
+## Consequences and Limitations
 
-## Validierung / Evaluation
+## Validation / Evaluation
 
-## Ablösung und weiter offene Fragen
+## Supersession and Remaining Open Questions
 ```
 
-## Erste mögliche Entscheidungsthemen
+## Initial Potential Decision Topics
 
-- **OPEN QUESTION:** Formalisierung des Core-Schemas und der Provenance-Locators.
-- **OPEN QUESTION:** Pack-Format, Versionierung und Kompatibilitätsvertrag.
-- **OPEN QUESTION:** Evaluation-Protokoll und Geltungsumfang von Verifikationsaussagen.
-- **OPEN QUESTION:** Ausführungsisolation und Berechtigungen für Pack-Komponenten.
-- **OPEN QUESTION:** Technische Umsetzung nach Prüfung dieser fachlichen Anforderungen.
+- **OPEN QUESTION:** Formalisation of the Core schema and Provenance locators.
+- **OPEN QUESTION:** Pack format, versioning, and compatibility contract.
+- **OPEN QUESTION:** Evaluation protocol and scope of verification statements.
+- **OPEN QUESTION:** Execution isolation and permissions for Pack components.
+- **OPEN QUESTION:** Technical implementation after review of these domain requirements.
 
-Es existieren in v0.1 noch keine akzeptierten ADRs. Die Auflistung priorisiert keine Technologie und ist keine vorweggenommene Entscheidung.
+There are no accepted ADRs in v0.1 yet. This list does not prioritise any technology and does not pre-empt a decision.

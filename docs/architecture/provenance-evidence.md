@@ -1,50 +1,50 @@
-# Provenance und Evidence – v0.1
+# Provenance and Evidence – v0.1
 
-## Belegkette
+## Evidence Chain
 
-Ein Ergebnis muss nach Möglichkeit folgende Kette offenlegen:
+Where possible, a result must expose the following chain:
 
-**Output → Interpretation und angewandte Regeln → Claims → Evidence → Fragment → konkrete Document-Fassung → Source.**
+**Output → Interpretation and applied rules → Claims → Evidence → Fragment → specific Document version → Source.**
 
-Zusätzliche Eingaben wie Unternehmens-Selbstangaben und Annahmen bleiben ausdrücklich erkennbar. Ohne vollständige Belegkette kann ein Ergebnis als Vorschlag existieren, darf aber nicht als vollständig belegt dargestellt werden.
+Additional inputs, such as company self-reports and assumptions, remain explicitly identifiable. Without a complete Evidence chain, a result may exist as a proposal, but must not be presented as fully supported by Evidence.
 
-Provenance beschreibt, woher ein Objekt stammt und wie es entstanden ist. Evidence beschreibt, wie eine konkrete Fundstelle eine bestimmte Aussage unterstützt, widerlegt oder einordnet. Eine korrekte Herkunft allein beweist weder die Wahrheit der Quelle noch die Richtigkeit der Interpretation.
+Provenance describes where an object comes from and how it was produced. Evidence describes how a specific source location supports, refutes, or contextualises a particular assertion. Correct Provenance alone proves neither the truth of the Source nor the correctness of the Interpretation.
 
-## Fachliche Mindestanforderungen
+## Minimum Domain Requirements
 
-| Objekt | Erforderliche nachvollziehbare Angaben |
+| Object | Required traceable information |
 | --- | --- |
-| Originalfassung | Herkunft, Erfassungszeit, bekannte Veröffentlichungs-/Gültigkeitsangaben, Integritätsnachweis und Zugriffsbedingungen |
-| Abgeleitetes Artefakt | Eingangsreferenz, Transformation, Komponentenstand, Parameter und bekannte Verluste |
-| Fragment | Document-Fassung, positionsbezogener Locator und nachvollziehbarer Bezug zum Original |
-| Claim / Evidence | Aussage, Fundstelle, Belegrolle, Extraktionslauf, Kontext und Review-Verlauf |
-| Interpretation / Output | Eingangsobjekte, Pack-Version, Regeln, Komponenten, Annahmen und Ergebnisstatus |
+| Original version | Provenance, capture time, known publication/validity information, integrity verification, and access conditions |
+| Derived artefact | Input reference, transformation, component version, parameters, and known losses |
+| Fragment | Document version, position-based locator, and traceable link to the original |
+| Claim / Evidence | Assertion, source location, evidentiary role, extraction run, context, and review history |
+| Interpretation / Output | Input objects, Pack version, rules, components, assumptions, and result status |
 
-Ein Locator kann beispielsweise PDF-Seite und Bereich, HTML-Abschnitt, Tabellenzelle oder Medienzeitspanne bezeichnen. Er muss eine bestimmte Fassung adressieren; eine veränderliche URL allein genügt nicht. Ein Integritätsnachweis erkennt Veränderungen, garantiert aber keine Authentizität oder Wahrheit.
+A locator may identify, for example, a PDF page and region, an HTML section, a table cell, or a media time span. It must address a specific version; a mutable URL alone is insufficient. Integrity verification detects changes but does not guarantee authenticity or truth.
 
-OCR, Übersetzung und Normalisierung sind abgeleitete Inhalte. Wenn die Zuordnung zur Originalstelle unsicher ist, wird dies kenntlich gemacht. Extraktionsfehler werden durch neue Versionen oder Korrekturen am abgeleiteten Wissen behandelt, nicht durch Bearbeitung der Originalfassung.
+OCR, translation, and normalisation are derived content. Uncertainty in the mapping to the original location is made visible. Extraction errors are handled through new versions or corrections to derived knowledge, not by editing the original version.
 
-## Beispiel: Förderempfehlung
+## Example: Funding Recommendation
 
-Die Empfehlung „Programm X ist vorbehaltlich der Größenklassenprüfung geeignet“ verweist auf:
+The recommendation “Programme X is suitable, subject to verification of the company size category” references:
 
-- Den Claim zur Zielgruppe und den Originalabsatz, der ihn unterstützt.
-- Den Claim zu förderfähigen Aktivitäten und die entsprechende Tabelle.
-- Die Projektziele aus einem privaten Dokument mit eigener Herkunft.
-- Die Matching-Regel der konkreten Pack-Version.
-- Die ungeklärte Unternehmensgröße und dadurch noch unbekannte Erfüllung dieser Bedingung.
+- The Claim about the target group and the original paragraph that supports it.
+- The Claim about eligible activities and the corresponding table.
+- The project objectives from a private Document with its own Provenance.
+- The matching rule of the specific Pack version.
+- The unresolved company size and the resulting unknown satisfaction of this condition.
 
-Eine spätere FAQ mit abweichender Frist erzeugt einen weiteren Claim und eine sichtbare Konfliktprüfung. Sie ersetzt nicht stillschweigend die frühere Richtlinie. Die fachliche Rangordnung der Quellen ist eine Pack-Regel, die belegt und evaluiert werden muss.
+A later FAQ with a different deadline produces another Claim and a visible conflict check. It does not silently replace the earlier guidelines. The domain-specific hierarchy of Sources is a Pack rule that must be supported by Evidence and evaluated.
 
-## Reproduktion, Zugang und Grenzen
+## Reproduction, Access, and Boundaries
 
-Ein Lauf hält Eingaben, Versionen, Konfiguration und tatsächlich verwendete Komponenten fest. Soweit erlaubt, werden für Wiederholung benötigte Artefakte erhalten. Bei nicht deterministischen Komponenten wird zwischen exakt wiederholbarem Lauf und vergleichbarer Evaluation unterschieden; identischer generierter Text wird nicht versprochen.
+A run records inputs, versions, configuration, and the components actually used. Where permitted, artefacts needed for repetition are retained. For non-deterministic components, an exactly repeatable run is distinguished from a comparable Evaluation; identical generated text is not promised.
 
-Öffentliche Reports können Belegreferenzen oder bereinigte Beispiele enthalten, ohne private Quellen offenzulegen. Fehlende Zugriffsrechte müssen sichtbar bleiben: Eine referenzierte, aber für den Leser gesperrte Quelle ist nicht unabhängig überprüfbar. Löschung oder Aufbewahrungsbeschränkungen können die Reproduzierbarkeit begrenzen und sind im Bericht auszuweisen. Unveränderlichkeit bedeutet nicht unbegrenzte Aufbewahrung.
+Public reports may contain Evidence references or sanitised examples without exposing private Sources. Missing access rights must remain visible: a referenced Source that is inaccessible to the reader cannot be independently checked. Deletion or retention restrictions can limit reproducibility and must be disclosed in the report. Immutability does not imply indefinite retention.
 
-## Offene Fragen
+## Open Questions
 
-- **OPEN QUESTION:** Welche Locator-, Integritäts- und Austauschformate sind verbindlich?
-- **OPEN QUESTION:** Wie werden Löschpflichten, Quellrechte und historische Belegketten miteinander vereinbart?
-- **OPEN QUESTION:** Wie kann ein öffentliches Ergebnis mit privaten Belegen sinnvoll überprüft werden?
-- **OPEN QUESTION:** Welche Reproduzierbarkeitsstufen gelten für nicht deterministische Analysen?
+- **OPEN QUESTION:** Which locator, integrity, and exchange formats are mandatory?
+- **OPEN QUESTION:** How are deletion obligations, rights to Sources, and historical Evidence chains reconciled?
+- **OPEN QUESTION:** How can a public result supported by private Evidence be meaningfully reviewed?
+- **OPEN QUESTION:** Which reproducibility levels apply to non-deterministic analyses?

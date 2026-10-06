@@ -1,45 +1,45 @@
 # Intelligence Packs – v0.1
 
-## Rolle und konzeptioneller Inhalt
+## Role and Conceptual Content
 
-Ein Intelligence Pack ist ein versioniertes Fachwissen- und Analysepaket für eine definierte Aufgabe. Es verwendet den domain-neutralen Core und verändert dessen Bedeutung nicht stillschweigend.
+An Intelligence Pack is a versioned package of domain knowledge and analysis for a defined task. It uses the domain-neutral Core and does not silently change its meaning.
 
-| Bestandteil | Zweck | EU Funding Beispiel |
+| Part | Purpose | EU Funding Example |
 | --- | --- | --- |
-| Metadaten | Identität, Version, Herkunft, Lizenz, Maintainer und Geltungsbereich | Bestimmte Arten von EU-Förderprogrammen |
-| Schema | Bekannte Entity-, Claim-, Relationship- und Event-Typen | Programm, Antragsteller, Frist, Ausschlussbedingung |
-| Extraktionsvorgaben | Gesuchte Informationen, Kontext und Beleganforderungen | Förderquote mit Bezugsgröße und Ausnahme |
-| Regeln | Fachliche Prüfungen und nachvollziehbare Schlussfolgerungen | Bedingungen mit Unternehmens- und Projektmerkmalen abgleichen |
-| Analyseziele und Outputs | Aufgaben, Ergebnisstruktur und Grenzen | Begründete Empfehlung, später Antragsentwurf |
-| Discovery-Vorgaben | Umgang mit bisher unbekannten Strukturen | Neuer Typ einer Förderbedingung als Vorschlag |
-| Evaluation-Verweise | Benchmarks, Reports, Reviews und bekannte Schwächen | Tests zu Ausnahmen und widersprüchlichen Fristen |
-| Kompatibilität und Anforderungen | Benötigte Core-Fähigkeiten und Komponenten | Verarbeitung von Tabellen und datierten Fassungen |
+| Metadata | Identity, version, Provenance, licence, maintainer, and scope | Particular types of EU funding programmes |
+| Schema | Known Entity, Claim, Relationship, and Event types | Programme, applicant, deadline, exclusion condition |
+| Extraction specifications | Information sought, context, and Evidence requirements | Funding rate with reference basis and exception |
+| Rules | Domain checks and traceable conclusions | Match conditions against company and project characteristics |
+| Analysis goals and outputs | Tasks, result structure, and boundaries | Reasoned recommendation, later an application draft |
+| Discovery specifications | Handling of previously unknown structures | Proposal for a new type of funding condition |
+| Evaluation references | Benchmarks, reports, reviews, and known weaknesses | Tests for exceptions and conflicting deadlines |
+| Compatibility and requirements | Required Core capabilities and components | Processing of tables and dated versions |
 
-Das ist ein fachlicher Vertrag, noch kein Paketformat oder ausführbares Manifest.
+This is a domain contract, not yet a package format or executable manifest.
 
 ## Schema-guided Discovery
 
-Bekannte Strukturen geben Extraktion und Analyse Orientierung. Das System darf darüber hinaus neue Entity-Typen, Claim-Typen, Beziehungen und Muster vorschlagen. Solche Kandidaten tragen Herkunft, Unsicherheit und einen eigenen Vorschlagsstatus.
+Known structures guide extraction and analysis. The system may also propose new Entity types, Claim types, Relationships, and patterns. These candidates carry Provenance, uncertainty, and a distinct proposal status.
 
-Ein unbekanntes Kriterium „grenzüberschreitendes Konsortium erforderlich“ darf nicht verworfen werden, weil das aktuelle Schema es nicht kennt. Es wird als belegter Strukturvorschlag erfasst. Vor Aufnahme in das Schema prüfen Maintainer oder Fachpersonen Bedeutung, Kompatibilität und Evaluation. Discovery ändert weder automatisch veröffentlichte Packs noch bestehende Benchmarks.
+An unknown criterion, “a cross-border consortium is required”, must not be discarded because the current schema does not recognise it. It is captured as a structural proposal supported by Evidence. Before inclusion in the schema, maintainers or domain experts review its meaning, compatibility, and Evaluation. Discovery does not automatically change published Packs or existing benchmarks.
 
-## Beispielworkflow
+## Example Workflow
 
-Das EU Funding Pack extrahiert Bedingungen aus Programmfassungen und trennt deklarierte Unternehmensdaten von belegten Programminformationen. Regeln liefern je Bedingung einen Status und eine Begründung. Eine Ranking-Interpretation kann Programme priorisieren, muss aber Annahmen und fehlende Informationen zeigen.
+The EU Funding Intelligence Pack extracts conditions from programme versions and separates declared company data from programme information supported by Evidence. Rules provide a status and reasoning for each condition. A ranking Interpretation can prioritise programmes, but must show assumptions and missing information.
 
-Ein späterer Antragsentwurf referenziert die Herkunft seiner Aussagen. Fehlende Unternehmensfakten bleiben offene Angaben; ein LLM darf sie nicht ergänzen, als wären sie bekannt. Die Übergabe oder Einreichung eines Antrags ist ein separater, ausdrücklich autorisierter Vorgang.
+A later application draft references the Provenance of its assertions. Missing company facts remain unresolved information; an LLM must not supply them as if they were known. Handing over or submitting an application is a separate, explicitly authorised operation.
 
-## Versionierung, Forks und Austauschbarkeit
+## Versioning, Forks, and Interchangeability
 
-Veröffentlichte Versionen bleiben referenzierbar. Änderungen an Schemas, Regeln, Prompts oder verwendeten Analysekomponenten müssen nachvollziehbar sein. Ein Evaluationsergebnis gilt für die tatsächlich geprüfte Version und Ausführungskonfiguration, nicht automatisch für spätere Versionen.
+Published versions remain referenceable. Changes to schemas, rules, prompts, or analysis components used must be traceable. An Evaluation result applies to the version and execution configuration actually tested, not automatically to later versions.
 
-Forks referenzieren ihren Ursprung und dürfen andere Auslegungen oder Ziele verfolgen. Zwei Förderpacks können etwa unterschiedliche Priorisierungsregeln verwenden. Vergleich erfolgt anhand gemeinsamen Aufgaben- und Benchmarkumfangs, nicht anhand einer pauschalen Bestenliste. Explizite Schema-Mappings und Kompatibilitätsangaben ermöglichen Zusammenarbeit, ohne Unterschiede zu verbergen.
+Forks reference their origin and may pursue different Interpretations or goals. Two funding Packs may, for example, use different prioritisation rules. Comparison is based on shared task and benchmark scope, not a blanket leaderboard. Explicit schema mappings and compatibility information enable collaboration without concealing differences.
 
-Packs und Evaluation gehören zusammen. Ein noch nicht evaluiertes Pack bleibt zugänglich, trägt aber `UNVERIFIED`. Eine mitgelieferte Testsammlung oder eine Selbstaussage des Maintainers allein ist keine unabhängige Verifikation.
+Packs and Evaluation belong together. A Pack that has not yet been evaluated remains accessible, but carries the label `UNVERIFIED`. A bundled test collection or a maintainer's own assertion alone does not constitute independent verification.
 
-## Offene Fragen
+## Open Questions
 
-- **OPEN QUESTION:** Welches Pack-Format, Versionsschema und welche Kompatibilitätsregeln werden verbindlich?
-- **OPEN QUESTION:** Welche Arten deklarativer oder ausführbarer Regeln sind erlaubt und wie werden sie isoliert?
-- **OPEN QUESTION:** Wie werden Pack-Abhängigkeiten, Schema-Konflikte und kombinierte Analysen aufgelöst?
-- **OPEN QUESTION:** Welche Lizenzanforderungen gelten für frei nutzbare öffentliche Community Packs?
+- **OPEN QUESTION:** Which Pack format, versioning scheme, and compatibility rules will be mandatory?
+- **OPEN QUESTION:** Which types of declarative or executable rules are allowed, and how are they isolated?
+- **OPEN QUESTION:** How are Pack dependencies, schema conflicts, and combined analyses resolved?
+- **OPEN QUESTION:** Which licensing requirements apply to freely usable public Community Packs?

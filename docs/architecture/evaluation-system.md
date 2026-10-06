@@ -2,57 +2,57 @@
 
 ## No intelligence without evaluation
 
-Evaluation ist Bestandteil des Pack-Lebenszyklus. Sie macht Qualität und Grenzen für eine konkrete Aufgabe überprüfbar. Packs ohne Evaluation dürfen existieren, müssen jedoch als `UNVERIFIED` erkennbar sein. Evaluation garantiert keine allgemeine Wahrheit und keinen Erfolg in jedem realen Einsatz.
+Evaluation is part of the Pack lifecycle. It makes quality and limitations reviewable for a specific task. Packs without Evaluation may exist, but must be identifiable as `UNVERIFIED`. Evaluation guarantees neither universal truth nor success in every real-world use.
 
-## Vier ergänzende Perspektiven
+## Four Complementary Perspectives
 
-| Perspektive | Beitrag | Grenzen |
+| Perspective | Contribution | Limitations |
 | --- | --- | --- |
-| Reproduzierbare Benchmarks | Vergleichbare Aufgaben, erwartete Ergebnisse und messbare Fehler | Abdeckung, Datenalter und mögliche Testkontamination |
-| Human / Expert Review | Prüfung fachlicher Auslegung, Belegqualität und schwieriger Fälle | Aufwand, Uneinigkeit und Interessenkonflikte |
-| Community Ratings | Rückmeldungen zu Nutzbarkeit und Erfahrungen | Manipulation, Auswahlverzerrung; kein Verifikationsbeweis |
-| Reale Outcome-Metriken | Wirkung im tatsächlichen Einsatz, soweit sinnvoll messbar | Zeitverzug, externe Einflussfaktoren und fehlende Vergleichsgruppen |
+| Reproducible benchmarks | Comparable tasks, expected results, and measurable errors | Coverage, data age, and possible test contamination |
+| Human / Expert Review | Review of domain Interpretation, Evidence quality, and difficult cases | Effort, disagreement, and conflicts of interest |
+| Community Ratings | Feedback on usability and experience | Manipulation, selection bias; not proof of verification |
+| Real-world outcome metrics | Impact in actual use, where meaningfully measurable | Time lag, external influences, and missing comparison groups |
 
-Keine Perspektive ersetzt die anderen. Ein Rating ist keine Benchmark-Messung; eine Förderung nach Antragstellung beweist nicht allein die Qualität des Packs.
+No perspective replaces the others. A rating is not a benchmark measurement; receiving funding after an application does not, by itself, prove the quality of the Pack.
 
-## Benchmark- und Berichtskonzept
+## Benchmark and Reporting Concept
 
-Ein Benchmark besitzt eine eigene versionierte Identität, Aufgabenbeschreibung, Datenherkunft und Nutzungsrechte, Referenzantworten mit Begründungen, Bewertungskriterien und ein dokumentiertes Ausführungsprotokoll. Testdaten und Entwicklungsdaten sollen unterscheidbar sein; bekannte Exposition wird berichtet.
+A benchmark has its own versioned identity, task description, data Provenance and usage rights, reference answers with reasoning, assessment criteria, and a documented execution protocol. Test data and development data should be distinguishable; known exposure is reported.
 
-Ein Evaluation Run referenziert Pack-Version, Benchmark-Version, konkrete Quellfassungen, Komponentenstände, Konfiguration und Laufzeitpunkt. Ein Report hält Ergebnisse, Fehler, ausgelassene Fälle, Abbruchgründe und Reproduzierbarkeitsgrenzen fest. Fehlgeschlagene oder nicht ausgeführte Tests dürfen nicht als bestanden erscheinen.
+An Evaluation Run references the Pack version, benchmark version, specific source versions, component versions, configuration, and execution time. A report records results, errors, omitted cases, reasons for termination, and reproducibility limitations. Failed or unexecuted tests must not appear as passed.
 
-Vergleiche setzen gleiche Aufgaben, Eingaben, Metrikdefinitionen und dokumentierte Ausführungsbedingungen voraus. Unterschiedliche Benchmarks oder fachliche Geltungsbereiche dürfen nicht in eine scheinbar vergleichbare Gesamtpunktzahl umgedeutet werden.
+Comparisons require the same tasks, inputs, metric definitions, and documented execution conditions. Different benchmarks or domain scopes must not be recast as an apparently comparable overall score.
 
-## EU Funding: erste Prüfbereiche
+## EU Funding: Initial Review Areas
 
-- **Extraktion:** Werden Fristen, Quoten, Bezugsgrößen und Ausnahmen vollständig und korrekt erfasst?
-- **Evidence:** Unterstützt die konkrete Fundstelle den Claim tatsächlich? Ist die Originalfassung erreichbar?
-- **Matching:** Werden erfüllte, ausgeschlossene und unbekannte Voraussetzungen korrekt unterschieden?
-- **Konflikte und Aktualität:** Werden abweichende Fristen und überholte Fassungen erkannt?
-- **Empfehlung:** Folgt die Begründung aus den geprüften Bedingungen, ohne eine Bewilligung zu behaupten?
-- **Spätere Entwürfe:** Sind Tatsachen belegbar und fehlende Angaben sichtbar statt erfunden?
+- **Extraction:** Are deadlines, funding rates, reference bases, and exceptions captured completely and correctly?
+- **Evidence:** Does the specific source location actually support the Claim? Is the original version accessible?
+- **Matching:** Are satisfied, excluded, and unknown prerequisites correctly distinguished?
+- **Conflicts and currency:** Are differing deadlines and outdated versions detected?
+- **Recommendation:** Does the reasoning follow from the checked conditions without asserting approval?
+- **Later drafts:** Are facts supported by Evidence and missing information visible rather than fabricated?
 
-Geeignete Messungen können Extraktionspräzision und -vollständigkeit, Fundstellenkorrektheit, Fehlentscheidungen bei Ausschlusskriterien und den angemessenen Umgang mit Ungewissheit umfassen. Kosten oder Laufzeit sind ergänzende Betriebsmetriken, keine Belege fachlicher Richtigkeit. Konkrete Schwellenwerte sind noch offen.
+Suitable measurements may include extraction precision and completeness, source-location correctness, incorrect decisions on exclusion criteria, and appropriate handling of uncertainty. Cost or runtime are supplementary operational metrics, not Evidence of domain correctness. Specific thresholds remain undecided.
 
-## Verifikation und Boards
+## Verification and Evaluation Boards
 
-Ein Evaluation Board kann eine Verifikationsaussage zu einer bestimmten Pack-Version, Konfiguration, Aufgabe und Benchmark-Version veröffentlichen. Sie enthält Prüferidentität, Verfahren, Ergebnisse, Gültigkeitsumfang, Datum, Interessenkonflikte und bekannte Grenzen. Andere Boards dürfen zu anderen Bewertungen kommen.
+An Evaluation Board may publish a verification statement for a particular Pack version, configuration, task, and benchmark version. It includes reviewer identity, procedure, results, scope of validity, date, conflicts of interest, and known limitations. Other Evaluation Boards may reach different assessments.
 
-Boards besitzen kein zentrales Veröffentlichungsmonopol. Veröffentlichung, evaluierter Status und Verifikationsaussage sind getrennte Informationen. Eine überprüfte Version verifiziert weder ihre Forks noch alle künftigen Versionen. Community Ratings werden separat angezeigt. Die genaue Status-Taxonomie jenseits von `UNVERIFIED` bleibt offen.
+Evaluation Boards have no central monopoly on publication. Publication, evaluated status, and a verification statement are separate pieces of information. A reviewed version verifies neither its forks nor all future versions. Community Ratings are displayed separately. The exact status taxonomy beyond `UNVERIFIED` remains undecided.
 
-## Fehler werden Testfälle
+## Errors Become Test Cases
 
-1. Ein Fehlerbericht referenziert Pack-Version, Eingaben, erwartetes und beobachtetes Verhalten sowie Belege.
-2. Triage prüft Reproduzierbarkeit, fachliche Berechtigung, Datenschutz und Rechte an den Daten.
-3. Nach Review entsteht bei Eignung ein bereinigter oder synthetischer Testfall mit fachlich begründeter Referenzantwort.
-4. Eine neue Benchmark-Version enthält den Fall; frühere Berichte behalten ihre ursprünglichen Referenzen.
-5. Ein korrigiertes Pack wird neu evaluiert. Verbesserungen und mögliche Regressionen werden vergleichbar berichtet.
+1. An error report references the Pack version, inputs, expected and observed behaviour, and Evidence.
+2. Triage checks reproducibility, domain validity, privacy, and data rights.
+3. After review, where appropriate, a sanitised or synthetic test case is created with a reference answer justified on domain grounds.
+4. A new benchmark version includes the case; earlier reports retain their original references.
+5. A corrected Pack is evaluated again. Improvements and potential regressions are reported comparably.
 
-Beispiel: Eine Fußnote mit einer Ausnahme von der Förderquote wurde übersehen. Nach fachlicher Prüfung wird ein Test zur Ausnahmebehandlung aufgenommen. Der Originalfehler wird nicht durch rückwirkende Änderung alter Testergebnisse verborgen.
+Example: A footnote containing an exception to the funding rate was overlooked. After domain review, a test for exception handling is added. The original error is not concealed by retroactively changing old test results.
 
-## Offene Fragen
+## Open Questions
 
-- **OPEN QUESTION:** Welche Mindestabdeckung, Fehlerschwereklassen und Schwellenwerte rechtfertigen welche Qualitätsaussagen?
-- **OPEN QUESTION:** Wie werden Boards legitimiert, Konflikte offengelegt und strittige Referenzantworten behandelt?
-- **OPEN QUESTION:** Wie werden Ratings gegen Missbrauch geschützt und unabhängig von Verifikation angezeigt?
-- **OPEN QUESTION:** Welche Outcome-Metriken sind datenschutzgerecht und kausal sinnvoll interpretierbar?
+- **OPEN QUESTION:** Which minimum coverage, error severity classes, and thresholds justify which quality assertions?
+- **OPEN QUESTION:** How are Evaluation Boards legitimised, conflicts disclosed, and disputed reference answers handled?
+- **OPEN QUESTION:** How are ratings protected against abuse and displayed independently of verification?
+- **OPEN QUESTION:** Which outcome metrics respect privacy and allow meaningful causal Interpretation?

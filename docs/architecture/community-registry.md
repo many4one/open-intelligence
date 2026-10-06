@@ -1,43 +1,43 @@
 # Community Registry / Open Intelligence Hub – v0.1
 
-## Langfristiges Ziel
+## Long-Term Goal
 
-Eine Community Registry macht Intelligence Packs, Forks, Benchmarks und Evaluationen auffindbar und vergleichbar. Der Open Intelligence Hub ist ein möglicher gemeinsamer Zugang dazu. Die Architektur setzt noch keine zentrale Betriebsform oder technische Registry-Implementierung voraus.
+A Community Registry makes Intelligence Packs, forks, benchmarks, and Evaluations discoverable and comparable. The Open Intelligence Hub is a possible shared access point for them. The architecture does not yet assume a central operating model or technical Registry implementation.
 
-Öffentliche Community Packs sollen frei nutzbar sein. Private Packs und kommerzielle Dienste bleiben mögliche spätere Angebote. Preise, Abrechnung, Mandantenmodell und technische Abgrenzung werden hier nicht festgelegt.
+Public Community Packs should be freely usable. Private Packs and commercial services remain possible future offerings. Pricing, billing, tenancy model, and technical separation are not defined here.
 
-## Auffindbare Objekte
+## Discoverable Objects
 
-| Objekt | Sichtbare Informationen |
+| Object | Visible information |
 | --- | --- |
-| Pack | Identität, Aufgabe, Herkunft, Maintainer, Lizenz und verfügbare Versionen |
-| Pack-Version | Referenzierbarer Stand, Kompatibilität, Änderungen und bekannte Grenzen |
-| Fork | Ursprung, Abweichungen und eigene Evaluationen |
-| Benchmark-Version | Aufgaben, Datenrechte, Kriterien und Abdeckung |
-| Evaluation Report | Geprüfte Versionen, Konfiguration, Ergebnisse und Einschränkungen |
-| Board-Aussage | Prüfer, Geltungsumfang, Verfahren und mögliche Rücknahme |
-| Community Rating / Fehlerbericht | Erfahrungsbezug, Kontext und Moderationsstatus |
+| Pack | Identity, task, Provenance, maintainer, licence, and available versions |
+| Pack version | Referenceable version, compatibility, changes, and known limitations |
+| Fork | Origin, differences, and its own Evaluations |
+| Benchmark version | Tasks, data rights, criteria, and coverage |
+| Evaluation Report | Tested versions, configuration, results, and limitations |
+| Evaluation Board statement | Reviewers, scope, procedure, and possible withdrawal |
+| Community Rating / error report | Basis in experience, context, and moderation status |
 
-Eine Registry-Referenz muss den verwendeten Versionsstand eindeutig identifizieren. Herkunft und Integrität eines veröffentlichten Artefakts sind von seiner fachlichen Qualität zu unterscheiden.
+A Community Registry reference must unambiguously identify the version used. The Provenance and integrity of a published artefact must be distinguished from its domain quality.
 
-## Veröffentlichung und Vergleich
+## Publication and Comparison
 
-Maintainer können ein Pack veröffentlichen, ohne zuvor ein bestimmtes Board passieren zu müssen. Ohne Evaluation zeigt die Registry `UNVERIFIED`. Vorhandene Evaluationen und Board-Aussagen erscheinen mit ihrem konkreten Umfang; ein allgemeines Gütesiegel ohne Grundlage ist zu vermeiden.
+Maintainers may publish a Pack without first passing a particular Evaluation Board's review. Without Evaluation, the Community Registry displays `UNVERIFIED`. Existing Evaluations and Evaluation Board statements are shown with their specific scope; an unsupported general seal of quality must be avoided.
 
-Für die EU-Förderanalyse können mehrere Packs nebeneinander bestehen: etwa mit unterschiedlichen Programmabdeckungen oder fachlichen Interpretationen. Ein Vergleich zeigt gemeinsame Benchmark-Ergebnisse, zusätzliche Abdeckung, Konflikte, Kosten und bekannte Schwächen getrennt. Nutzer sollen begründet wählen können; Popularität oder kommerzieller Status darf nicht als fachliche Verifikation erscheinen.
+Multiple Packs may coexist for EU funding analysis, for example with different programme coverage or domain Interpretations. A comparison shows shared benchmark results, additional coverage, conflicts, costs, and known weaknesses separately. Users should be able to make an informed choice; popularity or commercial status must not appear as domain verification.
 
-Forks, Verbesserungen und neue Fehler-Testfälle sind normale Community-Beiträge. Eine Rücknahme einer Board-Aussage oder Pack-Version wird nachvollziehbar dokumentiert; historische Analyseläufe müssen weiter erkennen lassen, welchen Stand sie verwendet haben.
+Forks, improvements, and new error test cases are normal community contributions. Withdrawal of an Evaluation Board statement or a Pack version is documented traceably; historical analysis runs must continue to show which version they used.
 
-## Offene Governance und Schutzgrenzen
+## Open Governance and Protective Boundaries
 
-Mehrere Boards dürfen verifizieren und begründet widersprechen. Moderation behandelt Missbrauch, Rechteverletzungen und irreführende Darstellung, ohne ein einzelnes Board zum fachlichen Veröffentlichungstor zu machen. Verifikation und Moderation haben unterschiedliche Zwecke.
+Multiple Evaluation Boards may verify and disagree with supporting reasons. Moderation addresses abuse, rights violations, and misleading presentation without making a single Evaluation Board the domain gatekeeper for publication. Verification and moderation serve different purposes.
 
-Private Unternehmens- oder Projektquellen gehören nicht automatisch zum veröffentlichten Förderpack. Veröffentlichte Evaluationen benötigen passende Datenrechte, Bereinigung oder geeignete Ersatzfälle. Ein Pack darf keine Zugangsdaten enthalten. Ob spätere private Angebote dieselbe Registry verwenden, bleibt offen.
+Private company or project Sources are not automatically part of a published funding Pack. Published Evaluations require appropriate data rights, sanitisation, or suitable replacement cases. A Pack must not contain credentials. Whether future private offerings will use the same Community Registry remains undecided.
 
-## Offene Fragen
+## Open Questions
 
-- **OPEN QUESTION:** Wird die Registry zentral, föderiert oder durch mehrere kompatible Verzeichnisse betrieben?
-- **OPEN QUESTION:** Wie funktionieren Namensräume, Maintainer-Identität, Artefaktintegrität und dauerhafte Referenzen?
-- **OPEN QUESTION:** Welche Moderations-, Einspruchs- und Governance-Verfahren verhindern ein Veröffentlichungsmonopol?
-- **OPEN QUESTION:** Wie werden öffentliche Nutzbarkeit, Lizenzkompatibilität und Rechte an Benchmark-Daten geprüft?
-- **OPEN QUESTION:** Welche spätere Rolle erhalten private Packs und kommerzielle Dienste, ohne die offene Community einzuschränken?
+- **OPEN QUESTION:** Will the Community Registry be operated centrally, as a federation, or through multiple compatible directories?
+- **OPEN QUESTION:** How will namespaces, maintainer identity, artefact integrity, and persistent references work?
+- **OPEN QUESTION:** Which moderation, appeal, and governance procedures prevent a publication monopoly?
+- **OPEN QUESTION:** How are public usability, licence compatibility, and rights to benchmark data checked?
+- **OPEN QUESTION:** What future role will private Packs and commercial services play without restricting the open community?
