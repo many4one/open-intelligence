@@ -1,4 +1,4 @@
-# Overall Architecture – v0.1
+# Overall Architecture – v0.2
 
 ## Logical Components
 
@@ -55,8 +55,18 @@ Source content and Pack content are inputs, not privileged system instructions. 
 
 A failed import or extraction is documented as such; it must not be interpreted as an absent funding condition. Repeated runs produce traceable results rather than silently overwriting them.
 
+## v0.2 Pack/Core Execution Responsibilities
+
+The [Intelligence Pack Model](intelligence-pack-model.md) extends Pack Execution without changing the component boundaries or information flow above. Packs primarily supply declarative domain content, workflows, AI capability requirements, and optional custom algorithms. The domain-neutral Core retains the information model and Provenance responsibilities.
+
+The host/runtime checks compatible Pack versions and components, selects models satisfying declared AI capabilities, and applies the capabilities actually granted by the host or administrator. Pack requirements, prompts, dependencies, and tool-use requests cannot grant permissions. Executable extensions have no automatic unrestricted host access, regardless of whether their code was written by a person or generated with AI.
+
+Execution records identify actual Pack versions, composition, mappings, rules, extensions, model, configuration, and grants. Missing requirements or denied capabilities are visible, including any resulting incomplete workflow. Outputs remain extracted knowledge or Interpretation with traceable inputs; custom ranking does not become a truth source.
+
+Self-hosted administrators retain ultimate execution-policy control and may deliberately grant broader permissions. The conceptual grant boundary is defined; its enforcement, isolation, and sandboxing implementation remain undecided. No programming language, database, framework, container technology, Vector Store, graph database, AI provider, or cloud provider is selected.
+
 ## Open Questions
 
-- **OPEN QUESTION:** Which execution, isolation, and permission models apply to Pack components?
+- **OPEN QUESTION:** Which execution contracts, capability enforcement, isolation, and sandboxing implementations realise the host/admin grant model for Pack components?
 - **OPEN QUESTION:** How are repeated imports, ongoing updates, and dependent recalculations coordinated?
 - **OPEN QUESTION:** Which technical storage, search, and runtime architectures meet the domain requirements?

@@ -1,4 +1,4 @@
-# Provenance and Evidence – v0.1
+# Provenance and Evidence – v0.2
 
 ## Evidence Chain
 
@@ -41,6 +41,18 @@ A later FAQ with a different deadline produces another Claim and a visible confl
 A run records inputs, versions, configuration, and the components actually used. Where permitted, artefacts needed for repetition are retained. For non-deterministic components, an exactly repeatable run is distinguished from a comparable Evaluation; identical generated text is not promised.
 
 Public reports may contain Evidence references or sanitised examples without exposing private Sources. Missing access rights must remain visible: a referenced Source that is inaccessible to the reader cannot be independently checked. Deletion or retention restrictions can limit reproducibility and must be disclosed in the report. Immutability does not imply indefinite retention.
+
+## v0.2 Provenance Across Packs and Extensions
+
+The [Intelligence Pack Model](intelligence-pack-model.md) extends the existing Evidence chain with the origins of contributing definitions, rules, mappings, workflow steps, prompts, and optional executable extensions. Execution records distinguish requested capabilities from actual grants and identify exact Pack versions, actual model, configuration, and extension state.
+
+In EU Funding Base Pack + Germany Funding Pack + Energy Efficiency Pack + Private Funding Consultancy Pack, eligibility Claims retain references to programme Document versions and Fragments. German schema mappings retain their originating Pack and transformation context; energy checks retain their rules and inputs. The private ranking retains input Claims, algorithm state, configuration, and assumptions without altering Community Pack Evidence. Its score is an Interpretation or derived calculation, not Evidence that funding will be approved.
+
+Private algorithm details and private project facts need not be published. Limited reviewer access is disclosed rather than treated as full independent reproducibility. Discovery proposals retain Evidence, Provenance, and the context of discovery through review and possible inclusion in a future Pack version. Concept acceptance does not confirm each individual Claim.
+
+User and organisation data are private by default. Explicit contribution creates a distinct reviewed and sanitised community proposal or test case only after rights checks and authorised disclosure; it does not automatically expose the private record.
+
+**OPEN QUESTION:** How are cross-Pack rule, mapping, extension, capability, and contribution records represented while preserving private access boundaries?
 
 ## Open Questions
 

@@ -1,0 +1,228 @@
+# Intelligence Pack Model – Architecture v0.2
+
+## Scope and Relationship to v0.1
+
+Architecture v0.2 extends the [v0.1 Intelligence Pack concepts](intelligence-packs.md). It focuses exclusively on the Pack model and its interaction with the Core. The [Vision](vision.md), [Core Concepts](core-concepts.md), and existing Evidence First principles remain the foundation.
+
+This document defines conceptual responsibilities and constraints, not a package format, executable interface, Pack Builder UI, or implementation technology. All programmes and results in the EU Funding Intelligence Pack example remain hypothetical.
+
+## Definition and Identity
+
+An **Intelligence Pack** is a versioned, primarily declarative package of domain knowledge and analysis capabilities. Declarative content is the default. Executable extensions are optional mechanisms for custom algorithms or specialised processing, not the foundation of the model.
+
+**Pack identity** identifies a maintained body of domain knowledge and capabilities across releases. A **Pack version** identifies a particular published state of that Pack. An execution configuration specifies how particular versions and components are used for a run; it is not interchangeable with Pack identity or Pack version. A fork has its own identity and retains a reference to its origin.
+
+Published versions remain referenceable and must not silently change. Authoring revisions, Discovery proposals, and execution results do not mutate a published version. Changes intended for publication belong to a future version. This distinction does not prescribe a version numbering scheme.
+
+## Conceptual Contents
+
+| Content | Conceptual role | EU Funding example |
+| --- | --- | --- |
+| Metadata | Identity, version, origin, maintainer, scope, and existing licence information | Funding analysis scope and Pack lineage |
+| Domain schemas | Vocabulary and structural constraints | Programme and applicant schema |
+| Entity, Claim, Relationship, and Event definitions | Domain-specific types using the Core model | Programme, eligible cost, administering organisation, call opening |
+| Extraction specifications | Information sought, context, and Evidence requirements | Funding rate, reference basis, exceptions, and source location |
+| Domain rules | Explicit checks and domain reasoning | Compare eligibility conditions with company characteristics |
+| AI instructions / prompts | Analysis instructions interpreted within host-authorised execution | Extract conditions with supporting Fragments |
+| Analysis goals | Tasks, expected outputs, and boundaries | Explain suitable programmes and unresolved prerequisites |
+| Workflows | Relationships between steps, inputs, outputs, and review points | Extract, review, match, rank, and later draft |
+| Discovery specifications | How unknown concepts and patterns become proposals | Propose a previously unmodelled consortium requirement |
+| Mappings to other schemas or Packs | Explicit semantic correspondence and transformations | Map German applicant categories to a shared applicant schema |
+| Evaluation references and assets | Benchmarks, test cases, Evaluation Runs, and reviews | Tests for funding exceptions and conflicting deadlines |
+| Known limitations | Documented gaps, failures, and scope restrictions | Unreviewed categories or incomplete programme coverage |
+| Compatibility and capability requirements | Required Core functions, compatible versions, and requested permissions | Structured output support and scoped Document access |
+| Optional executable extensions | Custom algorithms or specialised processing | Private consultancy ranking algorithm |
+
+These contents are not a mandatory list of fields or a final manifest. A useful Pack can be entirely declarative. Evaluation assets remain subject to data rights and privacy boundaries; referring to an asset does not authorise access to it.
+
+## Domain Experts First
+
+The model must support useful Pack creation and maintenance without programming knowledge. Funding consultants, journalists, researchers, compliance specialists, and investigators should eventually be able to author domain knowledge through a future Pack Builder.
+
+| Authoring path | Responsibility and boundary |
+| --- | --- |
+| Declarative domain authoring | Experts express schemas, extraction specifications, rules, goals, workflows, and Evaluation content without writing code |
+| AI-assisted content generation | AI proposes Pack content that remains reviewable, with its origin recorded; generation does not approve or publish it |
+| Optional executable extension development | Developers or AI-assisted authors implement capabilities that need custom algorithms; executable content is identified separately |
+
+The conceptual model must expose domain meaning, dependencies, Evidence requirements, limitations, and review context independently of executable implementation details. It must distinguish authored content, generated proposals, and accepted content. This supports a future Pack Builder without defining its interface.
+
+**OPEN QUESTION:** Which declarative rule and workflow expressiveness is sufficient for useful expert-authored Packs, and where are executable extensions necessary?
+
+**OPEN QUESTION:** What authoring representation and validation contract will support a future Pack Builder without requiring programming knowledge?
+
+## Interaction with the Core
+
+The Pack supplies domain meaning, specifications, workflows, and optional algorithms. The Core remains domain-neutral and manages Source, Document, Fragment, Entity, Claim, Evidence, Relationship, Event, Interpretation, Provenance, execution records, and Evaluation references as described in v0.1.
+
+The host/runtime interprets Pack requirements, selects compatible components, applies administrator policy, and mediates execution within granted capabilities. A Pack declares what it needs; it cannot decide what it is authorised to access or do. Domain rules and AI instructions remain subject to the same authority boundary.
+
+Outputs preserve the distinction between extracted knowledge and Interpretation. A custom eligibility score or funding ranking is an Interpretation or derived calculation with traceable inputs and method, not a new authoritative Source. Writing derived Claims does not bypass Evidence requirements or review, and no Pack component may overwrite Raw Sources.
+
+Conceptually, a run identifies the selected Pack versions and composition, checks compatibility, resolves granted capabilities and AI requirements, executes permitted workflow steps, and records outputs and failures with Provenance. This is a responsibility model, not a fixed scheduling or execution algorithm. An unmet requirement must remain visible rather than silently producing an apparently complete result; a permitted partial workflow must disclose its omissions.
+
+**OPEN QUESTION:** What formal boundary and contracts connect declarative execution, executable extensions, and Core-managed results?
+
+## Custom Algorithms as First-Class Capabilities
+
+Organisations may use proprietary algorithms within private Intelligence Packs without publishing the algorithm or private domain knowledge. Examples include custom funding-programme ranking, proprietary eligibility scoring, company-network analysis, specialised Entity resolution, organisation-specific risk models, and domain-specific calculations.
+
+An executable extension declares its purpose, inputs, outputs, compatibility requirements, limitations, and requested capabilities. Its version or identifiable state is part of execution Provenance and Evaluation. These conceptual requirements do not specify an extension interface or packaging technology.
+
+Custom code may be human-written or generated with AI assistance. Both receive exactly the same permission and trust treatment. AI generation confers no authority, exemption from review, or implicit permission to execute.
+
+Private execution records can retain enough information to trace inputs, algorithm state, configuration, and outputs without publishing implementation details. If an evaluator cannot inspect an algorithm or its data, the resulting limitation must be disclosed rather than described as full independent reproducibility.
+
+## Capability and Execution Policy
+
+Capabilities express requested operations and their scope. The host or administrator decides which are actually granted. The following examples illustrate the model; they are not a final permission vocabulary.
+
+| Requested capability | Example scope | Authority boundary |
+| --- | --- | --- |
+| Read imported Documents | Selected programme versions or explicitly provided project Documents | Does not authorise reading unrelated host files |
+| Read structured knowledge | Selected Entities, Claims, and Evidence | Does not imply access to all private knowledge |
+| Write derived Claims | Derived results for a specified analysis | Does not permit changing originals or declaring results verified |
+| Execute local computation | Run the designated ranking algorithm | Does not imply unrestricted host access |
+| Call an AI model | Use compatible capabilities for a designated task and input scope | Does not authorise sending arbitrary private data |
+| Access a specific external API | Specified destination and operation | Does not imply general external network access |
+| Access explicitly provided credentials | Credentials scoped to an approved operation | No credentials are embedded in the Pack; access is not a grant for unrelated use |
+| Perform an external action | A specifically authorised submission or other action | Analysis, recommendation, and draft generation do not authorise the action |
+
+Declarations and grants must be distinguishable in execution records. Dependency declarations, composed Packs, AI instructions, generated code, and model tool-use requests cannot grant or expand permissions. Source Documents, prompts, Pack content, and extracted data are inputs and must never implicitly become privileged system instructions.
+
+Trust assessment considers Provenance, permissions, Evaluation, review, and execution characteristics. Verification of domain quality does not itself grant execution capabilities. Denied capabilities and their effect on the workflow must be visible.
+
+In self-hosted installations, the system administrator retains ultimate control over execution policy and may deliberately grant broader permissions. That is an administrator decision, not Pack self-authorisation or an implicit consequence of installation.
+
+**OPEN QUESTION:** How are capability scopes, grants, revocation, and delegation represented and enforced?
+
+**OPEN QUESTION:** Which isolation and sandboxing implementations enforce the conceptual boundaries, including local computation and external access?
+
+**OPEN QUESTION:** How are deliberate broader administrator grants and their consequences made explicit in execution and Evaluation records?
+
+## Pack Characteristics and Trust
+
+Declarative Packs, Packs with Executable Extensions, and Private / Enterprise Packs are useful descriptive distinctions, not fixed, mutually exclusive product tiers. A private Pack can be declarative or contain executable extensions; a public Pack can also contain extensions.
+
+Visibility, execution characteristics, and trust are separate dimensions. Private does not automatically mean trusted, and public does not automatically mean untrusted. Declarative content can still request consequential workflows or AI operations, so declarative authoring is not a blanket security guarantee.
+
+The model supports both open Community Packs and private proprietary Packs without requiring publication of private knowledge or introducing a paywall or licensing restriction.
+
+**OPEN QUESTION:** Which descriptive trust and execution characteristics should be exposed consistently without hard-coding a final Pack taxonomy?
+
+## AI Provider Independence
+
+Packs should normally declare required AI capabilities rather than hard-code a vendor or model. Requirements may include reasoning, structured output, vision, minimum context capacity, multilingual support, and tool use. Capability requirements are distinct from permissions: tool-use support does not grant authority to use a tool, and AI access does not authorise unrestricted data disclosure.
+
+The Core/runtime may satisfy requirements with different compatible models. Packs may document recommended or tested models without making the Pack fundamentally dependent on one provider. Selection of a compatible model is not proof of equivalent quality.
+
+Evaluation identifies the actual model and configuration used, including relevant AI instructions and component states. The conceptual unit of comparison is **Pack version + model + configuration + benchmark**. A model substitution creates a different execution configuration whose quality cannot inherit verification automatically.
+
+**OPEN QUESTION:** How are AI capability requirements expressed and compatibility assessed across models?
+
+**OPEN QUESTION:** Which model and configuration details are needed for meaningful reproducibility when a provider changes model behaviour?
+
+## Pack Composition
+
+Composition combines explicitly selected Pack versions without modifying their underlying published content. Dependencies identify required Packs or capabilities; version constraints express acceptable dependencies. An actual run records the exact versions selected, not only the constraints.
+
+Extension or inheritance may add or specialise domain definitions and rules. It must preserve origin and make the relationship to the base explicit. Composition is not assumed to be inheritance, and inheritance is not a silent rewrite of a base Pack.
+
+| Requirement | Conceptual obligation |
+| --- | --- |
+| Dependencies and version constraints | Declare requirements and record actual selected versions; surface unmet requirements |
+| Extension / inheritance | Identify the base and added or specialised content without mutating it |
+| Schema mappings | Preserve semantic correspondence, transformations, and any loss of meaning |
+| Conflicting definitions | Surface incompatible meanings and retain their Pack origins |
+| Conflicting rules | Make disagreements visible rather than silently treating them as equivalent |
+| Precedence | Document which definition or rule is used and why; never infer authority solely from visibility or list order |
+| Compatibility | Assess schemas, Core requirements, components, and capabilities for the composed configuration |
+| Provenance | Trace outputs through contributing Pack versions, mappings, rules, and extensions to the original Evidence |
+| Evaluation | Evaluate the composed configuration; individual Pack results do not verify the combination |
+
+No final conflict-resolution algorithm or precedence hierarchy is defined. Unresolved conflicts must not disappear behind an apparently definitive recommendation. Compatibility of a composition does not establish its domain correctness.
+
+### Running Composition Example
+
+**EU Funding Base Pack + Germany Funding Pack + Energy Efficiency Pack + Private Funding Consultancy Pack**
+
+The EU Funding Base Pack supplies common programme concepts, Evidence requirements, and extraction specifications. The Germany Funding Pack adds relevant German programme conditions and explicit mappings. The Energy Efficiency Pack adds relevant project concepts and domain checks. The Private Funding Consultancy Pack adds agency knowledge and a proprietary ranking extension, without modifying the Community Packs.
+
+This sequence names the participating Packs; it does not establish precedence. Any disagreement about applicant categories, eligibility, or ranking inputs must retain its origin and be reviewed or explicitly resolved under a documented composition policy. Private consultancy preferences cannot silently replace official conditions.
+
+A programme recommendation traces eligibility Claims to Fragments of specific programme Documents; mappings to their supplying Pack versions; energy-related checks to the relevant rules; and ranking to the private extension version, configuration, and input Claims. Private project facts retain separate Provenance. The ranking explains its role and assumptions without being presented as Evidence of approval. Proprietary internals need not be published, and any resulting review limitation is disclosed.
+
+The analysis run records all four selected versions, mappings, applicable rules and documented precedence decisions, granted capabilities, actual AI model, and configuration. Its Evaluation checks the full combination, including ranking and preservation of the Evidence chain. Changing one member or the private algorithm changes the evaluated configuration.
+
+**OPEN QUESTION:** What dependency, version-constraint, extension, and inheritance semantics will be formalised?
+
+**OPEN QUESTION:** How are definition and rule conflicts detected, reviewed, and resolved, and how is precedence established?
+
+**OPEN QUESTION:** Which schema mapping and compatibility guarantees are required for composition?
+
+## Discovery Lifecycle
+
+New concepts discovered during analysis must not silently modify a Pack. The following lifecycle is conceptual; exact status names remain subject to refinement.
+
+```mermaid
+flowchart TD
+    D[Discovered] --> P[Proposed]
+    P --> R[Reviewed]
+    R --> A[Accepted]
+    R --> X[Rejected]
+    A --> F[Possible inclusion in a future Pack version]
+```
+
+Every proposal retains Evidence, Provenance, and its discovery context: contributing Pack versions, Source and Document references, relevant Fragments, configuration, and assumptions. Review decisions and their reasoning remain traceable, including rejection.
+
+Acceptance means the proposed concept is suitable for the reviewed purpose. It does not automatically publish a version, change an existing schema, or establish that every individual Claim using the concept is correct. Accepting an individual Claim as correct is a separate decision from accepting a concept into a Pack. Possible inclusion requires an explicit version change with compatibility and Evaluation considerations.
+
+For example, a consortium requirement discovered in a programme paragraph may become a reviewed proposal for a new condition type. Acceptance of that type does not confirm a particular applicant's consortium membership or prove that the requirement applies to all programmes.
+
+**OPEN QUESTION:** Which exact statuses, reviewer responsibilities, and acceptance criteria govern Discovery proposals and later Pack inclusion?
+
+## Versioning and Evaluation
+
+“No intelligence without evaluation” means quality assertions need scoped, traceable Evaluation. Unevaluated Packs remain usable but are clearly `UNVERIFIED`; usability does not authorise capabilities that the host has not granted.
+
+A Pack version can reference benchmarks, Evaluation Runs, Human / Expert Reviews, known failures, known limitations, and compatible configurations. Compatibility information identifies supported use; it is not itself verification. These references retain the versions and configurations actually assessed.
+
+Verification of **Pack 2.1 + Model A + Configuration X** does not automatically verify **Pack 2.2**, **Pack 2.1 + Model B**, a fork, or a composed Pack configuration. Changes to executable extensions, dependencies, mappings, or prompts must be identifiable in the evaluated state. Individual Pack Evaluation may inform composition review but does not replace Evaluation of the combination.
+
+Evaluation retains v0.1's distinct benchmark, expert review, Community Rating, and real-world outcome perspectives. Evaluation Boards can publish scoped verification statements without controlling publication. There are no final scoring thresholds in v0.2.
+
+**OPEN QUESTION:** Which configuration changes require which scope of re-evaluation, without allowing verification to transfer automatically?
+
+**OPEN QUESTION:** What minimum Evaluation coverage and reporting are needed for executable and composed configurations?
+
+## Private Data and Voluntary Community Learning
+
+User and organisation data remain private by default. Discoveries, corrections, Pack improvements, and error cases must not be automatically uploaded or contributed to the community. Private Packs and their algorithms do not acquire a publication obligation through use or Evaluation.
+
+A possible contribution path is:
+
+**Private discovery → human review → optional contribution → sanitisation / rights check → community proposal or Evaluation test case.**
+
+Sharing is always explicit. Human review does not itself authorise sharing; choosing to contribute does not bypass sanitisation or rights checks. A contribution is not released until those checks are complete and the intended disclosure is explicitly authorised. The private record remains distinct from the contributed version.
+
+For example, a consultant may find a missed exception while analysing a private project. After review, they may choose to contribute a suitable public-source example or a sanitised test case. Company data, consultancy logic, and private Evidence are not included automatically. If rights or privacy constraints cannot be satisfied, the case remains private.
+
+**OPEN QUESTION:** How are explicit contribution authorisation, sanitisation review, and data-rights checks recorded and governed?
+
+## Future Business and Licensing Decisions
+
+The Pack model remains technically capable of supporting open Community Packs and private proprietary Packs. Public Community Packs remain intended to be freely usable under v0.1. This revision introduces no commercial paywalls or licensing restrictions and does not select a business model.
+
+**OPEN QUESTION:** Future business and licensing decisions include paid features, possible Enterprise editions, commercial licensing terms, AGPL versus another licence, SaaS pricing, private Registry pricing, and support pricing. None is decided in v0.2.
+
+## Review Against Architecture v0.1
+
+| Review category | Result |
+| --- | --- |
+| Preserved principles | Evidence First; unchanged Raw Sources; separation of Sources, extracted knowledge, and Interpretation; domain-neutral Core; interchangeable AI; Schema-guided Discovery; versioning and forks; competing Packs; Evaluation alongside Packs; `UNVERIFIED` publication; plural Evaluation Boards without a publication monopoly; privacy and free use of public Community Packs |
+| Refined concepts | Pack identity versus version and configuration; Core/Pack responsibilities; provider-independent AI requirements; scoped Evaluation and verification; composition and cross-Pack Provenance; Discovery review versus Claim correctness; voluntary community learning |
+| New architectural decisions | Primarily declarative Packs with optional executable extensions; programming-free domain authoring as a model requirement; first-class private proprietary algorithms; identical trust treatment of AI-generated and human-written code; declared capabilities separated from host/admin grants; trust independent of visibility; private-by-default data and explicit contribution |
+| Remaining open questions | Pack and authoring formats; declarative expressiveness; extension contracts; permission enforcement, isolation, and sandboxing; trust descriptors; AI compatibility; composition semantics and conflict resolution; Discovery statuses; Evaluation scope and thresholds; contribution governance; future business/licensing decisions |
+| Technology, licensing, and business-model review | No implementation technology, licence selection, product tier, pricing, or business model is selected. Pack characteristics are descriptive, not commercial editions. No application code or Pack Builder UI is introduced. |
+
+The new decisions above are conceptual constraints requested for v0.2. They extend v0.1 rather than replacing its principles. This review does not turn any `OPEN QUESTION` into an implementation assumption.
