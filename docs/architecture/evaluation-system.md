@@ -1,4 +1,4 @@
-# Evaluation System – v0.4
+# Evaluation System – v0.5
 
 ## No intelligence without evaluation
 
@@ -80,11 +80,23 @@ Evaluation results apply only to the tested Pack versions + model + configuratio
 
 [Source Ingestion and Document Processing](source-ingestion-and-document-processing.md) requires Evaluation of the preparation of analysis inputs, not only later Claim extraction and Interpretation. Relevant dimensions include acquisition coverage and omissions, text/OCR fidelity, table and contextual preservation, original-location mapping correctness, and fragmentation/chunking suitability for a specified task.
 
-A processing Evaluation identifies original Document versions, the actual processing components and configuration, transformations, task scope, and benchmark or review basis. Any AI-assisted processing retains the actual model/version/configuration under the existing Evaluation requirements. Results do not establish Source truth, input safety, or quality of an untested downstream analysis; reprocessing does not automatically inherit verification.
+A processing Evaluation identifies captured original versions, including Documents where applicable, the actual processing components and configuration, transformations, task scope, and benchmark or review basis. Any AI-assisted processing retains the actual model/version/configuration under the existing Evaluation requirements. Results do not establish Source truth, input safety, or quality of an untested downstream analysis; reprocessing does not automatically inherit verification.
 
 Coverage limitations and restricted or incomplete handling of untrusted input must remain visible, rather than count as successful complete processing. Human reviews and reference materials retain Provenance and private access boundaries. There is no universal processing score.
 
 **OPEN QUESTION:** Which reference materials, comparison protocols, processing metrics, and task-specific thresholds are appropriate? No final Evaluation formula or implementation is selected.
+
+## v0.5 Runtime Outcomes, Revisions, and Human Decisions
+
+[Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md) separates Request, Plan, Run, Step, and Attempt. An Evaluation Run retains its established meaning as a benchmark/review execution; when it uses the Analysis Runtime, it references the concrete Analysis Runs/Steps/Attempts assessed or executed. The concepts are not silently renamed or assumed to have identical scope.
+
+Runtime SUCCESS is completion under the effective Plan, not a quality assertion, Pack verification, or true Claim. PARTIAL_SUCCESS, FAILED, CANCELLED, and BUDGET_EXHAUSTED preserve successful work while exposing missing dimensions. Reports must identify original and effective scope, revisions, failed/timed-out/skipped/unexecuted work, budget-driven reductions, actual Pack/model/configuration changes, and limitations. A narrower revised Plan cannot make the original task appear fully covered.
+
+Retries preserve all Attempt outcomes and resource consumption; Reruns are distinct Runs. Changes to Packs, models, inputs, budgets, Control Policy, or Plan Revisions do not inherit prior verification. Composition still requires its own absolute and marginal Evaluation against meaningful baselines, with actual Pack versions + model/version + configuration + benchmark + task scope identified. Estimated planning benefit, added Packs, organizational acceptance, and successful scheduling do not prove higher analytical quality.
+
+Human Assessments and scoped workflow Resolutions are distinct from benchmark reference answers, Evaluation Board statements, and general Evaluation status. Conflicting ACCEPT/REJECT Assessments remain separate; a DISPUTED or UNRESOLVED Resolution is not an execution failure. ACCEPTED Resolution does not automatically verify a Claim, Pack, or composition. Mandatory Provenance identifies what was executed and reviewed; confidentiality and reproduction limitations remain disclosed.
+
+**OPEN QUESTION:** Which runtime-specific benchmarks and reporting protocols assess completeness, controlled expansion, authority, resource use, and review history alongside analytical quality? No universal score or final thresholds are selected.
 
 ## Open Questions
 

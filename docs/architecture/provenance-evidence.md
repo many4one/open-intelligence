@@ -1,4 +1,4 @@
-# Provenance and Evidence – v0.4
+# Provenance and Evidence – v0.5
 
 ## Evidence Chain
 
@@ -75,6 +75,20 @@ Generated Pack drafts preserve their originating discoveries and Evidence but do
 A Chunk is conceptually a content unit for processing or retrieval; it does not automatically serve as a canonical Evidence location. Original-location and context mappings must remain available, including uncertain or lossy transformations. Whether Chunks and Fragments coincide, require separate identities, or use particular mappings remains an **OPEN QUESTION**.
 
 Private content remains restricted through derived processing and analysis preparation. Acquisition and processing history remain identifiable when content is refreshed or reprocessed; source rights, deletion, and retention limitations still apply. This adds no final locator, schema, API, storage, or implementation decision.
+
+## v0.5 Mandatory Run and Decision Provenance
+
+[Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md) and [ADR-016](decisions/0016-mandatory-provenance-core.md) establish a mandatory Provenance core, with optional richer detail. Execution references Analysis Run, Plan and effective Revision, Analysis Step, Execution Attempt, Actor or Component, Component Version, Intelligence Pack and Pack Version where applicable, Input/Output/Evidence References, Execution Status, Timestamp, and Configuration Fingerprint. Non-Pack execution or absent Evidence is identified explicitly. Actual configuration, policy/grants, budgets/consumption, and validation/intervention decisions remain reconstructible; a fingerprint alone is insufficient.
+
+AI execution additionally retains Model Identity, Model Version, Prompt or Prompt-Template Identity, Context References, and Tool Outputs / Tool References, with actual model/configuration and existing Evaluation context. References identify the effective versions and supplied context, not later edited templates. No fingerprint algorithm, locator, ID format, or record schema is selected.
+
+Distinguish **evidence provenance** (assertion-to-captured-original-location support), **analytical provenance** (Claims, Findings, rules, assumptions, Pack outputs, and Interpretations), **execution provenance** (Run/Plan/Step/Attempt, components, tools, status, policy, and consumption), and **human decision provenance** (edits, approvals, interventions, Assessments, Resolutions, and supersession). AI recommendations, Runtime validation, and policy decisions are separately attributable. These relationships augment the Evidence chain rather than turn an execution log or workflow Resolution into Evidence of Source truth.
+
+An auditor follows a Finding to its producing Pack/component and Attempt, Step, effective Plan, Run, inputs, tools/context, Evidence, and decisions. Immutable initial Run definitions, prior Attempts, Plan states, conflicting Assessments, and earlier Resolutions are not overwritten by retries, revisions, reruns, or reconsideration. A Resolution is authoritative only in its organizational/workflow scope, never a global Core truth.
+
+Auditability reconstructs decisions, inputs, authority, configuration, execution history, and known limitations; it is not synonymous with deterministic reproduction. Exact replay can be limited by non-deterministic models, unavailable services/historical model versions, changed third-party state, or deleted/restricted data. These limitations remain visible, and fingerprints without meaningfully reconstructible context do not establish auditability.
+
+The mandatory core does not require perpetual retention of every raw intermediate payload. Access, usage, disclosure, privacy, proprietary content, and retention restrictions still apply. Missing or deleted payloads and restricted configuration details must expose their impact on audit/reproduction; non-deterministic AI does not promise exact replay. Retention/detail levels and protected audit access remain OPEN QUESTION; optional detail cannot remove mandatory attribution and decision history.
 
 ## Open Questions
 
