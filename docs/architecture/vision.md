@@ -1,4 +1,4 @@
-# Vision – v0.1
+# Vision – Architecture v0.6
 
 ## Goal
 
@@ -8,6 +8,9 @@ The platform makes visible **which Source asserts what**, which information was 
 
 ## Guiding Principles
 
+The v0.1 foundation remains in force; v0.6 adds the human/internal-model principle without selecting a UI or implementation.
+
+- **Simple for humans, precise internally:** Expose the simplest mental model sufficient for understanding, control, and meaningful decisions. Inspectability does not imply mandatory exposure of internal complexity. Precise dependency, orchestration, caching/reuse, versioning, audit, concurrency, Retry, resource-accounting, and safety mechanisms may remain internal unless their consequences matter to a decision. Advanced details may be inspectable without being part of default interaction; significant limitations, permissions, and uncertainty remain understandable. See [ADR-023](decisions/0023-simple-for-humans-precise-internally.md).
 - **Evidence First:** Results should be traceable to a specific source location in a particular original version. Missing Evidence is made visible rather than replaced with generated assertions.
 - **Separate layers:** Sources, extracted knowledge, and Interpretation remain distinguishable.
 - **Unchanged Raw Sources:** Imported original versions are not overwritten. Cleaning, OCR, and other transformations produce derived artefacts.

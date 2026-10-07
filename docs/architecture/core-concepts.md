@@ -1,4 +1,4 @@
-# Core Concepts – v0.5
+# Core Concepts – v0.6
 
 The v0.1 concepts below remain the foundation. Architecture v0.3 refines their epistemic meaning in the [Knowledge Architecture](knowledge-architecture.md) without choosing storage or making the Core a truth authority.
 
@@ -65,15 +65,15 @@ The General Intelligence Pack provides domain-independent analysis outside the C
 
 **OPEN QUESTION:** Which Packs or components may create Claims, and under what extraction, derivation, refinement, and review responsibilities? Equivalent Claim handling and the boundary between derived Claims and Interpretations also remain open. See the alternatives in the [Knowledge Architecture](knowledge-architecture.md).
 
-## v0.5 Analysis Execution and Review Concepts
+## v0.6 Analysis Execution and Review Concepts
 
-The [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md) model adds Analysis Request (goal), Draft/Validated Analysis Plan (strategy and admitted Plan state), Analysis Run (execution instance with an immutable initial definition), Analysis Step (executable work unit), and Execution Attempt (each actual execution). Execution uses dependencies, not a mandatory linear epistemic pipeline. The initial Run definition remains immutable while execution history and validated Plan Revisions evolve append-only; current execution state is a derived view over preserved history. Retry adds an Attempt in the same Step/Run; Rerun creates a new Run.
+The [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md) model adds Analysis Request (goal), Draft/Validated Analysis Plan (strategy and admitted Plan state), Analysis Run (one execution with an immutable starting definition and accepted analytical mandate), Analysis Step (executable work unit), and Execution Attempt (each actual execution). Execution uses dependencies, not a mandatory linear epistemic pipeline. The initial definition and mandate remain immutable once execution starts. Execution history and authorized within-mandate adaptations evolve append-only; current execution state is a derived view over preserved history. Material analytical changes stop or complete the prior Run in its actual state and create a new linked Run, rather than analytical Plan Revisions inside it. Retry adds an Attempt in the same Step/Run; Rerun creates a new Run.
 
 A **Finding** is an immutable analytical output expressing an observation, candidate conclusion, detected issue, or derived result. It may reference Claims, Evidence, Interpretations, or proposals; it does not replace those concepts or automatically become a factual Claim. Producing Pack/component, version, input, execution, and support/limitations remain visible. Pack outputs are non-destructive and separately attributable.
 
 An **Assessment** is a separate append-only human judgement about a Finding (ACCEPT, REJECT, UNCERTAIN, or NEEDS_REVIEW). A **Resolution** is a separate append-only organizational/workflow determination (ACCEPTED, REJECTED, UNRESOLVED, DISPUTED, or SUPERSEDED), authoritative only within an explicit policy and scope. Reconsideration creates new artifacts with explicit supersession; neither review concept rewrites the Finding or establishes universal Core truth. These decisions refine Human Review without settling Claim/Interpretation semantics or all knowledge-review procedures.
 
-Plan Revisions, Control Policy, budgets, completeness, and mandatory Provenance govern the execution model. Final representations remain open; no persisted type schema or implementation is selected.
+Execution adaptations, Control Policy, resource limits, completeness, and mandatory Provenance govern the internal execution model. The human model need not expose graph/Attempt details: inspectability does not imply mandatory exposure of internal complexity. New Runs can reuse valid artifacts with producer/consumer Provenance without physical duplication or falsely claiming fresh computation. The v0.5 Plan Revision clauses remain historical decisions, with scoped supersession in [ADR-024](decisions/0024-one-analytical-mandate-per-run.md) and [ADR-025](decisions/0025-mandate-bounded-adaptive-execution.md). Final representations remain open; no persisted type schema or implementation is selected.
 
 ## Open Questions
 

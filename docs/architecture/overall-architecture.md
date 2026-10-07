@@ -1,4 +1,10 @@
-# Overall Architecture – v0.5
+# Overall Architecture – v0.6
+
+## Simple for Humans, Precise Internally
+
+Open Intelligence should expose the simplest mental model sufficient for understanding, control, and meaningful decisions. Users express a goal, inspect understandable capabilities/scope and resource ranges, run the analysis, and start a new Run for a mandate-changing modification. Inspectability does not imply mandatory exposure of internal complexity: graphs, Steps/Attempts, dependencies, accounting, caching/reuse, concurrency, and audit detail remain precise internally and available for advanced inspection. Important restrictions, external effects, uncertainty, and incomplete coverage remain understandable. This is an architecture principle, not a UI specification.
+
+New Run does not mean physical duplication or recomputation of valid prior artifacts. Internal reuse must retain producer and consuming-Run Provenance. Strict/adaptive/dynamic exploration policies describe permitted latitude and resource predictability, independently of Assisted/Supervised/Autonomous oversight; none is a product tier or pricing decision.
 
 ## Logical Components
 
@@ -11,7 +17,7 @@ The following boundaries describe responsibilities, not a commitment to separate
 | Knowledge Extraction | Propose Claims and Evidence links according to active Pack specifications, the execution contract, and host policy; retain Entity references and Claim-grounded Relationship/Event candidates | Deadline, funding rate, eligible company type |
 | Core Information Model | Manage identity, versions, Evidence links, and separate information layers | Retain two conflicting deadline assertions |
 | Analysis Planning | Produce explainable Draft Plans from Requests; support human edits | Propose funding/national/energy analysis with dependencies and budget |
-| Analysis Runtime and Orchestration | Validate Plans; execute dependency-aware Steps/Attempts under policy, permissions, and budgets; preserve revisions, failures, and completeness | Retain successful funding analysis when one national branch fails |
+| Analysis Runtime and Orchestration | Validate Plans; execute dependency-aware Steps/Attempts under policy, permissions, and budgets; preserve mandate, adaptation history, failures, and completeness | Retain successful funding analysis when one national branch fails |
 | Pack Execution | Apply a Pack's schemas, rules, goals, and Discovery through authorized Steps; produce attributable non-destructive outputs | Match company/project profiles without overwriting another Pack's Interpretation |
 | Interpretation and Outputs | Produce recommendations and, later, drafts with reasoning and unresolved points | Evidence-supported recommendation with missing proof of company size category |
 | Human Review | Review knowledge and Findings; retain independent Assessments and policy-scoped Resolutions with history | Experts disagree on an exclusion criterion; Resolution remains DISPUTED |
@@ -60,7 +66,7 @@ Relationships must remain traceable to Claims and Evidence. Events are described
 
 ## Execution and Boundaries
 
-Each Analysis Run is an execution instance of a specific validated Analysis Plan, distinct from the Analysis Request. Its initial definition is immutable; execution history and validated revisions evolve append-only within the Run, with current state derived from preserved history. It references captured original/input versions, exact Pack versions, AI components, configuration, policies, and budgets. Appended Steps, Attempts, execution history, and validated Plan Revisions identify their effective context without replacing the original Run definition. Interchangeable adapters encapsulate import, extraction, and AI calls. A component change requires a new Evaluation of the affected tasks.
+Each Analysis Run is one execution under one accepted analytical mandate, distinct from the Analysis Request. Its initial definition and mandate are immutable once execution starts; execution events, Attempts, outputs, and authorized within-mandate adaptations evolve append-only, with current state derived from preserved history. A material change to meaning, scope, relevant inputs, selected Packs, analytical parameters, or downstream human analytical decisions requires a new linked Run; the prior Run stops or completes in its actual state. Actual captured inputs, Pack/component/model versions, configuration, policies, resources, and reused artifacts remain attributable. Interchangeable adapters encapsulate import, extraction, and AI calls. A component change requires a new Evaluation of the affected tasks.
 
 Source content and Pack content are inputs, not privileged system instructions. A Document must not authorise tools, permissions, or external actions. Write operations or external actions must be separated from analysis and explicitly authorised. Private content must not become public merely through publication of a Pack or Evaluation report.
 
@@ -94,13 +100,13 @@ More Packs do not automatically improve Intelligence. Compositions require Evalu
 
 Processing readiness is purpose-dependent and not a verification of source truth. Derived content must retain original context and limitations; denied access, failed processing, or incomplete acquisition must not appear as absent domain facts. Pack specifications guide downstream analysis without deciding persistent Claim-writing authority.
 
-The [Architecture Roadmap](architecture-roadmap.md) continues platform-wide conceptual coverage before detailed design. v0.5 now covers Analysis Runtime and Orchestration; retrieval and Security/Privacy/Access, wider collaboration, external outputs/actions, and other areas remain subsequent work. The remaining areas are planned documentation, not already completed architectures.
+The [Architecture Roadmap](architecture-roadmap.md) continues platform-wide conceptual coverage before detailed design. v0.5 established Runtime decisions, and v0.6 simplifies their human model; retrieval and Security/Privacy/Access, wider collaboration, external outputs/actions, and other areas remain subsequent work. The remaining areas are planned documentation, not already completed architectures.
 
-## v0.5 Analysis Runtime and Orchestration
+## v0.6 Human Model and Analysis Runtime
 
-[Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md) records fourteen explicit Accepted decisions in ADR-009 through ADR-022. An Analysis Request leads to a Draft Plan, Runtime validation and required human/policy decisions, a Validated Plan, and a new Analysis Run. Execution uses a dependency-aware Execution Graph of Analysis Steps and Execution Attempts, not the epistemic location chain above as a prescribed linear pipeline.
+[Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md) preserves the historical v0.5 decisions in ADR-009 through ADR-022 and records the current simplification in ADR-023 through ADR-028. An Analysis Request leads to a Draft Plan, Runtime validation and required human/policy decisions, a Validated Plan, and a new Analysis Run. Execution uses a dependency-aware Execution Graph of Analysis Steps and Execution Attempts, not the epistemic location chain above as a prescribed linear pipeline.
 
-AI proposes strategies and expansion; Runtime validates dependencies, compatibility, required capabilities, permissions, budgets, Control Policy, and safety. Authorized humans can edit Plans before execution and intervene during execution; changes to the Plan require explicit validated revisions. Assisted, Supervised (recommended default), and Autonomous Modes retain the same grant, budget, and Provenance boundaries.
+AI proposes strategies and expansion; Runtime validates dependencies, compatibility, required capabilities, permissions, budgets, Control Policy, and safety. Authorized humans can edit Draft Plans before execution and inspect/pause/resume/cancel active Runs. AI may change the execution path within accepted mandate, permissions, and resources; material analytical changes start a new Run rather than an analytical Plan Revision. Assisted, Supervised (recommended default), and Autonomous Modes retain the same grant, budget, and Provenance boundaries.
 
 Each Pack produces its own attributable append-only outputs. A failed Step does not automatically erase successful independent work. Run outcomes distinguish SUCCESS, PARTIAL_SUCCESS, FAILED, CANCELLED, and BUDGET_EXHAUSTED and expose missing dimensions. Retry adds an Attempt to the same Step/Run; Rerun creates a new Run. Budgets constrain both planning and execution, and any reduced scope or depth remains visible.
 

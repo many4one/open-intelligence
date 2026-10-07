@@ -1,8 +1,8 @@
-# Intelligence Pack Model – Architecture v0.5
+# Intelligence Pack Model – Architecture v0.6
 
 ## Historical Scope and Later Extensions
 
-Architecture v0.2 extended the [v0.1 Intelligence Pack concepts](intelligence-packs.md), focusing exclusively on the Pack model and its interaction with the Core. Those decisions remain in force. Architecture v0.3 adds the [Knowledge Architecture](knowledge-architecture.md) and the clarifications below. Architecture v0.5 adds the Runtime contract and non-destructive-output section below, with [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md). The [Vision](vision.md), [Core Concepts](core-concepts.md), and existing Evidence First principles remain the foundation.
+Architecture v0.2 extended the [v0.1 Intelligence Pack concepts](intelligence-packs.md), focusing exclusively on the Pack model and its interaction with the Core. Those decisions remain in force. Architecture v0.3 adds the [Knowledge Architecture](knowledge-architecture.md) and the clarifications below. Architecture v0.5 established the Runtime contract; v0.6 refines it to mandate-bounded adaptation and new Runs for material analytical changes, with [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md). The [Vision](vision.md), [Core Concepts](core-concepts.md), and existing Evidence First principles remain the foundation.
 
 This document defines conceptual responsibilities and constraints, not a package format, executable interface, Pack Builder UI, or implementation technology. All programmes and results in the EU Funding Intelligence Pack example remain hypothetical.
 
@@ -211,7 +211,7 @@ A Pack version can reference benchmarks, Evaluation Runs, Human / Expert Reviews
 
 Verification of **Pack 2.1 + Model A + Configuration X** does not automatically verify **Pack 2.2**, **Pack 2.1 + Model B**, a fork, or a composed Pack configuration. Changes to executable extensions, dependencies, mappings, or prompts must be identifiable in the evaluated state. Individual Pack Evaluation may inform composition review but does not replace Evaluation of the combination.
 
-Evaluation retains v0.1's distinct benchmark, expert review, Community Rating, and real-world outcome perspectives. Evaluation Boards can publish scoped verification statements without controlling publication. Final scoring thresholds remain undecided in Architecture v0.5.
+Evaluation retains v0.1's distinct benchmark, expert review, Community Rating, and real-world outcome perspectives. Evaluation Boards can publish scoped verification statements without controlling publication. Final scoring thresholds remain undecided in Architecture v0.6.
 
 **OPEN QUESTION:** Which configuration changes require which scope of re-evaluation, without allowing verification to transfer automatically?
 
@@ -231,13 +231,13 @@ For example, a consultant may find a missed exception while analysing a private 
 
 **OPEN QUESTION:** How are explicit contribution authorisation, sanitisation review, and data-rights checks recorded and governed?
 
-## v0.5 Runtime Contract and Non-destructive Outputs
+## v0.6 Runtime Contract and Non-destructive Outputs
 
 [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md) defines how Pack workflows participate in validated Plans and dependency-aware Steps/Attempts. Packs remain one primarily declarative model; the Runtime validates compatibility, dependencies, required AI capabilities, permissions, budgets, Control Policy, and safety separately from AI planning. Workflow specifications are not self-granted authority or a fixed platform pipeline.
 
 Each Pack contribution retains identity/version and producing component/model/configuration, input, Evidence, and Run/Step/Attempt context. Outputs are append-only: another Pack may consume, reference, support, contradict, derive from, or interpret them, but may not destructively overwrite them. Consolidation and proprietary ranking create new attributable artifacts. Finding is a runtime analytical-output concept, not a replacement for Claim or Interpretation and not blanket permission for all Packs to persist Claims.
 
-AI-selected Packs in Draft Plans must be explainable and editable by authorized humans. During a Run, an additional Pack is a proposal that passes dependency, permission, policy, budget, and required approval checks through an explicit validated Plan Revision. Autonomy is configurable; Supervised Mode is recommended, without making a public, private, General Intelligence, or AI-generated Pack inherently trusted. Future selection/conflict-resolution algorithms remain OPEN QUESTION and composition quality still needs independent Evaluation.
+AI-selected Packs in Draft Plans must be explainable and editable by authorized humans. During a Run, additional internal Steps within the already selected Packs and accepted scope may proceed after dependency, permission, policy, resource, and required approval checks. Pack selection or broader work that materially changes the mandate is an extension proposal; authorized acceptance creates a new linked Run rather than an analytical Plan Revision inside the active Run. AI may change the path without silently enlarging the mandate. Explainable Draft choices may be human-simple, while Steps/components remain optionally inspectable. Autonomy is configurable; Supervised Mode is recommended, without making a public, private, General Intelligence, or AI-generated Pack inherently trusted. Future selection/conflict-resolution algorithms remain OPEN QUESTION and composition quality still needs independent Evaluation.
 
 Execution failure or skipped work is visible without removing successful output from other Packs. Retry adds an Attempt to the same Step/Run; Rerun creates a new Run. Review adds independent Assessments and policy-scoped Resolutions without changing Pack output, publication status, permission grants, or global truth.
 
@@ -245,7 +245,7 @@ Execution failure or skipped work is visible without removing successful output 
 
 The Pack model remains technically capable of supporting open Community Packs and private proprietary Packs. Public Community Packs remain intended to be freely usable under v0.1. This revision introduces no commercial paywalls or licensing restrictions and does not select a business model.
 
-**OPEN QUESTION:** Future business and licensing decisions include paid features, possible Enterprise editions, commercial licensing terms, AGPL versus another licence, SaaS pricing, private Registry pricing, and support pricing. None is decided in Architecture v0.5.
+**OPEN QUESTION:** Future business and licensing decisions include paid features, possible Enterprise editions, commercial licensing terms, AGPL versus another licence, SaaS pricing, private Registry pricing, and support pricing. None is decided in Architecture v0.6.
 
 ## Review Against Architecture v0.1
 
