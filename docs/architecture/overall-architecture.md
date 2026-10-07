@@ -1,4 +1,4 @@
-# Overall Architecture – v0.4
+# Overall Architecture – v0.5
 
 ## Logical Components
 
@@ -10,9 +10,11 @@ The following boundaries describe responsibilities, not a commitment to separate
 | Document Processing, Fragmentation, and Chunking | Produce derived representations, structural/spatial/temporal context, addressable Fragments, and task-appropriate content units with original mappings, quality context, and applicable restrictions | OCR of a scan, paragraph and table Fragments |
 | Knowledge Extraction | Propose Claims and Evidence links according to active Pack specifications, the execution contract, and host policy; retain Entity references and Claim-grounded Relationship/Event candidates | Deadline, funding rate, eligible company type |
 | Core Information Model | Manage identity, versions, Evidence links, and separate information layers | Retain two conflicting deadline assertions |
-| Pack Execution | Apply the schemas, rules, analysis goals, and Discovery of a particular Pack | Match company and project profiles against conditions |
+| Analysis Planning | Produce explainable Draft Plans from Requests; support human edits | Propose funding/national/energy analysis with dependencies and budget |
+| Analysis Runtime and Orchestration | Validate Plans; execute dependency-aware Steps/Attempts under policy, permissions, and budgets; preserve revisions, failures, and completeness | Retain successful funding analysis when one national branch fails |
+| Pack Execution | Apply a Pack's schemas, rules, goals, and Discovery through authorized Steps; produce attributable non-destructive outputs | Match company/project profiles without overwriting another Pack's Interpretation |
 | Interpretation and Outputs | Produce recommendations and, later, drafts with reasoning and unresolved points | Evidence-supported recommendation with missing proof of company size category |
-| Human Review | Review candidates, identity assignments, and conclusions in a traceable way | Expert reviews the Interpretation of an exclusion criterion |
+| Human Review | Review knowledge and Findings; retain independent Assessments and policy-scoped Resolutions with history | Experts disagree on an exclusion criterion; Resolution remains DISPUTED |
 | Evaluation | Perform reproducible checks and produce differentiated quality reports | Extraction and matching benchmark |
 | Community Registry / Hub | Make Packs and Evaluations discoverable, versionable, and comparable | Display competing funding Packs side by side |
 
@@ -58,7 +60,7 @@ Relationships must remain traceable to Claims and Evidence. Events are described
 
 ## Execution and Boundaries
 
-Each analysis run references the source versions, Pack version, components, parameters, and rule versions used. Interchangeable adapters encapsulate import, extraction, and AI calls. A component change requires a new Evaluation of the affected tasks.
+Each Analysis Run is an immutable execution instance of a specific validated Analysis Plan, distinct from the Analysis Request. It references captured original/input versions, exact Pack versions, AI components, configuration, policies, and budgets. Appended Steps, Attempts, execution history, and validated Plan Revisions identify their effective context without replacing the original Run definition. Interchangeable adapters encapsulate import, extraction, and AI calls. A component change requires a new Evaluation of the affected tasks.
 
 Source content and Pack content are inputs, not privileged system instructions. A Document must not authorise tools, permissions, or external actions. Write operations or external actions must be separated from analysis and explicitly authorised. Private content must not become public merely through publication of a Pack or Evaluation report.
 
@@ -92,7 +94,17 @@ More Packs do not automatically improve Intelligence. Compositions require Evalu
 
 Processing readiness is purpose-dependent and not a verification of source truth. Derived content must retain original context and limitations; denied access, failed processing, or incomplete acquisition must not appear as absent domain facts. Pack specifications guide downstream analysis without deciding persistent Claim-writing authority.
 
-The [Architecture Roadmap](architecture-roadmap.md) continues platform-wide conceptual coverage before detailed design, beginning next with Analysis Runtime and Orchestration and its interactions with Packs and AI Components. The remaining areas are planned documentation, not already completed architectures.
+The [Architecture Roadmap](architecture-roadmap.md) continues platform-wide conceptual coverage before detailed design. v0.5 now covers Analysis Runtime and Orchestration; retrieval and Security/Privacy/Access, wider collaboration, external outputs/actions, and other areas remain subsequent work. The remaining areas are planned documentation, not already completed architectures.
+
+## v0.5 Analysis Runtime and Orchestration
+
+[Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md) records fourteen explicit Accepted decisions in ADR-009 through ADR-022. An Analysis Request leads to a Draft Plan, Runtime validation and required human/policy decisions, a Validated Plan, and a new Analysis Run. Execution uses a dependency-aware Execution Graph of Analysis Steps and Execution Attempts, not the epistemic location chain above as a prescribed linear pipeline.
+
+AI proposes strategies and expansion; Runtime validates dependencies, compatibility, required capabilities, permissions, budgets, Control Policy, and safety. Authorized humans can edit Plans before execution and intervene during execution; changes to the Plan require explicit validated revisions. Assisted, Supervised (recommended default), and Autonomous Modes retain the same grant, budget, and Provenance boundaries.
+
+Each Pack produces its own attributable append-only outputs. A failed Step does not automatically erase successful independent work. Run outcomes distinguish SUCCESS, PARTIAL_SUCCESS, FAILED, CANCELLED, and BUDGET_EXHAUSTED and expose missing dimensions. Retry adds an Attempt to the same Step/Run; Rerun creates a new Run. Budgets constrain both planning and execution, and any reduced scope or depth remains visible.
+
+Findings are immutable analytical outputs, not a rename of Claim or Interpretation. Independent human Assessments and scoped workflow Resolutions retain their own authority and history. Conflicts can remain DISPUTED or UNRESOLVED; no Resolution declares universal Core truth. Mandatory Provenance identifies actual execution, Evidence, analytical inputs, and human/AI/Runtime/policy decisions. The general Claim-creation responsibility and final knowledge schemas remain OPEN QUESTION.
 
 ## Open Questions
 
