@@ -16,6 +16,8 @@ Configurable diagnostics alone cannot guarantee that an auditor can distinguish 
 - Preserve Plan/Revision, authority/validation, policy, budget, and decision history. Distinguish evidence, analytical, execution, and human-decision Provenance, including AI, Runtime, and policy decisions.
 - Raw intermediate payloads need not be retained forever. Missing/restricted/deleted content and its effects on auditability or reproducibility must be disclosed; opaque fingerprints alone do not establish full reconstruction.
 
+Auditability requires reconstructability of decisions, inputs, authority, configuration, execution history, and known limitations, not deterministic reproduction of every analytical or AI output. Provenance must explain how and under which authority a result was produced. Exact replay may be impossible due to non-deterministic models, unavailable services or historical models, changed third-party state, or deleted/restricted data; that limitation must be visible. Auditability must not be described as deterministic reproducibility, and configuration fingerprints alone are insufficient without meaningfully reconstructible execution context.
+
 ## Rationale
 
 Attribution and explainability require a minimum independent of deployment detail preferences, without promising infinite retention or deterministic AI replay.
@@ -32,7 +34,7 @@ Privacy, rights, proprietary content, non-determinism, and deletion can limit re
 
 ## Non-Decisions
 
-No provenance schema, ID/fingerprint algorithm, persistence architecture, raw-payload retention duration, or exact replay guarantee is selected. Protected audit access and detail-level contracts remain OPEN QUESTION.
+No provenance schema, ID/fingerprint algorithm, persistence architecture, raw-payload retention duration, or exact replay guarantee is selected. Protected audit access, audit retention periods, reproducibility tiers, and optional forensic logging/detail-level contracts remain OPEN QUESTION for v0.6.
 
 This decision selects no implementation technology, detailed schema/API, licensing terms, pricing, or business model.
 

@@ -11,9 +11,9 @@ Using the user's question as an execution identifier conceals changes to inputs,
 ## Decision
 
 - An Analysis Request expresses the analytical goal; an Analysis Plan expresses the execution strategy. Draft and Validated Analysis Plans are distinct.
-- An Analysis Run is one immutable execution instance of a specific validated Analysis Plan against explicitly identified inputs, configuration, Intelligence Packs, AI components, policies, and budgets. It is not synonymous with the question.
+- An Analysis Run is one execution instance of a specific validated Analysis Plan against explicitly identified inputs, configuration, Intelligence Packs, AI components, policies, and budgets. Its initial definition is immutable; execution history and validated revisions evolve append-only within the Run. It is not synonymous with the question.
 - Re-running the same question or Plan creates a new Analysis Run, even when the configuration is unchanged.
-- The initial Run definition remains unchanged. Execution events, Attempts, outputs, and validated Plan Revisions are appended and identify their effective context without replacing the original definition.
+- Attempts, execution events, outputs, interventions, budget authorizations, and validated Plan Revisions may be appended. Earlier Plan states and execution contexts are never rewritten; current execution state is a derived view over preserved history. Each validated revision identifies the effective boundary of the work it governs without replacing the initial definition or completed Attempts' original context.
 
 ## Rationale
 

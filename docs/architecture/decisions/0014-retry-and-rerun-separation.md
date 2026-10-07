@@ -15,6 +15,8 @@ Repeating a failed operation and executing a new analysis have different identit
 - Neither Retries nor Reruns erase execution history, including earlier Attempts, Runs, outputs, failure context, or resource consumption.
 - Changed analytical meaning or execution specification must be represented as explicit revised work or a new Run, not hidden within a Retry. Retries remain subject to permissions, Control Policy, budgets, and safeguards for repeated external effects.
 
+Analytical computation and externally observable effects are distinct execution concerns. Producing an analytical artifact does not authorize an external action, and Step authorization does not automatically authorize repeated effects. Retry semantics do not imply repetition of publication, notification, mutation, transaction, disclosure, or other external effects. Already performed effects are not undone merely by a Plan Revision, Retry, cancellation, or Rerun; their history remains attributable and auditable.
+
 ## Rationale
 
 Historical execution must distinguish recovery from analytical change.
@@ -31,7 +33,7 @@ Repeated effects and late outputs require care, and retrying consumes resources.
 
 ## Non-Decisions
 
-Retry eligibility, timing/backoff, repeated-effect handling, prior-result reuse, and detailed Step-revision boundaries remain OPEN QUESTION. No retry or coordination algorithm is selected.
+Retry eligibility, timing/backoff, idempotency handling, effect deduplication, compensation, external transaction coordination, late success/failure responses, exactly-once or at-least-once semantics, prior-result reuse, and detailed Step-revision boundaries remain OPEN QUESTION for v0.6. No retry or coordination algorithm is selected.
 
 This decision selects no implementation technology, detailed schema/API, licensing terms, pricing, or business model.
 

@@ -12,7 +12,7 @@ The repository's sequential ADR convention is retained. ADR-009 through ADR-022 
 
 | v0.5 reference | Accepted decision | Architectural constraint |
 | --- | --- | --- |
-| AR-05-01 | [ADR-009: Analysis Run semantics](decisions/0009-analysis-run-semantics.md) | A Run is an immutable execution instance of an identified Plan and execution context; rerunning creates a new Run |
+| AR-05-01 | [ADR-009: Analysis Run semantics](decisions/0009-analysis-run-semantics.md) | The initial Run definition is immutable; history and validated revisions evolve append-only; rerunning creates a new Run |
 | AR-05-02 | [ADR-010: Dependency-graph execution](decisions/0010-dependency-graph-execution.md) | Analysis Steps form an Execution Graph supporting dependencies, parallelism, branching, and controlled expansion |
 | AR-05-03 | [ADR-011: Hybrid planning authority](decisions/0011-hybrid-planning-authority.md) | AI proposes; Runtime validation checks deterministic constraints and applicable authority |
 | AR-05-04 | [ADR-012: Non-destructive Pack composition](decisions/0012-non-destructive-pack-composition.md) | Each Pack produces attributable, append-only outputs without overwriting another Pack's artifacts |
@@ -49,11 +49,11 @@ These are logical concepts, not final persisted types or schema fields.
 | Analysis Plan | An identified execution strategy linking goals, inputs, Packs/components, Steps, dependencies, policies, and budgets |
 | Draft Analysis Plan | A proposed strategy, including AI-generated proposals and human edits, not yet authorized for execution |
 | Validated Analysis Plan | An identified Plan state that has passed Runtime checks and the required human/policy decisions; validation is scoped, not a permanent permission grant |
-| Analysis Run | One immutable execution instance of a specific validated Plan against explicitly identified inputs, configuration, Intelligence Packs, AI components, policies, and budgets |
+| Analysis Run | One execution instance whose immutable initial definition identifies a specific validated Plan, inputs, configuration, Intelligence Packs, AI components, policies, and budgets; execution history and validated revisions evolve append-only |
 | Execution Graph | The Run's dependency-aware view of planned and validated executable work, including controlled additions and unexecuted branches |
 | Analysis Step | An identified executable unit with defined purpose, dependencies, input/output expectations, executing Pack/component, constraints, and plan context |
 | Execution Attempt | One actual attempt to execute a Step, with actual inputs, component/configuration, timing, status, resource usage, outputs, and failure context |
-| Plan Revision | An explicit proposed modification linked to the prior Plan/version and validation outcome; only a validated revision may govern subsequent execution |
+| Plan Revision | An explicit proposed modification linked to the prior Plan/version and validation outcome; each validated revision has an explicit effective boundary identifying the work it governs |
 | Control Policy / Autonomy Policy | The configured authority boundaries for planning, execution, expansion, intervention, and escalation; these names describe the same policy concern |
 | Finding | An immutable analytical output stating an observation, candidate conclusion, detected issue, or derived result, with producer and input references; it is not automatically a factual Claim |
 | Assessment | An independent human judgement about a Finding, with actor, decision, rationale/context, time, and optional supersession reference |
@@ -65,11 +65,13 @@ Source still means information origin/Provenance context. Captured original mean
 
 ### Run Identity, Immutability, and Evolving Execution
 
-The initial Run definition must remain immutable and reference the exact validated Plan and starting execution context. A re-execution of the same question or Plan creates a new Run, even when all settings are unchanged. A Request may therefore lead to multiple Plans and Runs.
+The initial Analysis Run definition is immutable and must reference the exact validated Plan and starting execution context. A re-execution of the same question or Plan creates a new Run, even when all settings are unchanged. A Request may therefore lead to multiple Plans and Runs.
 
-Immutability does not mean that the Run cannot progress. Attempts, execution events, intervention decisions, outputs, budget authorizations, and validated Plan Revisions are appended to its history. The initial definition and earlier Plan states remain referenceable; each Step/Attempt identifies the effective validated Plan state and execution context. A displayed current state is a scoped view of this history, not a replacement of past records.
+Execution history evolves append-only within the Run: Attempts, execution events, outputs, interventions, budget authorizations, and validated Plan Revisions may be appended. The initial definition, earlier Plan states, and earlier execution contexts are never rewritten; each Step/Attempt identifies its governing validated Plan state and execution context. Current execution state is a derived view over preserved history, not a replacement of past records.
 
 A validated revision may add work or change authorized future work within the same Run. It must explicitly identify newly introduced inputs, Pack versions, models, configuration, policies, or budget authorization; these do not retroactively change the Run's original definition or earlier Attempts. Re-executing already completed work as a new analysis is a Rerun. Changing a Step's analytical meaning or configuration is not silently treated as a Retry: the revised work and its relationship to earlier work must be explicit.
+
+Every validated Plan Revision must have an explicit effective boundary. It must be possible to determine which Steps and Attempts remain governed by the previous Plan state and which not-yet-executed or newly introduced work is governed by the revised state. Completed Attempts retain their original execution context and Provenance. This requirement identifies applicable context without selecting a transaction protocol, timestamp algorithm, graph-versioning implementation, Step identity/version schema, or locking/concurrency mechanism.
 
 **OPEN QUESTION:** What detailed boundary distinguishes an in-Run revision of future work from a change that requires a new Run, and how are revised Step identities and dependent outputs represented? The non-replacement and Retry/Rerun distinctions are already accepted.
 
@@ -154,7 +156,7 @@ Configurable limits and policies must bound expansion, including recursive propo
 
 Authorized humans must be able to pause, resume, cancel, skip a Step, add a Step, add a Pack, reject a proposed Pack, change selected parameters, and approve/reject dynamic expansion. Budget changes may be supported within authorization limits. These capabilities remain subject to permissions, current execution state, and validation; an intervention cannot retroactively undo an external action or rewrite a completed output.
 
-Each execution-time plan change must create an explicit Plan Revision retaining the previous Plan/version, modification, actor, timestamp, reason if supplied, and resulting validation outcome and validated Plan state where accepted. Rejected revisions remain distinguishable from effective revisions. Pause/resume/cancel actions and other control decisions also retain actor, timing, applicable authority, and affected work, whether or not they change the Plan.
+Each execution-time plan change must create an explicit Plan Revision retaining the previous Plan/version, modification, actor, timestamp, reason if supplied, and resulting validation outcome and validated Plan state where accepted. Each validated revision must retain the explicit effective boundary described above, distinguishing prior-context work from work governed by the revised Plan state; it cannot retroactively change completed Attempts. Rejected revisions remain distinguishable from effective revisions. Pause/resume/cancel actions and other control decisions also retain actor, timing, applicable authority, and affected work, whether or not they change the Plan.
 
 Resume continues the same Run without erasing earlier Attempts. Work not yet attempted can start after resume; a repeated execution of a failed Step is a new Attempt under Retry rules. Parameter changes or added Packs affect explicitly identified future work; existing artifacts remain attached to the context that produced them. Any deliberate reduction of scope remains visible relative to the original goal and prior Plan, even if the revised work succeeds.
 
@@ -203,6 +205,14 @@ Individual Steps and Attempts must have their own status and reason history. At 
 A failed Step must not automatically invalidate successful independent Steps. Dependents cannot silently consume unavailable or invalid inputs; they may proceed with explicit partial-input support permitted by the validated Plan, or remain blocked/skipped. Successful work does not establish complete analysis when required dimensions are missing. The result must show intended versus executed scope, each dimension's outcome, failed/timed-out/skipped/never-executed work, reasons, blocked dependents, unresolved uncertainty, quality limitations, and any accepted scope reductions.
 
 Cancellation and budget exhaustion may coexist with useful partial results. Their Run outcomes disclose termination, while separate completeness information preserves what succeeded. No output must present a CANCELLED or BUDGET_EXHAUSTED Run as fully completed merely because some Findings exist. Completed execution with no favorable domain findings can still be SUCCESS; runtime failure is not a negative domain assertion.
+
+### Analytical Computation and External Effects
+
+Analytical computation and externally observable effects are distinct execution concerns. Successful production of an analytical artifact does not itself authorize an external action. Authorization to execute a Step does not automatically authorize repetition of its externally observable effects. Retry semantics must not imply automatic repetition of publication, notification, mutation, transaction, disclosure, or other external effects.
+
+Already performed external effects cannot be undone merely by revising, retrying, cancelling, or rerunning analytical work. Their history must remain attributable and auditable, including known uncertainty about the external outcome. This distinction does not define how effects are prevented, repeated, reconciled, or compensated.
+
+**OPEN QUESTION:** How are idempotency handling, effect deduplication, compensation, retry eligibility, external transaction coordination, late success/failure responses, and exactly-once or at-least-once semantics addressed? These v0.6 mechanisms remain unresolved.
 
 ### Retry
 
@@ -283,9 +293,13 @@ For AI-based execution, additionally retain at least **Model Identity**, **Model
 
 An auditor must be able to follow Finding → producing Pack/component → Attempt → Step → effective Plan/Revision → Run, then inspect inputs, rules/prompts/context, tools, Evidence, validation, and resource/authority decisions. Human Assessments and scoped Resolutions add separate attributed judgement; they must not be presented as AI output or Core truth. Runtime validation and policy decisions likewise remain distinguishable from analytical judgement.
 
+Auditability requires reconstructability of decisions, inputs, authority, configuration, execution history, and known limitations; it does not require deterministic reproduction of every analytical or AI-generated output. Sufficient Provenance must explain how and under which authority a result was produced. Auditability must not be falsely described as deterministic reproducibility. Configuration fingerprints alone are insufficient if the underlying execution context cannot be meaningfully reconstructed.
+
+Exact replay may be impossible because of non-deterministic models, unavailable external services, changed third-party state, deleted/restricted data, or unavailable historical model versions. Inability to reproduce an output exactly and the known reasons must be visible rather than hidden.
+
 The mandatory core does not require every raw intermediate payload to be retained forever. Versioned references and sufficient descriptive context must preserve attribution and the execution path under applicable access, usage, disclosure, and retention constraints. Missing, deleted, inaccessible, or incompletely retained payloads and their effects on audit/reproduction must be disclosed; dangling references or a fingerprint alone must not be presented as full reproducibility. Exact replay of non-deterministic AI is not promised. Privacy, retained proprietary logic, rights, and deletion limits do not justify hiding that limitation or removing the required decision history silently.
 
-**OPEN QUESTION:** What retention/detail levels, protected audit access, configuration/prompt reference representations, and reproducibility guarantees are feasible across deployments? No persistence architecture, fingerprint mechanism, or permanent raw-payload retention requirement is selected.
+**OPEN QUESTION:** What audit retention periods, reproducibility tiers, optional forensic logging/detail levels, protected audit access, configuration/prompt reference representations, and reproducibility guarantees are feasible across deployments? No persistence architecture, fingerprint mechanism, or permanent raw-payload retention requirement is selected.
 
 ## Hypothetical EU Funding Run
 
@@ -303,6 +317,6 @@ All fourteen v0.5 decisions are explicitly Accepted in the linked ADRs, not mere
 
 v0.1–v0.4 principles remain in force: unchanged captured originals; heterogeneous addressable Evidence locations; Claim/Evidence epistemic foundation; Claim-grounded Relationships/Events; reversible Entity Resolution; competing Interpretations and multidimensional uncertainty; one primarily declarative Pack model; host grants; provider-independent AI requirements with actual tested configurations; no privileged AI trust; independent composition Evaluation; private-by-default data and explicit contribution. No previous Accepted ADR is superseded or changed. Plan editing and configurable autonomy do not settle Pack selection algorithms or universal Claim-writing permissions.
 
-Potential v0.6 work includes detailed boundaries for Plan Revisions versus Reruns; Step output/dependency and partial-input contracts; policy composition and in-flight intervention; retry/external-effect handling; budget accounting; review governance; and mandatory audit retention/reproducibility. The OPEN QUESTIONS above identify these choices without resolving them through implementation assumptions. Wider retrieval, Security/Privacy/Access, publication, collaboration, and operations architectures remain future conceptual work in the [Architecture Roadmap](architecture-roadmap.md).
+Potential v0.6 work includes detailed boundaries for Plan Revisions versus Reruns; Step output/dependency and partial-input contracts; concurrent/in-flight intervention and policy precedence; retry/external-effect mechanisms; budget accounting/reservations; review governance; audit retention and reproducibility; and stale-result/downstream invalidation semantics. Stale-result and downstream invalidation semantics remain an **OPEN QUESTION**, rather than being implied by Plan Revision or supersession. The OPEN QUESTIONS above identify these choices without resolving them through implementation assumptions. Wider retrieval, Security/Privacy/Access, publication, collaboration, and operations architectures remain future conceptual work in the [Architecture Roadmap](architecture-roadmap.md).
 
 No application code, database, graph/vector/search technology, programming language, framework, AI/cloud provider, queue, storage product, schema, API, deployment technology, licensing decision, pricing, or business model is introduced.

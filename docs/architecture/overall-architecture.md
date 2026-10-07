@@ -60,7 +60,7 @@ Relationships must remain traceable to Claims and Evidence. Events are described
 
 ## Execution and Boundaries
 
-Each Analysis Run is an immutable execution instance of a specific validated Analysis Plan, distinct from the Analysis Request. It references captured original/input versions, exact Pack versions, AI components, configuration, policies, and budgets. Appended Steps, Attempts, execution history, and validated Plan Revisions identify their effective context without replacing the original Run definition. Interchangeable adapters encapsulate import, extraction, and AI calls. A component change requires a new Evaluation of the affected tasks.
+Each Analysis Run is an execution instance of a specific validated Analysis Plan, distinct from the Analysis Request. Its initial definition is immutable; execution history and validated revisions evolve append-only within the Run, with current state derived from preserved history. It references captured original/input versions, exact Pack versions, AI components, configuration, policies, and budgets. Appended Steps, Attempts, execution history, and validated Plan Revisions identify their effective context without replacing the original Run definition. Interchangeable adapters encapsulate import, extraction, and AI calls. A component change requires a new Evaluation of the affected tasks.
 
 Source content and Pack content are inputs, not privileged system instructions. A Document must not authorise tools, permissions, or external actions. Write operations or external actions must be separated from analysis and explicitly authorised. Private content must not become public merely through publication of a Pack or Evaluation report.
 
