@@ -17,7 +17,7 @@ In-Run analytical Plan Revisions force humans to reason about changing mandates 
 - The prior Run is stopped or completed in its actual state and preserved according to retention policy. The new Run explicitly references the prior Run and the reason for modification, extension, or rerun; it never silently overwrites it.
 - Inspect, pause, resume, cancel, and genuine Retry may remain within the same Run. Adaptive execution within an already authorized mandate is governed by ADR-025.
 - Changes to human Assessments/Resolutions remain separate append-only review artifacts; if a changed judgement materially affects downstream analysis, that analysis uses a new Run.
-- New Run does not require physical duplication of data or recomputation of valid artifacts; reuse is governed by ADR-027.
+- New Run does not require physical duplication of data or recomputation of valid artifacts; reuse is governed by ADR-027 and ADR-029. A new Run does not automatically invalidate every artifact from the previous Run. Runtime assesses relevant dependency changes and validity for reuse under the new mandate and execution context, preserving earlier historical outputs.
 
 ## Rationale
 
@@ -44,6 +44,7 @@ No implementation technology, detailed schema/API, deployment arrangement, licen
 - [ADR-009](0009-analysis-run-semantics.md)
 - [ADR-019](0019-human-intervention-during-execution.md)
 - [ADR-014](0014-retry-and-rerun-separation.md)
+- [ADR-029: Dependency-aware stale and downstream invalidation semantics](0029-dependency-aware-stale-and-invalidation-semantics.md)
 - [Analysis Runtime and Orchestration](../analysis-runtime-and-orchestration.md)
 - [Overall Architecture](../overall-architecture.md)
 - [Vision](../vision.md)
