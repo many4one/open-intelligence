@@ -1,4 +1,4 @@
-# Evaluation System – v0.6
+# Evaluation System – v0.7
 
 ## No intelligence without evaluation
 
@@ -95,6 +95,8 @@ Runtime SUCCESS is completion under the immutable accepted analytical mandate, n
 Retries preserve all Attempt outcomes and resource consumption; Reruns are distinct Runs. Material analytical changes to Packs, models, inputs, policy, or accepted resource scope create new Runs under [ADR-024](decisions/0024-one-analytical-mandate-per-run.md). Permitted compatible technical alternatives inside a mandate may adapt within the Run; neither kind of change inherits prior verification. Composition still requires its own absolute and marginal Evaluation against meaningful baselines, with actual Pack versions + model/version + configuration + benchmark + task scope identified. Estimated planning benefit, added Packs, organizational acceptance, and successful scheduling do not prove higher analytical quality. Internal reuse records both original producing context and the consuming Run, actual recomputation/reuse, costs, and limitations; reused artifacts do not become newly computed or automatically evaluated for the new mandate.
 
 Human Assessments and scoped workflow Resolutions are distinct from benchmark reference answers, Evaluation Board statements, and general Evaluation status. Conflicting ACCEPT/REJECT Assessments remain separate; a DISPUTED or UNRESOLVED Resolution is not an execution failure. ACCEPTED Resolution does not automatically verify a Claim, Pack, or composition. Mandatory Provenance identifies what was executed and reviewed; confidentiality and reproduction limitations remain disclosed.
+
+v0.7's [ADR-032](decisions/0032-completeness-and-execution-outcome-separation.md) explicitly separates technical status, required analytical work, coverage, evidential support/uncertainty, and review acceptance without changing Run outcomes. Reports retain effective-contract and accepted partial-input context rather than counting blocked work or unexecuted alternatives as completed. [ADR-033](decisions/0033-structured-uncertainty-and-domain-extensions.md) makes support, contradictions, missing information, assumptions, methods/processing limitations, alternatives, and attribution identifiable; domain-specific numerical uncertainty needs a defensible basis, not a universal confidence percentage. Recalculation under ADR-034 preserves earlier Evaluation/output history and identifies reused versus new work; it does not transfer verification automatically. Detailed benchmark protocols, calibration measures, and scoring thresholds remain open.
 
 **OPEN QUESTION:** Which runtime-specific benchmarks and reporting protocols assess completeness, controlled expansion, authority, resource use, and review history alongside analytical quality? No universal score or final thresholds are selected.
 

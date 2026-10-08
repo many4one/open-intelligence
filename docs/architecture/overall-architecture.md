@@ -1,4 +1,4 @@
-# Overall Architecture – v0.6
+# Overall Architecture – v0.7
 
 ## Simple for Humans, Precise Internally
 
@@ -17,7 +17,7 @@ The following boundaries describe responsibilities, not a commitment to separate
 | Knowledge Extraction | Propose Claims and Evidence links according to active Pack specifications, the execution contract, and host policy; retain Entity references and Claim-grounded Relationship/Event candidates | Deadline, funding rate, eligible company type |
 | Core Information Model | Manage identity, versions, Evidence links, and separate information layers | Retain two conflicting deadline assertions |
 | Analysis Planning | Produce explainable Draft Plans from Requests; support human edits | Propose funding/national/energy analysis with dependencies and budget |
-| Analysis Runtime and Orchestration | Validate Plans; execute dependency-aware Steps/Attempts under policy, permissions, and budgets; preserve mandate, adaptation history, failures, and completeness | Retain successful funding analysis when one national branch fails |
+| Analysis Runtime and Orchestration | Validate Plans and semantic dependency/output contracts; enforce partial-input and recalculation authority under mandate, policies, permissions, and resources; preserve distinct outcomes, completeness, uncertainty, and history | Retain independent funding work while blocking a conclusion lacking required applicant information |
 | Pack Execution | Apply a Pack's schemas, rules, goals, and Discovery through authorized Steps; produce attributable non-destructive outputs | Match company/project profiles without overwriting another Pack's Interpretation |
 | Interpretation and Outputs | Produce recommendations and, later, drafts with reasoning and unresolved points | Evidence-supported recommendation with missing proof of company size category |
 | Human Review | Review knowledge and Findings; retain independent Assessments and policy-scoped Resolutions with history | Experts disagree on an exclusion criterion; Resolution remains DISPUTED |
@@ -100,9 +100,9 @@ More Packs do not automatically improve Intelligence. Compositions require Evalu
 
 Processing readiness is purpose-dependent and not a verification of source truth. Derived content must retain original context and limitations; denied access, failed processing, or incomplete acquisition must not appear as absent domain facts. Pack specifications guide downstream analysis without deciding persistent Claim-writing authority.
 
-The [Architecture Roadmap](architecture-roadmap.md) continues platform-wide conceptual coverage before detailed design. v0.5 established Runtime decisions, and v0.6 simplifies their human model and decides dependency-change semantics together with Run boundaries; retrieval and Security/Privacy/Access, wider collaboration, external outputs/actions, and other areas remain subsequent work. The remaining areas are planned documentation, not already completed architectures.
+The [Architecture Roadmap](architecture-roadmap.md) continues platform-wide conceptual coverage before detailed design. v0.5 established Runtime decisions; v0.6 simplifies their human model and decides dependency-change semantics together with Run boundaries; v0.7 adds conceptual contracts, partial inputs, uncertainty, and recalculation control. Retrieval and Security/Privacy/Access, wider collaboration, external outputs/actions, and other areas remain subsequent work. The remaining areas are planned documentation, not already completed architectures.
 
-## v0.6 Human Model and Analysis Runtime
+## Current Analysis Runtime over the v0.5/v0.6 Foundations
 
 [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md) preserves the historical v0.5 decisions in ADR-009 through ADR-022 and records the current simplification in ADR-023 through ADR-029. An Analysis Request leads to a Draft Plan, Runtime validation and required human/policy decisions, a Validated Plan, and a new Analysis Run. Execution uses a dependency-aware Execution Graph of Analysis Steps and Execution Attempts, not the epistemic location chain above as a prescribed linear pipeline.
 
@@ -112,8 +112,16 @@ Each Pack produces its own attributable append-only outputs. A failed Step does 
 
 Findings are immutable analytical outputs, not a rename of Claim or Interpretation. Independent human Assessments and scoped workflow Resolutions retain their own authority and history. Conflicts can remain DISPUTED or UNRESOLVED; no Resolution declares universal Core truth. Mandatory Provenance identifies actual execution, Evidence, analytical inputs, and human/AI/Runtime/policy decisions. The general Claim-creation responsibility and final knowledge schemas remain OPEN QUESTION.
 
+### v0.7 Dependencies, Partial Inputs, Uncertainty, and Recalculation
+
+[ADR-030 through ADR-034](decisions/README.md#architecture-v07-dependency-uncertainty-and-recalculation-decisions) integrate nine accepted decisions. Component/Pack specifications and proposed task requirements become validated semantic contracts in the Run plan; Runtime enforces input admissibility and downstream output usability. Contracts apply to document, record/dataset, media, knowledge, and derived-content contexts and cannot override mandate, policy, permissions/restrictions, compatibility, resources, or quality requirements.
+
+The [Runtime reference](analysis-runtime-and-orchestration.md#adaptive-partial-input-execution) defines permitted blocking/deferral, partial work, alternatives, hypotheses, and authorized information requests. Missing evidence is not automatically evidence of absence. Contract acceptance does not silently narrow the mandate. Technical status, required-work fulfillment, coverage/completeness, evidential support/uncertainty, and human acceptance remain distinct; structured uncertainty preserves its common minimum and domain-appropriate extensions without a universal score.
+
+Recalculation control distinguishes dependency impact, reuse validity, recomputation need, new-Run authorization, compatible reuse selection, and scheduling/deferral. Policy may initiate, propose, defer, or permit requested work but cannot bypass immutable mandates or authorization. Historical artifacts remain unchanged; contextual staleness, explicit supersession, and failed execution remain distinct. Repeated changes cannot cause uncontrolled Runs or consumption. Users receive understandable impact/limitation summaries rather than mandatory dependency graphs; detailed mechanisms remain open.
+
 ## Open Questions
 
-- **OPEN QUESTION:** Which execution contracts, capability enforcement, isolation, and sandboxing implementations realise the host/admin grant model for Pack components?
-- **OPEN QUESTION:** How are repeated imports, ongoing updates, and dependent recalculations coordinated?
+- **OPEN QUESTION:** Which detailed contract representations/compatibility methods, capability enforcement, isolation, and sandboxing implementations realise the host/admin grant model for Pack components? Conceptual contract authority and enforcement responsibilities are accepted in ADR-030.
+- **OPEN QUESTION:** How are repeated imports, ongoing updates, and dependent recalculations technically coordinated? Dependency-aware impact/reuse and policy-controlled recalculation boundaries are accepted in ADR-029/034; propagation, repeated-change coordination, and scheduling mechanisms remain open.
 - **OPEN QUESTION:** Which technical storage, search, and runtime architectures meet the domain requirements?

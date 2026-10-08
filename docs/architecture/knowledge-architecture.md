@@ -1,8 +1,10 @@
-# Knowledge Architecture – Architecture v0.6
+# Knowledge Architecture – Architecture v0.7
 
 ## Scope and Foundations
 
 Architecture v0.3 extends the v0.1 [Core Concepts](core-concepts.md) and v0.2 [Intelligence Pack Model](intelligence-pack-model.md). It defines what knowledge means, how knowledge objects relate, and how analysis remains traceable. Architecture v0.4 clarifies heterogeneous captured originals and location chains; Architecture v0.5 established the execution/review boundary; v0.6 clarifies immutable analytical mandates and human-simple/internal-precise execution below. These extensions retain the v0.3 epistemic decisions and historical review. This document does not prescribe physical persistence, retrieval, algorithms, or deployment.
+
+Architecture v0.7 extends this model with the [structured uncertainty and domain-extension decision](decisions/0033-structured-uncertainty-and-domain-extensions.md) and the contract, partial-input, completeness, and recalculation responsibilities in the [Runtime reference](analysis-runtime-and-orchestration.md). These additions do not change Claim/Evidence meaning, identity-review authority, or the Core's epistemic boundary.
 
 The Core manages evidence-backed knowledge objects and their history; it does not establish a single authoritative truth. Claims, Evidence, Entity references, review decisions, and competing Interpretations remain distinguishable. A consolidated or “current” knowledge state is an Interpretation with a stated scope and method, not a global mutable truth record.
 
@@ -121,7 +123,9 @@ Uncertainty is multidimensional and must be visible and traceable where applicab
 
 These dimensions need not share a representation and are not combined by a universal mathematical formula. Source reliability is an attributed assessment, not a Core-assigned global truth rank. A confident extraction of an uncertain source assertion does not make the assertion certain. High model confidence does not repair missing Evidence or an unresolved identity.
 
-**OPEN QUESTION:** How are uncertainty dimensions represented, reviewed, and compared without implying that unlike assessments are interchangeable?
+[ADR-033](decisions/0033-structured-uncertainty-and-domain-extensions.md) establishes the common semantic minimum for analytical results: identifiable supporting/contradictory Evidence, known missing/incomplete information, assumptions, methodological and Source/processing limitations, relevant alternative hypotheses, and attribution/Provenance. Unknown or unavailable context is not fabricated. Domain-specific extensions preserve this minimum and identify their method and limits; quantitative uncertainty requires a defensible basis rather than an invented calibrated probability. This extends the dimensions above without replacing them or introducing a mandatory confidence percentage.
+
+**OPEN QUESTION:** How are uncertainty dimensions and extensions represented, reviewed, calibrated where appropriate, and compared without implying that unlike assessments are interchangeable? The common semantic minimum is accepted; final schemas and domain-specific methods remain undecided.
 
 ## Default General Intelligence Pack
 
@@ -231,6 +235,12 @@ Review decisions retain reviewer identity or accountable review context, target 
 A Finding is an immutable attributable analytical output, potentially referencing Claims, Evidence, an Interpretation, or a proposal. It does not replace these terms or introduce a mandatory extra epistemic stage. Pack outputs and competing Interpretations remain non-destructive. Which components may persist Claims and when a derived result becomes Claim versus Interpretation remain OPEN QUESTION.
 
 Human judgement about Findings uses separate append-only Assessments and explicitly governed Resolutions. Resolution is authoritative only within organizational/workflow policy and scope, not global Core truth. Disagreement and later supersession remain visible, as do independent Assessment histories. The baseline Finding review model is accepted; broader review contracts for Claims, identity decisions, Discovery, and Pack improvements remain open. No source content, original Claim, Evidence, or historical analysis is rewritten by review.
+
+### v0.7 Contract and Recalculation Extensions
+
+The [Runtime reference](analysis-runtime-and-orchestration.md#dependency-and-output-contracts) explains validated semantic input/output contracts and authorized partial-input handling. Missing evidence is not automatically evidence of absence. Ambiguous identity can support separately attributable hypothetical views when contracts permit, without accepting an identity merge or forcing a single Interpretation. A downstream consumer requiring resolved identity cannot silently treat such a hypothesis as accepted identity. Execution, required-work fulfillment, coverage, support/uncertainty, and human acceptance remain distinct under ADR-032.
+
+[ADR-034](decisions/0034-dependency-aware-recalculation-control.md) extends ADR-029: changed Source/input or Entity Resolution context can affect dependent projections and Interpretations while unrelated work remains reusable. Impact assessment is distinct from authority to recompute. Material analytical changes require a new linked Run, and recomputation produces new outputs without rewriting earlier Claims, Evidence, identity states, Interpretations, or review history. A historical output can be stale for a later consuming context without being superseded, deleted, or a failed execution. Detailed dependency representation and recalculation mechanisms remain open.
 
 ## Logical Architecture Boundary
 

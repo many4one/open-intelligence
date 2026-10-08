@@ -1,16 +1,18 @@
-# Analysis Runtime and Orchestration – Architecture v0.6
+# Analysis Runtime and Orchestration – Architecture v0.7
 
 ## Scope and Normative Language
 
 Architecture v0.5 established planning, execution, review, and mandatory Provenance. Architecture v0.6 simplifies the human mental model and replaces in-Run analytical Plan Revisions with one immutable analytical mandate per Run. Adaptive execution remains possible inside that mandate. Architecture v0.6 decides the Run-boundary model and the semantic consequences of dependency changes together, while leaving technical invalidation mechanisms for later design. Historical v0.5 decisions remain recorded in their unchanged ADRs; the scoped supersessions and refinements below define the current model. It extends the [Knowledge Architecture](knowledge-architecture.md), [Intelligence Pack Model](intelligence-pack-model.md), and [Source Ingestion and Document Processing](source-ingestion-and-document-processing.md). It does not implement a Runtime or select technologies, schemas, interfaces, storage, scheduling algorithms, or deployment arrangements.
 
-**Must** states a normative architectural constraint. **Should** states recommended behavior, including Supervised Mode as the recommended default. Examples illustrate configurable policies, not universal deployment settings. The accepted decisions below establish the model; OPEN QUESTIONS identify the remaining contracts and mechanisms.
+Architecture v0.7 extends these foundations with validated semantic dependency/output contracts, controlled partial-input execution, distinct outcome/completeness dimensions, a common structured uncertainty minimum with domain extensions, and policy-controlled dependency-aware recalculation. The accepted ADRs are authoritative; the sections below explain their conceptual responsibilities and runtime behavior. Detailed representations and mechanisms remain open.
+
+**Must** states a normative architectural constraint. **Should** states recommended behavior, including Supervised Mode as the recommended default. Examples illustrate configurable policies, not universal deployment settings. The accepted decisions below establish the model; OPEN QUESTIONS identify the remaining detailed contracts and mechanisms.
 
 ## Architecture Decisions
 
 The repository's sequential ADR convention is retained. ADR-023 through ADR-029 record the v0.6 Run-boundary, human/internal-model, resource/reuse, and dependency-change decisions. ADR-024 partially supersedes ADR-009/019's analytical Plan Revisions inside a started Run. ADR-025 replaces ADR-010/017's requirement to represent proposed/dynamic additions as such revisions, retaining validation and bounded expansion. ADR-026 refines ADR-018's presentation requirements; ADR-028 refines ADR-015's resource presentation. ADR-029 completes the combined Run-boundary and dependency-aware stale/downstream invalidation semantics and constrains reuse under ADR-027. Other established constraints remain in force.
 
-| Current v0.6 decision | Scope |
+| v0.6 foundation retained in v0.7 | Scope |
 | --- | --- |
 | [ADR-023: Simple for humans, precise internally](decisions/0023-simple-for-humans-precise-internally.md) | Human mental model and precise internal model remain distinct |
 | [ADR-024: One analytical mandate per Run](decisions/0024-one-analytical-mandate-per-run.md) | Material analytical changes start new linked Runs |
@@ -19,6 +21,22 @@ The repository's sequential ADR convention is retained. ADR-023 through ADR-029 
 | [ADR-027: Provenance-preserving internal reuse](decisions/0027-provenance-preserving-internal-reuse.md) | A new Run need not duplicate or recompute valid prior artifacts |
 | [ADR-028: Resource ranges and bounded exploration policies](decisions/0028-resource-ranges-and-bounded-exploration-policies.md) | Understandable uncertain resource ranges with accepted execution boundaries |
 | [ADR-029: Dependency-aware stale and downstream invalidation semantics](decisions/0029-dependency-aware-stale-and-invalidation-semantics.md) | Contextual staleness and selective dependency-aware reuse/recomputation preserve immutable historical outputs |
+
+### Accepted v0.7 Decisions and Owner-decision Traceability
+
+Five new ADRs integrate all nine accepted owner decisions. They extend the earlier decisions without rewriting ADR-001 through ADR-029 or restoring analytical Plan Revisions inside started Runs.
+
+| Accepted owner decision | Authoritative ADR | Conceptual responsibility |
+| --- | --- | --- |
+| 1C — Contractually Defined Dependencies | [ADR-030](decisions/0030-dependency-and-output-contracts.md) | Every executable Step has a validated semantic dependency/output contract |
+| 2D — Adaptive Handling of Partial Inputs | [ADR-031](decisions/0031-adaptive-partial-input-execution.md) | Permitted partial work, alternatives, hypotheses, blocking, and limitations |
+| 3C — Structured Evidence and Uncertainty | [ADR-033](decisions/0033-structured-uncertainty-and-domain-extensions.md) | Attributable support, contradiction, gaps, assumptions, and limitations |
+| 4C — Dependency-Aware Recalculation | [ADR-034](decisions/0034-dependency-aware-recalculation-control.md) | Relevant impact assessment and compatible reuse extend ADR-029 |
+| 5C — Combined Contract Authority | [ADR-030](decisions/0030-dependency-and-output-contracts.md) | Specification and proposed task requirements are integrated and Runtime-validated |
+| 6C — Mandate-Bounded AI Flexibility | [ADR-031](decisions/0031-adaptive-partial-input-execution.md) | Adaptations satisfy contracts and ADR-024/025 authority boundaries |
+| 7C — Separate Execution Outcomes and Completeness | [ADR-032](decisions/0032-completeness-and-execution-outcome-separation.md) | Existing outcomes coexist with separate fulfillment, coverage, support, and review |
+| 8C — Common Uncertainty Minimum with Domain Extensions | [ADR-033](decisions/0033-structured-uncertainty-and-domain-extensions.md) | Cross-domain semantic minimum permits method-appropriate extensions |
+| 9C — Policy-Controlled Recalculation | [ADR-034](decisions/0034-dependency-aware-recalculation-control.md) | Impact, reuse, recomputation need, authorization, and scheduling are distinct |
 
 ### Historical v0.5 Decisions and Current Applicability
 
@@ -71,6 +89,7 @@ These are logical concepts, not final persisted types or schema fields.
 | Execution Attempt | One actual attempt to execute a Step, with actual inputs, component/configuration, timing, status, resource usage, outputs, and failure context |
 | Analytical mandate | Accepted analytical meaning, goal/scope, relevant input boundaries, selected Packs, analytical parameters/decisions, and permitted exploration/resource choices; a conceptual boundary, not a new required schema or user-facing technical object |
 | Execution adaptation | Internal adjustment of the execution path inside the existing mandate, validated and attributable; it is not an analytical Plan Revision |
+| Dependency contract / effective contract | Semantic input requirements, output characteristics, and consumption conditions; the effective contract is the applicable validated combination for a Step under its mandate and authority |
 | Control Policy / Autonomy Policy | The configured authority boundaries for planning, execution, expansion, intervention, and escalation; these names describe the same policy concern |
 | Finding | An immutable analytical output stating an observation, candidate conclusion, detected issue, or derived result, with producer and input references; it is not automatically a factual Claim |
 | Assessment | An independent human judgement about a Finding, with actor, decision, rationale/context, time, and optional supersession reference |
@@ -102,7 +121,7 @@ A new Run does not automatically invalidate prior artifacts: dependency relevanc
 
 Adaptation records trigger/reason, work and actual input references, validation and authority, actual Pack/component/model/version/configuration, outputs, and resource impact. It preserves the original mandate and earlier execution context without introducing an in-Run analytical revision. Technical compatibility alone does not prove that a change is analytically immaterial; a choice that changes analytical meaning requires a new Run.
 
-**OPEN QUESTION:** How are mandate boundaries and permitted technical choices expressed, and borderline materiality assessed? One mandate per Run and new Run for a material analytical change are decided; representation, concurrency, dependency contracts, and policy precedence remain open.
+**OPEN QUESTION:** How are mandate boundaries and permitted technical choices expressed, and borderline materiality assessed? One mandate per Run and new Run for a material analytical change are decided; representation, concurrency, detailed contract representations/assessment methods, and policy precedence remain open. ADR-030/031 define the conceptual contract and partial-input boundaries.
 
 ## Planning, Validation, and Explainability
 
@@ -164,6 +183,36 @@ flowchart TD
 ```
 
 This hypothetical composition demonstrates parallel branches and fan-in, not a requirement to run every Pack or block every result on all branches. Whether a Step requires all predecessors, can use partial inputs, or is optional must be explicit in the Plan. Conditional paths and unexecuted branches remain visible. The graph's representation, scheduling, and dependency-evaluation algorithms are not selected.
+
+### Dependency and Output Contracts
+
+[ADR-030](decisions/0030-dependency-and-output-contracts.md) establishes an explicit validated dependency contract for every executable Step. Technical connectivity is insufficient: inputs must have the meaning and context the analytical task requires, and outputs must satisfy the conditions for their intended consumption. These are conceptual obligations across modalities, not a universal data model or interface.
+
+| Contract distinction | Execution and consumption meaning |
+| --- | --- |
+| Required input | Dependent work requires it unless an explicit validated partial/alternative allowance applies |
+| Optional input | May enrich permitted work; its absence and resulting limitations remain visible |
+| Conditionally required input | Becomes required under an explicit condition; an unknown condition cannot silently be assumed false |
+| Accepted partial input | Identifies which incomplete context is admissible, for which work, and with which output/use limitations |
+| Incompatible or invalid input | Cannot silently be consumed as valid, including when associated with an optional dependency |
+| Required output characteristics | Meaning, context, support, quality, coverage, or other relevant requirements for usable output |
+| Downstream consumption conditions | Whether a particular consumer may use that output under its own validated requirements, mandate, and restrictions |
+
+Component and Pack specifications supply compatible requirements; AI may propose additional task-specific requirements. The validated Plan integrates their origins and actual versions into the effective contract. Runtime checks the mandate, applicable platform/organizational policies, permissions and data restrictions, component/Pack compatibility, accepted resources, and required output/quality constraints. Contract declarations grant no permissions, and proposed requirements cannot override binding obligations. Conflicts or unvalidated requirements remain visible and block affected execution until admissible requirements are validated.
+
+Runtime checks actual input admissibility and output usability at execution/consumption, not only during planning. A successful producer Attempt does not guarantee suitability for every consumer. Source/original-location references, derived-content limitations, identity/time context, and uncertainty can be relevant semantic requirements. Documents, structured records/datasets, images, other media, and knowledge or derived artifacts are supported conceptually without compulsory text conversion. Contract validation never certifies truth or settles Claim creation authority.
+
+### Adaptive Partial-Input Execution
+
+Under [ADR-031](decisions/0031-adaptive-partial-input-execution.md), missing, incomplete, ambiguous, delayed, or invalid inputs lead to a contract- and policy-controlled response. Runtime may block/defer dependent work, accept expressly permitted partial inputs, execute permitted alternatives, explore attributable hypotheses/scenarios, request additional authorized information, or report unresolved limitations. Available optional information is not a substitute for a hard required dependency without a validated allowance. Independent admissible work may continue.
+
+AI can recommend an option; it cannot waive binding requirements or use an uncertainty gap to acquire new authority. An unknown conditional requirement remains unresolved until contract-permitted handling or additional authorized information resolves it. Hypotheses, assumptions, negative findings, observed empty responses, and unrequested/unavailable information remain distinguishable. Missing evidence is not automatically evidence of absence.
+
+Reordering, compatible alternative components, approved entity exploration, additional authorized verification, and permitted partial-input strategies stay within the Run only when they satisfy the mandate, contracts, selected Packs, authorized data/services, policy, and resources. A materially changed analytical input or wider Pack/source/scope requires a new linked Run. Partial-input acceptance does not silently narrow the mandate or count blocked/unexecuted dimensions as complete.
+
+The adaptation record retains its trigger/reason, permitted option and relevant unexecuted alternatives, validation/authority, input/output context, producing versions/configuration, resource impact, and limitations. Consumer contracts determine whether resulting qualified outputs may be used. These records support explanation and audit without requiring users to inspect the graph.
+
+**OPEN QUESTION:** What detailed representations and compatibility/validation methods express contract conditions, partial allowances, hypotheses, and domain-specific output criteria? Strategy selection and policy precedence remain undecided; the conceptual responsibilities and authorized response boundaries are accepted.
 
 Runtime execution mediates actual Pack, AI component, and tool use within granted capabilities. Source documents, prompts, Pack content, extracted data, and tool responses remain inputs, never privileged system instructions. Private/proprietary Packs have no inherent trust advantage; public Packs and AI-generated extensions have no automatic execution rights. Supervised or Autonomous execution does not authorize external publication, disclosure, or other actions beyond explicit grants.
 
@@ -237,6 +286,20 @@ Technical resource cost is not commercial customer price. Pricing, margins, bill
 
 Run, Step, and Attempt status are separate. Execution status describes work performed, not Claim truth, Finding acceptance, Pack verification, or workflow Resolution.
 
+### Execution Outcomes and Analytical Completeness
+
+[ADR-032](decisions/0032-completeness-and-execution-outcome-separation.md) extends ADR-013 without replacing its outcomes. Results keep the following dimensions separate:
+
+| Dimension | What it explains |
+| --- | --- |
+| Technical execution status | What ran, completed, failed, timed out, stopped, or never executed at Run/Step/Attempt level |
+| Required analytical work | Which effective-contract obligations under the immutable mandate were fulfilled or remain unmet |
+| Coverage and completeness | Which intended dimensions and source/input scope were examined, omitted, or have unknown extent |
+| Evidential support and uncertainty | Supporting/contradictory evidence, gaps, assumptions, and limits on the result |
+| Human review and acceptance | Independent Assessments and separate policy-scoped Resolutions, not machine execution status |
+
+These dimensions are not interchangeable or summarized by a universal numerical completeness score. A technically successful Step can produce an uncertain Finding or fail a consumer's output requirements. Contract fulfillment can permit an unknown or qualified answer, while intended coverage gaps and evidential limitations remain visible. Neither partial-input permission nor a technically completed Attempt justifies reclassifying unmet obligations as fulfilled.
+
 | Required Run outcome | Meaning |
 | --- | --- |
 | SUCCESS | Required analysis under the immutable accepted mandate completed successfully; optional/unexecuted work and limitations remain visible |
@@ -278,6 +341,14 @@ A **Rerun** creates a new Analysis Run. A new Run resulting from modification, e
 
 **OPEN QUESTION:** What detailed completion criteria, terminal-outcome precedence, retry eligibility/backoff, repeated-effect safeguards, late-output handling, and detailed validity rules for internal reuse are appropriate? No universal aggregation, retry, or reuse algorithm is selected.
 
+### Structured Evidence and Uncertainty
+
+[ADR-033](decisions/0033-structured-uncertainty-and-domain-extensions.md) establishes the common cross-domain semantic minimum for analytical outputs: identifiable supporting and contradictory Evidence where available; known missing/incomplete evidence and coverage; explicit assumptions; methodological and Source/processing limitations; relevant alternatives; and attribution/Provenance. Relevant context that is unknown, unavailable, or not applicable is made explicit rather than fabricated. This minimum is not a final set of fields or a required persisted uncertainty object.
+
+The [Knowledge Architecture](knowledge-architecture.md#uncertainty) retains distinct extraction, identity, source reliability/modality, Evidence quality, domain, and Interpretation dimensions. Execution success, completeness, Evidence strength, review acceptance, and truth are not substitutes for those dimensions. Numbers require a defensible method and visible basis/limitations; a model's confidence label is not automatically calibrated probability.
+
+Domain components can extend the minimum with suitable methods/metrics, such as ambiguous identity candidates, statistically justified measures, spatial/methodological limits, or forecast uncertainty and validation limits. The Core remains domain-neutral; these compatibility examples implement no specialized subsystem. Downstream consumption and reuse retain relevant uncertainty rather than silently discarding contradictions or converting unknowns into certainty. Detailed representation, extension compatibility, calibration/validation, and comparison protocols remain **OPEN QUESTION**; no universal confidence percentage or formula is required.
+
 ## Internal Reuse, Staleness, and Recomputation
 
 **New Run does not mean recompute everything.** Runtime may reuse safe, valid prior inputs and intermediate artifacts without physically duplicating them: captured originals, OCR, deterministic parsing, embeddings, normalized records, resolved/proposed Entities, or other intermediates. Examples select no model, representation, storage product, or universally reusable artifact category. Prior identity decisions, uncertainty, and time context remain visible; reuse does not certify truth or current validity.
@@ -300,7 +371,32 @@ When a material change creates a new linked Run, assess dependency relevance and
 
 Provenance must identify the dependency change that caused or may have caused staleness, downstream relationships, original producing Run/context, consuming analytical context, and what was reused, recomputed, potentially affected, left stale, or intentionally not recomputed with its reasons. Users may see an understandable impact summary; advanced inspection preserves precise dependency and history information.
 
-**OPEN QUESTION:** Detailed dependency/output contracts and representations, propagation/validity algorithms, cache invalidation implementation, hashing/semantic reuse methods, recomputation policy/scheduling, and persistence/storage mechanisms remain unresolved. Core invalidation semantics are decided; no final state vocabulary, cache product, universal validity formula, or mechanism is selected.
+### Dependency-Aware Recalculation Control
+
+[ADR-034](decisions/0034-dependency-aware-recalculation-control.md) extends ADR-027/029. Dependency impact does not itself authorize computation. Runtime distinguishes detecting/reporting impact, assessing validity for reuse, deciding whether recomputation is necessary, authorizing a new Run when required, selecting compatible reusable work, and scheduling or deferring affected computation. Recalculation may be automatically initiated, proposed for approval, deferred, or explicitly requested under authorized policy; all routes retain contract validation, permissions/restrictions, Pack boundaries, Control Policy, and resource limits.
+
+Material changes to relevant inputs, Entity Resolution or other downstream analytical decisions, or mandate require a new linked Run under ADR-024 even when initiation is automatic. Analytically immaterial adaptation already authorized by the mandate may remain in the Run under ADR-025. Recalculation does not silently become a Retry or an analytical Plan Revision. A new Run's consuming contracts and context determine whether earlier artifacts remain reusable; potentially affected or stale artifacts cannot silently appear current. Unknown dependencies remain visible rather than prove compatibility.
+
+Recomputation is selective and not mandatory for every stale artifact. Affected work may be recomputed as new outputs, proposed, deferred, or intentionally omitted; unaffected valid work may be reused and historical results remain unchanged. Reasons and currentness/completeness limitations accompany each decision. Repeated changes must not cause uncontrolled cascading Runs or consumption; authority and resources constrain both Run creation and work. Avoid unnecessary recomputation and duplicated execution without selecting a coordination mechanism.
+
+Provenance records the change/impact and known dependency gaps, effective contract and reuse-validity basis, recomputation need, authorization or refusal, reusable selection, deferred/omitted work and reasons, resource impact, original producing/consuming contexts, and linked Runs. Human summaries explain what changed, affected conclusions, reused work, and unresolved limitations; advanced inspection retains the precise dependency/history model.
+
+```mermaid
+flowchart TD
+    CHANGE[Relevant dependency change] --> IMPACT[Assess impact and known dependency gaps]
+    IMPACT --> VALID[Assess validity for intended reuse]
+    VALID --> NEED[Determine affected work and recomputation need]
+    NEED --> CONTROL[Policy / contract / permission / resource checks]
+    CONTROL -->|defer or not authorized| LIMIT[Preserve history and disclose limitations]
+    CONTROL -->|authorized material change| NEW[Validate new mandate / new linked Run]
+    CONTROL -->|authorized within-mandate adaptation| SAME[Continue within existing Run]
+    NEW --> SELECT[Select compatible reuse and affected work]
+    SAME --> SELECT
+    SELECT --> WORK[Schedule or defer / attributable new outputs]
+    HISTORY[Original outputs and execution context remain unchanged] -. preserved throughout .-> IMPACT
+```
+
+This is a responsibility view, not a scheduler, mandatory serial implementation, or authority for input changes within an old mandate. Detailed propagation and recalculation mechanisms remain **OPEN QUESTION**: dependency representations, compatibility/validity methods, traversal and cache-invalidation algorithms, hashing/semantic reuse, exact triggers and approval thresholds, coordination of repeated changes, recomputation scheduling, and persistence/storage. Contract responsibilities, core invalidation semantics, and policy-controlled recalculation boundaries are accepted.
 
 ## Human Assessments and Workflow Resolutions
 
@@ -351,6 +447,8 @@ The mandatory core must make it possible to reconstruct how a result was produce
 | Policy / permissions / budgets | Applicable policy and grants, validation/approval decisions, limits, consumption, and reasons for reduced or blocked scope |
 | Decisions and history | AI recommendations, Runtime checks, policy outcomes, human edits/reviews, execution adaptations, modification/extension decisions, supersession, retries, reuse decisions, and new-Run relationships |
 | Dependency/currentness context | Relevant dependency changes and downstream relationships, original producing and consuming contexts, reuse/recomputation decisions, stale/potentially affected work, and reasons for deferred or omitted recomputation |
+| Effective contract / partial-input context | Specification origins/versions, proposed task requirements, validation, actual admissibility/consumption basis, missing/conditional inputs, accepted partial use, hypotheses, blocked or unexecuted alternatives, and limitations |
+| Coverage / uncertainty / recalculation control | Intended versus completed analytical dimensions, structured support/gaps/assumptions, dependency knowledge limits, impact/reuse/need/authority/scheduling decisions, and resource consequences |
 
 For AI-based execution, additionally retain at least **Model Identity**, **Model Version**, **Prompt or Prompt-Template Identity**, **Context References**, and **Tool Outputs / Tool References**, alongside actual configuration. Versioned prompt/template references and the context actually supplied must be distinguishable from a later edited template. Actual provider/parameters remain required where needed by the existing Evaluation configuration scope; required/preferred capabilities or recommended models cannot substitute for the actual execution record.
 
@@ -381,13 +479,55 @@ The mandatory core does not require every raw intermediate payload to be retaine
 6. Two analysts disagree about a Finding's eligibility Interpretation. Independent Assessments remain visible and a scoped Resolution may be DISPUTED. Later authorized reconsideration creates a superseding Assessment or Resolution, leaving the history intact. No decision declares funding approval or rewrites source assertions.
 7. Relevant new guidelines, changed analytical judgement, or a new Pack selection motivate a new linked Run. R1 remains attached to its original mandate, inputs, Attempts, outputs, and decisions. If programme conditions changed, earlier eligibility/ranking outputs may be stale for the new analysis, while unaffected company-input/OCR artifacts may remain reusable. Dependency relevance determines selective reuse or recomputation; earlier recommendations and review history remain unchanged and any deferred current analysis is disclosed. Evaluation comparisons identify the actual configuration and omissions of each Run; private project data and proprietary algorithms are not automatically published.
 
+## Additional Hypothetical Contract Examples
+
+### Example A – Partial Inputs
+
+An EU Funding eligibility Step requires the applicant's size category, while optional energy-consumption data is available. The effective contract prohibits a definitive eligibility conclusion without the required category. That dependent conclusion is blocked/deferred; available optional data does not satisfy the requirement. Independent programme analysis can continue. If the validated contract permits scenario comparison by possible size category, it may produce explicitly conditional Interpretations rather than verified eligibility. The result explains the missing fact, scenarios and assumptions, work performed, blocked eligibility decision, and limits on ranking/downstream use. No missing value becomes an exclusion fact or a silently reduced mandate. [ADR-030/031/032](decisions/README.md#architecture-v07-dependency-uncertainty-and-recalculation-decisions) govern these distinctions.
+
+### Example B – Ambiguous Evidence
+
+Corporate-network analysis finds two plausible identity matches for “J. Smith”. Each candidate retains matching signals, supporting and contradictory Evidence, missing discriminating information, and producer/review context. Where the contract permits, two hypothetical Relationship views and Interpretations remain attributable to their distinct identity assumptions; neither becomes an accepted merge or unverified single truth. A downstream Step requiring an accepted identity cannot substitute either hypothesis without a contract allowance. Human Assessments/identity review retain separate history, and no unsupported numerical probability is invented. [ADR-033](decisions/0033-structured-uncertainty-and-domain-extensions.md) extends the existing reversible Entity Resolution model.
+
+### Example C – Dependency Change
+
+After Run R1, new Evidence leads to a revised Entity Resolution decision. Projections and network conclusions using that decision are assessed as potentially affected or stale for the new consuming context; independent funding-programme extraction need not be affected. Dependency gaps remain explicit. Authorized downstream recalculation that uses the materially changed identity decision creates linked Run R2; compatible unchanged extraction may be reused under its contracts and restrictions. R2 produces new attributable projections/Interpretations or discloses deferred work. R1's outputs, identity context, Assessments, and Resolutions remain unchanged; staleness alone neither supersedes nor retroactively fails them. [ADR-034](decisions/0034-dependency-aware-recalculation-control.md) controls execution while ADR-029 preserves historical/currentness distinctions.
+
+### Example D – New Run Boundary
+
+An AI proposes a new external register or another funding Pack outside the accepted mandate. Its proposal explains the analytical benefit, new dependencies, data/service permissions, and resource uncertainty. Useful additional evidence does not authorize access or waive contracts. Acceptance by an authorized human or policy-controlled authority requires validation of a new mandate and linked Run, with the earlier Run stopped/completed in its actual state. It cannot be an in-Run analytical Plan Revision, Retry, or hidden partial-input fallback. The new Run may reuse valid previous work without claiming fresh computation. [ADR-031](decisions/0031-adaptive-partial-input-execution.md) preserves ADR-024/025's boundary.
+
 ## Architectural Consistency Review and Future Decisions
 
-Historical v0.5 remains the accepted state recorded in ADR-009 through ADR-022 and the unchanged `docs/architecture-v0.5` branch. Current v0.6 applicability is explicit in ADR-023 through ADR-029 and the [ADR index](decisions/README.md). Conflicting in-Run analytical Plan Revision clauses are partially superseded, not silently rewritten. Run identity/history, Retry/Attempt separation, non-destructive Pack output, partial outcomes, mandatory Provenance, separate Assessments/Resolutions, and configurable autonomy remain intact.
+Historical v0.5 remains the accepted state recorded in ADR-009 through ADR-022 and the unchanged `docs/architecture-v0.5` branch. v0.6 applicability is explicit in ADR-023 through ADR-029 and the [ADR index](decisions/README.md). ADR-030 through ADR-034 extend that current model; the nine owner decisions are mapped individually above. ADR-001 through ADR-029 remain unchanged. Conflicting historical in-Run analytical Plan Revision clauses remain partially superseded, not silently rewritten. Run identity/history, Retry/Attempt separation, non-destructive Pack output, partial outcomes, mandatory Provenance, separate Assessments/Resolutions, and configurable autonomy remain intact.
 
 The Core is not a truth authority. Claim/Evidence meaning, heterogeneous original locations, Claim-grounded Relationships/Events, reversible Entity Resolution, multidimensional uncertainty, competing Interpretations, Pack identity/version, independent composition Evaluation, provider-independent AI capabilities, and private-by-default contribution remain unchanged. Claim-writing responsibilities are still OPEN QUESTION. Simple human presentation does not remove auditability or hide completeness, permissions, or important analytical limitations.
 
-The high-level new-Run boundary and contextual dependency-aware stale/downstream invalidation semantics are decided together in ADR-024/029. Historical outputs remain immutable; dependency-relevant compatibility constrains reuse, staleness does not imply supersession/failure, and recomputation may be selective or deferred. Remaining **OPEN QUESTIONS** concern mandate representation/borderline materiality, full dependency/output and partial-input contracts, concurrent/in-flight intervention, retry/idempotency/external-effect mechanisms, detailed resource accounting/reservations, policy precedence, review governance, audit retention, storage/retrieval, detailed dependency contracts/propagation algorithms, cache invalidation implementation, semantic reuse methods, and recomputation policy/scheduling. Commercial pricing and business-model questions remain outside this revision. These unresolved details must not be presented as a reason to keep analytical Plan Revisions inside a started Run.
+The high-level new-Run boundary and contextual stale/downstream semantics remain decided in ADR-024/029. v0.7 resolves conceptual dependency/output-contract authority, partial-input response boundaries, separate completeness/outcome dimensions, the common uncertainty minimum and domain extensions, and policy-controlled recalculation responsibilities. No material mandate change may remain inside a Run; within-mandate adaptation remains possible. Missing/invalid/uncertain inputs cannot silently become valid, complete, or negative evidence. Reuse requires compatible dependencies, context, contracts, and permissions; recalculation creates attributable new outputs rather than rewriting history. Stale, superseded, failed, and historical remain distinct. No universal calibrated confidence or completeness score is introduced.
+
+All relevant adaptations, partial results, assumptions, reuse/recomputation/deferral decisions, authority, and resource impact remain Provenance-tracked. Packs and AI cannot weaken binding contracts or override policies; modality independence, distinct knowledge/review artifacts, and simple human presentation remain in force. No conflict with the retained scope of ADR-001 through ADR-029 is introduced. Earlier Non-Decisions about contracts/recalculation are narrowed only by the explicitly accepted v0.7 scope and applicability index.
+
+### v0.7 Acceptance Review
+
+| Check | Consistency result |
+| --- | --- |
+| 1. Nine accepted decisions | Each maps explicitly to ADR-030 through ADR-034 in the traceability table |
+| 2. Earlier decisions | ADR-001 through ADR-029 remain unchanged; their current accepted constraints are preserved and extended |
+| 3. Run outcomes | SUCCESS, PARTIAL_SUCCESS, FAILED, CANCELLED, and BUDGET_EXHAUSTED are retained |
+| 4. Immutable mandate | Material analytical changes require authorized new linked Runs |
+| 5. Adaptive execution | Contract-validated, authorized within-mandate alternatives remain possible |
+| 6. Missing or uncertain input | Cannot silently become valid/complete input or evidence of absence |
+| 7. Numerical uncertainty | No universal calibrated probability is assumed; numbers require a defensible method |
+| 8. Historical outputs | Recalculation produces new outputs and never overwrites earlier artifacts |
+| 9. Currentness distinctions | Contextual stale, explicit supersession, execution failure, and historical output remain separate |
+| 10. Reuse | Requires compatible relevant dependencies, consuming contract/context, permissions, and restrictions |
+| 11. Provenance | Adaptations, partial results, reuse, recalculation, authority, reasons, and resource impact are attributable |
+| 12. Pack authority | Specifications and proposals cannot weaken binding contracts or override restrictions |
+| 13. Modality independence | Contracts accommodate document, structured, media, knowledge, and derived inputs without implementing specialized domains |
+| 14. Human model | Users can understand coverage/impact/limitations without inspecting dependency graphs |
+| 15. Non-goals | No implementation technology, detailed schema/API, commercial price, product tier, or business/licensing choice is selected |
+
+Remaining **OPEN QUESTIONS** concern mandate representation/borderline materiality, detailed contract representations/compatibility and task-specific partial/output criteria, uncertainty extension/calibration/comparison protocols, concurrent/in-flight intervention, retry/idempotency/external-effect mechanisms, detailed resource accounting/reservations, policy precedence, review governance, audit retention, storage/retrieval, dependency/propagation and semantic reuse algorithms, cache invalidation mechanisms, exact recalculation triggers/approval thresholds, repeated-change coordination, and recomputation scheduling. Claim creation authority and knowledge schemas remain open. Commercial pricing and business-model questions remain outside this revision. Unresolved mechanisms cannot justify analytical Plan Revisions inside a started Run or unvalidated input consumption.
 
 The [Architecture Roadmap](architecture-roadmap.md) continues broader platform coverage before detailed design; this pass does not resolve the remaining runtime mechanisms.
 
