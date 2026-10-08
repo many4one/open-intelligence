@@ -1,4 +1,4 @@
-# Provenance and Evidence – v0.6
+# Provenance and Evidence – v0.7
 
 ## Evidence Chain
 
@@ -90,11 +90,17 @@ Auditability reconstructs decisions, inputs, authority, configuration, execution
 
 A material analytical modification creates a new linked Run under [ADR-024](decisions/0024-one-analytical-mandate-per-run.md); v0.5 in-Run analytical Plan Revisions remain historical. A new Run may reuse valid earlier content or intermediates under [ADR-027](decisions/0027-provenance-preserving-internal-reuse.md). Reuse identifies the original producer/Attempt and actual inputs/configuration, the consuming Run, and the reuse decision/limitations; it must not appear as fresh computation or silently change original Evidence or human decision context. [ADR-029](decisions/0029-dependency-aware-stale-and-invalidation-semantics.md) constrains that reuse: changed relevant dependencies may make an artifact stale for the consuming context, without deleting or retroactively invalidating its historical record. Staleness is distinct from explicit supersession and failed execution; new Runs do not invalidate all earlier artifacts automatically.
 
-Provenance must explain relevant changed dependencies and downstream relationships, what was reused/recomputed, what remained potentially affected or stale, and why recomputation was deferred or omitted, together with original producing and consuming Run/context. Precise inspection remains available; semantic rules are decided while dependency representations, propagation algorithms, and recomputation scheduling remain open.
+Provenance must explain relevant changed dependencies and downstream relationships, what was reused/recomputed, what remained potentially affected or stale, and why recomputation was deferred or omitted, together with original producing and consuming Run/context. Precise inspection remains available; semantic rules are decided while dependency representations, propagation algorithms, and recomputation scheduling remain open. [ADR-034](decisions/0034-dependency-aware-recalculation-control.md) adds distinct impact, reuse-validity, recomputation-need, authority, selection, and scheduling/deferral responsibilities; an impact report is not permission to execute.
 
 Inspectability does not imply mandatory exposure of internal complexity. Mandatory Provenance remains reconstructible for authorized inspection/audit even when Run/Step/Attempt, dependency, and reuse detail is outside default human interaction. Meaningful restrictions and incomplete support remain visible.
 
 The mandatory core does not require perpetual retention of every raw intermediate payload. Access, usage, disclosure, privacy, proprietary content, and retention restrictions still apply. Missing or deleted payloads and restricted configuration details must expose their impact on audit/reproduction; non-deterministic AI does not promise exact replay. Retention/detail levels and protected audit access remain OPEN QUESTION; optional detail cannot remove mandatory attribution and decision history.
+
+### v0.7 Contract, Partial-Input, and Uncertainty Context
+
+The [current Runtime reference](analysis-runtime-and-orchestration.md#mandatory-provenance-requirements) integrates ADR-030 through ADR-034 into mandatory traceability: contract origins/versions and task-specific proposals; validation/authority and actual consumption basis; missing/conditional/partial input and hypothesis context; intended versus completed work; structured support, contradictions, assumptions, and limitations; and reuse/recalculation/deferral reasons with resources and linked Runs. Unknown dependency information remains visible. Reused or recomputed outputs retain their original producing versus consuming/new execution context; earlier outputs and review decisions are not rewritten.
+
+[ADR-033](decisions/0033-structured-uncertainty-and-domain-extensions.md) defines the common uncertainty minimum and appropriate domain extensions. Source reliability, evidence strength, execution success, completeness, and human acceptance remain distinct. Access-restricted evidence or configuration must disclose its audit limitations rather than disappear from support/uncertainty summaries; Provenance never grants disclosure rights. No universal calibrated probability, uncertainty schema, or retention policy is selected.
 
 ## Open Questions
 

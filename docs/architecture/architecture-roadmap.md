@@ -4,7 +4,9 @@
 
 The agreed approach is to describe the whole platform conceptually before choosing pilots, detailed contracts, algorithms, formats, or implementation technologies. Source Ingestion and Document Processing use this approach in Architecture v0.4; Architecture v0.5 extends it to Analysis Runtime and Orchestration with explicitly accepted conceptual decisions. Architecture v0.6 decides the Run-boundary model and the semantic consequences of dependency changes together, while leaving technical invalidation mechanisms for later design. Its human-model simplification and mandate-bounded adaptation remain in force. Other areas will follow at the same level of abstraction.
 
-This roadmap describes documentation work, not a deployment plan or a declaration that the platform is implemented. Existing Accepted ADRs remain in force except the explicitly scoped supersessions/refinements indexed for v0.6; historical records remain unchanged. OPEN QUESTIONS may remain unresolved when overall coverage is complete; not every future feature needs a final algorithm before detailed design can start.
+Architecture v0.7 adds explicitly accepted conceptual dependency/output contracts, authorized partial-input handling, separate outcome/completeness dimensions, structured uncertainty with domain extensions, and policy-controlled recalculation in ADR-030 through ADR-034. This focused extension resolves responsibilities, not formats or implementation; it does not complete the other platform areas.
+
+This roadmap describes documentation work, not a deployment plan or a declaration that the platform is implemented. Existing Accepted ADRs remain in force except the explicitly scoped supersessions/refinements indexed for v0.6 and the compatible extensions indexed for v0.7; historical records remain unchanged. OPEN QUESTIONS may remain unresolved when overall coverage is complete; not every future feature needs a final algorithm before detailed design can start.
 
 ## Human Mental Model before Internal Detail
 
@@ -15,10 +17,10 @@ Simple for humans, precise internally: describe goals, analytical scope/capabili
 | Area | Current coverage | Next conceptual work |
 | --- | --- | --- |
 | Vision and principles | v0.1 foundation plus v0.6 simple-for-humans/precise-internally principle | Preserve the goals and boundaries across later revisions |
-| Knowledge Architecture | v0.3 model, history, uncertainty, and open contracts | Preserve existing questions; revisit detailed contracts after platform coverage |
-| Intelligence Pack model | v0.2 model with v0.3 clarifications and v0.5 execution/output boundaries | Preserve single-Pack characteristics, composition, and authority boundaries |
+| Knowledge Architecture | v0.3 epistemic model/history plus v0.7 common structured uncertainty minimum and domain extensions | Detailed uncertainty representations/comparison/calibration; existing Claim, identity, temporal, and review questions |
+| Intelligence Pack model | v0.2 model with knowledge/runtime boundaries and v0.7 specification-origin dependency/output requirements | Pack/extension formats, compatibility assessment, composition/conflict handling, and authority enforcement mechanisms |
 | Source Ingestion and Document Processing | v0.4 conceptual input-to-analysis path for document, record/dataset, media, and composite input | Carry open resource/locator representations, lineage and near-duplicate handling, integrity/authenticity mechanisms, multimodal processing, Fragment/Chunk roles, and restriction propagation into later detail work |
-| Analysis Runtime and Orchestration | v0.5 graph/Attempt, partial-success, Retry, autonomy, Provenance foundation; v0.6 immutable mandate, new linked Runs, in-scope adaptation, resource ranges, and ADR-029 contextual staleness/dependency-aware reuse or selective recomputation | Mandate representation/borderline materiality, full dependency/partial-input contracts, concurrent/in-flight control, external-effect mechanisms, accounting/reservations, audit retention, detailed dependency contracts/propagation algorithms, cache invalidation implementation, recomputation policy/scheduling, and storage mechanisms |
+| Analysis Runtime and Orchestration | v0.5 graph/Attempt, outcomes, Retry, autonomy, Provenance; v0.6 mandate/adaptation/reuse/staleness; v0.7 effective contracts, partial-input responses, completeness separation, uncertainty context, and policy-controlled recalculation | Mandate representation/borderline materiality, contract representations and task-specific input/output/compatibility criteria, final state aggregation, concurrent control, external effects, accounting, policy precedence, audit retention, propagation/reuse algorithms, exact recalculation triggers, repeated-change coordination, recomputation scheduling, and storage |
 | Pack Lifecycle and AI Components | Pack principles, capabilities, and versioned Evaluation | Loading/validation/activation boundaries, compatibility, component invocation, result validation, and visible model changes |
 | Retrieval and Information Access | Analysis hand-off and Provenance requirements | Authorised selection of originals/derived content/knowledge, temporal and task scope, result context, and completeness limits |
 | Security, Privacy, and Access | Host grants and private-by-default principles | Actors and boundaries, permission scope, propagation and combination of access/usage/disclosure/redistribution/retention constraints for originals and derived results, external processing, withdrawal, deletion, and audit |
@@ -33,7 +35,7 @@ These are logical areas, not a decision to create a service for each row. Their 
 ## Working Order
 
 1. Source Ingestion and Document Processing: describe how inputs become traceable, usable content.
-2. Analysis Runtime and Orchestration: v0.5 foundation and v0.6 simplification are documented; remaining Pack Lifecycle/AI-component and runtime contracts stay open. Next continue platform coverage with the areas below.
+2. Analysis Runtime and Orchestration: v0.5/v0.6 foundations and the focused v0.7 contract/partial-input/uncertainty/recalculation decisions are documented. Detailed representations/mechanisms and remaining Pack Lifecycle/AI-component boundaries stay open. Continue platform coverage with the areas below.
 3. Retrieval and Information Access, together with Security, Privacy, and Access boundaries.
 4. Human Review and Collaboration, Outputs, and External Actions.
 5. Evaluation workflows, Community Registry/Exchange, and Operations/Diagnostics.
@@ -45,7 +47,7 @@ The order reflects explanatory dependencies, not a mandatory runtime pipeline. S
 
 Each conceptual area should describe purpose, inputs and outputs by role, responsibilities, boundaries, interactions, failure/uncertainty handling, cross-cutting constraints, and explicit OPEN QUESTIONS. Brief hypothetical examples can explain the model without establishing a pilot or format support commitment.
 
-Only established or explicitly accepted architectural decisions belong in Accepted ADRs; the fourteen historical v0.5 decisions and seven v0.6 decisions (ADR-023 through ADR-029) are explicitly indexed with current applicability. Proposals, alternatives, and detailed implementation questions remain visibly distinct. No database, search/graph/vector product, programming language, framework, AI/cloud provider, storage product, deployment technology, licence, pricing, or business model is selected by this roadmap.
+Only established or explicitly accepted architectural decisions belong in Accepted ADRs; the fourteen historical v0.5 decisions, seven v0.6 decisions (ADR-023 through ADR-029), and five v0.7 ADRs (ADR-030 through ADR-034, covering nine owner decisions) are explicitly indexed with current applicability. Proposals, alternatives, and detailed implementation questions remain visibly distinct. No database, search/graph/vector product, programming language, framework, AI/cloud provider, storage product, deployment technology, licence, pricing, or business model is selected by this roadmap.
 
 ## Overall Architecture Coverage Check
 
@@ -55,6 +57,7 @@ Before entering detailed design, check that the documentation can explain:
 - How tasks use Packs, components, selected information, and actual granted permissions.
 - How processing, knowledge, Interpretation, review, and output responsibilities connect without a Core truth authority.
 - How failures, partial results, mandate changes/new Runs, within-scope adaptations, reuse, and historical context remain traceable.
+- How validated semantic contracts govern partial input and downstream consumption, how completeness differs from execution and evidential support, and how policy controls dependency-aware recalculation without changing old results.
 - How simple human choices remain meaningful without requiring knowledge of graphs, cache invalidation, resource accounting, or other inspectable internal mechanisms.
 - How quality is evaluated and how optional community exchange avoids automatic sharing.
 - Which decisions are accepted, which constraints describe the current model, and which choices remain OPEN QUESTION.
@@ -65,3 +68,5 @@ Meeting this check means conceptual coverage, not production readiness or resolu
 
 - **OPEN QUESTION:** Which detailed contracts and bounded workflow should be prioritised after the complete conceptual architecture is reviewed?
 - **OPEN QUESTION:** How should remaining overlapping responsibilities be formalised across runtime, retrieval, security, review, and Evaluation?
+
+v0.7 resolves the conceptual responsibilities explicitly stated in ADR-030 through ADR-034. Detailed dependency/output representations, task-specific partial-input/quality criteria, uncertainty extension and calibration methods, propagation/reuse algorithms, recomputation scheduling, and repeated-change coordination remain open, alongside the already deferred concurrency, external-effect, resource accounting, policy precedence, review governance, audit retention, and storage/retrieval decisions.

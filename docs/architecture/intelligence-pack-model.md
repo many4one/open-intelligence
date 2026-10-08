@@ -1,8 +1,10 @@
-# Intelligence Pack Model – Architecture v0.6
+# Intelligence Pack Model – Architecture v0.7
 
 ## Historical Scope and Later Extensions
 
 Architecture v0.2 extended the [v0.1 Intelligence Pack concepts](intelligence-packs.md), focusing exclusively on the Pack model and its interaction with the Core. Those decisions remain in force. Architecture v0.3 adds the [Knowledge Architecture](knowledge-architecture.md) and the clarifications below. Architecture v0.5 established the Runtime contract; v0.6 refines it to mandate-bounded adaptation and new Runs for material analytical changes, with [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md). The [Vision](vision.md), [Core Concepts](core-concepts.md), and existing Evidence First principles remain the foundation.
+
+Architecture v0.7 clarifies the Pack/component origins of validated dependency/output contracts and their relationship to partial inputs, structured uncertainty, completeness, and recalculation. ADR-030 through ADR-034 extend the Runtime boundary; they select no Pack format or executable interface and grant no new Pack authority.
 
 This document defines conceptual responsibilities and constraints, not a package format, executable interface, Pack Builder UI, or implementation technology. All programmes and results in the EU Funding Intelligence Pack example remain hypothetical.
 
@@ -25,7 +27,7 @@ Published versions remain referenceable and must not silently change. Authoring 
 | Domain rules | Explicit checks and domain reasoning | Compare eligibility conditions with company characteristics |
 | AI instructions / prompts | Analysis instructions interpreted within host-authorised execution | Extract conditions with supporting Fragments |
 | Analysis goals | Tasks, expected outputs, and boundaries | Explain suitable programmes and unresolved prerequisites |
-| Workflows | Relationships between steps, inputs, outputs, and review points | Extract, review, match, rank, and later draft |
+| Workflows | Relationships between steps, semantic input/output requirements, and review points, integrated into validated effective contracts | Extract, review, match, rank, and later draft |
 | Discovery specifications | How unknown concepts and patterns become proposals | Propose a previously unmodelled consortium requirement |
 | Mappings to other schemas or Packs | Explicit semantic correspondence and transformations | Map German applicant categories to a shared applicant schema |
 | Evaluation references and assets | Benchmarks, test cases, Evaluation Runs, and reviews | Tests for funding exceptions and conflicting deadlines |
@@ -61,7 +63,7 @@ Outputs preserve the distinction between extracted knowledge and Interpretation.
 
 Conceptually, a run identifies the selected Pack versions and composition, checks compatibility, resolves granted capabilities and AI requirements, executes permitted workflow steps, and records outputs and failures with Provenance. This is a responsibility model, not a fixed scheduling or execution algorithm. An unmet requirement must remain visible rather than silently producing an apparently complete result; a permitted partial workflow must disclose its omissions.
 
-**OPEN QUESTION:** What formal boundary and contracts connect declarative execution, executable extensions, and Core-managed results?
+**OPEN QUESTION:** What detailed representations and interfaces connect declarative execution, executable extensions, and Core-managed results? Conceptual dependency/output-contract origins, validation, and consumption responsibilities are accepted in ADR-030; packaging and formal interfaces remain undecided.
 
 ## Custom Algorithms as First-Class Capabilities
 
@@ -211,7 +213,7 @@ A Pack version can reference benchmarks, Evaluation Runs, Human / Expert Reviews
 
 Verification of **Pack 2.1 + Model A + Configuration X** does not automatically verify **Pack 2.2**, **Pack 2.1 + Model B**, a fork, or a composed Pack configuration. Changes to executable extensions, dependencies, mappings, or prompts must be identifiable in the evaluated state. Individual Pack Evaluation may inform composition review but does not replace Evaluation of the combination.
 
-Evaluation retains v0.1's distinct benchmark, expert review, Community Rating, and real-world outcome perspectives. Evaluation Boards can publish scoped verification statements without controlling publication. Final scoring thresholds remain undecided in Architecture v0.6.
+Evaluation retains v0.1's distinct benchmark, expert review, Community Rating, and real-world outcome perspectives. Evaluation Boards can publish scoped verification statements without controlling publication. Final scoring thresholds remain undecided in Architecture v0.7.
 
 **OPEN QUESTION:** Which configuration changes require which scope of re-evaluation, without allowing verification to transfer automatically?
 
@@ -231,7 +233,7 @@ For example, a consultant may find a missed exception while analysing a private 
 
 **OPEN QUESTION:** How are explicit contribution authorisation, sanitisation review, and data-rights checks recorded and governed?
 
-## v0.6 Runtime Contract and Non-destructive Outputs
+## v0.7 Runtime Contract and Non-destructive Outputs
 
 [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md) defines how Pack workflows participate in validated Plans and dependency-aware Steps/Attempts. Packs remain one primarily declarative model; the Runtime validates compatibility, dependencies, required AI capabilities, permissions, budgets, Control Policy, and safety separately from AI planning. Workflow specifications are not self-granted authority or a fixed platform pipeline.
 
@@ -241,11 +243,15 @@ AI-selected Packs in Draft Plans must be explainable and editable by authorized 
 
 Execution failure or skipped work is visible without removing successful output from other Packs. Retry adds an Attempt to the same Step/Run; Rerun creates a new Run. Review adds independent Assessments and policy-scoped Resolutions without changing Pack output, publication status, permission grants, or global truth.
 
+Pack and component specifications supply semantic dependency/output requirements under [ADR-030](decisions/0030-dependency-and-output-contracts.md). AI may propose task-specific additions; the Runtime integrates and validates the effective contract under mandate, policies, permissions/restrictions, compatibility, resources, and required quality/output constraints. A Pack cannot waive binding requirements or grant authority through a contract. The [Runtime reference](analysis-runtime-and-orchestration.md#dependency-and-output-contracts) defines required, optional, conditional, partial, and invalid-input distinctions and downstream consumption conditions across modalities.
+
+Partial-input adaptations follow [ADR-031](decisions/0031-adaptive-partial-input-execution.md); outputs preserve [ADR-033's structured uncertainty minimum](decisions/0033-structured-uncertainty-and-domain-extensions.md) and appropriate domain extensions. Technical success is not complete coverage or verified knowledge. Changed contributing Pack/component or upstream context is assessed for reuse and authorized recalculation under ADR-034 without mutating any Pack's earlier artifacts. Detailed format, interface, composition/conflict resolution, compatibility methods, and policy precedence remain open.
+
 ## Future Business and Licensing Decisions
 
 The Pack model remains technically capable of supporting open Community Packs and private proprietary Packs. Public Community Packs remain intended to be freely usable under v0.1. This revision introduces no commercial paywalls or licensing restrictions and does not select a business model.
 
-**OPEN QUESTION:** Future business and licensing decisions include paid features, possible Enterprise editions, commercial licensing terms, AGPL versus another licence, SaaS pricing, private Registry pricing, and support pricing. None is decided in Architecture v0.6.
+**OPEN QUESTION:** Future business and licensing decisions include paid features, possible Enterprise editions, commercial licensing terms, AGPL versus another licence, SaaS pricing, private Registry pricing, and support pricing. None is decided in Architecture v0.7.
 
 ## Review Against Architecture v0.1
 

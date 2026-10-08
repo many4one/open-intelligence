@@ -6,7 +6,7 @@ This revision describes the complete conceptual path from information input to a
 
 The architecture is being developed across the whole platform before detailed specifications or implementation. This document defines responsibilities, boundaries, information flow, and unresolved questions. It does not choose a pilot, mandatory formats, connector products, processing tools, algorithms, physical storage, APIs, or deployment architecture.
 
-Source Ingestion and Document Processing are related logical responsibilities, not necessarily separate services. Claim extraction and domain Interpretation follow the hand-off described here. [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md) defines the execution and human-control boundary, refined in v0.6 to one analytical mandate per Run. Retrieval, security, wider review/collaboration, and the remaining detailed contracts remain future work in the [Architecture Roadmap](architecture-roadmap.md).
+Source Ingestion and Document Processing are related logical responsibilities, not necessarily separate services. Claim extraction and domain Interpretation follow the hand-off described here. [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md) defines the execution and human-control boundary, refined in v0.6 to one analytical mandate per Run and extended in v0.7 with conceptual dependency/output contracts, partial-input handling, and recalculation control. This document retains its v0.4 acquisition/processing scope. Retrieval, security, wider review/collaboration, and detailed representations/mechanisms remain future work in the [Architecture Roadmap](architecture-roadmap.md).
 
 ## Heterogeneous Acquired Content
 
@@ -182,7 +182,7 @@ The [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md) 
 
 **OPEN QUESTION:** What outcome vocabulary, readiness requirements, and revision relationships apply to acquisition and processing?
 
-**OPEN QUESTION:** Which detailed scheduling, retry, cancellation, partial-result, and reprocessing contracts apply to acquisition and processing under the current mandate-bounded runtime model?
+**OPEN QUESTION:** Which detailed scheduling, retry, cancellation, task-specific partial-input/readiness criteria, and reprocessing mechanisms apply to acquisition and processing? The conceptual contract, partial-input, and policy-controlled recalculation responsibilities are accepted in ADR-030/031/034; their acquisition-specific representations and mechanisms remain open.
 
 ## Evaluation of Acquisition and Document Processing
 
@@ -200,11 +200,13 @@ The hand-off conceptually provides permitted original-version references, derive
 
 Downstream tasks need to distinguish “available for this purpose” from “complete” or “verified”. Retrieval makes selected content accessible under task and access constraints; the retrieval architecture remains separate. Neither processing nor retrieval decides what a Source proves.
 
+The [v0.7 Runtime contract model](analysis-runtime-and-orchestration.md#dependency-and-output-contracts) applies to consuming analysis: hand-off context informs required/optional/conditional dependencies, permitted partial use, output characteristics, and downstream usability across all acquired content types. Missing mappings, incomplete collections, ambiguous media processing, and inaccessible content remain explicit limitations, not negative domain evidence. [ADR-033](decisions/0033-structured-uncertainty-and-domain-extensions.md) links relevant Source/processing limitations to analytical uncertainty without equating successful acquisition with complete or reliable analysis. New source versions or processing context may affect dependent work under [ADR-034](decisions/0034-dependency-aware-recalculation-control.md); material analytical input changes require new linked Runs, with compatible reuse and no overwrite of earlier originals or derived results.
+
 Knowledge Extraction may propose Claims and Evidence links under active Pack specifications, the execution contract, and host policy. The question of which Packs or components may create persistent Claims remains unchanged and explicitly open. Relationship and Event representations remain grounded in Claims and Evidence, not directly certified by ingestion.
 
 **OPEN QUESTION:** Which Packs or components may create Claims, and under what extraction, derivation, refinement, and review responsibilities?
 
-**OPEN QUESTION:** What logical hand-off and task-specific readiness checks connect processing, retrieval, and analysis?
+**OPEN QUESTION:** What detailed hand-off representations and task-specific readiness/quality checks connect processing, retrieval, and analysis? Semantic contract responsibilities are decided in ADR-030; no locator, resource schema, or hand-off API is selected.
 
 ## Privacy, Access, and Review Boundaries
 

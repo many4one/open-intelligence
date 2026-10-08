@@ -1,8 +1,10 @@
-# Architecture Decision Records – Architecture v0.6
+# Architecture Decision Records – Architecture v0.7
 
 ## Purpose and Decision Boundaries
 
 ADRs record accepted architectural principles, their rationale, consequences, and explicit Non-Decisions. ADR-001 through ADR-008 preserve decisions established in Architecture v0.1 through v0.3. ADR-009 through ADR-022 record the fourteen explicitly accepted Architecture v0.5 runtime and human-control decisions. ADR-023 through ADR-029 record v0.6's combined Run-boundary and dependency-change semantics with the human/internal-model simplification. None selects implementation technologies or product choices. Historical ADR-001 through ADR-022 are unchanged; the applicability table below explicitly identifies scoped supersession/refinement.
+
+ADR-030 through ADR-034 record the nine explicitly accepted v0.7 decisions on dependency/output contracts, partial inputs, completeness, structured uncertainty, and recalculation control. ADR-001 through ADR-029 remain unchanged from the merged v0.6 baseline. Their historical Non-Decisions are resolved only to the conceptual extent specified by the new records; detailed mechanisms remain open.
 
 The architecture distinguishes three categories:
 
@@ -63,9 +65,21 @@ The fourteen v0.5 references retain their sequential ADR identifiers and recorde
 
 Architecture v0.6 decides the Run-boundary model and the semantic consequences of dependency changes together, while leaving technical invalidation mechanisms for later design. ADR-029 extends ADR-024/025 and constrains ADR-027: new Runs preserve historical outputs and assess relevant dependencies for selective reuse/recomputation; staleness is contextual and does not automatically imply supersession or failed execution.
 
+## Architecture v0.7 Dependency, Uncertainty, and Recalculation Decisions
+
+| Accepted ADR | Accepted owner decisions | Earlier scope extended |
+| --- | --- | --- |
+| [ADR-030: Dependency and Output Contracts](0030-dependency-and-output-contracts.md) | 1C — Contractually Defined Dependencies; 5C — Combined Contract Authority | ADR-010/011 dependency/validation responsibilities; contract boundaries in ADR-024/025/027/029 |
+| [ADR-031: Adaptive Partial-Input Execution](0031-adaptive-partial-input-execution.md) | 2D — Adaptive Handling of Partial Inputs; 6C — Mandate-Bounded AI Flexibility | ADR-013 partial work and ADR-024/025 immutable-mandate/adaptation limits |
+| [ADR-032: Completeness and Execution Outcome Separation](0032-completeness-and-execution-outcome-separation.md) | 7C — Separate Execution Outcomes and Completeness | ADR-013 outcomes retained, fulfillment/coverage/support/review distinguished |
+| [ADR-033: Structured Uncertainty and Domain Extensions](0033-structured-uncertainty-and-domain-extensions.md) | 3C — Structured Evidence and Uncertainty; 8C — Common Uncertainty Minimum with Domain Extensions | Knowledge Architecture and ADR-002/005/008 epistemic/identity boundaries |
+| [ADR-034: Dependency-Aware Recalculation Control](0034-dependency-aware-recalculation-control.md) | 4C — Dependency-Aware Recalculation; 9C — Policy-Controlled Recalculation | ADR-027/029 reuse/staleness, ADR-024/025 Run boundaries, and policy-controlled execution |
+
+All five records have **Status: Accepted**. None supersedes an earlier accepted constraint. The [current Runtime reference](../analysis-runtime-and-orchestration.md) explains their operating model and examples. Specifications and AI requirements do not authorize execution; structured uncertainty is not truth; recomputation does not mutate history.
+
 ### Current Applicability of Earlier Decisions
 
-| Historical decision | v0.6 relationship and current rule |
+| Historical decision | Current applicability through v0.7 |
 | --- | --- |
 | ADR-009: Analysis Run semantics | Partially superseded by ADR-024: Run identity and initial/history preservation remain; analytical mandate changes require new Runs rather than in-Run analytical Plan Revisions |
 | ADR-010: Dependency-graph execution | Graph/Step/Attempt/dependency model retained; ADR-025 partially supersedes the requirement for proposed additions to create analytical Plan Revisions |
@@ -75,9 +89,13 @@ Architecture v0.6 decides the Run-boundary model and the semantic consequences o
 | ADR-015: First-class budget | Refined by ADR-028: hard limits/accounting remain; users need not type budgets, ranges are not customer prices, and ADR-024 requires new Runs for material scope/resource-policy changes |
 | ADR-014: Retry/Rerun separation | Compatible and retained: Retry is another Attempt of the same work; rerun or material mandate change creates a new Run |
 | ADR-016: Mandatory Provenance | Retained, with ADR-024/025/027 context: preserve mandates, actual adaptations, new-Run links, and producer/consumer reuse attribution; historical revisions remain historical records; ADR-029 adds dependency-change/currentness attribution |
+| ADR-010/011 and contract Non-Decisions in ADR-024/025/027/029 | ADR-030/031 resolve conceptual contract origins, validation/enforcement, dependency categories, output-use conditions, and permitted partial-input responses; final representations, assessment methods, and algorithms remain open |
+| ADR-013: Partial-success semantics | ADR-032 extends completeness separation; SUCCESS, PARTIAL_SUCCESS, FAILED, CANCELLED, and BUDGET_EXHAUSTED are retained; final status aggregation remains open |
+| Knowledge uncertainty principles and ADR-002/005/008 | ADR-033 establishes a common semantic minimum and domain extensions; no universal score, final schema, or identity algorithm is selected |
+| ADR-027/029: Reuse and dependency-change semantics | ADR-034 resolves policy-controlled recalculation responsibilities and authorized initiation/deferral; detailed validity/propagation methods, exact triggers, scheduling, and implementation remain open |
 | Other v0.1–v0.5 decisions | Remain in force; no Core truth authority, knowledge, Pack attribution, partial-success, Assessment/Resolution, privacy, or Evaluation principle is superseded |
 
-The new decisions replace only the scopes stated in their Historical relationship sections. A historical file's unchanged status is not a claim that its conflicting clause is still current. No high-level material mandate change may be kept inside a started Run by treating the detailed implementation boundary as unresolved.
+The v0.6 decisions replace only the scopes stated in their Historical relationship sections; v0.7 extends them without changing those boundaries. A historical file's unchanged status is not a claim that a superseded clause is still current or that a conceptual question explicitly resolved later remains wholly open. No high-level material mandate change may be kept inside a started Run by treating the detailed implementation boundary as unresolved.
 
 ## Process and Numbering
 
@@ -117,5 +135,5 @@ Historical basis or decision context:
 - **OPEN QUESTION:** Formal Claim schemas, Evidence locators, Event and projection representations, temporal models, and equivalence handling.
 - **OPEN QUESTION:** Pack formats, composition/conflict-resolution algorithms, selection algorithms, exact General Intelligence activation policy, Evaluation protocols, baselines, and final scoring thresholds. v0.5 accepts controlled proposal/validation boundaries, not those algorithms.
 - **OPEN QUESTION:** Entity Resolution algorithms and review criteria, permission enforcement, and isolation/sandboxing implementation.
-- **OPEN QUESTION:** Mandate representation and borderline materiality (the high-level new-Run and stale/downstream semantics are decided), dependency/output and partial-input contracts, concurrent/in-flight intervention, policy precedence, retry/external-effect mechanisms (including idempotency, deduplication, compensation, transaction coordination, late responses, and delivery semantics), budget accounting/reservations, review governance, audit retention/reproducibility tiers, and detailed dependency representations/contracts, propagation algorithms, internal caching, semantic reuse methods, hashing, cache invalidation implementation, recomputation policy/scheduling, and persistence/storage mechanisms. Core invalidation semantics are accepted in ADR-029. These are internal concerns, not the default human mental model.
+- **OPEN QUESTION:** Mandate representation and borderline materiality, detailed dependency/output-contract representations, domain-specific partial-input/output criteria and compatibility methods, uncertainty extension/calibration/comparison protocols, concurrent/in-flight intervention, policy precedence, retry/external-effect mechanisms (including idempotency, deduplication, compensation, transaction coordination, late responses, and delivery semantics), budget accounting/reservations, review governance, audit retention/reproducibility tiers, propagation algorithms, internal caching/semantic reuse methods, hashing, cache invalidation, exact recalculation triggers/approval thresholds, repeated-change coordination, recomputation scheduling, and persistence/storage mechanisms. Run boundaries and core invalidation semantics are accepted in ADR-024/029; conceptual contract, partial-input, completeness, uncertainty, and policy-controlled recalculation boundaries are accepted in ADR-030 through ADR-034. Internal mechanisms are not the default human mental model.
 - **OPEN QUESTION:** Future physical storage/retrieval, technology selection, licensing, and business decisions.
