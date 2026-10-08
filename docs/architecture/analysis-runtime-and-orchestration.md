@@ -1,37 +1,53 @@
-# Analysis Runtime and Orchestration – Architecture v0.5
+# Analysis Runtime and Orchestration – Architecture v0.6
 
 ## Scope and Normative Language
 
-Architecture v0.5 defines how an analysis is planned, validated, executed, supervised, modified, retried, budgeted, reviewed, and traced. It extends the [Knowledge Architecture](knowledge-architecture.md), [Intelligence Pack Model](intelligence-pack-model.md), and [Source Ingestion and Document Processing](source-ingestion-and-document-processing.md). It does not implement a Runtime or select technologies, schemas, interfaces, storage, scheduling algorithms, or deployment arrangements.
+Architecture v0.5 established planning, execution, review, and mandatory Provenance. Architecture v0.6 simplifies the human mental model and replaces in-Run analytical Plan Revisions with one immutable analytical mandate per Run. Adaptive execution remains possible inside that mandate. Architecture v0.6 decides the Run-boundary model and the semantic consequences of dependency changes together, while leaving technical invalidation mechanisms for later design. Historical v0.5 decisions remain recorded in their unchanged ADRs; the scoped supersessions and refinements below define the current model. It extends the [Knowledge Architecture](knowledge-architecture.md), [Intelligence Pack Model](intelligence-pack-model.md), and [Source Ingestion and Document Processing](source-ingestion-and-document-processing.md). It does not implement a Runtime or select technologies, schemas, interfaces, storage, scheduling algorithms, or deployment arrangements.
 
 **Must** states a normative architectural constraint. **Should** states recommended behavior, including Supervised Mode as the recommended default. Examples illustrate configurable policies, not universal deployment settings. The accepted decisions below establish the model; OPEN QUESTIONS identify the remaining contracts and mechanisms.
 
 ## Architecture Decisions
 
-The repository's sequential ADR convention is retained. ADR-009 through ADR-022 record all fourteen accepted v0.5 decisions, with AR-05 references matching this revision's decision list. Each ADR explicitly records context, decision, rationale, consequences, related concepts, and Non-Decisions. Acceptance is limited to the stated conceptual decision.
+The repository's sequential ADR convention is retained. ADR-023 through ADR-029 record the v0.6 Run-boundary, human/internal-model, resource/reuse, and dependency-change decisions. ADR-024 partially supersedes ADR-009/019's analytical Plan Revisions inside a started Run. ADR-025 replaces ADR-010/017's requirement to represent proposed/dynamic additions as such revisions, retaining validation and bounded expansion. ADR-026 refines ADR-018's presentation requirements; ADR-028 refines ADR-015's resource presentation. ADR-029 completes the combined Run-boundary and dependency-aware stale/downstream invalidation semantics and constrains reuse under ADR-027. Other established constraints remain in force.
 
-| v0.5 reference | Accepted decision | Architectural constraint |
+| Current v0.6 decision | Scope |
+| --- | --- |
+| [ADR-023: Simple for humans, precise internally](decisions/0023-simple-for-humans-precise-internally.md) | Human mental model and precise internal model remain distinct |
+| [ADR-024: One analytical mandate per Run](decisions/0024-one-analytical-mandate-per-run.md) | Material analytical changes start new linked Runs |
+| [ADR-025: Mandate-bounded adaptive execution](decisions/0025-mandate-bounded-adaptive-execution.md) | AI may change the path within its authority, not silently enlarge the mandate |
+| [ADR-026: Meaningful plan control with optional technical inspection](decisions/0026-meaningful-plan-control-with-optional-technical-inspection.md) | Draft Plans stay editable; technical inspection is optional in default interaction |
+| [ADR-027: Provenance-preserving internal reuse](decisions/0027-provenance-preserving-internal-reuse.md) | A new Run need not duplicate or recompute valid prior artifacts |
+| [ADR-028: Resource ranges and bounded exploration policies](decisions/0028-resource-ranges-and-bounded-exploration-policies.md) | Understandable uncertain resource ranges with accepted execution boundaries |
+| [ADR-029: Dependency-aware stale and downstream invalidation semantics](decisions/0029-dependency-aware-stale-and-invalidation-semantics.md) | Contextual staleness and selective dependency-aware reuse/recomputation preserve immutable historical outputs |
+
+### Historical v0.5 Decisions and Current Applicability
+
+All fourteen v0.5 decisions remain explicit historical records. The following mapping identifies the affected scopes; it does not treat superseded in-Run analytical revision clauses as current requirements.
+
+| v0.5 reference | Historical Accepted decision | Current applicability |
 | --- | --- | --- |
-| AR-05-01 | [ADR-009: Analysis Run semantics](decisions/0009-analysis-run-semantics.md) | The initial Run definition is immutable; history and validated revisions evolve append-only; rerunning creates a new Run |
-| AR-05-02 | [ADR-010: Dependency-graph execution](decisions/0010-dependency-graph-execution.md) | Analysis Steps form an Execution Graph supporting dependencies, parallelism, branching, and controlled expansion |
+| AR-05-01 | [ADR-009: Analysis Run semantics](decisions/0009-analysis-run-semantics.md) | Run identity/history retained; in-Run analytical revisions replaced by one immutable mandate under ADR-024 |
+| AR-05-02 | [ADR-010: Dependency-graph execution](decisions/0010-dependency-graph-execution.md) | Graph/dependency model retained; addition bookkeeping refined by ADR-025 |
 | AR-05-03 | [ADR-011: Hybrid planning authority](decisions/0011-hybrid-planning-authority.md) | AI proposes; Runtime validation checks deterministic constraints and applicable authority |
 | AR-05-04 | [ADR-012: Non-destructive Pack composition](decisions/0012-non-destructive-pack-composition.md) | Each Pack produces attributable, append-only outputs without overwriting another Pack's artifacts |
 | AR-05-05 | [ADR-013: Partial-success execution semantics](decisions/0013-partial-success-execution-semantics.md) | Successful work survives other Step failures; results expose completeness and omissions |
 | AR-05-06 | [ADR-014: Retry and Rerun separation](decisions/0014-retry-and-rerun-separation.md) | Retry adds an Attempt to the same Step and Run; Rerun creates a new Run; history is preserved |
 | AR-05-07 | [ADR-015: Budget as a first-class runtime constraint](decisions/0015-budget-as-a-first-class-runtime-constraint.md) | Planning considers budgets, Runtime enforces hard limits, and reductions are visible |
 | AR-05-08 | [ADR-016: Mandatory provenance core](decisions/0016-mandatory-provenance-core.md) | Mandatory execution, analytical, Evidence, AI, and human-decision context supports reconstruction |
-| AR-05-09 | [ADR-017: Controlled dynamic plan expansion](decisions/0017-controlled-dynamic-plan-expansion.md) | Proposed additions pass validation and required approval within bounded expansion policies |
-| AR-05-10 | [ADR-018: Human-editable AI plans](decisions/0018-human-editable-ai-plans.md) | AI Plans are explainable Draft Plans editable by authorized humans before execution |
-| AR-05-11 | [ADR-019: Human intervention during execution](decisions/0019-human-intervention-during-execution.md) | Authorized interventions are recorded; plan changes create explicit validated Plan Revisions |
+| AR-05-09 | [ADR-017: Controlled dynamic plan expansion](decisions/0017-controlled-dynamic-plan-expansion.md) | Validation and bounded expansion retained; adaptation/new-Run boundary under ADR-025 replaces in-Run analytical revisions |
+| AR-05-10 | [ADR-018: Human-editable AI plans](decisions/0018-human-editable-ai-plans.md) | Draft/edit/explainability retained; optional technical inspection clarified by ADR-026 |
+| AR-05-11 | [ADR-019: Human intervention during execution](decisions/0019-human-intervention-during-execution.md) | Operational controls retained; material analytical interventions create new Runs under ADR-024 |
 | AR-05-12 | [ADR-020: Policy-controlled autonomy](decisions/0020-policy-controlled-autonomy.md) | Assisted, Supervised, and Autonomous Modes are policy-controlled; AI has no inherent authority |
 | AR-05-13 | [ADR-021: Separate human Assessments from Findings](decisions/0021-separate-human-assessments-from-findings.md) | Independent, append-only Assessments never rewrite immutable Findings or earlier Assessments |
 | AR-05-14 | [ADR-022: Explicit Resolution and configurable resolution authority](decisions/0022-explicit-resolution-and-configurable-resolution-authority.md) | Scoped Resolutions are distinct from Assessments, governed by policy, and append-only |
 
 ## Normative Architecture Principles
 
+**Simple for humans, precise internally.** Open Intelligence should expose the simplest mental model sufficient for human understanding, control, and meaningful decisions. Inspectability does not imply mandatory exposure of internal complexity. Dependency handling, orchestration, caching/reuse, versioning, auditing, concurrency, retries, resource accounting, and safety may remain internal unless their consequences matter to a decision. Advanced inspection remains available without making technical details mandatory in default interaction. This principle does not permit hiding important permissions, external effects, uncertainty, incompleteness, or limitations and does not prescribe a UI.
+
 **No mutable single truth.** Open Intelligence must not represent analytical knowledge as one mutable final truth. Evidence, machine-generated Findings, derived Interpretations, human Assessments, and organizational/workflow Resolutions remain separate artifacts with independent identity, Provenance, authority, and lifecycle. They may reference one another; they are not mandatory successive stages or interchangeable truth statuses. The Core remains a manager of knowledge and history, not a truth authority.
 
-**Provenance over replacement.** New Evidence, Pack output, AI Interpretation, human Assessment, or organizational Resolution must not erase prior analytical history. Changes use new artifacts, explicit relationships, revisions, or SUPERSEDES semantics. Supersession records scope and history; it does not delete competing evidence-backed assertions.
+**Provenance over replacement.** New Evidence, Pack output, AI Interpretation, human Assessment, or organizational Resolution must not erase prior analytical history. Changes use new artifacts, explicit relationships, new linked Runs for mandate changes, or SUPERSEDES semantics. Supersession records scope and history; it does not delete competing evidence-backed assertions.
 
 **Human authority is explicit.** AI may recommend plans, Packs, Steps, models, and further analysis, and may execute when authorized. Execution authority is determined by the human operator, applicable permissions, Runtime validation, and the configured Control Policy. Human decisions, AI decisions, Runtime decisions, and policy decisions must all be Provenance-tracked. Human edits cannot grant rights the actor does not possess; a Pack cannot grant permissions to itself.
 
@@ -49,11 +65,12 @@ These are logical concepts, not final persisted types or schema fields.
 | Analysis Plan | An identified execution strategy linking goals, inputs, Packs/components, Steps, dependencies, policies, and budgets |
 | Draft Analysis Plan | A proposed strategy, including AI-generated proposals and human edits, not yet authorized for execution |
 | Validated Analysis Plan | An identified Plan state that has passed Runtime checks and the required human/policy decisions; validation is scoped, not a permanent permission grant |
-| Analysis Run | One execution instance whose immutable initial definition identifies a specific validated Plan, inputs, configuration, Intelligence Packs, AI components, policies, and budgets; execution history and validated revisions evolve append-only |
+| Analysis Run | One execution under one analytical mandate; initial definition and mandate are immutable once execution starts, while operational history and authorized execution adaptations evolve append-only |
 | Execution Graph | The Run's dependency-aware view of planned and validated executable work, including controlled additions and unexecuted branches |
 | Analysis Step | An identified executable unit with defined purpose, dependencies, input/output expectations, executing Pack/component, constraints, and plan context |
 | Execution Attempt | One actual attempt to execute a Step, with actual inputs, component/configuration, timing, status, resource usage, outputs, and failure context |
-| Plan Revision | An explicit proposed modification linked to the prior Plan/version and validation outcome; each validated revision has an explicit effective boundary identifying the work it governs |
+| Analytical mandate | Accepted analytical meaning, goal/scope, relevant input boundaries, selected Packs, analytical parameters/decisions, and permitted exploration/resource choices; a conceptual boundary, not a new required schema or user-facing technical object |
+| Execution adaptation | Internal adjustment of the execution path inside the existing mandate, validated and attributable; it is not an analytical Plan Revision |
 | Control Policy / Autonomy Policy | The configured authority boundaries for planning, execution, expansion, intervention, and escalation; these names describe the same policy concern |
 | Finding | An immutable analytical output stating an observation, candidate conclusion, detected issue, or derived result, with producer and input references; it is not automatically a factual Claim |
 | Assessment | An independent human judgement about a Finding, with actor, decision, rationale/context, time, and optional supersession reference |
@@ -63,56 +80,67 @@ A Finding may reference Claims, Evidence, an Interpretation, or a proposal. It m
 
 Source still means information origin/Provenance context. Captured original means concrete acquired or observed content/version; Document is the document-oriented form. Inputs may instead reference structured records, media locations, or compound parts. Plans and Attempts identify actual versions and original-location context without introducing a universal resource or locator schema.
 
-### Run Identity, Immutability, and Evolving Execution
+### User Mental Model and Internal Execution Model
 
-The initial Analysis Run definition is immutable and must reference the exact validated Plan and starting execution context. A re-execution of the same question or Plan creates a new Run, even when all settings are unchanged. A Request may therefore lead to multiple Plans and Runs.
+For humans, the model is: express a goal, understand and control the proposed analysis, execute it, inspect progress/results, and start a new Run for a mandate-changing modification. Users do not need to understand graph versions, Step identities, Attempt bookkeeping, or stale propagation to use this model.
 
-Execution history evolves append-only within the Run: Attempts, execution events, outputs, interventions, budget authorizations, and validated Plan Revisions may be appended. The initial definition, earlier Plan states, and earlier execution contexts are never rewritten; each Step/Attempt identifies its governing validated Plan state and execution context. Current execution state is a derived view over preserved history, not a replacement of past records.
+Internally, the Execution Graph, Analysis Steps, Execution Attempts, dependencies, actual model/components, resource accounting, validation, and Provenance remain precise and inspectable. The human model summarizes these responsibilities rather than removing them. Significant consequences remain understandable even when their internal mechanisms are hidden.
 
-A validated revision may add work or change authorized future work within the same Run. It must explicitly identify newly introduced inputs, Pack versions, models, configuration, policies, or budget authorization; these do not retroactively change the Run's original definition or earlier Attempts. Re-executing already completed work as a new analysis is a Rerun. Changing a Step's analytical meaning or configuration is not silently treated as a Retry: the revised work and its relationship to earlier work must be explicit.
+### One Analytical Mandate per Run
 
-Every validated Plan Revision must have an explicit effective boundary. It must be possible to determine which Steps and Attempts remain governed by the previous Plan state and which not-yet-executed or newly introduced work is governed by the revised state. Completed Attempts retain their original execution context and Provenance. This requirement identifies applicable context without selecting a transaction protocol, timestamp algorithm, graph-versioning implementation, Step identity/version schema, or locking/concurrency mechanism.
+An Analysis Run represents one execution under one accepted analytical mandate. Its initial definition identifies the validated starting Plan, inputs and allowed input scope, selected Packs, configuration/compatible technical choices, policies, resource limits, and relevant human analytical decisions. Once execution starts, the analytical mandate is immutable.
 
-**OPEN QUESTION:** What detailed boundary distinguishes an in-Run revision of future work from a change that requires a new Run, and how are revised Step identities and dependent outputs represented? The non-replacement and Retry/Rerun distinctions are already accepted.
+A material change to analytical meaning, goal/scope, relevant inputs, Pack selection, analytical parameters, or human analytical decisions does not modify future analysis inside that Run. The previous Run is stopped or completed in its actual state, and a new Run is created, explicitly linked to the previous Run and the reason for modification, extension, or rerun. Prior history remains available according to retention/access policy and is never silently overwritten. Operational stopping and in-flight coordination remain open mechanisms; a new mandate is not retroactively applied to the earlier Run.
+
+Attempts, execution events, outputs, operational interventions, and authorized execution adaptations are appended to history. Each Step/Attempt retains its actual analytical and execution context; completed Attempts are never rewritten. Current execution state is a derived view over preserved history. Analytical Plan Revisions inside a started Run are the historical v0.5 model, explicitly superseded for current behavior by ADR-024/025.
+
+A new Run does not automatically invalidate prior artifacts: dependency relevance and validity for its new context govern reuse under ADR-029. A re-execution of the same question or Plan creates a new Run. Technical Retry remains another Attempt of the same work within the same Run. New Run does not mean physical duplication or recomputation of everything; valid internal reuse is described below.
+
+### Analytical Change versus Adaptive Execution
+
+**The AI may change the path, but it may not silently enlarge its mandate.** Within existing authority, the Runtime/AI may reorder work, add internal Steps already covered by selected Packs and scope, retry failed operations, follow discovered Entities where exploration was accepted, adjust depth within authorized policy, or choose permitted compatible technical components/models. These actions remain subject to dependency/compatibility checks, permissions, Control Policy, safety, and accepted resource limits.
+
+Adaptation records trigger/reason, work and actual input references, validation and authority, actual Pack/component/model/version/configuration, outputs, and resource impact. It preserves the original mandate and earlier execution context without introducing an in-Run analytical revision. Technical compatibility alone does not prove that a change is analytically immaterial; a choice that changes analytical meaning requires a new Run.
+
+**OPEN QUESTION:** How are mandate boundaries and permitted technical choices expressed, and borderline materiality assessed? One mandate per Run and new Run for a material analytical change are decided; representation, concurrency, dependency contracts, and policy precedence remain open.
 
 ## Planning, Validation, and Explainability
 
 ```mermaid
 flowchart TD
-    REQ[Analysis Request / user goal] --> PL[AI Planner or human planning]
-    PL --> D[Draft Analysis Plan]
-    D --> V[Runtime validation]
-    V --> H[Human Review / Control Policy evaluation]
-    H -->|edits or unmet conditions| D
-    H -->|checks and required approvals satisfied| VP[Validated Analysis Plan]
-    VP -->|initial execution| RUN[Analysis Run / Execution Graph]
-    H -->|revision checks and required approvals satisfied| REV[Validated Plan Revision]
-    REV -->|governs subsequent work| RUN
-    V -->|invalid or missing authority| D
-    RUN --> STEP[Analysis Step]
-    STEP --> ATT[Execution Attempt]
-    ATT --> OUT[Attributable Findings / Interpretations / Evidence references]
-    OUT --> AS[Independent human Assessments]
-    AS --> RS[Scoped Resolution under review policy]
-    RUN --> PRO[Dynamic Step or Pack proposal]
-    PRO --> RD[Draft Plan Revision]
-    RD --> V
-    CROSS[Budgets / permissions / Control Policy / Provenance] -. constrains and accompanies .-> V
-    CROSS -. constrains and accompanies .-> RUN
-    CROSS -. constrains and accompanies .-> RS
+    REQ[Analysis Request / user goal] --> PL[AI or human planning]
+    PL --> D[Draft Plan: understandable scope and choices]
+    D --> V[Runtime validation / Control Policy / required review]
+    V -->|edit or unmet condition| D
+    V --> VP[Validated starting Plan and mandate]
+    VP --> RUN[Analysis Run]
+    RUN --> G[Internal Execution Graph / Steps / Attempts]
+    G --> AD[Proposed execution adaptation]
+    AD --> CHECK[Mandate / dependency / permission / policy / resource checks]
+    CHECK -->|within existing mandate| G
+    CHECK -->|outside existing mandate| EXT[Explain extension and expected impact]
+    EXT --> ACCEPT[Authorized human or policy-controlled acceptance]
+    ACCEPT --> NEW[New validated Plan and linked Run]
+    RUN --> OUT[Attributable outputs / completeness]
+    OUT --> AS[Independent Assessments]
+    AS --> RS[Scoped workflow Resolution]
+    CROSS[Permissions / resources / Provenance / audit history] -. applies throughout .-> V
+    CROSS -. applies throughout .-> G
 ```
 
-This diagram describes responsibilities, not a fixed technical pipeline. Human inspection or editing can precede initial Runtime validation, and any edit requires revalidation. A Plan becomes validated only after all applicable deterministic checks, policy evaluation, and required human approvals are satisfied. An AI explanation or a human approval cannot replace Runtime checks. Humans may also author Plans without AI.
+This diagram describes responsibilities, not a fixed technical pipeline. Human inspection or editing can precede initial Runtime validation, and any edit requires revalidation. A starting Plan and mandate become validated only after all applicable deterministic checks, policy evaluation, and required human approvals are satisfied. An AI explanation or a human approval cannot replace Runtime checks. Humans may also author Plans without AI.
 
 The Runtime must validate at least declared Pack dependencies, component compatibility, required AI capabilities, user permissions, data-access permissions, external-service permissions, budget constraints, Control Policy, and runtime safety constraints. Validation determines whether proposed work is admissible under known constraints, not whether its conclusions will be true. Missing information or denied permissions must be visible; validation must not silently assume a missing grant. Actual execution remains subject to applicable grants and hard limits, including changes since validation.
 
-Authorized humans must be able to inspect and edit selected Packs and relevant versions, Steps, AI models/components, data sources, external services, budget, analysis depth, priorities, optional branches, and permissions/execution constraints before execution. A human may request or restrict a capability, but granting it remains subject to that actor's authority and host policy. Editing capabilities does not prescribe a Plan Builder UI.
+AI-generated Plans remain Draft Plans inspectable and editable by authorized humans before execution. The default human-facing Plan may describe purpose, selected capabilities/Packs, scope, important external data/services, expected resource/cost range, important permissions, and significant limitations. Individual Steps, graph structure, dependency contracts, model choices, and low-level configuration may be available through advanced inspection rather than mandatory default interaction. Meaningful details cannot be hidden merely because they are technical.
 
-For each AI-selected Pack or significant Step, explain why it was selected, which goal/requirement triggered it, expected outputs, dependencies, estimated cost, and expected analytical benefit. Significant automatic model selections and dynamic additions retain equivalent explanation. Estimates identify assumptions and uncertainty; Runtime enforcement uses actual consumption and current authorized limits. Pack selection algorithms and cost/benefit estimation methods remain OPEN QUESTION.
+Humans retain the ability to edit permitted choices, including Packs/versions, Steps, components, sources, services, depth, priorities, optional work, and constraints where relevant; they need not inspect every choice or manually type a budget. Edits require validation and applicable approval. Granting capabilities remains subject to actor/host authority. Inspectability does not imply mandatory exposure of internal complexity; no Plan Builder UI is prescribed.
+
+For each AI-selected Pack or significant Step, explain why it was selected, which goal/requirement triggered it, expected outputs, dependencies, estimated resource/cost range with uncertainty, and expected analytical benefit. Significant automatic model selections and dynamic additions retain equivalent explanation. Estimates identify assumptions and uncertainty; Runtime enforcement uses actual consumption and current authorized limits. Pack selection algorithms and cost/benefit estimation methods remain OPEN QUESTION.
 
 ## Execution Graph and Runtime Behavior
 
-Each Run must use a dependency-aware Execution Graph rather than assume that the Knowledge Architecture's conceptual location chain is a linear execution pipeline. The graph must support sequential and parallel work, branching, dependencies, fan-out/fan-in, dynamically proposed additions, and partial execution. An Analysis Step is the executable unit; an Execution Attempt records each actual execution of that unit.
+Each Run must use a dependency-aware Execution Graph rather than assume that the Knowledge Architecture's conceptual location chain is a linear execution pipeline. The graph must support sequential and parallel work, branching, dependencies, fan-out/fan-in, dynamically proposed additions within mandate, and partial execution. An Analysis Step is the executable unit; an Execution Attempt records each actual execution of that unit.
 
 ```mermaid
 flowchart TD
@@ -125,11 +153,14 @@ flowchart TD
     EN --> COMP
     COMP --> RANK[Private Funding Consultancy ranking Step]
     COMP --> BR{Further analysis justified?}
-    BR -->|proposal only| CHECK[Dependency / permission / policy / budget validation]
-    CHECK --> APPROVE[Human approval if required]
-    APPROVE --> REV[Validated Plan Revision / additional Step]
+    BR -->|proposal only| CHECK[Mandate / dependency / permission / policy / resource validation]
+    CHECK -->|within mandate| APPROVE[Human approval if required]
+    APPROVE --> ADAPT[Authorized internal Step]
+    CHECK -->|outside mandate| EXT[Extension proposal]
+    EXT --> ACCEPT[Acceptance and validation of new mandate]
+    ACCEPT --> NEW[New linked Run / separate outputs]
     RANK --> REPORT[Interpretation / completeness report]
-    REV --> REPORT
+    ADAPT --> REPORT
 ```
 
 This hypothetical composition demonstrates parallel branches and fan-in, not a requirement to run every Pack or block every result on all branches. Whether a Step requires all predecessors, can use partial inputs, or is optional must be explicit in the Plan. Conditional paths and unexecuted branches remain visible. The graph's representation, scheduling, and dependency-evaluation algorithms are not selected.
@@ -144,23 +175,27 @@ Comparison, consolidation, and private ranking are new attributable artifacts wi
 
 ### Controlled Dynamic Expansion
 
-AI or rule-based components may propose additional Steps or Packs when new findings justify them. A proposal must retain the triggering Finding, reason, intended goal, expected outputs/benefit, dependencies, Pack/component versions, requested capabilities, and budget/resource impact. Proposal is distinct from approval or execution, even in Autonomous Mode.
+AI or rule-based components may propose additional work when Findings justify it. A proposal retains its trigger, reason, goal, expected output/benefit, dependencies, actual Pack/component choices, requested capabilities, and resource impact. Proposal is distinct from authorization and execution, even in Autonomous Mode.
 
-Before execution, the proposal must pass dependency and compatibility validation, permission and policy validation, budget validation, and human approval where required. The resulting validated Plan Revision must identify added work and effective constraints. Permission to use one Pack does not automatically cover another Pack, model, service, input, or optional branch.
+If work is already covered by the accepted mandate, selected Packs, data/service scope, permissions, and resource policy, it may proceed within the Run after required dependency/compatibility, policy, safety, resource checks, and approval where required. Record the adaptation and its effective execution context; earlier Steps/Attempts remain unchanged. The original mandate may explicitly authorize exploration of discovered Entities or alternatives without naming each internal Step in advance.
 
-Configurable limits and policies must bound expansion, including recursive proposals, graph growth, repeated expansion, and consumption. AI cannot grant itself a larger budget or broader authority. Refused, deferred, or blocked proposals and their reasons remain traceable and appear in completeness context when relevant.
+If useful broader work exceeds those accepted boundaries, it must not silently extend the current Run. Explain the extension and its expected benefit/resource impact. Human or policy-controlled acceptance by an authorized authority leads to validation of a new mandate and a new linked Analysis Run; it does not retroactively enlarge the earlier Run. Refusal, deferral, or blocked access remains traceable.
+
+Configurable limits must bound graph growth, recursive proposals, repeated exploration, and consumption. AI cannot grant itself more permissions, a larger mandate, or a broader resource policy. Automatic within-scope exploration and policy-controlled acceptance of a new Run remain different actions.
 
 ## Human Control Model
 
-### Intervention and Plan Revisions
+### Human Intervention and New-Run Boundaries
 
-Authorized humans must be able to pause, resume, cancel, skip a Step, add a Step, add a Pack, reject a proposed Pack, change selected parameters, and approve/reject dynamic expansion. Budget changes may be supported within authorization limits. These capabilities remain subject to permissions, current execution state, and validation; an intervention cannot retroactively undo an external action or rewrite a completed output.
+Authorized humans may inspect, pause, resume, or cancel within the same Run. A genuine technical Retry is another Attempt of the same work. Operational controls preserve prior Attempts, artifacts, consumption, decisions, and the immutable analytical mandate; their actor, timing, authority, and affected work remain traceable.
 
-Each execution-time plan change must create an explicit Plan Revision retaining the previous Plan/version, modification, actor, timestamp, reason if supplied, and resulting validation outcome and validated Plan state where accepted. Each validated revision must retain the explicit effective boundary described above, distinguishing prior-context work from work governed by the revised Plan state; it cannot retroactively change completed Attempts. Rejected revisions remain distinguishable from effective revisions. Pause/resume/cancel actions and other control decisions also retain actor, timing, applicable authority, and affected work, whether or not they change the Plan.
+Interventions that materially change the analysis require a new linked Run. Examples include adding/removing a Pack where scope changes, changing relevant analytical parameters or input data, changing goal/scope, changing a human analytical decision affecting downstream work, or adding an external Source/service outside the original authorized mandate. Skipping or adding internal work is an in-Run adaptation only where already permitted and analytically immaterial; changing the accepted coverage is not hidden as a skipped Step or narrower Plan.
 
-Resume continues the same Run without erasing earlier Attempts. Work not yet attempted can start after resume; a repeated execution of a failed Step is a new Attempt under Retry rules. Parameter changes or added Packs affect explicitly identified future work; existing artifacts remain attached to the context that produced them. Any deliberate reduction of scope remains visible relative to the original goal and prior Plan, even if the revised work succeeds.
+Human Assessments and Resolutions remain independent append-only artifacts. Reconsideration does not erase prior judgement. If a changed judgement is used to alter downstream analysis materially, that analytical work belongs to a new Run; recording a review artifact alone does not automatically rerun analysis.
 
-**OPEN QUESTION:** How are in-flight work, cancellation propagation, concurrent interventions, safe pause/resume points, and consequences of already performed external actions coordinated? No intervention protocol or transactional mechanism is selected.
+A modification proposal records the earlier Run, change, actor/authority, time, reason where supplied, and validation/approval outcome. If accepted as a mandate change, it results in a new starting Plan/mandate and Run with an explicit prior-Run relationship. It is not an analytical Plan Revision within the active Run. The prior Run is stopped or completed in its actual state and still discloses partial work and external effects.
+
+**OPEN QUESTION:** How are concurrent/in-flight intervention, stopping, cancellation propagation, safe pause/resume points, and already performed external effects coordinated? No transaction, locking, timestamp, or stop/resume mechanism is selected.
 
 ### Configurable Autonomy
 
@@ -176,17 +211,27 @@ A typical Supervised policy might allow trusted Packs and permitted Retries auto
 
 **OPEN QUESTION:** Which actions count as significant, how are trusted boundaries described, and how do operator, administrator, organization, and task policies combine? Final policy representations and conflict rules remain undecided.
 
-## Budget Model
+## Resource Control and Execution Policies
 
-Budget is a first-class part of the Run and must influence planning before execution. Conceptual dimensions include monetary cost, token usage, wall-clock time, compute consumption, external API calls, model-call count, and optionally storage or other resource limits. These dimensions are distinct; no universal conversion formula is introduced.
+Budget/resource control remains a first-class internal architectural capability informing planning and enforced hard limits. Users are not required to manually specify a ceiling such as “maximum €5”, tokens, or compute allowances. The system may estimate resources, explain important uncertainty, and propose understandable execution options under the applicable operator/organization policy.
 
-The Runtime must enforce authorized hard limits during execution, including across parallel work, Retries, and expansion. A planner's estimate is not a guarantee or a grant to exceed limits. Expected versus observed consumption, exhausted dimensions, and the affected work must be traceable. Runtime may continue work only where applicable policies and remaining limits permit it; otherwise it must stop or defer affected work and report why.
+Resource dimensions include external AI/API cost, local GPU/CPU usage, wall-clock time, tokens, external service/model calls, storage, and other significant resources. Estimates are ranges with uncertainty, not promises, and may be refined during execution. Hard limits and grants remain authoritative even when estimates change; AI cannot grant itself a broader resource policy.
 
-Budget-driven reductions of scope, analysis depth, model quality, source coverage, or execution breadth must be explicitly recorded and visible to the user. They must not silently downgrade quality or make a narrower analysis appear complete for the original Request. Proposed reductions affecting the Plan require a validated revision and any required human approval. Changes cannot waive a Pack's required capabilities; model/configuration changes identify the actual revised context and Evaluation limitations.
+| Conceptual exploration/resource policy | Intended behavior |
+| --- | --- |
+| Strict | Limited exploration and tighter predictability within accepted constraints |
+| Adaptive | Dynamic execution within a reasonable accepted range; suitable default behavior |
+| Dynamic | Broader exploration within explicit policy, permissions, and authority boundaries |
 
-Authorized budget increases retain the original budget, the change, actor/authority, timing, and effective Plan Revision or authorization reference. AI cannot increase its own limit. Prior consumed resources and unsuccessful Attempts still count in the disclosed history; retrying or resuming does not erase consumption.
+These names are descriptive examples, not fixed product names, commercial tiers, numeric limits, or algorithms. Exploration/resource policy is distinct from autonomy policy: adaptive execution can be Supervised, and dynamic execution does not imply Autonomous authority. Supervised Mode remains the recommended oversight default.
 
-**OPEN QUESTION:** How are estimates, shared/parallel budget accounting, reservations, late external usage reports, and hard-limit enforcement represented and coordinated? No accounting algorithm, billing model, or technical enforcement mechanism is selected.
+Adaptation of depth, work ordering, or permitted compatible models inside the accepted mandate/resource policy may remain in the Run, with actual consumption and limitations recorded. Broadening the accepted resource policy or materially changing scope/meaning requires an accepted new mandate and a new linked Run. Merely revising an estimate within existing authorization is not a mandate change. Restrictions imposed during execution cannot authorize more work; an inability to complete the original mandate must remain visible rather than silently reclassifying narrower analysis as complete.
+
+Budget-driven reductions, incomplete coverage, and quality/resource trade-offs must be attributable and understandable when relevant to decisions. Runtime must enforce limits across parallel work, Retries, reuse, and exploration. Prior consumed resources are not erased by Retry, resume, cancellation, or a new Run; reuse costs must not be presented as newly performed computation. Required Pack capabilities cannot be silently waived.
+
+Technical resource cost is not commercial customer price. Pricing, margins, billing, subscriptions, credits, and business model remain outside the Analysis Runtime and this decision.
+
+**OPEN QUESTION:** How are ranges estimated/refined, parallel/shared consumption, reservations, late usage reports, and hard limits coordinated? Detailed accounting, estimation algorithms, enforcement mechanisms, and policy precedence remain unresolved.
 
 ## Failure Semantics, Completeness, Retry, and Rerun
 
@@ -194,7 +239,7 @@ Run, Step, and Attempt status are separate. Execution status describes work perf
 
 | Required Run outcome | Meaning |
 | --- | --- |
-| SUCCESS | Work required by the effective validated Plan completed successfully; original-goal limitations and prior scope reductions remain visible |
+| SUCCESS | Required analysis under the immutable accepted mandate completed successfully; optional/unexecuted work and limitations remain visible |
 | PARTIAL_SUCCESS | Some useful intended work succeeded while other intended dimensions remain unsuccessful or incomplete |
 | FAILED | The Run could not deliver a usable analysis under its declared completion requirements; successful intermediate work is still retained |
 | CANCELLED | Authorized cancellation terminated execution; completed and partial outputs remain identifiable |
@@ -202,7 +247,7 @@ Run, Step, and Attempt status are separate. Execution status describes work perf
 
 Individual Steps and Attempts must have their own status and reason history. At minimum distinguish success, failure, timeout, cancellation, skipped work, blocked dependencies/permissions/budget, and work never executed where applicable. Waiting, running, and paused work must be distinguishable from terminal outcomes. A skipped Step need not have an Attempt; an unexecuted proposal must not appear as executed work. These distinctions do not prescribe a final state machine or the complete Step/Attempt status vocabulary.
 
-A failed Step must not automatically invalidate successful independent Steps. Dependents cannot silently consume unavailable or invalid inputs; they may proceed with explicit partial-input support permitted by the validated Plan, or remain blocked/skipped. Successful work does not establish complete analysis when required dimensions are missing. The result must show intended versus executed scope, each dimension's outcome, failed/timed-out/skipped/never-executed work, reasons, blocked dependents, unresolved uncertainty, quality limitations, and any accepted scope reductions.
+A failed Step must not automatically invalidate successful independent Steps. Dependents cannot silently consume unavailable or invalid inputs; they may proceed with explicit partial-input support permitted by the validated Plan, or remain blocked/skipped. Successful work does not establish complete analysis when required dimensions are missing. The result must show intended versus executed scope, each dimension's outcome, failed/timed-out/skipped/never-executed work, reasons, blocked dependents, unresolved uncertainty, quality limitations, and resource-driven reductions inside the authorized execution policy. A mandate change belongs to a new Run, not an accepted narrowing of this Run's scope.
 
 Cancellation and budget exhaustion may coexist with useful partial results. Their Run outcomes disclose termination, while separate completeness information preserves what succeeded. No output must present a CANCELLED or BUDGET_EXHAUSTED Run as fully completed merely because some Findings exist. Completed execution with no favorable domain findings can still be SUCCESS; runtime failure is not a negative domain assertion.
 
@@ -210,13 +255,13 @@ Cancellation and budget exhaustion may coexist with useful partial results. Thei
 
 Analytical computation and externally observable effects are distinct execution concerns. Successful production of an analytical artifact does not itself authorize an external action. Authorization to execute a Step does not automatically authorize repetition of its externally observable effects. Retry semantics must not imply automatic repetition of publication, notification, mutation, transaction, disclosure, or other external effects.
 
-Already performed external effects cannot be undone merely by revising, retrying, cancelling, or rerunning analytical work. Their history must remain attributable and auditable, including known uncertainty about the external outcome. This distinction does not define how effects are prevented, repeated, reconciled, or compensated.
+Already performed external effects cannot be undone merely by changing an analytical mandate, retrying, cancelling, or rerunning analytical work. Their history must remain attributable and auditable, including known uncertainty about the external outcome. This distinction does not define how effects are prevented, repeated, reconciled, or compensated.
 
 **OPEN QUESTION:** How are idempotency handling, effect deduplication, compensation, retry eligibility, external transaction coordination, late success/failure responses, and exactly-once or at-least-once semantics addressed? These v0.6 mechanisms remain unresolved.
 
 ### Retry
 
-A **Retry** is a new Execution Attempt of the same Analysis Step within the same Run. The Step's declared analytical purpose and effective execution specification remain identifiable; each Attempt retains actual inputs, configuration, outputs, consumption, and failure context. A timeout does not erase the timed-out Attempt. A changed analytical specification is revised work or a new Run, not an undisclosed Retry.
+A **Retry** is a new Execution Attempt of the same Analysis Step within the same Run. The Step's analytical purpose and genuine same-work execution context remain identifiable; each Attempt retains actual inputs, configuration, outputs, consumption, and failure context. A timeout does not erase the timed-out Attempt. A material change to analytical specification requires a new Run, not an undisclosed Retry. Authorized technical adaptation of other work remains separately attributable within the mandate.
 
 ```text
 Run R1
@@ -229,9 +274,33 @@ Retries may be automatic under Control Policy and budget limits; they do not aut
 
 ### Rerun
 
-A **Rerun** creates a new Analysis Run, retaining its relationship to the Request, Plan, and earlier Run where applicable. It may use the same or different Pack versions, models, inputs, budgets, policies, and configurations. Both Runs and their outputs remain distinguishable and available subject to retention/access restrictions; a rerun must not overwrite the earlier execution history or automatically inherit Evaluation.
+A **Rerun** creates a new Analysis Run. A new Run resulting from modification, extension, or rerun must explicitly retain its relationship to the earlier Run and reason, as well as Request and starting Plan context. It may use the same or different Pack versions, models, inputs, budgets, policies, and configurations. Both Runs and their outputs remain distinguishable and available subject to retention/access restrictions; a rerun must not overwrite the earlier execution history or automatically inherit Evaluation.
 
-**OPEN QUESTION:** What detailed completion criteria, terminal-outcome precedence, retry eligibility/backoff, repeated-effect safeguards, late-output handling, and reuse of prior results are appropriate? No universal aggregation, retry, or reuse algorithm is selected.
+**OPEN QUESTION:** What detailed completion criteria, terminal-outcome precedence, retry eligibility/backoff, repeated-effect safeguards, late-output handling, and detailed validity rules for internal reuse are appropriate? No universal aggregation, retry, or reuse algorithm is selected.
+
+## Internal Reuse, Staleness, and Recomputation
+
+**New Run does not mean recompute everything.** Runtime may reuse safe, valid prior inputs and intermediate artifacts without physically duplicating them: captured originals, OCR, deterministic parsing, embeddings, normalized records, resolved/proposed Entities, or other intermediates. Examples select no model, representation, storage product, or universally reusable artifact category. Prior identity decisions, uncertainty, and time context remain visible; reuse does not certify truth or current validity.
+
+Reuse must be valid for the consuming mandate, actual inputs/versions, relevant configuration/dependencies, identity/temporal context, permissions, and usage/disclosure/retention restrictions. Provenance retains the original producer/Run/Attempt and identifies the consuming Run, actual reused artifact, and reuse decision/limitations. Reused output must not look freshly recomputed, and previous outputs must not be rewritten to fit the new analysis. Actual component/model/configuration lineage remains available even when computation is reused. ADR-029 requires dependency-aware assessment for the new analytical context; changed dependencies must not be hidden behind a reused artifact presented as current.
+
+For users, a mandate-changing modification starts a new Run. Internally, Runtime determines what can be reused and what requires recomputation. Detailed stale propagation, cache/dependency invalidation, content hashing, and semantic reuse are internal concerns, not a normal user mental model. Significant limitations remain understandable when needed for a meaningful decision.
+
+### Staleness and Downstream Invalidation
+
+[ADR-029](decisions/0029-dependency-aware-stale-and-invalidation-semantics.md) defines the semantic consequences of dependency changes together with the new-Run boundary. Historical outputs remain immutable records of their original context. Changed upstream context must not delete, rewrite, or retroactively modify earlier Findings, Claims, Interpretations, derived artifacts, Step results, Evidence, or human decision history. Historical validity is attribution, not proof of analytical truth.
+
+Staleness is contextual: an artifact may be stale for future analytical use when a dependency relevant to its validity has changed. Examples include input/source versions, Entity Resolution, upstream Findings/Interpretations, Pack/component versions, analytical parameters, relevant human decisions, temporal context, or another semantically relevant dependency. These examples are not an exhaustive dependency contract; upstream outputs change through new artifacts/context, not mutation of historical outputs.
+
+Propagation must follow relevant declared or reconstructable dependencies, not mere production order. Runtime must support distinguishing unaffected, potentially affected, and stale-for-reuse artifacts and identify recomputed/replacement outputs where required, without selecting a final status vocabulary or algorithm. Missing or uncertain dependency information remains visible and must not silently establish current validity.
+
+Historical output records what was produced. Stale means unsafe to assume current for the intended later context. Superseded is an explicit replacement relationship for a defined scope. Invalid/failed execution is a runtime outcome. Staleness does not automatically mean supersession, execution failure, deletion, or universal falsehood; a later assessment does not retroactively fail a completed Run or collapse competing Interpretations.
+
+When a material change creates a new linked Run, assess dependency relevance and compatibility with its mandate/execution context before reuse. The new Run does not invalidate everything automatically. Reuse of unaffected valid intermediates may continue; affected work may be recomputed as new outputs, left stale as historical material, or deferred with explicit incompleteness/currentness limitations. Recompute is not unconditional. Historical references may remain useful when identified as earlier-context material rather than substituted for current results.
+
+Provenance must identify the dependency change that caused or may have caused staleness, downstream relationships, original producing Run/context, consuming analytical context, and what was reused, recomputed, potentially affected, left stale, or intentionally not recomputed with its reasons. Users may see an understandable impact summary; advanced inspection preserves precise dependency and history information.
+
+**OPEN QUESTION:** Detailed dependency/output contracts and representations, propagation/validity algorithms, cache invalidation implementation, hashing/semantic reuse methods, recomputation policy/scheduling, and persistence/storage mechanisms remain unresolved. Core invalidation semantics are decided; no final state vocabulary, cache product, universal validity formula, or mechanism is selected.
 
 ## Human Assessments and Workflow Resolutions
 
@@ -273,14 +342,15 @@ The mandatory core must make it possible to reconstruct how a result was produce
 
 | Mandatory execution context | Requirement |
 | --- | --- |
-| Analysis Run / Analysis Plan | Run identity, initial validated Plan, effective Plan Revisions, Request/goal, and identified input/configuration/policy/budget context |
-| Analysis Step / Execution Attempt | Work unit, dependencies, each actual Attempt, effective Plan state, execution status, reasons, and timestamps |
+| Analysis Run / Analysis Plan | Run identity, starting validated Plan and immutable mandate, prior-Run relationships, Request/goal, actual input/configuration/policy/resource context, and authorized execution adaptations |
+| Analysis Step / Execution Attempt | Work unit, dependencies, each actual Attempt, governing mandate and actual execution context, execution status, reasons, and timestamps |
 | Actor or Component / Component Version | Who or what proposed, validated, executed, intervened, or decided, and the version/configuration actually used |
 | Intelligence Pack / Pack Version | Identity and exact version for each Pack contribution, including composition and extensions; non-Pack work is identified explicitly |
 | Input References / Output References / Evidence References | Actual inputs, produced artifacts, relevant original-location Evidence, and links between them; absence or restricted access is explicit |
 | Configuration Fingerprint | A stable reference distinguishing effective execution configurations; it supplements identifiable configuration context, not merely an opaque value |
 | Policy / permissions / budgets | Applicable policy and grants, validation/approval decisions, limits, consumption, and reasons for reduced or blocked scope |
-| Decisions and history | AI recommendations, Runtime checks, policy outcomes, human edits/reviews, revisions, supersession, retries, and rerun relationships |
+| Decisions and history | AI recommendations, Runtime checks, policy outcomes, human edits/reviews, execution adaptations, modification/extension decisions, supersession, retries, reuse decisions, and new-Run relationships |
+| Dependency/currentness context | Relevant dependency changes and downstream relationships, original producing and consuming contexts, reuse/recomputation decisions, stale/potentially affected work, and reasons for deferred or omitted recomputation |
 
 For AI-based execution, additionally retain at least **Model Identity**, **Model Version**, **Prompt or Prompt-Template Identity**, **Context References**, and **Tool Outputs / Tool References**, alongside actual configuration. Versioned prompt/template references and the context actually supplied must be distinguishable from a later edited template. Actual provider/parameters remain required where needed by the existing Evaluation configuration scope; required/preferred capabilities or recommended models cannot substitute for the actual execution record.
 
@@ -288,10 +358,10 @@ For AI-based execution, additionally retain at least **Model Identity**, **Model
 | --- | --- |
 | Evidence provenance | Assertion-to-original-location support, contradiction, qualification, or context through captured content and Source origin |
 | Analytical provenance | How inputs, Claims, Findings, rules, Pack outputs, assumptions, identity/time context, and Interpretations led to a result |
-| Execution provenance | Which Run/Plan/Revision, Step/Attempt, component, model, prompt/context, tool interaction, policy, status, timing, and budget produced it |
+| Execution provenance | Which Run/starting Plan/mandate, execution adaptation, Step/Attempt, component, model, prompt/context, tool interaction, policy, status, timing, and budget produced it |
 | Human decision provenance | Who assessed, edited, approved, rejected, intervened, or resolved; under which authority, with which inputs, and what supersession history |
 
-An auditor must be able to follow Finding → producing Pack/component → Attempt → Step → effective Plan/Revision → Run, then inspect inputs, rules/prompts/context, tools, Evidence, validation, and resource/authority decisions. Human Assessments and scoped Resolutions add separate attributed judgement; they must not be presented as AI output or Core truth. Runtime validation and policy decisions likewise remain distinguishable from analytical judgement.
+An auditor must be able to follow Finding → producing Pack/component → Attempt → Step → starting Plan/mandate and actual execution context → Run, then inspect inputs, rules/prompts/context, tools, Evidence, validation, and resource/authority decisions. Human Assessments and scoped Resolutions add separate attributed judgement; they must not be presented as AI output or Core truth. Runtime validation and policy decisions likewise remain distinguishable from analytical judgement.
 
 Auditability requires reconstructability of decisions, inputs, authority, configuration, execution history, and known limitations; it does not require deterministic reproduction of every analytical or AI-generated output. Sufficient Provenance must explain how and under which authority a result was produced. Auditability must not be falsely described as deterministic reproducibility. Configuration fingerprints alone are insufficient if the underlying execution context cannot be meaningfully reconstructed.
 
@@ -304,19 +374,21 @@ The mandatory core does not require every raw intermediate payload to be retaine
 ## Hypothetical EU Funding Run
 
 1. A Request asks about funding an energy-efficient production facility in Germany. The AI Planner proposes EU Funding Base, Germany Funding, Energy Efficiency, and Private Funding Consultancy Steps, with inputs, expected benefits, dependencies, and estimated consumption. General Intelligence is included only if useful and selected; default does not mean always active.
-2. An authorized human edits the Draft Plan and budget. Runtime validation checks dependencies, compatibility, required AI capabilities, data/service grants, safety, Control Policy, and budgets. Required approvals precede the validated Plan and new Run R1.
+2. An authorized human inspects the purpose, Packs/scope, important services/permissions, resource ranges, and limitations and edits relevant Draft choices; technical detail remains optionally inspectable. Runtime validation checks dependencies, compatibility, required AI capabilities, data/service grants, safety, Control Policy, and budgets. Required approvals precede the validated Plan and new Run R1.
 3. Knowledge Extraction proposes Claims and Evidence links under active Pack specifications, execution contract, and host policy. Funding/national/energy Steps generate separate outputs; private ranking consumes them without modifying Community Pack artifacts. Claim persistence responsibility remains open.
 4. The Germany Step times out. A policy-permitted Retry records another Attempt. If it still fails, independent successful work is retained, dependent ranking reports its input limitation, and the result exposes the missing national-analysis dimension as partial success or the applicable termination outcome.
-5. A Finding suggests a regional programme. AI proposes another Pack/Step; dependency, permission, policy, and budget checks and required approval govern a Plan Revision. Budget exhaustion blocks further work and is disclosed, rather than silently lowering model quality or claiming comprehensive coverage.
+5. A Finding suggests a regional programme. If exploring it was already covered by selected Packs, mandate, permissions, and resource policy, validated internal Steps can continue within R1. If it needs broader scope or another Pack beyond those boundaries, AI explains an extension. Authorized acceptance creates a new linked Run; R1 stops or completes in its actual state. Budget exhaustion remains visible instead of silently narrowing the mandate.
 6. Two analysts disagree about a Finding's eligibility Interpretation. Independent Assessments remain visible and a scoped Resolution may be DISPUTED. Later authorized reconsideration creates a superseding Assessment or Resolution, leaving the history intact. No decision declares funding approval or rewrites source assertions.
-7. New guidelines or a new Pack version motivate Run R2. R1 remains attached to its original inputs, Attempts, effective Plan states, outputs, and decisions. Evaluation comparisons identify the actual configuration and omissions of each Run; private project data and proprietary algorithms are not automatically published.
+7. Relevant new guidelines, changed analytical judgement, or a new Pack selection motivate a new linked Run. R1 remains attached to its original mandate, inputs, Attempts, outputs, and decisions. If programme conditions changed, earlier eligibility/ranking outputs may be stale for the new analysis, while unaffected company-input/OCR artifacts may remain reusable. Dependency relevance determines selective reuse or recomputation; earlier recommendations and review history remain unchanged and any deferred current analysis is disclosed. Evaluation comparisons identify the actual configuration and omissions of each Run; private project data and proprietary algorithms are not automatically published.
 
 ## Architectural Consistency Review and Future Decisions
 
-All fourteen v0.5 decisions are explicitly Accepted in the linked ADRs, not merely implied by diagrams. The immutable initial Run definition and appended revisions/history are distinct. Resolution authority is scoped workflow authority, not a replacement of the truth-neutral Core. Finding is an explicitly defined analytical-output term, not a rename of Claim, Evidence, or Interpretation.
+Historical v0.5 remains the accepted state recorded in ADR-009 through ADR-022 and the unchanged `docs/architecture-v0.5` branch. Current v0.6 applicability is explicit in ADR-023 through ADR-029 and the [ADR index](decisions/README.md). Conflicting in-Run analytical Plan Revision clauses are partially superseded, not silently rewritten. Run identity/history, Retry/Attempt separation, non-destructive Pack output, partial outcomes, mandatory Provenance, separate Assessments/Resolutions, and configurable autonomy remain intact.
 
-v0.1–v0.4 principles remain in force: unchanged captured originals; heterogeneous addressable Evidence locations; Claim/Evidence epistemic foundation; Claim-grounded Relationships/Events; reversible Entity Resolution; competing Interpretations and multidimensional uncertainty; one primarily declarative Pack model; host grants; provider-independent AI requirements with actual tested configurations; no privileged AI trust; independent composition Evaluation; private-by-default data and explicit contribution. No previous Accepted ADR is superseded or changed. Plan editing and configurable autonomy do not settle Pack selection algorithms or universal Claim-writing permissions.
+The Core is not a truth authority. Claim/Evidence meaning, heterogeneous original locations, Claim-grounded Relationships/Events, reversible Entity Resolution, multidimensional uncertainty, competing Interpretations, Pack identity/version, independent composition Evaluation, provider-independent AI capabilities, and private-by-default contribution remain unchanged. Claim-writing responsibilities are still OPEN QUESTION. Simple human presentation does not remove auditability or hide completeness, permissions, or important analytical limitations.
 
-Potential v0.6 work includes detailed boundaries for Plan Revisions versus Reruns; Step output/dependency and partial-input contracts; concurrent/in-flight intervention and policy precedence; retry/external-effect mechanisms; budget accounting/reservations; review governance; audit retention and reproducibility; and stale-result/downstream invalidation semantics. Stale-result and downstream invalidation semantics remain an **OPEN QUESTION**, rather than being implied by Plan Revision or supersession. The OPEN QUESTIONS above identify these choices without resolving them through implementation assumptions. Wider retrieval, Security/Privacy/Access, publication, collaboration, and operations architectures remain future conceptual work in the [Architecture Roadmap](architecture-roadmap.md).
+The high-level new-Run boundary and contextual dependency-aware stale/downstream invalidation semantics are decided together in ADR-024/029. Historical outputs remain immutable; dependency-relevant compatibility constrains reuse, staleness does not imply supersession/failure, and recomputation may be selective or deferred. Remaining **OPEN QUESTIONS** concern mandate representation/borderline materiality, full dependency/output and partial-input contracts, concurrent/in-flight intervention, retry/idempotency/external-effect mechanisms, detailed resource accounting/reservations, policy precedence, review governance, audit retention, storage/retrieval, detailed dependency contracts/propagation algorithms, cache invalidation implementation, semantic reuse methods, and recomputation policy/scheduling. Commercial pricing and business-model questions remain outside this revision. These unresolved details must not be presented as a reason to keep analytical Plan Revisions inside a started Run.
+
+The [Architecture Roadmap](architecture-roadmap.md) continues broader platform coverage before detailed design; this pass does not resolve the remaining runtime mechanisms.
 
 No application code, database, graph/vector/search technology, programming language, framework, AI/cloud provider, queue, storage product, schema, API, deployment technology, licensing decision, pricing, or business model is introduced.

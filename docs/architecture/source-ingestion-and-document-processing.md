@@ -6,7 +6,7 @@ This revision describes the complete conceptual path from information input to a
 
 The architecture is being developed across the whole platform before detailed specifications or implementation. This document defines responsibilities, boundaries, information flow, and unresolved questions. It does not choose a pilot, mandatory formats, connector products, processing tools, algorithms, physical storage, APIs, or deployment architecture.
 
-Source Ingestion and Document Processing are related logical responsibilities, not necessarily separate services. Claim extraction and domain Interpretation follow the hand-off described here. [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md) now defines the v0.5 execution and human-control boundary. Retrieval, security, wider review/collaboration, and the remaining detailed contracts remain future work in the [Architecture Roadmap](architecture-roadmap.md).
+Source Ingestion and Document Processing are related logical responsibilities, not necessarily separate services. Claim extraction and domain Interpretation follow the hand-off described here. [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md) defines the execution and human-control boundary, refined in v0.6 to one analytical mandate per Run. Retrieval, security, wider review/collaboration, and the remaining detailed contracts remain future work in the [Architecture Roadmap](architecture-roadmap.md).
 
 ## Heterogeneous Acquired Content
 
@@ -178,11 +178,11 @@ Acquisition and processing outcomes must distinguish usable content, incomplete 
 
 A processing attempt retains its input version, performed transformations, components/configuration, quality observations, outputs, and failure context. Reprocessing produces identifiable derived results; it does not silently alter originals or the inputs referenced by earlier analyses. Cancellation or failure must not make partial content look like a complete successful result.
 
-The v0.5 [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md) model defines dependency-aware Steps/Attempts, partial outcomes, Retry/Rerun, budgets, and controlled pause/resume. These behaviors preserve acquisition/processing history and make omitted or partial work visible; scheduling and coordination mechanisms remain open.
+The [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md) model defines dependency-aware Steps/Attempts, partial outcomes, Retry/Rerun, budgets, and controlled pause/resume. v0.6 separates material input/mandate changes into new linked Runs and permits provenance-preserving reuse of valid captured/processed artifacts. These behaviors preserve acquisition/processing history and make omitted or partial work visible; scheduling and coordination mechanisms remain open.
 
 **OPEN QUESTION:** What outcome vocabulary, readiness requirements, and revision relationships apply to acquisition and processing?
 
-**OPEN QUESTION:** Which detailed scheduling, retry, cancellation, partial-result, and reprocessing contracts apply to acquisition and processing under the accepted v0.5 runtime model?
+**OPEN QUESTION:** Which detailed scheduling, retry, cancellation, partial-result, and reprocessing contracts apply to acquisition and processing under the current mandate-bounded runtime model?
 
 ## Evaluation of Acquisition and Document Processing
 

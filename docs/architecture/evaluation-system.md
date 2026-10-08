@@ -1,4 +1,4 @@
-# Evaluation System – v0.5
+# Evaluation System – v0.6
 
 ## No intelligence without evaluation
 
@@ -86,13 +86,13 @@ Coverage limitations and restricted or incomplete handling of untrusted input mu
 
 **OPEN QUESTION:** Which reference materials, comparison protocols, processing metrics, and task-specific thresholds are appropriate? No final Evaluation formula or implementation is selected.
 
-## v0.5 Runtime Outcomes, Revisions, and Human Decisions
+## v0.6 Runtime Outcomes, Mandates, and Human Decisions
 
 [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md) separates Request, Plan, Run, Step, and Attempt. An Evaluation Run retains its established meaning as a benchmark/review execution; when it uses the Analysis Runtime, it references the concrete Analysis Runs/Steps/Attempts assessed or executed. The concepts are not silently renamed or assumed to have identical scope.
 
-Runtime SUCCESS is completion under the effective Plan, not a quality assertion, Pack verification, or true Claim. PARTIAL_SUCCESS, FAILED, CANCELLED, and BUDGET_EXHAUSTED preserve successful work while exposing missing dimensions. Reports must identify original and effective scope, revisions, failed/timed-out/skipped/unexecuted work, budget-driven reductions, actual Pack/model/configuration changes, and limitations. A narrower revised Plan cannot make the original task appear fully covered.
+Runtime SUCCESS is completion under the immutable accepted analytical mandate, not a quality assertion, Pack verification, or true Claim. PARTIAL_SUCCESS, FAILED, CANCELLED, and BUDGET_EXHAUSTED preserve successful work while exposing missing dimensions. Reports must identify mandate/scope, within-scope execution adaptations, failed/timed-out/skipped/unexecuted work, resource-driven limitations, and actual Pack/model/configuration choices. Material analytical changes use new linked Runs; incomplete work cannot appear fully covered by presenting a narrower Plan inside the same Run.
 
-Retries preserve all Attempt outcomes and resource consumption; Reruns are distinct Runs. Changes to Packs, models, inputs, budgets, Control Policy, or Plan Revisions do not inherit prior verification. Composition still requires its own absolute and marginal Evaluation against meaningful baselines, with actual Pack versions + model/version + configuration + benchmark + task scope identified. Estimated planning benefit, added Packs, organizational acceptance, and successful scheduling do not prove higher analytical quality.
+Retries preserve all Attempt outcomes and resource consumption; Reruns are distinct Runs. Material analytical changes to Packs, models, inputs, policy, or accepted resource scope create new Runs under [ADR-024](decisions/0024-one-analytical-mandate-per-run.md). Permitted compatible technical alternatives inside a mandate may adapt within the Run; neither kind of change inherits prior verification. Composition still requires its own absolute and marginal Evaluation against meaningful baselines, with actual Pack versions + model/version + configuration + benchmark + task scope identified. Estimated planning benefit, added Packs, organizational acceptance, and successful scheduling do not prove higher analytical quality. Internal reuse records both original producing context and the consuming Run, actual recomputation/reuse, costs, and limitations; reused artifacts do not become newly computed or automatically evaluated for the new mandate.
 
 Human Assessments and scoped workflow Resolutions are distinct from benchmark reference answers, Evaluation Board statements, and general Evaluation status. Conflicting ACCEPT/REJECT Assessments remain separate; a DISPUTED or UNRESOLVED Resolution is not an execution failure. ACCEPTED Resolution does not automatically verify a Claim, Pack, or composition. Mandatory Provenance identifies what was executed and reviewed; confidentiality and reproduction limitations remain disclosed.
 

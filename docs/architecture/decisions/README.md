@@ -1,8 +1,8 @@
-# Architecture Decision Records – Architecture v0.5
+# Architecture Decision Records – Architecture v0.6
 
 ## Purpose and Decision Boundaries
 
-ADRs record accepted architectural principles, their rationale, consequences, and explicit Non-Decisions. ADR-001 through ADR-008 preserve decisions established in Architecture v0.1 through v0.3. ADR-009 through ADR-022 record the fourteen explicitly accepted Architecture v0.5 runtime and human-control decisions. None selects implementation technologies or product choices.
+ADRs record accepted architectural principles, their rationale, consequences, and explicit Non-Decisions. ADR-001 through ADR-008 preserve decisions established in Architecture v0.1 through v0.3. ADR-009 through ADR-022 record the fourteen explicitly accepted Architecture v0.5 runtime and human-control decisions. ADR-023 through ADR-029 record v0.6's combined Run-boundary and dependency-change semantics with the human/internal-model simplification. None selects implementation technologies or product choices. Historical ADR-001 through ADR-022 are unchanged; the applicability table below explicitly identifies scoped supersession/refinement.
 
 The architecture distinguishes three categories:
 
@@ -32,9 +32,9 @@ An `OPEN QUESTION` in any architecture document, including an ADR's Non-Decision
 - [ADR-007: AI-generated Packs receive no privileged trust](0007-ai-generated-packs-receive-no-privileged-trust.md)
 - [ADR-008: Entity Resolution decisions are reversible and traceable](0008-entity-resolution-decisions-are-reversible-and-traceable.md)
 
-## Architecture v0.5 Decision Index
+## Architecture v0.5 Historical Decision Index
 
-The [Analysis Runtime and Orchestration](../analysis-runtime-and-orchestration.md) Architecture Decisions section maps the fourteen v0.5 references to the sequential ADR convention. Each record has Status: Accepted, with explicit context, decision, rationale, consequences, related concepts, and Non-Decisions. Existing ADR-001 through ADR-008 are unchanged.
+The fourteen v0.5 references retain their sequential ADR identifiers and recorded Status: Accepted as the historical v0.5 state. Acceptance in that historical context does not make a clause superseded below a current requirement. All prior decision files and the `docs/architecture-v0.5` branch remain unchanged; current applicability is recorded explicitly rather than erasing earlier decisions.
 
 - [ADR-009: Analysis Run semantics](0009-analysis-run-semantics.md) — AR-05-01
 - [ADR-010: Dependency-graph execution](0010-dependency-graph-execution.md) — AR-05-02
@@ -50,6 +50,34 @@ The [Analysis Runtime and Orchestration](../analysis-runtime-and-orchestration.m
 - [ADR-020: Policy-controlled autonomy](0020-policy-controlled-autonomy.md) — AR-05-12
 - [ADR-021: Separate human Assessments from Findings](0021-separate-human-assessments-from-findings.md) — AR-05-13
 - [ADR-022: Explicit Resolution and configurable resolution authority](0022-explicit-resolution-and-configurable-resolution-authority.md) — AR-05-14
+
+## Architecture v0.6 Run-boundary and Dependency-change Decisions
+
+- [ADR-023: Simple for humans, precise internally](0023-simple-for-humans-precise-internally.md) — Status: Accepted
+- [ADR-024: One analytical mandate per Run](0024-one-analytical-mandate-per-run.md) — Status: Accepted
+- [ADR-025: Mandate-bounded adaptive execution](0025-mandate-bounded-adaptive-execution.md) — Status: Accepted
+- [ADR-026: Meaningful plan control with optional technical inspection](0026-meaningful-plan-control-with-optional-technical-inspection.md) — Status: Accepted
+- [ADR-027: Provenance-preserving internal reuse](0027-provenance-preserving-internal-reuse.md) — Status: Accepted
+- [ADR-028: Resource ranges and bounded exploration policies](0028-resource-ranges-and-bounded-exploration-policies.md) — Status: Accepted
+- [ADR-029: Dependency-aware stale and downstream invalidation semantics](0029-dependency-aware-stale-and-invalidation-semantics.md) — Status: Accepted
+
+Architecture v0.6 decides the Run-boundary model and the semantic consequences of dependency changes together, while leaving technical invalidation mechanisms for later design. ADR-029 extends ADR-024/025 and constrains ADR-027: new Runs preserve historical outputs and assess relevant dependencies for selective reuse/recomputation; staleness is contextual and does not automatically imply supersession or failed execution.
+
+### Current Applicability of Earlier Decisions
+
+| Historical decision | v0.6 relationship and current rule |
+| --- | --- |
+| ADR-009: Analysis Run semantics | Partially superseded by ADR-024: Run identity and initial/history preservation remain; analytical mandate changes require new Runs rather than in-Run analytical Plan Revisions |
+| ADR-010: Dependency-graph execution | Graph/Step/Attempt/dependency model retained; ADR-025 partially supersedes the requirement for proposed additions to create analytical Plan Revisions |
+| ADR-019: Human intervention | Partially superseded by ADR-024: inspect/pause/resume/cancel remain operational controls; material analytical interventions start new linked Runs; ADR-029 resolves the historically deferred stale/downstream semantic question |
+| ADR-017: Controlled dynamic expansion | Refined/partially superseded by ADR-025: validation, approvals, and bounded expansion remain; within-mandate adaptation is recorded without analytical Plan Revisions; mandate expansion creates a new Run |
+| ADR-018: Human-editable AI plans | Refined by ADR-026: inspectability/editability remain; internal graph/model/Step details need not be mandatory in default interaction |
+| ADR-015: First-class budget | Refined by ADR-028: hard limits/accounting remain; users need not type budgets, ranges are not customer prices, and ADR-024 requires new Runs for material scope/resource-policy changes |
+| ADR-014: Retry/Rerun separation | Compatible and retained: Retry is another Attempt of the same work; rerun or material mandate change creates a new Run |
+| ADR-016: Mandatory Provenance | Retained, with ADR-024/025/027 context: preserve mandates, actual adaptations, new-Run links, and producer/consumer reuse attribution; historical revisions remain historical records; ADR-029 adds dependency-change/currentness attribution |
+| Other v0.1–v0.5 decisions | Remain in force; no Core truth authority, knowledge, Pack attribution, partial-success, Assessment/Resolution, privacy, or Evaluation principle is superseded |
+
+The new decisions replace only the scopes stated in their Historical relationship sections. A historical file's unchanged status is not a claim that its conflicting clause is still current. No high-level material mandate change may be kept inside a started Run by treating the detailed implementation boundary as unresolved.
 
 ## Process and Numbering
 
@@ -89,5 +117,5 @@ Historical basis or decision context:
 - **OPEN QUESTION:** Formal Claim schemas, Evidence locators, Event and projection representations, temporal models, and equivalence handling.
 - **OPEN QUESTION:** Pack formats, composition/conflict-resolution algorithms, selection algorithms, exact General Intelligence activation policy, Evaluation protocols, baselines, and final scoring thresholds. v0.5 accepts controlled proposal/validation boundaries, not those algorithms.
 - **OPEN QUESTION:** Entity Resolution algorithms and review criteria, permission enforcement, and isolation/sandboxing implementation.
-- **OPEN QUESTION:** Detailed Plan Revision/Rerun boundaries, dependency/output and partial-input contracts, concurrent/in-flight intervention, policy precedence, retry/external-effect mechanisms (including idempotency, deduplication, compensation, transaction coordination, late responses, and delivery semantics), budget accounting/reservations, review governance, audit retention/reproducibility tiers, and stale-result/downstream invalidation semantics.
+- **OPEN QUESTION:** Mandate representation and borderline materiality (the high-level new-Run and stale/downstream semantics are decided), dependency/output and partial-input contracts, concurrent/in-flight intervention, policy precedence, retry/external-effect mechanisms (including idempotency, deduplication, compensation, transaction coordination, late responses, and delivery semantics), budget accounting/reservations, review governance, audit retention/reproducibility tiers, and detailed dependency representations/contracts, propagation algorithms, internal caching, semantic reuse methods, hashing, cache invalidation implementation, recomputation policy/scheduling, and persistence/storage mechanisms. Core invalidation semantics are accepted in ADR-029. These are internal concerns, not the default human mental model.
 - **OPEN QUESTION:** Future physical storage/retrieval, technology selection, licensing, and business decisions.

@@ -1,8 +1,8 @@
-# Knowledge Architecture – Architecture v0.5
+# Knowledge Architecture – Architecture v0.6
 
 ## Scope and Foundations
 
-Architecture v0.3 extends the v0.1 [Core Concepts](core-concepts.md) and v0.2 [Intelligence Pack Model](intelligence-pack-model.md). It defines what knowledge means, how knowledge objects relate, and how analysis remains traceable. Architecture v0.4 clarifies heterogeneous captured originals and location chains; Architecture v0.5 adds the execution and review boundary below. These extensions retain the v0.3 epistemic decisions and historical review. This document does not prescribe physical persistence, retrieval, algorithms, or deployment.
+Architecture v0.3 extends the v0.1 [Core Concepts](core-concepts.md) and v0.2 [Intelligence Pack Model](intelligence-pack-model.md). It defines what knowledge means, how knowledge objects relate, and how analysis remains traceable. Architecture v0.4 clarifies heterogeneous captured originals and location chains; Architecture v0.5 established the execution/review boundary; v0.6 clarifies immutable analytical mandates and human-simple/internal-precise execution below. These extensions retain the v0.3 epistemic decisions and historical review. This document does not prescribe physical persistence, retrieval, algorithms, or deployment.
 
 The Core manages evidence-backed knowledge objects and their history; it does not establish a single authoritative truth. Claims, Evidence, Entity references, review decisions, and competing Interpretations remain distinguishable. A consolidated or “current” knowledge state is an Interpretation with a stated scope and method, not a global mutable truth record.
 
@@ -224,9 +224,9 @@ Review decisions retain reviewer identity or accountable review context, target 
 4. “Müller was managing director from 2018 to 2021” is distinguished from its publication and discovery in 2026. A historical network view identifies both its claimed validity period and the information available at the time of analysis.
 5. General and corporate-registry Packs can produce the different Müller/Schmidt Interpretations above. Comparison exposes role semantics, Evidence, temporal assumptions, identity decisions, and Evaluation scope, without appointing the Core as arbiter of truth.
 
-## v0.5 Execution and Review Boundary
+## v0.6 Execution and Review Boundary
 
-[Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md) adds execution and human-control concepts without changing the epistemic model. Its dependency-aware Execution Graph is not the Source-to-Evidence conceptual chain as a fixed pipeline. Plans and Runs identify captured originals or knowledge inputs, Pack/component versions, policy, and budget; the truth-neutral Core and general/specialised Pack distinction remain unchanged.
+[Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md) adds execution and human-control concepts without changing the epistemic model. Its dependency-aware Execution Graph is not the Source-to-Evidence conceptual chain as a fixed pipeline. Plans and Runs identify captured originals or knowledge inputs, Pack/component versions, policy, and resource limits. A started Run has one immutable analytical mandate; material changes to relevant inputs, selected Packs, scope/parameters, or downstream human analytical decisions create a new linked Run. Within-mandate exploration and valid internal reuse preserve actual input, identity/temporal, producer, and consuming-Run context; the truth-neutral Core and general/specialised Pack distinction remain unchanged.
 
 A Finding is an immutable attributable analytical output, potentially referencing Claims, Evidence, an Interpretation, or a proposal. It does not replace these terms or introduce a mandatory extra epistemic stage. Pack outputs and competing Interpretations remain non-destructive. Which components may persist Claims and when a derived result becomes Claim versus Interpretation remain OPEN QUESTION.
 
