@@ -1,4 +1,4 @@
-# Core Concepts – v0.9
+# Core Concepts – v0.10
 
 The v0.1 concepts below remain the foundation. Architecture v0.3 refines their epistemic meaning in the [Knowledge Architecture](knowledge-architecture.md) without choosing storage or making the Core a truth authority.
 
@@ -94,6 +94,14 @@ Current authorization applies at relevant use boundaries, including downstream c
 A correction or reconsideration alone does not create a Run or rewrite an immutable target. If renewed analysis materially changes relevant inputs, identity decisions, assumptions, scope, or downstream decisions, ADR-024 requires a new linked Run, with compatible reuse under ADR-027/029/034. Current permissions, contracts, resources, and policy still govern execution; review acceptance is not recalculation authority.
 
 [Outputs and External Actions](outputs-and-external-actions.md) distinguishes source analysis, versioned deliverables/drafts, release of a specific artifact/version for an authorized recipient/purpose, and separately authorized external actions. A Finding, Assessment, Resolution, released output, execution attempt, and confirmed effect remain distinct. Release preserves relevant Evidence, uncertainty, and limitations; positive review does not grant publication or action rights. A sent request or timeout does not establish its external effect, and uncertain effects prohibit blind repetition. Corrections, releases, attempts, and any remedies retain their actual history subject to the shared access, privacy, retention, and deletion boundary.
+
+## v0.10 Evaluation, Exchange, and Operational Boundaries
+
+[Evaluation](evaluation-system.md) assesses an identified component, model/configuration, Pack/composition, acquisition, retrieval, Runtime behavior, or workflow against its actual task, inputs, version, benchmark/assessment basis, and execution context. Component quality, technical success, review acceptance, and system-level quality remain distinct. Change/risk-based testing coverage does not transfer earlier verification; relevant compositions retain their own Evaluation basis. Plural justified references and Board judgements can coexist with explicit comparison bases, without Core truth authority or a universal score. Normal Analysis Runs need not run a complete benchmark suite.
+
+[Community Registry and Exchange](community-registry.md) supports local references and optional connected Registries. Publication, discovery, adoption, integrity, compatibility, Evaluation, activation, and actual Host-authorized execution remain separate; `UNVERIFIED` use can be permitted by Host policy. Feedback, formal Evaluation, Board statements, and moderation retain distinct responsibilities. Registry participation does not automatically upload private content, discoveries, activity, or Evaluation inputs.
+
+[Operations and Diagnostics](operations-and-diagnostics.md) supports independent self-hosted operation and offline workflows with locally available authorized resources. External dependencies can remain unavailable, with explicit limitations. Operational health/resource diagnostics differ from analytical completeness, support, review, Evaluation, and mandatory Provenance; privacy and current restrictions apply to all retained context. Recovery preserves actual history and the accepted mandate, validates permitted continuation/reuse, and never blindly repeats uncertain external effects. Material analytical changes require new linked Runs; updates do not silently change analytical meaning or transfer verification. Detailed mechanisms and platform-wide completeness assessment remain subsequent work.
 
 ## Open Questions
 

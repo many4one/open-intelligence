@@ -1,4 +1,4 @@
-# Knowledge Architecture – Architecture v0.9
+# Knowledge Architecture – Architecture v0.10
 
 ## Scope and Foundations
 
@@ -253,6 +253,12 @@ The [Runtime reference](analysis-runtime-and-orchestration.md#dependency-and-out
 The shared authority boundary is [Security, Privacy, and Access](security-privacy-and-access.md). Accessible knowledge is not automatically authorized for combined analysis, external AI processing, disclosure, publication, retention, or reuse. Purpose-bound combinations preserve binding contributing restrictions, including risks that a projection or inferred result indirectly reveals private information. Conflicts cannot be silently resolved through a permissive assumption. Evidence locations, graph memberships, source identities, scores, and other metadata are themselves subject to disclosure restrictions; a limited consumer receives meaningful limitations only to the extent permitted.
 
 Revocation or changed restrictions can affect source content, extracted knowledge, projections, Interpretations, and downstream reuse through relevant dependencies, without assuming identical restrictions on every artifact. [ADR-040](decisions/0040-revocation-and-derived-information-lifecycle.md) distinguishes historical analytical integrity from future accessibility and physical retention. Restrictions can suppress disclosure, invalidate reuse, require withdrawal, or require deletion where applicable; they do not silently change the earlier analytical conclusion or make a completed Run retroactively fail. Analytical validity/currentness remains assessed under ADR-029/034. New analytical execution using materially changed inputs follows ADR-024; technical revocation, deletion, and retention mechanisms remain open.
+
+## v0.10 Evaluation References and Knowledge Exchange
+
+[Evaluation](evaluation-system.md) can assess extraction, identity/temporal handling, retrieval, Pack/composition behavior and complete workflows at their actual tested scope. References retain author/review authority, Evidence, assumptions, task/version/scope and method. Justified conflicting references or Board judgements can coexist; a comparison still identifies the particular reference basis/procedure used, and different bases cannot appear directly comparable without context. Scoped review/Resolution may govern a particular reference dispute without establishing universal Core truth. Changed references, configurations or benchmark context do not rewrite earlier reports or automatically transfer verification; change/risk-based applicability assessment remains distinct from testing coverage.
+
+[Community Registry and Exchange](community-registry.md) preserves origin/version context for optional exchange of Pack, benchmark, Evaluation and community information. Registry publication, popularity or moderation is neither a knowledge-truth verdict nor execution authority. Private knowledge, Evidence, discoveries and corrected examples require explicit authorized disclosure, relevant review, sanitization and rights checks before contribution. [Operations and Diagnostics](operations-and-diagnostics.md) applies current restrictions to diagnostic/recovery context as well as derived knowledge; operational failure or restart does not rewrite completed analytical results, turn missing context into negative Evidence, or erase uncertainty. Claim creation authority and detailed reference-dispute methods remain OPEN QUESTIONS.
 
 ## Logical Architecture Boundary
 
