@@ -1,4 +1,4 @@
-# Overall Architecture – v0.7
+# Overall Architecture – v0.8
 
 ## Simple for Humans, Precise Internally
 
@@ -16,6 +16,8 @@ The following boundaries describe responsibilities, not a commitment to separate
 | Document Processing, Fragmentation, and Chunking | Produce derived representations, structural/spatial/temporal context, addressable Fragments, and task-appropriate content units with original mappings, quality context, and applicable restrictions | OCR of a scan, paragraph and table Fragments |
 | Knowledge Extraction | Propose Claims and Evidence links according to active Pack specifications, the execution contract, and host policy; retain Entity references and Claim-grounded Relationship/Event candidates | Deadline, funding rate, eligible company type |
 | Core Information Model | Manage identity, versions, Evidence links, and separate information layers | Retain two conflicting deadline assertions |
+| Retrieval and Information Access | Compose authorized selection strategies and expose usable information, original/derived context, Provenance, and coverage limitations | Retrieve programme conditions and permitted private applicant context with incomplete-search limits |
+| Security, Privacy, and Access | Define shared Host-controlled authority, restrictions, purpose-bound use/disclosure, and revocation responsibilities across components | Permit private analysis while withholding unauthorized external transfer or publication |
 | Analysis Planning | Produce explainable Draft Plans from Requests; support human edits | Propose funding/national/energy analysis with dependencies and budget |
 | Analysis Runtime and Orchestration | Validate Plans and semantic dependency/output contracts; enforce partial-input and recalculation authority under mandate, policies, permissions, and resources; preserve distinct outcomes, completeness, uncertainty, and history | Retain independent funding work while blocking a conclusion lacking required applicant information |
 | Pack Execution | Apply a Pack's schemas, rules, goals, and Discovery through authorized Steps; produce attributable non-destructive outputs | Match company/project profiles without overwriting another Pack's Interpretation |
@@ -80,7 +82,7 @@ The host/runtime checks compatible Pack versions and components, selects models 
 
 Execution records identify actual Pack versions, composition, mappings, rules, extensions, model and model version, configuration, and grants. Required capabilities govern whether the Pack or specified workflow can operate correctly; missing preferred capabilities alone do not prevent the Pack from running. Recommended models are distinct from configurations actually tested in Evaluation Runs. Missing requirements or denied capabilities are visible, including any resulting incomplete workflow. Outputs remain extracted knowledge or Interpretation with traceable inputs; custom ranking does not become a truth source.
 
-Self-hosted administrators retain ultimate execution-policy control and may deliberately grant broader permissions. The conceptual grant boundary is defined; its enforcement, isolation, and sandboxing implementation remain undecided. No programming language, database, framework, container technology, Vector Store, graph database, AI provider, or cloud provider is selected.
+Self-hosted administrators retain ultimate execution-policy control and may deliberately grant broader permissions within applicable binding restrictions. Such grants do not erase narrowing Pack/component processing restrictions under ADR-035. The conceptual grant boundary is defined; its enforcement, isolation, and sandboxing implementation remain undecided. No programming language, database, framework, container technology, Vector Store, graph database, AI provider, or cloud provider is selected.
 
 ## v0.3 Knowledge and Analysis Boundary
 
@@ -100,7 +102,7 @@ More Packs do not automatically improve Intelligence. Compositions require Evalu
 
 Processing readiness is purpose-dependent and not a verification of source truth. Derived content must retain original context and limitations; denied access, failed processing, or incomplete acquisition must not appear as absent domain facts. Pack specifications guide downstream analysis without deciding persistent Claim-writing authority.
 
-The [Architecture Roadmap](architecture-roadmap.md) continues platform-wide conceptual coverage before detailed design. v0.5 established Runtime decisions; v0.6 simplifies their human model and decides dependency-change semantics together with Run boundaries; v0.7 adds conceptual contracts, partial inputs, uncertainty, and recalculation control. Retrieval and Security/Privacy/Access, wider collaboration, external outputs/actions, and other areas remain subsequent work. The remaining areas are planned documentation, not already completed architectures.
+The [Architecture Roadmap](architecture-roadmap.md) continues platform-wide conceptual coverage before detailed design. v0.5 established Runtime decisions; v0.6 simplifies their human model and decides dependency-change semantics together with Run boundaries; v0.7 adds conceptual contracts, partial inputs, uncertainty, and recalculation control. v0.8 documents Retrieval and Security/Privacy/Access boundaries. Wider collaboration, output/action workflows, and other remaining areas are planned documentation, not already completed architectures.
 
 ## Current Analysis Runtime over the v0.5/v0.6 Foundations
 
@@ -120,8 +122,29 @@ The [Runtime reference](analysis-runtime-and-orchestration.md#adaptive-partial-i
 
 Recalculation control distinguishes dependency impact, reuse validity, recomputation need, new-Run authorization, compatible reuse selection, and scheduling/deferral. Policy may initiate, propose, defer, or permit requested work but cannot bypass immutable mandates or authorization. Historical artifacts remain unchanged; contextual staleness, explicit supersession, and failed execution remain distinct. Repeated changes cannot cause uncontrolled Runs or consumption. Users receive understandable impact/limitation summaries rather than mandatory dependency graphs; detailed mechanisms remain open.
 
+## v0.8 Retrieval and Information-use Boundaries
+
+[Retrieval and Information Access](retrieval-and-information-access.md) and [Security, Privacy, and Access](security-privacy-and-access.md) explain [ADR-035 through ADR-040](decisions/README.md#architecture-v08-retrieval-information-access-security-and-privacy-decisions). The security reference defines common authority responsibilities; other components apply them without introducing parallel authorization models. A shared logical retrieval boundary does not require one physical service, database, or universal algorithm.
+
+The conceptual interaction is: a task supplies purpose, actor and mandate context; Host-authorized operations and binding restrictions constrain retrieval; selected information travels with permitted Provenance, coverage and use limitations; Runtime validates actual downstream consumption against contracts and current authorization. Combination, external processing, sharing, export, and reuse each require the applicable authorized use. A prior successful retrieval or a validated initial Plan is insufficient to establish future permission.
+
+| Boundary | Responsibility and implication |
+| --- | --- |
+| Authorization versus Retrieval | Authorization controls permitted operations and disclosures; Retrieval selects information within those constraints. Selection relevance confers no authority. |
+| Retrieval versus Knowledge | Retrieval exposes information and context; it neither determines truth nor automatically creates Claims, Findings, or Interpretations. |
+| Host versus Intelligence Pack | Host and authorized administrative policy govern actual grants; Packs request capabilities and may narrow their own processing through additional restrictions. |
+| Local versus External Processing | Both need permitted operations; external transfer additionally requires authorized disclosure. An external model invocation grant does not authorize external actions. |
+| Historical Integrity versus Revocation | Preserve attributable analytical history as permitted; current restrictions govern content accessibility and retention, including applicable deletion. |
+| Internal Traceability versus User Disclosure | Permitted internal accountability is distinct from disclosure to a consumer; protected content, identities, and metadata cannot leak through audit or coverage reports. |
+| Indexing versus Information Rights | Indexes, embeddings, caches, derived outputs, and search metadata remain subject to applicable restrictions and cannot create alternative access paths. |
+
+Requested retrieval scope differs from actually examined information. No matching results cannot silently become evidence of absence when coverage is incomplete, unknown, unavailable, or inaccessible. Authorized consumers receive meaningful limitations and structured uncertainty; counts, titles, identifiers, scores, existence checks, and errors must not disclose protected information. Mixed public/private analysis preserves contributing restrictions and indirect-inference risks in derived results; public inputs do not make a combined output publishable.
+
+Current authorization is evaluated at relevant use boundaries without changing a started Run's immutable analytical mandate. Restriction changes trigger dependency-aware impact and reuse assessment under ADR-029/034. Material mandate or relevant input changes requiring renewed analysis create new linked Runs under ADR-024; history, staleness, disclosure suppression, withdrawal, and deletion remain distinct concerns. No blanket retention or universal deletion guarantee is introduced.
+
 ## Open Questions
 
 - **OPEN QUESTION:** Which detailed contract representations/compatibility methods, capability enforcement, isolation, and sandboxing implementations realise the host/admin grant model for Pack components? Conceptual contract authority and enforcement responsibilities are accepted in ADR-030.
 - **OPEN QUESTION:** How are repeated imports, ongoing updates, and dependent recalculations technically coordinated? Dependency-aware impact/reuse and policy-controlled recalculation boundaries are accepted in ADR-029/034; propagation, repeated-change coordination, and scheduling mechanisms remain open.
 - **OPEN QUESTION:** Which technical storage, search, and runtime architectures meet the domain requirements?
+- **OPEN QUESTION:** Which concrete identity/authorization models, policy precedence, restriction representations, cross-boundary/multi-user isolation, and cache/revocation/deletion mechanisms implement the v0.8 responsibilities? Conceptual authority, purpose, disclosure, and lifecycle boundaries are accepted; detailed mechanisms and domain compliance determinations remain open in the [security reference](security-privacy-and-access.md).

@@ -1,4 +1,4 @@
-# Provenance and Evidence – v0.7
+# Provenance and Evidence – v0.8
 
 ## Evidence Chain
 
@@ -42,7 +42,7 @@ A later FAQ with a different deadline can lead the Knowledge Extraction componen
 
 A run records inputs, versions, configuration, and the components actually used. Where permitted, artefacts needed for repetition are retained. For non-deterministic components, an exactly repeatable run is distinguished from a comparable Evaluation; identical generated text is not promised.
 
-Public reports may contain Evidence references or sanitised examples without exposing private Sources. Missing access rights must remain visible: a referenced Source that is inaccessible to the reader cannot be independently checked. Deletion or retention restrictions can limit reproducibility and must be disclosed in the report. Immutability does not imply indefinite retention.
+Public reports may contain Evidence references or sanitised examples only when their disclosure is authorized and does not expose protected Sources or metadata. Consumers must understand relevant support or independent-review limitations to the extent permitted, without revealing protected source existence, identities, locators, or reasons. Restricted or deleted context can limit reproducibility; report the permitted consequences without implying full reconstruction. If required context cannot be disclosed, a qualified output must still satisfy the consuming contract or be withheld from that use. Immutability does not imply indefinite retention.
 
 ## v0.2 Provenance Across Packs and Extensions
 
@@ -92,7 +92,7 @@ A material analytical modification creates a new linked Run under [ADR-024](deci
 
 Provenance must explain relevant changed dependencies and downstream relationships, what was reused/recomputed, what remained potentially affected or stale, and why recomputation was deferred or omitted, together with original producing and consuming Run/context. Precise inspection remains available; semantic rules are decided while dependency representations, propagation algorithms, and recomputation scheduling remain open. [ADR-034](decisions/0034-dependency-aware-recalculation-control.md) adds distinct impact, reuse-validity, recomputation-need, authority, selection, and scheduling/deferral responsibilities; an impact report is not permission to execute.
 
-Inspectability does not imply mandatory exposure of internal complexity. Mandatory Provenance remains reconstructible for authorized inspection/audit even when Run/Step/Attempt, dependency, and reuse detail is outside default human interaction. Meaningful restrictions and incomplete support remain visible.
+Inspectability does not imply mandatory exposure of internal complexity. Mandatory Provenance remains reconstructible for authorized inspection/audit as permitted by applicable access, disclosure, retention, and deletion requirements, even when Run/Step/Attempt, dependency, and reuse detail is outside default human interaction. Meaningful restrictions and incomplete support remain visible only in a form the consumer may receive; withholding protected detail cannot be represented as complete independent inspectability.
 
 The mandatory core does not require perpetual retention of every raw intermediate payload. Access, usage, disclosure, privacy, proprietary content, and retention restrictions still apply. Missing or deleted payloads and restricted configuration details must expose their impact on audit/reproduction; non-deterministic AI does not promise exact replay. Retention/detail levels and protected audit access remain OPEN QUESTION; optional detail cannot remove mandatory attribution and decision history.
 
@@ -102,10 +102,20 @@ The [current Runtime reference](analysis-runtime-and-orchestration.md#mandatory-
 
 [ADR-033](decisions/0033-structured-uncertainty-and-domain-extensions.md) defines the common uncertainty minimum and appropriate domain extensions. Source reliability, evidence strength, execution success, completeness, and human acceptance remain distinct. Access-restricted evidence or configuration must disclose its audit limitations rather than disappear from support/uncertainty summaries; Provenance never grants disclosure rights. No universal calibrated probability, uncertainty schema, or retention policy is selected.
 
+## v0.8 Access, Disclosure, and Lifecycle Accountability
+
+The shared [Security, Privacy, and Access](security-privacy-and-access.md) boundary governs Provenance consumption and disclosure. Authorization decisions and denied operations retain attributable actor/purpose/mandate, operation/data scope, binding restriction, and relevant consequence context as permitted. Internal accountability does not authorize revealing protected source identities, content, configuration, or metadata to a consumer. Even a locator, title, count, score, existence check, error, or coverage report can disclose protected information. Consumers receive an authorized explanation of support and audit limitations without acquiring access through the explanation itself.
+
+[Retrieval and Information Access](retrieval-and-information-access.md) preserves requested versus actually examined scope, original/derived distinctions, relevant source and combination lineage, identity/time/version/filter context, exclusions, inaccessible material, processing gaps, and uncertainty needed by ADR-030 contracts. These are traceable conceptual responsibilities, not required fields. Selection/ranking is neither Evidence validity nor truth, and selected results do not automatically become Claims, Findings, or Interpretations. Restriction-preserving combination includes the purpose/context of multi-source analysis and indirect disclosure risks in derived results. Structured uncertainty and coverage limits must survive permitted downstream use under ADR-032/033.
+
+External AI processing additionally retains relevant provider/destination, model/configuration, processing, authorization, and disclosure context under ADR-039; actual supplied content/context must be distinguishable from requested processing. Read permission, a privacy transformation, or a model's request does not independently authorize transfer. Prompts and tool outputs remain untrusted data; they cannot grant permissions. Accountability requirements do not imply perpetual retention of protected payloads or disclosure of private configuration.
+
+[ADR-040](decisions/0040-revocation-and-derived-information-lifecycle.md) conceptually resolves the relationship between revocation, applicable deletion, and historical accountability. Earlier lawful access is no permanent entitlement. Relevant dependency/Provenance relationships inform effects on originals, indexes, derived knowledge, reused artifacts, and downstream outputs without assuming every artifact has identical restrictions. Analytical historical integrity, current accessibility, and physical retention remain distinct: preserve attributable history as permitted without silently rewriting prior execution or using immutable records to retain protected content against applicable deletion requirements. Restrict further use, suppress disclosure, invalidate reuse, withdraw, or delete where applicable, and expose resulting audit/reconstruction limitations only as authorized. Audit records and references cannot bypass revoked access or deletion requirements. Neither indefinite historical retention nor universal physical deletion is promised; ADR-029/034 reuse/currentness and ADR-024 new-Run boundaries remain in force.
+
 ## Open Questions
 
 - **OPEN QUESTION:** How are captured originals and addressable original locations represented across content types? Captured original remains a conceptual role, not a mandatory persisted CapturedOriginal Core object; no universal locator schema is selected.
 - **OPEN QUESTION:** Which locator, integrity, and exchange formats are mandatory?
-- **OPEN QUESTION:** How are deletion obligations, rights to Sources, and historical Evidence chains reconciled?
-- **OPEN QUESTION:** How can a public result supported by private Evidence be meaningfully reviewed?
+- **OPEN QUESTION:** Which detailed deletion procedures, legal retention determinations, erasure propagation, retention schedules, protected audit representations, and audit-data lifecycle realize ADR-040? The conceptual reconciliation of historical integrity with current access and applicable deletion is decided; its mechanisms remain open.
+- **OPEN QUESTION:** Which review methods permit meaningful assessment of public results supported by private Evidence without disclosing protected content or metadata? ADR-036/038 establish purpose-bound combination and restricted coverage disclosure, not a universal review protocol.
 - **OPEN QUESTION:** Which reproducibility levels apply to non-deterministic analyses?

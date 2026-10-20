@@ -1,4 +1,4 @@
-# Knowledge Architecture – Architecture v0.7
+# Knowledge Architecture – Architecture v0.8
 
 ## Scope and Foundations
 
@@ -241,6 +241,14 @@ Human judgement about Findings uses separate append-only Assessments and explici
 The [Runtime reference](analysis-runtime-and-orchestration.md#dependency-and-output-contracts) explains validated semantic input/output contracts and authorized partial-input handling. Missing evidence is not automatically evidence of absence. Ambiguous identity can support separately attributable hypothetical views when contracts permit, without accepting an identity merge or forcing a single Interpretation. A downstream consumer requiring resolved identity cannot silently treat such a hypothesis as accepted identity. Execution, required-work fulfillment, coverage, support/uncertainty, and human acceptance remain distinct under ADR-032.
 
 [ADR-034](decisions/0034-dependency-aware-recalculation-control.md) extends ADR-029: changed Source/input or Entity Resolution context can affect dependent projections and Interpretations while unrelated work remains reusable. Impact assessment is distinct from authority to recompute. Material analytical changes require a new linked Run, and recomputation produces new outputs without rewriting earlier Claims, Evidence, identity states, Interpretations, or review history. A historical output can be stale for a later consuming context without being superseded, deleted, or a failed execution. Detailed dependency representation and recalculation mechanisms remain open.
+
+### v0.8 Retrieval and Restricted Knowledge Use
+
+[Retrieval and Information Access](retrieval-and-information-access.md) may expose permitted Claims, Evidence, Entity/Relationship/Event context, projections, Findings, Interpretations, and historical outputs alongside captured originals or derived representations. Composable access strategies select relevant material; they neither certify truth nor confer Claim-writing authority. Original/derived distinctions, identity and temporal context, source lineage, uncertainty, and consumer-contract limitations must survive selection and downstream use. No matching result cannot establish a definitive negative Relationship conclusion when relevant information was not examined or coverage is insufficient.
+
+The shared authority boundary is [Security, Privacy, and Access](security-privacy-and-access.md). Accessible knowledge is not automatically authorized for combined analysis, external AI processing, disclosure, publication, retention, or reuse. Purpose-bound combinations preserve binding contributing restrictions, including risks that a projection or inferred result indirectly reveals private information. Conflicts cannot be silently resolved through a permissive assumption. Evidence locations, graph memberships, source identities, scores, and other metadata are themselves subject to disclosure restrictions; a limited consumer receives meaningful limitations only to the extent permitted.
+
+Revocation or changed restrictions can affect source content, extracted knowledge, projections, Interpretations, and downstream reuse through relevant dependencies, without assuming identical restrictions on every artifact. [ADR-040](decisions/0040-revocation-and-derived-information-lifecycle.md) distinguishes historical analytical integrity from future accessibility and physical retention. Restrictions can suppress disclosure, invalidate reuse, require withdrawal, or require deletion where applicable; they do not silently change the earlier analytical conclusion or make a completed Run retroactively fail. Analytical validity/currentness remains assessed under ADR-029/034. New analytical execution using materially changed inputs follows ADR-024; technical revocation, deletion, and retention mechanisms remain open.
 
 ## Logical Architecture Boundary
 

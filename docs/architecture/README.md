@@ -1,4 +1,4 @@
-# Open Intelligence – Architecture v0.7
+# Open Intelligence – Architecture v0.8
 
 Status: architectural documentation draft. This architecture describes domain boundaries and responsibilities; it does not prescribe implementation technologies.
 
@@ -10,7 +10,9 @@ Architecture v0.6 decides the Run-boundary model and the semantic consequences o
 
 Architecture v0.7 extends the merged v0.6 baseline with **Dependency Contracts, Partial Inputs, Structured Uncertainty, and Dependency-Aware Recalculation**. Nine accepted owner decisions map to five new Accepted ADRs: [ADR-030: Dependency and Output Contracts](decisions/0030-dependency-and-output-contracts.md), [ADR-031: Adaptive Partial-Input Execution](decisions/0031-adaptive-partial-input-execution.md), [ADR-032: Completeness and Execution Outcome Separation](decisions/0032-completeness-and-execution-outcome-separation.md), [ADR-033: Structured Uncertainty and Domain Extensions](decisions/0033-structured-uncertainty-and-domain-extensions.md), and [ADR-034: Dependency-Aware Recalculation Control](decisions/0034-dependency-aware-recalculation-control.md). ADR-001 through ADR-029 remain unchanged. Contract and recalculation responsibilities are now decided conceptually; detailed representations, algorithms, and mechanisms remain open. The [Runtime reference](analysis-runtime-and-orchestration.md#accepted-v07-decisions-and-owner-decision-traceability) provides the full nine-decision mapping and hypothetical examples.
 
-The Claim/Evidence foundation, truth-neutral Core, Pack model, non-destructive outputs, partial-success semantics, Retry/Attempt distinction, mandatory Provenance, independent Assessments/Resolutions, privacy, and scoped Evaluation remain in force. No application code, UI specification, implementation technology, detailed schema/API, licensing choice, pricing, or business model is introduced.
+Architecture v0.8 extends the merged v0.7 baseline with **Retrieval, Information Access, Security and Privacy Boundaries**. Six accepted owner decisions map to [ADR-035 through ADR-040](decisions/README.md#architecture-v08-retrieval-information-access-security-and-privacy-decisions): Host-controlled access with Pack restrictions (1C), purpose-bound information combination (2C), composable retrieval (3B), explicit coverage and limitations (4B), controlled external AI processing (5C), and revocation-aware access and derived information lifecycle (6C). ADR-001 through ADR-034 remain unchanged. Current applicability is recorded in the index; no earlier accepted constraint is silently reinterpreted or superseded.
+
+The Claim/Evidence foundation, truth-neutral Core, Pack model, non-destructive outputs, partial-success semantics, Retry/Attempt distinction, mandatory Provenance, independent Assessments/Resolutions, privacy, and scoped Evaluation remain in force. Historical analytical integrity does not grant continued access or retention contrary to applicable deletion requirements. No application code, UI specification, implementation technology, detailed schema/API, licensing choice, pricing, or business model is introduced.
 
 ## Architecture Development Approach
 
@@ -18,7 +20,9 @@ The agreed approach is breadth before detail: first describe the complete platfo
 
 The [Source Ingestion and Document Processing](source-ingestion-and-document-processing.md) document describes upload and URL/API acquisition of document, record/dataset, media, and composite input; original capture and integrity; lineage and near-duplicates; compound relationships; multimodal and privacy transformations; Fragments/Chunks and location mappings; quality; usage/disclosure restrictions; and analysis hand-off. No universal Document or text conversion is required. It does not commit to supported formats, a pilot, connector products, or a chunking implementation.
 
-The [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md) document is the current v0.7 conceptual reference. It retains immutable mandates and append-only execution history while defining validated semantic contracts, authorized partial-input adaptation, separate execution/fulfillment/coverage/support/review dimensions, structured uncertainty, and recalculation control. A mandate-changing modification starts a new linked Run; authorized adaptation may continue within the current Run. Relevant dependencies govern compatible reuse and selective/deferred recomputation without rewriting history. New Run does not mean recompute everything, and inspectability does not imply mandatory exposure of internal complexity. Finding does not replace Claim or Interpretation; scoped Resolutions do not establish Core truth. No application code is introduced.
+The [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md) document retains immutable mandates and append-only execution history while defining validated semantic contracts, authorized partial-input adaptation, separate execution/fulfillment/coverage/support/review dimensions, structured uncertainty, and recalculation control. A mandate-changing modification starts a new linked Run; authorized adaptation may continue within the current Run. Relevant dependencies govern compatible reuse and selective/deferred recomputation without rewriting history. New Run does not mean recompute everything, and inspectability does not imply mandatory exposure of internal complexity. Finding does not replace Claim or Interpretation; scoped Resolutions do not establish Core truth. No application code is introduced.
+
+[Retrieval and Information Access](retrieval-and-information-access.md) defines composable selection across originals, derived content, knowledge, and historical analysis, with provenance, requested versus examined scope, and restricted coverage reporting. [Security, Privacy, and Access](security-privacy-and-access.md) is the shared conceptual authority reference for Host grants, narrowing Pack restrictions, purpose-bound combination, external disclosure, and revocation. Retrieval consumes these authorization constraints; it creates neither permissions nor analytical truth. Hypothetical corporate investigation, external AI, revocation, and incomplete-search examples explain the boundaries without adding policy decisions.
 
 ## Decision Categories
 
@@ -37,8 +41,10 @@ The [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md) 
 7. [Community Registry](community-registry.md): publication, comparison, and open governance.
 8. [Architecture Decision Records](decisions/README.md): index of accepted decisions and the process for future decisions.
 9. [Source Ingestion and Document Processing](source-ingestion-and-document-processing.md): the complete conceptual input-to-analysis path in v0.4.
-10. [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md): the current v0.7 execution model, contracts, partial inputs, completeness, uncertainty, recalculation control, examples, and decision traceability over the v0.5/v0.6 foundations.
-11. [Architecture Roadmap](architecture-roadmap.md): platform coverage and subsequent conceptual work.
+10. [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md): execution, contracts, partial inputs, completeness, uncertainty, recalculation control, examples, and decision traceability over the v0.5/v0.6 foundations.
+11. [Retrieval and Information Access](retrieval-and-information-access.md): composable retrieval, provenance, coverage, and downstream usability.
+12. [Security, Privacy, and Access](security-privacy-and-access.md): the common authority boundary, combination, external processing, and information lifecycle.
+13. [Architecture Roadmap](architecture-roadmap.md): platform coverage and subsequent conceptual work.
 
 The main running example is an **EU Funding Intelligence Pack**. v0.3 also uses investigative / corporate network analysis to illustrate identity, contradictory Claims, Relationships, and temporal knowledge. All examples are hypothetical; funding examples do not constitute funding advice.
 

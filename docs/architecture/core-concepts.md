@@ -1,4 +1,4 @@
-# Core Concepts – v0.7
+# Core Concepts – v0.8
 
 The v0.1 concepts below remain the foundation. Architecture v0.3 refines their epistemic meaning in the [Knowledge Architecture](knowledge-architecture.md) without choosing storage or making the Core a truth authority.
 
@@ -78,6 +78,14 @@ Execution adaptations, Control Policy, resource limits, completeness, and mandat
 ### v0.7 Contract, Completeness, and Uncertainty Extensions
 
 A **dependency contract** expresses a Step's semantic input requirements, output characteristics, and downstream consumption conditions. Its **effective contract** is the validated applicable combination of compatible component/Pack specifications and proposed task requirements, subject to mandate and authority; neither term introduces a mandatory persisted object. [ADR-030 through ADR-034](decisions/README.md#architecture-v07-dependency-uncertainty-and-recalculation-decisions) define partial-input response boundaries, distinct execution/fulfillment/coverage/support/review dimensions, structured uncertainty with domain extensions, and policy-controlled recalculation. These concepts connect existing knowledge and execution responsibilities without making the Core a truth authority or requiring document/text inputs. Claim/Evidence/Interpretation and Finding/Assessment/Resolution retain their established meanings. The [Runtime reference](analysis-runtime-and-orchestration.md) is authoritative for the current operating model and examples.
+
+## v0.8 Retrieval, Information Use, and Lifecycle Boundaries
+
+[Retrieval and Information Access](retrieval-and-information-access.md) selects permitted information and supplies context, Provenance, and coverage limitations across originals, derived representations, knowledge, and historical analysis. Retrieval relevance does not establish evidential validity or truth, and a retrieval result does not automatically become a Claim, Finding, or Interpretation. Requested scope, actual examination, no matches, missing evidence, and insufficient coverage remain distinct.
+
+[Security, Privacy, and Access](security-privacy-and-access.md) defines the shared conceptual authority boundary: the Host and its authorized administrative policies control actual grants; Packs/components may add restrictions that only narrow their processing. Individually accessible inputs may be combined only for an authorized purpose and context. Applicable restrictions continue into derived outputs and multi-source inferences, including indirect disclosure risks. Read access, analysis, external disclosure, redistribution/publication, and retention are separate concerns; neither a retrieval result nor an AI request grants any of them.
+
+Current authorization applies at relevant use boundaries, including downstream consumption and reuse. Historical analytical integrity, content accessibility, and physical retention are distinct: an immutable mandate or earlier successful access cannot authorize later use or protected-content retention against applicable deletion requirements. Revocation-aware outcomes and permissible accountability follow [ADR-040](decisions/0040-revocation-and-derived-information-lifecycle.md), without silently rewriting prior analysis. Material analytical changes still require new linked Runs under ADR-024. Detailed permission representations, policy conflict handling, and lifecycle enforcement remain OPEN QUESTIONS.
 
 ## Open Questions
 
