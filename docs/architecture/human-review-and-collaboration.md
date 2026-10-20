@@ -1,4 +1,4 @@
-# Human Review and Collaboration – Architecture v0.9
+# Human Review and Collaboration – Architecture v0.10
 
 ## Purpose and Scope
 
@@ -94,6 +94,12 @@ ADR-040 governs revocation, withdrawal, applicable deletion, and derived informa
 | Historical Integrity versus Retention | Preserve permissible history without treating immutability as an unlimited content-retention entitlement |
 
 [Outputs and External Actions](outputs-and-external-actions.md) applies the separate preparation, release, disclosure, action and effect boundaries. Its review requirements use the framework here without replacing the shared security authority or making every release candidate a Finding.
+
+## v0.10 Evaluation References and Community Judgements
+
+[Evaluation](evaluation-system.md) permits plural justified benchmark references, expert Interpretations and Board judgements under ADR-049/050/051. Attributable reference context identifies author/review authority, task, Evidence, assumptions, scope/version and method; the actual comparison still uses an explicit basis and procedure. Applicable review and scoped Resolution may govern a workflow's disputed reference, correction or alternative version without making the Core a truth authority, forcing universal consensus, or rewriting earlier Evaluation Reports. Different reference bases need context before comparison. Individual review, formal Evaluation, Community Ratings and Board statements retain their separate responsibilities.
+
+[Community Registry and Exchange](community-registry.md) separates attributable community experience, scoped verification and moderation. Popularity or moderation is not analytical verification or truth; understandable challenges/corrections/disputes or appeals must remain possible while detailed procedures stay open. Error reports and corrections may become reviewed benchmark cases or future Pack versions only through explicit contribution/disclosure authority, relevant review, sanitization and rights checks. [Operations and Diagnostics](operations-and-diagnostics.md) likewise permits diagnostic context to inform authorized review/Evaluation without automatically exposing confidential inputs or relaxing review access restrictions.
 
 ## Hypothetical Examples
 

@@ -1,4 +1,4 @@
-# Provenance and Evidence – v0.9
+# Provenance and Evidence – v0.10
 
 ## Evidence Chain
 
@@ -121,6 +121,14 @@ External AI processing additionally retains relevant provider/destination, model
 Action history distinguishes proposal/intention, authorization/approval, actual attempt, supplied artifact/version, destination, actor, timing, known response, observed/confirmed effects where available, and limitations. A technical timeout is not proof of no effect; missing confirmation cannot become either confirmed failure or success. Verification, reconciliation, further attempts, withdrawal, or compensation have their own attributable context and authorization; no remedy erases the earlier attempt. Analytical Retry/Rerun never implies repeating an external effect. This is traceability of conceptual responsibilities, not an action schema or delivery guarantee.
 
 Review, release, action, and audit context remain subject to actor-specific access, protected metadata, current restrictions, revocation, and applicable deletion under the shared [Security, Privacy, and Access](security-privacy-and-access.md) boundary. Preserving release/version history does not grant unlimited retention of protected content or reveal private source identities through citations. Detailed review/task representations, release approval mechanisms, effect verification, delivery, reconciliation/compensation, and audit lifecycle mechanisms remain OPEN QUESTIONS.
+
+## v0.10 Evaluation, Registry, and Operational Context
+
+[Evaluation](evaluation-system.md) identifies the actual evaluated object/configuration/version, task, inputs, benchmark or assessment/reference basis, execution context, limitations and reproduction conditions. Reference judgements retain author/authority, Evidence, assumptions, scope/version and assessment method, including disputes. Changed references or configurations preserve historical report meaning; applicability and selective re-evaluation decisions retain their relevant change/risk/dependency basis without transferring unsupported verification. Quality, coverage, uncertainty, cost/runtime, operational reliability, review and Board statements remain distinguishable.
+
+[Community Registry and Exchange](community-registry.md) preserves artifact identity/version/origin and the distinction between published information, local references, adoption, integrity, compatibility, Evaluation, activation and permitted execution. Feedback corrections, moderation context, withdrawals and supersession remain attributable as permitted without silently changing the artifacts earlier Runs referenced. Private activity, discoveries, Evaluation inputs and diagnostic context are not automatic contributions. Exchange follows explicit disclosure authority and applicable rights; Registry/Board status confers no permission.
+
+[Operations and Diagnostics](operations-and-diagnostics.md) distinguishes failure/resource/recovery diagnosis from mandatory analytical Provenance while retaining appropriate relationships to actual Runs/Steps/Attempts and decisions. Diagnostic detail cannot replace the mandatory core or become an unrestricted copy of documents, prompts, credentials, private Evidence or metadata. Recovery/update context identifies actual versions, known completed/interrupted work, reused artifacts, changed dependencies, permitted continuation/new linked Runs and uncertain external effects without erasing history or claiming unconfirmed success. Current access, retention, revocation and deletion obligations apply to diagnostics, backups, audit and recovery material; neither offline operation nor debugging grants broader access or indefinite retention. Detailed collection, logging, audit lifecycle, backup/checkpoint and recovery/update methods remain OPEN QUESTIONS.
 
 ## Open Questions
 

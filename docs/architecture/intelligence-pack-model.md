@@ -1,4 +1,4 @@
-# Intelligence Pack Model – Architecture v0.9
+# Intelligence Pack Model – Architecture v0.10
 
 ## Historical Scope and Later Extensions
 
@@ -217,9 +217,11 @@ Verification of **Pack 2.1 + Model A + Configuration X** does not automatically 
 
 Evaluation retains v0.1's distinct benchmark, expert review, Community Rating, and real-world outcome perspectives. Evaluation Boards can publish scoped verification statements without controlling publication. Final scoring thresholds remain undecided in Architecture v0.7.
 
-**OPEN QUESTION:** Which configuration changes require which scope of re-evaluation, without allowing verification to transfer automatically?
+The [Evaluation reference](evaluation-system.md) explains ADR-049/050's multi-level Evaluation and change/risk-based applicability assessment. Relevant changes to versions, models, prompts/configuration, extensions, dependencies/mappings, processing/retrieval behavior, compositions, or benchmark context require assessment of the earlier Evaluation's applicability. Testing coverage can be selective according to relevant change, risk, dependencies and regressions, without claiming untested behavior is verified. Historical results retain what was actually tested; quality assertions identify whether their supporting basis remains applicable, limited, requires reassessment, or is unavailable. Unchanged valid evidence may inform the new assessment, while each relevant composition retains its own Evaluation basis under ADR-006. Required testing and validity of earlier verification are separate questions.
 
-**OPEN QUESTION:** What minimum Evaluation coverage and reporting are needed for executable and composed configurations?
+**OPEN QUESTION:** Which detailed impact methods, coverage criteria, risk thresholds, schedules, and assessment algorithms determine appropriate re-evaluation? The conceptual reassessment responsibility is accepted; no universal certification or full-suite requirement for ordinary Analysis Runs is imposed.
+
+**OPEN QUESTION:** Which task-specific coverage, metrics, calibration, and reporting representations apply to executable and composed configurations? ADR-049/050 require identifiable actual tested context, incomplete-test visibility, scoped reports and applicability assessment; detailed criteria remain open.
 
 ## Private Data and Voluntary Community Learning
 
@@ -265,6 +267,12 @@ Packs may declare additional object-specific review requirements under [Human Re
 
 Pack action requests and model tool-use requests remain proposals until permitted under current Host grants, scope, destination, disclosure rights, policy, resources, and applicable approval. Bounded automated actions can operate in the existing autonomy modes; external AI permission grants no external-action authority. Action attempts retain known responses/effects and uncertainty; timeouts do not justify blind repeat execution or establish failure. Review corrections alone require no Run, but materially renewed analysis follows ADR-024 with valid reuse under ADR-027/029/034.
 
+## v0.10 Local Availability, Adoption, and Controlled Updates
+
+[Community Registry and Exchange](community-registry.md) defines local-first optional discovery/exchange under ADR-052 through ADR-054. Local Pack/Evaluation references preserve identity, version, origin and Provenance; public or connected discovery does not imply local adoption. Publication, adoption/installation, compatibility validation, activation, and actual execution have distinct responsibilities. Provenance/integrity is not analytical correctness; Evaluation, popularity, Board statements, moderation and commercial visibility grant no execution rights. `UNVERIFIED` Packs remain discoverable and usable where Host policy permits, with no mandatory Board publication gatekeeper. Private Packs/data/discoveries/activity and Evaluation inputs are not automatically synchronized or contributed; explicit authorized contribution retains review, sanitization and rights checks. Public and private Packs retain one conceptual model.
+
+[Operations and Diagnostics](operations-and-diagnostics.md) supports locally available authorized Packs, models, data and capabilities without mandatory central connectivity or telemetry. Work requiring unavailable remote resources exposes its limitations. Current Host grants, contracts, restrictions and resources still govern local execution. Adoption, updates or component substitution cannot silently alter a started Run's mandate or analytical meaning, or transfer quality assertions. Material analytical changes create new linked Runs; compatible permitted reuse and actual versions remain attributable. Artifact formats, integrity/compatibility/activation mechanisms, isolation, update procedures and dependency-resolution algorithms remain OPEN QUESTIONS.
+
 ## Future Business and Licensing Decisions
 
 The Pack model remains technically capable of supporting open Community Packs and private proprietary Packs. Public Community Packs remain intended to be freely usable under v0.1. This revision introduces no commercial paywalls or licensing restrictions and does not select a business model.
@@ -278,7 +286,7 @@ The Pack model remains technically capable of supporting open Community Packs an
 | Preserved principles | Evidence First; unchanged Raw Sources; separation of Sources, extracted knowledge, and Interpretation; domain-neutral Core; interchangeable AI; Schema-guided Discovery; versioning and forks; competing Packs; Evaluation alongside Packs; `UNVERIFIED` publication; plural Evaluation Boards without a publication monopoly; privacy and free use of public Community Packs |
 | Refined concepts | Pack identity versus version and configuration; Core/Pack responsibilities; provider-independent AI requirements; scoped Evaluation and verification; composition and cross-Pack Provenance; Discovery review versus Claim correctness; voluntary community learning |
 | New architectural decisions | Primarily declarative Packs with optional executable extensions; programming-free domain authoring as a model requirement; first-class private proprietary algorithms; identical trust treatment of AI-generated and human-written code; declared capabilities separated from host/admin grants; trust independent of visibility; private-by-default data and explicit contribution |
-| Remaining open questions | Pack and authoring formats; declarative expressiveness; extension contracts; permission enforcement, isolation, and sandboxing; trust descriptors; AI compatibility; composition semantics and conflict resolution; Discovery statuses; Evaluation scope and thresholds; contribution governance; future business/licensing decisions |
+| Remaining open questions | Pack and authoring formats; declarative expressiveness; extension contracts; permission enforcement, isolation, and sandboxing; trust descriptors; AI compatibility; composition semantics and conflict resolution; Discovery statuses; detailed Evaluation coverage/impact methods and thresholds; contribution-governance mechanisms; future business/licensing decisions |
 | Technology, licensing, and business-model review | No implementation technology, licence selection, product tier, pricing, or business model is selected. Pack characteristics are descriptive, not commercial editions. No application code or Pack Builder UI is introduced. |
 
 The new decisions above are conceptual constraints requested for v0.2. They extend v0.1 rather than replacing its principles. This review does not turn any `OPEN QUESTION` into an implementation assumption.

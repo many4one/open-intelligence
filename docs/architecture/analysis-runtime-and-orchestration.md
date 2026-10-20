@@ -1,4 +1,4 @@
-# Analysis Runtime and Orchestration – Architecture v0.9
+# Analysis Runtime and Orchestration – Architecture v0.10
 
 ## Scope and Normative Language
 
@@ -9,6 +9,8 @@ Architecture v0.7 extends these foundations with validated semantic dependency/o
 Architecture v0.8 adds [Retrieval and Information Access](retrieval-and-information-access.md) and the shared [Security, Privacy, and Access](security-privacy-and-access.md) authority/lifecycle boundary through ADR-035 through ADR-040. These extend the retained contracts and execution model without creating a second authorization model, changing accepted mandates, or rewriting historical ADRs.
 
 Architecture v0.9 adds the [Human Review and Collaboration](human-review-and-collaboration.md) and [Outputs and External Actions](outputs-and-external-actions.md) references through ADR-041 through ADR-048. Review, scoped Resolution, versioned release, action authority, and observed external effects remain separate responsibilities under the existing shared security boundary.
+
+Architecture v0.10 adds multi-level [Evaluation](evaluation-system.md), local-first [Community Registry and Exchange](community-registry.md), and [Operations and Diagnostics](operations-and-diagnostics.md) through [ADR-049 through ADR-057](decisions/README.md#architecture-v010-evaluation-community-exchange-and-operations). These apply the existing authority, contract, immutable-Run, privacy and effect-safety boundaries rather than redefine execution success or impose benchmark execution on every normal Run.
 
 **Must** states a normative architectural constraint. **Should** states recommended behavior, including Supervised Mode as the recommended default. Examples illustrate configurable policies, not universal deployment settings. The accepted decisions below establish the model; OPEN QUESTIONS identify the remaining detailed contracts and mechanisms.
 
@@ -467,6 +469,16 @@ For illustration, a low-risk Finding might require one reviewer, a high-risk Fin
 Resolution authority follows applicable Host/organizational policy, workflow, scope, actor eligibility, and relevant risk. Policies may require one or several eligible reviewers or escalation; no mandatory roles/counts are selected. Disagreement, authority conflict, and insufficient approval remain distinct. AI may propose a Resolution or escalation within policy, without acquiring authority. A review decision does not verify a Pack/configuration, grant wider access, authorize release, or execute an external action.
 
 **OPEN QUESTION:** How are reviewer identities/eligibility, risk thresholds, delegation/escalation, concurrent conflict handling, assignment/notification, competing scoped Resolutions, and policy precedence represented and enforced? The common review, independent collaboration, scoped authority, and correction boundaries are accepted in ADR-041 through ADR-044; detailed target-specific decisions, qualification models, and mechanisms remain open.
+
+## v0.10 Operational Status, Recovery, and Updates
+
+[Operations and Diagnostics](operations-and-diagnostics.md) separates operational health, failed/interrupted services, resources and recovery limitations from analytical completeness, evidential support, human review and Evaluation outcomes. A failed operational component does not invalidate independently completed artifacts automatically; partial-success, Run/Step/Attempt and budget semantics remain in force. Permitted summaries make blocked work, consumption and known limits understandable without exposing protected payloads/metadata or requiring raw telemetry. Diagnostic context may inform authorized Evaluation/reviewed test cases, but is distinct from mandatory analytical Provenance and cannot automatically transfer private data to development or community systems.
+
+Self-hosted and offline operation require no mandatory central service, community synchronization, telemetry or private-data upload. Offline workflows may proceed only with the resources, data, models and capabilities actually available and authorized. Unavailable external AI, registries, updates, sources or other services remain real limitations under the effective contracts; local operation cannot falsely count dependent work as completed. Pack publication, local adoption or activation and Evaluation do not substitute for current Host grants.
+
+[ADR-057](decisions/0057-controlled-recovery-and-updates.md) distinguishes known completed, incomplete, failed and interrupted work from uncertain external effects. Continuing or retrying work after interruption requires the same immutable mandate, current authorization/restrictions, validated contracts, relevant input/configuration context and resource limits. Compatible prior work may be reused under ADR-027/029/034 with its actual producing context; missing or unrecoverable context and dependency changes remain limitations. A material change to the analytical mandate or relevant configuration requires a new linked Run, while permitted analytically immaterial adaptation remains under ADR-025. Recovery cannot rewrite prior outcomes or silently replace actual versions.
+
+Updates respect compatibility, dependencies and version context; a component replacement cannot silently change a started Run's analytical meaning. [ADR-050](decisions/0050-change-and-risk-based-re-evaluation.md) requires applicability assessment for prior Evaluation evidence without automatic verification transfer. Recovery never blindly replays externally consequential work whose prior effect is uncertain: ADR-048 verification, reconciliation or authorized intervention applies, with resources and current permissions governing follow-up/remedies too. Protected diagnostics, backups, history and recovery context remain subject to access, retention, revocation and deletion requirements. No universal restoration, rollback or effect reversal is promised; restart, coordination, persistence and update mechanisms remain open.
 
 ## Mandatory Provenance Requirements
 

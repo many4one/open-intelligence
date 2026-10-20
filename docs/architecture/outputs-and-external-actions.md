@@ -1,4 +1,4 @@
-# Outputs and External Actions – Architecture v0.9
+# Outputs and External Actions – Architecture v0.10
 
 ## Purpose and Scope
 
@@ -85,6 +85,12 @@ Output provenance connects the artifact/version and its producing actor/componen
 The mandatory core under ADR-016 remains applicable, including actual AI model/configuration and supplied context where AI participates. Analytical support, human judgement, release decisions, execution responses and external effects are different forms of accountability; an action receipt is not proof of the underlying Claim or of a funding award. Relevant limitations remain understandable while precise context is inspectable only as permitted.
 
 ADR-040 governs originals and derivatives, output versions, released representations, action payloads, response metadata and audit context as applicable. Historical integrity, present accessibility and physical retention remain distinct. Versioned or append-only history is not a right to retain content against deletion requirements, and an earlier release does not guarantee permanent permission to re-release. Preserve attributable release/action history only as permitted, with explicit consequences when supporting content is restricted, withdrawn or deleted. Audit references must not become alternate disclosure paths. No ability to retract all external copies or undo every external effect is assumed.
+
+## v0.10 Scoped Quality Claims, Exchange, and Recovery
+
+[Evaluation](evaluation-system.md) quality assertions in deliverables retain the actual tested configuration, task/reference basis and limitations. Technical completion, human acceptance, publication, popularity, moderation and verified components do not automatically verify the complete workflow or analytical result. Relevant changes require assessment of earlier Evaluation applicability; focused testing does not transfer unsupported verification or change historical reports. [Community Registry and Exchange](community-registry.md) publication of Packs, benchmarks, reports, Board statements or contributed examples applies this document's disclosure/release boundary; discoverability/adoption does not authorize local activation or execution, and private contribution is never automatic.
+
+[Operations and Diagnostics](operations-and-diagnostics.md) applies ADR-055 through ADR-057 to interruption and updates. Offline output preparation may proceed with locally available authorized inputs/capabilities; unavailable remote delivery, submission or verification remains an explicit limitation. Recovery preserves actual output versions, release decisions, attempts, known responses/effects and uncertainty. Restart/continuation never blindly resubmits a consequential action: ADR-048 requires effect-aware eligibility and appropriate authorized verification, reconciliation or intervention. Materially changed analytical meaning follows ADR-024 with a new linked Run; compatible reuse, updates and remedial work retain context/current permissions/contracts/resources. Protected action, diagnostic, backup and recovery information remains subject to lifecycle restrictions, without a universal rollback or external-effect reversal guarantee.
 
 ## Hypothetical Examples
 

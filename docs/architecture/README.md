@@ -1,4 +1,4 @@
-# Open Intelligence – Architecture v0.9
+# Open Intelligence – Architecture v0.10
 
 Status: architectural documentation draft. This architecture describes domain boundaries and responsibilities; it does not prescribe implementation technologies.
 
@@ -14,6 +14,8 @@ Architecture v0.8 extends the merged v0.7 baseline with **Retrieval, Information
 
 Architecture v0.9 extends the merged v0.8 baseline with **Human Review, Collaboration, Outputs & External Actions**. Eight accepted owner decisions map to [ADR-041 through ADR-048](decisions/README.md#architecture-v09-human-review-collaboration-outputs-and-external-actions): extensible review (1B), independent collaborative review (2C), scoped Resolution authority and escalation (3C), review corrections and Run boundaries (4B), versioned outputs and release lifecycle (5C), purpose-bound disclosure/publication (6B), policy-controlled external actions (7C), and action outcomes/retry safety (8C). ADR-001 through ADR-040 remain unchanged. ADR-021/022's Finding Assessments and scoped Resolutions are extended, not replaced; ADR-024 still governs material analytical changes, and ADR-020's autonomy modes remain bounded by Host grants and current permissions.
 
+Architecture v0.10 extends the merged v0.9 baseline with **Evaluation, Community Exchange & Operations**. Nine accepted owner decisions map to [ADR-049 through ADR-057](decisions/README.md#architecture-v010-evaluation-community-exchange-and-operations): multi-level Evaluation (1B), change/risk-based re-evaluation (2B), plural benchmark references and disputed judgements (3B), local-first Registries (4C), publication/adoption/execution trust boundaries (5B), independent feedback/Evaluation/moderation (6B), independent self-hosted/offline operation (7C), privacy-preserving diagnostics (8B), and controlled recovery/updates (9B). ADR-001 through ADR-048 remain unchanged. These decisions establish conceptual responsibilities without selecting technologies, detailed mechanisms, licensing, pricing or business models.
+
 The Claim/Evidence foundation, truth-neutral Core, Pack model, non-destructive outputs, partial-success semantics, Retry/Attempt distinction, mandatory Provenance, independent Assessments/Resolutions, privacy, and scoped Evaluation remain in force. Historical analytical integrity does not grant continued access or retention contrary to applicable deletion requirements. No application code, UI specification, implementation technology, detailed schema/API, licensing choice, pricing, or business model is introduced.
 
 ## Architecture Development Approach
@@ -28,6 +30,10 @@ The [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md) 
 
 [Human Review and Collaboration](human-review-and-collaboration.md) defines common review responsibilities with target-specific semantics, independent opinions, scoped authority and escalation, and attributable corrections. [Outputs and External Actions](outputs-and-external-actions.md) distinguishes analytical results, versioned drafts, specifically authorized releases, action proposals, execution attempts, and observed or confirmed effects. Review, assignment, release, external AI invocation, and actual actions confer no interchangeable permissions. A timeout can leave an external effect unknown; neither analytical Retry nor a new Run authorizes blind repetition. Both documents apply the shared v0.8 authority and lifecycle boundaries and support individual users as well as teams.
 
+[Evaluation System](evaluation-system.md) describes actual tested scope, change impact, qualified verification applicability, and plural references while preserving four complementary perspectives. Focused testing and the validity of prior verification are separate questions; every relevant composition needs its own Evaluation basis. [Community Registry and Exchange](community-registry.md) describes optional local and connected references, distinct publication/adoption/activation/execution boundaries, independent feedback and moderation, and explicitly authorized contributions. [Operations and Diagnostics](operations-and-diagnostics.md) describes independent self-hosting, honestly limited offline work, permitted diagnostics and controlled recovery/updates; mandatory Provenance and uncertain external-effect safeguards remain effective.
+
+v0.10 completes the requested conceptual coverage for these three areas. It does **not** declare the whole architecture complete, implementation-ready or production-ready. The next step is a platform-wide v0.1–v0.10 completeness and contradiction review, preserving remaining Pack Lifecycle/AI Components work, cross-component responsibility gaps and consistency checks before prioritizing detailed contracts, MVP boundaries and implementation planning. No MVP or development stack is selected here.
+
 ## Decision Categories
 
 - **Accepted Architecture Decisions:** The indexed ADRs record already decided principles; they do not settle questions outside their stated scope.
@@ -41,8 +47,8 @@ The [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md) 
 3. [Core Concepts](core-concepts.md): domain-neutral information model; [Knowledge Architecture](knowledge-architecture.md): the detailed v0.3 epistemic and analytical model.
 4. [Provenance and Evidence](provenance-evidence.md): Evidence chains, source locations, and reproducibility.
 5. [Intelligence Packs](intelligence-packs.md): domain knowledge, Discovery, and versioning; [Intelligence Pack Model](intelligence-pack-model.md): the v0.2 Pack model with later knowledge/composition clarifications and v0.7 validated dependency/output-contract responsibilities.
-6. [Evaluation System](evaluation-system.md): quality, review, and learning from errors.
-7. [Community Registry](community-registry.md): publication, comparison, and open governance.
+6. [Evaluation System](evaluation-system.md): multi-level scope, re-evaluation, plural references, complementary perspectives, and Examples A/B/C.
+7. [Community Registry and Exchange](community-registry.md): local-first references, publication/adoption/trust, feedback/moderation, voluntary contributions, and Examples D/E.
 8. [Architecture Decision Records](decisions/README.md): index of accepted decisions and the process for future decisions.
 9. [Source Ingestion and Document Processing](source-ingestion-and-document-processing.md): the complete conceptual input-to-analysis path in v0.4.
 10. [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md): execution, contracts, partial inputs, completeness, uncertainty, recalculation control, examples, and decision traceability over the v0.5/v0.6 foundations.
@@ -50,7 +56,8 @@ The [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md) 
 12. [Security, Privacy, and Access](security-privacy-and-access.md): the common authority boundary, combination, external processing, and information lifecycle.
 13. [Human Review and Collaboration](human-review-and-collaboration.md): extensible review, independent contributions, scoped authority, corrections, and Examples A/B/F.
 14. [Outputs and External Actions](outputs-and-external-actions.md): versioned releases, disclosure, bounded actions, uncertain effects, and Examples C/D/E/F.
-15. [Architecture Roadmap](architecture-roadmap.md): platform coverage and subsequent conceptual work on Evaluation, Community Exchange, Operations, and overall completeness.
+15. [Operations and Diagnostics](operations-and-diagnostics.md): self-hosted/offline operation, diagnostic privacy, safe recovery/updates, and Examples F/G/H.
+16. [Architecture Roadmap](architecture-roadmap.md): platform-wide completeness/contradiction review and remaining conceptual work before detailed contracts, MVP boundaries and implementation planning.
 
 The main running example is an **EU Funding Intelligence Pack**. v0.3 also uses investigative / corporate network analysis to illustrate identity, contradictory Claims, Relationships, and temporal knowledge. All examples are hypothetical; funding examples do not constitute funding advice.
 

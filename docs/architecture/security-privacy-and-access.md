@@ -1,4 +1,4 @@
-# Security, Privacy, and Access – Architecture v0.9
+# Security, Privacy, and Access – Architecture v0.10
 
 ## Scope and Accepted Decisions
 
@@ -131,6 +131,12 @@ R1 remains attributable as the analysis actually performed, to the extent accoun
 [Outputs and External Actions](outputs-and-external-actions.md) applies ADR-045/046 to the actual artifact/version, intended recipient/destination, purpose, and disclosure context. A positive Assessment, ACCEPTED Resolution, completed artifact, or privacy transformation grants no automatic release right. Source restrictions, combined-inference risks, protected Evidence/citations/metadata, current authorization, and ADR-040 lifecycle consequences apply to disclosure, export, publication, re-release, reuse, and retention. Policy/risk may require additional authorized review; release history remains attributable only as permitted.
 
 ADR-047 action authorization is distinct from ADR-039 external AI processing and ADR-046 output disclosure. A release or model invocation cannot authorize an application submission, message, record change, or unrelated external effect. Execution requires sufficient current Host capability, permitted actor/delegated authority, actual operation/destination/purpose/scope, disclosure rights, resource limits, and applicable approval. Policy may permit bounded predefined automatic actions in existing autonomy modes; approval cannot silently extend to materially changed action content or unrelated recipients/operations. Current conditions are checked at the relevant execution boundary, including after revocation or restriction changes. ADR-048 requires uncertainty-aware repeat eligibility and, where necessary, authorized verification/reconciliation/intervention; none of these follow-up or remedial operations creates its own access authority. Detailed enforcement and action protocols remain open.
+
+## v0.10 Evaluation, Exchange, and Operational Access
+
+[Evaluation](evaluation-system.md), [Community Registry and Exchange](community-registry.md), and [Operations and Diagnostics](operations-and-diagnostics.md) apply this shared authority boundary. Test/reference inputs, disputed judgements, reports, local Registry references, feedback and moderation context can contain protected content or metadata. Publication, adoption/installation, integrity, compatibility, Evaluation, activation and actual execution remain distinct; Registry visibility, Board statements, moderation, offline availability or `UNVERIFIED` usability cannot grant rights. Explicitly authorized contribution still requires relevant review, sanitization and rights checks; participation/synchronization does not automatically upload private Packs, data, discoveries, activity or Evaluation inputs.
+
+Independent self-hosting/offline use remains possible with locally available authorized resources, without inferred mandatory central connectivity, telemetry or private-data upload. Local administration cannot turn untrusted Pack/source content into permission authority. Debugging, logs, telemetry, backups and recovery context remain subject to current information-use/disclosure restrictions, protected metadata, retention, revocation and deletion; they must not collect unrestricted source content, prompts, credentials or private Evidence automatically. Recovery, verification and remedial work require applicable current permissions and resources; earlier grants or a restart do not restore revoked rights. Diagnostic sharing with development, community or an external processor requires its actual permitted purpose/destination and relevant disclosure authority.
 
 ## Open Questions
 
