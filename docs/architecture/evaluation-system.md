@@ -1,4 +1,4 @@
-# Evaluation System – v0.7
+# Evaluation System – v0.9
 
 ## No intelligence without evaluation
 
@@ -99,6 +99,14 @@ Human Assessments and scoped workflow Resolutions are distinct from benchmark re
 v0.7's [ADR-032](decisions/0032-completeness-and-execution-outcome-separation.md) explicitly separates technical status, required analytical work, coverage, evidential support/uncertainty, and review acceptance without changing Run outcomes. Reports retain effective-contract and accepted partial-input context rather than counting blocked work or unexecuted alternatives as completed. [ADR-033](decisions/0033-structured-uncertainty-and-domain-extensions.md) makes support, contradictions, missing information, assumptions, methods/processing limitations, alternatives, and attribution identifiable; domain-specific numerical uncertainty needs a defensible basis, not a universal confidence percentage. Recalculation under ADR-034 preserves earlier Evaluation/output history and identifies reused versus new work; it does not transfer verification automatically. Detailed benchmark protocols, calibration measures, and scoring thresholds remain open.
 
 **OPEN QUESTION:** Which runtime-specific benchmarks and reporting protocols assess completeness, controlled expansion, authority, resource use, and review history alongside analytical quality? No universal score or final thresholds are selected.
+
+## v0.9 Review, Releases, and External Effects
+
+[Human Review and Collaboration](human-review-and-collaboration.md) extends review across target types while retaining Finding-specific Assessment and scoped Resolution semantics. Review of a Finding, Evidence link, identity proposal, Pack improvement or output candidate is not automatic verification of a Pack, model or composed configuration. Independent reviewers may disagree, reconsider or escalate within their authority; assignment or an ACCEPTED Resolution does not automatically establish a benchmark reference answer or Evaluation Board statement and grants no publication right or action capability. Object-specific qualifications, methods and criteria remain open; the existing Evaluation scope and private-data boundaries continue to apply.
+
+[Outputs and External Actions](outputs-and-external-actions.md) requires source-analysis and version context for deliverables, and applicable Evidence, assumptions, uncertainty and coverage limits through release. A reviewed, technically complete or released report does not acquire verification beyond its actual Evaluation basis. Corrected output versions do not silently replace historical release or Evaluation records. Material renewed analytical execution still uses a new linked Run and does not inherit earlier verification; review activity alone does not require a Run.
+
+External-action outcomes remain distinct from analytical execution and quality. A submission request being sent is not confirmed external success; a timeout can leave the effect unknown. Reports and real-world outcome metrics must retain the known response/effect and its limitations rather than count uncertain effects as confirmed success or failure. Follow-up verification, reconciliation and remedial work require their applicable authorization, restrictions and resources; no test or review grants permission for a consequential action. Release, review and audit disclosures follow the shared [Security, Privacy, and Access](security-privacy-and-access.md) reference, including protected metadata, revocation and applicable deletion. Detailed action Evaluation protocols and metrics remain OPEN QUESTIONS for subsequent Evaluation architecture work.
 
 ## Open Questions
 

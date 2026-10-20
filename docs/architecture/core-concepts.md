@@ -1,4 +1,4 @@
-# Core Concepts – v0.8
+# Core Concepts – v0.9
 
 The v0.1 concepts below remain the foundation. Architecture v0.3 refines their epistemic meaning in the [Knowledge Architecture](knowledge-architecture.md) without choosing storage or making the Core a truth authority.
 
@@ -86,6 +86,14 @@ A **dependency contract** expresses a Step's semantic input requirements, output
 [Security, Privacy, and Access](security-privacy-and-access.md) defines the shared conceptual authority boundary: the Host and its authorized administrative policies control actual grants; Packs/components may add restrictions that only narrow their processing. Individually accessible inputs may be combined only for an authorized purpose and context. Applicable restrictions continue into derived outputs and multi-source inferences, including indirect disclosure risks. Read access, analysis, external disclosure, redistribution/publication, and retention are separate concerns; neither a retrieval result nor an AI request grants any of them.
 
 Current authorization applies at relevant use boundaries, including downstream consumption and reuse. Historical analytical integrity, content accessibility, and physical retention are distinct: an immutable mandate or earlier successful access cannot authorize later use or protected-content retention against applicable deletion requirements. Revocation-aware outcomes and permissible accountability follow [ADR-040](decisions/0040-revocation-and-derived-information-lifecycle.md), without silently rewriting prior analysis. Material analytical changes still require new linked Runs under ADR-024. Detailed permission representations, policy conflict handling, and lifecycle enforcement remain OPEN QUESTIONS.
+
+## v0.9 Review, Outputs, and External Effects
+
+[Human Review and Collaboration](human-review-and-collaboration.md) establishes a common review framework with identifiable targets, reviewer attribution, considered context, scope, reasoning, timing, and history. Claims/Evidence links, identity proposals, Interpretations, Pack proposals, and output drafts can have their own review criteria and authority; they need not become Findings. ADR-021 Finding Assessments and ADR-022 scoped Resolutions retain their existing states and meanings. Independent concurrent contributions and disagreement remain attributable; assignment or participation does not confer decision authority, and a single user need not create artificial team approvals.
+
+A correction or reconsideration alone does not create a Run or rewrite an immutable target. If renewed analysis materially changes relevant inputs, identity decisions, assumptions, scope, or downstream decisions, ADR-024 requires a new linked Run, with compatible reuse under ADR-027/029/034. Current permissions, contracts, resources, and policy still govern execution; review acceptance is not recalculation authority.
+
+[Outputs and External Actions](outputs-and-external-actions.md) distinguishes source analysis, versioned deliverables/drafts, release of a specific artifact/version for an authorized recipient/purpose, and separately authorized external actions. A Finding, Assessment, Resolution, released output, execution attempt, and confirmed effect remain distinct. Release preserves relevant Evidence, uncertainty, and limitations; positive review does not grant publication or action rights. A sent request or timeout does not establish its external effect, and uncertain effects prohibit blind repetition. Corrections, releases, attempts, and any remedies retain their actual history subject to the shared access, privacy, retention, and deletion boundary.
 
 ## Open Questions
 
