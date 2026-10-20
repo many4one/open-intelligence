@@ -1,4 +1,4 @@
-# Analysis Runtime and Orchestration – Architecture v0.8
+# Analysis Runtime and Orchestration – Architecture v0.9
 
 ## Scope and Normative Language
 
@@ -7,6 +7,8 @@ Architecture v0.5 established planning, execution, review, and mandatory Provena
 Architecture v0.7 extends these foundations with validated semantic dependency/output contracts, controlled partial-input execution, distinct outcome/completeness dimensions, a common structured uncertainty minimum with domain extensions, and policy-controlled dependency-aware recalculation. The accepted ADRs are authoritative; the sections below explain their conceptual responsibilities and runtime behavior. Detailed representations and mechanisms remain open.
 
 Architecture v0.8 adds [Retrieval and Information Access](retrieval-and-information-access.md) and the shared [Security, Privacy, and Access](security-privacy-and-access.md) authority/lifecycle boundary through ADR-035 through ADR-040. These extend the retained contracts and execution model without creating a second authorization model, changing accepted mandates, or rewriting historical ADRs.
+
+Architecture v0.9 adds the [Human Review and Collaboration](human-review-and-collaboration.md) and [Outputs and External Actions](outputs-and-external-actions.md) references through ADR-041 through ADR-048. Review, scoped Resolution, versioned release, action authority, and observed external effects remain separate responsibilities under the existing shared security boundary.
 
 **Must** states a normative architectural constraint. **Should** states recommended behavior, including Supervised Mode as the recommended default. Examples illustrate configurable policies, not universal deployment settings. The accepted decisions below establish the model; OPEN QUESTIONS identify the remaining detailed contracts and mechanisms.
 
@@ -266,6 +268,12 @@ A modification proposal records the earlier Run, change, actor/authority, time, 
 
 **OPEN QUESTION:** How are concurrent/in-flight intervention, stopping, cancellation propagation, safe pause/resume points, and already performed external effects coordinated? No transaction, locking, timestamp, or stop/resume mechanism is selected.
 
+### v0.9 Review Corrections and Renewed Analysis
+
+[ADR-044](decisions/0044-review-corrections-and-run-boundaries.md) applies ADR-024 to accepted review corrections. Review, reconsideration, Assessment, or Resolution alone creates attributable review/knowledge history without automatically creating a Run. If renewed analysis materially changes assumptions, identity decisions, relevant inputs, scope, parameters, or downstream decisions, it requires a new linked Run identifying the prior work and reason. The prior Run retains its actual execution meaning, subject to current access and retention rules; corrections cannot be silently inserted into already executed work.
+
+Dependency impact, contextual staleness, reuse validity, recalculation need, execution authority, and scheduling remain distinct under ADR-027/029/034. A human correction does not authorize computation; current grants, contracts, resources, and policy apply. Compatible work may be reused; permitted analytically immaterial adaptation remains governed by ADR-025. In-flight correction coordination and materiality/propagation/scheduling algorithms remain open. [Human Review and Collaboration](human-review-and-collaboration.md) covers the independent review context.
+
 ### Configurable Autonomy
 
 | Mode | Conceptual authority |
@@ -338,9 +346,13 @@ Cancellation and budget exhaustion may coexist with useful partial results. Thei
 
 Analytical computation and externally observable effects are distinct execution concerns. Successful production of an analytical artifact does not itself authorize an external action. Authorization to execute a Step does not automatically authorize repetition of its externally observable effects. Retry semantics must not imply automatic repetition of publication, notification, mutation, transaction, disclosure, or other external effects.
 
-Already performed external effects cannot be undone merely by changing an analytical mandate, retrying, cancelling, or rerunning analytical work. Their history must remain attributable and auditable, including known uncertainty about the external outcome. This distinction does not define how effects are prevented, repeated, reconciled, or compensated.
+Already performed external effects cannot be undone merely by changing an analytical mandate, retrying, cancelling, or rerunning analytical work. Their history must remain attributable and auditable, including known uncertainty about the external outcome. ADR-047/048 now establish the conceptual authorization and outcome-safety responsibilities below; detailed prevention, repetition, reconciliation, and compensation mechanisms remain open.
 
-**OPEN QUESTION:** How are idempotency handling, effect deduplication, compensation, retry eligibility, external transaction coordination, late success/failure responses, and exactly-once or at-least-once semantics addressed? These v0.6 mechanisms remain unresolved.
+[Outputs and External Actions](outputs-and-external-actions.md) distinguishes a prepared/versioned output, release authorization for its actual recipient/purpose, an action proposal, authorization, an execution attempt, observed response, and confirmed effect where available. A released artifact or accepted Resolution does not authorize sending/submitting it. Actual action requires sufficient current Host capability, permitted actor/delegated authority, operation, destination, purpose, scope, disclosure rights, resources, and applicable risk-based approval. Assisted, Supervised, and Autonomous Modes remain subject to the same boundary; policy may permit bounded predefined automatic actions. Approval cannot be generalized to unrelated recipients, destinations, operations, or materially changed content. ADR-039 external AI permission does not grant ADR-047 action authority.
+
+Under [ADR-048](decisions/0048-external-action-outcomes-and-retry-safety.md), a timeout or technical failure does not prove absence of an external effect. Missing confirmation is distinct from confirmed failure or confirmed success; sending a request or local completion does not prove success. Consequential operations must not repeat blindly while prior effects are uncertain. Retry eligibility considers current authorization, actual execution context, risk, and possible duplicate/conflicting effects; verification, reconciliation, or authorized intervention may be needed before further action. Follow-up checks and remedial work also respect resource limits. Cancellation, withdrawal, and compensation are distinct operations, and stopping internal execution does not reverse external effects. Corrections or remedies retain attributable history.
+
+**OPEN QUESTION:** Which idempotency, effect-verification/deduplication, transaction/delivery, compensation, external coordination, late-response, retry/backoff, reconciliation, and recovery-scheduling mechanisms realize ADR-047/048? The conceptual authorization, uncertain-outcome, and no-blind-repeat responsibilities are accepted; no universal delivery guarantee or retry algorithm is selected.
 
 ### Retry
 
@@ -359,7 +371,7 @@ Retries may be automatic under Control Policy and budget limits; they do not aut
 
 A **Rerun** creates a new Analysis Run. A new Run resulting from modification, extension, or rerun must explicitly retain its relationship to the earlier Run and reason, as well as Request and starting Plan context. It may use the same or different Pack versions, models, inputs, budgets, policies, and configurations. Both Runs and their outputs remain distinguishable and available subject to retention/access restrictions; a rerun must not overwrite the earlier execution history or automatically inherit Evaluation.
 
-**OPEN QUESTION:** What detailed completion criteria, terminal-outcome precedence, retry eligibility/backoff, repeated-effect safeguards, late-output handling, and detailed validity rules for internal reuse are appropriate? No universal aggregation, retry, or reuse algorithm is selected.
+**OPEN QUESTION:** What detailed completion criteria, terminal-outcome precedence, retry/backoff algorithms, repeated-effect enforcement mechanisms, late-output handling, and validity assessment methods for internal reuse are appropriate? ADR-048 establishes conceptual external-action retry eligibility and uncertain-effect safety; no universal aggregation, delivery, retry, or reuse algorithm is selected.
 
 ### Structured Evidence and Uncertainty
 
@@ -450,7 +462,11 @@ Review/approval policy must support individual-user installations, small teams, 
 
 For illustration, a low-risk Finding might require one reviewer, a high-risk Finding two reviewers and an approver, and external publication a senior approver. These are examples, not fixed roles, counts, thresholds, or a product-tier distinction. Resolution and external publication remain separate authorized decisions, and a permitted Resolution cannot bypass data rights or disclosure restrictions.
 
-**OPEN QUESTION:** How are risk categories, reviewer eligibility, policy precedence, delegation, disagreement escalation, and competing scoped Resolutions represented? The separate append-only Assessment/Resolution model is accepted; workflow details remain open.
+[Human Review and Collaboration](human-review-and-collaboration.md) extends this model through ADR-041/042/043 without replacing Finding Assessments or Resolutions. Review targets retain their specific criteria, decisions, and permissions; they need not become Findings. Independent concurrent reviews preserve each contribution and its considered context. Assignment, reassignment, deferral, or escalation of a review task does not confer acceptance, Resolution, release, or action authority. A reviewer may reconsider their own decision through attributable history without silently overwriting another contribution. Single-user operation requires no artificial team or mandatory multiple-reviewer approval.
+
+Resolution authority follows applicable Host/organizational policy, workflow, scope, actor eligibility, and relevant risk. Policies may require one or several eligible reviewers or escalation; no mandatory roles/counts are selected. Disagreement, authority conflict, and insufficient approval remain distinct. AI may propose a Resolution or escalation within policy, without acquiring authority. A review decision does not verify a Pack/configuration, grant wider access, authorize release, or execute an external action.
+
+**OPEN QUESTION:** How are reviewer identities/eligibility, risk thresholds, delegation/escalation, concurrent conflict handling, assignment/notification, competing scoped Resolutions, and policy precedence represented and enforced? The common review, independent collaboration, scoped authority, and correction boundaries are accepted in ADR-041 through ADR-044; detailed target-specific decisions, qualification models, and mechanisms remain open.
 
 ## Mandatory Provenance Requirements
 
@@ -547,7 +563,7 @@ All relevant adaptations, partial results, assumptions, reuse/recomputation/defe
 | 14. Human model | Users can understand coverage/impact/limitations without inspecting dependency graphs |
 | 15. Non-goals | No implementation technology, detailed schema/API, commercial price, product tier, or business/licensing choice is selected |
 
-Remaining **OPEN QUESTIONS** concern concrete identity/authorization models, detailed restriction representations, cross-boundary/multi-user isolation, external-provider agreements/transfer mechanisms and domain-specific compliance, detailed revocation/deletion procedures and audit-data lifecycle, retrieval planning/ranking/indexing/query algorithms, mandate representation/borderline materiality, detailed contract representations/compatibility and task-specific partial/output criteria, uncertainty extension/calibration/comparison protocols, concurrent/in-flight intervention, retry/idempotency/external-effect mechanisms, detailed resource accounting/reservations, policy precedence, review governance, audit retention, storage/retrieval technologies, dependency/propagation and semantic reuse algorithms, cache invalidation mechanisms, exact recalculation triggers/approval thresholds, repeated-change coordination, and recomputation scheduling. Claim creation authority and knowledge schemas remain open. Commercial pricing and business-model questions remain outside this revision. Unresolved mechanisms cannot justify analytical Plan Revisions inside a started Run or unvalidated input consumption.
+Remaining **OPEN QUESTIONS** concern concrete identity/authorization models, detailed restriction representations, cross-boundary/multi-user isolation, external-provider agreements/transfer mechanisms and domain-specific compliance, detailed revocation/deletion procedures and audit-data lifecycle, retrieval planning/ranking/indexing/query algorithms, mandate representation/borderline materiality, detailed contract representations/compatibility and task-specific partial/output criteria, uncertainty extension/calibration/comparison protocols, concurrent/in-flight intervention, retry/idempotency/external-effect mechanisms, detailed resource accounting/reservations, policy precedence, detailed target-specific review governance/eligibility and escalation mechanisms, audit retention, storage/retrieval technologies, dependency/propagation and semantic reuse algorithms, cache invalidation mechanisms, exact recalculation triggers/approval thresholds, repeated-change coordination, and recomputation scheduling. Claim creation authority and knowledge schemas remain open. Commercial pricing and business-model questions remain outside this revision. Unresolved mechanisms cannot justify analytical Plan Revisions inside a started Run or unvalidated input consumption.
 
 The [Architecture Roadmap](architecture-roadmap.md) continues broader platform coverage before detailed design; this pass does not resolve the remaining runtime mechanisms.
 

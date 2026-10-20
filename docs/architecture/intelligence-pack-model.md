@@ -1,4 +1,4 @@
-# Intelligence Pack Model – Architecture v0.8
+# Intelligence Pack Model – Architecture v0.9
 
 ## Historical Scope and Later Extensions
 
@@ -205,7 +205,7 @@ Acceptance means the proposed concept is suitable for the reviewed purpose. It d
 
 For example, a consortium requirement discovered in a programme paragraph may become a reviewed proposal for a new condition type. Acceptance of that type does not confirm a particular applicant's consortium membership or prove that the requirement applies to all programmes.
 
-**OPEN QUESTION:** Which exact statuses, reviewer responsibilities, and acceptance criteria govern Discovery proposals and later Pack inclusion?
+**OPEN QUESTION:** Which target-specific statuses, reviewer qualification/authority details, and acceptance criteria govern Discovery proposals and later Pack inclusion? ADR-041 through ADR-044 establish common review/collaboration, scoped authority, and correction boundaries without assigning Finding states to Discovery or settling domain-specific acceptance.
 
 ## Versioning and Evaluation
 
@@ -256,6 +256,14 @@ Packs may express retrieval requirements or request composable permitted strateg
 Combining public/private information or outputs from multiple Packs requires authorization for the actual combined purpose and processing context under ADR-036. Binding contributing restrictions continue into derived outputs and indirect inferences, downstream consumption, sharing, export, and reuse. Pack composition or individually accessible inputs cannot make private information publishable. Historical reuse must satisfy current authorization; restriction changes can invalidate reuse or disclosure without retroactively changing the producing Pack's analytical result.
 
 Local and external AI processing remain possible. [ADR-039](decisions/0039-controlled-external-ai-processing.md) makes external invocation a separately authorized information-use and disclosure boundary covering sources, derived content, prompts, embeddings, Claims, context, metadata, and results. A model request or read grant cannot authorize transmission or external actions. Compatible model/provider choice must satisfy the accepted mandate, required capabilities, restrictions, and permitted destination; blocked external processing may permit an authorized local alternative or qualified partial work under Runtime contracts. Material analytical changes create new linked Runs. Minimization or privacy transformations do not automatically authorize transfer; actual provider/configuration, authorization, and disclosure context remain traceable under applicable privacy restrictions.
+
+## v0.9 Review, Release, and Action Requirements
+
+Packs may declare additional object-specific review requirements under [Human Review and Collaboration](human-review-and-collaboration.md), but cannot grant reviewer eligibility, Resolution, release, or action authority or weaken Host restrictions. The common framework covers Pack proposals/improvements alongside knowledge and analytical targets without requiring them all to become Findings or adopting Finding-specific states universally. Independent human reviews preserve disagreement and reconsideration; review completion does not itself verify a Pack or composed configuration. Target-specific criteria, qualification models, and Discovery inclusion states remain open.
+
+[Outputs and External Actions](outputs-and-external-actions.md) applies ADR-045 through ADR-048 to deliverables prepared by Pack workflows. Draft/version preparation, human review, authorization to release a specific artifact/version for a recipient/purpose, and external sending/submission are separate concerns. Actual outputs retain source analysis, Pack/component/version, Evidence, uncertainty, coverage limits, and restrictions; release does not turn content into Core truth or grant disclosure rights beyond the approved context. Changed release content needs attributable subsequent versions/corrective artifacts, subject to retention/deletion requirements.
+
+Pack action requests and model tool-use requests remain proposals until permitted under current Host grants, scope, destination, disclosure rights, policy, resources, and applicable approval. Bounded automated actions can operate in the existing autonomy modes; external AI permission grants no external-action authority. Action attempts retain known responses/effects and uncertainty; timeouts do not justify blind repeat execution or establish failure. Review corrections alone require no Run, but materially renewed analysis follows ADR-024 with valid reuse under ADR-027/029/034.
 
 ## Future Business and Licensing Decisions
 

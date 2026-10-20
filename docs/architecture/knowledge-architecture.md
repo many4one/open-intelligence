@@ -1,4 +1,4 @@
-# Knowledge Architecture – Architecture v0.8
+# Knowledge Architecture – Architecture v0.9
 
 ## Scope and Foundations
 
@@ -208,7 +208,11 @@ Human Review is first-class. Humans may review extracted Claims, Evidence links,
 
 Review decisions retain reviewer identity or accountable review context, target and version, inputs considered, rationale, scope, timing, and subsequent revisions. Human confirmation does not rewrite captured original content, remove competing Claims, establish global Core truth, or automatically publish private information. Disagreement and reconsideration remain part of history.
 
-**OPEN QUESTION:** Which review responsibilities, states, and disagreement procedures are needed across the knowledge lifecycle?
+[Human Review and Collaboration](human-review-and-collaboration.md) and ADR-041 through ADR-044 define common review responsibilities, independent contributions, scoped authority/escalation, and correction/Run boundaries. Object-specific semantics remain distinct: Claim/Evidence review, identity review, temporal Interpretation, and Pack improvement need not use Finding Assessment or Resolution states. For Findings, ADR-021/022 retain their established decisions and authority. Disagreement, unresolved authority conflicts, and insufficient approval are distinguishable; no majority or latest contribution automatically establishes truth or replaces another reviewer's judgement.
+
+Review-only correction creates attributable review or knowledge-history changes without automatically starting analysis. If renewed analysis uses a materially corrected identity decision or other relevant input, it creates a new linked Run under ADR-024; dependent results may become stale for that consuming context under ADR-029/034 while valid compatible work remains reusable. Review does not itself authorize recalculation or silently alter in-flight/executed analytical work. Review of an individual artifact does not automatically verify a Pack or composed configuration; Evaluation retains its distinct scope.
+
+**OPEN QUESTION:** Which target-specific review states, qualification/eligibility models, domain-specific review authority and validation criteria, detailed disagreement/escalation mechanisms, and concurrent-change algorithms are appropriate? The common framework and authority boundaries are accepted, not a universal target vocabulary or final review procedure. Claim creation authority remains open.
 
 ## Running Examples
 
@@ -234,7 +238,7 @@ Review decisions retain reviewer identity or accountable review context, target 
 
 A Finding is an immutable attributable analytical output, potentially referencing Claims, Evidence, an Interpretation, or a proposal. It does not replace these terms or introduce a mandatory extra epistemic stage. Pack outputs and competing Interpretations remain non-destructive. Which components may persist Claims and when a derived result becomes Claim versus Interpretation remain OPEN QUESTION.
 
-Human judgement about Findings uses separate append-only Assessments and explicitly governed Resolutions. Resolution is authoritative only within organizational/workflow policy and scope, not global Core truth. Disagreement and later supersession remain visible, as do independent Assessment histories. The baseline Finding review model is accepted; broader review contracts for Claims, identity decisions, Discovery, and Pack improvements remain open. No source content, original Claim, Evidence, or historical analysis is rewritten by review.
+Human judgement about Findings uses separate append-only Assessments and explicitly governed Resolutions. Resolution is authoritative only within organizational/workflow policy and scope, not global Core truth. Disagreement and later supersession remain visible, as do independent Assessment histories. The Finding review model remains accepted within its established scope; ADR-041 through ADR-044 extend common review and collaboration responsibilities to other targets while their detailed criteria, vocabularies, and domain-specific authority remain open. No source content, original Claim, Evidence, or historical analysis is rewritten by review.
 
 ### v0.7 Contract and Recalculation Extensions
 

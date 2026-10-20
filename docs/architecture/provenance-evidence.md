@@ -1,4 +1,4 @@
-# Provenance and Evidence – v0.8
+# Provenance and Evidence – v0.9
 
 ## Evidence Chain
 
@@ -111,6 +111,16 @@ The shared [Security, Privacy, and Access](security-privacy-and-access.md) bound
 External AI processing additionally retains relevant provider/destination, model/configuration, processing, authorization, and disclosure context under ADR-039; actual supplied content/context must be distinguishable from requested processing. Read permission, a privacy transformation, or a model's request does not independently authorize transfer. Prompts and tool outputs remain untrusted data; they cannot grant permissions. Accountability requirements do not imply perpetual retention of protected payloads or disclosure of private configuration.
 
 [ADR-040](decisions/0040-revocation-and-derived-information-lifecycle.md) conceptually resolves the relationship between revocation, applicable deletion, and historical accountability. Earlier lawful access is no permanent entitlement. Relevant dependency/Provenance relationships inform effects on originals, indexes, derived knowledge, reused artifacts, and downstream outputs without assuming every artifact has identical restrictions. Analytical historical integrity, current accessibility, and physical retention remain distinct: preserve attributable history as permitted without silently rewriting prior execution or using immutable records to retain protected content against applicable deletion requirements. Restrict further use, suppress disclosure, invalidate reuse, withdraw, or delete where applicable, and expose resulting audit/reconstruction limitations only as authorized. Audit records and references cannot bypass revoked access or deletion requirements. Neither indefinite historical retention nor universal physical deletion is promised; ADR-029/034 reuse/currentness and ADR-024 new-Run boundaries remain in force.
+
+## v0.9 Review, Release, and Action Accountability
+
+[Human Review and Collaboration](human-review-and-collaboration.md) extends review attribution to identifiable targets/versions, reviewer or accountable actor, considered Evidence/context, scope, reasoning, timing, and history. Task assignments and concurrent contributions remain distinguishable from actual decision authority. Independent opinions, reconsideration, escalation, unresolved authority, and scoped supersession cannot silently overwrite one another. Finding Assessments/Resolutions retain ADR-021/022 meaning; other targets keep their own semantics. A correction alone is review/knowledge history; renewed materially changed analysis identifies its reason, prior work, and new linked Run, preserving original producing context and compatible reuse decisions.
+
+[Outputs and External Actions](outputs-and-external-actions.md) retains output identity/version, source analysis, producing actor/component, relevant Evidence/assumptions/uncertainty/coverage/method limits, review context, and release authority for the specific version and recipient/destination/purpose. Actual release and later corrective versions/artifacts remain attributable. An accepted Finding/Resolution, a released deliverable, and sending/submitting that deliverable do not substitute for one another's authorization.
+
+Action history distinguishes proposal/intention, authorization/approval, actual attempt, supplied artifact/version, destination, actor, timing, known response, observed/confirmed effects where available, and limitations. A technical timeout is not proof of no effect; missing confirmation cannot become either confirmed failure or success. Verification, reconciliation, further attempts, withdrawal, or compensation have their own attributable context and authorization; no remedy erases the earlier attempt. Analytical Retry/Rerun never implies repeating an external effect. This is traceability of conceptual responsibilities, not an action schema or delivery guarantee.
+
+Review, release, action, and audit context remain subject to actor-specific access, protected metadata, current restrictions, revocation, and applicable deletion under the shared [Security, Privacy, and Access](security-privacy-and-access.md) boundary. Preserving release/version history does not grant unlimited retention of protected content or reveal private source identities through citations. Detailed review/task representations, release approval mechanisms, effect verification, delivery, reconciliation/compensation, and audit lifecycle mechanisms remain OPEN QUESTIONS.
 
 ## Open Questions
 

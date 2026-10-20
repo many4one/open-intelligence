@@ -1,4 +1,4 @@
-# Overall Architecture – v0.8
+# Overall Architecture – v0.9
 
 ## Simple for Humans, Precise Internally
 
@@ -21,8 +21,10 @@ The following boundaries describe responsibilities, not a commitment to separate
 | Analysis Planning | Produce explainable Draft Plans from Requests; support human edits | Propose funding/national/energy analysis with dependencies and budget |
 | Analysis Runtime and Orchestration | Validate Plans and semantic dependency/output contracts; enforce partial-input and recalculation authority under mandate, policies, permissions, and resources; preserve distinct outcomes, completeness, uncertainty, and history | Retain independent funding work while blocking a conclusion lacking required applicant information |
 | Pack Execution | Apply a Pack's schemas, rules, goals, and Discovery through authorized Steps; produce attributable non-destructive outputs | Match company/project profiles without overwriting another Pack's Interpretation |
-| Interpretation and Outputs | Produce recommendations and, later, drafts with reasoning and unresolved points | Evidence-supported recommendation with missing proof of company size category |
-| Human Review | Review knowledge and Findings; retain independent Assessments and policy-scoped Resolutions with history | Experts disagree on an exclusion criterion; Resolution remains DISPUTED |
+| Interpretation and Analytical Results | Produce attributable Findings and Interpretations with reasoning, Evidence and uncertainty | Recommendation with missing proof of company size category |
+| Human Review and Collaboration | Support target-specific review, independent contributions, assignments and scoped determinations without rewriting analysis or granting broader authority | Conflicting Finding Assessments coexist; a scoped Resolution may remain DISPUTED |
+| Output Preparation and Release | Prepare versioned deliverables and identify specifically authorized releases with recipient, purpose, review and disclosure context | Expert-corrected application version released for an allowed recipient; submission needs separate authority |
+| External Actions | Apply Host-authorized operation/destination/scope, current restrictions and required approval; preserve attempts, response/effect uncertainty and safe follow-up responsibilities | Authorized submission with a timeout remains unresolved until permitted verification or reconciliation |
 | Evaluation | Perform reproducible checks and produce differentiated quality reports | Extraction and matching benchmark |
 | Community Registry / Hub | Make Packs and Evaluations discoverable, versionable, and comparable | Display competing funding Packs side by side |
 
@@ -102,7 +104,7 @@ More Packs do not automatically improve Intelligence. Compositions require Evalu
 
 Processing readiness is purpose-dependent and not a verification of source truth. Derived content must retain original context and limitations; denied access, failed processing, or incomplete acquisition must not appear as absent domain facts. Pack specifications guide downstream analysis without deciding persistent Claim-writing authority.
 
-The [Architecture Roadmap](architecture-roadmap.md) continues platform-wide conceptual coverage before detailed design. v0.5 established Runtime decisions; v0.6 simplifies their human model and decides dependency-change semantics together with Run boundaries; v0.7 adds conceptual contracts, partial inputs, uncertainty, and recalculation control. v0.8 documents Retrieval and Security/Privacy/Access boundaries. Wider collaboration, output/action workflows, and other remaining areas are planned documentation, not already completed architectures.
+The [Architecture Roadmap](architecture-roadmap.md) continues platform-wide conceptual coverage before detailed design. v0.5 established Runtime decisions; v0.6 simplifies their human model and decides dependency-change semantics together with Run boundaries; v0.7 adds conceptual contracts, partial inputs, uncertainty, and recalculation control. v0.8 documents Retrieval and Security/Privacy/Access boundaries; v0.9 adds Human Review/Collaboration and Outputs/External Actions. Evaluation workflows, Community Exchange, Operations, and overall completeness remain subsequent conceptual work; none is declared fully specified or implemented.
 
 ## Current Analysis Runtime over the v0.5/v0.6 Foundations
 
@@ -142,9 +144,34 @@ Requested retrieval scope differs from actually examined information. No matchin
 
 Current authorization is evaluated at relevant use boundaries without changing a started Run's immutable analytical mandate. Restriction changes trigger dependency-aware impact and reuse assessment under ADR-029/034. Material mandate or relevant input changes requiring renewed analysis create new linked Runs under ADR-024; history, staleness, disclosure suppression, withdrawal, and deletion remain distinct concerns. No blanket retention or universal deletion guarantee is introduced.
 
+## v0.9 Review, Release, and External Effects
+
+[Human Review and Collaboration](human-review-and-collaboration.md) and [Outputs and External Actions](outputs-and-external-actions.md) explain [ADR-041 through ADR-048](decisions/README.md#architecture-v09-human-review-collaboration-outputs-and-external-actions). Common review context supports Findings, Claims/Evidence, identity proposals, Relationships/temporal Interpretations, analytical Interpretations, Pack proposals, and output candidates without converting every target into a Finding. Target-specific criteria and authority remain distinct. Existing Finding Assessment and Resolution states retain their established scope; independent opinions and reconsiderations do not overwrite one another or determine majority truth.
+
+| Boundary | Responsibility and implication |
+| --- | --- |
+| Review versus Resolution | Individual judgement and considered context differ from a determination by applicable scoped workflow authority; neither establishes universal Core truth. |
+| Review versus Evaluation | Review of one artifact does not automatically verify a Pack, model, or composed configuration; Evaluation retains its benchmark and validation scope. |
+| Collaboration versus Authority | Participation, assignment and access do not grant eligibility, Resolution authority, release rights or action capabilities. |
+| Correction versus Reanalysis | Attributable corrections can update knowledge/review context without new execution; renewed analysis with material changes requires a new linked Run under ADR-024. |
+| Output versus Release | A prepared or technically completed artifact is distinct from a specific version authorized for a recipient, purpose and disclosure context. |
+| Release versus External Action | Release does not authorize sending, submission or mutation; actual operations must satisfy their applicable disclosure and action controls. |
+| Authorization versus Execution | A proposal or human approval does not replace Host-granted capabilities, approved scope, current restrictions or resource limits. |
+| Attempt versus Effect | Sending a request or observing local success differs from confirmed external effect; timeout or missing confirmation can leave the effect unknown. |
+| Historical Integrity versus Retention | Preserve attributable review, release and action history as permitted; append-only principles do not authorize prohibited content retention. |
+
+The conceptual flow is reviewable artifact/context → independent review contributions → a scoped determination where applicable → versioned output preparation → authorized release of a specific version/context → separately authorized action proposal and execution where requested. These are logical dependencies, not mandatory sequential workflows or separate services. One authorized user may perform several responsibilities when policy permits; no artificial team or mandatory multi-person approval is introduced.
+
+Review alone does not create an Analysis Run or authorize recalculation. An accepted correction affecting identity, assumptions, relevant inputs, scope, parameters or downstream analytical decisions may make dependent work stale for its consuming context; materially renewed analysis follows ADR-024 with current authorization, contracts, resources and compatible reuse under ADR-027/029/034. Earlier Findings, Claims, mandates and completed execution are not silently rewritten, including during concurrent or in-flight review.
+
+Output versions and releases retain their source analysis, producer, review/disclosure context, Evidence, assumptions, uncertainty, coverage and methodological limits. Current restrictions on contributing data, indirect inference, citations and metadata apply to each intended recipient and release purpose. A positive Assessment, ACCEPTED Resolution, released artifact or permitted external AI call supplies no independent action authority. Assisted, Supervised and Autonomous Modes remain constrained by Host grants, current restrictions, approved operation/destination/content scope and risk-dependent policy; bounded automatic actions remain possible.
+
+External action accountability distinguishes intention, authorization, actual attempt, observed response and confirmed effect where available. Technical failure or timeout is not proof of no effect. Further consequential action requires authorized assessment of prior effect, duplication/conflict risk and retry eligibility, with verification, reconciliation or authorized intervention where necessary. Internal cancellation does not reverse an effect; withdrawal and compensation are separate attributable operations. Analytical Retry/Rerun remains unchanged and cannot silently repeat external effects. Attempts, checks and remedies remain subject to resources, privacy, revocation and retention/deletion restrictions.
+
 ## Open Questions
 
 - **OPEN QUESTION:** Which detailed contract representations/compatibility methods, capability enforcement, isolation, and sandboxing implementations realise the host/admin grant model for Pack components? Conceptual contract authority and enforcement responsibilities are accepted in ADR-030.
 - **OPEN QUESTION:** How are repeated imports, ongoing updates, and dependent recalculations technically coordinated? Dependency-aware impact/reuse and policy-controlled recalculation boundaries are accepted in ADR-029/034; propagation, repeated-change coordination, and scheduling mechanisms remain open.
 - **OPEN QUESTION:** Which technical storage, search, and runtime architectures meet the domain requirements?
 - **OPEN QUESTION:** Which concrete identity/authorization models, policy precedence, restriction representations, cross-boundary/multi-user isolation, and cache/revocation/deletion mechanisms implement the v0.8 responsibilities? Conceptual authority, purpose, disclosure, and lifecycle boundaries are accepted; detailed mechanisms and domain compliance determinations remain open in the [security reference](security-privacy-and-access.md).
+- **OPEN QUESTION:** Which target-specific review states/criteria, reviewer representations/eligibility, concurrency/conflict handling, assignment/notification, risk thresholds, voting/escalation/delegation algorithms, output formats/rendering/signatures/templates, release approvals, action adapters/protocols, idempotency/transaction/delivery/reconciliation/compensation mechanisms and in-flight coordination realize v0.9? These details do not weaken the accepted boundaries; no implementation technology or final policy precedence is selected.

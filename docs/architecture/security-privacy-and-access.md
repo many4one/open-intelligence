@@ -1,8 +1,10 @@
-# Security, Privacy, and Access – Architecture v0.8
+# Security, Privacy, and Access – Architecture v0.9
 
 ## Scope and Accepted Decisions
 
 This document is the shared conceptual reference for permission authority and information-use restrictions across Source Ingestion, processing, Retrieval, Knowledge, Runtime, Pack Execution, and downstream consumption. Other architecture documents apply this boundary rather than defining independent authorization models. It establishes responsibilities and constraints, not a final permission hierarchy, role model, policy-evaluation mechanism, classification taxonomy, compliance regime, or technical security design.
+
+The following accepted v0.8 decisions remain the shared authority foundations for the v0.9 review, release, and action boundaries.
 
 | Accepted owner decision | Accepted ADR | Conceptual scope |
 | --- | --- | --- |
@@ -122,6 +124,14 @@ R1 remains attributable as the analysis actually performed, to the extent accoun
 
 [Examples A and D](retrieval-and-information-access.md#hypothetical-examples) show mixed public/private investigation and incomplete retrieval without metadata leakage or definitive negative conclusions.
 
+## v0.9 Review, Release, and External Action Boundaries
+
+[Human Review and Collaboration](human-review-and-collaboration.md) applies this shared authority model to actor-specific review access, eligibility, scoped Resolution, and escalation. Assignment or participation does not grant decision authority, broader data access, release rights, or action permissions. Independent/concurrent reviewers may legitimately have different permitted context; review tasks and explanations cannot leak protected content or metadata. Pack requirements can narrow review conditions, never grant authority. Single-user and multi-user operation follow the same boundaries without universal team approvals.
+
+[Outputs and External Actions](outputs-and-external-actions.md) applies ADR-045/046 to the actual artifact/version, intended recipient/destination, purpose, and disclosure context. A positive Assessment, ACCEPTED Resolution, completed artifact, or privacy transformation grants no automatic release right. Source restrictions, combined-inference risks, protected Evidence/citations/metadata, current authorization, and ADR-040 lifecycle consequences apply to disclosure, export, publication, re-release, reuse, and retention. Policy/risk may require additional authorized review; release history remains attributable only as permitted.
+
+ADR-047 action authorization is distinct from ADR-039 external AI processing and ADR-046 output disclosure. A release or model invocation cannot authorize an application submission, message, record change, or unrelated external effect. Execution requires sufficient current Host capability, permitted actor/delegated authority, actual operation/destination/purpose/scope, disclosure rights, resource limits, and applicable approval. Policy may permit bounded predefined automatic actions in existing autonomy modes; approval cannot silently extend to materially changed action content or unrelated recipients/operations. Current conditions are checked at the relevant execution boundary, including after revocation or restriction changes. ADR-048 requires uncertainty-aware repeat eligibility and, where necessary, authorized verification/reconciliation/intervention; none of these follow-up or remedial operations creates its own access authority. Detailed enforcement and action protocols remain open.
+
 ## Open Questions
 
 The conceptual authority, combination, disclosure and lifecycle responsibilities above are decided. Their detailed realization remains unresolved:
@@ -135,4 +145,4 @@ The conceptual authority, combination, disclosure and lifecycle responsibilities
 - **OPEN QUESTION:** Detailed privacy-transformation assessment and methods, and domain-specific handling of indirect disclosure and multi-source inference.
 - **OPEN QUESTION:** Retrieval planning/ranking/indexing/query algorithms, storage/retrieval technology choices, and detailed schemas, APIs and implementation technologies, as also tracked in the [Retrieval reference](retrieval-and-information-access.md#limitations-and-open-questions).
 
-No application code, database, retrieval engine, programming language, security product, cloud infrastructure, deployment system, API or schema is selected. Existing open questions about Claim-writing responsibility, human review governance and other unrelated architecture choices remain open.
+No application code, database, retrieval engine, programming language, security product, cloud infrastructure, deployment system, API or schema is selected. Claim-writing responsibility and domain-specific review authority remain open. ADR-041 through ADR-048 now resolve common review/collaboration, scoped authority, correction, release, action-control, and outcome-safety responsibilities; target-specific states/criteria, reviewer qualification and risk thresholds, assignment/concurrency/escalation/delegation algorithms, release-approval and action-enforcement mechanisms, protocols, reconciliation/compensation, and retention/deletion implementation remain OPEN QUESTIONS. Other unrelated architecture choices remain open.

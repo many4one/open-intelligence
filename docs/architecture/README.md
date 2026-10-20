@@ -1,4 +1,4 @@
-# Open Intelligence – Architecture v0.8
+# Open Intelligence – Architecture v0.9
 
 Status: architectural documentation draft. This architecture describes domain boundaries and responsibilities; it does not prescribe implementation technologies.
 
@@ -12,6 +12,8 @@ Architecture v0.7 extends the merged v0.6 baseline with **Dependency Contracts, 
 
 Architecture v0.8 extends the merged v0.7 baseline with **Retrieval, Information Access, Security and Privacy Boundaries**. Six accepted owner decisions map to [ADR-035 through ADR-040](decisions/README.md#architecture-v08-retrieval-information-access-security-and-privacy-decisions): Host-controlled access with Pack restrictions (1C), purpose-bound information combination (2C), composable retrieval (3B), explicit coverage and limitations (4B), controlled external AI processing (5C), and revocation-aware access and derived information lifecycle (6C). ADR-001 through ADR-034 remain unchanged. Current applicability is recorded in the index; no earlier accepted constraint is silently reinterpreted or superseded.
 
+Architecture v0.9 extends the merged v0.8 baseline with **Human Review, Collaboration, Outputs & External Actions**. Eight accepted owner decisions map to [ADR-041 through ADR-048](decisions/README.md#architecture-v09-human-review-collaboration-outputs-and-external-actions): extensible review (1B), independent collaborative review (2C), scoped Resolution authority and escalation (3C), review corrections and Run boundaries (4B), versioned outputs and release lifecycle (5C), purpose-bound disclosure/publication (6B), policy-controlled external actions (7C), and action outcomes/retry safety (8C). ADR-001 through ADR-040 remain unchanged. ADR-021/022's Finding Assessments and scoped Resolutions are extended, not replaced; ADR-024 still governs material analytical changes, and ADR-020's autonomy modes remain bounded by Host grants and current permissions.
+
 The Claim/Evidence foundation, truth-neutral Core, Pack model, non-destructive outputs, partial-success semantics, Retry/Attempt distinction, mandatory Provenance, independent Assessments/Resolutions, privacy, and scoped Evaluation remain in force. Historical analytical integrity does not grant continued access or retention contrary to applicable deletion requirements. No application code, UI specification, implementation technology, detailed schema/API, licensing choice, pricing, or business model is introduced.
 
 ## Architecture Development Approach
@@ -23,6 +25,8 @@ The [Source Ingestion and Document Processing](source-ingestion-and-document-pro
 The [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md) document retains immutable mandates and append-only execution history while defining validated semantic contracts, authorized partial-input adaptation, separate execution/fulfillment/coverage/support/review dimensions, structured uncertainty, and recalculation control. A mandate-changing modification starts a new linked Run; authorized adaptation may continue within the current Run. Relevant dependencies govern compatible reuse and selective/deferred recomputation without rewriting history. New Run does not mean recompute everything, and inspectability does not imply mandatory exposure of internal complexity. Finding does not replace Claim or Interpretation; scoped Resolutions do not establish Core truth. No application code is introduced.
 
 [Retrieval and Information Access](retrieval-and-information-access.md) defines composable selection across originals, derived content, knowledge, and historical analysis, with provenance, requested versus examined scope, and restricted coverage reporting. [Security, Privacy, and Access](security-privacy-and-access.md) is the shared conceptual authority reference for Host grants, narrowing Pack restrictions, purpose-bound combination, external disclosure, and revocation. Retrieval consumes these authorization constraints; it creates neither permissions nor analytical truth. Hypothetical corporate investigation, external AI, revocation, and incomplete-search examples explain the boundaries without adding policy decisions.
+
+[Human Review and Collaboration](human-review-and-collaboration.md) defines common review responsibilities with target-specific semantics, independent opinions, scoped authority and escalation, and attributable corrections. [Outputs and External Actions](outputs-and-external-actions.md) distinguishes analytical results, versioned drafts, specifically authorized releases, action proposals, execution attempts, and observed or confirmed effects. Review, assignment, release, external AI invocation, and actual actions confer no interchangeable permissions. A timeout can leave an external effect unknown; neither analytical Retry nor a new Run authorizes blind repetition. Both documents apply the shared v0.8 authority and lifecycle boundaries and support individual users as well as teams.
 
 ## Decision Categories
 
@@ -44,7 +48,9 @@ The [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md) 
 10. [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md): execution, contracts, partial inputs, completeness, uncertainty, recalculation control, examples, and decision traceability over the v0.5/v0.6 foundations.
 11. [Retrieval and Information Access](retrieval-and-information-access.md): composable retrieval, provenance, coverage, and downstream usability.
 12. [Security, Privacy, and Access](security-privacy-and-access.md): the common authority boundary, combination, external processing, and information lifecycle.
-13. [Architecture Roadmap](architecture-roadmap.md): platform coverage and subsequent conceptual work.
+13. [Human Review and Collaboration](human-review-and-collaboration.md): extensible review, independent contributions, scoped authority, corrections, and Examples A/B/F.
+14. [Outputs and External Actions](outputs-and-external-actions.md): versioned releases, disclosure, bounded actions, uncertain effects, and Examples C/D/E/F.
+15. [Architecture Roadmap](architecture-roadmap.md): platform coverage and subsequent conceptual work on Evaluation, Community Exchange, Operations, and overall completeness.
 
 The main running example is an **EU Funding Intelligence Pack**. v0.3 also uses investigative / corporate network analysis to illustrate identity, contradictory Claims, Relationships, and temporal knowledge. All examples are hypothetical; funding examples do not constitute funding advice.
 
