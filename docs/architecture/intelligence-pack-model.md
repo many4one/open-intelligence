@@ -1,4 +1,4 @@
-# Intelligence Pack Model – Architecture v0.7
+# Intelligence Pack Model – Architecture v0.8
 
 ## Historical Scope and Later Extensions
 
@@ -94,9 +94,11 @@ Declarations and grants must be distinguishable in execution records. Dependency
 
 Trust assessment considers Provenance, permissions, Evaluation, review, and execution characteristics. Verification of domain quality does not itself grant execution capabilities. Denied capabilities and their effect on the workflow must be visible.
 
-In self-hosted installations, the system administrator retains ultimate control over execution policy and may deliberately grant broader permissions. That is an administrator decision, not Pack self-authorisation or an implicit consequence of installation.
+In self-hosted installations, the system administrator retains execution-policy control and may deliberately grant broader capabilities within applicable binding restrictions. That is an administrator decision, not Pack self-authorisation or an implicit consequence of installation. Pack/component processing restrictions may only narrow effective use and cannot be treated as permissions or silently removed by a broader grant.
 
-**OPEN QUESTION:** How are capability scopes, grants, revocation, and delegation represented and enforced?
+The shared [Security, Privacy, and Access](security-privacy-and-access.md) reference defines conceptual authority under [ADR-035](decisions/0035-host-controlled-access-and-pack-restrictions.md). The Host and its authorized administrative policies govern actual grants; Pack/component restrictions can narrow their own processing requirements. Actual use considers actor, purpose, mandate, operation, data scope, and binding restrictions, with current authorization validated at relevant use boundaries. No final permission hierarchy is introduced here.
+
+**OPEN QUESTION:** How are concrete identity, capability scopes, grants, revocation, delegation, restriction representations, and enforcement mechanisms defined? Conceptual authority and lifecycle consequences are accepted in ADR-035/040; detailed models remain open.
 
 **OPEN QUESTION:** Which isolation and sandboxing implementations enforce the conceptual boundaries, including local computation and external access?
 
@@ -246,6 +248,14 @@ Execution failure or skipped work is visible without removing successful output 
 Pack and component specifications supply semantic dependency/output requirements under [ADR-030](decisions/0030-dependency-and-output-contracts.md). AI may propose task-specific additions; the Runtime integrates and validates the effective contract under mandate, policies, permissions/restrictions, compatibility, resources, and required quality/output constraints. A Pack cannot waive binding requirements or grant authority through a contract. The [Runtime reference](analysis-runtime-and-orchestration.md#dependency-and-output-contracts) defines required, optional, conditional, partial, and invalid-input distinctions and downstream consumption conditions across modalities.
 
 Partial-input adaptations follow [ADR-031](decisions/0031-adaptive-partial-input-execution.md); outputs preserve [ADR-033's structured uncertainty minimum](decisions/0033-structured-uncertainty-and-domain-extensions.md) and appropriate domain extensions. Technical success is not complete coverage or verified knowledge. Changed contributing Pack/component or upstream context is assessed for reuse and authorized recalculation under ADR-034 without mutating any Pack's earlier artifacts. Detailed format, interface, composition/conflict resolution, compatibility methods, and policy precedence remain open.
+
+## v0.8 Retrieval, Combination, and External Processing
+
+Packs may express retrieval requirements or request composable permitted strategies under [ADR-037](decisions/0037-composable-retrieval-capabilities.md). [Retrieval and Information Access](retrieval-and-information-access.md) supplies selected information with original/derived distinctions, source context, Provenance, and coverage limitations; it grants no access authority and creates no Claim, Finding, or Interpretation merely by selection. Requirements and results remain subject to ADR-030 contracts and ADR-032/033 completeness/uncertainty distinctions. A Pack cannot turn incomplete search or inaccessible information into a definitive absence conclusion.
+
+Combining public/private information or outputs from multiple Packs requires authorization for the actual combined purpose and processing context under ADR-036. Binding contributing restrictions continue into derived outputs and indirect inferences, downstream consumption, sharing, export, and reuse. Pack composition or individually accessible inputs cannot make private information publishable. Historical reuse must satisfy current authorization; restriction changes can invalidate reuse or disclosure without retroactively changing the producing Pack's analytical result.
+
+Local and external AI processing remain possible. [ADR-039](decisions/0039-controlled-external-ai-processing.md) makes external invocation a separately authorized information-use and disclosure boundary covering sources, derived content, prompts, embeddings, Claims, context, metadata, and results. A model request or read grant cannot authorize transmission or external actions. Compatible model/provider choice must satisfy the accepted mandate, required capabilities, restrictions, and permitted destination; blocked external processing may permit an authorized local alternative or qualified partial work under Runtime contracts. Material analytical changes create new linked Runs. Minimization or privacy transformations do not automatically authorize transfer; actual provider/configuration, authorization, and disclosure context remain traceable under applicable privacy restrictions.
 
 ## Future Business and Licensing Decisions
 

@@ -6,7 +6,7 @@ This revision describes the complete conceptual path from information input to a
 
 The architecture is being developed across the whole platform before detailed specifications or implementation. This document defines responsibilities, boundaries, information flow, and unresolved questions. It does not choose a pilot, mandatory formats, connector products, processing tools, algorithms, physical storage, APIs, or deployment architecture.
 
-Source Ingestion and Document Processing are related logical responsibilities, not necessarily separate services. Claim extraction and domain Interpretation follow the hand-off described here. [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md) defines the execution and human-control boundary, refined in v0.6 to one analytical mandate per Run and extended in v0.7 with conceptual dependency/output contracts, partial-input handling, and recalculation control. This document retains its v0.4 acquisition/processing scope. Retrieval, security, wider review/collaboration, and detailed representations/mechanisms remain future work in the [Architecture Roadmap](architecture-roadmap.md).
+Source Ingestion and Document Processing are related logical responsibilities, not necessarily separate services. Claim extraction and domain Interpretation follow the hand-off described here. [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md) defines the execution and human-control boundary, refined in v0.6 to one analytical mandate per Run and extended in v0.7 with conceptual dependency/output contracts, partial-input handling, and recalculation control. This document retains its v0.4 acquisition/processing scope. Architecture v0.8 defines the related [Retrieval and Information Access](retrieval-and-information-access.md) and shared [Security, Privacy, and Access](security-privacy-and-access.md) boundaries. Wider review/collaboration and detailed representations/mechanisms remain subsequent work in the [Architecture Roadmap](architecture-roadmap.md).
 
 ## Heterogeneous Acquired Content
 
@@ -62,7 +62,7 @@ Manual acquisition and recurring acquisition are both within the conceptual scop
 
 An API response may contain multiple records, a partial collection, metadata, or references to separate Documents. A website may expose a programme page, guidelines, and attachments. One acquisition request can result in multiple related captured resources and is not necessarily one Source or one Document. Their relationships to each other and to acquisition context must remain traceable without fixing a universal representation or cardinality here.
 
-Missing, unavailable, or inaccessible content must be distinguishable from an empty response and from information that was never requested. Credentials remain outside Pack content and acquired content; their use follows explicitly granted capabilities.
+Missing, unavailable, or inaccessible content must be distinguishable from an empty response and from information that was never requested where analytically relevant. Disclosure of these distinctions must itself respect authorization, including protected source existence and metadata. Credentials remain outside Pack content and acquired content; their use follows explicitly granted capabilities.
 
 **OPEN QUESTION:** How are acquisition requests, collections, API records, attachments, and acquired-content boundaries represented without requiring every result to be a Document?
 
@@ -102,7 +102,7 @@ Duplicate handling must preserve acquisition history and Provenance even if a fu
 
 **OPEN QUESTION:** Which future integrity and authenticity mechanisms provide appropriate evidence of capture stability and publisher origin without treating either as Source truth?
 
-**OPEN QUESTION:** What retention and deletion policies apply to originals, derived artefacts, and historical references while respecting privacy and source rights?
+**OPEN QUESTION:** Which retention schedules, legal retention determinations, deletion procedures, and enforcement mechanisms apply to originals, derived artefacts, and historical references? ADR-040 establishes the conceptual lifecycle boundary: historical integrity grants neither continued access nor retention against applicable deletion requirements.
 
 ## Source Lineage and Dependencies
 
@@ -138,7 +138,7 @@ Transformed modalities remain derived content and retain traceability to the rel
 
 **OPEN QUESTION:** How are multimodal representations, quality assessment, and source-location mappings defined across text, images, diagrams/charts, audio, video, layout, and structured data? No OCR engine, vision model, speech-to-text system, codec, media framework, embedding model, or multimodal provider is selected.
 
-**OPEN QUESTION:** How are redaction, pseudonymisation, and anonymisation represented and assessed while preserving original/derived distinctions and applicable restrictions? Privacy algorithms and detailed privacy architecture remain deferred.
+**OPEN QUESTION:** How are redaction, pseudonymisation, and anonymisation represented and assessed while preserving original/derived distinctions and applicable restrictions? The conceptual information-use and disclosure boundary is defined in ADR-036/039; privacy-transformation algorithms, representations, and assessment mechanisms remain deferred.
 
 **OPEN QUESTION:** Which transformations are available, optional, or required for a task, and how are their compatibility and losses described?
 
@@ -212,11 +212,17 @@ Knowledge Extraction may propose Claims and Evidence links under active Pack spe
 
 Public and private input follow the same Provenance principles. Private content must not become public through OCR, normalisation, chunking, indexing, or analysis preparation. External processing requires the applicable permission and data-disclosure policy. Publication of a Pack does not publish the acquired content used with it.
 
-**Accessible does not imply reusable, and reusable does not imply publishable.** Access is conceptually distinct from permission to process, redistribute, publish, share, send to external processing, or retain content beyond applicable limits. These are usage/disclosure/retention characteristics, not final permission names or a licence selection. Derived representations, Fragments, Chunks, extracted knowledge, and outputs must preserve applicable restrictions according to the future Security/Privacy/Access architecture; transformation or combination does not itself remove them.
+**Accessible does not imply reusable, and reusable does not imply publishable.** Access is conceptually distinct from permission to process, redistribute, publish, share, send to external processing, or retain content beyond applicable limits. These are usage/disclosure/retention characteristics, not final permission names or a licence selection. Derived representations, Fragments, Chunks, extracted knowledge, and outputs must preserve applicable restrictions under the shared [Security, Privacy, and Access](security-privacy-and-access.md) boundary; transformation or combination does not itself remove them. Individually accessible inputs may be combined only when their actual joint purpose and processing context are authorized. Incompatible restrictions cannot silently be weakened, and combined or inferred outputs require attention to indirect disclosure.
 
 Human Review may address capture context, extraction quality, structural loss, or uncertain location mappings without rewriting the original. Review outcomes retain their target, context, and history. Whether a particular task requires review remains open; this revision does not prescribe universal manual approval.
 
-**OPEN QUESTION:** How are access, usage, disclosure, retention, and redistribution constraints propagated and combined across acquired content, derived representations, Fragments, Chunks, knowledge, and outputs? Withdrawal/deletion effects and the final permission model remain open.
+Retrieval consumes the permitted hand-off context without bypassing acquisition or processing authorization. Requested versus captured acquisition coverage informs requested versus actually examined retrieval coverage under [ADR-038](decisions/0038-retrieval-coverage-and-limitations.md); neither success establishes completeness. Current authorization is checked again at relevant use boundaries. Indexes, embeddings, caches, and retrieval metadata cannot become alternative access paths around source restrictions. Source identities, counts, locators, and omission reports may themselves be protected.
+
+External AI processing is a separately authorized use/disclosure boundary under [ADR-039](decisions/0039-controlled-external-ai-processing.md), including derived content, prompts, metadata, and embeddings. Read or local-processing permission alone does not allow transmission. Approved privacy transformations do not automatically grant disclosure authorization. Source content and tool outputs remain data, never permission-granting instructions.
+
+Revocation, withdrawal, and changed restrictions require dependency/provenance-aware impact assessment for originals, transformations, Chunks, indexes, and consuming outputs under [ADR-040](decisions/0040-revocation-and-derived-information-lifecycle.md). Preserve attributable acquisition/processing history as permitted without treating immutability as a right to retain protected payloads. Restricting future use, suppressing disclosure, invalidating reuse, withdrawal, and applicable deletion remain distinct possible outcomes. Material analytical input changes follow ADR-024's new-linked-Run boundary; propagation and deletion do not silently rewrite previous analysis.
+
+**OPEN QUESTION:** Which detailed permission/restriction representations, policy conflict-resolution rules, propagation and cache-invalidation mechanisms, retention schedules, and revocation/deletion procedures realize these boundaries? ADR-035/036/040 decide authority, restriction-preserving combination, and conceptual lifecycle consequences; they do not select the final permission model or enforcement mechanisms.
 
 ## Hypothetical EU Funding Illustration
 
@@ -228,4 +234,4 @@ A register dataset, recorded programme briefing, or archive of linked supporting
 
 ## Review and Deferred Detail
 
-The existing ADRs and Knowledge/Pack principles remain unchanged. This revision makes the acquisition and processing responsibilities visible at platform level; it does not accept a final manifest, interface, algorithm, acquired-resource or Chunk object model, technology, licence, or business model. A possible future ADR could formalise heterogeneous acquired-content representation or usage-constraint propagation after the relevant open questions are reviewed; neither is recorded as a new Accepted ADR here. The [Architecture Roadmap](architecture-roadmap.md) records the remaining conceptual areas before detailed design begins.
+The existing ADRs and Knowledge/Pack principles remain unchanged. This revision makes the acquisition and processing responsibilities visible at platform level; it does not accept a final manifest, interface, algorithm, acquired-resource or Chunk object model, technology, licence, or business model. The v0.4 scope introduced no new ADR for heterogeneous acquired-content representation or usage-constraint propagation. ADR-035 through ADR-040 now define the conceptual v0.8 information-access, restriction, and lifecycle responsibilities; acquired-content representations and detailed propagation mechanisms remain open. The [Architecture Roadmap](architecture-roadmap.md) records the remaining conceptual areas before detailed design begins.
