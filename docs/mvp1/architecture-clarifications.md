@@ -1,8 +1,8 @@
 # MVP1 Architecture Clarifications
 
-Status: **Proposed — MVP1 scope only**. The responsibilities below describe the proposed profile conditional on owner approval; they do not authorize implementation or establish new Accepted platform decisions. [Decision records](decision-records.md) identify MVP1-A, MVP1-B and MVP1-C; [the MVP1 overview](README.md) identifies what must precede the first implementation increment.
+This document combines **Accepted MVP1-only decisions MVP1-D/1B, MVP1-E/2D and MVP1-F/3C** with the still **Proposed** MVP1-A/B/C profile. Approval of D/E/F does not approve A/B/C as a bundle or establish new platform-wide ADRs. Sections A/B/C retain their proposal status; the accepted demonstration, assessment and consumption boundaries are identified separately below. Neither status authorizes implementation in this documentation task. [Decision records](decision-records.md) preserve the individual dispositions; [the MVP1 overview](README.md) distinguishes implementation blockers from deferred questions.
 
-The accepted Architecture v0.1–v0.10 remains the foundation: Evidence before conclusions, a truth-neutral Core, separate Intelligence Packs, current Host authority, mandatory Provenance, immutable analytical mandates and configuration-specific Evaluation. MVP1 remains domain-independent. The company-document example below illustrates these boundaries rather than selecting a specialized use case or supported format list.
+The accepted Architecture v0.1–v0.10 remains the foundation: Evidence before conclusions, a truth-neutral Core, separate Intelligence Packs, current Host authority, mandatory Provenance, immutable analytical mandates and configuration-specific Evaluation. The first demonstration uses two documents; that MVP1 scenario does not make Core, Runtime, Knowledge, Pack or AI-component contracts document-only. Structured datasets, records, images, media and other modalities remain possible. No format, parser, OCR engine, model or runtime is selected.
 
 ## A. Claim Proposals and Controlled Knowledge Admission
 
@@ -20,7 +20,7 @@ Findings and Interpretations keep their established meanings. A derived conclusi
 
 ## B. Minimal Local Pack Selection and Execution
 
-MVP1-B proposes a minimal local General Intelligence Pack selected explicitly by an authorized actor for an analysis. This is an MVP1 implementation constraint, not a change to [ADR-004](../architecture/decisions/0004-general-intelligence-is-a-pack-not-core-functionality.md): platform-default availability still implies neither universal activation nor privilege.
+MVP1-B proposes a minimal local General Intelligence Pack selected explicitly by an authorized actor for an analysis. This proposed profile is not a change to [ADR-004](../architecture/decisions/0004-general-intelligence-is-a-pack-not-core-functionality.md): platform-default availability still implies neither universal activation nor privilege. Accepted MVP1-D requires an explicitly selected local Pack for its demonstration without approving every broader MVP1-B lifecycle proposal.
 
 The Pack declares relevant analytical capabilities and requirements. The actor identifies the intended Pack; the Host validates relevant compatibility, required capabilities, current permissions and available resources. The Runtime executes only the permitted work under its validated contracts. Selection, local availability, compatibility and activation do not independently grant execution authority under [ADR-035](../architecture/decisions/0035-host-controlled-access-and-pack-restrictions.md) and [ADR-053](../architecture/decisions/0053-publication-adoption-and-execution-trust-boundaries.md).
 
@@ -56,32 +56,82 @@ The conceptual boundary requires no particular CPU, GPU, operating system or mod
 
 Local operation remains permission-controlled under [ADR-055](../architecture/decisions/0055-independent-self-hosted-and-offline-operation.md). The platform's future alternative local runtimes remain possible. Future external AI would separately require [ADR-039](../architecture/decisions/0039-controlled-external-ai-processing.md) processing/disclosure authorization; a replaceable adapter creates no such permission or MVP1 cloud dependency.
 
-## Expected Interaction
+## MVP1-E: Layered Evidence Validation
 
-These logical responsibilities describe the proposed information flow without choosing APIs, storage or mandatory separate services:
+**Accepted — MVP1 scope only; owner decision 2D.** Three assessment responsibilities remain conceptually distinct:
 
-1. Source Ingestion captures permitted original versions and exposes addressable original locations, processing context and restrictions under the existing [ingestion model](../architecture/source-ingestion-and-document-processing.md). An address or reference alone does not establish what a source proves.
-2. An authorized actor selects the local Pack and analytical purpose. Host validation and Runtime contracts constrain the accepted mandate, available capabilities, inputs and resources.
-3. A permitted analytical component uses the selected Pack's requirements and an authorized AI adapter invocation. Actual supplied source context and actual execution configuration remain identifiable.
-4. Returned structured proposals pass output checks and Core-controlled admission requirements. Evidence links retain the proposed evidentiary role and actual original-location context; validation does not certify that role's semantic correctness.
-5. Knowledge retains admitted assertions and relevant proposal/admission limitations with Provenance. Later permitted analysis consumes only information usable under its contract and may produce separate Findings or Interpretations, preserving contradictory Claims and structured uncertainty.
+| Layer | Required responsibility and boundary |
+| --- | --- |
+| 1 — Mandatory structural/reference validation | Check applicable structure, reference existence and current admissibility, authorization and required attribution. This is a necessary Core-controlled admission boundary, not a judgement that the passage supports the Claim or that the assertion is factually correct. |
+| 2 — Optional independent AI-based semantic assessment | A logically distinct analytical assessment may evaluate whether cited content supports, contradicts or fails to establish the proposed Claim. It has its own identifiable execution context, inputs, configuration, result and limitations, separate from extraction and Core validation. |
+| 3 — Optional human review | A currently authorized reviewer may assess the Claim and its Evidence under the existing review architecture. The contribution remains separately attributable and does not overwrite the Claim, original AI output or earlier assessments. |
+
+“Independent” in Layer 2 describes a logically distinct assessment. A separate model invocation does not establish independent Evidence, statistical independence or trustworthy verification. A separate assessment using the same underlying model is **not independent model corroboration**. No second model/provider, extra invocation for every Claim or universal human-review requirement is imposed. A particular consumer may nevertheless require additional assessment or review under MVP1-F.
+
+Structural validity, reference existence/admissibility, claimed support, semantically assessed support, uncertainty/limitations, human judgement, workflow Resolution and factual truth remain distinct. Missing semantic assessment is **not a passed assessment**. An assessment can itself be uncertain or disputed; preserve its method, result and disagreement rather than silently selecting a supposedly authoritative answer. Semantically unsupported assertions cannot silently satisfy requirements for supported Evidence. The Core remains outside semantic or factual truth authority.
+
+[Human Review and Collaboration](../architecture/human-review-and-collaboration.md) governs applicable review responsibilities. Finding Assessment/Resolution semantics under ADR-021/022 are not automatically imposed on Claim reviews; no final Claim-review state vocabulary is selected.
+
+[ADR-049](../architecture/decisions/0049-multi-level-evaluation.md) separates structural/component validation, semantic-assessment quality, actual model performance and end-to-end workflow quality. Successful structured output or component checks do not verify the model assessor or complete analysis. Human evaluation, benchmark evidence and actual model performance retain distinct meanings. Under ADR-050, relevant model, prompt, Pack, configuration or assessment-method changes require Evaluation-applicability consideration; verification does not silently transfer and incomplete focused re-evaluation stays visible. No confidence score, universal threshold, model-judge procedure or truth-arbitration algorithm is selected.
+
+## MVP1-F: Contract-Controlled Downstream Usability
+
+**Accepted — MVP1 scope only; owner decision 3C.** Admission and consumption are separate decisions. A subsequent Step may consume an admitted Claim only when the validated analytical mandate, the consumer's effective dependency/output contract, actual Evidence/assessment limitations and current authorization permit that use. Admission is neither universal suitability nor automatic promotion to supported knowledge.
+
+Runtime integrates and validates the effective contract through the existing ADR-030 authority boundary. Its applicable requirements concern intended analytical purpose, source/context suitability, evidence and semantic support, uncertainty, input admissibility, current restrictions, required/optional/conditionally required inputs, and explicitly permitted partial inputs. An AI proposal or permissive exploratory contract cannot override binding platform, organizational, security or source-use restrictions. Required dependencies cannot silently be waived; optional/partial treatment cannot convert invalid information into valid Evidence.
+
+| Consumer context | Permitted conceptual use |
+| --- | --- |
+| Explicitly permitted exploratory work | Preliminary or unverified assertions may be consumed with their actual support gaps and limitations when the validated contract permits that use. This is not verified or complete analysis. |
+| Work requiring established evidentiary support | Unsupported Claims or missing required assessment cannot satisfy the requirement. Additional semantic assessment or human review may be required; neither is automatically a truth verdict or guaranteed to resolve the gap. |
+| Invalid, inaccessible or insufficient required input | The validated contract and [ADR-031](../architecture/decisions/0031-adaptive-partial-input-execution.md) govern blocking, deferral or explicitly allowed partial alternatives; the requirement and original mandate cannot be silently weakened. |
+
+Preserve ADR-032's distinct dimensions: technical execution; fulfillment of required analytical work under the mandate; coverage/completeness; evidential support/uncertainty; and human acceptance or scoped organizational Resolution. A successful extraction can produce insufficiently supported Claims, and permitted exploratory consumption does not establish complete or verified analysis. Existing Run outcomes remain unchanged. Downstream results retain relevant input support, assumptions, assessment disagreements and limitations under [ADR-033](../architecture/decisions/0033-structured-uncertainty-and-domain-extensions.md).
+
+Consumed Claims, governing contract and validation context, relevant assessment results, actual producer/consumer context and applicable restrictions remain traceable. Reuse preserves original production and current consumption attribution. Material changes to analytical requirements or selected analytical configurations follow ADR-024 with a new linked Run when required; no in-place analytical mandate revision is introduced. Already authorized, compatible and analytically immaterial adaptation remains subject to ADR-025. There is no universal Claim trust scale, quality score, final contract schema, policy-precedence algorithm or new Pack/AI privilege.
+
+## MVP1-D: First End-to-End Demonstration
+
+**Accepted — MVP1 scope only; owner decision 1B.** The first demonstration connects these logical responsibilities. It is not a universal platform workflow, mandatory component decomposition or implemented executable workflow:
+
+1. Source Ingestion captures two authorized document versions with identifiable original locations, processing context and restrictions under the existing [ingestion model](../architecture/source-ingestion-and-document-processing.md). Missing/inaccessible sources and incomplete processing remain explicit; they do not establish evidence of absence.
+2. An authorized actor explicitly selects the local General Intelligence Pack and analytical purpose. Host validation and Runtime contracts constrain the accepted mandate, actual capabilities, inputs and resources; selection grants no privileges.
+3. Permitted extraction produces attributable Claim proposals using the authorized AI capability, preserving actual source references and component/Pack/model/configuration context. A deterministic test adapter may exercise the conceptual flow before real AI is available, with its test identity and simulated results clearly identified rather than claimed as validated real-model performance.
+4. Mandatory Layer 1 checks validate proposal structure, reference existence/current admissibility, authorization and attribution. Permitted admission remains under the Core-controlled boundary. Invalid references are not invented or repaired, and passing validation does not certify semantic support. Optional Layers 2/3 produce separate attributable assessments; absence, uncertainty and disagreement remain explicit.
+5. Knowledge preserves both attributable assertions with their Evidence, Provenance and actual admission/assessment limitations. The consumer's validated contract controls any further analytical use under MVP1-F; an admitted Claim is not automatically usable for every purpose.
+6. An authorized analytical Step identifies a possible contradiction where its contract permits, preserving any lack of established support or required context. It produces an Interpretation of the possible conflict, not a universal declaration that either Source is wrong.
+7. Present both Claims, their permitted source references, relevant uncertainty, validation/assessment limits and possible disagreement to the authorized user. A presentation cannot conceal incomplete extraction or imply complete, verified analysis merely because execution succeeded.
 
 Current restrictions apply at each relevant use boundary. [ADR-040](../architecture/decisions/0040-revocation-and-derived-information-lifecycle.md) continues to govern revocation, derived content, retention and deletion; neither admission nor local execution creates permanent access or unlimited historical retention.
+
+### Minimum Observable Responsibilities
+
+The documentation establishes these acceptance criteria without implementing tests or selecting schemas/interfaces:
+
+- The two captured versions and actual locations remain identifiable; missing sources, incomplete extraction and access/processing gaps are visible.
+- Each proposal, mandatory check and any optional assessment has its actual producer, inputs, configuration, authority and relevant result/limitation context. Test responses are distinguishable from real AI execution.
+- Both assertions remain attributable without destructive overwriting. Invalid references, unsupported assertions and absent semantic assessments do not silently appear validated, supported or complete.
+- Each consuming Step exposes its applicable contract/use basis and carries relevant limitations downstream; a stricter requirement cannot be satisfied by merely admitting a Claim or permitting exploratory use elsewhere.
+- The user can inspect the permitted assertions, sources, possible contradiction and unresolved context without being told that either Source is automatically correct. Technical status, analytical fulfillment, coverage, support and review remain distinct.
 
 ## Hypothetical Example: Different Founding Years
 
 Two captured documents describe the same company: document version A states a founding year of 1998 at its actual paragraph location; document version B states 2001 at its actual paragraph location. Under the accepted mandate, an authorized General Intelligence Pack component uses a local AI model to extract two Claim proposals. Each retains its own document/version/location, claimed Evidence role, producing component/Pack/model/configuration and supplied context.
 
-The Core checks each proposal's structure and the existence and current admissibility of its referenced location. It records the permitted proposals with their actual Provenance and explicit admission/support limitations. Passing those checks does not establish that a passage really supports the extraction or that either year is true. A missing or invented location would remain a failed/limited proposal rather than be silently repaired. The two attributable Claims remain distinct; one does not overwrite the other.
+The Core performs Layer 1 checks and records permitted proposals with their actual Provenance and admission/support limitations. Valid locations do not prove that either passage supports the extracted assertion or that either year is true. A missing or invented location remains a failed/limited proposal rather than being silently repaired; the two assertions do not overwrite one another.
 
-A permitted analytical step may produce an Interpretation identifying a possible contradiction and the need to examine context, such as differing meanings of founding or incorporation. It does not automatically declare either source wrong or write that conclusion as a factual Claim. Replacing the model creates a distinguishable configuration, requires the applicable ADR-050 reassessment and does not inherit the previous model's Evaluation. Material analytical changes use a new linked Run; earlier proposals and execution context remain historically attributable as permitted.
+No semantic assessment has yet run, so semantic support is not marked passed. If permitted, a separately attributable Layer 2 assessment can examine whether each passage supports its Claim, contradicts it or fails to establish it. Reusing the same model for this logically distinct assessment is not independent model corroboration. An authorized human may add a separate review; conflicting assessments remain visible and neither overwrites the Claim or original model output.
+
+An exploratory consumer may identify a **possible** contradiction from the preliminary assertions only if its effective contract explicitly allows that use with support gaps disclosed. A consumer requiring established support cannot treat either an existing locator or missing assessment as fulfillment; it may need further assessment/review or remain blocked/deferred under its contract. Any resulting Interpretation retains those limitations and the possibility that one Source means founding while the other means incorporation. The user sees both Claims and permitted references with the unresolved support/context, rather than an automatic declaration that either document is correct or a proven factual conflict exists.
+
+Replacing the model creates a distinguishable configuration, requires the applicable ADR-050 reassessment and does not inherit earlier verification. Material analytical changes use a new linked Run; earlier proposals, assessments and execution context remain historically attributable as permitted. A successful deterministic demonstration would exercise this responsibility chain without demonstrating actual model quality.
 
 ## Remaining OPEN QUESTIONS
 
-The proposed profile narrows the intended first implementation; it does not resolve these full-platform questions:
+Accepted MVP1-D/E/F constrain the demonstration and its assessment/consumption boundaries. Proposed MVP1-A/B/C remain separate and require their own disposition. Neither group resolves these full-platform or implementation questions:
 
 - **OPEN QUESTION:** Universal Claim-writing authority across future Pack types; complete Claim/Evidence/locator schemas; advanced semantic deduplication; domain-specific admission procedures; detailed human-review governance; and derived Claim versus Interpretation policies beyond this MVP1 boundary.
 - **OPEN QUESTION:** General Pack selection, installation, packaging, integrity, dependency resolution, compatibility, activation, isolation, sandboxing and update mechanisms. No universal selection algorithm or long-term execution-isolation design is accepted here.
-- **OPEN QUESTION:** Specific model families/versions, prompt formats and generation techniques, context-window management, runtime products and protocols, quantization, hardware profiles, detailed validation schemas, benchmark methods/quality thresholds and multi-model orchestration.
+- **OPEN QUESTION:** Specific model families/versions, prompt formats and generation techniques, context-window management, runtime products and protocols, quantization, hardware profiles, detailed validation schemas, benchmark methods/quality thresholds, multi-model orchestration and optional semantic-assessment methods. No mandatory second model, fixed confidence score, universal support threshold, automatic arbitration procedure or universal human review is introduced.
 
-No application code, runtime product, model, schema, API, database, infrastructure or business decision is introduced. Owner approval would apply only to the three stated MVP1 proposals; the accepted platform architecture and its unresolved broader responsibilities remain intact.
+The [MVP1 README](README.md) identifies decisions and bounded contracts still required before the first implementation increment, separately from safely deferred general mechanisms. No application code, tests, runtime product, model, schema, API, database, infrastructure or business decision is introduced. Recording D/E/F does not by itself make MVP1 implementation-ready; the platform-wide architecture and unresolved broader responsibilities remain intact.
