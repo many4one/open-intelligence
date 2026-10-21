@@ -50,6 +50,8 @@ These are logical areas, not a decision to create a service for each row. Their 
 
 The order reflects explanatory dependencies, not a mandatory runtime pipeline. Security, privacy, Provenance, and Evaluation requirements apply throughout; documenting them later does not exempt earlier components.
 
+The separately documented [MVP1 Architecture Clarifications](../mvp1/README.md) distinguish still-**Proposed** MVP1-A/B/C from **Accepted, MVP1-scoped** MVP1-D/E/F (owner decisions 1B/2D/3C): the first two-document end-to-end demonstration, layered Evidence validation, and contract-controlled downstream Claim usability. The three approvals do not promote A/B/C, introduce a new accepted platform ADR or universal rule, or authorize implementation. Remaining proposal dispositions and bounded-increment contracts/acceptance details are identified separately from deferred platform questions. This work does not replace the platform-wide completeness review, settle general lifecycle/AI-component mechanisms, or select an implementation stack.
+
 ## A Consistent Deliverable for Each Area
 
 Each conceptual area should describe purpose, inputs and outputs by role, responsibilities, boundaries, interactions, failure/uncertainty handling, cross-cutting constraints, and explicit OPEN QUESTIONS. Brief hypothetical examples can explain the model without establishing a pilot or format support commitment.
