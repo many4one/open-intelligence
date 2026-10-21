@@ -50,6 +50,8 @@ These are logical areas, not a decision to create a service for each row. Their 
 
 The order reflects explanatory dependencies, not a mandatory runtime pipeline. Security, privacy, Provenance, and Evaluation requirements apply throughout; documenting them later does not exempt earlier components.
 
+The separately documented [Pre-MVP1 Architecture Clarifications](../mvp1/README.md) propose a narrow first-implementation profile for controlled Claim admission, explicit local Pack responsibilities and a replaceable local AI boundary. All three records are **Proposed**, awaiting owner approval; they introduce no new accepted platform ADR or universal rule. They do not replace the platform-wide completeness review, settle the remaining general lifecycle/AI-component mechanisms, or select an implementation stack.
+
 ## A Consistent Deliverable for Each Area
 
 Each conceptual area should describe purpose, inputs and outputs by role, responsibilities, boundaries, interactions, failure/uncertainty handling, cross-cutting constraints, and explicit OPEN QUESTIONS. Brief hypothetical examples can explain the model without establishing a pilot or format support commitment.
