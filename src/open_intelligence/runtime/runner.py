@@ -1,4 +1,4 @@
-"""Fixed, bounded first-analysis path. No plugin loader or extensible scheduler."""
+"""Reusable bounded fixture orchestration. No plugin loader or extensible scheduler."""
 
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -11,7 +11,9 @@ from threading import current_thread, main_thread
 import time
 from typing import Callable
 
-from open_intelligence.analysis import deterministic, first_analysis as pack
+from open_intelligence.analysis.contracts import ProposalResult
+from open_intelligence.runtime.local_components import select
+from open_intelligence.runtime.component_output import proposal_errors, interpretation_errors
 from open_intelligence.core import admission
 from open_intelligence.core.foundation import (
     Component, ExecutionContext, Operation, SourceRestrictions, SourceVersion,
@@ -19,7 +21,7 @@ from open_intelligence.core.foundation import (
 )
 from open_intelligence.data import local_sources as sources
 from open_intelligence.runtime.definition import (
-    CONTRACT_BASIS, ORIGINALS, PLAN, PROFILE, PURPOSE, REQUIRED, Limits, PolicySnapshot,
+    EVALUATION_BASIS, ORIGINALS, PLAN, PURPOSE, REQUIRED, Limits, PolicySnapshot,
     RunDefinition, components, processor_configuration, reader_binding,
 )
 from open_intelligence.runtime.records import (
@@ -170,13 +172,20 @@ def record_completion():
 def preflight(definition: RunDefinition, policy: PolicySnapshot) -> tuple[str, ...]:
     """Runtime integrates exact specifications, bindings, grants and fixed contracts."""
     d, reasons = definition, []
+    try:
+        binding = select(d.selection)
+    except ValueError:
+        return ("unknown trusted local analysis selection",)
+    if d.component_contract != binding.contract or not binding.intact():
+        reasons.append("incompatible local component contract or installed executable binding")
     if not isinstance(d.limits, Limits):
         return ("invalid fixture resource limits",)
     if (not isinstance(d.sources, tuple) or len(d.sources) != 2
             or any(not isinstance(r, sources.SourceRequest)
                    or not isinstance(r.path, Path)
                    or not isinstance(r.expected_version, SourceVersion)
-                   or not isinstance(r.restrictions, SourceRestrictions) for r in d.sources)):
+                   or not isinstance(r.restrictions, SourceRestrictions)
+                   or not isinstance(r.restrictions.allowed_operations, frozenset) for r in d.sources)):
         return ("invalid exact local source version/location binding; exactly two are required",)
     if (not isinstance(policy, PolicySnapshot) or not isinstance(policy.restrictions, tuple)
             or len(policy.restrictions) != 2
@@ -186,13 +195,14 @@ def preflight(definition: RunDefinition, policy: PolicySnapshot) -> tuple[str, .
             or not isinstance(policy.authorization.grants, frozenset)):
         return ("missing or invalid trusted local authority/restrictions",)
     if (not nonempty(d.identity) or not nonempty(d.actor) or not nonempty(d.authorization_basis)
-            or d.accepted_profile != PROFILE or d.design_profile != pack.DESIGN_PROFILE
-            or d.selected_pack != pack.PACK or d.components != components()
-            or d.configuration != pack.CONFIGURATION or d.plan != PLAN
+            or d.accepted_profile != binding.profile or d.design_profile != binding.design_profile
+            or d.selected_pack != binding.pack or d.components != components(d.selection)
+            or d.configuration != binding.configuration or d.plan != PLAN
             or d.python_version != platform.python_version()
             or d.same_subject_assumption is not True
             or d.model != "not applicable — deterministic fixture adapter"
-            or d.prompt != "not applicable — deterministic fixture adapter"):
+            or d.prompt != "not applicable — deterministic fixture adapter"
+            or d.evaluation_basis != EVALUATION_BASIS):
         reasons.append("incomplete or incompatible immutable mandate/executable bindings")
     if not isinstance(d.io_reader, Component) or not d.io_reader.valid():
         reasons.append("missing actual local IO component binding")
@@ -217,17 +227,18 @@ def preflight(definition: RunDefinition, policy: PolicySnapshot) -> tuple[str, .
                 reasons.append("required source exceeds accepted source-size budget")
             for component, operations in (
                 (sources.COMPONENT, (Operation.READ, Operation.PROCESS)),
-                (deterministic.COMPONENT, (Operation.PROPOSE, Operation.REFERENCE)),
+                (binding.contract.producer, (Operation.PROPOSE, Operation.REFERENCE)),
                 (admission.COMPONENT, (Operation.ADMIT, Operation.REFERENCE)),
-                (pack.COMPARISON_ADAPTER, (Operation.CONSUME, Operation.COMBINE, Operation.REFERENCE)),
-                (pack.PACK, (Operation.REFERENCE,)),
+                (binding.contract.consumer, (Operation.CONSUME, Operation.COMBINE, Operation.REFERENCE)),
+                (binding.pack, (Operation.REFERENCE,)),
             ):
                 ctx = ExecutionContext(component, d.identity + "/preflight", PURPOSE,
                                        (("contract", PLAN),))
                 for operation in operations:
                     if (policy.authorization is None
                             or not policy.authorization.permits(ctx, operation, v)
-                            or not policy.restrictions[index].permits(PURPOSE, operation)):
+                            or not policy.restrictions[index].permits(PURPOSE, operation)
+                            or not request.restrictions.permits(PURPOSE, operation)):
                         reasons.append("current local authority/restriction does not permit required work")
     auth = policy.authorization
     if (auth is None or auth.actor != d.actor or auth.basis != d.authorization_basis
@@ -235,13 +246,13 @@ def preflight(definition: RunDefinition, policy: PolicySnapshot) -> tuple[str, .
             or not policy.present_locally):
         reasons.append("initiating authority, lawful Provenance retention or local presentation unavailable")
     versions = tuple(r.expected_version for r in d.sources)
-    expected_context = ExecutionContext(pack.COMPARISON_ADAPTER, d.identity + "/compare/attempt-1", PURPOSE,
-                                        pack.COMPARISON_CONFIGURATION)
+    expected_context = ExecutionContext(binding.contract.consumer, d.identity + "/compare/attempt-1", PURPOSE,
+                                        binding.contract.consumer_configuration)
     expected = admission.EffectiveConsumerContract(
-        "first-analysis-exploratory", "1", CONTRACT_BASIS, PURPOSE, expected_context,
+        binding.exploratory_identity, "1", binding.contract_basis, PURPOSE, expected_context,
         versions, True, False, False,
     )
-    strict = replace(expected, identity="first-analysis-established-support",
+    strict = replace(expected, identity=binding.strict_identity,
                      allow_unassessed=False, require_established_support=True)
     if d.exploratory_contract != expected or d.strict_contract != strict:
         reasons.append("invalid or incompatible effective consumer contract")
@@ -289,6 +300,7 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
         # refusal, not retained analytical output secretly exempted from a Run budget.
         raise PreflightRefusal(d.identity, d.actor, d.authorization_basis, timestamp(), problems)
 
+    binding = select(d.selection)
     _STARTED_RUNS.add(d.identity)
     started, start_clock = timestamp(), clock()
     steps, artifacts, violations = [], [], []
@@ -312,7 +324,7 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
                            "not performed", "not performed; no organizational Resolution",
                            tuple(steps), tuple(artifacts), tuple(policies),
                            Usage(**counters, elapsed_seconds=max(0, clock() - start_clock)),
-                           tuple(violations), pack.LIMITATIONS)
+                           tuple(violations), binding.limitations)
         for _ in range(4):
             result = replace(result, usage=replace(result.usage,
                                                   retained_bytes=len(result.journal_bytes())))
@@ -343,12 +355,20 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
         policies.append(record)
         return p
 
+    def effective_restriction(index, p):
+        accepted = d.sources[index].restrictions
+        if (len(p.restrictions) != 2 or accepted.purpose != PURPOSE
+                or p.restrictions[index].purpose != PURPOSE):
+            return SourceRestrictions(PURPOSE, frozenset())
+        return SourceRestrictions(PURPOSE, accepted.allowed_operations
+                                  & p.restrictions[index].allowed_operations)
+
     def refs(p):
         results = []
         for index, letter in enumerate("ab"):
             result = get("acquire-" + letter)
             if result is not None:
-                restriction = p.restrictions[index] if len(p.restrictions) == 2 else result.request.restrictions
+                restriction = effective_restriction(index, p)
                 if len(p.restrictions) != 2:
                     restriction = replace(restriction, allowed_operations=frozenset())
                 results.append(replace(result, request=replace(result.request, restrictions=restriction)))
@@ -357,9 +377,9 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
     def context_for(work, attempt):
         component, configuration = (
             (sources.COMPONENT, processor_configuration(processed_bytes)) if work.startswith("acquire") else
-            (deterministic.COMPONENT, deterministic.CONFIGURATION) if work.startswith("extract") else
+            (binding.contract.producer, binding.contract.producer_configuration) if work.startswith("extract") else
             (admission.COMPONENT, admission.ADMISSION_CONFIGURATION) if work.startswith("admit") else
-            (pack.COMPARISON_ADAPTER, pack.COMPARISON_CONFIGURATION) if work == "compare" else
+            (binding.contract.consumer, binding.contract.consumer_configuration) if work == "compare" else
             (COMPONENT, (("contract", PLAN),))
         )
         return ExecutionContext(component, d.identity + f"/{work}/attempt-{attempt}", PURPOSE, configuration)
@@ -383,6 +403,19 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
 
     requested: set[str] = set()
 
+    def analytical_permission(p, ctx, indexes, operations):
+        if (d.component_contract != binding.contract or not binding.intact()):
+            return "selected local component executable/contract changed"
+        pack_context = replace(ctx, component=binding.pack)
+        for index in indexes:
+            version = d.sources[index].expected_version
+            if (not p.authorization.permits(pack_context, Operation.REFERENCE, version)
+                    or any(not p.authorization.permits(ctx, operation, version)
+                           or not effective_restriction(index, p).permits(PURPOSE, operation)
+                           for operation in operations)):
+                return "current local authority/restriction does not permit selected analytical execution"
+        return ""
+
     def perform(work, ctx, p):
         auth = p.authorization
         if (auth is None or auth.actor != d.actor or auth.purpose != PURPOSE
@@ -391,12 +424,12 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
         if work == "preflight":
             return WorkOutput({"checks": ("immutable mandate", "actual executable versions", "effective contracts",
                                            "trusted local authority", "restrictions", "enforceable limits"),
-                               "reasons": (), "contract_basis": CONTRACT_BASIS})
+                               "reasons": (), "contract_basis": binding.contract_basis})
         if work.startswith("acquire"):
             index = "ab".index(work[-1])
             if len(p.restrictions) != 2:
                 return WorkOutput(None, "BLOCKED", "current restrictions unavailable")
-            request = replace(d.sources[index], restrictions=p.restrictions[index])
+            request = replace(d.sources[index], restrictions=effective_restriction(index, p))
 
             def counted_reader(path, limit):
                 checkpoint()
@@ -416,10 +449,17 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
                               "; ".join(result.limitations))
         if work.startswith("extract"):
             processing = get("acquire-" + work[-1])
-            result = invoke(work, lambda: pack.extract(processing, context=ctx,
+            denied = analytical_permission(p, ctx, ("ab".index(work[-1]),),
+                                           (Operation.PROPOSE, Operation.REFERENCE))
+            if denied:
+                return WorkOutput(ProposalResult(ctx, auth, processing, None, None, (denied,)),
+                                  "BLOCKED", denied)
+            result = invoke(work, lambda: binding.executable.extract(processing, context=ctx,
                                                        authorization=auth, references=refs(p)))
-            if result.proposal and result.proposal.production.pack != d.selected_pack:
-                return WorkOutput(result, "FAILED", "actual proposal Pack attribution differs from selected executable")
+            errors = proposal_errors(result, binding=binding, context=ctx, authorization=auth,
+                                     processing=processing, references=refs(p))
+            if errors:
+                return WorkOutput(None, "FAILED", "; ".join(errors))
             return WorkOutput(result, "SUCCESS" if result.proposal else "FAILED",
                               "" if result.proposal else "; ".join(result.limitations))
         if work.startswith("admit"):
@@ -437,7 +477,16 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
             output = {"exploratory": exploratory, "strict": strict, "interpretation": None}
             if not exploratory.eligible:
                 return WorkOutput(output, "BLOCKED", "; ".join(exploratory.validation.reasons))
-            output["interpretation"] = invoke(work, lambda: pack.compare(exploratory, context=ctx))
+            denied = analytical_permission(p, ctx, (0, 1),
+                (Operation.CONSUME, Operation.COMBINE, Operation.REFERENCE))
+            if denied:
+                return WorkOutput(output, "BLOCKED", denied)
+            interpretation = invoke(work, lambda: binding.executable.compare(exploratory, context=ctx))
+            errors = interpretation_errors(interpretation, binding=binding, context=ctx,
+                                           decision=exploratory)
+            if errors:
+                return WorkOutput(output, "FAILED", "; ".join(errors))
+            output["interpretation"] = interpretation
             return WorkOutput(output)
         if work == "present":
             # Presentation is an independent disclosure boundary; all contributing
@@ -490,7 +539,7 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
             except Stop as error:
                 status, reason = error.outcome.value, error.reason
                 raise
-            except (ValueError, OSError):
+            except (ValueError, OSError, TypeError, AttributeError):
                 reason = "local work failed its bounded contract; no substitute result"
             finally:
                 with record_completion():
@@ -499,7 +548,7 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
                         input_refs(work),
                         output_refs, counters["adapter_invocations"] - before))
                     # Preserve the failed/in-flight Attempt even when a stop interrupts work.
-                    step = Step(d.identity + "/" + work, work, CONTRACT_BASIS,
+                    step = Step(d.identity + "/" + work, work, binding.contract_basis,
                                 status, reason, tuple(attempts))
                     if steps and steps[-1].work == work:
                         steps[-1] = step
@@ -514,13 +563,13 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
             for work in REQUIRED:
                 # Independent second-source work continues after a first-source failure.
                 if work.startswith("extract") and get("acquire-" + work[-1]) is None:
-                    steps.append(Step(d.identity + "/" + work, work, CONTRACT_BASIS,
+                    steps.append(Step(d.identity + "/" + work, work, binding.contract_basis,
                                       "BLOCKED", "required processing unavailable", ()))
                     continue
                 if work.startswith("admit") and (get("extract-" + work[-1]) is None
                                                   or get("extract-" + work[-1]).proposal is None
                                                   or next(s.status for s in steps if s.work == "extract-" + work[-1]) != "SUCCESS"):
-                    steps.append(Step(d.identity + "/" + work, work, CONTRACT_BASIS,
+                    steps.append(Step(d.identity + "/" + work, work, binding.contract_basis,
                                       "BLOCKED", "required proposal unavailable", ()))
                     continue
                 execute(work)
@@ -529,7 +578,7 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
         violations.append(error.reason)
     for work in REQUIRED:
         if not any(s.work == work for s in steps):
-            steps.append(Step(d.identity + "/" + work, work, CONTRACT_BASIS,
+            steps.append(Step(d.identity + "/" + work, work, binding.contract_basis,
                               "NEVER_EXECUTED", stopped.reason if stopped else "required work unavailable", ()))
     fulfilled = all(s.status == "SUCCESS" for s in steps)
     if stopped:

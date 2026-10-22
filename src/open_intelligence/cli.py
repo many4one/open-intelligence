@@ -15,6 +15,8 @@ def main() -> int:
         "--version", action="version", version=version("open-intelligence")
     )
     parser.add_argument("command", nargs="?", choices=("analyze-fixture",))
+    parser.add_argument("--pack", choices=("founding-year", "assertion-inventory"), default="founding-year",
+                        help="explicit trusted local analytical Pack selection")
     parser.add_argument("--actor", help="actual local operator identity for the fixture demonstration")
     parser.add_argument("--fixture-root", type=Path, default=Path.cwd(),
                         help="repository root containing the two exact fixtures")
@@ -33,7 +35,7 @@ def main() -> int:
         from open_intelligence.runtime.runner import PreflightRefusal, run
         if not args.actor or not args.actor.strip():
             parser.error("analyze-fixture requires --actor identifying the actual local operator")
-        definition = define_run(args.fixture_root, actor=args.actor,
+        definition = define_run(args.fixture_root, actor=args.actor, selection=args.pack,
             authorization_basis="explicit local CLI fixture-test harness grant/v1")
         policy = local_policy(definition)
         try:

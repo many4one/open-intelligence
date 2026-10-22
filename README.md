@@ -1,14 +1,16 @@
 # open-intelligence
 
-Developer setup for the bootstrap and MVP1-03 deterministic Analysis Run:
+Developer setup for the bootstrap and MVP1-04 reusable local analysis components:
 [installation, execution and testing](DEVELOPMENT.md).
-See the [MVP1-03 implementation and acceptance evidence](docs/implementation/mvp1-03-deterministic-run.md),
+See the [MVP1-04 component boundaries and acceptance evidence](docs/implementation/mvp1-04-reusable-components.md),
+[MVP1-03 deterministic Run](docs/implementation/mvp1-03-deterministic-run.md),
 [MVP1-02 foundation](docs/implementation/mvp1-02-deterministic-foundation.md)
 and historical [bootstrap report](docs/implementation/mvp1-01-bootstrap.md).
 
 ```sh
 uv sync --locked
 uv run --locked open-intelligence analyze-fixture --actor "your-local-operator-identity"
+uv run --locked open-intelligence analyze-fixture --actor "your-local-operator-identity" --pack assertion-inventory
 ```
 
 The local fixture Run preserves the 1998 and 2001 assertions, reports a qualified
@@ -17,6 +19,13 @@ actual operator identity; the local test grant is not multi-user authentication.
 Add `--json` to inspect mandatory Provenance. No AI or external service runs;
 neither founding year is determined to be true. Startup without a command and
 `--version` retain their existing behavior.
+
+`--pack founding-year` explicitly selects the original behavior (also the fixture
+command's compatibility default). `--pack assertion-inventory` selects a second
+local Pack that lists the same admitted assertions with no conflict or consistency
+inference. Both use the same Runtime, Core admission, current-use and resource
+gates. Inventory success fulfills its own bounded mandate, not the original
+contradiction task. Neither selection carries inherited Evaluation results.
 
 An open-source platform for investigating complex information, discovering hidden patterns, and building evidence-based intelligence from open data and private documents.
 

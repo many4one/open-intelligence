@@ -1,8 +1,7 @@
 """Executable local GI fixture Pack. No registry, activation or model runtime."""
 
-from dataclasses import dataclass
-
 from open_intelligence.analysis import deterministic
+from open_intelligence.analysis.contracts import Interpretation
 from open_intelligence.core.admission import ConsumerInputDecision
 from open_intelligence.core.foundation import Component, ExecutionContext, local_component
 
@@ -22,21 +21,6 @@ LIMITATIONS = (
     "neither founding year is selected as factually correct",
     "local demonstration only; no publication, export, training or external processing grant",
 )
-
-
-@dataclass(frozen=True)
-class Interpretation:
-    identity: str
-    kind: str
-    text: str
-    claim_ids: tuple[str, str]
-    context: ExecutionContext
-    pack: Component
-    adapter: Component
-    fixture_revision: str
-    limitations: tuple[str, ...]
-    model: str = "not applicable — deterministic fixture adapter"
-    prompt: str = "not applicable — exact-founding-year-fixture/v1"
 
 
 def extract(*args, **kwargs):
@@ -66,4 +50,5 @@ def compare(decision: ConsumerInputDecision, *, context: ExecutionContext) -> In
         "Neither year is determined to be factually correct.",
         tuple(c.proposal.identity for c in claims), context, PACK, COMPARISON_ADAPTER,
         "exact-founding-year-fixture/v1", LIMITATIONS,
+        prompt="not applicable — exact-founding-year-fixture/v1",
     )

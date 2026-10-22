@@ -1,6 +1,6 @@
 """Current local disclosure checks apply to human text and structured inspection."""
 
-from open_intelligence.analysis import deterministic, first_analysis as pack
+from open_intelligence.runtime.local_components import select
 from open_intelligence.core.foundation import ExecutionContext, Operation
 from open_intelligence.runtime.definition import PURPOSE, PolicySnapshot, RunDefinition
 from open_intelligence.runtime.records import RunResult
@@ -9,17 +9,22 @@ WITHHELD = "Local result withheld under current authorization; protected context
 
 
 def permits_inspection(d: RunDefinition, p: PolicySnapshot) -> bool:
+    try:
+        binding = select(d.selection)
+    except ValueError:
+        return False
     auth = p.authorization
     if (not p.present_locally or not p.retain_provenance or auth is None or auth.actor != d.actor
             or auth.purpose != PURPOSE or len(p.restrictions) != 2):
         return False
-    context = ExecutionContext(pack.PACK, d.identity + "/inspect", PURPOSE,
+    context = ExecutionContext(binding.pack, d.identity + "/inspect", PURPOSE,
                                (("contract", "first-analysis-local-presentation/v1"),))
-    consumption = ExecutionContext(pack.COMPARISON_ADAPTER, d.identity + "/inspect-use", PURPOSE,
-                                   pack.COMPARISON_CONFIGURATION)
+    consumption = ExecutionContext(binding.contract.consumer, d.identity + "/inspect-use", PURPOSE,
+                                   binding.contract.consumer_configuration)
     return all(auth.permits(context, Operation.REFERENCE, r.expected_version)
                and all(auth.permits(consumption, operation, r.expected_version)
                        and p.restrictions[index].permits(PURPOSE, operation)
+                       and r.restrictions.permits(PURPOSE, operation)
                        for operation in (Operation.REFERENCE, Operation.CONSUME, Operation.COMBINE))
                for index, r in enumerate(d.sources))
 
@@ -34,6 +39,7 @@ def render_text(result: RunResult, *, policy: PolicySnapshot) -> str:
     if not permits_inspection(result.definition, policy):
         return WITHHELD
     d = result.definition
+    binding = select(d.selection)
     lines = [f"Run: {d.identity}", f"Initiator: {d.actor}; local authority: {d.authorization_basis}",
              f"Technical execution: {result.outcome}",
              f"Mandate fulfillment: {'fulfilled' if result.fulfilled else 'UNFULFILLED — required work remains'}",
@@ -41,9 +47,9 @@ def render_text(result: RunResult, *, policy: PolicySnapshot) -> str:
              f"Semantic support: {result.semantic_support}", f"Human review: {result.human_review}",
              f"Human acceptance: {result.human_acceptance}",
              f"Selected executable Pack: {d.selected_pack.identity}@{d.selected_pack.version}",
-             f"Deterministic adapter: {deterministic.COMPONENT.identity}@{deterministic.COMPONENT.version}",
-             f"Comparison adapter: {pack.COMPARISON_ADAPTER.identity}@{pack.COMPARISON_ADAPTER.version}",
-             f"Fixture response revision: {deterministic.FIXTURE_REVISION}",
+             f"Deterministic adapter: {binding.contract.producer.identity}@{binding.contract.producer.version}",
+             f"Comparison adapter: {binding.contract.consumer.identity}@{binding.contract.consumer.version}",
+             f"Fixture response revision: {binding.contract.proposal_revision}",
              f"Model/prompt: {d.model}"]
     for letter in "ab":
         decision = result.artifact("admit-" + letter)

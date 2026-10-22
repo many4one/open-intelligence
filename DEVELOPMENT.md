@@ -135,15 +135,44 @@ unimplemented criteria. The foundation report remains historical component
 scope; these complete Run tests do not establish real-model quality or a
 production Host. No dependencies or packaging settings change.
 
+## Reusable local components (MVP1-04)
+
+```sh
+uv run --locked open-intelligence analyze-fixture --actor "your-local-operator-identity" --pack founding-year
+uv run --locked open-intelligence analyze-fixture --actor "your-local-operator-identity" --pack assertion-inventory --json
+uv run --locked --offline pytest -q
+```
+
+These are the only accepted selection keys. Neither can name an import, download
+code, register an extension, grant authority or declare Evaluation successful.
+The inventory Pack uses the same exact-byte proposal producer, then reports the
+two admitted assertions without a conflict, consistency or truth conclusion.
+Its own inventory mandate and effective contracts are separately identified;
+fulfilling it does not fulfill the founding-year contradiction mandate.
+
+Trusted programmatic callers use `define_run(..., selection=...)` and supply an
+independent current policy provider. For a material change to an existing Run,
+use `reselect_run(prior_definition, selection=..., change_reason=...)`, obtain
+current Host/harness authorization for that selection, and execute the new
+linked definition. No results or Evaluation passes are copied. The CLI starts
+an independent Run per invocation and offers no historical-Run store.
+
+The small interface is in `analysis/contracts.py`; concrete bindings are in
+`runtime/local_components.py`. Additions require source review and scoped tests.
+The fixed two-source plan and resource ceilings remain. See the
+[MVP1-04 report](docs/implementation/mvp1-04-reusable-components.md) for contracts,
+acceptance evidence, architectural consistency and limitations.
+
 ## Continuous integration
 
 [CI](.github/workflows/ci.yml) runs on pushes to `feat/mvp1-01-bootstrap` and
-`feat/mvp1-02-deterministic-foundation`, `feat/mvp1-03-deterministic-run`, and pull requests targeting `main`.
+`feat/mvp1-02-deterministic-foundation`, `feat/mvp1-03-deterministic-run`,
+`feat/mvp1-04-reusable-components`, and pull requests targeting `main`.
 It also declares `workflow_dispatch`; GitHub's
 manual trigger becomes available when the workflow exists on the default branch.
 The GitHub-hosted Ubuntu 24.04 job installs CPython 3.12.14 and uv 0.12.19, then
-runs `uv sync --locked`, both entry-point commands above, `uv run --locked pytest
--q`, and `uv build`. Any failed command fails the job.
+runs `uv sync --locked`, startup/version checks, both Pack demonstrations,
+`uv run --locked --offline pytest -q`, and `uv build`. Any failed command fails the job.
 
 Actions are pinned to immutable commit SHAs with release-version comments.
 The workflow uses only `contents: read`, disables persisted checkout credentials
@@ -165,8 +194,8 @@ src/open_intelligence/
   logging.py      local JSON diagnostics
   core/           typed contracts, structural admission and input eligibility
   data/           bounded capture and original-byte reference resolution
-  analysis/       fixture proposal adapter and minimal local GI comparison Pack
-  runtime/        fixed mandate, preflight, budgets, Attempts and permitted inspection
+  analysis/       local-analysis/v1 contracts, shared fixture producer and two Packs
+  runtime/        trusted static selection, preflight, budgets, Attempts and permitted inspection
 fixtures/mvp1/    synthetic originals defined by the first-analysis mandate
 tests/            installed startup/CLI, component and bounded Run tests
 ```
@@ -178,7 +207,8 @@ in-process structures and interfaces only. Core depends on a source-reference
 protocol; it imports neither `data` nor `analysis`, and makes no founding-year
 or semantic judgement. The fixture mapping stays in `analysis`. These component
 contracts remain provisional fixture implementation details, not final platform
-schemas. MVP1-03 binds a concrete local GI Pack without a general Pack lifecycle.
+schemas. MVP1-04 binds two local Packs through the same boundary without a
+general Pack lifecycle. Runtime selection stays in a fixed trusted mapping.
 
 ## Dependency changes and builds
 
