@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [feat/mvp1-01-bootstrap, feat/mvp1-02-deterministic-foundation, feat/mvp1-03-deterministic-run]
+    branches: [feat/mvp1-01-bootstrap, feat/mvp1-02-deterministic-foundation, feat/mvp1-03-deterministic-run, feat/mvp1-04-reusable-components]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -53,8 +53,11 @@ jobs:
       - name: Demonstrate deterministic Analysis Run
         run: uv run --locked open-intelligence analyze-fixture --actor github-actions-fixture-operator
 
-      - name: Run tests
-        run: uv run --locked pytest -q
+      - name: Demonstrate interchangeable assertion inventory Pack
+        run: uv run --locked open-intelligence analyze-fixture --actor github-actions-fixture-operator --pack assertion-inventory --json
+
+      - name: Run complete offline test suite
+        run: uv run --locked --offline pytest -q
 
       - name: Build distributions
         run: uv build

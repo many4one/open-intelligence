@@ -1,8 +1,8 @@
 """Two exact controlled responses, not AI or a text-extraction engine."""
 
-from dataclasses import dataclass
 import json
 
+from open_intelligence.analysis.contracts import ProposalResult
 from open_intelligence.core.admission import SourceReferences, validate_proposal
 from open_intelligence.core.foundation import (
     ClaimProposal, Component, ExecutionContext, Operation, ProposedEvidence, SourceLocation,
@@ -22,16 +22,6 @@ LIMITATIONS = (
     "same synthetic subject assumed; event meaning unresolved",
     "source reliability and independence unknown",
 )
-
-
-@dataclass(frozen=True)
-class ProposalResult:
-    context: ExecutionContext
-    authorization: TestAuthorization | None
-    input_processing: ProcessingResult
-    proposal: ClaimProposal | None
-    validation: ValidationResult | None
-    limitations: tuple[str, ...]
 
 
 def propose_founding_year(processing: ProcessingResult, *, context: ExecutionContext,

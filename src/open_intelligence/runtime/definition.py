@@ -1,4 +1,4 @@
-"""Concrete frozen definitions for one fixture profile, not universal contracts."""
+"""Frozen local fixture definitions; selection is part of the immutable mandate."""
 
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -6,7 +6,9 @@ import platform
 import inspect
 from uuid import uuid4
 
-from open_intelligence.analysis import deterministic, first_analysis as pack
+from open_intelligence.analysis import deterministic
+from open_intelligence.analysis.contracts import ComponentContract
+from open_intelligence.runtime.local_components import DEFAULT, select
 from open_intelligence.core import admission, foundation
 from open_intelligence.core.foundation import (
     Component, ExecutionContext, Grant, Operation, SourceIdentity, SourceRestrictions,
@@ -18,6 +20,8 @@ PROFILE = "MVP1 first-analysis/v1"
 PURPOSE = "first-analysis-local-demonstration"
 PLAN = "first-analysis-fixed-plan/v1"
 CONTRACT_BASIS = "runtime integrated first-analysis-contracts sections 1–7/v1"
+EVALUATION_BASIS = ("fixture contract tests only; no inherited real-model verification; "
+                    "no inherited Pack/component Evaluation")
 REQUIRED = ("preflight", "acquire-a", "extract-a", "admit-a", "acquire-b", "extract-b",
             "admit-b", "compare", "present")
 ORIGINALS = tuple(original for original, _ in deterministic.RESPONSES)
@@ -70,10 +74,12 @@ class RunDefinition:
     limits: Limits
     exploratory_contract: admission.EffectiveConsumerContract
     strict_contract: admission.EffectiveConsumerContract
+    selection: str = DEFAULT
+    component_contract: ComponentContract | None = None
     io_reader: Component = sources.COMPONENT
     processing_bytes: int = sources.MAX_SOURCE_BYTES
     python_version: str = platform.python_version()
-    architecture_revision: str = "16af442dc8b59d41e7405939baf96c7caf93e0ea"
+    architecture_revision: str = "a1f7c69d205b67850688ca04f2d302981bf00642"
     plan: str = PLAN
     same_subject_assumption: bool = True
     prior_run: str | None = None
@@ -81,7 +87,7 @@ class RunDefinition:
     scenario: str = "baseline"
     model: str = "not applicable — deterministic fixture adapter"
     prompt: str = "not applicable — deterministic fixture adapter"
-    evaluation_basis: str = "fixture contract tests only; no inherited real-model verification"
+    evaluation_basis: str = EVALUATION_BASIS
 
     @property
     def fingerprint(self) -> str:
@@ -106,16 +112,22 @@ def runtime_component() -> Component:
     return local_component("first-analysis-runtime-definition", __file__)
 
 
-def components() -> tuple[Component, ...]:
-    from open_intelligence.runtime import runner, records, presentation
+def components(selection: str = DEFAULT) -> tuple[Component, ...]:
+    binding = select(selection)
+    from open_intelligence.runtime import runner, records, presentation, local_components, component_output
+    from open_intelligence.analysis import contracts
     return (runtime_component(), runner.COMPONENT,
             local_component("core-foundation", foundation.__file__),
             local_component("first-analysis-records", records.__file__),
             local_component("first-analysis-presentation", presentation.__file__),
-            sources.COMPONENT, deterministic.COMPONENT, admission.COMPONENT, pack.PACK, pack.COMPARISON_ADAPTER)
+            sources.COMPONENT, binding.contract.producer, admission.COMPONENT, binding.pack, binding.contract.consumer,
+            local_component("local-analysis-contracts", contracts.__file__),
+            local_component("trusted-local-component-mapping", local_components.__file__),
+            local_component("runtime-component-output-validation", component_output.__file__))
 
 
 def define_run(root: Path, *, actor: str, authorization_basis: str,
+               selection: str = DEFAULT,
                requests: tuple[sources.SourceRequest, ...] | None = None,
                reader: sources.ByteReader = sources.read_local,
                limits: Limits = Limits(), processing_bytes: int = sources.MAX_SOURCE_BYTES,
@@ -126,6 +138,7 @@ def define_run(root: Path, *, actor: str, authorization_basis: str,
     Nonbaseline versions are explicit linked controlled tests, never CLI fallbacks.
     Material changes require a fresh identity and prior Run/reason.
     """
+    binding = select(selection)
     run_id = "run-" + str(uuid4())
     baseline = tuple(sources.SourceRequest(
         (root / "fixtures/mvp1/first-analysis" / f"source-{letter}.txt").resolve(),
@@ -134,17 +147,18 @@ def define_run(root: Path, *, actor: str, authorization_basis: str,
     ) for letter, original in zip("ab", ORIGINALS))
     actual = baseline if requests is None else requests
     versions = tuple(item.expected_version for item in actual)
-    context = ExecutionContext(pack.COMPARISON_ADAPTER, run_id + "/compare/attempt-1", PURPOSE,
-                               pack.COMPARISON_CONFIGURATION)
+    context = ExecutionContext(binding.contract.consumer, run_id + "/compare/attempt-1", PURPOSE,
+                               binding.contract.consumer_configuration)
     exploratory = admission.EffectiveConsumerContract(
-        "first-analysis-exploratory", "1", CONTRACT_BASIS, PURPOSE, context, versions,
+        binding.exploratory_identity, "1", binding.contract_basis, PURPOSE, context, versions,
         True, False, False,
     )
-    strict = replace(exploratory, identity="first-analysis-established-support",
+    strict = replace(exploratory, identity=binding.strict_identity,
                      allow_unassessed=False, require_established_support=True)
     return RunDefinition(
-        run_id, actor, authorization_basis, PROFILE, pack.DESIGN_PROFILE, pack.PACK,
-        components(), pack.CONFIGURATION, actual, limits, exploratory, strict,
+        run_id, actor, authorization_basis, binding.profile, binding.design_profile, binding.pack,
+        components(selection), binding.configuration, actual, limits, exploratory, strict,
+        selection=selection, component_contract=binding.contract,
         io_reader=reader_binding(reader), processing_bytes=processing_bytes, prior_run=prior_run, change_reason=change_reason,
         scenario="baseline" if versions == tuple(r.expected_version for r in baseline)
         else "controlled-linked-source-variant",
@@ -153,16 +167,41 @@ def define_run(root: Path, *, actor: str, authorization_basis: str,
 
 def local_policy(definition: RunDefinition) -> PolicySnapshot:
     """An explicit grant by the local demo harness, not an inference from source text."""
+    binding = select(definition.selection)
     grants = frozenset(
         Grant(component, operation, request.expected_version)
         for component, operations in (
             (sources.COMPONENT, (Operation.READ, Operation.PROCESS, Operation.REFERENCE)),
-            (deterministic.COMPONENT, (Operation.PROPOSE, Operation.REFERENCE)),
+            (binding.contract.producer, (Operation.PROPOSE, Operation.REFERENCE)),
             (admission.COMPONENT, (Operation.ADMIT, Operation.REFERENCE)),
-            (pack.COMPARISON_ADAPTER, (Operation.CONSUME, Operation.COMBINE, Operation.REFERENCE)),
-            (pack.PACK, (Operation.REFERENCE,)),
+            (binding.contract.consumer, (Operation.CONSUME, Operation.COMBINE, Operation.REFERENCE)),
+            (binding.pack, (Operation.REFERENCE,)),
         ) for operation in operations for request in definition.sources
     )
     return PolicySnapshot(TestAuthorization(definition.actor, definition.authorization_basis,
                                             PURPOSE, grants),
                           tuple(r.restrictions for r in definition.sources), True)
+
+
+def reselect_run(prior: RunDefinition, *, selection: str, change_reason: str) -> RunDefinition:
+    """Accept a material component change as a new linked Run, never a Retry.
+
+    No artifacts, assessments or Evaluation outcomes are copied. The prior
+    definition and results remain historical objects.
+    """
+    if not change_reason or not change_reason.strip():
+        raise ValueError("material selection change requires an attributable reason")
+    binding = select(selection)
+    identity = "run-" + str(uuid4())
+    context = ExecutionContext(binding.contract.consumer, identity + "/compare/attempt-1",
+                               PURPOSE, binding.contract.consumer_configuration)
+    exploratory = replace(prior.exploratory_contract, identity=binding.exploratory_identity,
+                          validation_basis=binding.contract_basis, consumer=context)
+    strict = replace(prior.strict_contract, identity=binding.strict_identity,
+                     validation_basis=binding.contract_basis, consumer=context)
+    return replace(prior, identity=identity, prior_run=prior.identity, change_reason=change_reason,
+                   selection=selection, selected_pack=binding.pack, component_contract=binding.contract,
+                   accepted_profile=binding.profile, design_profile=binding.design_profile,
+                   components=components(selection), configuration=binding.configuration,
+                   exploratory_contract=exploratory, strict_contract=strict,
+                   evaluation_basis=EVALUATION_BASIS)
