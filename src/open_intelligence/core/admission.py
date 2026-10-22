@@ -10,6 +10,9 @@ from open_intelligence.core.foundation import (
 )
 
 COMPONENT = local_component("core-admission", __file__)
+ADMISSION_CONFIGURATION = (("contract", "mvp1-02-admission/v1"),)
+PROPOSAL_CHECKS = ("proposal structure/attribution", "reference integrity/current use")
+ADMISSION_CHECKS = PROPOSAL_CHECKS + ("proposal/admission authority",)
 SUPPORT_LIMITS = ("semantic assessment not performed", "human review not performed",
                   "reference integrity does not establish semantic support or factual truth")
 
@@ -83,7 +86,7 @@ def validate_proposal(proposal: object, *, references: SourceReferences,
         reasons.append("missing validator attribution/configuration")
     return ValidationResult(
         proposal.identity if isinstance(proposal, ClaimProposal) else "invalid-proposal",
-        context, authorization, ("proposal structure/attribution", "reference integrity/current use"),
+        context, authorization, PROPOSAL_CHECKS,
         tuple(reasons), tuple(dict.fromkeys(limits)),
     )
 
@@ -95,6 +98,38 @@ class AdmissionDecision:
     claim: AdmittedClaim | None
 
 
+def _valid_admission_context(context: object) -> bool:
+    return (isinstance(context, ExecutionContext) and context.valid()
+            and context.component == COMPONENT
+            and dict(context.configuration) == dict(ADMISSION_CONFIGURATION))
+
+
+def _consistent_admission_record(claim: AdmittedClaim) -> bool:
+    """Check declared original admission, not proof that trusted code executed.
+
+    Historical grants explain the original operation. Current source restrictions
+    and consumer authority are checked separately at the present use boundary.
+    """
+    record = claim.admission
+    proposal = claim.proposal  # Proposal structure has already been checked.
+    if (not isinstance(record, ValidationResult) or record.reasons != ()
+            or record.target != proposal.identity
+            or not _valid_admission_context(record.context)
+            or record.context.purpose != proposal.context.purpose
+            or record.checks != ADMISSION_CHECKS
+            or not isinstance(record.limitations, tuple)
+            or not all(nonempty(item) for item in record.limitations)
+            or not set(SUPPORT_LIMITS + proposal.limitations) <= set(record.limitations)
+            or claim.proposal_fingerprint != proposal_fingerprint(proposal)):
+        return False
+    original_authority = record.authorization
+    version = proposal.evidence.location.version
+    return (isinstance(original_authority, TestAuthorization)
+            and original_authority.permits(record.context, Operation.REFERENCE, version)
+            and original_authority.permits(record.context, Operation.ADMIT, version)
+            and original_authority.permits(proposal.context, Operation.PROPOSE, version))
+
+
 def evaluate_admission(proposal: object, *, references: SourceReferences,
                        context: ExecutionContext,
                        authorization: TestAuthorization | None) -> AdmissionDecision:
@@ -102,8 +137,7 @@ def evaluate_admission(proposal: object, *, references: SourceReferences,
     validation = validate_proposal(proposal, references=references, context=context,
                                    authorization=authorization)
     reasons = list(validation.reasons)
-    if (not context.valid() or context.component != COMPONENT
-            or dict(context.configuration) != {"contract": "mvp1-02-admission/v1"}):
+    if not _valid_admission_context(context):
         reasons.append("incompatible Core admission component/configuration")
     if isinstance(proposal, ClaimProposal) and isinstance(proposal.evidence, ProposedEvidence):
         location = proposal.evidence.location
@@ -118,7 +152,7 @@ def evaluate_admission(proposal: object, *, references: SourceReferences,
                                              authorization=authorization, operation=operation)
                 reasons.extend(checked.reasons)
     validation = ValidationResult(validation.target, context, authorization,
-                                  validation.checks + ("proposal/admission authority",),
+                                  ADMISSION_CHECKS,
                                   tuple(reasons), validation.limitations)
     claim = (AdmittedClaim(proposal, validation, proposal_fingerprint(proposal))
              if validation.passed and isinstance(proposal, ClaimProposal) else None)
@@ -198,11 +232,9 @@ def check_consumer_inputs(claims: tuple[AdmittedClaim, ...], *,
         if input_version in seen_versions or input_version not in contract.required_versions:
             reasons.append("incompatible or duplicate required source version")
         seen_versions.add(input_version)
-        if (not isinstance(claim.admission, ValidationResult) or not claim.admission.passed
-                or claim.admission.target != proposal.identity
-                or claim.admission.context.component != COMPONENT
-                or claim.proposal_fingerprint != proposal_fingerprint(proposal)):
+        if not _consistent_admission_record(claim):
             reasons.append("input has no successful Core admission")
+            reasons.append("inconsistent original Core admission record")
         resolved = references.resolve(proposal.evidence.location, context=context,
                                       authorization=authorization, operation=Operation.CONSUME)
         reasons.extend(resolved.reasons)

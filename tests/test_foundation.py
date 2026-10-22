@@ -439,3 +439,227 @@ def test_ac07_consumer_rejects_malformed_or_duplicate_source_inputs(baseline):
         result = admission.check_consumer_inputs(inputs, contract=contract(),
                                                 references=refs, authorization=auth)
         assert not result.eligible
+
+
+@pytest.mark.parametrize("corrupt_record", [
+    lambda r: replace(r, context=None),
+    lambda r: replace(r, context=replace(r.context, operation_id="")),
+    lambda r: replace(r, context=replace(r.context, configuration=())),
+    lambda r: replace(r, context=replace(r.context, configuration=(("contract", "wrong/v1"),))),
+    lambda r: replace(r, context=replace(r.context, purpose="another-purpose")),
+    lambda r: replace(r, authorization=None),
+    lambda r: replace(r, authorization=replace(r.authorization, actor="")),
+    lambda r: replace(r, authorization=replace(r.authorization, basis="")),
+    lambda r: replace(r, authorization=replace(r.authorization, purpose="another-purpose")),
+    lambda r: replace(r, authorization=replace(r.authorization, grants=frozenset())),
+    lambda r: replace(r, authorization=replace(r.authorization, grants=r.authorization.grants - {
+        Grant(admission.COMPONENT, Operation.ADMIT, version())})),
+    lambda r: replace(r, authorization=replace(r.authorization, grants=r.authorization.grants - {
+        Grant(admission.COMPONENT, Operation.REFERENCE, version())})),
+    lambda r: replace(r, authorization=replace(r.authorization, grants=r.authorization.grants - {
+        Grant(producer.COMPONENT, Operation.PROPOSE, version())})),
+    lambda r: replace(r, checks=("proposal structure/attribution", "reference integrity/current use")),
+    lambda r: replace(r, limitations=()),
+], ids=["missing-context", "missing-operation", "missing-config", "wrong-config", "wrong-purpose",
+        "missing-authority", "missing-actor", "missing-basis", "authority-purpose", "missing-grants",
+        "no-admit-grant", "no-reference-grant", "no-propose-grant", "not-an-admission-check", "hidden-limits"])
+def test_ac07_consumer_rejects_fabricated_admission_context(corrupt_record, baseline):
+    auth, _, refs, _, claims = baseline
+    record = corrupt_record(claims[0].admission)
+    fabricated = replace(claims[0], admission=record)
+    # Preserve the old superficial acceptance conditions wherever applicable.
+    assert record.passed and fabricated.proposal_fingerprint == claims[0].proposal_fingerprint
+    if record.context is not None:
+        assert record.context.component == admission.COMPONENT
+    result = admission.check_consumer_inputs((fabricated, claims[1]), contract=contract(),
+                                            references=refs, authorization=auth)
+    assert not result.eligible
+    assert "inconsistent original Core admission record" in result.validation.reasons
+
+
+def test_ac07_consumer_preserves_historical_admission_and_current_use_distinction(baseline):
+    auth, processed, _, _, claims = baseline
+    # New admission is now forbidden, but unchanged originals and existing Claims
+    # can still be referenced/consumed under explicit current test permissions.
+    current_auth = replace(auth, actor="another-authorized-consumer", basis="current consume-only test grant",
+                           grants=frozenset(grant for grant in auth.grants if grant.component == CONSUMER))
+    current_refs = sources.LocalSourceReferences(tuple(replace(item, request=replace(item.request,
+        restrictions=SourceRestrictions(PURPOSE, frozenset({Operation.REFERENCE, Operation.CONSUME,
+                                                          Operation.COMBINE})))) for item in processed))
+    result = admission.check_consumer_inputs(claims, contract=contract(), references=current_refs,
+                                            authorization=current_auth)
+    assert result.eligible
+    assert result.validation.authorization == current_auth
+    assert all(claim.admission.authorization == auth for claim in result.inputs)
+
+
+@pytest.mark.parametrize("corrupt", [
+    lambda p: replace(p, processed_bytes=10),
+    lambda p: replace(p, processed_bytes=True),
+    lambda p: replace(p, processed_bytes=-1),
+    lambda p: replace(p, processed_bytes=len(p.captured.original) + 1),
+    lambda p: replace(p, state=sources.SourceState.PARTIAL),
+    lambda p: replace(p, state=sources.SourceState.EMPTY),
+    lambda p: replace(p, context=replace(p.context, operation_id="")),
+    lambda p: replace(p, context=replace(p.context, component=producer.COMPONENT)),
+    lambda p: replace(p, context=acquisition_context(10)),
+    lambda p: replace(p, context=replace(p.context, configuration=(
+        ("max_source_bytes", "32768"), ("max_processed_bytes", "16384"),
+        ("representation", "utf-8-original-bytes")))),
+    lambda p: replace(p, authorization=None),
+    lambda p: replace(p, authorization=replace(p.authorization, grants=frozenset())),
+    lambda p: replace(p, captured=replace(p.captured, original=b"x" * len(p.captured.original))),
+    lambda p: replace(p, captured=replace(p.captured, version=replace(
+        version(1), source=SourceIdentity("unrelated-inconsistent-source")))),
+    lambda p: replace(p, request=replace(p.request, expected_version=replace(
+        version(1), source=SourceIdentity("unrelated-inconsistent-source")))),
+], ids=["incomplete-available", "boolean-extent", "negative-extent", "excess-extent", "complete-partial",
+        "nonempty-empty", "missing-operation", "wrong-processor", "config-extent-mismatch",
+        "wrong-size-limit", "missing-authority", "missing-grants", "changed-bytes", "wrong-version",
+        "wrong-expected-version"])
+def test_ac06_ac07_inconsistent_processing_snapshot_cannot_be_reused(corrupt, baseline):
+    auth, processed, _, proposals, claims = baseline
+    inconsistent = corrupt(processed[0])
+    refs = sources.LocalSourceReferences((inconsistent, processed[1]))
+    result = refs.resolve(proposals[0].evidence.location, context=admission_context(), authorization=auth)
+    assert result.content is None and result.reasons
+    assert not inconsistent.complete
+    # No boundary may reuse the invalid record as a successfully processed input.
+    assert produce(inconsistent, auth, refs).proposal is None
+    assert admit(proposals[0], auth, refs).claim is None
+    consumed = admission.check_consumer_inputs(claims, contract=contract(), references=refs, authorization=auth)
+    assert not consumed.eligible
+    assert produce(processed[1], auth, refs).proposal is not None
+
+
+@pytest.mark.parametrize("variant", ["missing-gap", "wrong-extent", "relabeled-complete"])
+def test_ac06_ac07_incomplete_processing_cannot_hide_gap_or_expand_coverage(variant, baseline):
+    auth, _, _, proposals, _ = baseline
+    partial = acquire(request(), auth, limit=10)
+    if variant == "missing-gap":
+        partial = replace(partial, limitations=())
+    elif variant == "wrong-extent":
+        partial = replace(partial, processed_bytes=9)
+    else:
+        partial = replace(partial, state=sources.SourceState.AVAILABLE)
+    refs = sources.LocalSourceReferences((partial,))
+    # Even a location entirely inside the nominal prefix must not validate an
+    # internally inconsistent snapshot, or let it advertise complete coverage.
+    prefix = SourceLocation(version(), 0, 7)
+    result = refs.resolve(prefix, context=admission_context(), authorization=auth)
+    assert result.content is None and result.reasons
+    assert not partial.complete
+    assert produce(partial, auth, refs).proposal is None
+
+
+@pytest.mark.parametrize("variant", ["duplicate", "different-coverage", "conflicting-bytes", "conflicting-binding"])
+def test_ac06_ac07_duplicate_or_conflicting_snapshots_are_not_selected(variant, baseline):
+    auth, processed, _, proposals, _ = baseline
+    first = processed[0]
+    if variant == "duplicate":
+        other = first
+    elif variant == "different-coverage":
+        other = acquire(request(), auth, limit=10)
+    elif variant == "conflicting-bytes":
+        other = replace(first, captured=replace(first.captured, original=ORIGINALS[1]))
+    else:
+        # A second record claims the captured version under a different expected
+        # binding. Do not silently ignore that conflict and pick the first one.
+        other = replace(first, request=replace(first.request, expected_version=version(1)))
+    refs = sources.LocalSourceReferences((first, other))
+    result = refs.resolve(proposals[0].evidence.location, context=admission_context(), authorization=auth)
+    assert result.content is None
+    assert "source version unavailable or ambiguous" in result.reasons
+    assert admit(proposals[0], auth, refs).claim is None
+
+
+def test_ac06_ac07_invalid_snapshot_is_not_reused_as_evidence(tmp_path):
+    path = tmp_path / "changed.txt"
+    path.write_bytes(ORIGINALS[1])
+    req = request(path=path)  # Expected A; actual bytes are B.
+    auth = authority(version())
+    invalid = acquire(req, auth)
+    assert invalid.state == sources.SourceState.INVALID and invalid.captured is not None
+    refs = sources.LocalSourceReferences((invalid,))
+    result = refs.resolve(SourceLocation(version(), 0, 7), context=admission_context(), authorization=auth)
+    assert result.content is None and result.reasons
+    assert not invalid.complete and produce(invalid, auth, refs).proposal is None
+
+
+def test_ac02_ac06_captured_original_reuse_needs_no_current_path(tmp_path):
+    path = tmp_path / "capture-once.txt"
+    path.write_bytes(ORIGINALS[0])
+    auth = authority(version())
+    captured = acquire(request(path=path), auth)
+    path.unlink()
+    for _ in range(2):
+        refs = sources.LocalSourceReferences((captured,))
+        response = produce(captured, auth, refs)
+        assert response.proposal is not None
+        assert admit(response.proposal, auth, refs).claim is not None
+        assert captured.captured.original == ORIGINALS[0]
+        assert captured.captured.version == version()
+    assert not path.exists()
+
+
+def test_ac01_ac02_ac04_ac09_ac10_component_pipeline_integration():
+    """Capture through consumer gates; no Analysis Run or AC-03 comparison."""
+    auth = authority(version(0), version(1))
+    captured = tuple(acquire(request(index), auth) for index in range(2))
+    for index, item in enumerate(captured):
+        assert item.state == sources.SourceState.AVAILABLE and item.complete
+        assert item.captured.original == ORIGINALS[index]
+        assert item.captured.version == version(index)
+    refs = sources.LocalSourceReferences(captured)
+    responses = tuple(produce(item, auth, refs) for item in captured)
+    assert all(response.proposal is not None and response.validation.passed for response in responses)
+    decisions = tuple(admit(response.proposal, auth, refs) for response in responses)
+    assert all(decision.validation.passed and decision.claim is not None for decision in decisions)
+    claims = tuple(decision.claim for decision in decisions)
+    exploratory = admission.check_consumer_inputs(claims, contract=contract(), references=refs, authorization=auth)
+    strict = admission.check_consumer_inputs(claims, contract=contract(strict=True), references=refs, authorization=auth)
+    assert exploratory.eligible and not strict.eligible
+    assert "established support unavailable" in " ".join(strict.validation.reasons)
+    for decision in (exploratory, strict):
+        assert decision.inputs == claims
+        assert [claim.proposal.value for claim in decision.inputs] == ["1998", "2001"]
+        for index, claim in enumerate(decision.inputs):
+            assert claim.proposal.evidence.location.version == version(index)
+            assert claim.proposal.evidence.quotation == ORIGINALS[index][:-1]
+            assert claim.proposal.production.adapter == producer.COMPONENT
+            assert claim.admission.context == admission_context()
+            assert claim.semantic_assessment == claim.human_review == AssessmentStatus.NOT_PERFORMED
+            assert set(admission.SUPPORT_LIMITS) <= set(claim.admission.limitations)
+        assert set(admission.SUPPORT_LIMITS) <= set(decision.validation.limitations)
+
+
+def test_ac06_ac07_invalid_representation_cannot_be_relabeled_available(tmp_path):
+    path = tmp_path / "invalid-utf8.txt"
+    path.write_bytes(bytes([255]))
+    req = request(path=path, content=bytes([255]))
+    auth = authority(req.expected_version)
+    invalid = acquire(req, auth)
+    relabeled = replace(invalid, state=sources.SourceState.AVAILABLE, processed_bytes=1, limitations=())
+    refs = sources.LocalSourceReferences((relabeled,))
+    result = refs.resolve(SourceLocation(req.expected_version, 0, 1),
+                          context=admission_context(), authorization=auth)
+    assert result.content is None
+    assert result.reasons == ("inconsistent processing representation",)
+    assert not relabeled.complete
+
+
+def test_ac06_distinct_captured_versions_of_one_source_remain_resolvable(tmp_path):
+    path = tmp_path / "versioned-input.txt"
+    first_version = version()
+    second_version = replace(version(1), source=first_version.source)
+    auth = authority(first_version, second_version)
+    path.write_bytes(ORIGINALS[0])
+    first = acquire(request(path=path), auth)
+    path.write_bytes(ORIGINALS[1])
+    second = acquire(replace(request(path=path), expected_version=second_version), auth)
+    refs = sources.LocalSourceReferences((first, second))
+    for item, original in ((first, ORIGINALS[0]), (second, ORIGINALS[1])):
+        assert item.complete
+        result = refs.resolve(SourceLocation(item.captured.version, 0, len(original) - 1),
+                              context=admission_context(), authorization=auth)
+        assert not result.reasons and result.content == original[:-1]

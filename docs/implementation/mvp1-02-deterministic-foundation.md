@@ -34,7 +34,16 @@ already captured bytes still resolve under their own identity and current test
 authority. This is no retention entitlement or persistent historical store.
 
 Locations are half-open offsets into original bytes. The fixture passage covers
-its sole line excluding the newline. Partial processing exposes only locations
+its sole line excluding the newline. Reference resolution verifies snapshot
+consistency: original/expected version, byte digest and length, UTF-8 representation,
+processor/configuration and original read/process authority, state, configured
+processing extent and required gap limitations. Inconsistent snapshots cannot
+advertise complete coverage or supply Evidence. Duplicate snapshots or conflicting
+expected/captured bindings for a requested version are rejected without choosing
+one; distinct versions of one source remain independently resolvable. No path is
+reread when inspecting an unchanged captured original.
+
+Partial processing exposes only locations
 within its recorded processed extent; no decoded/reformatted text replaces the
 original. Capture is capped at 16 KiB: oversized input is rejected without
 retaining a misleading partial original. Invalid UTF-8 and version mismatch
@@ -48,7 +57,15 @@ Producer-side checks cannot admit knowledge. Core repeats required checks and
 records the admission context separately; two proposals and admitted Claims
 remain distinct. Altered positive test responses use their own actual test-double
 component, module digest, configuration and fixture revision. A Claim fingerprint binds its admission to its proposed content
-and production context. It detects subsequent substitution, not malicious
+and production context. Consumer checks also validate the original Core admission
+configuration, operation/purpose attribution, declared original authority and its
+reference/admit/propose grants, recorded mandatory checks and retained limitations.
+A successful flag, matching fingerprint and Core identity alone are insufficient.
+Original admission authority and current consumption authority remain distinct;
+forbidding new admission does not itself forbid an explicitly authorized use of an
+existing Claim. These are consistency checks on trusted test records, not proof
+that an operation executed or cryptographic attestation. The fingerprint detects
+subsequent substitution, not malicious
 in-process forgery or semantic error. A matching quotation validates bytes,
 not the asserted subject, event or year. Semantic assessment and human review
 are explicitly `not-performed`.
@@ -98,9 +115,19 @@ common `test_` prefix):
 | AC-08/09, component portions | `ac08_ac09_ac10_reference_integrity_does_not_assess_support`; `ac09_ac10_effective_contract_is_specific_to_consumer` | A controlled false-to-passage assertion with real quotation can pass structural admission while remaining unassessed; known test limitations remain visible. Both optional layers are not performed; permissive eligibility discloses that fact. No semantic assessor or exploratory comparison. |
 | AC-10, refusal gate | Same two tests | Strict effective contract rejects admitted/unassessed input and simulated assessment status. Optional/unrelated context and permissive contracts cannot supply established support. No supported-input positive path is implemented or claimed. |
 
+Final-review additions to the executed mapping:
+
+| AC | Additional executable tests | Bounded evidence |
+| --- | --- | --- |
+| AC-01/02/04/09/10, component portions | `ac01_ac02_ac04_ac09_ac10_component_pipeline_integration` | One component integration test explicitly captures both exact fixtures, verifies versions, proposes and admits both, permits exploratory inputs, refuses strict inputs and preserves both origins and assessment gaps. No Analysis Run, comparison Interpretation or AC-03 completion. |
+| AC-07 | `ac07_consumer_rejects_fabricated_admission_context`; `ac07_consumer_preserves_historical_admission_and_current_use_distinction` | Fabricated/inconsistent original configuration, operation/purpose, authority/grants, check record and hidden limits fail despite successful flags and matching fingerprints. Historical admission and current consumption grants may differ. |
+| AC-06/07, component portions | `ac06_ac07_inconsistent_processing_snapshot_cannot_be_reused`; `ac06_ac07_incomplete_processing_cannot_hide_gap_or_expand_coverage`; `ac06_ac07_duplicate_or_conflicting_snapshots_are_not_selected`; `ac06_ac07_invalid_snapshot_is_not_reused_as_evidence`; `ac06_ac07_invalid_representation_cannot_be_relabeled_available` | Processing metadata, original bindings/bytes, configuration, recorded authority, complete/partial states and limitations are consistent before reuse. Invalid, incomplete or conflicting records cannot manufacture valid Evidence or complete coverage. Legitimate located partial Evidence retains the existing explicitly permitted behavior. |
+| AC-02/06, component portions | `ac02_ac06_captured_original_reuse_needs_no_current_path`; `ac06_distinct_captured_versions_of_one_source_remain_resolvable` | Repeated authorized reuse of unchanged captured originals survives removal of the mutable path. Different captured versions of the same source remain individually resolvable. No persistent storage or lifecycle service. |
+
 The existing five smoke-test cases continue to cover installed startup,
 configuration, JSON diagnostics and version output. They are operational evidence.
-The foundation suite has 50 parameterized cases; together the suites have 55.
+The foundation suite has 93 cases (including parameterized cases and one explicit
+component integration test); together the suites have 98.
 Counts describe this revision, not platform-wide acceptance.
 
 AC-03 and AC-11 through AC-18 are **not implemented acceptance criteria**.
@@ -142,7 +169,7 @@ orchestration, and no silent reduction of the two-source analytical mandate.
 
 Semantic assessment, human review, assessment disagreement, actual support
 acceptance, potential-contradiction interpretation, authorized presentation,
-reuse and retention management remain later increments. No platform-wide schema,
+general cross-Run reuse and retention management remain later increments. No platform-wide schema,
 trust scale or policy decision is established; accepted ADRs are not revised.
 No database, cloud/paid API, production AI runtime, model framework, OCR or vector
 store is introduced.

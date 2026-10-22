@@ -7,7 +7,7 @@ from typing import Protocol
 
 from open_intelligence.core.foundation import (
     ExecutionContext, Operation, SourceLocation, SourceRestrictions,
-    SourceVersion, TestAuthorization, digest, local_component,
+    SourceVersion, TestAuthorization, digest, local_component, nonempty,
 )
 
 COMPONENT = local_component("local-source-processor", __file__)
@@ -49,7 +49,66 @@ class ProcessingResult:
 
     @property
     def complete(self) -> bool:
-        return self.state in {SourceState.AVAILABLE, SourceState.EMPTY}
+        return (self.state in {SourceState.AVAILABLE, SourceState.EMPTY}
+                and not self.consistency_reasons())
+
+    def consistency_reasons(self) -> tuple[str, ...]:
+        """Validate the captured processing snapshot without rereading its path.
+
+        This checks internal consistency and declared historical authority only;
+        it does not authenticate a snapshot or renew permission for present use.
+        """
+        if self.state not in {SourceState.AVAILABLE, SourceState.EMPTY, SourceState.PARTIAL}:
+            return ("processing result not reusable",)
+        if (not isinstance(self.context, ExecutionContext) or not self.context.valid()
+                or self.context.component != COMPONENT):
+            return ("inconsistent processing attribution",)
+        configuration = dict(self.context.configuration)
+        try:
+            limit = int(configuration["max_processed_bytes"])
+        except (KeyError, ValueError):
+            return ("inconsistent processing configuration",)
+        if (not 0 <= limit <= MAX_SOURCE_BYTES or configuration != {
+            "max_source_bytes": str(MAX_SOURCE_BYTES),
+            "max_processed_bytes": str(limit),
+            "representation": "utf-8-original-bytes",
+        }):
+            return ("inconsistent processing configuration",)
+        capture = self.captured
+        expected = self.request.expected_version
+        if (not isinstance(capture, CapturedSource)
+                or not isinstance(expected, SourceVersion) or not expected.valid()
+                or capture.version != expected or not isinstance(capture.original, bytes)
+                or len(capture.original) != expected.byte_length
+                or len(capture.original) > MAX_SOURCE_BYTES
+                or digest(capture.original) != expected.sha256
+                or not nonempty(capture.resolved_path)
+                or not Path(capture.resolved_path).is_absolute()):
+            return ("inconsistent captured original/version",)
+        if (not isinstance(self.authorization, TestAuthorization) or any(
+            not self.authorization.permits(self.context, operation, expected)
+            for operation in (Operation.READ, Operation.PROCESS)
+        )):
+            return ("inconsistent original processing authority",)
+        try:
+            capture.original.decode("utf-8")
+        except UnicodeDecodeError:
+            return ("inconsistent processing representation",)
+        extent = min(len(capture.original), limit)
+        expected_state = (SourceState.EMPTY if not capture.original else
+                          SourceState.PARTIAL if extent < len(capture.original) else
+                          SourceState.AVAILABLE)
+        if (type(self.processed_bytes) is not int or self.processed_bytes != extent
+                or self.state != expected_state):
+            return ("inconsistent processing state/byte coverage",)
+        if (not isinstance(self.limitations, tuple)
+                or not all(nonempty(item) for item in self.limitations)
+                or (self.state == SourceState.PARTIAL
+                    and "processing byte limit; remainder unprocessed" not in self.limitations)
+                or (self.state == SourceState.EMPTY
+                    and "observed empty original" not in self.limitations)):
+            return ("inconsistent processing limitations",)
+        return ()
 
 
 class ByteReader(Protocol):
@@ -150,17 +209,18 @@ class LocalSourceReferences:
                 or not authorization.permits(context, operation, location.version)):
             return ResolvedReference(None, None, ("current test authorization denied",), ())
         matches = [item for item in self._results
-                   if item.request.expected_version == location.version]
+                   if item.request.expected_version == location.version
+                   or (item.captured is not None and item.captured.version == location.version)]
         if len(matches) != 1:
             return ResolvedReference(None, None, ("source version unavailable or ambiguous",), ())
         item = matches[0]
         if not item.request.restrictions.permits(context.purpose, operation):
             return ResolvedReference(None, None, ("source restriction denied",), ())
+        consistency = item.consistency_reasons()
+        if consistency:
+            return ResolvedReference(None, item, consistency, item.limitations)
         capture = item.captured
-        if (item.state not in {SourceState.AVAILABLE, SourceState.PARTIAL}
-                or capture is None or capture.version != location.version
-                or digest(capture.original) != location.version.sha256
-                or len(capture.original) != location.version.byte_length):
+        if item.state not in {SourceState.AVAILABLE, SourceState.PARTIAL} or capture is None:
             return ResolvedReference(None, item, ("no valid captured version",), item.limitations)
         if not 0 <= location.start < location.end <= item.processed_bytes <= len(capture.original):
             return ResolvedReference(None, item, ("location outside processed coverage",), item.limitations)
