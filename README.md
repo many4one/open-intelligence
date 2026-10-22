@@ -1,8 +1,10 @@
 # open-intelligence
 
-Developer setup for the MVP1-01 executable bootstrap:
+Developer setup for the executable bootstrap and MVP1-02 deterministic components:
 [installation, execution and testing](DEVELOPMENT.md).
-See also the [bootstrap scope and architecture compliance report](docs/implementation/mvp1-01-bootstrap.md).
+See the [MVP1-02 component scope and tested criteria](docs/implementation/mvp1-02-deterministic-foundation.md)
+and the historical [bootstrap report](docs/implementation/mvp1-01-bootstrap.md).
+The CLI still performs startup only; deterministic component tests execute no AI or complete Analysis Run.
 
 An open-source platform for investigating complex information, discovering hidden patterns, and building evidence-based intelligence from open data and private documents.
 
