@@ -68,6 +68,23 @@ with `PYTHONPATH` removed. They check startup, JSON diagnostics, configuration,
 invalid configuration and version output. They exercise no analytical behavior
 and make no model-quality assertion.
 
+## Continuous integration
+
+[CI](.github/workflows/ci.yml) runs on pushes to `feat/mvp1-01-bootstrap` and
+pull requests targeting `main`. It also declares `workflow_dispatch`; GitHub's
+manual trigger becomes available when the workflow exists on the default branch.
+The GitHub-hosted Ubuntu 24.04 job installs CPython 3.12.14 and uv 0.12.19, then
+runs `uv sync --locked`, both entry-point commands above, `uv run --locked pytest
+-q`, and `uv build`. Any failed command fails the job.
+
+Actions are pinned to immutable commit SHAs with release-version comments.
+The workflow uses only `contents: read`, disables persisted checkout credentials
+and caching, and requires no repository secrets or external application services.
+Builds are checked locally on the runner; nothing is deployed or published.
+Before merging, inspect the **CI / Python bootstrap** check for the exact commit
+in the repository's Actions tab or pull request. A successful local test run
+alone does not establish that GitHub CI passed.
+
 ## Package boundaries
 
 ```text
