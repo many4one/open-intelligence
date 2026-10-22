@@ -5,7 +5,7 @@ import json
 
 from open_intelligence.core.admission import SourceReferences, validate_proposal
 from open_intelligence.core.foundation import (
-    ClaimProposal, ExecutionContext, Operation, ProposedEvidence, SourceLocation,
+    ClaimProposal, Component, ExecutionContext, Operation, ProposedEvidence, SourceLocation,
     TestAuthorization, TestProduction, ValidationResult, digest, local_component,
 )
 from open_intelligence.data.local_sources import ProcessingResult, SourceState
@@ -36,7 +36,8 @@ class ProposalResult:
 
 def propose_founding_year(processing: ProcessingResult, *, context: ExecutionContext,
                           authorization: TestAuthorization | None,
-                          references: SourceReferences) -> ProposalResult:
+                          references: SourceReferences,
+                          pack: Component | None = None) -> ProposalResult:
     def refused(reason: str, validation: ValidationResult | None = None) -> ProposalResult:
         return ProposalResult(context, authorization, processing, None, validation,
                               processing.limitations + LIMITATIONS + (reason,))
@@ -62,7 +63,7 @@ def propose_founding_year(processing: ProcessingResult, *, context: ExecutionCon
         assertion=f"Example Company was founded in {year}.",
         subject="Example Company", predicate="founded-in-year", value=year,
         evidence=ProposedEvidence(location, captured.original[:-1], "supports"),
-        context=context, production=TestProduction(COMPONENT, FIXTURE_REVISION),
+        context=context, production=TestProduction(COMPONENT, FIXTURE_REVISION, pack=pack),
         processing_operation_id=processing.context.operation_id,
         authorization=authorization,
         limitations=processing.limitations + LIMITATIONS,

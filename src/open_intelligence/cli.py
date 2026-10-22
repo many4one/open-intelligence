@@ -1,8 +1,9 @@
-"""Executable startup check; no analytical work is performed."""
+"""Bootstrap and explicitly selected local deterministic fixture demonstration."""
 
 import argparse
 from importlib.metadata import version
 import sys
+from pathlib import Path
 
 from open_intelligence.config import Settings
 from open_intelligence.logging import configure_logging
@@ -13,13 +14,41 @@ def main() -> int:
     parser.add_argument(
         "--version", action="version", version=version("open-intelligence")
     )
-    parser.parse_args()
+    parser.add_argument("command", nargs="?", choices=("analyze-fixture",))
+    parser.add_argument("--actor", help="actual local operator identity for the fixture demonstration")
+    parser.add_argument("--fixture-root", type=Path, default=Path.cwd(),
+                        help="repository root containing the two exact fixtures")
+    parser.add_argument("--json", action="store_true", help="inspect permitted mandatory Provenance")
+    args = parser.parse_args()
 
     try:
         settings = Settings.from_env()
     except ValueError as error:
         print(f"Configuration error: {error}", file=sys.stderr)
         return 2
+
+    if args.command == "analyze-fixture":
+        from open_intelligence.runtime.definition import define_run, local_policy
+        from open_intelligence.runtime.presentation import render_json, render_text
+        from open_intelligence.runtime.runner import PreflightRefusal, run
+        if not args.actor or not args.actor.strip():
+            parser.error("analyze-fixture requires --actor identifying the actual local operator")
+        definition = define_run(args.fixture_root, actor=args.actor,
+            authorization_basis="explicit local CLI fixture-test harness grant/v1")
+        policy = local_policy(definition)
+        try:
+            result = run(definition, policy_provider=lambda boundary: policy)
+        except PreflightRefusal as refusal:
+            from open_intelligence.runtime.records import encode
+            if args.json:
+                print(encode(refusal).decode())
+            else:
+                print(f"Preflight REFUSED: {refusal.run_id}; actor={refusal.actor}; "
+                      f"local authority={refusal.authorization_basis}; {refusal.timestamp}; "
+                      + "; ".join(refusal.reasons))
+            return 2
+        print((render_json if args.json else render_text)(result, policy=policy))
+        return 0 if result.fulfilled else 1
 
     logger = configure_logging(settings.log_level)
     logger.info("bootstrap_ready")

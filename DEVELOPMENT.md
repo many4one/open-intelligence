@@ -99,10 +99,46 @@ mandatory Run, policy, resource and assessment responsibilities. No runtime
 dependency was added. Fixtures live in the repository; they are not bundled as
 application runtime data.
 
+## Deterministic Analysis Run
+
+```sh
+uv run --locked open-intelligence analyze-fixture --actor "your-local-operator-identity"
+uv run --locked open-intelligence analyze-fixture --actor "your-local-operator-identity" --json
+uv run --locked pytest -q tests/test_runtime.py
+```
+
+Supply the actual local operator identity. This command explicitly selects the
+local GI fixture Pack under a named trusted local test grant; it does not
+implement caller authentication. Both exact repository fixtures are required.
+From another directory, pass `--fixture-root /path/to/open-intelligence`.
+After installation `.venv/bin/open-intelligence analyze-fixture --actor ...`
+executes without uv download checks. The default command still performs only
+bootstrap startup; `--version` remains unchanged.
+
+The baseline reports two attributed Claims (1998 and 2001), a potential
+contradiction conditional on same-event meaning, and strict-consumer refusal.
+Technical execution, mandate fulfillment, processing coverage, semantic support
+and human review/acceptance are separate. Model/prompt are not applicable and
+assessment/review are not performed. No founding year is selected as true.
+
+Run/Step/Attempt history, actual grants/restrictions, component digests,
+configuration, original bytes and resource consumption are inspectable with
+`--json`, subject to current local permission. Mandatory records do not depend
+on diagnostics. A fulfilled demonstration exits 0, an executed unfulfilled Run
+exits 1, and missing CLI input/preflight refusal exits 2. Ctrl-C cancels execution
+with attributable history. The supported deadline enforcement requires Linux
+main-thread execution and an available POSIX timer.
+
+See [the MVP1-03 report](docs/implementation/mvp1-03-deterministic-run.md) for
+resource enforcement, exact AC-01–AC-18 evidence and the explicit partial and
+unimplemented criteria. The foundation report remains historical component
+scope; these complete Run tests do not establish real-model quality or a
+production Host. No dependencies or packaging settings change.
+
 ## Continuous integration
 
 [CI](.github/workflows/ci.yml) runs on pushes to `feat/mvp1-01-bootstrap` and
-`feat/mvp1-02-deterministic-foundation`, and pull requests targeting `main`.
+`feat/mvp1-02-deterministic-foundation`, `feat/mvp1-03-deterministic-run`, and pull requests targeting `main`.
 It also declares `workflow_dispatch`; GitHub's
 manual trigger becomes available when the workflow exists on the default branch.
 The GitHub-hosted Ubuntu 24.04 job installs CPython 3.12.14 and uv 0.12.19, then
@@ -117,7 +153,8 @@ Before merging, inspect the **CI / Python validation** check for the exact commi
 in the repository's Actions tab or pull request. A successful local test run
 alone does not establish that GitHub CI passed. The pytest step includes the
 deterministic component tests, whose success establishes only their documented
-coverage, not whole-workflow analytical acceptance or model quality.
+coverage. The Runtime suite adds complete bounded fixture workflow evidence;
+neither suite establishes real-model quality or production Host security.
 
 ## Package boundaries
 
@@ -128,18 +165,20 @@ src/open_intelligence/
   logging.py      local JSON diagnostics
   core/           typed contracts, structural admission and input eligibility
   data/           bounded capture and original-byte reference resolution
-  analysis/       two-response deterministic fixture producer
+  analysis/       fixture proposal adapter and minimal local GI comparison Pack
+  runtime/        fixed mandate, preflight, budgets, Attempts and permitted inspection
 fixtures/mvp1/    synthetic originals defined by the first-analysis mandate
-tests/            installed-application smoke and component contract tests
+tests/            installed startup/CLI, component and bounded Run tests
 ```
 
-Startup lives outside the three boundary packages and imports none of them.
+Bootstrap startup imports no analytical boundary; the explicit fixture command
+loads the bounded Runtime.
 They are logical boundaries within one Python package. MVP1-02 adds narrow,
 in-process structures and interfaces only. Core depends on a source-reference
 protocol; it imports neither `data` nor `analysis`, and makes no founding-year
 or semantic judgement. The fixture mapping stays in `analysis`. These component
-contracts are provisional implementation details for this increment, not final
-platform schemas or a General Intelligence Pack implementation.
+contracts remain provisional fixture implementation details, not final platform
+schemas. MVP1-03 binds a concrete local GI Pack without a general Pack lifecycle.
 
 ## Dependency changes and builds
 

@@ -162,7 +162,7 @@ class TestProduction:
     adapter: Component
     fixture_revision: str
     mode: str = "deterministic-fixture-test"
-    pack: None = None
+    pack: Component | None = None
     model: None = None
     prompt: None = None
 
@@ -170,7 +170,8 @@ class TestProduction:
         return (isinstance(self.adapter, Component) and self.adapter.valid()
                 and nonempty(self.fixture_revision)
                 and self.mode == "deterministic-fixture-test"
-                and self.pack is None and self.model is None and self.prompt is None)
+                and (self.pack is None or isinstance(self.pack, Component) and self.pack.valid())
+                and self.model is None and self.prompt is None)
 
 
 @dataclass(frozen=True)

@@ -1,10 +1,22 @@
 # open-intelligence
 
-Developer setup for the executable bootstrap and MVP1-02 deterministic components:
+Developer setup for the bootstrap and MVP1-03 deterministic Analysis Run:
 [installation, execution and testing](DEVELOPMENT.md).
-See the [MVP1-02 component scope and tested criteria](docs/implementation/mvp1-02-deterministic-foundation.md)
-and the historical [bootstrap report](docs/implementation/mvp1-01-bootstrap.md).
-The CLI still performs startup only; deterministic component tests execute no AI or complete Analysis Run.
+See the [MVP1-03 implementation and acceptance evidence](docs/implementation/mvp1-03-deterministic-run.md),
+[MVP1-02 foundation](docs/implementation/mvp1-02-deterministic-foundation.md)
+and historical [bootstrap report](docs/implementation/mvp1-01-bootstrap.md).
+
+```sh
+uv sync --locked
+uv run --locked open-intelligence analyze-fixture --actor "your-local-operator-identity"
+```
+
+The local fixture Run preserves the 1998 and 2001 assertions, reports a qualified
+potential contradiction and exposes execution history and limitations. Use the
+actual operator identity; the local test grant is not multi-user authentication.
+Add `--json` to inspect mandatory Provenance. No AI or external service runs;
+neither founding year is determined to be true. Startup without a command and
+`--version` retain their existing behavior.
 
 An open-source platform for investigating complex information, discovering hidden patterns, and building evidence-based intelligence from open data and private documents.
 
