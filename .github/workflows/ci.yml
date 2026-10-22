@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [feat/mvp1-01-bootstrap, feat/mvp1-02-deterministic-foundation]
+    branches: [feat/mvp1-01-bootstrap, feat/mvp1-02-deterministic-foundation, feat/mvp1-03-deterministic-run]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -46,6 +46,12 @@ jobs:
 
       - name: Smoke test module entry point
         run: uv run --locked python -m open_intelligence
+
+      - name: Check version behavior
+        run: uv run --locked open-intelligence --version
+
+      - name: Demonstrate deterministic Analysis Run
+        run: uv run --locked open-intelligence analyze-fixture --actor github-actions-fixture-operator
 
       - name: Run tests
         run: uv run --locked pytest -q
