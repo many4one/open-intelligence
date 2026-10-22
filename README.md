@@ -1,4 +1,9 @@
 # open-intelligence
+
+Developer setup for the MVP1-01 executable bootstrap:
+[installation, execution and testing](DEVELOPMENT.md).
+See also the [bootstrap scope and architecture compliance report](docs/implementation/mvp1-01-bootstrap.md).
+
 An open-source platform for investigating complex information, discovering hidden patterns, and building evidence-based intelligence from open data and private documents.
 
 Open Intelligence combines entity resolution, knowledge graphs, document intelligence, retrieval-augmented generation (RAG), local AI models, and controlled AI agents into a modular investigation platform.
