@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [feat/mvp1-01-bootstrap]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bootstrap:
+    name: Python bootstrap
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      UV_PYTHON_DOWNLOADS: never
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up CPython
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.14'
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
+        with:
+          version: '0.12.19'
+          enable-cache: false
+          download-from-astral-mirror: false
+
+      - name: Install locked dependencies
+        run: uv sync --locked
+
+      - name: Smoke test console entry point
+        run: uv run --locked open-intelligence
+
+      - name: Smoke test module entry point
+        run: uv run --locked python -m open_intelligence
+
+      - name: Run tests
+        run: uv run --locked pytest -q
+
+      - name: Build distributions
+        run: uv build
