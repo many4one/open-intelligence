@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import signal
 import platform
+import sys
 from threading import current_thread, main_thread
 import time
 from typing import Callable
@@ -56,27 +57,105 @@ def timestamp() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _deadline_available() -> bool:
+    """Exclusive process-global signal ownership, checked again at acquisition."""
+    if (current_thread() is not main_thread() or any(not hasattr(signal, name) for name in
+            ("setitimer", "getitimer", "pthread_sigmask", "sigpending", "sigwait"))):
+        return False
+    try:
+        return (not any(signal.getitimer(signal.ITIMER_REAL))
+                and not signal.sigpending().intersection({signal.SIGALRM, signal.SIGINT})
+                and not signal.pthread_sigmask(signal.SIG_BLOCK, set()).intersection(
+                    {signal.SIGALRM, signal.SIGINT})
+                and all(callable(handler) or handler in (signal.SIG_DFL, signal.SIG_IGN)
+                        for handler in (signal.getsignal(signal.SIGALRM), signal.getsignal(signal.SIGINT))))
+    except (OSError, ValueError):
+        return False
+
+
 @contextmanager
 def deadline(seconds: float):
-    """Supported local Linux/main-thread execution; interrupt in-flight local IO too."""
-    previous = signal.getsignal(signal.SIGALRM)
-    previous_interrupt = signal.getsignal(signal.SIGINT)
-
-    def expired(signum, frame):
-        raise Stop(Outcome.BUDGET_EXHAUSTED, "Run wall-clock timeout")
-
-    def interrupted(signum, frame):
-        raise Stop(Outcome.CANCELLED, "local interrupt cancellation requested")
-
-    signal.signal(signal.SIGALRM, expired)
-    signal.signal(signal.SIGINT, interrupted)
-    signal.setitimer(signal.ITIMER_REAL, seconds)
+    """Own an idle ITIMER_REAL only; never suspend a caller's active timer."""
+    if not _deadline_available():
+        raise Stop(Outcome.FAILED, "exclusive local wall-clock enforcement unavailable")
     try:
-        yield
+        previous_mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGALRM, signal.SIGINT})
+    except (OSError, ValueError) as error:
+        raise Stop(Outcome.FAILED, "local deadline setup failed") from error
+    try:
+        # Preflight and entry are separate: an intervening timer/pending signal
+        # belongs to the caller and must not be relabeled as this Run's timeout.
+        try:
+            occupied = (any(signal.getitimer(signal.ITIMER_REAL))
+                        or signal.sigpending().intersection({signal.SIGALRM, signal.SIGINT}))
+            previous = signal.getsignal(signal.SIGALRM)
+            previous_interrupt = signal.getsignal(signal.SIGINT)
+        except (OSError, ValueError) as error:
+            raise Stop(Outcome.FAILED, "local deadline setup failed") from error
+        if occupied:
+            raise Stop(Outcome.FAILED, "exclusive local wall-clock enforcement unavailable")
+        previous_timer = (0.0, 0.0)
+        timer_changed = False
+
+        def expired(signum, frame):
+            raise Stop(Outcome.BUDGET_EXHAUSTED, "Run wall-clock timeout")
+
+        def interrupted(signum, frame):
+            raise Stop(Outcome.CANCELLED, "local interrupt cancellation requested")
+
+        try:
+            try:
+                signal.signal(signal.SIGALRM, expired)
+                signal.signal(signal.SIGINT, interrupted)
+                # Cleanup also covers an arming call that fails after mutation.
+                timer_changed = True
+                previous_timer = signal.setitimer(signal.ITIMER_REAL, seconds)
+                if any(previous_timer):
+                    # A cooperative caller raced the idle check. Restore BOTH
+                    # returned fields during rollback; never execute this body.
+                    raise Stop(Outcome.FAILED, "exclusive local wall-clock enforcement unavailable")
+            except (OSError, ValueError) as error:
+                raise Stop(Outcome.FAILED, "local deadline setup failed") from error
+            signal.pthread_sigmask(signal.SIG_SETMASK, previous_mask)
+            yield
+        finally:
+            unwinding = sys.exc_info()[0] is not None
+            pending_stop = None
+            with record_completion():
+                try:
+                    if timer_changed:
+                        try:
+                            signal.setitimer(signal.ITIMER_REAL, 0)
+                        except OSError:
+                            # alarm(0) cancels the same Linux real-time timer.
+                            # Still report the failed cleanup call, after rollback.
+                            signal.alarm(0)
+                            pending_stop = Stop(Outcome.FAILED, "local deadline cleanup failed")
+                        if not any(previous_timer):
+                            for signum, outcome, reason in (
+                                (signal.SIGALRM, Outcome.BUDGET_EXHAUSTED, "Run wall-clock timeout"),
+                                (signal.SIGINT, Outcome.CANCELLED, "local interrupt cancellation requested"),
+                            ):
+                                if signum in signal.sigpending():
+                                    # Do not deliver a queued Run-owned signal to
+                                    # a restored caller handler (possibly SIG_DFL).
+                                    signal.sigwait({signum})
+                                    if pending_stop is None:
+                                        pending_stop = Stop(outcome, reason)
+                finally:
+                    try:
+                        signal.signal(signal.SIGALRM, previous)
+                    finally:
+                        try:
+                            signal.signal(signal.SIGINT, previous_interrupt)
+                        finally:
+                            if timer_changed and any(previous_timer):
+                                signal.setitimer(signal.ITIMER_REAL, *previous_timer)
+            # Preserve an already raised cancellation, timeout or body exception.
+            if pending_stop is not None and not unwinding:
+                raise pending_stop
     finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, previous)
-        signal.signal(signal.SIGINT, previous_interrupt)
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous_mask)
 
 
 @contextmanager
@@ -119,8 +198,7 @@ def preflight(definition: RunDefinition, policy: PolicySnapshot) -> tuple[str, .
         reasons.append("missing actual local IO component binding")
     if not d.limits.valid():
         reasons.append("invalid or unenforceable fixture resource limits")
-    if (current_thread() is not main_thread() or not hasattr(signal, "setitimer")
-            or signal.getitimer(signal.ITIMER_REAL)[0] != 0):
+    if not _deadline_available():
         reasons.append("exclusive local wall-clock enforcement unavailable")
     if len(d.sources) != 2 or len(policy.restrictions) != 2:
         reasons.append("exactly two required source bindings/restrictions are required")

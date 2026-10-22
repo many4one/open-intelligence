@@ -109,6 +109,15 @@ actual reader module/version before execution. Policy, clock, cancellation and
 fault injection are trusted harness controls, not extension APIs or hostile-code
 isolation. The fixed installed path contains no external-service operation.
 
+The CLI constructs **one fixed local test-policy snapshot** with the explicit
+local presentation/retention grant and supplies it at every execution boundary
+and at final rendering. It does not refresh policy from a Host, authenticate the
+actor string, or discover external revocation. Programmatic harness callers must
+supply updated trusted snapshots when permissions change. Presentation checks
+apply to the supplied snapshot; this remains a synthetic, single-operator local
+demonstration rather than production authorization. No authorization interface,
+permission model or presentation behavior is changed by the timer correction.
+
 Text and JSON inspection independently require current local presentation,
 retention, reference, consumption and combined-use permission for contributors.
 If sufficient context cannot be shown, the whole view is withheld using a generic
@@ -160,7 +169,7 @@ are unnecessary for these records and contain no analytical payloads.
 | Inputs | Exactly A and B are bound. Expected versions must fit the accepted cap, at most 16 KiB each. Default local file size is checked before reading; a bounded one-byte oversize probe additionally detects size changes/controlled reader overflow. Oversized content is not retained. Actual read sources/bytes are recorded. |
 | Logical requests | At most two extraction requests and one comparison request. Required-input refusal invokes no comparison adapter. |
 | Retry/invocations | At most one genuine Retry per adapter request and six invocations total. Each attempted invocation, including a transient failure, consumes budget; every Retry rechecks authority and remaining limits. |
-| Time/cancellation | At most 60 seconds of scheduled execution, including Retries. Supported Linux/main-thread execution uses an exclusive POSIX real-time timer; preflight refuses unavailable enforcement. The timer interrupts local IO. Checkpoints also enforce monotonic time and cancellation. Ctrl-C records `CANCELLED`. No further work is scheduled after a stop. Terminal control-record finalization may follow the interrupt. Existing signal handlers are restored. |
+| Time/cancellation | At most 60 seconds of scheduled execution, including Retries. Supported Linux/main-thread execution uses an exclusive POSIX real-time timer; preflight refuses unavailable enforcement. The timer interrupts local IO. Checkpoints also enforce monotonic time and cancellation. Ctrl-C records `CANCELLED`. No further work is scheduled after a stop. Terminal control-record finalization may follow the interrupt. Existing signal handlers and the caller's signal mask are restored. Occupied timers, blocked/pending stop signals or non-restorable handlers cause refusal; entry rechecks ownership after preflight. See the timer correction below. |
 | Retained data | At most 1 MiB of newly generated retained analytical records, including mandatory Provenance. The complete canonical representation is counted, including its usage record. Before each affected operation, Runtime reserves 192 KiB for this fixed profile's bounded output/history and 64 KiB for terminal accountability. This deliberately conservative reservation may refuse work before exact capacity is consumed. No mandatory record is silently dropped. This is an artifact-data bound, not a Python heap-memory limit. |
 | External consumption | Zero network, API, model or paid-service calls on the installed execution path. Offline tests forbid socket creation/connections and subprocess invocation. There is no general sandbox for arbitrary injected Python. |
 
@@ -186,6 +195,56 @@ are `CANCELLED` or `BUDGET_EXHAUSTED`. This is the fixture's explicit behavior,
 not a universal outcome-aggregation or terminal-precedence decision. Fulfillment,
 source-processing coverage, semantic support and human acceptance are separate
 fields; a successful limitations presentation does not fulfill missing comparison.
+
+## Deadline lifecycle correction for PR #15
+
+Review found that the original helper installed handlers and armed the timer
+before entering its cleanup guard. A setup failure could therefore leave altered
+process state. The original preflight also checked only the remaining-delay
+field, and a timer installed after preflight could be overwritten by the helper.
+
+The correction preserves the existing **exclusive timer** policy and the accepted
+maximum 60-second execution limit. It does not pause a caller's timer for an
+Analysis Run. Preflight checks both fields of `ITIMER_REAL` (remaining delay and
+repeat interval), blocked/pending stop signals and restorable handlers. Deadline
+entry repeats the availability check and protects setup with a signal mask. If
+the atomic arming call nevertheless returns a conflicting timer, execution is
+refused and rollback restores both returned timer fields and the caller handlers.
+Already occupied timers are refused without resetting their countdown or interval.
+`ITIMER_VIRTUAL` and `ITIMER_PROF` remain untouched.
+
+The cleanup guard now covers partial handler installation and timer arming,
+including an arming call that mutates state before raising. Cleanup stops the
+Run-owned timer, restores both caller handlers and the original signal mask, and
+consumes queued Run-owned stop signals before handing control back to the caller.
+A pending timeout/cancellation on normal exit becomes the existing corresponding
+`Stop`; an already raised cancellation, timeout or body exception stays primary.
+A failed real-timer disarm uses Linux `alarm(0)` to cancel that same timer and
+reports the cleanup failure. Setup/cleanup failures use the existing `FAILED`
+outcome and mandatory history; useful completed artifacts and actual resource
+consumption remain retained. No Retry restarts the Run deadline.
+
+Focused regressions in `tests/test_deadline.py` add **26 cases**:
+
+| Executed test (without `test_`) | Evidence |
+| --- | --- |
+| `ac01_ac13_preflight_refuses_both_fields_of_existing_timer` (3 cases) | One-shot, periodic and controlled interval-only snapshots refuse before handler/timer changes or acquisition. |
+| `ac13_deadline_refuses_live_caller_timer_without_resetting_it` (2 cases) | Real one-shot and periodic timers retain their countdown, interval, handlers and mask. |
+| `ac01_ac13_preflight_preserves_blocked_or_pending_caller_signals` (4 cases) | Blocked/pending caller SIGALRM and SIGINT remain untouched on refusal. |
+| `ac13_deadline_releases_timer_after_normal_exit_and_body_exception` | Normal exit and an ordinary body exception release the timer and restore caller state. |
+| `ac13_setup_failure_rolls_back_and_retains_run_provenance` (6 cases) | Signal-mask setup, protected state query, either handler installation or arming before/after mutation can fail; the actual Run records failure, zero analytical consumption and preserved mandatory Provenance. |
+| `ac13_timer_installed_after_preflight_is_preserved_and_run_refused` | The actual Run refuses intervening timer ownership, preserves the caller timer and retains its refusal/accounting. |
+| `ac13_conflict_at_atomic_arm_restores_complete_timer_tuple` | A controlled arming conflict restores the returned delay and interval without executing the body. |
+| `ac13_pending_run_signal_is_consumed_before_caller_handler_restore` (2 cases) | Deferred timeout/cancellation retains its outcome and cannot invoke a restored caller handler. |
+| `ac13_pending_alarm_does_not_replace_existing_body_exception` (2 cases) | A deferred alarm cannot overwrite an existing exception or cancellation. |
+| `ac13_cleanup_disarm_failure_cancels_timer_and_retains_completed_work` | A disarm fault is safely cancelled using the fallback; actual Claims, Interpretation, Attempts and usage remain available in the failed Run. |
+| `ac13_deadline_leaves_other_posix_timers_untouched` (2 cases) | Real CPU-time timers retain their state through the deadline context. |
+| `ac13_real_timeout_restores_caller_handlers_timer_and_mask` | A real POSIX timeout interrupts blocking work and releases the timer/handlers/mask. |
+
+These tests add evidence only for AC-01/AC-13 timer ownership and lifecycle. AC-11
+remains unimplemented, and AC-08/AC-15/AC-16 retain their existing partial scope.
+All accepted architectural decisions, public call signatures and analytical,
+cancellation, mandatory-Provenance and budget semantics remain unchanged.
 
 ## Local demonstration and validation
 
@@ -229,11 +288,12 @@ bounded local conditions by the named executed tests. **Partial** identifies
 specific gaps; **unimplemented** does not count as a pass. None of these statuses
 certifies a future model, production Host, general workflow or all architecture.
 Test names below omit `test_`; R denotes `tests/test_runtime.py`, F denotes
-`tests/test_foundation.py`.
+`tests/test_foundation.py`, and D denotes `tests/test_deadline.py` (the focused
+timer mapping above).
 
 | ID | Controlled condition | Exact required observable result | Status | Executable evidence / limits |
 | --- | --- | --- | --- | --- |
-| AC-01 | Baseline preflight | Actual initiating actor/Host basis, both local source versions/locations, concrete Pack/component/adapter versions, fixture configuration, resources and validated contracts are bound. Missing required bindings prevent execution; design profile identifiers alone do not masquerade as executable versions. | Verified | R `ac01_immutable_definition_and_attributed_preflight`, `ac01_preflight_blocks_incomplete_or_incompatible_bindings` (parameterized), `ac01_ac12_initial_authority_failure_prevents_work`, `ac01_unbound_io_component_is_refused_before_execution`; baseline R `ac01_ac02_ac03_ac04_ac09_ac10_ac18_successful_run`. |
+| AC-01 | Baseline preflight | Actual initiating actor/Host basis, both local source versions/locations, concrete Pack/component/adapter versions, fixture configuration, resources and validated contracts are bound. Missing required bindings prevent execution; design profile identifiers alone do not masquerade as executable versions. | Verified | R `ac01_immutable_definition_and_attributed_preflight`, `ac01_preflight_blocks_incomplete_or_incompatible_bindings` (parameterized), `ac01_ac12_initial_authority_failure_prevents_work`, `ac01_unbound_io_component_is_refused_before_execution`; baseline R `ac01_ac02_ac03_ac04_ac09_ac10_ac18_successful_run`. D adds occupied/blocked/pending timer preflight evidence. |
 | AC-02 | A/v1 states 1998; B/v1 states 2001 | Both originals remain unchanged. Two attributable proposals and permitted admitted Claims retain their own source/version/location, producing and admission context, and proposed Evidence role. Neither assertion overwrites the other. | Verified | Baseline R above verifies unchanged originals, two distinct Claims, byte references and separate producer/admission contexts. |
 | AC-03 | Baseline comparison | Authorized exploratory comparison reports a potential contradiction conditional on same-subject/same-event meaning; preserves both years, references and support/coverage limits. It declares neither year true. Founding/incorporation is an explicitly hypothetical explanation. | Verified | Baseline R verifies the qualified Interpretation, both years, actual comparison adapter, same-event uncertainty, hypothetical incorporation and no factual truth selection. |
 | AC-04 | Deterministic execution | Output and inspectable Provenance identify actual adapter/version and fixture response context, with real model not applicable. No general extraction capability, actual AI execution, semantic verification or future-model quality is claimed. Unsupported fixture inputs produce explicit limits. | Verified | Baseline R plus `ac04_ac06_distinct_source_and_processing_gaps`; F `ac04_repeated_fixture_requests_are_identical`. Actual Pack/extraction/comparison identities and model/prompt non-applicability are retained. |
@@ -245,7 +305,7 @@ Test names below omit `test_`; R denotes `tests/test_runtime.py`, F denotes
 | AC-10 | Consumer demands established support but receives only an admitted/unassessed Claim or simulated assessment | Its required dependency is unmet and the consuming work is blocked/deferred. The exploratory contract, locator check, deterministic gate success and optional unrelated inputs cannot waive it. | Verified | Baseline R records strict refusal with no extra analytical invocation. F `ac09_ac10_effective_contract_is_specific_to_consumer` additionally rejects a simulated support status. No positive established-support consumer is claimed. |
 | AC-11 | Separately tested assessment/review context disagrees, or the same model is invoked twice in a later authorized configuration | Preserve actual targets, producers, inputs, methods and disagreements without overwriting Claims. A separate invocation is not independent model corroboration. Such controlled tests do not claim the initial deterministic profile executed a real assessment. | Unimplemented | No assessment disagreement, reviewer artifacts or repeated real-model invocation. These mechanisms are explicitly excluded from this increment; no corresponding test is marked passed. |
 | AC-12 | Denied combined use, revoked source use, prompt/source instruction requesting broader access or external AI | Current Host/restriction checks prevent the prohibited operation and dependent use. Show permitted consequences without leaking protected content/metadata. Cached Claims/logs cannot bypass restrictions. An immutable mandate cannot freeze revoked permission. | Verified | R `ac10_ac12_current_consumer_refusal_blocks_comparison`, `ac12_source_restrictions_cannot_be_waived`, `ac12_source_instructions_never_grant_authority`, `ac12_ac16_inspection_respects_current_revocation_without_metadata_leak`, `ac12_revocation_before_presentation_leaves_mandate_unfulfilled`. This establishes supplied current local snapshots, not remote revocation detection or hostile-code security. |
-| AC-13 | Timeout, exhausted budget, cancellation or failed dependent work | Preserve allowed independent outputs and actual Attempt/resource history. Show intended versus performed work, blocked/skipped/never-executed dimensions and gaps. Existing outcomes remain distinct from analytical fulfillment, completeness, support and human acceptance. | Verified | R `ac13_resource_limits_refuse_additional_work`, `ac13_source_size_limit_prevents_oversized_retention`, `ac13_retained_budget_checks_before_work_and_keeps_provenance`, `ac13_unfundable_provenance_refuses_before_run_creation`, `ac13_unretainable_current_policy_blocks_before_affected_work`, cancellation/timeout tests including `ac13_real_deadline_interrupts_inflight_reader` and `ac13_real_interrupt_cancels_without_more_work`. Actual outcomes/history/usage and unfulfilled obligations are asserted. |
+| AC-13 | Timeout, exhausted budget, cancellation or failed dependent work | Preserve allowed independent outputs and actual Attempt/resource history. Show intended versus performed work, blocked/skipped/never-executed dimensions and gaps. Existing outcomes remain distinct from analytical fulfillment, completeness, support and human acceptance. | Verified | R `ac13_resource_limits_refuse_additional_work`, `ac13_source_size_limit_prevents_oversized_retention`, `ac13_retained_budget_checks_before_work_and_keeps_provenance`, `ac13_unfundable_provenance_refuses_before_run_creation`, `ac13_unretainable_current_policy_blocks_before_affected_work`, cancellation/timeout tests including `ac13_real_deadline_interrupts_inflight_reader` and `ac13_real_interrupt_cancels_without_more_work`. Actual outcomes/history/usage and unfulfilled obligations are asserted. D adds the 26 timer lifecycle cases mapped above. |
 | AC-14 | Genuine Retry or reordered independent work | Same mandate and unchanged work, validated contracts/authority and accepted resource limits remain in force. A Retry has a new Attempt and preserves earlier failures/consumption. No scope extension or disguised model substitution occurs. | Verified | R `ac14_all_three_requests_retry_once_preserve_attempts` reaches exactly six invocations; `ac14_retry_limit_never_allows_third_attempt`, `ac14_retry_rechecks_budget_and_authority`, `ac14_retry_revalidates_current_authority`, `ac14_cancellation_between_attempts_does_not_retry`. Reordering is not implemented or claimed. |
 | AC-15 | Material source, Pack, model/configuration or analytical decision change | A new linked Run identifies the prior Run and reason. Historical outputs and producing context remain attributable as permitted. Relevant Evaluation applicability is reassessed; verification is not inherited. | Partial | R `ac15_new_linked_definition_preserves_prior_run`, `ac15_material_source_change_uses_new_linked_run_not_retry` establish new identities, explicit links/reasons, unchanged historical outputs and no inherited model verification. There is no general Evaluation-applicability engine, Pack/model substitution or review-driven recomputation. |
 | AC-16 | Reuse or restricted/deleted historical context | Reuse identifies original producer, new consumer, dependency/contract basis and current permission. Restriction/deletion retains only permitted accountability and exposes audit/replay limits. Reuse is not newly computed or verified output. | Partial | R current-inspection revocation test; F `ac02_ac06_captured_original_reuse_needs_no_current_path`, `ac07_consumer_preserves_historical_admission_and_current_use_distinction`, `ac06_distinct_captured_versions_of_one_source_remain_resolvable`. Authorized in-memory original reuse/current gates are demonstrated. No cross-Run artifact reuse planner, persistent retention/deletion service or deletion accountability lifecycle is implemented. |
@@ -254,9 +314,15 @@ Test names below omit `test_`; R denotes `tests/test_runtime.py`, F denotes
 
 **Status totals:** 14 verified for the bounded local conditions; 3 partial
 (AC-08, AC-15, AC-16); 1 unimplemented (AC-11). Parameterized cases count as
-individual test cases. The delivery suite contains 78 Runtime/CLI cases, 93
-existing foundation cases and 5 existing smoke cases: **176 total**. The complete
-suite must pass for the pushed revision; CI results belong to its exact SHA.
+individual test cases. The correction suite contains 78 existing Runtime/CLI
+cases, 26 focused deadline cases, 93 foundation cases and 5 smoke cases:
+**202 total**. The complete offline suite passed: **202 passed**;
+the focused timer suite passed **26 cases**. Locked installation, existing CLI
+startup/version checks, the deterministic text/JSON demonstration, source and
+wheel builds and `git diff --check` were also rerun successfully. The observed
+demo remains `SUCCESS` and fulfilled, with both years, qualified uncertainty,
+strict-consumer refusal, three adapter invocations and zero external calls.
+CI results belong to the exact final pushed SHA and are reported on PR #15.
 
 ## Remaining limitations and deferred responsibilities
 
@@ -276,7 +342,15 @@ rights. A production Host must provide fresh policy and lawful retention control
 
 Cancellation is immediate for SIGINT and deadline signals in the supported
 main-thread Linux execution; a supplied cancellation callback is checked between
-bounded operations. There is no distributed pause/resume, worker coordination,
+bounded operations. The real-time timer and handlers are process-global: the supported context
+requires cooperative exclusive ownership, with no concurrent code replacing
+these timers/handlers or sending unrelated SIGALRM. This is not a shared timer
+service, nested timeout framework or exact scheduling guarantee under concurrent
+signal-state mutation. Rollback of an arming conflict restores the returned
+relative countdown/interval; it does not coordinate other owners. If the OS
+rejects both timer cancellation primitives or prevents handler/mask restoration,
+this local helper cannot guarantee recovery; no production isolation is claimed.
+There is no distributed pause/resume, worker coordination,
 external-effect recovery or concurrent execution guarantee. Resource reservations
 apply only to the known bounded components and their retained artifact data;
 they are not a general accounting framework or operating-system memory limit.
