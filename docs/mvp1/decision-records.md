@@ -1,12 +1,14 @@
 # MVP1 Decision Records
 
-MVP1-A/B/C remain **Proposed** and await explicit owner disposition. MVP1-D/E/F are **Accepted — MVP1 scope only**, recording the expressly approved owner decisions **1B / 2D / 3C**. All six identifiers are local to this documentation; they are not new numbers in the platform ADR sequence. No platform-wide accepted ADR is created, modified or superseded; ADR-001 through ADR-057 retain their recorded scope and current applicability.
+MVP1-A/B/C are **Accepted — MVP1 scope only**, each explicitly approved by the project owner without substantive architectural changes. MVP1-D/E/F remain **Accepted — MVP1 scope only**, recording the expressly approved owner decisions **1B / 2D / 3C**. All six identifiers are local to this documentation; they are not new numbers in the platform ADR sequence. No platform-wide accepted ADR is created, modified or superseded; ADR-001 through ADR-057 retain their recorded scope and current applicability.
 
-Accepted platform principles remain binding. Accepted MVP1-D/E/F establish only their stated demonstration, assessment and consumption responsibilities; overlap with a proposed subject does not approve MVP1-A/B/C as a bundle. Implementation choices and unresolved general platform mechanisms remain open. Separately, a Claim proposal being accepted for knowledge admission means an attributable admission decision, never owner approval of an architectural proposal, verified semantic support or factual truth.
+Accepted platform principles remain binding. A/B/C acceptance comes from their individual explicit owner approvals, not overlap with D/E/F. Each record establishes only its stated MVP1 responsibilities; implementation choices and unresolved general platform mechanisms remain open. Separately, a Claim proposal being accepted for knowledge admission means an attributable admission decision, never owner approval of an architectural proposal, verified semantic support or factual truth. The [first mandate](first-analysis-mandate.md), [minimum contracts](first-analysis-contracts.md) and [readiness review and observable criteria](implementation-readiness.md) bound the first analytical increment; this task implements no functional behavior.
 
 ## MVP1-A: Claim Proposals and Controlled Knowledge Admission
 
-Status: Proposed.
+Status: Accepted — MVP1 scope only.
+
+Owner approval: The project owner explicitly accepted **MVP1-A: Claim Proposals and Controlled Knowledge Admission**, without requesting substantive architectural changes. This approval applies to MVP1 only and leaves the OPEN QUESTIONS below unresolved.
 
 ### Scope and Proposal
 
@@ -30,7 +32,9 @@ Related accepted architecture: [ADR-001](../architecture/decisions/0001-core-is-
 
 ## MVP1-B: Explicit Local Pack Selection and Execution
 
-Status: Proposed.
+Status: Accepted — MVP1 scope only.
+
+Owner approval: The project owner explicitly accepted **MVP1-B: Explicit Local Pack Selection and Execution**, without requesting substantive architectural changes. This approval applies to MVP1 only and leaves the OPEN QUESTIONS below unresolved.
 
 ### Scope and Proposal
 
@@ -52,7 +56,9 @@ Related accepted architecture: [ADR-004](../architecture/decisions/0004-general-
 
 ## MVP1-C: Replaceable Local AI Boundary and Validated Outputs
 
-Status: Proposed.
+Status: Accepted — MVP1 scope only.
+
+Owner approval: The project owner explicitly accepted **MVP1-C: Replaceable Local AI Boundary and Validated Outputs**, without requesting substantive architectural changes. This approval applies to MVP1 only and leaves the OPEN QUESTIONS below unresolved.
 
 ### Scope and Proposal
 
@@ -195,4 +201,4 @@ No universal Claim trust levels, quality score, automatic post-admission promoti
 
 ## Disposition and Implementation Boundary
 
-MVP1-D/E/F are Accepted for their stated MVP1 scope only; MVP1-A/B/C remain Proposed. No genuine architectural contradiction has been identified against v0.1–v0.10, and no historical platform ADR is changed. Resolve the outstanding proposal dispositions and bound the increment's contracts and observable criteria as described in the [MVP1 README](README.md#before-the-first-implementation-increment) before relying on unresolved mechanisms. The accepted demonstration does not by itself establish implementation readiness, technology selection, a complete platform design or authorization to begin implementation.
+MVP1-A/B/C and MVP1-D/E/F are Accepted for their stated MVP1 scope only. A/B/C approval does not resolve platform-wide OPEN QUESTIONS or alter D/1B, E/2D or F/3C. The [readiness review](implementation-readiness.md) records the architectural consistency assessment, bounded implementation basis and remaining execution prerequisites. No historical platform ADR is changed. The accepted decisions and bounded documents prepare a later deterministic-adapter increment; they do not authorize functional implementation in this documentation task or establish real-model analytical quality.
