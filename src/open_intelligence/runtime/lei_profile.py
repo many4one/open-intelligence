@@ -176,6 +176,9 @@ class LEIExecution:
 
     def preflight(self, p):
         d = self.d
+        if (not isinstance(d.sources, tuple) or len(d.sources) != 1
+                or not isinstance(d.sources[0], local.SourceRequest)):
+            return ("invalid_lei_source_or_resource_bindings",)
         reasons = []
         if (type(d) is not LEIRunDefinition or not nonempty(d.actor) or not nonempty(d.authorization_basis)
                 or not nonempty(d.identity) or d.accepted_profile != PROFILE or d.format_version != "LEI-CDF 3.1"
@@ -187,7 +190,7 @@ class LEIExecution:
                 or digest(d.publication.encode()) != MANIFEST_HASH):
             reasons.append("incompatible_immutable_lei_definition")
         if (not d.limits.valid() or not d.xml_limits.valid()
-                or len(d.sources) != 1 or not d.sources[0].expected_version.valid()
+                or not d.sources[0].expected_version.valid()
                 or d.sources[0].expected_version.source != VERSION.source
                 or d.sources[0].path != d.dataset_root / "GoldenCopy_lei.xml"):
             reasons.append("invalid_lei_source_or_resource_bindings")

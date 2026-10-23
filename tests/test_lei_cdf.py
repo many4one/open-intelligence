@@ -72,6 +72,29 @@ def records(root):
     return root.find("lei:LEIRecords", NS)
 
 
+@pytest.mark.parametrize("kind", [
+    "empty", "multiple", "list", "mapping", "none", "string", "integer", "invalid-request",
+])
+def test_malformed_source_collections_are_refused_before_run_start(kind, monkeypatch):
+    d = definition()
+    policy = local_lei_policy(d)
+    sources = {
+        "empty": (), "multiple": d.sources * 2, "list": list(d.sources),
+        "mapping": {0: d.sources[0]}, "none": None, "string": "not-a-source",
+        "integer": 1, "invalid-request": (None,),
+    }[kind]
+    invalid = replace(d, sources=sources)
+    def forbidden(*args, **kwargs):
+        pytest.fail("malformed sources must be refused before asset IO or Run execution")
+    monkeypatch.setattr(xml, "pinned_assets", forbidden)
+    reason = "invalid_lei_source_or_resource_bindings"
+    assert LEIExecution(invalid).preflight(policy) == (reason,)
+    with pytest.raises(PreflightRefusal) as refused:
+        run(invalid, policy_provider=lambda _: policy, cancelled=forbidden)
+    assert refused.value.reasons == (reason,)
+    assert refused.value.analytical_execution_started is False
+
+
 def test_genuine_document_full_validation_six_selected_and_original_lineage(monkeypatch):
     def forbidden(*args, **kwargs):
         pytest.fail("ordinary LEI execution must be offline")

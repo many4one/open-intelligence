@@ -17,13 +17,14 @@ The principal maintainability issue was a Step dispatcher that also implemented
 record admission and inspection. Two cohesive private methods now contain those
 responsibilities. Small repeated calculations and failure-record construction
 were simplified. No framework, class, production file or dependency was added.
-The shared Core and runner remain unchanged. A separate malformed-definition
-robustness defect is recorded below and deliberately not folded into this
-behavior-preserving refactor.
+The shared Core and runner remain unchanged. The separate malformed-definition
+robustness defect D1 was deliberately excluded from that behavior-preserving
+refactor and is corrected in the explicitly authorized follow-up documented below.
 
 All **before** line references below refer to the audited commit, accessible
 under its [source tree](https://github.com/many4one/open-intelligence/tree/1fc8e79486c711753c87c351fce34885bef10fe9).
-**After** references refer to this audit's resulting source tree.
+**After** references refer to audit commit
+`8f422d4ea90cb596d4ce09ddef246952e1d4edc5`, before the D1 follow-up.
 
 ## Findings and implemented changes
 
@@ -76,11 +77,12 @@ The three identical capture counter/checkpoint statements in profile and runner
 are too small to justify a shared accounting abstraction: their surrounding read
 limits and failure/partial-processing semantics differ.
 
-## Separate implementation defect, not fixed here
+## Separate implementation defect D1 and subsequent correction
 
 **D1 — Confirmed robustness issue; high confidence.**
 `runtime/lei_profile.py:183` dereferences `d.sources[0]` before the arity check at
-`:190`. The same lines remain after the refactor. This reproducer raises
+`:190`. The same defect remained at audit commit
+`8f422d4ea90cb596d4ce09ddef246952e1d4edc5`. At that commit, this reproducer raised
 `IndexError: tuple index out of range` instead of returning structured preflight
 reasons:
 
@@ -95,12 +97,21 @@ LEIExecution(replace(d, sources=())).preflight(local_lei_policy(d))
 
 This concerns malformed trusted programmatic definitions. It remains fail-closed:
 no Run or Claim is created, and this does not establish a CLI or authorization
-bypass. A separately reviewed behavioral fix should validate source container
-shape/arity before any dereference and test structured refusal. Moving this check
-would change error behavior, so it was not silently included in this task's
-equivalence-only improvements. **This audit does not declare merge readiness.**
+bypass. Changing the refusal behavior was not silently included in the audit's
+equivalence-only improvements. The owner subsequently authorized the focused D1
+correction: preflight now validates a tuple with exactly one `SourceRequest`
+before any other source access. The existing arity check moves to this early
+guard. Malformed collections return the existing
+`invalid_lei_source_or_resource_bindings` reason; the shared runner raises its
+existing `PreflightRefusal`, with analytical execution not started. The reproducer
+above now returns that reason tuple. No new exception, abstraction or interface
+is introduced. **PR #19 remains Draft for review; do not merge.**
 
-## Before/after structural assessment
+## Historical before/after structural assessment of the audit refactor
+
+The measurements in this section end at audit commit
+`8f422d4ea90cb596d4ce09ddef246952e1d4edc5`; they are not relabeled as measurements
+of the subsequent D1 correction.
 
 The fixed measurement set is the eight production Python files changed between
 merged MVP1-06 and the audited head: CLI, Core admission/foundation, XML Data,
@@ -153,7 +164,7 @@ Analysis→Runtime serialization/output-check coupling and profile↔runner coup
 are concerns to reconsider for concrete future requirements, not reasons to add
 a framework now.
 
-## Verification and retained limits
+## Historical audit verification and retained limits
 
 Three focused Core-fault cases were added at
 `tests/test_lei_cdf.py:440–476`. They exercise previously uncovered exception,
@@ -186,7 +197,6 @@ demonstrations, legacy matrices, A/B/C, builds and both offline installed-packag
 checks for the new head. Its exact final-head run/job, test count and outcome are
 recorded in [draft PR #19](https://github.com/many4one/open-intelligence/pull/19)
 after observation; historical CI is not substituted for this executable revision.
-The exported audit copy also includes that final CI result.
 
 The accepted single Runtime, exact original versions/locations, actual Core
 admission, fail-closed XML processing, independent current-use gates, shared
@@ -197,3 +207,53 @@ dependency lock and CI workflow are unchanged; executable attribution reflects
 the new module bytes. No semantic assessment, publisher authenticity, current
 entity verification or genuine historical comparison is newly claimed. PR #19
 must remain Draft and unmerged. No MVP1-08 work is included.
+
+## D1 correction verification
+
+The correction starts from reviewed commit
+`8f422d4ea90cb596d4ce09ddef246952e1d4edc5`. Only
+`runtime/lei_profile.py`, `tests/test_lei_cdf.py` and this report change. The
+production diff is four inserted lines and one removed line: an early tuple,
+exact-arity and `SourceRequest` entry guard, with the old late arity condition
+removed. No new function, class, dependency or framework is added. All other
+production functions and all existing test functions remain AST-identical;
+existing public signatures are unchanged.
+
+The eight cases in
+`test_malformed_source_collections_are_refused_before_run_start` cover an empty
+tuple, two sources, a list, an integer-keyed mapping, `None`, a string, an integer
+and a one-element tuple containing an invalid request. Each checks the exact
+existing preflight reason, the shared runner's `PreflightRefusal` and
+`analytical_execution_started=False`. Asset loading and Run execution callbacks
+are forbidden in these cases. Policy is supplied independently from the original
+valid definition; policy construction itself is not a source-collection validator.
+
+All eight cases failed on the reviewed implementation (**8 failed in 0.30s**).
+After the fix, the eight cases plus the genuine full-lineage test passed
+(**9 passed in 1.15s**). The full suite is now **575 cases**: all 567 previous
+cases plus eight focused regressions. Under the same pinned environment and
+locked offline commands documented above:
+
+| Correction check | Result |
+| --- | --- |
+| Locked offline dependency sync | Passed; lock and dependencies unchanged. |
+| Full locked offline suite | **575 passed in 170.20s**. |
+| Genuine GLEIF text/JSON demonstrations | SUCCESS / fulfilled; 11 inspected, six selected/admitted, original lineage and explicit comparison/support limits retained. |
+| Offline wheel/sdist builds | Passed, including wheel built from sdist. |
+| Fresh offline installed-package checks | Passed for both distributions outside checkout, including startup/module/version, genuine LEI text/JSON, both six-case legacy matrices and A/B/C. |
+| Asset and distribution inspection | All manifest hashes/lengths and all six packaged assets byte-exact; scratch/cache/environments excluded. |
+| Scope, signature, documentation and whitespace checks | Passed; exactly the three listed files changed. |
+
+The valid one-source path retains its original provenance, authorization,
+accounting, cancellation/Retry, partial-result and disclosure checks. The fix
+changes only malformed-source refusal behavior; no accepted security guarantee
+is weakened. It does not add general validation of arbitrary forged definition
+fields or production authentication. The existing authenticity and historical
+comparison limitations remain: a captured XSD hash is not independent publisher
+authentication, and genuine same-LEI cross-snapshot comparison is not empirically
+demonstrated.
+
+The exact correction-head CI run/job and result are recorded on
+[Draft PR #19](https://github.com/many4one/open-intelligence/pull/19) after
+observation; the earlier audit-head CI is historical evidence. PR #19 remains
+Draft and unmerged, with no MVP1-08 work started.
