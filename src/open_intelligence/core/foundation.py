@@ -175,6 +175,31 @@ class TestProduction:
 
 
 @dataclass(frozen=True)
+class StructuredProduction:
+    """Additive non-AI attribution for this bounded LEI increment only.
+
+    Not a universal ingestion contract, schema-validity attestation, permission
+    or semantic assessment. Runtime binds the actual processor and mappings.
+    """
+    adapter: Component
+    transformation_revision: str
+    schema_sha256: str
+    field_mapping_sha256: str
+    mode: str = "deterministic-lei-cdf-3.1"
+    pack: Component | None = None
+    model: None = None
+    prompt: None = None
+
+    def valid(self) -> bool:
+        return (isinstance(self.adapter, Component) and self.adapter.valid()
+                and self.transformation_revision == "lei-cdf-selected-level1/v1"
+                and is_digest(self.schema_sha256) and is_digest(self.field_mapping_sha256)
+                and self.mode == "deterministic-lei-cdf-3.1"
+                and (self.pack is None or isinstance(self.pack, Component) and self.pack.valid())
+                and self.model is None and self.prompt is None)
+
+
+@dataclass(frozen=True)
 class ClaimProposal:
     identity: str
     assertion: str
@@ -183,7 +208,7 @@ class ClaimProposal:
     value: str
     evidence: ProposedEvidence
     context: ExecutionContext
-    production: TestProduction
+    production: TestProduction | StructuredProduction
     processing_operation_id: str
     authorization: TestAuthorization | None
     limitations: tuple[str, ...]

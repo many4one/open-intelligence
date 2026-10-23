@@ -14,7 +14,7 @@ def main() -> int:
     parser.add_argument(
         "--version", action="version", version=version("open-intelligence")
     )
-    parser.add_argument("command", nargs="?", choices=("analyze-fixture",))
+    parser.add_argument("command", nargs="?", choices=("analyze-fixture", "analyze-lei"))
     parser.add_argument("--pack", choices=("founding-year", "assertion-inventory"), default="founding-year",
                         help="explicit trusted local analytical Pack selection")
     parser.add_argument("--composition", choices=("sequential-review", "branched-review"),
@@ -56,6 +56,26 @@ def main() -> int:
                 print(f"Preflight REFUSED: {refusal.run_id}; actor={refusal.actor}; "
                       f"local authority={refusal.authorization_basis}; {refusal.timestamp}; "
                       + "; ".join(refusal.reasons))
+            return 2
+        print((render_json if args.json else render_text)(result, policy=policy))
+        return 0 if result.fulfilled else 1
+
+    if args.command == "analyze-lei":
+        from open_intelligence.runtime.lei_profile import define_lei_run, local_lei_policy
+        from open_intelligence.runtime.presentation import render_json, render_text
+        from open_intelligence.runtime.runner import PreflightRefusal, run
+        if not args.actor or not args.actor.strip():
+            parser.error("analyze-lei requires --actor identifying the actual local operator")
+        if args.composition or args.pack != "founding-year" or args.dataset != "original-conflict":
+            parser.error("analyze-lei uses the fixed LEI profile; Pack/dataset/composition options apply to analyze-fixture")
+        try:
+            definition = define_lei_run(actor=args.actor,
+                authorization_basis="explicit local CLI LEI example-inspection harness grant/v1")
+            policy = local_lei_policy(definition)
+            result = run(definition, policy_provider=lambda _: policy)
+        except (PreflightRefusal, ValueError, OSError):
+            print('{"preflight":"refused; LEI requirements unavailable"}' if args.json else
+                  "Preflight REFUSED: LEI requirements unavailable.")
             return 2
         print((render_json if args.json else render_text)(result, policy=policy))
         return 0 if result.fulfilled else 1
