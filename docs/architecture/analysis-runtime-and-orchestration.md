@@ -580,3 +580,7 @@ Remaining **OPEN QUESTIONS** concern concrete identity/authorization models, det
 The [Architecture Roadmap](architecture-roadmap.md) continues broader platform coverage before detailed design; this pass does not resolve the remaining runtime mechanisms.
 
 No application code, database, graph/vector/search technology, programming language, framework, AI/cloud provider, queue, storage product, schema, API, deployment technology, licensing decision, pricing, or business model is introduced.
+
+## Proposed Storage Extension — Awaiting Owner Approval
+
+[ADR-061](decisions/0061-persistence-backup-and-deletion-lifecycle.md) proposes atomic persistence, interruption reconciliation and durable resource accounting without changing mandate, Attempt or external-effect semantics. The [focused coverage review](storage-architecture-review.md) maps ADR-058 through ADR-061 to the accepted decisions and identifies required owner choices and later verification. These proposals do not resolve this reference's OPEN QUESTIONS or change accepted architecture until approved. No storage implementation, deployment or subsequent MVP increment is included.

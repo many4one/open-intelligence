@@ -117,3 +117,9 @@ Runtime assesses compatibility, relevant dependencies, current rights, contracts
 - **OPEN QUESTION:** Hardware, operating systems, local runtimes, storage/databases, network/deployment infrastructure, schemas, APIs and other implementation choices. Licensing and commercial arrangements remain deferred.
 
 v0.10 supplies the requested conceptual Operations coverage. Platform-wide v0.1–v0.10 completeness and contradiction review, Pack Lifecycle and AI Components, cross-component gaps, prioritized detailed contracts, MVP boundaries and implementation planning remain subsequent work under the [Architecture Roadmap](architecture-roadmap.md). This revision selects no MVP, product edition or technical stack.
+
+## Proposed Storage Extension — Awaiting Owner Approval
+
+[ADR-061](decisions/0061-persistence-backup-and-deletion-lifecycle.md) proposes backup/restore, copy expiry, deletion verification and quota responsibilities; ADR-058 applies ADR-055 to portable local and future hosted persistence. The [focused coverage review](storage-architecture-review.md) maps ADR-058 through ADR-061 to the accepted decisions and identifies required owner choices and later verification. These proposals do not resolve this reference's OPEN QUESTIONS or change accepted architecture until approved. No storage implementation, deployment or subsequent MVP increment is included.
+
+[ADR-061's durability scopes](decisions/0061-persistence-backup-and-deletion-lifecycle.md#mvp-and-production-durability-scope) distinguish the unimplemented local persistence/restart minimum from later multi-user, backup/replica, hosted failure, monitoring and disaster-recovery controls. Deferring excluded capabilities creates no recovery guarantee or exemption for copies actually retained.

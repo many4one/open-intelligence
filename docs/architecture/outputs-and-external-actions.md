@@ -133,3 +133,7 @@ The responsibilities for versioned release, independent disclosure authorization
 - **OPEN QUESTION:** Retention, audit, deletion and revocation implementation; detailed dependency propagation, currentness and release-impact mechanisms; schemas, APIs, databases, frameworks and infrastructure.
 
 No application code, UI, external integration, technology, product/provider, final state machine, commercial model, subscription tier, licensing change or pricing decision is introduced.
+
+## Proposed Storage Extension — Awaiting Owner Approval
+
+[ADR-058](decisions/0058-storage-architecture-and-portability.md) proposes authorized investigation export, migration and destination re-import; release and action authority remain distinct. The [focused coverage review](storage-architecture-review.md) maps ADR-058 through ADR-061 to the accepted decisions and identifies required owner choices and later verification. These proposals do not resolve this reference's OPEN QUESTIONS or change accepted architecture until approved. No storage implementation, deployment or subsequent MVP increment is included.

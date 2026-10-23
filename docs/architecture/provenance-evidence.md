@@ -137,3 +137,9 @@ Review, release, action, and audit context remain subject to actor-specific acce
 - **OPEN QUESTION:** Which detailed deletion procedures, legal retention determinations, erasure propagation, retention schedules, protected audit representations, and audit-data lifecycle realize ADR-040? The conceptual reconciliation of historical integrity with current access and applicable deletion is decided; its mechanisms remain open.
 - **OPEN QUESTION:** Which review methods permit meaningful assessment of public results supported by private Evidence without disclosing protected content or metadata? ADR-036/038 establish purpose-bound combination and restricted coverage disclosure, not a universal review protocol.
 - **OPEN QUESTION:** Which reproducibility levels apply to non-deterministic analyses?
+
+## Proposed Storage Extension — Awaiting Owner Approval
+
+[ADR-059](decisions/0059-multimodal-assets-and-original-integrity.md) proposes version-bound original integrity and modality locations, with ADR-061 covering permissible persistent accountability and deletion limits. The [focused coverage review](storage-architecture-review.md) maps ADR-058 through ADR-061 to the accepted decisions and identifies required owner choices and later verification. These proposals do not resolve this reference's OPEN QUESTIONS or change accepted architecture until approved. No storage implementation, deployment or subsequent MVP increment is included.
+
+[ADR-058's historical interpretability requirement](decisions/0058-storage-architecture-and-portability.md#historical-interpretability) keeps retained results and permitted descriptive Provenance understandable without installed historical Packs, models or application executables. This is distinct from executable reproducibility; deleted/inaccessible context limits interpretation and verification as disclosed under ADR-016/040, without requiring prohibited retention.

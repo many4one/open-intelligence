@@ -235,3 +235,7 @@ A register dataset, recorded programme briefing, or archive of linked supporting
 ## Review and Deferred Detail
 
 The existing ADRs and Knowledge/Pack principles remain unchanged. This revision makes the acquisition and processing responsibilities visible at platform level; it does not accept a final manifest, interface, algorithm, acquired-resource or Chunk object model, technology, licence, or business model. The v0.4 scope introduced no new ADR for heterogeneous acquired-content representation or usage-constraint propagation. ADR-035 through ADR-040 now define the conceptual v0.8 information-access, restriction, and lifecycle responsibilities; acquired-content representations and detailed propagation mechanisms remain open. The [Architecture Roadmap](architecture-roadmap.md) records the remaining conceptual areas before detailed design begins.
+
+## Proposed Storage Extension — Awaiting Owner Approval
+
+[ADR-059](decisions/0059-multimodal-assets-and-original-integrity.md) proposes native captured originals, content/source/version identities, original-location mappings and bounded untrusted processing. The [focused coverage review](storage-architecture-review.md) maps ADR-058 through ADR-061 to the accepted decisions and identifies required owner choices and later verification. These proposals do not resolve this reference's OPEN QUESTIONS or change accepted architecture until approved. No storage implementation, deployment or subsequent MVP increment is included.

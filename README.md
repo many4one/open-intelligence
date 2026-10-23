@@ -13,9 +13,9 @@ part of the analysis. A plausible answer or a citation alone cannot establish a
 reliable conclusion.
 
 **Current status:** the repository contains a tested, deterministic Python MVP
-alongside the broader architecture. MVP1-01 through MVP1-06 are merged into
-`main` (MVP1-06 is merged PR #18). **MVP1-07 adds bounded inspection of six
-real-world GLEIF LEI-CDF 3.1 examples in [draft PR #19](https://github.com/many4one/open-intelligence/pull/19).**
+alongside the broader architecture. MVP1-01 through MVP1-07 are merged into
+`main` (MVP1-07 is merged [PR #19](https://github.com/many4one/open-intelligence/pull/19)).
+**MVP1-07 adds bounded inspection of six real-world GLEIF LEI-CDF 3.1 examples.**
 It validates the complete pinned XML document before proposing Claims and reuses
 the existing Runtime and independent Core admission. See the
 [implementation report](docs/implementation/mvp1-07-lei-cdf-ingestion.md).
@@ -118,7 +118,7 @@ sources or real model behavior.
 | MVP1-04 | Two explicitly selected local Analysis Packs share one bounded Runtime and producer while retaining distinct mandates and effective consumer contracts. | Merged; [reusable-components report](docs/implementation/mvp1-04-reusable-components.md). |
 | MVP1-05 | Three accepted, versioned local datasets selected independently of either Pack; byte-derived assertions, matching versus differing values, and new linked Runs for material input changes. | Merged in PR #17; [Reusable-inputs report](docs/implementation/mvp1-05-reusable-inputs.md). |
 | MVP1-06 | Trusted predefined compositions, deterministic dependency scheduling, validated output consumption and controlled branch failure in the existing Runtime. | Merged in PR #18; [composition report](docs/implementation/mvp1-06-controlled-composition.md). |
-| MVP1-07 | Pinned official XML/XSD, six selected real-world examples, full input validation, qualified inspection and exact byte lineage. | Implemented in draft PR #19; not merged. [LEI-CDF report](docs/implementation/mvp1-07-lei-cdf-ingestion.md). |
+| MVP1-07 | Pinned official XML/XSD, six selected real-world examples, full input validation, qualified inspection and exact byte lineage. | Merged in PR #19. [LEI-CDF report](docs/implementation/mvp1-07-lei-cdf-ingestion.md). |
 
 The reports describe their own historical increment. Their statements about
 then-unimplemented work must be read alongside the later reports and current
@@ -203,7 +203,7 @@ The merged MVP1-06 composition options are available on `main`.
 `uv sync --locked` installs the project and pinned development dependencies into
 `.venv` without updating the lock. Initial provisioning can require network
 access; installed demonstrations and tests require no service, model, account,
-database or GPU. The MVP1-07 branch pins `lxml==6.1.1` for local XSD validation;
+database or GPU. MVP1-07 pins `lxml==6.1.1` for local XSD validation;
 the synthetic profiles and CLI defaults remain unchanged.
 See [DEVELOPMENT.md](DEVELOPMENT.md) for tool setup, cache settings, configuration,
 installation details and distribution builds.
@@ -325,10 +325,10 @@ required inputs block downstream analysis. Text summarizes results and gaps;
 success implies no stronger support, improved quality or human acceptance.
 See the [MVP1-06 implementation report](docs/implementation/mvp1-06-controlled-composition.md).
 
-### Official LEI-CDF examples (MVP1-07, draft)
+### Official LEI-CDF examples (MVP1-07)
 
 ```sh
-git switch feat/mvp1-07-lei-cdf-ingestion
+git switch main
 uv sync --locked
 uv run --locked --offline open-intelligence analyze-lei --actor YOUR_LOCAL_OPERATOR
 uv run --locked --offline open-intelligence analyze-lei --actor YOUR_LOCAL_OPERATOR --json
@@ -407,6 +407,8 @@ reports should make their actual coverage and remaining gaps clear.
   coverage, open questions and further review.
 - The [long-term architecture table](#long-term-system-architecture) links to
   the individual subsystem documents.
+
+The [proposed storage, multimodal and deployment architecture extension](docs/architecture/storage-architecture-review.md) records ADR-058 through ADR-061 as **Proposed — awaiting owner approval**, with coverage, risks, MVP1-08 readiness and owner decisions. It adds documentation only; persistence, hosted isolation and subsequent MVP increments are not implemented.
 
 ### MVP1 scope, contracts and evidence
 
