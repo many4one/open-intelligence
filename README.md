@@ -335,7 +335,10 @@ uv run --locked --offline open-intelligence analyze-lei --actor YOUR_LOCAL_OPERA
 ```
 
 The package contains the small original GLEIF archive, its unchanged Level 1 XML
-member and pinned schema/import. All 11 example records receive complete XSD
+member and pinned schema/import. Acquisition is user-mediated; the LEI-CDF XSD
+was supplied as pasted XML. Its hash identifies the retained capture and does
+not establish independently verified publisher-response byte identity or
+authenticity. All 11 example records receive complete XSD
 validation before six explicitly selected real-world examples are extracted.
 Three fictional examples and two examples outside the selection remain identified.
 The data content date is **17 November 2021**; downloading it in 2026 does not make
@@ -345,8 +348,10 @@ Text shows selected entity information, distinct entity/registration statuses,
 dates, original record references, failures and limits. Permitted JSON retains
 field byte ranges, qualifiers, source and schema provenance, actual configuration
 and Attempts. Admission is structural, with semantic support unassessed.
-Different LEIs are never merged; this corpus cannot demonstrate a meaningful
-same-entity cross-snapshot comparison or independent corroboration.
+Different LEIs are never merged. Genuine cross-snapshot comparison for the same
+LEI is **not empirically demonstrated**: the corpus has one snapshot and one
+record per LEI. Synthetic comparison-helper tests do not supply that evidence
+or establish independent corroboration.
 
 This fixed profile adds no arbitrary-file import. Its separate XML ceilings are
 64 KiB input, 20 records, depth 32, 10,000 elements, 64 KiB decoded text/attributes,

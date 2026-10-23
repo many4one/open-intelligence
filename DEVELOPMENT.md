@@ -323,7 +323,9 @@ Base: verified PR #18 merge `06c43378635eb062e93b239e34be4ba3c149e518`.
 The official sample ZIP/PDF were supplied after the environment denied GLEIF
 downloads. The user reported download on 2026-10-23 at 13:15 Europe/Berlin. The
 schema was supplied as pasted XML; the pinned hash identifies that captured
-text, without claiming an independently verified original-download checksum.
+text. Independently verified publisher-response byte identity and authenticity
+are not established by that hash, the captured schema metadata or successful
+XSD validation.
 `lei_assets/provenance.json` records the complete acquisition and dependency basis.
 
 ```sh
@@ -361,3 +363,8 @@ and fresh wheel/sdist executions alongside every existing check. The
 source hashes, field semantics, authority/resource boundaries, acceptance evidence
 and limitations. XSD validity is not full business-rule compliance or semantic
 verification. No merge or MVP1-08 work is included.
+
+Genuine cross-snapshot comparison for the same LEI is **not empirically
+demonstrated**. The genuine end-to-end test expects no comparison pairs from
+the single-snapshot corpus. The comparison-helper test copies and edits one
+payload synthetically; it is not evidence from a second genuine snapshot.

@@ -67,11 +67,11 @@ publication are never relabeled independent sources to pass the old pair gate.
 
 | Decision | Implemented scope |
 | --- | --- |
-| 1A | Official LEI-CDF 3.1 schema text, pinned locally with its actual W3C import; full-document XSD validation. |
+| 1A | User-mediated schema text attributed to official LEI-CDF 3.1, pinned locally with its actual W3C import; full-document XSD validation against that capture. Independent publisher authenticity is not established. |
 | 2B | Six real-world examples selected reproducibly from one official 11-record example publication. |
 | 3B | LEI; legal/other/transliterated names; registration authority/identifier alternatives; legal address/country; distinct entity/registration statuses; selected distinct dates. |
 | 4B | Fixed LEI handlers through the existing Runtime and independent Core admission. |
-| 5B | Deterministic compatible-field comparison by LEI and content date; honest corpus limitation. |
+| 5B | Deterministic compatible-field comparison helper by LEI and content date, tested synthetically; genuine cross-snapshot comparison for the same LEI is not empirically demonstrated. |
 | 6A | No AI/model/prompt invocation. |
 | 7A | Cloud development; packaged assets and ordinary execution/tests fully offline. |
 | 8B | Safe explicit failures; globally invalid inputs yield no admitted Claims; eligible independent records continue under the fixed policy. |
@@ -93,9 +93,13 @@ on **2026-10-23 at 13:15 Europe/Berlin** (UTC+02:00). Acquisition is explicitly
 user-mediated. The pasted schema bytes are pinned unchanged, including CRLF;
 their hash is a captured-text hash, **not a claimed independently measured hash
 of the original GLEIF download response**. This is recorded in packaged
-`lei_assets/provenance.json`. No publisher signature or authenticity attestation
-is claimed. The original PDF remains in the uploaded acquisition evidence; its
-hash and official URL are recorded without packaging the full PDF.
+`lei_assets/provenance.json`. Independently verified publisher-response byte
+identity and authenticity are **not established**. Inspection of the captured
+text's namespace, version documentation and imports, and successful validation
+against it, do not independently authenticate its publisher origin. No publisher
+signature or authenticity attestation is claimed. The original PDF remains in
+the uploaded acquisition evidence; its hash and official URL are recorded
+without packaging the full PDF.
 
 | Captured asset | Bytes | SHA-256 |
 | --- | --- | --- |
@@ -315,26 +319,35 @@ qualifiers and content dates, preserves unavailable data, and treats different
 snapshot values as possible legitimate changes without a truth verdict. It
 normalizes only XML token whitespace, not arbitrary Unicode whitespace.
 The genuine corpus contains one record per LEI in one snapshot, so **meaningful
-same-entity cross-snapshot comparison is unavailable**. Only synthetic unit cases
-exercise such changes; no genuine discrepancy or independent corroboration is
-fabricated. General semantic Evaluation remains unperformed.
+same-entity cross-snapshot comparison is unavailable**. Genuine cross-snapshot
+comparison for the same LEI is **not empirically demonstrated**. In
+`test_same_lei_comparison_preserves_field_meanings_dates_and_qualifiers`, the
+later record is a copy of one extracted payload with a synthetic content date
+and field edits, not a second genuine publication. That helper test establishes
+only the exercised comparison behavior. The genuine end-to-end test explicitly
+expects an empty comparison list; it does not demonstrate historical comparison.
+No genuine discrepancy or independent corroboration is fabricated. General
+semantic Evaluation remains unperformed.
 
 ## 11. Acceptance mapping
 
 Test names below are in `tests/test_lei_cdf.py`; all legacy tests remain intact.
+Statuses refer only to the stated evidence and scope. Structural validation,
+source attribution and selected-field preservation do not establish publisher
+authenticity, independent semantic assessment or historical factual correctness.
 
 | AC | Status and concrete evidence |
 | --- | --- |
 | AC-01 | Pass: fetched actual merge/parents, GitHub metadata/comparison, local ancestry and exact development baseline in section 1. |
 | AC-02 | Pass within bounded scope: architecture review and explicit additive production/profile boundaries in sections 2/7. No ADR edits or second Runtime. |
-| AC-03 | Pass for the attributed user-mediated schema capture: actual namespace/version/imports, pinned hashes, W3C dependency and complete input compatibility verified. Raw origin-download byte identity is not claimed. |
-| AC-04 | Pass: six real-world example LEIs identified in GLEIF's description, immutable original archive/member and deterministic selection in section 5; genuine-document lineage test. |
-| AC-05 | Pass: complete genuine document validated; DTD/entity/XInclude, schema-resource, namespace/structure, encoding, nesting and size tests prove fail-closed behavior. |
-| AC-06 | Pass: field-semantic/qualifier/missing-data and registration-alternative tests; exact byte mappings and separate dates/statuses. |
-| AC-07 | Pass: genuine reconstruction checks ZIP/member/hash, every record/field byte range, actual processing/production/admission Attempts and configuration; linked-Run history test. |
-| AC-08 | Pass: independent Core-refusal and malformed-producer tests; only actual Core decisions admit records. |
+| AC-03 | Pass for captured-text inspection and structural compatibility only: namespace/version documentation/imports, pinned hashes, W3C dependency and full-document validation against the capture checked. Independently verified publisher-response byte identity and authenticity are not established. |
+| AC-04 | Pass within the attributed user-mediated publication context: six real-world example LEIs identified in the supplied description, retained original archive/member and deterministic selection in section 5; genuine-document lineage test. This does not independently verify publisher authenticity or current/historical entity facts. |
+| AC-05 | Pass: complete supplied example document validated against the pinned captured schema; DTD/entity/XInclude, schema-resource, namespace/structure, encoding, nesting and size tests demonstrate the exercised fail-closed behavior. No full business-rule or factual certification. |
+| AC-06 | Pass for preservation of selected XML field distinctions: qualifier/missing-data and registration-alternative tests, exact byte mappings and separate dates/statuses. Independent semantic assessment remains not performed. |
+| AC-07 | Pass for retained-byte reconstruction: checks ZIP/member/hash, every record/field byte range, actual processing/production/admission Attempts and configuration; linked-Run history test. Byte lineage does not authenticate publisher origin. |
+| AC-08 | Pass: independent Core-refusal and malformed-producer tests; only actual Core decisions admit records. This is structural/reference/authorization admission, not semantic verification. |
 | AC-09 | Pass: actual-boundary authority matrix and text/JSON current-disclosure matrix; stronger support consumer refusal retained. |
-| AC-10 | Pass within corpus limitation: actual qualified inspection, different-LEI exclusion and same-field/date/qualifier comparison tests; no invented genuine discrepancy. |
+| AC-10 | Partial evidence: qualified inspection demonstrated on the genuine corpus; different-LEI exclusion and compatible-field/date/qualifier comparison exercised by synthetic helper tests. Genuine cross-snapshot comparison for the same LEI is **not empirically demonstrated**: only one snapshot and one record per LEI are supplied. No genuine historical discrepancy or independent corroboration is established. |
 | AC-11 | Pass: malformed XML, invalid required fields/XSD, wrong declared versions/source hashes, duplicate/conflicting records and optional-extension tests. |
 | AC-12 | Pass: duplicate/conflict, optional-extension and Core-refusal cases continue independent records only after full XSD validation; global failures admit none. |
 | AC-13 | Pass within cooperative local Runtime limits: explicit XML ceilings, shared-budget/no-network tests, real deadline and cancellation during validation, midway through Core admission and after admission. |
@@ -395,6 +408,34 @@ tests, corpus, configuration or workflow. Final branch-head CI is also reported
 on draft PR #19. Historical 486-test prerequisite-only checks are not substituted
 for this implementation evidence.
 
+### Final acceptance clarification review
+
+Reviewed draft PR #19 at **`6e65f35f2a1a1c7cdea8c89c6bf8785ef272cfef`**.
+Its final-head [CI run 39954265472](https://github.com/many4one/open-intelligence/actions/runs/39954265472),
+job `120416052111`, succeeded with **564 tests in 188.61s** and all existing
+demonstration, build and installed-package checks.
+
+The clarification changes only this report, README and DEVELOPMENT. AC-03–AC-08
+now distinguish captured-text inspection, retained-byte lineage, selected-field
+preservation and Core admission from independent authenticity or semantic
+verification. AC-10 records partial evidence: genuine same-LEI cross-snapshot
+comparison is not empirically demonstrated despite synthetic helper tests.
+Accepted architecture and implementation, source assets/provenance manifest,
+tests, dependencies and CI are unchanged. No implementation defect was identified
+in this review; no ingestion scope or infrastructure was added.
+
+Validation after the clarification: locked sync passed; the complete locked
+offline suite passed **564 tests in 135.38s**. Genuine offline text/JSON remained
+SUCCESS / fulfilled with 11 inspected and six selected/admitted records and the
+explicit comparison limitation. Offline wheel/sdist builds and fresh offline
+installation checks for both distributions passed, including all existing
+dataset/Pack/composition matrices and A/B/C. All six packaged assets remained
+byte-exact; scratch/cache/environments were excluded. Documentation checks passed
+for the three edited Markdown files, 53 relative links, all 18 acceptance rows,
+the cited existing test and explicit evidence limits; `git diff --check` passed.
+CI for the clarification commit is reported separately on draft PR #19 so the
+historical runs above are not presented as checks of a later head.
+
 ## 13. Unsupported capabilities and residual risks
 
 No arbitrary XML/JSON/ZIP import, general ingestion framework, API synchronization,
@@ -406,7 +447,11 @@ The supplied official examples are dated testing data, partly illustrative, not
 current verified business facts. User-mediated capture is attributed; no independent
 origin-response checksum or authenticity signature is invented. The pasted schema
 capture remains distinguishable from an unchanged raw official download. The
-original description is external/uploaded evidence with a retained hash, not a
+captured hash and schema compatibility do not establish independently verified
+publisher-response byte identity or authenticity. Genuine cross-snapshot
+comparison for the same LEI remains **not empirically demonstrated**, despite
+synthetic helper tests; no second genuine snapshot is ingested by this profile.
+The original description is external/uploaded evidence with a retained hash, not a
 packaged PDF processing capability. Known unsupported field semantics and selected
 scope remain explicit; no full business-rule/codelist/state-transition certification.
 
