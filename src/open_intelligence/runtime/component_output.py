@@ -47,7 +47,8 @@ def interpretation_errors(result, *, binding, context, decision):
             or result.context != context or result.pack != binding.pack
             or result.adapter != binding.contract.consumer
             or result.fixture_revision != binding.contract.interpretation_revision
-            or result.kind != binding.contract.interpretation_kind
+            or result.kind not in (binding.contract.interpretation_kind,
+                                   *binding.contract.additional_interpretation_kinds)
             or result.claim_ids != tuple(c.proposal.identity for c in decision.inputs)
             or not isinstance(result.limitations, tuple)
             or not all(nonempty(s) for s in result.limitations)

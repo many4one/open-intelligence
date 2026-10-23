@@ -1,8 +1,9 @@
 # open-intelligence
 
-Developer setup for the bootstrap and MVP1-04 reusable local analysis components:
+Developer setup for the bootstrap and MVP1-05 reusable local input datasets:
 [installation, execution and testing](DEVELOPMENT.md).
-See the [MVP1-04 component boundaries and acceptance evidence](docs/implementation/mvp1-04-reusable-components.md),
+See the [MVP1-05 dataset boundaries and acceptance evidence](docs/implementation/mvp1-05-reusable-inputs.md),
+[MVP1-04 reusable components](docs/implementation/mvp1-04-reusable-components.md),
 [MVP1-03 deterministic Run](docs/implementation/mvp1-03-deterministic-run.md),
 [MVP1-02 foundation](docs/implementation/mvp1-02-deterministic-foundation.md)
 and historical [bootstrap report](docs/implementation/mvp1-01-bootstrap.md).
@@ -11,6 +12,7 @@ and historical [bootstrap report](docs/implementation/mvp1-01-bootstrap.md).
 uv sync --locked
 uv run --locked open-intelligence analyze-fixture --actor "your-local-operator-identity"
 uv run --locked open-intelligence analyze-fixture --actor "your-local-operator-identity" --pack assertion-inventory
+uv run --locked open-intelligence analyze-fixture --actor "your-local-operator-identity" --dataset matching-years --pack assertion-inventory
 ```
 
 The local fixture Run preserves the 1998 and 2001 assertions, reports a qualified
@@ -26,6 +28,16 @@ local Pack that lists the same admitted assertions with no conflict or consisten
 inference. Both use the same Runtime, Core admission, current-use and resource
 gates. Inventory success fulfills its own bounded mandate, not the original
 contradiction task. Neither selection carries inherited Evaluation results.
+
+Select inputs independently with `--dataset original-conflict` (the unchanged
+1998/2001 default), `matching-years` (2010/2010), or `different-conflict`
+(1984/1987). Both Packs process all three accepted, versioned synthetic pairs
+through the same Runtime. Matching values preserve two attributed Claims and
+produce no potential founding-year contradiction solely from their multiplicity;
+they establish no independent support or truth. The producer accepts only the
+exact bounded sentence grammar documented in the MVP1-05 report. Unknown
+selections, changed bytes and incompatible bindings fail closed. Dataset
+descriptions grant no permissions.
 
 An open-source platform for investigating complex information, discovering hidden patterns, and building evidence-based intelligence from open data and private documents.
 

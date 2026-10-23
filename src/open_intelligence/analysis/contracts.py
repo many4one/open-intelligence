@@ -26,6 +26,7 @@ class ComponentContract:
     proposal_revision: str
     interpretation_revision: str
     interpretation_kind: str
+    additional_interpretation_kinds: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
