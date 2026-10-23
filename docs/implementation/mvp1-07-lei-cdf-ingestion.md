@@ -287,10 +287,17 @@ These checks exercised the unchanged MVP1-06 implementation at the verified base
 | Editable installed startup/module/version | Pass with locked offline commands. |
 | Archive inspection | Both distribution archives exclude `work/`, virtual environments and bytecode caches. |
 
-The existing SHA-pinned GitHub Actions workflow is unchanged and will run on
-the draft PR targeting `main`. At report preparation no MVP1-07 commit CI result
-exists; observed checks for the exact delivery commit will be recorded in the
-draft PR. A passing existing CI run cannot satisfy genuine-data AC-15.
+The unchanged SHA-pinned workflow ran for
+[draft PR #19](https://github.com/many4one/open-intelligence/pull/19).
+[CI run 39942717812](https://github.com/many4one/open-intelligence/actions/runs/39942717812)
+completed **successfully** for documentation commit
+`2c1cabd95135dd5d5ee9925346c267705e9c0e78`. Remote logs confirm **486 passed in
+151.13s**. Locked setup, startup/module/version, original demonstrations, both
+dataset matrices, A/B/C, wheel/sdist builds, fresh offline installed-package
+checks and post-job steps all passed. This observation is recorded in a
+documentation-only follow-up; the executable/test tree remains identical.
+The draft PR records the CI status of its exact final head separately.
+A passing existing CI run cannot satisfy genuine-data AC-15.
 Local commands/logs live under ignored `work/`; they contain no official GLEIF
 originals or invented acquisition evidence.
 
