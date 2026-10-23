@@ -14,11 +14,12 @@ reliable conclusion.
 
 **Current status:** the repository contains a tested, deterministic Python MVP
 alongside the broader architecture. MVP1-01 through MVP1-06 are merged into
-`main` (MVP1-06 is merged PR #18). **MVP1-07 is blocked on acquisition of verified
-official GLEIF XML and schema assets; no LEI ingestion is implemented.** See the
-[prerequisite report](docs/implementation/mvp1-07-lei-cdf-ingestion.md). The current
-application processes synthetic fixtures; it performs no AI inference or
-real-world company investigation.
+`main` (MVP1-06 is merged PR #18). **MVP1-07 adds bounded inspection of six
+real-world GLEIF LEI-CDF 3.1 examples in [draft PR #19](https://github.com/many4one/open-intelligence/pull/19).**
+It validates the complete pinned XML document before proposing Claims and reuses
+the existing Runtime and independent Core admission. See the
+[implementation report](docs/implementation/mvp1-07-lei-cdf-ingestion.md).
+No AI inference, current-company verification or general ingestion is performed.
 
 [Quick start](#installation-and-quick-start) ·
 [Current capabilities](#capabilities-and-limitations) ·
@@ -117,7 +118,7 @@ sources or real model behavior.
 | MVP1-04 | Two explicitly selected local Analysis Packs share one bounded Runtime and producer while retaining distinct mandates and effective consumer contracts. | Merged; [reusable-components report](docs/implementation/mvp1-04-reusable-components.md). |
 | MVP1-05 | Three accepted, versioned local datasets selected independently of either Pack; byte-derived assertions, matching versus differing values, and new linked Runs for material input changes. | Merged in PR #17; [Reusable-inputs report](docs/implementation/mvp1-05-reusable-inputs.md). |
 | MVP1-06 | Trusted predefined compositions, deterministic dependency scheduling, validated output consumption and controlled branch failure in the existing Runtime. | Merged in PR #18; [composition report](docs/implementation/mvp1-06-controlled-composition.md). |
-| MVP1-07 | Bounded real GLEIF LEI-CDF 3.1 ingestion and analysis requested. | Blocked before implementation: official XML/XSD acquisition unavailable; [prerequisite report](docs/implementation/mvp1-07-lei-cdf-ingestion.md). |
+| MVP1-07 | Pinned official XML/XSD, six selected real-world examples, full input validation, qualified inspection and exact byte lineage. | Implemented in draft PR #19; not merged. [LEI-CDF report](docs/implementation/mvp1-07-lei-cdf-ingestion.md). |
 
 The reports describe their own historical increment. Their statements about
 then-unimplemented work must be read alongside the later reports and current
@@ -135,13 +136,13 @@ source. MVP1-06's bounded predefined compositions are available on `main`.
 | Packs and effective consumer contracts | `founding-year` performs qualified year comparison; `assertion-inventory` lists admitted assertions. Eligibility for each consumer is checked separately from admission, using exact required source versions, task-specific requirements and current permitted use. |
 | Presentation and Provenance | Permitted text or JSON exposes assertions, references, actual execution and limitations. Mandatory in-memory history includes configuration, policy and Run/Step/Attempt records; current presentation permission is checked separately. |
 
-The producer supports only the exact sentence `Example Company was founded in
+The fixture producer supports only the exact sentence `Example Company was founded in
 YYYY.` followed by one LF newline, where `YYYY` is four ASCII digits from 1000
 through 2999. It performs no NLP, semantic understanding or AI inference. The CLI
-accepts only the reviewed dataset versions described below; the grammar is not
+fixture command accepts only the reviewed dataset versions described below; the grammar is not
 an arbitrary user-data ingestion interface.
 
-Both Packs require two currently usable admitted inputs. Their exploratory
+Both fixture Packs require two currently usable admitted inputs. Their exploratory
 contracts explicitly permit unassessed assertions for these limited tasks. A
 contrasting consumer requiring established support remains refused because no
 semantic assessment or human review has run. Successful inventory execution
@@ -155,6 +156,7 @@ fulfills the inventory mandate only, not the founding-year comparison mandate.
 | Implemented and tested | Capture, proposal validation and Core admission | Source identity/version, digest/length, actual bytes, quotation locations and source-specific Claim/Evidence attribution are checked. Unsupported input produces no invented assertion. |
 | Implemented and tested | Qualified comparison and inventory | Different values can produce a conditional potential contradiction; matching values retain two Claims without establishing truth or independent support. Inventory makes no conflict, consistency, support or truth assessment. |
 | Implemented and tested | Execution control and local inspection | Immutable definitions, bounded Attempts/Retry, timeout, cancellation, resource accounting, supplied current-policy checks and permitted text/JSON Provenance. |
+| Implemented and tested | Bounded LEI-CDF 3.1 inspection | Whole-document pinned XSD validation, six selected real-world examples, preserved field semantics/locations, independent Core admission and qualified inspection. The corpus has no meaningful same-entity cross-snapshot comparison. |
 | Partially implemented | Authorization and information lifecycle | Trusted in-process harness grants and supplied restriction/revocation snapshots are enforced. There is no production authentication, remote revocation detection, multi-user isolation or persistent deletion/retention service. |
 | Partially implemented | History and reuse | Captured originals and Run history exist in memory; programmatic material changes create new linked definitions without copying results or Evaluation passes. There is no persistent Run store, cross-process history enforcement or general artifact-reuse engine. |
 | Architecturally specified; deferred | Semantic assessment, human review, Resolution and general Evaluation | The MVP records missing assessment and refuses stronger support requirements. It implements no general assessment/review workflow, benchmark framework, quality score or model-quality verification. |
@@ -163,7 +165,7 @@ fulfills the inventory mandate only, not the founding-year comparison mandate.
 | Architecturally specified; deferred | Model execution, agents and secure extensibility | No LLM/VLM/Ollama integration, general agent orchestration, arbitrary Pack loading, registry lifecycle or hostile-code sandbox is implemented. |
 | Planned or deferred implementation | Multi-user self-hosting and user interfaces | The present application is a local CLI and Python package, with no web UI or production multi-user service. |
 
-The current limits are fixture-profile constraints, not permanent platform
+The synthetic limits are fixture-profile constraints, not permanent platform
 limits: at most 60 seconds per Run, two sources of at most 16 KiB each, two
 extraction requests and one comparison request, one Retry per request and six
 adapter invocations total. Component output is capped at 16 KiB and the retained
@@ -172,8 +174,8 @@ cooperative exclusive ownership of the POSIX deadline timer is the supported
 Runtime context. These are bounded harness controls, not an operating-system
 memory limit or a hostile-code security boundary.
 
-The current branch has 486 test cases covering bootstrap, foundation, Runtime,
-deadline handling, component selection, reusable datasets and bounded composition. Passing them
+The current branch has 561 test cases: all 486 prior cases plus 75 focused LEI
+security, integration, provenance, failure and authorization cases. Passing them
 establishes the documented deterministic behavior and controls, not real-model
 performance, general analytical quality or production security.
 
@@ -201,7 +203,8 @@ The merged MVP1-06 composition options are available on `main`.
 `uv sync --locked` installs the project and pinned development dependencies into
 `.venv` without updating the lock. Initial provisioning can require network
 access; installed demonstrations and tests require no service, model, account,
-database or GPU. The application has no third-party runtime dependencies.
+database or GPU. The MVP1-07 branch pins `lxml==6.1.1` for local XSD validation;
+the synthetic profiles and CLI defaults remain unchanged.
 See [DEVELOPMENT.md](DEVELOPMENT.md) for tool setup, cache settings, configuration,
 installation details and distribution builds.
 
@@ -321,6 +324,38 @@ required inputs block downstream analysis. Text summarizes results and gaps;
 `--json` exposes permitted dependencies, Attempts and provenance. Technical
 success implies no stronger support, improved quality or human acceptance.
 See the [MVP1-06 implementation report](docs/implementation/mvp1-06-controlled-composition.md).
+
+### Official LEI-CDF examples (MVP1-07, draft)
+
+```sh
+git switch feat/mvp1-07-lei-cdf-ingestion
+uv sync --locked
+uv run --locked --offline open-intelligence analyze-lei --actor YOUR_LOCAL_OPERATOR
+uv run --locked --offline open-intelligence analyze-lei --actor YOUR_LOCAL_OPERATOR --json
+```
+
+The package contains the small original GLEIF archive, its unchanged Level 1 XML
+member and pinned schema/import. All 11 example records receive complete XSD
+validation before six explicitly selected real-world examples are extracted.
+Three fictional examples and two examples outside the selection remain identified.
+The data content date is **17 November 2021**; downloading it in 2026 does not make
+it a current snapshot. No raw PDF or RR/Reporting Exceptions ingestion is added.
+
+Text shows selected entity information, distinct entity/registration statuses,
+dates, original record references, failures and limits. Permitted JSON retains
+field byte ranges, qualifiers, source and schema provenance, actual configuration
+and Attempts. Admission is structural, with semantic support unassessed.
+Different LEIs are never merged; this corpus cannot demonstrate a meaningful
+same-entity cross-snapshot comparison or independent corroboration.
+
+This fixed profile adds no arbitrary-file import. Its separate XML ceilings are
+64 KiB input, 20 records, depth 32, 10,000 elements, 64 KiB decoded text/attributes
+and 64 KiB of batch proposals. Each proposal and analytical output stays below
+16 KiB. One existing Run budget covers validation, extraction and inspection:
+three adapter invocations normally, at most six including Retries, one extraction
+request, one consumer request and at most 1 MiB retained history. The entire LEI
+Run has a 10-second maximum within the existing 60-second ceiling. Ordinary
+execution and tests are offline. Synthetic source limits remain 16 KiB each.
 
 ## Development direction
 

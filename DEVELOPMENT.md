@@ -18,8 +18,8 @@ uv sync --locked
 the package, pinned build backend, console entry point and pytest development
 dependency. Commit `uv.lock`: it records exact dependency versions and artifact
 hashes. `uv sync --locked` checks that the lock agrees with the project and
-synchronizes `.venv` without updating the resolution. The application uses only
-the standard library; pytest and its dependencies are development tools.
+synchronizes `.venv` without updating the resolution. The application pins `lxml==6.1.1` for LEI-CDF XSD validation; pytest and its
+dependencies are development tools. The original synthetic profiles remain unchanged.
 
 Initial setup may download Python and packages. No AI service, model, database,
 account, container, GPU or paid infrastructure is needed. Once installed,
@@ -239,14 +239,15 @@ src/open_intelligence/
   logging.py      local JSON diagnostics
   core/           typed contracts, structural admission and input eligibility
   data/           bounded capture and original-byte reference resolution
-  analysis/       local-analysis/v1 contracts, shared fixture producer and two Packs
-  runtime/        trusted static Pack/dataset selection, preflight, budgets, Attempts and permitted inspection
+  analysis/       fixture Packs and bounded LEI extraction/inspection
+  runtime/        trusted profiles, shared scheduling, budgets, Attempts and permitted inspection
+  lei_assets/     original official XML/ZIP, schemas and capture provenance
 fixtures/mvp1/    synthetic originals defined by the first-analysis mandate
 tests/            installed startup/CLI, component and bounded Run tests
 ```
 
-Bootstrap startup imports no analytical boundary; the explicit fixture command
-loads the bounded Runtime.
+Bootstrap startup imports no analytical boundary; the explicit analytical commands
+load the bounded Runtime.
 They are logical boundaries within one Python package. MVP1-02 adds narrow,
 in-process structures and interfaces only. Core depends on a source-reference
 protocol; it imports neither `data` nor `analysis`, and makes no founding-year
@@ -316,18 +317,46 @@ installation checks, preserving existing checks and pinned actions. The
 [MVP1-06 report](docs/implementation/mvp1-06-controlled-composition.md) maps all
 acceptance criteria to evidence and records architectural applicability and limits.
 
-## LEI-CDF acquisition prerequisite (MVP1-07)
+## Bounded LEI-CDF 3.1 analysis (MVP1-07)
 
-MVP1-06 is merged in PR #18. The MVP1-07 development branch starts at verified
-`main` commit `06c43378635eb062e93b239e34be4ba3c149e518`. Official GLEIF XML and
-the matching XSD could not be captured because the development environment's
-network policy denies `www.gleif.org`. No LEI parser, ingestion command, corpus,
-or real-data test has been added. The existing offline suite remains 486 tests.
+Base: verified PR #18 merge `06c43378635eb062e93b239e34be4ba3c149e518`.
+The official sample ZIP/PDF were supplied after the environment denied GLEIF
+downloads. The user reported download on 2026-10-23 at 13:15 Europe/Berlin. The
+schema was supplied as pasted XML; the pinned hash identifies that captured
+text, without claiming an independently verified original-download checksum.
+`lei_assets/provenance.json` records the complete acquisition and dependency basis.
 
-The [MVP1-07 prerequisite report](docs/implementation/mvp1-07-lei-cdf-ingestion.md)
-records baseline/ADR review, implementation constraints, observed validation,
-and each blocked acceptance criterion. Resume acquisition through an allowed
-official endpoint or a supplied verifiable original. Record its actual bytes,
-hashes, publication context and reuse terms before implementing dependent work.
-Ordinary tests must continue to work offline; network access for development
-acquisition must not become a runtime or test dependency.
+```sh
+uv sync --locked
+uv run --locked --offline open-intelligence analyze-lei --actor YOUR_LOCAL_OPERATOR
+uv run --locked --offline open-intelligence analyze-lei --actor YOUR_LOCAL_OPERATOR --json
+uv run --locked --offline pytest -q
+uv build --offline
+bash scripts/check_installed_package.sh
+```
+
+`analyze-lei` uses packaged assets and needs no checkout/fixture path. It accepts
+no arbitrary file, schema, URL or executable. Programmatic callers use
+`define_lei_run` and supply current `PolicySnapshot` values separately;
+`local_lei_policy` is the explicit local demonstration harness, not authentication.
+`renew_lei_run` creates a fresh linked definition for material source/configuration
+changes. Controlled negative-source variants are labeled synthetic and are not
+unchanged GLEIF publications. The installed check first installs exact runtime
+dependencies from the locked offline cache with `--no-install-project`, then
+installs each built distribution outside the source tree. No network is used.
+
+The XML profile is limited to 64 KiB, 20 records, depth 32, 10,000 elements,
+64 KiB expanded text/attributes and 10 seconds for the whole LEI Run. Batch
+proposals are at most 64 KiB; individual proposals/analysis outputs at most
+16 KiB. Validation consumes one of the same six adapter invocations; extraction
+and inspection normally consume one each. Existing synthetic limits and all
+previous tests remain unchanged. Full XSD validation precedes every proposal.
+Only record-scoped failures permit independent continuation; global XML/XSD
+failure, cancellation and exhausted budgets never admit unvalidated records.
+
+CI runs the complete 561-case offline suite, genuine LEI text/JSON demonstrations
+and fresh wheel/sdist executions alongside every existing check. The
+[implementation report](docs/implementation/mvp1-07-lei-cdf-ingestion.md) records
+source hashes, field semantics, authority/resource boundaries, acceptance evidence
+and limitations. XSD validity is not full business-rule compliance or semantic
+verification. No merge or MVP1-08 work is included.

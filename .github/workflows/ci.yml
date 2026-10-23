@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [feat/mvp1-01-bootstrap, feat/mvp1-02-deterministic-foundation, feat/mvp1-03-deterministic-run, feat/mvp1-04-reusable-components, feat/mvp1-05-reusable-inputs, feat/mvp1-06-controlled-composition]
+    branches: [feat/mvp1-01-bootstrap, feat/mvp1-02-deterministic-foundation, feat/mvp1-03-deterministic-run, feat/mvp1-04-reusable-components, feat/mvp1-05-reusable-inputs, feat/mvp1-06-controlled-composition, feat/mvp1-07-lei-cdf-ingestion]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -58,6 +58,11 @@ jobs:
 
       - name: Run complete offline test suite
         run: uv run --locked --offline pytest -q
+
+      - name: Demonstrate pinned genuine LEI examples offline
+        run: |
+          uv run --locked --offline open-intelligence analyze-lei --actor github-actions-lei-operator
+          uv run --locked --offline open-intelligence analyze-lei --actor github-actions-lei-operator --json > /dev/null
 
       - name: Demonstrate each accepted dataset with both Packs
         run: |

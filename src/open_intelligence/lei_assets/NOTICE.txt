@@ -1,0 +1,15 @@
+Contains LEI reference data from the Global Legal Entity Identifier Foundation (GLEIF).
+GLEIF LEI data terms: https://www.gleif.org/en/meta/lei-data-terms-of-use
+LEI reference data are provided under CC0 1.0. Publisher attribution is retained.
+
+This is the official 2021 testing example archive, not current verified data.
+The archive includes fictional examples. Only six documented real-world examples
+are selected; no RR-CDF or Reporting Exceptions processing is performed.
+Original ZIP and exact Level 1 member are unchanged. The schema is a separately
+attributed user-supplied pasted-text capture. See provenance.json for exact hashes,
+URLs, acquisition context, content date and selection.
+
+W3C XML namespace schema: original xml.xsd from W3C's qt3tests repository,
+commit 201a6e466940cdfc727f4babfedcde5332b9f578; original annotations retained.
+Source and license reference: https://www.w3.org/copyright/software-license-2023/
+No endorsement by GLEIF or W3C is implied.

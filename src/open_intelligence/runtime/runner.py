@@ -326,12 +326,17 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
     Optional diagnostics are not used to store any mandatory records.
     """
     d = definition
+    from open_intelligence.runtime.lei_profile import LEIRunDefinition, LEIExecution
+    lei = LEIExecution(d) if type(d) is LEIRunDefinition else None
     processed_bytes = d.processing_bytes
     initial_policy = policy_provider("preflight")
-    problems = preflight(d, initial_policy)
+    problems = lei.preflight(initial_policy) if lei else preflight(d, initial_policy)
+    if lei and not _deadline_available():
+        problems += ("exclusive local wall-clock enforcement unavailable",)
     if reader_binding(reader) != d.io_reader:
         problems += ("actual reader differs from accepted implementation binding",)
-    if type(processed_bytes) is not int or not 0 <= processed_bytes <= sources.MAX_SOURCE_BYTES:
+    processing_ceiling = lei.d.xml_limits.input_bytes if lei else sources.MAX_SOURCE_BYTES
+    if type(processed_bytes) is not int or not 0 <= processed_bytes <= processing_ceiling:
         problems += ("invalid local processing extent",)
     # The processing extent is operational coverage, not an alternative analytical task.
     # It is always retained in the actual processor configuration/Attempt.
@@ -348,9 +353,11 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
         # refusal, not retained analytical output secretly exempted from a Run budget.
         raise PreflightRefusal(d.identity, d.actor, d.authorization_basis, timestamp(), problems)
 
-    binding = select(d.selection)
-    required = order(d.composition) if d.composition else REQUIRED
-    specifications = {s.identity: s for s in d.composition.steps} if d.composition else {}
+    binding = lei.binding if lei else select(d.selection)
+    required = lei.required if lei else order(d.composition) if d.composition else REQUIRED
+    specifications = lei.specifications if lei else {s.identity: s for s in d.composition.steps} if d.composition else {}
+    step_basis = lei.binding.contract_basis if lei else BASIS if specifications else binding.contract_basis
+    seconds = lei.seconds if lei else d.limits.seconds
     limitations = tuple(dict.fromkeys(binding.limitations + (
         composition_summary.LIMITATIONS if "summarize" in required else ())))
 
@@ -374,7 +381,7 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
     stopped: Stop | None = None
 
     def snapshot(outcome=Outcome.FAILED, fulfilled=False):
-        coverage = tuple(
+        coverage = lei.coverage(get) if lei else tuple(
             f"source-{'ab'[index]}: " + (
                 f"{p.state}; {p.processed_bytes}/{len(p.captured.original) if p.captured else '?'} bytes processed"
                 if (p := get(f"acquire-{'ab'[index]}")) is not None else "not processed")
@@ -398,7 +405,7 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
     def checkpoint():
         if cancelled():
             raise Stop(Outcome.CANCELLED, "local cancellation requested")
-        if clock() - start_clock >= d.limits.seconds:
+        if clock() - start_clock >= seconds:
             raise Stop(Outcome.BUDGET_EXHAUSTED, "Run wall-clock timeout")
 
     def reserve():
@@ -436,6 +443,8 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
         return sources.LocalSourceReferences(tuple(results))
 
     def context_for(work, attempt):
+        if lei:
+            return lei.context(work, attempt)
         if work == "summarize":
             active = consumer_binding(work)
             return ExecutionContext(active.contract.consumer, d.identity + f"/{work}/attempt-{attempt}",
@@ -456,7 +465,7 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
         # Logical requests are charged once; each Retry is a separate invocation.
         # The summary adapter uses the same invocation ceiling; the sole Pack
         # consumer request retains its existing shared comparison-request ceiling.
-        if kind != "summarize" and kind not in requested:
+        if kind not in ("summarize", "validate") and kind not in requested:
             if counters[field] >= maximum:
                 raise Stop(Outcome.BUDGET_EXHAUSTED, field + " budget exhausted")
             counters[field] += 1
@@ -487,7 +496,10 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
                 return "current local authority/restriction does not permit selected analytical execution"
         return ""
 
-    def perform(work, ctx, p):
+    def perform(work, ctx, p, retain=None):
+        if lei:
+            return lei.perform(work, ctx, p, get=get, invoke=invoke, checkpoint=checkpoint,
+                               counters=counters, reader=reader, retain=retain)
         auth = p.authorization
         if (auth is None or auth.actor != d.actor or auth.purpose != PURPOSE
                 or not p.retain_provenance):
@@ -594,6 +606,8 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
         raise AssertionError("unbound fixture work")
 
     def input_refs(work):
+        if lei:
+            return lei.input_refs(work, get)
         if work == "preflight":
             return ("accepted-definition:" + d.fingerprint,)
         if work.startswith("acquire"):
@@ -626,15 +640,28 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
             begin, before = timestamp(), counters["adapter_invocations"]
             status, reason, output_refs = "FAILED", "", ()
             retry = False
+            def retain(suffix, content):
+                nonlocal output_refs
+                # Completed record-scoped Core work survives a later stop in
+                # the same bounded batch Attempt. No new Attempt is invented.
+                reference = d.identity + "/" + work + "/" + suffix
+                with record_completion():
+                    if len(encode(content)) + len(snapshot().journal_bytes()) + FINAL_RESERVE > d.limits.retained_bytes:
+                        raise Stop(Outcome.BUDGET_EXHAUSTED, "record output retention budget exhausted")
+                    artifacts.append(Artifact(reference, ctx.operation_id, content))
+                    output_refs += (reference,)
+                return reference
             try:
                 checkpoint()
-                result = perform(work, ctx, p)
+                result = perform(work, ctx, p, retain=retain)
                 checkpoint()
                 status, reason = result.status, result.reason
                 if result.content is not None:
+                    if lei and len(encode(result.content)) + len(snapshot().journal_bytes()) + FINAL_RESERVE > d.limits.retained_bytes:
+                        raise Stop(Outcome.BUDGET_EXHAUSTED, "LEI output cannot fit retained-data budget")
                     reference = d.identity + "/" + work
                     artifacts.append(Artifact(reference, ctx.operation_id, result.content))
-                    output_refs = (reference,)
+                    output_refs += (reference,)
             except RetryableError:
                 # Exception payloads may contain source data: retain only this safe reason.
                 reason, retry = "transient local adapter failure; unchanged request", ordinal <= retry_limit
@@ -651,7 +678,7 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
                         output_refs, counters["adapter_invocations"] - before))
                     # Preserve the failed/in-flight Attempt even when a stop interrupts work.
                     step = Step(d.identity + "/" + work, work,
-                                BASIS if specifications else binding.contract_basis,
+                                step_basis,
                                 status, reason, tuple(attempts), dependencies(work))
                     if steps and steps[-1].work == work:
                         steps[-1] = step
@@ -662,23 +689,23 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
             checkpoint()
 
     try:
-        with deadline(d.limits.seconds):
+        with deadline(seconds):
             for work in required:
                 checkpoint()
                 if specifications:
                     unavailable = tuple(dep.step for dep in specifications[work].required
                                         if not any(s.work == dep.step and s.status == "SUCCESS" for s in steps))
                     if unavailable:
-                        steps.append(Step(d.identity + "/" + work, work, BASIS, "BLOCKED",
+                        steps.append(Step(d.identity + "/" + work, work, step_basis, "BLOCKED",
                                           "required successful inputs unavailable: " + ", ".join(unavailable),
                                           (), dependencies(work)))
                         continue
                 # Independent second-source work continues after a first-source failure.
-                if work.startswith("extract") and get("acquire-" + work[-1]) is None:
+                if not lei and work.startswith("extract") and get("acquire-" + work[-1]) is None:
                     steps.append(Step(d.identity + "/" + work, work, binding.contract_basis,
                                       "BLOCKED", "required processing unavailable", ()))
                     continue
-                if work.startswith("admit") and (get("extract-" + work[-1]) is None
+                if not lei and work.startswith("admit") and (get("extract-" + work[-1]) is None
                                                   or get("extract-" + work[-1]).proposal is None
                                                   or next(s.status for s in steps if s.work == "extract-" + work[-1]) != "SUCCESS"):
                     steps.append(Step(d.identity + "/" + work, work, binding.contract_basis,
@@ -690,15 +717,15 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
         violations.append(error.reason)
     for work in required:
         if not any(s.work == work for s in steps):
-            steps.append(Step(d.identity + "/" + work, work, BASIS if specifications else binding.contract_basis,
+            steps.append(Step(d.identity + "/" + work, work, step_basis,
                               "NEVER_EXECUTED", stopped.reason if stopped else "required work unavailable", (), dependencies(work)))
-    fulfilled = all(s.status == "SUCCESS" for s in steps)
+    fulfilled = all(s.status == "SUCCESS" for s in steps) and (lei is None or lei.fulfilled(get))
     if stopped:
         outcome = stopped.outcome
         fulfilled = False
     elif fulfilled:
         outcome = Outcome.SUCCESS
-    elif any((r := get("admit-" + letter)) is not None and r.claim for letter in "ab"):
+    elif (bool(lei.claims(get)) if lei else any((r := get("admit-" + letter)) is not None and r.claim for letter in "ab")):
         outcome = Outcome.PARTIAL_SUCCESS
     else:
         outcome = Outcome.FAILED

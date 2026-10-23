@@ -8,7 +8,9 @@ version = "0.1.0"
 description = "Local-first Open Intelligence application bootstrap"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = [
+    "lxml==6.1.1",
+]
 
 [project.scripts]
 open-intelligence = "open_intelligence.cli:main"

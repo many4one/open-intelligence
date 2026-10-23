@@ -1,0 +1,4 @@
+# Captured originals and pinned schemas must keep their exact uploaded bytes.
+src/open_intelligence/lei_assets/* -text
+# Official schema bytes retain publisher whitespace and are reviewed by hash.
+src/open_intelligence/lei_assets/*.xsd -diff

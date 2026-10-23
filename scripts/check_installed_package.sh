@@ -6,13 +6,17 @@ mkdir -p work/installed-cwd
 for distribution in dist/*.whl dist/*.tar.gz; do
   package_env="$repo_root/work/package-env"
   uv venv --clear "$package_env"
+  UV_PROJECT_ENVIRONMENT="$package_env" uv sync --locked --offline --no-dev --no-install-project
   uv pip install --offline --no-deps --python "$package_env/bin/python" "$distribution"
   (
     cd "$repo_root/work/installed-cwd"
     unset PYTHONPATH
+    "$package_env/bin/python" -c 'from importlib.metadata import requires, version; import lxml.etree; assert version("lxml") == "6.1.1"; assert "lxml==6.1.1" in requires("open-intelligence")'
     "$package_env/bin/open-intelligence"
     "$package_env/bin/python" -m open_intelligence
     "$package_env/bin/open-intelligence" --version
+    "$package_env/bin/open-intelligence" analyze-lei --actor installed-package-check > /dev/null
+    "$package_env/bin/open-intelligence" analyze-lei --actor installed-package-check --json > /dev/null
     "$package_env/bin/open-intelligence" analyze-fixture --actor installed-package-check --fixture-root "$repo_root"
     for dataset in original-conflict matching-years different-conflict; do
       for pack in founding-year assertion-inventory; do
