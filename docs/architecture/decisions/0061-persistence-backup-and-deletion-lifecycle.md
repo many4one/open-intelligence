@@ -1,20 +1,22 @@
 # ADR-061: Persistence, Backup and Deletion Lifecycle
 
-Status: Proposed — awaiting owner approval
+Status: Accepted
 
-Decision context: Focused storage extension. No owner acceptance is recorded.
+Decision context: Focused storage extension. Owner acceptance is recorded below.
 
-Historical relationship: Proposes persistence completion and lifecycle obligations beneath ADR-016/024/027/029/034/040/045/056/057. Staleness does not delete history; applicable deletion still governs protected content. Recovery does not authorize changed analysis or blind repetition of external effects under ADR-048.
+Acceptance reference: Explicit project-owner approval on 23 October 2026 (Europe/Berlin) of these decisions as documented in merged PR #20, following [consistency verification](../storage-architecture-review.md#formal-acceptance-and-consistency-verification). Acceptance records architectural responsibilities; it does not establish implementation or production readiness.
+
+Historical relationship: Defines persistence completion and lifecycle obligations beneath ADR-016/024/027/029/034/040/045/056/057. Staleness does not delete history; applicable deletion still governs protected content. Recovery does not authorize changed analysis or blind repetition of external effects under ADR-048.
 
 ## Context
 
 Writing bytes and metadata separately can leave a dangling ready reference, orphan object or ambiguous commit after interruption. Backups can later restore revoked material. Resource accounting and lifecycle completion must cover all copies without promising unlimited retention or instantaneous erasure.
 
-## Proposed Decision
+## Decision
 
 ### MVP and production durability scope
 
-The following are architectural requirements for the affected profile if this proposal is accepted. They remain **unimplemented** in the reviewed MVP1-07 application; documentation and its existing in-memory tests establish no persistence guarantee.
+The following are architectural requirements for the affected profile. They remain **unimplemented** in the reviewed MVP1-07 application; documentation and its existing in-memory tests establish no persistence guarantee.
 
 | Profile | Required scope and evidence before claiming support |
 | --- | --- |
