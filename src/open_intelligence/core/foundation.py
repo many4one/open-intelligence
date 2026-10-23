@@ -97,6 +97,8 @@ class Operation(StrEnum):
     ADMIT = "admit"
     CONSUME = "consume"
     COMBINE = "combine"
+    PERSIST = "persist"
+    DELETE = "delete"
 
 
 @dataclass(frozen=True)

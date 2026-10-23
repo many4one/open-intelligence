@@ -64,6 +64,18 @@ jobs:
           uv run --locked --offline open-intelligence analyze-lei --actor github-actions-lei-operator
           uv run --locked --offline open-intelligence analyze-lei --actor github-actions-lei-operator --json > /dev/null
 
+      - name: Demonstrate independent persistent-original processes offline
+        run: |
+          args=(--actor github-actions-local-operator --store work/ci-original-store --storage-operation ci-capture)
+          uv run --locked --offline open-intelligence persist-lei "${args[@]}"
+          uv run --locked --offline open-intelligence read-stored-lei "${args[@]}" --json > /dev/null
+          if uv run --locked --offline open-intelligence read-stored-lei "${args[@]}" --deny-storage-read; then
+            exit 1
+          else
+            test "$?" -eq 2
+          fi
+          uv run --locked --offline open-intelligence delete-stored-lei "${args[@]}"
+
       - name: Demonstrate each accepted dataset with both Packs
         run: |
           for dataset in original-conflict matching-years different-conflict; do

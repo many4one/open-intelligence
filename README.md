@@ -119,6 +119,7 @@ sources or real model behavior.
 | MVP1-05 | Three accepted, versioned local datasets selected independently of either Pack; byte-derived assertions, matching versus differing values, and new linked Runs for material input changes. | Merged in PR #17; [Reusable-inputs report](docs/implementation/mvp1-05-reusable-inputs.md). |
 | MVP1-06 | Trusted predefined compositions, deterministic dependency scheduling, validated output consumption and controlled branch failure in the existing Runtime. | Merged in PR #18; [composition report](docs/implementation/mvp1-06-controlled-composition.md). |
 | MVP1-07 | Pinned official XML/XSD, six selected real-world examples, full input validation, qualified inspection and exact byte lineage. | Merged in PR #19. [LEI-CDF report](docs/implementation/mvp1-07-lei-cdf-ingestion.md). |
+| MVP1-08 | Bounded local persistent originals, current authorization, integrity verification and tested process-interruption recovery. | Draft implementation; [local persistence report](docs/implementation/mvp1-08-local-persistence.md). |
 
 The reports describe their own historical increment. Their statements about
 then-unimplemented work must be read alongside the later reports and current
@@ -157,8 +158,8 @@ fulfills the inventory mandate only, not the founding-year comparison mandate.
 | Implemented and tested | Qualified comparison and inventory | Different values can produce a conditional potential contradiction; matching values retain two Claims without establishing truth or independent support. Inventory makes no conflict, consistency, support or truth assessment. |
 | Implemented and tested | Execution control and local inspection | Immutable definitions, bounded Attempts/Retry, timeout, cancellation, resource accounting, supplied current-policy checks and permitted text/JSON Provenance. |
 | Implemented and tested | Bounded LEI-CDF 3.1 inspection | Whole-document pinned XSD validation, six selected real-world examples, preserved field semantics/locations, independent Core admission and qualified inspection. The corpus has no meaningful same-entity cross-snapshot comparison. |
-| Partially implemented | Authorization and information lifecycle | Trusted in-process harness grants and supplied restriction/revocation snapshots are enforced. There is no production authentication, remote revocation detection, multi-user isolation or persistent deletion/retention service. |
-| Partially implemented | History and reuse | Captured originals and Run history exist in memory; programmatic material changes create new linked definitions without copying results or Evaluation passes. There is no persistent Run store, cross-process history enforcement or general artifact-reuse engine. |
+| Partially implemented | Authorization and information lifecycle | Trusted local harness grants and supplied restriction/revocation snapshots are enforced. The draft local storage profile has seven-day read expiry and explicit authorized cleanup; production authentication, remote revocation detection, multi-user isolation and background lifecycle services remain absent. |
+| Partially implemented | History and reuse | The draft local store retains originals and descriptive capture context across processes; Run history remains in memory. Programmatic material changes create new linked definitions. There is no persistent complete Run store, cross-process Run execution enforcement or general artifact-reuse engine. |
 | Architecturally specified; deferred | Semantic assessment, human review, Resolution and general Evaluation | The MVP records missing assessment and refuses stronger support requirements. It implements no general assessment/review workflow, benchmark framework, quality score or model-quality verification. |
 | Architecturally specified; deferred | General ingestion and document processing | No arbitrary file loader, remote connector, PDF parser, OCR or multimodal processing is implemented. |
 | Architecturally specified; deferred | Real-world Entity Resolution, Knowledge Graphs, retrieval and RAG | No identity-matching engine, graph database, Knowledge Graph implementation, embedding/vector index or retrieval service is present. |
@@ -363,6 +364,34 @@ request, one consumer request and at most 1 MiB retained history. The entire LEI
 Run has a 10-second maximum within the existing 60-second ceiling. Ordinary
 execution and tests are offline. Synthetic source limits remain 16 KiB each.
 
+### Local persistent originals (MVP1-08, draft)
+
+The separately authorized local profile retains exact captured originals and
+descriptive capture/provenance context in one bounded SQLite store. It requires
+fresh trusted local harness authority on every use. This is a single-user,
+single-writer profile; actor names are not production authentication.
+
+```sh
+uv run --locked --offline open-intelligence persist-lei --actor YOUR_LOCAL_OPERATOR --store work/originals --storage-operation gleif-example-1
+# The writing process has terminated. Each following command starts a new process.
+uv run --locked --offline open-intelligence read-stored-lei --actor YOUR_LOCAL_OPERATOR --store work/originals --storage-operation gleif-example-1 --json
+uv run --locked --offline open-intelligence read-stored-lei --actor YOUR_LOCAL_OPERATOR --store work/originals --storage-operation gleif-example-1 --deny-storage-read
+# The denied read exits 2 and discloses no original or metadata.
+uv run --locked --offline open-intelligence delete-stored-lei --actor YOUR_LOCAL_OPERATOR --store work/originals --storage-operation gleif-example-1
+```
+
+Reading verifies the stored version, length and SHA-256 before using the existing
+LEI validation, extraction, Core admission and consumer gates in a new linked
+Run. Full historical Runs and Claims are **not** persisted. The pinned package
+schemas and original container are still required for this fixed application
+profile; a stored XML member alone is not the original ZIP.
+
+Readable retention is seven days; explicitly delete each operation by its expiry
+or earlier when required. Incomplete operations also consume quota until explicit
+cleanup. There is no background cleanup, secure-erasure or backup guarantee.
+See the [storage report](docs/implementation/mvp1-08-local-persistence.md) for
+failure recovery, numeric bounds, tested guarantees and limitations.
+
 ## Development direction
 
 The [architecture roadmap](docs/architecture/architecture-roadmap.md) calls for
@@ -408,6 +437,7 @@ reports should make their actual coverage and remaining gaps clear.
 - The [long-term architecture table](#long-term-system-architecture) links to
   the individual subsystem documents.
 
+The [proposed storage, multimodal and deployment architecture extension](docs/architecture/storage-architecture-review.md) records ADR-058 through ADR-061 as **Proposed — awaiting owner approval**. They remain Proposed; the separately authorized MVP1-08 implementation below does not promote their status. Hosted isolation and MVP1-09 remain unimplemented.
 The [accepted storage, multimodal and deployment architecture extension](docs/architecture/storage-architecture-review.md#formal-acceptance-and-consistency-verification) records ADR-058 through ADR-061 as **Accepted** under explicit project-owner approval, with remaining design, risk and verification boundaries preserved. This acceptance changes documentation only. The separately authorized [MVP1-08 Draft PR #21](https://github.com/many4one/open-intelligence/pull/21) remains unmerged and bounded to local originals; acceptance establishes no production durability, cloud readiness, secure deletion or multi-user isolation. Historical implementation reports retain their original evidence.
 
 ### MVP1 scope, contracts and evidence

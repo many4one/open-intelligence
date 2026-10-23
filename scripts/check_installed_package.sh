@@ -17,6 +17,15 @@ for distribution in dist/*.whl dist/*.tar.gz; do
     "$package_env/bin/open-intelligence" --version
     "$package_env/bin/open-intelligence" analyze-lei --actor installed-package-check > /dev/null
     "$package_env/bin/open-intelligence" analyze-lei --actor installed-package-check --json > /dev/null
+    storage_args=(--actor installed-package-check --store "$repo_root/work/installed-original-store" --storage-operation installed-capture)
+    "$package_env/bin/open-intelligence" persist-lei "${storage_args[@]}"
+    "$package_env/bin/open-intelligence" read-stored-lei "${storage_args[@]}" --json > /dev/null
+    if "$package_env/bin/open-intelligence" read-stored-lei "${storage_args[@]}" --deny-storage-read; then
+      exit 1
+    else
+      test "$?" -eq 2
+    fi
+    "$package_env/bin/open-intelligence" delete-stored-lei "${storage_args[@]}"
     "$package_env/bin/open-intelligence" analyze-fixture --actor installed-package-check --fixture-root "$repo_root"
     for dataset in original-conflict matching-years different-conflict; do
       for pack in founding-year assertion-inventory; do
