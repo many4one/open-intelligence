@@ -12,6 +12,10 @@ import time
 from typing import Callable
 
 from open_intelligence.analysis.contracts import ProposalResult
+from open_intelligence.analysis import composition_summary
+from open_intelligence.runtime.compositions import (
+    BASIS, PLAN as COMPOSITION_PLAN, SUMMARY_CONTRACT, order, select_composition,
+)
 from open_intelligence.runtime.local_components import select
 from open_intelligence.runtime.local_datasets import DatasetDefinition, controlled_variant, select_dataset
 from open_intelligence.runtime.component_output import proposal_errors, interpretation_errors
@@ -177,6 +181,19 @@ def preflight(definition: RunDefinition, policy: PolicySnapshot) -> tuple[str, .
         binding = select(d.selection)
     except ValueError:
         return ("unknown trusted local analysis selection",)
+    if d.composition is not None:
+        try:
+            order(d.composition)
+            accepted_composition = select_composition(d.composition.identity)
+        except (ValueError, AttributeError, TypeError) as error:
+            return ("invalid composition graph: " + str(error),)
+        if (d.composition != accepted_composition or d.selection != "founding-year"
+                or not isinstance(d.dataset, DatasetDefinition)
+                or (d.dataset.identity, d.dataset.version) not in accepted_composition.datasets
+                or (d.composition.identity == "sequential-review"
+                    and composition_summary.COMPONENT != local_component(
+                        composition_summary.COMPONENT.identity, composition_summary.__file__))):
+            reasons.append("incompatible trusted composition/dataset/executable binding")
     if d.component_contract != binding.contract or not binding.intact():
         reasons.append("incompatible local component contract or installed executable binding")
     if not isinstance(d.limits, Limits):
@@ -217,9 +234,10 @@ def preflight(definition: RunDefinition, policy: PolicySnapshot) -> tuple[str, .
             or not isinstance(policy.authorization.grants, frozenset)):
         return ("missing or invalid trusted local authority/restrictions",)
     if (not nonempty(d.identity) or not nonempty(d.actor) or not nonempty(d.authorization_basis)
-            or d.accepted_profile != binding.profile or d.design_profile != binding.design_profile
-            or d.selected_pack != binding.pack or d.components != components(d.selection)
-            or d.configuration != binding.configuration or d.plan != PLAN
+            or d.accepted_profile != (d.composition.profile if d.composition else binding.profile)
+            or d.design_profile != binding.design_profile
+            or d.selected_pack != binding.pack or d.components != components(d.selection, d.composition)
+            or d.configuration != binding.configuration or d.plan != (COMPOSITION_PLAN if d.composition else PLAN)
             or d.python_version != platform.python_version()
             or d.same_subject_assumption is not True
             or d.model != "not applicable — deterministic fixture adapter"
@@ -261,6 +279,15 @@ def preflight(definition: RunDefinition, policy: PolicySnapshot) -> tuple[str, .
                             or not policy.restrictions[index].permits(PURPOSE, operation)
                             or not request.restrictions.permits(PURPOSE, operation)):
                         reasons.append("current local authority/restriction does not permit required work")
+    if d.composition is not None and d.composition.identity == "sequential-review":
+        ctx = ExecutionContext(composition_summary.COMPONENT, d.identity + "/preflight", PURPOSE,
+                               composition_summary.CONFIGURATION)
+        for index, request in enumerate(d.sources):
+            for op in (Operation.REFERENCE, Operation.CONSUME, Operation.COMBINE):
+                if (not policy.authorization.permits(ctx, op, request.expected_version)
+                        or not policy.restrictions[index].permits(PURPOSE, op)
+                        or not request.restrictions.permits(PURPOSE, op)):
+                    reasons.append("current authority/restriction does not permit composed consumer")
     auth = policy.authorization
     if (auth is None or auth.actor != d.actor or auth.basis != d.authorization_basis
             or auth.purpose != PURPOSE or not policy.retain_provenance
@@ -322,6 +349,19 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
         raise PreflightRefusal(d.identity, d.actor, d.authorization_basis, timestamp(), problems)
 
     binding = select(d.selection)
+    required = order(d.composition) if d.composition else REQUIRED
+    specifications = {s.identity: s for s in d.composition.steps} if d.composition else {}
+    limitations = tuple(dict.fromkeys(binding.limitations + (
+        composition_summary.LIMITATIONS if "summarize" in required else ())))
+
+    def dependencies(work):
+        return tuple(d.identity + "/" + dep.step for dep in specifications[work].required) if specifications else ()
+
+    def consumer_binding(work):
+        if work == "summarize":
+            return replace(binding, contract=SUMMARY_CONTRACT, limitations=composition_summary.LIMITATIONS)
+        return binding
+
     _STARTED_RUNS.add(d.identity)
     started, start_clock = timestamp(), clock()
     steps, artifacts, violations = [], [], []
@@ -345,7 +385,7 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
                            "not performed", "not performed; no organizational Resolution",
                            tuple(steps), tuple(artifacts), tuple(policies),
                            Usage(**counters, elapsed_seconds=max(0, clock() - start_clock)),
-                           tuple(violations), binding.limitations)
+                           tuple(violations), limitations)
         for _ in range(4):
             result = replace(result, usage=replace(result.usage,
                                                   retained_bytes=len(result.journal_bytes())))
@@ -396,12 +436,16 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
         return sources.LocalSourceReferences(tuple(results))
 
     def context_for(work, attempt):
+        if work == "summarize":
+            active = consumer_binding(work)
+            return ExecutionContext(active.contract.consumer, d.identity + f"/{work}/attempt-{attempt}",
+                                    PURPOSE, active.contract.consumer_configuration)
         component, configuration = (
             (sources.COMPONENT, processor_configuration(processed_bytes)) if work.startswith("acquire") else
             (binding.contract.producer, binding.contract.producer_configuration) if work.startswith("extract") else
             (admission.COMPONENT, admission.ADMISSION_CONFIGURATION) if work.startswith("admit") else
             (binding.contract.consumer, binding.contract.consumer_configuration) if work == "compare" else
-            (COMPONENT, (("contract", PLAN),))
+            (COMPONENT, (("contract", d.plan),))
         )
         return ExecutionContext(component, d.identity + f"/{work}/attempt-{attempt}", PURPOSE, configuration)
 
@@ -410,7 +454,9 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
         field, maximum = (("extraction_requests", d.limits.extraction_requests)
                           if kind.startswith("extract") else ("comparison_requests", d.limits.comparison_requests))
         # Logical requests are charged once; each Retry is a separate invocation.
-        if kind not in requested:
+        # The summary adapter uses the same invocation ceiling; the sole Pack
+        # consumer request retains its existing shared comparison-request ceiling.
+        if kind != "summarize" and kind not in requested:
             if counters[field] >= maximum:
                 raise Stop(Outcome.BUDGET_EXHAUSTED, field + " budget exhausted")
             counters[field] += 1
@@ -424,10 +470,14 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
 
     requested: set[str] = set()
 
-    def analytical_permission(p, ctx, indexes, operations):
-        if (d.component_contract != binding.contract or not binding.intact()):
+    def analytical_permission(p, ctx, indexes, operations, active=None):
+        active = active or binding
+        intact = (binding.intact() and composition_summary.COMPONENT == local_component(
+            composition_summary.COMPONENT.identity, composition_summary.__file__)
+            if ctx.component == composition_summary.COMPONENT else active.intact())
+        if (d.component_contract != binding.contract or not intact):
             return "selected local component executable/contract changed"
-        pack_context = replace(ctx, component=binding.pack)
+        pack_context = replace(ctx, component=active.pack)
         for index in indexes:
             version = d.sources[index].expected_version
             if (not p.authorization.permits(pack_context, Operation.REFERENCE, version)
@@ -490,20 +540,43 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
                               "; ".join(result.validation.reasons))
         claims = tuple(result.claim for letter in "ab"
                        if (result := get("admit-" + letter)) is not None and result.claim is not None)
-        if work == "compare":
+        if work in ("compare", "summarize"):
+            active = consumer_binding(work)
+            exploratory_contract = replace(d.exploratory_contract, consumer=ctx)
+            strict_contract = replace(d.strict_contract, consumer=ctx)
+            if work != "compare":
+                exploratory_contract = replace(exploratory_contract, identity=work + "-exploratory",
+                                               validation_basis=BASIS)
+                strict_contract = replace(strict_contract, identity=work + "-established-support",
+                                          validation_basis=BASIS)
             exploratory = admission.check_consumer_inputs(claims,
-                contract=replace(d.exploratory_contract, consumer=ctx), references=refs(p), authorization=auth)
+                contract=exploratory_contract, references=refs(p), authorization=auth)
             strict = admission.check_consumer_inputs(claims,
-                contract=replace(d.strict_contract, consumer=ctx), references=refs(p), authorization=auth)
+                contract=strict_contract, references=refs(p), authorization=auth)
             output = {"exploratory": exploratory, "strict": strict, "interpretation": None}
             if not exploratory.eligible:
                 return WorkOutput(output, "BLOCKED", "; ".join(exploratory.validation.reasons))
             denied = analytical_permission(p, ctx, (0, 1),
-                (Operation.CONSUME, Operation.COMBINE, Operation.REFERENCE))
+                (Operation.CONSUME, Operation.COMBINE, Operation.REFERENCE), active)
             if denied:
                 return WorkOutput(output, "BLOCKED", denied)
-            interpretation = invoke(work, lambda: binding.executable.compare(exploratory, context=ctx))
-            errors = interpretation_errors(interpretation, binding=binding, context=ctx,
+            if work == "summarize":
+                inputs = []
+                for dep in specifications[work].required:
+                    prior = get(dep.step)
+                    producing = next(s for s in steps if s.work == dep.step).attempts[-1]
+                    errors = interpretation_errors(prior["interpretation"], binding=consumer_binding(dep.step),
+                        context=producing.context, decision=prior["exploratory"])
+                    if errors:
+                        return WorkOutput(output, "BLOCKED", "; ".join(errors))
+                    inputs.append(prior["interpretation"])
+                interpretation = invoke(work, lambda: composition_summary.summarize(
+                    tuple(inputs), exploratory, context=ctx))
+                active = replace(active, limitations=tuple(dict.fromkeys(
+                    active.limitations + tuple(limit for i in inputs for limit in i.limitations))))
+            else:
+                interpretation = invoke(work, lambda: active.executable.compare(exploratory, context=ctx))
+            errors = interpretation_errors(interpretation, binding=active, context=ctx,
                                            decision=exploratory)
             if errors:
                 return WorkOutput(output, "FAILED", "; ".join(errors))
@@ -526,6 +599,9 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
         if work.startswith("acquire"):
             source = d.sources["ab".index(work[-1])].expected_version
             return (source.source.identity + ":sha256:" + source.sha256,)
+        if work == "summarize":
+            names = tuple(dep.step for dep in specifications[work].required) + ("admit-a", "admit-b", "acquire-a", "acquire-b")
+            return tuple(dict.fromkeys(d.identity + "/" + name for name in names if get(name) is not None))
         required = (("acquire-" + work[-1],) if work.startswith("extract") else
                     ("extract-" + work[-1], "acquire-" + work[-1]) if work.startswith("admit") else
                     ("admit-a", "admit-b", "acquire-a", "acquire-b") if work == "compare" else
@@ -535,10 +611,15 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
     def execute(work):
         attempts = []
         task = digest(encode((d.fingerprint, work, processed_bytes)))
-        retry_limit = d.limits.retries_per_request if work.startswith("extract") or work == "compare" else 0
+        retry_limit = d.limits.retries_per_request if work.startswith("extract") or work in ("compare", "summarize") else 0
         for ordinal in range(1, retry_limit + 2):
             reserve()
             ctx = context_for(work, ordinal)
+            if specifications:
+                spec = specifications[work]
+                if (ctx.component != spec.component
+                        or not set(spec.configuration) <= set(ctx.configuration)):
+                    raise Stop(Outcome.FAILED, "actual step binding differs from validated composition")
             p = initial_policy if work == "preflight" else current_policy(work)
             if ordinal > 1:
                 counters["retries"] += 1
@@ -569,8 +650,9 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
                         input_refs(work),
                         output_refs, counters["adapter_invocations"] - before))
                     # Preserve the failed/in-flight Attempt even when a stop interrupts work.
-                    step = Step(d.identity + "/" + work, work, binding.contract_basis,
-                                status, reason, tuple(attempts))
+                    step = Step(d.identity + "/" + work, work,
+                                BASIS if specifications else binding.contract_basis,
+                                status, reason, tuple(attempts), dependencies(work))
                     if steps and steps[-1].work == work:
                         steps[-1] = step
                     else:
@@ -581,7 +663,16 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
 
     try:
         with deadline(d.limits.seconds):
-            for work in REQUIRED:
+            for work in required:
+                checkpoint()
+                if specifications:
+                    unavailable = tuple(dep.step for dep in specifications[work].required
+                                        if not any(s.work == dep.step and s.status == "SUCCESS" for s in steps))
+                    if unavailable:
+                        steps.append(Step(d.identity + "/" + work, work, BASIS, "BLOCKED",
+                                          "required successful inputs unavailable: " + ", ".join(unavailable),
+                                          (), dependencies(work)))
+                        continue
                 # Independent second-source work continues after a first-source failure.
                 if work.startswith("extract") and get("acquire-" + work[-1]) is None:
                     steps.append(Step(d.identity + "/" + work, work, binding.contract_basis,
@@ -597,10 +688,10 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
     except Stop as error:
         stopped = error
         violations.append(error.reason)
-    for work in REQUIRED:
+    for work in required:
         if not any(s.work == work for s in steps):
-            steps.append(Step(d.identity + "/" + work, work, binding.contract_basis,
-                              "NEVER_EXECUTED", stopped.reason if stopped else "required work unavailable", ()))
+            steps.append(Step(d.identity + "/" + work, work, BASIS if specifications else binding.contract_basis,
+                              "NEVER_EXECUTED", stopped.reason if stopped else "required work unavailable", (), dependencies(work)))
     fulfilled = all(s.status == "SUCCESS" for s in steps)
     if stopped:
         outcome = stopped.outcome

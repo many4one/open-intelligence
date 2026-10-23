@@ -66,6 +66,7 @@ class Step:
     status: str
     reason: str
     attempts: tuple[Attempt, ...]
+    required_steps: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

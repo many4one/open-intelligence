@@ -9,6 +9,7 @@ from uuid import uuid4
 from open_intelligence.analysis import deterministic
 from open_intelligence.analysis.contracts import ComponentContract
 from open_intelligence.runtime.local_components import DEFAULT, select
+from open_intelligence.runtime.compositions import CompositionDefinition, select_composition
 from open_intelligence.runtime.local_datasets import (
     DEFAULT_DATASET, PURPOSE, DatasetDefinition, controlled_variant, select_dataset,
 )
@@ -78,6 +79,7 @@ class RunDefinition:
     strict_contract: admission.EffectiveConsumerContract
     selection: str = DEFAULT
     component_contract: ComponentContract | None = None
+    composition: CompositionDefinition | None = None
     dataset: DatasetDefinition = select_dataset(DEFAULT_DATASET)
     dataset_root: Path | None = None
     io_reader: Component = sources.COMPONENT
@@ -116,11 +118,18 @@ def runtime_component() -> Component:
     return local_component("first-analysis-runtime-definition", __file__)
 
 
-def components(selection: str = DEFAULT) -> tuple[Component, ...]:
+def components(selection: str = DEFAULT, composition: CompositionDefinition | None = None) -> tuple[Component, ...]:
     binding = select(selection)
     from open_intelligence.runtime import runner, records, presentation, local_components, component_output, local_datasets
     from open_intelligence.analysis import contracts
-    return (runtime_component(), runner.COMPONENT,
+    extra = ()
+    if composition is not None:
+        from open_intelligence.runtime import compositions
+        from open_intelligence.analysis import composition_summary
+        extra = (local_component("trusted-composition-definitions", compositions.__file__),)
+        if composition.identity == "sequential-review":
+            extra += (composition_summary.COMPONENT,)
+    return extra + (runtime_component(), runner.COMPONENT,
             local_component("core-foundation", foundation.__file__),
             local_component("first-analysis-records", records.__file__),
             local_component("first-analysis-presentation", presentation.__file__),
@@ -134,6 +143,7 @@ def components(selection: str = DEFAULT) -> tuple[Component, ...]:
 def define_run(root: Path, *, actor: str, authorization_basis: str,
                selection: str = DEFAULT,
                dataset: str = DEFAULT_DATASET,
+               composition: str | None = None,
                requests: tuple[sources.SourceRequest, ...] | None = None,
                reader: sources.ByteReader = sources.read_local,
                limits: Limits = Limits(), processing_bytes: int = sources.MAX_SOURCE_BYTES,
@@ -145,6 +155,9 @@ def define_run(root: Path, *, actor: str, authorization_basis: str,
     Material changes require a fresh identity and prior Run/reason.
     """
     binding = select(selection)
+    composed = select_composition(composition) if composition is not None else None
+    if composed is not None and selection != DEFAULT:
+        raise ValueError("compositions require --pack founding-year (or omit --pack)")
     accepted_dataset = select_dataset(dataset)
     root = root.resolve()
     run_id = "run-" + str(uuid4())
@@ -163,9 +176,10 @@ def define_run(root: Path, *, actor: str, authorization_basis: str,
     strict = replace(exploratory, identity=binding.strict_identity,
                      allow_unassessed=False, require_established_support=True)
     return RunDefinition(
-        run_id, actor, authorization_basis, binding.profile, binding.design_profile, binding.pack,
-        components(selection), binding.configuration, actual, limits, exploratory, strict,
-        selection=selection, component_contract=binding.contract,
+        run_id, actor, authorization_basis, composed.profile if composed else binding.profile, binding.design_profile, binding.pack,
+        components(selection, composed), binding.configuration, actual, limits, exploratory, strict,
+        selection=selection, component_contract=binding.contract, composition=composed,
+        plan="controlled-composition/v1" if composed else PLAN,
         dataset=accepted_dataset, dataset_root=root,
         io_reader=reader_binding(reader), processing_bytes=processing_bytes, prior_run=prior_run, change_reason=change_reason,
         scenario="controlled-linked-source-variant" if variant else "baseline",
@@ -175,6 +189,10 @@ def define_run(root: Path, *, actor: str, authorization_basis: str,
 def local_policy(definition: RunDefinition) -> PolicySnapshot:
     """An explicit grant by the local demo harness, not an inference from source text."""
     binding = select(definition.selection)
+    consumers = ()
+    if definition.composition is not None and definition.composition.identity == "sequential-review":
+        from open_intelligence.analysis import composition_summary
+        consumers = ((composition_summary.COMPONENT, binding.pack),)
     grants = frozenset(
         Grant(component, operation, request.expected_version)
         for component, operations in (
@@ -184,6 +202,13 @@ def local_policy(definition: RunDefinition) -> PolicySnapshot:
             (binding.contract.consumer, (Operation.CONSUME, Operation.COMBINE, Operation.REFERENCE)),
             (binding.pack, (Operation.REFERENCE,)),
         ) for operation in operations for request in definition.sources
+    )
+    grants |= frozenset(
+        Grant(component, operation, request.expected_version)
+        for consumer, pack in consumers
+        for component, operations in ((consumer, (Operation.CONSUME, Operation.COMBINE, Operation.REFERENCE)),
+                                      (pack, (Operation.REFERENCE,)))
+        for operation in operations for request in definition.sources
     )
     return PolicySnapshot(TestAuthorization(definition.actor, definition.authorization_basis,
                                             PURPOSE, grants),
@@ -202,6 +227,7 @@ def reselect_dataset(prior: RunDefinition, *, dataset: str, change_reason: str,
     return define_run(root if root is not None else prior.dataset_root,
                       actor=prior.actor, authorization_basis=prior.authorization_basis,
                       selection=prior.selection, dataset=dataset,
+                      composition=prior.composition.identity if prior.composition else None,
                       limits=prior.limits, processing_bytes=prior.processing_bytes,
                       prior_run=prior.identity, change_reason=change_reason)
 
@@ -214,6 +240,8 @@ def reselect_run(prior: RunDefinition, *, selection: str, change_reason: str) ->
     """
     if not change_reason or not change_reason.strip():
         raise ValueError("material selection change requires an attributable reason")
+    if prior.composition is not None:
+        raise ValueError("material composition change requires reselect_composition")
     binding = select(selection)
     identity = "run-" + str(uuid4())
     context = ExecutionContext(binding.contract.consumer, identity + "/compare/attempt-1",
@@ -228,3 +256,14 @@ def reselect_run(prior: RunDefinition, *, selection: str, change_reason: str) ->
                    components=components(selection), configuration=binding.configuration,
                    exploratory_contract=exploratory, strict_contract=strict,
                    evaluation_basis=EVALUATION_BASIS)
+
+
+def reselect_composition(prior: RunDefinition, *, composition: str, change_reason: str) -> RunDefinition:
+    """Fresh linked mandate; no prior artifacts, authority or Evaluation copied."""
+    if not change_reason or not change_reason.strip():
+        raise ValueError("material composition change requires an attributable reason")
+    return define_run(prior.dataset_root, actor=prior.actor,
+                      authorization_basis=prior.authorization_basis, dataset=prior.dataset.identity,
+                      composition=composition, limits=prior.limits,
+                      processing_bytes=prior.processing_bytes, prior_run=prior.identity,
+                      change_reason=change_reason)

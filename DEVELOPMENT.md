@@ -210,7 +210,8 @@ mapping, architecture and limitations.
 
 [CI](.github/workflows/ci.yml) runs on pushes to `feat/mvp1-01-bootstrap` and
 `feat/mvp1-02-deterministic-foundation`, `feat/mvp1-03-deterministic-run`,
-`feat/mvp1-04-reusable-components`, `feat/mvp1-05-reusable-inputs`, and pull requests targeting `main`.
+`feat/mvp1-04-reusable-components`, `feat/mvp1-05-reusable-inputs`,
+`feat/mvp1-06-controlled-composition`, and pull requests targeting `main`.
 It also declares `workflow_dispatch`; GitHub's
 manual trigger becomes available when the workflow exists on the default branch.
 The GitHub-hosted Ubuntu 24.04 job installs CPython 3.12.14 and uv 0.12.19, then
@@ -270,3 +271,47 @@ uv build
 Build outputs go to ignored `dist/`. Existing architecture records remain the
 decision authority; [the bootstrap compliance report](docs/implementation/mvp1-01-bootstrap.md)
 records scope and outstanding analytical prerequisites.
+
+## Controlled composition (MVP1-06)
+
+The two trusted frozen definitions in `runtime/compositions.py` extend the same
+Runtime. `--composition sequential-review` performs comparison then an attributed
+summary; `--composition branched-review` schedules independent source branches
+and a comparison requiring both admitted Claims. All three accepted datasets are
+compatible. Composition cannot change the Pack, source scope, purpose or limits.
+These are internal reviewed definitions, not user-authored graphs or an extension API.
+
+```sh
+uv run --locked --offline pytest -q tests/test_compositions.py
+for scenario in A B C; do
+  uv run --locked --offline python scripts/demonstrate_compositions.py --actor YOUR_LOCAL_OPERATOR --scenario "$scenario"
+done
+uv build
+bash scripts/check_installed_package.sh
+```
+
+A demonstrates actual comparison-to-summary consumption. B demonstrates distinct
+source branches and validated fan-in. C binds an explicitly identified trusted
+IO harness that fails source A; source B continues and dependent comparison is
+blocked. C's expected PARTIAL_SUCCESS / unfulfilled result makes the demonstration
+command exit 0. The normal CLI continues to exit 1 for an unfulfilled executed Run.
+No new dataset or public fault-injection option is added.
+
+Programmatic callers use `define_run(..., composition="sequential-review")` and
+supply current Host/harness policy separately. `reselect_composition` creates a
+fresh linked Run for a material workflow change; `reselect_dataset` preserves the
+composition in its new linked Run. Neither copies outputs or verification.
+
+The original ceiling remains two extraction requests, one Pack consumer request
+(the legacy `comparison_requests` counter), six total adapter invocations including
+summary and Retries, one Retry per request, 60 seconds, 16 KiB per component output,
+and 1 MiB of retained history across the entire Run. Summary work uses remaining
+invocation capacity; it cannot reserve or reset another budget. No parallelism,
+partial analytical inputs, automatic recovery, dynamic expansion, persistence,
+new authority or quality Evaluation is implemented.
+
+CI runs the complete suite including bounded composition cases, all six
+composition/dataset combinations, A/B/C demonstrations, and offline wheel/sdist
+installation checks, preserving existing checks and pinned actions. The
+[MVP1-06 report](docs/implementation/mvp1-06-controlled-composition.md) maps all
+acceptance criteria to evidence and records architectural applicability and limits.

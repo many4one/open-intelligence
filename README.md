@@ -13,9 +13,9 @@ part of the analysis. A plausible answer or a citation alone cannot establish a
 reliable conclusion.
 
 **Current status:** the repository contains a tested, deterministic Python MVP
-alongside the broader architecture. MVP1-01 through MVP1-04 are merged into
-`main`. **MVP1-05, reusable accepted input datasets, is implemented on
-`feat/mvp1-05-reusable-inputs` in draft PR #17 and is not yet merged.** The current
+alongside the broader architecture. MVP1-01 through MVP1-05 are merged into
+`main` (MVP1-05 is merged PR #17). **MVP1-06, controlled composition, is implemented
+on `feat/mvp1-06-controlled-composition` for draft review.** The current
 application processes synthetic fixtures; it performs no AI inference or
 real-world company investigation.
 
@@ -114,11 +114,12 @@ sources or real model behavior.
 | MVP1-02 | Bounded local capture, deterministic Claim proposals, source-byte references, independent Core admission and consumer-input eligibility. | Merged; [foundation report](docs/implementation/mvp1-02-deterministic-foundation.md). |
 | MVP1-03 | Minimal deterministic Analysis Run with preflight, immutable bindings, Steps/Attempts, current authorization, qualified comparison, presentation, cancellation, Retry and resource enforcement. | Merged; [Run report](docs/implementation/mvp1-03-deterministic-run.md). |
 | MVP1-04 | Two explicitly selected local Analysis Packs share one bounded Runtime and producer while retaining distinct mandates and effective consumer contracts. | Merged; [reusable-components report](docs/implementation/mvp1-04-reusable-components.md). |
-| MVP1-05 | Three accepted, versioned local datasets selected independently of either Pack; byte-derived assertions, matching versus differing values, and new linked Runs for material input changes. | Implemented in draft PR #17; not merged. [Reusable-inputs report](docs/implementation/mvp1-05-reusable-inputs.md). |
+| MVP1-05 | Three accepted, versioned local datasets selected independently of either Pack; byte-derived assertions, matching versus differing values, and new linked Runs for material input changes. | Merged in PR #17; [Reusable-inputs report](docs/implementation/mvp1-05-reusable-inputs.md). |
+| MVP1-06 | Trusted predefined compositions, deterministic dependency scheduling, validated output consumption and controlled branch failure in the existing Runtime. | Implemented for draft review; [composition report](docs/implementation/mvp1-06-controlled-composition.md). |
 
 The reports describe their own historical increment. Their statements about
 then-unimplemented work must be read alongside the later reports and current
-source. This branch does not implement MVP1-06.
+source. MVP1-06 adds bounded predefined composition in this branch.
 
 ### How the current demonstration works
 
@@ -169,8 +170,8 @@ cooperative exclusive ownership of the POSIX deadline timer is the supported
 Runtime context. These are bounded harness controls, not an operating-system
 memory limit or a hostile-code security boundary.
 
-The current branch has 406 test cases covering bootstrap, foundation, Runtime,
-deadline handling, component selection and reusable datasets. Passing them
+The current branch has 486 test cases covering bootstrap, foundation, Runtime,
+deadline handling, component selection, reusable datasets and bounded composition. Passing them
 establishes the documented deterministic behavior and controls, not real-model
 performance, general analytical quality or production security.
 
@@ -188,13 +189,13 @@ Install the supported Python and uv versions, then run from a checkout:
 ```sh
 git clone https://github.com/many4one/open-intelligence.git
 cd open-intelligence
-git switch feat/mvp1-05-reusable-inputs
+git switch feat/mvp1-06-controlled-composition
 python3.12 --version
 uv --version
 uv sync --locked
 ```
 
-The branch selection above is needed to try the unmerged MVP1-05 dataset options.
+The branch selection above is needed to try the unmerged MVP1-06 composition options.
 `uv sync --locked` installs the project and pinned development dependencies into
 `.venv` without updating the lock. Initial provisioning can require network
 access; installed demonstrations and tests require no service, model, account,
@@ -292,9 +293,32 @@ uv build
 
 The [CI workflow](.github/workflows/ci.yml) checks locked installation, startup,
 version output, the original demonstrations, the complete offline suite, all six
-dataset/Pack combinations and distribution builds. Actions and tool versions
+dataset/Pack and composition combinations, A/B/C demonstrations, distribution builds and installed-package checks. Actions and tool versions
 are pinned. CI publishes no package or deployment. A passing check applies to
 its actual tested commit and scope.
+
+### Predefined composed analyses (MVP1-06)
+
+Choose a reviewed analysis and one of the same three datasets:
+
+```sh
+uv run --locked --offline open-intelligence analyze-fixture --actor YOUR_LOCAL_OPERATOR --composition sequential-review --dataset original-conflict
+uv run --locked --offline open-intelligence analyze-fixture --actor YOUR_LOCAL_OPERATOR --composition branched-review --dataset matching-years --json
+```
+
+`sequential-review` adds an attributed summary that consumes the comparison's
+validated output. `branched-review` processes independent source branches and
+compares both admitted assertions through an explicit fan-in contract. Both use
+the founding-year Pack; omit `--pack` or use `--pack founding-year`. Selecting
+`--pack assertion-inventory` with a composition gives an actionable error.
+Omitting `--composition` preserves both existing Pack selections and defaults.
+
+Execution is serial, deterministic and bounded by one shared Run budget. Failed
+branches retain permitted history; independent work may continue, while missing
+required inputs block downstream analysis. Text summarizes results and gaps;
+`--json` exposes permitted dependencies, Attempts and provenance. Technical
+success implies no stronger support, improved quality or human acceptance.
+See the [MVP1-06 implementation report](docs/implementation/mvp1-06-controlled-composition.md).
 
 ## Development direction
 
@@ -305,8 +329,7 @@ is not a claim that all mechanisms are settled or production-ready.
 
 Possible implementation directions include:
 
-- More reusable analytical components and small, controlled multi-step
-  compositions with explicit dependency/output contracts.
+- Further reusable analytical components within reviewed dependency/output contracts.
 - Broader accepted input formats and ingestion contracts, document processing,
   OCR and preserved original-location mappings.
 - Local model integration, real-world Entity Resolution, Knowledge Graph
@@ -317,7 +340,7 @@ Possible implementation directions include:
 These are development directions subject to architectural decisions, bounded
 implementation scope, permissions and validation. They are not a release
 schedule, a promise of a specific technology or a commitment to a cloud service.
-No MVP1-06 functionality is included in this branch.
+MVP1-06 implements the bounded compositions described above; broader orchestration remains deferred.
 
 For technical contributions or research collaboration, useful starting points
 are reproducible bounded cases, contract and failure-path reviews, and proposals
@@ -354,7 +377,7 @@ reports should make their actual coverage and remaining gaps clear.
   admission, layered assessment and downstream usability distinctions.
 - [Implementation readiness and acceptance criteria](docs/mvp1/implementation-readiness.md)
   — the original acceptance basis, distinct from executed test evidence.
-- [MVP1-01 through MVP1-05 implementation reports](#current-implementation-status)
+- [MVP1-01 through MVP1-06 implementation reports](#current-implementation-status)
   — links in the increment table identify actual implementation scope, tests,
   architectural consistency and remaining limitations for each increment.
 
