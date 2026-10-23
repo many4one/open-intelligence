@@ -156,3 +156,5 @@ No application code, database, retrieval engine, programming language, security 
 ## Proposed Storage Extension — Awaiting Owner Approval
 
 [ADR-060](decisions/0060-workspace-and-tenant-isolation.md) proposes workspace/tenant isolation under the existing Host authority, with ADR-061 extending copy lifecycle and restore obligations. The [focused coverage review](storage-architecture-review.md) maps ADR-058 through ADR-061 to the accepted decisions and identifies required owner choices and later verification. These proposals do not resolve this reference's OPEN QUESTIONS or change accepted architecture until approved. No storage implementation, deployment or subsequent MVP increment is included.
+
+[ADR-058's deployment contexts](decisions/0058-storage-architecture-and-portability.md#deployment-independence) distinguish local single-user, self-hosted server and externally hosted multi-user trust. External hosting changes operational trust and requires permitted data placement/operator access; it grants neither external AI processing under ADR-039 nor third-party disclosure, and preserves ADR-055's independent local option.

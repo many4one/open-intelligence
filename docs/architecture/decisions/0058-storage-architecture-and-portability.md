@@ -36,6 +36,12 @@ Define the smallest contract needed by an approved increment: resolve a logical 
 - Logical references must survive a move between physical backends. Paths, bucket keys, database row locations and provider URLs are implementation locators, never sufficient identity or access authority. Backend errors must have permitted, attributable outcomes; unavailable or corrupt data must not become an empty successful result.
 - The contract must make consistency, durability and unsupported operations explicit. A backend unable to satisfy required behavior cannot silently weaken the contract. Read-only or limited operation may be exposed honestly under an approved profile.
 
+### Historical interpretability
+
+Retained analytical results and their permitted descriptive context must remain understandable to authorized readers when the producing Intelligence Pack version is no longer installed, a model is unavailable or the application has changed. Preserve meaningful result/representation definitions, producer identity, actual Pack/component/model versions and relevant configuration, Evidence/input references, reasoning or method context, limitations and recorded execution, authority and review decisions under ADR-016. Opaque IDs or fingerprints alone are insufficient. Supported reading/export or documented format migration must preserve that meaning and original attribution without requiring the original executable Pack or application version.
+
+Historical interpretability explains what a retained result means, how it was produced and what can still be inspected; executable reproducibility reruns that production and is a separate, potentially unavailable capability. Deleted or inaccessible Sources, derived artifacts or configuration leave explicit permitted availability and support/reconstruction limits, never fabricated Evidence or a claim of complete verification. ADR-040 still governs retention and disclosure of both results and context: no permanent retention of prohibited content, obsolete executable environments, model weights or entire application versions is required. Where lawful deletion removes interpretive context or the result itself, expose only the permissible limitation; interpretability is no entitlement to preserve or reveal it.
+
 ### Export, migration and authorized re-import
 
 An authorized investigation export identifies its scope and consistent snapshot/commit boundary. A versioned manifest conceptually inventories included objects and integrity values, logical identities/versions, containment and original locators, producing/dependency/Run links, permitted policy context, review/release history, and explicit omissions or unavailable/restricted/deleted dependencies. Preserve native originals and modality context; an export is not obligatorily a text report or complete backup. The exact format remains open.
@@ -49,6 +55,14 @@ A migration validates an inventory, object integrity, references, restrictions a
 ### Deployment independence
 
 ADR-055 already accepts offline/self-hosted independence. This proposal applies that decision to persistence: required local data, metadata, policy context and recovery material must be usable without a required external object service, database service, account, registry or cloud control plane. Missing remote authorization knowledge remains a limitation, not permanent permission.
+
+| Execution context | Operational trust boundary |
+| --- | --- |
+| Local single-user execution | The user's device, local OS account and approved local capabilities form the stated boundary; this supplies no multi-user isolation or external disclosure grant |
+| Self-hosted server operation | The installation operator controls the service; remote users, service identities, server administrators and storage/backup access require explicit authority, even on privately controlled hardware |
+| Externally hosted multi-user operation | Infrastructure/provider administrators and shared operational systems enter the boundary alongside service operators and tenants; assess their actual access, key custody and permitted processing before placing data there |
+
+These contexts describe responsibilities, not product editions; a self-managed server on external infrastructure also has the external-hosting boundary. Moving to external hosting changes operational trust even when logical storage contracts stay identical. Storage access, tenant isolation, administrative access, authorized external processing and disclosure remain independently controlled. Authorize the actual hosting/storage placement and operational access under applicable restrictions; hosting does not automatically authorize external AI calls under ADR-039, third-party disclosure under ADR-046 or unrestricted diagnostics under ADR-056. Independent local operation under ADR-055 remains supported. No provider is selected.
 
 The same logical contracts may later be satisfied by local filesystem/database choices or hosted infrastructure such as Hetzner. Neither Hetzner nor S3 semantics enter domain identities or analytical contracts. Deployment selects physical storage, credentials, transport security, encryption/key custody, process isolation, backup media and durability configuration, with evidence that the profile meets the approved contract. Moving providers may require conversion and downtime; portability is not a promise of automatic live migration or equal performance.
 
@@ -70,7 +84,7 @@ Consistent inventories, identity reconciliation and full lineage cost space and 
 
 - **OPEN QUESTION:** Bounded contract/version and export format, identity namespace/collision policy, compatibility/migration procedure and first deployment profile; see owner decisions in the [coverage review](../storage-architecture-review.md#prioritized-unresolved-issues-and-owner-decisions).
 - No SQLite, PostgreSQL, S3, filesystem layout, cloud provider, graph/vector store, distributed database, service mesh or Kubernetes is mandated. No universal storage framework or adapter implementation is authorized.
-- Logical portability, identity preservation and authorization are proposed guarantees. Offline startup, restore, migration/cutover and round-trip import need later implementation and profile-specific tests; this document establishes none of them empirically.
+- Logical portability, identity preservation, historical interpretability and authorization are proposed guarantees. Offline startup, restore, migration/cutover and round-trip import need later implementation and profile-specific tests. Historical reading/export must also be tested without the producing Pack installed or model available, across supported reader/version changes and with deleted/inaccessible dependencies and permitted limitations. This document establishes no such guarantee empirically and requires no executable replay.
 
 ## Related Architecture
 

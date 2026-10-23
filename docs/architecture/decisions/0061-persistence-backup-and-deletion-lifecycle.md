@@ -12,9 +12,20 @@ Writing bytes and metadata separately can leave a dangling ready reference, orph
 
 ## Proposed Decision
 
+### MVP and production durability scope
+
+The following are architectural requirements for the affected profile if this proposal is accepted. They remain **unimplemented** in the reviewed MVP1-07 application; documentation and its existing in-memory tests establish no persistence guarantee.
+
+| Profile | Required scope and evidence before claiming support |
+| --- | --- |
+| MVP1-08 local persistence minimum | Local persistent storage; verified integrity of stored originals; atomic or otherwise failure-safe publication of persisted metadata/object references so incomplete sets never appear ready; explicit handling of interrupted imports/incomplete writes; basic tested process restart and recovery of consistent committed state, with incomplete/uncertain work identified |
+| Later production operation | Multi-user operational recovery, coordinated backups/restoration, deletion across replicas/backups, hosted storage failures, operational monitoring and disaster recovery, with deployment-specific tests and objectives before enabling or claiming those capabilities |
+
+The local minimum needs a stated bounded failure model and honest limits, not distributed transactions, database servers, S3 or complex infrastructure. Sequential staged writes may satisfy the required logical publication boundary. Restart tests alone do not establish power-loss, disk-loss, backup restoration or disaster recovery. Production controls can be deferred when those capabilities are excluded; all copies actually created and operations enabled remain subject to current authorization, retention/deletion and accounting obligations. This distinction scopes later implementation and testing; it does not authorize MVP1-08 or MVP1-09 here.
+
 ### Atomic visibility and durable completion
 
-Define an explicit commit unit and durability boundary for each approved persistence operation. A ready committed reference set becomes visible atomically only when required objects have been durably stored and verified and required metadata, Provenance, scope and accounting are durable and consistent. Acknowledged durable completion must survive failures within the deployment's stated durability model. Do not advertise untested power-loss, disk-loss or regional-loss guarantees.
+Define an explicit commit unit and durability boundary for each approved persistence operation. Publish a ready reference set only when required objects have been durably stored and verified and required metadata, Provenance, scope and accounting are durable and consistent. Publication must be atomic or otherwise failure-safe so incomplete or inconsistent sets cannot be consumed as committed. Acknowledged durable completion must survive failures within the deployment's stated durability model. Do not advertise untested power-loss, disk-loss or regional-loss guarantees.
 
 This is logical atomic visibility, not a requirement for a distributed transaction across every backend. Staging plus a commit marker/manifest, a local transaction or another small mechanism may satisfy it. Partial analytical success remains possible: independently completed, consistent units can commit while other work remains incomplete. A stored object is not automatically admitted knowledge or a completed Step.
 
@@ -76,7 +87,7 @@ Staging, recovery inventories, lifecycle reconciliation and quota reservations c
 - **OPEN QUESTION:** Commit unit, supported failure/durability model, concurrency/coordination mechanism and first bounded persistence acceptance contract.
 - **OPEN QUESTION:** Retention/deletion deadlines, hold authority, permissible audit fields, backup expiry and RPO/RTO, lifecycle-state protection, quota ceilings and shared-capacity allocation.
 - No transaction engine, filesystem, database, object service, scheduler, backup product, key system, fixed retention duration or universal physical-erasure guarantee is selected. No lifecycle implementation is authorized.
-- Proposed guarantees require later kill/interruption tests at each publication boundary, disk-full/concurrent-quota tests, missing/corrupt-object reconciliation, failed index updates, repeated persistence requests, late-writer handling, backup expiry and restore-after-deletion tests. These checks must preserve ADR-024/029/040/048/057 semantics; documentation or existing in-memory tests cannot establish persistence safety.
+- The local minimum requires later restart/interruption tests at publication boundaries, incomplete imports/writes, disk-full behavior, original integrity and missing/corrupt-object reconciliation, plus applicable accounting and repeated-request checks. Concurrent quota/writer coordination, index recovery, backup expiry, restore-after-deletion, replicas and hosted failure/disaster recovery need evidence before their respective capabilities are enabled; they are not mandatory infrastructure for a local-only MVP. All checks preserve ADR-024/029/040/048/057 semantics; no false durability or recovery guarantee follows from a narrower test.
 
 ## Related Architecture
 
