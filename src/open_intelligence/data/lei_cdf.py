@@ -193,7 +193,8 @@ def _locations(data, limits, checkpoint):
         raise XMLFailure("unsupported_xml_version")
     if encoding and encoding[1].lower() != b"utf-8":
         raise XMLFailure("unsupported_encoding")
-    if b"<!DOCTYPE" in data.upper() or b"<!ENTITY" in data.upper():
+    upper_data = data.upper()
+    if b"<!DOCTYPE" in upper_data or b"<!ENTITY" in upper_data:
         raise XMLFailure("dtd_or_entity_forbidden")
     parser = expat.ParserCreate(namespace_separator="}")
     parser.SetParamEntityParsing(expat.XML_PARAM_ENTITY_PARSING_NEVER)
@@ -357,7 +358,7 @@ class References:
                 or v.dependency_sha256 != DEPENDENCY_HASH or not v.limits.valid()
                 or v.capture_operation != c.context.operation_id
                 or c.context.component != COMPONENT or v.context.component != COMPONENT
-                or c.context.configuration != configuration(v.limits)
+                or c.context.configuration != v.context.configuration
                 or v.context.configuration != configuration(v.limits)
                 or not _authority(c.request, c.context, c.authorization, (Operation.READ, Operation.PROCESS))
                 or not _authority(c.request, v.context, v.authorization, (Operation.PROCESS, Operation.REFERENCE))):

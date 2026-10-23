@@ -237,10 +237,12 @@ class LEIExecution:
 
     def permitted(self, p, ctx, operations):
         version = self.d.sources[0].expected_version
-        return (isinstance(p.authorization, TestAuthorization) and p.authorization.actor == self.d.actor
-                and p.authorization.purpose == PURPOSE and p.retain_provenance
-                and all(p.authorization.permits(ctx, op, version) and self.restriction(p).permits(PURPOSE, op)
-                        for op in operations))
+        if (not isinstance(p.authorization, TestAuthorization) or p.authorization.actor != self.d.actor
+                or p.authorization.purpose != PURPOSE or not p.retain_provenance):
+            return False
+        restriction = self.restriction(p)
+        return all(p.authorization.permits(ctx, op, version) and restriction.permits(PURPOSE, op)
+                   for op in operations)
 
     def input_refs(self, work, get):
         if work == "preflight":
@@ -281,6 +283,74 @@ class LEIExecution:
                 f"records inspected: {validation.records if isinstance(validation, xml.Validation) else 0}; selected: {len(self.d.selected_leis)}; admitted: {len(self.claims(get))}",
                 f"record failures: {failures if failures is not None else 'processing unavailable'}")
 
+    def _admit_records(self, ctx, p, *, get, checkpoint, retain):
+        from open_intelligence.runtime.runner import WorkOutput
+        refs = self.references(get, p)
+        decision_refs, failure_refs = [], []
+        for proposal in get("extract").proposals:
+            checkpoint()
+            failure = None
+            try:
+                decision = admission.evaluate_admission(proposal, references=refs, context=ctx,
+                                                        authorization=p.authorization)
+            except (ValueError, OSError, TypeError, AttributeError):
+                failure = "core_record_execution_failure"
+            else:
+                if type(decision) is not admission.AdmissionDecision or decision.proposal != proposal:
+                    failure = "invalid_core_record_output"
+                else:
+                    output = RecordAdmission(proposal.identity, decision.validation, decision.claim)
+                    if len(encode(output)) > 16384:
+                        failure = "core_record_output_limit"
+            if failure is not None:
+                failure_refs.append(retain(proposal.subject, analysis.RecordGap(None, proposal.subject, failure)))
+            else:
+                decision_refs.append(retain(proposal.subject, output))
+        result = {"decision_refs": tuple(decision_refs), "failure_refs": tuple(failure_refs)}
+        usable = bool(self.claims(get))
+        return WorkOutput(result, "SUCCESS" if usable else "FAILED",
+            "record_admission_failures_retained" if failure_refs or any(x.claim is None for x in self.decisions(get)) else "")
+
+    def _inspect_records(self, ctx, p, *, get, invoke, checkpoint):
+        from open_intelligence.runtime.runner import WorkOutput
+        refs = self.references(get, p)
+        if (not self.permitted(p, ctx, (Operation.REFERENCE, Operation.CONSUME, Operation.COMBINE))
+                or not self.permitted(p, replace(ctx, component=analysis.PACK), (Operation.REFERENCE,))):
+            return WorkOutput(None, "BLOCKED", "current_downstream_use_denied")
+        exploratory, strict = [], []
+        for claim in self.claims(get):
+            checkpoint()
+            contract = admission.EffectiveConsumerContract("lei-record-inspection", "1", BASIS, PURPOSE,
+                ctx, (claim.proposal.evidence.location.version,), True, False, False)
+            exploratory.append(admission.check_consumer_inputs((claim,), contract=contract,
+                references=refs, authorization=p.authorization))
+            strict.append(admission.check_consumer_inputs((claim,), contract=replace(contract,
+                identity="lei-record-established-support", allow_unassessed=False, require_established_support=True),
+                references=refs, authorization=p.authorization))
+            if refs.resolve(claim.proposal.evidence.location, context=ctx,
+                            authorization=p.authorization, operation=Operation.COMBINE).reasons:
+                return WorkOutput(None, "BLOCKED", "current_combination_denied")
+        result = {"exploratory": tuple(exploratory), "strict": tuple(strict), "interpretation": None}
+        if not exploratory or any(not x.eligible for x in exploratory):
+            return WorkOutput(result, "BLOCKED", "required_current_record_eligibility_unmet")
+        interpretation = invoke("compare", lambda: analysis.inspect(tuple(exploratory), context=ctx))
+        # Re-read retained Claims after invocation before checking the producer output.
+        claims = self.claims(get)
+        expected_records = tuple({"lei": c.proposal.subject, "content_date": json.loads(c.proposal.value)["content_date"],
+                                  "claim_id": c.proposal.identity} for c in claims)
+        fulfilled = {c.proposal.subject for c in claims} == set(self.d.selected_leis)
+        if (type(interpretation) is not analysis.Inspection or interpretation.context != ctx
+                or interpretation.pack != analysis.PACK or interpretation.adapter != analysis.CONSUMER
+                or interpretation.claim_ids != tuple(c.proposal.identity for c in claims)
+                or interpretation.records != expected_records or interpretation.comparisons != ()
+                or not set(analysis.LIMITATIONS) <= set(interpretation.limitations)
+                or not any("cross-snapshot comparison unavailable" in x for x in interpretation.limitations)
+                or (not fulfilled and not any("selected record input gaps" in x for x in interpretation.limitations))
+                or len(encode(interpretation)) > 16384):
+            return WorkOutput(result, "FAILED", "invalid_lei_inspection_output_contract")
+        result["interpretation"] = interpretation
+        return WorkOutput(result)
+
     def perform(self, work, ctx, p, *, get, invoke, checkpoint, counters, reader, retain):
         from open_intelligence.runtime.runner import WorkOutput, Stop
         from open_intelligence.runtime.records import Outcome
@@ -290,7 +360,6 @@ class LEIExecution:
             return WorkOutput(None, "BLOCKED", "current_authority_or_retention_unavailable")
         if d.components != executable_components():
             return WorkOutput(None, "BLOCKED", "actual_lei_executable_binding_changed")
-        refs = self.references(get, p)
         try:
             if work == "preflight":
                 return WorkOutput({"contract_basis": BASIS, "whole_input_validation_required": True,
@@ -311,6 +380,7 @@ class LEIExecution:
                 return WorkOutput(invoke("validate", lambda: xml.validate(get("acquire"), context=ctx,
                     authorization=p.authorization, limits=d.xml_limits, checkpoint=checkpoint)))
             if work == "extract":
+                refs = self.references(get, p)
                 if not self.permitted(p, ctx, (Operation.PROPOSE, Operation.REFERENCE)):
                     return WorkOutput(None, "BLOCKED", "current_proposal_use_denied")
                 pack = replace(ctx, component=analysis.PACK)
@@ -325,65 +395,9 @@ class LEIExecution:
                 return WorkOutput(result, "SUCCESS" if result.proposals else "FAILED",
                                   "record_scoped_failures_retained" if result.rejected else "")
             if work == "admit":
-                decision_refs, failure_refs = [], []
-                for proposal in get("extract").proposals:
-                    checkpoint()
-                    try:
-                        decision = admission.evaluate_admission(proposal, references=refs, context=ctx,
-                                                                authorization=p.authorization)
-                    except (ValueError, OSError, TypeError, AttributeError):
-                        gap = analysis.RecordGap(None, proposal.subject, "core_record_execution_failure")
-                        failure_refs.append(retain(proposal.subject, gap))
-                        continue
-                    if type(decision) is not admission.AdmissionDecision or decision.proposal != proposal:
-                        failure_refs.append(retain(proposal.subject, analysis.RecordGap(None, proposal.subject,
-                                                                                       "invalid_core_record_output")))
-                        continue
-                    output = RecordAdmission(proposal.identity, decision.validation, decision.claim)
-                    if len(encode(output)) > 16384:
-                        failure_refs.append(retain(proposal.subject, analysis.RecordGap(None, proposal.subject,
-                                                                                       "core_record_output_limit")))
-                        continue
-                    decision_refs.append(retain(proposal.subject, output))
-                result = {"decision_refs": tuple(decision_refs), "failure_refs": tuple(failure_refs)}
-                usable = bool(self.claims(get))
-                return WorkOutput(result, "SUCCESS" if usable else "FAILED",
-                    "record_admission_failures_retained" if failure_refs or any(x.claim is None for x in self.decisions(get)) else "")
+                return self._admit_records(ctx, p, get=get, checkpoint=checkpoint, retain=retain)
             if work == "compare":
-                if (not self.permitted(p, ctx, (Operation.REFERENCE, Operation.CONSUME, Operation.COMBINE))
-                        or not self.permitted(p, replace(ctx, component=analysis.PACK), (Operation.REFERENCE,))):
-                    return WorkOutput(None, "BLOCKED", "current_downstream_use_denied")
-                exploratory, strict = [], []
-                for claim in self.claims(get):
-                    checkpoint()
-                    contract = admission.EffectiveConsumerContract("lei-record-inspection", "1", BASIS, PURPOSE,
-                        ctx, (claim.proposal.evidence.location.version,), True, False, False)
-                    exploratory.append(admission.check_consumer_inputs((claim,), contract=contract,
-                        references=refs, authorization=p.authorization))
-                    strict.append(admission.check_consumer_inputs((claim,), contract=replace(contract,
-                        identity="lei-record-established-support", allow_unassessed=False, require_established_support=True),
-                        references=refs, authorization=p.authorization))
-                    if refs.resolve(claim.proposal.evidence.location, context=ctx,
-                                    authorization=p.authorization, operation=Operation.COMBINE).reasons:
-                        return WorkOutput(None, "BLOCKED", "current_combination_denied")
-                result = {"exploratory": tuple(exploratory), "strict": tuple(strict), "interpretation": None}
-                if not exploratory or any(not x.eligible for x in exploratory):
-                    return WorkOutput(result, "BLOCKED", "required_current_record_eligibility_unmet")
-                interpretation = invoke(work, lambda: analysis.inspect(tuple(exploratory), context=ctx))
-                claims = self.claims(get)
-                expected_records = tuple({"lei": c.proposal.subject, "content_date": json.loads(c.proposal.value)["content_date"],
-                                          "claim_id": c.proposal.identity} for c in claims)
-                if (type(interpretation) is not analysis.Inspection or interpretation.context != ctx
-                        or interpretation.pack != analysis.PACK or interpretation.adapter != analysis.CONSUMER
-                        or interpretation.claim_ids != tuple(c.proposal.identity for c in claims)
-                        or interpretation.records != expected_records or interpretation.comparisons != ()
-                        or not set(analysis.LIMITATIONS) <= set(interpretation.limitations)
-                        or not any("cross-snapshot comparison unavailable" in x for x in interpretation.limitations)
-                        or (not self.fulfilled(get) and not any("selected record input gaps" in x for x in interpretation.limitations))
-                        or len(encode(interpretation)) > 16384):
-                    return WorkOutput(result, "FAILED", "invalid_lei_inspection_output_contract")
-                result["interpretation"] = interpretation
-                return WorkOutput(result)
+                return self._inspect_records(ctx, p, get=get, invoke=invoke, checkpoint=checkpoint)
             if work == "present":
                 if not permits_inspection(d, p):
                     return WorkOutput(None, "BLOCKED", "local_presentation_restricted")

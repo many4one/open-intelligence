@@ -2,7 +2,6 @@
 
 from dataclasses import replace
 import json
-from pathlib import Path
 import signal
 import socket
 import subprocess
@@ -18,13 +17,13 @@ import pytest
 from open_intelligence.analysis import lei_reference as analysis
 from open_intelligence.core import admission
 from open_intelligence.core.foundation import (
-    AdmittedClaim, ExecutionContext, Operation, SourceVersion, digest,
+    AdmittedClaim, Operation, SourceVersion, digest,
 )
 from open_intelligence.data import lei_cdf as xml
 from open_intelligence.data import local_sources
 from open_intelligence.runtime.definition import Limits
 from open_intelligence.runtime.lei_profile import (
-    PURPOSE, VERSION, LEIExecution, define_lei_run, local_lei_policy, renew_lei_run,
+    VERSION, LEIExecution, define_lei_run, local_lei_policy, renew_lei_run,
 )
 from open_intelligence.runtime.presentation import WITHHELD, render_json, render_text
 from open_intelligence.runtime.records import Outcome, encode
@@ -436,6 +435,45 @@ def test_core_admission_is_separate_and_independent_valid_records_continue(monke
     assert r.outcome == Outcome.PARTIAL_SUCCESS and not r.fulfilled
     assert r.artifact("compare")["interpretation"]
     assert "controlled Core refusal" in render_text(r, policy=local_lei_policy(r.definition))
+
+
+@pytest.mark.parametrize("fault,reason", [
+    ("exception", "core_record_execution_failure"),
+    ("wrong-type", "invalid_core_record_output"),
+    ("oversized", "core_record_output_limit"),
+])
+def test_core_record_faults_keep_safe_gaps_and_independent_outputs(monkeypatch, fault, reason):
+    real = admission.evaluate_admission
+    protected = "protected-core-fault-payload"
+    def faulty(proposal, **kwargs):
+        if proposal.subject != analysis.SELECTED[0]:
+            return real(proposal, **kwargs)
+        if fault == "exception":
+            raise ValueError(protected)
+        if fault == "wrong-type":
+            return {"unexpected": protected}
+        decision = real(proposal, **kwargs)
+        return replace(decision, validation=replace(decision.validation,
+                       limitations=(protected + "x" * 16384,)))
+    monkeypatch.setattr(admission, "evaluate_admission", faulty)
+    d = definition()
+    r = execute(d)
+    assert r.outcome == Outcome.PARTIAL_SUCCESS and not r.fulfilled
+    assert tuple(c.proposal.subject for c in LEIExecution.claims(r.artifact)) == analysis.SELECTED[1:]
+    gap = r.artifact("admit/" + analysis.SELECTED[0])
+    assert gap == analysis.RecordGap(None, analysis.SELECTED[0], reason)
+    index = r.artifact("admit")
+    failure_ref = d.identity + "/admit/" + analysis.SELECTED[0]
+    assert index["failure_refs"] == (failure_ref,) and len(index["decision_refs"]) == 5
+    admit = step(r, "admit")
+    assert admit.status == "SUCCESS" and admit.reason == "record_admission_failures_retained"
+    assert len(admit.attempts) == 1
+    attempt = admit.attempts[0]
+    assert attempt.output_refs == (failure_ref,) + index["decision_refs"] + (d.identity + "/admit",)
+    outputs = tuple(a for a in r.artifacts if a.identity in attempt.output_refs)
+    assert len(outputs) == 7 and all(a.producing_attempt == attempt.identity for a in outputs)
+    assert protected not in r.journal_bytes().decode()
+    assert r.artifact("compare")["interpretation"]
 
 
 @pytest.mark.parametrize("kind", ["value", "context", "producer", "location", "type"])
