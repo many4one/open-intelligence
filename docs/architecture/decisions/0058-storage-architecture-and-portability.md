@@ -1,16 +1,18 @@
 # ADR-058: Storage Architecture and Portability
 
-Status: Proposed — awaiting owner approval
+Status: Accepted
 
-Decision context: Focused storage, multimodal and deployment extension, reviewed against `main` at `f2a33067bc2a67b5a3ee86542d739eb9c40e78ae`. No owner acceptance is recorded.
+Decision context: Focused storage, multimodal and deployment extension, reviewed against `main` at `f2a33067bc2a67b5a3ee86542d739eb9c40e78ae`. Owner acceptance is recorded below.
 
-Historical relationship: Proposes persistence responsibilities beneath ADR-016/024/027/029/034/035/037/040/045/046/055/057. Their conceptual decisions remain accepted and unchanged. Deployment and Storage Independence is consolidated here; no separate ADR-062 is needed for the same portability boundary.
+Acceptance reference: Explicit project-owner approval on 23 October 2026 (Europe/Berlin) of these decisions as documented in merged PR #20, following [consistency verification](../storage-architecture-review.md#formal-acceptance-and-consistency-verification). Acceptance records architectural responsibilities; it does not establish implementation or production readiness.
+
+Historical relationship: Defines persistence responsibilities beneath ADR-016/024/027/029/034/035/037/040/045/046/055/057. Their conceptual decisions remain accepted and unchanged. Deployment and Storage Independence is consolidated here; no separate ADR-062 is needed for the same portability boundary.
 
 ## Context
 
 The existing architecture distinguishes information roles and permits independent offline operation, but leaves persistence and migration contracts open. A provider path or one universal object model would couple analytical identity to infrastructure. Separating responsibilities must not create a universal storage framework or a service per role.
 
-## Proposed Decision
+## Decision
 
 ### Logical responsibilities
 
@@ -50,11 +52,11 @@ Export authorization is distinct from read, backup and analysis permission under
 
 Re-import treats bytes, paths, manifests, IDs, policy assertions and included code as untrusted. The destination authorizes the import and each intended use, verifies content/reference consistency within resource limits, reconciles identity collisions and records import lineage without overwriting existing history. Preserve original logical identities with an explicit origin namespace or traceable mapping when necessary; never silently merge equal IDs or identical bytes. Missing dependencies remain explicit. Imported terminal Runs remain historical records, not execution requests; no automatic Pack activation, replay, Evaluation inheritance or resurrection of locally deleted/revoked material. Subsequent materially changed analysis uses a new linked Run.
 
-A migration validates an inventory, object integrity, references, restrictions and supported format versions before cutover; interrupted migration leaves the prior committed state usable or a clearly restricted recovery state. Back up and test recovery before destructive cutover, subject to retention permission. Old copies remain accounted for until authorized cleanup/expiry is verified. Simultaneous authoritative writers and merge/synchronization are outside this proposal.
+A migration validates an inventory, object integrity, references, restrictions and supported format versions before cutover; interrupted migration leaves the prior committed state usable or a clearly restricted recovery state. Back up and test recovery before destructive cutover, subject to retention permission. Old copies remain accounted for until authorized cleanup/expiry is verified. Simultaneous authoritative writers and merge/synchronization are outside this decision.
 
 ### Deployment independence
 
-ADR-055 already accepts offline/self-hosted independence. This proposal applies that decision to persistence: required local data, metadata, policy context and recovery material must be usable without a required external object service, database service, account, registry or cloud control plane. Missing remote authorization knowledge remains a limitation, not permanent permission.
+ADR-055 already accepts offline/self-hosted independence. This decision applies that decision to persistence: required local data, metadata, policy context and recovery material must be usable without a required external object service, database service, account, registry or cloud control plane. Missing remote authorization knowledge remains a limitation, not permanent permission.
 
 | Execution context | Operational trust boundary |
 | --- | --- |
@@ -84,7 +86,7 @@ Consistent inventories, identity reconciliation and full lineage cost space and 
 
 - **OPEN QUESTION:** Bounded contract/version and export format, identity namespace/collision policy, compatibility/migration procedure and first deployment profile; see owner decisions in the [coverage review](../storage-architecture-review.md#prioritized-unresolved-issues-and-owner-decisions).
 - No SQLite, PostgreSQL, S3, filesystem layout, cloud provider, graph/vector store, distributed database, service mesh or Kubernetes is mandated. No universal storage framework or adapter implementation is authorized.
-- Logical portability, identity preservation, historical interpretability and authorization are proposed guarantees. Offline startup, restore, migration/cutover and round-trip import need later implementation and profile-specific tests. Historical reading/export must also be tested without the producing Pack installed or model available, across supported reader/version changes and with deleted/inaccessible dependencies and permitted limitations. This document establishes no such guarantee empirically and requires no executable replay.
+- Logical portability, identity preservation, historical interpretability and authorization are architectural requirements. Offline startup, restore, migration/cutover and round-trip import need later implementation and profile-specific tests. Historical reading/export must also be tested without the producing Pack installed or model available, across supported reader/version changes and with deleted/inaccessible dependencies and permitted limitations. This document establishes no such guarantee empirically and requires no executable replay.
 
 ## Related Architecture
 

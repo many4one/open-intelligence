@@ -1,16 +1,18 @@
 # ADR-060: Workspace and Tenant Isolation
 
-Status: Proposed — awaiting owner approval
+Status: Accepted
 
-Decision context: Focused storage extension. No owner acceptance is recorded.
+Decision context: Focused storage extension. Owner acceptance is recorded below.
 
-Historical relationship: Applies ADR-035/036/038/039/040/046/056's shared authority, metadata protection and derived restrictions to persistence scope. It proposes an isolation contract, not a second permission authority, production authentication or a complete tenant product model.
+Acceptance reference: Explicit project-owner approval on 23 October 2026 (Europe/Berlin) of these decisions as documented in merged PR #20, following [consistency verification](../storage-architecture-review.md#formal-acceptance-and-consistency-verification). Acceptance records architectural responsibilities; it does not establish implementation or production readiness.
+
+Historical relationship: Applies ADR-035/036/038/039/040/046/056's shared authority, metadata protection and derived restrictions to persistence scope. It defines an isolation contract, not a second permission authority, production authentication or a complete tenant product model.
 
 ## Context
 
 A workspace field or directory prefix cannot prevent access through a shared index, cached response, background task, export or backup. A local actor string also cannot establish a user's membership. Isolation must cover all representations and operations while permitting explicitly authorized collaboration.
 
-## Proposed Decision
+## Decision
 
 A **workspace** is an explicitly identified investigation/data scope with its own authorized operations, restrictions and accounting. A **tenant**, when a deployment uses one, is an administrative/security scope containing workspaces. Do not equate a tenant with an individual, organization account or process. A single-user installation may have one explicit local scope; this does not require a hosted identity service or artificial team. IDs are never credentials.
 
@@ -20,7 +22,7 @@ Every persisted object/reference and operation must have an unambiguous trusted 
 
 Authorization at relevant use boundaries must bind the actual scope to the actual object/version and operation, including background workers and administrative jobs. Prevent guessing or substituting an ID and races between policy change and use. Revalidate before publishing/disclosing a result; suppress results no longer authorized. In-flight revocation coordination and unavoidable prior disclosure are explicit implementation concerns, never claims of retroactive recall.
 
-| Surface | Proposed isolation obligation |
+| Surface | Isolation obligation |
 | --- | --- |
 | Originals, metadata, derived and analytical artifacts | Authorize reads, writes, listing, references, combinations and deletion within the actual scope; validate all referenced dependencies and compound parts |
 | Indexes and retrieval | Constrain examination/query execution to authorized scope; protect snippets, counts, facets, ranking, existence, coverage and index administration; final result filtering alone is insufficient |
@@ -52,7 +54,7 @@ Scoped indexes/caches and conservative sharing may duplicate data and increase o
 
 - **OPEN QUESTION:** Trusted local identity basis versus hosted authentication; tenant/workspace membership and collaboration model; privilege boundaries for operators; disconnected authorization freshness; enforcement at policy/use races.
 - **OPEN QUESTION:** Physical isolation (process, machine, database, namespace or keys), encryption/key separation, leakage threat model and acceptable residual side channels. No role hierarchy or security product is selected.
-- Proposed guarantee: no unauthorized cross-workspace content, metadata or derived access, including via secondary stores. Later deployment evidence must include negative two-scope tests for every surface above, revoked cache hits, forged IDs, background-job scope, administrative access and restore into the wrong scope. A directory prefix, SQL filter, encryption setting or passing in-process harness test alone does not establish that guarantee.
+- Architectural requirement: no unauthorized cross-workspace content, metadata or derived access, including via secondary stores. Later deployment evidence must include negative two-scope tests for every surface above, revoked cache hits, forged IDs, background-job scope, administrative access and restore into the wrong scope. A directory prefix, SQL filter, encryption setting or passing in-process harness test alone does not establish that guarantee.
 - Protecting against a fully privileged infrastructure operator requires a separately approved trust/key-custody model; no such protection is claimed here. No implementation or hosted readiness is established.
 
 ## Related Architecture

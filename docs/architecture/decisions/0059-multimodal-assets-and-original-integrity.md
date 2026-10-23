@@ -1,16 +1,18 @@
 # ADR-059: Multimodal Assets and Original Integrity
 
-Status: Proposed — awaiting owner approval
+Status: Accepted
 
-Decision context: Focused storage extension. No owner acceptance is recorded.
+Decision context: Focused storage extension. Owner acceptance is recorded below.
 
-Historical relationship: Preserves the heterogeneous captured-original and original-location model already described in Source Ingestion, Knowledge and Provenance, and ADR-016/027/035/036/037/039/040. Proposes identity and safe-processing obligations; it does not newly decide that all inputs are Documents or change Claim/Evidence semantics.
+Acceptance reference: Explicit project-owner approval on 23 October 2026 (Europe/Berlin) of these decisions as documented in merged PR #20, following [consistency verification](../storage-architecture-review.md#formal-acceptance-and-consistency-verification). Acceptance records architectural responsibilities; it does not establish implementation or production readiness.
+
+Historical relationship: Preserves the heterogeneous captured-original and original-location model already described in Source Ingestion, Knowledge and Provenance, and ADR-016/027/035/036/037/039/040. Defines identity and safe-processing obligations; it does not newly decide that all inputs are Documents or change Claim/Evidence semantics.
 
 ## Context
 
 Exact captured bytes must remain distinguishable from OCR, transcripts, transformed datasets or AI descriptions. Matching bytes do not imply the same Source, independent corroboration or permission. File handling also crosses a resource and execution boundary before any analytical admission.
 
-## Proposed Decision
+## Decision
 
 ### Identity, integrity and lineage
 

@@ -408,7 +408,7 @@ reports should make their actual coverage and remaining gaps clear.
 - The [long-term architecture table](#long-term-system-architecture) links to
   the individual subsystem documents.
 
-The [proposed storage, multimodal and deployment architecture extension](docs/architecture/storage-architecture-review.md) records ADR-058 through ADR-061 as **Proposed — awaiting owner approval**, with coverage, risks, MVP1-08 readiness and owner decisions. It adds documentation only; persistence, hosted isolation and subsequent MVP increments are not implemented.
+The [accepted storage, multimodal and deployment architecture extension](docs/architecture/storage-architecture-review.md#formal-acceptance-and-consistency-verification) records ADR-058 through ADR-061 as **Accepted** under explicit project-owner approval, with remaining design, risk and verification boundaries preserved. This acceptance changes documentation only. The separately authorized [MVP1-08 Draft PR #21](https://github.com/many4one/open-intelligence/pull/21) remains unmerged and bounded to local originals; acceptance establishes no production durability, cloud readiness, secure deletion or multi-user isolation. Historical implementation reports retain their original evidence.
 
 ### MVP1 scope, contracts and evidence
 

@@ -18,9 +18,9 @@ Architecture v0.10 extends the merged v0.9 baseline with **Evaluation, Community
 
 The Claim/Evidence foundation, truth-neutral Core, Pack model, non-destructive outputs, partial-success semantics, Retry/Attempt distinction, mandatory Provenance, independent Assessments/Resolutions, privacy, and scoped Evaluation remain in force. Historical analytical integrity does not grant continued access or retention contrary to applicable deletion requirements. No application code, UI specification, implementation technology, detailed schema/API, licensing choice, pricing, or business model is introduced.
 
-## Proposed Storage Extension
+## Accepted Storage Extension
 
-[Storage, Multimodal and Deployment Architecture Review](storage-architecture-review.md) proposes ADR-058 through ADR-061 for storage portability, multimodal integrity, workspace isolation and persistence/lifecycle. All four are **Proposed — awaiting owner approval**; accepted v0.10 decisions and unresolved questions retain their scope. Deployment independence is consolidated into ADR-058, applying accepted ADR-055 rather than creating a duplicate ADR-062. The review includes the verified merged MVP1-07 baseline, coverage, MVP1-08 readiness and explicit owner decisions. No application/storage implementation, infrastructure, MVP1-08 or MVP1-09 is included.
+[Storage, Multimodal and Deployment Architecture Review](storage-architecture-review.md#formal-acceptance-and-consistency-verification) records project-owner acceptance of ADR-058 through ADR-061 for storage portability, multimodal integrity, workspace isolation and persistence/lifecycle. All four are **Accepted**; earlier accepted decisions and unresolved questions retain their scope. Deployment independence is consolidated into ADR-058, applying accepted ADR-055 rather than creating a duplicate ADR-062. The review preserves the original merged PR #20 record and adds consistency verification against the separately authorized bounded MVP1-08 Draft PR #21. This acceptance changes documentation only; no implementation, infrastructure or MVP1-09 is included. Acceptance does not establish production durability, cloud readiness, secure deletion or multi-user isolation.
 
 ## Architecture Development Approach
 

@@ -1,6 +1,78 @@
 # Storage, Multimodal and Deployment Architecture Review
 
-Status: Documentation proposal — awaiting owner decisions. ADR-001 through ADR-057 retain their existing accepted scopes; ADR-058 through ADR-061 are **Proposed — awaiting owner approval**. No implementation is authorized by this review.
+Status: **Accepted architecture — ADR-058 through ADR-061**, following explicit project-owner approval and consistency verification on 23 October 2026 (Europe/Berlin). ADR-001 through ADR-057 retain their existing scopes and statuses. This acceptance changes documentation only.
+
+## Formal Acceptance and Consistency Verification
+
+The project owner explicitly approved **ADR-058, ADR-059, ADR-060 and ADR-061 as
+documented in merged PR #20**, subject to consistency verification. That check
+found **no material architectural contradiction** requiring a change to any
+decision, constraint or future-work boundary. All four records now have
+`Status: Accepted`; the changes to their text are acceptance references and
+proposal-to-decision framing only.
+
+Verified baseline and comparison:
+
+- Fetched latest `main`: `96bddd95c9975d43dbc47cc90bd9f68b96ef7401`, the merge of
+  [PR #20](https://github.com/many4one/open-intelligence/pull/20). All four ADRs
+  were byte-identical to PR #20's final approved-for-review text at
+  `687e3dcb44d79cdb0a2db17c84bf07eb4083a3c1` before this acceptance update.
+- Compared with previously Accepted ADR-016, 024, 027, 029, 034–040, 045–046 and
+  055–057, including their provenance, mandate/reuse, authority, lifecycle,
+  offline-operation and recovery boundaries. Their files and applicability are
+  unchanged; no unrelated ADR status is altered.
+- Inspected separately authorized [MVP1-08 Draft PR #21](https://github.com/many4one/open-intelligence/pull/21)
+  at `c4837ffd8124ed2a8a7792763fd1674c9ebbd0a1`, including its implementation,
+  supported consumption boundary, tests and documented limits. It remains Draft
+  and unmerged. This documentation task changes none of its implementation files
+  or historical acceptance evidence.
+
+| Accepted decision | Consistency finding and retained boundary |
+| --- | --- |
+| ADR-058 — Storage Architecture and Portability | Logical storage roles and backend-independent source/version references preserve ADR-016/027/029/034/037/045/046/055. PR #21 retains exact originals and descriptive capture context, not analytical results or complete Runs; its explicit historical-reading limitations do not claim full analytical-history preservation, migration or export support. Those broader obligations remain for affected later profiles. |
+| ADR-059 — Multimodal Assets and Original Integrity | Existing exact-byte source/version, container/member lineage and integrity checks remain distinct from authenticity or factual truth. PR #21 uses the already supported fixed LEI source and unchanged Core admission; it adds no general uploads, multimodal processing or hostile-file isolation claim. |
+| ADR-060 — Workspace and Tenant Isolation | The existing Host-controlled authority and purpose/restriction boundaries remain in force. PR #21 has one trusted local OS/account scope, current per-operation harness grants and no persisted live permissions; it makes no remote-membership, privileged-operator or multi-user isolation claim. Separate hosted/two-scope controls and evidence remain required before enabling those profiles. |
+| ADR-061 — Persistence, Backup and Deletion Lifecycle | PR #21's durable intents, atomic original/reference publication, bounded reservations, integrity checks and process-interruption recovery fit the local minimum. Storage reconciliation remains distinct from analytical Attempts and new linked Runs. Seven-day read expiry plus explicit operator cleanup is not automatic physical erasure; SQLite remanence and unsupported power/disk-loss remain disclosed. Production durability, backup/restore and deletion across replicas/backups are not established. |
+
+The scope distinctions above are not exemptions from architectural requirements.
+Each enabled capability still needs its separately authorized contract, current
+authority, resource/lifecycle policy and profile-specific evidence. No requirement
+was weakened to fit an implementation. Accepting the conceptual decisions does
+not establish production durability, cloud readiness, secure deletion, multi-user
+isolation or universal backend conformance, and authorizes no new implementation
+or MVP1-09 work.
+
+Owner-decision disposition: **S1 (acceptance and four-record consolidation) is
+resolved**. The separate MVP1-08 mandate and its bounded profile choices address
+S2 and the applicable local portions of S3–S7 only within PR #21's stated scope.
+The general design, policy and verification questions in S3–S10 remain open for
+other affected capabilities, including hosted operation, arbitrary inputs,
+export/import and coordinated backups. No backend, quota, retention duration or
+production deployment choice is imposed universally by this acceptance.
+
+The original MVP1-08 report's Proposed-status discrepancy and AC-01 PARTIAL are
+historically correct for its implementation baseline and remain unchanged. This
+later owner decision records the formal acceptance; it does not retroactively
+rewrite that baseline or turn prior tests into evidence of additional guarantees.
+
+Documentation verification passed: **1,161 relative Markdown links**, including
+**75 anchor references**, across 97 tracked Markdown files; no broken target or
+anchor was found. Exactly ADR-058–061 change status. The preceding 57 ADR files,
+historical review body and every other tracked file outside the 18 changed
+Markdown documents remain byte-identical to the verified baseline. The four
+ADRs differ only by the explicitly checked acceptance/status framing; their
+OPEN QUESTION lines and substantive requirements are preserved. `git diff
+--check` passes. No production/test changes or new behavioral verification are
+part of this documentation acceptance.
+
+## Historical PR #20 Review Record
+
+**The sections from “Verified Baseline” through “Verification and Delivery
+Evidence” below preserve the original PR #20 review verbatim.** Their references
+to Proposed status, pending owner decisions, a then-unimplemented MVP1-08 and
+draft-only delivery describe that earlier review, not the current disposition.
+Current acceptance and remaining scope are recorded above. Historical
+implementation reports and their original acceptance evidence are untouched.
 
 ## Verified Baseline
 

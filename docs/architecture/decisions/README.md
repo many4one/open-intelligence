@@ -14,7 +14,7 @@ ADR-049 through ADR-057 record the nine explicitly accepted v0.10 decisions on E
 
 The architecture distinguishes three categories:
 
-1. **Accepted Architecture Decisions:** ADR-001 through ADR-057 and their stated current scope; separately indexed Proposed records are not accepted.
+1. **Accepted Architecture Decisions:** ADR-001 through ADR-061 and their stated current scope, including the accepted storage extension indexed below; Proposed records are not accepted.
 2. **Current architectural model and constraints:** The architecture documents explain concepts, dependencies, and examples consistent with those decisions.
 3. **Explicit OPEN QUESTIONS:** Unresolved alternatives and details, not accepted decisions or implicit implementation assumptions.
 
@@ -127,18 +127,18 @@ All eight records have **Status: Accepted**. [Human Review and Collaboration](..
 
 All nine records have **Status: Accepted**. [Evaluation System](../evaluation-system.md), [Community Registry and Exchange](../community-registry.md) and [Operations and Diagnostics](../operations-and-diagnostics.md) explain their responsibilities and hypothetical examples. Publication, quality claims, operational control and diagnostics create no alternative permission authority. The accepted choices do not declare overall architecture completeness, implementation readiness, a selected MVP or a development stack. The [Roadmap](../architecture-roadmap.md) preserves the next platform-wide review and remaining Pack Lifecycle/AI Components and cross-component work.
 
-## Proposed Storage, Multimodal and Deployment Extension
+## Accepted Storage, Multimodal and Deployment Extension
 
-The following records are **Proposed — awaiting owner approval**. They extend no accepted scope until the owner accepts them; ADR-001 through ADR-057 and their current applicability remain unchanged. Existing OPEN QUESTIONS remain open unless a later accepted decision resolves them. This proposal does not declare a new accepted architecture revision.
+The following four records have **Status: Accepted**, under explicit project-owner approval on 23 October 2026 (Europe/Berlin), following consistency verification against merged PR #20 and bounded MVP1-08 Draft PR #21. ADR-001 through ADR-057 and their current applicability remain unchanged. Existing OPEN QUESTIONS, profile-specific controls and required verification retain their scope. This acceptance does not renumber the architecture revision or establish implementation or production readiness.
 
-| Proposed ADR | Proposed responsibility |
+| Accepted ADR | Architectural responsibility |
 | --- | --- |
 | [ADR-058: Storage Architecture and Portability](0058-storage-architecture-and-portability.md) | Logical storage roles/contracts, portable references, authorized export/re-import and deployment independence |
 | [ADR-059: Multimodal Assets and Original Integrity](0059-multimodal-assets-and-original-integrity.md) | Distinct capture/content/source/version identity, native modality locations and bounded untrusted processing |
 | [ADR-060: Workspace and Tenant Isolation](0060-workspace-and-tenant-isolation.md) | Trusted scope through primary/secondary storage, jobs and operational copies |
 | [ADR-061: Persistence, Backup and Deletion Lifecycle](0061-persistence-backup-and-deletion-lifecycle.md) | Atomic visibility, interruption recovery, copy lifecycle, backup expiry and quotas |
 
-Recommend consolidating provisional Deployment and Storage Independence into ADR-058: ADR-055 already accepts independent offline/self-hosted operation, while ADR-058 adds the storage portability contract. No ADR-062 is allocated or reserved. The [coverage review](../storage-architecture-review.md) records baseline/PR #19 verification, contradictions and overlaps, guarantees versus later controls, MVP1-08 readiness, and prioritized owner decisions. This is documentation only; no implementation or acceptance is implied.
+Deployment and Storage Independence is consolidated into ADR-058: ADR-055 already accepts independent offline/self-hosted operation, while ADR-058 adds the storage portability contract. No ADR-062 is allocated or reserved. The [coverage review](../storage-architecture-review.md) records baseline/PR #19 verification, contradictions and overlaps, guarantees versus later controls, MVP1-08 readiness, and prioritized owner decisions. This is documentation-only acceptance; no implementation, new increment or production capability is authorized by it.
 
 ## Current Applicability of Earlier Decisions
 
