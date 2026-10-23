@@ -1,6 +1,7 @@
-"""Two exact controlled responses, not AI or a text-extraction engine."""
+"""Bounded synthetic founding-year grammar; no AI or prose interpretation."""
 
 import json
+import re
 
 from open_intelligence.analysis.contracts import ProposalResult
 from open_intelligence.core.admission import SourceReferences, validate_proposal
@@ -12,7 +13,7 @@ from open_intelligence.data.local_sources import ProcessingResult, SourceState
 
 COMPONENT = local_component("founding-year-fixture-adapter", __file__)
 FIXTURE_REVISION = "founding-years/v1"
-CONFIGURATION = (("fixture_revision", FIXTURE_REVISION), ("mode", "exact-original-bytes"))
+CONFIGURATION = (("fixture_revision", FIXTURE_REVISION), ("mode", "bounded-founding-year-line/v2"))
 RESPONSES = (
     (b"Example Company was founded in 1998.\n", "1998"),
     (b"Example Company was founded in 2001.\n", "2001"),
@@ -22,6 +23,16 @@ LIMITATIONS = (
     "same synthetic subject assumed; event meaning unresolved",
     "source reliability and independence unknown",
 )
+
+
+def assertion_year(original: bytes) -> str | None:
+    """Exactly one ASCII sentence, four decimal digits 1000–2999 and final LF.
+
+    No normalization, alternate subject, instructions, extra lines or prose.
+    RESPONSES remains a compatibility fixture constant, not extraction logic.
+    """
+    match = re.fullmatch(rb"Example Company was founded in ([12][0-9]{3})\.\n", original)
+    return match[1].decode("ascii") if match else None
 
 
 def propose_founding_year(processing: ProcessingResult, *, context: ExecutionContext,
@@ -44,7 +55,7 @@ def propose_founding_year(processing: ProcessingResult, *, context: ExecutionCon
                                   operation=Operation.PROPOSE)
     if resolved.reasons:
         return refused("proposal use denied or unavailable")
-    year = next((year for original, year in RESPONSES if original == captured.original), None)
+    year = assertion_year(captured.original)
     if year is None:
         return refused("unsupported fixture input; no assertion proposed")
     proposal = ClaimProposal(

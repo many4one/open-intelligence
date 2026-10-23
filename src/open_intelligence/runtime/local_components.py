@@ -47,7 +47,8 @@ def _binding(module, profile, prefix, revision, kind):
         module, module.PACK, profile, module.DESIGN_PROFILE, module.CONFIGURATION,
         ComponentContract(INTERFACE, deterministic.COMPONENT, module.COMPARISON_ADAPTER,
                           deterministic.CONFIGURATION, module.COMPARISON_CONFIGURATION,
-                          deterministic.FIXTURE_REVISION, revision, kind),
+                          deterministic.FIXTURE_REVISION, revision, kind,
+                          ("matching-assertions",) if prefix == "first-analysis" else ()),
         ("runtime integrated first-analysis-contracts sections 1–7/v1" if prefix == "first-analysis"
          else "runtime integrated assertion-inventory/v1 (MVP1-04); "
               "first-analysis-contracts sections 1–4,6–7/v1"),
@@ -57,7 +58,7 @@ def _binding(module, profile, prefix, revision, kind):
 
 LOCAL_COMPONENTS = MappingProxyType({
     DEFAULT: _binding(first_analysis, "MVP1 first-analysis/v1", "first-analysis",
-                      "exact-founding-year-fixture/v1", "potential-contradiction"),
+                      "bounded-founding-year-comparison/v2", "potential-contradiction"),
     "assertion-inventory": _binding(assertion_inventory, "MVP1 assertion-inventory/v1",
                                     "assertion-inventory", "assertion-inventory/v1",
                                     "assertion-inventory"),

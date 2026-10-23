@@ -1,178 +1,394 @@
-# open-intelligence
+# Open Intelligence
 
-Developer setup for the bootstrap and MVP1-04 reusable local analysis components:
-[installation, execution and testing](DEVELOPMENT.md).
-See the [MVP1-04 component boundaries and acceptance evidence](docs/implementation/mvp1-04-reusable-components.md),
-[MVP1-03 deterministic Run](docs/implementation/mvp1-03-deterministic-run.md),
-[MVP1-02 foundation](docs/implementation/mvp1-02-deterministic-foundation.md)
-and historical [bootstrap report](docs/implementation/mvp1-01-bootstrap.md).
+Open Intelligence is a modular, local-first, open-source intelligence and
+information-analysis platform under development. Its central objective is to
+turn heterogeneous public and private information into traceable Evidence,
+structured Claims, relationships, hypotheses and qualified analytical results.
+It is intended for developers, researchers, investigators and organizations that
+need to understand how a result was produced and what its sources can establish.
+
+The project goes beyond a generic chatbot interface: the intended system makes
+source versions, analytical methods, permissions, uncertainty and human decisions
+part of the analysis. A plausible answer or a citation alone cannot establish a
+reliable conclusion.
+
+**Current status:** the repository contains a tested, deterministic Python MVP
+alongside the broader architecture. MVP1-01 through MVP1-04 are merged into
+`main`. **MVP1-05, reusable accepted input datasets, is implemented on
+`feat/mvp1-05-reusable-inputs` in draft PR #17 and is not yet merged.** The current
+application processes synthetic fixtures; it performs no AI inference or
+real-world company investigation.
+
+[Quick start](#installation-and-quick-start) ·
+[Current capabilities](#capabilities-and-limitations) ·
+[Architecture](#architectural-principles) ·
+[Documentation](#documentation-guide) ·
+[Apache License 2.0](LICENSE)
+
+## Motivation and potential applications
+
+Investigations often span records and documents that use different identifiers,
+express conflicting assertions, omit important context or have different usage
+restrictions. Open Intelligence aims to preserve those differences while helping
+people examine connections and build evidence-based interpretations.
+
+Illustrative application areas include:
+
+| Area | Questions the envisioned platform could help investigate |
+| --- | --- |
+| Corporate and ownership networks | Which entities are connected through ownership, control or shared participants? |
+| Beneficial ownership and complex company structures | Which assertions support a proposed ownership chain, and where are its gaps or competing interpretations? |
+| Sanctions-related research | Which records may refer to the same entity, and what Evidence and uncertainty accompany that assessment? |
+| Financial and economic networks | Which relationships, dependencies or unusual patterns warrant further investigation? |
+| Public-interest and investigative research | How can a finding be traced across public records, documents and other permitted sources? |
+| Cross-document analysis | Which assertions differ, which merely repeat one another, and which apparent contradictions depend on unresolved meaning? |
+| Private or organizational research | How can permitted internal information be analyzed alongside other sources without losing confidentiality or purpose restrictions? |
+
+These are potential applications, not implemented investigation products or
+claims of legal, compliance or financial decision-making capability. The Pack
+model is intended to accommodate additional analytical domains without putting
+domain-specific truth rules into the Core.
+
+## Architectural principles
+
+The accepted architecture describes the platform's responsibilities and
+constraints. The current MVP implements a deliberately narrow subset.
+
+| Principle | Meaning |
+| --- | --- |
+| Local-first execution and self-hosting | Fundamental operation should support independently operated installations. Locally available, authorized workflows should not depend on a central cloud service, registry or account. |
+| Separate responsibilities | Data acquisition and processing, the Core information model, Runtime control and Analysis Packs have distinct responsibilities. General Intelligence is a Pack outside the Core, with no special authority. |
+| Reusable components and inputs | Components and accepted datasets can serve multiple analytical tasks under explicit compatibility, version and authorization constraints. Reuse does not make an artifact newly computed or verified. |
+| Evidence and mandatory Provenance | Preserve source attribution, original-version locations, actual producers and configurations, execution history and decision context. Diagnostics cannot replace mandatory analytical Provenance. |
+| Truth-neutral Core | Claims are attributed assertions. Evidence connects them to source locations with a stated role. Interpretations and qualified Findings remain analytical outputs; admission does not make an assertion universally true. |
+| Explicit contracts and dependencies | Required inputs, permitted partial inputs, output requirements and downstream usability must be validated against the mandate, actual versions, restrictions and resources. Technical success alone does not establish usability. |
+| Separate assessment and review | Structural/reference validation, logically independent semantic assessment and human review are distinct. Unperformed assessment is not a pass; repeating a model invocation is not independent corroboration. |
+| Meaningful human control | People must be able to understand significant scope, permissions, external effects and limitations, and exercise control under applicable policy. Assessments and scoped Resolutions remain attributable without overwriting analysis or disagreement. |
+| Host-controlled, purpose-bound authority | The Host and its authorized policies grant actual permissions. Packs, datasets, source text and model outputs cannot grant access. Permission to read does not imply permission to combine, disclose or retain. |
+| Visible uncertainty and partial work | Execution status, mandate fulfillment, coverage, evidential support and human acceptance are separate. Missing or inaccessible information cannot silently become evidence of absence. |
+| Immutable analytical history | A started Run has an immutable mandate and initial definition. Material changes require a new linked Run with an attributable reason; a Retry is another Attempt of unchanged work. Historical integrity does not override current access or deletion obligations. |
+| Bounded execution | Accepted resource limits, cancellation, failures and actual consumption constrain execution. A component cannot authorize its own broader scope or resources. |
+| Scoped Evaluation | Evaluation identifies the actual task, inputs, versions and configuration tested. Component success does not verify an entire workflow or a different model or Pack composition; relevant changes require applicability assessment. |
+| Replaceable integrations | Model and data-provider integrations should respect capability and contract boundaries. Local and optional external processing remain subject to actual authorization; external disclosure is a separate permission boundary. |
+
+These principles follow the [accepted ADRs](docs/architecture/decisions/README.md),
+including their documented supersessions and later refinements. Auditability
+means reconstructing the permitted basis of a result; it does not promise exact
+replay of every future model output or indefinite retention of raw content.
+
+## Long-term system architecture
+
+The architecture defines logical responsibilities, not a requirement to deploy
+separate services or a choice of database, model provider or orchestration
+framework. The following areas describe the intended complete system.
+
+| Area | Envisioned role and boundary |
+| --- | --- |
+| [Source Ingestion and Document Processing](docs/architecture/source-ingestion-and-document-processing.md) | Acquire authorized documents, records, datasets, media and composite resources; preserve originals and lineage; produce usable representations with original-location mappings, coverage and processing limitations. OCR and other transformations create derivatives. |
+| [Entity Resolution and Knowledge Architecture](docs/architecture/knowledge-architecture.md) | Maintain traceable identity candidates and reversible, reviewable resolution decisions. Represent Claims, Evidence and competing Interpretations; ground relationship, event and Knowledge Graph views in their supporting assertions and source context. |
+| [Retrieval and RAG](docs/architecture/retrieval-and-information-access.md) | Select authorized information through compatible retrieval strategies, carrying source context and examined-scope limitations into downstream analysis. Retrieval relevance is not evidential support or truth. |
+| [Analysis Packs](docs/architecture/intelligence-pack-model.md) | Supply versioned domain specifications, rules, goals and analytical capabilities under one Pack model. General and specialized Packs may produce competing attributable Interpretations without overwriting one another. |
+| [Analysis Runtime and Orchestration](docs/architecture/analysis-runtime-and-orchestration.md) | Validate plans and effective contracts, execute dependency-aware work under immutable mandates, enforce policy and resources, and retain Steps, Attempts, partial outcomes and new-Run links. |
+| [Local LLM/VLM integration](docs/mvp1/architecture-clarifications.md) | Provide replaceable, authorized model capabilities for suitable extraction and analytical tasks, with actual model/version/configuration attribution and validated outputs. Model or hardware choices are not fixed by the platform architecture. |
+| Controlled AI agents | Propose plans, hypotheses or further work within the Runtime and Host boundaries. Generated instructions cannot authorize new access, consequential actions or unbounded execution. |
+| [Human Review and Resolution](docs/architecture/human-review-and-collaboration.md) | Support target-specific review, independent contributions, disagreement, corrections and scoped workflow determinations. Review, Resolution, output release and action authority remain separate. |
+| [Evaluation](docs/architecture/evaluation-system.md) | Assess components, configurations, Packs, compositions and complete workflows at their actual tested scope, retaining reference basis, methods, gaps and change impact. |
+| [Registries and Community Exchange](docs/architecture/community-registry.md) | Support local references and optional discovery/exchange of Packs, benchmarks and reports. Publication, adoption, validation, activation and execution confer no interchangeable trust or permission. |
+| [Security and Privacy](docs/architecture/security-privacy-and-access.md) | Apply Host-controlled access, purpose-bound combination, disclosure restrictions and revocation across original and derived information. |
+| [Operations and Diagnostics](docs/architecture/operations-and-diagnostics.md) | Support independent local/offline operation, resource visibility, privacy-preserving diagnostics and controlled recovery and updates without rewriting analytical history. |
+
+Beyond the limited implementation below, these are architectural designs rather
+than available modules or integrations. Detailed interfaces, storage, isolation,
+model selection, general Pack lifecycle and other mechanisms remain open. The
+[architecture overview](docs/architecture/overall-architecture.md) explains the
+conceptual information flow without prescribing a universal text pipeline.
+
+## Current implementation status
+
+The MVP establishes a small, auditable execution path before adding broader
+sources or real model behavior.
+
+| Increment | Implemented scope | Status and report |
+| --- | --- | --- |
+| MVP1-01 | Python packaging, installed console/module startup, configuration, diagnostics and smoke tests. Repository CI validates these foundations and later increments. | Merged; [bootstrap report](docs/implementation/mvp1-01-bootstrap.md). |
+| MVP1-02 | Bounded local capture, deterministic Claim proposals, source-byte references, independent Core admission and consumer-input eligibility. | Merged; [foundation report](docs/implementation/mvp1-02-deterministic-foundation.md). |
+| MVP1-03 | Minimal deterministic Analysis Run with preflight, immutable bindings, Steps/Attempts, current authorization, qualified comparison, presentation, cancellation, Retry and resource enforcement. | Merged; [Run report](docs/implementation/mvp1-03-deterministic-run.md). |
+| MVP1-04 | Two explicitly selected local Analysis Packs share one bounded Runtime and producer while retaining distinct mandates and effective consumer contracts. | Merged; [reusable-components report](docs/implementation/mvp1-04-reusable-components.md). |
+| MVP1-05 | Three accepted, versioned local datasets selected independently of either Pack; byte-derived assertions, matching versus differing values, and new linked Runs for material input changes. | Implemented in draft PR #17; not merged. [Reusable-inputs report](docs/implementation/mvp1-05-reusable-inputs.md). |
+
+The reports describe their own historical increment. Their statements about
+then-unimplemented work must be read alongside the later reports and current
+source. This branch does not implement MVP1-06.
+
+### How the current demonstration works
+
+| Boundary | Current responsibility |
+| --- | --- |
+| Trusted dataset definitions | A fixed reviewed mapping in `runtime/local_datasets.py` identifies dataset/version, exactly two local sources, expected SHA-256 digests and lengths, locations, representation, purpose/restrictions, assumptions and compatible producer bindings. It contains no authority grants or Pack substitution mechanism. |
+| Data capture | `data/local_sources.py` captures actual local bytes, checks expected versions and processing consistency, and resolves locations against those captured originals under the applicable authority. |
+| Producer | `analysis/deterministic.py` derives one assertion per source from a bounded byte grammar and proposes its Evidence. Producer output and producer-reported validation cannot admit knowledge. |
+| Runtime | `runtime/definition.py` and `runtime/runner.py` bind the explicit immutable definition, selected executables/configurations, inputs, contracts, authority basis and limits; the same execution path serves all accepted combinations. |
+| Core admission | `core/admission.py` independently checks structure, attribution, byte-exact quotations, reference admissibility and current admission authority. Admitted Claims retain separate source attribution and unassessed semantic support. |
+| Packs and effective consumer contracts | `founding-year` performs qualified year comparison; `assertion-inventory` lists admitted assertions. Eligibility for each consumer is checked separately from admission, using exact required source versions, task-specific requirements and current permitted use. |
+| Presentation and Provenance | Permitted text or JSON exposes assertions, references, actual execution and limitations. Mandatory in-memory history includes configuration, policy and Run/Step/Attempt records; current presentation permission is checked separately. |
+
+The producer supports only the exact sentence `Example Company was founded in
+YYYY.` followed by one LF newline, where `YYYY` is four ASCII digits from 1000
+through 2999. It performs no NLP, semantic understanding or AI inference. The CLI
+accepts only the reviewed dataset versions described below; the grammar is not
+an arbitrary user-data ingestion interface.
+
+Both Packs require two currently usable admitted inputs. Their exploratory
+contracts explicitly permit unassessed assertions for these limited tasks. A
+contrasting consumer requiring established support remains refused because no
+semantic assessment or human review has run. Successful inventory execution
+fulfills the inventory mandate only, not the founding-year comparison mandate.
+
+## Capabilities and limitations
+
+| Status | Capability or responsibility | Present boundary |
+| --- | --- | --- |
+| Implemented and tested | Two local Packs and three accepted datasets | All six independent selections use the same deterministic Runtime. Unknown or incompatible selections fail closed. |
+| Implemented and tested | Capture, proposal validation and Core admission | Source identity/version, digest/length, actual bytes, quotation locations and source-specific Claim/Evidence attribution are checked. Unsupported input produces no invented assertion. |
+| Implemented and tested | Qualified comparison and inventory | Different values can produce a conditional potential contradiction; matching values retain two Claims without establishing truth or independent support. Inventory makes no conflict, consistency, support or truth assessment. |
+| Implemented and tested | Execution control and local inspection | Immutable definitions, bounded Attempts/Retry, timeout, cancellation, resource accounting, supplied current-policy checks and permitted text/JSON Provenance. |
+| Partially implemented | Authorization and information lifecycle | Trusted in-process harness grants and supplied restriction/revocation snapshots are enforced. There is no production authentication, remote revocation detection, multi-user isolation or persistent deletion/retention service. |
+| Partially implemented | History and reuse | Captured originals and Run history exist in memory; programmatic material changes create new linked definitions without copying results or Evaluation passes. There is no persistent Run store, cross-process history enforcement or general artifact-reuse engine. |
+| Architecturally specified; deferred | Semantic assessment, human review, Resolution and general Evaluation | The MVP records missing assessment and refuses stronger support requirements. It implements no general assessment/review workflow, benchmark framework, quality score or model-quality verification. |
+| Architecturally specified; deferred | General ingestion and document processing | No arbitrary file loader, remote connector, PDF parser, OCR or multimodal processing is implemented. |
+| Architecturally specified; deferred | Real-world Entity Resolution, Knowledge Graphs, retrieval and RAG | No identity-matching engine, graph database, Knowledge Graph implementation, embedding/vector index or retrieval service is present. |
+| Architecturally specified; deferred | Model execution, agents and secure extensibility | No LLM/VLM/Ollama integration, general agent orchestration, arbitrary Pack loading, registry lifecycle or hostile-code sandbox is implemented. |
+| Planned or deferred implementation | Multi-user self-hosting and user interfaces | The present application is a local CLI and Python package, with no web UI or production multi-user service. |
+
+The current limits are fixture-profile constraints, not permanent platform
+limits: at most 60 seconds per Run, two sources of at most 16 KiB each, two
+extraction requests and one comparison request, one Retry per request and six
+adapter invocations total. Component output is capped at 16 KiB and the retained
+journal at 1 MiB; external calls are zero. Linux main-thread execution with
+cooperative exclusive ownership of the POSIX deadline timer is the supported
+Runtime context. These are bounded harness controls, not an operating-system
+memory limit or a hostile-code security boundary.
+
+The current branch has 406 test cases covering bootstrap, foundation, Runtime,
+deadline handling, component selection and reusable datasets. Passing them
+establishes the documented deterministic behavior and controls, not real-model
+performance, general analytical quality or production security.
+
+## Installation and quick start
+
+### Development environment
+
+The verified development environment is **Linux, CPython 3.12.14 and uv 0.12.19**.
+Package metadata requires Python `>=3.12,<3.13`; other Python 3.12 patch versions
+are permitted but unverified. Other operating systems are untested, and the
+analysis deadline requires the Linux/main-thread context described above.
+
+Install the supported Python and uv versions, then run from a checkout:
 
 ```sh
+git clone https://github.com/many4one/open-intelligence.git
+cd open-intelligence
+git switch feat/mvp1-05-reusable-inputs
+python3.12 --version
+uv --version
 uv sync --locked
-uv run --locked open-intelligence analyze-fixture --actor "your-local-operator-identity"
-uv run --locked open-intelligence analyze-fixture --actor "your-local-operator-identity" --pack assertion-inventory
 ```
 
-The local fixture Run preserves the 1998 and 2001 assertions, reports a qualified
-potential contradiction and exposes execution history and limitations. Use the
-actual operator identity; the local test grant is not multi-user authentication.
-Add `--json` to inspect mandatory Provenance. No AI or external service runs;
-neither founding year is determined to be true. Startup without a command and
-`--version` retain their existing behavior.
-
-`--pack founding-year` explicitly selects the original behavior (also the fixture
-command's compatibility default). `--pack assertion-inventory` selects a second
-local Pack that lists the same admitted assertions with no conflict or consistency
-inference. Both use the same Runtime, Core admission, current-use and resource
-gates. Inventory success fulfills its own bounded mandate, not the original
-contradiction task. Neither selection carries inherited Evaluation results.
-
-An open-source platform for investigating complex information, discovering hidden patterns, and building evidence-based intelligence from open data and private documents.
-
-Open Intelligence combines entity resolution, knowledge graphs, document intelligence, retrieval-augmented generation (RAG), local AI models, and controlled AI agents into a modular investigation platform.
-
-The goal is not to build another chatbot.
-
-The goal is to build a system that can connect information, detect relationships and anomalies, generate hypotheses, and trace every important conclusion back to its underlying evidence.
-What can Open Intelligence do?
-
-Open Intelligence is designed to work with heterogeneous sources such as:
-
-    public datasets and open government data
-
-    corporate and ownership information
-
-    sanctions and politically exposed person data
-
-    leaked datasets such as the ICIJ Offshore Leaks Database
-
-    financial and economic data
-
-    news and web sources
-
-    PDFs, reports, contracts and other documents
-
-    user-provided private data
-
-The platform can combine these sources into a common information model and use AI to investigate questions such as:
-
-    Who owns or controls this company?
-
-    Which entities are connected through seemingly unrelated structures?
-
-    Are there unusual ownership, financial or transactional patterns?
-
-    Which people, companies or jurisdictions repeatedly appear together?
-
-    What evidence supports a particular hypothesis?
-
-    What information is missing or contradictory?
-
-    Which patterns deserve further investigation?
-
-Evidence before conclusions
-
-A central principle of Open Intelligence is provenance.
-
-AI-generated conclusions should not exist as unsupported statements. Important findings should be traceable to the documents, datasets, entities and relationships from which they were derived.
-
-The system should therefore distinguish between:
-
-facts → evidence → relationships → hypotheses → conclusions
-
-This makes the platform useful not only for exploration, but also for serious research and investigation.
-Local-first and open by design
-
-Open Intelligence is intended to be local-first.
-
-Users should be able to run the core system on their own hardware and use their own documents and datasets without having to upload sensitive information to a central service.
-
-External AI models, APIs and data providers can be connected when useful, but they should remain replaceable components rather than architectural dependencies.
-
-The project aims to favour:
-
-    open-source software
-
-    open data
-
-    locally executable AI models
-
-    transparent data pipelines
-
-    reproducible analysis
-
-    modular architecture
-
-    user ownership of data
-
-A platform, not a single AI model
-
-Open Intelligence is deliberately designed as a system of cooperating components, rather than one large model.
-
-Possible components include:
-
-    Entity Resolution — identifying when different records refer to the same real-world entity
-
-    Knowledge Graph — representing entities, relationships and provenance
-
-    Document Intelligence — extracting structured information from documents
-
-    RAG — retrieving relevant evidence for investigation
-
-    LLM/VLM integration — reasoning over text, images and structured information
-
-    AI Agents — performing controlled multi-step research tasks
-
-    Pattern Detection — identifying anomalies and unexpected relationships
-
-    Source Verification — checking and ranking evidence
-
-    Tool Integration — connecting databases, search engines and analytical tools
-
-Each component should be replaceable wherever practical.
-Human-controlled intelligence
-
-Open Intelligence is not intended to create an uncontrolled autonomous agent.
-
-AI agents should operate within explicit boundaries, with:
-
-    limited permissions
-
-    auditable actions
-
-    controlled tool access
-
-    reproducible workflows
-
-    clear separation between observation, inference and action
-
-The human investigator remains responsible for deciding what constitutes a meaningful finding.
-The long-term vision
-
-The long-term vision is an open investigation infrastructure that allows researchers, journalists, analysts, organisations and individuals to explore complex information landscapes without depending on a single proprietary AI platform.
-
-Open Intelligence should make it possible to move from:
-
-millions of disconnected records
-
-to
-
-entities and relationships
-
-to
-
-patterns and hypotheses
-
-to
-
-evidence-based intelligence.
-Project status
-
-Open Intelligence is currently in the architecture and research phase.
-
-The architecture, core principles and interfaces will be designed before significant implementation begins. The project will evolve incrementally, with the architecture serving as a long-term reference for development decisions.
-
-The project is experimental and research-oriented. It should favour understandable, testable and replaceable components over premature complexity.
-License
-
-License to be defined.
+The branch selection above is needed to try the unmerged MVP1-05 dataset options.
+`uv sync --locked` installs the project and pinned development dependencies into
+`.venv` without updating the lock. Initial provisioning can require network
+access; installed demonstrations and tests require no service, model, account,
+database or GPU. The application has no third-party runtime dependencies.
+See [DEVELOPMENT.md](DEVELOPMENT.md) for tool setup, cache settings, configuration,
+installation details and distribution builds.
+
+### Check startup and version
+
+```sh
+uv run --locked open-intelligence
+uv run --locked python -m open_intelligence
+uv run --locked open-intelligence --version
+```
+
+Startup prints `Open Intelligence bootstrap ready.` and emits a local JSON
+diagnostic on stderr. Without an analytical command it performs no analysis.
+The package version is `0.1.0`.
+
+### Run the default demonstration
+
+```sh
+uv run --locked open-intelligence analyze-fixture --actor "your-local-operator-identity"
+```
+
+Replace the actor value with the actual local operator identity. It is recorded
+under the explicit local CLI test-harness grant; entering an actor string is not
+caller authentication.
+
+The defaults remain `--dataset original-conflict` and `--pack founding-year`.
+The result preserves the two attributed 1998 and 2001 assertions and reports a
+potential contradiction conditional on the assumed same subject and same event
+meaning. Neither year is selected as factually correct. Founding versus
+incorporation is a possible explanation to investigate, not an observed fact.
+
+### Select a Pack and dataset independently
+
+| Pack | Current analytical task |
+| --- | --- |
+| `founding-year` | Compare the two admitted year values, preserving assumptions and support limits. Report a qualified potential contradiction for different values or a qualified matching-assertions result for equal values. |
+| `assertion-inventory` | Report the actual admitted assertions and source attribution without conflict, consistency, support or truth assessment. |
+
+| Accepted dataset, version 1 | Synthetic assertions | Expected `founding-year` behavior |
+| --- | --- | --- |
+| `original-conflict` | 1998 and 2001 | Qualified potential contradiction; compatibility default. |
+| `matching-years` | 2010 and 2010 | Two attributed Claims; no potential founding-year contradiction solely because two assertions exist. |
+| `different-conflict` | 1984 and 1987 | Qualified potential contradiction using these actual values. |
+
+All three datasets can execute with either Pack: **six supported combinations**.
+The records refer to a synthetic "Example Company", not real company information.
+Matching content does not establish source independence, historical accuracy,
+factual truth or established evidential support.
+
+Compare differing and matching values with the same Pack:
+
+```sh
+uv run --locked open-intelligence analyze-fixture --actor "your-local-operator-identity" --dataset different-conflict --pack founding-year
+uv run --locked open-intelligence analyze-fixture --actor "your-local-operator-identity" --dataset matching-years --pack founding-year
+```
+
+Switch to the inventory task and inspect permitted JSON Provenance:
+
+```sh
+uv run --locked open-intelligence analyze-fixture --actor "your-local-operator-identity" --dataset matching-years --pack assertion-inventory --json
+```
+
+Text and JSON distinguish technical execution, mandate fulfillment, processing
+coverage, semantic support and human review/acceptance. JSON includes mandatory
+history and source context under current local inspection permissions; it is not
+an unrestricted export or publication grant.
+
+Fixtures are repository files rather than bundled runtime package data. Run
+these examples from the checkout root. When invoking the installed command from
+another directory, supply `--fixture-root /absolute/path/to/open-intelligence`.
+That option locates the accepted bindings; it does not discover arbitrary files.
+Each CLI invocation starts an independent Run. Programmatic linked-Run APIs and
+their current-authorization requirements are documented in the
+[MVP1-05 report](docs/implementation/mvp1-05-reusable-inputs.md).
+
+### Offline execution, tests and builds
+
+Once the locked environment is provisioned, the installed entry point runs
+without uv resolution or download checks:
+
+```sh
+.venv/bin/open-intelligence analyze-fixture --actor "your-local-operator-identity"
+```
+
+Run the complete locked offline test suite and build distributions:
+
+```sh
+uv run --locked --offline pytest -q
+uv build
+```
+
+The [CI workflow](.github/workflows/ci.yml) checks locked installation, startup,
+version output, the original demonstrations, the complete offline suite, all six
+dataset/Pack combinations and distribution builds. Actions and tool versions
+are pinned. CI publishes no package or deployment. A passing check applies to
+its actual tested commit and scope.
+
+## Development direction
+
+The [architecture roadmap](docs/architecture/architecture-roadmap.md) calls for
+continued completeness and contradiction review, remaining Pack lifecycle and AI
+component work, and prioritization of bounded contracts. Architecture coverage
+is not a claim that all mechanisms are settled or production-ready.
+
+Possible implementation directions include:
+
+- More reusable analytical components and small, controlled multi-step
+  compositions with explicit dependency/output contracts.
+- Broader accepted input formats and ingestion contracts, document processing,
+  OCR and preserved original-location mappings.
+- Local model integration, real-world Entity Resolution, Knowledge Graph
+  integration, retrieval and RAG.
+- Scoped Evaluation, semantic assessment, human review and collaboration.
+- Governance, secure extension mechanisms and self-hosted multi-user capabilities.
+
+These are development directions subject to architectural decisions, bounded
+implementation scope, permissions and validation. They are not a release
+schedule, a promise of a specific technology or a commitment to a cloud service.
+No MVP1-06 functionality is included in this branch.
+
+For technical contributions or research collaboration, useful starting points
+are reproducible bounded cases, contract and failure-path reviews, and proposals
+that distinguish observed behavior from assumptions and future capability.
+The developer guide and decision records provide the current context; tests and
+reports should make their actual coverage and remaining gaps clear.
+
+## Documentation guide
+
+### Architecture and accepted decisions
+
+- [Architecture index and reading guide](docs/architecture/README.md) — entry
+  point for architecture v0.1–v0.10 and its responsibility boundaries.
+- [Vision](docs/architecture/vision.md),
+  [overall architecture](docs/architecture/overall-architecture.md) and
+  [core concepts](docs/architecture/core-concepts.md) — goals, logical components
+  and information semantics.
+- [ADR index](docs/architecture/decisions/README.md) — accepted decisions and
+  the current applicability of historical records, including supersessions.
+- [Architecture roadmap](docs/architecture/architecture-roadmap.md) — conceptual
+  coverage, open questions and further review.
+- The [long-term architecture table](#long-term-system-architecture) links to
+  the individual subsystem documents.
+
+### MVP1 scope, contracts and evidence
+
+- [MVP1 overview](docs/mvp1/README.md) and
+  [decision records](docs/mvp1/decision-records.md) — accepted MVP1-specific
+  decisions and their bounded scope.
+- [First-analysis mandate](docs/mvp1/first-analysis-mandate.md) and
+  [producer/consumer contracts](docs/mvp1/first-analysis-contracts.md) — the
+  original task, authority, inputs, support requirements and output obligations.
+- [Architecture clarifications](docs/mvp1/architecture-clarifications.md) —
+  admission, layered assessment and downstream usability distinctions.
+- [Implementation readiness and acceptance criteria](docs/mvp1/implementation-readiness.md)
+  — the original acceptance basis, distinct from executed test evidence.
+- [MVP1-01 through MVP1-05 implementation reports](#current-implementation-status)
+  — links in the increment table identify actual implementation scope, tests,
+  architectural consistency and remaining limitations for each increment.
+
+### Working with the repository
+
+- [DEVELOPMENT.md](DEVELOPMENT.md) — installation, commands, configuration,
+  package boundaries, test execution, CI and build guidance.
+- [Runtime tests](tests/test_runtime.py),
+  [dataset tests](tests/test_local_datasets.py) and the
+  [CI workflow](.github/workflows/ci.yml) — executable validation for the
+  supported deterministic environment.
+- [License](LICENSE) — the full Apache License 2.0 terms.
+
+## License
+
+Open Intelligence is licensed under the **[Apache License 2.0](LICENSE)**.
+It permits use, modification and redistribution in source or object form,
+including commercial use, subject to its terms. It also includes contributor
+patent grants within the scope and termination conditions of Section 3.
+
+When redistributing the Work or derivative works, the license requires you to:
+
+- Give recipients a copy of the license.
+- Make modified files carry prominent notices stating that you changed them.
+- Retain applicable copyright, patent, trademark and attribution notices in
+  distributed source-form derivative works.
+- If the Work includes a `NOTICE` file, preserve its applicable attribution
+  notices in a readable form as specified in Section 4.
+
+Apache-2.0 does not require publishing all modifications. The Work is provided
+on an "AS IS" basis, without warranties, subject to the license's terms and
+applicable law. The linked license contains the complete permissions,
+conditions and limitations.
+
+This project license does **not** automatically grant rights to independently
+licensed third-party datasets, models, services or other content. Their
+applicable terms and any required permissions must be considered separately.

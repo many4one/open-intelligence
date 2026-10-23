@@ -18,6 +18,8 @@ def main() -> int:
     parser.add_argument("--pack", choices=("founding-year", "assertion-inventory"), default="founding-year",
                         help="explicit trusted local analytical Pack selection")
     parser.add_argument("--actor", help="actual local operator identity for the fixture demonstration")
+    parser.add_argument("--dataset", choices=("original-conflict", "matching-years", "different-conflict"),
+                        default="original-conflict", help="explicit trusted local input dataset selection")
     parser.add_argument("--fixture-root", type=Path, default=Path.cwd(),
                         help="repository root containing the two exact fixtures")
     parser.add_argument("--json", action="store_true", help="inspect permitted mandatory Provenance")
@@ -35,7 +37,7 @@ def main() -> int:
         from open_intelligence.runtime.runner import PreflightRefusal, run
         if not args.actor or not args.actor.strip():
             parser.error("analyze-fixture requires --actor identifying the actual local operator")
-        definition = define_run(args.fixture_root, actor=args.actor, selection=args.pack,
+        definition = define_run(args.fixture_root, actor=args.actor, selection=args.pack, dataset=args.dataset,
             authorization_basis="explicit local CLI fixture-test harness grant/v1")
         policy = local_policy(definition)
         try:

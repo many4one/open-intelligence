@@ -47,6 +47,7 @@ def render_text(result: RunResult, *, policy: PolicySnapshot) -> str:
              f"Semantic support: {result.semantic_support}", f"Human review: {result.human_review}",
              f"Human acceptance: {result.human_acceptance}",
              f"Selected executable Pack: {d.selected_pack.identity}@{d.selected_pack.version}",
+             f"Selected input dataset: {d.dataset.identity}@{d.dataset.version}",
              f"Deterministic adapter: {binding.contract.producer.identity}@{binding.contract.producer.version}",
              f"Comparison adapter: {binding.contract.consumer.identity}@{binding.contract.consumer.version}",
              f"Fixture response revision: {binding.contract.proposal_revision}",

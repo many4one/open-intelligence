@@ -13,6 +13,7 @@ from typing import Callable
 
 from open_intelligence.analysis.contracts import ProposalResult
 from open_intelligence.runtime.local_components import select
+from open_intelligence.runtime.local_datasets import DatasetDefinition, controlled_variant, select_dataset
 from open_intelligence.runtime.component_output import proposal_errors, interpretation_errors
 from open_intelligence.core import admission
 from open_intelligence.core.foundation import (
@@ -21,7 +22,7 @@ from open_intelligence.core.foundation import (
 )
 from open_intelligence.data import local_sources as sources
 from open_intelligence.runtime.definition import (
-    EVALUATION_BASIS, ORIGINALS, PLAN, PURPOSE, REQUIRED, Limits, PolicySnapshot,
+    EVALUATION_BASIS, PLAN, PURPOSE, REQUIRED, Limits, PolicySnapshot,
     RunDefinition, components, processor_configuration, reader_binding,
 )
 from open_intelligence.runtime.records import (
@@ -187,6 +188,27 @@ def preflight(definition: RunDefinition, policy: PolicySnapshot) -> tuple[str, .
                    or not isinstance(r.restrictions, SourceRestrictions)
                    or not isinstance(r.restrictions.allowed_operations, frozenset) for r in d.sources)):
         return ("invalid exact local source version/location binding; exactly two are required",)
+    if not isinstance(d.dataset, DatasetDefinition) or not isinstance(d.dataset_root, Path):
+        return ("missing trusted dataset definition/location binding",)
+    try:
+        accepted_dataset = select_dataset(d.dataset.identity)
+    except ValueError:
+        return ("unknown trusted local dataset selection",)
+    expected_dataset = accepted_dataset
+    if d.scenario == "controlled-linked-source-variant":
+        expected_dataset = controlled_variant(accepted_dataset, d.sources)
+        if not nonempty(d.prior_run) or not nonempty(d.change_reason):
+            reasons.append("material source variant requires an explicit new linked controlled Run")
+    elif d.scenario != "baseline":
+        reasons.append("unknown dataset scenario")
+    if (d.dataset != expected_dataset or not d.dataset_root.is_absolute()
+            or d.dataset.producer != binding.contract.producer
+            or d.dataset.producer_contract != binding.contract.interface
+            or d.dataset.producer_configuration != binding.contract.producer_configuration
+            or d.dataset.purpose != PURPOSE
+            or d.dataset.representation != "utf-8-original-bytes"):
+        reasons.append("incompatible trusted dataset/version/producer binding")
+    expected_requests = expected_dataset.requests(d.dataset_root)
     if (not isinstance(policy, PolicySnapshot) or not isinstance(policy.restrictions, tuple)
             or len(policy.restrictions) != 2
             or any(not isinstance(r, SourceRestrictions)
@@ -215,14 +237,13 @@ def preflight(definition: RunDefinition, policy: PolicySnapshot) -> tuple[str, .
     else:
         for index, request in enumerate(d.sources):
             v = request.expected_version
-            if (not v.valid() or v.source.identity != f"source-{'ab'[index]}/v1"
-                    or not request.path.is_absolute()
-                    or request.path.name != f"source-{'ab'[index]}.txt"):
+            expected_request = expected_requests[index]
+            if (not v.valid() or v != expected_request.expected_version
+                    or v.source != accepted_dataset.sources[index].version.source
+                    or request.path != expected_request.path
+                    or request.restrictions.purpose != expected_request.restrictions.purpose
+                    or not request.restrictions.allowed_operations <= expected_request.restrictions.allowed_operations):
                 reasons.append("invalid exact local source version/location binding")
-            baseline = v.sha256 == digest(ORIGINALS[index]) and v.byte_length == len(ORIGINALS[index])
-            if not baseline and (d.scenario != "controlled-linked-source-variant"
-                                 or not d.prior_run or not d.change_reason):
-                reasons.append("material source variant requires an explicit new linked controlled Run")
             if v.byte_length > d.limits.source_bytes:
                 reasons.append("required source exceeds accepted source-size budget")
             for component, operations in (

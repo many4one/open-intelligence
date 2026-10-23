@@ -9,15 +9,17 @@ from uuid import uuid4
 from open_intelligence.analysis import deterministic
 from open_intelligence.analysis.contracts import ComponentContract
 from open_intelligence.runtime.local_components import DEFAULT, select
+from open_intelligence.runtime.local_datasets import (
+    DEFAULT_DATASET, PURPOSE, DatasetDefinition, controlled_variant, select_dataset,
+)
 from open_intelligence.core import admission, foundation
 from open_intelligence.core.foundation import (
-    Component, ExecutionContext, Grant, Operation, SourceIdentity, SourceRestrictions,
-    SourceVersion, TestAuthorization, digest, local_component,
+    Component, ExecutionContext, Grant, Operation, SourceRestrictions,
+    TestAuthorization, digest, local_component,
 )
 from open_intelligence.data import local_sources as sources
 
 PROFILE = "MVP1 first-analysis/v1"
-PURPOSE = "first-analysis-local-demonstration"
 PLAN = "first-analysis-fixed-plan/v1"
 CONTRACT_BASIS = "runtime integrated first-analysis-contracts sections 1–7/v1"
 EVALUATION_BASIS = ("fixture contract tests only; no inherited real-model verification; "
@@ -76,10 +78,12 @@ class RunDefinition:
     strict_contract: admission.EffectiveConsumerContract
     selection: str = DEFAULT
     component_contract: ComponentContract | None = None
+    dataset: DatasetDefinition = select_dataset(DEFAULT_DATASET)
+    dataset_root: Path | None = None
     io_reader: Component = sources.COMPONENT
     processing_bytes: int = sources.MAX_SOURCE_BYTES
     python_version: str = platform.python_version()
-    architecture_revision: str = "a1f7c69d205b67850688ca04f2d302981bf00642"
+    architecture_revision: str = "f80d47aab9c70add7e4a47591727de3801293e8a"
     plan: str = PLAN
     same_subject_assumption: bool = True
     prior_run: str | None = None
@@ -114,7 +118,7 @@ def runtime_component() -> Component:
 
 def components(selection: str = DEFAULT) -> tuple[Component, ...]:
     binding = select(selection)
-    from open_intelligence.runtime import runner, records, presentation, local_components, component_output
+    from open_intelligence.runtime import runner, records, presentation, local_components, component_output, local_datasets
     from open_intelligence.analysis import contracts
     return (runtime_component(), runner.COMPONENT,
             local_component("core-foundation", foundation.__file__),
@@ -123,11 +127,13 @@ def components(selection: str = DEFAULT) -> tuple[Component, ...]:
             sources.COMPONENT, binding.contract.producer, admission.COMPONENT, binding.pack, binding.contract.consumer,
             local_component("local-analysis-contracts", contracts.__file__),
             local_component("trusted-local-component-mapping", local_components.__file__),
-            local_component("runtime-component-output-validation", component_output.__file__))
+            local_component("runtime-component-output-validation", component_output.__file__),
+            local_component("trusted-local-dataset-mapping", local_datasets.__file__))
 
 
 def define_run(root: Path, *, actor: str, authorization_basis: str,
                selection: str = DEFAULT,
+               dataset: str = DEFAULT_DATASET,
                requests: tuple[sources.SourceRequest, ...] | None = None,
                reader: sources.ByteReader = sources.read_local,
                limits: Limits = Limits(), processing_bytes: int = sources.MAX_SOURCE_BYTES,
@@ -139,14 +145,15 @@ def define_run(root: Path, *, actor: str, authorization_basis: str,
     Material changes require a fresh identity and prior Run/reason.
     """
     binding = select(selection)
+    accepted_dataset = select_dataset(dataset)
+    root = root.resolve()
     run_id = "run-" + str(uuid4())
-    baseline = tuple(sources.SourceRequest(
-        (root / "fixtures/mvp1/first-analysis" / f"source-{letter}.txt").resolve(),
-        SourceVersion(SourceIdentity(f"source-{letter}/v1"), digest(original), len(original)),
-        SourceRestrictions(PURPOSE, frozenset(Operation)),
-    ) for letter, original in zip("ab", ORIGINALS))
+    baseline = accepted_dataset.requests(root)
     actual = baseline if requests is None else requests
     versions = tuple(item.expected_version for item in actual)
+    variant = versions != tuple(r.expected_version for r in baseline)
+    if variant:
+        accepted_dataset = controlled_variant(accepted_dataset, actual)
     context = ExecutionContext(binding.contract.consumer, run_id + "/compare/attempt-1", PURPOSE,
                                binding.contract.consumer_configuration)
     exploratory = admission.EffectiveConsumerContract(
@@ -159,9 +166,9 @@ def define_run(root: Path, *, actor: str, authorization_basis: str,
         run_id, actor, authorization_basis, binding.profile, binding.design_profile, binding.pack,
         components(selection), binding.configuration, actual, limits, exploratory, strict,
         selection=selection, component_contract=binding.contract,
+        dataset=accepted_dataset, dataset_root=root,
         io_reader=reader_binding(reader), processing_bytes=processing_bytes, prior_run=prior_run, change_reason=change_reason,
-        scenario="baseline" if versions == tuple(r.expected_version for r in baseline)
-        else "controlled-linked-source-variant",
+        scenario="controlled-linked-source-variant" if variant else "baseline",
     )
 
 
@@ -181,6 +188,22 @@ def local_policy(definition: RunDefinition) -> PolicySnapshot:
     return PolicySnapshot(TestAuthorization(definition.actor, definition.authorization_basis,
                                             PURPOSE, grants),
                           tuple(r.restrictions for r in definition.sources), True)
+
+
+def reselect_dataset(prior: RunDefinition, *, dataset: str, change_reason: str,
+                     root: Path | None = None) -> RunDefinition:
+    """Material input change: fresh linked definition, no artifacts or authority.
+
+    The caller must separately supply current policy for these exact new inputs.
+    There is no persistent history or automatic transfer of earlier results.
+    """
+    if not change_reason or not change_reason.strip():
+        raise ValueError("material dataset change requires an attributable reason")
+    return define_run(root if root is not None else prior.dataset_root,
+                      actor=prior.actor, authorization_basis=prior.authorization_basis,
+                      selection=prior.selection, dataset=dataset,
+                      limits=prior.limits, processing_bytes=prior.processing_bytes,
+                      prior_run=prior.identity, change_reason=change_reason)
 
 
 def reselect_run(prior: RunDefinition, *, selection: str, change_reason: str) -> RunDefinition:

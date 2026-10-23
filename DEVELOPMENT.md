@@ -77,9 +77,9 @@ uv run --locked pytest -q tests/test_foundation.py
 These installed-package component tests exercise local byte capture, two explicit
 fixture responses, independent Core admission and consumer-input eligibility.
 They do not execute the first-analysis mandate as a Run, compare contradictions,
-or invoke a model. The two fixture files contain exactly the mandate's single
-lines and final newlines. The fixture adapter only recognizes those complete
-original bytes; other inputs produce visible refusals. Pack, model and prompt
+or invoke a model. The original two fixture files contain exactly the mandate's
+single lines and final newlines. MVP1-05 extends the adapter to the explicit
+bounded grammar below; unsupported inputs produce visible refusals. Pack, model and prompt
 are explicitly inapplicable to this standalone test production.
 
 Each boundary receives actual component/version and module-content digest,
@@ -109,7 +109,7 @@ uv run --locked pytest -q tests/test_runtime.py
 
 Supply the actual local operator identity. This command explicitly selects the
 local GI fixture Pack under a named trusted local test grant; it does not
-implement caller authentication. Both exact repository fixtures are required.
+implement caller authentication. Both exact selected repository versions are required.
 From another directory, pass `--fixture-root /path/to/open-intelligence`.
 After installation `.venv/bin/open-intelligence analyze-fixture --actor ...`
 executes without uv download checks. The default command still performs only
@@ -145,7 +145,7 @@ uv run --locked --offline pytest -q
 
 These are the only accepted selection keys. Neither can name an import, download
 code, register an extension, grant authority or declare Evaluation successful.
-The inventory Pack uses the same exact-byte proposal producer, then reports the
+The inventory Pack uses the same bounded-grammar proposal producer, then reports the
 two admitted assertions without a conflict, consistency or truth conclusion.
 Its own inventory mandate and effective contracts are separately identified;
 fulfilling it does not fulfill the founding-year contradiction mandate.
@@ -163,15 +163,59 @@ The fixed two-source plan and resource ceilings remain. See the
 [MVP1-04 report](docs/implementation/mvp1-04-reusable-components.md) for contracts,
 acceptance evidence, architectural consistency and limitations.
 
+## Reusable local input datasets (MVP1-05)
+
+```sh
+uv run --locked --offline open-intelligence analyze-fixture --actor "your-local-operator-identity" --dataset matching-years --pack founding-year
+uv run --locked --offline open-intelligence analyze-fixture --actor "your-local-operator-identity" --dataset different-conflict --pack assertion-inventory --json
+uv run --locked --offline pytest -q tests/test_local_datasets.py
+```
+
+`--dataset` accepts exactly `original-conflict` (1998/2001, the compatibility
+default), `matching-years` (2010/2010), and `different-conflict` (1984/1987).
+`--pack` is independent. All six combinations use the same Runtime and resource,
+admission, current-use and presentation gates. The original fixtures are unchanged.
+The matching comparison has kind `matching-assertions`; it establishes no source
+independence, truth or assessed support. Inventory makes no pair assessment.
+
+The only supported source is one exact ASCII line (also UTF-8):
+`Example Company was founded in YYYY.` followed by one LF, where `YYYY` is four
+digits from 1000 through 2999. No whitespace normalization, CRLF, extra sentences,
+instructions, alternate subjects or arbitrary prose is accepted. The parser
+reads validated captured bytes; dataset metadata and old response constants do
+not supply extracted assertions. Both identical quotations still retain distinct
+source identities and Claim/Evidence attribution.
+
+Trusted definitions live in `runtime/local_datasets.py`; they bind identity,
+version, exactly two relative source locations, SHA-256/length, representation,
+purpose/restrictions, limitations and compatible producer contract. The CLI root
+locates these reviewed bindings; it does not discover files. Dataset metadata
+cannot select code, grant authority or widen restrictions. Runtime separately
+checks it against the installed trusted mapping and current harness policy.
+
+Programmatic callers select `define_run(..., dataset="matching-years",
+selection="assertion-inventory")`. To change an existing Run's inputs, use
+`reselect_dataset(prior_definition, dataset="different-conflict",
+change_reason="reason for material input change")`, then supply current policy
+for the new source versions. This creates a new linked identity/fingerprint,
+rebuilds effective contracts and transfers no results or Evaluation status.
+The pre-existing `requests=` hook remains exclusively for trusted linked
+source-condition tests; changed versions receive a derived `controlled-...`
+dataset version and cannot impersonate accepted version `1` or become a CLI key.
+No persistent history store is provided. See the
+[MVP1-05 report](docs/implementation/mvp1-05-reusable-inputs.md) for acceptance
+mapping, architecture and limitations.
+
 ## Continuous integration
 
 [CI](.github/workflows/ci.yml) runs on pushes to `feat/mvp1-01-bootstrap` and
 `feat/mvp1-02-deterministic-foundation`, `feat/mvp1-03-deterministic-run`,
-`feat/mvp1-04-reusable-components`, and pull requests targeting `main`.
+`feat/mvp1-04-reusable-components`, `feat/mvp1-05-reusable-inputs`, and pull requests targeting `main`.
 It also declares `workflow_dispatch`; GitHub's
 manual trigger becomes available when the workflow exists on the default branch.
 The GitHub-hosted Ubuntu 24.04 job installs CPython 3.12.14 and uv 0.12.19, then
-runs `uv sync --locked`, startup/version checks, both Pack demonstrations,
+runs `uv sync --locked`, startup/version checks, both Pack demonstrations and all
+six accepted dataset/Pack combinations,
 `uv run --locked --offline pytest -q`, and `uv build`. Any failed command fails the job.
 
 Actions are pinned to immutable commit SHAs with release-version comments.
@@ -195,7 +239,7 @@ src/open_intelligence/
   core/           typed contracts, structural admission and input eligibility
   data/           bounded capture and original-byte reference resolution
   analysis/       local-analysis/v1 contracts, shared fixture producer and two Packs
-  runtime/        trusted static selection, preflight, budgets, Attempts and permitted inspection
+  runtime/        trusted static Pack/dataset selection, preflight, budgets, Attempts and permitted inspection
 fixtures/mvp1/    synthetic originals defined by the first-analysis mandate
 tests/            installed startup/CLI, component and bounded Run tests
 ```
@@ -205,7 +249,8 @@ loads the bounded Runtime.
 They are logical boundaries within one Python package. MVP1-02 adds narrow,
 in-process structures and interfaces only. Core depends on a source-reference
 protocol; it imports neither `data` nor `analysis`, and makes no founding-year
-or semantic judgement. The fixture mapping stays in `analysis`. These component
+or semantic judgement. The bounded assertion grammar stays in `analysis` and
+trusted dataset bindings stay in `runtime`. These component
 contracts remain provisional fixture implementation details, not final platform
 schemas. MVP1-04 binds two local Packs through the same boundary without a
 general Pack lifecycle. Runtime selection stays in a fixed trusted mapping.

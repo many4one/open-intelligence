@@ -1,4 +1,4 @@
-"""Exact-fixture assertion inventory: repeat admitted assertions, infer nothing.
+"""Bounded-fixture assertion inventory: repeat admitted assertions, infer nothing.
 
 Reuses the founding-year proposal adapter honestly. This Pack adds no Evidence,
 support assessment, independence claim or conflict/consistency conclusion.
@@ -16,7 +16,7 @@ CONFIGURATION = (("profile", "assertion-inventory-deterministic/v1"),)
 COMPARISON_CONFIGURATION = (("contract", "assertion-inventory-exploratory/v1"),)
 LIMITATIONS = (
     "inventory of two admitted fixture assertions only; no conflict or consistency inference",
-    "shared exact-byte founding-year producer; no new or independent Evidence",
+    "shared bounded-grammar founding-year producer; no new or independent Evidence",
     "same synthetic subject assumed; no Entity Resolution",
     "source reliability, independence and historical accuracy unknown",
     "semantic assessment not performed; human review not performed",

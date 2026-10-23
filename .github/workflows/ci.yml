@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [feat/mvp1-01-bootstrap, feat/mvp1-02-deterministic-foundation, feat/mvp1-03-deterministic-run, feat/mvp1-04-reusable-components]
+    branches: [feat/mvp1-01-bootstrap, feat/mvp1-02-deterministic-foundation, feat/mvp1-03-deterministic-run, feat/mvp1-04-reusable-components, feat/mvp1-05-reusable-inputs]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -58,6 +58,14 @@ jobs:
 
       - name: Run complete offline test suite
         run: uv run --locked --offline pytest -q
+
+      - name: Demonstrate each accepted dataset with both Packs
+        run: |
+          for dataset in original-conflict matching-years different-conflict; do
+            for pack in founding-year assertion-inventory; do
+              uv run --locked --offline open-intelligence analyze-fixture --actor github-actions-fixture-operator --dataset "$dataset" --pack "$pack"
+            done
+          done
 
       - name: Build distributions
         run: uv build
