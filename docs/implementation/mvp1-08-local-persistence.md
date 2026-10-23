@@ -275,14 +275,12 @@ remain present. Parameterized cases exercise real database operations.
 PASS entries describe the tested profile, not power-loss guarantees.
 
 Local validation uses CPython **3.12.14**, uv **0.12.19**, SQLite **3.53.1** and
-the unchanged locked `lxml==6.1.1` dependency. Final storage-focused validation:
-**53 passed in 13.62 seconds**, including the retention-revocation cleanup fix
-and refusal of an unsupported journal without modifying it. The previous full
-regression checkpoint passed **627 tests in 160.04 seconds**, before the final
-unsupported-journal case; final focused validation includes that case. An earlier
-checkpoint passed 625 tests in 156.86 seconds. Final combined-suite and GitHub
-results are appended when complete, rather than treating a historical checkpoint
-as proof for later cases.
+the unchanged locked `lxml==6.1.1` dependency. **Final combined offline suite:
+628 passed in 136.92 seconds**, all 575 prior cases plus 53 new persistence cases.
+The final focused storage suite passed 53 cases in 13.62 seconds, including the
+retention-revocation cleanup correction and refusal of an unsupported journal
+without modifying it. Earlier full checkpoints passed 625 and 627 cases; they
+are superseded by the final 628-case result.
 
 Also passed locally:
 
@@ -299,8 +297,15 @@ Also passed locally:
   enum changed; existing test functions, Core admission, runner, XML processor,
   LEI semantics, schemas/assets and architecture files remain unchanged.
 
-GitHub CI is pending until a Draft PR exists. Exact run/head evidence will be
-recorded in that PR; successful CI does not establish untested durability.
+GitHub implementation CI **passed** for commit
+`25c31e07e1854c001a742e6a247d1e5c596f33bc`:
+[run 40015234739](https://github.com/many4one/open-intelligence/actions/runs/40015234739),
+job `120625494536`. Every step passed: complete offline suite, existing/genuine
+CLI checks, independent persistent-original processes, both matrices, A/B/C,
+distribution builds and both fresh offline installed-package checks. Final
+report-only follow-up head/check evidence is maintained in
+[Draft PR #21](https://github.com/many4one/open-intelligence/pull/21).
+Successful CI does not establish untested durability.
 
 ## Maintainability review and complexity
 
