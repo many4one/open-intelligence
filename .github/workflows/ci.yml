@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [feat/mvp1-01-bootstrap, feat/mvp1-02-deterministic-foundation, feat/mvp1-03-deterministic-run, feat/mvp1-04-reusable-components, feat/mvp1-05-reusable-inputs]
+    branches: [feat/mvp1-01-bootstrap, feat/mvp1-02-deterministic-foundation, feat/mvp1-03-deterministic-run, feat/mvp1-04-reusable-components, feat/mvp1-05-reusable-inputs, feat/mvp1-06-controlled-composition]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -67,5 +67,22 @@ jobs:
             done
           done
 
+      - name: Demonstrate each predefined composition and dataset
+        run: |
+          for dataset in original-conflict matching-years different-conflict; do
+            for composition in sequential-review branched-review; do
+              uv run --locked --offline open-intelligence analyze-fixture --actor github-actions-fixture-operator --dataset "$dataset" --composition "$composition"
+            done
+          done
+
+      - name: Demonstrate sequential, fan-in and controlled branch failure
+        run: |
+          for scenario in A B C; do
+            uv run --locked --offline python scripts/demonstrate_compositions.py --actor github-actions-fixture-operator --scenario "$scenario"
+          done
+
       - name: Build distributions
         run: uv build
+
+      - name: Check installed wheel and source distribution offline
+        run: bash scripts/check_installed_package.sh

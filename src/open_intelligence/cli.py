@@ -17,6 +17,8 @@ def main() -> int:
     parser.add_argument("command", nargs="?", choices=("analyze-fixture",))
     parser.add_argument("--pack", choices=("founding-year", "assertion-inventory"), default="founding-year",
                         help="explicit trusted local analytical Pack selection")
+    parser.add_argument("--composition", choices=("sequential-review", "branched-review"),
+                        help="trusted predefined analysis (requires founding-year Pack)")
     parser.add_argument("--actor", help="actual local operator identity for the fixture demonstration")
     parser.add_argument("--dataset", choices=("original-conflict", "matching-years", "different-conflict"),
                         default="original-conflict", help="explicit trusted local input dataset selection")
@@ -37,8 +39,12 @@ def main() -> int:
         from open_intelligence.runtime.runner import PreflightRefusal, run
         if not args.actor or not args.actor.strip():
             parser.error("analyze-fixture requires --actor identifying the actual local operator")
-        definition = define_run(args.fixture_root, actor=args.actor, selection=args.pack, dataset=args.dataset,
-            authorization_basis="explicit local CLI fixture-test harness grant/v1")
+        try:
+            definition = define_run(args.fixture_root, actor=args.actor, selection=args.pack, dataset=args.dataset,
+                composition=args.composition,
+                authorization_basis="explicit local CLI fixture-test harness grant/v1")
+        except ValueError as error:
+            parser.error(str(error))
         policy = local_policy(definition)
         try:
             result = run(definition, policy_provider=lambda boundary: policy)

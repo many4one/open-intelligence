@@ -21,6 +21,16 @@ def permits_inspection(d: RunDefinition, p: PolicySnapshot) -> bool:
                                (("contract", "first-analysis-local-presentation/v1"),))
     consumption = ExecutionContext(binding.contract.consumer, d.identity + "/inspect-use", PURPOSE,
                                    binding.contract.consumer_configuration)
+    if d.composition is not None and d.composition.identity == "sequential-review":
+        from open_intelligence.analysis import composition_summary
+        use = ExecutionContext(composition_summary.COMPONENT, d.identity + "/inspect-use", PURPOSE,
+                               composition_summary.CONFIGURATION)
+        if not all(auth.permits(use, op, r.expected_version)
+                   and p.restrictions[index].permits(PURPOSE, op)
+                   and r.restrictions.permits(PURPOSE, op)
+                   for index, r in enumerate(d.sources)
+                   for op in (Operation.REFERENCE, Operation.CONSUME, Operation.COMBINE)):
+            return False
     return all(auth.permits(context, Operation.REFERENCE, r.expected_version)
                and all(auth.permits(consumption, operation, r.expected_version)
                        and p.restrictions[index].permits(PURPOSE, operation)
@@ -39,6 +49,8 @@ def render_text(result: RunResult, *, policy: PolicySnapshot) -> str:
     if not permits_inspection(result.definition, policy):
         return WITHHELD
     d = result.definition
+    if d.composition is not None:
+        return _render_composition(result)
     binding = select(d.selection)
     lines = [f"Run: {d.identity}", f"Initiator: {d.actor}; local authority: {d.authorization_basis}",
              f"Technical execution: {result.outcome}",
@@ -87,4 +99,39 @@ def render_text(result: RunResult, *, policy: PolicySnapshot) -> str:
                  f"{u.retained_bytes}/{d.limits.retained_bytes} retained bytes including mandatory Provenance; "
                  "network/API/model/paid calls=0")
     lines.append("Mandatory Provenance: retained independently of optional diagnostics; use --json for inspection.")
+    return "\n".join(lines)
+
+
+def _render_composition(result: RunResult) -> str:
+    """Called only after the shared current disclosure gate succeeds."""
+    d = result.definition
+    lines = [f"Selected analysis: {d.composition.identity}@{d.composition.version}",
+             f"Selected input dataset: {d.dataset.identity}@{d.dataset.version}",
+             f"Technical execution: {result.outcome}",
+             f"Mandate fulfillment: {'fulfilled' if result.fulfilled else 'UNFULFILLED — required work remains'}",
+             "Analytical coverage: " + "; ".join(result.coverage)]
+    summary = result.artifact("summarize")
+    if summary and summary["interpretation"]:
+        lines.append("Result: " + summary["interpretation"].text)
+    else:
+        if not result.fulfilled:
+            lines.append("Required analysis unavailable; no conclusion from missing inputs.")
+        for letter in "ab":
+            admitted = result.artifact("admit-" + letter)
+            if admitted and admitted.claim:
+                lines.append(f"Assertion {letter.upper()}: {admitted.claim.proposal.assertion} (unassessed)")
+        comparison = result.artifact("compare")
+        if comparison and comparison["interpretation"]:
+            lines.append("Result: " + comparison["interpretation"].text)
+    groups = {}
+    for step in result.steps:
+        groups.setdefault(step.status, []).append(step.work)
+    lines.extend(status + ": " + ", ".join(names) for status, names in groups.items())
+    lines.extend(f"{s.work}: {s.reason}" for s in result.steps if s.status != "SUCCESS")
+    lines.extend((f"Semantic support: {result.semantic_support}",
+                  f"Human review: {result.human_review}; human acceptance: {result.human_acceptance}",
+                  "Limitations: deterministic synthetic fixtures only; assumed same subject and unresolved event meaning; "
+                  "source reliability and independence unknown; no new Evidence or independent assessment; "
+                  "composition implies no improved quality, Evaluation success or truth; local use only",
+                  f"Run: {d.identity}; use --json for dependencies, Attempts and mandatory Provenance."))
     return "\n".join(lines)
