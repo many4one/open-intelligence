@@ -315,3 +315,19 @@ composition/dataset combinations, A/B/C demonstrations, and offline wheel/sdist
 installation checks, preserving existing checks and pinned actions. The
 [MVP1-06 report](docs/implementation/mvp1-06-controlled-composition.md) maps all
 acceptance criteria to evidence and records architectural applicability and limits.
+
+## LEI-CDF acquisition prerequisite (MVP1-07)
+
+MVP1-06 is merged in PR #18. The MVP1-07 development branch starts at verified
+`main` commit `06c43378635eb062e93b239e34be4ba3c149e518`. Official GLEIF XML and
+the matching XSD could not be captured because the development environment's
+network policy denies `www.gleif.org`. No LEI parser, ingestion command, corpus,
+or real-data test has been added. The existing offline suite remains 486 tests.
+
+The [MVP1-07 prerequisite report](docs/implementation/mvp1-07-lei-cdf-ingestion.md)
+records baseline/ADR review, implementation constraints, observed validation,
+and each blocked acceptance criterion. Resume acquisition through an allowed
+official endpoint or a supplied verifiable original. Record its actual bytes,
+hashes, publication context and reuse terms before implementing dependent work.
+Ordinary tests must continue to work offline; network access for development
+acquisition must not become a runtime or test dependency.

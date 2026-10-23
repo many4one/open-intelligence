@@ -13,9 +13,10 @@ part of the analysis. A plausible answer or a citation alone cannot establish a
 reliable conclusion.
 
 **Current status:** the repository contains a tested, deterministic Python MVP
-alongside the broader architecture. MVP1-01 through MVP1-05 are merged into
-`main` (MVP1-05 is merged PR #17). **MVP1-06, controlled composition, is implemented
-on `feat/mvp1-06-controlled-composition` for draft review.** The current
+alongside the broader architecture. MVP1-01 through MVP1-06 are merged into
+`main` (MVP1-06 is merged PR #18). **MVP1-07 is blocked on acquisition of verified
+official GLEIF XML and schema assets; no LEI ingestion is implemented.** See the
+[prerequisite report](docs/implementation/mvp1-07-lei-cdf-ingestion.md). The current
 application processes synthetic fixtures; it performs no AI inference or
 real-world company investigation.
 
@@ -115,11 +116,12 @@ sources or real model behavior.
 | MVP1-03 | Minimal deterministic Analysis Run with preflight, immutable bindings, Steps/Attempts, current authorization, qualified comparison, presentation, cancellation, Retry and resource enforcement. | Merged; [Run report](docs/implementation/mvp1-03-deterministic-run.md). |
 | MVP1-04 | Two explicitly selected local Analysis Packs share one bounded Runtime and producer while retaining distinct mandates and effective consumer contracts. | Merged; [reusable-components report](docs/implementation/mvp1-04-reusable-components.md). |
 | MVP1-05 | Three accepted, versioned local datasets selected independently of either Pack; byte-derived assertions, matching versus differing values, and new linked Runs for material input changes. | Merged in PR #17; [Reusable-inputs report](docs/implementation/mvp1-05-reusable-inputs.md). |
-| MVP1-06 | Trusted predefined compositions, deterministic dependency scheduling, validated output consumption and controlled branch failure in the existing Runtime. | Implemented for draft review; [composition report](docs/implementation/mvp1-06-controlled-composition.md). |
+| MVP1-06 | Trusted predefined compositions, deterministic dependency scheduling, validated output consumption and controlled branch failure in the existing Runtime. | Merged in PR #18; [composition report](docs/implementation/mvp1-06-controlled-composition.md). |
+| MVP1-07 | Bounded real GLEIF LEI-CDF 3.1 ingestion and analysis requested. | Blocked before implementation: official XML/XSD acquisition unavailable; [prerequisite report](docs/implementation/mvp1-07-lei-cdf-ingestion.md). |
 
 The reports describe their own historical increment. Their statements about
 then-unimplemented work must be read alongside the later reports and current
-source. MVP1-06 adds bounded predefined composition in this branch.
+source. MVP1-06's bounded predefined compositions are available on `main`.
 
 ### How the current demonstration works
 
@@ -189,13 +191,13 @@ Install the supported Python and uv versions, then run from a checkout:
 ```sh
 git clone https://github.com/many4one/open-intelligence.git
 cd open-intelligence
-git switch feat/mvp1-06-controlled-composition
+git switch main
 python3.12 --version
 uv --version
 uv sync --locked
 ```
 
-The branch selection above is needed to try the unmerged MVP1-06 composition options.
+The merged MVP1-06 composition options are available on `main`.
 `uv sync --locked` installs the project and pinned development dependencies into
 `.venv` without updating the lock. Initial provisioning can require network
 access; installed demonstrations and tests require no service, model, account,
