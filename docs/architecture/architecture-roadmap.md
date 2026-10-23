@@ -92,3 +92,24 @@ v0.8 resolves the conceptual authority, information-combination, retrieval, cove
 v0.9 resolves only the review, collaboration, authority/escalation, correction, output/release/disclosure and action/effect responsibilities in ADR-041 through ADR-048. Detailed review task lifecycles, qualifications, target states, assignment/concurrency, risk/voting/delegation/escalation algorithms, release and action enforcement, effect verification/reconciliation and recovery mechanisms, interfaces, retention/deletion implementation and legal/regulatory determinations remain OPEN QUESTIONS. The platform is ready for subsequent conceptual work on Evaluation, Community Exchange, Operations and overall completeness; v0.9 does not declare that work complete or select a pilot or implementation stack.
 
 v0.10 resolves the conceptual responsibilities in ADR-049 through ADR-057. Benchmark datasets/scoring, coverage/risk thresholds, re-evaluation impact methods, reference-dispute and Board procedures, rating/moderation rules, Registry namespaces/protocols/synchronization/federation, artifact formats/signatures/validation, detailed installation/activation/dependency resolution, isolation, identity/authorization enforcement, logging/telemetry, retention/audit lifecycle, backup/restore/failover/checkpointing, recovery/update coordination, idempotency/external reconciliation, hardware/runtime/storage/infrastructure, APIs/schemas, domain regulation, licensing and commercial arrangements remain OPEN QUESTIONS. They are not exemptions from accepted responsibilities. Remaining platform-wide completeness work, detailed contracts, MVP boundaries and implementation planning remain separate from this revision.
+
+## Proposed Storage, Multimodal and Deployment Work
+
+The [focused review](storage-architecture-review.md) is based on verified merged MVP1-07/PR #19. ADR-058 through ADR-061 are **Proposed — awaiting owner approval**; they do not promote the accepted v0.10 architecture or close earlier OPEN QUESTIONS. Provisional Deployment and Storage Independence is consolidated into ADR-058 because ADR-055 already establishes offline/self-hosted independence; no ADR-062 is allocated.
+
+| Area | Proposal ready for owner review | Remaining design and verification |
+| --- | --- | --- |
+| Storage and portability | ADR-058: originals/metadata/derived/analytical/index roles, ownership, stable references, export/import and backend/deployment independence | Bounded contracts/IDs/export version, destination authority, migration/cutover tests; no mandated engine/provider |
+| Multimodal assets | ADR-059: native representations, immutable captured bytes, integrity and original locations, safe processing | Initially supported profiles, locators, parser isolation/limits and adversarial/mapping tests |
+| Workspace and tenant scope | ADR-060: trusted scope through storage, retrieval, caches, jobs, logs and recovery copies | Identity/operator trust, membership/collaboration, offline freshness and negative isolation tests |
+| Persistence and lifecycle | ADR-061: commit/recovery, retention/deletion/backup expiry, permissible audit and resource accounting | Failure/durability model, retention authority/schedules, backup RPO/RTO, quotas and fault/restore/deletion tests |
+
+Working order for this extension:
+
+1. Owner disposition of each proposal and consolidation (review decision S1); retain all four as Proposed until explicit approval.
+2. Define the separately authorized next increment and exclusions (S2). This roadmap does not define MVP1-08 or authorize MVP1-08/MVP1-09 implementation.
+3. Resolve trusted scope/authority, commit/failure contract and applicable retention/audit/backup policy before affected persistence work (S3–S5).
+4. Resolve identity/locations, quotas, export/import and processing profiles before their affected capabilities (S6–S9). Hosted backend, key custody and operational objectives require separate profile decisions/evidence (S10).
+5. Implement only within that later mandate, then verify proposed guarantees using profile-specific fault, isolation, lifecycle, portability and offline tests. Existing CI cannot establish unimplemented storage guarantees.
+
+**OPEN QUESTIONS:** The [prioritized issue and owner-decision register](storage-architecture-review.md#prioritized-unresolved-issues-and-owner-decisions) is the review checklist for this extension. Overall completeness review, Pack Lifecycle/AI Components, general Claim-writing policy and other previously deferred mechanisms remain on the roadmap; this focused review does not settle them. The [MVP1-08 readiness assessment](storage-architecture-review.md#mvp1-08-readiness-assessment) is conditional and does not infer an approved scope from the increment number.

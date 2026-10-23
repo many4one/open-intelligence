@@ -122,3 +122,7 @@ v0.8 resolves the conceptual retrieval boundary, composability, coverage respons
 - **OPEN QUESTION:** Detailed retrieval context, original-location, coverage, uncertainty and dependency/output-contract representations, schemas and APIs.
 - **OPEN QUESTION:** Cache authorization and invalidation mechanisms, index/embedding access enforcement, and detailed revocation propagation. Current restrictions apply regardless of representation; the mechanisms remain open.
 - **OPEN QUESTION:** Concrete identity/authorization models, cross-boundary and multi-user isolation mechanisms, restriction representations, policy precedence and conflict-resolution algorithms, and permitted metadata-disclosure mechanisms, as tracked in the [shared security reference](security-privacy-and-access.md#open-questions).
+
+## Proposed Storage Extension — Awaiting Owner Approval
+
+[ADR-060](decisions/0060-workspace-and-tenant-isolation.md) proposes trusted workspace scope through indexes, caches, metadata and background jobs, with ADR-061 covering index lag and recovery. The [focused coverage review](storage-architecture-review.md) maps ADR-058 through ADR-061 to the accepted decisions and identifies required owner choices and later verification. These proposals do not resolve this reference's OPEN QUESTIONS or change accepted architecture until approved. No storage implementation, deployment or subsequent MVP increment is included.

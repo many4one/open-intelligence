@@ -280,3 +280,7 @@ Claims, Relationships, Documents, semantic retrieval, and full-text retrieval ha
 | Assumed composition benefit | No; no benefit, regressions, and task-specific trade-offs are explicit possibilities |
 | Universal confidence or Intelligence score | None introduced; uncertainty and Evaluation dimensions remain distinct |
 | Business model or licensing | No new decision, product tier, price, paywall, or licence choice introduced |
+
+## Proposed Storage Extension — Awaiting Owner Approval
+
+[ADR-058](decisions/0058-storage-architecture-and-portability.md) proposes logical persistence roles without selecting physical stores or changing Claim/Evidence or projection semantics. The [focused coverage review](storage-architecture-review.md) maps ADR-058 through ADR-061 to the accepted decisions and identifies required owner choices and later verification. These proposals do not resolve this reference's OPEN QUESTIONS or change accepted architecture until approved. No storage implementation, deployment or subsequent MVP increment is included.

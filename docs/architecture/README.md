@@ -18,6 +18,10 @@ Architecture v0.10 extends the merged v0.9 baseline with **Evaluation, Community
 
 The Claim/Evidence foundation, truth-neutral Core, Pack model, non-destructive outputs, partial-success semantics, Retry/Attempt distinction, mandatory Provenance, independent Assessments/Resolutions, privacy, and scoped Evaluation remain in force. Historical analytical integrity does not grant continued access or retention contrary to applicable deletion requirements. No application code, UI specification, implementation technology, detailed schema/API, licensing choice, pricing, or business model is introduced.
 
+## Proposed Storage Extension
+
+[Storage, Multimodal and Deployment Architecture Review](storage-architecture-review.md) proposes ADR-058 through ADR-061 for storage portability, multimodal integrity, workspace isolation and persistence/lifecycle. All four are **Proposed — awaiting owner approval**; accepted v0.10 decisions and unresolved questions retain their scope. Deployment independence is consolidated into ADR-058, applying accepted ADR-055 rather than creating a duplicate ADR-062. The review includes the verified merged MVP1-07 baseline, coverage, MVP1-08 readiness and explicit owner decisions. No application/storage implementation, infrastructure, MVP1-08 or MVP1-09 is included.
+
 ## Architecture Development Approach
 
 The agreed approach is breadth before detail: first describe the complete platform at component and responsibility level, then prioritise detailed contracts, pilot scope, algorithms, and implementation decisions. The [Architecture Roadmap](architecture-roadmap.md) records coverage, the next areas, and the conceptual coverage check. Remaining OPEN QUESTIONS do not imply that every later feature must be fully specified now.
