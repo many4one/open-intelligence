@@ -339,10 +339,10 @@ Test names below are in `tests/test_lei_cdf.py`; all legacy tests remain intact.
 | AC-12 | Pass: duplicate/conflict, optional-extension and Core-refusal cases continue independent records only after full XSD validation; global failures admit none. |
 | AC-13 | Pass within cooperative local Runtime limits: explicit XML ceilings, shared-budget/no-network tests, real deadline and cancellation during validation, midway through Core admission and after admission. |
 | AC-14 | Pass: all 486 previous tests unchanged and passing within the complete 564-case suite; existing CLI/default matrices and installed checks retained. |
-| AC-15 | Local pass: 564 tests plus genuine offline text/JSON demonstrations. GitHub implementation CI pending observation; not yet counted passed remotely. |
-| AC-16 | Pass locally: wheel/sdist builds and fresh offline distribution installations/execution, including packaged XML/schema assets and pinned runtime dependency. |
+| AC-15 | Pass locally and in GitHub CI run 39953751117: all 564 tests, genuine offline text/JSON demonstrations and existing regression matrices. |
+| AC-16 | Pass locally and in the same CI run: wheel/sdist builds and fresh offline distribution installations/execution, including packaged XML/schema assets and pinned runtime dependency. |
 | AC-17 | Pass: genuine text/JSON, explicit source/snapshot/failures/limits and whole-output current-denial tests; actual permitted lineage retained. |
-| AC-18 | Report supplied with actual local evidence and acquisition limitations; implementation CI outcome pending observation and will be added after execution. |
+| AC-18 | Pass: this report records actual source acquisition, configuration, local and GitHub CI evidence, acceptance limits, unsupported work and residual risks. |
 
 ## 12. Actual validation evidence
 
@@ -383,14 +383,17 @@ choices, all six composition/dataset choices and A/B/C. No distribution or CI
 check is removed. The existing SHA-pinned actions, Python/uv pins, read-only
 contents permission and no persisted checkout credentials remain.
 
-Implementation commit `a0c8582d1afe0bb69dae99c5fed2773fadbe32ab` passed
-[GitHub CI run 39952313082](https://github.com/many4one/open-intelligence/actions/runs/39952313082):
-561 tests in 114.80s, genuine offline demonstrations, distribution builds and all
-installed checks succeeded. The subsequent early location-mapping limit adds
-three cases; its complete local suite passed 564 tests. CI for that hardening is
-pending observation and will be recorded before delivery. Earlier 486-test checks
-on prerequisite-only documentation commits are historical baseline evidence,
-not proof of this implementation.
+Executable/test/corpus revision
+**`cf2846e47da29cdbe0bce6945a0a1148bed92f3e`** passed
+[GitHub CI run 39953751117](https://github.com/many4one/open-intelligence/actions/runs/39953751117),
+job `120414350885` (Python validation). The complete suite passed **564 tests in
+123.53s**; all genuine offline demonstrations, existing dataset/Pack/composition
+matrices, A/B/C, distribution builds and fresh offline installed checks completed
+successfully. The workflow conclusion was **success**, observed through GitHub's
+run/job APIs and job logs. The final report-only follow-up changes no executable,
+tests, corpus, configuration or workflow. Final branch-head CI is also reported
+on draft PR #19. Historical 486-test prerequisite-only checks are not substituted
+for this implementation evidence.
 
 ## 13. Unsupported capabilities and residual risks
 
