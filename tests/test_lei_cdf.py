@@ -258,11 +258,7 @@ def test_xml_profile_resource_limits_are_enforced(tmp_path, kind, code):
     elif kind == "depth":
         data = ORIGINAL.replace(b"<lei:Entity>", b"<lei:Entity>" + b"<x>" * 40 + b"</x>" * 40, 1)
     elif kind == "records":
-        def extend(r):
-            for _ in range(10):
-                records(r).append(deepcopy(records(r)[0]))
-            r.find("lei:LEIHeader/lei:RecordCount", NS).text = "21"
-        data = mutated(extend)
+        limits = replace(limits, records=10)
     elif kind == "elements":
         limits = replace(limits, elements=10)
     else:
@@ -273,15 +269,28 @@ def test_xml_profile_resource_limits_are_enforced(tmp_path, kind, code):
     assert r.usage.retained_bytes <= 1024 * 1024
 
 
-def test_large_location_mapping_stops_before_oversized_history_is_retained(tmp_path):
+@pytest.mark.parametrize("namespace", ["urn:tiny", "urn:" + "n" * 4096])
+def test_large_location_mapping_stops_before_oversized_history_is_retained(tmp_path, namespace):
     def many_nodes(root):
         ext = records(root)[6].find("lei:Extension", NS)
-        group = etree.SubElement(ext, "{urn:tiny}group", nsmap={"p": "urn:tiny"})
+        group = etree.SubElement(ext, "{" + namespace + "}group", nsmap={"p": namespace})
         for _ in range(3000):
-            etree.SubElement(group, "{urn:tiny}x")
+            etree.SubElement(group, "{" + namespace + "}x")
     data = mutated(many_nodes)
     assert len(data) < 65536
     r = execute(variant(tmp_path, data))
+    assert r.outcome == Outcome.BUDGET_EXHAUSTED and not r.fulfilled
+    assert "location_mapping_limit" in r.violations
+    assert r.usage.retained_bytes <= r.definition.limits.retained_bytes
+    assert r.artifact("validate") is None and not LEIExecution.claims(r.artifact)
+
+
+def test_actual_oversized_validation_output_is_not_retained(monkeypatch):
+    validate = xml.validate
+    def oversized(*args, **kwargs):
+        return replace(validate(*args, **kwargs), limitations=("x" * 1024 * 1024,))
+    monkeypatch.setattr(xml, "validate", oversized)
+    r = execute(definition())
     assert r.outcome == Outcome.BUDGET_EXHAUSTED and not r.fulfilled
     assert "LEI output cannot fit retained-data budget" in r.violations
     assert r.usage.retained_bytes <= r.definition.limits.retained_bytes
@@ -289,7 +298,8 @@ def test_large_location_mapping_stops_before_oversized_history_is_retained(tmp_p
 
 
 @pytest.mark.parametrize("name,value", [("input_bytes", 65537), ("records", 21), ("depth", 33),
-    ("elements", 10001), ("expanded_bytes", 65537), ("seconds", 11), ("proposal_bytes", 65537)])
+    ("elements", 10001), ("expanded_bytes", 65537), ("mapping_bytes", 262145),
+    ("seconds", 11), ("proposal_bytes", 65537)])
 def test_xml_limits_cannot_be_widened(name, value):
     with pytest.raises(PreflightRefusal):
         execute(definition(xml_limits=replace(xml.XMLLimits(), **{name: value})))

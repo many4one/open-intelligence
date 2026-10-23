@@ -346,15 +346,16 @@ dependencies from the locked offline cache with `--no-install-project`, then
 installs each built distribution outside the source tree. No network is used.
 
 The XML profile is limited to 64 KiB, 20 records, depth 32, 10,000 elements,
-64 KiB expanded text/attributes and 10 seconds for the whole LEI Run. Batch
-proposals are at most 64 KiB; individual proposals/analysis outputs at most
+64 KiB expanded text/attributes, 256 KiB conservative original-location mapping
+cost and 10 seconds for the whole LEI Run. Batch proposals are at most 64 KiB;
+individual proposals/analysis outputs at most
 16 KiB. Validation consumes one of the same six adapter invocations; extraction
 and inspection normally consume one each. Existing synthetic limits and all
 previous tests remain unchanged. Full XSD validation precedes every proposal.
 Only record-scoped failures permit independent continuation; global XML/XSD
 failure, cancellation and exhausted budgets never admit unvalidated records.
 
-CI runs the complete 561-case offline suite, genuine LEI text/JSON demonstrations
+CI runs the complete 564-case offline suite, genuine LEI text/JSON demonstrations
 and fresh wheel/sdist executions alongside every existing check. The
 [implementation report](docs/implementation/mvp1-07-lei-cdf-ingestion.md) records
 source hashes, field semantics, authority/resource boundaries, acceptance evidence

@@ -6,6 +6,7 @@ validation precedes record usability. This module cannot admit Claims.
 
 from dataclasses import dataclass
 from pathlib import Path
+import json
 import re
 import platform
 import time
@@ -47,6 +48,7 @@ class XMLLimits:
     depth: int = 32
     elements: int = 10000
     expanded_bytes: int = 64 * 1024
+    mapping_bytes: int = 256 * 1024
     seconds: float = 10
     proposal_bytes: int = 64 * 1024
 
@@ -54,6 +56,7 @@ class XMLLimits:
         return (all(type(v) is int and 0 < v <= m for v, m in (
             (self.input_bytes, 65536), (self.records, 20), (self.depth, 32),
             (self.elements, 10000), (self.expanded_bytes, 65536),
+            (self.mapping_bytes, 262144),
             (self.proposal_bytes, 65536)))
             and type(self.seconds) in (int, float) and 0 < self.seconds <= 10)
 
@@ -195,7 +198,7 @@ def _locations(data, limits, checkpoint):
     parser = expat.ParserCreate(namespace_separator="}")
     parser.SetParamEntityParsing(expat.XML_PARAM_ENTITY_PARSING_NEVER)
     stack, locations = [], []
-    elements = expanded = records = 0
+    elements = expanded = records = mapping_bytes = 0
     start_time = time.monotonic()
 
     def check():
@@ -207,7 +210,7 @@ def _locations(data, limits, checkpoint):
         return "{" + n if "}" in n else n
 
     def start(n, attrs):
-        nonlocal elements, records, expanded
+        nonlocal elements, records, expanded, mapping_bytes
         check()
         n = qname(n)
         elements += 1
@@ -226,13 +229,19 @@ def _locations(data, limits, checkpoint):
                 raise XMLFailure("record_limit")
         siblings = stack[-1][3] if stack else {}
         siblings[n] = siblings.get(n, 0) + 1
+        # Bound repeated namespace-expanded paths before allocating the mapping.
+        # This overestimates canonical JSON, including escaped names and indices.
+        path_cost = (stack[-1][4] if stack else 0) + len(json.dumps(n, ensure_ascii=True)) + 24
+        mapping_bytes += 64 + path_cost
+        if mapping_bytes > limits.mapping_bytes:
+            raise XMLFailure("location_mapping_limit")
         path = (stack[-1][0] if stack else ()) + ((n, siblings[n]),)
         offset = parser.CurrentByteIndex
         end = _tag_end(data, offset)
-        stack.append((path, offset, end if data[offset:end].rstrip().endswith(b"/>") else None, {}))
+        stack.append((path, offset, end if data[offset:end].rstrip().endswith(b"/>") else None, {}, path_cost))
 
     def end(n):
-        path, start, empty_end, _ = stack.pop()
+        path, start, empty_end, _, _ = stack.pop()
         locations.append(NodeLocation(path, start, empty_end or _tag_end(data, parser.CurrentByteIndex)))
 
     def content(text):

@@ -174,7 +174,7 @@ cooperative exclusive ownership of the POSIX deadline timer is the supported
 Runtime context. These are bounded harness controls, not an operating-system
 memory limit or a hostile-code security boundary.
 
-The current branch has 561 test cases: all 486 prior cases plus 75 focused LEI
+The current branch has 564 test cases: all 486 prior cases plus 78 focused LEI
 security, integration, provenance, failure and authorization cases. Passing them
 establishes the documented deterministic behavior and controls, not real-model
 performance, general analytical quality or production security.
@@ -349,9 +349,10 @@ Different LEIs are never merged; this corpus cannot demonstrate a meaningful
 same-entity cross-snapshot comparison or independent corroboration.
 
 This fixed profile adds no arbitrary-file import. Its separate XML ceilings are
-64 KiB input, 20 records, depth 32, 10,000 elements, 64 KiB decoded text/attributes
-and 64 KiB of batch proposals. Each proposal and analytical output stays below
-16 KiB. One existing Run budget covers validation, extraction and inspection:
+64 KiB input, 20 records, depth 32, 10,000 elements, 64 KiB decoded text/attributes,
+256 KiB conservative original-location mapping cost and 64 KiB of batch proposals.
+Each proposal and analytical output stays below 16 KiB. One existing Run budget
+covers validation, extraction and inspection:
 three adapter invocations normally, at most six including Retries, one extraction
 request, one consumer request and at most 1 MiB retained history. The entire LEI
 Run has a 10-second maximum within the existing 60-second ceiling. Ordinary

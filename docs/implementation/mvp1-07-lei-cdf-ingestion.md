@@ -28,7 +28,7 @@ still resolved to that same baseline.
 Review inspected actual Core, Data, Analysis, Runtime, CLI, test, packaging and
 CI behavior, not only README/implementation-report claims. The baseline suite
 passed **486 tests**. Existing tests and synthetic fixtures remain unchanged;
-75 new cases exercise the separate LEI profile.
+78 new cases exercise the separate LEI profile.
 
 ## 2. Applicable architecture and scoped additions
 
@@ -177,7 +177,7 @@ recorded. No ordinary test downloads data.
 | `runtime/lei_profile.py` | Immutable fixed profile, actual executable/configuration and publication bindings, explicit local harness policy, fixed work handlers, per-record eligibility, partial-record policy and text presentation. |
 | `runtime/runner.py`, `presentation.py`, `cli.py` | Dispatch fixed LEI work through the same scheduling, Attempts, shared counters, stop/deadline, history and disclosure machinery; additive `analyze-lei`. |
 | `lei_assets/*`, `.gitattributes` | Small immutable corpus/container, schema/dependency and reproducible capture provenance. |
-| `tests/test_lei_cdf.py` | 75 genuine-input, security, integration, resource, lineage, partial-work, output-contract, authorization and installed-CLI cases. All 486 previous tests retained unchanged. |
+| `tests/test_lei_cdf.py` | 78 genuine-input, security, integration, resource, lineage, partial-work, output-contract, authorization and installed-CLI cases. All 486 previous tests retained unchanged. |
 | `pyproject.toml`, `uv.lock` | Pin runtime `lxml==6.1.1`, artifact hashes; existing toolchain pins retained. |
 | Installed-check script, CI | Retain old checks; install exact locked runtime dependencies offline, exercise genuine text/JSON in both installed distributions and CI. |
 | README, DEVELOPMENT, this report | Explicit entry point, architecture, provenance, evidence and actual limitations. |
@@ -280,6 +280,7 @@ has a separate explicit narrower profile:
 | Captured XML | 64 KiB, plus one detection byte read on oversize; no oversized original retained |
 | XML records / depth / elements | 20 / 32 / 10,000 |
 | Decoded character data plus attributes | 64 KiB; no DTD expansion permitted |
+| Original-location mappings | 256 KiB conservative canonical-JSON cost, charged before path allocation; includes namespace-name expansion |
 | Entire LEI Run | min(shared Run seconds, 10 seconds); one existing deadline, no per-record reset |
 | Individual proposal / analytical output | 16 KiB |
 | Aggregate XML proposal batch | 64 KiB; no duplicate field payload retained in the batch index |
@@ -291,9 +292,12 @@ The genuine run reads one 31,332-byte XML input, validates all 11 records, propo
 and admits six selected records, and normally uses three adapter invocations
 (validation, extraction, inspection). Actual canonical retained history is
 measured and checked; resource tests exercise bounded input, depth, record,
-element/content, oversized original-location mappings, request/invocation/history
-and real wall-time limits. Actual output size is checked before retention; a large
-valid XML mapping cannot overflow the journal or produce unrecorded admitted Claims.
+element/content, repeated long-namespace location mappings, request/invocation/history
+and real wall-time limits. Mapping cost is charged during the initial scan, before
+full path allocation; the genuine document uses 227,668 conservative mapping bytes
+(169,938 canonical serialized bytes). Actual output size is also checked before
+retention; oversized validation output cannot overflow the journal or produce
+unrecorded admitted Claims.
 
 A global XML/XSD/version/coverage failure blocks all proposals; no selected
 record is then presented as XSD-valid. After complete input validation, duplicate
@@ -334,8 +338,8 @@ Test names below are in `tests/test_lei_cdf.py`; all legacy tests remain intact.
 | AC-11 | Pass: malformed XML, invalid required fields/XSD, wrong declared versions/source hashes, duplicate/conflicting records and optional-extension tests. |
 | AC-12 | Pass: duplicate/conflict, optional-extension and Core-refusal cases continue independent records only after full XSD validation; global failures admit none. |
 | AC-13 | Pass within cooperative local Runtime limits: explicit XML ceilings, shared-budget/no-network tests, real deadline and cancellation during validation, midway through Core admission and after admission. |
-| AC-14 | Pass: all 486 previous tests unchanged and passing within the complete 561-case suite; existing CLI/default matrices and installed checks retained. |
-| AC-15 | Local pass: 561 tests plus genuine offline text/JSON demonstrations. GitHub implementation CI pending observation; not yet counted passed remotely. |
+| AC-14 | Pass: all 486 previous tests unchanged and passing within the complete 564-case suite; existing CLI/default matrices and installed checks retained. |
+| AC-15 | Local pass: 564 tests plus genuine offline text/JSON demonstrations. GitHub implementation CI pending observation; not yet counted passed remotely. |
 | AC-16 | Pass locally: wheel/sdist builds and fresh offline distribution installations/execution, including packaged XML/schema assets and pinned runtime dependency. |
 | AC-17 | Pass: genuine text/JSON, explicit source/snapshot/failures/limits and whole-output current-denial tests; actual permitted lineage retained. |
 | AC-18 | Report supplied with actual local evidence and acquisition limitations; implementation CI outcome pending observation and will be added after execution. |
@@ -357,13 +361,13 @@ bash scripts/check_installed_package.sh
 git diff --check
 ```
 
-Observed local results: locked sync passed; complete suite **561 passed in
-80.60s** (486 prior tests plus 75 new cases). Wheel and sdist builds passed,
+Observed local results: locked sync passed; complete suite **564 passed in
+81.20s** (486 prior tests plus 78 new cases). Wheel and sdist builds passed,
 including wheel built from sdist; fresh offline installations and all installed
 checks passed for both distributions. The genuine run was SUCCESS / fulfilled:
 11 records inspected, six selected/admitted, one 31,332-byte XML source, one
 extraction request, one consumer request and three adapter invocations. Measured
-retained history was **624,843 bytes** for the recorded demonstration, below
+retained history was **625,092 bytes** for the recorded demonstration, below
 1 MiB. Largest retained individual Core record output was **15,503 bytes**,
 below 16 KiB. Time/size can vary with actual actor/configuration/context and are
 measured on each Run. External API, model and paid/network call counts are zero.
@@ -379,10 +383,14 @@ choices, all six composition/dataset choices and A/B/C. No distribution or CI
 check is removed. The existing SHA-pinned actions, Python/uv pins, read-only
 contents permission and no persisted checkout credentials remain.
 
-The implementation CI result is pending observation. Earlier 486-test successful
-CI runs on prerequisite-only documentation commits are historical baseline
-evidence, not proof of this implementation. Exact implementation SHA and observed
-GitHub run/job results will be recorded here and on draft PR #19 before delivery.
+Implementation commit `a0c8582d1afe0bb69dae99c5fed2773fadbe32ab` passed
+[GitHub CI run 39952313082](https://github.com/many4one/open-intelligence/actions/runs/39952313082):
+561 tests in 114.80s, genuine offline demonstrations, distribution builds and all
+installed checks succeeded. The subsequent early location-mapping limit adds
+three cases; its complete local suite passed 564 tests. CI for that hardening is
+pending observation and will be recorded before delivery. Earlier 486-test checks
+on prerequisite-only documentation commits are historical baseline evidence,
+not proof of this implementation.
 
 ## 13. Unsupported capabilities and residual risks
 

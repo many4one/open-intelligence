@@ -392,7 +392,7 @@ class LEIExecution:
         except etree.LxmlError:
             return WorkOutput(None, "FAILED", "xml_processing_contract_failed")
         except xml.XMLFailure as error:
-            if error.code in {"input_byte_limit", "processing_time_limit", "nesting_limit", "element_limit", "record_limit", "expanded_content_limit"}:
+            if error.code in {"input_byte_limit", "processing_time_limit", "nesting_limit", "element_limit", "record_limit", "expanded_content_limit", "location_mapping_limit"}:
                 raise Stop(Outcome.BUDGET_EXHAUSTED, error.code) from None
             return WorkOutput({"failure": error.code}, "FAILED", error.code)
         raise ValueError("unbound LEI work")
