@@ -134,6 +134,6 @@ The responsibilities for versioned release, independent disclosure authorization
 
 No application code, UI, external integration, technology, product/provider, final state machine, commercial model, subscription tier, licensing change or pricing decision is introduced.
 
-## Proposed Storage Extension — Awaiting Owner Approval
+## Accepted Storage Extension
 
-[ADR-058](decisions/0058-storage-architecture-and-portability.md) proposes authorized investigation export, migration and destination re-import; release and action authority remain distinct. The [focused coverage review](storage-architecture-review.md) maps ADR-058 through ADR-061 to the accepted decisions and identifies required owner choices and later verification. These proposals do not resolve this reference's OPEN QUESTIONS or change accepted architecture until approved. No storage implementation, deployment or subsequent MVP increment is included.
+[ADR-058](decisions/0058-storage-architecture-and-portability.md) defines authorized investigation export, migration and destination re-import; release and action authority remain distinct. The [focused coverage review](storage-architecture-review.md#formal-acceptance-and-consistency-verification) records formal acceptance of ADR-058 through ADR-061, consistency with earlier accepted decisions and bounded MVP1-08 Draft PR #21, and remaining profile choices and verification. These accepted responsibilities preserve this reference's OPEN QUESTIONS and existing semantics. This acceptance changes documentation only; it establishes no production durability, cloud readiness, secure deletion or multi-user isolation, and starts no MVP1-09 work.

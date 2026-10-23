@@ -438,6 +438,7 @@ reports should make their actual coverage and remaining gaps clear.
   the individual subsystem documents.
 
 The [proposed storage, multimodal and deployment architecture extension](docs/architecture/storage-architecture-review.md) records ADR-058 through ADR-061 as **Proposed — awaiting owner approval**. They remain Proposed; the separately authorized MVP1-08 implementation below does not promote their status. Hosted isolation and MVP1-09 remain unimplemented.
+The [accepted storage, multimodal and deployment architecture extension](docs/architecture/storage-architecture-review.md#formal-acceptance-and-consistency-verification) records ADR-058 through ADR-061 as **Accepted** under explicit project-owner approval, with remaining design, risk and verification boundaries preserved. This acceptance changes documentation only. The separately authorized [MVP1-08 Draft PR #21](https://github.com/many4one/open-intelligence/pull/21) remains unmerged and bounded to local originals; acceptance establishes no production durability, cloud readiness, secure deletion or multi-user isolation. Historical implementation reports retain their original evidence.
 
 ### MVP1 scope, contracts and evidence
 
