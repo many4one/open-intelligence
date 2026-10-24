@@ -184,3 +184,10 @@ checks. Then add only the missing person/relationship extraction and readable
 comparison needed by that document. Exact code scope depends on the observed
 source; no general ingestion framework, storage replacement or automatic MVP1-09
 scope is established here.
+
+## Bounded cloud acquisition experiment
+
+The separate [GitHub-hosted acquisition experiment and IDD cycle record](../research/INV-001-cloud-acquisition.md)
+adds a manually dispatched SEC/GLEIF byte-capture probe. Live execution remains
+**BLOCKED**, with no GitHub runner reachability or source validation claimed.
+It does not authorize INV-001-01 or change the provisional reference findings.
