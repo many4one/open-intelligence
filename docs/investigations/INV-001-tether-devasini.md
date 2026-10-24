@@ -1,5 +1,15 @@
 # Investigation 001 – Economic Network of Giancarlo Devasini
 
+## PR #30 adversarial remediation — 24 October 2026
+
+The explicitly authorized [F1 remediation cycle](../implementation/inv-001-01-remediation.md)
+continues on the existing Draft PR #30. It fixes source-restriction carry-forward,
+refuses unsupported occupation/signature qualifications, checks the full Evidence
+contract and records actual parser versions. The dated role is explicitly bound
+to a signature date. Earlier execution records and all source/reference versions
+remain immutable; the report records failed old-code regressions and new results.
+No F2/F3, GLEIF integration or broader semantic verification is authorized here.
+
 Status: native F1–F3 source assertions and four official GLEIF reporting exceptions
 checked through reference v0.4, ready for independent review; cross-source identity,
 historical/ownership coverage and Open Intelligence execution remain incomplete.

@@ -26,6 +26,11 @@ the original after a fulfilled Run. `read-stored-sec` uses the same version
 bindings and storage arguments, without `--source`, to reprocess the original in
 a new linked Run. Only original bytes/descriptive context persist, not Claims or
 complete Run history. See the report for exact real-input commands and limits.
+The [adversarial remediation record](docs/implementation/inv-001-01-remediation.md)
+documents restriction carry-forward, the bounded affirmative occupation grammar,
+exact `supports` Evidence contract and actual parser-version binding. Dates are
+explicitly signature dates; equal event/signature dates are a supported-profile
+restriction, not a general SEC validity requirement or a publication-date check.
 
 The [IDD methodology study](docs/research/idd-methodology-study.md) evaluates the
 strategy as an exploratory longitudinal case study, not a validated superior

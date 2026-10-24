@@ -3,6 +3,12 @@
 Status: implementation in a separate Draft PR; no automatic merge.
 Author: Codex; 24 October 2026 (Europe/Berlin).
 
+Current correction: the [adversarial remediation cycle](inv-001-01-remediation.md)
+addresses four defects found after the initial execution below. That original
+execution, its wording/configuration and its 703-test result are historical;
+they did not establish the missing restriction/context/output checks. The new
+cycle records its own code freeze, regressions, outputs, comparison and CI.
+
 ## Authority, question and baseline
 
 The task owner explicitly authorized the smallest production capability for F1,

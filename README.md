@@ -424,6 +424,10 @@ adds `analyze-sec` and `read-stored-sec`: one first-corporate-signature reported
 role, exact original Evidence, shared Runtime and independent Core admission.
 Names, role, date and byte range come from the source. No ownership, current role,
 independent business truth, F2/F3 extraction or full investigation is claimed.
+The [PR #30 remediation](docs/implementation/inv-001-01-remediation.md) addresses
+the adversarial review's restriction, context, Evidence and provenance failures.
+It preserves stored restrictions and qualifies the date as a signature date;
+unsupported occupation/signature context is refused within a bounded grammar.
 
 The [architecture roadmap](docs/architecture/architecture-roadmap.md) preserves
 conceptual review and unresolved questions. Complete platform implementation is

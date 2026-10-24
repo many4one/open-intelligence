@@ -41,6 +41,7 @@ class SECRunDefinition:
     sources: tuple[local.SourceRequest, ...]
     io_reader: object
     components: tuple
+    extraction_configuration: tuple = analysis.CONFIGURATION
     limits: Limits = DEFAULT_LIMITS
     xml_limits: xml.XMLLimits = analysis.LIMITS
     accepted_profile: str = PROFILE
@@ -58,10 +59,12 @@ class SECRunDefinition:
 
 
 def define_sec_run(path, version, *, actor, authorization_basis, limits=DEFAULT_LIMITS,
-                   reader=local.read_local, prior_run=None, change_reason=None):
+                   reader=local.read_local, prior_run=None, change_reason=None, restrictions=None):
+    restrictions = _intersect_restrictions(SourceRestrictions(PURPOSE, frozenset(Operation))
+                                           if restrictions is None else restrictions)
     return SECRunDefinition('run-' + str(uuid4()), actor, authorization_basis,
-        (local.SourceRequest(Path(path).resolve(), version, SourceRestrictions(PURPOSE, frozenset(Operation))),),
-        reader_binding(reader), executable_components(), limits=limits,
+        (local.SourceRequest(Path(path).resolve(), version, restrictions),),
+        reader_binding(reader), executable_components(), extraction_configuration=analysis.configuration(), limits=limits,
         prior_run=prior_run, change_reason=change_reason)
 
 
@@ -77,11 +80,30 @@ def local_sec_policy(d):
                           (d.sources[0].restrictions,), True, True)
 
 
+def _intersect_restrictions(*items):
+    operations = frozenset(Operation)
+    if not items:
+        raise ValueError('source restrictions unavailable')
+    for item in items:
+        if (not isinstance(item, SourceRestrictions) or item.purpose != PURPOSE
+                or not isinstance(item.allowed_operations, frozenset)
+                or not all(isinstance(op, Operation) for op in item.allowed_operations)):
+            raise ValueError('source restrictions unavailable')
+        operations &= item.allowed_operations
+    return SourceRestrictions(PURPOSE, operations)
+
+
+def _one_restriction(items):
+    if not isinstance(items, tuple) or len(items) != 1:
+        raise ValueError('source restrictions unavailable')
+    return _intersect_restrictions(items[0])
+
+
 def restriction(d, p):
-    accepted = d.sources[0].restrictions
-    if len(p.restrictions) != 1 or p.restrictions[0].purpose != PURPOSE:
+    try:
+        return _intersect_restrictions(d.sources[0].restrictions, _one_restriction(p.restrictions))
+    except (ValueError, TypeError, AttributeError):
         return SourceRestrictions(PURPOSE, frozenset())
-    return SourceRestrictions(PURPOSE, accepted.allowed_operations & p.restrictions[0].allowed_operations)
 
 
 def permitted(d, p, ctx, operations):
@@ -108,7 +130,7 @@ class SECExecution:
             Work('preflight', COMPONENT, (("profile", PROFILE),)),
             Work('acquire', local.COMPONENT, processor_configuration(local.MAX_SOURCE_BYTES),
                  (Dependency('preflight', 'validated-sec-run/v1'),)),
-            Work('extract', analysis.COMPONENT, analysis.CONFIGURATION,
+            Work('extract', analysis.COMPONENT, definition.extraction_configuration,
                  (Dependency('acquire', 'complete-original/v1'),)),
             Work('admit', admission.COMPONENT, admission.ADMISSION_CONFIGURATION,
                  (Dependency('extract', 'sec-role-proposal/v1'),)),
@@ -121,6 +143,7 @@ class SECExecution:
                 or not nonempty(d.authorization_basis) or d.accepted_profile != PROFILE
                 or d.model != "not applicable — deterministic SEC parsing; no AI"
                 or d.components != executable_components() or d.xml_limits != analysis.LIMITS
+                or d.extraction_configuration != analysis.configuration()
                 or not d.limits.valid() or d.limits.seconds > 5
                 or not isinstance(d.sources, tuple) or len(d.sources) != 1
                 or not isinstance(d.sources[0], local.SourceRequest)
@@ -211,8 +234,9 @@ class SECExecution:
                 role = analysis.interpret(processing, checkpoint=checkpoint)
                 if (type(proposal) is not foundation.ClaimProposal or proposal.context != ctx
                         or proposal.authorization != p.authorization or proposal.value != role.payload()
-                        or proposal.evidence.location != role.location
-                        or proposal.assertion != f'{role.signer} was reported as {role.role} of {role.entity} on {role.as_of}.'
+                        or proposal.evidence != foundation.ProposedEvidence(role.location,
+                            processing.captured.original[role.location.start:role.location.end], 'supports')
+                        or proposal.assertion != role.assertion()
                         or proposal.subject != d.sources[0].expected_version.source.identity + '#' +
                             d.sources[0].expected_version.sha256 + '/signature/1/signer'
                         or proposal.predicate != 'reported-role-as-of'
@@ -275,12 +299,37 @@ def persist_original(result, directory, operation, *, context, policy):
     if not result.fulfilled or not SECExecution.claims(result.artifact):
         raise storage.StorageFailure('source_run_unfulfilled')
     d, processing = result.definition, result.artifact('acquire')
+    try:
+        if not result.policy_history:
+            raise ValueError('source restrictions unavailable')
+        # Conservative carry-forward within this fixed profile: fresh grants do
+        # not lift source restrictions recorded at capture/use or retention.
+        effective = _intersect_restrictions(d.sources[0].restrictions, processing.request.restrictions,
+            *(_one_restriction(record.restrictions) for record in result.policy_history),
+            _one_restriction(policy.restrictions))
+    except (ValueError, TypeError, AttributeError):
+        raise storage.StorageFailure('source_restrictions_unavailable') from None
+    if not effective.permits(context.purpose, Operation.PERSIST):
+        raise storage.StorageFailure('denied')
     return storage.LocalOriginalStore(directory).put(operation, processing.captured,
-        capture_context=processing.context, captured_at=int(time.time()), restrictions=d.sources[0].restrictions,
+        capture_context=processing.context, captured_at=int(time.time()), restrictions=effective,
         provenance={'producing_run': d.identity, 'run_definition_fingerprint': d.fingerprint,
                     'profile': PROFILE, 'source': d.sources[0].expected_version.source.identity},
         limitations=analysis.LIMITATIONS + ('only the original and descriptive capture are persisted; not Claims or Runs',),
         context=context, policy=policy)
+
+
+def _stored_restriction(metadata):
+    try:
+        fields = metadata['restrictions']
+        operations = fields['allowed_operations']
+        if (set(fields) != {'purpose', 'allowed_operations'} or not isinstance(operations, list)
+                or len(operations) != len(set(operations))):
+            raise ValueError('unsupported source restrictions')
+        return _intersect_restrictions(SourceRestrictions(fields['purpose'],
+                                      frozenset(Operation(op) for op in operations)))
+    except (ValueError, TypeError, KeyError):
+        raise storage.StorageFailure('source_restrictions_unavailable') from None
 
 
 def read_original(directory, operation, version, *, actor, authorization_basis, deny_read=False):
@@ -291,13 +340,18 @@ def read_original(directory, operation, version, *, actor, authorization_basis, 
     stored = store.get(operation, version, context=ctx, policy=storage_policy)
     if stored.metadata['provenance'].get('profile') != PROFILE or not stored.metadata['provenance'].get('producing_run'):
         raise storage.StorageFailure('unsupported_capture_profile')
+    source_restriction = _stored_restriction(stored.metadata)
     path = Path(stored.captured.resolved_path)
     def reader(requested, maximum):
         if requested != path or maximum != local.MAX_SOURCE_BYTES + 1:
             raise storage.StorageFailure('unsupported_source_request')
-        return store.get(operation, version, context=ctx, policy=storage_policy).captured.original
+        current = store.get(operation, version, context=ctx, policy=storage_policy)
+        if _stored_restriction(current.metadata) != source_restriction:
+            raise storage.StorageFailure('source_restrictions_changed')
+        return current.captured.original
     d = define_sec_run(path, version, actor=actor, authorization_basis=authorization_basis, reader=reader,
         prior_run=stored.metadata['provenance']['producing_run'],
-        change_reason='authorized reprocessing of a stored original; historical Run/Claims not restored')
+        change_reason='authorized reprocessing of a stored original; historical Run/Claims not restored',
+        restrictions=source_restriction)
     policy = local_sec_policy(d)
     return run(d, policy_provider=lambda _: policy, reader=reader), policy
