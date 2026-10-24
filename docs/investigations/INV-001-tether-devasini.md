@@ -1,11 +1,24 @@
 # Investigation 001 – Economic Network of Giancarlo Devasini
 
-Status: source recommended and provisional reference prepared; original-byte
-capture, direct GLEIF verification and Open Intelligence execution remain pending.
+Status: native F1–F3 source assertions checked in reference v0.3 and ready for
+independent review; GLEIF identity/parent validation and Open Intelligence
+execution remain incomplete.
 The broader definition below is retained. Follow
 [Investigation-Driven Development](../development/investigation-driven-development.md).
 
-## Reference validation cycle — 24 October 2026
+## Original-source validation — 24 October 2026
+
+[Reference v0.3](INV-001-reference-v0.3.md) and its
+[evidence manifest](INV-001-evidence-manifest-v0.3.json) verify the three committed
+originals against the actual Actions acquisition manifest, secure offline SEC
+parsing, F1–F3 native byte ranges and two GLEIF entity responses. The SEC reference
+is ready for independent review as dated source assertions, not independently
+corroborated business facts. SEC XSD validation is unperformed; both cross-source
+LEI matches remain plausible/unresolved and four linked parent-reporting-exception
+payloads are missing. No application Run, implementation or authorization occurred.
+Draft PR #27 remains unmerged. The new reference includes this cycle's IDD observations.
+
+## Earlier reference validation cycle — 24 October 2026
 
 Following merged [PR #24](https://github.com/many4one/open-intelligence/pull/24),
 [reference v0.2](INV-001-reference-v0.2.md) records fresh SEC/G1/G2 proxy CONNECT

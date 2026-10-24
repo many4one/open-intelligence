@@ -1,0 +1,720 @@
+{
+  "record_kind": "research_reference_validation_not_application_output",
+  "investigation": "INV-001",
+  "reference_version": "0.3",
+  "author": "Codex",
+  "validation_date": "2026-10-24",
+  "timezone": "Europe/Berlin",
+  "baseline_commit": "6796f8c3e7c35a69d258188beae573f7bb70939d",
+  "pr": "https://github.com/many4one/open-intelligence/pull/27",
+  "branch": "research/inv-001-verified-sources",
+  "predecessor": "docs/investigations/INV-001-evidence-manifest-v0.2.json",
+  "reference_report": "docs/investigations/INV-001-reference-v0.3.md",
+  "review_status": "READY_FOR_INDEPENDENT_REVIEW_OF_BOUNDED_SEC_REFERENCE",
+  "full_cross_source_reference_complete": false,
+  "independent_of_application_output": true,
+  "independent_human_review_performed": false,
+  "acquisition": {
+    "run_url": "https://github.com/many4one/open-intelligence/actions/runs/40092029686",
+    "run_id": 40092029686,
+    "attempt": 1,
+    "artifact_id": 12559019300,
+    "workflow_commit": "b88e29819d10bcb2a3779e2835677c2a08bc3b99",
+    "manifest_path": "docs/investigations/INV-001-inputs/verified-acquisition/manifest.json",
+    "manifest_byte_length": 8857,
+    "manifest_sha256": "3a78e00cef02cbd3f1e555276b9e4dd88b6329eb6eddb94b8726b59c9fe347e4",
+    "script_sha256": "66bd0d71ad741cfff8ec4c9cedd58487721bb7f58c38fa5a69744142d74459de",
+    "manifest_path_mapping": "success/{SEC,G1,G2}.body in artifact -> {SEC,G1,G2}.body beside unchanged manifest in Git",
+    "fresh_source_requests_in_this_cycle": 0,
+    "archive_reverification_in_this_cycle": "NOT_PERFORMED_USING_COMMITTED_MEMBERS",
+    "null_observations_preserved": [
+      "character_encoding",
+      "content_encoding",
+      "github_job_duration_seconds",
+      "github_billable_minutes",
+      "artifact_upload_confirmed"
+    ]
+  },
+  "validation_runtime": {
+    "python": "3.12.14",
+    "lxml": [
+      6,
+      1,
+      1,
+      0
+    ],
+    "existing_checks_reused": [
+      "open_intelligence.core.foundation.digest",
+      "SourceVersion.valid",
+      "SourceLocation.valid",
+      "scripts.inv001_acquisition.validate_body",
+      "scripts.inv001_acquisition.unique_keys",
+      "scripts.inv001_acquisition.reject_constant"
+    ],
+    "application_run_or_admission": false
+  },
+  "sources": [
+    {
+      "source_id": "SEC",
+      "path": "docs/investigations/INV-001-inputs/verified-acquisition/SEC.body",
+      "manifest_body_path": "success/SEC.body",
+      "byte_length": 14450,
+      "sha256": "8da12be8c382e595528d2ed2de6df49b5c2510b73a96718af1699a939dc8f24f",
+      "integrity": "PASS",
+      "bounded_format_checks": "PASS",
+      "requested_url": "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+      "started_at": "2026-10-24T11:58:59.853916+00:00",
+      "completed_at": "2026-10-24T11:59:00.011999+00:00",
+      "http_status": 200,
+      "response_headers": {
+        "content-type": "text/xml",
+        "last-modified": "Fri, 07 Feb 2025 22:31:53 GMT",
+        "etag": "\"1efed19920c343b208b37aded47a0033-gzip\"",
+        "date": "Sat, 24 Oct 2026 11:58:59 GMT",
+        "content-length": "14450"
+      }
+    },
+    {
+      "source_id": "G1",
+      "path": "docs/investigations/INV-001-inputs/verified-acquisition/G1.body",
+      "manifest_body_path": "success/G1.body",
+      "byte_length": 3996,
+      "sha256": "de26c3e68309fa962c9f7f3f7731d3a3a395685c148d77cbc83aa5be08b99a39",
+      "integrity": "PASS",
+      "bounded_format_checks": "PASS",
+      "requested_url": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82",
+      "started_at": "2026-10-24T11:59:02.012307+00:00",
+      "completed_at": "2026-10-24T11:59:03.375032+00:00",
+      "http_status": 200,
+      "response_headers": {
+        "date": "Sat, 24 Oct 2026 11:59:03 GMT",
+        "content-type": "application/vnd.api+json"
+      }
+    },
+    {
+      "source_id": "G2",
+      "path": "docs/investigations/INV-001-inputs/verified-acquisition/G2.body",
+      "manifest_body_path": "success/G2.body",
+      "byte_length": 4003,
+      "sha256": "8aea2802a489432c3b0d85b2ad0f8838eb35736286f01b7c03ba424be04eca8b",
+      "integrity": "PASS",
+      "bounded_format_checks": "PASS",
+      "requested_url": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22",
+      "started_at": "2026-10-24T11:59:05.375367+00:00",
+      "completed_at": "2026-10-24T11:59:05.908641+00:00",
+      "http_status": 200,
+      "response_headers": {
+        "date": "Sat, 24 Oct 2026 11:59:05 GMT",
+        "content-type": "application/vnd.api+json"
+      }
+    }
+  ],
+  "sec": {
+    "source_id": "SEC",
+    "byte_offsets": "zero-based, half-open [start,end), original UTF-8 bytes; no normalization",
+    "xpath_namespace": {
+      "s": "http://www.sec.gov/edgar/schedule13D"
+    },
+    "xml_validation": {
+      "well_formed": true,
+      "declared_encoding": "UTF-8",
+      "root": "{http://www.sec.gov/edgar/schedule13D}edgarSubmission",
+      "dtd_or_entity_declarations": false,
+      "external_resolution": false,
+      "processing_instructions": 0,
+      "xinclude_elements": 0,
+      "schema_validation": "NOT_PERFORMED_NO_PINNED_SEC_SCHEMA",
+      "xml_elements": 129,
+      "parser_options": {
+        "resolve_entities": false,
+        "load_dtd": false,
+        "no_network": true,
+        "huge_tree": false,
+        "attribute_defaults": false,
+        "collect_ids": false,
+        "recover": false
+      },
+      "external_resolver": "raises on any attempted external resolution",
+      "schema_validation_limitation": "No pinned authoritative SEC Schedule 13D XSD in this evidence set; LEI-CDF XSD is inapplicable"
+    },
+    "document_scoped_identities": {
+      "P": {
+        "name": "Giancarlo Devasini",
+        "cik": "0002050373"
+      },
+      "H": {
+        "name": "Tether Holdings, S.A. de C.V.",
+        "cik": "0002025889"
+      },
+      "I": {
+        "name": "Tether Investments, S.A. de C.V.",
+        "cik": "0002049832"
+      },
+      "R": {
+        "name": "Rumble Inc.",
+        "cik": "0001830081"
+      }
+    },
+    "findings": [
+      {
+        "reference_id": "F1",
+        "primary": {
+          "label": "signature company, signer, role and date",
+          "xpath": "/s:edgarSubmission/s:formData/s:signatureInfo/s:signaturePerson[1]",
+          "kind": "xml_block",
+          "start": 13351,
+          "end": 13697,
+          "quote": "<signaturePerson>\n        <signatureReportingPerson>Tether Holdings, S.A. de C.V.</signatureReportingPerson>\n        <signatureDetails>\n          <signature>/s/ Giancarlo Devasini</signature>\n          <title>Name: Giancarlo Devasini, Title: President</title>\n          <date>02/07/2025</date>\n        </signatureDetails>\n      </signaturePerson>",
+          "quote_sha256": "84b0bb78a5b8c6ac577075768cfbf22d98195802854f77d3afa765dde56726ab"
+        },
+        "focal_role": {
+          "label": "role",
+          "xpath": "/s:edgarSubmission/s:formData/s:signatureInfo/s:signaturePerson[1]/s:signatureDetails/s:title",
+          "kind": "text",
+          "start": 13560,
+          "end": 13602,
+          "quote": "Name: Giancarlo Devasini, Title: President",
+          "quote_sha256": "9f1f0c075f89940c5e168cd4f0327d09a8080b0a5bf8cd6f4c773a4729f8f5a7"
+        },
+        "context": [
+          {
+            "label": "Item 2 occupation context",
+            "xpath": "/s:edgarSubmission/s:formData/s:items1To7/s:item2/s:principalJob",
+            "kind": "text",
+            "start": 6059,
+            "end": 6674,
+            "quote": "The principal business of Tether Investments, S.A. de C.V. is primarily to make strategic investments in emerging technologies, such as artificial intelligence and peer-to-peer platforms, sustainable Bitcoin mining operations, and digital education initiatives. Tether Investments, S.A. de C.V. is also involved in funding and supporting projects that enhance financial inclusion and build resilient financial infrastructure worldwide. Tether Holdings, S.A. de C.V. is the holding company for the Tether Group. The principal occupation of Giancarlo Devasini is to serve as President of Tether Holdings, S.A. de C.V.",
+            "quote_sha256": "e220789157c112da70ec05dd50ab609d9c852375a954703be9020995464dde5c"
+          }
+        ],
+        "subject": "P",
+        "relationship_type": "reported President of",
+        "object": "H",
+        "event_or_as_of_date": "2025-02-07",
+        "status": "NATIVE_SOURCE_ASSERTION_CHECKED",
+        "business_fact_independently_corroborated": false,
+        "qualification": "Reported corporate role on signature date; tenure, ownership and current role unverified"
+      },
+      {
+        "reference_id": "F2",
+        "primary": {
+          "label": "signature company, signer, role and date",
+          "xpath": "/s:edgarSubmission/s:formData/s:signatureInfo/s:signaturePerson[2]",
+          "kind": "xml_block",
+          "start": 13704,
+          "end": 14062,
+          "quote": "<signaturePerson>\n        <signatureReportingPerson>Tether Investments, S.A. de C.V.</signatureReportingPerson>\n        <signatureDetails>\n          <signature>/s/ Giancarlo Devasini</signature>\n          <title>Name: Giancarlo Devasini, Title: Sole Administrator</title>\n          <date>02/07/2025</date>\n        </signatureDetails>\n      </signaturePerson>",
+          "quote_sha256": "29928bbcfdfc1d29d792b4a2d91939fc03945790a1de0d557e7655e74287a965"
+        },
+        "focal_role": {
+          "label": "role",
+          "xpath": "/s:edgarSubmission/s:formData/s:signatureInfo/s:signaturePerson[2]/s:signatureDetails/s:title",
+          "kind": "text",
+          "start": 13916,
+          "end": 13967,
+          "quote": "Name: Giancarlo Devasini, Title: Sole Administrator",
+          "quote_sha256": "c2d3d7282bea412974bf37d2367a3115930d042c7ee7c25b0cbe2977fa56f544"
+        },
+        "context": [
+          {
+            "label": "Item 2 reporting persons context",
+            "xpath": "/s:edgarSubmission/s:formData/s:items1To7/s:item2/s:filingPersonName",
+            "kind": "text",
+            "start": 5349,
+            "end": 5701,
+            "quote": "This statement is being filed by Tether Holdings, S.A. de C.V., Tether Investments, S.A. de C.V. and Giancarlo Devasini (collectively, the \"Reporting Persons\"). Certain information regarding Tether Holdings, S.A. de C.V., Tether Investments, S.A. de C.V. and their respective executive officers and directors is set forth on Schedule A attached hereto.",
+            "quote_sha256": "5a00883ae9621050a2ffac55af99583ff48300ddb1dbe894854e61cc895d2b0e"
+          }
+        ],
+        "subject": "P",
+        "relationship_type": "reported Sole Administrator of",
+        "object": "I",
+        "event_or_as_of_date": "2025-02-07",
+        "status": "NATIVE_SOURCE_ASSERTION_CHECKED",
+        "business_fact_independently_corroborated": false,
+        "qualification": "Retain source role label; legal powers, tenure, director equivalence and ownership unverified"
+      },
+      {
+        "reference_id": "F3",
+        "primary": {
+          "label": "Item 3 complete transaction paragraph",
+          "xpath": "/s:edgarSubmission/s:formData/s:items1To7/s:item3/s:fundsSource",
+          "kind": "text",
+          "start": 6951,
+          "end": 7377,
+          "quote": "On December 20, 2024, the Issuer and Tether Investments Limited entered into a Transaction Agreement (the \"Transaction Agreement\"), pursuant to which, on February 7, 2025, Tether Investments, S.A. de C.V. (as successor in interest to Tether Investments Limited) purchased 103,333,333 shares of Class A Common Stock. The Reporting Persons used cash from working capital as consideration for such shares of Class A Common Stock.",
+          "quote_sha256": "f2008ae8973feacfa5b514dc00dd28fb7ea1f9e3af86c6d8ab472b0c92cd241d"
+        },
+        "context": [
+          {
+            "label": "Item 1 issuer and class",
+            "xpath": "/s:edgarSubmission/s:formData/s:items1To7/s:item1/s:commentText",
+            "kind": "text",
+            "start": 4873,
+            "end": 5279,
+            "quote": "This statement on Schedule 13D relates to the shares of Class A Common Stock, par value $0.0001 per share (\"Class A Common Stock\") of Rumble Inc., a Delaware corporation (the \"Issuer\"). The address of the principal executive offices of the Issuer is 444 Gulf of Mexico Dr, Longboat Key, Florida 34228. The shares of Class A Common Stock are listed on the Nasdaq Global Market under the ticker symbol \"RUM\".",
+            "quote_sha256": "97b9f8cc9ffe9b0fc9d1e819beddcfe35ab0b56eed8d7110b7e2eb40a3faeefe"
+          },
+          {
+            "label": "Issuer CIK and name",
+            "xpath": "/s:edgarSubmission/s:formData/s:coverPageHeader/s:issuerInfo",
+            "kind": "xml_block",
+            "start": 772,
+            "end": 1173,
+            "quote": "<issuerInfo>\n        <issuerCIK>0001830081</issuerCIK>\n        <issuerCUSIP>78137L105</issuerCUSIP>\n        <issuerName>Rumble Inc.</issuerName>\n        <address>\n          <com:street1>444 Gulf of Mexico Dr</com:street1>\n          <com:city>Longboat Key</com:city>\n          <com:stateOrCountry>FL</com:stateOrCountry>\n          <com:zipCode>34228</com:zipCode>\n        </address>\n      </issuerInfo>",
+            "quote_sha256": "caebdedd2d5815d54fc8f49cf02d09d82310c2d9f5bcaeceeded5edc190c8d2f"
+          }
+        ],
+        "subject": "I",
+        "relationship_type": "reported purchase of securities issued by",
+        "object": "R",
+        "event_or_as_of_date": "2025-02-07",
+        "status": "NATIVE_SOURCE_ASSERTION_CHECKED",
+        "business_fact_independently_corroborated": false,
+        "qualification": "Dated purchase assertion; no present holdings, personal acquisition by P or control conclusion",
+        "share_count": 103333333,
+        "share_class": "Class A Common Stock",
+        "par_value_usd_per_share": "0.0001",
+        "agreement_date": "2024-12-20",
+        "agreement_party": "Tether Investments Limited",
+        "successor_qualification": "Tether Investments, S.A. de C.V. as successor in interest to Tether Investments Limited",
+        "percentage_added_to_purchase_finding": false,
+        "agreements_and_exhibits_independently_reviewed": false
+      }
+    ],
+    "verified_native_reference_findings": 3,
+    "business_facts_independently_corroborated": false,
+    "selected_accession": "0001104659-25-010616",
+    "filing_date_basis": "2025-02-07 carried from v0.2 index observation; signature/event dates verified in XML; index not freshly requested",
+    "inferred_path": {
+      "path": [
+        "P",
+        "I",
+        "R"
+      ],
+      "requires": [
+        "F2",
+        "F3"
+      ],
+      "counted_as_additional_finding": false,
+      "qualification": "Role-to-investee interpretation only; no personal ownership, control or wrongdoing finding"
+    }
+  },
+  "gleif": {
+    "records": [
+      {
+        "source_id": "G1",
+        "lei": "2549009GCAXB65G4OZ82",
+        "lei_mod97_remainder": 1,
+        "field_checks": "Duplicate keys/non-JSON constants rejected; record ID/attribute LEI/request agree; registeredAt/As equal validatedAt/As; date strings parse with zones and ordering checks pass",
+        "fields_by_json_pointer": {
+          "/meta/goldenCopy/publishDate": "2026-10-24T00:00:00Z",
+          "/data/type": "lei-records",
+          "/data/id": "2549009GCAXB65G4OZ82",
+          "/data/attributes/lei": "2549009GCAXB65G4OZ82",
+          "/data/attributes/entity/legalName": {
+            "name": "TETHER HOLDINGS, SOCIEDAD ANONIMA DE CAPITAL VARIABLE",
+            "language": "es"
+          },
+          "/data/attributes/entity/otherNames": [
+            {
+              "name": "TETHER HOLDINGS, S.A. DE C.V.",
+              "language": "es",
+              "type": "TRADING_OR_OPERATING_NAME"
+            },
+            {
+              "name": "Tether Holdings Limited",
+              "language": "es",
+              "type": "PREVIOUS_LEGAL_NAME"
+            }
+          ],
+          "/data/attributes/entity/jurisdiction": "SV",
+          "/data/attributes/entity/legalForm": {
+            "id": "9999",
+            "other": "Sociedad Anónima de Capital Variable (S.A. de C.V.)"
+          },
+          "/data/attributes/entity/registeredAt": {
+            "id": "RA000180",
+            "other": null
+          },
+          "/data/attributes/entity/registeredAs": "0623-200125-110-4",
+          "/data/attributes/entity/legalAddress": {
+            "language": "es",
+            "addressLines": [
+              "San Salvador Centro"
+            ],
+            "addressNumber": null,
+            "addressNumberWithinBuilding": null,
+            "mailRouting": null,
+            "city": "San Salvador",
+            "region": "SV-SS",
+            "country": "SV",
+            "postalCode": "1001"
+          },
+          "/data/attributes/entity/headquartersAddress": {
+            "language": "es",
+            "addressLines": [
+              "San Salvador Centro"
+            ],
+            "addressNumber": null,
+            "addressNumberWithinBuilding": null,
+            "mailRouting": null,
+            "city": "San Salvador",
+            "region": "SV-SS",
+            "country": "SV",
+            "postalCode": "1001"
+          },
+          "/data/attributes/entity/creationDate": "2016-09-07T00:00:00Z",
+          "/data/attributes/entity/status": "ACTIVE",
+          "/data/attributes/entity/eventGroups": [
+            {
+              "groupType": "CHANGE_LEGAL_FORM_AND_NAME",
+              "events": [
+                {
+                  "validationDocuments": "SUPPORTING_DOCUMENTS",
+                  "effectiveDate": "2025-01-22T00:00:00Z",
+                  "recordedDate": "2026-07-15T11:53:22Z",
+                  "type": "CHANGE_LEGAL_FORM",
+                  "status": "COMPLETED"
+                },
+                {
+                  "validationDocuments": "SUPPORTING_DOCUMENTS",
+                  "effectiveDate": "2025-01-22T00:00:00Z",
+                  "recordedDate": "2026-07-15T11:53:22Z",
+                  "type": "CHANGE_LEGAL_NAME",
+                  "status": "COMPLETED"
+                }
+              ]
+            },
+            {
+              "groupType": "STANDALONE",
+              "events": [
+                {
+                  "validationDocuments": "SUPPORTING_DOCUMENTS",
+                  "effectiveDate": "2025-01-22T00:00:00Z",
+                  "recordedDate": "2026-07-15T11:53:22Z",
+                  "type": "CHANGE_HQ_ADDRESS",
+                  "status": "COMPLETED"
+                }
+              ]
+            },
+            {
+              "groupType": "STANDALONE",
+              "events": [
+                {
+                  "validationDocuments": "SUPPORTING_DOCUMENTS",
+                  "effectiveDate": "2025-01-22T00:00:00Z",
+                  "recordedDate": "2026-07-15T11:53:22Z",
+                  "type": "CHANGE_LEGAL_ADDRESS",
+                  "status": "COMPLETED"
+                }
+              ]
+            }
+          ],
+          "/data/attributes/entity/successorEntity": {
+            "lei": null,
+            "name": null
+          },
+          "/data/attributes/entity/successorEntities": [],
+          "/data/attributes/registration": {
+            "initialRegistrationDate": "2017-10-23T02:34:56Z",
+            "lastUpdateDate": "2026-07-15T13:23:56Z",
+            "status": "ISSUED",
+            "nextRenewalDate": "2027-06-20T19:56:08Z",
+            "managingLou": "529900T8BM49AURSDO55",
+            "corroborationLevel": "PARTIALLY_CORROBORATED",
+            "validatedAt": {
+              "id": "RA000180",
+              "other": null
+            },
+            "validatedAs": "0623-200125-110-4",
+            "otherValidationAuthorities": []
+          },
+          "/data/relationships/direct-parent": {
+            "links": {
+              "reporting-exception": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82/direct-parent-reporting-exception"
+            }
+          },
+          "/data/relationships/ultimate-parent": {
+            "links": {
+              "reporting-exception": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82/ultimate-parent-reporting-exception"
+            }
+          }
+        },
+        "date_fields_by_json_pointer": {
+          "/meta/goldenCopy/publishDate": "2026-10-24T00:00:00Z",
+          "/data/attributes/entity/creationDate": "2016-09-07T00:00:00Z",
+          "/data/attributes/entity/eventGroups/0/events/0/effectiveDate": "2025-01-22T00:00:00Z",
+          "/data/attributes/entity/eventGroups/0/events/0/recordedDate": "2026-07-15T11:53:22Z",
+          "/data/attributes/entity/eventGroups/0/events/1/effectiveDate": "2025-01-22T00:00:00Z",
+          "/data/attributes/entity/eventGroups/0/events/1/recordedDate": "2026-07-15T11:53:22Z",
+          "/data/attributes/entity/eventGroups/1/events/0/effectiveDate": "2025-01-22T00:00:00Z",
+          "/data/attributes/entity/eventGroups/1/events/0/recordedDate": "2026-07-15T11:53:22Z",
+          "/data/attributes/entity/eventGroups/2/events/0/effectiveDate": "2025-01-22T00:00:00Z",
+          "/data/attributes/entity/eventGroups/2/events/0/recordedDate": "2026-07-15T11:53:22Z",
+          "/data/attributes/registration/initialRegistrationDate": "2017-10-23T02:34:56Z",
+          "/data/attributes/registration/lastUpdateDate": "2026-07-15T13:23:56Z",
+          "/data/attributes/registration/nextRenewalDate": "2027-06-20T19:56:08Z"
+        },
+        "identity_candidate": "H",
+        "identity_disposition": "PLAUSIBLE_UNRESOLVED",
+        "support": [
+          "SEC reporting-person name agrees with GLEIF trading/operating name ignoring case only",
+          "Both sources report El Salvador/SV and San Salvador locality",
+          "GLEIF records name/legal-form/address events effective 2025-01-22, before SEC signature date"
+        ],
+        "limitations": [
+          "SEC original has neither this LEI nor this local registration number",
+          "GLEIF response supplies no SEC CIK bridge; broad locality and shared name do not prove identity",
+          "Current 2026 snapshot with retrospectively recorded events is not an observed February 2025 snapshot",
+          "Event supporting documents and full historical name timeline not acquired",
+          "Previous legal name and SEC successor-in-interest wording do not by themselves establish legal continuity"
+        ],
+        "registration_identifiers_found_in_sec_original": false,
+        "confirmed_identifier_bridge": null
+      },
+      {
+        "source_id": "G2",
+        "lei": "984500967FB0F9003A22",
+        "lei_mod97_remainder": 1,
+        "field_checks": "Duplicate keys/non-JSON constants rejected; record ID/attribute LEI/request agree; registeredAt/As equal validatedAt/As; date strings parse with zones and ordering checks pass",
+        "fields_by_json_pointer": {
+          "/meta/goldenCopy/publishDate": "2026-10-24T00:00:00Z",
+          "/data/type": "lei-records",
+          "/data/id": "984500967FB0F9003A22",
+          "/data/attributes/lei": "984500967FB0F9003A22",
+          "/data/attributes/entity/legalName": {
+            "name": "TETHER INVESTMENTS, SOCIEDAD ANONIMA DE CAPITAL VARIABLE",
+            "language": "es"
+          },
+          "/data/attributes/entity/otherNames": [
+            {
+              "name": "Tether Investments Ltd.",
+              "language": "en",
+              "type": "PREVIOUS_LEGAL_NAME"
+            },
+            {
+              "name": "TETHER INVESTMENTS, S.A. DE C.V.",
+              "language": "es",
+              "type": "TRADING_OR_OPERATING_NAME"
+            }
+          ],
+          "/data/attributes/entity/jurisdiction": "SV",
+          "/data/attributes/entity/legalForm": {
+            "id": "9999",
+            "other": "Sociedad Anónima de Capital Variable (S.A. de C.V.)"
+          },
+          "/data/attributes/entity/registeredAt": {
+            "id": "RA000180",
+            "other": null
+          },
+          "/data/attributes/entity/registeredAs": "0623-200125-111-2",
+          "/data/attributes/entity/legalAddress": {
+            "language": "es",
+            "addressLines": [
+              "San Salvador"
+            ],
+            "addressNumber": null,
+            "addressNumberWithinBuilding": null,
+            "mailRouting": null,
+            "city": "San Salvador Centro",
+            "region": "SV-SS",
+            "country": "SV",
+            "postalCode": "1001"
+          },
+          "/data/attributes/entity/headquartersAddress": {
+            "language": "es",
+            "addressLines": [
+              "San Salvador"
+            ],
+            "addressNumber": null,
+            "addressNumberWithinBuilding": null,
+            "mailRouting": null,
+            "city": "San Salvador Centro",
+            "region": "SV-SS",
+            "country": "SV",
+            "postalCode": "1001"
+          },
+          "/data/attributes/entity/creationDate": "2023-04-12T00:00:00Z",
+          "/data/attributes/entity/status": "ACTIVE",
+          "/data/attributes/entity/eventGroups": [
+            {
+              "groupType": "CHANGE_LEGAL_FORM_AND_NAME",
+              "events": [
+                {
+                  "validationDocuments": "SUPPORTING_DOCUMENTS",
+                  "effectiveDate": "2025-01-22T00:00:00Z",
+                  "recordedDate": "2025-06-11T07:53:16Z",
+                  "type": "CHANGE_LEGAL_NAME",
+                  "status": "COMPLETED"
+                },
+                {
+                  "validationDocuments": "SUPPORTING_DOCUMENTS",
+                  "effectiveDate": "2025-01-22T00:00:00Z",
+                  "recordedDate": "2025-06-11T07:53:16Z",
+                  "type": "CHANGE_LEGAL_FORM",
+                  "status": "COMPLETED"
+                }
+              ]
+            },
+            {
+              "groupType": "STANDALONE",
+              "events": [
+                {
+                  "validationDocuments": "SUPPORTING_DOCUMENTS",
+                  "effectiveDate": "2025-01-22T00:00:00Z",
+                  "recordedDate": "2025-06-11T07:53:16Z",
+                  "type": "CHANGE_LEGAL_ADDRESS",
+                  "status": "COMPLETED"
+                }
+              ]
+            },
+            {
+              "groupType": "STANDALONE",
+              "events": [
+                {
+                  "validationDocuments": "SUPPORTING_DOCUMENTS",
+                  "effectiveDate": "2025-01-22T00:00:00Z",
+                  "recordedDate": "2025-06-11T07:53:16Z",
+                  "type": "CHANGE_HQ_ADDRESS",
+                  "status": "COMPLETED"
+                }
+              ]
+            }
+          ],
+          "/data/attributes/entity/successorEntity": {
+            "lei": null,
+            "name": null
+          },
+          "/data/attributes/entity/successorEntities": [],
+          "/data/attributes/registration": {
+            "initialRegistrationDate": "2024-05-01T11:36:41Z",
+            "lastUpdateDate": "2026-04-22T06:55:06Z",
+            "status": "ISSUED",
+            "nextRenewalDate": "2027-05-01T11:36:44Z",
+            "managingLou": "529900T8BM49AURSDO55",
+            "corroborationLevel": "PARTIALLY_CORROBORATED",
+            "validatedAt": {
+              "id": "RA000180",
+              "other": null
+            },
+            "validatedAs": "0623-200125-111-2",
+            "otherValidationAuthorities": []
+          },
+          "/data/relationships/direct-parent": {
+            "links": {
+              "reporting-exception": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22/direct-parent-reporting-exception"
+            }
+          },
+          "/data/relationships/ultimate-parent": {
+            "links": {
+              "reporting-exception": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22/ultimate-parent-reporting-exception"
+            }
+          }
+        },
+        "date_fields_by_json_pointer": {
+          "/meta/goldenCopy/publishDate": "2026-10-24T00:00:00Z",
+          "/data/attributes/entity/creationDate": "2023-04-12T00:00:00Z",
+          "/data/attributes/entity/eventGroups/0/events/0/effectiveDate": "2025-01-22T00:00:00Z",
+          "/data/attributes/entity/eventGroups/0/events/0/recordedDate": "2025-06-11T07:53:16Z",
+          "/data/attributes/entity/eventGroups/0/events/1/effectiveDate": "2025-01-22T00:00:00Z",
+          "/data/attributes/entity/eventGroups/0/events/1/recordedDate": "2025-06-11T07:53:16Z",
+          "/data/attributes/entity/eventGroups/1/events/0/effectiveDate": "2025-01-22T00:00:00Z",
+          "/data/attributes/entity/eventGroups/1/events/0/recordedDate": "2025-06-11T07:53:16Z",
+          "/data/attributes/entity/eventGroups/2/events/0/effectiveDate": "2025-01-22T00:00:00Z",
+          "/data/attributes/entity/eventGroups/2/events/0/recordedDate": "2025-06-11T07:53:16Z",
+          "/data/attributes/registration/initialRegistrationDate": "2024-05-01T11:36:41Z",
+          "/data/attributes/registration/lastUpdateDate": "2026-04-22T06:55:06Z",
+          "/data/attributes/registration/nextRenewalDate": "2027-05-01T11:36:44Z"
+        },
+        "identity_candidate": "I",
+        "identity_disposition": "PLAUSIBLE_UNRESOLVED",
+        "support": [
+          "SEC reporting-person name agrees with GLEIF trading/operating name ignoring case only",
+          "Both sources report El Salvador/SV and San Salvador locality",
+          "GLEIF records name/legal-form/address events effective 2025-01-22, before SEC signature date"
+        ],
+        "limitations": [
+          "SEC original has neither this LEI nor this local registration number",
+          "GLEIF response supplies no SEC CIK bridge; broad locality and shared name do not prove identity",
+          "Current 2026 snapshot with retrospectively recorded events is not an observed February 2025 snapshot",
+          "Event supporting documents and full historical name timeline not acquired",
+          "Previous legal name and SEC successor-in-interest wording do not by themselves establish legal continuity"
+        ],
+        "registration_identifiers_found_in_sec_original": false,
+        "confirmed_identifier_bridge": null
+      }
+    ],
+    "validated_entity_responses": 2,
+    "confirmed_cross_source_identity_matches": 0,
+    "plausible_unresolved_matches": 2,
+    "rejected_candidates": 0,
+    "validated_parent_relationship_records": 0,
+    "validated_reporting_exception_records": 0,
+    "missing_reporting_exception_records": [
+      {
+        "source_id": "G1",
+        "role": "direct-parent",
+        "pointer": "/data/relationships/direct-parent/links/reporting-exception",
+        "url": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82/direct-parent-reporting-exception",
+        "status": "NOT_ACQUIRED_NOT_VALIDATED",
+        "reason_category_and_dates": null
+      },
+      {
+        "source_id": "G1",
+        "role": "ultimate-parent",
+        "pointer": "/data/relationships/ultimate-parent/links/reporting-exception",
+        "url": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82/ultimate-parent-reporting-exception",
+        "status": "NOT_ACQUIRED_NOT_VALIDATED",
+        "reason_category_and_dates": null
+      },
+      {
+        "source_id": "G2",
+        "role": "direct-parent",
+        "pointer": "/data/relationships/direct-parent/links/reporting-exception",
+        "url": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22/direct-parent-reporting-exception",
+        "status": "NOT_ACQUIRED_NOT_VALIDATED",
+        "reason_category_and_dates": null
+      },
+      {
+        "source_id": "G2",
+        "role": "ultimate-parent",
+        "pointer": "/data/relationships/ultimate-parent/links/reporting-exception",
+        "url": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22/ultimate-parent-reporting-exception",
+        "status": "NOT_ACQUIRED_NOT_VALIDATED",
+        "reason_category_and_dates": null
+      }
+    ],
+    "parent_relationship_records": "Not acquired; endpoint links are not relationship or exception payloads",
+    "entity_response_scope": "Two specified single-entity endpoint responses; no broader search or pagination/coverage claim",
+    "ownership_inferences_permitted": false
+  },
+  "remaining_validation": [
+    "Independent reviewer checks original quotations, offsets, interpretations and temporal qualifications",
+    "SEC Schedule 13D schema validation remains unperformed; acquire/pin authoritative applicable schema only under separate scope if needed",
+    "Independent corroboration of reported corporate roles, purchase and legal succession remains absent",
+    "Obtain attributable identifier bridge tying SEC CIK identities to GLEIF local registration identifiers and dated continuity",
+    "Acquire/validate four exact linked parent-reporting-exception responses before interpreting reasons/dates; relationship records where subsequently justified",
+    "Historical GLEIF snapshot or supporting event/registry documents needed for February 2025 continuity claims",
+    "Independent human/non-developer review and any application comparison have not occurred",
+    "Task-scoped source use does not establish unrestricted redistribution or third-party relicensing rights"
+  ],
+  "implementation": {
+    "INV-001-01_authorized": false,
+    "implemented": false,
+    "application_run": null,
+    "precision": null,
+    "recall": null
+  },
+  "integrity_limit": "Matching length/digest establishes equality with the manifest capture, not publisher authenticity or factual accuracy",
+  "version_policy": "Attributable in this PR commit before application-output comparison; later corrections use a new reference version; historical references and original bytes unchanged",
+  "validation_results": {
+    "source_integrity_passed": 3,
+    "source_format_passed": 3,
+    "exact_sec_slices_passed": 9,
+    "gleif_field_projections_passed": 2,
+    "separate_secure_xml_parse": "PASS",
+    "original_and_acquisition_files_unchanged": 5,
+    "independent_review": "NOT_PERFORMED"
+  }
+}

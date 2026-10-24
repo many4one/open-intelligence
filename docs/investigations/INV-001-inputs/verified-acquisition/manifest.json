@@ -1,0 +1,239 @@
+{
+  "schema_version": 1,
+  "experiment": "INV-001-cloud-acquisition",
+  "record_kind": "actual_execution",
+  "started_at": "2026-10-24T11:58:59.827014+00:00",
+  "runtime": {
+    "tool": "inv001-acquisition/1",
+    "python": "3.12.14",
+    "curl": "curl 8.5.0 (x86_64-pc-linux-gnu) libcurl/8.5.0 OpenSSL/3.0.13 zlib/1.3 brotli/1.1.0 zstd/1.5.5 libidn2/2.3.7 libpsl/0.21.2 (+libidn2/2.3.7) libssh/0.10.6/openssl/zlib nghttp2/1.59.0 librtmp/2.3 OpenLDAP/2.6.10",
+    "lxml": [
+      6,
+      1,
+      1,
+      0
+    ],
+    "script_sha256": "66bd0d71ad741cfff8ec4c9cedd58487721bb7f58c38fa5a69744142d74459de"
+  },
+  "github": {
+    "GITHUB_REPOSITORY": "many4one/open-intelligence",
+    "GITHUB_SHA": "b88e29819d10bcb2a3779e2835677c2a08bc3b99",
+    "GITHUB_RUN_ID": "40092029686",
+    "GITHUB_RUN_ATTEMPT": "1",
+    "RUNNER_OS": "Linux",
+    "RUNNER_ARCH": "X64"
+  },
+  "limits": {
+    "max_body_bytes": 65536,
+    "connect_seconds": 10,
+    "request_seconds": 20,
+    "process_seconds": 25,
+    "interval_seconds": 2,
+    "retries": 0,
+    "redirects": 0
+  },
+  "attempts": [
+    {
+      "source_id": "SEC",
+      "requested_url": "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+      "started_at": "2026-10-24T11:58:59.853916+00:00",
+      "completed_at": "2026-10-24T11:59:00.011999+00:00",
+      "duration_seconds": 0.1580945810000003,
+      "http_status": 200,
+      "final_url": "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+      "response_headers": {
+        "content-type": "text/xml",
+        "last-modified": "Fri, 07 Feb 2025 22:31:53 GMT",
+        "etag": "\"1efed19920c343b208b37aded47a0033-gzip\"",
+        "date": "Sat, 24 Oct 2026 11:58:59 GMT",
+        "content-length": "14450"
+      },
+      "content_type": "text/xml",
+      "character_encoding": null,
+      "content_encoding": null,
+      "byte_length": 14450,
+      "sha256": "8da12be8c382e595528d2ed2de6df49b5c2510b73a96718af1699a939dc8f24f",
+      "body_path": "success/SEC.body",
+      "body_complete": true,
+      "outcome": "SUCCESS",
+      "failure_category": null,
+      "validation": {
+        "xml_well_formed": true,
+        "sec_schema_validation": "unavailable",
+        "F1_F2_F3_locations": null,
+        "missing_capability": "No supported SEC field/byte-location profile; manual review required",
+        "outcome": "CHECKED"
+      },
+      "curl_exit_code": 0,
+      "proxy_connect_status": null,
+      "tool": "inv001-acquisition/1"
+    },
+    {
+      "source_id": "G1",
+      "requested_url": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82",
+      "started_at": "2026-10-24T11:59:02.012307+00:00",
+      "completed_at": "2026-10-24T11:59:03.375032+00:00",
+      "duration_seconds": 1.3627456549999977,
+      "http_status": 200,
+      "final_url": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82",
+      "response_headers": {
+        "date": "Sat, 24 Oct 2026 11:59:03 GMT",
+        "content-type": "application/vnd.api+json"
+      },
+      "content_type": "application/vnd.api+json",
+      "character_encoding": null,
+      "content_encoding": null,
+      "byte_length": 3996,
+      "sha256": "de26c3e68309fa962c9f7f3f7731d3a3a395685c148d77cbc83aa5be08b99a39",
+      "body_path": "success/G1.body",
+      "body_complete": true,
+      "outcome": "SUCCESS",
+      "failure_category": null,
+      "validation": {
+        "outcome": "CHECKED",
+        "json_valid": true,
+        "returned_lei": "2549009GCAXB65G4OZ82",
+        "lei_matches_request": true,
+        "entity_fields": {
+          "legalName": {
+            "name": "TETHER HOLDINGS, SOCIEDAD ANONIMA DE CAPITAL VARIABLE",
+            "language": "es"
+          },
+          "otherNames": [
+            {
+              "name": "TETHER HOLDINGS, S.A. DE C.V.",
+              "language": "es",
+              "type": "TRADING_OR_OPERATING_NAME"
+            },
+            {
+              "name": "Tether Holdings Limited",
+              "language": "es",
+              "type": "PREVIOUS_LEGAL_NAME"
+            }
+          ],
+          "jurisdiction": "SV",
+          "registeredAt": {
+            "id": "RA000180",
+            "other": null
+          },
+          "registeredAs": "0623-200125-110-4",
+          "creationDate": "2016-09-07T00:00:00Z",
+          "status": "ACTIVE"
+        },
+        "registration_fields": {
+          "initialRegistrationDate": "2017-10-23T02:34:56Z",
+          "lastUpdateDate": "2026-07-15T13:23:56Z",
+          "nextRenewalDate": "2027-06-20T19:56:08Z",
+          "status": "ISSUED",
+          "managingLou": "529900T8BM49AURSDO55",
+          "corroborationLevel": "PARTIALLY_CORROBORATED"
+        },
+        "parent_or_exception_links": {
+          "direct-parent": {
+            "reporting-exception": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82/direct-parent-reporting-exception"
+          },
+          "ultimate-parent": {
+            "reporting-exception": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82/ultimate-parent-reporting-exception"
+          }
+        },
+        "identity_match_to_sec": null,
+        "relationships_verified": false,
+        "missing_capability": "No supported GLEIF JSON analysis/identity profile; links not followed"
+      },
+      "curl_exit_code": 0,
+      "proxy_connect_status": null,
+      "tool": "inv001-acquisition/1"
+    },
+    {
+      "source_id": "G2",
+      "requested_url": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22",
+      "started_at": "2026-10-24T11:59:05.375367+00:00",
+      "completed_at": "2026-10-24T11:59:05.908641+00:00",
+      "duration_seconds": 0.5332875050000041,
+      "http_status": 200,
+      "final_url": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22",
+      "response_headers": {
+        "date": "Sat, 24 Oct 2026 11:59:05 GMT",
+        "content-type": "application/vnd.api+json"
+      },
+      "content_type": "application/vnd.api+json",
+      "character_encoding": null,
+      "content_encoding": null,
+      "byte_length": 4003,
+      "sha256": "8aea2802a489432c3b0d85b2ad0f8838eb35736286f01b7c03ba424be04eca8b",
+      "body_path": "success/G2.body",
+      "body_complete": true,
+      "outcome": "SUCCESS",
+      "failure_category": null,
+      "validation": {
+        "outcome": "CHECKED",
+        "json_valid": true,
+        "returned_lei": "984500967FB0F9003A22",
+        "lei_matches_request": true,
+        "entity_fields": {
+          "legalName": {
+            "name": "TETHER INVESTMENTS, SOCIEDAD ANONIMA DE CAPITAL VARIABLE",
+            "language": "es"
+          },
+          "otherNames": [
+            {
+              "name": "Tether Investments Ltd.",
+              "language": "en",
+              "type": "PREVIOUS_LEGAL_NAME"
+            },
+            {
+              "name": "TETHER INVESTMENTS, S.A. DE C.V.",
+              "language": "es",
+              "type": "TRADING_OR_OPERATING_NAME"
+            }
+          ],
+          "jurisdiction": "SV",
+          "registeredAt": {
+            "id": "RA000180",
+            "other": null
+          },
+          "registeredAs": "0623-200125-111-2",
+          "creationDate": "2023-04-12T00:00:00Z",
+          "status": "ACTIVE"
+        },
+        "registration_fields": {
+          "initialRegistrationDate": "2024-05-01T11:36:41Z",
+          "lastUpdateDate": "2026-04-22T06:55:06Z",
+          "nextRenewalDate": "2027-05-01T11:36:44Z",
+          "status": "ISSUED",
+          "managingLou": "529900T8BM49AURSDO55",
+          "corroborationLevel": "PARTIALLY_CORROBORATED"
+        },
+        "parent_or_exception_links": {
+          "direct-parent": {
+            "reporting-exception": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22/direct-parent-reporting-exception"
+          },
+          "ultimate-parent": {
+            "reporting-exception": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22/ultimate-parent-reporting-exception"
+          }
+        },
+        "identity_match_to_sec": null,
+        "relationships_verified": false,
+        "missing_capability": "No supported GLEIF JSON analysis/identity profile; links not followed"
+      },
+      "curl_exit_code": 0,
+      "proxy_connect_status": null,
+      "tool": "inv001-acquisition/1"
+    }
+  ],
+  "github_job_duration_seconds": null,
+  "github_billable_minutes": null,
+  "artifact_upload_confirmed": null,
+  "limitations": [
+    "HTTPS attribution and hashes do not prove factual truth",
+    "No SEC schema/F1-F3 profile or Core admission",
+    "No cross-source identity or parent relationship verification",
+    "No imported chat-derived research inputs"
+  ],
+  "completed_at": "2026-10-24T11:59:05.909106+00:00",
+  "duration_seconds": 6.082098246999998,
+  "successful_acquisitions": 3,
+  "intended_acquisitions": 3,
+  "success_rate": 1.0,
+  "outcome": "PASS"
+}
