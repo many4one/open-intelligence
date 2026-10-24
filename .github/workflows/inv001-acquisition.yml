@@ -2,6 +2,16 @@ name: INV-001 acquisition experiment
 
 on:
   workflow_dispatch:
+    inputs:
+      parent_exceptions:
+        description: Only the four fixed GLEIF parent-reporting-exception URLs
+        type: boolean
+        default: false
+  pull_request:
+    types: [opened]
+    paths:
+      - '.github/workflows/inv001-acquisition.yml'
+      - 'scripts/inv001_acquisition.py'
 
 permissions:
   contents: read
@@ -12,6 +22,10 @@ concurrency:
 
 jobs:
   acquisition:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.head_ref == 'research/inv-001-gleif-parent-exceptions' &&
+       github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
@@ -34,9 +48,13 @@ jobs:
       - name: Install existing locked dependencies
         run: uv sync --locked
       - name: Acquire and inspect fixed official endpoints
+        if: github.event_name == 'workflow_dispatch' && !inputs.parent_exceptions
         env:
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
         run: uv run --locked --offline python scripts/inv001_acquisition.py
+      - name: Acquire four public GLEIF exception responses without secrets
+        if: github.event_name == 'pull_request' || inputs.parent_exceptions
+        run: uv run --locked --offline python scripts/inv001_acquisition.py --parent-exceptions
       - name: Preserve independent results even on acquisition failure
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

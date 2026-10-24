@@ -1,0 +1,182 @@
+{
+  "schema_version": 1,
+  "experiment": "INV-001-cloud-acquisition",
+  "record_kind": "actual_execution",
+  "started_at": "2026-10-24T13:12:08.574170+00:00",
+  "runtime": {
+    "tool": "inv001-acquisition/1",
+    "python": "3.12.14",
+    "curl": "curl 8.5.0 (x86_64-pc-linux-gnu) libcurl/8.5.0 OpenSSL/3.0.13 zlib/1.3 brotli/1.1.0 zstd/1.5.5 libidn2/2.3.7 libpsl/0.21.2 (+libidn2/2.3.7) libssh/0.10.6/openssl/zlib nghttp2/1.59.0 librtmp/2.3 OpenLDAP/2.6.10",
+    "lxml": [
+      6,
+      1,
+      1,
+      0
+    ],
+    "script_sha256": "f383e96cbfb97d92c45bbd82939c0b10f5b6fc18e96fb71bf440bb5b28f5c6cb"
+  },
+  "github": {
+    "GITHUB_REPOSITORY": "many4one/open-intelligence",
+    "GITHUB_SHA": "a40b14ab0ce1f14fe15d6fa49e397fd1d9f7e570",
+    "GITHUB_RUN_ID": "40097088260",
+    "GITHUB_RUN_ATTEMPT": "1",
+    "RUNNER_OS": "Linux",
+    "RUNNER_ARCH": "X64"
+  },
+  "limits": {
+    "max_body_bytes": 65536,
+    "connect_seconds": 10,
+    "request_seconds": 20,
+    "process_seconds": 25,
+    "interval_seconds": 2,
+    "retries": 0,
+    "redirects": 0
+  },
+  "attempts": [
+    {
+      "source_id": "G1-direct",
+      "requested_url": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82/direct-parent-reporting-exception",
+      "started_at": "2026-10-24T13:12:08.582265+00:00",
+      "completed_at": "2026-10-24T13:12:09.750628+00:00",
+      "duration_seconds": 1.1683770270000053,
+      "http_status": 200,
+      "final_url": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82/direct-parent-reporting-exception",
+      "response_headers": {
+        "date": "Sat, 24 Oct 2026 13:12:09 GMT",
+        "content-type": "application/vnd.api+json"
+      },
+      "content_type": "application/vnd.api+json",
+      "character_encoding": null,
+      "content_encoding": null,
+      "byte_length": 532,
+      "sha256": "995cfc12084a0c8927e298e019829eba28cf457e6cde04ed689d716ecbeafb2d",
+      "body_path": "success/G1-direct.body",
+      "body_complete": true,
+      "outcome": "SUCCESS",
+      "failure_category": null,
+      "validation": {
+        "outcome": "CHECKED",
+        "json_valid": true,
+        "exception_semantics": "pending_offline_review",
+        "identity_match_to_sec": null,
+        "relationships_verified": false
+      },
+      "curl_exit_code": 0,
+      "proxy_connect_status": null,
+      "tool": "inv001-acquisition/1"
+    },
+    {
+      "source_id": "G1-ultimate",
+      "requested_url": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82/ultimate-parent-reporting-exception",
+      "started_at": "2026-10-24T13:12:11.750918+00:00",
+      "completed_at": "2026-10-24T13:12:12.185066+00:00",
+      "duration_seconds": 0.43417173899999995,
+      "http_status": 200,
+      "final_url": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82/ultimate-parent-reporting-exception",
+      "response_headers": {
+        "date": "Sat, 24 Oct 2026 13:12:12 GMT",
+        "content-type": "application/vnd.api+json"
+      },
+      "content_type": "application/vnd.api+json",
+      "character_encoding": null,
+      "content_encoding": null,
+      "byte_length": 536,
+      "sha256": "eeeec0f78e6564596ac9c09fcb0d83c52229a11e29b4a740e909ae66bf6456de",
+      "body_path": "success/G1-ultimate.body",
+      "body_complete": true,
+      "outcome": "SUCCESS",
+      "failure_category": null,
+      "validation": {
+        "outcome": "CHECKED",
+        "json_valid": true,
+        "exception_semantics": "pending_offline_review",
+        "identity_match_to_sec": null,
+        "relationships_verified": false
+      },
+      "curl_exit_code": 0,
+      "proxy_connect_status": null,
+      "tool": "inv001-acquisition/1"
+    },
+    {
+      "source_id": "G2-direct",
+      "requested_url": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22/direct-parent-reporting-exception",
+      "started_at": "2026-10-24T13:12:14.191990+00:00",
+      "completed_at": "2026-10-24T13:12:14.662762+00:00",
+      "duration_seconds": 0.47079736699999586,
+      "http_status": 200,
+      "final_url": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22/direct-parent-reporting-exception",
+      "response_headers": {
+        "date": "Sat, 24 Oct 2026 13:12:14 GMT",
+        "content-type": "application/vnd.api+json"
+      },
+      "content_type": "application/vnd.api+json",
+      "character_encoding": null,
+      "content_encoding": null,
+      "byte_length": 533,
+      "sha256": "d7552e1f8dedeeb6bf361c34b290759604fb5af1f8aaa0ef35d321096e867e93",
+      "body_path": "success/G2-direct.body",
+      "body_complete": true,
+      "outcome": "SUCCESS",
+      "failure_category": null,
+      "validation": {
+        "outcome": "CHECKED",
+        "json_valid": true,
+        "exception_semantics": "pending_offline_review",
+        "identity_match_to_sec": null,
+        "relationships_verified": false
+      },
+      "curl_exit_code": 0,
+      "proxy_connect_status": null,
+      "tool": "inv001-acquisition/1"
+    },
+    {
+      "source_id": "G2-ultimate",
+      "requested_url": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22/ultimate-parent-reporting-exception",
+      "started_at": "2026-10-24T13:12:16.663473+00:00",
+      "completed_at": "2026-10-24T13:12:17.151286+00:00",
+      "duration_seconds": 0.4878366270000001,
+      "http_status": 200,
+      "final_url": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22/ultimate-parent-reporting-exception",
+      "response_headers": {
+        "date": "Sat, 24 Oct 2026 13:12:17 GMT",
+        "content-type": "application/vnd.api+json"
+      },
+      "content_type": "application/vnd.api+json",
+      "character_encoding": null,
+      "content_encoding": null,
+      "byte_length": 537,
+      "sha256": "56da589e83aed2401d450e8917ae70622a0c3f7a279d65c11a8c7e13af6ed7d0",
+      "body_path": "success/G2-ultimate.body",
+      "body_complete": true,
+      "outcome": "SUCCESS",
+      "failure_category": null,
+      "validation": {
+        "outcome": "CHECKED",
+        "json_valid": true,
+        "exception_semantics": "pending_offline_review",
+        "identity_match_to_sec": null,
+        "relationships_verified": false
+      },
+      "curl_exit_code": 0,
+      "proxy_connect_status": null,
+      "tool": "inv001-acquisition/1"
+    }
+  ],
+  "github_job_duration_seconds": null,
+  "github_billable_minutes": null,
+  "artifact_upload_confirmed": null,
+  "limitations": [
+    "HTTPS attribution and hashes do not prove factual truth",
+    "No SEC schema/F1-F3 profile or Core admission",
+    "No cross-source identity or parent relationship verification",
+    "No imported chat-derived research inputs",
+    "Exception JSON format only; semantic review is separate"
+  ],
+  "profile": "four-parent-reporting-exceptions",
+  "completed_at": "2026-10-24T13:12:17.151746+00:00",
+  "duration_seconds": 8.577581703,
+  "successful_acquisitions": 4,
+  "intended_acquisitions": 4,
+  "success_rate": 1.0,
+  "outcome": "PASS"
+}

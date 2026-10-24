@@ -4,6 +4,8 @@ Run from the checkout with `uv run --locked python scripts/inv001_acquisition.py
 SEC_USER_AGENT must be supplied by the operator; it is never written to output.
 """
 
+import argparse
+import base64
 from datetime import datetime, timezone
 from email.message import Message
 import json
@@ -24,6 +26,13 @@ SOURCES = (
     ("SEC", "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml", None),
     ("G1", "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82", "2549009GCAXB65G4OZ82"),
     ("G2", "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22", "984500967FB0F9003A22"),
+)
+# Exact links recorded in the two pinned entity responses and reference v0.3.
+# This profile never requests SEC, entity refreshes or other linked resources.
+PARENT_EXCEPTIONS = tuple(
+    (sid + "-" + parent, url + "/" + parent + "-parent-reporting-exception", lei)
+    for sid, url, lei in SOURCES[1:]
+    for parent in ("direct", "ultimate")
 )
 MAX_BYTES = 65536
 HEADERS = {"content-type", "content-encoding", "content-length", "date", "etag",
@@ -76,6 +85,15 @@ def validate_body(source, body):
     except (ValueError, UnicodeError, RecursionError):
         return {"outcome": "UNVERIFIED", "reason": "invalid_json"}
     data = record.get("data") if isinstance(record, dict) else None
+    if source in PARENT_EXCEPTIONS:
+        if not isinstance(data, (dict, list)) or "errors" in record:
+            return {"outcome": "UNVERIFIED", "json_valid": True,
+                    "reason": "exception_data_unavailable_or_error"}
+        # Preserve unfamiliar fields for independent offline semantic review.
+        # JSON validity is not confirmation of a parent, exception or identity.
+        return {"outcome": "CHECKED", "json_valid": True,
+                "exception_semantics": "pending_offline_review",
+                "identity_match_to_sec": None, "relationships_verified": False}
     attrs = data.get("attributes") if isinstance(data, dict) else None
     if (not isinstance(attrs, dict) or data.get("id") != source[2]
             or attrs.get("lei") != source[2]):
@@ -212,8 +230,37 @@ def acquire(source, output, sec_identity, curl_version):
     return item
 
 
-def main():
+def emit_parent_handoff(output, manifest):
+    """Bounded exact-byte handoff in this repository's Actions logs and artifact.
+
+    Only the fixed public GLEIF response files and sanitized manifest are emitted;
+    no request headers, stderr, environment, arbitrary files or SEC identity.
+    """
+    expected = {sid: url for sid, url, _ in PARENT_EXCEPTIONS}
+    if (len(manifest["attempts"]) != 4 or
+            {a["source_id"]: a["requested_url"] for a in manifest["attempts"]} != expected):
+        raise ValueError("Handoff is restricted to the four fixed public requests")
+    allowed = {status + "/" + sid + ".body" for sid in expected
+               for status in ("success", "failed", "unverified")}
+    paths = ["manifest.json"] + [a["body_path"] for a in manifest["attempts"] if a["body_path"]]
+    for path in paths:
+        if path != "manifest.json" and path not in allowed:
+            raise ValueError("Unexpected handoff path")
+        if (output / path).is_symlink():
+            raise ValueError("Handoff symlink refused")
+        body = (output / path).read_bytes()
+        if len(body) > MAX_BYTES:
+            raise ValueError("Handoff exceeds bounded file size")
+        encoded = base64.b64encode(body).decode("ascii")
+        chunks = [encoded[i:i + 4096] for i in range(0, len(encoded), 4096)] or [""]
+        for index, chunk in enumerate(chunks):
+            print("INV001_HANDOFF " + json.dumps({"path": path, "byte_length": len(body),
+                  "sha256": digest(body), "index": index, "chunks": len(chunks), "base64": chunk}))
+
+
+def main(parent_exceptions=False):
     start, started = time.monotonic(), now()
+    sources = PARENT_EXCEPTIONS if parent_exceptions else SOURCES
     # A fresh directory prevents stale bodies from masquerading as this capture.
     output = Path("work/inv001-acquisition")
     output.mkdir(parents=True, exist_ok=False)
@@ -240,10 +287,14 @@ def main():
                                 "No SEC schema/F1-F3 profile or Core admission",
                                 "No cross-source identity or parent relationship verification",
                                 "No imported chat-derived research inputs"]}
-    for index, source in enumerate(SOURCES):
+    if parent_exceptions:
+        manifest["profile"] = "four-parent-reporting-exceptions"
+        manifest["limitations"].append("Exception JSON format only; semantic review is separate")
+    for index, source in enumerate(sources):
         if index:
             time.sleep(2)
-        manifest["attempts"].append(acquire(source, output, os.environ.get("SEC_USER_AGENT", ""), curl_version))
+        identity = "" if parent_exceptions else os.environ.get("SEC_USER_AGENT", "")
+        manifest["attempts"].append(acquire(source, output, identity, curl_version))
         item = manifest["attempts"][-1]
         print(f"{item['source_id']}: {item['outcome']} ({item['failure_category'] or 'bounded_checks_passed'})")
         # Checkpoint partial evidence after each independent endpoint.
@@ -251,13 +302,18 @@ def main():
     successes = sum(a["outcome"] == "SUCCESS" for a in manifest["attempts"])
     blocked = any(a["outcome"] == "BLOCKED" for a in manifest["attempts"])
     manifest.update(completed_at=now(), duration_seconds=time.monotonic() - start,
-                    successful_acquisitions=successes, intended_acquisitions=3,
-                    success_rate=successes / 3,
-                    outcome="BLOCKED" if blocked else "PASS" if successes == 3 else "FAIL")
+                    successful_acquisitions=successes, intended_acquisitions=len(sources),
+                    success_rate=successes / len(sources),
+                    outcome="BLOCKED" if blocked else "PASS" if successes == len(sources) else "FAIL")
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    print(f"{manifest['outcome']}: {successes}/3 acquisitions; see manifest.json")
+    print(f"{manifest['outcome']}: {successes}/{len(sources)} acquisitions; see manifest.json")
+    if parent_exceptions:
+        emit_parent_handoff(output, manifest)
     return 0 if manifest["outcome"] == "PASS" else 2 if blocked else 1
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--parent-exceptions", action="store_true",
+                        help="Only four fixed GLEIF exception links; no SEC or secrets")
+    raise SystemExit(main(parser.parse_args().parent_exceptions))
