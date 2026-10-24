@@ -9,12 +9,23 @@ requirement, using the smallest compatible change to existing capabilities.
 Accepted architecture, security boundaries and test coverage remain binding.
 
 [Investigation 001](docs/investigations/INV-001-tether-devasini.md) is the current
-research target. Select and independently verify a real SEC document before
-scoping its missing capture/reference and extraction capability. The original
+research target. The bounded first-signature SEC role profile and its
+[execution/validation report](docs/implementation/inv-001-01-sec-reported-role.md)
+reuse original capture, Runtime, independent Core admission and original storage.
+It is not general SEC ingestion or entity resolution. The original
 MVP1 fixtures and increment-specific commands below remain technical validation
 examples; they are not a completed SEC investigation or evidence of its usefulness.
 MVP1-08 is now merged; historical increment statements describe their original
 scope. Evaluate technical correctness and investigative usefulness separately.
+
+The SEC commands require an explicit local `--source`, `--source-id`, expected
+`--sha256` and `--byte-length`, plus `--actor`. Expected integrity values belong to
+the caller's pre-execution mandate; the application does not read a research
+reference. `analyze-sec` accepts paired `--store`/`--storage-operation` to retain
+the original after a fulfilled Run. `read-stored-sec` uses the same version
+bindings and storage arguments, without `--source`, to reprocess the original in
+a new linked Run. Only original bytes/descriptive context persist, not Claims or
+complete Run history. See the report for exact real-input commands and limits.
 
 The [IDD methodology study](docs/research/idd-methodology-study.md) evaluates the
 strategy as an exploratory longitudinal case study, not a validated superior

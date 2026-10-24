@@ -202,6 +202,26 @@ class StructuredProduction:
 
 
 @dataclass(frozen=True)
+class ReportedRoleProduction:
+    """Bounded SEC signature-role attribution; no schema/truth attestation."""
+    adapter: Component
+    mapping_sha256: str
+    revision: str = "sec13d-first-signature-role/v1"
+    mode: str = "deterministic-sec13d-reported-role"
+    pack: Component | None = None
+    model: None = None
+    prompt: None = None
+
+    def valid(self) -> bool:
+        return (isinstance(self.adapter, Component) and self.adapter.valid()
+                and is_digest(self.mapping_sha256)
+                and self.revision == "sec13d-first-signature-role/v1"
+                and self.mode == "deterministic-sec13d-reported-role"
+                and (self.pack is None or isinstance(self.pack, Component) and self.pack.valid())
+                and self.model is None and self.prompt is None)
+
+
+@dataclass(frozen=True)
 class ClaimProposal:
     identity: str
     assertion: str
@@ -210,7 +230,7 @@ class ClaimProposal:
     value: str
     evidence: ProposedEvidence
     context: ExecutionContext
-    production: TestProduction | StructuredProduction
+    production: TestProduction | StructuredProduction | ReportedRoleProduction
     processing_operation_id: str
     authorization: TestAuthorization | None
     limitations: tuple[str, ...]

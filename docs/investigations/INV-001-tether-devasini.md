@@ -6,6 +6,18 @@ historical/ownership coverage and Open Intelligence execution remain incomplete.
 The broader definition below is retained. Follow
 [Investigation-Driven Development](../development/investigation-driven-development.md).
 
+## Authorized first SEC role implementation — 24 October 2026
+
+After merged PR #29's application baseline, the task owner explicitly authorized
+the smallest production capability for F1. The
+[INV-001-01 implementation report](../implementation/inv-001-01-sec-reported-role.md)
+describes the bounded first-corporate-signature profile, independent Core admission,
+exact source Evidence and original-only restart path. This is one dated reported
+role, not established business truth, a current role, F2/F3 extraction, GLEIF
+identity resolution or a complete economic network. Earlier frozen references and
+their historical authorization checkpoints remain unchanged. The implementation
+is in a separate Draft PR and must not merge automatically.
+
 ## GLEIF reporting-exception evidence — 24 October 2026
 
 [Reference v0.4](INV-001-reference-v0.4.md) adds four captured and inspected
