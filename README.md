@@ -13,13 +13,20 @@ part of the analysis. A plausible answer or a citation alone cannot establish a
 reliable conclusion.
 
 **Current status:** the repository contains a tested, deterministic Python MVP
-alongside the broader architecture. MVP1-01 through MVP1-07 are merged into
-`main` (MVP1-07 is merged [PR #19](https://github.com/many4one/open-intelligence/pull/19)).
+alongside the broader architecture. MVP1-01 through MVP1-08 are merged into
+`main` (MVP1-08 is merged [PR #21](https://github.com/many4one/open-intelligence/pull/21)).
 **MVP1-07 adds bounded inspection of six real-world GLEIF LEI-CDF 3.1 examples.**
 It validates the complete pinned XML document before proposing Claims and reuses
 the existing Runtime and independent Core admission. See the
 [implementation report](docs/implementation/mvp1-07-lei-cdf-ingestion.md).
+MVP1-08 adds bounded local original persistence, integrity checks and tested
+process-interruption recovery; full Runs and Claims remain in memory.
 No AI inference, current-company verification or general ingestion is performed.
+
+The current implementation phase follows
+[Investigation-Driven Development](docs/development/investigation-driven-development.md).
+[Investigation 001](docs/investigations/INV-001-tether-devasini.md) defines the
+first SEC-based research target; source selection and execution remain pending.
 
 [Quick start](#installation-and-quick-start) ·
 [Current capabilities](#capabilities-and-limitations) ·
@@ -119,7 +126,7 @@ sources or real model behavior.
 | MVP1-05 | Three accepted, versioned local datasets selected independently of either Pack; byte-derived assertions, matching versus differing values, and new linked Runs for material input changes. | Merged in PR #17; [Reusable-inputs report](docs/implementation/mvp1-05-reusable-inputs.md). |
 | MVP1-06 | Trusted predefined compositions, deterministic dependency scheduling, validated output consumption and controlled branch failure in the existing Runtime. | Merged in PR #18; [composition report](docs/implementation/mvp1-06-controlled-composition.md). |
 | MVP1-07 | Pinned official XML/XSD, six selected real-world examples, full input validation, qualified inspection and exact byte lineage. | Merged in PR #19. [LEI-CDF report](docs/implementation/mvp1-07-lei-cdf-ingestion.md). |
-| MVP1-08 | Bounded local persistent originals, current authorization, integrity verification and tested process-interruption recovery. | Draft implementation; [local persistence report](docs/implementation/mvp1-08-local-persistence.md). |
+| MVP1-08 | Bounded local persistent originals, current authorization, integrity verification and tested process-interruption recovery. | Merged in PR #21; [local persistence report](docs/implementation/mvp1-08-local-persistence.md). |
 
 The reports describe their own historical increment. Their statements about
 then-unimplemented work must be read alongside the later reports and current
@@ -158,8 +165,8 @@ fulfills the inventory mandate only, not the founding-year comparison mandate.
 | Implemented and tested | Qualified comparison and inventory | Different values can produce a conditional potential contradiction; matching values retain two Claims without establishing truth or independent support. Inventory makes no conflict, consistency, support or truth assessment. |
 | Implemented and tested | Execution control and local inspection | Immutable definitions, bounded Attempts/Retry, timeout, cancellation, resource accounting, supplied current-policy checks and permitted text/JSON Provenance. |
 | Implemented and tested | Bounded LEI-CDF 3.1 inspection | Whole-document pinned XSD validation, six selected real-world examples, preserved field semantics/locations, independent Core admission and qualified inspection. The corpus has no meaningful same-entity cross-snapshot comparison. |
-| Partially implemented | Authorization and information lifecycle | Trusted local harness grants and supplied restriction/revocation snapshots are enforced. The draft local storage profile has seven-day read expiry and explicit authorized cleanup; production authentication, remote revocation detection, multi-user isolation and background lifecycle services remain absent. |
-| Partially implemented | History and reuse | The draft local store retains originals and descriptive capture context across processes; Run history remains in memory. Programmatic material changes create new linked definitions. There is no persistent complete Run store, cross-process Run execution enforcement or general artifact-reuse engine. |
+| Partially implemented | Authorization and information lifecycle | Trusted local harness grants and supplied restriction/revocation snapshots are enforced. The bounded local storage profile has seven-day read expiry and explicit authorized cleanup; production authentication, remote revocation detection, multi-user isolation and background lifecycle services remain absent. |
+| Partially implemented | History and reuse | The bounded local store retains originals and descriptive capture context across processes; Run history remains in memory. Programmatic material changes create new linked definitions. There is no persistent complete Run store, cross-process Run execution enforcement or general artifact-reuse engine. |
 | Architecturally specified; deferred | Semantic assessment, human review, Resolution and general Evaluation | The MVP records missing assessment and refuses stronger support requirements. It implements no general assessment/review workflow, benchmark framework, quality score or model-quality verification. |
 | Architecturally specified; deferred | General ingestion and document processing | No arbitrary file loader, remote connector, PDF parser, OCR or multimodal processing is implemented. |
 | Architecturally specified; deferred | Real-world Entity Resolution, Knowledge Graphs, retrieval and RAG | No identity-matching engine, graph database, Knowledge Graph implementation, embedding/vector index or retrieval service is present. |
@@ -175,10 +182,11 @@ cooperative exclusive ownership of the POSIX deadline timer is the supported
 Runtime context. These are bounded harness controls, not an operating-system
 memory limit or a hostile-code security boundary.
 
-The current branch has 564 test cases: all 486 prior cases plus 78 focused LEI
-security, integration, provenance, failure and authorization cases. Passing them
-establishes the documented deterministic behavior and controls, not real-model
-performance, general analytical quality or production security.
+The historical [MVP1-08 report](docs/implementation/mvp1-08-local-persistence.md)
+records 628 passing tests at its validated implementation head. That evidence
+covers the documented bounded behavior and controls, not SEC extraction,
+real-model performance, general analytical quality or production security.
+Technical tests and investigative usefulness are evaluated separately.
 
 ## Installation and quick start
 
@@ -364,7 +372,7 @@ request, one consumer request and at most 1 MiB retained history. The entire LEI
 Run has a 10-second maximum within the existing 60-second ceiling. Ordinary
 execution and tests are offline. Synthetic source limits remain 16 KiB each.
 
-### Local persistent originals (MVP1-08, draft)
+### Local persistent originals (MVP1-08)
 
 The separately authorized local profile retains exact captured originals and
 descriptive capture/provenance context in one bounded SQLite store. It requires
@@ -394,12 +402,25 @@ failure recovery, numeric bounds, tested guarantees and limitations.
 
 ## Development direction
 
-The [architecture roadmap](docs/architecture/architecture-roadmap.md) calls for
-continued completeness and contradiction review, remaining Pack lifecycle and AI
-component work, and prioritization of bounded contracts. Architecture coverage
-is not a claim that all mechanisms are settled or production-ready.
+[Investigation-Driven Development](docs/development/investigation-driven-development.md)
+is the primary implementation and validation strategy for this phase. The earlier
+architecture-first phase established conceptual foundations; accepted decisions
+continue to govern every increment. Select the smallest useful change from a
+concrete investigation, reuse existing capabilities and compare real outputs
+with independently checked original-source reference findings.
 
-Possible implementation directions include:
+The current target is [Investigation 001 — Economic Network of Giancarlo Devasini](docs/investigations/INV-001-tether-devasini.md).
+Its first planned demonstration uses one real, versioned SEC document, exact
+source references and a human-readable report. No matching source, verified
+relationship or successful system investigation is claimed yet. The immediate
+next step is source selection and independent reference verification, followed
+by the smallest missing capture/reference capability for that document.
+
+The [architecture roadmap](docs/architecture/architecture-roadmap.md) preserves
+conceptual review and unresolved questions. Complete platform implementation is
+not required before a bounded investigation; architecture coverage does not
+establish production readiness. Broader capabilities remain possible when an
+observed investigative need or justified enabling requirement warrants them:
 
 - Further reusable analytical components within reviewed dependency/output contracts.
 - Broader accepted input formats and ingestion contracts, document processing,
@@ -437,8 +458,13 @@ reports should make their actual coverage and remaining gaps clear.
 - The [long-term architecture table](#long-term-system-architecture) links to
   the individual subsystem documents.
 
-The [proposed storage, multimodal and deployment architecture extension](docs/architecture/storage-architecture-review.md) records ADR-058 through ADR-061 as **Proposed — awaiting owner approval**. They remain Proposed; the separately authorized MVP1-08 implementation below does not promote their status. Hosted isolation and MVP1-09 remain unimplemented.
-The [accepted storage, multimodal and deployment architecture extension](docs/architecture/storage-architecture-review.md#formal-acceptance-and-consistency-verification) records ADR-058 through ADR-061 as **Accepted** under explicit project-owner approval, with remaining design, risk and verification boundaries preserved. This acceptance changes documentation only. The separately authorized [MVP1-08 Draft PR #21](https://github.com/many4one/open-intelligence/pull/21) remains unmerged and bounded to local originals; acceptance establishes no production durability, cloud readiness, secure deletion or multi-user isolation. Historical implementation reports retain their original evidence.
+The [accepted storage, multimodal and deployment architecture extension](docs/architecture/storage-architecture-review.md#formal-acceptance-and-consistency-verification)
+records ADR-058–061 as **Accepted** under explicit owner approval, merged in
+[PR #22](https://github.com/many4one/open-intelligence/pull/22).
+[MVP1-08 PR #21](https://github.com/many4one/open-intelligence/pull/21) has also
+merged and remains bounded to local originals. Acceptance establishes no
+production durability, cloud readiness, secure deletion or multi-user isolation.
+Historical implementation reports retain their original draft/proposal context.
 
 ### MVP1 scope, contracts and evidence
 
@@ -452,12 +478,17 @@ The [accepted storage, multimodal and deployment architecture extension](docs/ar
   admission, layered assessment and downstream usability distinctions.
 - [Implementation readiness and acceptance criteria](docs/mvp1/implementation-readiness.md)
   — the original acceptance basis, distinct from executed test evidence.
-- [MVP1-01 through MVP1-06 implementation reports](#current-implementation-status)
+- [MVP1-01 through MVP1-08 implementation reports](#current-implementation-status)
   — links in the increment table identify actual implementation scope, tests,
   architectural consistency and remaining limitations for each increment.
 
 ### Working with the repository
 
+- [Investigation-Driven Development](docs/development/investigation-driven-development.md)
+  — principles, recurring workflow and separate technical/investigative validation.
+- [Investigation 001](docs/investigations/INV-001-tether-devasini.md) — research
+  scope, candidate sources, evidence categories, first milestone and readiness.
+- [Codex working instructions](AGENTS.md) — repository-level contribution guidance.
 - [DEVELOPMENT.md](DEVELOPMENT.md) — installation, commands, configuration,
   package boundaries, test execution, CI and build guidance.
 - [Runtime tests](tests/test_runtime.py),
