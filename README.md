@@ -28,6 +28,10 @@ The current implementation phase follows
 [Investigation 001](docs/investigations/INV-001-tether-devasini.md) defines the
 first SEC-based research target; source selection and execution remain pending.
 
+IDD is a proposed, experimentally applied methodology. The parallel
+[methodology study](docs/research/idd-methodology-study.md) examines its benefits,
+limitations and trade-offs; empirical superiority has not been established.
+
 [Quick start](#installation-and-quick-start) ·
 [Current capabilities](#capabilities-and-limitations) ·
 [Architecture](#architectural-principles) ·
@@ -486,6 +490,8 @@ Historical implementation reports retain their original draft/proposal context.
 
 - [Investigation-Driven Development](docs/development/investigation-driven-development.md)
   — principles, recurring workflow and separate technical/investigative validation.
+- [IDD methodology study](docs/research/idd-methodology-study.md) — research
+  questions, historical/prospective protocol, cycle observations and limitations.
 - [Investigation 001](docs/investigations/INV-001-tether-devasini.md) — research
   scope, candidate sources, evidence categories, first milestone and readiness.
 - [Codex working instructions](AGENTS.md) — repository-level contribution guidance.

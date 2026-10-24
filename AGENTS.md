@@ -3,6 +3,7 @@
 ## Before implementation
 
 - Read [Investigation-Driven Development](docs/development/investigation-driven-development.md),
+  the [IDD methodology study](docs/research/idd-methodology-study.md),
   the [current investigation](docs/investigations/INV-001-tether-devasini.md),
   [README](README.md) and [developer guide](DEVELOPMENT.md).
 - Read the [ADR index](docs/architecture/decisions/README.md) and all applicable
@@ -41,6 +42,21 @@
   do not add behavioral tests that mirror documentation edits.
 - Evaluate technical correctness and investigative usefulness separately. Passing
   automated tests does not establish correct or useful investigative findings.
+- Treat IDD as a proposed, experimentally applied method whose effectiveness is
+  being studied, not established superiority. TDD, automated regression testing,
+  BDD and acceptance testing remain compatible practices.
+- For each meaningful cycle, append a short Markdown observation to the relevant
+  investigation or linked note using the study's checklist: question/gap and
+  intended outcome, start/end dates and measured human/agent effort, PRs/commits,
+  production/test/dependency changes and reuse, failures/rework, independent
+  references, supported/missed/unsupported outputs, actual reviewer observations,
+  usefulness, maintenance concerns and evidence about IDD. Record unsuccessful
+  cycles equally; use `unknown` or `not measured` for missing observations.
+  Pin baseline values before the first INV-001 implementation cycle; this does
+  not authorize expanding INV-001 into a research-framework implementation.
+- Research recording must not block necessary security fixes or introduce an
+  approval process. Fix first when needed and append available observations
+  afterward, honestly identifying measurements that were not taken.
 - Report the investigative capability enabled, actual checks, errors, limitations
   and next smallest useful step. Clearly distinguish implemented functionality
   from planned functionality, reference findings from system-produced results,

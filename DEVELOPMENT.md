@@ -16,6 +16,12 @@ examples; they are not a completed SEC investigation or evidence of its usefulne
 MVP1-08 is now merged; historical increment statements describe their original
 scope. Evaluate technical correctness and investigative usefulness separately.
 
+The [IDD methodology study](docs/research/idd-methodology-study.md) evaluates the
+strategy as an exploratory longitudinal case study, not a validated superior
+method. Record its lightweight per-cycle observations, including missing data
+and unsuccessful cycles. TDD, regression testing, BDD and acceptance testing
+remain compatible; research recording must not delay necessary security fixes.
+
 ## Supported environment and installation
 
 The initial supported environment is Linux with CPython **3.12.14** and

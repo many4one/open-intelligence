@@ -116,6 +116,30 @@ Repeat this cycle incrementally. A partial or negative result may be useful;
 missing evidence does not prove that no relationship exists. No relationship
 count warrants fabrication or retrospective narrowing of a Run's mandate.
 
+## Parallel evaluation of the methodology
+
+IDD is a proposed and experimentally applied methodology, not an empirically
+validated superior method. The [IDD methodology study](../research/idd-methodology-study.md)
+evaluates its efficiency, maintainability, investigative usefulness and human
+comprehensibility alongside practical development: a historical pre-IDD baseline,
+prospective INV-001 cycles and later investigations. This is an exploratory
+longitudinal case study; historical comparisons do not establish causation.
+
+Keep the ten-step cycle above. Before the first INV-001 implementation cycle,
+record its baseline; at cycle start record the intended useful outcome and
+comparison basis, and at steps 9–10 append the study's minimal observations to
+the existing investigation record or a linked Markdown note. Include measurable
+effort, changes/reuse, failures/rework, output/reference comparison, actual reader
+observations and evidence supporting or contradicting IDD. Mark absent data
+`unknown` or `not measured`; preserve negative and unsuccessful outcomes.
+
+TDD, automated regression testing, BDD and acceptance testing remain compatible
+with IDD. Passing tests, code volume, relationship counts and a successful demo
+are insufficient proof of method effectiveness. Research recording must not block
+necessary security fixes: append available observations afterward when needed.
+No telemetry, research framework, new approval process or architectural decision
+is introduced; INV-001 remains the first bounded practical case.
+
 ## What to record per cycle
 
 Keep a small readable investigation record rather than adding a new framework:
