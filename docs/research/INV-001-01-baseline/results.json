@@ -1,0 +1,1059 @@
+{
+  "assessed_after_execution_at_utc": "2026-10-24T13:46:41.145019+00:00",
+  "application_commit": "a822308692305bedc8f9cb16d2a3c1c625a3dc28",
+  "overall": "PARTIAL",
+  "reason": "Genuine generic production capture/reference/storage APIs work on INV originals; no supported INV-001 analytical Run/profile/producer exists",
+  "frozen_references": [
+    "0.3",
+    "0.4"
+  ],
+  "reference_or_evaluation_manifest_read_by_worker": false,
+  "application_INV_claims": 0,
+  "application_INV_Core_admission_calls": 0,
+  "application_INV_analytical_Run": null,
+  "reference_comparison": {
+    "supported_assertions": [],
+    "not_produced_due_to_blocker": [
+      {
+        "id": "F1",
+        "classification": "BLOCKED before extraction; not a scored false negative"
+      },
+      {
+        "id": "F2",
+        "classification": "BLOCKED before extraction; not a scored false negative"
+      },
+      {
+        "id": "F3",
+        "classification": "BLOCKED before extraction; not a scored false negative"
+      }
+    ],
+    "unsupported_or_invented_assertions_observed": [],
+    "precision": null,
+    "recall": null,
+    "reason_no_scores": "No genuine evaluable INV investigative output exists",
+    "reference_identity_candidates": [
+      {
+        "gleif_source_id": "G1",
+        "proposed_sec_identity": "H",
+        "sec_cik": "0002025889",
+        "gleif_lei": "2549009GCAXB65G4OZ82",
+        "gleif_local_registration": "0623-200125-110-4",
+        "disposition": "PLAUSIBLE_UNRESOLVED",
+        "new_confirming_identifier_bridge": null,
+        "reason": "Exception attributes identify only the existing child LEI; opaque exception ID is not an independent registration/CIK bridge; v0.3 name/location/event support unchanged"
+      },
+      {
+        "gleif_source_id": "G2",
+        "proposed_sec_identity": "I",
+        "sec_cik": "0002049832",
+        "gleif_lei": "984500967FB0F9003A22",
+        "gleif_local_registration": "0623-200125-111-2",
+        "disposition": "PLAUSIBLE_UNRESOLVED",
+        "new_confirming_identifier_bridge": null,
+        "reason": "Exception attributes identify only the existing child LEI; opaque exception ID is not an independent registration/CIK bridge; v0.3 name/location/event support unchanged"
+      }
+    ],
+    "application_identity_merges": "NOT TESTED; only distinct source-version identities demonstrated",
+    "ownership_conclusions": "NOT TESTED; no investigative producer executed"
+  },
+  "sources": [
+    {
+      "id": "SEC",
+      "capture": "WORKS",
+      "whole_source_reference": "WORKS",
+      "storage_restart_read": "WORKS",
+      "byte_length": 14450,
+      "sha256": "8da12be8c382e595528d2ed2de6df49b5c2510b73a96718af1699a939dc8f24f",
+      "source_identity": "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+      "metadata": {
+        "authority_context": {
+          "actor": "Codex task operator",
+          "basis": "explicit task authorization for bounded local capture/reference/persistence; existing caller-supplied harness",
+          "decision": "trusted local policy authorized persistence and provenance retention",
+          "purpose": "INV-001 existing-API baseline"
+        },
+        "authorization_ref": {
+          "authorization_ref": "9fbc70e36fd2cc7f657531361e59103173da311915693aaf190706ef656a7791"
+        },
+        "capture_context": {
+          "component": {
+            "identity": "local-source-processor",
+            "implementation_digest": "f8486831ffa8a4788109b0e02b49deb2cc6f649a715b7d922e04e07914d387b4",
+            "version": "0.1.0"
+          },
+          "configuration": [
+            [
+              "max_source_bytes",
+              "16384"
+            ],
+            [
+              "max_processed_bytes",
+              "16384"
+            ],
+            [
+              "representation",
+              "utf-8-original-bytes"
+            ]
+          ],
+          "operation_id": "baseline/SEC/capture",
+          "purpose": "INV-001 existing-API baseline"
+        },
+        "capture_locator": "/workspace/work/inv001-app-baseline/docs/investigations/INV-001-inputs/verified-acquisition/SEC.body",
+        "captured_at": 1792849404,
+        "commit_context": {
+          "component": {
+            "identity": "local-original-storage",
+            "implementation_digest": "46a05050ef309f82e0f455a2c85986de55ae6daa29111395be9c64c888525b78",
+            "version": "0.1.0"
+          },
+          "configuration": [
+            [
+              "profile",
+              "local-originals/sqlite-v1"
+            ]
+          ],
+          "operation_id": "baseline/SEC/storage",
+          "purpose": "INV-001 existing-API baseline"
+        },
+        "committed_at": 1792849404,
+        "expires": 1793454204,
+        "format": "local-originals/v1",
+        "limitations": [
+          "integrity is not authenticity or factual accuracy",
+          "original bytes and descriptive context only; no Claims, Run or business interpretation"
+        ],
+        "operation_id": "baseline-SEC",
+        "provenance": {
+          "capture_kind": "local recapture of committed original; no fresh HTTP acquisition",
+          "origin_commit": "a822308692305bedc8f9cb16d2a3c1c625a3dc28",
+          "original_http_manifest": "docs/investigations/INV-001-inputs/verified-acquisition/manifest.json",
+          "source_url": "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml"
+        },
+        "restrictions": {
+          "allowed_operations": [
+            "persist",
+            "process",
+            "read",
+            "reference"
+          ],
+          "purpose": "INV-001 existing-API baseline"
+        },
+        "version": {
+          "byte_length": 14450,
+          "sha256": "8da12be8c382e595528d2ed2de6df49b5c2510b73a96718af1699a939dc8f24f",
+          "source": {
+            "identity": "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml"
+          }
+        }
+      }
+    },
+    {
+      "id": "G1",
+      "capture": "WORKS",
+      "whole_source_reference": "WORKS",
+      "storage_restart_read": "WORKS",
+      "byte_length": 3996,
+      "sha256": "de26c3e68309fa962c9f7f3f7731d3a3a395685c148d77cbc83aa5be08b99a39",
+      "source_identity": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82",
+      "metadata": {
+        "authority_context": {
+          "actor": "Codex task operator",
+          "basis": "explicit task authorization for bounded local capture/reference/persistence; existing caller-supplied harness",
+          "decision": "trusted local policy authorized persistence and provenance retention",
+          "purpose": "INV-001 existing-API baseline"
+        },
+        "authorization_ref": {
+          "authorization_ref": "ef97df40ef4c344168c4a6f5117598c0aed8db5f7185159ac758b83943c6ae84"
+        },
+        "capture_context": {
+          "component": {
+            "identity": "local-source-processor",
+            "implementation_digest": "f8486831ffa8a4788109b0e02b49deb2cc6f649a715b7d922e04e07914d387b4",
+            "version": "0.1.0"
+          },
+          "configuration": [
+            [
+              "max_source_bytes",
+              "16384"
+            ],
+            [
+              "max_processed_bytes",
+              "16384"
+            ],
+            [
+              "representation",
+              "utf-8-original-bytes"
+            ]
+          ],
+          "operation_id": "baseline/G1/capture",
+          "purpose": "INV-001 existing-API baseline"
+        },
+        "capture_locator": "/workspace/work/inv001-app-baseline/docs/investigations/INV-001-inputs/verified-acquisition/G1.body",
+        "captured_at": 1792849404,
+        "commit_context": {
+          "component": {
+            "identity": "local-original-storage",
+            "implementation_digest": "46a05050ef309f82e0f455a2c85986de55ae6daa29111395be9c64c888525b78",
+            "version": "0.1.0"
+          },
+          "configuration": [
+            [
+              "profile",
+              "local-originals/sqlite-v1"
+            ]
+          ],
+          "operation_id": "baseline/G1/storage",
+          "purpose": "INV-001 existing-API baseline"
+        },
+        "committed_at": 1792849404,
+        "expires": 1793454204,
+        "format": "local-originals/v1",
+        "limitations": [
+          "integrity is not authenticity or factual accuracy",
+          "original bytes and descriptive context only; no Claims, Run or business interpretation"
+        ],
+        "operation_id": "baseline-G1",
+        "provenance": {
+          "capture_kind": "local recapture of committed original; no fresh HTTP acquisition",
+          "origin_commit": "a822308692305bedc8f9cb16d2a3c1c625a3dc28",
+          "original_http_manifest": "docs/investigations/INV-001-inputs/verified-acquisition/manifest.json",
+          "source_url": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82"
+        },
+        "restrictions": {
+          "allowed_operations": [
+            "persist",
+            "process",
+            "read",
+            "reference"
+          ],
+          "purpose": "INV-001 existing-API baseline"
+        },
+        "version": {
+          "byte_length": 3996,
+          "sha256": "de26c3e68309fa962c9f7f3f7731d3a3a395685c148d77cbc83aa5be08b99a39",
+          "source": {
+            "identity": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82"
+          }
+        }
+      }
+    },
+    {
+      "id": "G2",
+      "capture": "WORKS",
+      "whole_source_reference": "WORKS",
+      "storage_restart_read": "WORKS",
+      "byte_length": 4003,
+      "sha256": "8aea2802a489432c3b0d85b2ad0f8838eb35736286f01b7c03ba424be04eca8b",
+      "source_identity": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22",
+      "metadata": {
+        "authority_context": {
+          "actor": "Codex task operator",
+          "basis": "explicit task authorization for bounded local capture/reference/persistence; existing caller-supplied harness",
+          "decision": "trusted local policy authorized persistence and provenance retention",
+          "purpose": "INV-001 existing-API baseline"
+        },
+        "authorization_ref": {
+          "authorization_ref": "10ac58235c88cf31136000ecb27f6bbbf67e64d00632b418d5787bdccbadd301"
+        },
+        "capture_context": {
+          "component": {
+            "identity": "local-source-processor",
+            "implementation_digest": "f8486831ffa8a4788109b0e02b49deb2cc6f649a715b7d922e04e07914d387b4",
+            "version": "0.1.0"
+          },
+          "configuration": [
+            [
+              "max_source_bytes",
+              "16384"
+            ],
+            [
+              "max_processed_bytes",
+              "16384"
+            ],
+            [
+              "representation",
+              "utf-8-original-bytes"
+            ]
+          ],
+          "operation_id": "baseline/G2/capture",
+          "purpose": "INV-001 existing-API baseline"
+        },
+        "capture_locator": "/workspace/work/inv001-app-baseline/docs/investigations/INV-001-inputs/verified-acquisition/G2.body",
+        "captured_at": 1792849404,
+        "commit_context": {
+          "component": {
+            "identity": "local-original-storage",
+            "implementation_digest": "46a05050ef309f82e0f455a2c85986de55ae6daa29111395be9c64c888525b78",
+            "version": "0.1.0"
+          },
+          "configuration": [
+            [
+              "profile",
+              "local-originals/sqlite-v1"
+            ]
+          ],
+          "operation_id": "baseline/G2/storage",
+          "purpose": "INV-001 existing-API baseline"
+        },
+        "committed_at": 1792849404,
+        "expires": 1793454204,
+        "format": "local-originals/v1",
+        "limitations": [
+          "integrity is not authenticity or factual accuracy",
+          "original bytes and descriptive context only; no Claims, Run or business interpretation"
+        ],
+        "operation_id": "baseline-G2",
+        "provenance": {
+          "capture_kind": "local recapture of committed original; no fresh HTTP acquisition",
+          "origin_commit": "a822308692305bedc8f9cb16d2a3c1c625a3dc28",
+          "original_http_manifest": "docs/investigations/INV-001-inputs/verified-acquisition/manifest.json",
+          "source_url": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22"
+        },
+        "restrictions": {
+          "allowed_operations": [
+            "persist",
+            "process",
+            "read",
+            "reference"
+          ],
+          "purpose": "INV-001 existing-API baseline"
+        },
+        "version": {
+          "byte_length": 4003,
+          "sha256": "8aea2802a489432c3b0d85b2ad0f8838eb35736286f01b7c03ba424be04eca8b",
+          "source": {
+            "identity": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22"
+          }
+        }
+      }
+    },
+    {
+      "id": "G1-direct",
+      "capture": "WORKS",
+      "whole_source_reference": "WORKS",
+      "storage_restart_read": "WORKS",
+      "byte_length": 532,
+      "sha256": "995cfc12084a0c8927e298e019829eba28cf457e6cde04ed689d716ecbeafb2d",
+      "source_identity": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82/direct-parent-reporting-exception",
+      "metadata": {
+        "authority_context": {
+          "actor": "Codex task operator",
+          "basis": "explicit task authorization for bounded local capture/reference/persistence; existing caller-supplied harness",
+          "decision": "trusted local policy authorized persistence and provenance retention",
+          "purpose": "INV-001 existing-API baseline"
+        },
+        "authorization_ref": {
+          "authorization_ref": "d8e0bcab37f6951c90fcfbc456ca0a112c3ab8894ad7edde593ec9a078176437"
+        },
+        "capture_context": {
+          "component": {
+            "identity": "local-source-processor",
+            "implementation_digest": "f8486831ffa8a4788109b0e02b49deb2cc6f649a715b7d922e04e07914d387b4",
+            "version": "0.1.0"
+          },
+          "configuration": [
+            [
+              "max_source_bytes",
+              "16384"
+            ],
+            [
+              "max_processed_bytes",
+              "16384"
+            ],
+            [
+              "representation",
+              "utf-8-original-bytes"
+            ]
+          ],
+          "operation_id": "baseline/G1-direct/capture",
+          "purpose": "INV-001 existing-API baseline"
+        },
+        "capture_locator": "/workspace/work/inv001-app-baseline/docs/investigations/INV-001-inputs/gleif-parent-exceptions/success/G1-direct.body",
+        "captured_at": 1792849404,
+        "commit_context": {
+          "component": {
+            "identity": "local-original-storage",
+            "implementation_digest": "46a05050ef309f82e0f455a2c85986de55ae6daa29111395be9c64c888525b78",
+            "version": "0.1.0"
+          },
+          "configuration": [
+            [
+              "profile",
+              "local-originals/sqlite-v1"
+            ]
+          ],
+          "operation_id": "baseline/G1-direct/storage",
+          "purpose": "INV-001 existing-API baseline"
+        },
+        "committed_at": 1792849404,
+        "expires": 1793454204,
+        "format": "local-originals/v1",
+        "limitations": [
+          "integrity is not authenticity or factual accuracy",
+          "original bytes and descriptive context only; no Claims, Run or business interpretation"
+        ],
+        "operation_id": "baseline-G1-direct",
+        "provenance": {
+          "capture_kind": "local recapture of committed original; no fresh HTTP acquisition",
+          "origin_commit": "a822308692305bedc8f9cb16d2a3c1c625a3dc28",
+          "original_http_manifest": "docs/investigations/INV-001-inputs/gleif-parent-exceptions/manifest.json",
+          "source_url": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82/direct-parent-reporting-exception"
+        },
+        "restrictions": {
+          "allowed_operations": [
+            "persist",
+            "process",
+            "read",
+            "reference"
+          ],
+          "purpose": "INV-001 existing-API baseline"
+        },
+        "version": {
+          "byte_length": 532,
+          "sha256": "995cfc12084a0c8927e298e019829eba28cf457e6cde04ed689d716ecbeafb2d",
+          "source": {
+            "identity": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82/direct-parent-reporting-exception"
+          }
+        }
+      }
+    },
+    {
+      "id": "G1-ultimate",
+      "capture": "WORKS",
+      "whole_source_reference": "WORKS",
+      "storage_restart_read": "WORKS",
+      "byte_length": 536,
+      "sha256": "eeeec0f78e6564596ac9c09fcb0d83c52229a11e29b4a740e909ae66bf6456de",
+      "source_identity": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82/ultimate-parent-reporting-exception",
+      "metadata": {
+        "authority_context": {
+          "actor": "Codex task operator",
+          "basis": "explicit task authorization for bounded local capture/reference/persistence; existing caller-supplied harness",
+          "decision": "trusted local policy authorized persistence and provenance retention",
+          "purpose": "INV-001 existing-API baseline"
+        },
+        "authorization_ref": {
+          "authorization_ref": "31998cea3908e9ebc8a00ad958c0a93e7dbe39bc28fdba5b3eaa1f1f3fb9a11a"
+        },
+        "capture_context": {
+          "component": {
+            "identity": "local-source-processor",
+            "implementation_digest": "f8486831ffa8a4788109b0e02b49deb2cc6f649a715b7d922e04e07914d387b4",
+            "version": "0.1.0"
+          },
+          "configuration": [
+            [
+              "max_source_bytes",
+              "16384"
+            ],
+            [
+              "max_processed_bytes",
+              "16384"
+            ],
+            [
+              "representation",
+              "utf-8-original-bytes"
+            ]
+          ],
+          "operation_id": "baseline/G1-ultimate/capture",
+          "purpose": "INV-001 existing-API baseline"
+        },
+        "capture_locator": "/workspace/work/inv001-app-baseline/docs/investigations/INV-001-inputs/gleif-parent-exceptions/success/G1-ultimate.body",
+        "captured_at": 1792849404,
+        "commit_context": {
+          "component": {
+            "identity": "local-original-storage",
+            "implementation_digest": "46a05050ef309f82e0f455a2c85986de55ae6daa29111395be9c64c888525b78",
+            "version": "0.1.0"
+          },
+          "configuration": [
+            [
+              "profile",
+              "local-originals/sqlite-v1"
+            ]
+          ],
+          "operation_id": "baseline/G1-ultimate/storage",
+          "purpose": "INV-001 existing-API baseline"
+        },
+        "committed_at": 1792849404,
+        "expires": 1793454204,
+        "format": "local-originals/v1",
+        "limitations": [
+          "integrity is not authenticity or factual accuracy",
+          "original bytes and descriptive context only; no Claims, Run or business interpretation"
+        ],
+        "operation_id": "baseline-G1-ultimate",
+        "provenance": {
+          "capture_kind": "local recapture of committed original; no fresh HTTP acquisition",
+          "origin_commit": "a822308692305bedc8f9cb16d2a3c1c625a3dc28",
+          "original_http_manifest": "docs/investigations/INV-001-inputs/gleif-parent-exceptions/manifest.json",
+          "source_url": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82/ultimate-parent-reporting-exception"
+        },
+        "restrictions": {
+          "allowed_operations": [
+            "persist",
+            "process",
+            "read",
+            "reference"
+          ],
+          "purpose": "INV-001 existing-API baseline"
+        },
+        "version": {
+          "byte_length": 536,
+          "sha256": "eeeec0f78e6564596ac9c09fcb0d83c52229a11e29b4a740e909ae66bf6456de",
+          "source": {
+            "identity": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82/ultimate-parent-reporting-exception"
+          }
+        }
+      }
+    },
+    {
+      "id": "G2-direct",
+      "capture": "WORKS",
+      "whole_source_reference": "WORKS",
+      "storage_restart_read": "WORKS",
+      "byte_length": 533,
+      "sha256": "d7552e1f8dedeeb6bf361c34b290759604fb5af1f8aaa0ef35d321096e867e93",
+      "source_identity": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22/direct-parent-reporting-exception",
+      "metadata": {
+        "authority_context": {
+          "actor": "Codex task operator",
+          "basis": "explicit task authorization for bounded local capture/reference/persistence; existing caller-supplied harness",
+          "decision": "trusted local policy authorized persistence and provenance retention",
+          "purpose": "INV-001 existing-API baseline"
+        },
+        "authorization_ref": {
+          "authorization_ref": "885bd1e2053b21842943caf9af5abe67778512aca627cb40bab7e700c26e3aa9"
+        },
+        "capture_context": {
+          "component": {
+            "identity": "local-source-processor",
+            "implementation_digest": "f8486831ffa8a4788109b0e02b49deb2cc6f649a715b7d922e04e07914d387b4",
+            "version": "0.1.0"
+          },
+          "configuration": [
+            [
+              "max_source_bytes",
+              "16384"
+            ],
+            [
+              "max_processed_bytes",
+              "16384"
+            ],
+            [
+              "representation",
+              "utf-8-original-bytes"
+            ]
+          ],
+          "operation_id": "baseline/G2-direct/capture",
+          "purpose": "INV-001 existing-API baseline"
+        },
+        "capture_locator": "/workspace/work/inv001-app-baseline/docs/investigations/INV-001-inputs/gleif-parent-exceptions/success/G2-direct.body",
+        "captured_at": 1792849404,
+        "commit_context": {
+          "component": {
+            "identity": "local-original-storage",
+            "implementation_digest": "46a05050ef309f82e0f455a2c85986de55ae6daa29111395be9c64c888525b78",
+            "version": "0.1.0"
+          },
+          "configuration": [
+            [
+              "profile",
+              "local-originals/sqlite-v1"
+            ]
+          ],
+          "operation_id": "baseline/G2-direct/storage",
+          "purpose": "INV-001 existing-API baseline"
+        },
+        "committed_at": 1792849404,
+        "expires": 1793454204,
+        "format": "local-originals/v1",
+        "limitations": [
+          "integrity is not authenticity or factual accuracy",
+          "original bytes and descriptive context only; no Claims, Run or business interpretation"
+        ],
+        "operation_id": "baseline-G2-direct",
+        "provenance": {
+          "capture_kind": "local recapture of committed original; no fresh HTTP acquisition",
+          "origin_commit": "a822308692305bedc8f9cb16d2a3c1c625a3dc28",
+          "original_http_manifest": "docs/investigations/INV-001-inputs/gleif-parent-exceptions/manifest.json",
+          "source_url": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22/direct-parent-reporting-exception"
+        },
+        "restrictions": {
+          "allowed_operations": [
+            "persist",
+            "process",
+            "read",
+            "reference"
+          ],
+          "purpose": "INV-001 existing-API baseline"
+        },
+        "version": {
+          "byte_length": 533,
+          "sha256": "d7552e1f8dedeeb6bf361c34b290759604fb5af1f8aaa0ef35d321096e867e93",
+          "source": {
+            "identity": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22/direct-parent-reporting-exception"
+          }
+        }
+      }
+    },
+    {
+      "id": "G2-ultimate",
+      "capture": "WORKS",
+      "whole_source_reference": "WORKS",
+      "storage_restart_read": "WORKS",
+      "byte_length": 537,
+      "sha256": "56da589e83aed2401d450e8917ae70622a0c3f7a279d65c11a8c7e13af6ed7d0",
+      "source_identity": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22/ultimate-parent-reporting-exception",
+      "metadata": {
+        "authority_context": {
+          "actor": "Codex task operator",
+          "basis": "explicit task authorization for bounded local capture/reference/persistence; existing caller-supplied harness",
+          "decision": "trusted local policy authorized persistence and provenance retention",
+          "purpose": "INV-001 existing-API baseline"
+        },
+        "authorization_ref": {
+          "authorization_ref": "cf2753ab0cf5bf3cb8c799b52bf28784c94b67494f3a735dba823e279f25ec36"
+        },
+        "capture_context": {
+          "component": {
+            "identity": "local-source-processor",
+            "implementation_digest": "f8486831ffa8a4788109b0e02b49deb2cc6f649a715b7d922e04e07914d387b4",
+            "version": "0.1.0"
+          },
+          "configuration": [
+            [
+              "max_source_bytes",
+              "16384"
+            ],
+            [
+              "max_processed_bytes",
+              "16384"
+            ],
+            [
+              "representation",
+              "utf-8-original-bytes"
+            ]
+          ],
+          "operation_id": "baseline/G2-ultimate/capture",
+          "purpose": "INV-001 existing-API baseline"
+        },
+        "capture_locator": "/workspace/work/inv001-app-baseline/docs/investigations/INV-001-inputs/gleif-parent-exceptions/success/G2-ultimate.body",
+        "captured_at": 1792849404,
+        "commit_context": {
+          "component": {
+            "identity": "local-original-storage",
+            "implementation_digest": "46a05050ef309f82e0f455a2c85986de55ae6daa29111395be9c64c888525b78",
+            "version": "0.1.0"
+          },
+          "configuration": [
+            [
+              "profile",
+              "local-originals/sqlite-v1"
+            ]
+          ],
+          "operation_id": "baseline/G2-ultimate/storage",
+          "purpose": "INV-001 existing-API baseline"
+        },
+        "committed_at": 1792849404,
+        "expires": 1793454204,
+        "format": "local-originals/v1",
+        "limitations": [
+          "integrity is not authenticity or factual accuracy",
+          "original bytes and descriptive context only; no Claims, Run or business interpretation"
+        ],
+        "operation_id": "baseline-G2-ultimate",
+        "provenance": {
+          "capture_kind": "local recapture of committed original; no fresh HTTP acquisition",
+          "origin_commit": "a822308692305bedc8f9cb16d2a3c1c625a3dc28",
+          "original_http_manifest": "docs/investigations/INV-001-inputs/gleif-parent-exceptions/manifest.json",
+          "source_url": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22/ultimate-parent-reporting-exception"
+        },
+        "restrictions": {
+          "allowed_operations": [
+            "persist",
+            "process",
+            "read",
+            "reference"
+          ],
+          "purpose": "INV-001 existing-API baseline"
+        },
+        "version": {
+          "byte_length": 537,
+          "sha256": "56da589e83aed2401d450e8917ae70622a0c3f7a279d65c11a8c7e13af6ed7d0",
+          "source": {
+            "identity": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22/ultimate-parent-reporting-exception"
+          }
+        }
+      }
+    }
+  ],
+  "total_INV_input_bytes": 24587,
+  "authority_negatives": {
+    "capture": {
+      "captured": false,
+      "limitations": [
+        "test authorization or source restriction denied"
+      ],
+      "state": "inaccessible"
+    },
+    "reference": {
+      "payload_returned": false,
+      "reasons": [
+        "current test authorization denied"
+      ]
+    },
+    "restart_read": {
+      "payload_returned": false,
+      "refused": "denied"
+    }
+  },
+  "input_separation": {
+    "write_doc_open_events": [
+      "docs/investigations/INV-001-inputs/verified-acquisition/SEC.body",
+      "docs/investigations/INV-001-inputs/verified-acquisition/G1.body",
+      "docs/investigations/INV-001-inputs/verified-acquisition/G2.body",
+      "docs/investigations/INV-001-inputs/gleif-parent-exceptions/success/G1-direct.body",
+      "docs/investigations/INV-001-inputs/gleif-parent-exceptions/success/G1-ultimate.body",
+      "docs/investigations/INV-001-inputs/gleif-parent-exceptions/success/G2-direct.body",
+      "docs/investigations/INV-001-inputs/gleif-parent-exceptions/success/G2-ultimate.body"
+    ],
+    "read_doc_open_events": [],
+    "write_pid": 3226,
+    "restart_pid": 3227,
+    "worker_network_events": [],
+    "note": "Python audit guard denies docs outside the 7 original files in write, and all docs in read/CLI; instrumentation, not hostile-process isolation"
+  },
+  "storage": {
+    "path": "work/inv001-baseline/store/originals.sqlite3",
+    "file_bytes": 77824,
+    "scope": "7 exact originals plus descriptive local-capture metadata; no Claims/Run history",
+    "retention_seconds": 604800,
+    "retention_cleanup_or_power_loss_tested": false,
+    "external_storage_used": false
+  },
+  "positive_control": {
+    "classification": "WORKS in bundled 2021 LEI-CDF profile ONLY",
+    "run_id": "run-376ecec1-aee9-4014-bfa1-668f3afd4b4e",
+    "definition_fingerprint": "896f6fd874c5439940e3cef0874927c0ee6d7dd6eb46f7c83e173c2047206259",
+    "outcome": "SUCCESS",
+    "fulfilled": true,
+    "Core_admitted_claims": 6,
+    "source": {
+      "byte_length": 31332,
+      "sha256": "1674348de1c5641cfa621c336fa6c3411aec946309f753245371ce2d4ccee528",
+      "source": {
+        "identity": "gleif-official-2021-examples:XML/GoldenCopy_lei.xml"
+      }
+    },
+    "usage": {
+      "adapter_invocations": 3,
+      "api_calls": 0,
+      "comparison_requests": 1,
+      "elapsed_seconds": 1.252907330999733,
+      "extraction_requests": 1,
+      "input_bytes": 31332,
+      "input_sources": 1,
+      "model_calls": 0,
+      "network_calls": 0,
+      "paid_calls": 0,
+      "retained_bytes": 625290,
+      "retries": 0
+    },
+    "semantic_support": "unassessed — semantic assessment not performed",
+    "human_review": "not performed",
+    "human_acceptance": "not performed; no organizational Resolution",
+    "steps": [
+      {
+        "work": "preflight",
+        "status": "SUCCESS"
+      },
+      {
+        "work": "acquire",
+        "status": "SUCCESS"
+      },
+      {
+        "work": "validate",
+        "status": "SUCCESS"
+      },
+      {
+        "work": "extract",
+        "status": "SUCCESS"
+      },
+      {
+        "work": "admit",
+        "status": "SUCCESS"
+      },
+      {
+        "work": "compare",
+        "status": "SUCCESS"
+      },
+      {
+        "work": "present",
+        "status": "SUCCESS"
+      }
+    ],
+    "counts_as_INV_output": false
+  },
+  "measurements": [
+    {
+      "id": "cli-help",
+      "pid": 3222,
+      "argv": [
+        "/workspace/work/inv001-app-baseline/.venv/bin/python",
+        "/workspace/work/inv001-app-baseline/work/inv001-baseline/worker.py",
+        "cli",
+        "--help"
+      ],
+      "started_at_utc": "2026-10-24T13:43:23.725117+00:00",
+      "finished_at_utc": "2026-10-24T13:43:23.837464+00:00",
+      "exit_code": 0,
+      "timeout": false,
+      "elapsed_seconds": 0.11235426599978382,
+      "user_seconds": 0.074723,
+      "system_seconds": 0.03181,
+      "peak_rss_kib": 15232,
+      "filesystem_input_blocks": 312,
+      "filesystem_output_blocks": 104,
+      "stdout_bytes": 1852,
+      "stderr_bytes": 0
+    },
+    {
+      "id": "cli-sec",
+      "pid": 3223,
+      "argv": [
+        "/workspace/work/inv001-app-baseline/.venv/bin/python",
+        "/workspace/work/inv001-app-baseline/work/inv001-baseline/worker.py",
+        "cli",
+        "analyze-lei",
+        "--actor",
+        "Codex task operator",
+        "--source",
+        "docs/investigations/INV-001-inputs/verified-acquisition/SEC.body",
+        "--json"
+      ],
+      "started_at_utc": "2026-10-24T13:43:23.837661+00:00",
+      "finished_at_utc": "2026-10-24T13:43:23.929635+00:00",
+      "exit_code": 2,
+      "timeout": false,
+      "elapsed_seconds": 0.09198352099974727,
+      "user_seconds": 0.07418,
+      "system_seconds": 0.014478999999999999,
+      "peak_rss_kib": 15228,
+      "filesystem_input_blocks": 0,
+      "filesystem_output_blocks": 8,
+      "stdout_bytes": 0,
+      "stderr_bytes": 740
+    },
+    {
+      "id": "cli-store-sec",
+      "pid": 3224,
+      "argv": [
+        "/workspace/work/inv001-app-baseline/.venv/bin/python",
+        "/workspace/work/inv001-app-baseline/work/inv001-baseline/worker.py",
+        "cli",
+        "persist-lei",
+        "--actor",
+        "Codex task operator",
+        "--store",
+        "/workspace/work/inv001-app-baseline/work/inv001-baseline/unsupported-cli-store",
+        "--storage-operation",
+        "inv001-sec",
+        "--source",
+        "docs/investigations/INV-001-inputs/verified-acquisition/SEC.body"
+      ],
+      "started_at_utc": "2026-10-24T13:43:23.929772+00:00",
+      "finished_at_utc": "2026-10-24T13:43:24.021536+00:00",
+      "exit_code": 2,
+      "timeout": false,
+      "elapsed_seconds": 0.09180030700008501,
+      "user_seconds": 0.073693,
+      "system_seconds": 0.011819999999999999,
+      "peak_rss_kib": 15360,
+      "filesystem_input_blocks": 0,
+      "filesystem_output_blocks": 8,
+      "stdout_bytes": 0,
+      "stderr_bytes": 740
+    },
+    {
+      "id": "api-selector",
+      "pid": 3225,
+      "argv": [
+        "/workspace/work/inv001-app-baseline/.venv/bin/python",
+        "/workspace/work/inv001-app-baseline/work/inv001-baseline/worker.py",
+        "selector"
+      ],
+      "started_at_utc": "2026-10-24T13:43:24.021685+00:00",
+      "finished_at_utc": "2026-10-24T13:43:24.154058+00:00",
+      "exit_code": 2,
+      "timeout": false,
+      "elapsed_seconds": 0.1323876910000763,
+      "user_seconds": 0.09336799999999999,
+      "system_seconds": 0.023592,
+      "peak_rss_kib": 14080,
+      "filesystem_input_blocks": 384,
+      "filesystem_output_blocks": 440,
+      "stdout_bytes": 144,
+      "stderr_bytes": 0
+    },
+    {
+      "id": "api-capture-store",
+      "pid": 3226,
+      "argv": [
+        "/workspace/work/inv001-app-baseline/.venv/bin/python",
+        "/workspace/work/inv001-app-baseline/work/inv001-baseline/worker.py",
+        "write"
+      ],
+      "started_at_utc": "2026-10-24T13:43:24.154231+00:00",
+      "finished_at_utc": "2026-10-24T13:43:24.306755+00:00",
+      "exit_code": 0,
+      "timeout": false,
+      "elapsed_seconds": 0.15253225499964174,
+      "user_seconds": 0.090804,
+      "system_seconds": 0.022758,
+      "peak_rss_kib": 14336,
+      "filesystem_input_blocks": 88,
+      "filesystem_output_blocks": 1368,
+      "stdout_bytes": 8671,
+      "stderr_bytes": 0
+    },
+    {
+      "id": "api-restart-read",
+      "pid": 3227,
+      "argv": [
+        "/workspace/work/inv001-app-baseline/.venv/bin/python",
+        "/workspace/work/inv001-app-baseline/work/inv001-baseline/worker.py",
+        "read"
+      ],
+      "started_at_utc": "2026-10-24T13:43:24.306874+00:00",
+      "finished_at_utc": "2026-10-24T13:43:24.449646+00:00",
+      "exit_code": 0,
+      "timeout": false,
+      "elapsed_seconds": 0.1427860949997921,
+      "user_seconds": 0.08677,
+      "system_seconds": 0.046251999999999995,
+      "peak_rss_kib": 14208,
+      "filesystem_input_blocks": 0,
+      "filesystem_output_blocks": 40,
+      "stdout_bytes": 18920,
+      "stderr_bytes": 0
+    },
+    {
+      "id": "cli-positive-control",
+      "pid": 3228,
+      "argv": [
+        "/workspace/work/inv001-app-baseline/.venv/bin/python",
+        "/workspace/work/inv001-app-baseline/work/inv001-baseline/worker.py",
+        "cli",
+        "analyze-lei",
+        "--actor",
+        "Codex task operator",
+        "--json"
+      ],
+      "started_at_utc": "2026-10-24T13:43:24.452159+00:00",
+      "finished_at_utc": "2026-10-24T13:43:26.079327+00:00",
+      "exit_code": 0,
+      "timeout": false,
+      "elapsed_seconds": 1.6271701109999412,
+      "user_seconds": 1.553597,
+      "system_seconds": 0.058832999999999996,
+      "peak_rss_kib": 28212,
+      "filesystem_input_blocks": 11440,
+      "filesystem_output_blocks": 1640,
+      "stdout_bytes": 625291,
+      "stderr_bytes": 0
+    }
+  ],
+  "raw_output_integrity": [
+    {
+      "id": "cli-help",
+      "stream": "stdout",
+      "bytes": 1852,
+      "sha256": "8b03d657dbe76407418607ffb0c618395e4525c26d735f943af96bab849089ad"
+    },
+    {
+      "id": "cli-help",
+      "stream": "stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "id": "cli-sec",
+      "stream": "stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "id": "cli-sec",
+      "stream": "stderr",
+      "bytes": 740,
+      "sha256": "a520ae5397ca643fbc171e86de1b6638ea15359b097fdf02076a7b61059d06de"
+    },
+    {
+      "id": "cli-store-sec",
+      "stream": "stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "id": "cli-store-sec",
+      "stream": "stderr",
+      "bytes": 740,
+      "sha256": "a520ae5397ca643fbc171e86de1b6638ea15359b097fdf02076a7b61059d06de"
+    },
+    {
+      "id": "api-selector",
+      "stream": "stdout",
+      "bytes": 144,
+      "sha256": "43d2f5f446cda55bfaa940a8fb2c6bc7f1bf1d41cb396417f0899576f3c542bf"
+    },
+    {
+      "id": "api-selector",
+      "stream": "stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "id": "api-capture-store",
+      "stream": "stdout",
+      "bytes": 8671,
+      "sha256": "063fc853865db9c9122b621b4d56ce4aad903cff919dde4a2c201641384cc4fc"
+    },
+    {
+      "id": "api-capture-store",
+      "stream": "stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "id": "api-restart-read",
+      "stream": "stdout",
+      "bytes": 18920,
+      "sha256": "840ae34799611bf06d7a84fda17a103b0df704b85d5f4437dcbb05e8ba11a3f1"
+    },
+    {
+      "id": "api-restart-read",
+      "stream": "stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "id": "cli-positive-control",
+      "stream": "stdout",
+      "bytes": 625291,
+      "sha256": "a252fac13d3c6734e402aeaf520f0e5a592ac83e364bcdc71d102a771e2a6a21"
+    },
+    {
+      "id": "cli-positive-control",
+      "stream": "stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "actual_CI_at_frozen_code_tree": {
+    "run_id": 40097829782,
+    "head_sha": "bd8f2e9892a4617f73f50d66308042eadc060ba3",
+    "conclusion": "success",
+    "scope": "Merged PR #28 head; same Git tree as frozen merge. Not this baseline experiment or SEC capability validation."
+  }
+}

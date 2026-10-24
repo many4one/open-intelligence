@@ -1,0 +1,310 @@
+{
+  "frozen_at_utc": "2026-10-24T13:41:19.712179+00:00",
+  "application_commit": "a822308692305bedc8f9cb16d2a3c1c625a3dc28",
+  "python": "3.12.14",
+  "platform": "Linux-6.18.55-x86_64-with-glibc2.41",
+  "sources": [
+    {
+      "id": "SEC",
+      "path": "docs/investigations/INV-001-inputs/verified-acquisition/SEC.body",
+      "sha256": "8da12be8c382e595528d2ed2de6df49b5c2510b73a96718af1699a939dc8f24f",
+      "byte_length": 14450,
+      "url": "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+      "http_manifest": "docs/investigations/INV-001-inputs/verified-acquisition/manifest.json"
+    },
+    {
+      "id": "G1",
+      "path": "docs/investigations/INV-001-inputs/verified-acquisition/G1.body",
+      "sha256": "de26c3e68309fa962c9f7f3f7731d3a3a395685c148d77cbc83aa5be08b99a39",
+      "byte_length": 3996,
+      "url": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82",
+      "http_manifest": "docs/investigations/INV-001-inputs/verified-acquisition/manifest.json"
+    },
+    {
+      "id": "G2",
+      "path": "docs/investigations/INV-001-inputs/verified-acquisition/G2.body",
+      "sha256": "8aea2802a489432c3b0d85b2ad0f8838eb35736286f01b7c03ba424be04eca8b",
+      "byte_length": 4003,
+      "url": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22",
+      "http_manifest": "docs/investigations/INV-001-inputs/verified-acquisition/manifest.json"
+    },
+    {
+      "id": "G1-direct",
+      "path": "docs/investigations/INV-001-inputs/gleif-parent-exceptions/success/G1-direct.body",
+      "sha256": "995cfc12084a0c8927e298e019829eba28cf457e6cde04ed689d716ecbeafb2d",
+      "byte_length": 532,
+      "url": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82/direct-parent-reporting-exception",
+      "http_manifest": "docs/investigations/INV-001-inputs/gleif-parent-exceptions/manifest.json"
+    },
+    {
+      "id": "G1-ultimate",
+      "path": "docs/investigations/INV-001-inputs/gleif-parent-exceptions/success/G1-ultimate.body",
+      "sha256": "eeeec0f78e6564596ac9c09fcb0d83c52229a11e29b4a740e909ae66bf6456de",
+      "byte_length": 536,
+      "url": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82/ultimate-parent-reporting-exception",
+      "http_manifest": "docs/investigations/INV-001-inputs/gleif-parent-exceptions/manifest.json"
+    },
+    {
+      "id": "G2-direct",
+      "path": "docs/investigations/INV-001-inputs/gleif-parent-exceptions/success/G2-direct.body",
+      "sha256": "d7552e1f8dedeeb6bf361c34b290759604fb5af1f8aaa0ef35d321096e867e93",
+      "byte_length": 533,
+      "url": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22/direct-parent-reporting-exception",
+      "http_manifest": "docs/investigations/INV-001-inputs/gleif-parent-exceptions/manifest.json"
+    },
+    {
+      "id": "G2-ultimate",
+      "path": "docs/investigations/INV-001-inputs/gleif-parent-exceptions/success/G2-ultimate.body",
+      "sha256": "56da589e83aed2401d450e8917ae70622a0c3f7a279d65c11a8c7e13af6ed7d0",
+      "byte_length": 537,
+      "url": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22/ultimate-parent-reporting-exception",
+      "http_manifest": "docs/investigations/INV-001-inputs/gleif-parent-exceptions/manifest.json"
+    }
+  ],
+  "evaluation_only_references": [
+    {
+      "path": "docs/investigations/INV-001-reference-v0.3.md",
+      "sha256": "e83d5c5cb65aca5e77c75130078b73e5d7a6b4fafd3c243ff77ccb3138d4de4f",
+      "bytes": 22993
+    },
+    {
+      "path": "docs/investigations/INV-001-evidence-manifest-v0.3.json",
+      "sha256": "0d2a9173bdb68c3c81e6d39aa9b21f031960949cbf91f86273b0f51776693639",
+      "bytes": 34091
+    },
+    {
+      "path": "docs/investigations/INV-001-reference-v0.4.md",
+      "sha256": "5645722c3ac74009a4ee98e820bb0347f0622cb2f341c5489547c74c3ff8bc90",
+      "bytes": 8714
+    },
+    {
+      "path": "docs/investigations/INV-001-evidence-manifest-v0.4.json",
+      "sha256": "bafb425654b46aec85aef019fa2288f9d35dceec11643ca92707090b92ef287e",
+      "bytes": 12140
+    }
+  ],
+  "configuration": {
+    "actor": "Codex task operator",
+    "purpose": "INV-001 existing-API baseline",
+    "capture_bytes_per_source": 16384,
+    "storage_profile": "local-originals/sqlite-v1",
+    "storage_location": "work/inv001-baseline/store",
+    "storage_retention_seconds": 604800,
+    "network_allowed": false,
+    "external_AI_or_GPU": false,
+    "reference_or_evaluation_manifest_application_input": false,
+    "source_bindings": "literal source identity/path/digest/length configuration; no assertion/role/range input",
+    "claims_synthesized_by_harness": false,
+    "process_timeout_seconds": 60
+  },
+  "modules": [
+    {
+      "path": "uv.lock",
+      "sha256": "15ec49702c9fec66878e91236fc06a01a8c15f1eadcdc7734635ed25cf0e7223"
+    },
+    {
+      "path": "pyproject.toml",
+      "sha256": "9d1ca4dc95bdf0c1b9375fd5da18a1688d541c5e77e75f0cad18b9fb4b43b6d5"
+    },
+    {
+      "path": "src/open_intelligence/__init__.py",
+      "sha256": "aaf8a586c04967ba7bac984e68ee237eabcadc0128c196e109eaabed45bbe175"
+    },
+    {
+      "path": "src/open_intelligence/__main__.py",
+      "sha256": "378a82a373cc58b08c944c0da3cbd2660523e54a3c16fb3fddb3331db1aaed4e"
+    },
+    {
+      "path": "src/open_intelligence/analysis/__init__.py",
+      "sha256": "9fcb6fa6b2efc765058a57bd5b565f1553585a30a9aef12d20b7adaf9c4b4585"
+    },
+    {
+      "path": "src/open_intelligence/analysis/assertion_inventory.py",
+      "sha256": "a0b77ee9137a771fa378a78702958d74406f303333b5cd7764ba3fbe07abfe98"
+    },
+    {
+      "path": "src/open_intelligence/analysis/composition_summary.py",
+      "sha256": "204ad72356bd18b3d92122de9b8929ac1168df3cf584299237e37135d7ca5765"
+    },
+    {
+      "path": "src/open_intelligence/analysis/contracts.py",
+      "sha256": "88116fc67d1b6ab60ff9f6f163446e6aeba5ec9b3a83fe6ef5fd1b1ffdf21f34"
+    },
+    {
+      "path": "src/open_intelligence/analysis/deterministic.py",
+      "sha256": "a445f8617a2b36726713d869b1e95e44249a464b01af6f1fafe4f46ee6051e85"
+    },
+    {
+      "path": "src/open_intelligence/analysis/first_analysis.py",
+      "sha256": "10f35cfad0ce4affcfc8d09299d8ecd155b39223cacf92327fd64a5095735b66"
+    },
+    {
+      "path": "src/open_intelligence/analysis/lei_reference.py",
+      "sha256": "2c54c86be8b8efc5c217bbb74e446733ea3a79e07f10142f24eb2ca77f74f7f5"
+    },
+    {
+      "path": "src/open_intelligence/cli.py",
+      "sha256": "cdc2f2aa16cb9940c801c35cb773e8d5702f8f19b0c4b51770686cba439179fe"
+    },
+    {
+      "path": "src/open_intelligence/config.py",
+      "sha256": "dc0c2eb4ff19de4d677617b248969046238dd56eedf1157cd9fad272a9aec8dd"
+    },
+    {
+      "path": "src/open_intelligence/core/__init__.py",
+      "sha256": "72d158b991f7f7507bfafb330bb17b9d675200ccf781d949b3c0dd394e923386"
+    },
+    {
+      "path": "src/open_intelligence/core/admission.py",
+      "sha256": "b5ce97f1276bd9a691a3b36141ad55443571bb73c54ff561734a29006ed95281"
+    },
+    {
+      "path": "src/open_intelligence/core/foundation.py",
+      "sha256": "e8e8a127306b24124d8335b66bf97e0c58ac4d308c959b2a901a2ad01c39a9ec"
+    },
+    {
+      "path": "src/open_intelligence/data/__init__.py",
+      "sha256": "484559fdc01849f6afeeac6c5130574155ce7c9e72da56f3e928159ec6467280"
+    },
+    {
+      "path": "src/open_intelligence/data/lei_cdf.py",
+      "sha256": "7e27a114ddfe2ef3840df2d830404035aaf1ac0c11db3d4a45691b956c0d7097"
+    },
+    {
+      "path": "src/open_intelligence/data/local_sources.py",
+      "sha256": "f8486831ffa8a4788109b0e02b49deb2cc6f649a715b7d922e04e07914d387b4"
+    },
+    {
+      "path": "src/open_intelligence/data/persistence.py",
+      "sha256": "46a05050ef309f82e0f455a2c85986de55ae6daa29111395be9c64c888525b78"
+    },
+    {
+      "path": "src/open_intelligence/logging.py",
+      "sha256": "d115100c955d7c1ed01a8ae1944c6a39d82541dc461bd07116326b00bdca0fc4"
+    },
+    {
+      "path": "src/open_intelligence/runtime/__init__.py",
+      "sha256": "2f3b44e1c2d1d2a38d6ae4f3923c845d98c86b602c2858a5e60e8e5a37a6e7ae"
+    },
+    {
+      "path": "src/open_intelligence/runtime/component_output.py",
+      "sha256": "ece84368aa7c32d93dd70b133ebb97014d8d7f19b6003c1ffe4c761aebd82468"
+    },
+    {
+      "path": "src/open_intelligence/runtime/compositions.py",
+      "sha256": "463f6e740ac897422709c7bfc32f71bb38f9d82e2c9a442792c34de2823ead5c"
+    },
+    {
+      "path": "src/open_intelligence/runtime/definition.py",
+      "sha256": "551ac04ef9eeb33a272f1b4d749cabd4c64dffbfb3111522312a4fa0968e7135"
+    },
+    {
+      "path": "src/open_intelligence/runtime/lei_profile.py",
+      "sha256": "cbd63d8fa40741ad68d017ca8b752c5bccf68b1e7347ef6987b85df585cd162e"
+    },
+    {
+      "path": "src/open_intelligence/runtime/local_components.py",
+      "sha256": "8d18e53957292e99f592e071d92dd4a97933bf4e61cca0ec35d278cce36fa220"
+    },
+    {
+      "path": "src/open_intelligence/runtime/local_datasets.py",
+      "sha256": "71a097df68c823b8d332afae167aac18a57c845c517ab6faf8f158d28339d0fb"
+    },
+    {
+      "path": "src/open_intelligence/runtime/persistent_lei.py",
+      "sha256": "9a0a7783d0dc540da806a22a46c07cc387ca7124c2f3e0748115b19569734f03"
+    },
+    {
+      "path": "src/open_intelligence/runtime/presentation.py",
+      "sha256": "6e4ab5b124771953759410a779e465f4873cebda3b20cdec8cf0f3329e690413"
+    },
+    {
+      "path": "src/open_intelligence/runtime/records.py",
+      "sha256": "e77612951c80a43f37e6eba4f25a368e6a9bd046e27e69e363ba150e66213883"
+    },
+    {
+      "path": "src/open_intelligence/runtime/runner.py",
+      "sha256": "a442c679519c96c082c8e65950f517c28eb60c2058e08a091ba2e8432b55a658"
+    }
+  ],
+  "worker_sha256": "9ecb570175e0615be88ce2553fb89bcfafd1ffac0007a46ed7734fad68e44d0a",
+  "commands": [
+    {
+      "id": "cli-help",
+      "argv": [
+        "/workspace/work/inv001-app-baseline/.venv/bin/python",
+        "/workspace/work/inv001-app-baseline/work/inv001-baseline/worker.py",
+        "cli",
+        "--help"
+      ]
+    },
+    {
+      "id": "cli-sec",
+      "argv": [
+        "/workspace/work/inv001-app-baseline/.venv/bin/python",
+        "/workspace/work/inv001-app-baseline/work/inv001-baseline/worker.py",
+        "cli",
+        "analyze-lei",
+        "--actor",
+        "Codex task operator",
+        "--source",
+        "docs/investigations/INV-001-inputs/verified-acquisition/SEC.body",
+        "--json"
+      ]
+    },
+    {
+      "id": "cli-store-sec",
+      "argv": [
+        "/workspace/work/inv001-app-baseline/.venv/bin/python",
+        "/workspace/work/inv001-app-baseline/work/inv001-baseline/worker.py",
+        "cli",
+        "persist-lei",
+        "--actor",
+        "Codex task operator",
+        "--store",
+        "/workspace/work/inv001-app-baseline/work/inv001-baseline/unsupported-cli-store",
+        "--storage-operation",
+        "inv001-sec",
+        "--source",
+        "docs/investigations/INV-001-inputs/verified-acquisition/SEC.body"
+      ]
+    },
+    {
+      "id": "api-selector",
+      "argv": [
+        "/workspace/work/inv001-app-baseline/.venv/bin/python",
+        "/workspace/work/inv001-app-baseline/work/inv001-baseline/worker.py",
+        "selector"
+      ]
+    },
+    {
+      "id": "api-capture-store",
+      "argv": [
+        "/workspace/work/inv001-app-baseline/.venv/bin/python",
+        "/workspace/work/inv001-app-baseline/work/inv001-baseline/worker.py",
+        "write"
+      ]
+    },
+    {
+      "id": "api-restart-read",
+      "argv": [
+        "/workspace/work/inv001-app-baseline/.venv/bin/python",
+        "/workspace/work/inv001-app-baseline/work/inv001-baseline/worker.py",
+        "read"
+      ]
+    },
+    {
+      "id": "cli-positive-control",
+      "argv": [
+        "/workspace/work/inv001-app-baseline/.venv/bin/python",
+        "/workspace/work/inv001-app-baseline/work/inv001-baseline/worker.py",
+        "cli",
+        "analyze-lei",
+        "--actor",
+        "Codex task operator",
+        "--json"
+      ]
+    }
+  ],
+  "commands_frozen_at_utc": "2026-10-24T13:43:23.724687+00:00"
+}
