@@ -20,6 +20,8 @@ def main() -> int:
     parser.add_argument("--source-id", help="caller-bound original source identity, e.g. its official URL")
     parser.add_argument("--sha256", help="expected original digest fixed before execution")
     parser.add_argument("--byte-length", type=int, help="expected original length fixed before execution")
+    parser.add_argument("--role-scope", choices=('first', 'first-two'), default='first',
+                        help="bounded SEC signature role scope (default: first)")
     parser.add_argument("--store", type=Path, help="explicit trusted local original-store directory")
     parser.add_argument("--storage-operation", help="immutable persistence operation identity")
     parser.add_argument("--deny-storage-read", action="store_true",
@@ -60,9 +62,10 @@ def main() -> int:
         try:
             if args.command == 'read-stored-sec':
                 result, policy = sec.read_original(args.store, args.storage_operation, source_version,
-                    actor=args.actor, authorization_basis=basis, deny_read=args.deny_storage_read)
+                    actor=args.actor, authorization_basis=basis, deny_read=args.deny_storage_read, role_scope=args.role_scope)
             else:
-                definition = sec.define_sec_run(args.source, source_version, actor=args.actor, authorization_basis=basis)
+                definition = sec.define_sec_run(args.source, source_version, actor=args.actor,
+                    authorization_basis=basis, role_scope=args.role_scope)
                 policy = sec.local_sec_policy(definition)
                 result = run(definition, policy_provider=lambda _: policy)
                 if result.fulfilled and args.store:
@@ -79,7 +82,8 @@ def main() -> int:
         except (ValueError, OSError):
             print('SEC profile requirements unavailable', file=sys.stderr)
             return 2
-    if args.source is not None or args.source_id is not None or args.sha256 is not None or args.byte_length is not None:
+    if (args.source is not None or args.source_id is not None or args.sha256 is not None
+            or args.byte_length is not None or args.role_scope != 'first'):
         parser.error("source version options require an explicit SEC command")
 
     storage_command = args.command in {"persist-lei", "read-stored-lei", "delete-stored-lei"}

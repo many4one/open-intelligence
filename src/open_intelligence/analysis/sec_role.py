@@ -1,4 +1,4 @@
-"""One source-derived Schedule 13D signature role, not general SEC extraction.
+"""Bounded first or first-two Schedule 13D signature roles, not general SEC extraction.
 
 Reuses the bounded original-XML mapper, not the LEI schema/interpretation profile.
 No research references, expected names, dates, offsets or document hashes are read.
@@ -24,9 +24,10 @@ LIMITS = xml.XMLLimits(input_bytes=16384, depth=16, elements=512,
                        proposal_bytes=16384)
 
 
-def configuration():
+def configuration(role_scope='first'):
     # Reuse actual XML environment conventions, not LEI schema/format claims.
-    return (("profile", "sec13d-first-signature-role/v1"),) + tuple(
+    return (("profile", "sec13d-first-signature-role/v1" if role_scope == 'first'
+             else "sec13d-first-two-signature-roles/v1"),) + tuple(
         (k, v) for k, v in xml.configuration(LIMITS) if k in {'python', 'lxml', 'libxml', 'expat'})
 
 
@@ -40,6 +41,17 @@ LIMITATIONS = (
     "signature/event date equality is a supported-profile restriction, not a general SEC validity rule; publication date unverified",
     "bounded affirmative occupation/business-context grammar only; unsupported qualifications refused, not general semantic verification",
 )
+SECOND_LIMITATIONS = tuple(item for item in LIMITATIONS if not any(
+    phrase in item for phrase in ('only the first', 'other signatures'))) + (
+    'first two corporate signatures only; second role requires the joint reporting-person context and individual signature',
+    'second designation grammar supports only Sole Administrator; no equivalence to director, president or owner',
+    'Schedule A and other incorporated materials not acquired; no full-document contradiction detection',
+    'human review and independent corroboration not performed; transactions not interpreted',
+)
+
+
+def limitations(role_scope):
+    return LIMITATIONS if role_scope == 'first' else SECOND_LIMITATIONS
 
 
 @dataclass(frozen=True)
@@ -49,7 +61,9 @@ class Role:
     role: str
     as_of: str
     location: SourceLocation
-    occupation_location: SourceLocation
+    occupation_location: SourceLocation | None
+    ordinal: int = 1
+    reporting_persons_location: SourceLocation | None = None
 
     def assertion(self):
         months = 'January February March April May June July August September October November December'.split()
@@ -58,16 +72,25 @@ class Role:
         return text if text.endswith('.') else text + '.'
 
     def payload(self):
+        context = ({"occupation_bytes": [self.occupation_location.start, self.occupation_location.end]}
+                   if self.occupation_location is not None else
+                   {"reporting_persons_bytes": [self.reporting_persons_location.start, self.reporting_persons_location.end]})
         return json.dumps({"reporting_entity": self.entity, "signer": self.signer,
             "reported_role": self.role, "as_of": self.as_of,
             "date_basis": "signature date; not SEC filing/publication date",
             "signature_bytes": [self.location.start, self.location.end],
-            "occupation_bytes": [self.occupation_location.start, self.occupation_location.end],
+            **context,
             "identity_scope": "this source version only; no cross-source identity resolution"},
             sort_keys=True, ensure_ascii=True, separators=(",", ":"))
 
 
 def interpret(processing, *, checkpoint=lambda: None):
+    return interpret_roles(processing, checkpoint=checkpoint)[0]
+
+
+def interpret_roles(processing, *, role_scope='first', checkpoint=lambda: None):
+    if role_scope not in ('first', 'first-two'):
+        raise xml.XMLFailure('unsupported_sec_role_scope')
     if not processing.complete or processing.captured is None:
         raise xml.XMLFailure("complete_original_required")
     body = processing.captured.original
@@ -182,23 +205,70 @@ def interpret(processing, *, checkpoint=lambda: None):
                       for name, index in re.findall(r'/s:([A-Za-z0-9]+)(?:\[([0-9]+)\])?', path))
         loc, = (loc for loc in locations if loc.path == parts)
         return SourceLocation(processing.captured.version, loc.start, loc.end)
-    return Role(entity, signer, role, parsed.date().isoformat(), locate(signature), locate(occupation_path))
+    first_role = Role(entity, signer, role, parsed.date().isoformat(), locate(signature), locate(occupation_path))
+    if role_scope == 'first':
+        return (first_role,)
+    # F2 has joint-reporting context, not a second occupation clause. Require
+    # exactly two corporate reporters/signatures plus this signer's individual
+    # signature. Never apply the F1 occupation rule to the second signature.
+    if len(signatures) != 3 or len(reporters) != 3:
+        raise xml.XMLFailure('unsupported_second_role_structure')
+    if reporter_names != signature_names or reporter_names[2] != signer:
+        raise xml.XMLFailure('inconsistent_joint_reporting_identity')
+    ciks = [text(base + f'/s:formData/s:reportingPersons/s:reportingPersonInfo[{i}]/s:reportingPersonCIK')
+            for i in (1, 2, 3)]
+    kinds = [text(base + f'/s:formData/s:reportingPersons/s:reportingPersonInfo[{i}]/s:typeOfReportingPerson')
+             for i in (1, 2, 3)]
+    if (kinds != ['CO', 'CO', 'IN'] or len(set(ciks)) != 3
+            or any(not re.fullmatch(r'[0-9]{10}', value) for value in ciks)):
+        raise xml.XMLFailure('inconsistent_joint_reporting_identity')
+    joint_path = base + '/s:formData/s:items1To7/s:item2/s:filingPersonName'
+    expected = (f'This statement is being filed by {reporter_names[0]}, {reporter_names[1]} and {signer} '
+        '(collectively, the "Reporting Persons"). '
+        f'Certain information regarding {reporter_names[0]}, {reporter_names[1]} and their respective '
+        'executive officers and directors is set forth on Schedule A attached hereto.')
+    if text(joint_path, 4096) != expected:
+        raise xml.XMLFailure('inconsistent_or_unsupported_joint_context')
+    second = base + '/s:formData/s:signatureInfo/s:signaturePerson[2]'
+    individual = base + '/s:formData/s:signatureInfo/s:signaturePerson[3]'
+    for path in (second, individual):
+        structure(path, ['signatureReportingPerson', 'signatureDetails'])
+        structure(path + '/s:signatureDetails', ['signature', 'title', 'date'])
+        if text(path + '/s:signatureDetails/s:signature') != '/s/ ' + signer:
+            raise xml.XMLFailure('inconsistent_signer')
+        if text(path + '/s:signatureDetails/s:date') != date:
+            raise xml.XMLFailure('inconsistent_joint_signature_date')
+    second_title = text(second + '/s:signatureDetails/s:title')
+    match = re.fullmatch(r'Name: ([^,\r\n]{1,256}), Title: (Sole Administrator)', second_title)
+    if not match:
+        raise xml.XMLFailure('unsupported_second_role_designation')
+    second_signer, second_role = match.groups()
+    if second_signer != signer or text(individual + '/s:signatureDetails/s:title') != signer + ', individually':
+        raise xml.XMLFailure('inconsistent_signer')
+    return (first_role, Role(reporter_names[1], second_signer, second_role, parsed.date().isoformat(),
+                            locate(second), None, 2, locate(joint_path)))
 
 
-def propose(processing, *, context, authorization, references, checkpoint=lambda: None):
+def propose(processing, *, context, authorization, references, checkpoint=lambda: None, role_scope='first'):
     version = processing.request.expected_version
-    if (context.component != COMPONENT or context.configuration != configuration()
+    if (context.component != COMPONENT or context.configuration != configuration(role_scope)
             or authorization is None or not all(authorization.permits(context, op, version)
                 for op in (Operation.PROPOSE, Operation.REFERENCE))):
         raise ValueError("current SEC producer authority/binding unavailable")
-    role = interpret(processing, checkpoint=checkpoint)
+    roles = interpret_roles(processing, role_scope=role_scope, checkpoint=checkpoint)
+    proposals = tuple(_proposal(processing, role, context, authorization, references, role_scope) for role in roles)
+    return proposals[0] if role_scope == 'first' else proposals
+
+
+def _proposal(processing, role, context, authorization, references, role_scope):
+    version = processing.request.expected_version
     evidence = references.resolve(role.location, context=context, authorization=authorization)
     if evidence.reasons or evidence.content is None:
         raise ValueError("original signature reference unavailable")
-    return ClaimProposal(context.operation_id + '/role',
+    return ClaimProposal(context.operation_id + '/role' + (f'/{role.ordinal}' if role_scope == 'first-two' else ''),
         role.assertion(),
-        version.source.identity + '#' + version.sha256 + '/signature/1/signer',
+        version.source.identity + '#' + version.sha256 + f'/signature/{role.ordinal}/signer',
         'reported-role-as-of', role.payload(),
         ProposedEvidence(role.location, evidence.content, 'supports'), context,
         ReportedRoleProduction(COMPONENT, digest(role.payload().encode()), pack=PACK),
-        processing.context.operation_id, authorization, LIMITATIONS)
+        processing.context.operation_id, authorization, limitations(role_scope))

@@ -18,11 +18,18 @@ from open_intelligence.runtime.records import encode
 
 COMPONENT = local_component("sec13d-role-runtime-profile", __file__)
 PROFILE = "SEC Schedule13D first reported role/v1"
+SECOND_PROFILE = "SEC Schedule13D first two reported roles/v1"
 PURPOSE = "inspect one dated reported role in a local SEC Schedule 13D"
+SECOND_PURPOSE = "inspect first two dated reported roles in a local SEC Schedule 13D"
+
 BASIS = "bounded first corporate signature and matching occupation; original references and independent Core admission/v1"
 REQUIRED = ("preflight", "acquire", "extract", "admit", "present")
 DEFAULT_LIMITS = Limits(extraction_requests=1, comparison_requests=0, adapter_invocations=1,
                         retries_per_request=0, seconds=5)
+
+
+def purpose(d):
+    return PURPOSE if d.role_scope == 'first' else SECOND_PURPOSE
 
 
 def executable_components():
@@ -48,6 +55,7 @@ class SECRunDefinition:
     model: str = "not applicable — deterministic SEC parsing; no AI"
     prior_run: str | None = None
     change_reason: str | None = None
+    role_scope: str = 'first'
 
     @property
     def processing_bytes(self):
@@ -59,13 +67,16 @@ class SECRunDefinition:
 
 
 def define_sec_run(path, version, *, actor, authorization_basis, limits=DEFAULT_LIMITS,
-                   reader=local.read_local, prior_run=None, change_reason=None, restrictions=None):
-    restrictions = _intersect_restrictions(SourceRestrictions(PURPOSE, frozenset(Operation))
+                   reader=local.read_local, prior_run=None, change_reason=None, restrictions=None, role_scope='first'):
+    if role_scope not in ('first', 'first-two'):
+        raise ValueError('unsupported SEC role scope')
+    restrictions = _intersect_restrictions(SourceRestrictions(PURPOSE if role_scope == 'first' else SECOND_PURPOSE, frozenset(Operation))
                                            if restrictions is None else restrictions)
     return SECRunDefinition('run-' + str(uuid4()), actor, authorization_basis,
         (local.SourceRequest(Path(path).resolve(), version, restrictions),),
-        reader_binding(reader), executable_components(), extraction_configuration=analysis.configuration(), limits=limits,
-        prior_run=prior_run, change_reason=change_reason)
+        reader_binding(reader), executable_components(), extraction_configuration=analysis.configuration(role_scope), limits=limits,
+        prior_run=prior_run, change_reason=change_reason, role_scope=role_scope,
+        accepted_profile=PROFILE if role_scope == 'first' else SECOND_PROFILE)
 
 
 def local_sec_policy(d):
@@ -76,7 +87,7 @@ def local_sec_policy(d):
             (analysis.PACK, (Operation.REFERENCE,)),
             (admission.COMPONENT, (Operation.ADMIT, Operation.REFERENCE)),
             (COMPONENT, (Operation.CONSUME, Operation.REFERENCE))) for op in ops)
-    return PolicySnapshot(TestAuthorization(d.actor, d.authorization_basis, PURPOSE, grants),
+    return PolicySnapshot(TestAuthorization(d.actor, d.authorization_basis, purpose(d), grants),
                           (d.sources[0].restrictions,), True, True)
 
 
@@ -84,13 +95,15 @@ def _intersect_restrictions(*items):
     operations = frozenset(Operation)
     if not items:
         raise ValueError('source restrictions unavailable')
+    selected_purpose = items[0].purpose if isinstance(items[0], SourceRestrictions) else None
     for item in items:
-        if (not isinstance(item, SourceRestrictions) or item.purpose != PURPOSE
+        if (not isinstance(item, SourceRestrictions) or selected_purpose not in (PURPOSE, SECOND_PURPOSE)
+                or item.purpose != selected_purpose
                 or not isinstance(item.allowed_operations, frozenset)
                 or not all(isinstance(op, Operation) for op in item.allowed_operations)):
             raise ValueError('source restrictions unavailable')
         operations &= item.allowed_operations
-    return SourceRestrictions(PURPOSE, operations)
+    return SourceRestrictions(selected_purpose, operations)
 
 
 def _one_restriction(items):
@@ -103,20 +116,20 @@ def restriction(d, p):
     try:
         return _intersect_restrictions(d.sources[0].restrictions, _one_restriction(p.restrictions))
     except (ValueError, TypeError, AttributeError):
-        return SourceRestrictions(PURPOSE, frozenset())
+        return SourceRestrictions(purpose(d), frozenset())
 
 
 def permitted(d, p, ctx, operations):
     return (isinstance(p.authorization, TestAuthorization) and p.authorization.actor == d.actor
-        and p.authorization.basis == d.authorization_basis and p.authorization.purpose == PURPOSE
+        and p.authorization.basis == d.authorization_basis and p.authorization.purpose == purpose(d)
         and p.retain_provenance and all(p.authorization.permits(ctx, op, d.sources[0].expected_version)
-            and restriction(d, p).permits(PURPOSE, op) for op in operations))
+            and restriction(d, p).permits(purpose(d), op) for op in operations))
 
 
 def permits_inspection(d, p):
     if not isinstance(p, PolicySnapshot) or not p.present_locally or not p.retain_provenance:
         return False
-    ctx = ExecutionContext(COMPONENT, d.identity + '/inspect', PURPOSE, (("profile", PROFILE),))
+    ctx = ExecutionContext(COMPONENT, d.identity + '/inspect', purpose(d), (("profile", d.accepted_profile),))
     return (permitted(d, p, ctx, (Operation.CONSUME, Operation.REFERENCE))
             and permitted(d, p, replace(ctx, component=analysis.PACK), (Operation.REFERENCE,)))
 
@@ -124,26 +137,31 @@ def permits_inspection(d, p):
 class SECExecution:
     def __init__(self, definition):
         self.d = definition
-        self.binding = Binding(contract_basis=BASIS, limitations=analysis.LIMITATIONS)
+        self.count = 1 if definition.role_scope == 'first' else 2
+        self.limitations = analysis.limitations(definition.role_scope)
+        self.basis = (BASIS if self.count == 1 else
+            'bounded first occupation role and second joint-reporting signature role; independent Core admission/v1')
+        self.binding = Binding(contract_basis=self.basis, limitations=self.limitations)
         self.required, self.seconds = REQUIRED, min(definition.limits.seconds, analysis.LIMITS.seconds)
         self.specifications = {s.identity: s for s in (
-            Work('preflight', COMPONENT, (("profile", PROFILE),)),
+            Work('preflight', COMPONENT, (("profile", definition.accepted_profile),)),
             Work('acquire', local.COMPONENT, processor_configuration(local.MAX_SOURCE_BYTES),
                  (Dependency('preflight', 'validated-sec-run/v1'),)),
             Work('extract', analysis.COMPONENT, definition.extraction_configuration,
                  (Dependency('acquire', 'complete-original/v1'),)),
             Work('admit', admission.COMPONENT, admission.ADMISSION_CONFIGURATION,
                  (Dependency('extract', 'sec-role-proposal/v1'),)),
-            Work('present', COMPONENT, (("profile", PROFILE),),
+            Work('present', COMPONENT, (("profile", definition.accepted_profile),),
                  (Dependency('admit', 'Core-admitted-role/v1'),)))}
 
     def preflight(self, p):
         d = self.d
         if (type(d) is not SECRunDefinition or not nonempty(d.identity) or not nonempty(d.actor)
-                or not nonempty(d.authorization_basis) or d.accepted_profile != PROFILE
+                or not nonempty(d.authorization_basis) or d.role_scope not in ('first', 'first-two')
+                or d.accepted_profile != (PROFILE if d.role_scope == 'first' else SECOND_PROFILE)
                 or d.model != "not applicable — deterministic SEC parsing; no AI"
                 or d.components != executable_components() or d.xml_limits != analysis.LIMITS
-                or d.extraction_configuration != analysis.configuration()
+                or d.extraction_configuration != analysis.configuration(d.role_scope)
                 or not d.limits.valid() or d.limits.seconds > 5
                 or not isinstance(d.sources, tuple) or len(d.sources) != 1
                 or not isinstance(d.sources[0], local.SourceRequest)
@@ -159,7 +177,7 @@ class SECExecution:
         for component, operations in ((local.COMPONENT, (Operation.READ, Operation.PROCESS)),
                 (analysis.COMPONENT, (Operation.PROPOSE, Operation.REFERENCE)),
                 (admission.COMPONENT, (Operation.ADMIT, Operation.REFERENCE))):
-            ctx = ExecutionContext(component, d.identity + '/preflight', PURPOSE, analysis.CONFIGURATION)
+            ctx = ExecutionContext(component, d.identity + '/preflight', purpose(d), analysis.CONFIGURATION)
             if not permitted(d, p, ctx, operations):
                 return ('required_sec_operation_denied',)
         return ()
@@ -167,7 +185,7 @@ class SECExecution:
     def context(self, work, ordinal):
         spec = self.specifications[work]
         return ExecutionContext(spec.component, self.d.identity + f'/{work}/attempt-{ordinal}',
-                                PURPOSE, spec.configuration)
+                                purpose(self.d), spec.configuration)
 
     def references(self, get, p):
         processing = get('acquire')
@@ -184,16 +202,17 @@ class SECExecution:
     @staticmethod
     def claims(get):
         decision = get('admit')
-        return (decision.claim,) if isinstance(decision, admission.AdmissionDecision) and decision.claim else ()
+        decisions = decision if isinstance(decision, tuple) else (decision,)
+        return tuple(item.claim for item in decisions if isinstance(item, admission.AdmissionDecision) and item.claim)
 
     def fulfilled(self, get):
-        return len(self.claims(get)) == 1
+        return len(self.claims(get)) == self.count
 
     def coverage(self, get):
         capture = get('acquire')
         return (f'original bytes processed: {capture.processed_bytes if isinstance(capture, local.ProcessingResult) else 0}',
-                f'first corporate signature roles admitted: {len(self.claims(get))}/1',
-                'other signatures, transactions and cross-source identities not interpreted')
+                f'corporate signature roles admitted: {len(self.claims(get))}/{self.count}',
+                'transactions and cross-source identities not interpreted')
 
     def perform(self, work, ctx, p, *, get, invoke, checkpoint, counters, reader, retain):
         from open_intelligence.runtime.runner import WorkOutput, Stop
@@ -205,8 +224,8 @@ class SECExecution:
             return WorkOutput(None, 'BLOCKED', 'current_sec_authority_unavailable')
         try:
             if work == 'preflight':
-                return WorkOutput({'contract_basis': BASIS, 'required_claims': 1,
-                                   'scope': 'first corporate signature and matching occupation only'})
+                return WorkOutput({'contract_basis': self.basis, 'required_claims': self.count,
+                                   'scope': d.role_scope})
             if work == 'acquire':
                 def counted(path, maximum):
                     checkpoint()
@@ -229,38 +248,43 @@ class SECExecution:
                     return WorkOutput(None, 'BLOCKED', 'current_sec_proposal_use_denied')
                 processing = get('acquire')
                 proposal = invoke(work, lambda: analysis.propose(processing, context=ctx,
-                    authorization=p.authorization, references=refs, checkpoint=checkpoint))
+                    authorization=p.authorization, references=refs, checkpoint=checkpoint, role_scope=d.role_scope))
                 # Recompute the source contract independently of producer-reported success.
-                role = analysis.interpret(processing, checkpoint=checkpoint)
-                if (type(proposal) is not foundation.ClaimProposal or proposal.context != ctx
-                        or proposal.authorization != p.authorization or proposal.value != role.payload()
-                        or proposal.evidence != foundation.ProposedEvidence(role.location,
-                            processing.captured.original[role.location.start:role.location.end], 'supports')
-                        or proposal.assertion != role.assertion()
-                        or proposal.subject != d.sources[0].expected_version.source.identity + '#' +
-                            d.sources[0].expected_version.sha256 + '/signature/1/signer'
-                        or proposal.predicate != 'reported-role-as-of'
-                        or proposal.production != foundation.ReportedRoleProduction(analysis.COMPONENT,
-                            digest(role.payload().encode()), pack=analysis.PACK)
-                        or not set(analysis.LIMITATIONS) <= set(proposal.limitations)
-                        or len(encode(proposal)) > analysis.LIMITS.proposal_bytes):
+                roles = analysis.interpret_roles(processing, checkpoint=checkpoint, role_scope=d.role_scope)
+                proposals = (proposal,) if self.count == 1 else proposal
+                if type(proposals) is not tuple or len(proposals) != self.count:
                     return WorkOutput(None, 'FAILED', 'invalid_sec_proposal_contract')
-                checked = admission.validate_proposal(proposal, references=refs, context=ctx, authorization=p.authorization)
-                return WorkOutput(proposal if checked.passed else None, 'SUCCESS' if checked.passed else 'FAILED',
-                                  '; '.join(checked.reasons))
+                for proposal, role in zip(proposals, roles, strict=True):
+                    if not self.valid_proposal(proposal, role, ctx, p, processing):
+                        return WorkOutput(None, 'FAILED', 'invalid_sec_proposal_contract')
+                    checked = admission.validate_proposal(proposal, references=refs, context=ctx, authorization=p.authorization)
+                    if not checked.passed:
+                        return WorkOutput(None, 'FAILED', '; '.join(checked.reasons))
+                if len(encode(proposals)) > analysis.LIMITS.proposal_bytes:
+                    return WorkOutput(None, 'FAILED', 'invalid_sec_proposal_contract')
+                return WorkOutput(proposals[0] if self.count == 1 else proposals)
             if work == 'admit':
-                result = admission.evaluate_admission(get('extract'), references=refs,
-                    context=ctx, authorization=p.authorization)
-                return WorkOutput(result, 'SUCCESS' if result.claim else 'FAILED', '; '.join(result.validation.reasons))
+                proposals = (get('extract'),) if self.count == 1 else get('extract')
+                results = tuple(admission.evaluate_admission(proposal, references=refs,
+                    context=ctx, authorization=p.authorization) for proposal in proposals)
+                return WorkOutput(results[0] if self.count == 1 else results,
+                    'SUCCESS' if all(r.claim for r in results) else 'FAILED',
+                    '; '.join(reason for r in results for reason in r.validation.reasons))
             if work == 'present':
                 if not permits_inspection(d, p):
                     return WorkOutput(None, 'BLOCKED', 'local_sec_presentation_restricted')
-                contract = admission.EffectiveConsumerContract(d.identity + '/reported-role', '1', BASIS,
-                    PURPOSE, ctx, (d.sources[0].expected_version,), True, False, False)
-                decision = admission.check_consumer_inputs(self.claims(get), contract=contract,
-                                                           references=refs, authorization=p.authorization)
-                return WorkOutput(decision, 'SUCCESS' if decision.eligible else 'BLOCKED',
-                                  '; '.join(decision.validation.reasons))
+                # Existing consumer contracts require unique source versions.
+                # Inspect each role independently; no combination/inference is performed.
+                decisions = []
+                for index, claim in enumerate(self.claims(get), 1):
+                    contract = admission.EffectiveConsumerContract(d.identity + f'/reported-role/{index}', '1', self.basis,
+                        purpose(d), ctx, (d.sources[0].expected_version,), True, False, False)
+                    decisions.append(admission.check_consumer_inputs((claim,), contract=contract,
+                        references=refs, authorization=p.authorization))
+                eligible = len(decisions) == self.count and all(item.eligible for item in decisions)
+                return WorkOutput((decisions[0] if self.count == 1 and decisions else tuple(decisions)),
+                    'SUCCESS' if eligible else 'BLOCKED',
+                    '; '.join(reason for item in decisions for reason in item.validation.reasons))
         except xml.XMLFailure as error:
             if error.code in {'input_byte_limit', 'processing_time_limit', 'nesting_limit', 'element_limit',
                               'expanded_content_limit', 'location_mapping_limit'}:
@@ -270,10 +294,26 @@ class SECExecution:
             return WorkOutput({'failure': error.code}, 'FAILED', error.code)
         raise ValueError('unbound SEC work')
 
+    def valid_proposal(self, proposal, role, ctx, p, processing):
+        d = self.d
+        return not (type(proposal) is not foundation.ClaimProposal or proposal.context != ctx
+                        or proposal.authorization != p.authorization or proposal.value != role.payload()
+                        or proposal.evidence != foundation.ProposedEvidence(role.location,
+                            processing.captured.original[role.location.start:role.location.end], 'supports')
+                        or proposal.assertion != role.assertion()
+                        or proposal.subject != d.sources[0].expected_version.source.identity + '#' +
+                            d.sources[0].expected_version.sha256 + f'/signature/{role.ordinal}/signer'
+                        or proposal.identity != ctx.operation_id + '/role' + (f'/{role.ordinal}' if self.count == 2 else '')
+                        or proposal.predicate != 'reported-role-as-of'
+                        or proposal.production != foundation.ReportedRoleProduction(analysis.COMPONENT,
+                            digest(role.payload().encode()), pack=analysis.PACK)
+                        or proposal.limitations != self.limitations
+                        or len(encode(proposal)) > analysis.LIMITS.proposal_bytes)
+
 
 def render_text(result):
     lines = [f'Run: {result.definition.identity}', f'Technical execution: {result.outcome}',
-             f'Mandate fulfillment: {result.fulfilled}', 'Scope: first corporate signature role only']
+             f'Mandate fulfillment: {result.fulfilled}', 'Scope: ' + result.definition.role_scope]
     claims = SECExecution.claims(result.artifact)
     for claim in claims:
         p = claim.proposal
@@ -282,17 +322,17 @@ def render_text(result):
                   f'bytes [{loc.start},{loc.end})', 'Original passage:', p.evidence.quotation.decode('utf-8'),
                   'Core structure/reference admission passed; factual truth/current role not established.']
     lines += [f'{step.work}: {step.status}' + (f' — {step.reason}' if step.reason else '') for step in result.steps]
-    lines += ['Semantic support: ' + result.semantic_support, 'Limitations: ' + '; '.join(analysis.LIMITATIONS),
+    lines += ['Semantic support: ' + result.semantic_support, 'Limitations: ' + '; '.join(analysis.limitations(result.definition.role_scope)),
               'Usage: ' + encode(result.usage).decode()]
     return '\n'.join(lines)
 
 
 def storage_access(d, operation, *, deny_read=False):
-    ctx = ExecutionContext(storage.COMPONENT, operation, PURPOSE, storage.CONFIGURATION)
+    ctx = ExecutionContext(storage.COMPONENT, operation, purpose(d), storage.CONFIGURATION)
     grants = frozenset(Grant(storage.COMPONENT, op, d.sources[0].expected_version)
         for op in (Operation.READ, Operation.PERSIST) if not (deny_read and op == Operation.READ))
     return ctx, replace(local_sec_policy(d), authorization=TestAuthorization(d.actor,
-        d.authorization_basis, PURPOSE, grants))
+        d.authorization_basis, purpose(d), grants))
 
 
 def persist_original(result, directory, operation, *, context, policy):
@@ -314,8 +354,8 @@ def persist_original(result, directory, operation, *, context, policy):
     return storage.LocalOriginalStore(directory).put(operation, processing.captured,
         capture_context=processing.context, captured_at=int(time.time()), restrictions=effective,
         provenance={'producing_run': d.identity, 'run_definition_fingerprint': d.fingerprint,
-                    'profile': PROFILE, 'source': d.sources[0].expected_version.source.identity},
-        limitations=analysis.LIMITATIONS + ('only the original and descriptive capture are persisted; not Claims or Runs',),
+                    'profile': d.accepted_profile, 'source': d.sources[0].expected_version.source.identity},
+        limitations=analysis.limitations(d.role_scope) + ('only the original and descriptive capture are persisted; not Claims or Runs',),
         context=context, policy=policy)
 
 
@@ -332,13 +372,13 @@ def _stored_restriction(metadata):
         raise storage.StorageFailure('source_restrictions_unavailable') from None
 
 
-def read_original(directory, operation, version, *, actor, authorization_basis, deny_read=False):
+def read_original(directory, operation, version, *, actor, authorization_basis, deny_read=False, role_scope='first'):
     from open_intelligence.runtime.runner import run
-    initial = define_sec_run(Path('unused-original'), version, actor=actor, authorization_basis=authorization_basis)
+    initial = define_sec_run(Path('unused-original'), version, actor=actor, authorization_basis=authorization_basis, role_scope=role_scope)
     ctx, storage_policy = storage_access(initial, operation, deny_read=deny_read)
     store = storage.LocalOriginalStore(directory)
     stored = store.get(operation, version, context=ctx, policy=storage_policy)
-    if stored.metadata['provenance'].get('profile') != PROFILE or not stored.metadata['provenance'].get('producing_run'):
+    if stored.metadata['provenance'].get('profile') not in (PROFILE, SECOND_PROFILE) or not stored.metadata['provenance'].get('producing_run'):
         raise storage.StorageFailure('unsupported_capture_profile')
     source_restriction = _stored_restriction(stored.metadata)
     path = Path(stored.captured.resolved_path)
@@ -352,6 +392,6 @@ def read_original(directory, operation, version, *, actor, authorization_basis, 
     d = define_sec_run(path, version, actor=actor, authorization_basis=authorization_basis, reader=reader,
         prior_run=stored.metadata['provenance']['producing_run'],
         change_reason='authorized reprocessing of a stored original; historical Run/Claims not restored',
-        restrictions=source_restriction)
+        restrictions=source_restriction, role_scope=role_scope)
     policy = local_sec_policy(d)
     return run(d, policy_provider=lambda _: policy, reader=reader), policy
