@@ -1,0 +1,666 @@
+{
+  "application_commit": "7d6cbdeb3b104bfaca0465ff77a0838dfd9be81b",
+  "reviewed_head": "f2c68db2ac68a1d06a6c8251e439759d8a22ff49",
+  "source": {
+    "path": "docs/investigations/INV-001-inputs/verified-acquisition/SEC.body",
+    "identity": "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+    "sha256": "8da12be8c382e595528d2ed2de6df49b5c2510b73a96718af1699a939dc8f24f",
+    "byte_length": 14450
+  },
+  "modules": [
+    {
+      "path": "src/open_intelligence/__init__.py",
+      "byte_length": 61,
+      "sha256": "aaf8a586c04967ba7bac984e68ee237eabcadc0128c196e109eaabed45bbe175"
+    },
+    {
+      "path": "src/open_intelligence/__main__.py",
+      "byte_length": 124,
+      "sha256": "378a82a373cc58b08c944c0da3cbd2660523e54a3c16fb3fddb3331db1aaed4e"
+    },
+    {
+      "path": "src/open_intelligence/analysis/__init__.py",
+      "byte_length": 83,
+      "sha256": "9fcb6fa6b2efc765058a57bd5b565f1553585a30a9aef12d20b7adaf9c4b4585"
+    },
+    {
+      "path": "src/open_intelligence/analysis/assertion_inventory.py",
+      "byte_length": 2417,
+      "sha256": "a0b77ee9137a771fa378a78702958d74406f303333b5cd7764ba3fbe07abfe98"
+    },
+    {
+      "path": "src/open_intelligence/analysis/composition_summary.py",
+      "byte_length": 1727,
+      "sha256": "204ad72356bd18b3d92122de9b8929ac1168df3cf584299237e37135d7ca5765"
+    },
+    {
+      "path": "src/open_intelligence/analysis/contracts.py",
+      "byte_length": 2031,
+      "sha256": "88116fc67d1b6ab60ff9f6f163446e6aeba5ec9b3a83fe6ef5fd1b1ffdf21f34"
+    },
+    {
+      "path": "src/open_intelligence/analysis/deterministic.py",
+      "byte_length": 4059,
+      "sha256": "a445f8617a2b36726713d869b1e95e44249a464b01af6f1fafe4f46ee6051e85"
+    },
+    {
+      "path": "src/open_intelligence/analysis/first_analysis.py",
+      "byte_length": 3904,
+      "sha256": "10f35cfad0ce4affcfc8d09299d8ecd155b39223cacf92327fd64a5095735b66"
+    },
+    {
+      "path": "src/open_intelligence/analysis/lei_reference.py",
+      "byte_length": 13344,
+      "sha256": "2c54c86be8b8efc5c217bbb74e446733ea3a79e07f10142f24eb2ca77f74f7f5"
+    },
+    {
+      "path": "src/open_intelligence/analysis/sec_role.py",
+      "byte_length": 11537,
+      "sha256": "5536963844a3b2cf9cbf44c6a4980e2d12a0e744fb94c70d94aee707dfdcbd25"
+    },
+    {
+      "path": "src/open_intelligence/cli.py",
+      "byte_length": 10959,
+      "sha256": "9e992238c8ea5b9a3ed4a1317f775d2a67872483ad426b7a7e630e73391bf40b"
+    },
+    {
+      "path": "src/open_intelligence/config.py",
+      "byte_length": 625,
+      "sha256": "dc0c2eb4ff19de4d677617b248969046238dd56eedf1157cd9fad272a9aec8dd"
+    },
+    {
+      "path": "src/open_intelligence/core/__init__.py",
+      "byte_length": 85,
+      "sha256": "72d158b991f7f7507bfafb330bb17b9d675200ccf781d949b3c0dd394e923386"
+    },
+    {
+      "path": "src/open_intelligence/core/admission.py",
+      "byte_length": 13832,
+      "sha256": "590b166b90c6e65cf975fa40d23e16069317293cfa9301a12b0da316d559d3c9"
+    },
+    {
+      "path": "src/open_intelligence/core/foundation.py",
+      "byte_length": 8385,
+      "sha256": "431bf8db9d0a700e480b0f0bac10535d0eaf877c1eae3a0f7067f99526fb9553"
+    },
+    {
+      "path": "src/open_intelligence/data/__init__.py",
+      "byte_length": 75,
+      "sha256": "484559fdc01849f6afeeac6c5130574155ce7c9e72da56f3e928159ec6467280"
+    },
+    {
+      "path": "src/open_intelligence/data/lei_cdf.py",
+      "byte_length": 15735,
+      "sha256": "7e27a114ddfe2ef3840df2d830404035aaf1ac0c11db3d4a45691b956c0d7097"
+    },
+    {
+      "path": "src/open_intelligence/data/local_sources.py",
+      "byte_length": 10591,
+      "sha256": "f8486831ffa8a4788109b0e02b49deb2cc6f649a715b7d922e04e07914d387b4"
+    },
+    {
+      "path": "src/open_intelligence/data/persistence.py",
+      "byte_length": 15597,
+      "sha256": "46a05050ef309f82e0f455a2c85986de55ae6daa29111395be9c64c888525b78"
+    },
+    {
+      "path": "src/open_intelligence/logging.py",
+      "byte_length": 1058,
+      "sha256": "d115100c955d7c1ed01a8ae1944c6a39d82541dc461bd07116326b00bdca0fc4"
+    },
+    {
+      "path": "src/open_intelligence/runtime/__init__.py",
+      "byte_length": 77,
+      "sha256": "2f3b44e1c2d1d2a38d6ae4f3923c845d98c86b602c2858a5e60e8e5a37a6e7ae"
+    },
+    {
+      "path": "src/open_intelligence/runtime/component_output.py",
+      "byte_length": 3680,
+      "sha256": "ece84368aa7c32d93dd70b133ebb97014d8d7f19b6003c1ffe4c761aebd82468"
+    },
+    {
+      "path": "src/open_intelligence/runtime/compositions.py",
+      "byte_length": 6678,
+      "sha256": "463f6e740ac897422709c7bfc32f71bb38f9d82e2c9a442792c34de2823ead5c"
+    },
+    {
+      "path": "src/open_intelligence/runtime/definition.py",
+      "byte_length": 14025,
+      "sha256": "551ac04ef9eeb33a272f1b4d749cabd4c64dffbfb3111522312a4fa0968e7135"
+    },
+    {
+      "path": "src/open_intelligence/runtime/lei_profile.py",
+      "byte_length": 27780,
+      "sha256": "cbd63d8fa40741ad68d017ca8b752c5bccf68b1e7347ef6987b85df585cd162e"
+    },
+    {
+      "path": "src/open_intelligence/runtime/local_components.py",
+      "byte_length": 3179,
+      "sha256": "8d18e53957292e99f592e071d92dd4a97933bf4e61cca0ec35d278cce36fa220"
+    },
+    {
+      "path": "src/open_intelligence/runtime/local_datasets.py",
+      "byte_length": 3978,
+      "sha256": "71a097df68c823b8d332afae167aac18a57c845c517ab6faf8f158d28339d0fb"
+    },
+    {
+      "path": "src/open_intelligence/runtime/persistent_lei.py",
+      "byte_length": 4645,
+      "sha256": "9a0a7783d0dc540da806a22a46c07cc387ca7124c2f3e0748115b19569734f03"
+    },
+    {
+      "path": "src/open_intelligence/runtime/presentation.py",
+      "byte_length": 9274,
+      "sha256": "947edd7658647695cf117e9fc1892bf117478c830105306e02f215aa034b18cd"
+    },
+    {
+      "path": "src/open_intelligence/runtime/records.py",
+      "byte_length": 3615,
+      "sha256": "e77612951c80a43f37e6eba4f25a368e6a9bd046e27e69e363ba150e66213883"
+    },
+    {
+      "path": "src/open_intelligence/runtime/runner.py",
+      "byte_length": 42537,
+      "sha256": "1230ede7f8197e1731a1db6dc52514a907d3da2bfd87a9fb32b59c7277d81d44"
+    },
+    {
+      "path": "src/open_intelligence/runtime/sec_profile.py",
+      "byte_length": 21039,
+      "sha256": "c69052b4f0a0f78cc06bd607db17f015e487a6c965399e9702449f2649aad5d0"
+    },
+    {
+      "path": "pyproject.toml",
+      "byte_length": 489,
+      "sha256": "9d1ca4dc95bdf0c1b9375fd5da18a1688d541c5e77e75f0cad18b9fb4b43b6d5"
+    },
+    {
+      "path": "uv.lock",
+      "byte_length": 10154,
+      "sha256": "15ec49702c9fec66878e91236fc06a01a8c15f1eadcdc7734635ed25cf0e7223"
+    }
+  ],
+  "reference_for_external_comparison_only": [
+    {
+      "path": "docs/investigations/INV-001-reference-v0.3.md",
+      "byte_length": 22993,
+      "sha256": "e83d5c5cb65aca5e77c75130078b73e5d7a6b4fafd3c243ff77ccb3138d4de4f"
+    },
+    {
+      "path": "docs/investigations/INV-001-evidence-manifest-v0.3.json",
+      "byte_length": 34091,
+      "sha256": "0d2a9173bdb68c3c81e6d39aa9b21f031960949cbf91f86273b0f51776693639"
+    }
+  ],
+  "observer_files": [
+    {
+      "path": "docs/implementation/inv-001-01-remediation/run.py",
+      "byte_length": 8059,
+      "sha256": "d7ca3109761583c00b64e0f0f893ddfd9515d489bd60b5abf7dd6b5262f7118e"
+    },
+    {
+      "path": "docs/implementation/inv-001-01-remediation/worker.py",
+      "byte_length": 6614,
+      "sha256": "c3f3dacb5bc2560beb20834b53a10fa646f944a95733662cddf876f86613fbae"
+    },
+    {
+      "path": "docs/implementation/inv-001-01-remediation/compare.py",
+      "byte_length": 6959,
+      "sha256": "662a2865bfe29322bea42495b79eca42ab832eeadb8a13ea1d99e785968e3f86"
+    }
+  ],
+  "actual_extraction_configuration": [
+    [
+      "profile",
+      "sec13d-first-signature-role/v1"
+    ],
+    [
+      "lxml",
+      "(6, 1, 1, 0)"
+    ],
+    [
+      "libxml",
+      "(2, 14, 6)"
+    ],
+    [
+      "expat",
+      "expat_2.8.3"
+    ],
+    [
+      "python",
+      "3.12.14"
+    ]
+  ],
+  "worker_sha256": "c3f3dacb5bc2560beb20834b53a10fa646f944a95733662cddf876f86613fbae",
+  "cases": [
+    {
+      "id": "original",
+      "mode": "cli",
+      "argv": [
+        "analyze-sec",
+        "--source",
+        "docs/investigations/INV-001-inputs/verified-acquisition/SEC.body",
+        "--source-id",
+        "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+        "--sha256",
+        "8da12be8c382e595528d2ed2de6df49b5c2510b73a96718af1699a939dc8f24f",
+        "--byte-length",
+        "14450",
+        "--actor",
+        "Codex remediation task operator",
+        "--store",
+        "/workspace/work/inv001-sec-role/work/sec-role-remediation-7d6cbde/original-store",
+        "--storage-operation",
+        "real-original",
+        "--json"
+      ],
+      "mutation_or_injection": "unchanged original; caller-bound frozen version; full explicit local grants/restrictions",
+      "expected_exit": 0,
+      "expected_claims": 1
+    },
+    {
+      "id": "recovery",
+      "mode": "cli",
+      "argv": [
+        "read-stored-sec",
+        "--source-id",
+        "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+        "--sha256",
+        "8da12be8c382e595528d2ed2de6df49b5c2510b73a96718af1699a939dc8f24f",
+        "--byte-length",
+        "14450",
+        "--actor",
+        "Codex remediation task operator",
+        "--store",
+        "/workspace/work/inv001-sec-role/work/sec-role-remediation-7d6cbde/original-store",
+        "--storage-operation",
+        "real-original",
+        "--json"
+      ],
+      "mutation_or_injection": "new CLI process; all repository document/source reads denied; stored original only",
+      "expected_exit": 0,
+      "expected_claims": 1
+    },
+    {
+      "id": "negated-occupation",
+      "mode": "cli",
+      "argv": [
+        "analyze-sec",
+        "--source",
+        "/workspace/work/inv001-sec-role/work/sec-role-remediation-7d6cbde/negated-occupation.xml",
+        "--source-id",
+        "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+        "--sha256",
+        "413a00a298b9402d09df0dd04871ef718714f5f2fde05d4ee237ab6fd6eb94a5",
+        "--byte-length",
+        "14467",
+        "--actor",
+        "Codex remediation task operator",
+        "--json"
+      ],
+      "mutation_or_injection": "prepend It is false that to the original occupation clause",
+      "expected_exit": 1,
+      "expected_claims": 0
+    },
+    {
+      "id": "void-signature",
+      "mode": "cli",
+      "argv": [
+        "analyze-sec",
+        "--source",
+        "/workspace/work/inv001-sec-role/work/sec-role-remediation-7d6cbde/void-signature.xml",
+        "--source-id",
+        "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+        "--sha256",
+        "3a95d17ae33af480e7b01ab86e87ed49470601b7da338a31abe4c1168865e083",
+        "--byte-length",
+        "14539",
+        "--actor",
+        "Codex remediation task operator",
+        "--json"
+      ],
+      "mutation_or_injection": "insert the exact review void/obsolete notice as first signatureDetails child",
+      "expected_exit": 1,
+      "expected_claims": 0
+    },
+    {
+      "id": "contradictory-role",
+      "mode": "cli",
+      "argv": [
+        "analyze-sec",
+        "--source",
+        "/workspace/work/inv001-sec-role/work/sec-role-remediation-7d6cbde/contradictory-role.xml",
+        "--source-id",
+        "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+        "--sha256",
+        "3c56f996ce7a01e751a3e2492144ce99f5e228bad4b9227e571eff683ceaabbd",
+        "--byte-length",
+        "14459",
+        "--actor",
+        "Codex remediation task operator",
+        "--json"
+      ],
+      "mutation_or_injection": "change first signature role while retaining occupation; correct new version pin",
+      "expected_exit": 1,
+      "expected_claims": 0
+    },
+    {
+      "id": "malformed-xml",
+      "mode": "cli",
+      "argv": [
+        "analyze-sec",
+        "--source",
+        "/workspace/work/inv001-sec-role/work/sec-role-remediation-7d6cbde/malformed-xml.xml",
+        "--source-id",
+        "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+        "--sha256",
+        "674ee458d9817d0367228d2d0796ef436d6b888e74c83989e72efbc771886037",
+        "--byte-length",
+        "14432",
+        "--actor",
+        "Codex remediation task operator",
+        "--json"
+      ],
+      "mutation_or_injection": "remove root closing tag",
+      "expected_exit": 1,
+      "expected_claims": 0
+    },
+    {
+      "id": "external-dtd",
+      "mode": "cli",
+      "argv": [
+        "analyze-sec",
+        "--source",
+        "/workspace/work/inv001-sec-role/work/sec-role-remediation-7d6cbde/external-dtd.xml",
+        "--source-id",
+        "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+        "--sha256",
+        "6dd7fcc2635b3d1c6173d952ab6c694a0bc45399758630b98d606064ef8236fb",
+        "--byte-length",
+        "14518",
+        "--actor",
+        "Codex remediation task operator",
+        "--json"
+      ],
+      "mutation_or_injection": "insert an external DTD declaration; network denied by observation hook",
+      "expected_exit": 1,
+      "expected_claims": 0
+    },
+    {
+      "id": "different-event-date",
+      "mode": "cli",
+      "argv": [
+        "analyze-sec",
+        "--source",
+        "/workspace/work/inv001-sec-role/work/sec-role-remediation-7d6cbde/different-event-date.xml",
+        "--source-id",
+        "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+        "--sha256",
+        "27df7e11ffd4d18005db570db2f60d328ed56cbbcad8e97ee0e05c72880ca9dc",
+        "--byte-length",
+        "14450",
+        "--actor",
+        "Codex remediation task operator",
+        "--json"
+      ],
+      "mutation_or_injection": "change only event date; supported-profile equality restriction, not SEC validity",
+      "expected_exit": 1,
+      "expected_claims": 0
+    },
+    {
+      "id": "test-status",
+      "mode": "cli",
+      "argv": [
+        "analyze-sec",
+        "--source",
+        "/workspace/work/inv001-sec-role/work/sec-role-remediation-7d6cbde/test-status.xml",
+        "--source-id",
+        "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+        "--sha256",
+        "4530f4ccf8c55a9be42c3bdcc943d50a465ce6b0130efc5d0dabfcda64d38862",
+        "--byte-length",
+        "14450",
+        "--actor",
+        "Codex remediation task operator",
+        "--json"
+      ],
+      "mutation_or_injection": "LIVE to TEST",
+      "expected_exit": 1,
+      "expected_claims": 0
+    },
+    {
+      "id": "duplicate-details",
+      "mode": "cli",
+      "argv": [
+        "analyze-sec",
+        "--source",
+        "/workspace/work/inv001-sec-role/work/sec-role-remediation-7d6cbde/duplicate-details.xml",
+        "--source-id",
+        "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+        "--sha256",
+        "931ac64d65ee80e9f061c0ee529cb881467d2caf4f67805c9fb3bf2699d4d702",
+        "--byte-length",
+        "14469",
+        "--actor",
+        "Codex remediation task operator",
+        "--json"
+      ],
+      "mutation_or_injection": "add empty second details container",
+      "expected_exit": 1,
+      "expected_claims": 0
+    },
+    {
+      "id": "qualified-title-attribute",
+      "mode": "cli",
+      "argv": [
+        "analyze-sec",
+        "--source",
+        "/workspace/work/inv001-sec-role/work/sec-role-remediation-7d6cbde/qualified-title-attribute.xml",
+        "--source-id",
+        "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+        "--sha256",
+        "df5a690c1748c7180e9b8dc96699eccd338ff3ef263eba4f0c1a70067d97a879",
+        "--byte-length",
+        "14464",
+        "--actor",
+        "Codex remediation task operator",
+        "--json"
+      ],
+      "mutation_or_injection": "add status=void attribute to first title",
+      "expected_exit": 1,
+      "expected_claims": 0
+    },
+    {
+      "id": "modified-old-pin",
+      "mode": "cli",
+      "argv": [
+        "analyze-sec",
+        "--source",
+        "/workspace/work/inv001-sec-role/work/sec-role-remediation-7d6cbde/contradictory-role.xml",
+        "--source-id",
+        "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+        "--sha256",
+        "8da12be8c382e595528d2ed2de6df49b5c2510b73a96718af1699a939dc8f24f",
+        "--byte-length",
+        "14450",
+        "--actor",
+        "Codex remediation task operator",
+        "--json"
+      ],
+      "mutation_or_injection": "modified source under unchanged original digest/length pin",
+      "expected_exit": 1,
+      "expected_claims": 0
+    },
+    {
+      "id": "missing-original",
+      "mode": "cli",
+      "argv": [
+        "analyze-sec",
+        "--source",
+        "/workspace/work/inv001-sec-role/work/sec-role-remediation-7d6cbde/missing.xml",
+        "--source-id",
+        "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+        "--sha256",
+        "8da12be8c382e595528d2ed2de6df49b5c2510b73a96718af1699a939dc8f24f",
+        "--byte-length",
+        "14450",
+        "--actor",
+        "Codex remediation task operator",
+        "--json"
+      ],
+      "mutation_or_injection": "absent local file",
+      "expected_exit": 1,
+      "expected_claims": 0
+    },
+    {
+      "id": "denied-storage-read",
+      "mode": "cli",
+      "argv": [
+        "read-stored-sec",
+        "--source-id",
+        "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+        "--sha256",
+        "8da12be8c382e595528d2ed2de6df49b5c2510b73a96718af1699a939dc8f24f",
+        "--byte-length",
+        "14450",
+        "--actor",
+        "Codex remediation task operator",
+        "--store",
+        "/workspace/work/inv001-sec-role/work/sec-role-remediation-7d6cbde/original-store",
+        "--storage-operation",
+        "real-original",
+        "--deny-storage-read",
+        "--json"
+      ],
+      "mutation_or_injection": "fresh caller explicitly lacks storage READ grant; no stdout payload",
+      "expected_exit": 2,
+      "expected_claims": 0
+    },
+    {
+      "id": "evidence-contradicts",
+      "mode": "evidence-contradicts",
+      "argv": [
+        "--source",
+        "docs/investigations/INV-001-inputs/verified-acquisition/SEC.body",
+        "--source-id",
+        "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+        "--sha256",
+        "8da12be8c382e595528d2ed2de6df49b5c2510b73a96718af1699a939dc8f24f",
+        "--byte-length",
+        "14450",
+        "--actor",
+        "Codex remediation task operator",
+        "--store",
+        "/workspace/work/inv001-sec-role/work/sec-role-remediation-7d6cbde/evidence-contradicts-store"
+      ],
+      "mutation_or_injection": "replace only proposed Evidence.role with contradicts",
+      "expected_exit": 0,
+      "expected_claims": 0
+    },
+    {
+      "id": "evidence-context",
+      "mode": "evidence-context",
+      "argv": [
+        "--source",
+        "docs/investigations/INV-001-inputs/verified-acquisition/SEC.body",
+        "--source-id",
+        "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+        "--sha256",
+        "8da12be8c382e595528d2ed2de6df49b5c2510b73a96718af1699a939dc8f24f",
+        "--byte-length",
+        "14450",
+        "--actor",
+        "Codex remediation task operator",
+        "--store",
+        "/workspace/work/inv001-sec-role/work/sec-role-remediation-7d6cbde/evidence-context-store"
+      ],
+      "mutation_or_injection": "replace only proposed Evidence.role with context",
+      "expected_exit": 0,
+      "expected_claims": 0
+    },
+    {
+      "id": "evidence-qualifies",
+      "mode": "evidence-qualifies",
+      "argv": [
+        "--source",
+        "docs/investigations/INV-001-inputs/verified-acquisition/SEC.body",
+        "--source-id",
+        "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+        "--sha256",
+        "8da12be8c382e595528d2ed2de6df49b5c2510b73a96718af1699a939dc8f24f",
+        "--byte-length",
+        "14450",
+        "--actor",
+        "Codex remediation task operator",
+        "--store",
+        "/workspace/work/inv001-sec-role/work/sec-role-remediation-7d6cbde/evidence-qualifies-store"
+      ],
+      "mutation_or_injection": "replace only proposed Evidence.role with qualifies",
+      "expected_exit": 0,
+      "expected_claims": 0
+    },
+    {
+      "id": "revoked-admit",
+      "mode": "revoked-admit",
+      "argv": [
+        "--source",
+        "docs/investigations/INV-001-inputs/verified-acquisition/SEC.body",
+        "--source-id",
+        "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+        "--sha256",
+        "8da12be8c382e595528d2ed2de6df49b5c2510b73a96718af1699a939dc8f24f",
+        "--byte-length",
+        "14450",
+        "--actor",
+        "Codex remediation task operator",
+        "--store",
+        "/workspace/work/inv001-sec-role/work/sec-role-remediation-7d6cbde/revoked-admit-store"
+      ],
+      "mutation_or_injection": "revoke current Core ADMIT grant at admit boundary",
+      "expected_exit": 0,
+      "expected_claims": 0
+    },
+    {
+      "id": "retention-policy",
+      "mode": "retention-policy",
+      "argv": [
+        "--source",
+        "docs/investigations/INV-001-inputs/verified-acquisition/SEC.body",
+        "--source-id",
+        "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+        "--sha256",
+        "8da12be8c382e595528d2ed2de6df49b5c2510b73a96718af1699a939dc8f24f",
+        "--byte-length",
+        "14450",
+        "--actor",
+        "Codex remediation task operator",
+        "--store",
+        "/workspace/work/inv001-sec-role/work/sec-role-remediation-7d6cbde/retention-policy-store"
+      ],
+      "mutation_or_injection": "retain with READ/PERSIST-only current source restriction, then attempt broad-grant recovery",
+      "expected_exit": 0,
+      "expected_claims": 0
+    },
+    {
+      "id": "stored-restriction",
+      "mode": "stored-restriction",
+      "argv": [
+        "--source",
+        "docs/investigations/INV-001-inputs/verified-acquisition/SEC.body",
+        "--source-id",
+        "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+        "--sha256",
+        "8da12be8c382e595528d2ed2de6df49b5c2510b73a96718af1699a939dc8f24f",
+        "--byte-length",
+        "14450",
+        "--actor",
+        "Codex remediation task operator",
+        "--store",
+        "/workspace/work/inv001-sec-role/work/sec-role-remediation-7d6cbde/stored-restriction-store"
+      ],
+      "mutation_or_injection": "store READ/PERSIST-only restriction through existing storage API, then broad-grant recovery",
+      "expected_exit": 0,
+      "expected_claims": 0
+    }
+  ],
+  "frozen_at_utc": "2026-10-24T15:51:57.325896+00:00"
+}

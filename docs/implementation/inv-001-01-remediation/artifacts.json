@@ -1,0 +1,182 @@
+{
+  "record_kind": "remediation execution-record integrity inventory",
+  "qualification": "integrity is not authenticity, business truth, complete semantics or independent human review",
+  "application_commit": "7d6cbdeb3b104bfaca0465ff77a0838dfd9be81b",
+  "files": [
+    {
+      "path": "build.txt",
+      "byte_length": 195,
+      "sha256": "4ffec936ae282c58ef73a8807087c877df3229866b729bacd409af7f96c399ee"
+    },
+    {
+      "path": "cases.md",
+      "byte_length": 8243,
+      "sha256": "e2a7341cd9ca21d86e4b9270e73891c524233bbec8d1cc188fc5e8e0d04e47c3"
+    },
+    {
+      "path": "ci.json",
+      "byte_length": 743,
+      "sha256": "6045f45a0b6f1ca6b6f39da06c013df9e2ee9346a96b9ad423db94dc8a85a7b6"
+    },
+    {
+      "path": "compare.py",
+      "byte_length": 6959,
+      "sha256": "662a2865bfe29322bea42495b79eca42ab832eeadb8a13ea1d99e785968e3f86"
+    },
+    {
+      "path": "comparison.json",
+      "byte_length": 12498,
+      "sha256": "757e3abb8e311602c0b38b146dbdd845e407819af0c8dba908a424c322d5adbf"
+    },
+    {
+      "path": "contradictory-role.stdout",
+      "byte_length": 54197,
+      "sha256": "14fceef9b2335731458d5906ca8ed0c64c213a6105f267e6bfdb0e9e411cf5ad"
+    },
+    {
+      "path": "denied-storage-read.stdout",
+      "byte_length": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "different-event-date.stdout",
+      "byte_length": 54200,
+      "sha256": "7184528478534872a1eafbd0b0003c6000f78e70c99aeb46f473ea4ae3d0a9b4"
+    },
+    {
+      "path": "duplicate-details.stdout",
+      "byte_length": 54187,
+      "sha256": "8faaacbf5ee11dc8cc68fe39af17bae37a8b0670e817e26fd7e00f8866d17260"
+    },
+    {
+      "path": "evidence-context.stdout",
+      "byte_length": 53883,
+      "sha256": "2b0528fe63e52b0f6a44b7f6a97d3c13a63b1cc34e9fb9ddcef63d74c3a2ee4a"
+    },
+    {
+      "path": "evidence-contradicts.stdout",
+      "byte_length": 53883,
+      "sha256": "0c1a386b04f09bb1f2cfcedb0376aa0947425f6f7e25fe6764f67ed9a1dccfbd"
+    },
+    {
+      "path": "evidence-qualifies.stdout",
+      "byte_length": 53882,
+      "sha256": "2216d3e1f0bfb4f5e2c87ff1d58a9d9d722365340b3f96f00ac84de234de89b2"
+    },
+    {
+      "path": "external-dtd.stdout",
+      "byte_length": 54252,
+      "sha256": "87ef77c2fe157a7e56617cc71c6d05126b79fb4bf10a099bbf0d51435bff3ae8"
+    },
+    {
+      "path": "focused.txt",
+      "byte_length": 179,
+      "sha256": "4c6b378710faa8d1d0ef9c4ee2ff7829f645ec918752942c25626a0822270100"
+    },
+    {
+      "path": "freeze.json",
+      "byte_length": 23057,
+      "sha256": "7479526964dde70246ee99b8a4fc4c99971fa022a3ec17f7a8e171dcb2d07dd5"
+    },
+    {
+      "path": "full.txt",
+      "byte_length": 912,
+      "sha256": "50141d0a12a1e042e805a1ec4cb9b82e73c30a38f4bd624607ae5f2be68f64eb"
+    },
+    {
+      "path": "installed.txt",
+      "byte_length": 11604,
+      "sha256": "a1e5d44f75951878610342a2665dcee14e5a8ffd16b11533094335d4e0e9ea3c"
+    },
+    {
+      "path": "malformed-xml.stdout",
+      "byte_length": 54053,
+      "sha256": "22a5ee0763705d73876d8cd87067c8450bef58f0537b673dd7d74e43b7701349"
+    },
+    {
+      "path": "measurements.json",
+      "byte_length": 27032,
+      "sha256": "f8c7a5175504eb9e151a2b2bb1431b31764fee5c69c7a33f38927dddf08e6669"
+    },
+    {
+      "path": "missing-original.stdout",
+      "byte_length": 19103,
+      "sha256": "69d69df2460f64aa5a93a2006b4d924dc571c1796e6ad697b895723e19ebb5fb"
+    },
+    {
+      "path": "modified-old-pin.stdout",
+      "byte_length": 48469,
+      "sha256": "b7e9e4ecef13f3328b45f5149b00ad79caa6ee2e9ecc8210881fe7543ad3cc21"
+    },
+    {
+      "path": "negated-occupation.stdout",
+      "byte_length": 54212,
+      "sha256": "ee9020edfa414529c0eae9a069b817073028357f37a077ce021505e12039f888"
+    },
+    {
+      "path": "old-regressions.txt",
+      "byte_length": 53762,
+      "sha256": "b75b41ed97007648d87745cfc7d78efae2ee9dae3e70c859eed4b72573ef7e66"
+    },
+    {
+      "path": "original.stdout",
+      "byte_length": 88005,
+      "sha256": "3f5a95901e56b533051863c1e6eb4d663cd58a0c6de2a752ac3cf177c00478df"
+    },
+    {
+      "path": "pr-changed-files.txt",
+      "byte_length": 3589,
+      "sha256": "89c54700c4e1a46111a329b39e3897023b7e967f6d9d63431bf7eb7181823877"
+    },
+    {
+      "path": "qualified-title-attribute.stdout",
+      "byte_length": 54204,
+      "sha256": "ecd2b8bd43fa42483758c1f1b382600962947b4fbedbf7e618b44e3565fc4f5c"
+    },
+    {
+      "path": "recovery.stdout",
+      "byte_length": 88190,
+      "sha256": "30b92b099780842d84c52c8f3cb4af3090a190ef0358151af147fec9bd7e2997"
+    },
+    {
+      "path": "remediation-changed-files.txt",
+      "byte_length": 2527,
+      "sha256": "0c3618bd81f929e6dad186ca3f762b974182d567e5b557a2b11fef32e1b9be6d"
+    },
+    {
+      "path": "retention-policy.stdout",
+      "byte_length": 12717,
+      "sha256": "e313e40e54bf835ac91ef4a58969e9fbf049897c286b6eaaed61f0e1ac893f17"
+    },
+    {
+      "path": "revoked-admit.stdout",
+      "byte_length": 68437,
+      "sha256": "9a091cbc654fed92af00718e5945d0e9f0822f0d6f7aec9d52ec504a04346685"
+    },
+    {
+      "path": "run.py",
+      "byte_length": 8059,
+      "sha256": "d7ca3109761583c00b64e0f0f893ddfd9515d489bd60b5abf7dd6b5262f7118e"
+    },
+    {
+      "path": "stored-restriction.stdout",
+      "byte_length": 11974,
+      "sha256": "9ca9fe4ea4f6958d8c444481da85201c42290257ea6d9bfa4f34f66d49fc54dd"
+    },
+    {
+      "path": "test-status.stdout",
+      "byte_length": 54142,
+      "sha256": "1bffbcfb7b67bcf54d82bd7ec8eef0792d5585f03c8bdeb1de336ce6eb7716c3"
+    },
+    {
+      "path": "void-signature.stdout",
+      "byte_length": 54318,
+      "sha256": "564d34a8348ccc2f21d3b618e72d61c9205174f19002257a2cc8277b1754567f"
+    },
+    {
+      "path": "worker.py",
+      "byte_length": 6614,
+      "sha256": "c3f3dacb5bc2560beb20834b53a10fa646f944a95733662cddf876f86613fbae"
+    }
+  ]
+}

@@ -9,6 +9,9 @@ WITHHELD = "Local result withheld under current authorization; protected context
 
 
 def permits_inspection(d: RunDefinition, p: PolicySnapshot) -> bool:
+    from open_intelligence.runtime.sec_profile import SECRunDefinition, permits_inspection as permits_sec
+    if type(d) is SECRunDefinition:
+        return permits_sec(d, p)
     from open_intelligence.runtime.lei_profile import LEIRunDefinition, permits_inspection as permits_lei
     if type(d) is LEIRunDefinition:
         return permits_lei(d, p)
@@ -52,6 +55,9 @@ def render_text(result: RunResult, *, policy: PolicySnapshot) -> str:
     if not permits_inspection(result.definition, policy):
         return WITHHELD
     d = result.definition
+    from open_intelligence.runtime.sec_profile import SECRunDefinition, render_text as render_sec
+    if type(d) is SECRunDefinition:
+        return render_sec(result)
     from open_intelligence.runtime.lei_profile import LEIRunDefinition, render_text as render_lei
     if type(d) is LEIRunDefinition:
         return render_lei(result)

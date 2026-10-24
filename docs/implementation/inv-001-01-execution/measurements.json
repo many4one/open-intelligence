@@ -1,0 +1,112 @@
+[
+  {
+    "id": "real-original",
+    "pid": 4343,
+    "started_at_utc": "2026-10-24T14:38:52.169456+00:00",
+    "finished_at_utc": "2026-10-24T14:38:52.536647+00:00",
+    "exit_code": 0,
+    "wall_seconds": 0.3672011670005304,
+    "user_seconds": 0.283891,
+    "system_seconds": 0.047885,
+    "peak_rss_kib": 26172,
+    "stdout_bytes": 84570,
+    "stderr": "",
+    "audit": {
+      "pid": 4343,
+      "doc_opens": [
+        "docs/investigations/INV-001-inputs/verified-acquisition/SEC.body"
+      ],
+      "network_events": []
+    }
+  },
+  {
+    "id": "fresh-process-recovery",
+    "pid": 4344,
+    "started_at_utc": "2026-10-24T14:38:52.537074+00:00",
+    "finished_at_utc": "2026-10-24T14:38:52.863178+00:00",
+    "exit_code": 0,
+    "wall_seconds": 0.32611051599997154,
+    "user_seconds": 0.29548599999999997,
+    "system_seconds": 0.020825,
+    "peak_rss_kib": 24160,
+    "stdout_bytes": 84754,
+    "stderr": "",
+    "audit": {
+      "pid": 4344,
+      "doc_opens": [],
+      "network_events": []
+    }
+  },
+  {
+    "id": "modified-old-version",
+    "pid": 4345,
+    "started_at_utc": "2026-10-24T14:38:52.863436+00:00",
+    "finished_at_utc": "2026-10-24T14:38:53.078462+00:00",
+    "exit_code": 1,
+    "wall_seconds": 0.21503249399938795,
+    "user_seconds": 0.178257,
+    "system_seconds": 0.028627,
+    "peak_rss_kib": 22312,
+    "stdout_bytes": 47958,
+    "stderr": "",
+    "audit": {
+      "pid": 4345,
+      "doc_opens": [],
+      "network_events": []
+    }
+  },
+  {
+    "id": "contradiction-rebound",
+    "pid": 4346,
+    "started_at_utc": "2026-10-24T14:38:53.078695+00:00",
+    "finished_at_utc": "2026-10-24T14:38:53.311432+00:00",
+    "exit_code": 1,
+    "wall_seconds": 0.23274568699889642,
+    "user_seconds": 0.19804,
+    "system_seconds": 0.025821,
+    "peak_rss_kib": 23176,
+    "stdout_bytes": 53581,
+    "stderr": "",
+    "audit": {
+      "pid": 4346,
+      "doc_opens": [],
+      "network_events": []
+    }
+  },
+  {
+    "id": "forbidden-xml",
+    "pid": 4347,
+    "started_at_utc": "2026-10-24T14:38:53.311696+00:00",
+    "finished_at_utc": "2026-10-24T14:38:53.524164+00:00",
+    "exit_code": 1,
+    "wall_seconds": 0.2124773350005853,
+    "user_seconds": 0.18472,
+    "system_seconds": 0.025887999999999998,
+    "peak_rss_kib": 22592,
+    "stdout_bytes": 51332,
+    "stderr": "",
+    "audit": {
+      "pid": 4347,
+      "doc_opens": [],
+      "network_events": []
+    }
+  },
+  {
+    "id": "missing-original",
+    "pid": 4348,
+    "started_at_utc": "2026-10-24T14:38:53.524424+00:00",
+    "finished_at_utc": "2026-10-24T14:38:53.707174+00:00",
+    "exit_code": 1,
+    "wall_seconds": 0.18275762600023882,
+    "user_seconds": 0.162351,
+    "system_seconds": 0.015646,
+    "peak_rss_kib": 22400,
+    "stdout_bytes": 18616,
+    "stderr": "",
+    "audit": {
+      "pid": 4348,
+      "doc_opens": [],
+      "network_events": []
+    }
+  }
+]

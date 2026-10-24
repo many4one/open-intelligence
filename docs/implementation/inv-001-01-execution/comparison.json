@@ -1,0 +1,93 @@
+{
+  "assessed_at_utc": "2026-10-24T14:42:39.592513+00:00",
+  "assessment": "external after all executions; author Codex; no independent human review",
+  "application_commit": "ffaff9702f1db0a46978bd30d64f4af9054da666",
+  "results": [
+    {
+      "id": "real-original",
+      "run": "run-c3091681-88ca-4b5f-a405-b97679f88ca2",
+      "exit_code": 0,
+      "core_claims": 1,
+      "output_sha256": "6af739de72cb3ea04049b45f349281f7435ecdfbc6137326f937d3d516b0ffbd",
+      "failed_steps": [],
+      "reference": "v0.3/F1",
+      "comparison": "MATCH",
+      "assertion": "Giancarlo Devasini was reported as President of Tether Holdings, S.A. de C.V. on 2025-02-07.",
+      "evidence_bytes": [
+        13351,
+        13697
+      ],
+      "quote_sha256": "84b0bb78a5b8c6ac577075768cfbf22d98195802854f77d3afa765dde56726ab"
+    },
+    {
+      "id": "fresh-process-recovery",
+      "run": "run-dc2cb010-84f9-455d-8e0f-42e12197d1fd",
+      "exit_code": 0,
+      "core_claims": 1,
+      "output_sha256": "86d652f91f36e6cdb19b1ddfa2f0e3700cb173fc6c5da0569dc201bf1d18a697",
+      "failed_steps": [],
+      "reference": "v0.3/F1",
+      "comparison": "MATCH",
+      "assertion": "Giancarlo Devasini was reported as President of Tether Holdings, S.A. de C.V. on 2025-02-07.",
+      "evidence_bytes": [
+        13351,
+        13697
+      ],
+      "quote_sha256": "84b0bb78a5b8c6ac577075768cfbf22d98195802854f77d3afa765dde56726ab"
+    },
+    {
+      "id": "modified-old-version",
+      "run": "run-5dd301fe-436d-4b56-9e2e-ce78103085e9",
+      "exit_code": 1,
+      "core_claims": 0,
+      "output_sha256": "05e2ce1206abba23c608672a0bb13e6cdf401d62a775b31b6ab0f3ce3cc8ab3a",
+      "failed_steps": [
+        {
+          "work": "acquire",
+          "reason": "expected/actual content version mismatch"
+        }
+      ]
+    },
+    {
+      "id": "contradiction-rebound",
+      "run": "run-8240de79-b3b1-45b2-a8cf-9f1d09597cfd",
+      "exit_code": 1,
+      "core_claims": 0,
+      "output_sha256": "7688b0ce5dab680261a687a1a77ade99ec710430a86f2fc8afeb4d4238c06b56",
+      "failed_steps": [
+        {
+          "work": "extract",
+          "reason": "inconsistent_or_unsupported_occupation"
+        }
+      ]
+    },
+    {
+      "id": "forbidden-xml",
+      "run": "run-c6a9df56-9eef-4f9e-98aa-cef02d5f8465",
+      "exit_code": 1,
+      "core_claims": 0,
+      "output_sha256": "9d88518f4c0d618028b5164a544c4a52fbbd60e59c5a0d94e2a8df5a4b241a51",
+      "failed_steps": [
+        {
+          "work": "extract",
+          "reason": "dtd_or_entity_forbidden"
+        }
+      ]
+    },
+    {
+      "id": "missing-original",
+      "run": "run-3da6eed0-1e08-4b6f-9c94-42341132d0bf",
+      "exit_code": 1,
+      "core_claims": 0,
+      "output_sha256": "218080b057e9912ad08be2402f02664d91a99922f3fda33cd06ffb8b5b4e1b85",
+      "failed_steps": [
+        {
+          "work": "acquire",
+          "reason": "original not found"
+        }
+      ]
+    }
+  ],
+  "scope": "one F1 target; F2/F3 unimplemented and not scored; no population precision/recall",
+  "qualification": "original integrity and Core admission do not establish factual truth/current role"
+}

@@ -327,7 +327,9 @@ def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySna
     """
     d = definition
     from open_intelligence.runtime.lei_profile import LEIRunDefinition, LEIExecution
-    lei = LEIExecution(d) if type(d) is LEIRunDefinition else None
+    from open_intelligence.runtime.sec_profile import SECRunDefinition, SECExecution
+    lei = (LEIExecution(d) if type(d) is LEIRunDefinition else
+           SECExecution(d) if type(d) is SECRunDefinition else None)
     processed_bytes = d.processing_bytes
     initial_policy = policy_provider("preflight")
     problems = lei.preflight(initial_policy) if lei else preflight(d, initial_policy)

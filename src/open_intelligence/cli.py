@@ -15,7 +15,11 @@ def main() -> int:
         "--version", action="version", version=version("open-intelligence")
     )
     parser.add_argument("command", nargs="?", choices=("analyze-fixture", "analyze-lei",
-                        "persist-lei", "read-stored-lei", "delete-stored-lei"))
+                        "persist-lei", "read-stored-lei", "delete-stored-lei", "analyze-sec", "read-stored-sec"))
+    parser.add_argument("--source", type=Path, help="explicit local SEC original (never a URL fetch)")
+    parser.add_argument("--source-id", help="caller-bound original source identity, e.g. its official URL")
+    parser.add_argument("--sha256", help="expected original digest fixed before execution")
+    parser.add_argument("--byte-length", type=int, help="expected original length fixed before execution")
     parser.add_argument("--store", type=Path, help="explicit trusted local original-store directory")
     parser.add_argument("--storage-operation", help="immutable persistence operation identity")
     parser.add_argument("--deny-storage-read", action="store_true",
@@ -31,6 +35,52 @@ def main() -> int:
                         help="repository root containing the two exact fixtures")
     parser.add_argument("--json", action="store_true", help="inspect permitted mandatory Provenance")
     args = parser.parse_args()
+
+    if args.command in {"analyze-sec", "read-stored-sec"}:
+        from open_intelligence.core.foundation import SourceIdentity, SourceVersion
+        from open_intelligence.data.persistence import StorageFailure
+        from open_intelligence.runtime import sec_profile as sec
+        from open_intelligence.runtime.presentation import render_json, render_text
+        from open_intelligence.runtime.runner import PreflightRefusal, run
+        from open_intelligence.runtime.records import encode
+        if (not args.actor or not args.actor.strip() or not args.source_id or not args.source_id.strip()
+                or args.sha256 is None or args.byte_length is None):
+            parser.error("SEC commands require --actor, --source-id, --sha256 and --byte-length")
+        source_version = SourceVersion(SourceIdentity(args.source_id), args.sha256, args.byte_length)
+        if not source_version.valid():
+            parser.error("invalid expected SEC source version")
+        if args.composition or args.pack != 'founding-year' or args.dataset != 'original-conflict':
+            parser.error("SEC uses its fixed reported-role profile; fixture options are incompatible")
+        if args.command == 'analyze-sec' and (args.source is None or args.deny_storage_read
+                or bool(args.store) != bool(args.storage_operation)):
+            parser.error("analyze-sec requires --source; optional --store and --storage-operation must be paired")
+        if args.command == 'read-stored-sec' and (args.source is not None or not args.store or not args.storage_operation):
+            parser.error("read-stored-sec requires --store and --storage-operation, without --source")
+        basis = 'explicit local CLI SEC role inspection/retention harness grant/v1'
+        try:
+            if args.command == 'read-stored-sec':
+                result, policy = sec.read_original(args.store, args.storage_operation, source_version,
+                    actor=args.actor, authorization_basis=basis, deny_read=args.deny_storage_read)
+            else:
+                definition = sec.define_sec_run(args.source, source_version, actor=args.actor, authorization_basis=basis)
+                policy = sec.local_sec_policy(definition)
+                result = run(definition, policy_provider=lambda _: policy)
+                if result.fulfilled and args.store:
+                    ctx, storage_policy = sec.storage_access(definition, args.storage_operation)
+                    sec.persist_original(result, args.store, args.storage_operation, context=ctx, policy=storage_policy)
+            print((render_json if args.json else render_text)(result, policy=policy))
+            return 0 if result.fulfilled else 1
+        except PreflightRefusal as error:
+            print(encode(error).decode() if args.json else 'Preflight REFUSED: ' + '; '.join(error.reasons))
+            return 2
+        except StorageFailure as error:
+            print('Storage refused: ' + error.code, file=sys.stderr)
+            return 2
+        except (ValueError, OSError):
+            print('SEC profile requirements unavailable', file=sys.stderr)
+            return 2
+    if args.source is not None or args.source_id is not None or args.sha256 is not None or args.byte_length is not None:
+        parser.error("source version options require an explicit SEC command")
 
     storage_command = args.command in {"persist-lei", "read-stored-lei", "delete-stored-lei"}
     if not storage_command and (args.store or args.storage_operation or args.deny_storage_read):

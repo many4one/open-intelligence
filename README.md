@@ -26,8 +26,9 @@ No AI inference, current-company verification or general ingestion is performed.
 The current implementation phase follows
 [Investigation-Driven Development](docs/development/investigation-driven-development.md).
 [Investigation 001](docs/investigations/INV-001-tether-devasini.md) defines the
-first SEC-based research target; a source and provisional reference are now
-documented, while original-byte/GLEIF validation and execution remain pending.
+first SEC-based research target. Verified originals and frozen references support
+the bounded first-signature SEC role profile; cross-source identities and the
+broader investigation remain unresolved. See the INV-001-01 report below.
 
 IDD is a proposed, experimentally applied methodology. The parallel
 [methodology study](docs/research/idd-methodology-study.md) examines its benefits,
@@ -415,14 +416,18 @@ concrete investigation, reuse existing capabilities and compare real outputs
 with independently checked original-source reference findings.
 
 The current target is [Investigation 001 — Economic Network of Giancarlo Devasini](docs/investigations/INV-001-tether-devasini.md).
-Its [first source selection and provisional reference](docs/investigations/INV-001-reference-v0.1.md)
-and [capability/next-task assessment](docs/investigations/INV-001-capability-and-next-task.md)
-document preparation; original-byte/GLEIF validation is blocked and no SEC Run is claimed.
-Its first planned demonstration uses one real, versioned SEC document, exact
-source references and a human-readable report. No successful system investigation
-or independently corroborated business relationship is claimed. The immediate
-next step is to finish blocked reference validation, then explicitly authorize
-the proposed bounded local SEC interpretation/report task using existing capture.
+Frozen [reference v0.3](docs/investigations/INV-001-reference-v0.3.md) records native
+SEC source assertions; [v0.4](docs/investigations/INV-001-reference-v0.4.md) adds
+GLEIF reporting exceptions without confirming cross-source identities.
+The narrow [INV-001-01 implementation](docs/implementation/inv-001-01-sec-reported-role.md)
+adds `analyze-sec` and `read-stored-sec`: one first-corporate-signature reported
+role, exact original Evidence, shared Runtime and independent Core admission.
+Names, role, date and byte range come from the source. No ownership, current role,
+independent business truth, F2/F3 extraction or full investigation is claimed.
+The [PR #30 remediation](docs/implementation/inv-001-01-remediation.md) addresses
+the adversarial review's restriction, context, Evidence and provenance failures.
+It preserves stored restrictions and qualifies the date as a signature date;
+unsupported occupation/signature context is refused within a bounded grammar.
 
 The [architecture roadmap](docs/architecture/architecture-roadmap.md) preserves
 conceptual review and unresolved questions. Complete platform implementation is

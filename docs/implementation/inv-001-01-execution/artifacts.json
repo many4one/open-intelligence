@@ -1,0 +1,76 @@
+{
+  "record_kind": "execution-artifact-integrity-inventory",
+  "qualification": "checksums bind these records; do not establish truth or authenticity",
+  "files": [
+    {
+      "path": "README.md",
+      "byte_length": 9344,
+      "sha256": "a9e5c115118eb1b9186f9c7c3365652c8176fa2416d64f1b36f046aa4591d970"
+    },
+    {
+      "path": "ci.json",
+      "byte_length": 898,
+      "sha256": "a32b6849aefa34778b254d828bd68b5d378bc2f84db02480a8abffe905bcbc85"
+    },
+    {
+      "path": "cli_guard.py",
+      "byte_length": 1129,
+      "sha256": "c0745ee1e6d7c96600633ec84ffa259705c44eda91ad5e58722665b5245210a0"
+    },
+    {
+      "path": "compare.py",
+      "byte_length": 6195,
+      "sha256": "0c0a05871ed5188d2171dbcdfce4c8bfa106e84c913a53a261e74225a43a1038"
+    },
+    {
+      "path": "comparison.json",
+      "byte_length": 3123,
+      "sha256": "007eed8ebae09712a8b5daeb411dd9897fc956820787a879a44991c8bf012961"
+    },
+    {
+      "path": "contradiction-rebound.json",
+      "byte_length": 53581,
+      "sha256": "7688b0ce5dab680261a687a1a77ade99ec710430a86f2fc8afeb4d4238c06b56"
+    },
+    {
+      "path": "forbidden-xml.json",
+      "byte_length": 51332,
+      "sha256": "9d88518f4c0d618028b5164a544c4a52fbbd60e59c5a0d94e2a8df5a4b241a51"
+    },
+    {
+      "path": "freeze.json",
+      "byte_length": 9667,
+      "sha256": "4fae803f67a26ebd750e34c74daa416a65e195a50a5f1a1771749b6cd98623ae"
+    },
+    {
+      "path": "fresh-process-recovery.json",
+      "byte_length": 84754,
+      "sha256": "86d652f91f36e6cdb19b1ddfa2f0e3700cb173fc6c5da0569dc201bf1d18a697"
+    },
+    {
+      "path": "measurements.json",
+      "byte_length": 2861,
+      "sha256": "a8a21c5d02acd2d680409147ea63839ebe0c40bb9dd5fe81085e973ce5e07e76"
+    },
+    {
+      "path": "missing-original.json",
+      "byte_length": 18616,
+      "sha256": "218080b057e9912ad08be2402f02664d91a99922f3fda33cd06ffb8b5b4e1b85"
+    },
+    {
+      "path": "modified-old-version.json",
+      "byte_length": 47958,
+      "sha256": "05e2ce1206abba23c608672a0bb13e6cdf401d62a775b31b6ab0f3ce3cc8ab3a"
+    },
+    {
+      "path": "real-original.json",
+      "byte_length": 84570,
+      "sha256": "6af739de72cb3ea04049b45f349281f7435ecdfbc6137326f937d3d516b0ffbd"
+    },
+    {
+      "path": "run.py",
+      "byte_length": 3308,
+      "sha256": "c1151585b1e54ba5d9bb82adff20e54261e2211448aa7d323418a02b3ed9e7f7"
+    }
+  ]
+}

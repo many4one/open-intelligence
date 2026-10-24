@@ -1,0 +1,811 @@
+FFFFFFFF....FFFFFFFFFFFFFFF.......                                       [100%]
+=================================== FAILURES ===================================
+__________________ test_review_retention_policy_is_preserved ___________________
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-10/test_review_retention_policy_i0')
+
+    def test_review_retention_policy_is_preserved(tmp_path):
+        from open_intelligence.core.foundation import SourceRestrictions
+        d = define(tmp_path); r = execute(d)
+        ctx, policy = sec.storage_access(d, 'restricted')
+        allowed = SourceRestrictions(sec.PURPOSE, frozenset((Operation.READ, Operation.PERSIST)))
+        policy = replace(policy, restrictions=(allowed,))
+        directory = tmp_path/'store'
+        sec.persist_original(r, directory, 'restricted', context=ctx, policy=policy)
+        stored = storage.LocalOriginalStore(directory).get('restricted', d.sources[0].expected_version,
+                                                           context=ctx, policy=policy)
+>       assert set(stored.metadata['restrictions']['allowed_operations']) == {'read', 'persist'}
+E       AssertionError: assert {'admit', 'co...process', ...} == {'persist', 'read'}
+E         
+E         Extra items in the left set:
+E         'process'
+E         'reference'
+E         'consume'
+E         'propose'
+E         'delete'...
+E         
+E         ...Full output truncated (3 lines hidden), use '-vv' to show
+
+tests/test_sec_role.py:305: AssertionError
+____ test_review_stored_restrictions_cannot_be_widened_by_new_grants[None] _____
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-10/test_review_stored_restriction0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7ff39661b3b0>
+denied = None
+
+    @pytest.mark.parametrize('denied', [None, Operation.PROCESS, Operation.PROPOSE, Operation.ADMIT,
+                                      Operation.CONSUME, Operation.REFERENCE])
+    def test_review_stored_restrictions_cannot_be_widened_by_new_grants(tmp_path, monkeypatch, denied):
+        import time
+        from open_intelligence.core.foundation import SourceRestrictions
+        d = define(tmp_path); r = execute(d)
+        operations = (frozenset((Operation.READ, Operation.PERSIST)) if denied is None
+                      else frozenset(op for op in Operation if op != denied))
+        allowed = SourceRestrictions(sec.PURPOSE, operations)
+        ctx, policy = sec.storage_access(d, 'restricted')
+        store = storage.LocalOriginalStore(tmp_path/'store')
+        capture = r.artifact('acquire')
+        store.put('restricted', capture.captured, capture_context=capture.context, captured_at=int(time.time()),
+            restrictions=allowed, provenance={'profile':sec.PROFILE, 'producing_run':d.identity},
+            limitations=('restricted original retained for review',), context=ctx,
+            policy=replace(policy, restrictions=(allowed,)))
+        # Broad fresh local grants cannot restore any operation prohibited by the source.
+        def no_admission(*a, **k):
+            pytest.fail('restricted recovered original reached Core admission')
+        monkeypatch.setattr(admission, 'evaluate_admission', no_admission)
+        with pytest.raises(PreflightRefusal):
+>           sec.read_original(store.directory, 'restricted', d.sources[0].expected_version,
+                              actor=d.actor, authorization_basis=d.authorization_basis)
+
+tests/test_sec_role.py:330: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/sec_profile.py:303: in read_original
+    return run(d, policy_provider=lambda _: policy, reader=reader), policy
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/runner.py:716: in run
+    execute(work)
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/runner.py:658: in execute
+    result = perform(work, ctx, p, retain=retain)
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/runner.py:503: in perform
+    return lei.perform(work, ctx, p, get=get, invoke=invoke, checkpoint=checkpoint,
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/sec_profile.py:228: in perform
+    result = admission.evaluate_admission(get('extract'), references=refs,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+a = (ClaimProposal(identity='run-3d0c7106-5a57-492f-92ff-d8cfb6d5cdef/extract/attempt-1/role', assertion='Éva Example was ...ion', 'human review and independent corroboration not performed; other signatures and transactions not interpreted')),)
+k = {'authorization': TestAuthorization(actor='test operator', basis='explicit synthetic test grant', purpose='inspect one...admission/v1'),)), 'references': <open_intelligence.data.local_sources.LocalSourceReferences object at 0x7ff3966c92e0>}
+
+    def no_admission(*a, **k):
+>       pytest.fail('restricted recovered original reached Core admission')
+E       Failed: restricted recovered original reached Core admission
+
+tests/test_sec_role.py:327: Failed
+___ test_review_stored_restrictions_cannot_be_widened_by_new_grants[process] ___
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-10/test_review_stored_restriction1')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7ff39696b380>
+denied = <Operation.PROCESS: 'process'>
+
+    @pytest.mark.parametrize('denied', [None, Operation.PROCESS, Operation.PROPOSE, Operation.ADMIT,
+                                      Operation.CONSUME, Operation.REFERENCE])
+    def test_review_stored_restrictions_cannot_be_widened_by_new_grants(tmp_path, monkeypatch, denied):
+        import time
+        from open_intelligence.core.foundation import SourceRestrictions
+        d = define(tmp_path); r = execute(d)
+        operations = (frozenset((Operation.READ, Operation.PERSIST)) if denied is None
+                      else frozenset(op for op in Operation if op != denied))
+        allowed = SourceRestrictions(sec.PURPOSE, operations)
+        ctx, policy = sec.storage_access(d, 'restricted')
+        store = storage.LocalOriginalStore(tmp_path/'store')
+        capture = r.artifact('acquire')
+        store.put('restricted', capture.captured, capture_context=capture.context, captured_at=int(time.time()),
+            restrictions=allowed, provenance={'profile':sec.PROFILE, 'producing_run':d.identity},
+            limitations=('restricted original retained for review',), context=ctx,
+            policy=replace(policy, restrictions=(allowed,)))
+        # Broad fresh local grants cannot restore any operation prohibited by the source.
+        def no_admission(*a, **k):
+            pytest.fail('restricted recovered original reached Core admission')
+        monkeypatch.setattr(admission, 'evaluate_admission', no_admission)
+        with pytest.raises(PreflightRefusal):
+>           sec.read_original(store.directory, 'restricted', d.sources[0].expected_version,
+                              actor=d.actor, authorization_basis=d.authorization_basis)
+
+tests/test_sec_role.py:330: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/sec_profile.py:303: in read_original
+    return run(d, policy_provider=lambda _: policy, reader=reader), policy
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/runner.py:716: in run
+    execute(work)
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/runner.py:658: in execute
+    result = perform(work, ctx, p, retain=retain)
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/runner.py:503: in perform
+    return lei.perform(work, ctx, p, get=get, invoke=invoke, checkpoint=checkpoint,
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/sec_profile.py:228: in perform
+    result = admission.evaluate_admission(get('extract'), references=refs,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+a = (ClaimProposal(identity='run-536e34c5-461a-4911-9cd2-d27b7d52cdc1/extract/attempt-1/role', assertion='Éva Example was ...ion', 'human review and independent corroboration not performed; other signatures and transactions not interpreted')),)
+k = {'authorization': TestAuthorization(actor='test operator', basis='explicit synthetic test grant', purpose='inspect one...admission/v1'),)), 'references': <open_intelligence.data.local_sources.LocalSourceReferences object at 0x7ff3966cbe60>}
+
+    def no_admission(*a, **k):
+>       pytest.fail('restricted recovered original reached Core admission')
+E       Failed: restricted recovered original reached Core admission
+
+tests/test_sec_role.py:327: Failed
+___ test_review_stored_restrictions_cannot_be_widened_by_new_grants[propose] ___
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-10/test_review_stored_restriction2')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7ff3966cb890>
+denied = <Operation.PROPOSE: 'propose'>
+
+    @pytest.mark.parametrize('denied', [None, Operation.PROCESS, Operation.PROPOSE, Operation.ADMIT,
+                                      Operation.CONSUME, Operation.REFERENCE])
+    def test_review_stored_restrictions_cannot_be_widened_by_new_grants(tmp_path, monkeypatch, denied):
+        import time
+        from open_intelligence.core.foundation import SourceRestrictions
+        d = define(tmp_path); r = execute(d)
+        operations = (frozenset((Operation.READ, Operation.PERSIST)) if denied is None
+                      else frozenset(op for op in Operation if op != denied))
+        allowed = SourceRestrictions(sec.PURPOSE, operations)
+        ctx, policy = sec.storage_access(d, 'restricted')
+        store = storage.LocalOriginalStore(tmp_path/'store')
+        capture = r.artifact('acquire')
+        store.put('restricted', capture.captured, capture_context=capture.context, captured_at=int(time.time()),
+            restrictions=allowed, provenance={'profile':sec.PROFILE, 'producing_run':d.identity},
+            limitations=('restricted original retained for review',), context=ctx,
+            policy=replace(policy, restrictions=(allowed,)))
+        # Broad fresh local grants cannot restore any operation prohibited by the source.
+        def no_admission(*a, **k):
+            pytest.fail('restricted recovered original reached Core admission')
+        monkeypatch.setattr(admission, 'evaluate_admission', no_admission)
+        with pytest.raises(PreflightRefusal):
+>           sec.read_original(store.directory, 'restricted', d.sources[0].expected_version,
+                              actor=d.actor, authorization_basis=d.authorization_basis)
+
+tests/test_sec_role.py:330: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/sec_profile.py:303: in read_original
+    return run(d, policy_provider=lambda _: policy, reader=reader), policy
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/runner.py:716: in run
+    execute(work)
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/runner.py:658: in execute
+    result = perform(work, ctx, p, retain=retain)
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/runner.py:503: in perform
+    return lei.perform(work, ctx, p, get=get, invoke=invoke, checkpoint=checkpoint,
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/sec_profile.py:228: in perform
+    result = admission.evaluate_admission(get('extract'), references=refs,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+a = (ClaimProposal(identity='run-f4858afb-9c6d-425d-811c-73dc311d159d/extract/attempt-1/role', assertion='Éva Example was ...ion', 'human review and independent corroboration not performed; other signatures and transactions not interpreted')),)
+k = {'authorization': TestAuthorization(actor='test operator', basis='explicit synthetic test grant', purpose='inspect one...admission/v1'),)), 'references': <open_intelligence.data.local_sources.LocalSourceReferences object at 0x7ff3966a1b50>}
+
+    def no_admission(*a, **k):
+>       pytest.fail('restricted recovered original reached Core admission')
+E       Failed: restricted recovered original reached Core admission
+
+tests/test_sec_role.py:327: Failed
+____ test_review_stored_restrictions_cannot_be_widened_by_new_grants[admit] ____
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-10/test_review_stored_restriction3')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7ff3967f3680>
+denied = <Operation.ADMIT: 'admit'>
+
+    @pytest.mark.parametrize('denied', [None, Operation.PROCESS, Operation.PROPOSE, Operation.ADMIT,
+                                      Operation.CONSUME, Operation.REFERENCE])
+    def test_review_stored_restrictions_cannot_be_widened_by_new_grants(tmp_path, monkeypatch, denied):
+        import time
+        from open_intelligence.core.foundation import SourceRestrictions
+        d = define(tmp_path); r = execute(d)
+        operations = (frozenset((Operation.READ, Operation.PERSIST)) if denied is None
+                      else frozenset(op for op in Operation if op != denied))
+        allowed = SourceRestrictions(sec.PURPOSE, operations)
+        ctx, policy = sec.storage_access(d, 'restricted')
+        store = storage.LocalOriginalStore(tmp_path/'store')
+        capture = r.artifact('acquire')
+        store.put('restricted', capture.captured, capture_context=capture.context, captured_at=int(time.time()),
+            restrictions=allowed, provenance={'profile':sec.PROFILE, 'producing_run':d.identity},
+            limitations=('restricted original retained for review',), context=ctx,
+            policy=replace(policy, restrictions=(allowed,)))
+        # Broad fresh local grants cannot restore any operation prohibited by the source.
+        def no_admission(*a, **k):
+            pytest.fail('restricted recovered original reached Core admission')
+        monkeypatch.setattr(admission, 'evaluate_admission', no_admission)
+        with pytest.raises(PreflightRefusal):
+>           sec.read_original(store.directory, 'restricted', d.sources[0].expected_version,
+                              actor=d.actor, authorization_basis=d.authorization_basis)
+
+tests/test_sec_role.py:330: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/sec_profile.py:303: in read_original
+    return run(d, policy_provider=lambda _: policy, reader=reader), policy
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/runner.py:716: in run
+    execute(work)
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/runner.py:658: in execute
+    result = perform(work, ctx, p, retain=retain)
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/runner.py:503: in perform
+    return lei.perform(work, ctx, p, get=get, invoke=invoke, checkpoint=checkpoint,
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/sec_profile.py:228: in perform
+    result = admission.evaluate_admission(get('extract'), references=refs,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+a = (ClaimProposal(identity='run-05031203-f3b8-4e69-a696-6616c4d5ab8f/extract/attempt-1/role', assertion='Éva Example was ...ion', 'human review and independent corroboration not performed; other signatures and transactions not interpreted')),)
+k = {'authorization': TestAuthorization(actor='test operator', basis='explicit synthetic test grant', purpose='inspect one...admission/v1'),)), 'references': <open_intelligence.data.local_sources.LocalSourceReferences object at 0x7ff3966a1880>}
+
+    def no_admission(*a, **k):
+>       pytest.fail('restricted recovered original reached Core admission')
+E       Failed: restricted recovered original reached Core admission
+
+tests/test_sec_role.py:327: Failed
+___ test_review_stored_restrictions_cannot_be_widened_by_new_grants[consume] ___
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-10/test_review_stored_restriction4')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7ff3966a2600>
+denied = <Operation.CONSUME: 'consume'>
+
+    @pytest.mark.parametrize('denied', [None, Operation.PROCESS, Operation.PROPOSE, Operation.ADMIT,
+                                      Operation.CONSUME, Operation.REFERENCE])
+    def test_review_stored_restrictions_cannot_be_widened_by_new_grants(tmp_path, monkeypatch, denied):
+        import time
+        from open_intelligence.core.foundation import SourceRestrictions
+        d = define(tmp_path); r = execute(d)
+        operations = (frozenset((Operation.READ, Operation.PERSIST)) if denied is None
+                      else frozenset(op for op in Operation if op != denied))
+        allowed = SourceRestrictions(sec.PURPOSE, operations)
+        ctx, policy = sec.storage_access(d, 'restricted')
+        store = storage.LocalOriginalStore(tmp_path/'store')
+        capture = r.artifact('acquire')
+        store.put('restricted', capture.captured, capture_context=capture.context, captured_at=int(time.time()),
+            restrictions=allowed, provenance={'profile':sec.PROFILE, 'producing_run':d.identity},
+            limitations=('restricted original retained for review',), context=ctx,
+            policy=replace(policy, restrictions=(allowed,)))
+        # Broad fresh local grants cannot restore any operation prohibited by the source.
+        def no_admission(*a, **k):
+            pytest.fail('restricted recovered original reached Core admission')
+        monkeypatch.setattr(admission, 'evaluate_admission', no_admission)
+        with pytest.raises(PreflightRefusal):
+>           sec.read_original(store.directory, 'restricted', d.sources[0].expected_version,
+                              actor=d.actor, authorization_basis=d.authorization_basis)
+
+tests/test_sec_role.py:330: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/sec_profile.py:303: in read_original
+    return run(d, policy_provider=lambda _: policy, reader=reader), policy
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/runner.py:716: in run
+    execute(work)
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/runner.py:658: in execute
+    result = perform(work, ctx, p, retain=retain)
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/runner.py:503: in perform
+    return lei.perform(work, ctx, p, get=get, invoke=invoke, checkpoint=checkpoint,
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/sec_profile.py:228: in perform
+    result = admission.evaluate_admission(get('extract'), references=refs,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+a = (ClaimProposal(identity='run-e4296b53-41e8-4b70-929e-d927976a0429/extract/attempt-1/role', assertion='Éva Example was ...ion', 'human review and independent corroboration not performed; other signatures and transactions not interpreted')),)
+k = {'authorization': TestAuthorization(actor='test operator', basis='explicit synthetic test grant', purpose='inspect one...admission/v1'),)), 'references': <open_intelligence.data.local_sources.LocalSourceReferences object at 0x7ff3964050d0>}
+
+    def no_admission(*a, **k):
+>       pytest.fail('restricted recovered original reached Core admission')
+E       Failed: restricted recovered original reached Core admission
+
+tests/test_sec_role.py:327: Failed
+__ test_review_stored_restrictions_cannot_be_widened_by_new_grants[reference] __
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-10/test_review_stored_restriction5')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7ff3963b3e00>
+denied = <Operation.REFERENCE: 'reference'>
+
+    @pytest.mark.parametrize('denied', [None, Operation.PROCESS, Operation.PROPOSE, Operation.ADMIT,
+                                      Operation.CONSUME, Operation.REFERENCE])
+    def test_review_stored_restrictions_cannot_be_widened_by_new_grants(tmp_path, monkeypatch, denied):
+        import time
+        from open_intelligence.core.foundation import SourceRestrictions
+        d = define(tmp_path); r = execute(d)
+        operations = (frozenset((Operation.READ, Operation.PERSIST)) if denied is None
+                      else frozenset(op for op in Operation if op != denied))
+        allowed = SourceRestrictions(sec.PURPOSE, operations)
+        ctx, policy = sec.storage_access(d, 'restricted')
+        store = storage.LocalOriginalStore(tmp_path/'store')
+        capture = r.artifact('acquire')
+        store.put('restricted', capture.captured, capture_context=capture.context, captured_at=int(time.time()),
+            restrictions=allowed, provenance={'profile':sec.PROFILE, 'producing_run':d.identity},
+            limitations=('restricted original retained for review',), context=ctx,
+            policy=replace(policy, restrictions=(allowed,)))
+        # Broad fresh local grants cannot restore any operation prohibited by the source.
+        def no_admission(*a, **k):
+            pytest.fail('restricted recovered original reached Core admission')
+        monkeypatch.setattr(admission, 'evaluate_admission', no_admission)
+        with pytest.raises(PreflightRefusal):
+>           sec.read_original(store.directory, 'restricted', d.sources[0].expected_version,
+                              actor=d.actor, authorization_basis=d.authorization_basis)
+
+tests/test_sec_role.py:330: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/sec_profile.py:303: in read_original
+    return run(d, policy_provider=lambda _: policy, reader=reader), policy
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/runner.py:716: in run
+    execute(work)
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/runner.py:658: in execute
+    result = perform(work, ctx, p, retain=retain)
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/runner.py:503: in perform
+    return lei.perform(work, ctx, p, get=get, invoke=invoke, checkpoint=checkpoint,
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/sec_profile.py:228: in perform
+    result = admission.evaluate_admission(get('extract'), references=refs,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+a = (ClaimProposal(identity='run-28f464c8-b493-4e54-9c26-33d2d801a2d9/extract/attempt-1/role', assertion='Éva Example was ...ion', 'human review and independent corroboration not performed; other signatures and transactions not interpreted')),)
+k = {'authorization': TestAuthorization(actor='test operator', basis='explicit synthetic test grant', purpose='inspect one...admission/v1'),)), 'references': <open_intelligence.data.local_sources.LocalSourceReferences object at 0x7ff396405550>}
+
+    def no_admission(*a, **k):
+>       pytest.fail('restricted recovered original reached Core admission')
+E       Failed: restricted recovered original reached Core admission
+
+tests/test_sec_role.py:327: Failed
+________ test_review_retention_preserves_narrowing_recorded_during_run _________
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-10/test_review_retention_preserve0')
+
+    def test_review_retention_preserves_narrowing_recorded_during_run(tmp_path):
+        d = define(tmp_path); policy = sec.local_sec_policy(d)
+        narrow = replace(policy, restrictions=(replace(policy.restrictions[0], allowed_operations=frozenset(
+            op for op in Operation if op != Operation.PERSIST)),))
+        result = execute(d, policy=lambda work: narrow if work == 'present' else policy)
+        assert result.fulfilled
+        ctx, broad = sec.storage_access(d, 'retain')
+        directory = tmp_path/'store'
+>       with pytest.raises(storage.StorageFailure, match='denied'):
+E       Failed: DID NOT RAISE <class 'open_intelligence.data.persistence.StorageFailure'>
+
+tests/test_sec_role.py:342: Failed
+___ test_review_incompatible_stored_restriction_metadata_fails_closed[bad4] ____
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-10/test_review_incompatible_store4')
+bad = {'allowed_operations': ['read', 'read', 'persist'], 'purpose': 'inspect one dated reported role in a local SEC Schedule 13D'}
+
+    @pytest.mark.parametrize('bad', [None, {}, {'purpose':'wrong purpose','allowed_operations':['read','persist']},
+        {'purpose':sec.PURPOSE,'allowed_operations':['read','persist','unknown-operation']},
+        {'purpose':sec.PURPOSE,'allowed_operations':['read','read','persist']}])
+    def test_review_incompatible_stored_restriction_metadata_fails_closed(tmp_path, bad):
+        import sqlite3
+        d = define(tmp_path); r = execute(d); ctx, policy = sec.storage_access(d, 'retain')
+        directory = tmp_path/'store'
+        sec.persist_original(r, directory, 'retain', context=ctx, policy=policy)
+        # Controlled format mutation, with a consistent metadata digest/accounting:
+        # original bytes remain intact. This is not a production metadata-edit API.
+        with sqlite3.connect(directory/'originals.sqlite3') as db:
+            metadata = json.loads(db.execute('SELECT metadata FROM operations').fetchone()[0])
+            if bad is None:
+                del metadata['restrictions']
+            else:
+                metadata['restrictions'] = bad
+            raw = json.dumps(metadata,sort_keys=True,separators=(',',':')).encode()
+            db.execute('UPDATE operations SET metadata=?,fingerprint=?,reserved=?',
+                       (raw,digest(raw),d.sources[0].expected_version.byte_length+len(raw)))
+>       with pytest.raises(storage.StorageFailure):
+E       Failed: DID NOT RAISE <class 'open_intelligence.data.persistence.StorageFailure'>
+
+tests/test_sec_role.py:366: Failed
+______ test_review_real_rebound_qualifications_admit_no_claim[<lambda>0] _______
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-10/test_review_real_rebound_quali0')
+change = <function <lambda> at 0x7ff3967b2660>
+
+    @pytest.mark.parametrize('change', [
+        lambda b: b.replace(b'The principal occupation of Giancarlo',
+                           b'It is false that The principal occupation of Giancarlo',1),
+        lambda b: b.replace(b'The principal occupation of Giancarlo',
+                           b'This is an obsolete example. The principal occupation of Giancarlo',1),
+        lambda b: b.replace(b'<signatureDetails>',
+            b'<signatureDetails><commentText>This signature is void. The role below is an obsolete example.</commentText>',1),
+        lambda b: b.replace(b'<signaturePerson>',b'<signaturePerson>Signature withdrawn. ',1),
+        lambda b: b.replace(b'<signatureDetails>',b'<signatureDetails><!-- signature is void -->',1),
+        lambda b: b.replace(b'</signatureDetails>',b'</signatureDetails><signatureDetails/>',1),
+        lambda b: b.replace(b'<liveTestFlag>LIVE</liveTestFlag>',b'<liveTestFlag>TEST</liveTestFlag>',1),
+        lambda b: b.replace(b'<title>',b'<title status="void">',1),
+    ])
+    def test_review_real_rebound_qualifications_admit_no_claim(tmp_path, change):
+        original = REAL.read_bytes(); changed = change(original)
+        assert changed != original
+        d = define(tmp_path, changed)
+        assert d.sources[0].expected_version.sha256 == digest(changed)
+        assert d.sources[0].expected_version.byte_length == len(changed)
+        r = execute(d)
+>       assert not r.fulfilled and not claims(r)
+E       AssertionError: assert (not True)
+E        +  where True = RunResult(definition=SECRunDefinition(identity='run-1660be3f-bd82-4704-b1ec-2635d91f5456', actor='test operator', auth...usion', 'human review and independent corroboration not performed; other signatures and transactions not interpreted')).fulfilled
+
+tests/test_sec_role.py:391: AssertionError
+______ test_review_real_rebound_qualifications_admit_no_claim[<lambda>1] _______
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-10/test_review_real_rebound_quali1')
+change = <function <lambda> at 0x7ff3967b2700>
+
+    @pytest.mark.parametrize('change', [
+        lambda b: b.replace(b'The principal occupation of Giancarlo',
+                           b'It is false that The principal occupation of Giancarlo',1),
+        lambda b: b.replace(b'The principal occupation of Giancarlo',
+                           b'This is an obsolete example. The principal occupation of Giancarlo',1),
+        lambda b: b.replace(b'<signatureDetails>',
+            b'<signatureDetails><commentText>This signature is void. The role below is an obsolete example.</commentText>',1),
+        lambda b: b.replace(b'<signaturePerson>',b'<signaturePerson>Signature withdrawn. ',1),
+        lambda b: b.replace(b'<signatureDetails>',b'<signatureDetails><!-- signature is void -->',1),
+        lambda b: b.replace(b'</signatureDetails>',b'</signatureDetails><signatureDetails/>',1),
+        lambda b: b.replace(b'<liveTestFlag>LIVE</liveTestFlag>',b'<liveTestFlag>TEST</liveTestFlag>',1),
+        lambda b: b.replace(b'<title>',b'<title status="void">',1),
+    ])
+    def test_review_real_rebound_qualifications_admit_no_claim(tmp_path, change):
+        original = REAL.read_bytes(); changed = change(original)
+        assert changed != original
+        d = define(tmp_path, changed)
+        assert d.sources[0].expected_version.sha256 == digest(changed)
+        assert d.sources[0].expected_version.byte_length == len(changed)
+        r = execute(d)
+>       assert not r.fulfilled and not claims(r)
+E       AssertionError: assert (not True)
+E        +  where True = RunResult(definition=SECRunDefinition(identity='run-3a21481f-44b9-47e2-b920-f21d39e1227b', actor='test operator', auth...usion', 'human review and independent corroboration not performed; other signatures and transactions not interpreted')).fulfilled
+
+tests/test_sec_role.py:391: AssertionError
+______ test_review_real_rebound_qualifications_admit_no_claim[<lambda>2] _______
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-10/test_review_real_rebound_quali2')
+change = <function <lambda> at 0x7ff3967b27a0>
+
+    @pytest.mark.parametrize('change', [
+        lambda b: b.replace(b'The principal occupation of Giancarlo',
+                           b'It is false that The principal occupation of Giancarlo',1),
+        lambda b: b.replace(b'The principal occupation of Giancarlo',
+                           b'This is an obsolete example. The principal occupation of Giancarlo',1),
+        lambda b: b.replace(b'<signatureDetails>',
+            b'<signatureDetails><commentText>This signature is void. The role below is an obsolete example.</commentText>',1),
+        lambda b: b.replace(b'<signaturePerson>',b'<signaturePerson>Signature withdrawn. ',1),
+        lambda b: b.replace(b'<signatureDetails>',b'<signatureDetails><!-- signature is void -->',1),
+        lambda b: b.replace(b'</signatureDetails>',b'</signatureDetails><signatureDetails/>',1),
+        lambda b: b.replace(b'<liveTestFlag>LIVE</liveTestFlag>',b'<liveTestFlag>TEST</liveTestFlag>',1),
+        lambda b: b.replace(b'<title>',b'<title status="void">',1),
+    ])
+    def test_review_real_rebound_qualifications_admit_no_claim(tmp_path, change):
+        original = REAL.read_bytes(); changed = change(original)
+        assert changed != original
+        d = define(tmp_path, changed)
+        assert d.sources[0].expected_version.sha256 == digest(changed)
+        assert d.sources[0].expected_version.byte_length == len(changed)
+        r = execute(d)
+>       assert not r.fulfilled and not claims(r)
+E       AssertionError: assert (not True)
+E        +  where True = RunResult(definition=SECRunDefinition(identity='run-f2067fd2-2ee7-4b4c-8e46-f7e62ab9e899', actor='test operator', auth...usion', 'human review and independent corroboration not performed; other signatures and transactions not interpreted')).fulfilled
+
+tests/test_sec_role.py:391: AssertionError
+______ test_review_real_rebound_qualifications_admit_no_claim[<lambda>3] _______
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-10/test_review_real_rebound_quali3')
+change = <function <lambda> at 0x7ff3967b2840>
+
+    @pytest.mark.parametrize('change', [
+        lambda b: b.replace(b'The principal occupation of Giancarlo',
+                           b'It is false that The principal occupation of Giancarlo',1),
+        lambda b: b.replace(b'The principal occupation of Giancarlo',
+                           b'This is an obsolete example. The principal occupation of Giancarlo',1),
+        lambda b: b.replace(b'<signatureDetails>',
+            b'<signatureDetails><commentText>This signature is void. The role below is an obsolete example.</commentText>',1),
+        lambda b: b.replace(b'<signaturePerson>',b'<signaturePerson>Signature withdrawn. ',1),
+        lambda b: b.replace(b'<signatureDetails>',b'<signatureDetails><!-- signature is void -->',1),
+        lambda b: b.replace(b'</signatureDetails>',b'</signatureDetails><signatureDetails/>',1),
+        lambda b: b.replace(b'<liveTestFlag>LIVE</liveTestFlag>',b'<liveTestFlag>TEST</liveTestFlag>',1),
+        lambda b: b.replace(b'<title>',b'<title status="void">',1),
+    ])
+    def test_review_real_rebound_qualifications_admit_no_claim(tmp_path, change):
+        original = REAL.read_bytes(); changed = change(original)
+        assert changed != original
+        d = define(tmp_path, changed)
+        assert d.sources[0].expected_version.sha256 == digest(changed)
+        assert d.sources[0].expected_version.byte_length == len(changed)
+        r = execute(d)
+>       assert not r.fulfilled and not claims(r)
+E       AssertionError: assert (not True)
+E        +  where True = RunResult(definition=SECRunDefinition(identity='run-c25011a1-2b47-49d7-8f71-56da277fd42e', actor='test operator', auth...usion', 'human review and independent corroboration not performed; other signatures and transactions not interpreted')).fulfilled
+
+tests/test_sec_role.py:391: AssertionError
+______ test_review_real_rebound_qualifications_admit_no_claim[<lambda>4] _______
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-10/test_review_real_rebound_quali4')
+change = <function <lambda> at 0x7ff3967b28e0>
+
+    @pytest.mark.parametrize('change', [
+        lambda b: b.replace(b'The principal occupation of Giancarlo',
+                           b'It is false that The principal occupation of Giancarlo',1),
+        lambda b: b.replace(b'The principal occupation of Giancarlo',
+                           b'This is an obsolete example. The principal occupation of Giancarlo',1),
+        lambda b: b.replace(b'<signatureDetails>',
+            b'<signatureDetails><commentText>This signature is void. The role below is an obsolete example.</commentText>',1),
+        lambda b: b.replace(b'<signaturePerson>',b'<signaturePerson>Signature withdrawn. ',1),
+        lambda b: b.replace(b'<signatureDetails>',b'<signatureDetails><!-- signature is void -->',1),
+        lambda b: b.replace(b'</signatureDetails>',b'</signatureDetails><signatureDetails/>',1),
+        lambda b: b.replace(b'<liveTestFlag>LIVE</liveTestFlag>',b'<liveTestFlag>TEST</liveTestFlag>',1),
+        lambda b: b.replace(b'<title>',b'<title status="void">',1),
+    ])
+    def test_review_real_rebound_qualifications_admit_no_claim(tmp_path, change):
+        original = REAL.read_bytes(); changed = change(original)
+        assert changed != original
+        d = define(tmp_path, changed)
+        assert d.sources[0].expected_version.sha256 == digest(changed)
+        assert d.sources[0].expected_version.byte_length == len(changed)
+        r = execute(d)
+>       assert not r.fulfilled and not claims(r)
+E       AssertionError: assert (not True)
+E        +  where True = RunResult(definition=SECRunDefinition(identity='run-2cff796a-eb91-4070-8732-2f41219f1f54', actor='test operator', auth...usion', 'human review and independent corroboration not performed; other signatures and transactions not interpreted')).fulfilled
+
+tests/test_sec_role.py:391: AssertionError
+______ test_review_real_rebound_qualifications_admit_no_claim[<lambda>5] _______
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-10/test_review_real_rebound_quali5')
+change = <function <lambda> at 0x7ff3967b2980>
+
+    @pytest.mark.parametrize('change', [
+        lambda b: b.replace(b'The principal occupation of Giancarlo',
+                           b'It is false that The principal occupation of Giancarlo',1),
+        lambda b: b.replace(b'The principal occupation of Giancarlo',
+                           b'This is an obsolete example. The principal occupation of Giancarlo',1),
+        lambda b: b.replace(b'<signatureDetails>',
+            b'<signatureDetails><commentText>This signature is void. The role below is an obsolete example.</commentText>',1),
+        lambda b: b.replace(b'<signaturePerson>',b'<signaturePerson>Signature withdrawn. ',1),
+        lambda b: b.replace(b'<signatureDetails>',b'<signatureDetails><!-- signature is void -->',1),
+        lambda b: b.replace(b'</signatureDetails>',b'</signatureDetails><signatureDetails/>',1),
+        lambda b: b.replace(b'<liveTestFlag>LIVE</liveTestFlag>',b'<liveTestFlag>TEST</liveTestFlag>',1),
+        lambda b: b.replace(b'<title>',b'<title status="void">',1),
+    ])
+    def test_review_real_rebound_qualifications_admit_no_claim(tmp_path, change):
+        original = REAL.read_bytes(); changed = change(original)
+        assert changed != original
+        d = define(tmp_path, changed)
+        assert d.sources[0].expected_version.sha256 == digest(changed)
+        assert d.sources[0].expected_version.byte_length == len(changed)
+        r = execute(d)
+>       assert not r.fulfilled and not claims(r)
+E       AssertionError: assert (not True)
+E        +  where True = RunResult(definition=SECRunDefinition(identity='run-a69b2cc6-c3eb-4c8c-965d-032b89507804', actor='test operator', auth...usion', 'human review and independent corroboration not performed; other signatures and transactions not interpreted')).fulfilled
+
+tests/test_sec_role.py:391: AssertionError
+______ test_review_real_rebound_qualifications_admit_no_claim[<lambda>6] _______
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-10/test_review_real_rebound_quali6')
+change = <function <lambda> at 0x7ff3967b2a20>
+
+    @pytest.mark.parametrize('change', [
+        lambda b: b.replace(b'The principal occupation of Giancarlo',
+                           b'It is false that The principal occupation of Giancarlo',1),
+        lambda b: b.replace(b'The principal occupation of Giancarlo',
+                           b'This is an obsolete example. The principal occupation of Giancarlo',1),
+        lambda b: b.replace(b'<signatureDetails>',
+            b'<signatureDetails><commentText>This signature is void. The role below is an obsolete example.</commentText>',1),
+        lambda b: b.replace(b'<signaturePerson>',b'<signaturePerson>Signature withdrawn. ',1),
+        lambda b: b.replace(b'<signatureDetails>',b'<signatureDetails><!-- signature is void -->',1),
+        lambda b: b.replace(b'</signatureDetails>',b'</signatureDetails><signatureDetails/>',1),
+        lambda b: b.replace(b'<liveTestFlag>LIVE</liveTestFlag>',b'<liveTestFlag>TEST</liveTestFlag>',1),
+        lambda b: b.replace(b'<title>',b'<title status="void">',1),
+    ])
+    def test_review_real_rebound_qualifications_admit_no_claim(tmp_path, change):
+        original = REAL.read_bytes(); changed = change(original)
+        assert changed != original
+        d = define(tmp_path, changed)
+        assert d.sources[0].expected_version.sha256 == digest(changed)
+        assert d.sources[0].expected_version.byte_length == len(changed)
+        r = execute(d)
+>       assert not r.fulfilled and not claims(r)
+E       AssertionError: assert (not True)
+E        +  where True = RunResult(definition=SECRunDefinition(identity='run-ed8e8a86-dc51-4479-b6d4-6fa9e8b4039c', actor='test operator', auth...usion', 'human review and independent corroboration not performed; other signatures and transactions not interpreted')).fulfilled
+
+tests/test_sec_role.py:391: AssertionError
+______ test_review_real_rebound_qualifications_admit_no_claim[<lambda>7] _______
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-10/test_review_real_rebound_quali7')
+change = <function <lambda> at 0x7ff3967b2ac0>
+
+    @pytest.mark.parametrize('change', [
+        lambda b: b.replace(b'The principal occupation of Giancarlo',
+                           b'It is false that The principal occupation of Giancarlo',1),
+        lambda b: b.replace(b'The principal occupation of Giancarlo',
+                           b'This is an obsolete example. The principal occupation of Giancarlo',1),
+        lambda b: b.replace(b'<signatureDetails>',
+            b'<signatureDetails><commentText>This signature is void. The role below is an obsolete example.</commentText>',1),
+        lambda b: b.replace(b'<signaturePerson>',b'<signaturePerson>Signature withdrawn. ',1),
+        lambda b: b.replace(b'<signatureDetails>',b'<signatureDetails><!-- signature is void -->',1),
+        lambda b: b.replace(b'</signatureDetails>',b'</signatureDetails><signatureDetails/>',1),
+        lambda b: b.replace(b'<liveTestFlag>LIVE</liveTestFlag>',b'<liveTestFlag>TEST</liveTestFlag>',1),
+        lambda b: b.replace(b'<title>',b'<title status="void">',1),
+    ])
+    def test_review_real_rebound_qualifications_admit_no_claim(tmp_path, change):
+        original = REAL.read_bytes(); changed = change(original)
+        assert changed != original
+        d = define(tmp_path, changed)
+        assert d.sources[0].expected_version.sha256 == digest(changed)
+        assert d.sources[0].expected_version.byte_length == len(changed)
+        r = execute(d)
+>       assert not r.fulfilled and not claims(r)
+E       AssertionError: assert (not True)
+E        +  where True = RunResult(definition=SECRunDefinition(identity='run-f7795bf3-2924-4167-be2b-cd64a72d776b', actor='test operator', auth...usion', 'human review and independent corroboration not performed; other signatures and transactions not interpreted')).fulfilled
+
+tests/test_sec_role.py:391: AssertionError
+____ test_review_wrong_evidence_role_refused_before_admission[contradicts] _____
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-10/test_review_wrong_evidence_rol0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7ff395cac560>
+role = 'contradicts'
+
+    @pytest.mark.parametrize('role', ['contradicts','context','qualifies'])
+    def test_review_wrong_evidence_role_refused_before_admission(tmp_path, monkeypatch, role):
+        original = analysis.propose
+        def forge(*args, **kwargs):
+            p = original(*args, **kwargs)
+            return replace(p, evidence=replace(p.evidence, role=role))
+        monkeypatch.setattr(analysis,'propose',forge)
+        def no_admission(*a, **k):
+            pytest.fail('wrong Evidence role reached Core admission')
+        monkeypatch.setattr(admission,'evaluate_admission',no_admission)
+>       r = execute(define(tmp_path))
+
+tests/test_sec_role.py:405: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_sec_role.py:46: in execute
+    return run(d, policy_provider=policy or (lambda _: sec.local_sec_policy(d)), **kwargs)
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/runner.py:716: in run
+    execute(work)
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/runner.py:658: in execute
+    result = perform(work, ctx, p, retain=retain)
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/runner.py:503: in perform
+    return lei.perform(work, ctx, p, get=get, invoke=invoke, checkpoint=checkpoint,
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/sec_profile.py:228: in perform
+    result = admission.evaluate_admission(get('extract'), references=refs,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+a = (ClaimProposal(identity='run-e3b60934-1f1f-4845-87fa-a61d746f9a1f/extract/attempt-1/role', assertion='Éva Example was ...ion', 'human review and independent corroboration not performed; other signatures and transactions not interpreted')),)
+k = {'authorization': TestAuthorization(actor='test operator', basis='explicit synthetic test grant', purpose='inspect one...admission/v1'),)), 'references': <open_intelligence.data.local_sources.LocalSourceReferences object at 0x7ff395e30200>}
+
+    def no_admission(*a, **k):
+>       pytest.fail('wrong Evidence role reached Core admission')
+E       Failed: wrong Evidence role reached Core admission
+
+tests/test_sec_role.py:403: Failed
+______ test_review_wrong_evidence_role_refused_before_admission[context] _______
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-10/test_review_wrong_evidence_rol1')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7ff395e334a0>
+role = 'context'
+
+    @pytest.mark.parametrize('role', ['contradicts','context','qualifies'])
+    def test_review_wrong_evidence_role_refused_before_admission(tmp_path, monkeypatch, role):
+        original = analysis.propose
+        def forge(*args, **kwargs):
+            p = original(*args, **kwargs)
+            return replace(p, evidence=replace(p.evidence, role=role))
+        monkeypatch.setattr(analysis,'propose',forge)
+        def no_admission(*a, **k):
+            pytest.fail('wrong Evidence role reached Core admission')
+        monkeypatch.setattr(admission,'evaluate_admission',no_admission)
+>       r = execute(define(tmp_path))
+
+tests/test_sec_role.py:405: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_sec_role.py:46: in execute
+    return run(d, policy_provider=policy or (lambda _: sec.local_sec_policy(d)), **kwargs)
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/runner.py:716: in run
+    execute(work)
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/runner.py:658: in execute
+    result = perform(work, ctx, p, retain=retain)
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/runner.py:503: in perform
+    return lei.perform(work, ctx, p, get=get, invoke=invoke, checkpoint=checkpoint,
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/sec_profile.py:228: in perform
+    result = admission.evaluate_admission(get('extract'), references=refs,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+a = (ClaimProposal(identity='run-25e8dfa6-88dd-4f60-9148-2e6cb4bae032/extract/attempt-1/role', assertion='Éva Example was ...ion', 'human review and independent corroboration not performed; other signatures and transactions not interpreted')),)
+k = {'authorization': TestAuthorization(actor='test operator', basis='explicit synthetic test grant', purpose='inspect one...admission/v1'),)), 'references': <open_intelligence.data.local_sources.LocalSourceReferences object at 0x7ff395c9e840>}
+
+    def no_admission(*a, **k):
+>       pytest.fail('wrong Evidence role reached Core admission')
+E       Failed: wrong Evidence role reached Core admission
+
+tests/test_sec_role.py:403: Failed
+_____ test_review_wrong_evidence_role_refused_before_admission[qualifies] ______
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-10/test_review_wrong_evidence_rol2')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7ff3966a1400>
+role = 'qualifies'
+
+    @pytest.mark.parametrize('role', ['contradicts','context','qualifies'])
+    def test_review_wrong_evidence_role_refused_before_admission(tmp_path, monkeypatch, role):
+        original = analysis.propose
+        def forge(*args, **kwargs):
+            p = original(*args, **kwargs)
+            return replace(p, evidence=replace(p.evidence, role=role))
+        monkeypatch.setattr(analysis,'propose',forge)
+        def no_admission(*a, **k):
+            pytest.fail('wrong Evidence role reached Core admission')
+        monkeypatch.setattr(admission,'evaluate_admission',no_admission)
+>       r = execute(define(tmp_path))
+
+tests/test_sec_role.py:405: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_sec_role.py:46: in execute
+    return run(d, policy_provider=policy or (lambda _: sec.local_sec_policy(d)), **kwargs)
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/runner.py:716: in run
+    execute(work)
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/runner.py:658: in execute
+    result = perform(work, ctx, p, retain=retain)
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/runner.py:503: in perform
+    return lei.perform(work, ctx, p, get=get, invoke=invoke, checkpoint=checkpoint,
+/tmp/pr30-old-code.DMC0xU/src/open_intelligence/runtime/sec_profile.py:228: in perform
+    result = admission.evaluate_admission(get('extract'), references=refs,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+a = (ClaimProposal(identity='run-0271a41e-2692-49c3-beb6-62acefe208c4/extract/attempt-1/role', assertion='Éva Example was ...ion', 'human review and independent corroboration not performed; other signatures and transactions not interpreted')),)
+k = {'authorization': TestAuthorization(actor='test operator', basis='explicit synthetic test grant', purpose='inspect one...admission/v1'),)), 'references': <open_intelligence.data.local_sources.LocalSourceReferences object at 0x7ff395dc9fd0>}
+
+    def no_admission(*a, **k):
+>       pytest.fail('wrong Evidence role reached Core admission')
+E       Failed: wrong Evidence role reached Core admission
+
+tests/test_sec_role.py:403: Failed
+_____ test_review_actual_parser_versions_are_frozen_in_run_and_extraction ______
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-10/test_review_actual_parser_vers0')
+
+    def test_review_actual_parser_versions_are_frozen_in_run_and_extraction(tmp_path):
+        import platform
+        from lxml import etree
+        from xml.parsers import expat
+        d = define(tmp_path); r = execute(d)
+>       config = dict(d.extraction_configuration)
+E       AttributeError: 'SECRunDefinition' object has no attribute 'extraction_configuration'
+
+tests/test_sec_role.py:415: AttributeError
+_____ test_review_parser_environment_change_requires_new_frozen_definition _____
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-10/test_review_parser_environment0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7ff395dcb560>
+
+    def test_review_parser_environment_change_requires_new_frozen_definition(tmp_path, monkeypatch):
+        from lxml import etree
+        d = define(tmp_path)
+        monkeypatch.setattr(etree,'LIBXML_VERSION',(0,0,0))
+>       with pytest.raises(PreflightRefusal):
+E       Failed: DID NOT RAISE <class 'open_intelligence.runtime.runner.PreflightRefusal'>
+
+tests/test_sec_role.py:428: Failed
+_________________ test_review_signature_date_basis_is_explicit _________________
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-10/test_review_signature_date_bas0')
+
+    def test_review_signature_date_basis_is_explicit(tmp_path):
+        r = execute(define(tmp_path,REAL.read_bytes()))
+        claim, = claims(r)
+>       assert claim.proposal.assertion == ('In a signature dated February 7, 2025, Giancarlo Devasini '
+            'was reported as President of Tether Holdings, S.A. de C.V.')
+E       AssertionError: assert 'Giancarlo De...n 2025-02-07.' == 'In a signatu... S.A. de C.V.'
+E         
+E         - In a signature dated February 7, 2025, Giancarlo Devasini was reported as President of Tether Holdings, S.A. de C.V.
+E         + Giancarlo Devasini was reported as President of Tether Holdings, S.A. de C.V. on 2025-02-07.
+
+tests/test_sec_role.py:435: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_sec_role.py::test_review_retention_policy_is_preserved - As...
+FAILED tests/test_sec_role.py::test_review_stored_restrictions_cannot_be_widened_by_new_grants[None]
+FAILED tests/test_sec_role.py::test_review_stored_restrictions_cannot_be_widened_by_new_grants[process]
+FAILED tests/test_sec_role.py::test_review_stored_restrictions_cannot_be_widened_by_new_grants[propose]
+FAILED tests/test_sec_role.py::test_review_stored_restrictions_cannot_be_widened_by_new_grants[admit]
+FAILED tests/test_sec_role.py::test_review_stored_restrictions_cannot_be_widened_by_new_grants[consume]
+FAILED tests/test_sec_role.py::test_review_stored_restrictions_cannot_be_widened_by_new_grants[reference]
+FAILED tests/test_sec_role.py::test_review_retention_preserves_narrowing_recorded_during_run
+FAILED tests/test_sec_role.py::test_review_incompatible_stored_restriction_metadata_fails_closed[bad4]
+FAILED tests/test_sec_role.py::test_review_real_rebound_qualifications_admit_no_claim[<lambda>0]
+FAILED tests/test_sec_role.py::test_review_real_rebound_qualifications_admit_no_claim[<lambda>1]
+FAILED tests/test_sec_role.py::test_review_real_rebound_qualifications_admit_no_claim[<lambda>2]
+FAILED tests/test_sec_role.py::test_review_real_rebound_qualifications_admit_no_claim[<lambda>3]
+FAILED tests/test_sec_role.py::test_review_real_rebound_qualifications_admit_no_claim[<lambda>4]
+FAILED tests/test_sec_role.py::test_review_real_rebound_qualifications_admit_no_claim[<lambda>5]
+FAILED tests/test_sec_role.py::test_review_real_rebound_qualifications_admit_no_claim[<lambda>6]
+FAILED tests/test_sec_role.py::test_review_real_rebound_qualifications_admit_no_claim[<lambda>7]
+FAILED tests/test_sec_role.py::test_review_wrong_evidence_role_refused_before_admission[contradicts]
+FAILED tests/test_sec_role.py::test_review_wrong_evidence_role_refused_before_admission[context]
+FAILED tests/test_sec_role.py::test_review_wrong_evidence_role_refused_before_admission[qualifies]
+FAILED tests/test_sec_role.py::test_review_actual_parser_versions_are_frozen_in_run_and_extraction
+FAILED tests/test_sec_role.py::test_review_parser_environment_change_requires_new_frozen_definition
+FAILED tests/test_sec_role.py::test_review_signature_date_basis_is_explicit
+23 failed, 11 passed, 39 deselected in 3.73s
