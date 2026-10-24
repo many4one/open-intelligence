@@ -23,6 +23,11 @@ MVP1-08 adds bounded local original persistence, integrity checks and tested
 process-interruption recovery; full Runs and Claims remain in memory.
 No AI inference, current-company verification or general ingestion is performed.
 
+The SEC profile also supports explicit `--role-scope first-two`: two dated,
+source-reported corporate roles with separate original Evidence and Core
+admission. Default F1 behavior remains available. See the
+[F2 implementation, real-source results and limits](docs/implementation/inv-001-02-sec-second-role.md).
+
 The current implementation phase follows
 [Investigation-Driven Development](docs/development/investigation-driven-development.md).
 [Investigation 001](docs/investigations/INV-001-tether-devasini.md) defines the

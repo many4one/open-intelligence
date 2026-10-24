@@ -32,6 +32,13 @@ exact `supports` Evidence contract and actual parser-version binding. Dates are
 explicitly signature dates; equal event/signature dates are a supported-profile
 restriction, not a general SEC validity requirement or a publication-date check.
 
+Use `--role-scope first-two` with either SEC command to request the first two
+corporate roles under the bounded joint-reporting profile; the default remains
+`first`. The two-role mode has its own purpose binding. F1-only grants,
+restrictions and retained originals do not silently authorize it. See the
+[F2 implementation and execution report](docs/implementation/inv-001-02-sec-second-role.md)
+for its supported designation/context, exact Evidence and reproduction commands.
+
 The [IDD methodology study](docs/research/idd-methodology-study.md) evaluates the
 strategy as an exploratory longitudinal case study, not a validated superior
 method. Record its lightweight per-cycle observations, including missing data

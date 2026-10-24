@@ -1,0 +1,167 @@
+FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF [ 88%]
+FFFFFFFFF                                                                [100%]
+=================================== FAILURES ===================================
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:292: AssertionError: usage: __main__.py [-h] [--version] [--source SOURCE] [--source-id SOURCE_ID]
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:29: TypeError: define_sec_run() got an unexpected keyword argument 'role_scope'
+/workspace/work/inv001-f2/tests/test_sec_second_role.py:418: TypeError: read_original() got an unexpected keyword argument 'role_scope'
+=========================== short test summary info ============================
+FAILED tests/test_sec_second_role.py::test_original_two_roles_exact_source_evidence_and_core_calls
+FAILED tests/test_sec_second_role.py::test_relocated_unicode_names_and_changed_dates_are_source_derived
+FAILED tests/test_sec_second_role.py::test_rebound_second_signature_corruption_refuses_before_core[/s/ Giancarlo Devasini-/s/ Wrong Signer-inconsistent_signer]
+FAILED tests/test_sec_second_role.py::test_rebound_second_signature_corruption_refuses_before_core[Name: Giancarlo Devasini-Name: Wrong Signer-inconsistent_signer]
+FAILED tests/test_sec_second_role.py::test_rebound_second_signature_corruption_refuses_before_core[Tether Investments, S.A. de C.V.-Other Corporation-inconsistent_joint_reporting_identity]
+FAILED tests/test_sec_second_role.py::test_rebound_second_signature_corruption_refuses_before_core[Tether Investments, S.A. de C.V.-Tether Holdings, S.A. de C.V.-ambiguous_reporting_entity]
+FAILED tests/test_sec_second_role.py::test_rebound_second_signature_corruption_refuses_before_core[Sole Administrator-President-unsupported_second_role_designation]
+FAILED tests/test_sec_second_role.py::test_rebound_second_signature_corruption_refuses_before_core[Sole Administrator-not Sole Administrator-unsupported_second_role_designation]
+FAILED tests/test_sec_second_role.py::test_rebound_second_signature_corruption_refuses_before_core[Sole Administrator-Former Sole Administrator-unsupported_second_role_designation]
+FAILED tests/test_sec_second_role.py::test_rebound_second_signature_corruption_refuses_before_core[Sole Administrator-Sole Administrator unless disputed-unsupported_second_role_designation]
+FAILED tests/test_sec_second_role.py::test_rebound_second_signature_corruption_refuses_before_core[<signaturePerson>-<signaturePerson>Signature withdrawn.-unsupported_signature_context]
+FAILED tests/test_sec_second_role.py::test_rebound_second_signature_corruption_refuses_before_core[<signaturePerson>-<signaturePerson status="void">-unsupported_signature_context]
+FAILED tests/test_sec_second_role.py::test_rebound_second_signature_corruption_refuses_before_core[<signatureDetails>-<signatureDetails><!-- signature void -->-unsupported_signature_context]
+FAILED tests/test_sec_second_role.py::test_rebound_second_signature_corruption_refuses_before_core[<signatureDetails>-<signatureDetails><commentText>Signature withdrawn</commentText>-unsupported_signature_context]
+FAILED tests/test_sec_second_role.py::test_rebound_second_signature_corruption_refuses_before_core[<title>-<title status="qualified">-missing_or_ambiguous_sec_field]
+FAILED tests/test_sec_second_role.py::test_rebound_second_signature_corruption_refuses_before_core[</signatureDetails>-</signatureDetails><signatureDetails/>-unsupported_signature_context]
+FAILED tests/test_sec_second_role.py::test_rebound_second_signature_corruption_refuses_before_core[</title>-</title><title>Conflicting role</title>-unsupported_signature_context]
+FAILED tests/test_sec_second_role.py::test_rebound_second_signature_corruption_refuses_before_core[<date>02/07/2025-<date>02/08/2025-inconsistent_joint_signature_date]
+FAILED tests/test_sec_second_role.py::test_rebound_second_signature_corruption_refuses_before_core[<date>02/07/2025-<date>99/99/2025-inconsistent_joint_signature_date]
+FAILED tests/test_sec_second_role.py::test_joint_and_f1_context_fail_closed[<lambda>-inconsistent_or_unsupported_joint_context0]
+FAILED tests/test_sec_second_role.py::test_joint_and_f1_context_fail_closed[<lambda>-inconsistent_or_unsupported_joint_context1]
+FAILED tests/test_sec_second_role.py::test_joint_and_f1_context_fail_closed[<lambda>-inconsistent_or_unsupported_joint_context2]
+FAILED tests/test_sec_second_role.py::test_joint_and_f1_context_fail_closed[<lambda>-missing_or_ambiguous_sec_field]
+FAILED tests/test_sec_second_role.py::test_joint_and_f1_context_fail_closed[<lambda>-unsupported_signature_context0]
+FAILED tests/test_sec_second_role.py::test_joint_and_f1_context_fail_closed[<lambda>-unsupported_signature_context1]
+FAILED tests/test_sec_second_role.py::test_joint_and_f1_context_fail_closed[<lambda>-inconsistent_signer0]
+FAILED tests/test_sec_second_role.py::test_joint_and_f1_context_fail_closed[<lambda>-inconsistent_signer1]
+FAILED tests/test_sec_second_role.py::test_joint_and_f1_context_fail_closed[<lambda>-inconsistent_joint_reporting_identity0]
+FAILED tests/test_sec_second_role.py::test_joint_and_f1_context_fail_closed[<lambda>-inconsistent_joint_reporting_identity1]
+FAILED tests/test_sec_second_role.py::test_joint_and_f1_context_fail_closed[<lambda>-first_reporter_not_corporate]
+FAILED tests/test_sec_second_role.py::test_joint_and_f1_context_fail_closed[<lambda>-inconsistent_joint_reporting_identity2]
+FAILED tests/test_sec_second_role.py::test_joint_and_f1_context_fail_closed[<lambda>-inconsistent_or_unsupported_occupation]
+FAILED tests/test_sec_second_role.py::test_joint_and_f1_context_fail_closed[<lambda>-unsupported_sec_submission_status]
+FAILED tests/test_sec_second_role.py::test_duplicate_signature_refused[1] - T...
+FAILED tests/test_sec_second_role.py::test_duplicate_signature_refused[2] - T...
+FAILED tests/test_sec_second_role.py::test_duplicate_signature_refused[3] - T...
+FAILED tests/test_sec_second_role.py::test_forged_second_proposal_or_unexpected_claim_never_reaches_core[role]
+FAILED tests/test_sec_second_role.py::test_forged_second_proposal_or_unexpected_claim_never_reaches_core[quote]
+FAILED tests/test_sec_second_role.py::test_forged_second_proposal_or_unexpected_claim_never_reaches_core[source]
+FAILED tests/test_sec_second_role.py::test_forged_second_proposal_or_unexpected_claim_never_reaches_core[range]
+FAILED tests/test_sec_second_role.py::test_forged_second_proposal_or_unexpected_claim_never_reaches_core[signer]
+FAILED tests/test_sec_second_role.py::test_forged_second_proposal_or_unexpected_claim_never_reaches_core[entity]
+FAILED tests/test_sec_second_role.py::test_forged_second_proposal_or_unexpected_claim_never_reaches_core[designation]
+FAILED tests/test_sec_second_role.py::test_forged_second_proposal_or_unexpected_claim_never_reaches_core[date]
+FAILED tests/test_sec_second_role.py::test_forged_second_proposal_or_unexpected_claim_never_reaches_core[assertion]
+FAILED tests/test_sec_second_role.py::test_forged_second_proposal_or_unexpected_claim_never_reaches_core[context]
+FAILED tests/test_sec_second_role.py::test_forged_second_proposal_or_unexpected_claim_never_reaches_core[identity]
+FAILED tests/test_sec_second_role.py::test_forged_second_proposal_or_unexpected_claim_never_reaches_core[extra]
+FAILED tests/test_sec_second_role.py::test_forged_second_proposal_or_unexpected_claim_never_reaches_core[duplicate]
+FAILED tests/test_sec_second_role.py::test_forged_second_proposal_or_unexpected_claim_never_reaches_core[missing]
+FAILED tests/test_sec_second_role.py::test_forged_second_proposal_or_unexpected_claim_never_reaches_core[reverse]
+FAILED tests/test_sec_second_role.py::test_other_wrong_evidence_roles[contradicts]
+FAILED tests/test_sec_second_role.py::test_other_wrong_evidence_roles[context]
+FAILED tests/test_sec_second_role.py::test_original_unavailable_or_wrong_pin[missing-original not found]
+FAILED tests/test_sec_second_role.py::test_original_unavailable_or_wrong_pin[changed-expected/actual content version mismatch]
+FAILED tests/test_sec_second_role.py::test_malicious_xml_in_two_role_mode[<!DOCTYPE edgarSubmission SYSTEM "https://unit.invalid/evil.dtd">-dtd_or_entity_forbidden]
+FAILED tests/test_sec_second_role.py::test_malicious_xml_in_two_role_mode[<!DOCTYPE edgarSubmission [<!ENTITY x SYSTEM "file:///forbidden">]>-dtd_or_entity_forbidden]
+FAILED tests/test_sec_second_role.py::test_malicious_xml_in_two_role_mode[<?xml-stylesheet href="https://unit.invalid/evil"?>-unsupported_sec_representation]
+FAILED tests/test_sec_second_role.py::test_malformed_xml_in_two_role_mode - T...
+FAILED tests/test_sec_second_role.py::test_revoked_authority_zero_claims_with_actual_reason[acquire-component0-read-test authorization or source restriction denied]
+FAILED tests/test_sec_second_role.py::test_revoked_authority_zero_claims_with_actual_reason[extract-component1-propose-current_sec_proposal_use_denied]
+FAILED tests/test_sec_second_role.py::test_revoked_authority_zero_claims_with_actual_reason[extract-component2-reference-current_sec_proposal_use_denied]
+FAILED tests/test_sec_second_role.py::test_revoked_authority_zero_claims_with_actual_reason[admit-component3-admit-current test authorization denied]
+FAILED tests/test_sec_second_role.py::test_revoked_authority_zero_claims_with_actual_reason[admit-component4-reference-current test authorization denied]
+FAILED tests/test_sec_second_role.py::test_no_initial_authority - TypeError: ...
+FAILED tests/test_sec_second_role.py::test_restricted_retention_cannot_create_fresh_claims[process]
+FAILED tests/test_sec_second_role.py::test_restricted_retention_cannot_create_fresh_claims[propose]
+FAILED tests/test_sec_second_role.py::test_restricted_retention_cannot_create_fresh_claims[admit]
+FAILED tests/test_sec_second_role.py::test_restricted_retention_cannot_create_fresh_claims[reference]
+FAILED tests/test_sec_second_role.py::test_restricted_retention_cannot_create_fresh_claims[consume]
+FAILED tests/test_sec_second_role.py::test_corrupted_stored_original_and_denied_storage
+FAILED tests/test_sec_second_role.py::test_fresh_process_recovery_two_claims_without_original
+FAILED tests/test_sec_second_role.py::test_budget_cancellation_and_scope_binding
+FAILED tests/test_sec_second_role.py::test_restricted_original_in_fresh_process_has_zero_admissions
+FAILED tests/test_sec_second_role.py::test_independent_core_second_claim_refuses_forged_quote_and_source
+FAILED tests/test_sec_second_role.py::test_second_reporter_must_be_corporate_and_personal_signature_required
+FAILED tests/test_sec_second_role.py::test_two_role_disclosure_revocation_withholds_both_claims
+FAILED tests/test_sec_second_role.py::test_bounded_second_profile_xml[<x><x><x><x><x><x><x><x><x><x><x><x><x><x><x><x><x><x><x><x></x></x></x></x></x></x></x></x></x></x></x></x></x></x></x></x></x></x></x></x>-nesting_limit]
+FAILED tests/test_sec_second_role.py::test_bounded_second_profile_xml[<xi:include xmlns:xi="http://www.w3.org/2001/XInclude" href="file:///forbidden"/>-xinclude_forbidden]
+FAILED tests/test_sec_second_role.py::test_first_role_purpose_never_authorizes_second_scope
+FAILED tests/test_sec_second_role.py::test_first_role_store_cannot_silently_expand_analytical_purpose
+81 failed in 0.90s

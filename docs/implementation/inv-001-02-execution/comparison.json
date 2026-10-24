@@ -1,0 +1,158 @@
+{
+  "record_kind": "external comparison after execution",
+  "reference": "frozen v0.3, F1/F2 only",
+  "checks_passed": 9,
+  "in_scope_reference_findings": 2,
+  "matched": 2,
+  "missed": 0,
+  "unsupported_original_claims": 0,
+  "business_facts_independently_corroborated": 0,
+  "independent_human_review": "not performed",
+  "cases": [
+    {
+      "case": "original",
+      "passed": true,
+      "claims": 2,
+      "run": "run-f2de76de-8b76-44e6-922a-04a536e1a994",
+      "items": [
+        {
+          "reference_id": "F1",
+          "assertion": "In a signature dated February 7, 2025, Giancarlo Devasini was reported as President of Tether Holdings, S.A. de C.V.",
+          "primary_bytes": [
+            13351,
+            13697
+          ],
+          "quote": "<signaturePerson>\n        <signatureReportingPerson>Tether Holdings, S.A. de C.V.</signatureReportingPerson>\n        <signatureDetails>\n          <signature>/s/ Giancarlo Devasini</signature>\n          <title>Name: Giancarlo Devasini, Title: President</title>\n          <date>02/07/2025</date>\n        </signatureDetails>\n      </signaturePerson>",
+          "quote_sha256": "84b0bb78a5b8c6ac577075768cfbf22d98195802854f77d3afa765dde56726ab",
+          "context_bytes": [
+            6045,
+            6689
+          ],
+          "extraction_attempt": "run-f2de76de-8b76-44e6-922a-04a536e1a994/extract/attempt-1",
+          "admission_attempt": "run-f2de76de-8b76-44e6-922a-04a536e1a994/admit/attempt-1"
+        },
+        {
+          "reference_id": "F2",
+          "assertion": "In a signature dated February 7, 2025, Giancarlo Devasini was reported as Sole Administrator of Tether Investments, S.A. de C.V.",
+          "primary_bytes": [
+            13704,
+            14062
+          ],
+          "quote": "<signaturePerson>\n        <signatureReportingPerson>Tether Investments, S.A. de C.V.</signatureReportingPerson>\n        <signatureDetails>\n          <signature>/s/ Giancarlo Devasini</signature>\n          <title>Name: Giancarlo Devasini, Title: Sole Administrator</title>\n          <date>02/07/2025</date>\n        </signatureDetails>\n      </signaturePerson>",
+          "quote_sha256": "29928bbcfdfc1d29d792b4a2d91939fc03945790a1de0d557e7655e74287a965",
+          "context_bytes": [
+            5331,
+            5720
+          ],
+          "extraction_attempt": "run-f2de76de-8b76-44e6-922a-04a536e1a994/extract/attempt-1",
+          "admission_attempt": "run-f2de76de-8b76-44e6-922a-04a536e1a994/admit/attempt-1"
+        }
+      ]
+    },
+    {
+      "case": "recovery",
+      "passed": true,
+      "claims": 2,
+      "run": "run-28b6a60a-6495-435b-bf24-4ec3a816a2f1",
+      "items": [
+        {
+          "reference_id": "F1",
+          "assertion": "In a signature dated February 7, 2025, Giancarlo Devasini was reported as President of Tether Holdings, S.A. de C.V.",
+          "primary_bytes": [
+            13351,
+            13697
+          ],
+          "quote": "<signaturePerson>\n        <signatureReportingPerson>Tether Holdings, S.A. de C.V.</signatureReportingPerson>\n        <signatureDetails>\n          <signature>/s/ Giancarlo Devasini</signature>\n          <title>Name: Giancarlo Devasini, Title: President</title>\n          <date>02/07/2025</date>\n        </signatureDetails>\n      </signaturePerson>",
+          "quote_sha256": "84b0bb78a5b8c6ac577075768cfbf22d98195802854f77d3afa765dde56726ab",
+          "context_bytes": [
+            6045,
+            6689
+          ],
+          "extraction_attempt": "run-28b6a60a-6495-435b-bf24-4ec3a816a2f1/extract/attempt-1",
+          "admission_attempt": "run-28b6a60a-6495-435b-bf24-4ec3a816a2f1/admit/attempt-1"
+        },
+        {
+          "reference_id": "F2",
+          "assertion": "In a signature dated February 7, 2025, Giancarlo Devasini was reported as Sole Administrator of Tether Investments, S.A. de C.V.",
+          "primary_bytes": [
+            13704,
+            14062
+          ],
+          "quote": "<signaturePerson>\n        <signatureReportingPerson>Tether Investments, S.A. de C.V.</signatureReportingPerson>\n        <signatureDetails>\n          <signature>/s/ Giancarlo Devasini</signature>\n          <title>Name: Giancarlo Devasini, Title: Sole Administrator</title>\n          <date>02/07/2025</date>\n        </signatureDetails>\n      </signaturePerson>",
+          "quote_sha256": "29928bbcfdfc1d29d792b4a2d91939fc03945790a1de0d557e7655e74287a965",
+          "context_bytes": [
+            5331,
+            5720
+          ],
+          "extraction_attempt": "run-28b6a60a-6495-435b-bf24-4ec3a816a2f1/extract/attempt-1",
+          "admission_attempt": "run-28b6a60a-6495-435b-bf24-4ec3a816a2f1/admit/attempt-1"
+        }
+      ]
+    },
+    {
+      "case": "first-only",
+      "passed": true,
+      "claims": 1,
+      "run": "run-9ca6bfd8-65cd-43d1-8b43-7309a11a65e7",
+      "items": [
+        {
+          "reference_id": "F1",
+          "assertion": "In a signature dated February 7, 2025, Giancarlo Devasini was reported as President of Tether Holdings, S.A. de C.V.",
+          "primary_bytes": [
+            13351,
+            13697
+          ],
+          "quote": "<signaturePerson>\n        <signatureReportingPerson>Tether Holdings, S.A. de C.V.</signatureReportingPerson>\n        <signatureDetails>\n          <signature>/s/ Giancarlo Devasini</signature>\n          <title>Name: Giancarlo Devasini, Title: President</title>\n          <date>02/07/2025</date>\n        </signatureDetails>\n      </signaturePerson>",
+          "quote_sha256": "84b0bb78a5b8c6ac577075768cfbf22d98195802854f77d3afa765dde56726ab",
+          "context_bytes": [
+            6045,
+            6689
+          ],
+          "extraction_attempt": "run-9ca6bfd8-65cd-43d1-8b43-7309a11a65e7/extract/attempt-1",
+          "admission_attempt": "run-9ca6bfd8-65cd-43d1-8b43-7309a11a65e7/admit/attempt-1"
+        }
+      ]
+    },
+    {
+      "case": "modified-old-pin",
+      "passed": true,
+      "claims": 0,
+      "reason": "expected/actual content version mismatch",
+      "run": "run-54e9afc5-311b-42ed-b5e0-dd477857d193"
+    },
+    {
+      "case": "negated-rebound",
+      "passed": true,
+      "claims": 0,
+      "reason": "unsupported_second_role_designation",
+      "run": "run-5c6dedeb-bc4a-479d-903d-98f88527ef41"
+    },
+    {
+      "case": "external-dtd",
+      "passed": true,
+      "claims": 0,
+      "reason": "dtd_or_entity_forbidden",
+      "run": "run-e6308634-3014-40d2-9ce6-59b472bd433c"
+    },
+    {
+      "case": "malformed-xml",
+      "passed": true,
+      "claims": 0,
+      "reason": "malformed_xml",
+      "run": "run-9e311b72-1250-4f47-a670-9ccc52694427"
+    },
+    {
+      "case": "missing-original",
+      "passed": true,
+      "claims": 0,
+      "reason": "original not found",
+      "run": "run-c7d995de-7b5f-49a8-9fd2-0db5901552a2"
+    },
+    {
+      "case": "denied-storage",
+      "passed": true,
+      "claims": 0,
+      "reason": "Storage refused: denied"
+    }
+  ]
+}
