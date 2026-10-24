@@ -5,6 +5,11 @@ Stage B, prospective observation under the
 Author: Codex. Scope: question reconciliation, candidate selection, reference
 inspection and capability/gap assessment; no production implementation.
 
+Draft PR: [#24](https://github.com/many4one/open-intelligence/pull/24), targeting
+`main`; preparation commit `1c5ddd9faac21990f468538cc1281f6da0859561`.
+The PR retains the final head and any subsequent review/correction commits.
+PR #23 was already merged; no unmerged methodology dependency remains.
+
 ## Intended outcome and observed result
 
 The initial intended outcome was a versioned original/reference basis for the
