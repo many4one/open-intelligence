@@ -67,12 +67,38 @@ remain caller-owned inputs, not a new authentication/Host authority service.
 
 ## Execution and reference checkpoint
 
-Production smoke execution on the real 14,450-byte original succeeded and produced
-one dated reported-role Claim through Core. Formal code/version freezing, actual
-CLI output, fresh-process recovery, measured results and comparison against frozen
-v0.3 are recorded after the implementation commit. Production execution never
-reads the reference, expected finding text or evaluation manifests. Comparison
-occurs externally after execution.
+The frozen production commit is `ffaff9702f1db0a46978bd30d64f4af9054da666`.
+The [execution record](inv-001-01-execution/README.md) contains the before-run
+freeze, six unmodified CLI outputs, exact commands, process/resource measurements
+and reproducible external comparison. The real 14,450-byte original produced:
+
+> Giancarlo Devasini was reported as President of Tether Holdings, S.A. de C.V. on 2025-02-07.
+
+Independent Core admission passed with raw signature Evidence `[13351,13697)`.
+External comparison after execution matched frozen v0.3 F1's signer/entity/role,
+date, source version and original quotation. Production execution read only the
+SEC original, never the research reference or evaluation manifests. A fresh
+process recovered the original from the existing store with repository document
+reads denied and produced an identical value in a new linked Run. Original-only
+persistence does not restore historical Run/Claim objects.
+
+The real run took 0.367201 seconds wall / 26,172 KiB child peak RSS; recovery took
+0.326111 seconds / 24,160 KiB. Each processed 14,450 bytes and invoked one adapter;
+zero model/API/network/paid calls. These are individual observations, not a
+performance benchmark. Modified bytes under the old version, rebound contradictory
+role/occupation, external DTD and missing source each exited 1 with zero Core
+Claims and explicit failure reasons. The report classifies demonstrated scope and
+unimplemented capabilities separately. One of one targeted F1 assertions matched;
+no missed target, extra assertion, incorrect source binding, identity merge,
+ownership or current-role conclusion was observed. F2/F3 remain unimplemented and
+outside this target; no full-investigation precision/recall is claimed.
+
+[PR #30](https://github.com/many4one/open-intelligence/pull/30) remains Draft and
+unmerged. [Implementation CI](https://github.com/many4one/open-intelligence/actions/runs/40103306462)
+passed: **703 tests in 232.17 seconds**, existing demonstrations, builds and
+installed wheel/sdist checks. The original acquisition manifest remains the HTTP
+provenance record. Digests, source agreement and Core structural/reference
+admission do not establish authenticity, factual correctness or current role.
 
 ## Tests and research observations
 
@@ -95,3 +121,18 @@ a CLI variable shadowing the package-version function; the binding was renamed
 before the regression run. No historical source/reference or Accepted ADR changed.
 Independent human/non-developer review and future maintenance cost remain unknown.
 No claim of IDD superiority follows from one successful source/profile.
+
+
+Implementation observation: this is the first authorized Stage B cycle, rather
+than another baseline success claim. Production grew from 30 files / 4,299 lines
+to 32 / 4,833 (+534 physical lines); tests grew from 10 files / 4,006 lines to
+11 / 4,297 (+291). No dependency changes; existing capture, XML bounds/mapping,
+Runtime, grants, Core, Evidence and original store were reused. The useful change
+is a source-derived role with reviewable byte Evidence through the real CLI,
+where PR #29 had no executable SEC interpretation path. Automated reference
+comparison by Codex is not independent human review. Source security/authority
+and conservative rejection behavior need review; the strict source grammar and
+coupling to existing XML mapping helpers are maintenance concerns. The smallest
+next step is review of this F1 output/profile, followed only if authorized by a
+bounded F2 role extension. H1–H7 causal/effectiveness conclusions, human usefulness,
+review effort and comparative maintenance effects remain unestablished.

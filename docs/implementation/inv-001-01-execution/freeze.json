@@ -1,0 +1,272 @@
+{
+  "application_commit": "ffaff9702f1db0a46978bd30d64f4af9054da666",
+  "frozen_at_utc": "2026-10-24T14:38:51.544591+00:00",
+  "source": {
+    "path": "docs/investigations/INV-001-inputs/verified-acquisition/SEC.body",
+    "sha256": "8da12be8c382e595528d2ed2de6df49b5c2510b73a96718af1699a939dc8f24f",
+    "byte_length": 14450,
+    "identity": "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml"
+  },
+  "references_for_external_comparison_only": [
+    {
+      "path": "docs/investigations/INV-001-reference-v0.3.md",
+      "sha256": "e83d5c5cb65aca5e77c75130078b73e5d7a6b4fafd3c243ff77ccb3138d4de4f"
+    },
+    {
+      "path": "docs/investigations/INV-001-evidence-manifest-v0.3.json",
+      "sha256": "0d2a9173bdb68c3c81e6d39aa9b21f031960949cbf91f86273b0f51776693639"
+    }
+  ],
+  "runtime": "CPython 3.12.14 / locked lxml 6.1.1; shared Runtime default SEC limits",
+  "source_rule": "first corporate signature role; no expected names/roles/dates/offsets supplied",
+  "modules": [
+    {
+      "path": "src/open_intelligence/__init__.py",
+      "sha256": "aaf8a586c04967ba7bac984e68ee237eabcadc0128c196e109eaabed45bbe175"
+    },
+    {
+      "path": "src/open_intelligence/__main__.py",
+      "sha256": "378a82a373cc58b08c944c0da3cbd2660523e54a3c16fb3fddb3331db1aaed4e"
+    },
+    {
+      "path": "src/open_intelligence/analysis/__init__.py",
+      "sha256": "9fcb6fa6b2efc765058a57bd5b565f1553585a30a9aef12d20b7adaf9c4b4585"
+    },
+    {
+      "path": "src/open_intelligence/analysis/assertion_inventory.py",
+      "sha256": "a0b77ee9137a771fa378a78702958d74406f303333b5cd7764ba3fbe07abfe98"
+    },
+    {
+      "path": "src/open_intelligence/analysis/composition_summary.py",
+      "sha256": "204ad72356bd18b3d92122de9b8929ac1168df3cf584299237e37135d7ca5765"
+    },
+    {
+      "path": "src/open_intelligence/analysis/contracts.py",
+      "sha256": "88116fc67d1b6ab60ff9f6f163446e6aeba5ec9b3a83fe6ef5fd1b1ffdf21f34"
+    },
+    {
+      "path": "src/open_intelligence/analysis/deterministic.py",
+      "sha256": "a445f8617a2b36726713d869b1e95e44249a464b01af6f1fafe4f46ee6051e85"
+    },
+    {
+      "path": "src/open_intelligence/analysis/first_analysis.py",
+      "sha256": "10f35cfad0ce4affcfc8d09299d8ecd155b39223cacf92327fd64a5095735b66"
+    },
+    {
+      "path": "src/open_intelligence/analysis/lei_reference.py",
+      "sha256": "2c54c86be8b8efc5c217bbb74e446733ea3a79e07f10142f24eb2ca77f74f7f5"
+    },
+    {
+      "path": "src/open_intelligence/analysis/sec_role.py",
+      "sha256": "ad36d69a0d08c65b3a940c16d5eaeb275413d30044b54065a0ed9fe10855722e"
+    },
+    {
+      "path": "src/open_intelligence/cli.py",
+      "sha256": "9e992238c8ea5b9a3ed4a1317f775d2a67872483ad426b7a7e630e73391bf40b"
+    },
+    {
+      "path": "src/open_intelligence/config.py",
+      "sha256": "dc0c2eb4ff19de4d677617b248969046238dd56eedf1157cd9fad272a9aec8dd"
+    },
+    {
+      "path": "src/open_intelligence/core/__init__.py",
+      "sha256": "72d158b991f7f7507bfafb330bb17b9d675200ccf781d949b3c0dd394e923386"
+    },
+    {
+      "path": "src/open_intelligence/core/admission.py",
+      "sha256": "590b166b90c6e65cf975fa40d23e16069317293cfa9301a12b0da316d559d3c9"
+    },
+    {
+      "path": "src/open_intelligence/core/foundation.py",
+      "sha256": "431bf8db9d0a700e480b0f0bac10535d0eaf877c1eae3a0f7067f99526fb9553"
+    },
+    {
+      "path": "src/open_intelligence/data/__init__.py",
+      "sha256": "484559fdc01849f6afeeac6c5130574155ce7c9e72da56f3e928159ec6467280"
+    },
+    {
+      "path": "src/open_intelligence/data/lei_cdf.py",
+      "sha256": "7e27a114ddfe2ef3840df2d830404035aaf1ac0c11db3d4a45691b956c0d7097"
+    },
+    {
+      "path": "src/open_intelligence/data/local_sources.py",
+      "sha256": "f8486831ffa8a4788109b0e02b49deb2cc6f649a715b7d922e04e07914d387b4"
+    },
+    {
+      "path": "src/open_intelligence/data/persistence.py",
+      "sha256": "46a05050ef309f82e0f455a2c85986de55ae6daa29111395be9c64c888525b78"
+    },
+    {
+      "path": "src/open_intelligence/logging.py",
+      "sha256": "d115100c955d7c1ed01a8ae1944c6a39d82541dc461bd07116326b00bdca0fc4"
+    },
+    {
+      "path": "src/open_intelligence/runtime/__init__.py",
+      "sha256": "2f3b44e1c2d1d2a38d6ae4f3923c845d98c86b602c2858a5e60e8e5a37a6e7ae"
+    },
+    {
+      "path": "src/open_intelligence/runtime/component_output.py",
+      "sha256": "ece84368aa7c32d93dd70b133ebb97014d8d7f19b6003c1ffe4c761aebd82468"
+    },
+    {
+      "path": "src/open_intelligence/runtime/compositions.py",
+      "sha256": "463f6e740ac897422709c7bfc32f71bb38f9d82e2c9a442792c34de2823ead5c"
+    },
+    {
+      "path": "src/open_intelligence/runtime/definition.py",
+      "sha256": "551ac04ef9eeb33a272f1b4d749cabd4c64dffbfb3111522312a4fa0968e7135"
+    },
+    {
+      "path": "src/open_intelligence/runtime/lei_profile.py",
+      "sha256": "cbd63d8fa40741ad68d017ca8b752c5bccf68b1e7347ef6987b85df585cd162e"
+    },
+    {
+      "path": "src/open_intelligence/runtime/local_components.py",
+      "sha256": "8d18e53957292e99f592e071d92dd4a97933bf4e61cca0ec35d278cce36fa220"
+    },
+    {
+      "path": "src/open_intelligence/runtime/local_datasets.py",
+      "sha256": "71a097df68c823b8d332afae167aac18a57c845c517ab6faf8f158d28339d0fb"
+    },
+    {
+      "path": "src/open_intelligence/runtime/persistent_lei.py",
+      "sha256": "9a0a7783d0dc540da806a22a46c07cc387ca7124c2f3e0748115b19569734f03"
+    },
+    {
+      "path": "src/open_intelligence/runtime/presentation.py",
+      "sha256": "947edd7658647695cf117e9fc1892bf117478c830105306e02f215aa034b18cd"
+    },
+    {
+      "path": "src/open_intelligence/runtime/records.py",
+      "sha256": "e77612951c80a43f37e6eba4f25a368e6a9bd046e27e69e363ba150e66213883"
+    },
+    {
+      "path": "src/open_intelligence/runtime/runner.py",
+      "sha256": "1230ede7f8197e1731a1db6dc52514a907d3da2bfd87a9fb32b59c7277d81d44"
+    },
+    {
+      "path": "src/open_intelligence/runtime/sec_profile.py",
+      "sha256": "43f3b10419f7ed962b810fdda6f81ecb5d41b7e808254e3ce95f786a73b9e43e"
+    },
+    {
+      "path": "pyproject.toml",
+      "sha256": "9d1ca4dc95bdf0c1b9375fd5da18a1688d541c5e77e75f0cad18b9fb4b43b6d5"
+    },
+    {
+      "path": "uv.lock",
+      "sha256": "15ec49702c9fec66878e91236fc06a01a8c15f1eadcdc7734635ed25cf0e7223"
+    }
+  ],
+  "commands": [
+    {
+      "id": "real-original",
+      "argv": [
+        "analyze-sec",
+        "--source",
+        "docs/investigations/INV-001-inputs/verified-acquisition/SEC.body",
+        "--source-id",
+        "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+        "--sha256",
+        "8da12be8c382e595528d2ed2de6df49b5c2510b73a96718af1699a939dc8f24f",
+        "--byte-length",
+        "14450",
+        "--actor",
+        "Codex task operator",
+        "--store",
+        "/workspace/work/inv001-sec-role/work/sec-role-execution/store",
+        "--storage-operation",
+        "inv001-sec-original",
+        "--json"
+      ]
+    },
+    {
+      "id": "fresh-process-recovery",
+      "argv": [
+        "read-stored-sec",
+        "--source-id",
+        "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+        "--sha256",
+        "8da12be8c382e595528d2ed2de6df49b5c2510b73a96718af1699a939dc8f24f",
+        "--byte-length",
+        "14450",
+        "--actor",
+        "Codex task operator",
+        "--store",
+        "/workspace/work/inv001-sec-role/work/sec-role-execution/store",
+        "--storage-operation",
+        "inv001-sec-original",
+        "--json"
+      ]
+    },
+    {
+      "id": "modified-old-version",
+      "argv": [
+        "analyze-sec",
+        "--source",
+        "/workspace/work/inv001-sec-role/work/sec-role-execution/contradictory.xml",
+        "--source-id",
+        "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+        "--sha256",
+        "8da12be8c382e595528d2ed2de6df49b5c2510b73a96718af1699a939dc8f24f",
+        "--byte-length",
+        "14450",
+        "--actor",
+        "Codex task operator",
+        "--json"
+      ]
+    },
+    {
+      "id": "contradiction-rebound",
+      "argv": [
+        "analyze-sec",
+        "--source",
+        "/workspace/work/inv001-sec-role/work/sec-role-execution/contradictory.xml",
+        "--source-id",
+        "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+        "--sha256",
+        "3c56f996ce7a01e751a3e2492144ce99f5e228bad4b9227e571eff683ceaabbd",
+        "--byte-length",
+        "14459",
+        "--actor",
+        "Codex task operator",
+        "--json"
+      ]
+    },
+    {
+      "id": "forbidden-xml",
+      "argv": [
+        "analyze-sec",
+        "--source",
+        "/workspace/work/inv001-sec-role/work/sec-role-execution/forbidden.xml",
+        "--source-id",
+        "negative-dtd",
+        "--sha256",
+        "6dd7fcc2635b3d1c6173d952ab6c694a0bc45399758630b98d606064ef8236fb",
+        "--byte-length",
+        "14518",
+        "--actor",
+        "Codex task operator",
+        "--json"
+      ]
+    },
+    {
+      "id": "missing-original",
+      "argv": [
+        "analyze-sec",
+        "--source",
+        "/workspace/work/inv001-sec-role/work/sec-role-execution/missing.xml",
+        "--source-id",
+        "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+        "--sha256",
+        "8da12be8c382e595528d2ed2de6df49b5c2510b73a96718af1699a939dc8f24f",
+        "--byte-length",
+        "14450",
+        "--actor",
+        "Codex task operator",
+        "--json"
+      ]
+    }
+  ],
+  "guard_sha256": "c0745ee1e6d7c96600633ec84ffa259705c44eda91ad5e58722665b5245210a0",
+  "commands_frozen_at_utc": "2026-10-24T14:38:52.169069+00:00"
+}
