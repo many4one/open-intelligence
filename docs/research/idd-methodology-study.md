@@ -166,6 +166,17 @@ technical outcomes and rework, supported/missed/unsupported outputs, actual read
 validation, usefulness and method observations for every meaningful cycle. Do
 not manufacture estimates to fill the historical or prospective gaps.
 
+## Recorded prospective INV-001 cycles
+
+| Cycle | Reference basis and observed outcome |
+| --- | --- |
+| [01 — Source selection/reference preparation](INV-001-cycle-01.md) | Historical v0.1 preparation in merged PR #24; rendered passages checked, native/GLEIF acquisition blocked. |
+| [02 — Reference validation v0.2](INV-001-cycle-02.md) | Starts from PR #24 merge `a122983…`; three fresh direct acquisition failures, renewed attribution checks, no verified native ranges and two unresolved LEI candidates. Reference remains provisional; effort/reader/application results unmeasured. |
+
+These research cycles introduce no implementation or evidence of IDD superiority.
+The earlier baseline remains a dated historical snapshot, not current source
+readiness; use each cycle's recorded starting commit and actual measurements.
+
 ## Evaluation boundaries and architectural consistency
 
 | Dimension | Evidence considered; limit on interpretation |

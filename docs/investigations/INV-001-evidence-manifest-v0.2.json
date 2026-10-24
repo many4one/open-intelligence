@@ -1,0 +1,456 @@
+{
+  "investigation": "INV-001",
+  "reference_version": "0.2",
+  "status": "PROVISIONAL",
+  "execution_ready": false,
+  "author": "Codex",
+  "review_date": "2026-10-24",
+  "timezone": "Europe/Berlin",
+  "repository_base_commit": "a12298354547127756abb997d195ad78dd76389f",
+  "repository_base_tree": "9dcb0e4e57f052ee5295a8d993c4379329369e93",
+  "predecessor": {
+    "reference_version": "0.1",
+    "merged_pr": 24,
+    "merge_commit": "a12298354547127756abb997d195ad78dd76389f",
+    "historical_files": [
+      {
+        "path": "docs/investigations/INV-001-reference-v0.1.md",
+        "byte_length": 16157,
+        "sha256": "de1ce3881d0bfd33737c542e7be02439dd50169ad76a11677673bd565ec143e9",
+        "source_commit": "a12298354547127756abb997d195ad78dd76389f",
+        "preserved_unchanged": true
+      },
+      {
+        "path": "docs/investigations/INV-001-evidence-manifest-v0.1.json",
+        "byte_length": 6688,
+        "sha256": "072e5caa7706b543ceb96dd7cd58fc97cbd8d9147fff2de6de1e7402f652f9ea",
+        "source_commit": "a12298354547127756abb997d195ad78dd76389f",
+        "preserved_unchanged": true
+      },
+      {
+        "path": "docs/research/INV-001-cycle-01.md",
+        "byte_length": 11638,
+        "sha256": "796ee8d242fd30c2ef33398bf8cdc2b0f83cf0d59cfb959d62ea105642e5343b",
+        "source_commit": "a12298354547127756abb997d195ad78dd76389f",
+        "preserved_unchanged": true
+      }
+    ]
+  },
+  "records": {
+    "reference": "docs/investigations/INV-001-reference-v0.2.md",
+    "acquisition": "docs/investigations/INV-001-acquisition-v0.2.md",
+    "gleif_validation": "docs/investigations/INV-001-gleif-validation-v0.2.md",
+    "cycle": "docs/research/INV-001-cycle-02.md"
+  },
+  "acquisition_method": {
+    "transport": "curl HTTPS via inherited proxy with TLS verification and CA trust",
+    "serial": true,
+    "follow_redirects": false,
+    "retries": 0,
+    "connect_timeout_seconds": 10,
+    "max_time_seconds_per_attempt": 20,
+    "max_download_bytes_per_attempt": 1048576,
+    "user_agent": "OpenIntelligenceReferenceValidation/0.2 (research; https://github.com/many4one/open-intelligence)",
+    "sec_accept": "application/xml",
+    "gleif_accept": "application/vnd.api+json",
+    "policy_bypassed": false,
+    "stopped_after_denials": true
+  },
+  "acquisition_attempts": [
+    {
+      "attempt_id": "A-SEC",
+      "requested_url": "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+      "started_at_utc": "2026-10-24T10:14:36.946215+00:00",
+      "ended_at_utc": "2026-10-24T10:14:36.968263+00:00",
+      "status": "BLOCKED",
+      "curl_exit_code": 56,
+      "stderr": "curl: (56) CONNECT tunnel failed, response 403\n",
+      "proxy_connect_status": 403,
+      "origin_http_status": null,
+      "curl_http_code": 0,
+      "curl_time_total_seconds": 0.008295,
+      "downloaded_payload_bytes": 0,
+      "redirects_followed": 0,
+      "curl_effective_url": "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+      "origin_final_url": null,
+      "origin_media_type": null,
+      "original_byte_length": null,
+      "original_sha256": null,
+      "original_encoding": null,
+      "proxy_response_headers": {
+        "http_status_line": "HTTP/1.1 403 Forbidden",
+        "content_length": 16,
+        "content_type": "text/plain",
+        "date": "Sat, 24 Oct 2026 10:14:36 GMT",
+        "server": "envoy",
+        "connection": "close",
+        "scope": "proxy CONNECT response; not origin document headers"
+      }
+    },
+    {
+      "attempt_id": "A-G1",
+      "requested_url": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82",
+      "started_at_utc": "2026-10-24T10:14:36.968634+00:00",
+      "ended_at_utc": "2026-10-24T10:14:36.986177+00:00",
+      "status": "BLOCKED",
+      "curl_exit_code": 56,
+      "stderr": "curl: (56) CONNECT tunnel failed, response 403\n",
+      "proxy_connect_status": 403,
+      "origin_http_status": null,
+      "curl_http_code": 0,
+      "curl_time_total_seconds": 0.006117,
+      "downloaded_payload_bytes": 0,
+      "redirects_followed": 0,
+      "curl_effective_url": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82",
+      "origin_final_url": null,
+      "origin_media_type": null,
+      "original_byte_length": null,
+      "original_sha256": null,
+      "original_encoding": null,
+      "proxy_response_headers": {
+        "http_status_line": "HTTP/1.1 403 Forbidden",
+        "content_length": 16,
+        "content_type": "text/plain",
+        "date": "Sat, 24 Oct 2026 10:14:36 GMT",
+        "server": "envoy",
+        "connection": "close",
+        "scope": "proxy CONNECT response; not origin document headers"
+      }
+    },
+    {
+      "attempt_id": "A-G2",
+      "requested_url": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22",
+      "started_at_utc": "2026-10-24T10:14:36.986450+00:00",
+      "ended_at_utc": "2026-10-24T10:14:37.002872+00:00",
+      "status": "BLOCKED",
+      "curl_exit_code": 56,
+      "stderr": "curl: (56) CONNECT tunnel failed, response 403\n",
+      "proxy_connect_status": 403,
+      "origin_http_status": null,
+      "curl_http_code": 0,
+      "curl_time_total_seconds": 0.006063,
+      "downloaded_payload_bytes": 0,
+      "redirects_followed": 0,
+      "curl_effective_url": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22",
+      "origin_final_url": null,
+      "origin_media_type": null,
+      "original_byte_length": null,
+      "original_sha256": null,
+      "original_encoding": null,
+      "proxy_response_headers": {
+        "http_status_line": "HTTP/1.1 403 Forbidden",
+        "content_length": 16,
+        "content_type": "text/plain",
+        "date": "Sat, 24 Oct 2026 10:14:36 GMT",
+        "server": "envoy",
+        "connection": "close",
+        "scope": "proxy CONNECT response; not origin document headers"
+      }
+    }
+  ],
+  "selected_source": {
+    "id": "A",
+    "publisher_host": "www.sec.gov",
+    "assertion_authors": "Named Schedule 13D reporting persons; SEC hosting does not certify assertions",
+    "accession": "0001104659-25-010616",
+    "form": "SCHEDULE 13D",
+    "filing_date": "2025-02-07",
+    "amendment": "initial filing; not represented as latest state",
+    "issuer_name": "Rumble Inc.",
+    "issuer_cik": "0001830081",
+    "filing_person_name": "Tether Holdings, S.A. de C.V.",
+    "filing_person_cik": "0002025889",
+    "document": "primary_doc.xml",
+    "selection_scope": "native primary document only; exhibits, stylesheets, complete submission and incorporated documents excluded",
+    "url": "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+    "rendered_url": "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/xslSCHEDULE_13D_X01/primary_doc.xml",
+    "index_url": "https://www.sec.gov/Archives/edgar/data/1830081/0001104659-25-010616-index.htm",
+    "indexed_byte_length": 14450,
+    "indexed_length_basis": "SEC filing index; not a measured capture",
+    "access": {
+      "native_capture_status": "BLOCKED",
+      "direct_attempt_id": "A-SEC",
+      "attempt_date": "2026-10-24",
+      "original_captured_at": null,
+      "original_final_url": null,
+      "original_response_media_type": null,
+      "index": {
+        "status": "web_attribution_rechecked",
+        "observed_on": "2026-10-24",
+        "tool_crawl_label": "today"
+      },
+      "rendered_document": {
+        "status": "web_passages_rechecked",
+        "observed_on": "2026-10-24",
+        "tool_crawl_label": "3 weeks ago"
+      },
+      "publisher_or_cache_capture_timestamp": null
+    },
+    "capture": {
+      "path": null,
+      "byte_length": null,
+      "sha256": null,
+      "encoding": null,
+      "reason": "Proxy CONNECT 403 before an origin response; zero downloaded payload is not an empty original"
+    },
+    "rights": {
+      "open_licence_identified": false,
+      "full_original_redistributed": false,
+      "pr_use": "factual analysis, links and brief verification excerpts",
+      "further_operations": "establish applicable retention, redistribution and external-processing basis before those operations"
+    },
+    "evidence": [
+      {
+        "reference_id": "F1",
+        "subject": "P",
+        "relationship_type": "reported President of",
+        "object": "H",
+        "as_of_or_event_date": "2025-02-07",
+        "reference_location": "Signature section: H name/title/date block; Item 2(c) same-source occupation context",
+        "reported_source_assertion": true,
+        "attribution_independently_checked": true,
+        "independent_of_application_output": true,
+        "business_fact_independently_corroborated": false,
+        "rendered_passage_checked": true,
+        "rendered_check_date": "2026-10-24",
+        "native_byte_checked": false,
+        "original_byte_range": null,
+        "original_byte_quotation": null,
+        "status": "PROVISIONAL_RENDERED_ONLY",
+        "interpretation": "Reported role at signature date; tenure, ownership and current role not established",
+        "unresolved_verification": [
+          "native original and byte mapping",
+          "independent corroboration of source assertion",
+          "cross-source identity bridge"
+        ]
+      },
+      {
+        "reference_id": "F2",
+        "subject": "P",
+        "relationship_type": "reported Sole Administrator of",
+        "object": "I",
+        "as_of_or_event_date": "2025-02-07",
+        "reference_location": "Signature section: I name/title/date block; Item 2(a) reporting-person context",
+        "reported_source_assertion": true,
+        "attribution_independently_checked": true,
+        "independent_of_application_output": true,
+        "business_fact_independently_corroborated": false,
+        "rendered_passage_checked": true,
+        "rendered_check_date": "2026-10-24",
+        "native_byte_checked": false,
+        "original_byte_range": null,
+        "original_byte_quotation": null,
+        "status": "PROVISIONAL_RENDERED_ONLY",
+        "interpretation": "Reported role at signature date; tenure, ownership and current role not established",
+        "unresolved_verification": [
+          "native original and byte mapping",
+          "independent corroboration of source assertion",
+          "cross-source identity bridge"
+        ]
+      },
+      {
+        "reference_id": "F3",
+        "subject": "I",
+        "relationship_type": "reported purchase of securities issued by",
+        "object": "R",
+        "as_of_or_event_date": "2025-02-07",
+        "reference_location": "Item 3 transaction paragraph with Item 1 issuer/class context",
+        "reported_source_assertion": true,
+        "attribution_independently_checked": true,
+        "independent_of_application_output": true,
+        "business_fact_independently_corroborated": false,
+        "rendered_passage_checked": true,
+        "rendered_check_date": "2026-10-24",
+        "native_byte_checked": false,
+        "original_byte_range": null,
+        "original_byte_quotation": null,
+        "status": "PROVISIONAL_RENDERED_ONLY",
+        "share_count": 103333333,
+        "share_class": "Class A Common Stock",
+        "par_value_usd_per_share": "0.0001",
+        "agreement_date": "2024-12-20",
+        "agreement_party_name": "Tether Investments Limited",
+        "successor_qualification": "Tether Investments, S.A. de C.V. as successor in interest to Tether Investments Limited",
+        "interpretation": "Dated purchase assertion; no current holding or control finding",
+        "unresolved_verification": [
+          "native original and byte mapping",
+          "independent corroboration of source assertion",
+          "cross-source identity bridge"
+        ]
+      }
+    ],
+    "native_xml_validation": {
+      "status": "NOT_PERFORMED",
+      "reason": "No original bytes acquired",
+      "external_resolution_performed": false,
+      "xml_structure_verified": false
+    },
+    "document_scoped_identities": {
+      "P": "Giancarlo Devasini",
+      "H": "Tether Holdings, S.A. de C.V.",
+      "I": "Tether Investments, S.A. de C.V.",
+      "R": "Rumble Inc."
+    }
+  },
+  "gleif": {
+    "official_entity_records_validated": 0,
+    "official_relationship_records_validated": 0,
+    "official_reporting_exceptions_validated": 0,
+    "accepted_cross_source_identity_matches": 0,
+    "rejected_cross_source_identity_candidates": 0,
+    "unresolved_candidates": 2,
+    "api_query_results_available": false,
+    "dataset_result_count": null,
+    "records_snapshot": null,
+    "candidates": [
+      {
+        "id": "G1",
+        "lei": "2549009GCAXB65G4OZ82",
+        "proposed_sec_identity": "H",
+        "discovery_url": "https://opencorpdata.com/lei/2549009GCAXB65G4OZ82",
+        "discovery_basis": "v0.1 mirror lead; not revalidated as official data",
+        "official_endpoint": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82",
+        "attempt_id": "A-G1",
+        "local_identifier_check": {
+          "method": "20 uppercase alphanumeric characters; letters A-Z expanded to 10-35, decimal mod 97",
+          "length": 20,
+          "mod97_remainder": 1,
+          "passed": true,
+          "official_assignment_verified": false
+        },
+        "official_fields": {
+          "legal_name": null,
+          "other_names": null,
+          "legal_jurisdiction": null,
+          "entity_legal_form": null,
+          "registration_authority": null,
+          "registration_identifier": null,
+          "legal_address": null,
+          "headquarters_address": null,
+          "validation_sources": null,
+          "entity_status": null,
+          "lei_registration_status": null,
+          "initial_registration_date": null,
+          "last_update_date": null,
+          "next_renewal_date": null,
+          "entity_events": null,
+          "historical_names": null,
+          "successor_context": null
+        },
+        "official_snapshot_date": null,
+        "official_record_observed_at": null,
+        "official_record_status": "BLOCKED",
+        "direct_parent_record": null,
+        "ultimate_parent_record": null,
+        "reporting_exceptions": null,
+        "relationship_query_status": "NOT_EXAMINED_BLOCKED_PREREQUISITE",
+        "pagination": null,
+        "json_pointers": null,
+        "original_capture": null,
+        "identity_decision": "UNRESOLVED",
+        "identity_bridge": null,
+        "decision_reason": "No official response or reliable identifier bridge; no name-only confirmation or rejection from access failure"
+      },
+      {
+        "id": "G2",
+        "lei": "984500967FB0F9003A22",
+        "proposed_sec_identity": "I",
+        "discovery_url": "https://www.leinumber.com/leicert/984500967FB0F9003A22/",
+        "discovery_basis": "v0.1 mirror lead; not revalidated as official data",
+        "official_endpoint": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22",
+        "attempt_id": "A-G2",
+        "local_identifier_check": {
+          "method": "20 uppercase alphanumeric characters; letters A-Z expanded to 10-35, decimal mod 97",
+          "length": 20,
+          "mod97_remainder": 1,
+          "passed": true,
+          "official_assignment_verified": false
+        },
+        "official_fields": {
+          "legal_name": null,
+          "other_names": null,
+          "legal_jurisdiction": null,
+          "entity_legal_form": null,
+          "registration_authority": null,
+          "registration_identifier": null,
+          "legal_address": null,
+          "headquarters_address": null,
+          "validation_sources": null,
+          "entity_status": null,
+          "lei_registration_status": null,
+          "initial_registration_date": null,
+          "last_update_date": null,
+          "next_renewal_date": null,
+          "entity_events": null,
+          "historical_names": null,
+          "successor_context": null
+        },
+        "official_snapshot_date": null,
+        "official_record_observed_at": null,
+        "official_record_status": "BLOCKED",
+        "direct_parent_record": null,
+        "ultimate_parent_record": null,
+        "reporting_exceptions": null,
+        "relationship_query_status": "NOT_EXAMINED_BLOCKED_PREREQUISITE",
+        "pagination": null,
+        "json_pointers": null,
+        "original_capture": null,
+        "identity_decision": "UNRESOLVED",
+        "identity_bridge": null,
+        "decision_reason": "No official response or reliable identifier bridge; no name-only confirmation or rejection from access failure"
+      }
+    ],
+    "absence_conclusion_permitted": false,
+    "relationship_semantics": "Accounting-consolidating parents; not beneficial ownership or control",
+    "terms_url": "https://www.gleif.org/en/meta/lei-data-terms-of-use",
+    "level2_semantics_url": "https://www.gleif.org/en/lei-data/access-and-use-lei-data/level-2-data-who-owns-whom",
+    "guidance_basis": "Citations checked in v0.1; not freshly retrieved in v0.2"
+  },
+  "interpretations": [
+    {
+      "id": "I1",
+      "path": [
+        "P",
+        "I",
+        "R"
+      ],
+      "requires": [
+        "F2",
+        "F3"
+      ],
+      "scored_as_additional_finding": false,
+      "meaning": "Document-scoped role-to-investee path, conditional on identity and time; no personal purchase, ownership, control or wrongdoing conclusion"
+    }
+  ],
+  "application_execution": {
+    "run_id": null,
+    "attempt_id": null,
+    "outputs": null,
+    "reference_precision": null,
+    "reference_recall": null,
+    "reason": "Not executed; preparation task only"
+  },
+  "reference_review": {
+    "independent_of_application_output": true,
+    "independent_human_review": false,
+    "nondeveloper_review_performed": false,
+    "raw_original_validation": false,
+    "rendered_passages_rechecked": 3,
+    "native_locations_verified": 0
+  },
+  "measurement": {
+    "human_active_time": "not measured",
+    "agent_active_runtime": "not measured",
+    "complete_task_wall_time": "not measured",
+    "research_documentation_overhead": "not measured",
+    "curl_attempt_durations": "Measured per request in acquisition_attempts; not agent effort",
+    "model_context": "Codex; exact serving model/build unknown"
+  },
+  "next_implementation": {
+    "id": "INV-001-01",
+    "authorized": false,
+    "can_begin_on_this_reference": false,
+    "reason": "Mandatory original and byte mapping validation blocked; research task excludes implementation"
+  },
+  "version_policy": "Frozen with its Git commit before application-output comparison; later evidence/corrections require a new attributable version. Descriptive research metadata, not an application schema or authority grant."
+}
