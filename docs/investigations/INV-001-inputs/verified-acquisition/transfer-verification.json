@@ -1,0 +1,38 @@
+{
+  "investigation": "INV-001",
+  "source": "GitHub Actions run 40092029686, attempt 1; uploaded zip inv001-acquisition-40092029686-1.zip",
+  "checked_on": "2026-10-24",
+  "artifact_id": 12559019300,
+  "workflow_commit": "b88e29819d10bcb2a3779e2835677c2a08bc3b99",
+  "state": "INTEGRITY_VERIFIED_IN_UPLOADED_ZIP__SOURCE_BODIES_NOT_YET_COMMITTED",
+  "checks": "The three ZIP contents were hashed independently and matched byte_length and sha256 in manifest.json",
+  "files": [
+    {
+      "name": "SEC.body",
+      "size": 14450,
+      "sha256": "8da12be8c382e595528d2ed2de6df49b5c2510b73a96718af1699a939dc8f24f",
+      "url": "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+      "http_status": 200
+    },
+    {
+      "name": "G1.body",
+      "size": 3996,
+      "sha256": "de26c3e68309fa962c9f7f3f7731d3a3a395685c148d77cbc83aa5be08b99a39",
+      "url": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82",
+      "http_status": 200
+    },
+    {
+      "name": "G2.body",
+      "size": 4003,
+      "sha256": "8aea2802a489432c3b0d85b2ad0f8838eb35736286f01b7c03ba424be04eca8b",
+      "url": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22",
+      "http_status": 200
+    }
+  ],
+  "limitations": [
+    "Manifest and digests substantiate acquisition integrity but not independent source truth.",
+    "SEC schema and native F1-F3 byte locations have not yet been validated.",
+    "Parent reporting exceptions have not been acquired.",
+    "Source body copies remain only in user-uploaded ZIP and original GitHub Actions artifact until separately committed."
+  ]
+}
