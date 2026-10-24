@@ -1,0 +1,48 @@
+name: INV-001 acquisition experiment
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: inv001-acquisition
+  cancel-in-progress: false
+
+jobs:
+  acquisition:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      UV_PYTHON_DOWNLOADS: never
+    steps:
+      - name: Check out selected ref
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up CPython
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.14'
+      - name: Set up uv
+        uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
+        with:
+          version: '0.12.19'
+          enable-cache: false
+          download-from-astral-mirror: false
+      - name: Install existing locked dependencies
+        run: uv sync --locked
+      - name: Acquire and inspect fixed official endpoints
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: uv run --locked --offline python scripts/inv001_acquisition.py
+      - name: Preserve independent results even on acquisition failure
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: inv001-acquisition-${{ github.run_id }}-${{ github.run_attempt }}
+          path: work/inv001-acquisition/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
