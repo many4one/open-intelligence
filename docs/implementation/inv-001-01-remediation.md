@@ -69,9 +69,88 @@ multi-user revocation service.
 
 Focused suite: **73 passed in 4.97 s**. Complete regression: **737 passed in
 202.92 s**. Wheel/sdist builds and both installed-package checks passed offline.
-The formal post-commit execution/CI records are recorded in the next documentation
-checkpoint; no unexecuted result is asserted here. Historical
-[initial outputs](inv-001-01-execution/README.md) remain unchanged.
+The production freeze is commit `7d6cbdeb3b104bfaca0465ff77a0838dfd9be81b`.
+[Freeze/configuration](inv-001-01-remediation/freeze.json),
+[exact commands and measurements](inv-001-01-remediation/measurements.json),
+[external comparison](inv-001-01-remediation/comparison.json) and the
+[case-by-case results](inv-001-01-remediation/cases.md) record **20/20 successful
+checks**. The application never received reference assertions or the evaluation
+manifest. Reference v0.3 was read externally only for comparison after execution.
+Historical [initial outputs](inv-001-01-execution/README.md) remain unchanged.
+
+The unchanged original's SHA-256 is
+`8da12be8c382e595528d2ed2de6df49b5c2510b73a96718af1699a939dc8f24f`, length
+14,450. Its admitted Evidence is exactly `[13351,13697)`, end-exclusive, with
+`supports`, matching v0.3's raw primary F1 quote. The new wording/date-basis field
+qualifies the signature date; semantic field/byte comparison matches without
+altering the historical reference or substituting it for application output.
+
+Actual extraction environment: CPython `3.12.14`, lxml `(6, 1, 1, 0)`, libxml2
+`(2, 14, 6)`, Expat `expat_2.8.3`. Values were obtained dynamically, frozen before
+execution and matched to the actual Run definition and extraction context.
+
+| Demonstrated capability | Classification / result |
+| --- | --- |
+| Real original capture, role extraction, exact Evidence, independent Core structural/reference/authority admission | WORKS within this profile; one F1; source/hash/byte agreement with v0.3 |
+| Original-only retention/recovery | WORKS; new process and linked Run; all 14,450 bytes recovered; repository document/source reads denied |
+| Narrow restriction carry-forward | WORKS in both review counterexamples; source remains READ/PERSIST-only under fresh broad analytical grants; recovery preflight refuses with zero new Claims |
+| Negated occupation and void-signature examples | WORKS: rebound correct new digests/lengths; failed extraction, zero admitted Claims |
+| Forged Evidence roles | WORKS: contradicts/context/qualifies each refused before Core admission; generic Core semantics unchanged |
+| Existing XML/security/integrity/authority controls | WORKS in exercised cases; malformed/DTD/source mismatch/missing/read denial/revoked ADMIT all produce zero admitted Claims |
+| Broader SEC formats, complete semantic verification, business truth, Host authentication, native parser isolation, full analytical-history recovery | NOT TESTED / not implemented; no broader guarantee |
+
+Original capture: **0.294208 s wall**, 24,864 KiB child peak RSS; fresh-process
+recovery: **0.253161 s**, 24,736 KiB. Runtime work was 0.082041 / 0.081887 s.
+Each read 14,450 bytes and charged one extraction/adapter; no model/API/network/
+paid call. These are individual measurements including observer/process overhead,
+not comparative performance evidence. Parser bounds remain 16 KiB input/expanded
+text, depth 16, 512 elements, 128 KiB mapping and five seconds. Python audit hooks
+observe ordinary execution, not hostile-code or native-parser isolation.
+
+The two restriction exercises each first create one authorized setup Claim, then
+restrict the source; that permitted history is not rewritten. **After restriction,
+zero new Claims** are admitted. Other adverse exercises likewise yield zero
+Claims. Fault-injection observers return process exit 0 when recording an expected
+application refusal; their raw Run outcome/Claim count, not observer exit alone,
+is assessed. Ordinary CLI negatives exit 1; denied storage read exits 2 without a
+payload. Actual commands, input mutations, expected/actual results, restrictions
+and source/version bindings are in the linked table/records.
+
+The [raw old-code regression failures](inv-001-01-remediation/old-regressions.txt),
+[focused tests](inv-001-01-remediation/focused.txt),
+[complete suite](inv-001-01-remediation/full.txt),
+[builds](inv-001-01-remediation/build.txt) and
+[installed-package checks](inv-001-01-remediation/installed.txt) are preserved.
+The remediation-commit CI is [run 40108898349](https://github.com/many4one/open-intelligence/actions/runs/40108898349);
+**completed successfully**: 737 tests in 241.24 s, all existing demonstrations,
+wheel/sdist builds and installed-package checks. The [observed CI record](inv-001-01-remediation/ci.json)
+pins application head `7d6cbdeb3b104bfaca0465ff77a0838dfd9be81b`.
+Later changes in this evidence checkpoint are documentation only. The live PR
+metadata reports the resulting current PR head and its own CI result; obtain the
+exact checked-out head with `git rev-parse HEAD`. This records the evaluated
+application commit separately from the later documentation-only PR head.
+
+The exact [remediation changed-file list](inv-001-01-remediation/remediation-changed-files.txt)
+is relative to reviewed head `f2c68db`; the [whole-PR list](inv-001-01-remediation/pr-changed-files.txt)
+is relative to main `3eb552c`. The [artifact inventory](inv-001-01-remediation/artifacts.json)
+records lengths/SHA-256 for these new records. Historical originals, references,
+Accepted ADRs and `inv-001-01-execution/` are absent from the remediation diff.
+
+Reproduce at repository root with the locked environment and a fresh output/store
+directory; the driver refuses dirty production bytes and freezes the actual Git
+head, modules, input versions, native runtime and commands before any worker:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python docs/implementation/inv-001-01-remediation/run.py --output work/sec-role-remediation-repeat
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python docs/implementation/inv-001-01-remediation/compare.py work/sec-role-remediation-repeat > work/sec-role-remediation-repeat/comparison.json
+```
+
+The finite observer scripts are research recording, not production interfaces or
+an ingestion/evaluation framework. CLI cases invoke the actual CLI; API fault
+cases use the existing Runtime, Core and storage interfaces. Exact worker commands
+are also frozen in the measurements. For auditing the committed outputs directly,
+run the comparator without its output-directory argument. Code/reference hashes
+must still match the freeze; later modified production needs a new execution.
 
 Reproduction of the old-code regression measurement used a temporary archive of
 the reviewed `src/`, not a reset of any active branch:
@@ -102,3 +181,13 @@ No causal benefit, superiority or established IDD effectiveness follows. Source
 integrity/admission do not establish authenticity or business truth. The next
 smallest step remains review of the corrected F1 boundary and its counterexamples;
 no F2/F3, cross-source identity, ownership or current-role implementation follows.
+
+Production changed from 32 files / 4,833 physical Python lines to 32 / 4,938
+(+105); tests changed from 11 files / 4,297 lines to 11 / 4,482 (+185). The suite
+grew from 703 to 737 cases (+34). No new production module or dependency. The
+same bounded interpreter is re-evaluated by Runtime: this is not an independently
+implemented semantic validator. Independent Core admission remains structural,
+reference- and authority-based, with semantic/human assessment not performed.
+One of one targeted F1 assertions matches after execution; F2/F3 are outside
+scope, not scored as missed findings. No unsupported extra assertion, ownership,
+current-role conclusion or identity merge was observed in the successful original.

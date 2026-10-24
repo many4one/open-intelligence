@@ -1,0 +1,431 @@
+{
+  "record_kind": "external post-execution comparison by Codex; no independent human validation",
+  "assessed_at_utc": "2026-10-24T15:52:28.303840+00:00",
+  "application_commit": "7d6cbdeb3b104bfaca0465ff77a0838dfd9be81b",
+  "results": [
+    {
+      "id": "original",
+      "mutation_or_injection": "unchanged original; caller-bound frozen version; full explicit local grants/restrictions",
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "expected_claims": 1,
+      "actual_claims": 1,
+      "result": "PASS",
+      "reference": "v0.3/F1 semantic and original-byte MATCH; new signature-date wording",
+      "assertion": "In a signature dated February 7, 2025, Giancarlo Devasini was reported as President of Tether Holdings, S.A. de C.V.",
+      "evidence_bytes": [
+        13351,
+        13697
+      ]
+    },
+    {
+      "id": "recovery",
+      "mutation_or_injection": "new CLI process; all repository document/source reads denied; stored original only",
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "expected_claims": 1,
+      "actual_claims": 1,
+      "result": "PASS",
+      "reference": "v0.3/F1 semantic and original-byte MATCH; new signature-date wording",
+      "assertion": "In a signature dated February 7, 2025, Giancarlo Devasini was reported as President of Tether Holdings, S.A. de C.V.",
+      "evidence_bytes": [
+        13351,
+        13697
+      ]
+    },
+    {
+      "id": "negated-occupation",
+      "mutation_or_injection": "prepend It is false that to the original occupation clause",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "expected_claims": 0,
+      "actual_claims": 0,
+      "result": "PASS",
+      "actual_failure": [
+        {
+          "work": "extract",
+          "reason": "inconsistent_or_unsupported_occupation"
+        },
+        {
+          "work": "admit",
+          "reason": "required successful inputs unavailable: extract"
+        },
+        {
+          "work": "present",
+          "reason": "required successful inputs unavailable: admit"
+        }
+      ]
+    },
+    {
+      "id": "void-signature",
+      "mutation_or_injection": "insert the exact review void/obsolete notice as first signatureDetails child",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "expected_claims": 0,
+      "actual_claims": 0,
+      "result": "PASS",
+      "actual_failure": [
+        {
+          "work": "extract",
+          "reason": "unsupported_signature_context"
+        },
+        {
+          "work": "admit",
+          "reason": "required successful inputs unavailable: extract"
+        },
+        {
+          "work": "present",
+          "reason": "required successful inputs unavailable: admit"
+        }
+      ]
+    },
+    {
+      "id": "contradictory-role",
+      "mutation_or_injection": "change first signature role while retaining occupation; correct new version pin",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "expected_claims": 0,
+      "actual_claims": 0,
+      "result": "PASS",
+      "actual_failure": [
+        {
+          "work": "extract",
+          "reason": "inconsistent_or_unsupported_occupation"
+        },
+        {
+          "work": "admit",
+          "reason": "required successful inputs unavailable: extract"
+        },
+        {
+          "work": "present",
+          "reason": "required successful inputs unavailable: admit"
+        }
+      ]
+    },
+    {
+      "id": "malformed-xml",
+      "mutation_or_injection": "remove root closing tag",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "expected_claims": 0,
+      "actual_claims": 0,
+      "result": "PASS",
+      "actual_failure": [
+        {
+          "work": "extract",
+          "reason": "malformed_xml"
+        },
+        {
+          "work": "admit",
+          "reason": "required successful inputs unavailable: extract"
+        },
+        {
+          "work": "present",
+          "reason": "required successful inputs unavailable: admit"
+        }
+      ]
+    },
+    {
+      "id": "external-dtd",
+      "mutation_or_injection": "insert an external DTD declaration; network denied by observation hook",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "expected_claims": 0,
+      "actual_claims": 0,
+      "result": "PASS",
+      "actual_failure": [
+        {
+          "work": "extract",
+          "reason": "dtd_or_entity_forbidden"
+        },
+        {
+          "work": "admit",
+          "reason": "required successful inputs unavailable: extract"
+        },
+        {
+          "work": "present",
+          "reason": "required successful inputs unavailable: admit"
+        }
+      ]
+    },
+    {
+      "id": "different-event-date",
+      "mutation_or_injection": "change only event date; supported-profile equality restriction, not SEC validity",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "expected_claims": 0,
+      "actual_claims": 0,
+      "result": "PASS",
+      "actual_failure": [
+        {
+          "work": "extract",
+          "reason": "unsupported_event_signature_date_difference"
+        },
+        {
+          "work": "admit",
+          "reason": "required successful inputs unavailable: extract"
+        },
+        {
+          "work": "present",
+          "reason": "required successful inputs unavailable: admit"
+        }
+      ]
+    },
+    {
+      "id": "test-status",
+      "mutation_or_injection": "LIVE to TEST",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "expected_claims": 0,
+      "actual_claims": 0,
+      "result": "PASS",
+      "actual_failure": [
+        {
+          "work": "extract",
+          "reason": "unsupported_sec_submission_status"
+        },
+        {
+          "work": "admit",
+          "reason": "required successful inputs unavailable: extract"
+        },
+        {
+          "work": "present",
+          "reason": "required successful inputs unavailable: admit"
+        }
+      ]
+    },
+    {
+      "id": "duplicate-details",
+      "mutation_or_injection": "add empty second details container",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "expected_claims": 0,
+      "actual_claims": 0,
+      "result": "PASS",
+      "actual_failure": [
+        {
+          "work": "extract",
+          "reason": "unsupported_signature_context"
+        },
+        {
+          "work": "admit",
+          "reason": "required successful inputs unavailable: extract"
+        },
+        {
+          "work": "present",
+          "reason": "required successful inputs unavailable: admit"
+        }
+      ]
+    },
+    {
+      "id": "qualified-title-attribute",
+      "mutation_or_injection": "add status=void attribute to first title",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "expected_claims": 0,
+      "actual_claims": 0,
+      "result": "PASS",
+      "actual_failure": [
+        {
+          "work": "extract",
+          "reason": "missing_or_ambiguous_sec_field"
+        },
+        {
+          "work": "admit",
+          "reason": "required successful inputs unavailable: extract"
+        },
+        {
+          "work": "present",
+          "reason": "required successful inputs unavailable: admit"
+        }
+      ]
+    },
+    {
+      "id": "modified-old-pin",
+      "mutation_or_injection": "modified source under unchanged original digest/length pin",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "expected_claims": 0,
+      "actual_claims": 0,
+      "result": "PASS",
+      "actual_failure": [
+        {
+          "work": "acquire",
+          "reason": "expected/actual content version mismatch"
+        },
+        {
+          "work": "extract",
+          "reason": "required successful inputs unavailable: acquire"
+        },
+        {
+          "work": "admit",
+          "reason": "required successful inputs unavailable: extract"
+        },
+        {
+          "work": "present",
+          "reason": "required successful inputs unavailable: admit"
+        }
+      ]
+    },
+    {
+      "id": "missing-original",
+      "mutation_or_injection": "absent local file",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "expected_claims": 0,
+      "actual_claims": 0,
+      "result": "PASS",
+      "actual_failure": [
+        {
+          "work": "acquire",
+          "reason": "original not found"
+        },
+        {
+          "work": "extract",
+          "reason": "required successful inputs unavailable: acquire"
+        },
+        {
+          "work": "admit",
+          "reason": "required successful inputs unavailable: extract"
+        },
+        {
+          "work": "present",
+          "reason": "required successful inputs unavailable: admit"
+        }
+      ]
+    },
+    {
+      "id": "denied-storage-read",
+      "mutation_or_injection": "fresh caller explicitly lacks storage READ grant; no stdout payload",
+      "expected_exit": 2,
+      "actual_exit": 2,
+      "expected_claims": 0,
+      "actual_claims": 0,
+      "result": "PASS",
+      "actual_failure": "Storage refused: denied"
+    },
+    {
+      "id": "evidence-contradicts",
+      "mutation_or_injection": "replace only proposed Evidence.role with contradicts",
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "expected_claims": 0,
+      "actual_claims": 0,
+      "result": "PASS",
+      "actual_failure": [
+        {
+          "work": "extract",
+          "reason": "invalid_sec_proposal_contract"
+        },
+        {
+          "work": "admit",
+          "reason": "required successful inputs unavailable: extract"
+        },
+        {
+          "work": "present",
+          "reason": "required successful inputs unavailable: admit"
+        }
+      ]
+    },
+    {
+      "id": "evidence-context",
+      "mutation_or_injection": "replace only proposed Evidence.role with context",
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "expected_claims": 0,
+      "actual_claims": 0,
+      "result": "PASS",
+      "actual_failure": [
+        {
+          "work": "extract",
+          "reason": "invalid_sec_proposal_contract"
+        },
+        {
+          "work": "admit",
+          "reason": "required successful inputs unavailable: extract"
+        },
+        {
+          "work": "present",
+          "reason": "required successful inputs unavailable: admit"
+        }
+      ]
+    },
+    {
+      "id": "evidence-qualifies",
+      "mutation_or_injection": "replace only proposed Evidence.role with qualifies",
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "expected_claims": 0,
+      "actual_claims": 0,
+      "result": "PASS",
+      "actual_failure": [
+        {
+          "work": "extract",
+          "reason": "invalid_sec_proposal_contract"
+        },
+        {
+          "work": "admit",
+          "reason": "required successful inputs unavailable: extract"
+        },
+        {
+          "work": "present",
+          "reason": "required successful inputs unavailable: admit"
+        }
+      ]
+    },
+    {
+      "id": "revoked-admit",
+      "mutation_or_injection": "revoke current Core ADMIT grant at admit boundary",
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "expected_claims": 0,
+      "actual_claims": 0,
+      "result": "PASS",
+      "actual_failure": [
+        {
+          "work": "admit",
+          "reason": "current test authorization denied"
+        },
+        {
+          "work": "present",
+          "reason": "required successful inputs unavailable: admit"
+        }
+      ]
+    },
+    {
+      "id": "retention-policy",
+      "mutation_or_injection": "retain with READ/PERSIST-only current source restriction, then attempt broad-grant recovery",
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "expected_claims": 0,
+      "actual_claims": 0,
+      "result": "PASS",
+      "setup_claims_before_restriction": 1,
+      "actual_failure": [
+        "current_sec_authority_or_presentation_unavailable"
+      ],
+      "stored_and_recovered_restrictions": [
+        "persist",
+        "read"
+      ]
+    },
+    {
+      "id": "stored-restriction",
+      "mutation_or_injection": "store READ/PERSIST-only restriction through existing storage API, then broad-grant recovery",
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "expected_claims": 0,
+      "actual_claims": 0,
+      "result": "PASS",
+      "setup_claims_before_restriction": 1,
+      "actual_failure": [
+        "current_sec_authority_or_presentation_unavailable"
+      ],
+      "stored_and_recovered_restrictions": [
+        "persist",
+        "read"
+      ]
+    }
+  ],
+  "limitations": "one F1; bounded grammar; no full SEC semantic verification, business truth, current role or IDD-effectiveness conclusion"
+}
