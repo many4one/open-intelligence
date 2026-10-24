@@ -1,6 +1,7 @@
 """Synthetic transport/format cases; never evidence of official reachability."""
 
 import importlib.util
+import base64
 import json
 from pathlib import Path
 import subprocess
@@ -158,3 +159,54 @@ def test_main_checkpoints_partial_and_reports_blocked(monkeypatch, tmp_path, cap
     assert "BLOCKED: 1/3" in capsys.readouterr().out
     with pytest.raises(FileExistsError):
         probe.main()
+
+
+@pytest.mark.parametrize("body", [b"not json", b'{"data":NaN}',
+    b'{"data":{},"data":{}}', b'{"data":null}', b'{"data":{},"errors":[]}'])
+def test_exception_json_errors_are_not_semantic_success(body):
+    assert probe.validate_body(probe.PARENT_EXCEPTIONS[0], body)["outcome"] == "UNVERIFIED"
+
+
+def test_parent_profile_only_fixed_requests_and_exact_handoff(monkeypatch, tmp_path, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("SEC_USER_AGENT", "MUST_NOT_BE_USED_OR_EMITTED")
+    monkeypatch.setattr(probe.time, "sleep", lambda _: None)
+    monkeypatch.setattr(probe.subprocess, "check_output", lambda *a, **k: "curl 8.14.1 test\n")
+    body = b'{"data":[]}\r\n'
+    calls = fake_curl(monkeypatch, body, content_type="application/json")
+    assert probe.main(parent_exceptions=True) == 0
+    assert len(calls) == 4
+    assert [c[-1] for c in calls] == [s[1] for s in probe.PARENT_EXCEPTIONS]
+    for command in calls:
+        assert "SEC_USER_AGENT" not in " ".join(command) and "MUST_NOT" not in " ".join(command)
+    output = Path("work/inv001-acquisition")
+    manifest = json.loads((output / "manifest.json").read_bytes())
+    assert manifest["intended_acquisitions"] == 4 and manifest["success_rate"] == 1
+    assert all(a["validation"]["exception_semantics"] == "pending_offline_review" for a in manifest["attempts"])
+    log = capsys.readouterr().out
+    assert "MUST_NOT" not in log and "hidden" not in log and "secret identity" not in log
+    chunks = {}
+    for line in log.splitlines():
+        if line.startswith("INV001_HANDOFF "):
+            item = json.loads(line.split(" ", 1)[1])
+            chunks.setdefault(item["path"], []).append(item)
+    assert len(chunks) == 5
+    for path, records in chunks.items():
+        assert len(records) == records[0]["chunks"]
+        decoded = base64.b64decode("".join(x["base64"] for x in sorted(records, key=lambda x: x["index"])), validate=True)
+        assert decoded == (output / path).read_bytes()
+        assert len(decoded) == records[0]["byte_length"] and probe.digest(decoded) == records[0]["sha256"]
+    manifest["attempts"][0]["body_path"] = "../forbidden"
+    with pytest.raises(ValueError, match="Unexpected handoff path"):
+        probe.emit_parent_handoff(output, manifest)
+
+
+def test_parent_profile_preserves_all_http_failures(monkeypatch, tmp_path, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(probe.time, "sleep", lambda _: None)
+    monkeypatch.setattr(probe.subprocess, "check_output", lambda *a, **k: "curl 8.14.1 test\n")
+    calls = fake_curl(monkeypatch, b'{"errors":[{"status":"404"}]}', status=404, content_type="application/json")
+    assert probe.main(parent_exceptions=True) == 1
+    manifest = json.loads(Path("work/inv001-acquisition/manifest.json").read_bytes())
+    assert len(calls) == 4 and manifest["successful_acquisitions"] == 0
+    assert all(a["http_status"] == 404 and a["body_path"].startswith("failed/") for a in manifest["attempts"])
