@@ -1,0 +1,61 @@
+{
+  "run_id": 40097088260,
+  "run_url": "https://github.com/many4one/open-intelligence/actions/runs/40097088260",
+  "run_head_sha": "63c922271f31380bde8a8c1f20c42a166dc0c65e",
+  "status": "completed",
+  "conclusion": "success",
+  "created_at": "2026-10-24T13:11:46Z",
+  "updated_at": "2026-10-24T13:12:22Z",
+  "job_id": 120881496855,
+  "artifact": {
+    "id": 12560884364,
+    "name": "inv001-acquisition-40097088260-1",
+    "size_in_bytes": 9770,
+    "url": "https://api.github.com/repos/many4one/open-intelligence/actions/artifacts/12560884364",
+    "archive_download_url": "https://api.github.com/repos/many4one/open-intelligence/actions/artifacts/12560884364/zip",
+    "expired": false,
+    "created_at": "2026-10-24T13:12:17Z",
+    "expires_at": "2026-10-25T13:12:17Z",
+    "updated_at": "2026-10-24T13:12:17Z",
+    "digest": "sha256:5b9129b119ddcf0b9a9282b1b51b20f17ed516cdd00f02490c1906530997c457",
+    "workflow_run": {
+      "id": 40097088260,
+      "repository_id": 1406819035,
+      "head_repository_id": 1406819035,
+      "head_branch": "research/inv-001-gleif-parent-exceptions",
+      "head_sha": "63c922271f31380bde8a8c1f20c42a166dc0c65e"
+    }
+  },
+  "transfer": {
+    "method": "GitHub connector fetch_workflow_job_logs; numbered base64 chunks emitted from the same bounded files before artifact upload",
+    "file_checks": {
+      "manifest.json": {
+        "byte_length": 6940,
+        "sha256": "62b0ba19ed943d1d320b2dc80e00dad7378e0908d5dfc8bafc540784d955accf"
+      },
+      "success/G1-direct.body": {
+        "byte_length": 532,
+        "sha256": "995cfc12084a0c8927e298e019829eba28cf457e6cde04ed689d716ecbeafb2d"
+      },
+      "success/G1-ultimate.body": {
+        "byte_length": 536,
+        "sha256": "eeeec0f78e6564596ac9c09fcb0d83c52229a11e29b4a740e909ae66bf6456de"
+      },
+      "success/G2-direct.body": {
+        "byte_length": 533,
+        "sha256": "d7552e1f8dedeeb6bf361c34b290759604fb5af1f8aaa0ef35d321096e867e93"
+      },
+      "success/G2-ultimate.body": {
+        "byte_length": 537,
+        "sha256": "56da589e83aed2401d450e8917ae70622a0c3f7a279d65c11a8c7e13af6ed7d0"
+      }
+    },
+    "decoded_log_character_count": 42318,
+    "artifact_zip_locally_downloaded_or_rehashed": false
+  },
+  "observed_at": "2026-10-24 13:16:09 UTC",
+  "capture_manifest_sha256": "62b0ba19ed943d1d320b2dc80e00dad7378e0908d5dfc8bafc540784d955accf",
+  "source_integrity_and_fixed_exception_field_checks": "4/4 PASS",
+  "original_manifest_unchanged": true,
+  "limitation": "Artifact upload/listing confirmed; ZIP digest is GitHub-reported and not reverified locally; original files were recovered via checked exact-byte log handoff"
+}

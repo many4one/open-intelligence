@@ -1,10 +1,23 @@
 # Investigation 001 – Economic Network of Giancarlo Devasini
 
-Status: native F1–F3 source assertions checked in reference v0.3 and ready for
-independent review; GLEIF identity/parent validation and Open Intelligence
-execution remain incomplete.
+Status: native F1–F3 source assertions and four official GLEIF reporting exceptions
+checked through reference v0.4, ready for independent review; cross-source identity,
+historical/ownership coverage and Open Intelligence execution remain incomplete.
 The broader definition below is retained. Follow
 [Investigation-Driven Development](../development/investigation-driven-development.md).
+
+## GLEIF reporting-exception evidence — 24 October 2026
+
+[Reference v0.4](INV-001-reference-v0.4.md) adds four captured and inspected
+exception responses: G1 reports `NATURAL_PERSONS` for direct and ultimate
+accounting-parent reporting; G2 reports `NON_CONSOLIDATING` for both. They identify
+no named parent/person or SEC identifier bridge. Both identity candidates remain
+plausible/unresolved; no ownership edge is inferred. See the
+[evidence manifest](INV-001-evidence-manifest-v0.4.json) and
+[actual acquisition/IDD report](../research/INV-001-parent-exceptions.md).
+PR #27 was merged before this cycle; the new work remains in Draft PR #28.
+Historical v0.1–v0.3 references and originals remain unchanged. No implementation
+or implementation authorization occurred.
 
 ## Original-source validation — 24 October 2026
 

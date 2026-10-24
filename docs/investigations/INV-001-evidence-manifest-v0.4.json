@@ -1,0 +1,236 @@
+{
+  "record_kind": "research_reference_validation_not_application_output",
+  "investigation": "INV-001",
+  "reference_version": "0.4",
+  "author": "Codex",
+  "date": "2026-10-24",
+  "timezone": "Europe/Berlin",
+  "baseline_commit": "4a0aac91bd101f32dadd01156638aae7b6aebe28",
+  "predecessor": "docs/investigations/INV-001-evidence-manifest-v0.3.json",
+  "predecessor_sha256": "0d2a9173bdb68c3c81e6d39aa9b21f031960949cbf91f86273b0f51776693639",
+  "sec_reference": "F1–F3 and all nine native slices retained unchanged from v0.3; rechecked offline this cycle",
+  "pr": "https://github.com/many4one/open-intelligence/pull/28",
+  "capture_manifest": {
+    "path": "docs/investigations/INV-001-inputs/gleif-parent-exceptions/manifest.json",
+    "byte_length": 6940,
+    "sha256": "62b0ba19ed943d1d320b2dc80e00dad7378e0908d5dfc8bafc540784d955accf"
+  },
+  "acquisition_run": {
+    "id": 40097088260,
+    "url": "https://github.com/many4one/open-intelligence/actions/runs/40097088260",
+    "job_id": 120881496855,
+    "head_sha": "63c922271f31380bde8a8c1f20c42a166dc0c65e",
+    "runner_merge_sha": "a40b14ab0ce1f14fe15d6fa49e397fd1d9f7e570",
+    "conclusion": "success",
+    "artifact_id": 12560884364
+  },
+  "sources": [
+    {
+      "source_id": "G1-direct",
+      "path": "docs/investigations/INV-001-inputs/gleif-parent-exceptions/success/G1-direct.body",
+      "byte_length": 532,
+      "sha256": "995cfc12084a0c8927e298e019829eba28cf457e6cde04ed689d716ecbeafb2d",
+      "requested_url": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82/direct-parent-reporting-exception",
+      "origin_entity_source": "docs/investigations/INV-001-inputs/verified-acquisition/G1.body",
+      "origin_link_pointer": "/data/relationships/direct-parent/links/reporting-exception",
+      "fields_by_json_pointer": {
+        "/data/type": "reporting-exceptions",
+        "/data/id": "2549009GCAXB65G4OZ82|14|29f93f2766c117b203bdd5a525086a5f75f2e74f6ddd8df5af46cb8cb4d0fdff|DIRECT_ACCOUNTING_CONSOLIDATION_PARENT|",
+        "/data/attributes": {
+          "validFrom": null,
+          "validTo": null,
+          "lei": "2549009GCAXB65G4OZ82",
+          "category": "DIRECT_ACCOUNTING_CONSOLIDATION_PARENT",
+          "reason": "NATURAL_PERSONS",
+          "reference": null
+        },
+        "/data/relationships/lei-record/links/related": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82",
+        "/meta/goldenCopy/publishDate": "2026-10-24T00:00:00Z"
+      },
+      "integrity_result": "PASS",
+      "structure_and_binding_result": "PASS",
+      "semantic_review": "Source reports this specific accounting-parent exception; no named parent or ownership edge"
+    },
+    {
+      "source_id": "G1-ultimate",
+      "path": "docs/investigations/INV-001-inputs/gleif-parent-exceptions/success/G1-ultimate.body",
+      "byte_length": 536,
+      "sha256": "eeeec0f78e6564596ac9c09fcb0d83c52229a11e29b4a740e909ae66bf6456de",
+      "requested_url": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82/ultimate-parent-reporting-exception",
+      "origin_entity_source": "docs/investigations/INV-001-inputs/verified-acquisition/G1.body",
+      "origin_link_pointer": "/data/relationships/ultimate-parent/links/reporting-exception",
+      "fields_by_json_pointer": {
+        "/data/type": "reporting-exceptions",
+        "/data/id": "2549009GCAXB65G4OZ82|14|01437b0ec0c66cc44fdab0ef1a9069e7c180755251ae129df2eb9101c36384a7|ULTIMATE_ACCOUNTING_CONSOLIDATION_PARENT|",
+        "/data/attributes": {
+          "validFrom": null,
+          "validTo": null,
+          "lei": "2549009GCAXB65G4OZ82",
+          "category": "ULTIMATE_ACCOUNTING_CONSOLIDATION_PARENT",
+          "reason": "NATURAL_PERSONS",
+          "reference": null
+        },
+        "/data/relationships/lei-record/links/related": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82",
+        "/meta/goldenCopy/publishDate": "2026-10-24T00:00:00Z"
+      },
+      "integrity_result": "PASS",
+      "structure_and_binding_result": "PASS",
+      "semantic_review": "Source reports this specific accounting-parent exception; no named parent or ownership edge"
+    },
+    {
+      "source_id": "G2-direct",
+      "path": "docs/investigations/INV-001-inputs/gleif-parent-exceptions/success/G2-direct.body",
+      "byte_length": 533,
+      "sha256": "d7552e1f8dedeeb6bf361c34b290759604fb5af1f8aaa0ef35d321096e867e93",
+      "requested_url": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22/direct-parent-reporting-exception",
+      "origin_entity_source": "docs/investigations/INV-001-inputs/verified-acquisition/G2.body",
+      "origin_link_pointer": "/data/relationships/direct-parent/links/reporting-exception",
+      "fields_by_json_pointer": {
+        "/data/type": "reporting-exceptions",
+        "/data/id": "984500967FB0F9003A22|0|6bb4fb1cb5f8c627b78e3a6dee024570dc256c7de77e9576121e522789ad1124|DIRECT_ACCOUNTING_CONSOLIDATION_PARENT|",
+        "/data/attributes": {
+          "validFrom": null,
+          "validTo": null,
+          "lei": "984500967FB0F9003A22",
+          "category": "DIRECT_ACCOUNTING_CONSOLIDATION_PARENT",
+          "reason": "NON_CONSOLIDATING",
+          "reference": null
+        },
+        "/data/relationships/lei-record/links/related": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22",
+        "/meta/goldenCopy/publishDate": "2026-10-24T00:00:00Z"
+      },
+      "integrity_result": "PASS",
+      "structure_and_binding_result": "PASS",
+      "semantic_review": "Source reports this specific accounting-parent exception; no named parent or ownership edge"
+    },
+    {
+      "source_id": "G2-ultimate",
+      "path": "docs/investigations/INV-001-inputs/gleif-parent-exceptions/success/G2-ultimate.body",
+      "byte_length": 537,
+      "sha256": "56da589e83aed2401d450e8917ae70622a0c3f7a279d65c11a8c7e13af6ed7d0",
+      "requested_url": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22/ultimate-parent-reporting-exception",
+      "origin_entity_source": "docs/investigations/INV-001-inputs/verified-acquisition/G2.body",
+      "origin_link_pointer": "/data/relationships/ultimate-parent/links/reporting-exception",
+      "fields_by_json_pointer": {
+        "/data/type": "reporting-exceptions",
+        "/data/id": "984500967FB0F9003A22|0|215697c0193fbbad6d822849dfdb3e8a9da2720a2b6c0d86896f9ee492b39546|ULTIMATE_ACCOUNTING_CONSOLIDATION_PARENT|",
+        "/data/attributes": {
+          "validFrom": null,
+          "validTo": null,
+          "lei": "984500967FB0F9003A22",
+          "category": "ULTIMATE_ACCOUNTING_CONSOLIDATION_PARENT",
+          "reason": "NON_CONSOLIDATING",
+          "reference": null
+        },
+        "/data/relationships/lei-record/links/related": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22",
+        "/meta/goldenCopy/publishDate": "2026-10-24T00:00:00Z"
+      },
+      "integrity_result": "PASS",
+      "structure_and_binding_result": "PASS",
+      "semantic_review": "Source reports this specific accounting-parent exception; no named parent or ownership edge"
+    }
+  ],
+  "confirmed_source_observations": [
+    {
+      "source_id": "G1-direct",
+      "lei": "2549009GCAXB65G4OZ82",
+      "category": "DIRECT_ACCOUNTING_CONSOLIDATION_PARENT",
+      "reported_reason": "NATURAL_PERSONS",
+      "as_of_snapshot": "2026-10-24T00:00:00Z",
+      "historical_validity_interval": null,
+      "business_fact_independently_corroborated": false
+    },
+    {
+      "source_id": "G1-ultimate",
+      "lei": "2549009GCAXB65G4OZ82",
+      "category": "ULTIMATE_ACCOUNTING_CONSOLIDATION_PARENT",
+      "reported_reason": "NATURAL_PERSONS",
+      "as_of_snapshot": "2026-10-24T00:00:00Z",
+      "historical_validity_interval": null,
+      "business_fact_independently_corroborated": false
+    },
+    {
+      "source_id": "G2-direct",
+      "lei": "984500967FB0F9003A22",
+      "category": "DIRECT_ACCOUNTING_CONSOLIDATION_PARENT",
+      "reported_reason": "NON_CONSOLIDATING",
+      "as_of_snapshot": "2026-10-24T00:00:00Z",
+      "historical_validity_interval": null,
+      "business_fact_independently_corroborated": false
+    },
+    {
+      "source_id": "G2-ultimate",
+      "lei": "984500967FB0F9003A22",
+      "category": "ULTIMATE_ACCOUNTING_CONSOLIDATION_PARENT",
+      "reported_reason": "NON_CONSOLIDATING",
+      "as_of_snapshot": "2026-10-24T00:00:00Z",
+      "historical_validity_interval": null,
+      "business_fact_independently_corroborated": false
+    }
+  ],
+  "identity_candidates": [
+    {
+      "gleif_source_id": "G1",
+      "proposed_sec_identity": "H",
+      "sec_cik": "0002025889",
+      "gleif_lei": "2549009GCAXB65G4OZ82",
+      "gleif_local_registration": "0623-200125-110-4",
+      "disposition": "PLAUSIBLE_UNRESOLVED",
+      "new_confirming_identifier_bridge": null,
+      "reason": "Exception attributes identify only the existing child LEI; opaque exception ID is not an independent registration/CIK bridge; v0.3 name/location/event support unchanged"
+    },
+    {
+      "gleif_source_id": "G2",
+      "proposed_sec_identity": "I",
+      "sec_cik": "0002049832",
+      "gleif_lei": "984500967FB0F9003A22",
+      "gleif_local_registration": "0623-200125-111-2",
+      "disposition": "PLAUSIBLE_UNRESOLVED",
+      "new_confirming_identifier_bridge": null,
+      "reason": "Exception attributes identify only the existing child LEI; opaque exception ID is not an independent registration/CIK bridge; v0.3 name/location/event support unchanged"
+    }
+  ],
+  "rejected_identity_candidates": [],
+  "rejected_inferences": [
+    "NATURAL_PERSONS identifies Giancarlo Devasini",
+    "NON_CONSOLIDATING means no legal parent, owner or controlling entity",
+    "A G1-to-G2 ownership or accounting-parent edge is established",
+    "Null validFrom/validTo establishes the exception at the February 2025 SEC filing"
+  ],
+  "semantic_basis": {
+    "title": "GLEIF Reporting Exceptions Format 2.1",
+    "url": "https://www.gleif.org/en/lei-data/access-and-use-lei-data/level-2-data-reporting-exceptions-2-1-format",
+    "observed_on": "2026-10-24",
+    "method": "web open of official documentation; rendered/cached guidance, no native HTTP-original or schema capture claimed",
+    "sections": "Non-consolidating; ExceptionCategory; ExceptionReason",
+    "schema_validation": "No API JSON Schema or XML XSD validation claimed; strict JSON and fixed field/category/LEI/link checks only"
+  },
+  "counts": {
+    "exception_responses_acquired": 4,
+    "exception_payloads_structure_checked": 4,
+    "exception_categories_reasons_interpreted": 4,
+    "parent_relationship_records_acquired": 0,
+    "confirmed_SEC_GLEIF_identity_matches": 0,
+    "plausible_unresolved_identity_matches": 2,
+    "rejected_identity_candidates": 0,
+    "new_parent_or_ownership_edges": 0
+  },
+  "review": {
+    "ready_for_independent_review": true,
+    "independent_of_application_output": true,
+    "independent_human_review_performed": false,
+    "business_facts_independently_corroborated": false,
+    "full_investigation_complete": false,
+    "INV-001-01_implemented": false,
+    "INV-001-01_authorized": false
+  },
+  "limitations": [
+    "All four payloads have null validFrom, validTo and reference; no historical applicability interval or supporting-reference basis established",
+    "Current snapshot publication is not request time or evidence of the February 2025 state",
+    "Only existing child LEIs, opaque exception IDs and links back to the same LEIs are returned; no new SEC/local registry bridge or named parent/person",
+    "Matching digests establish consistency with capture, not source authenticity or factual correctness",
+    "Accounting-consolidation definitions and source-reported control language do not establish equity ownership, beneficial ownership or operational control",
+    "No wider parent, registry, historical-snapshot or beneficial-ownership search was performed"
+  ],
+  "next_step": "For H first, seek an attributable dated official filer/registry record explicitly linking SEC CIK 0002025889 to RA000180 registration 0623-200125-110-4 and legal continuity; do not assume it exists or implement a source integration"
+}
