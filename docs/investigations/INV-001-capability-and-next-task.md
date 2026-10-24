@@ -1,5 +1,12 @@
 # INV-001 — Capability assessment and next implementation task
 
+Current follow-up: [reference validation v0.2](INV-001-reference-v0.2.md), based
+on the PR #24 merge at `a12298354547127756abb997d195ad78dd76389f`, still has
+blocked original-byte/GLEIF checks. The proposal below is unchanged in scope;
+INV-001-01 remains unauthorized and cannot begin on this provisional reference.
+See [cycle 02](../research/INV-001-cycle-02.md). The preparation baseline below
+describes cycle 01, rather than the current main snapshot.
+
 **Preparation only. No implementation authorized by this record.** Baseline:
 `main` at `cbcab4de144fcf0a9ac7915c47d18954f0265ced`, 24 October 2026
 (Europe/Berlin). [PR #23](https://github.com/many4one/open-intelligence/pull/23)

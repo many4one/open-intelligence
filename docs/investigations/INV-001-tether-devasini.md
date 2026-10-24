@@ -5,6 +5,21 @@ capture, direct GLEIF verification and Open Intelligence execution remain pendin
 The broader definition below is retained. Follow
 [Investigation-Driven Development](../development/investigation-driven-development.md).
 
+## Reference validation cycle — 24 October 2026
+
+Following merged [PR #24](https://github.com/many4one/open-intelligence/pull/24),
+[reference v0.2](INV-001-reference-v0.2.md) records fresh SEC/G1/G2 proxy CONNECT
+403 failures and renewed rendered-passage attribution checks. F1–F3 remain
+provisional; native XML/byte evidence is unverified and both LEI identities
+remain unresolved. **The reference is not execution-ready; INV-001-01 cannot
+begin on this basis and remains unauthorized.** No application changes or Run.
+
+See the [v0.2 manifest](INV-001-evidence-manifest-v0.2.json),
+[acquisition ledger](INV-001-acquisition-v0.2.md),
+[GLEIF validation](INV-001-gleif-validation-v0.2.md) and
+[cycle 02 observations](../research/INV-001-cycle-02.md). The first cycle and
+reference v0.1 below are preserved as historical observations.
+
 ## First preparation cycle — 24 October 2026
 
 The task's general public-document/entity/GLEIF question is the first bounded
