@@ -1,6 +1,31 @@
 # Architecture Development Roadmap
 
+## Current implementation priority
+
+The earlier architecture-first phase established the conceptual foundations
+recorded below. The current implementation and validation phase follows
+[Investigation-Driven Development](../development/investigation-driven-development.md),
+starting with [Investigation 001](../investigations/INV-001-tether-devasini.md).
+Choose focused increments from real investigative needs or justified enabling
+requirements and reuse existing capabilities. The historical architecture working
+order below records that earlier phase; it is not a prerequisite to complete the
+platform before investigating, or the current implementation task queue.
+
+Accepted ADRs and security, Evidence, Provenance, uncertainty and resource
+obligations remain binding. This process priority neither weakens architectural
+guarantees nor establishes that their full implementation is available. Continue
+conceptual review when relevant gaps affect the selected work; keep other open
+questions explicit without speculative expansion or automatic ADR acceptance.
+
+Current baseline: MVP1-01–08 are merged; ADR-058–061 are Accepted. The original
+reports and review records retain their historical status and evidence. The
+SEC investigation is defined, with source/reference selection and execution
+pending; no new investigative functionality is introduced here.
+
 ## Breadth Before Detailed Design
+
+The following records the architecture-first phase's approach and revision
+sequence; its future-looking wording is retained as historical context.
 
 The agreed approach is to describe the whole platform conceptually before choosing pilots, detailed contracts, algorithms, formats, or implementation technologies. Source Ingestion and Document Processing use this approach in Architecture v0.4; Architecture v0.5 extends it to Analysis Runtime and Orchestration with explicitly accepted conceptual decisions. Architecture v0.6 decides the Run-boundary model and the semantic consequences of dependency changes together, while leaving technical invalidation mechanisms for later design. Its human-model simplification and mandate-bounded adaptation remain in force. Other areas will follow at the same level of abstraction.
 
@@ -40,6 +65,9 @@ These are logical areas, not a decision to create a service for each row. Their 
 
 ## Working Order
 
+This is the earlier architecture documentation order. Current implementation
+priorities follow the IDD cycle linked above.
+
 1. Source Ingestion and Document Processing: describe how inputs become traceable, usable content.
 2. Analysis Runtime and Orchestration: v0.5/v0.6 foundations and the focused v0.7 contract/partial-input/uncertainty/recalculation decisions are documented. Detailed representations/mechanisms and remaining Pack Lifecycle/AI-component boundaries stay open. Continue platform coverage with the areas below.
 3. Retrieval and Information Access, together with Security, Privacy, and Access: v0.8 conceptual boundaries and the six accepted decisions are documented. Detailed models, algorithms, representations, and enforcement remain open; continue with the remaining areas.
@@ -50,7 +78,11 @@ These are logical areas, not a decision to create a service for each row. Their 
 
 The order reflects explanatory dependencies, not a mandatory runtime pipeline. Security, privacy, Provenance, and Evaluation requirements apply throughout; documenting them later does not exempt earlier components.
 
-The separately documented [MVP1 Architecture Clarifications](../mvp1/README.md) distinguish still-**Proposed** MVP1-A/B/C from **Accepted, MVP1-scoped** MVP1-D/E/F (owner decisions 1B/2D/3C): the first two-document end-to-end demonstration, layered Evidence validation, and contract-controlled downstream Claim usability. The three approvals do not promote A/B/C, introduce a new accepted platform ADR or universal rule, or authorize implementation. Remaining proposal dispositions and bounded-increment contracts/acceptance details are identified separately from deferred platform questions. This work does not replace the platform-wide completeness review, settle general lifecycle/AI-component mechanisms, or select an implementation stack.
+The separately documented [MVP1 Architecture Clarifications](../mvp1/README.md)
+now record **MVP1-A/B/C and MVP1-D/E/F as Accepted, MVP1-scoped**. Their original
+bounded fixture demonstration, admission and downstream usability obligations
+remain in force. Those approvals do not settle general lifecycle/AI-component
+mechanisms or require a full platform before the next useful investigation.
 
 ## A Consistent Deliverable for Each Area
 
@@ -95,7 +127,7 @@ v0.10 resolves the conceptual responsibilities in ADR-049 through ADR-057. Bench
 
 ## Accepted Storage, Multimodal and Deployment Responsibilities
 
-The [focused review](storage-architecture-review.md#formal-acceptance-and-consistency-verification) records formal project-owner acceptance of ADR-058 through ADR-061 after verification against merged PR #20 and bounded MVP1-08 Draft PR #21. All four are **Accepted**. Earlier decisions and OPEN QUESTIONS retain their scope; no production readiness or implementation beyond a separately authorized profile follows from acceptance. Provisional Deployment and Storage Independence is consolidated into ADR-058 because ADR-055 already establishes offline/self-hosted independence; no ADR-062 is allocated.
+The [focused review](storage-architecture-review.md#formal-acceptance-and-consistency-verification) records formal project-owner acceptance of ADR-058 through ADR-061 after verification against merged PR #20 and bounded MVP1-08 PR #21 (then Draft, now merged). All four are **Accepted**. Earlier decisions and OPEN QUESTIONS retain their scope; no production readiness or implementation beyond a separately authorized profile follows from acceptance. Provisional Deployment and Storage Independence is consolidated into ADR-058 because ADR-055 already establishes offline/self-hosted independence; no ADR-062 is allocated.
 
 | Area | Accepted architectural responsibility | Remaining design and verification |
 | --- | --- | --- |
@@ -107,9 +139,9 @@ The [focused review](storage-architecture-review.md#formal-acceptance-and-consis
 Working order for this extension:
 
 1. Owner disposition and four-record consolidation (review decision S1) are complete: ADR-058–061 are Accepted under the explicit approval recorded in the focused review.
-2. Keep implementation mandates and exclusions separately authorized (S2), using the [local MVP1-08 persistence minimum](storage-architecture-review.md#mvp1-08-readiness-assessment) without importing later production recovery requirements. Draft PR #21 records the separately authorized bounded MVP1-08 implementation; this acceptance adds no implementation authority or MVP1-09 scope.
-3. Resolve trusted scope/authority, commit/failure contract and applicable retention/audit policy before local persistence work (S3–S5); backup/replica and hosted recovery controls/evidence are prerequisites when those capabilities are enabled.
+2. Keep implementation mandates and exclusions separately authorized (S2), using the [local MVP1-08 persistence minimum](storage-architecture-review.md#mvp1-08-readiness-assessment) without importing later production recovery requirements. Merged PR #21 records the separately authorized bounded MVP1-08 implementation; this acceptance adds no implementation authority or MVP1-09 scope.
+3. The bounded local profile's scope/authority, commit/failure contract and retention limits are recorded in the historical [MVP1-08 report](../implementation/mvp1-08-local-persistence.md); resolve those obligations for each further enabled profile (S3–S5); backup/replica and hosted recovery controls/evidence are prerequisites when those capabilities are enabled.
 4. Resolve identity/locations, quotas, export/import and processing profiles before their affected capabilities (S6–S9). Hosted backend, key custody and operational objectives require separate profile decisions/evidence (S10).
 5. Implement only within each separately authorized mandate, then verify architectural requirements using profile-specific fault, isolation, lifecycle, portability and offline tests. Existing CI cannot establish unimplemented capabilities or untested guarantees.
 
-**OPEN QUESTIONS:** The [prioritized issue and owner-decision register](storage-architecture-review.md#prioritized-unresolved-issues-and-owner-decisions) is the review checklist for this extension. Overall completeness review, Pack Lifecycle/AI Components, general Claim-writing policy and other previously deferred mechanisms remain on the roadmap; this focused review does not settle them. The local durability implementation and evidence are scoped in unmerged Draft PR #21; its bounded original-store evidence does not establish complete persistent Run history, hosted isolation, production durability, backup recovery or secure deletion. The earlier PR #20 readiness assessment is historical and is preserved as such.
+**OPEN QUESTIONS:** The [prioritized issue and owner-decision register](storage-architecture-review.md#prioritized-unresolved-issues-and-owner-decisions) is the review checklist for this extension. Overall completeness review, Pack Lifecycle/AI Components, general Claim-writing policy and other previously deferred mechanisms remain on the roadmap; this focused review does not settle them. The local durability implementation and evidence are scoped in merged PR #21; its bounded original-store evidence does not establish complete persistent Run history, hosted isolation, production durability, backup recovery or secure deletion. The earlier PR #20 readiness assessment is historical and is preserved as such.

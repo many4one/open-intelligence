@@ -1,0 +1,159 @@
+# Investigation 001 – Economic Network of Giancarlo Devasini
+
+Status: investigation defined; source selection, reference verification and
+Open Intelligence execution pending. This is a research plan, not a findings
+report. Follow [Investigation-Driven Development](../development/investigation-driven-development.md).
+
+## Primary research question
+
+"Which companies, investment funds, financial structures and individuals are
+directly or indirectly connected to Giancarlo Devasini, and what verifiable
+evidence supports these connections?"
+
+## Initial scope
+
+- Giancarlo Devasini as the starting person.
+- Tether-related corporate structures.
+- Direct and indirect corporate relationships.
+- Investment funds and financial participation.
+- Other associated companies and individuals.
+- Historical relationships and changes over time.
+- Publicly documented ownership, control, directorship and transaction relationships.
+
+These are research targets, not assertions that any particular connection exists.
+Set a bounded document/date scope for each cycle before execution. Historical
+statements must not be silently presented as current relationships. Similar names,
+addresses or co-mentions do not prove identity, ownership or control. An indirect
+connection requires evidence for every link and compatible identity/time context;
+it does not automatically establish indirect ownership, control or wrongdoing.
+
+## Initial candidate sources
+
+| Candidate | Intended examination; availability remains unverified |
+| --- | --- |
+| Official SEC filings | Select an attributable filing and exact document/exhibit version; inspect whether it actually names the starting person and supports relevant relationships. |
+| GLEIF records | Check relevant identifiers and available record types/versions; existing Level 1 examples do not establish ownership or a match to this investigation. |
+| Relevant official company registers | Determine jurisdictions, actual access, dated records and permitted uses before relying on register statements. |
+| ICIJ Offshore Leaks | Check actual records, source basis, identity ambiguity, dates and usage terms; a database entry alone is not a verified ownership assertion. |
+| Additional attributable public records | Consider relevant originals with identifiable issuers, dates, locations and legally usable content. |
+
+No matching record is assumed in any candidate source. This documentation task
+does not acquire a filing, search these datasets or establish their coverage.
+Record inaccessible sources and unsuccessful searches with their actual scope.
+Public availability is not unrestricted permission; capture, retention,
+combination and disclosure each require an appropriate basis.
+
+For the first SEC document, record the official filing URL, issuer/CIK where
+applicable, accession number, filing date, document/exhibit name, selected version
+or amendment, acquisition date/method, exact captured bytes, byte length and
+digest, supported representation, rights/restrictions and resource requirements.
+Preserve the captured original separately from any normalized text or other
+derivative, with exact original-location mappings and conversion limitations.
+Integrity of a capture does not prove authenticity or factual accuracy.
+
+## Evidence and result ledger
+
+Keep these four categories visibly separate as the investigation progresses:
+
+| Category | Current state | Required basis for future entries |
+| --- | --- | --- |
+| Independently verified reference findings | None established in this task. | Reviewer/author, verification date/method, original source/version and exact passage/location, identity reasoning, relationship meaning and temporal/uncertainty qualifications. Establish independently of system output. |
+| Candidate relationships requiring verification | None asserted; scope and source candidates above are research leads only. | Attributable lead, reason to examine it, proposed identities/type/time and missing corroboration. Do not count a candidate as a finding. |
+| Results actually produced by Open Intelligence | None; no INV-001 Run has been executed. | Actual Run/Attempt and commit/component/Pack/configuration context, admitted assertions and Evidence references, execution/coverage limits and explicit comparison with reference findings. |
+| Missing information and unresolved questions | SEC document/version, matching records, identity basis, supported relationship count, reference findings and extraction profile remain unknown. | Actual gap/search scope, why unresolved and smallest useful next action. No match is not proof of absence. |
+
+For each later reported relationship, use a readable entry with subject and
+object identities, direction, precise relationship type, source assertion versus
+interpretation, date/as-of period, exact quotation/location and original version.
+Retain stated percentages only when supported, including share class, denominator
+and qualifications where relevant. Distinguish ownership from beneficial ownership,
+control, directorship, investment and transactions. Record uncertainty, alternative
+identity/meaning, contradictions and missing links without invented confidence
+scores. Multiple mentions of one connection are not distinct relationships.
+
+Reference verification means checking what the original supports under the
+recorded interpretation; it does not make a filing's assertion universal truth.
+Reference corrections or disputes remain attributable and versioned. They must
+not be silently copied from or adjusted to match system results.
+
+## First investigative milestone: one real SEC document
+
+This is a planned demonstration. None of the following steps is claimed complete.
+
+1. Import one real, versioned SEC document under a bounded, authorized profile.
+2. Preserve its original content and source identity, version, integrity and
+   acquisition context; identify any derived representation separately.
+3. Identify Giancarlo Devasini with explicit evidence and identity qualifications.
+4. Extract at least three distinct relationships actually supported by the
+   selected document, **if available**. Do not invent or duplicate connections
+   to reach three; record the actual number and unfulfilled target honestly.
+5. Distinguish ownership, control, directorship and other relationship types
+   where supported. Leave unspecified meanings qualified rather than inferred.
+6. Reference the exact original source location for every reported relationship,
+   with the passage/quotation and enough surrounding context to check its meaning.
+7. Preserve uncertainty, qualifications and historical context, including
+   effective/as-of dates, amendments and differences from current conditions.
+8. Produce a human-readable investigation report with separately labeled
+   reference findings, candidates, actual system outputs, gaps and errors.
+9. Preserve results across application restarts **when supported by the implemented
+   persistence profile**. State exactly what survives and what does not. Recomputing
+   a new linked Run from a retained original is not recovery of historical results.
+10. Allow a non-programmer to compare each finding with the original document
+    using readable passages and precise locations, without code or JSON inspection.
+
+An unsuitable document, fewer than three supported relationships, a missed person
+or incomplete analysis must produce an honest limited result and an explicit
+next step. Record missing/blocked/skipped work, errors and unresolved questions.
+Do not imply full economic-network coverage from one filing.
+
+No autonomous web browsing, graph database, large language model or full graphical
+interface is required for this milestone. A user-mediated source acquisition,
+bounded deterministic component and readable local report can be sufficient if
+their actual contracts, evidence, rights and limits meet the selected task.
+
+### Separate validation records
+
+| Technical correctness | Investigative usefulness |
+| --- | --- |
+| Verify exact bytes/version, source-location resolution, independent Core admission, current authority/restrictions, effective contracts and resource/failure behavior. Check restart behavior only for the enabled persistence scope. | Independently inspect the selected original, then compare actual extracted identities, relationship types/direction, dates, quotations and qualifications with reference findings. Record correct matches, omissions, unsupported outputs and interpretation errors. |
+| Record actual checks, configuration and limitations; existing tests are not proof of SEC support. | Record actual reader review if performed: can a non-programmer understand and check the findings? Unperformed review remains pending. |
+
+## Existing capabilities and missing work
+
+Baseline: `main` at `f9475cf2a52d2340972007b50082c40468c2d893`, reviewed
+24 October 2026 (Europe/Berlin). MVP1-01–08 are merged; MVP1-08 is
+[PR #21](https://github.com/many4one/open-intelligence/pull/21). ADR-058–061
+are Accepted following [PR #22](https://github.com/many4one/open-intelligence/pull/22).
+See [current implementation navigation](../../README.md#current-implementation-status)
+and the historical [MVP1-08 report](../implementation/mvp1-08-local-persistence.md).
+
+| Reusable capability | Boundary for INV-001 |
+| --- | --- |
+| Source identity/version, bounded capture and exact byte references | Reuse these concepts and checks; current fixture/LEI bindings do not accept arbitrary SEC documents. |
+| Shared Runtime, selected Packs, effective contracts and independent Core admission | Reuse execution and authority boundaries; existing fixture comparison/inventory and LEI field inspection do not extract this person's corporate relationships. |
+| Evidence, Provenance and permitted text/JSON inspection | Reuse attribution and original-location checks; a readable SEC relationship report remains to be implemented and validated. |
+| MVP1-08 local original storage | Bounded single-user/single-writer store with a 64 KiB original limit, seven-day read expiry and explicit cleanup; the CLI integration is LEI-specific. It retains originals and descriptive capture metadata, not full RunResults, Claims or investigation reports. Do not claim SEC persistence or persistent analytical results. |
+
+No source, independent reference set, SEC importer, person/relationship extractor
+or successful INV-001 demonstration is delivered by this documentation change.
+The investigation is ready as a definition; it is not ready to claim findings.
+No architectural contradiction requiring a new ADR was identified. Existing
+architecture/security requirements remain binding, including honest persistence
+limits; a milestone target does not expand those guarantees.
+
+## Smallest recommended next step
+
+First select and manually inspect one legally usable official SEC document and
+pin its version/bytes and rights. Establish the independently checkable person
+reference and supported relationship entries before choosing an extraction
+implementation. Check its representation and size against existing limits; if
+unsuitable, report that constraint and select another source or explicitly scope
+the enabling requirement. Never truncate the original or silently raise limits.
+
+With that source basis, the smallest recommended implementation is a bounded
+local SEC-document capture/reference path for the selected representation,
+reusing source/version, authorization, Evidence and independent admission
+checks. Then add only the missing person/relationship extraction and readable
+comparison needed by that document. Exact code scope depends on the observed
+source; no general ingestion framework, storage replacement or automatic MVP1-09
+scope is established here.

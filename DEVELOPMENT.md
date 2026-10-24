@@ -1,5 +1,27 @@
 # Developing Open Intelligence MVP1
 
+## Current development strategy
+
+Follow [Investigation-Driven Development](docs/development/investigation-driven-development.md)
+and the repository [Codex instructions](AGENTS.md). Significant implementation
+work should advance a concrete investigative question or justified enabling
+requirement, using the smallest compatible change to existing capabilities.
+Accepted architecture, security boundaries and test coverage remain binding.
+
+[Investigation 001](docs/investigations/INV-001-tether-devasini.md) is the current
+research target. Select and independently verify a real SEC document before
+scoping its missing capture/reference and extraction capability. The original
+MVP1 fixtures and increment-specific commands below remain technical validation
+examples; they are not a completed SEC investigation or evidence of its usefulness.
+MVP1-08 is now merged; historical increment statements describe their original
+scope. Evaluate technical correctness and investigative usefulness separately.
+
+The [IDD methodology study](docs/research/idd-methodology-study.md) evaluates the
+strategy as an exploratory longitudinal case study, not a validated superior
+method. Record its lightweight per-cycle observations, including missing data
+and unsuccessful cycles. TDD, regression testing, BDD and acceptance testing
+remain compatible; research recording must not delay necessary security fixes.
+
 ## Supported environment and installation
 
 The initial supported environment is Linux with CPython **3.12.14** and

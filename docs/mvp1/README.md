@@ -4,6 +4,17 @@ Decision status: **MVP1-A/B/C are Accepted — MVP1 scope only**, each explicitl
 
 This area records a minimal, domain-independent MVP1 decision basis over Architecture v0.1–v0.10. Keep accepted platform principles, accepted MVP1-specific decisions, bounded implementation contracts, implementation choices and explicit OPEN QUESTIONS distinct. A/B/C approval does not accept unresolved platform-wide mechanisms. This task finalizes documentation only; it implements no functional behavior.
 
+## Current development phase
+
+This area preserves the earlier MVP1 decision and first-fixture basis. Current
+implementation priorities follow [Investigation-Driven Development](../development/investigation-driven-development.md)
+and [Investigation 001](../investigations/INV-001-tether-devasini.md); source
+selection and investigation execution remain pending. MVP1-01–08 are now merged,
+and ADR-058–061 are Accepted; the earlier decision context below is preserved.
+See the [current implementation table](../../README.md#current-implementation-status)
+for available capabilities and limitations. IDD does not supersede these accepted
+MVP1 contracts or the platform architecture.
+
 ## Reading Guide
 
 - [Decision Records](decision-records.md): individual approvals for MVP1-A/B/C and unchanged accepted MVP1-D/E/F, with rationale, constraints and unresolved questions.
