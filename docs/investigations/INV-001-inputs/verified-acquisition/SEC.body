@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="UTF-8"?><edgarSubmission xmlns="http://www.sec.gov/edgar/schedule13D" xmlns:com="http://www.sec.gov/edgar/common">
+  <headerData>
+    <submissionType>SCHEDULE 13D</submissionType>
+    <filerInfo>
+      <filer>
+        <filerCredentials>
+          <!-- Field: Pseudo-Tag; ID: Name; Data: Tether Holdings, S.A. de C.V. -->
+          <cik>0002025889</cik>
+          <ccc>XXXXXXXX</ccc>
+        </filerCredentials>
+      </filer>
+      <liveTestFlag>LIVE</liveTestFlag>
+
+
+    </filerInfo>
+  </headerData>
+  <formData>
+    <coverPageHeader>
+      <securitiesClassTitle>Class A Common Stock, par value $0.0001 per share</securitiesClassTitle>
+      <dateOfEvent>02/07/2025</dateOfEvent>
+      <previouslyFiledFlag>false</previouslyFiledFlag>
+      <issuerInfo>
+        <issuerCIK>0001830081</issuerCIK>
+        <issuerCUSIP>78137L105</issuerCUSIP>
+        <issuerName>Rumble Inc.</issuerName>
+        <address>
+          <com:street1>444 Gulf of Mexico Dr</com:street1>
+          <com:city>Longboat Key</com:city>
+          <com:stateOrCountry>FL</com:stateOrCountry>
+          <com:zipCode>34228</com:zipCode>
+        </address>
+      </issuerInfo>
+      <authorizedPersons>
+        <notificationInfo>
+          <personName>Tether Holdings, S.A. de C.V.</personName>
+          <personPhoneNum>443333355842</personPhoneNum>
+          <personAddress>
+            <com:street1>Final Av. La Revolucion, Edif. Centro</com:street1>
+            <com:street2>Corporativo Presidente Plaza, Nivel 12</com:street2>
+            <com:city>San Salvador</com:city>
+            <com:stateOrCountry>H3</com:stateOrCountry>
+            <com:zipCode>00000</com:zipCode>
+          </personAddress>
+        </notificationInfo>
+      </authorizedPersons>
+    </coverPageHeader>
+    <reportingPersons>
+      <reportingPersonInfo>
+        <reportingPersonCIK>0002025889</reportingPersonCIK>
+        <reportingPersonNoCIK>N</reportingPersonNoCIK>
+        <reportingPersonName>Tether Holdings, S.A. de C.V.</reportingPersonName>
+        <fundType>OO</fundType>
+        <legalProceedings>Y</legalProceedings>
+        <citizenshipOrOrganization>H3</citizenshipOrOrganization>
+        <soleVotingPower>0.00</soleVotingPower>
+        <sharedVotingPower>103333333.00</sharedVotingPower>
+        <soleDispositivePower>0.00</soleDispositivePower>
+        <sharedDispositivePower>103333333.00</sharedDispositivePower>
+        <aggregateAmountOwned>103333333.00</aggregateAmountOwned>
+        <isAggregateExcludeShares>N</isAggregateExcludeShares>
+        <percentOfClass>32.6</percentOfClass>
+        <typeOfReportingPerson>CO</typeOfReportingPerson>
+      </reportingPersonInfo>
+      <reportingPersonInfo>
+        <reportingPersonCIK>0002049832</reportingPersonCIK>
+        <reportingPersonNoCIK>N</reportingPersonNoCIK>
+        <reportingPersonName>Tether Investments, S.A. de C.V.</reportingPersonName>
+        <fundType>WC</fundType>
+        <legalProceedings>N</legalProceedings>
+        <citizenshipOrOrganization>H3</citizenshipOrOrganization>
+        <soleVotingPower>0.00</soleVotingPower>
+        <sharedVotingPower>103333333.00</sharedVotingPower>
+        <soleDispositivePower>0.00</soleDispositivePower>
+        <sharedDispositivePower>103333333.00</sharedDispositivePower>
+        <aggregateAmountOwned>103333333.00</aggregateAmountOwned>
+        <isAggregateExcludeShares>N</isAggregateExcludeShares>
+        <percentOfClass>32.6</percentOfClass>
+        <typeOfReportingPerson>CO</typeOfReportingPerson>
+      </reportingPersonInfo>
+      <reportingPersonInfo>
+        <reportingPersonCIK>0002050373</reportingPersonCIK>
+        <reportingPersonNoCIK>N</reportingPersonNoCIK>
+        <reportingPersonName>Giancarlo Devasini</reportingPersonName>
+        <fundType>OO</fundType>
+        <legalProceedings>N</legalProceedings>
+        <citizenshipOrOrganization>L6</citizenshipOrOrganization>
+        <soleVotingPower>0.00</soleVotingPower>
+        <sharedVotingPower>103333333.00</sharedVotingPower>
+        <soleDispositivePower>0.00</soleDispositivePower>
+        <sharedDispositivePower>103333333.00</sharedDispositivePower>
+        <aggregateAmountOwned>103333333.00</aggregateAmountOwned>
+        <isAggregateExcludeShares>N</isAggregateExcludeShares>
+        <percentOfClass>32.6</percentOfClass>
+        <typeOfReportingPerson>IN</typeOfReportingPerson>
+      </reportingPersonInfo>
+    </reportingPersons>
+    <items1To7>
+      <item1>
+        <securityTitle>Class A Common Stock, par value $0.0001 per share</securityTitle>
+        <issuerName>Rumble Inc.</issuerName>
+        <issuerPrincipalAddress>
+          <com:street1>444 Gulf of Mexico Dr</com:street1>
+          <com:city>Longboat Key</com:city>
+          <com:stateOrCountry>FL</com:stateOrCountry>
+          <com:zipCode>34228</com:zipCode>
+        </issuerPrincipalAddress>
+        <commentText>This statement on Schedule 13D relates to the shares of Class A Common Stock, par value $0.0001 per share ("Class A Common Stock") of Rumble Inc., a Delaware corporation (the "Issuer"). The address of the principal executive offices of the Issuer is 444 Gulf of Mexico Dr, Longboat Key, Florida 34228. The shares of Class A Common Stock are listed on the Nasdaq Global Market under the ticker symbol "RUM".</commentText>
+      </item1>
+      <item2>
+        <filingPersonName>This statement is being filed by Tether Holdings, S.A. de C.V., Tether Investments, S.A. de C.V. and Giancarlo Devasini (collectively, the "Reporting Persons"). Certain information regarding Tether Holdings, S.A. de C.V., Tether Investments, S.A. de C.V. and their respective executive officers and directors is set forth on Schedule A attached hereto.</filingPersonName>
+        <principalBusinessAddress>The principal business address of the Reporting Persons is Final Av. La Revolucion, Colonia San Benito, Edif. Centro, Corporativo Presidente Plaza, Nivel 12, Oficina 2, Distrito de San Salvador, Municipio de San Salvador Centro, Republica de El Salvador.</principalBusinessAddress>
+        <principalJob>The principal business of Tether Investments, S.A. de C.V. is primarily to make strategic investments in emerging technologies, such as artificial intelligence and peer-to-peer platforms, sustainable Bitcoin mining operations, and digital education initiatives. Tether Investments, S.A. de C.V. is also involved in funding and supporting projects that enhance financial inclusion and build resilient financial infrastructure worldwide. Tether Holdings, S.A. de C.V. is the holding company for the Tether Group. The principal occupation of Giancarlo Devasini is to serve as President of Tether Holdings, S.A. de C.V.</principalJob>
+        <hasBeenConvicted>None</hasBeenConvicted>
+        <convictionDescription>None</convictionDescription>
+        <citizenship>See Item 6 of the respective cover page of each Reporting Person.</citizenship>
+      </item2>
+      <item3>
+        <fundsSource>On December 20, 2024, the Issuer and Tether Investments Limited entered into a Transaction Agreement (the "Transaction Agreement"), pursuant to which, on February 7, 2025, Tether Investments, S.A. de C.V. (as successor in interest to Tether Investments Limited) purchased 103,333,333 shares of Class A Common Stock. The Reporting Persons used cash from working capital as consideration for such shares of Class A Common Stock.</fundsSource>
+      </item3>
+      <item4>
+        <transactionPurpose>The information set forth in Item 3 and Item 6 of this Schedule 13D is incorporated by reference in its entirety into this Item 4.
+
+Subject to applicable securities laws and regulations, market conditions and other factors, the Reporting Persons may, from time to time, acquire additional shares of Class A Common Stock, and/or retain and/or sell all or a portion of the shares of Class A Common Stock beneficially owned by the Reporting Persons from time to time in open market transactions pursuant to Rule 144 under the Securities Act of 1933, as amended (the "Securities Act"), pursuant to registered secondary offerings or transactions exempt from the registration requirements of the Securities Act, in privately negotiated transactions or otherwise, including pursuant to Rule 10b5-1 plans, for liquidity, asset diversification, tax and estate planning and charitable giving purposes. The Reporting Persons may modify their current plans depending on the reporting persons' evaluation of various factors, including the Issuer's business prospects and financial position, other developments concerning the Issuer, the price level of the Class A Common Stock, conditions in the securities markets and general economic and industry conditions and other factors deemed relevant by the reporting persons. Furthermore, the Reporting Persons continue to reserve the right to formulate plans or make proposals, and take such action with respect thereto, including any or all of the items set forth in subsections (a) through (j) of Item 4 of Schedule 13D and any other actions, as they may determine.</transactionPurpose>
+      </item4>
+      <item5>
+        <percentageOfClassSecurities>The Reporting Persons beneficially own an aggregate of 103,333,333 shares of Class A Common Stock, representing 32.6% of the outstanding shares of Class A Common Stock. This percentage is calculated based on 317,320,706 shares of Class A Common Stock, which include (i) 283,987,373 shares of Class A Common Stock issued and outstanding as of December 27, 2024 (which number is inclusive of shares of Class A Common Stock issuable upon exchange of any issued and outstanding exchangeable shares of the Issuer's subsidiary 1000045728 Ontario Inc.), plus (ii) 103,333,333 shares of Class A Common stock beneficially owned by the Reporting Persons, less (iii) 70,000,000 shares of Class A Common Stock which the Issuer has accepted for tender on February 5, 2025.</percentageOfClassSecurities>
+        <numberOfShares>Each of the Reporting Persons has voting and dispositive power with respect to the beneficially owned 103,333,333 shares of Class A Common Stock.</numberOfShares>
+        <transactionDesc>Except as described in Item 3, the Reporting Persons and persons described in Schedule A have not engaged in any transaction with respect to the Issuer's shares of Class A Common Stock during the sixty days prior to the date of filing this Schedule 13D.</transactionDesc>
+        <listOfShareholders>None.</listOfShareholders>
+        <date5PercentOwnership>Not applicable.</date5PercentOwnership>
+      </item5>
+      <item6>
+        <contractDescription>The information set forth in Item 2 and Item 4 of this Schedule 13D is incorporated herein by reference.
+
+Transaction Agreement
+
+Pursuant to the Transaction Agreement, the Reporting Persons do not have the right to designate any members of the Issuer's board of directors nor have any shareholder veto rights over Issuer actions. In connection with the Transaction Agreement, the Reporting Persons have also agreed to certain "standstill" provisions restricting its ability to engage in any solicitation of proxies with respect to the voting of any Class A Common Stock and other similar matters for the one-year period following the closing. Further, until the Reporting Persons' beneficial ownership percentage falls below 9.9%, the Reporting Persons have agreed to certain transfer restrictions that will limit their ability to transfer any shares to competitors of the Issuer or to holders who beneficially own, or will own upon completion of such transfer, at least 5% of the Class A Common Stock.
+
+Registration Rights Agreement
+
+The Issuer and Tether Investments, S.A. de C.V. have entered into a registration rights agreement (a form of which is attached to the Transaction Agreement) to provide the Reporting Persons with customary registration rights, including the obligation for the Issuer to file a registration statement on Form S-3 to register the resale of the Reporting Persons' shares of Class A Common Stock and to provide the Reporting Persons with certain customary demand and piggyback registration rights.
+
+The foregoing description of the Transaction Agreement and form of Registration Rights Agreement do not purport to be complete and are qualified in their entirety by reference to the Transaction Agreement, a copy of which is attached as Exhibit 10.1 to the Issuer's Form 8-K filed with the SEC on December 23, 2024 and is incorporated herein by reference and the form of Registration Rights Agreement, which is included as Exhibit B thereto and incorporated herein by reference.</contractDescription>
+      </item6>
+      <item7>
+        <filedExhibits>Schedule A       Executive Officers and Directors
+99.1                   Agreement of filing persons relating to filing of joint statement per Rule 13d-1(k).
+99.2                   Transaction Agreement, dated December 20, 2024, by and between Rumble Inc. and Tether Investments  Limited (incorporated by reference to Exhibit 10.1 to the Issuer's Form 8-K filed with the SEC on December 23, 2024).
+99.3                   Form of Registration Rights Agreement (incorporated by reference to Exhibit 10.1 to the Issuer's Form 8-K filed with the SEC on December 23, 2024 (included as Exhibit B thereto)).</filedExhibits>
+      </item7>
+    </items1To7>
+    <signatureInfo>
+      <signaturePerson>
+        <signatureReportingPerson>Tether Holdings, S.A. de C.V.</signatureReportingPerson>
+        <signatureDetails>
+          <signature>/s/ Giancarlo Devasini</signature>
+          <title>Name: Giancarlo Devasini, Title: President</title>
+          <date>02/07/2025</date>
+        </signatureDetails>
+      </signaturePerson>
+      <signaturePerson>
+        <signatureReportingPerson>Tether Investments, S.A. de C.V.</signatureReportingPerson>
+        <signatureDetails>
+          <signature>/s/ Giancarlo Devasini</signature>
+          <title>Name: Giancarlo Devasini, Title: Sole Administrator</title>
+          <date>02/07/2025</date>
+        </signatureDetails>
+      </signaturePerson>
+      <signaturePerson>
+        <signatureReportingPerson>Giancarlo Devasini</signatureReportingPerson>
+        <signatureDetails>
+          <signature>/s/ Giancarlo Devasini</signature>
+          <title>Giancarlo Devasini, individually</title>
+          <date>02/07/2025</date>
+        </signatureDetails>
+      </signaturePerson>
+    </signatureInfo>
+  </formData>
+
+</edgarSubmission>
