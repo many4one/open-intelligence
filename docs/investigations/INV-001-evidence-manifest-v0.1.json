@@ -1,0 +1,157 @@
+{
+  "investigation": "INV-001",
+  "reference_version": "0.1",
+  "status": "provisional_rendered_passage_checked_original_and_gleif_validation_blocked",
+  "author": "Codex",
+  "review_date": "2026-10-24",
+  "timezone": "Europe/Berlin",
+  "repository_base_commit": "cbcab4de144fcf0a9ac7915c47d18954f0265ced",
+  "repository_base_tree": "1724e3e1339d7dd38897d05b57c29e7ee846bf63",
+  "methodology_dependency": {
+    "pr": 23,
+    "state": "merged",
+    "merge_commit": "cbcab4de144fcf0a9ac7915c47d18954f0265ced"
+  },
+  "owner_scope_adjustment": "Document the blocked captures and finish the draft",
+  "selected_source": {
+    "id": "A",
+    "publisher_host": "www.sec.gov",
+    "assertion_authors": "Named Schedule 13D reporting persons; SEC hosting does not certify assertions",
+    "accession": "0001104659-25-010616",
+    "form": "SCHEDULE 13D",
+    "filing_date": "2025-02-07",
+    "amendment": "initial filing; not represented as latest state",
+    "issuer_name": "Rumble Inc.",
+    "issuer_cik": "0001830081",
+    "filing_person_name": "Tether Holdings, S.A. de C.V.",
+    "filing_person_cik": "0002025889",
+    "document": "primary_doc.xml",
+    "selection_scope": "native primary document only; exhibits, stylesheets, complete submission and incorporated documents excluded",
+    "url": "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml",
+    "rendered_url": "https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/xslSCHEDULE_13D_X01/primary_doc.xml",
+    "index_url": "https://www.sec.gov/Archives/edgar/data/1830081/0001104659-25-010616-index.htm",
+    "indexed_byte_length": 14450,
+    "indexed_length_basis": "SEC filing index; not a measured capture",
+    "access": {
+      "rendered_document": "inspected via web search/open, possibly cached",
+      "index": "inspected via web search/open, possibly cached",
+      "native_capture": "blocked: proxy CONNECT 403",
+      "retrieval_date": "2026-10-24",
+      "original_captured_at": null,
+      "original_final_url": null,
+      "original_response_media_type": null
+    },
+    "capture": {
+      "path": null,
+      "byte_length": null,
+      "sha256": null,
+      "encoding": null,
+      "reason": "No original bytes acquired; never substitute a rendered/normalized view for the original"
+    },
+    "rights": {
+      "open_licence_identified": false,
+      "full_original_redistributed": false,
+      "pr_use": "factual analysis, links and brief verification excerpts",
+      "further_operations": "establish applicable retention, redistribution and external-processing basis before those operations"
+    },
+    "evidence": [
+      {
+        "reference_id": "F1",
+        "reference_location": "Signature section: Tether Holdings name/title/date block; Item 2(c) corroborates role within same filing",
+        "original_byte_range": null,
+        "native_byte_checked": false,
+        "rendered_passage_checked": true
+      },
+      {
+        "reference_id": "F2",
+        "reference_location": "Signature section: Tether Investments name/title/date block",
+        "original_byte_range": null,
+        "native_byte_checked": false,
+        "rendered_passage_checked": true
+      },
+      {
+        "reference_id": "F3",
+        "reference_location": "Item 3 transaction paragraph, with Item 1 issuer/class context",
+        "original_byte_range": null,
+        "native_byte_checked": false,
+        "rendered_passage_checked": true
+      }
+    ]
+  },
+  "other_candidates": [
+    {
+      "id": "B",
+      "accession": "0001193125-26-054687",
+      "form": "3",
+      "filing_date": "2026-02-17",
+      "issuer_cik": "0001591588",
+      "document": "ownership.xml",
+      "indexed_byte_length": 5313,
+      "index_url": "https://www.sec.gov/Archives/edgar/data/1591588/000119312526054687/0001193125-26-054687-index.htm",
+      "rendered_url": "https://www.sec.gov/Archives/edgar/data/1591588/000119312526054687/xslF345X02/ownership.xml",
+      "original_capture": null
+    },
+    {
+      "id": "C",
+      "accession": "0001104659-26-058902",
+      "form": "SCHEDULE 13D/A",
+      "filing_date": "2026-05-12",
+      "issuer_cik": "0001722606",
+      "document": "tm2614084d1_ex99-1.htm",
+      "exhibit": "99.1",
+      "indexed_byte_length": 7049,
+      "index_url": "https://www.sec.gov/Archives/edgar/data/2025889/000110465926058902/0001104659-26-058902-index.htm",
+      "rendered_url": "https://www.sec.gov/Archives/edgar/data/1722606/000110465926058902/tm2614084d1_ex99-1.htm",
+      "original_capture": null
+    }
+  ],
+  "gleif": {
+    "official_entity_records_validated": 0,
+    "official_relationship_records_validated": 0,
+    "official_reporting_exceptions_validated": 0,
+    "accepted_cross_source_identity_matches": 0,
+    "api_query_results_available": false,
+    "attempted_endpoint": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22",
+    "outcome": "blocked: direct proxy CONNECT 403; web tool unable to expose API record content",
+    "records_snapshot": null,
+    "query_response_bytes": null,
+    "query_response_sha256": null,
+    "pagination": null,
+    "candidates": [
+      {
+        "id": "G1",
+        "lei": "2549009GCAXB65G4OZ82",
+        "discovery_url": "https://opencorpdata.com/lei/2549009GCAXB65G4OZ82",
+        "official_endpoint": "https://api.gleif.org/api/v1/lei-records/2549009GCAXB65G4OZ82",
+        "identity_decision": "unresolved candidate",
+        "original_capture": null
+      },
+      {
+        "id": "G2",
+        "lei": "984500967FB0F9003A22",
+        "discovery_url": "https://www.leinumber.com/leicert/984500967FB0F9003A22/",
+        "official_endpoint": "https://api.gleif.org/api/v1/lei-records/984500967FB0F9003A22",
+        "identity_decision": "unresolved candidate",
+        "original_capture": null
+      }
+    ],
+    "absence_conclusion_permitted": false,
+    "terms_url": "https://www.gleif.org/en/meta/lei-data-terms-of-use",
+    "level2_semantics_url": "https://www.gleif.org/en/lei-data/access-and-use-lei-data/level-2-data-who-owns-whom"
+  },
+  "application_execution": {
+    "run_id": null,
+    "attempt_id": null,
+    "outputs": null,
+    "reference_precision": null,
+    "reference_recall": null,
+    "reason": "Not executed; preparation task only"
+  },
+  "reference_review": {
+    "independent_of_application_output": true,
+    "independent_human_review": false,
+    "nondeveloper_review_performed": false,
+    "raw_original_validation": false
+  },
+  "version_policy": "Freeze with its Git commit; subsequent captures/corrections require a new attributable reference version with relationship to v0.1. This manifest is descriptive research metadata, never a policy/grant or application input schema."
+}

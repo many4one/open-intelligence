@@ -26,7 +26,8 @@ No AI inference, current-company verification or general ingestion is performed.
 The current implementation phase follows
 [Investigation-Driven Development](docs/development/investigation-driven-development.md).
 [Investigation 001](docs/investigations/INV-001-tether-devasini.md) defines the
-first SEC-based research target; source selection and execution remain pending.
+first SEC-based research target; a source and provisional reference are now
+documented, while original-byte/GLEIF validation and execution remain pending.
 
 IDD is a proposed, experimentally applied methodology. The parallel
 [methodology study](docs/research/idd-methodology-study.md) examines its benefits,
@@ -414,11 +415,14 @@ concrete investigation, reuse existing capabilities and compare real outputs
 with independently checked original-source reference findings.
 
 The current target is [Investigation 001 — Economic Network of Giancarlo Devasini](docs/investigations/INV-001-tether-devasini.md).
+Its [first source selection and provisional reference](docs/investigations/INV-001-reference-v0.1.md)
+and [capability/next-task assessment](docs/investigations/INV-001-capability-and-next-task.md)
+document preparation; original-byte/GLEIF validation is blocked and no SEC Run is claimed.
 Its first planned demonstration uses one real, versioned SEC document, exact
-source references and a human-readable report. No matching source, verified
-relationship or successful system investigation is claimed yet. The immediate
-next step is source selection and independent reference verification, followed
-by the smallest missing capture/reference capability for that document.
+source references and a human-readable report. No successful system investigation
+or independently corroborated business relationship is claimed. The immediate
+next step is to finish blocked reference validation, then explicitly authorize
+the proposed bounded local SEC interpretation/report task using existing capture.
 
 The [architecture roadmap](docs/architecture/architecture-roadmap.md) preserves
 conceptual review and unresolved questions. Complete platform implementation is
