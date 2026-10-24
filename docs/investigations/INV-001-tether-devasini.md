@@ -1,8 +1,26 @@
 # Investigation 001 – Economic Network of Giancarlo Devasini
 
-Status: investigation defined; source selection, reference verification and
-Open Intelligence execution pending. This is a research plan, not a findings
-report. Follow [Investigation-Driven Development](../development/investigation-driven-development.md).
+Status: source recommended and provisional reference prepared; original-byte
+capture, direct GLEIF verification and Open Intelligence execution remain pending.
+The broader definition below is retained. Follow
+[Investigation-Driven Development](../development/investigation-driven-development.md).
+
+## First preparation cycle — 24 October 2026
+
+The task's general public-document/entity/GLEIF question is the first bounded
+subquestion of this Devasini investigation, not a replacement for it. The
+[source selection and reference v0.1](INV-001-reference-v0.1.md) recommends the
+7 February 2025 Rumble Schedule 13D after inspecting three SEC candidates. Three
+distinct source assertions were checked in its official rendered view, independently
+of application output. They are not independently corroborated business facts.
+
+Native SEC and GLEIF API captures were blocked by environment access; the owner
+instructed us to document the blocks and finish the draft. Original hashes/byte
+ranges and GLEIF matches remain unverified. The reference is provisional, not an
+execution-ready benchmark. See the [evidence manifest](INV-001-evidence-manifest-v0.1.json),
+[current capability/next-task assessment](INV-001-capability-and-next-task.md) and
+[IDD cycle observations](../research/INV-001-cycle-01.md). No missing capability
+is implemented and no INV-001 Run is claimed.
 
 ## Primary research question
 
@@ -20,7 +38,7 @@ evidence supports these connections?"
 - Historical relationships and changes over time.
 - Publicly documented ownership, control, directorship and transaction relationships.
 
-These are research targets, not assertions that any particular connection exists.
+These remain research targets, not assertions that every listed connection exists.
 Set a bounded document/date scope for each cycle before execution. Historical
 statements must not be silently presented as current relationships. Similar names,
 addresses or co-mentions do not prove identity, ownership or control. An indirect
@@ -29,7 +47,7 @@ it does not automatically establish indirect ownership, control or wrongdoing.
 
 ## Initial candidate sources
 
-| Candidate | Intended examination; availability remains unverified |
+| Candidate | Original intended examination; current check status is in the linked preparation record |
 | --- | --- |
 | Official SEC filings | Select an attributable filing and exact document/exhibit version; inspect whether it actually names the starting person and supports relevant relationships. |
 | GLEIF records | Check relevant identifiers and available record types/versions; existing Level 1 examples do not establish ownership or a match to this investigation. |
@@ -37,8 +55,9 @@ it does not automatically establish indirect ownership, control or wrongdoing.
 | ICIJ Offshore Leaks | Check actual records, source basis, identity ambiguity, dates and usage terms; a database entry alone is not a verified ownership assertion. |
 | Additional attributable public records | Consider relevant originals with identifiable issuers, dates, locations and legally usable content. |
 
-No matching record is assumed in any candidate source. This documentation task
-does not acquire a filing, search these datasets or establish their coverage.
+No matching record is assumed in any candidate source. The original definition
+did not acquire a filing, search these datasets or establish their coverage;
+the linked preparation cycle records the limited searches and checks now performed.
 Record inaccessible sources and unsuccessful searches with their actual scope.
 Public availability is not unrestricted permission; capture, retention,
 combination and disclosure each require an appropriate basis.
@@ -57,10 +76,10 @@ Keep these four categories visibly separate as the investigation progresses:
 
 | Category | Current state | Required basis for future entries |
 | --- | --- | --- |
-| Independently verified reference findings | None established in this task. | Reviewer/author, verification date/method, original source/version and exact passage/location, identity reasoning, relationship meaning and temporal/uncertainty qualifications. Establish independently of system output. |
-| Candidate relationships requiring verification | None asserted; scope and source candidates above are research leads only. | Attributable lead, reason to examine it, proposed identities/type/time and missing corroboration. Do not count a candidate as a finding. |
+| Independently verified reference findings | Provisional F1–F3 are passage-checked independently of system output in the rendered SEC view; native-byte verification and independent corroboration of the business facts remain pending. See reference v0.1. | Reviewer/author, verification date/method, original source/version and exact passage/location, identity reasoning, relationship meaning and temporal/uncertainty qualifications. Establish independently of system output. |
+| Candidate relationships requiring verification | G1/G2 are unresolved LEI identity leads; I1 is an explicitly inferred role-to-investee path, excluded from the three source-assertion scoring set. | Attributable lead, reason to examine it, proposed identities/type/time and missing corroboration. Do not count a candidate as a finding. |
 | Results actually produced by Open Intelligence | None; no INV-001 Run has been executed. | Actual Run/Attempt and commit/component/Pack/configuration context, admitted assertions and Evidence references, execution/coverage limits and explicit comparison with reference findings. |
-| Missing information and unresolved questions | SEC document/version, matching records, identity basis, supported relationship count, reference findings and extraction profile remain unknown. | Actual gap/search scope, why unresolved and smallest useful next action. No match is not proof of absence. |
+| Missing information and unresolved questions | Native capture/digest/byte mappings, direct GLEIF records and identity bridges, actual system performance and reader review remain unavailable or unperformed. Three source assertions are provisionally identified; broader coverage remains unknown. | Actual gap/search scope, why unresolved and smallest useful next action. No match is not proof of absence. |
 
 For each later reported relationship, use a readable entry with subject and
 object identities, direction, precise relationship type, source assertion versus
@@ -120,7 +139,7 @@ their actual contracts, evidence, rights and limits meet the selected task.
 
 ## Existing capabilities and missing work
 
-Baseline: `main` at `f9475cf2a52d2340972007b50082c40468c2d893`, reviewed
+Definition baseline: `main` at `f9475cf2a52d2340972007b50082c40468c2d893`, reviewed
 24 October 2026 (Europe/Berlin). MVP1-01–08 are merged; MVP1-08 is
 [PR #21](https://github.com/many4one/open-intelligence/pull/21). ADR-058–061
 are Accepted following [PR #22](https://github.com/many4one/open-intelligence/pull/22).
@@ -134,14 +153,22 @@ and the historical [MVP1-08 report](../implementation/mvp1-08-local-persistence.
 | Evidence, Provenance and permitted text/JSON inspection | Reuse attribution and original-location checks; a readable SEC relationship report remains to be implemented and validated. |
 | MVP1-08 local original storage | Bounded single-user/single-writer store with a 64 KiB original limit, seven-day read expiry and explicit cleanup; the CLI integration is LEI-specific. It retains originals and descriptive capture metadata, not full RunResults, Claims or investigation reports. Do not claim SEC persistence or persistent analytical results. |
 
-No source, independent reference set, SEC importer, person/relationship extractor
-or successful INV-001 demonstration is delivered by this documentation change.
-The investigation is ready as a definition; it is not ready to claim findings.
+At the definition baseline no source, independent reference set, SEC importer,
+person/relationship extractor or successful demonstration had been delivered.
+The linked preparation cycle adds a selected source and provisional reference;
+it does not establish completed capture validation or a successful demonstration.
 No architectural contradiction requiring a new ADR was identified. Existing
 architecture/security requirements remain binding, including honest persistence
 limits; a milestone target does not expand those guarantees.
 
-## Smallest recommended next step
+## Original next-step recommendation and current refinement
+
+The paragraphs below preserve the definition's original sequencing. The
+[current assessment](INV-001-capability-and-next-task.md) refines it using the
+selected document's indexed size: existing local byte capture appears sufficient,
+so a new generic importer or raised limit is not justified. Complete blocked
+reference validation, then explicitly authorize INV-001-01's bounded local SEC
+interpretation/report profile. Do not implement it during preparation.
 
 First select and manually inspect one legally usable official SEC document and
 pin its version/bytes and rights. Establish the independently checkable person
