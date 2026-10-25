@@ -99,6 +99,8 @@ class Operation(StrEnum):
     COMBINE = "combine"
     PERSIST = "persist"
     DELETE = "delete"
+    # Sending source content to a model service outside this host (ADR-039).
+    EXTERNAL_PROCESS = "external-process"
 
 
 @dataclass(frozen=True)

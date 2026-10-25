@@ -6,3 +6,5 @@ dist/
 build/
 work/
 open-intelligence-store/
+.env
+data/

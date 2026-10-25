@@ -19,7 +19,7 @@ from modular Intelligence Packs; the platform itself stays general.
 
 ## Current status (October 2026)
 
-**Early prototype. Not yet an AI research tool.**
+**Early prototype.**
 
 What exists and works (Python, tested, CI green):
 
@@ -27,6 +27,12 @@ What exists and works (Python, tested, CI green):
   look up by CIK or LEI, download original records and filing documents, and
   store them durably with SHA-256, source URL, retrieval time and source
   restrictions. See [Search and download sources](#search-and-download-sources).
+- **AI analysis of a stored original** with any OpenAI-compatible model:
+  entities, relationships and claims, each with a quotation that is checked
+  independently against the stored original. See
+  [Analyze a stored original](#analyze-a-stored-original-with-an-ai-model).
+- **Docker** setup with a mounted data directory. See
+  [docs/deployment.md](docs/deployment.md).
 - Storage of source originals with SHA-256 integrity checks (SQLite).
 - Exact byte-offset references from every claim to its original source.
 - Independent admission check: a proposed claim is only admitted if its cited
@@ -43,14 +49,8 @@ extended):
 - Inspection of six pinned GLEIF LEI example records.
 - Extraction of the first two signature roles from one SEC Schedule 13D filing.
 
-What does not exist yet: AI/LLM document analysis, entity linking, a
-knowledge graph, follow-up questions.
-
-The next milestone is AI analysis of the acquired documents: let an AI extract entities,
-claims and relationships from previously unseen documents, verify that every
-quote exists in the original, show separately whether semantic support and
-independent corroboration have been assessed, and let the user ask follow-up
-questions. See the
+What does not exist yet: assessment of semantic support, linking findings
+across documents, a knowledge graph, follow-up questions. See the
 [remediation plan](docs/sanierungsplan.md) (German).
 
 ## Quick start
@@ -124,11 +124,45 @@ uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
   5 integrity check failed.
 - Stored data is what the registry or filer reports, not verified fact.
 
+## Analyze a stored original with an AI model
+
+Configure an OpenAI-compatible endpoint (hosted API, or a vLLM/Ollama server):
+
+```sh
+export OI_MODEL_BASE_URL=https://api.example.com/v1   # or http://localhost:11434/v1
+export OI_MODEL_API_KEY=...                           # not needed for most local servers
+uv run open-intelligence originals list --actor "your-name"
+uv run open-intelligence analyze-original <ID> --model <model-name> --allow-external --actor "your-name"
+```
+
+- The original is read from the store and its SHA-256 is verified first; nothing
+  is downloaded again.
+- Document text is sent to a **non-local** endpoint only with `--allow-external`
+  (or `OI_ALLOW_EXTERNAL_MODEL=1`) and only if the stored source restrictions
+  permit external processing. Loopback, private-network and Tailscale
+  (100.64.0.0/10, `*.ts.net`) endpoints count as local.
+- HTML and XML are converted to text while keeping a map back to the original
+  bytes. Long documents are split into excerpts; `--max-chunks` (default 4) and
+  `--start-chunk` choose which are analyzed, and the report states the coverage
+  in percent. `--budget-usd` stops before an estimated limit when prices are set
+  (`OI_MODEL_PRICE_INPUT_PER_MTOK`, `OI_MODEL_PRICE_OUTPUT_PER_MTOK`).
+- Every finding carries the model's proposed quotation and an independent check:
+  `exact_in_original` (verbatim bytes), `found_in_extracted_text` (after markup
+  removal and whitespace/quote normalization, re-checked on the original bytes)
+  or `not_found` (reported as unverified). A verified quotation shows the source
+  contains that text; it does **not** show that the finding follows from it or
+  is true. `semantic_support` is `not_assessed`.
+- The result (source, SHA-256, model, configuration, coverage, token usage,
+  findings) is saved as JSON under `<store>/analyses/`. `--json` prints it.
+- Switching models needs only `--model` / `OI_MODEL` / `OI_MODEL_BASE_URL`.
+- `--actor` records who ran the command; it is not authentication.
+
 ## Repository layout
 
 ```text
 src/open_intelligence/
   acquisition/ HTTPS fetcher, GLEIF and SEC connectors, CLI commands
+  ai/         model adapter, document preparation, extraction, quotation checks
   core/       source versions, byte references, claim admission
   data/       original store, source capture, safe XML processing
   analysis/   current demonstration extractors
