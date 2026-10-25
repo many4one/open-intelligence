@@ -71,6 +71,11 @@ def normalize_file_number(value: str) -> str:
     return " ".join((value or "").split()).casefold()
 
 
+def file_number_parts(value: str) -> set[str]:
+    """A TOC field may list several numbers, e.g. 'I R 51/23 (I R 20/18), I R 51/23, I R 20/18'."""
+    return {normalize_file_number(part) for part in re.split(r"[,;()]", value or "") if part.strip()}
+
+
 def _iso(value: str | None) -> str | None:
     """'20100108' or '2010-01-08' -> '2010-01-08'; anything else -> None."""
     digits = re.sub(r"[^0-9]", "", value or "")
@@ -183,15 +188,17 @@ def parse_toc(content: bytes) -> list[dict]:
 
 
 def select(entries: list[dict], *, court: str | None = None, date_from: str | None = None,
-           date_to: str | None = None, file_number: str | None = None) -> list[dict]:
-    """Filter TOC entries; court matches the start of 'gericht' (e.g. 'BFH' or 'BGH 1. Strafsenat')."""
+           date_to: str | None = None, file_number: str | None = None,
+           file_numbers: tuple[str, ...] = ()) -> list[dict]:
+    """Filter TOC entries; court matches the start of 'gericht' (e.g. 'BFH' or 'BGH 1. Strafsenat');
+    a file number matches any of the numbers listed in an entry."""
     wanted_court = (court or "").strip().casefold()
-    wanted_number = normalize_file_number(file_number or "")
+    wanted_numbers = {normalize_file_number(n) for n in (file_number, *file_numbers) if n and n.strip()}
     chosen = [e for e in entries
               if (not wanted_court or e["court"].casefold().startswith(wanted_court))
               and (not date_from or (e["decision_date"] or "") >= date_from)
               and (not date_to or (e["decision_date"] or "9999") <= date_to)
-              and (not wanted_number or normalize_file_number(e["file_number"]) == wanted_number)]
+              and (not wanted_numbers or wanted_numbers & file_number_parts(e["file_number"]))]
     return sorted(chosen, key=lambda e: (e["decision_date"] or "", e["document_id"]), reverse=True)
 
 

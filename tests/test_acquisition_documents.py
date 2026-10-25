@@ -280,6 +280,10 @@ def test_rii_table_of_contents_is_parsed_and_filtered():
     assert [e["document_id"] for e in caselaw.select(entries, file_number="ix  zb 72/08")] == ["JURE100055033"]
     with pytest.raises(Exception):
         caselaw.parse_toc(b"<html>blocked</html>")
+    combined = [{**entries[0], "file_number": "I R 51/23 (I R 20/18), I R 51/23, I R 20/18"}]
+    assert caselaw.select(combined, file_number="I R 20/18") == combined  # any listed number matches
+    assert caselaw.select(combined, file_numbers=("X R 1/99", "i r 51/23")) == combined
+    assert caselaw.select(combined, file_number="I R 5/23") == []
 
 
 def test_rii_local_keyword_filter_stores_only_matching_decisions(run):
@@ -362,7 +366,7 @@ def test_pilot_runs_twice_and_writes_an_inventory(tmp_path, fake_transport, monk
     assert pilot.main(str(ROOT / "examples/pilot-cum-cum.json"), str(tmp_path / "store"), str(tmp_path / "out")) == 0
     inventory = json.loads((tmp_path / "out/inventory.json").read_text())
     first, second = inventory["first_run"], inventory["second_run"]
-    assert [r["status"] for r in first] == ["not_run", "ran", "ran", "failed"]
+    assert [r["status"] for r in first] == ["not_run", "ran", "ran", "failed", "failed"]
     assert first[1]["documents"]["stored"] == 1 and first[2]["documents"]["unchanged"] == 1
     assert second[1]["parts"] == {"stored": 0, "already_stored": 0, "unchanged": 2, "failed": 0}
     report = (tmp_path / "out/inventory.md").read_text()

@@ -33,7 +33,7 @@ def run_dip(config, store, keywords):
     return connector, items, ()
 
 
-def run_caselaw(config, store, keywords):
+def run_caselaw(config, store, keywords, found_file_numbers=()):
     source = config["source"]
     terms = documents.phrases(config.get("terms"))
     limit = config.get("max_documents", 10)
@@ -50,23 +50,30 @@ def run_caselaw(config, store, keywords):
         return connector, found[:limit], ()
     connector = caselaw.RIIConnector(Fetcher(caselaw.rii_policy()))
     entries, note = documents.rii_toc(connector, store, AUTHORITY, False)
-    chosen = caselaw.select(entries, court=config.get("court"), date_from=config.get("from"), date_to=config.get("to"))
-    connector.stats.append(f"{note}: {len(entries)} entries, {len(chosen)} match court/date")
+    numbers = tuple(found_file_numbers) if config.get("file_numbers_from_previous_runs") else ()
+    numbers += tuple(config.get("file_numbers", ()))
+    chosen = caselaw.select(entries, court=config.get("court"), date_from=config.get("from"), date_to=config.get("to"),
+                            file_numbers=numbers)
+    connector.stats.append(f"{note}: {len(entries)} entries, {len(chosen)} match court/date"
+                           + (f" and one of {len(numbers)} file numbers found by the runs above" if numbers else ""))
     return connector, [connector.discovered(e) for e in chosen[:config.get("max_scan", 40)]], tuple(terms)
 
 
 def one_pass(plan, store, keywords):
-    results = []
+    results, file_numbers = [], []
     for label, config, runner in plan:
         provider = dip.PROVIDER if runner is run_dip else config["source"]
         entry = {"run": label, "provider": provider, "config": config}
         try:
-            connector, items, required = runner(config, store, keywords)
+            connector, items, required = (runner(config, store, keywords) if runner is run_dip
+                                          else runner(config, store, keywords, file_numbers))
             outcomes = collect(store, connector, items, authority=AUTHORITY,
                                restrictions=documents.RESTRICTIONS[provider], keywords=tuple(keywords),
                                required_terms=required, max_documents=config.get("max_documents", 10))
             notes = dip.describe_stats(connector.stats) if provider == dip.PROVIDER else list(connector.stats)
             entry.update(documents.acquire_report(provider, outcomes, notes, len(items)))
+            file_numbers += [n for o in outcomes if o.status != "not_matching"
+                             for n in o.item.metadata.get("file_numbers", []) if n not in file_numbers]
             entry["status"] = "ran"
         except ValueError as error:
             entry.update({"status": "not_run", "message": str(error)})
@@ -117,6 +124,10 @@ def markdown(config, first, second, store_dir) -> str:
             date_name, date = next(iter(item["dates"].items()), ("", ""))
             hits = ", ".join(f"{k} ×{v}" for k, v in item["matches"].items()) or "–"
             parts = ", ".join(f"{p['record_kind']}: {p['status']}" for p in item["parts"]) or item["status"]
+            xml = next((p["details"] for p in item["parts"] if p.get("details")), None)
+            if xml:
+                parts += " (" + ", ".join(f"{k}={v}" for k, v in xml.get("xml_fields", {}).items()) \
+                    + f"; {xml.get('archive_member', '')})"
             limits = "; ".join(item["limitations"] + [p["error"] for p in item["parts"] if p["status"] == "failed"])
             title = " ".join(item["title"].split()).replace("|", "/")[:90]
             lines.append(f"| {date} | [{ident}]({item['link']}) | {title} | {hits} | {parts} | {limits or '–'} |")

@@ -93,9 +93,10 @@ def store_fetched(store: OriginalStore, fetched: Fetched, *, provider: str, reco
                                       fetched.status, meta),
                        restrictions=restrictions, authority=authority)
     r = result.retrieval
+    details = {k: metadata[k] for k in ("archive_member", "xml_fields") if metadata.get(k)}
     return {"record_kind": record_kind, "status": "already_stored" if result.already_stored else "stored",
             "retrieval_id": r.retrieval_id, "sha256": r.sha256, "byte_length": r.byte_length,
-            "source_url": r.source_url}
+            "source_url": r.source_url, **({"details": details} if details else {})}
 
 
 def describe(error: Exception) -> str:
