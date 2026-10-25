@@ -62,7 +62,7 @@ class SearchStats:
     params: tuple
     num_found: int
     pages: int
-    complete: bool
+    taken: int
 
 
 class DIPConnector:
@@ -97,7 +97,7 @@ class DIPConnector:
             if len(found) >= limit or not data["documents"] or not nxt or nxt == cursor:
                 break
             cursor = nxt
-        self.stats.append(SearchStats(endpoint, tuple(params), total, pages, len(found) >= total))
+        self.stats.append(SearchStats(endpoint, tuple(params), total, pages, min(len(found), limit)))
         return found[:limit]
 
     # -- discovery -----------------------------------------------------------
@@ -154,7 +154,7 @@ class DIPConnector:
         fundstelle = d.get("fundstelle") if isinstance(d.get("fundstelle"), dict) else {}
         number, period = d.get("dokumentnummer"), d.get("wahlperiode")
         version = d.get("aktualisiert")
-        title = str(d.get("titel") or "").strip()
+        title = " ".join(str(d.get("titel") or "").split())  # DIP titles may contain line breaks
         pdf_url = fundstelle.get("pdf_url")
         parts = [Part(kind, f"{API}{kind}/{doc_id}", version, description=f"DIP {kind} metadata"),
                  Part(f"{kind}-text", f"{API}{kind}-text/{doc_id}", version, optional=True,
@@ -193,8 +193,7 @@ def describe_stats(stats: list[SearchStats]) -> list[str]:
     lines = []
     for s in stats:
         shown = ", ".join(f"{k}={v}" for k, v in s.params)
-        lines.append(f"{s.endpoint}?{shown}: {s.num_found} found, {s.pages} page(s)"
-                     + ("" if s.complete else " (more available; limit reached)"))
+        lines.append(f"{s.endpoint}?{shown}: {s.num_found} found, {s.taken} taken, {s.pages} page(s)")
     return lines
 
 

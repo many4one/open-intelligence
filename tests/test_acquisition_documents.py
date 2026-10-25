@@ -65,7 +65,7 @@ def drucksache(doc_id, title, *, number="20/100", date="2024-03-01", updated="20
 
 
 def dip_routes(t, *, text_ok=True, second_page=True):
-    first = [drucksache(11, "Cum-Cum-Geschäfte und Steuerausfälle", number="20/11"),
+    first = [drucksache(11, "Cum-Cum-Geschäfte und\n Steuerausfälle", number="20/11"),
              drucksache(12, "Antwort zu Cum-Ex-Geschäften", number="20/12", date="2024-02-01")]
     search = [("f.titel", "Cum-Cum"), ("f.titel", "Cum-Ex")]
     t.add(dip_url("drucksache", search), json_response({"numFound": 3, "cursor": "C1", "documents": first},
@@ -106,7 +106,7 @@ def test_dip_search_uses_title_filter_cursor_and_procedures(run):
     assert code == 0
     assert "20/14" in out and "Antwort der Bundesregierung" in out  # found via the procedure
     assert out.index("20/14") < out.index("20/11") < out.index("20/12")  # newest first
-    assert "drucksache?f.titel=Cum-Cum, f.titel=Cum-Ex: 3 found, 3 page(s)" in out
+    assert "drucksache?f.titel=Cum-Cum, f.titel=Cum-Ex: 3 found, 3 taken, 3 page(s)" in out
     sent = [h for url, h in run.transport.calls if url.startswith(API)]
     assert all(h["Authorization"] == "ApiKey " + KEY for h in sent)
     assert all("apikey" not in url.lower() for url, _ in run.transport.calls)

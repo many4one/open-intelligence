@@ -118,7 +118,7 @@ def markdown(config, first, second, store_dir) -> str:
             hits = ", ".join(f"{k} ×{v}" for k, v in item["matches"].items()) or "–"
             parts = ", ".join(f"{p['record_kind']}: {p['status']}" for p in item["parts"]) or item["status"]
             limits = "; ".join(item["limitations"] + [p["error"] for p in item["parts"] if p["status"] == "failed"])
-            title = item["title"].replace("|", "/")[:90]
+            title = " ".join(item["title"].split()).replace("|", "/")[:90]
             lines.append(f"| {date} | [{ident}]({item['link']}) | {title} | {hits} | {parts} | {limits or '–'} |")
         lines.append("")
     lines.append(f"Store: `{store_dir}` (SQLite-Index + inhaltsadressierte Originale, SHA-256).")
