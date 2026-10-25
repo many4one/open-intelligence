@@ -11,7 +11,7 @@ are coded here.
 from open_intelligence.ai.analyze import parse_reply
 from open_intelligence.ai.model import ModelError
 
-PROMPT_VERSION = "support-check/v3"
+PROMPT_VERSION = "support-check/v4"
 BATCH = 5
 CONTEXT_CHARS = 300
 VERDICTS = ("supported", "unsupported", "uncertain")
@@ -54,7 +54,7 @@ def components(finding: dict) -> list[str]:
     else:
         parts = [c["statement"]]
         if c.get("date"):
-            parts.append(f"date of the statement = {c['date']}")
+            parts.append(f"date = {c['date']}")
     for key, value in (c.get("attributes") or {}).items():
         parts.append(f"{key} = {value}")
     return parts
