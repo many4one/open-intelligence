@@ -75,11 +75,15 @@ def parse_reply(text: str) -> dict:
     return data
 
 
+EMPTY_VALUES = {"", "null", "none", "n/a", "na", "unknown", "not stated", "-"}
+
+
 def _text(value, limit=MAX_FIELD_CHARS):
+    """Normalize a model-provided field; placeholders such as "null" count as absent."""
     if value is None:
         return None
     value = " ".join(str(value).split())
-    return value[:limit] if value else None
+    return value[:limit] if value.casefold() not in EMPTY_VALUES else None
 
 
 def _attributes(value) -> dict:

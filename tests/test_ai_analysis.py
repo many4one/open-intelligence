@@ -406,22 +406,23 @@ def test_unlisted_private_or_tailnet_endpoint_needs_disclosure_authorization(run
 
 # -- semantic-support assessment -------------------------------------------------
 
-def support_answer(judge, extraction=None):
+def support_answer(judge, extraction=None, seen=None):
     """A verifier endpoint: answers extraction requests and per-component support requests.
     ``judge(component_text)`` returns a verdict, or None to omit that component."""
     def answer(excerpt):
-        if "FINDING COMPONENTS:" in excerpt:
+        if ", COMPONENTS:" in excerpt:
             verdicts = []
-            for block in excerpt.split("ID: ")[1:]:
-                identity = block.splitlines()[0]
-                listed = block.split("FINDING COMPONENTS:\n")[1].split("PASSAGE:")[0]
-                given = []
-                for line in listed.strip().splitlines():
-                    number, text = line.strip().split(". ", 1)
+            for block in excerpt.split("FINDING ")[1:]:
+                listed, passage_text = block.split("PASSAGE: ", 1)
+                if seen is not None:
+                    seen.append(passage_text.split("\n\n---")[0])
+                for line in listed.splitlines()[1:]:
+                    if not line.strip():
+                        continue
+                    component_id, text = line.strip().split(": ", 1)
                     verdict = judge(text)
                     if verdict is not None:
-                        given.append({"n": int(number), "verdict": verdict, "reason": f"judged {verdict}"})
-                verdicts.append({"id": identity, "components": given})
+                        verdicts.append({"id": component_id, "verdict": verdict, "reason": f"judged {verdict}"})
             return {"verdicts": verdicts}
         return (extraction or answer_press_release)(excerpt)
     return answer
@@ -555,10 +556,10 @@ def test_support_requires_every_material_attribute(run, tmp_path):
     found = {f["content"]["name"]: f["semantic_support"] for f in json.loads(out)["findings"]}
     northwind = found["Northwind Robotics, Inc."]
     assert northwind["status"] == "unsupported"
-    assert [(c["component"].split(":")[0], c["verdict"]) for c in northwind["components"]] == [
-        ('"Northwind Robotics, Inc." is a organization mentioned in the document', "supported"),
-        ("announcement_date", "supported"), ("state_of_incorporation", "unsupported")]
-    assert "state_of_incorporation: Delaware: unsupported" in northwind["reason"]
+    assert [(c["component"], c["verdict"]) for c in northwind["components"]] == [
+        ('the passage names "Northwind Robotics, Inc." (organization)', "supported"),
+        ("announcement_date = October 3, 2026", "supported"), ("state_of_incorporation = Delaware", "unsupported")]
+    assert "state_of_incorporation = Delaware: unsupported" in northwind["reason"]
     assert found["Maria Okafor"]["status"] == "uncertain"  # an attribute without a verdict is not supported
     assert found["Maria Okafor"]["components"][2]["reason"] == "no verdict returned for this component"
     assert found["Harbor Bank N.A."]["status"] == "uncertain"
@@ -612,3 +613,22 @@ def test_cost_unknown_when_a_used_model_has_no_price(run, tmp_path, monkeypatch)
     assert record["usage"]["extraction"]["estimated_cost_usd"] is not None
     assert record["usage"]["support"]["estimated_cost_usd"] is None
     assert record["usage"]["total_estimated_cost_usd"] is None
+
+
+def test_every_batch_gets_the_document_passage_and_null_dates_are_absent(run, tmp_path):
+    """Regression: later support batches must quote the document, not leftover component text."""
+    sentences = [f"Sentence {i}: Example Holdings appointed director number {i} on May {i}, 2026." for i in range(1, 15)]
+    body = " ".join(sentences).encode()
+    r = stored(tmp_path, body, "text/plain")
+
+    def extraction(excerpt):
+        return {"claims": [{"statement": s[:40], "date": "null", "quote": s} for s in sentences]}
+    seen = []
+    endpoint = FakeEndpoint(support_answer(lambda component: "supported", extraction, seen))
+    record = json.loads(run(r.retrieval_id, endpoint, "--model", "m", "--allow-external", "--assess-support",
+                            "--json")[1])
+    assert len(seen) == 14 and all("[[Sentence" in passage and "Example Holdings" in passage for passage in seen)
+    assert all(f["content"]["date"] is None for f in record["findings"])
+    assert all(len(f["semantic_support"]["components"]) == 1 for f in record["findings"])
+    assert record["summary"]["semantic_support_of_verified"]["supported"] == 14
+    assert record["usage"]["support"]["requests"] == 3  # 5 findings per request

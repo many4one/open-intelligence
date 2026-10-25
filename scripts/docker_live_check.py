@@ -220,8 +220,14 @@ def summarize(record, name, form, original: bytes, heading=True):
             lines.append(f"  - quote: \"{short(x['quote'])}\"")
             if raw:
                 lines.append(f"  - original bytes {e['byte_start']}-{e['byte_end']}: `{short(raw, 200)}`")
-            if sup["status"] != "not_assessed":
-                lines.append(f"  - support: **{sup['status']}** - {short(sup.get('reason'), 240)}")
+            if sup["status"] == "supported":
+                lines.append(f"  - support: **supported** ({len(sup.get('components', []))} components)")
+            elif sup["status"] != "not_assessed":
+                lines.append(f"  - support: **{sup['status']}**")
+                for part in sup.get("components", []):
+                    if part["verdict"] != "supported":
+                        lines.append(f"    - `{short(part['component'], 90)}`: {part['verdict']} - "
+                                     f"{short(part['reason'], 140)}")
         if not items[:count]:
             lines.append("- none in this run")
         lines.append("")
