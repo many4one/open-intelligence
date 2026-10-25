@@ -76,5 +76,7 @@ element and its byte range in the SEC filing.
 Only a format check: `.github/workflows/ftm-compat.yml` downloads the published CSV
 archive, checks each member's columns against `graph/offshore_leaks.py` and imports
 only rows whose name contains "tether" or "devasini" into a temporary store. No full
-import yet. The data is licensed ODbL / CC BY-SA and requires attribution to ICIJ;
+import yet. First run (archive sha256 `9e5faeed…`, 71.9 MB): all six members have the
+required columns; 6 name-matched nodes and 19 of their relationships were imported, none
+with a name identical to the SEC entities, so no candidate hints and no merges. The data is licensed ODbL / CC BY-SA and requires attribution to ICIJ;
 its presence in the leaks does not imply wrongdoing.

@@ -24,13 +24,13 @@ SKIPPED_FILES = {"nodes-addresses.csv"}  # FtM Address is outside the mapped sub
 RELATIONSHIP_FILE = "relationships.csv"
 SKIPPED_RELATIONSHIPS = {"registered_address"}  # points to address nodes, which are skipped
 REQUIRED = {"node": {"node_id", "name"}, "relationship": {"node_id_start", "node_id_end", "rel_type"}}
-# Node columns: node properties in ICIJ's offshoreleaks-data-packages (graphql/schema.graphql, documentation/datashape.html).
-# Relationship columns beyond the required ones are not documented there; the names below are
-# expectations that the CI header check confirms or refutes. Anything else is reported.
-EXPECTED = {"node": {"node_id", "name", "sourceID", "valid_until", "jurisdiction", "jurisdiction_description",
-                     "countries", "country_codes", "note", "status", "address", "company_type", "type",
-                     "incorporation_date", "inactivation_date", "struck_off_date", "dorm_date", "closed_date",
-                     "service_provider", "ibcRUC"},
+# Columns of the published CSV archive as checked on full-oldb.LATEST.zip (sha256 9e5faeed…,
+# 2026-10-25, ftm-compat workflow). New columns are reported by check_header, never dropped:
+# every non-identity column is kept as an extension.
+EXPECTED = {"node": {"node_id", "name", "original_name", "former_name", "sourceID", "valid_until", "jurisdiction",
+                     "jurisdiction_description", "countries", "country_codes", "note", "status", "address",
+                     "company_type", "type", "internal_id", "incorporation_date", "inactivation_date",
+                     "struck_off_date", "dorm_date", "closed_date", "service_provider", "ibcRUC"},
             "relationship": {"node_id_start", "node_id_end", "rel_type", "link", "status", "start_date",
                              "end_date", "sourceID"}}
 
