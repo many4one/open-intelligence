@@ -51,7 +51,7 @@ def build_parser():
                    help="ask a model whether each cited passage supports its finding (extra requests)")
     p.add_argument("--support-model", help="model for the support check (default: --model)")
     p.add_argument("--max-support-checks", type=int, default=40, metavar="N",
-                   help="most findings to assess in this run (default 40; 8 per request)")
+                   help="most findings to assess in this run (default 40; 5 per request)")
     p.add_argument("--max-output-tokens", type=int, help="output-token limit per request ($OI_MODEL_MAX_OUTPUT_TOKENS)")
     p.add_argument("--timeout", type=float, help="seconds per model request ($OI_MODEL_TIMEOUT, default 120)")
     p.add_argument("--budget-usd", type=float, help="stop this run before exceeding this estimated cost "

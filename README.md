@@ -158,7 +158,7 @@ uv run open-intelligence analyze-original <ID> --model <model> --allow-external 
     `supported` only if all are, `unsupported` if any is, otherwise `uncertain`. This is a model judgment, not proof; the judging model
     is recorded (`--support-model`, default: the extraction model). Findings
     without a verified quotation are never assessed. `--max-support-checks`
-    (default 40, 8 per request) bounds the extra calls.
+    (default 40, 5 per request) bounds the extra calls.
 - Long documents are split into excerpts. `--max-chunks` bounds one run,
   `--resume` continues the latest analysis with the same model and settings
   (missing and failed excerpts first). Progress is saved after every excerpt,
