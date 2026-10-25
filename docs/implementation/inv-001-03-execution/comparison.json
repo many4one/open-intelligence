@@ -1,0 +1,257 @@
+{
+  "record_kind": "external comparison after execution",
+  "reference": "frozen v0.3, F1/F2/F3",
+  "checks_passed": 14,
+  "in_scope_reference_findings": 3,
+  "matched": 3,
+  "missed": 0,
+  "unsupported_original_claims": 0,
+  "business_facts_independently_corroborated": 0,
+  "independent_human_review": "not performed",
+  "cases": [
+    {
+      "case": "original",
+      "passed": true,
+      "claims": 3,
+      "run": "run-127231a1-9401-4f2f-a6e3-f8f6f54d53c8",
+      "items": [
+        {
+          "reference_id": "F1",
+          "assertion": "In a signature dated February 7, 2025, Giancarlo Devasini was reported as President of Tether Holdings, S.A. de C.V.",
+          "primary_bytes": [
+            13351,
+            13697
+          ],
+          "quote": "<signaturePerson>\n        <signatureReportingPerson>Tether Holdings, S.A. de C.V.</signatureReportingPerson>\n        <signatureDetails>\n          <signature>/s/ Giancarlo Devasini</signature>\n          <title>Name: Giancarlo Devasini, Title: President</title>\n          <date>02/07/2025</date>\n        </signatureDetails>\n      </signaturePerson>",
+          "quote_sha256": "84b0bb78a5b8c6ac577075768cfbf22d98195802854f77d3afa765dde56726ab",
+          "context_bytes": [
+            6045,
+            6689
+          ],
+          "extraction_attempt": "run-127231a1-9401-4f2f-a6e3-f8f6f54d53c8/extract/attempt-1",
+          "admission_attempt": "run-127231a1-9401-4f2f-a6e3-f8f6f54d53c8/admit/attempt-1"
+        },
+        {
+          "reference_id": "F2",
+          "assertion": "In a signature dated February 7, 2025, Giancarlo Devasini was reported as Sole Administrator of Tether Investments, S.A. de C.V.",
+          "primary_bytes": [
+            13704,
+            14062
+          ],
+          "quote": "<signaturePerson>\n        <signatureReportingPerson>Tether Investments, S.A. de C.V.</signatureReportingPerson>\n        <signatureDetails>\n          <signature>/s/ Giancarlo Devasini</signature>\n          <title>Name: Giancarlo Devasini, Title: Sole Administrator</title>\n          <date>02/07/2025</date>\n        </signatureDetails>\n      </signaturePerson>",
+          "quote_sha256": "29928bbcfdfc1d29d792b4a2d91939fc03945790a1de0d557e7655e74287a965",
+          "context_bytes": [
+            5331,
+            5720
+          ],
+          "extraction_attempt": "run-127231a1-9401-4f2f-a6e3-f8f6f54d53c8/extract/attempt-1",
+          "admission_attempt": "run-127231a1-9401-4f2f-a6e3-f8f6f54d53c8/admit/attempt-1"
+        },
+        {
+          "reference_id": "F3",
+          "assertion": "The filing reports that on 2025-02-07, Tether Investments, S.A. de C.V. (as successor in interest to Tether Investments Limited) purchased 103,333,333 shares of Rumble Inc. Class A Common Stock under a Transaction Agreement dated 2024-12-20.",
+          "primary_bytes": [
+            6938,
+            7391
+          ],
+          "quote": "<fundsSource>On December 20, 2024, the Issuer and Tether Investments Limited entered into a Transaction Agreement (the \"Transaction Agreement\"), pursuant to which, on February 7, 2025, Tether Investments, S.A. de C.V. (as successor in interest to Tether Investments Limited) purchased 103,333,333 shares of Class A Common Stock. The Reporting Persons used cash from working capital as consideration for such shares of Class A Common Stock.</fundsSource>",
+          "quote_sha256": "f9b1f68005d5baa2191036eab4bb1f33154995aa92ea5ecefd1ab014f4b96013",
+          "context_bytes": [
+            10557,
+            12638
+          ],
+          "extraction_attempt": "run-127231a1-9401-4f2f-a6e3-f8f6f54d53c8/extract/attempt-1",
+          "admission_attempt": "run-127231a1-9401-4f2f-a6e3-f8f6f54d53c8/admit/attempt-1"
+        }
+      ]
+    },
+    {
+      "case": "recovery",
+      "passed": true,
+      "claims": 3,
+      "run": "run-a43cf1f5-7aad-4eb1-b86b-dd60c85eac61",
+      "items": [
+        {
+          "reference_id": "F1",
+          "assertion": "In a signature dated February 7, 2025, Giancarlo Devasini was reported as President of Tether Holdings, S.A. de C.V.",
+          "primary_bytes": [
+            13351,
+            13697
+          ],
+          "quote": "<signaturePerson>\n        <signatureReportingPerson>Tether Holdings, S.A. de C.V.</signatureReportingPerson>\n        <signatureDetails>\n          <signature>/s/ Giancarlo Devasini</signature>\n          <title>Name: Giancarlo Devasini, Title: President</title>\n          <date>02/07/2025</date>\n        </signatureDetails>\n      </signaturePerson>",
+          "quote_sha256": "84b0bb78a5b8c6ac577075768cfbf22d98195802854f77d3afa765dde56726ab",
+          "context_bytes": [
+            6045,
+            6689
+          ],
+          "extraction_attempt": "run-a43cf1f5-7aad-4eb1-b86b-dd60c85eac61/extract/attempt-1",
+          "admission_attempt": "run-a43cf1f5-7aad-4eb1-b86b-dd60c85eac61/admit/attempt-1"
+        },
+        {
+          "reference_id": "F2",
+          "assertion": "In a signature dated February 7, 2025, Giancarlo Devasini was reported as Sole Administrator of Tether Investments, S.A. de C.V.",
+          "primary_bytes": [
+            13704,
+            14062
+          ],
+          "quote": "<signaturePerson>\n        <signatureReportingPerson>Tether Investments, S.A. de C.V.</signatureReportingPerson>\n        <signatureDetails>\n          <signature>/s/ Giancarlo Devasini</signature>\n          <title>Name: Giancarlo Devasini, Title: Sole Administrator</title>\n          <date>02/07/2025</date>\n        </signatureDetails>\n      </signaturePerson>",
+          "quote_sha256": "29928bbcfdfc1d29d792b4a2d91939fc03945790a1de0d557e7655e74287a965",
+          "context_bytes": [
+            5331,
+            5720
+          ],
+          "extraction_attempt": "run-a43cf1f5-7aad-4eb1-b86b-dd60c85eac61/extract/attempt-1",
+          "admission_attempt": "run-a43cf1f5-7aad-4eb1-b86b-dd60c85eac61/admit/attempt-1"
+        },
+        {
+          "reference_id": "F3",
+          "assertion": "The filing reports that on 2025-02-07, Tether Investments, S.A. de C.V. (as successor in interest to Tether Investments Limited) purchased 103,333,333 shares of Rumble Inc. Class A Common Stock under a Transaction Agreement dated 2024-12-20.",
+          "primary_bytes": [
+            6938,
+            7391
+          ],
+          "quote": "<fundsSource>On December 20, 2024, the Issuer and Tether Investments Limited entered into a Transaction Agreement (the \"Transaction Agreement\"), pursuant to which, on February 7, 2025, Tether Investments, S.A. de C.V. (as successor in interest to Tether Investments Limited) purchased 103,333,333 shares of Class A Common Stock. The Reporting Persons used cash from working capital as consideration for such shares of Class A Common Stock.</fundsSource>",
+          "quote_sha256": "f9b1f68005d5baa2191036eab4bb1f33154995aa92ea5ecefd1ab014f4b96013",
+          "context_bytes": [
+            10557,
+            12638
+          ],
+          "extraction_attempt": "run-a43cf1f5-7aad-4eb1-b86b-dd60c85eac61/extract/attempt-1",
+          "admission_attempt": "run-a43cf1f5-7aad-4eb1-b86b-dd60c85eac61/admit/attempt-1"
+        }
+      ]
+    },
+    {
+      "case": "first-only",
+      "passed": true,
+      "claims": 1,
+      "run": "run-4e7977d4-e18e-49d6-85ea-0b2a5a11a6b1",
+      "items": [
+        {
+          "reference_id": "F1",
+          "assertion": "In a signature dated February 7, 2025, Giancarlo Devasini was reported as President of Tether Holdings, S.A. de C.V.",
+          "primary_bytes": [
+            13351,
+            13697
+          ],
+          "quote": "<signaturePerson>\n        <signatureReportingPerson>Tether Holdings, S.A. de C.V.</signatureReportingPerson>\n        <signatureDetails>\n          <signature>/s/ Giancarlo Devasini</signature>\n          <title>Name: Giancarlo Devasini, Title: President</title>\n          <date>02/07/2025</date>\n        </signatureDetails>\n      </signaturePerson>",
+          "quote_sha256": "84b0bb78a5b8c6ac577075768cfbf22d98195802854f77d3afa765dde56726ab",
+          "context_bytes": [
+            6045,
+            6689
+          ],
+          "extraction_attempt": "run-4e7977d4-e18e-49d6-85ea-0b2a5a11a6b1/extract/attempt-1",
+          "admission_attempt": "run-4e7977d4-e18e-49d6-85ea-0b2a5a11a6b1/admit/attempt-1"
+        }
+      ]
+    },
+    {
+      "case": "first-two",
+      "passed": true,
+      "claims": 2,
+      "run": "run-c6cb674d-146a-4f06-8e32-cd9bfc95264d",
+      "items": [
+        {
+          "reference_id": "F1",
+          "assertion": "In a signature dated February 7, 2025, Giancarlo Devasini was reported as President of Tether Holdings, S.A. de C.V.",
+          "primary_bytes": [
+            13351,
+            13697
+          ],
+          "quote": "<signaturePerson>\n        <signatureReportingPerson>Tether Holdings, S.A. de C.V.</signatureReportingPerson>\n        <signatureDetails>\n          <signature>/s/ Giancarlo Devasini</signature>\n          <title>Name: Giancarlo Devasini, Title: President</title>\n          <date>02/07/2025</date>\n        </signatureDetails>\n      </signaturePerson>",
+          "quote_sha256": "84b0bb78a5b8c6ac577075768cfbf22d98195802854f77d3afa765dde56726ab",
+          "context_bytes": [
+            6045,
+            6689
+          ],
+          "extraction_attempt": "run-c6cb674d-146a-4f06-8e32-cd9bfc95264d/extract/attempt-1",
+          "admission_attempt": "run-c6cb674d-146a-4f06-8e32-cd9bfc95264d/admit/attempt-1"
+        },
+        {
+          "reference_id": "F2",
+          "assertion": "In a signature dated February 7, 2025, Giancarlo Devasini was reported as Sole Administrator of Tether Investments, S.A. de C.V.",
+          "primary_bytes": [
+            13704,
+            14062
+          ],
+          "quote": "<signaturePerson>\n        <signatureReportingPerson>Tether Investments, S.A. de C.V.</signatureReportingPerson>\n        <signatureDetails>\n          <signature>/s/ Giancarlo Devasini</signature>\n          <title>Name: Giancarlo Devasini, Title: Sole Administrator</title>\n          <date>02/07/2025</date>\n        </signatureDetails>\n      </signaturePerson>",
+          "quote_sha256": "29928bbcfdfc1d29d792b4a2d91939fc03945790a1de0d557e7655e74287a965",
+          "context_bytes": [
+            5331,
+            5720
+          ],
+          "extraction_attempt": "run-c6cb674d-146a-4f06-8e32-cd9bfc95264d/extract/attempt-1",
+          "admission_attempt": "run-c6cb674d-146a-4f06-8e32-cd9bfc95264d/admit/attempt-1"
+        }
+      ]
+    },
+    {
+      "case": "denied-expansion",
+      "passed": true,
+      "claims": 0,
+      "reason": "Storage refused: denied"
+    },
+    {
+      "case": "modified-old-pin",
+      "passed": true,
+      "claims": 0,
+      "reason": "expected/actual content version mismatch",
+      "run": "run-3e75b9a0-2b79-4cdc-8722-a0e1f8e04551"
+    },
+    {
+      "case": "negated-rebound",
+      "passed": true,
+      "claims": 0,
+      "reason": "unsupported_reported_purchase",
+      "run": "run-32425f65-458f-4f70-b085-043fe4f97e16"
+    },
+    {
+      "case": "quantity-rebound",
+      "passed": true,
+      "claims": 0,
+      "reason": "inconsistent_or_unsupported_purchase_context",
+      "run": "run-65f098c4-a3f5-41fd-9dc2-cd9698b94984"
+    },
+    {
+      "case": "contradiction-rebound",
+      "passed": true,
+      "claims": 0,
+      "reason": "inconsistent_or_unsupported_purchase_context",
+      "run": "run-d7b40a77-0783-40bd-b6cf-bfd43458d7ff"
+    },
+    {
+      "case": "ambiguous-rebound",
+      "passed": true,
+      "claims": 0,
+      "reason": "unsupported_purchase_context",
+      "run": "run-6e533823-d683-40b0-85a6-aba20c9086d5"
+    },
+    {
+      "case": "external-dtd",
+      "passed": true,
+      "claims": 0,
+      "reason": "dtd_or_entity_forbidden",
+      "run": "run-38af3ca3-b115-4204-b329-28d4f0c63a6c"
+    },
+    {
+      "case": "malformed-xml",
+      "passed": true,
+      "claims": 0,
+      "reason": "malformed_xml",
+      "run": "run-5e0e0600-133a-4217-9190-e8029f862dd0"
+    },
+    {
+      "case": "missing-original",
+      "passed": true,
+      "claims": 0,
+      "reason": "original not found",
+      "run": "run-f39cd947-d269-4c8d-be66-7f256bd4f9ce"
+    },
+    {
+      "case": "denied-storage",
+      "passed": true,
+      "claims": 0,
+      "reason": "Storage refused: denied"
+    }
+  ]
+}

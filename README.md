@@ -28,6 +28,12 @@ source-reported corporate roles with separate original Evidence and Core
 admission. Default F1 behavior remains available. See the
 [F2 implementation, real-source results and limits](docs/implementation/inv-001-02-sec-second-role.md).
 
+Explicit `--role-scope first-two-and-purchase` adds one dated, source-reported
+securities purchase with its successor qualification, exact share units and
+original Evidence. It has a separate purpose; retained F2 authority cannot
+silently expand into it. This does not verify transaction completion, ownership
+or control. See the [F3 assessment, execution and review limits](docs/implementation/inv-001-03-sec-reported-purchase.md).
+
 The current implementation phase follows
 [Investigation-Driven Development](docs/development/investigation-driven-development.md).
 [Investigation 001](docs/investigations/INV-001-tether-devasini.md) defines the
@@ -428,7 +434,10 @@ The narrow [INV-001-01 implementation](docs/implementation/inv-001-01-sec-report
 adds `analyze-sec` and `read-stored-sec`: one first-corporate-signature reported
 role, exact original Evidence, shared Runtime and independent Core admission.
 Names, role, date and byte range come from the source. No ownership, current role,
-independent business truth, F2/F3 extraction or full investigation is claimed.
+independent business truth or full investigation is claimed by that first increment.
+The later [F2](docs/implementation/inv-001-02-sec-second-role.md) and
+[F3](docs/implementation/inv-001-03-sec-reported-purchase.md) increments add explicit
+bounded scopes, preserving the distinction between filing assertions and truth.
 The [PR #30 remediation](docs/implementation/inv-001-01-remediation.md) addresses
 the adversarial review's restriction, context, Evidence and provenance failures.
 It preserves stored restrictions and qualifies the date as a signature date;

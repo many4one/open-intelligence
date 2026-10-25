@@ -1,0 +1,130 @@
+Using CPython 3.12.14 interpreter at: /opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3.12
+Creating virtual environment at: work/package-env
+Activate with: source work/package-env/bin/activate
+Resolved 7 packages in 3ms
+Installed 1 package in 11ms
+ + lxml==6.1.1
+Using Python 3.12.14 environment at: work/package-env
+Resolved 1 package in 4ms
+Prepared 1 package in 10ms
+Installed 1 package in 4ms
+ + open-intelligence==0.1.0 (from file:///workspace/open-intelligence/dist/open_intelligence-0.1.0-py3-none-any.whl)
+{"timestamp": "2026-10-25T01:36:59.329089+00:00", "level": "INFO", "logger": "open_intelligence", "message": "bootstrap_ready"}
+Open Intelligence bootstrap ready.
+{"timestamp": "2026-10-25T01:36:59.403260+00:00", "level": "INFO", "logger": "open_intelligence", "message": "bootstrap_ready"}
+Open Intelligence bootstrap ready.
+0.1.0
+Installed SEC first-two profile: two Core-admitted Claims
+Installed SEC F3 profile: three Core-admitted source assertions
+committed
+Storage refused: denied
+deleted from active logical storage; physical erasure not guaranteed
+Run: run-5c9d7d2a-8533-4026-9699-3cbcc5eb0669
+Initiator: installed-package-check; local authority: explicit local CLI fixture-test harness grant/v1
+Technical execution: SUCCESS
+Mandate fulfillment: fulfilled
+Analytical coverage: source-a: available; 37/37 bytes processed; source-b: available; 37/37 bytes processed
+Semantic support: unassessed — semantic assessment not performed
+Human review: not performed
+Human acceptance: not performed; no organizational Resolution
+Selected executable Pack: first-analysis-local-gi-pack@0.1.0
+Selected input dataset: original-conflict@1
+Deterministic adapter: founding-year-fixture-adapter@0.1.0
+Comparison adapter: founding-year-comparison-fixture-adapter@0.1.0
+Fixture response revision: founding-years/v1
+Model/prompt: not applicable — deterministic fixture adapter
+Assertion A: Example Company was founded in 1998.
+  Reference: source-a/v1; sha256:b58b054131d3bcc49e551a9843543243d1ba1037134ac4c297fa5c35a267868b; original bytes [0,36); /workspace/open-intelligence/fixtures/mvp1/first-analysis/source-a.txt
+  Core structure/reference admission passed; claimed Evidence role: supports
+Assertion B: Example Company was founded in 2001.
+  Reference: source-b/v1; sha256:3720fcc16e105f4153732b8f334b7451b2beac3c9e1ca2b795508ba8ee45cc49; original bytes [0,36); /workspace/open-intelligence/fixtures/mvp1/first-analysis/source-b.txt
+  Core structure/reference admission passed; claimed Evidence role: supports
+Interpretation: The fixture assertions state 1998 and 2001. This is a potential contradiction if the assumed same subject and the word 'founded' refer to the same event. Whether both statements describe the same real-world event remains uncertain. Neither year is determined to be factually correct.
+Strict consumer: REFUSED — established support unavailable: assessment mechanism not implemented; established support unavailable: assessment mechanism not implemented
+Limitations: same synthetic subject assumed by the initiating actor; no Entity Resolution; whether both statements describe the same real-world event is unresolved; founding versus incorporation is a hypothesis, not observed Evidence; source reliability, independence and historical accuracy are unknown; semantic assessment not performed; human review not performed; only two bounded fixture assertions examined; no general contradiction detection; neither founding year is selected as factually correct; matching assertions do not establish independent support or truth; local demonstration only; no publication, export, training or external processing grant
+Step preflight: SUCCESS
+  Attempt 1: run-5c9d7d2a-8533-4026-9699-3cbcc5eb0669/preflight/attempt-1; SUCCESS; 2026-10-25T01:37:07.576428+00:00 → 2026-10-25T01:37:07.576450+00:00; adapter invocations=0
+Step acquire-a: SUCCESS
+  Attempt 1: run-5c9d7d2a-8533-4026-9699-3cbcc5eb0669/acquire-a/attempt-1; SUCCESS; 2026-10-25T01:37:07.583962+00:00 → 2026-10-25T01:37:07.584188+00:00; adapter invocations=0
+Step extract-a: SUCCESS
+  Attempt 1: run-5c9d7d2a-8533-4026-9699-3cbcc5eb0669/extract-a/attempt-1; SUCCESS; 2026-10-25T01:37:07.596980+00:00 → 2026-10-25T01:37:07.599461+00:00; adapter invocations=1
+Step admit-a: SUCCESS
+  Attempt 1: run-5c9d7d2a-8533-4026-9699-3cbcc5eb0669/admit-a/attempt-1; SUCCESS; 2026-10-25T01:37:07.628226+00:00 → 2026-10-25T01:37:07.628809+00:00; adapter invocations=0
+Step acquire-b: SUCCESS
+  Attempt 1: run-5c9d7d2a-8533-4026-9699-3cbcc5eb0669/acquire-b/attempt-1; SUCCESS; 2026-10-25T01:37:07.671439+00:00 → 2026-10-25T01:37:07.671668+00:00; adapter invocations=0
+Step extract-b: SUCCESS
+  Attempt 1: run-5c9d7d2a-8533-4026-9699-3cbcc5eb0669/extract-b/attempt-1; SUCCESS; 2026-10-25T01:37:07.737101+00:00 → 2026-10-25T01:37:07.739104+00:00; adapter invocations=1
+Step admit-b: SUCCESS
+  Attempt 1: run-5c9d7d2a-8533-4026-9699-3cbcc5eb0669/admit-b/attempt-1; SUCCESS; 2026-10-25T01:37:07.803681+00:00 → 2026-10-25T01:37:07.804268+00:00; adapter invocations=0
+Step compare: SUCCESS
+  Attempt 1: run-5c9d7d2a-8533-4026-9699-3cbcc5eb0669/compare/attempt-1; SUCCESS; 2026-10-25T01:37:07.888045+00:00 → 2026-10-25T01:37:07.890179+00:00; adapter invocations=1
+Step present: SUCCESS
+  Attempt 1: run-5c9d7d2a-8533-4026-9699-3cbcc5eb0669/present/attempt-1; SUCCESS; 2026-10-25T01:37:08.003118+00:00 → 2026-10-25T01:37:08.003239+00:00; adapter invocations=0
+Resources: 2/2 sources read; 74 input bytes; 2/2 extraction requests; 1/1 comparison requests; 3/6 adapter invocations; 0 retries; 0.430552/60 seconds; 135764/1048576 retained bytes including mandatory Provenance; network/API/model/paid calls=0
+Mandatory Provenance: retained independently of optional diagnostics; use --json for inspection.
+Using CPython 3.12.14 interpreter at: /opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3.12
+Creating virtual environment at: work/package-env
+Activate with: source work/package-env/bin/activate
+Resolved 7 packages in 7ms
+Installed 1 package in 9ms
+ + lxml==6.1.1
+Using Python 3.12.14 environment at: work/package-env
+Resolved 1 package in 15ms
+   Building open-intelligence @ file:///workspace/open-intelligence/dist/open_intelligence-0.1.0.tar.gz
+      Built open-intelligence @ file:///workspace/open-intelligence/dist/open_intelligence-0.1.0.tar.gz
+Prepared 1 package in 59ms
+Installed 1 package in 3ms
+ + open-intelligence==0.1.0 (from file:///workspace/open-intelligence/dist/open_intelligence-0.1.0.tar.gz)
+{"timestamp": "2026-10-25T01:37:19.563812+00:00", "level": "INFO", "logger": "open_intelligence", "message": "bootstrap_ready"}
+Open Intelligence bootstrap ready.
+{"timestamp": "2026-10-25T01:37:19.656474+00:00", "level": "INFO", "logger": "open_intelligence", "message": "bootstrap_ready"}
+Open Intelligence bootstrap ready.
+0.1.0
+Installed SEC first-two profile: two Core-admitted Claims
+Installed SEC F3 profile: three Core-admitted source assertions
+committed
+Storage refused: denied
+deleted from active logical storage; physical erasure not guaranteed
+Run: run-8e1be279-a210-4a00-85aa-3acfd91fab63
+Initiator: installed-package-check; local authority: explicit local CLI fixture-test harness grant/v1
+Technical execution: SUCCESS
+Mandate fulfillment: fulfilled
+Analytical coverage: source-a: available; 37/37 bytes processed; source-b: available; 37/37 bytes processed
+Semantic support: unassessed — semantic assessment not performed
+Human review: not performed
+Human acceptance: not performed; no organizational Resolution
+Selected executable Pack: first-analysis-local-gi-pack@0.1.0
+Selected input dataset: original-conflict@1
+Deterministic adapter: founding-year-fixture-adapter@0.1.0
+Comparison adapter: founding-year-comparison-fixture-adapter@0.1.0
+Fixture response revision: founding-years/v1
+Model/prompt: not applicable — deterministic fixture adapter
+Assertion A: Example Company was founded in 1998.
+  Reference: source-a/v1; sha256:b58b054131d3bcc49e551a9843543243d1ba1037134ac4c297fa5c35a267868b; original bytes [0,36); /workspace/open-intelligence/fixtures/mvp1/first-analysis/source-a.txt
+  Core structure/reference admission passed; claimed Evidence role: supports
+Assertion B: Example Company was founded in 2001.
+  Reference: source-b/v1; sha256:3720fcc16e105f4153732b8f334b7451b2beac3c9e1ca2b795508ba8ee45cc49; original bytes [0,36); /workspace/open-intelligence/fixtures/mvp1/first-analysis/source-b.txt
+  Core structure/reference admission passed; claimed Evidence role: supports
+Interpretation: The fixture assertions state 1998 and 2001. This is a potential contradiction if the assumed same subject and the word 'founded' refer to the same event. Whether both statements describe the same real-world event remains uncertain. Neither year is determined to be factually correct.
+Strict consumer: REFUSED — established support unavailable: assessment mechanism not implemented; established support unavailable: assessment mechanism not implemented
+Limitations: same synthetic subject assumed by the initiating actor; no Entity Resolution; whether both statements describe the same real-world event is unresolved; founding versus incorporation is a hypothesis, not observed Evidence; source reliability, independence and historical accuracy are unknown; semantic assessment not performed; human review not performed; only two bounded fixture assertions examined; no general contradiction detection; neither founding year is selected as factually correct; matching assertions do not establish independent support or truth; local demonstration only; no publication, export, training or external processing grant
+Step preflight: SUCCESS
+  Attempt 1: run-8e1be279-a210-4a00-85aa-3acfd91fab63/preflight/attempt-1; SUCCESS; 2026-10-25T01:37:28.086002+00:00 → 2026-10-25T01:37:28.086040+00:00; adapter invocations=0
+Step acquire-a: SUCCESS
+  Attempt 1: run-8e1be279-a210-4a00-85aa-3acfd91fab63/acquire-a/attempt-1; SUCCESS; 2026-10-25T01:37:28.100706+00:00 → 2026-10-25T01:37:28.101158+00:00; adapter invocations=0
+Step extract-a: SUCCESS
+  Attempt 1: run-8e1be279-a210-4a00-85aa-3acfd91fab63/extract-a/attempt-1; SUCCESS; 2026-10-25T01:37:28.155972+00:00 → 2026-10-25T01:37:28.160185+00:00; adapter invocations=1
+Step admit-a: SUCCESS
+  Attempt 1: run-8e1be279-a210-4a00-85aa-3acfd91fab63/admit-a/attempt-1; SUCCESS; 2026-10-25T01:37:28.248810+00:00 → 2026-10-25T01:37:28.249617+00:00; adapter invocations=0
+Step acquire-b: SUCCESS
+  Attempt 1: run-8e1be279-a210-4a00-85aa-3acfd91fab63/acquire-b/attempt-1; SUCCESS; 2026-10-25T01:37:28.436644+00:00 → 2026-10-25T01:37:28.437017+00:00; adapter invocations=0
+Step extract-b: SUCCESS
+  Attempt 1: run-8e1be279-a210-4a00-85aa-3acfd91fab63/extract-b/attempt-1; SUCCESS; 2026-10-25T01:37:28.569310+00:00 → 2026-10-25T01:37:28.572933+00:00; adapter invocations=1
+Step admit-b: SUCCESS
+  Attempt 1: run-8e1be279-a210-4a00-85aa-3acfd91fab63/admit-b/attempt-1; SUCCESS; 2026-10-25T01:37:28.766185+00:00 → 2026-10-25T01:37:28.767134+00:00; adapter invocations=0
+Step compare: SUCCESS
+  Attempt 1: run-8e1be279-a210-4a00-85aa-3acfd91fab63/compare/attempt-1; SUCCESS; 2026-10-25T01:37:29.044796+00:00 → 2026-10-25T01:37:29.049982+00:00; adapter invocations=1
+Step present: SUCCESS
+  Attempt 1: run-8e1be279-a210-4a00-85aa-3acfd91fab63/present/attempt-1; SUCCESS; 2026-10-25T01:37:29.362265+00:00 → 2026-10-25T01:37:29.362498+00:00; adapter invocations=0
+Resources: 2/2 sources read; 74 input bytes; 2/2 extraction requests; 1/1 comparison requests; 3/6 adapter invocations; 0 retries; 1.283557/60 seconds; 135763/1048576 retained bytes including mandatory Provenance; network/API/model/paid calls=0
+Mandatory Provenance: retained independently of optional diagnostics; use --json for inspection.

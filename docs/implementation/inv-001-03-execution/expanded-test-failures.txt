@@ -1,0 +1,145 @@
+........................................................................ [ 90%]
+.FF.....                                                                 [100%]
+=================================== FAILURES ===================================
+__________________ test_corrupt_f3_original_refuses_recovery ___________________
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-2/test_corrupt_f3_original_refus0')
+
+    def test_corrupt_f3_original_refuses_recovery(tmp_path):
+        d = define(tmp_path); r = execute(d); ctx, p = sec.storage_access(d, 'retain')
+        directory = tmp_path / 'store'
+        sec.persist_original(r, directory, 'retain', context=ctx, policy=p)
+>       original, = directory.glob('originals/*')
+E       ValueError: not enough values to unpack (expected 1, got 0)
+
+tests/test_sec_purchase.py:329: ValueError
+________ test_f3_immutable_scope_resources_and_presentation_revocation _________
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-2/test_f3_immutable_scope_resour0')
+
+    def test_f3_immutable_scope_resources_and_presentation_revocation(tmp_path):
+        d = define(tmp_path)
+        with pytest.raises(PreflightRefusal):
+            execute(replace(d, role_scope='first-two'))
+        limited = define(tmp_path, limits=replace(sec.DEFAULT_LIMITS, extraction_requests=0))
+        r = execute(limited)
+        assert r.outcome == Outcome.BUDGET_EXHAUSTED and not claims(r)
+        r = execute(d, cancelled=lambda: True)
+        assert r.outcome == Outcome.CANCELLED and not claims(r)
+>       r = execute(d)
+
+tests/test_sec_purchase.py:345: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_sec_purchase.py:37: in execute
+    return run(d, policy_provider=policy or (lambda _: sec.local_sec_policy(d)), **kwargs)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+definition = SECRunDefinition(identity='run-69375281-1d66-44a2-8a58-8e2edb0ff0ab', actor='test operator', authorization_basis='expl...pplicable — deterministic SEC parsing; no AI', prior_run=None, change_reason=None, role_scope='first-two-and-purchase')
+
+    def run(definition: RunDefinition, *, policy_provider: Callable[[str], PolicySnapshot],
+            cancelled: Callable[[], bool] = lambda: False,
+            clock: Callable[[], float] = time.monotonic,
+            reader: sources.ByteReader = sources.read_local) -> RunResult:
+        """Run only the bound Pack. IO/clock/policy injection is trusted local testing.
+    
+        No caller-supplied analytical function or producer claim grants permission.
+        Optional diagnostics are not used to store any mandatory records.
+        """
+        d = definition
+        from open_intelligence.runtime.lei_profile import LEIRunDefinition, LEIExecution
+        from open_intelligence.runtime.sec_profile import SECRunDefinition, SECExecution
+        lei = (LEIExecution(d) if type(d) is LEIRunDefinition else
+               SECExecution(d) if type(d) is SECRunDefinition else None)
+        processed_bytes = d.processing_bytes
+        initial_policy = policy_provider("preflight")
+        problems = lei.preflight(initial_policy) if lei else preflight(d, initial_policy)
+        if lei and not _deadline_available():
+            problems += ("exclusive local wall-clock enforcement unavailable",)
+        if reader_binding(reader) != d.io_reader:
+            problems += ("actual reader differs from accepted implementation binding",)
+        processing_ceiling = lei.d.xml_limits.input_bytes if lei else sources.MAX_SOURCE_BYTES
+        if type(processed_bytes) is not int or not 0 <= processed_bytes <= processing_ceiling:
+            problems += ("invalid local processing extent",)
+        # The processing extent is operational coverage, not an alternative analytical task.
+        # It is always retained in the actual processor configuration/Attempt.
+        if (isinstance(d.limits, Limits) and type(d.limits.retained_bytes) is int
+                and d.limits.retained_bytes < 2 * FINAL_RESERVE):
+            problems += ("insufficient budget for mandatory Run record reservation",)
+        if (not problems and len(encode((d, value(initial_policy.authorization, full_authority=True),
+                                        initial_policy.restrictions))) + FINAL_RESERVE > d.limits.retained_bytes):
+            problems += ("mandatory initial definition/authority cannot fit retained-data budget",)
+        if d.identity in _STARTED_RUNS:
+            problems += ("Run identity already executed; rerun requires a new linked definition",)
+        if problems:
+            # No analytical Run has started. This is an attributable caller-owned control
+            # refusal, not retained analytical output secretly exempted from a Run budget.
+>           raise PreflightRefusal(d.identity, d.actor, d.authorization_basis, timestamp(), problems)
+E           open_intelligence.runtime.runner.PreflightRefusal: ('run-69375281-1d66-44a2-8a58-8e2edb0ff0ab', 'test operator', 'explicit F3 test grant', '2026-10-25T01:35:15.023198+00:00', ('Run identity already executed; rerun requires a new linked definition',))
+
+src/open_intelligence/runtime/runner.py:356: PreflightRefusal
+
+During handling of the above exception, another exception occurred:
+
+self = <contextlib._GeneratorContextManager object at 0x7f56e68ef5f0>
+typ = <class 'open_intelligence.runtime.runner.PreflightRefusal'>
+value = PreflightRefusal(run_id='run-69375281-1d66-44a2-8a58-8e2edb0ff0ab', actor='test operator', authorization_basis='explic...ted; rerun requires a new linked definition',), outcome=<Outcome.FAILED: 'FAILED'>, analytical_execution_started=False)
+traceback = <traceback object at 0x7f56e72df500>
+
+    def __exit__(self, typ, value, traceback):
+        if typ is None:
+            try:
+                next(self.gen)
+            except StopIteration:
+                return False
+            else:
+                try:
+                    raise RuntimeError("generator didn't stop")
+                finally:
+                    self.gen.close()
+        else:
+            if value is None:
+                # Need to force instantiation so we can reliably
+                # tell if we get the same exception back
+                value = typ()
+            try:
+                self.gen.throw(value)
+            except StopIteration as exc:
+                # Suppress StopIteration *unless* it's the same exception that
+                # was passed to throw().  This prevents a StopIteration
+                # raised inside the "with" statement from being suppressed.
+                return exc is not value
+            except RuntimeError as exc:
+                # Don't re-raise the passed in exception. (issue27122)
+                if exc is value:
+                    exc.__traceback__ = traceback
+                    return False
+                # Avoid suppressing if a StopIteration exception
+                # was passed to throw() and later wrapped into a RuntimeError
+                # (see PEP 479 for sync generators; async generators also
+                # have this behavior). But do this only if the exception wrapped
+                # by the RuntimeError is actually Stop(Async)Iteration (see
+                # issue29692).
+                if (
+                    isinstance(value, StopIteration)
+                    and exc.__cause__ is value
+                ):
+                    value.__traceback__ = traceback
+                    return False
+                raise
+            except BaseException as exc:
+                # only re-raise if it's *not* the exception that was
+                # passed to throw(), because __exit__() must not raise
+                # an exception unless __exit__() itself failed.  But throw()
+                # has to raise the exception to signal propagation, so this
+                # fixes the impedance mismatch between the throw() protocol
+                # and the __exit__() protocol.
+                if exc is not value:
+                    raise
+>               exc.__traceback__ = traceback
+E               dataclasses.FrozenInstanceError: cannot assign to field '__traceback__'
+
+/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/contextlib.py:191: FrozenInstanceError
+=========================== short test summary info ============================
+FAILED tests/test_sec_purchase.py::test_corrupt_f3_original_refuses_recovery
+FAILED tests/test_sec_purchase.py::test_f3_immutable_scope_resources_and_presentation_revocation
+2 failed, 78 passed in 5.06s

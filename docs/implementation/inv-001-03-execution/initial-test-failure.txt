@@ -1,0 +1,33 @@
+...................................................................F.    [100%]
+=================================== FAILURES ===================================
+_____________ test_restrictions_revoked_between_extract_and_admit ______________
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-0/test_restrictions_revoked_betw0')
+
+    def test_restrictions_revoked_between_extract_and_admit(tmp_path):
+        d = define(tmp_path); p = sec.local_sec_policy(d)
+        def current(boundary):
+            if boundary.work == 'admit':
+                return replace(p, restrictions=(SourceRestrictions(sec.PURCHASE_PURPOSE,
+                    frozenset(Operation) - {Operation.ADMIT}),))
+            return p
+>       r = execute(d, policy=current)
+
+tests/test_sec_purchase.py:282: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_sec_purchase.py:37: in execute
+    return run(d, policy_provider=policy or (lambda _: sec.local_sec_policy(d)), **kwargs)
+src/open_intelligence/runtime/runner.py:334: in run
+    initial_policy = policy_provider("preflight")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+boundary = 'preflight'
+
+    def current(boundary):
+>       if boundary.work == 'admit':
+E       AttributeError: 'str' object has no attribute 'work'
+
+tests/test_sec_purchase.py:278: AttributeError
+=========================== short test summary info ============================
+FAILED tests/test_sec_purchase.py::test_restrictions_revoked_between_extract_and_admit
+1 failed, 68 passed in 3.70s

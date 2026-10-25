@@ -39,6 +39,14 @@ restrictions and retained originals do not silently authorize it. See the
 [F2 implementation and execution report](docs/implementation/inv-001-02-sec-second-role.md)
 for its supported designation/context, exact Evidence and reproduction commands.
 
+Use `--role-scope first-two-and-purchase` for those roles plus one Item 3 reported
+purchase. This is a separately purpose-bound, closed-context profile. F1/F2-only
+authority and stored captures cannot authorize expansion. Source-derived share
+count/class, purchase/agreement dates, successor qualification and par value
+retain their exact meanings; no ownership percentage or control inference is
+added. See the [F3 assessment/results](docs/implementation/inv-001-03-sec-reported-purchase.md)
+and [production reproduction commands](docs/implementation/inv-001-03-execution/README.md).
+
 The [IDD methodology study](docs/research/idd-methodology-study.md) evaluates the
 strategy as an exploratory longitudinal case study, not a validated superior
 method. Record its lightweight per-cycle observations, including missing data

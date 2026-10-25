@@ -1,0 +1,205 @@
+{
+  "basis": "changed files relative to main 05433ed88178538c4bfa2089f0ceecc88033c5c6; inventory excludes itself",
+  "files": [
+    {
+      "path": "DEVELOPMENT.md",
+      "bytes": 23885,
+      "sha256": "e9e5ebb433a67fe842dceda5f5bd28f36b11cd7bf96c24eeda86e0df4de6c192"
+    },
+    {
+      "path": "README.md",
+      "bytes": 41689,
+      "sha256": "8c371b644b8b962bfc5ba97d1ab68926fb8f29a1370d9b8eef2991659afa6b54"
+    },
+    {
+      "path": "docs/implementation/inv-001-03-execution/README.md",
+      "bytes": 5158,
+      "sha256": "de67f9d7bbdb13dd065147862607e500a7f50ead920877837772335a2ee2217e"
+    },
+    {
+      "path": "docs/implementation/inv-001-03-execution/ambiguous-rebound.stdout",
+      "bytes": 55486,
+      "sha256": "1f2ffacb82545339dc292a61f706fd7a3e1e6ca0aa9f7e3df8a4ccde891659a3"
+    },
+    {
+      "path": "docs/implementation/inv-001-03-execution/build.txt",
+      "bytes": 195,
+      "sha256": "4ffec936ae282c58ef73a8807087c877df3229866b729bacd409af7f96c399ee"
+    },
+    {
+      "path": "docs/implementation/inv-001-03-execution/changed-files.txt",
+      "bytes": 2138,
+      "sha256": "8001089ad906de4862dcaaeec6c803867a1046548df2e808def25ca6f976d835"
+    },
+    {
+      "path": "docs/implementation/inv-001-03-execution/compare.py",
+      "bytes": 9560,
+      "sha256": "718ec2e70880a452bde64c476be48a495ed9236df70c49ad63d01ba802f6def9"
+    },
+    {
+      "path": "docs/implementation/inv-001-03-execution/comparison.json",
+      "bytes": 12373,
+      "sha256": "a488342b1c8ee2265396f832a6552f7d6ad8a0bb5697adc629c8f6bb567c623c"
+    },
+    {
+      "path": "docs/implementation/inv-001-03-execution/contradiction-rebound.stdout",
+      "bytes": 55441,
+      "sha256": "12729fafbd11db4c627c7d30c239ec26ccd8d261aaf633aed16b2da4d6c3d01c"
+    },
+    {
+      "path": "docs/implementation/inv-001-03-execution/denied-expansion.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/implementation/inv-001-03-execution/denied-storage.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/implementation/inv-001-03-execution/expanded-test-failures.txt",
+      "bytes": 8559,
+      "sha256": "dc50b73e57dceef7690d6e3887734b5fb881768c9f06074ad9cc1ce3a92de870"
+    },
+    {
+      "path": "docs/implementation/inv-001-03-execution/external-dtd.stdout",
+      "bytes": 55475,
+      "sha256": "8db25125b65f911b79058c1b615d2ff4598e10b9e5f102f9a323471ea932db60"
+    },
+    {
+      "path": "docs/implementation/inv-001-03-execution/first-only.stdout",
+      "bytes": 88063,
+      "sha256": "d1bab32aa8da79014a40ca3c7fbe886ea6e3cd24840437bd9d49f400eddb4593"
+    },
+    {
+      "path": "docs/implementation/inv-001-03-execution/first-two.stdout",
+      "bytes": 115018,
+      "sha256": "8bc08cc9b53e67c55e4c84b0aa2f152669384accd72bd378eced7c2d5ed6fb41"
+    },
+    {
+      "path": "docs/implementation/inv-001-03-execution/focused.txt",
+      "bytes": 341,
+      "sha256": "676cbfec2f0c7be76c75b04aea9691486f92e14790a559f6212fac1e431c6bc2"
+    },
+    {
+      "path": "docs/implementation/inv-001-03-execution/freeze.json",
+      "bytes": 16600,
+      "sha256": "55904ce57e4d015fa22c77e8098994999add0e692558e8517a9475580cd2b82e"
+    },
+    {
+      "path": "docs/implementation/inv-001-03-execution/full.txt",
+      "bytes": 1072,
+      "sha256": "029be342bb670a0d25b86b587a8958e2965595ee973d5bbde53f496dd2e009c4"
+    },
+    {
+      "path": "docs/implementation/inv-001-03-execution/initial-test-failure.txt",
+      "bytes": 1571,
+      "sha256": "7b4f6411b49a99547c96f6c55f826e0561432761a04052db63f76bd8dc385364"
+    },
+    {
+      "path": "docs/implementation/inv-001-03-execution/installed.txt",
+      "bytes": 11824,
+      "sha256": "6966ae5832431d113a97a4f106a428b463fcb27b6b5c93bca77ed83bb77bf89e"
+    },
+    {
+      "path": "docs/implementation/inv-001-03-execution/malformed-xml.stdout",
+      "bytes": 55290,
+      "sha256": "0106bf885682ee50c8dc518ad0669a971f2a0e5503a906bef2e1db6b06a48ced"
+    },
+    {
+      "path": "docs/implementation/inv-001-03-execution/measurements.json",
+      "bytes": 19358,
+      "sha256": "7bd216956be4a6c2261d52ca956bac626fb0f9cf7c7083a5610cbb928dacdfa0"
+    },
+    {
+      "path": "docs/implementation/inv-001-03-execution/missing-original.stdout",
+      "bytes": 20260,
+      "sha256": "7a2861df4f8e2284d0d94c9d1b0a7f6371d1a2924e757f72bd8adaecd8b06b86"
+    },
+    {
+      "path": "docs/implementation/inv-001-03-execution/modified-old-pin.stdout",
+      "bytes": 49571,
+      "sha256": "787373b88a60c503a5dca447950aa085a9b8873b37ce7648437412cd3d5a8d89"
+    },
+    {
+      "path": "docs/implementation/inv-001-03-execution/negated-rebound.stdout",
+      "bytes": 55382,
+      "sha256": "3ae2e90e3e9cdb49e58203704066c1e1b6b5c7307500d6b0bdc6b71b8a660863"
+    },
+    {
+      "path": "docs/implementation/inv-001-03-execution/original.stdout",
+      "bytes": 156534,
+      "sha256": "bb632c57916c019ebc1ab9d6817ecbdc651b0f6c7f9f65a9c4cf55851dd927d4"
+    },
+    {
+      "path": "docs/implementation/inv-001-03-execution/quantity-rebound.stdout",
+      "bytes": 55440,
+      "sha256": "516ef2ba4df4ab017482b58db06cc541739afffa1f45015893eeed9985b3d7c2"
+    },
+    {
+      "path": "docs/implementation/inv-001-03-execution/recovery.stdout",
+      "bytes": 156719,
+      "sha256": "e2d6bd2539f2cd1f860927dc76609b8c0f7f5eb350bdf48f44b569f343111259"
+    },
+    {
+      "path": "docs/implementation/inv-001-03-execution/run.py",
+      "bytes": 6969,
+      "sha256": "053699f67ec4c012c99d838f832564de49909a5e5dd88a9e6b10c82708d2132f"
+    },
+    {
+      "path": "docs/implementation/inv-001-03-f3-assessment.md",
+      "bytes": 7502,
+      "sha256": "0fa5011fb2231e582fe7ad9d9d64f41dde938d256ec67a27450f32fcf028b3fd"
+    },
+    {
+      "path": "docs/implementation/inv-001-03-sec-reported-purchase.md",
+      "bytes": 15850,
+      "sha256": "6c81c82cab368e8f2e713f0d53315e35f063c93e4ef20cf4eb8068f800cdb1f5"
+    },
+    {
+      "path": "docs/investigations/INV-001-tether-devasini.md",
+      "bytes": 19793,
+      "sha256": "487a289cfb11e8bc1eaa6d0e678d1e0ffdafbe99613b67f62efaf00bc3c79d05"
+    },
+    {
+      "path": "scripts/check_installed_package.sh",
+      "bytes": 4722,
+      "sha256": "94eca9b785bf5813c946d761630ae04cfa5312e6893f94e2a7864dd65ec94d32"
+    },
+    {
+      "path": "src/open_intelligence/analysis/sec_purchase.py",
+      "bytes": 19525,
+      "sha256": "43bdbe5002124b6cc2816f179ae886c4362ed04b95fc7d6d19d1d2a083aa8ecd"
+    },
+    {
+      "path": "src/open_intelligence/analysis/sec_role.py",
+      "bytes": 17916,
+      "sha256": "7b22595db34d88206078bbaf00d2caff68bd4946f6a6c4aff3a6b16428783c76"
+    },
+    {
+      "path": "src/open_intelligence/cli.py",
+      "bytes": 11312,
+      "sha256": "3682790b43c67cc7134a54e126b2d13773103bbf3e50620653972345ea164445"
+    },
+    {
+      "path": "src/open_intelligence/core/admission.py",
+      "bytes": 13916,
+      "sha256": "a4bbb066c93fb4c67d3dd3c98ebb98c30fd397f7b1f96ce622add9ffca00610d"
+    },
+    {
+      "path": "src/open_intelligence/core/foundation.py",
+      "bytes": 9250,
+      "sha256": "495c6d512b278cb755cd5219f796b296c436e5417149c123036e5e620e92357f"
+    },
+    {
+      "path": "src/open_intelligence/runtime/sec_profile.py",
+      "bytes": 24777,
+      "sha256": "1131da756ca08ef038c1630bef0b541bc105054aa693f2c02b28a81a02fde6ac"
+    },
+    {
+      "path": "tests/test_sec_purchase.py",
+      "bytes": 22105,
+      "sha256": "eb9792893a2ae9bac2759f02dd22cef61bc666aa3aae9a6e5aa5dfff16d5e656"
+    }
+  ]
+}

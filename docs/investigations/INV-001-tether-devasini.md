@@ -1,5 +1,19 @@
 # Investigation 001 – Economic Network of Giancarlo Devasini
 
+## F3 production increment — 25 October 2026
+
+Starting from merged PR #32, the separately authorized
+[F3 assessment](../implementation/inv-001-03-f3-assessment.md) and
+[implementation/execution/IDD report](../implementation/inv-001-03-sec-reported-purchase.md)
+record actual production extraction of F1/F2 plus the Item 3 **reported purchase**
+of 103,333,333 Rumble Class A shares by Tether Investments, S.A. de C.V., on
+February 7, 2025, preserving its successor qualification. Three selected assertions
+match frozen v0.3, with exact original Evidence and no additional Claims.
+No independent human review, verified completion/succession, present ownership,
+personal acquisition or control conclusion is established. F2 context/purpose and
+F3 qualifications remain on the independent review checklist. The new PR stays
+Draft and unmerged; historical reference/evidence/ADR files are unchanged.
+
 ## F2 production increment — 24 October 2026
 
 PRs #30 and #31 are merged; this cycle starts from main `30a445d…` on a new
