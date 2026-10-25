@@ -17,6 +17,7 @@ It does not establish that a finding is semantically supported by the text or
 that it is true.
 """
 
+from bisect import bisect_left
 from dataclasses import dataclass
 import re
 
@@ -39,6 +40,8 @@ class QuoteCheck:
     occurrences: int = 0
     method: str = ""
     original_excerpt: str | None = None
+    text_start: int | None = None  # position in the prepared text (for context passages)
+    text_end: int | None = None
 
     @property
     def verified(self) -> bool:
@@ -47,7 +50,8 @@ class QuoteCheck:
     def as_dict(self) -> dict:
         return {"status": self.status, "verified": self.verified, "byte_start": self.byte_start,
                 "byte_end": self.byte_end, "occurrences": self.occurrences, "method": self.method,
-                "original_excerpt": self.original_excerpt}
+                "original_excerpt": self.original_excerpt, "text_start": self.text_start,
+                "text_end": self.text_end}
 
 
 class Verifier:
@@ -79,8 +83,11 @@ class Verifier:
                 if near is not None and near[1] > near[0]:
                     low, high = self.prepared.byte_range(*near)
                     start = next((p for p in positions if low <= p < high), start)
+                text_start = bisect_left(self.prepared.starts, start)
+                text_end = bisect_left(self.prepared.starts, start + len(encoded))
                 return QuoteCheck("exact_in_original", start, start + len(encoded), len(positions),
-                                  "verbatim byte match in the original", self._excerpt(start, start + len(encoded)))
+                                  "verbatim byte match in the original", self._excerpt(start, start + len(encoded)),
+                                  text_start, text_end)
         wanted = key(quote)
         if len(wanted) < MIN_QUOTE_CHARS:
             return QuoteCheck("not_found", method="quotation missing or too short")
@@ -100,7 +107,7 @@ class Verifier:
         if self.original[byte_start:byte_end] == encoded:
             return QuoteCheck("exact_in_original", byte_start, byte_end, len(positions),
                               "verbatim byte match in the original document text",
-                              self._excerpt(byte_start, byte_end))
+                              self._excerpt(byte_start, byte_end), start, start + len(wanted))
         return QuoteCheck("found_in_extracted_text", byte_start, byte_end, len(positions),
                           "match after " + ", ".join(self.prepared.transformations + ("quote/dash equivalence",)),
-                          self._excerpt(byte_start, byte_end))
+                          self._excerpt(byte_start, byte_end), start, start + len(wanted))

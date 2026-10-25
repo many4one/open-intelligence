@@ -134,46 +134,35 @@ class Budget:
                                + (completion_tokens or 0) * config.price_output_per_mtok) / 1_000_000
 
 
-@dataclass
-class Analysis:
-    findings: list[dict] = field(default_factory=list)
-    chunk_reports: list[dict] = field(default_factory=list)
-    usage: dict = field(default_factory=lambda: {"prompt_tokens": 0, "completion_tokens": 0})
-    stop_reason: str = "completed"
-
-
-def analyze(original: bytes, prepared: PreparedText, content_type: str | None, model, config: ModelConfig, *,
-            label: str, chunk_chars: int = 20000, start_chunk: int = 0, max_chunks: int = 4,
-            budget_usd: float | None = None, progress=lambda message: None) -> tuple[Analysis, dict]:
-    """Run the model over consecutive chunks; return findings plus a coverage record."""
-    ranges = chunks(prepared.text, chunk_chars) if prepared.text else []
-    if start_chunk < 0 or (ranges and start_chunk >= len(ranges)):
-        raise ValueError(f"start chunk must be between 1 and {len(ranges)}")
-    selected = list(range(start_chunk, min(len(ranges), start_chunk + max_chunks)))
-    verifier, budget, result = Verifier(original, prepared, content_type), Budget(budget_usd), Analysis()
-    seen, analyzed_chars = set(), 0
-    for index in selected:
+def run_excerpts(original: bytes, prepared: PreparedText, content_type: str | None, model, config: ModelConfig, *,
+                 label: str, ranges: list[tuple[int, int]], indices: list[int], budget: Budget,
+                 findings: list[dict], usage: dict, on_excerpt=lambda report: None,
+                 progress=lambda message: None) -> str:
+    """Analyze the given excerpt indices; append findings in place and call ``on_excerpt``
+    after every excerpt so a caller can persist progress. Returns the stop reason."""
+    verifier = Verifier(original, prepared, content_type)
+    seen = {(f["type"], json.dumps(f["content"], sort_keys=True), f["quote"]) for f in findings}
+    for index in indices:
         start, end = ranges[index]
         messages = build_messages(prepared.text[start:end], index=index, total=len(ranges), label=label)
-        prompt_chars = sum(len(m["content"]) for m in messages)
-        estimate = budget.estimate(config, prompt_chars)
+        estimate = budget.estimate(config, sum(len(m["content"]) for m in messages))
         if budget.limit_usd is not None and estimate is not None and budget.spent_usd + estimate > budget.limit_usd:
-            result.stop_reason = f"budget: next excerpt would exceed {budget.limit_usd:.2f} USD"
-            break
+            return f"budget: next excerpt would exceed {budget.limit_usd:.2f} USD"
         progress(f"excerpt {index + 1}/{len(ranges)} ({end - start:,} characters)")
-        report = {"chunk": index + 1, "text_start": start, "text_end": end,
-                  "byte_start": prepared.byte_range(start, end)[0], "byte_end": prepared.byte_range(start, end)[1]}
+        byte_start, byte_end = prepared.byte_range(start, end)
+        report = {"chunk": index + 1, "text_start": start, "text_end": end, "byte_start": byte_start,
+                  "byte_end": byte_end, "analyzed_at": now()}
         try:
             reply = model.complete(messages)
         except ModelError as error:
             report.update(status="failed", error=f"{error.kind}: {error}")
-            result.chunk_reports.append(report)
+            on_excerpt(report)
             if error.kind in ("auth", "not_found", "config", "bad_request"):
-                result.stop_reason = f"model error: {error.kind}"
-                break
+                return f"model error: {error.kind}"
             continue
-        result.usage["prompt_tokens"] += reply.prompt_tokens or 0
-        result.usage["completion_tokens"] += reply.completion_tokens or 0
+        usage["prompt_tokens"] += reply.prompt_tokens or 0
+        usage["completion_tokens"] += reply.completion_tokens or 0
+        usage["requests"] += 1
         budget.add(config, reply.prompt_tokens, reply.completion_tokens)
         try:
             items = normalize_items(parse_reply(reply.text))
@@ -182,9 +171,8 @@ def analyze(original: bytes, prepared: PreparedText, content_type: str | None, m
                 if reply.finish_reason == "length" else ""
             report.update(status="failed", error=f"{error.kind}: {error}{truncated}",
                           finish_reason=reply.finish_reason)
-            result.chunk_reports.append(report)
+            on_excerpt(report)
             continue
-        analyzed_chars += end - start
         kept = 0
         for kind, content, quote in items:
             identity = (kind, json.dumps(content, sort_keys=True), quote)
@@ -192,27 +180,30 @@ def analyze(original: bytes, prepared: PreparedText, content_type: str | None, m
                 continue
             seen.add(identity)
             check = verifier.check(quote, near=(start, end))
-            result.findings.append({
-                "id": f"f{len(result.findings) + 1}", "type": kind, "content": content, "quote": quote,
-                "chunk": index + 1, "evidence": check.as_dict(),
-                "semantic_support": "not_assessed"})
+            findings.append({
+                "id": f"f{len(findings) + 1}", "type": kind, "content": content, "quote": quote,
+                "chunk": index + 1, "model": config.model, "evidence": check.as_dict(),
+                "semantic_support": {"status": "not_assessed",
+                                     "reason": "quotation not verified" if not check.verified else "not assessed yet"}})
             kept += 1
         report.update(status="analyzed", findings=kept, finish_reason=reply.finish_reason,
                       prompt_tokens=reply.prompt_tokens, completion_tokens=reply.completion_tokens,
                       reported_model=reply.reported_model)
-        result.chunk_reports.append(report)
-    total_chars = len(prepared.text)
-    coverage = {
-        "text_characters": total_chars, "excerpt_characters": chunk_chars, "excerpts_total": len(ranges),
-        "excerpts_requested": [i + 1 for i in selected],
-        "excerpts_analyzed": [r["chunk"] for r in result.chunk_reports if r["status"] == "analyzed"],
-        "characters_analyzed": analyzed_chars,
-        "coverage_percent": round(100 * analyzed_chars / total_chars, 1) if total_chars else 0.0,
-        "complete": analyzed_chars == total_chars,
-        "stop_reason": result.stop_reason,
-    }
-    result.usage["estimated_cost_usd"] = round(budget.spent_usd, 4) if config.price_input_per_mtok is not None else None
-    return result, coverage
+        on_excerpt(report)
+    return "completed"
+
+
+def coverage(prepared: PreparedText, ranges, reports: dict, chunk_chars: int) -> dict:
+    done = sorted(int(k) for k, r in reports.items() if r["status"] == "analyzed")
+    analyzed = sum(ranges[i - 1][1] - ranges[i - 1][0] for i in done)
+    missing = [i + 1 for i in range(len(ranges)) if i + 1 not in done]
+    total = len(prepared.text)
+    return {"text_characters": total, "excerpt_characters": chunk_chars, "excerpts_total": len(ranges),
+            "excerpts_analyzed": done, "excerpts_missing": missing,
+            "excerpts_failed": sorted(int(k) for k, r in reports.items() if r["status"] != "analyzed"),
+            "characters_analyzed": analyzed,
+            "coverage_percent": round(100 * analyzed / total, 1) if total else 0.0,
+            "complete": not missing}
 
 
 def now() -> str:

@@ -129,32 +129,43 @@ uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
 Configure an OpenAI-compatible endpoint (hosted API, or a vLLM/Ollama server):
 
 ```sh
-export OI_MODEL_BASE_URL=https://api.example.com/v1   # or http://localhost:11434/v1
-export OI_MODEL_API_KEY=...                           # not needed for most local servers
+export OI_MODEL_BASE_URL=https://api.example.com/v1
+export OI_MODEL_API_KEY=...
 uv run open-intelligence originals list --actor "your-name"
-uv run open-intelligence analyze-original <ID> --model <model-name> --allow-external --actor "your-name"
+uv run open-intelligence analyze-original <ID> --model <model> --allow-external --assess-support --actor "your-name"
+# long documents: continue the same analysis in bounded runs until coverage is complete
+uv run open-intelligence analyze-original <ID> --model <model> --allow-external --max-chunks 8 --resume --actor "your-name"
 ```
 
-- The original is read from the store and its SHA-256 is verified first; nothing
-  is downloaded again.
-- Document text is sent to a **non-local** endpoint only with `--allow-external`
-  (or `OI_ALLOW_EXTERNAL_MODEL=1`) and only if the stored source restrictions
-  permit external processing. Loopback, private-network and Tailscale
-  (100.64.0.0/10, `*.ts.net`) endpoints count as local.
-- HTML and XML are converted to text while keeping a map back to the original
-  bytes. Long documents are split into excerpts; `--max-chunks` (default 4) and
-  `--start-chunk` choose which are analyzed, and the report states the coverage
-  in percent. `--budget-usd` stops before an estimated limit when prices are set
-  (`OI_MODEL_PRICE_INPUT_PER_MTOK`, `OI_MODEL_PRICE_OUTPUT_PER_MTOK`).
-- Every finding carries the model's proposed quotation and an independent check:
-  `exact_in_original` (verbatim bytes), `found_in_extracted_text` (after markup
-  removal and whitespace/quote normalization, re-checked on the original bytes)
-  or `not_found` (reported as unverified). A verified quotation shows the source
-  contains that text; it does **not** show that the finding follows from it or
-  is true. `semantic_support` is `not_assessed`.
-- The result (source, SHA-256, model, configuration, coverage, token usage,
-  findings) is saved as JSON under `<store>/analyses/`. `--json` prints it.
-- Switching models needs only `--model` / `OI_MODEL` / `OI_MODEL_BASE_URL`.
+- The original's SHA-256 is verified before every run; nothing is downloaded again.
+- **Trust boundary:** only endpoints you list in `OI_TRUSTED_MODEL_ENDPOINTS`
+  (comma-separated base URLs, matched by scheme, host, port and path) count as
+  your own infrastructure, e.g. `http://localhost:11434/v1` or
+  `http://gpu-box.<tailnet>.ts.net:8000/v1`. Every other endpoint is external,
+  whatever its address: document text is sent only with `--allow-external`
+  (or `OI_ALLOW_EXTERNAL_MODEL=1`) and only if the source restrictions permit
+  external processing. Plain HTTP is allowed only for listed endpoints.
+- Each finding has two separate statuses:
+  - **Quotation:** `exact_in_original`, `found_in_extracted_text` (after markup
+    removal and whitespace/quote normalization, re-checked on the original
+    bytes) or `not_found`. Deterministic; shows only that the source contains
+    the text.
+  - **Semantic support** (`--assess-support`): `supported`, `unsupported`,
+    `uncertain` or `not_assessed`. A second request with its own prompt shows a
+    model the finding and the cited passage with context and asks whether the
+    passage supports it. This is a model judgment, not proof; the judging model
+    is recorded (`--support-model`, default: the extraction model). Findings
+    without a verified quotation are never assessed. `--max-support-checks`
+    (default 40, 8 per request) bounds the extra calls.
+- Long documents are split into excerpts. `--max-chunks` bounds one run,
+  `--resume` continues the latest analysis with the same model and settings
+  (missing and failed excerpts first). Progress is saved after every excerpt,
+  so a later failure loses nothing. The report states coverage and missing
+  excerpts.
+- Costs: set `OI_MODEL_PRICES="model-a=0.25/2,model-b=2.5/15"` (USD per million
+  input/output tokens) to see estimates; `--budget-usd` then stops a run before
+  the estimate would be exceeded. Token counts are always reported.
+- Results are saved as JSON under `<store>/analyses/`; `--json` prints them.
 - `--actor` records who ran the command; it is not authentication.
 
 ## Repository layout

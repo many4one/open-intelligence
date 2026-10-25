@@ -26,8 +26,9 @@ docker compose run --rm oi analyze-original <ID> --model <model> --allow-externa
 - Secrets come only from `.env` (git-ignored) or the environment; nothing is
   baked into the image.
 - The root filesystem is read-only, all capabilities are dropped and no ports
-  are published. A model server in your tailnet can be reached by its
-  Tailscale address or `*.ts.net` name (treated as a local endpoint).
+  are published. To use your own model server (for example in your tailnet),
+  list its exact base URL in `OI_TRUSTED_MODEL_ENDPOINTS`; any endpoint not
+  listed is treated as external and needs `--allow-external`.
 - The image builds for linux/amd64 (and arm64). Dependencies are installed from
   `uv.lock`.
 

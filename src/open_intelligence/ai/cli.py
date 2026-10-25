@@ -1,4 +1,5 @@
-"""``analyze-original``: AI analysis of a stored original, with verified quotations.
+"""``analyze-original``: AI analysis of a stored original, with verified quotations
+and an optional model-based semantic-support check.
 
 Exit codes: 0 analyzed, 2 usage/configuration/permission, 3 partial (some excerpts
 failed), 4 failed (model unavailable or nothing analyzed), 5 integrity failure.
@@ -6,6 +7,7 @@ Prompts, document text and the API key are never logged.
 """
 
 import argparse
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -15,12 +17,14 @@ import uuid
 from open_intelligence.acquisition.cli import TRUSTED_RESTRICTIONS
 from open_intelligence.acquisition.common import RESEARCH_PURPOSE
 from open_intelligence.ai import analyze as engine
-from open_intelligence.ai.document import prepare
+from open_intelligence.ai import support
+from open_intelligence.ai.document import chunks, prepare
 from open_intelligence.ai.model import ModelConfig, ModelError, OpenAICompatibleModel
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import OperatorAuthority, OriginalStore, StoreError
 
 OK, USAGE, PARTIAL, FAILED, INTEGRITY = 0, 2, 3, 4, 5
+FORMAT = "open-intelligence/analysis/v2"
 MODEL_FACTORY = OpenAICompatibleModel  # replaced in tests
 
 
@@ -31,19 +35,27 @@ def build_parser():
     p.add_argument("--actor", required=True, help="local operator name (recorded; this is not authentication)")
     p.add_argument("--model", default=os.environ.get("OI_MODEL"), help="model name (default: $OI_MODEL)")
     p.add_argument("--base-url", default=os.environ.get("OI_MODEL_BASE_URL"),
-                   help="OpenAI-compatible API base URL, e.g. https://api.example.com/v1 (default: $OI_MODEL_BASE_URL)")
+                   help="OpenAI-compatible API base URL (default: $OI_MODEL_BASE_URL)")
     p.add_argument("--allow-external", action="store_true",
                    default=os.environ.get("OI_ALLOW_EXTERNAL_MODEL") == "1",
-                   help="permit sending document text to a non-local model service ($OI_ALLOW_EXTERNAL_MODEL=1)")
+                   help="authorize sending document text to an endpoint that is not listed in "
+                        "$OI_TRUSTED_MODEL_ENDPOINTS ($OI_ALLOW_EXTERNAL_MODEL=1)")
     p.add_argument("--store", default=os.environ.get("OI_STORE", "open-intelligence-store"))
-    p.add_argument("--max-chunks", type=int, default=4, metavar="N", help="excerpts to analyze (default 4)")
+    p.add_argument("--max-chunks", type=int, default=4, metavar="N", help="excerpts to analyze in this run (default 4)")
     p.add_argument("--start-chunk", type=int, default=1, metavar="K", help="first excerpt, 1-based (default 1)")
+    p.add_argument("--resume", action="store_true",
+                   help="continue the latest analysis of this original with the same model and settings: "
+                        "analyze the next missing or failed excerpts")
     p.add_argument("--chunk-chars", type=int, default=20000, metavar="C", help="characters per excerpt (default 20000)")
+    p.add_argument("--assess-support", action="store_true",
+                   help="ask a model whether each cited passage supports its finding (extra requests)")
+    p.add_argument("--support-model", help="model for the support check (default: --model)")
+    p.add_argument("--max-support-checks", type=int, default=40, metavar="N",
+                   help="most findings to assess in this run (default 40; 8 per request)")
     p.add_argument("--max-output-tokens", type=int, help="output-token limit per request ($OI_MODEL_MAX_OUTPUT_TOKENS)")
     p.add_argument("--timeout", type=float, help="seconds per model request ($OI_MODEL_TIMEOUT, default 120)")
-    p.add_argument("--budget-usd", type=float, help="stop before exceeding this estimated cost "
-                                                    "(needs OI_MODEL_PRICE_INPUT_PER_MTOK / _OUTPUT_PER_MTOK)")
-    p.add_argument("--output", help="write the JSON result here (default: <store>/analyses/<analysis id>.json)")
+    p.add_argument("--budget-usd", type=float, help="stop this run before exceeding this estimated cost "
+                                                    "(needs model prices, see OI_MODEL_PRICES)")
     p.add_argument("--json", action="store_true", help="print the JSON result instead of the report")
     p.add_argument("--all", action="store_true", help="list every finding in the report")
     p.add_argument("--dry-run", action="store_true",
@@ -75,53 +87,123 @@ def describe(finding) -> str:
     return text
 
 
+def summarize(findings) -> dict:
+    support_counts = Counter(f["semantic_support"]["status"] for f in findings if f["evidence"]["verified"])
+    return {"findings": len(findings), "by_type": dict(Counter(f["type"] for f in findings)),
+            "verified_quotations": sum(1 for f in findings if f["evidence"]["verified"]),
+            "unverified": sum(1 for f in findings if not f["evidence"]["verified"]),
+            "semantic_support_of_verified": {k: support_counts.get(k, 0) for k in
+                                             ("supported", "unsupported", "uncertain", "not_assessed")}}
+
+
 def report_text(record, show_all=False) -> str:
     s, m, cov, f = record["source"], record["model"], record["coverage"], record["findings"]
+    summary, usage = record["summary"], record["usage"]
     verified = [x for x in f if x["evidence"]["verified"]]
     rejected = [x for x in f if not x["evidence"]["verified"]]
     exact = sum(1 for x in verified if x["evidence"]["status"] == "exact_in_original")
-    lines = [f"Analysis {record['analysis_id']}",
+    by_support = {k: [x for x in verified if x["semantic_support"]["status"] == k]
+                  for k in ("supported", "unsupported", "uncertain", "not_assessed")}
+
+    def cost(part):
+        return f", est. {part['estimated_cost_usd']:.4f} USD" if part.get("estimated_cost_usd") is not None else ""
+
+    lines = [f"Analysis {record['analysis_id']} (run {len(record['runs'])})",
              f"Source: {s['provider']} {s['record_kind']} {s['record_id']} - retrieval {s['retrieval_id'][:12]}, "
              f"{s['byte_length']:,} bytes, SHA-256 {s['sha256']} (verified before analysis)",
-             f"Model: {m['model']} at {m['endpoint_host']}"
-             + (" (local endpoint)" if m["endpoint_is_local"] else " (external service; sent with operator permission)"),
-             f"Text: {cov['text_characters']:,} characters prepared ({record['preparation']['method']}); "
-             f"excerpts {', '.join(map(str, cov['excerpts_analyzed'])) or 'none'} of {cov['excerpts_total']} analyzed "
-             f"= {cov['coverage_percent']}% of the text"
-             + ("" if cov["complete"] else " - NOT the whole document")
-             + (f"; stopped: {cov['stop_reason']}" if cov["stop_reason"] != "completed" else ""),
-             f"Findings: {len(verified)} with a verified quotation ({exact} verbatim, {len(verified) - exact} after "
-             f"text normalization), {len(rejected)} not verified",
-             "Semantic support: not assessed. A verified quotation only shows the source contains that text; "
-             "it does not show that the finding follows from it or that it is true.", ""]
-    failed = [c for c in record["excerpts"] if c["status"] != "analyzed"]
+             f"Model: {m['model']} at {m['endpoint_host']} - {record['disclosure']['endpoint_trust']}",
+             f"Coverage: {len(cov['excerpts_analyzed'])} of {cov['excerpts_total']} excerpts = "
+             f"{cov['coverage_percent']}% of {cov['text_characters']:,} characters"
+             + ("" if cov["complete"] else f" - NOT the whole document; missing excerpts: "
+                f"{_ranges(cov['excerpts_missing'])} (continue with --resume)"),
+             f"Quotations: {len(verified)} verified ({exact} verbatim, {len(verified) - exact} after text "
+             f"normalization), {len(rejected)} not found",
+             "Semantic support of verified findings (model judgment, not proof): "
+             + ", ".join(f"{k} {v}" for k, v in summary["semantic_support_of_verified"].items())
+             + (f" - assessed by {record['support_model']}" if record.get("support_model") else ""),
+             f"Usage: extraction {usage['extraction']['prompt_tokens']:,} in / "
+             f"{usage['extraction']['completion_tokens']:,} out tokens{cost(usage['extraction'])}; "
+             f"support check {usage['support']['prompt_tokens']:,} in / {usage['support']['completion_tokens']:,} out"
+             f"{cost(usage['support'])}",
+             "A verified quotation shows the source contains that text. Whether the finding follows from it is the",
+             "separate support status; neither establishes that the statement is true.", ""]
+    failed = [c for c in record["excerpts"].values() if c["status"] != "analyzed"]
     for c in failed:
         lines.append(f"Excerpt {c['chunk']} failed: {c.get('error')}")
-    limit = None if show_all else 40
-    lines.append("VERIFIED QUOTATIONS (source integrity checked against the stored original):")
-    for x in verified[:limit]:
-        e = x["evidence"]
-        lines.append(f"  [{x['id']} {x['type']}] {_short(describe(x))}")
-        lines.append(f"      \"{_short(x['quote'], 300)}\"  bytes {e['byte_start']}-{e['byte_end']}, "
-                     f"{'verbatim' if e['status'] == 'exact_in_original' else 'after normalization'}"
-                     + (f", {e['occurrences']} occurrences" if e["occurrences"] > 1 else ""))
-    if limit and len(verified) > limit:
-        lines.append(f"  ... {len(verified) - limit} more (use --all or the JSON result)")
-    lines.append("NOT VERIFIED (quotation not found in the original; treat as unverified AI output):")
+    limit = None if show_all else 25
+    sections = (("SUPPORTED (quotation verified; model judged the passage supports the finding)", by_support["supported"]),
+                ("UNSUPPORTED (quotation exists, but the model judged it does NOT support the finding)",
+                 by_support["unsupported"]),
+                ("UNCERTAIN (quotation exists; support unclear)", by_support["uncertain"]),
+                ("QUOTATION VERIFIED, SUPPORT NOT ASSESSED", by_support["not_assessed"]))
+    for title, items in sections:
+        if not items:
+            continue
+        lines.append(title + ":")
+        for x in items[:limit]:
+            e, sup = x["evidence"], x["semantic_support"]
+            lines.append(f"  [{x['id']} {x['type']}] {_short(describe(x))}")
+            lines.append(f"      \"{_short(x['quote'], 260)}\"  bytes {e['byte_start']}-{e['byte_end']}, "
+                         f"{'verbatim' if e['status'] == 'exact_in_original' else 'after normalization'}")
+            if sup.get("reason") and sup["status"] != "not_assessed":
+                lines.append(f"      support: {_short(sup['reason'], 200)}")
+        if limit and len(items) > limit:
+            lines.append(f"  ... {len(items) - limit} more (use --all or the JSON result)")
+    lines.append("NOT VERIFIED (quotation not found in the original; unverified AI output):")
     for x in rejected[:limit]:
         lines.append(f"  [{x['id']} {x['type']}] {_short(describe(x))}")
-        lines.append(f"      proposed quote: \"{_short(x['quote'], 200)}\" - {x['evidence']['method']}")
+        lines.append(f"      proposed quote: \"{_short(x['quote'], 200)}\"")
     if not rejected:
         lines.append("  none")
     return "\n".join(lines)
+
+
+def _ranges(numbers):
+    parts, start = [], None
+    for index, n in enumerate(numbers):
+        if start is None:
+            start = n
+        if index + 1 == len(numbers) or numbers[index + 1] != n + 1:
+            parts.append(str(start) if start == n else f"{start}-{n}")
+            start = None
+    return ", ".join(parts) or "none"
+
+
+def _save(path: Path, record: dict):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    temp = path.parent / f".{path.name}.{uuid.uuid4().hex}.tmp"
+    temp.write_text(json.dumps(record, indent=2, ensure_ascii=False))
+    os.chmod(temp, 0o600)
+    os.replace(temp, path)
+
+
+def _latest_session(directory: Path, key: dict):
+    best = None
+    for path in directory.glob("*.json") if directory.is_dir() else ():
+        try:
+            record = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if record.get("format") == FORMAT and record.get("resume_key") == key:
+            if best is None or record["updated_at"] > best[1]["updated_at"]:
+                best = (path, record)
+    return best
+
+
+def _cost(config, part):
+    if config.price_input_per_mtok is None:
+        return None
+    return round((part["prompt_tokens"] * config.price_input_per_mtok
+                  + part["completion_tokens"] * config.price_output_per_mtok) / 1_000_000, 6)
 
 
 def main(argv) -> int:
     args = build_parser().parse_args(argv)
     if not args.actor.strip():
         return _fail("--actor must name the local operator", USAGE)
-    if not 1 <= args.max_chunks <= 200 or args.start_chunk < 1 or not 2000 <= args.chunk_chars <= 400_000:
-        return _fail("invalid --max-chunks, --start-chunk or --chunk-chars", USAGE)
+    if (not 0 <= args.max_chunks <= 200 or args.start_chunk < 1 or not 2000 <= args.chunk_chars <= 400_000
+            or not 0 <= args.max_support_checks <= 1000):
+        return _fail("invalid --max-chunks, --start-chunk, --chunk-chars or --max-support-checks", USAGE)
     operations = {Operation.READ, Operation.PROCESS, Operation.PERSIST}
     if args.allow_external:
         operations.add(Operation.EXTERNAL_PROCESS)
@@ -130,23 +212,28 @@ def main(argv) -> int:
     try:
         config = ModelConfig.from_env(model=args.model, base_url=args.base_url,
                                       max_output_tokens=args.max_output_tokens, timeout=args.timeout)
+        support_config = None
+        if args.assess_support:
+            support_config = ModelConfig.from_env(model=args.support_model or config.model, base_url=config.base_url,
+                                                  max_output_tokens=args.max_output_tokens, timeout=args.timeout)
     except ModelError as error:
         if not args.dry_run:
             return _fail(f"Model configuration: {error}", USAGE)
-        config = None
+        config = support_config = None
     if args.budget_usd is not None and config is not None and config.price_input_per_mtok is None:
-        return _fail("--budget-usd needs OI_MODEL_PRICE_INPUT_PER_MTOK and OI_MODEL_PRICE_OUTPUT_PER_MTOK", USAGE)
+        return _fail("--budget-usd needs model prices (OI_MODEL_PRICES or OI_MODEL_PRICE_*_PER_MTOK)", USAGE)
     store = OriginalStore(args.store)
     try:
         retrieval = store.resolve(args.id, authority=authority)
         current = TRUSTED_RESTRICTIONS.get(retrieval.provider)
         retrieval, content = store.read(retrieval.retrieval_id, authority=authority, current=current)
         store.check(retrieval, Operation.PROCESS, authority=authority, current=current)
-        if config is not None and not config.is_local and not args.dry_run:
+        if config is not None and not config.is_trusted and not args.dry_run:
             if not args.allow_external:
-                return _fail(f"Not sent: {config.host} is an external model service. Document text would leave "
-                             "this host. Re-run with --allow-external (or OI_ALLOW_EXTERNAL_MODEL=1) if that is "
-                             "intended.", USAGE)
+                return _fail(f"Not sent: {config.base_url} is not listed in OI_TRUSTED_MODEL_ENDPOINTS, so it "
+                             "counts as an external service and document text would leave your trust boundary. "
+                             "Re-run with --allow-external (or OI_ALLOW_EXTERNAL_MODEL=1) if that is intended, "
+                             "or list your own model server in OI_TRUSTED_MODEL_ENDPOINTS.", USAGE)
             store.check(retrieval, Operation.EXTERNAL_PROCESS, authority=authority, current=current)
     except StoreError as error:
         if error.code == "integrity_failed":
@@ -159,9 +246,9 @@ def main(argv) -> int:
         prepared = prepare(content, retrieval.content_type)
     except (ValueError, LookupError, UnicodeDecodeError):
         return _fail("The original could not be converted to text (unsupported encoding or binary format).", USAGE)
+    ranges = chunks(prepared.text, args.chunk_chars) if prepared.text else []
+
     if args.dry_run:
-        from open_intelligence.ai.document import chunks
-        ranges = chunks(prepared.text, args.chunk_chars) if prepared.text else []
         chosen = ranges[args.start_chunk - 1:args.start_chunk - 1 + args.max_chunks]
         sent = sum(end - start for start, end in chosen)
         plan = {"retrieval_id": retrieval.retrieval_id, "sha256": retrieval.sha256, "integrity": "verified",
@@ -172,63 +259,94 @@ def main(argv) -> int:
                 "characters_to_send": sent,
                 "coverage_percent": round(100 * sent / len(prepared.text), 1) if prepared.text else 0.0,
                 "model": config.describe() if config else None,
-                "external": None if config is None else not config.is_local}
+                "external": None if config is None else not config.is_trusted}
         print(json.dumps(plan, indent=2) if args.json else "\n".join(f"{k}: {v}" for k, v in plan.items()))
         return OK
-    started = engine.now()
-    label = f"{retrieval.provider} {retrieval.record_kind} {retrieval.record_id}"
+
+    directory = Path(args.store) / "analyses"
+    key = {"retrieval_id": retrieval.retrieval_id, "sha256": retrieval.sha256, "model": config.model,
+           "base_url": config.base_url.rstrip("/"), "chunk_chars": args.chunk_chars,
+           "prompt_version": engine.PROMPT_VERSION}
+    previous = _latest_session(directory, key) if args.resume else None
+    if previous:
+        path, record = previous
+        done = set(record["coverage"]["excerpts_analyzed"])
+        todo = [i for i in range(len(ranges)) if i + 1 not in done][:args.max_chunks]
+    else:
+        analysis_id = uuid.uuid4().hex
+        path = directory / f"{analysis_id}.json"
+        todo = list(range(args.start_chunk - 1, min(len(ranges), args.start_chunk - 1 + args.max_chunks)))
+        if ranges and args.start_chunk > len(ranges):
+            return _fail(f"--start-chunk must be between 1 and {len(ranges)}", USAGE)
+        record = {
+            "format": FORMAT, "analysis_id": analysis_id, "resume_key": key,
+            "source": {**{k: v for k, v in retrieval.describe().items() if k in (
+                "retrieval_id", "sha256", "byte_length", "provider", "record_kind", "record_id", "source_url",
+                "retrieved_at", "content_type")}, "integrity": "sha256 verified before every run"},
+            "model": {**config.describe(), "prompt_version": engine.PROMPT_VERSION, "reported_models": []},
+            "support_model": None,
+            "disclosure": {"external_transmission": not config.is_trusted,
+                           "endpoint_trust": "trusted endpoint (OI_TRUSTED_MODEL_ENDPOINTS)" if config.is_trusted
+                           else "external service; transmission authorized by the operator (--allow-external)",
+                           "requests": 0, "characters_sent": 0},
+            "preparation": {"method": prepared.method, "mode": prepared.mode, "encoding": prepared.encoding,
+                            "transformations": list(prepared.transformations)},
+            "excerpts": {}, "findings": [], "runs": [],
+            "usage": {"extraction": {"prompt_tokens": 0, "completion_tokens": 0, "requests": 0},
+                      "support": {"prompt_tokens": 0, "completion_tokens": 0, "requests": 0}},
+            "limitations": ["Quotation verification establishes source integrity only.",
+                            "Semantic support, where assessed, is a model judgment on the cited passage, not proof.",
+                            "Findings are what the source reports, not verified facts; no independent corroboration."]}
+    run = {"started_at": engine.now(), "actor": authority.actor, "excerpts_requested": [i + 1 for i in todo]}
+    record["runs"].append(run)
+    budget = engine.Budget(args.budget_usd)
+
+    def persist():
+        record["coverage"] = engine.coverage(prepared, ranges, record["excerpts"], args.chunk_chars)
+        record["summary"] = summarize(record["findings"])
+        for part, part_config in (("extraction", config), ("support", support_config or config)):
+            record["usage"][part]["estimated_cost_usd"] = _cost(part_config, record["usage"][part])
+        record["updated_at"] = engine.now()
+        _save(path, record)
+
+    def on_excerpt(report):
+        record["excerpts"][str(report["chunk"])] = report
+        record["disclosure"]["requests"] += 1
+        record["disclosure"]["characters_sent"] += report["text_end"] - report["text_start"]
+        if report.get("reported_model") and report["reported_model"] not in record["model"]["reported_models"]:
+            record["model"]["reported_models"].append(report["reported_model"])
+        persist()  # progress survives a later failure
+
+    progress = (lambda message: None) if args.json else (lambda message: print("  " + message, file=sys.stderr))
     if not args.json:
-        print(f"Original {retrieval.retrieval_id[:12]} verified (SHA-256 {retrieval.sha256}). "
-              f"Sending excerpts to model {config.model} at {config.host}"
-              + (" (external)" if not config.is_local else "") + " ...", file=sys.stderr)
-    try:
-        analysis, coverage = engine.analyze(
-            content, prepared, retrieval.content_type, MODEL_FACTORY(config), config, label=label,
-            chunk_chars=args.chunk_chars, start_chunk=args.start_chunk - 1, max_chunks=args.max_chunks,
-            budget_usd=args.budget_usd,
-            progress=(lambda message: None) if args.json else (lambda message: print("  " + message, file=sys.stderr)))
-    except ValueError as error:
-        return _fail(str(error), USAGE)
-    analysis_id = uuid.uuid4().hex
-    sent = [c for c in analysis.chunk_reports]
-    record = {
-        "format": "open-intelligence/analysis/v1", "analysis_id": analysis_id,
-        "started_at": started, "finished_at": engine.now(), "actor": authority.actor,
-        "source": {**{k: v for k, v in retrieval.describe().items() if k in (
-            "retrieval_id", "sha256", "byte_length", "provider", "record_kind", "record_id", "source_url",
-            "retrieved_at", "content_type")}, "integrity": "sha256 verified before analysis"},
-        "model": {**config.describe(), "prompt_version": engine.PROMPT_VERSION,
-                  "reported_models": sorted({c.get("reported_model") for c in sent if c.get("reported_model")})},
-        "disclosure": {"external_transmission": not config.is_local,
-                       "excerpts_sent": len(sent),
-                       "characters_sent": sum(c["text_end"] - c["text_start"] for c in sent)},
-        "preparation": {"method": prepared.method, "mode": prepared.mode, "encoding": prepared.encoding,
-                        "transformations": list(prepared.transformations)},
-        "coverage": coverage, "excerpts": analysis.chunk_reports, "usage": analysis.usage,
-        "findings": analysis.findings,
-        "summary": {"findings": len(analysis.findings),
-                    "verified_quotations": sum(1 for f in analysis.findings if f["evidence"]["verified"]),
-                    "unverified": sum(1 for f in analysis.findings if not f["evidence"]["verified"]),
-                    "semantic_support_assessed": 0},
-        "limitations": ["Quotation verification establishes source integrity only, not semantic support or truth.",
-                        "Findings are AI proposals; statements are what the source reports, not verified facts."]
-                       + ([] if coverage["complete"] else
-                          [f"Only {coverage['coverage_percent']}% of the document text was analyzed."]),
-    }
-    output = Path(args.output) if args.output else Path(args.store) / "analyses" / f"{analysis_id}.json"
-    output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    temp = output.parent / f".{output.name}.tmp"
-    temp.write_text(json.dumps(record, indent=2, ensure_ascii=False))
-    os.chmod(temp, 0o600)
-    os.replace(temp, output)
+        print(f"Original {retrieval.retrieval_id[:12]} verified (SHA-256 {retrieval.sha256}). Model {config.model} "
+              f"at {config.host} ({'trusted endpoint' if config.is_trusted else 'external, authorized'})"
+              + (f"; continuing analysis {record['analysis_id'][:12]}" if previous else "") + ".", file=sys.stderr)
+    label = f"{retrieval.provider} {retrieval.record_kind} {retrieval.record_id}"
+    run["stop_reason"] = engine.run_excerpts(
+        content, prepared, retrieval.content_type, MODEL_FACTORY(config), config, label=label, ranges=ranges,
+        indices=todo, budget=budget, findings=record["findings"], usage=record["usage"]["extraction"],
+        on_excerpt=on_excerpt, progress=progress)
+    if support_config is not None and args.max_support_checks:
+        record["support_model"] = support_config.model
+        before = record["usage"]["support"]["requests"]
+        run["support"] = support.assess(record["findings"], prepared.text, MODEL_FACTORY(support_config),
+                                        support_config, limit=args.max_support_checks, budget=budget,
+                                        usage=record["usage"]["support"], progress=progress)
+        record["disclosure"]["requests"] += record["usage"]["support"]["requests"] - before
+    run["finished_at"] = engine.now()
+    persist()
     if args.json:
         print(json.dumps(record, indent=2, ensure_ascii=False))
     else:
         print(report_text(record, show_all=args.all))
-        print(f"\nSaved: {output}")
-    analyzed = coverage["excerpts_analyzed"]
-    if not analyzed:
-        errors = "; ".join(c.get("error", "") for c in analysis.chunk_reports) or coverage["stop_reason"]
+        print(f"\nSaved: {path}")
+    this_run = [record["excerpts"][str(i + 1)] for i in todo if str(i + 1) in record["excerpts"]]
+    if todo and not any(r["status"] == "analyzed" for r in this_run):
+        errors = "; ".join(r.get("error", "") for r in this_run) or run["stop_reason"]
         print(f"Analysis failed: {errors}", file=sys.stderr)
         return FAILED
-    return PARTIAL if any(c["status"] != "analyzed" for c in analysis.chunk_reports) else OK
+    if not todo and previous:
+        print("All excerpts were already analyzed." if record["coverage"]["complete"] else "Nothing selected.",
+              file=sys.stderr)
+    return PARTIAL if any(r["status"] != "analyzed" for r in this_run) else OK

@@ -7,7 +7,6 @@ error messages; prompts and responses are not logged.
 """
 
 from dataclasses import dataclass, field
-import ipaddress
 import json
 import os
 import socket
@@ -27,6 +26,44 @@ class ModelError(Exception):
         super().__init__(message)
 
 
+def _origin(url: str) -> tuple[str, str, int, str]:
+    """(scheme, host, port, path) of an http(s) URL; raises ModelError for anything else."""
+    parts = urllib.parse.urlsplit((url or "").strip())
+    try:
+        port = parts.port
+    except ValueError:
+        port = -1
+    if (parts.scheme not in ("https", "http") or not parts.hostname or parts.username is not None
+            or parts.password is not None or port == -1 or parts.query or parts.fragment):
+        raise ModelError("config", "model endpoints must be http(s) URLs without credentials, query or fragment")
+    port = port or (443 if parts.scheme == "https" else 80)
+    path = "/" + "/".join(segment for segment in parts.path.split("/") if segment)
+    return parts.scheme, parts.hostname.lower().rstrip("."), port, path
+
+
+def parse_trusted_endpoints(value: str | None) -> tuple[str, ...]:
+    """Comma-separated base URLs the operator declares as inside its own trust boundary."""
+    entries = tuple(entry.strip() for entry in (value or "").split(",") if entry.strip())
+    for entry in entries:
+        _origin(entry)
+    return entries
+
+
+def parse_prices(value: str | None) -> dict[str, tuple[float, float]]:
+    """``model=input/output,model2=input/output`` in USD per million tokens."""
+    prices = {}
+    for entry in (value or "").split(","):
+        if not entry.strip():
+            continue
+        try:
+            name, pair = entry.split("=", 1)
+            low, high = pair.split("/", 1)
+            prices[name.strip()] = (float(low), float(high))
+        except ValueError:
+            raise ModelError("config", "OI_MODEL_PRICES must look like model=0.25/2.0,other=2.5/15") from None
+    return prices
+
+
 @dataclass(frozen=True)
 class ModelConfig:
     base_url: str
@@ -37,15 +74,13 @@ class ModelConfig:
     temperature: float | None = 0.0
     price_input_per_mtok: float | None = None   # USD per million input tokens, if known
     price_output_per_mtok: float | None = None
-    allow_http: bool = False
+    trusted_endpoints: tuple[str, ...] = ()     # explicit operator list, see is_trusted
 
     def __post_init__(self):
-        parts = urllib.parse.urlsplit(self.base_url or "")
-        if parts.scheme not in ("https", "http") or not parts.hostname or parts.username or parts.password:
-            raise ModelError("config", "model base URL must be an http(s) URL without credentials")
-        if parts.scheme == "http" and not (self.allow_http or self.is_local):
-            raise ModelError("config", "plain HTTP is only allowed for a local model server "
-                                       "or with OI_MODEL_ALLOW_HTTP=1 (e.g. inside a VPN)")
+        scheme = _origin(self.base_url)[0]
+        if scheme == "http" and not self.is_trusted:
+            raise ModelError("config", "plain HTTP is only allowed for an endpoint listed in "
+                                       "OI_TRUSTED_MODEL_ENDPOINTS")
         if not (self.model or "").strip() or len(self.model) > 200:
             raise ModelError("config", "a model name is required (--model or OI_MODEL)")
         if self.timeout <= 0 or not 1 <= self.max_output_tokens <= 200_000:
@@ -53,28 +88,29 @@ class ModelConfig:
 
     @property
     def host(self) -> str:
-        return urllib.parse.urlsplit(self.base_url).hostname.lower()
+        return _origin(self.base_url)[1]
 
     @property
-    def is_local(self) -> bool:
-        """Loopback or private-network endpoint (self-hosted on this host or LAN/VPN)."""
-        host = self.host
-        # *.ts.net are Tailscale MagicDNS names, reachable only inside the tailnet.
-        if host == "localhost" or host.endswith((".localhost", ".ts.net")):
-            return True
-        try:
-            address = ipaddress.ip_address(host)
-        except ValueError:
-            return False
-        return (address.is_loopback or address.is_private
-                or address in ipaddress.ip_network("100.64.0.0/10"))  # CGNAT range used by Tailscale
+    def is_trusted(self) -> bool:
+        """True only if the operator listed this exact scheme, host and port, with a matching
+        path prefix (whole segments), in OI_TRUSTED_MODEL_ENDPOINTS. Address ranges, host
+        names or "localhost" are never trusted implicitly."""
+        scheme, host, port, path = _origin(self.base_url)
+        for entry in self.trusted_endpoints:
+            t_scheme, t_host, t_port, t_path = _origin(entry)
+            if (scheme, host, port) == (t_scheme, t_host, t_port) and (
+                    t_path == "/" or path == t_path or path.startswith(t_path + "/")):
+                return True
+        return False
 
     def describe(self) -> dict:
         """Safe description for reports (no key)."""
         return {"endpoint_host": self.host, "base_url": self.base_url.rstrip("/"), "model": self.model,
                 "max_output_tokens": self.max_output_tokens, "temperature": self.temperature,
                 "timeout_seconds": self.timeout, "authenticated": bool(self.api_key),
-                "endpoint_is_local": self.is_local}
+                "endpoint_trusted": self.is_trusted,
+                "price_usd_per_mtok": None if self.price_input_per_mtok is None else
+                [self.price_input_per_mtok, self.price_output_per_mtok]}
 
     @classmethod
     def from_env(cls, *, model: str | None = None, base_url: str | None = None, env=os.environ, **overrides):
@@ -91,10 +127,13 @@ class ModelConfig:
                       max_output_tokens=number("OI_MODEL_MAX_OUTPUT_TOKENS", int) or 8000,
                       price_input_per_mtok=number("OI_MODEL_PRICE_INPUT_PER_MTOK"),
                       price_output_per_mtok=number("OI_MODEL_PRICE_OUTPUT_PER_MTOK"),
-                      allow_http=env.get("OI_MODEL_ALLOW_HTTP") == "1")
+                      trusted_endpoints=parse_trusted_endpoints(env.get("OI_TRUSTED_MODEL_ENDPOINTS")))
         if not values["base_url"]:
             raise ModelError("config", "no model endpoint configured (--base-url or OI_MODEL_BASE_URL)")
         values.update({k: v for k, v in overrides.items() if v is not None})
+        prices = parse_prices(env.get("OI_MODEL_PRICES")).get((values["model"] or "").strip())
+        if prices and values["price_input_per_mtok"] is None:
+            values["price_input_per_mtok"], values["price_output_per_mtok"] = prices
         return cls(**values)
 
 

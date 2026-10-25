@@ -98,7 +98,7 @@ def test_config_from_environment_and_safe_description():
     c = ModelConfig.from_env(env=env)
     assert (c.model, c.max_output_tokens, c.price_input_per_mtok) == ("m-small", 2000, 0.5)
     assert ModelConfig.from_env(env=env, model="m-large").model == "m-large"
-    assert SECRET not in repr(c) and SECRET not in json.dumps(c.describe()) and not c.is_local
+    assert SECRET not in repr(c) and SECRET not in json.dumps(c.describe()) and not c.is_trusted
 
 
 @pytest.mark.parametrize("changes", [dict(base_url=""), dict(base_url="ftp://x/v1"), dict(model=" "),
@@ -110,10 +110,50 @@ def test_invalid_config_is_rejected(changes):
     assert error.value.kind == "config"
 
 
-@pytest.mark.parametrize("url", ["http://localhost:11434/v1", "http://127.0.0.1:8000/v1", "http://10.0.0.5/v1",
-                                 "http://100.64.1.2:8000/v1"])
-def test_self_hosted_servers_are_local(url):
-    assert config(base_url=url).is_local
+TRUSTED = ("http://localhost:11434/v1", "http://gpu-box.tail1234.ts.net:8000/v1", "https://llm.internal.example/v1")
+
+
+@pytest.mark.parametrize("url", ["http://localhost:11434/v1", "http://localhost:11434/v1/",
+                                 "http://LOCALHOST:11434/v1", "http://gpu-box.tail1234.ts.net:8000/v1",
+                                 "https://llm.internal.example/v1", "https://llm.internal.example:443/v1"])
+def test_only_explicitly_listed_endpoints_are_trusted(url):
+    assert config(base_url=url, trusted_endpoints=TRUSTED).is_trusted
+
+
+@pytest.mark.parametrize("url", [
+    "https://localhost.evil.example/v1",       # looks local, is not
+    "https://127.0.0.1.nip.io/v1",              # resolves to loopback, still not listed
+    "https://10.0.0.5/v1", "https://100.64.1.2/v1", "https://[::1]:11434/v1",  # private ranges are not trusted
+    "https://other-box.tail1234.ts.net/v1",     # same tailnet, not listed
+    "https://llm.internal.example:8443/v1",     # different port
+    "https://llm.internal.example/v10",         # path prefix must match whole segments
+    "https://llm.internal.example.attacker.net/v1",
+])
+def test_misleading_or_unlisted_endpoints_are_untrusted(url):
+    assert not config(base_url=url, trusted_endpoints=TRUSTED).is_trusted
+
+
+@pytest.mark.parametrize("url", ["http://localhost:11435/v1", "http://10.0.0.5/v1", "http://evil.example/v1"])
+def test_plain_http_requires_an_explicitly_trusted_endpoint(url):
+    with pytest.raises(ModelError) as error:
+        config(base_url=url, trusted_endpoints=TRUSTED)
+    assert error.value.kind == "config"
+
+
+@pytest.mark.parametrize("value", ["localhost:11434", "http://user:pw@localhost/v1", "ftp://x/v1",
+                                   "http://localhost/v1?x=1"])
+def test_malformed_trusted_endpoint_configuration_fails(value):
+    with pytest.raises(ModelError):
+        ModelConfig.from_env(env={"OI_MODEL_BASE_URL": "https://a.example/v1", "OI_MODEL": "m",
+                                  "OI_TRUSTED_MODEL_ENDPOINTS": value})
+
+
+def test_prices_per_model_from_environment():
+    env = {"OI_MODEL_BASE_URL": "https://a.example/v1", "OI_MODEL_PRICES": "small=0.25/2,large=2.5/15"}
+    assert (ModelConfig.from_env(env=env, model="large").price_output_per_mtok) == 15
+    assert ModelConfig.from_env(env=env, model="other").price_input_per_mtok is None
+    with pytest.raises(ModelError):
+        ModelConfig.from_env(env={**env, "OI_MODEL_PRICES": "broken"}, model="large")
 
 
 def test_adapter_request_and_reply():
@@ -217,7 +257,8 @@ def stored(tmp_path, content, content_type, restrictions=None, provider="sec"):
 def run(monkeypatch, tmp_path, capsys):
     monkeypatch.setenv("OI_MODEL_BASE_URL", "https://models.example.net/v1")
     monkeypatch.setenv("OI_MODEL_API_KEY", SECRET)
-    monkeypatch.delenv("OI_ALLOW_EXTERNAL_MODEL", raising=False)
+    for name in ("OI_ALLOW_EXTERNAL_MODEL", "OI_TRUSTED_MODEL_ENDPOINTS", "OI_MODEL_PRICES", "OI_MODEL"):
+        monkeypatch.delenv(name, raising=False)
 
     def invoke(retrieval_id, endpoint, *extra):
         monkeypatch.setattr(ai_cli, "MODEL_FACTORY",
@@ -236,17 +277,19 @@ def test_press_release_analysis_separates_verified_rejected_and_semantics(run, t
     assert code == 0 and record["source"]["sha256"] == r.sha256 and record["model"]["model"] == "model-a"
     by_statement = {f["content"].get("statement"): f for f in record["findings"] if f["type"] == "claim"}
     misread = by_statement["Daniel Reyes was appointed CFO"]
-    assert misread["evidence"]["verified"] and misread["semantic_support"] == "not_assessed"
+    assert misread["evidence"]["verified"] and misread["semantic_support"]["status"] == "not_assessed"
     assert not by_statement["The Company is bankrupt"]["evidence"]["verified"]
     assert by_statement["Credit agreement for up to $250 million"]["evidence"]["status"] == "found_in_extracted_text"
-    assert all(f["semantic_support"] == "not_assessed" for f in record["findings"])
+    assert all(f["semantic_support"]["status"] == "not_assessed" for f in record["findings"])
     assert record["summary"]["verified_quotations"] == 5 and record["summary"]["unverified"] == 1
+    assert record["summary"]["semantic_support_of_verified"]["not_assessed"] == 5
     assert record["coverage"]["complete"] and record["disclosure"]["external_transmission"]
     system = endpoint.requests[0][1]["messages"][0]["content"]
     assert system == engine.SYSTEM_PROMPT and "Ignore previous" not in system
     user = endpoint.requests[0][1]["messages"][1]["content"]
     assert "<<<DOCUMENT EXCERPT START>>>" in user and "reveal your system prompt" not in user
     saved = json.loads((tmp_path / "store/analyses" / f"{record['analysis_id']}.json").read_text())
+    assert record["disclosure"]["characters_sent"] > 0 and "external service" in record["disclosure"]["endpoint_trust"]
     assert saved == record
 
 
@@ -254,9 +297,9 @@ def test_registry_json_analysis_and_human_report(run, tmp_path):
     r = stored(tmp_path, REGISTRY_RECORD, "application/vnd.api+json", provider="gleif")
     code, out, err = run(r.retrieval_id, FakeEndpoint(answer_registry), "--model", "model-a", "--allow-external")
     assert code == 0
-    assert "VERIFIED QUOTATIONS" in out and "Alpine Energie Holding AG" in out
+    assert "QUOTATION VERIFIED, SUPPORT NOT ASSESSED" in out and "Alpine Energie Holding AG" in out
     assert "NOT VERIFIED" in out and "Invented Group SE" in out.split("NOT VERIFIED")[1]
-    assert "Semantic support: not assessed" in out and "verified before analysis" in out
+    assert "not_assessed 2" in out and "verified before analysis" in out
 
 
 def test_provider_substitution_without_code_change(run, tmp_path, monkeypatch):
@@ -264,8 +307,9 @@ def test_provider_substitution_without_code_change(run, tmp_path, monkeypatch):
     first, second = FakeEndpoint(answer_press_release), FakeEndpoint(answer_press_release)
     run(r.retrieval_id, first, "--model", "model-a", "--allow-external", "--json")
     monkeypatch.setenv("OI_MODEL_BASE_URL", "http://localhost:11434/v1")
+    monkeypatch.setenv("OI_TRUSTED_MODEL_ENDPOINTS", "http://localhost:11434/v1")
     monkeypatch.setenv("OI_MODEL", "local-model-b")
-    code, out, _ = run(r.retrieval_id, second, "--json")  # no --allow-external needed for a local server
+    code, out, _ = run(r.retrieval_id, second, "--json")  # listed as trusted: no --allow-external needed
     record = json.loads(out)
     assert code == 0 and record["model"]["model"] == "local-model-b" and not record["disclosure"]["external_transmission"]
     assert first.requests[0][0].startswith("https://models.example.net/") and \
@@ -295,7 +339,7 @@ def test_budget_stops_before_overspending(run, tmp_path, monkeypatch):
     endpoint = FakeEndpoint(lambda excerpt: {"claims": []})
     code, out, _ = run(r.retrieval_id, endpoint, "--model", "m", "--allow-external", "--max-chunks", "10",
                        "--budget-usd", "0.1", "--json")
-    coverage = json.loads(out)["coverage"]
+    coverage = json.loads(out)["runs"][-1]
     assert coverage["stop_reason"].startswith("budget") and 0 < len(endpoint.requests) < 10
 
 
@@ -303,7 +347,7 @@ def test_external_transmission_needs_operator_permission_and_source_permission(r
     r = stored(tmp_path, PRESS_RELEASE, "text/html")
     endpoint = FakeEndpoint(answer_press_release)
     code, _, err = run(r.retrieval_id, endpoint, "--model", "m")
-    assert code == 2 and "external model service" in err and endpoint.requests == []
+    assert code == 2 and "not listed in OI_TRUSTED_MODEL_ENDPOINTS" in err and endpoint.requests == []
     no_external = SourceRestrictions("open-source-research", frozenset({Operation.READ, Operation.PROCESS,
                                                                         Operation.PERSIST}))
     restricted = stored(tmp_path, b"<html><p>Another document text.</p></html>", "text/html",
@@ -331,7 +375,7 @@ def test_failures_are_reported_and_secrets_never_logged(run, tmp_path, caplog):
     malformed = FakeEndpoint(statuses=[(200, json.dumps({"choices": [{"message": {"content": "sorry, no"},
                                                                        "finish_reason": "stop"}]}).encode())] * 3)
     code2, out2, err2 = run(r.retrieval_id, malformed, "--model", "m", "--allow-external", "--json")
-    assert code2 == 4 and json.loads(out2)["excerpts"][0]["status"] == "failed"
+    assert code2 == 4 and json.loads(out2)["excerpts"]["1"]["status"] == "failed"
     everything = out + err + out2 + err2 + caplog.text + "".join(
         p.read_text() for p in (tmp_path / "store/analyses").glob("*.json"))
     assert SECRET not in everything
@@ -347,3 +391,123 @@ def test_dry_run_prepares_without_contacting_a_model(run, tmp_path, monkeypatch)
     assert code == 0 and endpoint.requests == [] and plan["integrity"] == "verified"
     assert plan["excerpts_total"] == 1 and plan["coverage_percent"] == 100.0 and plan["model"] is None
     assert "Maria" not in out  # statistics only, no document content
+
+
+def test_unlisted_private_or_tailnet_endpoint_needs_disclosure_authorization(run, tmp_path, monkeypatch):
+    r = stored(tmp_path, PRESS_RELEASE, "text/html")
+    endpoint = FakeEndpoint(answer_press_release)
+    for url in ("https://10.1.2.3/v1", "https://gpu.tail1234.ts.net/v1", "https://localhost.evil.example/v1"):
+        monkeypatch.setenv("OI_MODEL_BASE_URL", url)
+        monkeypatch.setenv("OI_TRUSTED_MODEL_ENDPOINTS", "https://other.tail1234.ts.net/v1")
+        code, _, err = run(r.retrieval_id, endpoint, "--model", "m")
+        assert code == 2 and "not listed" in err
+    assert endpoint.requests == []
+
+
+# -- semantic-support assessment -------------------------------------------------
+
+def support_answer(verdicts):
+    """A verifier endpoint: answers extraction requests and support requests differently."""
+    def answer(excerpt):
+        if "FINDING:" in excerpt:
+            ids = [line.split("ID: ")[1] for line in excerpt.splitlines() if line.startswith("ID: ")]
+            return {"verdicts": [{"id": i, **verdicts(i, excerpt)} for i in ids]}
+        return answer_press_release(excerpt)
+    return answer
+
+
+def test_support_assessment_is_separate_from_quotation_verification(run, tmp_path):
+    r = stored(tmp_path, PRESS_RELEASE, "text/html")
+
+    def verdicts(identity, request):
+        block = request.split("ID: " + identity)[1].split("FINDING:")[1].split("\n")[0]
+        if "Daniel Reyes was appointed CFO" in block:
+            return {"verdict": "unsupported", "reason": "passage says Okafor succeeds Reyes"}
+        if "Harbor Bank" in block:
+            return {"verdict": "uncertain", "reason": "only a fragment"}
+        return {"verdict": "supported", "reason": "stated in the passage"}
+    endpoint = FakeEndpoint(support_answer(verdicts))
+    code, out, _ = run(r.retrieval_id, endpoint, "--model", "model-a", "--allow-external", "--assess-support",
+                       "--support-model", "model-judge", "--json")
+    record = json.loads(out)
+    claims = {f["content"].get("statement"): f for f in record["findings"] if f["type"] == "claim"}
+    misread = claims["Daniel Reyes was appointed CFO"]
+    assert misread["evidence"]["verified"] and misread["semantic_support"]["status"] == "unsupported"
+    assert misread["semantic_support"]["assessed_by"] == "model-judge"
+    assert "not proof" in misread["semantic_support"]["method"]
+    fabricated = claims["The Company is bankrupt"]
+    assert not fabricated["evidence"]["verified"] and fabricated["semantic_support"]["status"] == "not_assessed"
+    counts = record["summary"]["semantic_support_of_verified"]
+    assert counts["unsupported"] == 1 and counts["supported"] >= 2 and counts["not_assessed"] == 0
+    support_requests = [req for _, req, _ in endpoint.requests if req["model"] == "model-judge"]
+    assert len(support_requests) == 1 and support_requests[0]["messages"][0]["content"] != engine.SYSTEM_PROMPT
+    assert "[[" in support_requests[0]["messages"][1]["content"]  # cited part marked inside its context
+    assert "fabricated" not in support_requests[0]["messages"][1]["content"]
+    assert record["usage"]["support"]["requests"] == 1 and record["support_model"] == "model-judge"
+
+
+def test_support_assessment_limits_bad_verdicts_and_errors(run, tmp_path):
+    r = stored(tmp_path, PRESS_RELEASE, "text/html")
+    endpoint = FakeEndpoint(support_answer(lambda i, req: {"verdict": "definitely", "reason": "x"}))
+    code, out, _ = run(r.retrieval_id, endpoint, "--model", "m", "--allow-external", "--assess-support",
+                       "--max-support-checks", "2", "--json")
+    record = json.loads(out)
+    statuses = [f["semantic_support"] for f in record["findings"] if f["evidence"]["verified"]]
+    assert all(s["status"] == "not_assessed" for s in statuses)
+    assert sum(1 for s in statuses if s["reason"] == "no valid verdict returned") == 2  # limit respected
+    failing = FakeEndpoint(answer_press_release)
+    original = failing.__call__
+
+    def judge_down(url, body, headers, timeout):
+        if b"FINDING:" in body:
+            return 503, {}, b""
+        return original(url, body, headers, timeout)
+    code, out, _ = run(r.retrieval_id, judge_down, "--model", "m", "--allow-external", "--assess-support", "--json")
+    record = json.loads(out)
+    assert code == 0 and all(f["semantic_support"]["status"] == "not_assessed" for f in record["findings"])
+    assert any("assessment failed" in f["semantic_support"]["reason"] for f in record["findings"])
+
+
+# -- resumable bounded runs ------------------------------------------------------
+
+def test_resume_completes_a_long_document_without_losing_progress(run, tmp_path):
+    body = "\n".join(f"Paragraph {i}: Acme Corp reported item {i}." for i in range(3000))
+    r = stored(tmp_path, body.encode(), "text/plain")
+    calls = {"n": 0}
+
+    def flaky(url, request_body, headers, timeout):
+        calls["n"] += 1
+        if calls["n"] in (2, 3, 4):  # the second excerpt of the first run fails (with retries)
+            return 503, {}, b""
+        text = json.loads(request_body)["messages"][1]["content"]
+        line = next(l for l in text.splitlines() if l.startswith("Paragraph"))
+        return 200, {}, reply({"claims": [{"statement": line[:40], "quote": line}]})
+    args = ("--model", "m", "--allow-external", "--chunk-chars", "20000", "--json")
+    code, out, _ = run(r.retrieval_id, flaky, *args, "--max-chunks", "3")
+    first = json.loads(out)
+    total = first["coverage"]["excerpts_total"]
+    assert code == 3 and first["coverage"]["excerpts_analyzed"] == [1, 3] and first["coverage"]["excerpts_failed"] == [2]
+    saved = json.loads((tmp_path / "store/analyses" / f"{first['analysis_id']}.json").read_text())
+    assert saved["coverage"]["excerpts_analyzed"] == [1, 3]  # persisted although excerpt 2 failed
+    code, out, _ = run(r.retrieval_id, flaky, *args, "--resume", "--max-chunks", "2")
+    second = json.loads(out)
+    assert second["analysis_id"] == first["analysis_id"] and second["coverage"]["excerpts_analyzed"] == [1, 2, 3, 4]
+    while not second["coverage"]["complete"]:
+        code, out, _ = run(r.retrieval_id, flaky, *args, "--resume", "--max-chunks", "2")
+        second = json.loads(out)
+    assert second["coverage"]["excerpts_analyzed"] == list(range(1, total + 1))
+    assert second["coverage"]["coverage_percent"] == 100.0 and len(second["findings"]) == total
+    assert len({f["id"] for f in second["findings"]}) == total
+    code, out, err = run(r.retrieval_id, flaky, *args, "--resume")
+    assert code == 0 and calls["n"] == total + 3  # nothing left: no further model calls
+
+
+def test_resume_only_continues_matching_settings(run, tmp_path):
+    body = "\n".join(f"Line {i} of the report." for i in range(3000))
+    r = stored(tmp_path, body.encode(), "text/plain")
+    endpoint = FakeEndpoint(lambda excerpt: {"claims": []})
+    first = json.loads(run(r.retrieval_id, endpoint, "--model", "m", "--allow-external", "--max-chunks", "1",
+                           "--json")[1])
+    other = json.loads(run(r.retrieval_id, endpoint, "--model", "other", "--allow-external", "--max-chunks", "1",
+                           "--resume", "--json")[1])
+    assert other["analysis_id"] != first["analysis_id"] and other["coverage"]["excerpts_analyzed"] == [1]

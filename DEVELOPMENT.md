@@ -30,7 +30,7 @@ together.
 (SEC fair-access rule). `OI_STORE`: default original-store directory.
 Model: `OI_MODEL_BASE_URL`, `OI_MODEL`, `OI_MODEL_API_KEY`, optional
 `OI_MODEL_TIMEOUT`, `OI_MODEL_MAX_OUTPUT_TOKENS`, `OI_MODEL_PRICE_INPUT_PER_MTOK`,
-`OI_MODEL_PRICE_OUTPUT_PER_MTOK`, `OI_ALLOW_EXTERNAL_MODEL`, `OI_MODEL_ALLOW_HTTP`
+`OI_MODEL_PRICE_OUTPUT_PER_MTOK`, `OI_MODEL_PRICES`, `OI_TRUSTED_MODEL_ENDPOINTS`, `OI_ALLOW_EXTERNAL_MODEL`
 (see `.env.example`). Docker: see [docs/deployment.md](docs/deployment.md).
 
 ## Command line
@@ -63,6 +63,7 @@ src/open_intelligence/
   ai/document.py         original -> text with a per-character map to original bytes
   ai/analyze.py          general extraction prompt, excerpts, coverage, budget
   ai/evidence.py         deterministic quotation verification against the original
+  ai/support.py          model-based semantic-support check (separate prompt)
   ai/cli.py              analyze-original command
   data/original_store.py durable original store: SQLite metadata + content-addressed
                          files, operator authority, source restrictions, verify, delete

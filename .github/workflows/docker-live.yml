@@ -29,7 +29,7 @@ jobs:
     name: Docker persistence and live AI analysis
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 75
     permissions:
       contents: read
       pull-requests: write
@@ -57,6 +57,7 @@ jobs:
           OI_MODEL_API_KEY: ${{ secrets.OI_MODEL_API_KEY }}
           OI_MODEL_A: ${{ secrets.OI_MODEL_A }}
           OI_MODEL_B: ${{ secrets.OI_MODEL_B }}
+          OI_MODEL_PRICES: ${{ vars.OI_MODEL_PRICES || secrets.OI_MODEL_PRICES }}
         run: python3 scripts/docker_live_check.py work/docker-live work/docker-live/summary.md
 
       - name: Publish summary
