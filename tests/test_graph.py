@@ -212,7 +212,7 @@ def test_offshore_leaks_rows_keep_row_provenance_and_links(tmp_path):
     (holding,) = [r for r in store.relationships("oi-icij-20002") if r["target"] == "oi-icij-10001"]
     assert holding["schema"] == "UnknownLink" and holding["role_key"] == "officer of shareholder of"
     assert holding["assertions"][0]["locator"] == {"archive_member": "relationships.csv", "row": 2}
-    assert check_header("nodes-entities.csv", ["node_id", "name", "internal_id"])["unexpected"] == ["internal_id"]
+    assert check_header("nodes-entities.csv", ["node_id", "name", "new_column"])["unexpected"] == ["new_column"]
     with pytest.raises(ValueError):
         with store.transaction() as writer:
             import_csv(writer, archive, "relationships.csv", "start,end\n1,2\n")
