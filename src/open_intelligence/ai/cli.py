@@ -46,6 +46,8 @@ def build_parser():
     p.add_argument("--output", help="write the JSON result here (default: <store>/analyses/<analysis id>.json)")
     p.add_argument("--json", action="store_true", help="print the JSON result instead of the report")
     p.add_argument("--all", action="store_true", help="list every finding in the report")
+    p.add_argument("--dry-run", action="store_true",
+                   help="verify and prepare the original, show what would be sent; contact no model")
     return p
 
 
@@ -129,8 +131,10 @@ def main(argv) -> int:
         config = ModelConfig.from_env(model=args.model, base_url=args.base_url,
                                       max_output_tokens=args.max_output_tokens, timeout=args.timeout)
     except ModelError as error:
-        return _fail(f"Model configuration: {error}", USAGE)
-    if args.budget_usd is not None and config.price_input_per_mtok is None:
+        if not args.dry_run:
+            return _fail(f"Model configuration: {error}", USAGE)
+        config = None
+    if args.budget_usd is not None and config is not None and config.price_input_per_mtok is None:
         return _fail("--budget-usd needs OI_MODEL_PRICE_INPUT_PER_MTOK and OI_MODEL_PRICE_OUTPUT_PER_MTOK", USAGE)
     store = OriginalStore(args.store)
     try:
@@ -138,7 +142,7 @@ def main(argv) -> int:
         current = TRUSTED_RESTRICTIONS.get(retrieval.provider)
         retrieval, content = store.read(retrieval.retrieval_id, authority=authority, current=current)
         store.check(retrieval, Operation.PROCESS, authority=authority, current=current)
-        if not config.is_local:
+        if config is not None and not config.is_local and not args.dry_run:
             if not args.allow_external:
                 return _fail(f"Not sent: {config.host} is an external model service. Document text would leave "
                              "this host. Re-run with --allow-external (or OI_ALLOW_EXTERNAL_MODEL=1) if that is "
@@ -155,6 +159,22 @@ def main(argv) -> int:
         prepared = prepare(content, retrieval.content_type)
     except (ValueError, LookupError, UnicodeDecodeError):
         return _fail("The original could not be converted to text (unsupported encoding or binary format).", USAGE)
+    if args.dry_run:
+        from open_intelligence.ai.document import chunks
+        ranges = chunks(prepared.text, args.chunk_chars) if prepared.text else []
+        chosen = ranges[args.start_chunk - 1:args.start_chunk - 1 + args.max_chunks]
+        sent = sum(end - start for start, end in chosen)
+        plan = {"retrieval_id": retrieval.retrieval_id, "sha256": retrieval.sha256, "integrity": "verified",
+                "byte_length": retrieval.byte_length, "preparation": prepared.method, "mode": prepared.mode,
+                "encoding": prepared.encoding, "text_characters": len(prepared.text),
+                "excerpts_total": len(ranges), "excerpts_selected": list(range(args.start_chunk,
+                                                                                args.start_chunk + len(chosen))),
+                "characters_to_send": sent,
+                "coverage_percent": round(100 * sent / len(prepared.text), 1) if prepared.text else 0.0,
+                "model": config.describe() if config else None,
+                "external": None if config is None else not config.is_local}
+        print(json.dumps(plan, indent=2) if args.json else "\n".join(f"{k}: {v}" for k, v in plan.items()))
+        return OK
     started = engine.now()
     label = f"{retrieval.provider} {retrieval.record_kind} {retrieval.record_id}"
     if not args.json:

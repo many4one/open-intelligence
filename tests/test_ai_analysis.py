@@ -336,3 +336,14 @@ def test_failures_are_reported_and_secrets_never_logged(run, tmp_path, caplog):
         p.read_text() for p in (tmp_path / "store/analyses").glob("*.json"))
     assert SECRET not in everything
     assert "Maria Okafor will succeed" not in err + err2 and engine.SYSTEM_PROMPT[:40] not in everything
+
+
+def test_dry_run_prepares_without_contacting_a_model(run, tmp_path, monkeypatch):
+    monkeypatch.delenv("OI_MODEL_BASE_URL")
+    r = stored(tmp_path, PRESS_RELEASE, "text/html")
+    endpoint = FakeEndpoint(answer_press_release)
+    code, out, err = run(r.retrieval_id, endpoint, "--dry-run", "--json")
+    plan = json.loads(out)
+    assert code == 0 and endpoint.requests == [] and plan["integrity"] == "verified"
+    assert plan["excerpts_total"] == 1 and plan["coverage_percent"] == 100.0 and plan["model"] is None
+    assert "Maria" not in out  # statistics only, no document content

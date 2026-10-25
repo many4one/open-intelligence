@@ -108,7 +108,21 @@ def main(work_dir, summary_file):
         lines.append(f"| {name} {form} `{item['record_id']}` | {item['byte_length']:,} | `{item['sha256'][:20]}...` | "
                      f"`{digest[:20]}...` {'match' if ok else 'MISMATCH'} |")
 
-    # 4. AI analysis on the stored originals (no re-download), with two models.
+    # 4. Prepare the real documents for analysis (no model contacted) to show text size and coverage.
+    lines += ["", "| document | prepared text | excerpts (20,000 chars) | default run covers |",
+              "| --- | ---: | ---: | ---: |"]
+    for name, form, item in acquired:
+        excerpts = next(d[3] for d in DOCUMENTS if d[1] == name)
+        code, out, err = oi(moved, "analyze-original", item["retrieval_id"], "--dry-run", "--json",
+                            "--max-chunks", str(excerpts))
+        plan = as_json(out) or {}
+        if code != 0 or plan.get("integrity") != "verified":
+            failures.append(f"preparation of {name} failed: {err.strip()[-200:]}")
+        lines.append(f"| {name} {form} | {plan.get('text_characters', 0):,} chars ({plan.get('mode')}) | "
+                     f"{plan.get('excerpts_total')} | {len(plan.get('excerpts_selected', []))} excerpts = "
+                     f"{plan.get('coverage_percent')}% |")
+
+    # 5. AI analysis on the stored originals (no re-download), with two models.
     models = [m for m in (os.environ.get("OI_MODEL_A"), os.environ.get("OI_MODEL_B")) if m]
     lines.append("")
     if not (models and os.environ.get("OI_MODEL_BASE_URL")):
