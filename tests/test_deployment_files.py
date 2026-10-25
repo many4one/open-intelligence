@@ -21,7 +21,7 @@ def test_data_lives_in_a_mounted_volume_and_image_runs_unprivileged():
 
 def test_no_secrets_in_committed_configuration():
     example = (ROOT / ".env.example").read_text()
-    for name in ("OI_MODEL_API_KEY", "OI_SEC_USER_AGENT"):
+    for name in ("OI_MODEL_API_KEY", "OI_SEC_USER_AGENT", "DIP_API_KEY"):
         assert re.search(rf"^{name}=$", example, re.M)
     ignored = (ROOT / ".dockerignore").read_text().split()
     assert ".env" in ignored and (ROOT / ".gitignore").read_text().split().count(".env") == 1

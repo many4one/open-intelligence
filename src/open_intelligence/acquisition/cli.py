@@ -1,4 +1,4 @@
-"""Commands: research, acquire, originals.
+"""Commands: research, acquire, originals, dip, caselaw.
 
 Exit codes: 0 success, 1 nothing found / no matching filings, 2 usage,
 configuration or authorization error, 3 partial success, 4 failed (nothing
@@ -14,7 +14,7 @@ from pathlib import Path
 import sys
 import uuid
 
-from open_intelligence.acquisition import gleif, sec
+from open_intelligence.acquisition import caselaw, dip, documents, gleif, sec
 from open_intelligence.acquisition.common import (
     RESEARCH_PURPOSE, Download, InvalidResponse, SearchResult, public_restrictions,
 )
@@ -24,12 +24,13 @@ from open_intelligence.data.original_store import (
     OperatorAuthority, OriginalRecord, OriginalStore, StoreError,
 )
 
-COMMANDS = ("research", "acquire", "originals")
+COMMANDS = ("research", "acquire", "originals", "dip", "caselaw")
 OK, NOTHING, USAGE, PARTIAL, FAILED, INTEGRITY = 0, 1, 2, 3, 4, 5
 NAME_LIST_MAX_AGE = timedelta(hours=24)
-TRUSTED_RESTRICTIONS = {gleif.PROVIDER: public_restrictions(), sec.PROVIDER: public_restrictions()}
-TERMS = {gleif.PROVIDER: gleif.TERMS, sec.PROVIDER: sec.TERMS}
-PROVIDER_NAMES = {gleif.PROVIDER: "GLEIF", sec.PROVIDER: "SEC EDGAR"}
+TRUSTED_RESTRICTIONS = {gleif.PROVIDER: public_restrictions(), sec.PROVIDER: public_restrictions(),
+                        **documents.RESTRICTIONS}
+TERMS = {gleif.PROVIDER: gleif.TERMS, sec.PROVIDER: sec.TERMS, dip.PROVIDER: dip.TERMS, **caselaw.TERMS}
+PROVIDER_NAMES = {gleif.PROVIDER: "GLEIF", sec.PROVIDER: "SEC EDGAR", **documents.LABELS}
 
 # Fetchers are built here so tests can substitute a transport.
 TRANSPORT = None
@@ -381,7 +382,8 @@ def originals(args) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="open-intelligence",
-                                     description="Search SEC EDGAR and GLEIF, download originals, manage stored originals")
+                                     description="Search official sources (SEC EDGAR, GLEIF, Bundestag DIP, "
+                                                 "federal court decisions), download originals, manage stored originals")
     sub = parser.add_subparsers(dest="command", required=True)
 
     def common(p, *, network=True):
@@ -415,10 +417,20 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("originals", help="list, show, export, verify or delete stored originals")
     p.add_argument("action", choices=("list", "show", "export", "verify", "delete"))
     p.add_argument("id", nargs="?", help="retrieval id (at least 6 characters)")
-    p.add_argument("--provider", choices=(gleif.PROVIDER, sec.PROVIDER), help="list: only this provider")
+    p.add_argument("--provider", choices=tuple(TERMS), help="list: only this provider")
     p.add_argument("--output", help="export: new file to write")
     p.add_argument("--confirm", action="store_true", help="delete: confirm deletion")
     common(p, network=False)
+
+    def document_common(p):
+        p.add_argument("--actor", required=True, help="identity of the local operator running this command")
+        p.add_argument("--store", default=os.environ.get("OI_STORE", "open-intelligence-store"),
+                       help="original-store directory (default: $OI_STORE or ./open-intelligence-store)")
+        p.add_argument("--json", action="store_true", help="machine-readable output")
+        p.add_argument("--max-mb", type=int, default=64, choices=range(1, 257), metavar="MB",
+                       help="maximum size of one downloaded original (default 64)")
+
+    documents.add_parsers(sub, document_common)
     return parser
 
 
@@ -428,6 +440,9 @@ def main(argv: list[str]) -> int:
         print("--actor must identify the local operator", file=sys.stderr)
         return USAGE
     try:
+        if args.command in ("dip", "caselaw"):
+            return documents.run(args, fetcher_factory=_fetcher, authority=_authority(args.actor),
+                                 store_factory=lambda a: OriginalStore(a.store, max_bytes=a.max_mb * 1024 * 1024))
         return {"research": research, "acquire": acquire, "originals": originals}[args.command](args)
     except SystemExit as stop:
         if isinstance(stop.code, str):

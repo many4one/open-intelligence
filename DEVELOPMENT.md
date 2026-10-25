@@ -46,7 +46,7 @@ uv run --locked open-intelligence persist-lei|read-stored-lei|delete-stored-lei 
 The commands above are local demonstrations; see the README status section for
 what they do and do not show. `--json` prints the full structured run record.
 
-Source acquisition (network): `research`, `acquire`, `originals`; see the
+Source acquisition (network): `research`, `acquire`, `originals`, `dip`, `caselaw`; see the
 README section "Search and download sources". They are parsed by
 `acquisition/cli.py`; the old commands are unchanged.
 
@@ -58,6 +58,10 @@ src/open_intelligence/
                          timeouts, bounded retries, rate limit, size limit, SHA-256
   acquisition/gleif.py   GLEIF API connector (search, LEI lookup, parents/exceptions)
   acquisition/sec.py     SEC EDGAR connector (name list, submissions, filing documents)
+  acquisition/dip.py     Bundestag DIP connector (title search, cursor pages, metadata/text/PDF)
+  acquisition/caselaw.py federal decisions: NeuRIS API and rechtsprechung-im-internet.de (TOC + ZIP)
+  acquisition/collect.py provider-neutral download/store loop (version check, dedup, keyword filter)
+  acquisition/documents.py dip / caselaw commands
   acquisition/cli.py     research / acquire / originals commands
   ai/model.py            OpenAI-compatible chat adapter (configurable endpoint/model/key)
   ai/document.py         original -> text with a per-character map to original bytes
@@ -94,6 +98,9 @@ Core does not import `data` or `analysis`. Keep that direction.
   removes/recreates containers, moves the store to another directory, verifies it
   and runs `analyze-original` with two models (`OI_MODEL_BASE_URL`,
   `OI_MODEL_API_KEY`, `OI_MODEL_A`, `OI_MODEL_B` repository secrets).
+- `.github/workflows/source-pilot.yml` runs `scripts/source_pilot.py` with
+  `examples/pilot-cum-cum.json` against DIP (secret `DIP_API_KEY`) and the
+  court sources, twice, and posts the inventory to the PR.
 - `.github/workflows/live-acquisition.yml` runs `scripts/live_acquisition_check.py`
   against the real GLEIF and SEC endpoints (manual dispatch, or on PRs that
   change acquisition code) and posts the result to the PR. It uses the

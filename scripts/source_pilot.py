@@ -1,0 +1,150 @@
+"""Bounded acquisition run over official document sources, from a query file; writes a source inventory.
+
+Runs every configured search twice against the same store to show that repeated
+acquisition stores nothing twice. No model calls; keyword matches are counted on
+the sources' own text and say nothing about what a document asserts.
+
+Usage: python scripts/source_pilot.py QUERIES.json STORE_DIR OUT_DIR
+(DIP needs DIP_API_KEY; rechtsprechung-im-internet.de refuses many cloud networks.)
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import sys
+
+from open_intelligence.acquisition import caselaw, dip, documents
+from open_intelligence.acquisition.collect import collect
+from open_intelligence.acquisition.common import InvalidResponse, RESEARCH_PURPOSE
+from open_intelligence.acquisition.http import Fetcher, FetchError
+from open_intelligence.core.foundation import Operation
+from open_intelligence.data.original_store import OperatorAuthority, OriginalStore, StoreError
+
+AUTHORITY = OperatorAuthority("source-pilot", RESEARCH_PURPOSE,
+                              frozenset({Operation.READ, Operation.PERSIST}), "bounded pilot run")
+
+
+def run_dip(config, store, keywords):
+    connector = dip.DIPConnector(Fetcher(dip.policy()), dip.api_key())
+    items = connector.search(config["terms"], max_results=config.get("max_documents", 30),
+                             date_from=config.get("from"), date_to=config.get("to"),
+                             procedures=config.get("procedures", True), pdf=config.get("pdf", True))
+    return connector, items, ()
+
+
+def run_caselaw(config, store, keywords):
+    source = config["source"]
+    terms = documents.phrases(config.get("terms"))
+    limit = config.get("max_documents", 10)
+    if source == caselaw.NEURIS:
+        connector = caselaw.NeurisConnector(Fetcher(caselaw.neuris_policy()))
+        found, seen = [], set()
+        for term in terms or [None]:
+            for item in connector.search(f'"{term}"' if term else None, court=config.get("court"),
+                                         date_from=config.get("from"), date_to=config.get("to"), max_results=limit):
+                if item.record_id not in seen:
+                    seen.add(item.record_id)
+                    found.append(item)
+        found.sort(key=lambda i: (i.dates.get("decision_date") or "", i.record_id), reverse=True)
+        return connector, found[:limit], ()
+    connector = caselaw.RIIConnector(Fetcher(caselaw.rii_policy()))
+    entries, note = documents.rii_toc(connector, store, AUTHORITY, False)
+    chosen = caselaw.select(entries, court=config.get("court"), date_from=config.get("from"), date_to=config.get("to"))
+    connector.stats.append(f"{note}: {len(entries)} entries, {len(chosen)} match court/date")
+    return connector, [connector.discovered(e) for e in chosen[:config.get("max_scan", 40)]], tuple(terms)
+
+
+def one_pass(plan, store, keywords):
+    results = []
+    for label, config, runner in plan:
+        provider = dip.PROVIDER if runner is run_dip else config["source"]
+        entry = {"run": label, "provider": provider, "config": config}
+        try:
+            connector, items, required = runner(config, store, keywords)
+            outcomes = collect(store, connector, items, authority=AUTHORITY,
+                               restrictions=documents.RESTRICTIONS[provider], keywords=tuple(keywords),
+                               required_terms=required, max_documents=config.get("max_documents", 10))
+            notes = dip.describe_stats(connector.stats) if provider == dip.PROVIDER else list(connector.stats)
+            entry.update(documents.acquire_report(provider, outcomes, notes, len(items)))
+            entry["status"] = "ran"
+        except ValueError as error:
+            entry.update({"status": "not_run", "message": str(error)})
+        except (FetchError, InvalidResponse, StoreError) as error:
+            entry.update({"status": "failed", "message": documents._failure(error, documents.LABELS[provider])})
+        results.append(entry)
+    return results
+
+
+def markdown(config, first, second, store_dir) -> str:
+    lines = [f"## Quelleninventar: {config.get('name', 'Pilot')}", "",
+             "Automatisch erzeugt, ohne KI. Treffer = Vorkommen der Suchbegriffe im Text der Quelle; "
+             "sie sagen nichts darüber aus, was das Dokument behauptet. Vorwürfe in Dokumenten sind keine "
+             "festgestellten Tatsachen.", ""]
+    ran = [r for r in first if r["status"] == "ran"]
+    items = [(r["provider"], i) for r in ran for i in r["items"]]
+    unique = {(p, i["record_id"]) for p, i in items}
+    kept = {(p, i["record_id"]) for p, i in items if i["status"] in ("stored", "partial", "already_stored", "unchanged")}
+    discarded = {(p, i["record_id"]) for p, i in items if i["status"] == "not_matching"}
+    failed = {(p, i["record_id"]) for p, i in items if i["status"] == "failed"}
+    limited = {(p, i["record_id"]) for p, i in items if i["limitations"]
+               or any(x["status"] == "failed" for x in i["parts"])}
+    repeats_first = sum(1 for p, i in items if i["status"] in ("unchanged", "already_stored"))
+    second_parts = [r["parts"] for r in second if r["status"] == "ran"]
+    second_kept = sum(x["unchanged"] + x["already_stored"] for x in second_parts)
+    second_new = sum(x["stored"] for x in second_parts)
+    lines += ["### Zusammenfassung", "",
+              f"- Dokumente gefunden (eindeutig): {len(unique)}"
+              + (f", davon ohne Suchbegriff im Text verworfen: {len(discarded)}" if discarded else ""),
+              f"- Originale gespeichert bzw. vorhanden: {len(kept)} Dokumente; fehlgeschlagen: {len(failed)}",
+              f"- Duplikate vermieden: {repeats_first} Mehrfachfunde in Lauf 1; Lauf 2 (Wiederholung): "
+              f"{second_kept} Originale nicht erneut gespeichert, {second_new} neu gespeichert",
+              f"- Dokumente mit Einschränkungen (z. B. kein Volltext, Teil nicht abrufbar): {len(limited)}",
+              "- Nicht ausgeführt/fehlgeschlagen: " + ("; ".join(f"{r['run']}: {r['message']}" for r in first
+                                                            if r["status"] != "ran") or "–"), ""]
+    for run in first:
+        label = documents.LABELS[run["provider"]]
+        lines.append(f"### {run['run']}" + ("" if run["run"] == label else f" ({label})"))
+        if run["status"] != "ran":
+            lines += ["", f"Nicht ausgeführt / fehlgeschlagen: {run['message']}", ""]
+            continue
+        for note in run.get("notes", []):
+            lines.append(f"- {note}")
+        lines += ["", "| Datum | Kennung | Titel | Treffer | Gespeichert | Einschränkungen |", "|---|---|---|---|---|---|"]
+        for item in run["items"]:
+            m = item["metadata"]
+            ident = m.get("document_number") or "; ".join(m.get("file_numbers") or []) or item["record_id"]
+            date_name, date = next(iter(item["dates"].items()), ("", ""))
+            hits = ", ".join(f"{k} ×{v}" for k, v in item["matches"].items()) or "–"
+            parts = ", ".join(f"{p['record_kind']}: {p['status']}" for p in item["parts"]) or item["status"]
+            limits = "; ".join(item["limitations"] + [p["error"] for p in item["parts"] if p["status"] == "failed"])
+            title = item["title"].replace("|", "/")[:90]
+            lines.append(f"| {date} | [{ident}]({item['link']}) | {title} | {hits} | {parts} | {limits or '–'} |")
+        lines.append("")
+    lines.append(f"Store: `{store_dir}` (SQLite-Index + inhaltsadressierte Originale, SHA-256).")
+    return "\n".join(lines) + "\n"
+
+
+def main(config_path, store_dir, out_dir) -> int:
+    config = json.loads(Path(config_path).read_text())
+    keywords = config.get("report_keywords", [])
+    plan = []
+    if config.get("dip"):
+        plan.append(("Bundestag DIP", config["dip"], run_dip))
+    for index, entry in enumerate(config.get("caselaw", []), 1):
+        plan.append((f"Rechtsprechung {index}: {entry['source']}" + (f" {entry['court']}" if entry.get("court") else ""),
+                     entry, run_caselaw))
+    store = OriginalStore(store_dir)
+    first, second = one_pass(plan, store, keywords), one_pass(plan, store, keywords)
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "inventory.json").write_text(json.dumps({"config": config, "first_run": first, "second_run": second},
+                                                   indent=1, ensure_ascii=False))
+    report = markdown(config, first, second, store_dir)
+    (out / "inventory.md").write_text(report)
+    print(report)
+    return 0 if any(r["status"] == "ran" for r in first) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(*sys.argv[1:4]))
