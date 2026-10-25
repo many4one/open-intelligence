@@ -46,6 +46,9 @@ uv run --locked open-intelligence persist-lei|read-stored-lei|delete-stored-lei 
 The commands above are local demonstrations; see the README status section for
 what they do and do not show. `--json` prints the full structured run record.
 
+Entity store: `graph import|import-analysis|show|export-ftm|stats|revoke-source`
+(parsed by `graph/cli.py`; see README "Entity store").
+
 Source acquisition (network): `research`, `acquire`, `originals`; see the
 README section "Search and download sources". They are parsed by
 `acquisition/cli.py`; the old commands are unchanged.
@@ -65,6 +68,11 @@ src/open_intelligence/
   ai/evidence.py         deterministic quotation verification against the original
   ai/support.py          model-based semantic-support check (separate prompt)
   ai/cli.py              analyze-original command
+  graph/store.py         entity store: entities, relationships, assertions, statements
+  graph/importers.py     GLEIF, SEC 13D XML and analysis-result importers
+  graph/ftm.py           FtM export/import with OI sidecar; graph/ftm_schema.json (FtM subset)
+  graph/offshore_leaks.py ICIJ Offshore Leaks CSV mapping
+  graph/cli.py           graph command
   data/original_store.py durable original store: SQLite metadata + content-addressed
                          files, operator authority, source restrictions, verify, delete
   core/foundation.py     SourceVersion, SourceLocation, digests, grants
@@ -90,6 +98,9 @@ Core does not import `data` or `analysis`. Keep that direction.
 - `.github/workflows/ci.yml` runs smoke tests, demonstrations and the full suite
   on every pull request to `main`.
 - `scripts/check_installed_package.sh` checks a built wheel/sdist offline.
+- `.github/workflows/ftm-compat.yml` validates the FtM export with the real
+  `followthemoney` package (installed only for the check) and checks the ICIJ
+  Offshore Leaks CSV headers (`scripts/ftm_compat_check.py`).
 - `.github/workflows/docker-live.yml` builds the image, acquires real SEC filings,
   removes/recreates containers, moves the store to another directory, verifies it
   and runs `analyze-original` with two models (`OI_MODEL_BASE_URL`,

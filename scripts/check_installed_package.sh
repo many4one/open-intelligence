@@ -32,6 +32,8 @@ decisions, = [a['content'] for a in result['artifacts'] if a['identity'] == resu
 assert len(decisions) == 2 and all(d['claim'] and not d['validation']['reasons'] for d in decisions)
 print('Installed SEC first-two profile: two Core-admitted Claims')
 PY
+    "$package_env/bin/open-intelligence" graph stats --actor installed-package-check \
+      --store "$repo_root/work/installed-graph-store" > /dev/null  # loads the packaged FtM schema subset
     storage_args=(--actor installed-package-check --store "$repo_root/work/installed-original-store" --storage-operation installed-capture)
     "$package_env/bin/open-intelligence" persist-lei "${storage_args[@]}"
     "$package_env/bin/open-intelligence" read-stored-lei "${storage_args[@]}" --json > /dev/null
