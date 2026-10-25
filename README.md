@@ -193,6 +193,7 @@ docs/
 ## Documentation
 
 - [Remediation plan](docs/sanierungsplan.md): current priorities and order.
+- [Datashare integration assessment](docs/datashare-integration-assessment.md) (German): build-versus-integrate decision for ICIJ Datashare and FollowTheMoney.
 - [Architecture overview](docs/architecture/README.md) and
   [architecture decisions (ADRs)](docs/architecture/decisions/README.md).
   ADRs for enabled capabilities (authorization, source restrictions, external
