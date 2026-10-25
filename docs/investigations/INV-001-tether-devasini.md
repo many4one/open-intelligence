@@ -1,5 +1,16 @@
 # Investigation 001 – Economic Network of Giancarlo Devasini
 
+## F2 production increment — 24 October 2026
+
+PRs #30 and #31 are merged; this cycle starts from main `30a445d…` on a new
+feature branch. The explicitly authorized [F2 implementation and IDD report](../implementation/inv-001-02-sec-second-role.md)
+records two source-derived roles from the unchanged SEC original: President of
+Tether Holdings and Sole Administrator of Tether Investments, each in a signature
+dated February 7, 2025. Actual Runtime/Core outputs match frozen v0.3 F1/F2 after
+execution; no reference assertions are application input. This is not business
+truth, ownership/control, a present role, F3 or SEC/GLEIF resolution. The new PR
+must remain Draft and unmerged. Earlier sections retain their historical status.
+
 ## PR #30 adversarial remediation — 24 October 2026
 
 The explicitly authorized [F1 remediation cycle](../implementation/inv-001-01-remediation.md)
