@@ -6,10 +6,10 @@ from open_intelligence.acquisition.http import Fetched
 from open_intelligence.core.foundation import Operation, SourceRestrictions
 
 RESEARCH_PURPOSE = "open-source-research"
-# Operations a public-source restriction may allow. External AI processing is not
-# an allowed operation in this milestone.
+# Operations the public GLEIF (CC0) and SEC EDGAR (public record) sources permit for
+# this purpose. EXTERNAL_PROCESS still needs an explicit operator opt-in per run.
 PUBLIC_SOURCE_OPERATIONS = frozenset({Operation.READ, Operation.PROCESS, Operation.REFERENCE,
-                                      Operation.PERSIST, Operation.DELETE})
+                                      Operation.PERSIST, Operation.DELETE, Operation.EXTERNAL_PROCESS})
 
 
 def public_restrictions() -> SourceRestrictions:

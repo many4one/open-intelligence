@@ -1,0 +1,28 @@
+# Single-service setup. Nothing is published to the network: there is no
+# "ports" section and the application listens on no port. Data lives on the host
+# in OI_DATA_DIR (default ./data) and survives container removal.
+#
+#   cp .env.example .env        # then edit; .env is git-ignored
+#   docker compose build
+#   docker compose run --rm oi research "Company Name" --source sec --actor "$USER"
+#   docker compose run --rm oi originals verify --actor "$USER"
+
+services:
+  oi:
+    build: .
+    image: open-intelligence:local
+    user: "${OI_UID:-10001}:${OI_GID:-10001}"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      OI_STORE: /data/store
+    volumes:
+      - ${OI_DATA_DIR:-./data}:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true

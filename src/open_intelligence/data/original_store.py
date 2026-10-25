@@ -325,6 +325,12 @@ class OriginalStore:
         self._permitted(retrieval, authority, Operation.READ, current)
         return retrieval, self._read_object(retrieval.sha256, retrieval.byte_length)
 
+    def check(self, retrieval: StoredRetrieval, operation: Operation, *, authority: OperatorAuthority,
+              current: SourceRestrictions | None = None):
+        """Raise unless the operator and both stored and current restrictions permit ``operation``."""
+        authority.require(operation)
+        self._permitted(retrieval, authority, operation, current)
+
     def verify(self, *, authority: OperatorAuthority, retrieval_id: str | None = None) -> list[tuple[StoredRetrieval, str]]:
         """Return (retrieval, 'ok' | failure code) for one or all retrievals."""
         items = [self.resolve(retrieval_id, authority=authority)] if retrieval_id else self.list(authority=authority)

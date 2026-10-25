@@ -13,6 +13,9 @@ def main() -> int:
     if len(sys.argv) > 1 and sys.argv[1] in ("research", "acquire", "originals"):
         from open_intelligence.acquisition import cli as acquisition_cli
         return acquisition_cli.main(sys.argv[1:])
+    if len(sys.argv) > 1 and sys.argv[1] == "analyze-original":
+        from open_intelligence.ai import cli as ai_cli
+        return ai_cli.main(sys.argv[2:])
     parser = argparse.ArgumentParser(description="Open Intelligence bootstrap")
     parser.add_argument(
         "--version", action="version", version=version("open-intelligence")

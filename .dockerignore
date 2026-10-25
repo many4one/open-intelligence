@@ -1,0 +1,16 @@
+.git
+.github
+.venv
+**/__pycache__
+.pytest_cache
+work
+data
+dist
+build
+open-intelligence-store
+.env
+.env.*
+docs
+fixtures
+tests
+scripts

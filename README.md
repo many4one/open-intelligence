@@ -19,7 +19,7 @@ from modular Intelligence Packs; the platform itself stays general.
 
 ## Current status (October 2026)
 
-**Early prototype. Not yet an AI research tool.**
+**Early prototype.**
 
 What exists and works (Python, tested, CI green):
 
@@ -27,6 +27,12 @@ What exists and works (Python, tested, CI green):
   look up by CIK or LEI, download original records and filing documents, and
   store them durably with SHA-256, source URL, retrieval time and source
   restrictions. See [Search and download sources](#search-and-download-sources).
+- **AI analysis of a stored original** with any OpenAI-compatible model:
+  entities, relationships and claims, each with a quotation that is checked
+  independently against the stored original. See
+  [Analyze a stored original](#analyze-a-stored-original-with-an-ai-model).
+- **Docker** setup with a mounted data directory. See
+  [docs/deployment.md](docs/deployment.md).
 - Storage of source originals with SHA-256 integrity checks (SQLite).
 - Exact byte-offset references from every claim to its original source.
 - Independent admission check: a proposed claim is only admitted if its cited
@@ -43,14 +49,8 @@ extended):
 - Inspection of six pinned GLEIF LEI example records.
 - Extraction of the first two signature roles from one SEC Schedule 13D filing.
 
-What does not exist yet: AI/LLM document analysis, entity linking, a
-knowledge graph, follow-up questions.
-
-The next milestone is AI analysis of the acquired documents: let an AI extract entities,
-claims and relationships from previously unseen documents, verify that every
-quote exists in the original, show separately whether semantic support and
-independent corroboration have been assessed, and let the user ask follow-up
-questions. See the
+What does not exist yet: assessment of semantic support, linking findings
+across documents, a knowledge graph, follow-up questions. See the
 [remediation plan](docs/sanierungsplan.md) (German).
 
 ## Quick start
@@ -124,11 +124,59 @@ uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
   5 integrity check failed.
 - Stored data is what the registry or filer reports, not verified fact.
 
+## Analyze a stored original with an AI model
+
+Configure an OpenAI-compatible endpoint (hosted API, or a vLLM/Ollama server):
+
+```sh
+export OI_MODEL_BASE_URL=https://api.example.com/v1
+export OI_MODEL_API_KEY=...
+uv run open-intelligence originals list --actor "your-name"
+uv run open-intelligence analyze-original <ID> --model <model> --allow-external --assess-support --actor "your-name"
+# long documents: continue the same analysis in bounded runs until coverage is complete
+uv run open-intelligence analyze-original <ID> --model <model> --allow-external --max-chunks 8 --resume --actor "your-name"
+```
+
+- The original's SHA-256 is verified before every run; nothing is downloaded again.
+- **Trust boundary:** only endpoints you list in `OI_TRUSTED_MODEL_ENDPOINTS`
+  (comma-separated base URLs, matched by scheme, host, port and path) count as
+  your own infrastructure, e.g. `http://localhost:11434/v1` or
+  `http://gpu-box.<tailnet>.ts.net:8000/v1`. Every other endpoint is external,
+  whatever its address: document text is sent only with `--allow-external`
+  (or `OI_ALLOW_EXTERNAL_MODEL=1`) and only if the source restrictions permit
+  external processing. Plain HTTP is allowed only for listed endpoints.
+- Each finding has two separate statuses:
+  - **Quotation:** `exact_in_original`, `found_in_extracted_text` (after markup
+    removal and whitespace/quote normalization, re-checked on the original
+    bytes) or `not_found`. Deterministic; shows only that the source contains
+    the text.
+  - **Semantic support** (`--assess-support`): `supported`, `unsupported`,
+    `uncertain` or `not_assessed`. A second request with its own prompt shows a
+    model the cited passage with context and the finding split into components
+    (the principal statement and each attribute, such as a role, date, address
+    or identifier). Each component gets its own verdict; the finding is
+    `supported` only if all are, `unsupported` if any is, otherwise `uncertain`. This is a model judgment, not proof; the judging model
+    is recorded (`--support-model`, default: the extraction model). Findings
+    without a verified quotation are never assessed. `--max-support-checks`
+    (default 40, 5 per request) bounds the extra calls.
+- Long documents are split into excerpts. `--max-chunks` bounds one run,
+  `--resume` continues the latest analysis with the same model and settings
+  (missing and failed excerpts first). Progress is saved after every excerpt,
+  so a later failure loses nothing. The report states coverage and missing
+  excerpts.
+- Costs: set `OI_MODEL_PRICES="gpt-5.4-mini=0.75/4.5,gpt-5.4=2.5/15"` (USD per
+  million input/output tokens). Tokens and estimated costs are reported per model
+  and separately for extraction and the support check, summed over all resumed
+  runs; `--budget-usd` stops a run before the estimate would be exceeded.
+- Results are saved as JSON under `<store>/analyses/`; `--json` prints them.
+- `--actor` records who ran the command; it is not authentication.
+
 ## Repository layout
 
 ```text
 src/open_intelligence/
   acquisition/ HTTPS fetcher, GLEIF and SEC connectors, CLI commands
+  ai/         model adapter, document preparation, extraction, quotation checks
   core/       source versions, byte references, claim admission
   data/       original store, source capture, safe XML processing
   analysis/   current demonstration extractors

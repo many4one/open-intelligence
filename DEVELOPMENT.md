@@ -28,6 +28,10 @@ together.
 
 `OI_SEC_USER_AGENT`: required for SEC requests, a name plus contact email
 (SEC fair-access rule). `OI_STORE`: default original-store directory.
+Model: `OI_MODEL_BASE_URL`, `OI_MODEL`, `OI_MODEL_API_KEY`, optional
+`OI_MODEL_TIMEOUT`, `OI_MODEL_MAX_OUTPUT_TOKENS`, `OI_MODEL_PRICE_INPUT_PER_MTOK`,
+`OI_MODEL_PRICE_OUTPUT_PER_MTOK`, `OI_MODEL_PRICES`, `OI_TRUSTED_MODEL_ENDPOINTS`, `OI_ALLOW_EXTERNAL_MODEL`
+(see `.env.example`). Docker: see [docs/deployment.md](docs/deployment.md).
 
 ## Command line
 
@@ -55,6 +59,12 @@ src/open_intelligence/
   acquisition/gleif.py   GLEIF API connector (search, LEI lookup, parents/exceptions)
   acquisition/sec.py     SEC EDGAR connector (name list, submissions, filing documents)
   acquisition/cli.py     research / acquire / originals commands
+  ai/model.py            OpenAI-compatible chat adapter (configurable endpoint/model/key)
+  ai/document.py         original -> text with a per-character map to original bytes
+  ai/analyze.py          general extraction prompt, excerpts, coverage, budget
+  ai/evidence.py         deterministic quotation verification against the original
+  ai/support.py          model-based semantic-support check (separate prompt)
+  ai/cli.py              analyze-original command
   data/original_store.py durable original store: SQLite metadata + content-addressed
                          files, operator authority, source restrictions, verify, delete
   core/foundation.py     SourceVersion, SourceLocation, digests, grants
@@ -80,6 +90,10 @@ Core does not import `data` or `analysis`. Keep that direction.
 - `.github/workflows/ci.yml` runs smoke tests, demonstrations and the full suite
   on every pull request to `main`.
 - `scripts/check_installed_package.sh` checks a built wheel/sdist offline.
+- `.github/workflows/docker-live.yml` builds the image, acquires real SEC filings,
+  removes/recreates containers, moves the store to another directory, verifies it
+  and runs `analyze-original` with two models (`OI_MODEL_BASE_URL`,
+  `OI_MODEL_API_KEY`, `OI_MODEL_A`, `OI_MODEL_B` repository secrets).
 - `.github/workflows/live-acquisition.yml` runs `scripts/live_acquisition_check.py`
   against the real GLEIF and SEC endpoints (manual dispatch, or on PRs that
   change acquisition code) and posts the result to the PR. It uses the
