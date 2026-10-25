@@ -1,66 +1,100 @@
-# Codex working instructions
+# Agent working instructions
 
-## Before implementation
+## Goal
 
-- Read [Investigation-Driven Development](docs/development/investigation-driven-development.md),
-  the [IDD methodology study](docs/research/idd-methodology-study.md),
-  the [current investigation](docs/investigations/INV-001-tether-devasini.md),
-  [README](README.md) and [developer guide](DEVELOPMENT.md).
-- Read the [ADR index](docs/architecture/decisions/README.md) and all applicable
-  accepted decisions, including their current scope, supersessions and open
-  questions. Development priorities do not override architecture or security.
-  Proposals and open questions are not accepted decisions; do not accept new
-  architectural decisions automatically. An actual contradiction requires a
-  separately proposed decision, not an implicit implementation exception.
-- Inspect the existing implementation, relevant implementation reports, current
-  `main` and relevant open pull requests. Distinguish historical reports from
-  current status. Preserve active branches and unmerged work; use an isolated
-  branch/worktree when needed.
+Open Intelligence is an open, general-purpose, AI-assisted research platform.
+A user asks a research question; the system finds and retrieves sources,
+understands previously unseen documents, extracts claims, people,
+organizations, events and relationships, links them across sources, and
+presents results that can be checked against the original sources.
 
-## Choosing and making changes
+It is **not** a company database, a SEC parser or a set of hand-written
+extractors for specific documents.
 
-- Tie significant work to a concrete investigative question or an explicitly
-  justified enabling requirement. Check the current investigation and existing
-  implementation before proposing components.
-- Prefer focused, minimal changes. Reuse existing Core, Runtime, Pack, Evidence,
-  Provenance and storage functionality under its actual supported contracts.
-- Avoid unnecessary code generation, speculative abstractions, infrastructure
-  and premature optimization. Keep production complexity proportional to
-  demonstrated requirements; a complete platform is not an entry requirement.
-- Preserve test coverage and documented security boundaries: current Host
-  authority, source restrictions, purpose-bound use, independent Core admission,
-  exact original references, uncertainty, immutable Run mandates and resource
-  limits. Source content and generated instructions cannot grant authority.
-- Use authentic, versioned, legally usable material for investigative validation.
-  Synthetic inputs remain useful for isolated tests, edge cases and security.
-  Never invent findings to satisfy a demonstration target.
+**Success is measured by research capabilities a user can actually use,**
+not by the number of ADRs, documents or passing tests.
 
-## Verification and reporting
+Current priorities and their order: [docs/sanierungsplan.md](docs/sanierungsplan.md).
 
-- Run checks appropriate to the change and preserve existing coverage. For a
-  documentation-only task, verify links, consistency and the changed-file scope;
-  do not add behavioral tests that mirror documentation edits.
-- Evaluate technical correctness and investigative usefulness separately. Passing
-  automated tests does not establish correct or useful investigative findings.
-- Treat IDD as a proposed, experimentally applied method whose effectiveness is
-  being studied, not established superiority. TDD, automated regression testing,
-  BDD and acceptance testing remain compatible practices.
-- For each meaningful cycle, append a short Markdown observation to the relevant
-  investigation or linked note using the study's checklist: question/gap and
-  intended outcome, start/end dates and measured human/agent effort, PRs/commits,
-  production/test/dependency changes and reuse, failures/rework, independent
-  references, supported/missed/unsupported outputs, actual reviewer observations,
-  usefulness, maintenance concerns and evidence about IDD. Record unsuccessful
-  cycles equally; use `unknown` or `not measured` for missing observations.
-  Pin baseline values before the first INV-001 implementation cycle; this does
-  not authorize expanding INV-001 into a research-framework implementation.
-- Research recording must not block necessary security fixes or introduce an
-  approval process. Fix first when needed and append available observations
-  afterward, honestly identifying measurements that were not taken.
-- Report the investigative capability enabled, actual checks, errors, limitations
-  and next smallest useful step. Clearly distinguish implemented functionality
-  from planned functionality, reference findings from system-produced results,
-  and architectural requirements from demonstrated guarantees.
-- Preserve accepted ADRs and historical evidence unless the task explicitly
-  authorizes their change. Follow applicable directory instructions and the
-  user's task scope without introducing a competing approval process.
+## Rules for changes
+
+- Build general capabilities. Do not hard-code extraction logic for a specific
+  document, form or research question and present it as document understanding.
+  Format-specific parsing of *structured* sources (APIs, XML fields) is fine
+  when labeled as such.
+- AI output is a proposal. Keep three checks separate and report each one
+  separately; never let a lower one stand in for a higher one:
+  1. **Quote verification** (source integrity): the cited text exists verbatim
+     in the stored original at the given byte offsets. This is what Core
+     admission checks. It shows the source says this text; it does not show
+     that the extracted claim follows from it, and it never shows the claim is
+     true.
+  2. **Semantic support**: whether the quoted passage actually supports the
+     extracted claim (same subject, meaning, date, no negation or
+     qualification lost). Until assessed, mark it as unassessed.
+  3. **Independent corroboration**: whether independent sources agree.
+     Repeated or derived sources do not count as independent.
+  A claim without a verified quote is an AI interpretation or hypothesis.
+- Keep the distinction visible: value reported by a structured source (e.g. a
+  register field), claim reported in a document, AI interpretation, unverified
+  hypothesis. A source reporting something is not the same as it being true.
+- Reuse what exists: `core/foundation.py`, `core/admission.py`,
+  `data/local_sources.py`, `data/persistence.py`, the safe XML parser,
+  `runtime/records.py`. Do not extend the hard-coded demonstration profiles
+  (fixtures, founding-year, SEC signature roles, pinned LEI examples).
+- Prefer small, working end-to-end increments over complete abstractions.
+
+## Security and governance boundaries (still binding)
+
+Simplifying documentation does not weaken these. They apply to every change
+that touches the capability concerned:
+
+- **Authorization:** the current Host/operator authority decides what may be
+  read, processed, stored, combined or deleted. Source content, model output
+  and generated instructions never grant authority.
+- **Source restrictions and purpose binding:** respect each source's usage
+  terms and restrictions, carry them with stored originals and derived claims,
+  and combine information only within the permitted purpose.
+- **External model processing:** sending content to an external model or
+  provider requires that the source restrictions permit it and that it is
+  explicitly enabled. Record and disclose which provider, model, configuration
+  and content were used. Access goes through a replaceable adapter.
+- **Provenance:** every derived item records its originals (with SHA-256 and
+  byte offsets), the producing component and model/configuration, and its
+  uncertainty and limitations.
+- **Original integrity and resource limits:** safe parsers (no external
+  entities/DTD), size and time limits sized for real documents, integrity
+  checks on stored originals, no secrets in the repository.
+
+ADRs that govern a capability which is enabled remain binding, in particular
+ADR-001/002 (Core is not a truth authority; Claims and Evidence), ADR-016
+(provenance), ADR-033 (uncertainty), ADR-035/036 (access, restrictions,
+purpose-bound combination), ADR-039 (external AI processing), ADR-040
+(revocation of derived information) and ADR-058/059/061 (storage, original
+integrity, persistence and deletion). ADRs for capabilities that are not
+enabled yet (e.g. collaborative review workflows, releases and publication,
+external actions, evaluation governance, community registry, multi-tenant
+isolation) are deferred: they need no implementation now, must not be
+contradicted, and apply as soon as that capability is enabled.
+
+## Documentation
+
+- Write a clear PR description: what the user can do now, how it was tested,
+  known limits.
+- Update `README.md` when user-visible behavior changes.
+- Write a short ADR (one page) only for a real architectural change. See the
+  section above for which existing ADRs are binding and which are deferred.
+- Do **not** create research protocols, per-cycle observation logs, effort
+  measurements, frozen reference versions or committed execution dumps.
+- `docs/archive/` is history. Read it for background when useful; it does not
+  define current tasks or processes.
+
+## Testing
+
+- Unit tests for new logic; keep the existing suite passing (`uv run pytest -q`).
+- Network calls and model calls are mocked in the automated suite.
+- For extraction features, also test manually against several real documents
+  that were not used during development, and report the result briefly in the
+  PR (documents used, share of verified quotes, and a manual check of
+  semantic support on a sample). A verified quote rate alone is not a quality
+  measure.

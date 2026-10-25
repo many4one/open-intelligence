@@ -8,8 +8,8 @@ The earlier architecture-first phase established conceptual foundations across
 Architecture v0.1–v0.10 and subsequent accepted extensions. That history remains
 intact. IDD now guides implementation priorities; it does not replace accepted
 architecture, promote proposals, or claim that the earlier phase followed IDD.
-See the [architecture roadmap](../architecture/architecture-roadmap.md) and
-[accepted ADR index](../architecture/decisions/README.md).
+See the [architecture roadmap](../../architecture/architecture-roadmap.md) and
+[accepted ADR index](../../architecture/decisions/README.md).
 
 ## Principles
 
@@ -157,7 +157,7 @@ Keep a small readable investigation record rather than adding a new framework:
 
 ## Accepted architecture reused
 
-The [ADR index](../architecture/decisions/README.md) governs current applicability;
+The [ADR index](../../architecture/decisions/README.md) governs current applicability;
 this table is a reading aid, not a replacement or exhaustive exemption list.
 
 | Existing decisions | Application to IDD |

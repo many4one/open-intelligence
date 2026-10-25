@@ -5,9 +5,9 @@
 Implemented on merged MVP1-02, `main` commit
 `16af442dc8b59d41e7405939baf96c7caf93e0ea`. This report describes the bounded
 local fixture implementation, not a platform architecture decision. The accepted
-[MVP1 decisions](../mvp1/decision-records.md), [mandate](../mvp1/first-analysis-mandate.md),
-[contracts](../mvp1/first-analysis-contracts.md), [clarifications](../mvp1/architecture-clarifications.md)
-and [readiness criteria](../mvp1/implementation-readiness.md) remain authoritative.
+[MVP1 decisions](../../mvp1/decision-records.md), [mandate](../../mvp1/first-analysis-mandate.md),
+[contracts](../../mvp1/first-analysis-contracts.md), [clarifications](../../mvp1/architecture-clarifications.md)
+and [readiness criteria](../../mvp1/implementation-readiness.md) remain authoritative.
 No accepted document or historical ADR is modified. MVP1-04 is not started.
 
 ADR-001/004 preserve a truth-neutral Core and analytical capability outside it.
@@ -282,7 +282,7 @@ reported for the pushed commit; this command list is not evidence of a CI pass.
 ## Exact acceptance criteria and executed evidence
 
 The following controlled conditions and required observations are copied from
-[implementation-readiness.md](../mvp1/implementation-readiness.md#observable-acceptance-criteria)
+[implementation-readiness.md](../../mvp1/implementation-readiness.md#observable-acceptance-criteria)
 without changing their scope. **Verified** means demonstrated for the stated
 bounded local conditions by the named executed tests. **Partial** identifies
 specific gaps; **unimplemented** does not count as a pass. None of these statuses

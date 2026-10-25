@@ -3,13 +3,11 @@
 ## Current implementation priority
 
 The earlier architecture-first phase established the conceptual foundations
-recorded below. The current implementation and validation phase follows
-[Investigation-Driven Development](../development/investigation-driven-development.md),
-starting with [Investigation 001](../investigations/INV-001-tether-devasini.md).
-Choose focused increments from real investigative needs or justified enabling
-requirements and reuse existing capabilities. The historical architecture working
-order below records that earlier phase; it is not a prerequisite to complete the
-platform before investigating, or the current implementation task queue.
+recorded below. The subsequent Investigation-Driven Development phase has ended
+(October 2026; see the [archive](../archive/README.md)). Current implementation
+priorities are in the [remediation plan](../sanierungsplan.md). The working order
+below is historical; it is not a prerequisite to complete the platform before
+building usable research capabilities.
 
 Accepted ADRs and security, Evidence, Provenance, uncertainty and resource
 obligations remain binding. This process priority neither weakens architectural
@@ -66,7 +64,7 @@ These are logical areas, not a decision to create a service for each row. Their 
 ## Working Order
 
 This is the earlier architecture documentation order. Current implementation
-priorities follow the IDD cycle linked above.
+priorities follow the remediation plan linked above.
 
 1. Source Ingestion and Document Processing: describe how inputs become traceable, usable content.
 2. Analysis Runtime and Orchestration: v0.5/v0.6 foundations and the focused v0.7 contract/partial-input/uncertainty/recalculation decisions are documented. Detailed representations/mechanisms and remaining Pack Lifecycle/AI-component boundaries stay open. Continue platform coverage with the areas below.
@@ -140,7 +138,7 @@ Working order for this extension:
 
 1. Owner disposition and four-record consolidation (review decision S1) are complete: ADR-058–061 are Accepted under the explicit approval recorded in the focused review.
 2. Keep implementation mandates and exclusions separately authorized (S2), using the [local MVP1-08 persistence minimum](storage-architecture-review.md#mvp1-08-readiness-assessment) without importing later production recovery requirements. Merged PR #21 records the separately authorized bounded MVP1-08 implementation; this acceptance adds no implementation authority or MVP1-09 scope.
-3. The bounded local profile's scope/authority, commit/failure contract and retention limits are recorded in the historical [MVP1-08 report](../implementation/mvp1-08-local-persistence.md); resolve those obligations for each further enabled profile (S3–S5); backup/replica and hosted recovery controls/evidence are prerequisites when those capabilities are enabled.
+3. The bounded local profile's scope/authority, commit/failure contract and retention limits are recorded in the historical [MVP1-08 report](../archive/implementation/mvp1-08-local-persistence.md); resolve those obligations for each further enabled profile (S3–S5); backup/replica and hosted recovery controls/evidence are prerequisites when those capabilities are enabled.
 4. Resolve identity/locations, quotas, export/import and processing profiles before their affected capabilities (S6–S9). Hosted backend, key custody and operational objectives require separate profile decisions/evidence (S10).
 5. Implement only within each separately authorized mandate, then verify architectural requirements using profile-specific fault, isolation, lifecycle, portability and offline tests. Existing CI cannot establish unimplemented capabilities or untested guarantees.
 

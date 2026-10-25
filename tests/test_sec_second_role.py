@@ -17,7 +17,7 @@ from open_intelligence.runtime.presentation import render_json, render_text
 from open_intelligence.runtime.records import Outcome
 from open_intelligence.runtime.runner import PreflightRefusal, run
 
-REAL = Path(__file__).resolve().parents[1] / 'docs/investigations/INV-001-inputs/verified-acquisition/SEC.body'
+REAL = Path(__file__).resolve().parents[1] / 'fixtures/inv-001/verified-acquisition/SEC.body'
 SHA = '8da12be8c382e595528d2ed2de6df49b5c2510b73a96718af1699a939dc8f24f'
 
 

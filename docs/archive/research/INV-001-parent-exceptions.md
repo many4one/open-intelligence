@@ -22,7 +22,7 @@ The four fixed URLs agree exactly with v0.3's recorded returned links.
 
 ## Bounded execution and source handoff
 
-The existing [probe](../../scripts/inv001_acquisition.py) adds only
+The existing [probe](../../../scripts/inv001_acquisition.py) adds only
 `--parent-exceptions`, selecting those four fixed HTTPS URLs. It reuses capture,
 timeouts, 65,536-byte body limit, two-second intervals, strict JSON, allowlisted
 HTTP metadata, original-byte hashing and independent partial-result checkpoints.
@@ -30,7 +30,7 @@ No SEC request/secret, entity refresh, retries, redirects, arbitrary URL or link
 resource fetch is added. Format success leaves exception semantics and identity
 unassessed until offline review. Null/error responses cannot establish absence.
 
-The existing [Actions workflow](../../.github/workflows/inv001-acquisition.yml)
+The existing [Actions workflow](../../../.github/workflows/inv001-acquisition.yml)
 supports manual selection and one specifically named same-repository research
 branch's PR opening. The PR profile has no injected SEC secret; token permissions
 remain `contents: read`. Automatic acquisition is limited to PR opening, with

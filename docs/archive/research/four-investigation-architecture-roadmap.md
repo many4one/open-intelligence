@@ -6,7 +6,7 @@ Status: **Proposed strategy for review**, 24 October 2026. This is planning, not
 
 Let investigative needs shape Open Intelligence rather than force investigations into a fixed product. Use four contrasting research questions as incremental architecture probes. Select the smallest source-backed useful increment; reuse existing Core, Runtime, Evidence, Provenance, permissions and original store. A parallel desk-research/reference track may prepare data for another investigation without authorizing code or implying a valid finding.
 
-Preserve the existing [IDD method](../development/investigation-driven-development.md), [architecture roadmap](../architecture/architecture-roadmap.md) and Accepted ADRs. Security, source rights, versioned originals, independently checked reference findings, restricted usage, uncertainty and readable findings **apply from the first increment**. Do not defer them in the name of avoiding difficult architecture.
+Preserve the existing [IDD method](../development/investigation-driven-development.md), [architecture roadmap](../../architecture/architecture-roadmap.md) and Accepted ADRs. Security, source rights, versioned originals, independently checked reference findings, restricted usage, uncertainty and readable findings **apply from the first increment**. Do not defer them in the name of avoiding difficult architecture.
 
 ## The four research questions
 

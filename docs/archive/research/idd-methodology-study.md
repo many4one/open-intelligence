@@ -153,9 +153,9 @@ cycle or fresh behavioral test run is claimed by this documentation refinement.
 
 | Dimension | Currently available evidence | Missing or limited evidence |
 | --- | --- | --- |
-| Historical sequence | Git history through `f9475cf…`, MVP1-01–08 reports, PRs and ADRs; [current increment navigation](../../README.md#current-implementation-status). | Comparable per-cycle useful-result criteria and complete historical effort: `unknown`; individual cycles still need evidence-based reconstruction. |
+| Historical sequence | Git history through `f9475cf…`, MVP1-01–08 reports, PRs and ADRs; [current increment navigation](../README-2026-10-25.md#current-implementation-status). | Comparable per-cycle useful-result criteria and complete historical effort: `unknown`; individual cycles still need evidence-based reconstruction. |
 | Production/test size | Observed at `f9475cf…`: 30 tracked `.py` files under `src/`, 4,299 physical lines; nine under `tests/`, 3,794 lines. Count each Git blob with `splitlines()`, including comments/blanks; exclude assets/docs and other paths. | These are size observations, not complexity or maintainability scores. Comparable whole-project structural trend and later maintenance burden: `not measured`. |
-| Dependencies | Observed [project metadata](../../pyproject.toml): runtime `lxml==6.1.1`, development `pytest==8.3.5`, build backend `uv_build==0.12.19`; [lockfile](../../uv.lock) available. | No attribution of dependency or code size to method effectiveness. |
+| Dependencies | Observed [project metadata](../../../pyproject.toml): runtime `lxml==6.1.1`, development `pytest==8.3.5`, build backend `uv_build==0.12.19`; [lockfile](../../../uv.lock) available. | No attribution of dependency or code size to method effectiveness. |
 | Reliability | [MVP1-08 report](../implementation/mvp1-08-local-persistence.md#acceptance-evidence) records 628 passing cases in 136.92 seconds and implementation CI at `25c31e07e1854c001a742e6a247d1e5c596f33bc`. | Historical reported execution, not a new run, effort measurement, SEC support or general reliability proof. Comparable longitudinal regression/rework rates: `unknown`. |
 | Maintainability | [MVP1-07 audit](../implementation/mvp1-07-maintainability-audit.md#historical-beforeafter-structural-assessment-of-the-audit-refactor) records scoped size/decision/duplication measures and unresolved concerns; MVP1-08 records growth and review. | Audit measures concern fixed historical file sets/commits; do not compare them directly with whole-project counts. Measured effort for subsequent changes: `not measured`. |
 | INV-001 readiness | Existing [capability inventory and limits](../investigations/INV-001-tether-devasini.md#existing-capabilities-and-missing-work); definition exists, source selection and execution pending. | Selected SEC source/version, independent reference findings and actual system results: `unknown`/not yet established; review, usefulness and human/agent effort: `not measured`. No result-quality baseline can be inferred. |
@@ -189,14 +189,14 @@ readiness; use each cycle's recorded starting commit and actual measurements.
 | Evidence about IDD | Qualified comparisons and repeated positive/negative observations across these dimensions; tests, code volume, relationship counts or one successful demonstration cannot prove method effectiveness. |
 
 This is development-method research, not a new architectural decision or a new
-general Evaluation implementation. It follows [ADR-049](../architecture/decisions/0049-multi-level-evaluation.md)
+general Evaluation implementation. It follows [ADR-049](../../architecture/decisions/0049-multi-level-evaluation.md)
 by keeping scope, context, quality dimensions and gaps explicit;
-[ADR-050](../architecture/decisions/0050-change-and-risk-based-re-evaluation.md)
+[ADR-050](../../architecture/decisions/0050-change-and-risk-based-re-evaluation.md)
 by assessing relevant changes without transferring earlier verification or
 requiring blanket retesting; and
-[ADR-051](../architecture/decisions/0051-plural-benchmark-references-and-disputes.md)
+[ADR-051](../../architecture/decisions/0051-plural-benchmark-references-and-disputes.md)
 by retaining attributable, versioned and possibly disputed references with an
-explicit comparison basis. See the [Evaluation System](../architecture/evaluation-system.md).
+explicit comparison basis. See the [Evaluation System](../../architecture/evaluation-system.md).
 No architectural contradiction requiring a new ADR was identified.
 
 Method observations do not change accepted Run mandates, Core truth-neutrality,

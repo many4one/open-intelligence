@@ -217,7 +217,7 @@ Definition baseline: `main` at `f9475cf2a52d2340972007b50082c40468c2d893`, revie
 24 October 2026 (Europe/Berlin). MVP1-01–08 are merged; MVP1-08 is
 [PR #21](https://github.com/many4one/open-intelligence/pull/21). ADR-058–061
 are Accepted following [PR #22](https://github.com/many4one/open-intelligence/pull/22).
-See [current implementation navigation](../../README.md#current-implementation-status)
+See [current implementation navigation](../README-2026-10-25.md#current-implementation-status)
 and the historical [MVP1-08 report](../implementation/mvp1-08-local-persistence.md).
 
 | Reusable capability | Boundary for INV-001 |

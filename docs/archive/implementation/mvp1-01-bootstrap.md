@@ -13,7 +13,7 @@ CPython 3.12, uv, its build backend, pytest and standard-library operational
 configuration/logging are bounded implementation choices for this bootstrap,
 not technology choices attributed to an existing ADR.
 
-[The MVP1 prerequisite section](../mvp1/README.md#before-the-first-implementation-increment)
+[The MVP1 prerequisite section](../../mvp1/README.md#before-the-first-implementation-increment)
 still records A/B/C as Proposed and requires bounded analytical
 producer/consumer contracts and concrete demonstration acceptance context.
 D/E/F are Accepted only within their stated MVP1 scope. These prerequisites
@@ -54,7 +54,7 @@ remain open. Existing architecture and MVP1 records are unchanged.
 
 ## Verification and limitations
 
-See [the developer guide](../../DEVELOPMENT.md) for reproducible commands.
+See [the developer guide](../DEVELOPMENT-2026-10-25.md) for reproducible commands.
 Completed on Linux with CPython 3.12.14 and uv 0.12.19:
 
 | Command/check | Result |

@@ -25,11 +25,11 @@ ownership, present-role or transaction interpretation is authorized here.
 
 Two new modules are necessary:
 
-- [`analysis/sec_role.py`](../../src/open_intelligence/analysis/sec_role.py) safely
+- [`analysis/sec_role.py`](../../../src/open_intelligence/analysis/sec_role.py) safely
   maps the original XML and proposes one role. It reuses the existing bounded
   Expat original-byte mapper and secure lxml parser, **not** the LEI schema or
   example corpus. XML fields supply entity, signer, role and signature date.
-- [`runtime/sec_profile.py`](../../src/open_intelligence/runtime/sec_profile.py)
+- [`runtime/sec_profile.py`](../../../src/open_intelligence/runtime/sec_profile.py)
   binds five fixed Steps into the existing Runtime: preflight, capture, extract,
   independent Core admission and current-authority presentation. It reuses
   `acquire_local`, `LocalSourceReferences`, the existing Work/dependency records,

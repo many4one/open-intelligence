@@ -6,14 +6,10 @@ This area records a minimal, domain-independent MVP1 decision basis over Archite
 
 ## Current development phase
 
-This area preserves the earlier MVP1 decision and first-fixture basis. Current
-implementation priorities follow [Investigation-Driven Development](../development/investigation-driven-development.md)
-and [Investigation 001](../investigations/INV-001-tether-devasini.md); source
-selection and investigation execution remain pending. MVP1-01–08 are now merged,
-and ADR-058–061 are Accepted; the earlier decision context below is preserved.
-See the [current implementation table](../../README.md#current-implementation-status)
-for available capabilities and limitations. IDD does not supersede these accepted
-MVP1 contracts or the platform architecture.
+This area preserves the earlier MVP1 decision and first-fixture basis. MVP1-01–08
+are merged. The Investigation-Driven Development phase has ended (October 2026);
+current priorities are in the [remediation plan](../sanierungsplan.md). Historical
+reports are in the [archive](../archive/README.md).
 
 ## Reading Guide
 
@@ -57,7 +53,7 @@ The earlier A/B/C-disposition, bounded-contract and acceptance-detail gaps are a
 
 The documentation basis is ready for a separately scoped deterministic-adapter implementation task. Starting an actual Run will still require implemented components, concrete source and executable version/configuration bindings, enforceable contracts/resources and current authorization. Design profile labels must not impersonate executable Pack/model versions. These are execution prerequisites, not an identified contradiction or a requirement to resolve all platform-wide questions.
 
-The completed [MVP1-01 bootstrap](../implementation/mvp1-01-bootstrap.md) and existing CI remain unchanged. Its report records the earlier prerequisite state at the time of that task; the current status is recorded here and in the readiness review. Bootstrap startup/build/smoke success does not establish analytical acceptance. Functional implementation remains outside this documentation task.
+The completed [MVP1-01 bootstrap](../archive/implementation/mvp1-01-bootstrap.md) and existing CI remain unchanged. Its report records the earlier prerequisite state at the time of that task; the current status is recorded here and in the readiness review. Bootstrap startup/build/smoke success does not establish analytical acceptance. Functional implementation remains outside this documentation task.
 
 ## Questions That Can Remain Deferred
 
