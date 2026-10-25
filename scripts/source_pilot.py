@@ -60,10 +60,13 @@ def run_caselaw(config, store, keywords, found_file_numbers=()):
 
 
 def one_pass(plan, store, keywords):
-    results, file_numbers = [], []
+    results, file_numbers, unreachable = [], [], {}
     for label, config, runner in plan:
         provider = dip.PROVIDER if runner is run_dip else config["source"]
         entry = {"run": label, "provider": provider, "config": config}
+        if provider in unreachable:  # do not wait for the same unreachable source twice
+            results.append({**entry, "status": "failed", "message": unreachable[provider]})
+            continue
         try:
             connector, items, required = (runner(config, store, keywords) if runner is run_dip
                                           else runner(config, store, keywords, file_numbers))
@@ -79,6 +82,8 @@ def one_pass(plan, store, keywords):
             entry.update({"status": "not_run", "message": str(error)})
         except (FetchError, InvalidResponse, StoreError) as error:
             entry.update({"status": "failed", "message": documents._failure(error, documents.LABELS[provider])})
+            if isinstance(error, FetchError) and error.kind.value == "unavailable":
+                unreachable[provider] = entry["message"]
         results.append(entry)
     return results
 
