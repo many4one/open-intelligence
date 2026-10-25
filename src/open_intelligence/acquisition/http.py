@@ -1,0 +1,265 @@
+"""Shared, provider-independent HTTPS fetcher.
+
+Responsibilities: destination allowlist (SSRF protection), manual and validated
+redirects, timeouts, bounded retries with backoff, per-host rate limiting,
+bounded streaming reads, SHA-256 and retrieval metadata. Provider-specific
+headers (for example a declared User-Agent) are supplied by the connector.
+Request headers are never logged or returned.
+"""
+
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from enum import StrEnum
+from hashlib import sha256
+import http.client
+import socket
+import time
+from typing import Callable, Protocol
+import urllib.error
+import urllib.parse
+import urllib.request
+
+CHUNK = 65536
+RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504})
+REDIRECT_STATUS = frozenset({301, 302, 303, 307, 308})
+KEPT_HEADERS = ("content-type", "content-length", "last-modified", "etag", "date")
+
+
+class FailureKind(StrEnum):
+    BLOCKED_DESTINATION = "blocked_destination"  # URL not https / host not allowed
+    UNSAFE_REDIRECT = "unsafe_redirect"
+    TOO_MANY_REDIRECTS = "too_many_redirects"
+    NOT_FOUND = "not_found"                      # HTTP 404 / 410
+    FORBIDDEN = "forbidden"                      # HTTP 401 / 403, never retried
+    RATE_LIMITED = "rate_limited"                # HTTP 429 after bounded retries
+    UNAVAILABLE = "unavailable"                  # 5xx, timeout, connection error
+    HTTP_ERROR = "http_error"                    # other unexpected status
+    TOO_LARGE = "too_large"
+    INTERRUPTED = "interrupted"                  # body shorter than announced / read failed
+
+
+class FetchError(Exception):
+    def __init__(self, kind: FailureKind, detail: str, *, url: str, status: int | None = None,
+                 attempts: int = 0):
+        self.kind, self.detail, self.url, self.status, self.attempts = kind, detail, url, status, attempts
+        super().__init__(f"{kind}: {detail}")
+
+
+@dataclass(frozen=True)
+class FetchPolicy:
+    allowed_hosts: frozenset[str]
+    max_bytes: int = 10 * 1024 * 1024
+    timeout: float = 30.0
+    max_retries: int = 2
+    min_interval: float = 1.0
+    backoff: float = 2.0
+    max_backoff: float = 60.0
+    max_redirects: int = 3
+
+    def __post_init__(self):
+        if (not self.allowed_hosts or any(h != h.lower() or not h for h in self.allowed_hosts)
+                or self.max_bytes <= 0 or self.timeout <= 0 or self.max_retries < 0
+                or self.min_interval < 0 or self.max_redirects < 0):
+            raise ValueError("invalid fetch policy")
+
+
+@dataclass(frozen=True)
+class Fetched:
+    requested_url: str
+    final_url: str
+    status: int
+    body: bytes = field(repr=False)
+    sha256: str
+    byte_length: int
+    retrieved_at: str
+    headers: dict
+    attempts: int
+    redirects: tuple[str, ...] = ()
+
+    @property
+    def content_type(self) -> str | None:
+        return self.headers.get("content-type")
+
+
+class RawResponse(Protocol):
+    status: int
+    headers: dict
+
+    def read(self, size: int) -> bytes: ...
+
+    def close(self) -> None: ...
+
+
+Transport = Callable[[str, dict, float], RawResponse]
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None  # The fetcher validates and follows redirects itself.
+
+
+class _UrllibResponse:
+    def __init__(self, raw, status):
+        self._raw, self.status = raw, status
+        self.headers = {k.lower(): v for k, v in raw.headers.items()}
+
+    def read(self, size):
+        return self._raw.read(size)
+
+    def close(self):
+        self._raw.close()
+
+
+def urllib_transport(url: str, headers: dict, timeout: float) -> RawResponse:
+    """Default transport. Honors standard proxy environment variables."""
+    opener = urllib.request.build_opener(_NoRedirect)
+    request = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        raw = opener.open(request, timeout=timeout)
+        return _UrllibResponse(raw, raw.status)
+    except urllib.error.HTTPError as error:  # 3xx/4xx/5xx still carry headers and body
+        return _UrllibResponse(error, error.code)
+
+
+def check_url(url: str, allowed_hosts: frozenset[str]) -> str:
+    """Return the normalized URL or raise BLOCKED_DESTINATION."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        port = parts.port
+    except ValueError:
+        raise FetchError(FailureKind.BLOCKED_DESTINATION, "malformed URL", url=url) from None
+    host = (parts.hostname or "").lower()
+    if (parts.scheme != "https" or host not in allowed_hosts or port not in (None, 443)
+            or parts.username is not None or parts.password is not None):
+        raise FetchError(FailureKind.BLOCKED_DESTINATION,
+                         "destination is not an allowed HTTPS host", url=url)
+    return urllib.parse.urlunsplit(("https", host, parts.path or "/", parts.query, ""))
+
+
+def _retry_after(value: str | None, now: float) -> float | None:
+    if not value:
+        return None
+    value = value.strip()
+    if value.isdigit():
+        return float(value)
+    try:
+        return max(0.0, parsedate_to_datetime(value).timestamp() - now)
+    except (TypeError, ValueError):
+        return None
+
+
+class Fetcher:
+    def __init__(self, policy: FetchPolicy, *, transport: Transport = urllib_transport,
+                 monotonic=time.monotonic, sleep=time.sleep, wall=time.time):
+        self.policy, self.transport = policy, transport
+        self._monotonic, self._sleep, self._wall = monotonic, sleep, wall
+        self._last: dict[str, float] = {}
+
+    def _throttle(self, host: str):
+        last = self._last.get(host)
+        if last is not None:
+            wait = self.policy.min_interval - (self._monotonic() - last)
+            if wait > 0:
+                self._sleep(wait)
+        self._last[host] = self._monotonic()
+
+    def _read(self, response: RawResponse, url: str) -> bytes:
+        limit = self.policy.max_bytes
+        announced = response.headers.get("content-length")
+        expected = int(announced) if announced and announced.strip().isdigit() else None
+        if expected is not None and expected > limit:
+            raise FetchError(FailureKind.TOO_LARGE, f"announced {expected} bytes exceeds limit {limit}",
+                             url=url, status=response.status)
+        chunks, total = [], 0
+        while True:
+            chunk = response.read(CHUNK)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > limit:
+                raise FetchError(FailureKind.TOO_LARGE, f"body exceeds limit {limit} bytes",
+                                 url=url, status=response.status)
+            chunks.append(chunk)
+        if expected is not None and total != expected:
+            raise FetchError(FailureKind.INTERRUPTED, f"received {total} of {expected} announced bytes",
+                             url=url, status=response.status)
+        return b"".join(chunks)
+
+    def get(self, url: str, *, headers: dict | None = None) -> Fetched:
+        requested = check_url(url, self.policy.allowed_hosts)
+        current, redirects, attempts, retries = requested, [], 0, 0
+        send = dict(headers or {})
+        send.setdefault("Accept-Encoding", "identity")  # store bytes exactly as served
+        while True:
+            attempts += 1
+            self._throttle(urllib.parse.urlsplit(current).hostname)
+            delay = None
+            try:
+                response = self.transport(current, send, self.policy.timeout)
+            except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError,
+                    http.client.HTTPException, OSError) as error:
+                failure = FetchError(FailureKind.UNAVAILABLE, f"connection failed ({type(error).__name__})",
+                                     url=current, attempts=attempts)
+            else:
+                try:
+                    status = response.status
+                    if status == 200:
+                        try:
+                            body = self._read(response, current)
+                        except FetchError as error:
+                            if error.kind is FailureKind.TOO_LARGE:
+                                error.attempts = attempts
+                                raise
+                            failure = error
+                        except (socket.timeout, TimeoutError, http.client.HTTPException, OSError) as error:
+                            failure = FetchError(FailureKind.INTERRUPTED, f"read failed ({type(error).__name__})",
+                                                 url=current, status=status)
+                        else:
+                            kept = {k: response.headers[k] for k in KEPT_HEADERS if k in response.headers}
+                            return Fetched(requested, current, status, body, sha256(body).hexdigest(), len(body),
+                                           datetime.fromtimestamp(self._wall(), timezone.utc).isoformat(),
+                                           kept, attempts, tuple(redirects))
+                    elif status in REDIRECT_STATUS:
+                        location = response.headers.get("location")
+                        if len(redirects) >= self.policy.max_redirects:
+                            raise FetchError(FailureKind.TOO_MANY_REDIRECTS, "redirect limit reached",
+                                             url=current, status=status, attempts=attempts)
+                        if not location:
+                            raise FetchError(FailureKind.UNSAFE_REDIRECT, "redirect without location",
+                                             url=current, status=status, attempts=attempts)
+                        target = urllib.parse.urljoin(current, location)
+                        try:
+                            current = check_url(target, self.policy.allowed_hosts)
+                        except FetchError:
+                            raise FetchError(FailureKind.UNSAFE_REDIRECT,
+                                             "redirect to a destination that is not allowed",
+                                             url=current, status=status, attempts=attempts) from None
+                        redirects.append(current)
+                        attempts -= 1  # a validated redirect is not a retry
+                        continue
+                    elif status in (404, 410):
+                        raise FetchError(FailureKind.NOT_FOUND, f"HTTP {status}", url=current,
+                                         status=status, attempts=attempts)
+                    elif status in (401, 403):
+                        raise FetchError(FailureKind.FORBIDDEN, f"HTTP {status} (access refused; not retried)",
+                                         url=current, status=status, attempts=attempts)
+                    elif status in RETRYABLE_STATUS:
+                        kind = FailureKind.RATE_LIMITED if status == 429 else FailureKind.UNAVAILABLE
+                        failure = FetchError(kind, f"HTTP {status}", url=current, status=status)
+                        delay = _retry_after(response.headers.get("retry-after"), self._wall())
+                    else:
+                        raise FetchError(FailureKind.HTTP_ERROR, f"unexpected HTTP {status}", url=current,
+                                         status=status, attempts=attempts)
+                finally:
+                    response.close()
+            failure.attempts = attempts
+            if retries >= self.policy.max_retries:
+                failure.detail += f" after {attempts} attempt(s)"
+                raise failure
+            if delay is not None and delay > self.policy.max_backoff:
+                failure.detail += f"; server asked to wait {int(delay)} s, not waiting"
+                raise failure
+            retries += 1
+            self._sleep(min(self.policy.max_backoff,
+                            delay if delay is not None else self.policy.backoff * 2 ** (retries - 1)))
