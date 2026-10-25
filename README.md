@@ -7,8 +7,10 @@ people, organizations, events and relationships, link them across sources,
 reveal contradictions and gaps, and present results that can be checked against
 the original sources.
 
-Throughout, it must stay clear what is a documented fact, what a source claims,
-what an AI interpreted and what is still an unverified hypothesis.
+Throughout, it must stay clear what a structured source reports, what a
+document claims, what an AI interpreted and what is still an unverified
+hypothesis. A quote found in the original shows what the source says, not
+that it is true.
 
 Typical uses: investigative journalism, research and civil-society
 investigations, for example into financial networks, subsidies, political
@@ -23,8 +25,10 @@ What exists and works (Python, tested, CI green):
 
 - Storage of source originals with SHA-256 integrity checks (SQLite).
 - Exact byte-offset references from every claim to its original source.
-- Independent admission check: a proposed claim is only accepted if its cited
-  evidence exists in the stored original.
+- Independent admission check: a proposed claim is only admitted if its cited
+  evidence exists at the referenced bytes of the stored original. This checks
+  source integrity only; it does not establish that the evidence semantically
+  supports the claim or that the claim is true.
 - Safe XML processing (no external entities/DTDs, size and time limits).
 - Run records that show which component produced what.
 
@@ -40,8 +44,10 @@ entity linking, a knowledge graph, follow-up questions.
 
 The next milestone is a small end-to-end research: enter any company name,
 search GLEIF and SEC EDGAR, download documents, let an AI extract entities,
-claims and relationships from previously unseen documents, verify every quote
-against the original, and let the user ask follow-up questions. See the
+claims and relationships from previously unseen documents, verify that every
+quote exists in the original, show separately whether semantic support and
+independent corroboration have been assessed, and let the user ask follow-up
+questions. See the
 [remediation plan](docs/sanierungsplan.md) (German).
 
 ## Quick start
@@ -92,8 +98,9 @@ docs/
 - [Remediation plan](docs/sanierungsplan.md): current priorities and order.
 - [Architecture overview](docs/architecture/README.md) and
   [architecture decisions (ADRs)](docs/architecture/decisions/README.md).
-  ADR-040 to ADR-061 describe later platform features and are not blockers
-  for the current prototype.
+  ADRs for enabled capabilities (authorization, source restrictions, external
+  AI processing, provenance, storage) remain binding; ADRs for capabilities not
+  yet enabled are deferred, not weakened. See [AGENTS.md](AGENTS.md).
 - [Archive](docs/archive/README.md): implementation reports, the
   Investigation-Driven Development phase, INV-001 research material and the
   previous README.

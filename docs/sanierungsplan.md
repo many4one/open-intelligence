@@ -21,7 +21,7 @@ Steuerung: Absicherung und Protokollierung wurden wichtiger als Fähigkeiten.
 | Baustein | Datei | Rolle im Prototyp |
 | --- | --- | --- |
 | Quellversion, Prüfsumme, Byte-Belegstelle | `core/foundation.py` (`SourceVersion`, `SourceLocation`, `digest`) | Jede Aussage zeigt auf exakte Bytes eines Originals |
-| Beleg-Prüfung vor Aufnahme | `core/admission.py` | Wird zur Prüfinstanz für KI-Ausgaben: Zitat muss im Original stehen |
+| Belegstellen-Prüfung vor Aufnahme | `core/admission.py` | Prüft bei KI-Ausgaben die Quellintegrität: Das Zitat steht an den angegebenen Bytes im Original. Prüft **nicht**, ob die Aussage daraus folgt oder wahr ist |
 | Original-Erfassung und Referenzauflösung | `data/local_sources.py` | Basis für heruntergeladene Dokumente |
 | Original-Speicher (SQLite, Integritätsprüfung) | `data/persistence.py` | Speicher für abgerufene Originale |
 | Sicherer XML-Parser mit Byte-Mapping | `data/lei_cdf.py` (`_safe_parser`, `_locations`) | In ein allgemeines Modul `data/xml_safe.py` herauslösen |
@@ -49,20 +49,30 @@ sie ersetzt.
 
 1. **Kein Netzwerkabruf** („never a URL fetch“). Ersetzen durch kontrollierte
    Quellen-Connectoren mit Ratenbegrenzung, Größenlimit und Speicherung des
-   Originals mit Prüfsumme.
+   Originals mit Prüfsumme. Nutzungsbedingungen und Einschränkungen der
+   Quelle werden mit dem Original gespeichert (ADR-035/036).
 2. **Nur deterministische Test-Adapter, kein Modell.** MVP1-C erlaubt bereits
    eine austauschbare KI-Schnittstelle. Diese jetzt mit einem echten Modell
-   füllen.
+   füllen, unter den Bedingungen von ADR-039.
 3. **Eine Codepfad-Familie pro Dokumenttyp.** Ersetzen durch einen allgemeinen
    Ablauf: abrufen → Text extrahieren → KI-Extraktion → Belegprüfung →
    speichern.
 4. **Eingabelimits von 16 KB.** Limits pro Format auf reale Dokumente
    auslegen (MB-Bereich) und lange Texte in Abschnitte teilen.
-5. **ADR-040 bis ADR-061** (Widerruf, Review-Workflows, Releases, Community
-   Registry, Mandantentrennung, Backup-Lebenszyklus usw.) sind nicht falsch,
-   aber für den Prototyp nicht nötig. Sie werden nicht umgesetzt und nicht
-   als Blocker behandelt. Ein späteres, kurzes ADR kann sie formal als
-   „zurückgestellt“ markieren. Die ADRs selbst werden nicht gelöscht.
+5. **ADRs für noch nicht aktivierte Fähigkeiten** werden zurückgestellt,
+   nicht abgeschwächt. Das betrifft z. B. Review-Workflows (ADR-041–044),
+   Releases und Veröffentlichung (045/046), externe Aktionen (047/048),
+   Evaluations-Governance (049–051), Community Registry (052–054) und
+   Mandantentrennung (060). Sie müssen jetzt nicht umgesetzt werden, dürfen
+   aber nicht verletzt werden und gelten, sobald die Fähigkeit aktiviert wird.
+
+**Bleibt verbindlich**, weil die Fähigkeiten aktiv sind oder mit diesem Plan
+aktiviert werden: Autorisierung durch den Betreiber (Quellinhalte und
+Modellausgaben gewähren keine Rechte), Quellbeschränkungen und
+Zweckbindung (ADR-035/036), Kontrolle und Offenlegung externer
+KI-Verarbeitung (ADR-039), Provenienz (ADR-016), Unsicherheit (ADR-033),
+Widerruf abgeleiteter Information (ADR-040), Speicherung, Original-Integrität
+und Löschung (ADR-058/059/061). Die Liste in `AGENTS.md` ist maßgeblich.
 
 ## 5. Entfallende Dokumentationspflichten
 
@@ -72,7 +82,9 @@ Referenzversionen, Ausführungs-Dumps (`*.stdout`, `freeze.json`,
 innerhalb eines Features.
 
 Bleibt: aussagekräftige PR-Beschreibung, README aktuell halten, kurzes ADR
-nur bei echten Architekturänderungen, Tests.
+nur bei echten Architekturänderungen, Tests. Sicherheits- und
+Governance-Pflichten (Abschnitt 4) bleiben unverändert; nur ihre
+Dokumentation wird schlanker.
 
 ## 6. Zielprototyp: eine kleine, echte Recherche
 
@@ -84,29 +96,43 @@ open-intelligence ask "Welche Personen sind mit Firma X verbunden?"
 1. **Suche:** GLEIF API (`api.gleif.org/api/v1/…`, Namenssuche, LEI,
    Mutter-/Tochterbeziehungen) und SEC EDGAR (Firmensuche, Volltextsuche,
    `data.sec.gov`-Submissions; User-Agent-Header und Ratenlimit beachten).
-2. **Abruf:** relevante Treffer laden, Original mit SHA-256 im bestehenden
-   Original-Speicher ablegen.
+2. **Abruf:** relevante Treffer laden, Original mit SHA-256, Herkunfts-URL,
+   Abrufzeit und Quellbeschränkungen im bestehenden Original-Speicher ablegen.
 3. **Text:** HTML, XML und Text in Klartext mit Rückabbildung auf
    Byte-Positionen umwandeln. PDF folgt später.
 4. **KI-Extraktion:** austauschbarer Modell-Adapter (zuerst eine
    API-Anbindung, später lokales Modell auf gemieteter GPU). Ausgabe als JSON:
    Personen, Organisationen, Ereignisse, Beziehungen und Aussagen, **jeweils
    mit wörtlichem Zitat**. Keine dokumentspezifischen Regeln im Prompt.
-5. **Belegprüfung (deterministisch):** Zitat wird im Original gesucht und auf
-   Byte-Offsets abgebildet. Gefunden → belegte Quellaussage. Nicht gefunden →
-   verworfen oder als „KI-Interpretation, unbelegt“ markiert. Hier wird
-   `core/admission.py` wiederverwendet.
+   Inhalte gehen nur an ein externes Modell, wenn die Quellbeschränkungen das
+   erlauben und es ausdrücklich aktiviert ist. Anbieter, Modell, Konfiguration
+   und übermittelte Inhalte werden protokolliert (ADR-039).
+5. **Prüfung in drei getrennten Stufen**, jede wird einzeln angezeigt:
+   - **Zitatprüfung (deterministisch):** Das Zitat wird im Original gesucht und
+     auf Byte-Offsets abgebildet; hier wird `core/admission.py`
+     wiederverwendet. Ergebnis: „Zitat im Original gefunden“ bzw. „nicht
+     gefunden“. Das belegt nur, dass die Quelle diesen Text enthält, nicht,
+     dass die extrahierte Aussage daraus folgt oder wahr ist. Ohne gefundenes
+     Zitat bleibt die Aussage eine KI-Interpretation.
+   - **Semantische Stützung:** Folgt die Aussage aus dem Zitat (gleiches
+     Subjekt, Datum, keine verlorene Verneinung oder Einschränkung)? Im
+     Prototyp „nicht bewertet“ bzw. per Stichprobe von Hand geprüft.
+   - **Unabhängige Bestätigung:** Stützen unabhängige Quellen dieselbe
+     Aussage? Im Prototyp nur angezeigt, wenn mehrere Quellen vorliegen; keine
+     automatische Wahrheitsentscheidung.
 6. **Speicherung:** einfache SQLite-Tabellen für Entitäten, Beziehungen,
    Aussagen und Belege. Zusammenführung nur über harte IDs (LEI, CIK);
    Namensgleichheit bleibt eine Hypothese.
 7. **Ergebnis und Rückfragen:** Bericht (Markdown/HTML), jede Aussage mit
-   Zitat, Quelle und Prüfsumme. Rückfragen über Suche in Aussagen und Texten
-   (zuerst SQLite-Volltextsuche, Embeddings später), Antworten nur mit
-   geprüften Belegen.
+   Zitat, Quelle, Prüfsumme und dem Stand der drei Prüfstufen. Rückfragen
+   über Suche in Aussagen und Texten (zuerst SQLite-Volltextsuche, Embeddings
+   später); Antworten zitieren gefundene Belegstellen und denselben
+   Prüfstand.
 
-Unterscheidbar bleibt immer: **dokumentierter Fakt aus strukturierter Quelle**
-(GLEIF/EDGAR-Felder), **Aussage einer Quelle** (belegtes Zitat),
-**KI-Interpretation** und **ungeprüfte Hypothese**.
+Unterscheidbar bleibt immer: **Angabe einer strukturierten Quelle**
+(GLEIF/EDGAR-Felder, also was das Register meldet), **Aussage in einem
+Dokument** (mit gefundenem Zitat), **KI-Interpretation** und **ungeprüfte
+Hypothese**. Dass eine Quelle etwas meldet, macht es nicht wahr.
 
 ## 7. Reihenfolge
 
@@ -116,7 +142,7 @@ Unterscheidbar bleibt immer: **dokumentierter Fakt aus strukturierter Quelle**
 | 1 | Quellen-Connectoren GLEIF + EDGAR, Abruf in den Original-Speicher | `research` lädt echte Dokumente |
 | 2 | Text-Extraktion mit Offset-Mapping, sicherer XML-Parser als eigenes Modul | Unbekannte Dokumente lesbar |
 | 3 | Modell-Adapter und Extraktion mit Zitatpflicht | KI erkennt Entitäten und Aussagen |
-| 4 | Belegprüfung über bestehende Core-Admission | Nur belegte Aussagen gelten als belegt |
+| 4 | Zitatprüfung über bestehende Core-Admission, Prüfstufen im Ergebnis getrennt ausweisen | Quellintegrität geprüft; semantische Stützung und Bestätigung sichtbar offen |
 | 5 | Speicherung und Bericht | Nutzer sieht Ergebnis mit Belegen |
 | 6 | Rückfragen | Nutzer kann weiterfragen |
 | 7 | Praxistest mit 3–5 bisher nicht verwendeten Firmen | Ehrliche Aussage, was funktioniert |
@@ -131,12 +157,16 @@ Kurze Tabelle in der PR-Beschreibung, kein Protokoll:
 
 - Anzahl verarbeiteter, vorher unbekannter Dokumente
 - Anzahl extrahierter Aussagen und Anteil mit gefundenem Zitat
-- Stichprobe von 20 Aussagen, von Hand geprüft: korrekt / falsch / unklar
+  (Quellintegrität, kein Qualitätsmaß für sich)
+- Stichprobe von 20 Aussagen mit gefundenem Zitat, von Hand geprüft: Zitat
+  stützt die Aussage / stützt sie nicht / unklar
 - Laufzeit und Modellkosten pro Recherche
 
 ## 9. Offene Entscheidung für den Projektinhaber
 
 Welches Modell für Schritt 3? Empfehlung: zuerst eine API-Anbindung über den
-austauschbaren Adapter, weil keine GPU nötig ist und nur öffentliche Quellen
-verarbeitet werden. ADR-039 (kontrollierte externe KI-Verarbeitung) deckt das
-ab. Ein lokales Modell wird danach mit denselben Testfällen verglichen.
+austauschbaren Adapter, weil keine GPU nötig ist und zunächst nur öffentliche
+Quellen verarbeitet werden. Die Bedingungen von ADR-039 gelten trotzdem:
+ausdrückliche Freigabe, nur Inhalte, deren Quellbeschränkungen das erlauben,
+und Offenlegung von Anbieter, Modell und übermittelten Inhalten. Ein lokales
+Modell wird danach mit denselben Testfällen verglichen.

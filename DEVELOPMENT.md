@@ -71,5 +71,6 @@ Core does not import `data` or `analysis`. Keep that direction.
 
 Write a clear PR description. Update the README when user-visible behavior
 changes. Add a short ADR only for real architectural changes. Do not commit
-execution dumps or research protocols. Older reports are in
+execution dumps or research protocols. The security and governance boundaries
+in [AGENTS.md](AGENTS.md) still apply. Older reports are in
 [docs/archive](docs/archive/README.md).
