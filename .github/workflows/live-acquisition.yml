@@ -1,0 +1,81 @@
+name: Live acquisition check
+
+# Real requests to the official GLEIF API and SEC EDGAR. Runs on manual dispatch
+# and on pull requests that change the acquisition code. Results are posted as a
+# PR comment and the job summary; the store is kept as a short-lived artifact.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/open_intelligence/acquisition/**'
+      - 'src/open_intelligence/data/original_store.py'
+      - 'scripts/live_acquisition_check.py'
+      - '.github/workflows/live-acquisition.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-acquisition
+  cancel-in-progress: false
+
+jobs:
+  live:
+    name: GLEIF and SEC EDGAR live acquisition
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      UV_PYTHON_DOWNLOADS: never
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up CPython
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.14'
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
+        with:
+          version: '0.12.19'
+          enable-cache: false
+          download-from-astral-mirror: false
+
+      - name: Install locked dependencies
+        run: uv sync --locked --no-dev
+
+      - name: Search, download, store and read back after restart
+        env:
+          OI_SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: uv run --locked --no-dev python scripts/live_acquisition_check.py work/live/store work/live/summary.md
+
+      - name: Publish summary
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          test -f work/live/summary.md || echo "Live check produced no summary (see job log)." > work/live/summary.md
+          printf '\nRun: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> work/live/summary.md
+          cat work/live/summary.md >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$PR_NUMBER" ]; then
+            gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file work/live/summary.md
+          fi
+
+      - name: Keep the live store for inspection
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: live-acquisition-${{ github.run_id }}-${{ github.run_attempt }}
+          path: work/live/
+          if-no-files-found: warn
+          retention-days: 7

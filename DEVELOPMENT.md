@@ -26,6 +26,9 @@ together.
 `OI_LOG_LEVEL` (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`; default
 `INFO`). Logs are JSON on stderr. No `.env` file is loaded.
 
+`OI_SEC_USER_AGENT`: required for SEC requests, a name plus contact email
+(SEC fair-access rule). `OI_STORE`: default original-store directory.
+
 ## Command line
 
 ```sh
@@ -36,13 +39,24 @@ uv run --locked open-intelligence analyze-sec --actor NAME --source FILE --sourc
 uv run --locked open-intelligence persist-lei|read-stored-lei|delete-stored-lei --actor NAME --store DIR --storage-operation ID
 ```
 
-All commands are local demonstrations; see the README status section for what
-they do and do not show. `--json` prints the full structured run record.
+The commands above are local demonstrations; see the README status section for
+what they do and do not show. `--json` prints the full structured run record.
+
+Source acquisition (network): `research`, `acquire`, `originals`; see the
+README section "Search and download sources". They are parsed by
+`acquisition/cli.py`; the old commands are unchanged.
 
 ## Code layout
 
 ```text
 src/open_intelligence/
+  acquisition/http.py    shared HTTPS fetcher: host allowlist, validated redirects,
+                         timeouts, bounded retries, rate limit, size limit, SHA-256
+  acquisition/gleif.py   GLEIF API connector (search, LEI lookup, parents/exceptions)
+  acquisition/sec.py     SEC EDGAR connector (name list, submissions, filing documents)
+  acquisition/cli.py     research / acquire / originals commands
+  data/original_store.py durable original store: SQLite metadata + content-addressed
+                         files, operator authority, source restrictions, verify, delete
   core/foundation.py     SourceVersion, SourceLocation, digests, grants
   core/admission.py      proposal validation against original bytes
   data/local_sources.py  original capture and byte-reference resolution
@@ -66,6 +80,11 @@ Core does not import `data` or `analysis`. Keep that direction.
 - `.github/workflows/ci.yml` runs smoke tests, demonstrations and the full suite
   on every pull request to `main`.
 - `scripts/check_installed_package.sh` checks a built wheel/sdist offline.
+- `.github/workflows/live-acquisition.yml` runs `scripts/live_acquisition_check.py`
+  against the real GLEIF and SEC endpoints (manual dispatch, or on PRs that
+  change acquisition code) and posts the result to the PR. It uses the
+  `SEC_USER_AGENT` repository secret. To run it yourself:
+  `OI_SEC_USER_AGENT="Org you@example.org" uv run python scripts/live_acquisition_check.py work/live/store work/live/summary.md`
 
 ## Documentation
 

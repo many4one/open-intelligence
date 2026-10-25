@@ -23,6 +23,10 @@ from modular Intelligence Packs; the platform itself stays general.
 
 What exists and works (Python, tested, CI green):
 
+- **Source acquisition from SEC EDGAR and GLEIF:** search by company name,
+  look up by CIK or LEI, download original records and filing documents, and
+  store them durably with SHA-256, source URL, retrieval time and source
+  restrictions. See [Search and download sources](#search-and-download-sources).
 - Storage of source originals with SHA-256 integrity checks (SQLite).
 - Exact byte-offset references from every claim to its original source.
 - Independent admission check: a proposed claim is only admitted if its cited
@@ -39,11 +43,10 @@ extended):
 - Inspection of six pinned GLEIF LEI example records.
 - Extraction of the first two signature roles from one SEC Schedule 13D filing.
 
-What does not exist yet: network retrieval, AI/LLM document analysis,
-entity linking, a knowledge graph, follow-up questions.
+What does not exist yet: AI/LLM document analysis, entity linking, a
+knowledge graph, follow-up questions.
 
-The next milestone is a small end-to-end research: enter any company name,
-search GLEIF and SEC EDGAR, download documents, let an AI extract entities,
+The next milestone is AI analysis of the acquired documents: let an AI extract entities,
 claims and relationships from previously unseen documents, verify that every
 quote exists in the original, show separately whether semantic support and
 independent corroboration have been assessed, and let the user ask follow-up
@@ -76,12 +79,58 @@ uv run --locked open-intelligence analyze-sec --actor "your-name" \
 Add `--json` for the full structured record. See [DEVELOPMENT.md](DEVELOPMENT.md)
 for details.
 
+## Search and download sources
+
+SEC requires a declared User-Agent with your name and contact email:
+
+```sh
+export OI_SEC_USER_AGENT="Your Organisation you@example.org"
+```
+
+```sh
+# 1. Find candidates (nothing is downloaded except SEC's official name list)
+uv run open-intelligence research "Company Name" --source all --actor "your-name"
+uv run open-intelligence research --cik 320193 --form 10-K --actor "your-name"   # exact SEC lookup + filings
+uv run open-intelligence research --lei 529900T8BM49AURSDO55 --actor "your-name"  # exact GLEIF lookup
+
+# 2. Download and store originals for the company you chose
+uv run open-intelligence acquire gleif <LEI> --actor "your-name"
+uv run open-intelligence acquire sec <CIK> --form 10-K --max-filings 2 --actor "your-name"
+
+# 3. Work with stored originals
+uv run open-intelligence originals list --actor "your-name"
+uv run open-intelligence originals show <ID> --actor "your-name"
+uv run open-intelligence originals export <ID> --output copy.htm --actor "your-name"
+uv run open-intelligence originals verify --actor "your-name"
+uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
+```
+
+- A name can match several companies. Candidates are listed, never chosen
+  automatically; you acquire by LEI or CIK.
+- GLEIF: the LEI record plus direct and ultimate parent information. A
+  reported reporting exception (for example "natural persons") is stored as
+  such; no parent is ever inferred.
+- SEC: name search uses SEC's official `cik-lookup-data.txt` (cached in the
+  store for 24 hours). The submissions API is CIK-based. Only the most recent
+  filings listed by SEC (`filings.recent`) are offered.
+- Originals are stored under `--store` (default `./open-intelligence-store`, or
+  `$OI_STORE`): `index.sqlite3` for metadata and `objects/` for the bytes,
+  addressed by SHA-256. Identical bytes are stored once; every retrieval is
+  recorded. There is no automatic expiry.
+- The output says clearly whether nothing was found, several candidates
+  exist, the provider is unavailable or rate-limiting, a download failed, an
+  original was stored, or identical bytes were already stored. Exit codes:
+  0 success, 1 nothing found, 2 usage/authorization, 3 partial, 4 failed,
+  5 integrity check failed.
+- Stored data is what the registry or filer reports, not verified fact.
+
 ## Repository layout
 
 ```text
 src/open_intelligence/
+  acquisition/ HTTPS fetcher, GLEIF and SEC connectors, CLI commands
   core/       source versions, byte references, claim admission
-  data/       source capture, safe XML processing, original storage
+  data/       original store, source capture, safe XML processing
   analysis/   current demonstration extractors
   runtime/    run execution, records, demonstration profiles
 fixtures/     test inputs (synthetic files and retrieved SEC/GLEIF originals)
