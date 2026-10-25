@@ -5,11 +5,11 @@ PR #13. It stops before the complete first-analysis workflow. The CLI remains
 the MVP1-01 startup application. No actual Analysis Run, Pack, model invocation,
 semantic assessment, human review or contradiction Interpretation is executed.
 
-The authority remains the accepted [MVP1 decisions](../mvp1/decision-records.md),
-[first mandate](../mvp1/first-analysis-mandate.md),
-[contracts](../mvp1/first-analysis-contracts.md),
-[readiness criteria](../mvp1/implementation-readiness.md) and
-[clarifications](../mvp1/architecture-clarifications.md). Those documents and
+The authority remains the accepted [MVP1 decisions](../../mvp1/decision-records.md),
+[first mandate](../../mvp1/first-analysis-mandate.md),
+[contracts](../../mvp1/first-analysis-contracts.md),
+[readiness criteria](../../mvp1/implementation-readiness.md) and
+[clarifications](../../mvp1/architecture-clarifications.md). Those documents and
 all historical ADRs are unchanged.
 
 ## Implemented responsibilities and files

@@ -7,10 +7,10 @@ Based on merged MVP1-03, `main` commit
 explicitly selected, installed local Packs through one bounded Runtime. It
 does not define a general plugin framework or begin MVP1-05.
 
-Before implementation, review covered accepted [MVP1-A–F](../mvp1/decision-records.md),
-the [first mandate](../mvp1/first-analysis-mandate.md),
-[producer/consumer contracts](../mvp1/first-analysis-contracts.md),
-[readiness criteria](../mvp1/implementation-readiness.md), architecture clarifications,
+Before implementation, review covered accepted [MVP1-A–F](../../mvp1/decision-records.md),
+the [first mandate](../../mvp1/first-analysis-mandate.md),
+[producer/consumer contracts](../../mvp1/first-analysis-contracts.md),
+[readiness criteria](../../mvp1/implementation-readiness.md), architecture clarifications,
 the MVP1-02/03 implementation reports, and relevant historical ADRs:
 001/004/006/007, 013–016, 024/025/027, 030–032, 035/036/040 and 049/050/053/055.
 No blocking conflict was found; accepted decisions and historical ADRs are unchanged.

@@ -80,7 +80,7 @@ do not infer full-investigation coverage or report population precision/recall.
 Core explicitly retains `semantic_assessment=not-performed` and
 `human_review=not-performed`. Source integrity, quotation agreement and structural
 admission establish neither authenticity nor factual correctness. Original HTTP
-acquisition provenance remains in the unchanged [acquisition manifest](../../investigations/INV-001-inputs/verified-acquisition/manifest.json);
+acquisition provenance remains in the unchanged [acquisition manifest](../../../../fixtures/inv-001/verified-acquisition/manifest.json);
 local Run capture times do not replace those acquisition times.
 
 The smallest next step is independent review of the source grammar, bounds,

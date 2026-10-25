@@ -42,11 +42,11 @@ unchanged; its index-reported SEC size of 14,450 is not a measured capture size.
 
 ## Implementation and supported checks
 
-The [manual workflow](../../.github/workflows/inv001-acquisition.yml) selects
+The [manual workflow](../../../.github/workflows/inv001-acquisition.yml) selects
 `ubuntu-24.04`, uses `contents: read`, disables persisted checkout credentials,
 pins actions by commit, serializes experiment jobs and has a five-minute limit.
 It installs the existing lockfile and runs the
-[fixed-endpoint probe](../../scripts/inv001_acquisition.py). Upload runs with
+[fixed-endpoint probe](../../../scripts/inv001_acquisition.py). Upload runs with
 `always()` and one-day retention; an acquisition failure remains a failed job.
 Downloaded documents stay under ignored `work/`, outside Git.
 

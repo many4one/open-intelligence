@@ -17,7 +17,7 @@ from open_intelligence.runtime.presentation import render_json
 from open_intelligence.runtime.records import Outcome
 from open_intelligence.runtime.runner import PreflightRefusal, run
 
-REAL = Path(__file__).resolve().parents[1] / 'docs/investigations/INV-001-inputs/verified-acquisition/SEC.body'
+REAL = Path(__file__).resolve().parents[1] / 'fixtures/inv-001/verified-acquisition/SEC.body'
 
 
 def document(entity='Example & Partners Ltd.', signer='Éva Example', role='Chair', date='03/04/2024'):

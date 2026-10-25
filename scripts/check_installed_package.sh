@@ -18,7 +18,7 @@ for distribution in dist/*.whl dist/*.tar.gz; do
     "$package_env/bin/open-intelligence" analyze-lei --actor installed-package-check > /dev/null
     "$package_env/bin/open-intelligence" analyze-lei --actor installed-package-check --json > /dev/null
     "$package_env/bin/open-intelligence" analyze-sec --actor installed-package-check \
-      --source "$repo_root/docs/investigations/INV-001-inputs/verified-acquisition/SEC.body" \
+      --source "$repo_root/fixtures/inv-001/verified-acquisition/SEC.body" \
       --source-id SEC-installed-package-check \
       --sha256 8da12be8c382e595528d2ed2de6df49b5c2510b73a96718af1699a939dc8f24f \
       --byte-length 14450 --role-scope first-two --json > "$repo_root/work/installed-sec.json"

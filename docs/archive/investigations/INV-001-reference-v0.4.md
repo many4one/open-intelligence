@@ -17,7 +17,7 @@ that code. Capture ran **15:12:08.582265–15:12:17.151286 Europe/Berlin**.
 All four fixed requested/final URLs match the exception links in the original
 G1/G2 records. No other entity, parent, child or registry endpoint was requested.
 
-The unchanged [acquisition manifest](INV-001-inputs/gleif-parent-exceptions/manifest.json)
+The unchanged [acquisition manifest](../../../fixtures/inv-001/gleif-parent-exceptions/manifest.json)
 retains timestamps, HTTP 200, curl exit 0, complete-body flags, response Date and
 `application/vnd.api+json`. Charset, Content-Encoding and unobserved HTTP
 metadata remain null/absent. It is 6,940 bytes, SHA-256
@@ -25,10 +25,10 @@ metadata remain null/absent. It is 6,940 bytes, SHA-256
 
 | Original response | Bytes | SHA-256 | Reported reason |
 | --- | ---: | --- | --- |
-| [G1-direct](INV-001-inputs/gleif-parent-exceptions/success/G1-direct.body) | 532 | `995cfc12084a0c8927e298e019829eba28cf457e6cde04ed689d716ecbeafb2d` | `NATURAL_PERSONS` |
-| [G1-ultimate](INV-001-inputs/gleif-parent-exceptions/success/G1-ultimate.body) | 536 | `eeeec0f78e6564596ac9c09fcb0d83c52229a11e29b4a740e909ae66bf6456de` | `NATURAL_PERSONS` |
-| [G2-direct](INV-001-inputs/gleif-parent-exceptions/success/G2-direct.body) | 533 | `d7552e1f8dedeeb6bf361c34b290759604fb5af1f8aaa0ef35d321096e867e93` | `NON_CONSOLIDATING` |
-| [G2-ultimate](INV-001-inputs/gleif-parent-exceptions/success/G2-ultimate.body) | 537 | `56da589e83aed2401d450e8917ae70622a0c3f7a279d65c11a8c7e13af6ed7d0` | `NON_CONSOLIDATING` |
+| [G1-direct](../../../fixtures/inv-001/gleif-parent-exceptions/success/G1-direct.body) | 532 | `995cfc12084a0c8927e298e019829eba28cf457e6cde04ed689d716ecbeafb2d` | `NATURAL_PERSONS` |
+| [G1-ultimate](../../../fixtures/inv-001/gleif-parent-exceptions/success/G1-ultimate.body) | 536 | `eeeec0f78e6564596ac9c09fcb0d83c52229a11e29b4a740e909ae66bf6456de` | `NATURAL_PERSONS` |
+| [G2-direct](../../../fixtures/inv-001/gleif-parent-exceptions/success/G2-direct.body) | 533 | `d7552e1f8dedeeb6bf361c34b290759604fb5af1f8aaa0ef35d321096e867e93` | `NON_CONSOLIDATING` |
+| [G2-ultimate](../../../fixtures/inv-001/gleif-parent-exceptions/success/G2-ultimate.body) | 537 | `56da589e83aed2401d450e8917ae70622a0c3f7a279d65c11a8c7e13af6ed7d0` | `NON_CONSOLIDATING` |
 
 **4/4 lengths/digests and 4/4 structure/LEI/category/link checks PASS.** Strict JSON
 rejects duplicate keys and non-JSON numbers. Each `data.type` is
@@ -48,7 +48,7 @@ Exact original bytes were recovered through the bounded, numbered base64 handoff
 in this repository's Actions logs and matched both handoff and capture digests.
 The ordinary artifact's upload/listing succeeded; its GitHub-reported ZIP digest
 was **not independently rehashed locally**. The
-[transfer record](INV-001-inputs/gleif-parent-exceptions/transfer-verification.json)
+[transfer record](../../../fixtures/inv-001/gleif-parent-exceptions/transfer-verification.json)
 separates those facts. Hash equality does not establish authenticity or factual
 accuracy. The original acquisition manifest's pending semantic-review fields and
 null upload/job/billing fields remain unchanged; this review is recorded separately.

@@ -20,16 +20,16 @@ It is descriptive research material, not an application schema or authority gran
 ## Acquisition and integrity results
 
 Evidence is the three committed originals in
-[verified-acquisition](INV-001-inputs/verified-acquisition/manifest.json), acquired
+[verified-acquisition](../../../fixtures/inv-001/verified-acquisition/manifest.json), acquired
 by [Actions run 40092029686, attempt 1](https://github.com/many4one/open-intelligence/actions/runs/40092029686),
 artifact `12559019300`, workflow commit `b88e298…`. No source was freshly requested,
 reconstructed from chat or substituted with rendered text in this cycle.
 
 | Original | Measured bytes | Measured SHA-256 | Manifest comparison |
 | --- | ---: | --- | --- |
-| [SEC.body](INV-001-inputs/verified-acquisition/SEC.body) | 14,450 | `8da12be8c382e595528d2ed2de6df49b5c2510b73a96718af1699a939dc8f24f` | PASS |
-| [G1.body](INV-001-inputs/verified-acquisition/G1.body) | 3,996 | `de26c3e68309fa962c9f7f3f7731d3a3a395685c148d77cbc83aa5be08b99a39` | PASS |
-| [G2.body](INV-001-inputs/verified-acquisition/G2.body) | 4,003 | `8aea2802a489432c3b0d85b2ad0f8838eb35736286f01b7c03ba424be04eca8b` | PASS |
+| [SEC.body](../../../fixtures/inv-001/verified-acquisition/SEC.body) | 14,450 | `8da12be8c382e595528d2ed2de6df49b5c2510b73a96718af1699a939dc8f24f` | PASS |
+| [G1.body](../../../fixtures/inv-001/verified-acquisition/G1.body) | 3,996 | `de26c3e68309fa962c9f7f3f7731d3a3a395685c148d77cbc83aa5be08b99a39` | PASS |
+| [G2.body](../../../fixtures/inv-001/verified-acquisition/G2.body) | 4,003 | `8aea2802a489432c3b0d85b2ad0f8838eb35736286f01b7c03ba424be04eca8b` | PASS |
 
 The acquisition manifest is 8,857 bytes, SHA-256
 `3a78e00cef02cbd3f1e555276b9e4dd88b6329eb6eddb94b8726b59c9fe347e4`.
@@ -57,7 +57,7 @@ evidence of decompression. Job duration, billable minutes and upload confirmatio
 remain null in the original manifest. The earlier run/job observations confirm
 successful upload separately; no retrospective manifest fields are filled in.
 
-The older [transfer note](INV-001-inputs/verified-acquisition/transfer-verification.json)
+The older [transfer note](../../../fixtures/inv-001/verified-acquisition/transfer-verification.json)
 and PR's former description say bodies were not yet committed. That describes
 an earlier checkpoint: all three are present at the pinned baseline and verified
 here. Neither note is evidence of business truth. Matching lengths/digests show
