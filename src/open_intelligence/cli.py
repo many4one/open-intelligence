@@ -20,8 +20,8 @@ def main() -> int:
     parser.add_argument("--source-id", help="caller-bound original source identity, e.g. its official URL")
     parser.add_argument("--sha256", help="expected original digest fixed before execution")
     parser.add_argument("--byte-length", type=int, help="expected original length fixed before execution")
-    parser.add_argument("--role-scope", choices=('first', 'first-two'), default='first',
-                        help="bounded SEC signature role scope (default: first)")
+    parser.add_argument("--role-scope", choices=('first', 'first-two', 'first-two-and-purchase'), default='first',
+                        help="bounded SEC scope; first-two-and-purchase adds one reported purchase (default: first)")
     parser.add_argument("--store", type=Path, help="explicit trusted local original-store directory")
     parser.add_argument("--storage-operation", help="immutable persistence operation identity")
     parser.add_argument("--deny-storage-read", action="store_true",

@@ -32,6 +32,25 @@ decisions, = [a['content'] for a in result['artifacts'] if a['identity'] == resu
 assert len(decisions) == 2 and all(d['claim'] and not d['validation']['reasons'] for d in decisions)
 print('Installed SEC first-two profile: two Core-admitted Claims')
 PY
+    "$package_env/bin/open-intelligence" analyze-sec --actor installed-package-check \
+      --source "$repo_root/docs/investigations/INV-001-inputs/verified-acquisition/SEC.body" \
+      --source-id SEC-installed-package-check \
+      --sha256 8da12be8c382e595528d2ed2de6df49b5c2510b73a96718af1699a939dc8f24f \
+      --byte-length 14450 --role-scope first-two-and-purchase --json > "$repo_root/work/installed-sec-f3.json"
+    "$package_env/bin/python" - "$repo_root/work/installed-sec-f3.json" <<'CHECK'
+import json
+import sys
+with open(sys.argv[1]) as stream:
+    result = json.load(stream)
+assert result['fulfilled'] and result['definition']['role_scope'] == 'first-two-and-purchase'
+decisions, = [a['content'] for a in result['artifacts'] if a['identity'].endswith('/admit')]
+assert len(decisions) == 3 and all(d['claim'] and not d['validation']['reasons'] for d in decisions)
+purchase = decisions[2]['claim']['proposal']
+assert purchase['predicate'] == 'reported-securities-purchase'
+assert json.loads(purchase['value'])['share_count'] == 103333333
+assert purchase['production']['mode'] == 'deterministic-sec13d-reported-purchase'
+print('Installed SEC F3 profile: three Core-admitted source assertions')
+CHECK
     storage_args=(--actor installed-package-check --store "$repo_root/work/installed-original-store" --storage-operation installed-capture)
     "$package_env/bin/open-intelligence" persist-lei "${storage_args[@]}"
     "$package_env/bin/open-intelligence" read-stored-lei "${storage_args[@]}" --json > /dev/null

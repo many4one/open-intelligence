@@ -5,7 +5,7 @@ from typing import Protocol
 
 from open_intelligence.core.foundation import (
     AdmittedClaim, AssessmentStatus, ClaimProposal, ExecutionContext, Operation, ProposedEvidence,
-    SourceLocation, SourceVersion, StructuredProduction, ReportedRoleProduction, TestAuthorization, TestProduction, ValidationResult,
+    SourceLocation, SourceVersion, StructuredProduction, ReportedRoleProduction, ReportedPurchaseProduction, TestAuthorization, TestProduction, ValidationResult,
     local_component, nonempty, proposal_fingerprint,
 )
 
@@ -49,10 +49,10 @@ def validate_proposal(proposal: object, *, references: SourceReferences,
             reasons.append("missing producer attribution/configuration")
         elif proposal.context.purpose != context.purpose:
             reasons.append("producer purpose incompatible with validation purpose")
-        if (not isinstance(proposal.production, (TestProduction, StructuredProduction, ReportedRoleProduction)) or not proposal.production.valid()
+        if (not isinstance(proposal.production, (TestProduction, StructuredProduction, ReportedRoleProduction, ReportedPurchaseProduction)) or not proposal.production.valid()
                 or not isinstance(proposal.context, ExecutionContext)
                 or proposal.production.adapter != proposal.context.component):
-            reasons.append("invalid structured production attribution" if isinstance(proposal.production, (StructuredProduction, ReportedRoleProduction))
+            reasons.append("invalid structured production attribution" if isinstance(proposal.production, (StructuredProduction, ReportedRoleProduction, ReportedPurchaseProduction))
                            else "invalid deterministic test production attribution")
         if (not isinstance(proposal.limitations, tuple)
                 or not all(nonempty(item) for item in proposal.limitations)):

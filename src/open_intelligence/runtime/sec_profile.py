@@ -1,4 +1,4 @@
-"""Fixed local SEC role work in the shared Runtime; original-only persistence."""
+"""Fixed local SEC roles/purchase in the shared Runtime; original-only persistence."""
 from dataclasses import dataclass, replace
 from pathlib import Path
 import time
@@ -18,6 +18,8 @@ from open_intelligence.runtime.records import encode
 
 COMPONENT = local_component("sec13d-role-runtime-profile", __file__)
 PROFILE = "SEC Schedule13D first reported role/v1"
+PURCHASE_PROFILE = "SEC Schedule13D first two roles and reported purchase/v1"
+PURCHASE_PURPOSE = "inspect two dated reported roles and one reported securities purchase in a local SEC Schedule 13D"
 SECOND_PROFILE = "SEC Schedule13D first two reported roles/v1"
 PURPOSE = "inspect one dated reported role in a local SEC Schedule 13D"
 SECOND_PURPOSE = "inspect first two dated reported roles in a local SEC Schedule 13D"
@@ -29,13 +31,23 @@ DEFAULT_LIMITS = Limits(extraction_requests=1, comparison_requests=0, adapter_in
 
 
 def purpose(d):
-    return PURPOSE if d.role_scope == 'first' else SECOND_PURPOSE
+    return scope_purpose(d.role_scope)
+
+
+def scope_purpose(scope):
+    return {'first': PURPOSE, 'first-two': SECOND_PURPOSE,
+            'first-two-and-purchase': PURCHASE_PURPOSE}.get(scope)
+
+
+def scope_profile(scope):
+    return {'first': PROFILE, 'first-two': SECOND_PROFILE,
+            'first-two-and-purchase': PURCHASE_PROFILE}.get(scope)
 
 
 def executable_components():
     from open_intelligence.runtime import runner, presentation, records
     return (COMPONENT, analysis.COMPONENT, analysis.PACK, admission.COMPONENT, local.COMPONENT,
-            xml.COMPONENT, runner.COMPONENT, local_component("core-foundation", foundation.__file__),
+            xml.COMPONENT, analysis.purchase.COMPONENT, runner.COMPONENT, local_component("core-foundation", foundation.__file__),
             local_component("runtime-presentation", presentation.__file__),
             local_component("runtime-records", records.__file__))
 
@@ -68,15 +80,15 @@ class SECRunDefinition:
 
 def define_sec_run(path, version, *, actor, authorization_basis, limits=DEFAULT_LIMITS,
                    reader=local.read_local, prior_run=None, change_reason=None, restrictions=None, role_scope='first'):
-    if role_scope not in ('first', 'first-two'):
+    if role_scope not in ('first', 'first-two', 'first-two-and-purchase'):
         raise ValueError('unsupported SEC role scope')
-    restrictions = _intersect_restrictions(SourceRestrictions(PURPOSE if role_scope == 'first' else SECOND_PURPOSE, frozenset(Operation))
+    restrictions = _intersect_restrictions(SourceRestrictions(scope_purpose(role_scope), frozenset(Operation))
                                            if restrictions is None else restrictions)
     return SECRunDefinition('run-' + str(uuid4()), actor, authorization_basis,
         (local.SourceRequest(Path(path).resolve(), version, restrictions),),
         reader_binding(reader), executable_components(), extraction_configuration=analysis.configuration(role_scope), limits=limits,
         prior_run=prior_run, change_reason=change_reason, role_scope=role_scope,
-        accepted_profile=PROFILE if role_scope == 'first' else SECOND_PROFILE)
+        accepted_profile=scope_profile(role_scope))
 
 
 def local_sec_policy(d):
@@ -97,7 +109,7 @@ def _intersect_restrictions(*items):
         raise ValueError('source restrictions unavailable')
     selected_purpose = items[0].purpose if isinstance(items[0], SourceRestrictions) else None
     for item in items:
-        if (not isinstance(item, SourceRestrictions) or selected_purpose not in (PURPOSE, SECOND_PURPOSE)
+        if (not isinstance(item, SourceRestrictions) or selected_purpose not in (PURPOSE, SECOND_PURPOSE, PURCHASE_PURPOSE)
                 or item.purpose != selected_purpose
                 or not isinstance(item.allowed_operations, frozenset)
                 or not all(isinstance(op, Operation) for op in item.allowed_operations)):
@@ -137,10 +149,12 @@ def permits_inspection(d, p):
 class SECExecution:
     def __init__(self, definition):
         self.d = definition
-        self.count = 1 if definition.role_scope == 'first' else 2
+        self.count = {'first': 1, 'first-two': 2, 'first-two-and-purchase': 3}.get(definition.role_scope, 0)
         self.limitations = analysis.limitations(definition.role_scope)
         self.basis = (BASIS if self.count == 1 else
             'bounded first occupation role and second joint-reporting signature role; independent Core admission/v1')
+        if self.count == 3:
+            self.basis = 'bounded first two roles and Item 3 reported purchase with closed surrounding context; independent Core admission/v1'
         self.binding = Binding(contract_basis=self.basis, limitations=self.limitations)
         self.required, self.seconds = REQUIRED, min(definition.limits.seconds, analysis.LIMITS.seconds)
         self.specifications = {s.identity: s for s in (
@@ -157,8 +171,8 @@ class SECExecution:
     def preflight(self, p):
         d = self.d
         if (type(d) is not SECRunDefinition or not nonempty(d.identity) or not nonempty(d.actor)
-                or not nonempty(d.authorization_basis) or d.role_scope not in ('first', 'first-two')
-                or d.accepted_profile != (PROFILE if d.role_scope == 'first' else SECOND_PROFILE)
+                or not nonempty(d.authorization_basis) or d.role_scope not in ('first', 'first-two', 'first-two-and-purchase')
+                or d.accepted_profile != scope_profile(d.role_scope)
                 or d.model != "not applicable — deterministic SEC parsing; no AI"
                 or d.components != executable_components() or d.xml_limits != analysis.LIMITS
                 or d.extraction_configuration != analysis.configuration(d.role_scope)
@@ -211,7 +225,8 @@ class SECExecution:
     def coverage(self, get):
         capture = get('acquire')
         return (f'original bytes processed: {capture.processed_bytes if isinstance(capture, local.ProcessingResult) else 0}',
-                f'corporate signature roles admitted: {len(self.claims(get))}/{self.count}',
+                f'selected source assertions admitted: {len(self.claims(get))}/{self.count}',
+                'one reported purchase; no ownership/control conclusion' if self.count == 3 else
                 'transactions and cross-source identities not interpreted')
 
     def perform(self, work, ctx, p, *, get, invoke, checkpoint, counters, reader, retain):
@@ -274,10 +289,11 @@ class SECExecution:
                 if not permits_inspection(d, p):
                     return WorkOutput(None, 'BLOCKED', 'local_sec_presentation_restricted')
                 # Existing consumer contracts require unique source versions.
-                # Inspect each role independently; no combination/inference is performed.
+                # Inspect each Claim separately; no relationship-chain inference.
                 decisions = []
                 for index, claim in enumerate(self.claims(get), 1):
-                    contract = admission.EffectiveConsumerContract(d.identity + f'/reported-role/{index}', '1', self.basis,
+                    label = 'reported-purchase' if index == 3 else 'reported-role'
+                    contract = admission.EffectiveConsumerContract(d.identity + f'/{label}/{index}', '1', self.basis,
                         purpose(d), ctx, (d.sources[0].expected_version,), True, False, False)
                     decisions.append(admission.check_consumer_inputs((claim,), contract=contract,
                         references=refs, authorization=p.authorization))
@@ -296,17 +312,15 @@ class SECExecution:
 
     def valid_proposal(self, proposal, role, ctx, p, processing):
         d = self.d
+        identity, subject, predicate, production = analysis.proposal_fields(role, d.sources[0].expected_version, ctx, d.role_scope)
         return not (type(proposal) is not foundation.ClaimProposal or proposal.context != ctx
                         or proposal.authorization != p.authorization or proposal.value != role.payload()
                         or proposal.evidence != foundation.ProposedEvidence(role.location,
                             processing.captured.original[role.location.start:role.location.end], 'supports')
                         or proposal.assertion != role.assertion()
-                        or proposal.subject != d.sources[0].expected_version.source.identity + '#' +
-                            d.sources[0].expected_version.sha256 + f'/signature/{role.ordinal}/signer'
-                        or proposal.identity != ctx.operation_id + '/role' + (f'/{role.ordinal}' if self.count == 2 else '')
-                        or proposal.predicate != 'reported-role-as-of'
-                        or proposal.production != foundation.ReportedRoleProduction(analysis.COMPONENT,
-                            digest(role.payload().encode()), pack=analysis.PACK)
+                        or proposal.subject != subject or proposal.identity != identity
+                        or proposal.predicate != predicate or proposal.production != production
+                        or proposal.processing_operation_id != processing.context.operation_id
                         or proposal.limitations != self.limitations
                         or len(encode(proposal)) > analysis.LIMITS.proposal_bytes)
 
@@ -320,7 +334,7 @@ def render_text(result):
         loc = p.evidence.location
         lines += [p.assertion, f'Original: {loc.version.source.identity}; SHA-256 {loc.version.sha256}; '
                   f'bytes [{loc.start},{loc.end})', 'Original passage:', p.evidence.quotation.decode('utf-8'),
-                  'Core structure/reference admission passed; factual truth/current role not established.']
+                  'Core structure/reference admission passed; factual truth, ownership/control or current role not established.']
     lines += [f'{step.work}: {step.status}' + (f' — {step.reason}' if step.reason else '') for step in result.steps]
     lines += ['Semantic support: ' + result.semantic_support, 'Limitations: ' + '; '.join(analysis.limitations(result.definition.role_scope)),
               'Usage: ' + encode(result.usage).decode()]
@@ -378,7 +392,7 @@ def read_original(directory, operation, version, *, actor, authorization_basis, 
     ctx, storage_policy = storage_access(initial, operation, deny_read=deny_read)
     store = storage.LocalOriginalStore(directory)
     stored = store.get(operation, version, context=ctx, policy=storage_policy)
-    if stored.metadata['provenance'].get('profile') not in (PROFILE, SECOND_PROFILE) or not stored.metadata['provenance'].get('producing_run'):
+    if stored.metadata['provenance'].get('profile') not in (PROFILE, SECOND_PROFILE, PURCHASE_PROFILE) or not stored.metadata['provenance'].get('producing_run'):
         raise storage.StorageFailure('unsupported_capture_profile')
     source_restriction = _stored_restriction(stored.metadata)
     path = Path(stored.captured.resolved_path)

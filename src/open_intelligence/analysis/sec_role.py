@@ -1,4 +1,4 @@
-"""Bounded first or first-two Schedule 13D signature roles, not general SEC extraction.
+"""Bounded Schedule 13D roles and optional reported purchase, not general SEC extraction.
 
 Reuses the bounded original-XML mapper, not the LEI schema/interpretation profile.
 No research references, expected names, dates, offsets or document hashes are read.
@@ -11,10 +11,11 @@ import re
 from lxml import etree
 
 from open_intelligence.core.foundation import (
-    ClaimProposal, ProposedEvidence, ReportedRoleProduction, SourceLocation,
+    ClaimProposal, ProposedEvidence, ReportedRoleProduction, ReportedPurchaseProduction, SourceLocation,
     Operation, digest, local_component,
 )
 from open_intelligence.data import lei_cdf as xml
+from open_intelligence.analysis import sec_purchase as purchase
 
 COMPONENT = local_component("sec13d-signature-role-producer", __file__)
 PACK = local_component("sec13d-first-reported-role-pack", __file__)
@@ -27,6 +28,7 @@ LIMITS = xml.XMLLimits(input_bytes=16384, depth=16, elements=512,
 def configuration(role_scope='first'):
     # Reuse actual XML environment conventions, not LEI schema/format claims.
     return (("profile", "sec13d-first-signature-role/v1" if role_scope == 'first'
+             else "sec13d-first-two-and-purchase/v1" if role_scope == 'first-two-and-purchase'
              else "sec13d-first-two-signature-roles/v1"),) + tuple(
         (k, v) for k, v in xml.configuration(LIMITS) if k in {'python', 'lxml', 'libxml', 'expat'})
 
@@ -51,6 +53,13 @@ SECOND_LIMITATIONS = tuple(item for item in LIMITATIONS if not any(
 
 
 def limitations(role_scope):
+    if role_scope == 'first-two-and-purchase':
+        return tuple(item for item in SECOND_LIMITATIONS if 'transactions not interpreted' not in item) + (
+            'one Item 3 reported purchase; not verified completion, legal/beneficial ownership, voting/investment power or economic control',
+            'successor-in-interest is the filing qualification, not independently verified legal succession',
+            'par value in USD per share is not price paid; consideration amount unavailable; no ownership percentage added',
+            'closed surrounding prose profile; unrecognized context refused; not general SEC semantic validation',
+            'context byte references accompany primary Evidence; no additional Claims or independent corroboration',)
     return LIMITATIONS if role_scope == 'first' else SECOND_LIMITATIONS
 
 
@@ -89,7 +98,7 @@ def interpret(processing, *, checkpoint=lambda: None):
 
 
 def interpret_roles(processing, *, role_scope='first', checkpoint=lambda: None):
-    if role_scope not in ('first', 'first-two'):
+    if role_scope not in ('first', 'first-two', 'first-two-and-purchase'):
         raise xml.XMLFailure('unsupported_sec_role_scope')
     if not processing.complete or processing.captured is None:
         raise xml.XMLFailure("complete_original_required")
@@ -245,8 +254,12 @@ def interpret_roles(processing, *, role_scope='first', checkpoint=lambda: None):
     second_signer, second_role = match.groups()
     if second_signer != signer or text(individual + '/s:signatureDetails/s:title') != signer + ', individually':
         raise xml.XMLFailure('inconsistent_signer')
-    return (first_role, Role(reporter_names[1], second_signer, second_role, parsed.date().isoformat(),
+    roles = (first_role, Role(reporter_names[1], second_signer, second_role, parsed.date().isoformat(),
                             locate(second), None, 2, locate(joint_path)))
+    if role_scope == 'first-two-and-purchase':
+        return roles + (purchase.interpret(tree, locate=locate, reporters=reporter_names,
+                                          ciks=ciks, first_role=first_role),)
+    return roles
 
 
 def propose(processing, *, context, authorization, references, checkpoint=lambda: None, role_scope='first'):
@@ -265,10 +278,21 @@ def _proposal(processing, role, context, authorization, references, role_scope):
     evidence = references.resolve(role.location, context=context, authorization=authorization)
     if evidence.reasons or evidence.content is None:
         raise ValueError("original signature reference unavailable")
-    return ClaimProposal(context.operation_id + '/role' + (f'/{role.ordinal}' if role_scope == 'first-two' else ''),
+    identity, subject, predicate, production = proposal_fields(role, version, context, role_scope)
+    return ClaimProposal(identity,
         role.assertion(),
-        version.source.identity + '#' + version.sha256 + f'/signature/{role.ordinal}/signer',
-        'reported-role-as-of', role.payload(),
+        subject, predicate, role.payload(),
         ProposedEvidence(role.location, evidence.content, 'supports'), context,
-        ReportedRoleProduction(COMPONENT, digest(role.payload().encode()), pack=PACK),
+        production,
         processing.context.operation_id, authorization, limitations(role_scope))
+
+
+def proposal_fields(finding, version, context, scope):
+    prefix = version.source.identity + '#' + version.sha256
+    mapping = digest(finding.payload().encode())
+    if isinstance(finding, purchase.Purchase):
+        return (context.operation_id + '/purchase', prefix + '/reporting-person/2',
+                'reported-securities-purchase', ReportedPurchaseProduction(COMPONENT, mapping, pack=PACK))
+    return (context.operation_id + '/role' + (f'/{finding.ordinal}' if scope != 'first' else ''),
+            prefix + f'/signature/{finding.ordinal}/signer', 'reported-role-as-of',
+            ReportedRoleProduction(COMPONENT, mapping, pack=PACK))
