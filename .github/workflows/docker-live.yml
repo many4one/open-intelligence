@@ -57,7 +57,7 @@ jobs:
           OI_MODEL_API_KEY: ${{ secrets.OI_MODEL_API_KEY }}
           OI_MODEL_A: ${{ secrets.OI_MODEL_A }}
           OI_MODEL_B: ${{ secrets.OI_MODEL_B }}
-          OI_MODEL_PRICES: ${{ vars.OI_MODEL_PRICES || secrets.OI_MODEL_PRICES }}
+          OI_MODEL_PRICES: ${{ vars.OI_MODEL_PRICES || 'gpt-5.4-mini=0.75/4.5,gpt-5.4=2.5/15' }}
         run: python3 scripts/docker_live_check.py work/docker-live work/docker-live/summary.md
 
       - name: Publish summary

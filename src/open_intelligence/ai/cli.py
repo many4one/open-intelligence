@@ -19,12 +19,12 @@ from open_intelligence.acquisition.common import RESEARCH_PURPOSE
 from open_intelligence.ai import analyze as engine
 from open_intelligence.ai import support
 from open_intelligence.ai.document import chunks, prepare
-from open_intelligence.ai.model import ModelConfig, ModelError, OpenAICompatibleModel
+from open_intelligence.ai.model import ModelConfig, ModelError, OpenAICompatibleModel, parse_prices
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import OperatorAuthority, OriginalStore, StoreError
 
 OK, USAGE, PARTIAL, FAILED, INTEGRITY = 0, 2, 3, 4, 5
-FORMAT = "open-intelligence/analysis/v2"
+FORMAT = "open-intelligence/analysis/v3"
 MODEL_FACTORY = OpenAICompatibleModel  # replaced in tests
 
 
@@ -124,7 +124,9 @@ def report_text(record, show_all=False) -> str:
              f"Usage: extraction {usage['extraction']['prompt_tokens']:,} in / "
              f"{usage['extraction']['completion_tokens']:,} out tokens{cost(usage['extraction'])}; "
              f"support check {usage['support']['prompt_tokens']:,} in / {usage['support']['completion_tokens']:,} out"
-             f"{cost(usage['support'])}",
+             f"{cost(usage['support'])}"
+             + (f"; total est. {usage['total_estimated_cost_usd']:.4f} USD (all runs)"
+                if usage.get("total_estimated_cost_usd") is not None else "; no cost estimate (prices not configured)"),
              "A verified quotation shows the source contains that text. Whether the finding follows from it is the",
              "separate support status; neither establishes that the statement is true.", ""]
     failed = [c for c in record["excerpts"].values() if c["status"] != "analyzed"]
@@ -190,11 +192,35 @@ def _latest_session(directory: Path, key: dict):
     return best
 
 
-def _cost(config, part):
-    if config.price_input_per_mtok is None:
-        return None
-    return round((part["prompt_tokens"] * config.price_input_per_mtok
-                  + part["completion_tokens"] * config.price_output_per_mtok) / 1_000_000, 6)
+def _zero():
+    return {"prompt_tokens": 0, "completion_tokens": 0, "requests": 0}
+
+
+def _price_table(*configs) -> dict:
+    """Prices per model: OI_MODEL_PRICES plus explicit per-run prices of the configured models."""
+    prices = parse_prices(os.environ.get("OI_MODEL_PRICES"))
+    for config in configs:
+        if config is not None and config.price_input_per_mtok is not None:
+            prices[config.model] = (config.price_input_per_mtok, config.price_output_per_mtok)
+    return prices
+
+
+def _totals(part: dict, prices: dict) -> dict:
+    """Cumulative tokens and cost of one usage part (extraction or support) across all runs,
+    computed per model. The cost is None if any model used has no configured price."""
+    by_model = part["by_model"]
+    total = {k: sum(m[k] for m in by_model.values()) for k in ("prompt_tokens", "completion_tokens", "requests")}
+    costs = {}
+    for model, counts in by_model.items():
+        if model in prices:
+            low, high = prices[model]
+            costs[model] = round((counts["prompt_tokens"] * low + counts["completion_tokens"] * high) / 1_000_000, 6)
+            counts["estimated_cost_usd"] = costs[model]
+        else:
+            counts["estimated_cost_usd"] = None
+    priced = by_model and all(model in prices for model in by_model)
+    return {**total, "estimated_cost_usd": round(sum(costs.values()), 6) if priced else None,
+            "by_model": by_model}
 
 
 def main(argv) -> int:
@@ -292,8 +318,7 @@ def main(argv) -> int:
             "preparation": {"method": prepared.method, "mode": prepared.mode, "encoding": prepared.encoding,
                             "transformations": list(prepared.transformations)},
             "excerpts": {}, "findings": [], "runs": [],
-            "usage": {"extraction": {"prompt_tokens": 0, "completion_tokens": 0, "requests": 0},
-                      "support": {"prompt_tokens": 0, "completion_tokens": 0, "requests": 0}},
+            "usage": {"extraction": {**_zero(), "by_model": {}}, "support": {**_zero(), "by_model": {}}},
             "limitations": ["Quotation verification establishes source integrity only.",
                             "Semantic support, where assessed, is a model judgment on the cited passage, not proof.",
                             "Findings are what the source reports, not verified facts; no independent corroboration."]}
@@ -304,8 +329,13 @@ def main(argv) -> int:
     def persist():
         record["coverage"] = engine.coverage(prepared, ranges, record["excerpts"], args.chunk_chars)
         record["summary"] = summarize(record["findings"])
-        for part, part_config in (("extraction", config), ("support", support_config or config)):
-            record["usage"][part]["estimated_cost_usd"] = _cost(part_config, record["usage"][part])
+        prices = _price_table(config, support_config)
+        for part in ("extraction", "support"):
+            record["usage"][part] = _totals(record["usage"][part], prices)
+        record["usage"]["total_estimated_cost_usd"] = (
+            None if any(record["usage"][p]["estimated_cost_usd"] is None and record["usage"][p]["by_model"]
+                        for p in ("extraction", "support"))
+            else round(sum(record["usage"][p]["estimated_cost_usd"] or 0 for p in ("extraction", "support")), 6))
         record["updated_at"] = engine.now()
         _save(path, record)
 
@@ -325,15 +355,17 @@ def main(argv) -> int:
     label = f"{retrieval.provider} {retrieval.record_kind} {retrieval.record_id}"
     run["stop_reason"] = engine.run_excerpts(
         content, prepared, retrieval.content_type, MODEL_FACTORY(config), config, label=label, ranges=ranges,
-        indices=todo, budget=budget, findings=record["findings"], usage=record["usage"]["extraction"],
+        indices=todo, budget=budget, findings=record["findings"],
+        usage=record["usage"]["extraction"]["by_model"].setdefault(config.model, _zero()),
         on_excerpt=on_excerpt, progress=progress)
     if support_config is not None and args.max_support_checks:
         record["support_model"] = support_config.model
-        before = record["usage"]["support"]["requests"]
+        counter = record["usage"]["support"]["by_model"].setdefault(support_config.model, _zero())
+        before = counter["requests"]
         run["support"] = support.assess(record["findings"], prepared.text, MODEL_FACTORY(support_config),
                                         support_config, limit=args.max_support_checks, budget=budget,
-                                        usage=record["usage"]["support"], progress=progress)
-        record["disclosure"]["requests"] += record["usage"]["support"]["requests"] - before
+                                        usage=counter, progress=progress)
+        record["disclosure"]["requests"] += counter["requests"] - before
     run["finished_at"] = engine.now()
     persist()
     if args.json:

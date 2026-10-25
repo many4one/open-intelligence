@@ -406,26 +406,36 @@ def test_unlisted_private_or_tailnet_endpoint_needs_disclosure_authorization(run
 
 # -- semantic-support assessment -------------------------------------------------
 
-def support_answer(verdicts):
-    """A verifier endpoint: answers extraction requests and support requests differently."""
+def support_answer(judge, extraction=None):
+    """A verifier endpoint: answers extraction requests and per-component support requests.
+    ``judge(component_text)`` returns a verdict, or None to omit that component."""
     def answer(excerpt):
-        if "FINDING:" in excerpt:
-            ids = [line.split("ID: ")[1] for line in excerpt.splitlines() if line.startswith("ID: ")]
-            return {"verdicts": [{"id": i, **verdicts(i, excerpt)} for i in ids]}
-        return answer_press_release(excerpt)
+        if "FINDING COMPONENTS:" in excerpt:
+            verdicts = []
+            for block in excerpt.split("ID: ")[1:]:
+                identity = block.splitlines()[0]
+                listed = block.split("FINDING COMPONENTS:\n")[1].split("PASSAGE:")[0]
+                given = []
+                for line in listed.strip().splitlines():
+                    number, text = line.strip().split(". ", 1)
+                    verdict = judge(text)
+                    if verdict is not None:
+                        given.append({"n": int(number), "verdict": verdict, "reason": f"judged {verdict}"})
+                verdicts.append({"id": identity, "components": given})
+            return {"verdicts": verdicts}
+        return (extraction or answer_press_release)(excerpt)
     return answer
 
 
 def test_support_assessment_is_separate_from_quotation_verification(run, tmp_path):
     r = stored(tmp_path, PRESS_RELEASE, "text/html")
 
-    def verdicts(identity, request):
-        block = request.split("ID: " + identity)[1].split("FINDING:")[1].split("\n")[0]
-        if "Daniel Reyes was appointed CFO" in block:
-            return {"verdict": "unsupported", "reason": "passage says Okafor succeeds Reyes"}
-        if "Harbor Bank" in block:
-            return {"verdict": "uncertain", "reason": "only a fragment"}
-        return {"verdict": "supported", "reason": "stated in the passage"}
+    def verdicts(component):
+        if "Daniel Reyes was appointed CFO" in component:
+            return "unsupported"
+        if "Harbor Bank" in component:
+            return "uncertain"
+        return "supported"
     endpoint = FakeEndpoint(support_answer(verdicts))
     code, out, _ = run(r.retrieval_id, endpoint, "--model", "model-a", "--allow-external", "--assess-support",
                        "--support-model", "model-judge", "--json")
@@ -448,7 +458,7 @@ def test_support_assessment_is_separate_from_quotation_verification(run, tmp_pat
 
 def test_support_assessment_limits_bad_verdicts_and_errors(run, tmp_path):
     r = stored(tmp_path, PRESS_RELEASE, "text/html")
-    endpoint = FakeEndpoint(support_answer(lambda i, req: {"verdict": "definitely", "reason": "x"}))
+    endpoint = FakeEndpoint(support_answer(lambda component: "definitely"))
     code, out, _ = run(r.retrieval_id, endpoint, "--model", "m", "--allow-external", "--assess-support",
                        "--max-support-checks", "2", "--json")
     record = json.loads(out)
@@ -511,3 +521,94 @@ def test_resume_only_continues_matching_settings(run, tmp_path):
     other = json.loads(run(r.retrieval_id, endpoint, "--model", "other", "--allow-external", "--max-chunks", "1",
                            "--resume", "--json")[1])
     assert other["analysis_id"] != first["analysis_id"] and other["coverage"]["excerpts_analyzed"] == [1]
+
+
+def test_support_requires_every_material_attribute(run, tmp_path):
+    """An entity with several attributes is supported only if each attribute is."""
+    r = stored(tmp_path, PRESS_RELEASE, "text/html")
+    quote = "Northwind Robotics, Inc."
+
+    def extraction(excerpt):
+        return {"entities": [
+            {"name": "Northwind Robotics, Inc.", "type": "organization", "quote": quote,
+             "attributes": {"announcement_date": "October 3, 2026", "state_of_incorporation": "Delaware"}},
+            {"name": "Maria Okafor", "type": "person", "quote": "Maria Okafor will succeed Daniel Reyes",
+             "attributes": {"role": "Chief Financial Officer", "start": "November 1, 2026"}},
+            {"name": "Harbor Bank N.A.", "type": "organization", "quote": "Harbor Bank N.A.",
+             "attributes": {"facility": "up to $250 million"}},
+            {"name": "Daniel Reyes", "type": "person", "quote": "succeed Daniel Reyes",
+             "attributes": {"role": "Chief Financial Officer"}}],
+            "relationships": [], "claims": []}
+
+    def judge(component):
+        if component.startswith("state_of_incorporation"):
+            return "unsupported"      # not in the passage
+        if component.startswith("facility"):
+            return "uncertain"
+        if component.startswith("role") and "Daniel" not in component:
+            return "supported"
+        if component.startswith("start"):
+            return None               # the judge skipped this component
+        return "supported"
+    code, out, _ = run(r.retrieval_id, FakeEndpoint(support_answer(judge, extraction)), "--model", "m",
+                       "--allow-external", "--assess-support", "--json")
+    found = {f["content"]["name"]: f["semantic_support"] for f in json.loads(out)["findings"]}
+    northwind = found["Northwind Robotics, Inc."]
+    assert northwind["status"] == "unsupported"
+    assert [(c["component"].split(":")[0], c["verdict"]) for c in northwind["components"]] == [
+        ('"Northwind Robotics, Inc." is a organization mentioned in the document', "supported"),
+        ("announcement_date", "supported"), ("state_of_incorporation", "unsupported")]
+    assert "state_of_incorporation: Delaware: unsupported" in northwind["reason"]
+    assert found["Maria Okafor"]["status"] == "uncertain"  # an attribute without a verdict is not supported
+    assert found["Maria Okafor"]["components"][2]["reason"] == "no verdict returned for this component"
+    assert found["Harbor Bank N.A."]["status"] == "uncertain"
+    assert found["Daniel Reyes"]["status"] == "supported" and len(found["Daniel Reyes"]["components"]) == 2
+
+
+def test_costs_are_separate_per_part_and_cumulative_across_resumed_runs(run, tmp_path, monkeypatch):
+    monkeypatch.setenv("OI_MODEL_PRICES", "gpt-5.4-mini=0.75/4.5,gpt-5.4=2.5/15")
+    body = "\n".join(f"Paragraph {i}: Acme Corp reported item {i} of its annual results." for i in range(800))
+    r = stored(tmp_path, body.encode(), "text/plain")
+
+    def extraction(excerpt):
+        line = next(l for l in excerpt.splitlines() if l.startswith("Paragraph"))
+        return {"claims": [{"statement": line[:30], "quote": line}]}
+    endpoint = FakeEndpoint(support_answer(lambda component: "supported", extraction))
+    args = ("--model", "gpt-5.4-mini", "--support-model", "gpt-5.4", "--allow-external", "--assess-support",
+            "--chunk-chars", "20000", "--max-chunks", "1", "--json")
+    first = json.loads(run(r.retrieval_id, endpoint, *args)[1])
+    usage = first["usage"]
+    # Every fake request reports 1000 prompt and 200 completion tokens.
+    assert usage["extraction"]["by_model"]["gpt-5.4-mini"]["requests"] == 1
+    assert usage["extraction"]["estimated_cost_usd"] == pytest.approx((1000 * 0.75 + 200 * 4.5) / 1e6)
+    assert usage["support"]["by_model"]["gpt-5.4"]["requests"] == 1
+    assert usage["support"]["estimated_cost_usd"] == pytest.approx((1000 * 2.5 + 200 * 15) / 1e6)
+    assert usage["total_estimated_cost_usd"] == pytest.approx(0.00165 + 0.0055)
+    second = json.loads(run(r.retrieval_id, endpoint, *args, "--resume")[1])
+    usage = second["usage"]
+    assert second["analysis_id"] == first["analysis_id"] and len(second["coverage"]["excerpts_analyzed"]) == 2
+    assert usage["extraction"]["requests"] == 2 and usage["support"]["requests"] == 2
+    assert usage["extraction"]["estimated_cost_usd"] == pytest.approx(2 * 0.00165)
+    assert usage["support"]["estimated_cost_usd"] == pytest.approx(2 * 0.0055)
+    assert usage["total_estimated_cost_usd"] == pytest.approx(2 * (0.00165 + 0.0055))
+    # A resumed run without the support check keeps the judge's cost under its own price.
+    third = json.loads(run(r.retrieval_id, endpoint, "--model", "gpt-5.4-mini", "--allow-external", "--resume",
+                           "--chunk-chars", "20000", "--max-chunks", "1", "--json")[1])
+    assert third["usage"]["support"]["estimated_cost_usd"] == pytest.approx(2 * 0.0055)
+    assert third["usage"]["extraction"]["estimated_cost_usd"] == pytest.approx(3 * 0.00165)
+    code, out, _ = run(r.retrieval_id, endpoint, "--model", "gpt-5.4-mini", "--allow-external", "--resume",
+                       "--chunk-chars", "20000", "--max-chunks", "0")
+    usage_line = next(line for line in out.splitlines() if line.startswith("Usage:"))
+    assert "extraction 3,000 in / 600 out tokens, est. 0.0050 USD" in usage_line
+    assert "support check 2,000 in / 400 out, est. 0.0110 USD" in usage_line and "total est." in usage_line
+
+
+def test_cost_unknown_when_a_used_model_has_no_price(run, tmp_path, monkeypatch):
+    monkeypatch.setenv("OI_MODEL_PRICES", "gpt-5.4-mini=0.75/4.5")
+    r = stored(tmp_path, PRESS_RELEASE, "text/html")
+    endpoint = FakeEndpoint(support_answer(lambda component: "supported"))
+    record = json.loads(run(r.retrieval_id, endpoint, "--model", "gpt-5.4-mini", "--support-model", "unpriced",
+                            "--allow-external", "--assess-support", "--json")[1])
+    assert record["usage"]["extraction"]["estimated_cost_usd"] is not None
+    assert record["usage"]["support"]["estimated_cost_usd"] is None
+    assert record["usage"]["total_estimated_cost_usd"] is None

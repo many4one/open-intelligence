@@ -152,8 +152,10 @@ uv run open-intelligence analyze-original <ID> --model <model> --allow-external 
     the text.
   - **Semantic support** (`--assess-support`): `supported`, `unsupported`,
     `uncertain` or `not_assessed`. A second request with its own prompt shows a
-    model the finding and the cited passage with context and asks whether the
-    passage supports it. This is a model judgment, not proof; the judging model
+    model the cited passage with context and the finding split into components
+    (the principal statement and each attribute, such as a role, date, address
+    or identifier). Each component gets its own verdict; the finding is
+    `supported` only if all are, `unsupported` if any is, otherwise `uncertain`. This is a model judgment, not proof; the judging model
     is recorded (`--support-model`, default: the extraction model). Findings
     without a verified quotation are never assessed. `--max-support-checks`
     (default 40, 8 per request) bounds the extra calls.
@@ -162,9 +164,10 @@ uv run open-intelligence analyze-original <ID> --model <model> --allow-external 
   (missing and failed excerpts first). Progress is saved after every excerpt,
   so a later failure loses nothing. The report states coverage and missing
   excerpts.
-- Costs: set `OI_MODEL_PRICES="model-a=0.25/2,model-b=2.5/15"` (USD per million
-  input/output tokens) to see estimates; `--budget-usd` then stops a run before
-  the estimate would be exceeded. Token counts are always reported.
+- Costs: set `OI_MODEL_PRICES="gpt-5.4-mini=0.75/4.5,gpt-5.4=2.5/15"` (USD per
+  million input/output tokens). Tokens and estimated costs are reported per model
+  and separately for extraction and the support check, summed over all resumed
+  runs; `--budget-usd` stops a run before the estimate would be exceeded.
 - Results are saved as JSON under `<store>/analyses/`; `--json` prints them.
 - `--actor` records who ran the command; it is not authentication.
 

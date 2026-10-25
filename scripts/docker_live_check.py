@@ -132,8 +132,10 @@ def main(work_dir, summary_file):
         failures.append("live AI analysis not run (no model configuration)")
     else:
         lines.append(f"Semantic support is judged by `{judge}` with a separate prompt (model judgment, not proof). "
-                     "Prices: " + ("configured" if os.environ.get("OI_MODEL_PRICES") else
-                                   "not configured, so no cost estimate") + ".")
+                     "Each component (principal statement and every attribute) is judged; a finding is supported "
+                     "only if all components are. Prices (USD per million tokens in/out): "
+                     + (f"`{os.environ['OI_MODEL_PRICES']}`" if os.environ.get("OI_MODEL_PRICES") else
+                        "not configured, so no cost estimate") + ".")
     records = {}
     for name, form, item in acquired if model_a else ():
         original = exported.get(item["retrieval_id"], b"")
@@ -204,7 +206,9 @@ def summarize(record, name, form, original: bytes, heading=True):
         + ", ".join(f"{k} {v}" for k, v in support.items()),
         f"- Tokens: extraction {usage['extraction']['prompt_tokens']:,} in / {usage['extraction']['completion_tokens']:,}"
         f" out{cost(usage['extraction'])}; support check {usage['support']['prompt_tokens']:,} in / "
-        f"{usage['support']['completion_tokens']:,} out{cost(usage['support'])}", ""]
+        f"{usage['support']['completion_tokens']:,} out{cost(usage['support'])}"
+        + (f"; total est. {usage['total_estimated_cost_usd']:.4f} USD (cumulative over all runs)"
+           if usage.get("total_estimated_cost_usd") is not None else "; no cost estimate"), ""]
 
     def show(items, title, count):
         lines.append(title)
@@ -217,7 +221,7 @@ def summarize(record, name, form, original: bytes, heading=True):
             if raw:
                 lines.append(f"  - original bytes {e['byte_start']}-{e['byte_end']}: `{short(raw, 200)}`")
             if sup["status"] != "not_assessed":
-                lines.append(f"  - support: **{sup['status']}** - {short(sup.get('reason'), 160)}")
+                lines.append(f"  - support: **{sup['status']}** - {short(sup.get('reason'), 240)}")
         if not items[:count]:
             lines.append("- none in this run")
         lines.append("")
