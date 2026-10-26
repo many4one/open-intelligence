@@ -444,6 +444,8 @@ def test_fara_acquire_registration_metadata_and_newest_pdf(run):
     assert pdf["metadata"]["document_type"] == "Short-Form"
     assert pdf["metadata"]["short_form_name"] == "Macdonald, Jessica Emily Margaret"
     assert pdf["parts"][0]["sha256"] == sha256(b"%PDF-1.5 Short-Form").hexdigest()
+    # the FARA servers answer 403 to the default Python-urllib agent (seen live): every request declares one
+    assert all(h.get("User-Agent", "").startswith("OpenIntelligence/") for _, h in run.transport.calls)
 
     code, out, _ = run("fara", "acquire", "--registration-number", "7784", "--pdf", "1", "--json")
     again = json.loads(out)

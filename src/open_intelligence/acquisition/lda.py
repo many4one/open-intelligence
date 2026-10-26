@@ -73,11 +73,12 @@ class LDAConnector:
 
     def __init__(self, fetcher: Fetcher, key: str | None = None):
         self.fetcher = fetcher
-        self._headers = {"Accept": "application/json", **({"Authorization": "Token " + key} if key else {})}
+        self._headers = {"Accept": "application/json", "User-Agent": "OpenIntelligence/0.1 (+https://github.com/many4one/open-intelligence)",
+                         **({"Authorization": "Token " + key} if key else {})}
         self.stats: list[str] = []
 
     def fetch(self, part: Part) -> Fetched:
-        headers = self._headers if part.url.startswith(API) else {}
+        headers = self._headers if part.url.startswith(API) else {"User-Agent": "OpenIntelligence/0.1 (+https://github.com/many4one/open-intelligence)"}
         return self.fetcher.get(part.url, headers=headers)
 
     def _list(self, resource: str, params: dict, limit: int) -> list[dict]:

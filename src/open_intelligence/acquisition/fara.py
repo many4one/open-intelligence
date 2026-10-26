@@ -62,6 +62,8 @@ ENCODING = "iso-8859-1"   # declared by the provider for API results
 CSV_ENCODINGS = ("cp1252", "iso-8859-1")  # observed Windows-1252 bytes in the bulk CSV files
 MAX_UNCOMPRESSED = 300 * 1024 * 1024
 MAX_RATIO = 200
+# The FARA servers refuse the default Python-urllib User-Agent (HTTP 403, observed); declare one.
+HEADERS = {"User-Agent": "OpenIntelligence/0.1 (+https://github.com/many4one/open-intelligence)"}
 _NUMBER = re.compile(r"^[0-9]{1,6}$")
 _PDF = re.compile(r"^https://efile\.fara\.gov/docs/[A-Za-z0-9._()\-]{1,200}\.pdf$")
 
@@ -232,10 +234,10 @@ class FARAConnector:
         self.stats: list[str] = []
 
     def fetch(self, part: Part) -> Fetched:
-        return self.fetcher.get(part.url)
+        return self.fetcher.get(part.url, headers=HEADERS)
 
     def get(self, path: str) -> Fetched:
-        return self.fetcher.get(API + path)
+        return self.fetcher.get(API + path, headers=HEADERS)
 
     def registrants(self, status: str = "Active") -> list[dict]:
         if status not in ("Active", "Terminated"):

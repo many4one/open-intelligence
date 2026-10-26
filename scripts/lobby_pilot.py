@@ -112,8 +112,16 @@ def markdown(plan, first, second, status) -> str:
             lines.append(f"- `lobby {' '.join(step['args'])}` → exit {step['code']}")
             data = step.get("result") or {}
             if isinstance(data, dict) and "datasets" in data:
+                for item in ((data.get("report") or {}).get("items") or []):
+                    for p in item["parts"]:
+                        if p["status"] == "failed":
+                            lines.append(f"  - {item['record_id']}: {p.get('error')}")
                 for d in data["datasets"]:
-                    lines.append(f"  - Bulk {d['dataset']}: {d.get('invalid') or ''}{d.get('rows', 0):,} Zeilen, "
+                    if d.get("source") == "download failed" or d.get("invalid"):
+                        lines.append(f"  - Bulk {d['dataset']}: " + (f"UNGÜLTIG – {d['invalid']}" if d.get("invalid")
+                                                                     else "Download fehlgeschlagen (siehe unten)"))
+                        continue
+                    lines.append(f"  - Bulk {d['dataset']}: {d.get('rows', 0):,} Zeilen, "
                                  f"Kodierung {d.get('encoding')}, {d.get('byte_length', 0):,} Bytes, sha256 "
                                  f"`{str(d.get('sha256'))[:16]}…`, Last-Modified {d.get('last_modified')}")
             elif isinstance(data, dict) and "items" in data:
