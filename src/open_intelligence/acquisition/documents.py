@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import re
 
-from open_intelligence.acquisition import caselaw, dip
+from open_intelligence.acquisition import caselaw, dip, fara, lda, lobbyregister
 from open_intelligence.acquisition.collect import Outcome, collect, store_fetched
 from open_intelligence.acquisition.common import InvalidResponse, public_restrictions
 from open_intelligence.acquisition.http import FetchError
@@ -17,9 +17,11 @@ from open_intelligence.acquisition.http import FetchError
 OK, NOTHING, USAGE, PARTIAL, FAILED = 0, 1, 2, 3, 4
 TOC_MAX_AGE = timedelta(hours=24)
 RESTRICTIONS = {dip.PROVIDER: public_restrictions(), caselaw.NEURIS: public_restrictions(),
-                caselaw.RII: public_restrictions()}
+                caselaw.RII: public_restrictions(), lobbyregister.PROVIDER: public_restrictions(),
+                lda.PROVIDER: public_restrictions(), fara.PROVIDER: public_restrictions()}
 LABELS = {dip.PROVIDER: "Bundestag DIP", caselaw.NEURIS: "Rechtsinformationsportal des Bundes (NeuRIS)",
-          caselaw.RII: "Rechtsprechung im Internet"}
+          caselaw.RII: "Rechtsprechung im Internet", lobbyregister.PROVIDER: "Lobbyregister des Deutschen Bundestages",
+          lda.PROVIDER: "U.S. Lobbying Disclosure Act (LDA.gov)", fara.PROVIDER: "U.S. FARA eFile"}
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 

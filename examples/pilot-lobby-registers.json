@@ -1,0 +1,22 @@
+{
+  "name": "Lobbyregister, LDA und FARA",
+  "sources": [
+    {"label": "Deutschland Lobbyregister", "steps": [
+      ["de", "search", "Siemens", "--max-results", "5"],
+      ["de", "acquire", "Siemens", "--max-documents", "1", "--versions", "1", "--documents", "1", "--pdf"]
+    ]},
+    {"label": "USA LDA", "steps": [
+      ["us", "search", "Microsoft", "--max-results", "5"],
+      ["us", "acquire", "Microsoft", "--type", "RR", "--year", "2025", "--max-documents", "1"],
+      ["us", "acquire", "Microsoft", "--type", "Q2", "--year", "2025", "--max-documents", "1"],
+      ["us", "acquire", "Microsoft", "--contributions", "--role", "registrant", "--year", "2025",
+       "--max-documents", "1"]
+    ]},
+    {"label": "USA FARA", "steps": [
+      ["fara", "bulk", "--dataset", "registrants", "--dataset", "foreign-principals"],
+      ["fara", "list", "--status", "active", "--max-results", "3"],
+      ["fara", "search", "Tourism", "--max-results", "5"],
+      ["fara", "acquire", "--registration-number", "AUTO_FARA_REGISTRATION", "--pdf", "1"]
+    ]}
+  ]
+}

@@ -5,6 +5,11 @@ redirects, timeouts, bounded retries with backoff, per-host rate limiting,
 bounded streaming reads, SHA-256 and retrieval metadata. Provider-specific
 headers (for example a declared User-Agent) are supplied by the connector.
 Request headers are never logged or returned.
+
+Credentials (``Authorization``, ``Proxy-Authorization``, ``Cookie``, ``X-Api-Key``,
+``Api-Key``) are sent only to the origin they were given for: a redirect to another
+host, even an allowed one, is followed without them, and they are not restored if a
+later redirect returns to the first host.
 """
 
 from dataclasses import dataclass, field
@@ -24,6 +29,7 @@ CHUNK = 65536
 RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504})
 REDIRECT_STATUS = frozenset({301, 302, 303, 307, 308})
 KEPT_HEADERS = ("content-type", "content-length", "last-modified", "etag", "date")
+CREDENTIAL_HEADERS = frozenset({"authorization", "proxy-authorization", "cookie", "x-api-key", "api-key"})
 
 
 class FailureKind(StrEnum):
@@ -137,6 +143,10 @@ def check_url(url: str, allowed_hosts: frozenset[str]) -> str:
     return urllib.parse.urlunsplit(("https", host, parts.path or "/", parts.query, ""))
 
 
+def _host(url: str) -> str:
+    return (urllib.parse.urlsplit(url).hostname or "").lower()  # check_url fixes scheme https, port 443
+
+
 def _retry_after(value: str | None, now: float) -> float | None:
     if not value:
         return None
@@ -190,6 +200,7 @@ class Fetcher:
         requested = check_url(url, self.policy.allowed_hosts)
         current, redirects, attempts, retries = requested, [], 0, 0
         send = dict(headers or {})
+        withheld = False  # credentials dropped after a cross-host redirect
         send.setdefault("Accept-Encoding", "identity")  # store bytes exactly as served
         while True:
             attempts += 1
@@ -230,11 +241,16 @@ class Fetcher:
                                              url=current, status=status, attempts=attempts)
                         target = urllib.parse.urljoin(current, location)
                         try:
-                            current = check_url(target, self.policy.allowed_hosts)
+                            following = check_url(target, self.policy.allowed_hosts)
                         except FetchError:
                             raise FetchError(FailureKind.UNSAFE_REDIRECT,
                                              "redirect to a destination that is not allowed",
                                              url=current, status=status, attempts=attempts) from None
+                        if _host(following) != _host(current):
+                            kept = {k: v for k, v in send.items() if k.lower() not in CREDENTIAL_HEADERS}
+                            withheld = withheld or len(kept) != len(send)
+                            send = kept
+                        current = following
                         redirects.append(current)
                         attempts -= 1  # a validated redirect is not a retry
                         continue
@@ -242,7 +258,9 @@ class Fetcher:
                         raise FetchError(FailureKind.NOT_FOUND, f"HTTP {status}", url=current,
                                          status=status, attempts=attempts)
                     elif status in (401, 403):
-                        raise FetchError(FailureKind.FORBIDDEN, f"HTTP {status} (access refused; not retried)",
+                        raise FetchError(FailureKind.FORBIDDEN, f"HTTP {status} (access refused; not retried)"
+                                         + ("; credentials are not forwarded to another host after a redirect"
+                                            if withheld else ""),
                                          url=current, status=status, attempts=attempts)
                     elif status in RETRYABLE_STATUS:
                         kind = FailureKind.RATE_LIMITED if status == 429 else FailureKind.UNAVAILABLE
