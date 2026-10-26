@@ -10,7 +10,8 @@ Usage: python scripts/source_pilot.py QUERIES.json STORE_DIR OUT_DIR
 A source marked ``"optional": true`` in the query file is best effort. Exit status:
 0 success (every source ran without failed documents in both passes),
 2 degraded (only optional sources failed), 3 partial (a required source failed,
-but something was stored), 4 failed (no required source ran successfully).
+but something was stored), 4 failed (no required source ran successfully, or the
+query file configures no required source).
 """
 
 from __future__ import annotations
@@ -111,7 +112,9 @@ def overall(first, second) -> tuple[str, list[dict]]:
                 "ok": source_ok(a) and source_ok(b),
                 "message": a.get("message") or b.get("message") or ""} for a, b in zip(first, second)]
     required = [s for s in sources if not s["optional"]]
-    if all(s["ok"] for s in sources):
+    if not required:  # an empty plan or optional sources only can never count as success
+        status = "failed"
+    elif all(s["ok"] for s in sources):
         status = "success"
     elif all(s["ok"] for s in required):
         status = "degraded"
@@ -202,6 +205,10 @@ def main(config_path, store_dir, out_dir) -> int:
     for index, entry in enumerate(config.get("caselaw", []), 1):
         plan.append((f"Rechtsprechung {index}: {entry['source']}" + (f" {entry['court']}" if entry.get("court") else ""),
                      entry, run_caselaw))
+    if not any(not entry.get("optional") for _, entry, _ in plan):
+        print("The query file must configure at least one required source (\"optional\" not true).",
+              file=sys.stderr)
+        return EXIT["failed"]
     store = OriginalStore(store_dir)
     first, second = one_pass(plan, store, keywords), one_pass(plan, store, keywords)
     out = Path(out_dir)

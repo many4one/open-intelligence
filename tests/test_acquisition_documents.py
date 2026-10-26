@@ -434,6 +434,21 @@ def test_pilot_runs_twice_and_writes_an_inventory(tmp_path, fake_transport, monk
     assert "Gesamtstatus: EINGESCHRÄNKT" in (tmp_path / "out2/inventory.md").read_text()
 
 
+def test_pilot_refuses_a_plan_without_required_sources(tmp_path, fake_transport, monkeypatch):
+    import importlib.util
+    from open_intelligence.acquisition import http
+    original = http.Fetcher.__init__
+    monkeypatch.setattr(http.Fetcher, "__init__", lambda self, policy, **kw: original(
+        self, policy, transport=fake_transport, sleep=lambda s: None))
+    spec = importlib.util.spec_from_file_location("source_pilot", ROOT / "scripts/source_pilot.py")
+    pilot = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pilot)
+    for config in ({"caselaw": [{"source": "neuris", "terms": ["Cum-Cum"], "optional": True}]}, {}):
+        (tmp_path / "plan.json").write_text(json.dumps(config))
+        assert pilot.main(str(tmp_path / "plan.json"), str(tmp_path / "store"), str(tmp_path / "out")) == 4
+    assert not fake_transport.calls and not (tmp_path / "out").exists()
+
+
 def test_pilot_overall_status_distinguishes_success_degraded_partial_failed():
     import importlib.util
     spec = importlib.util.spec_from_file_location("source_pilot", ROOT / "scripts/source_pilot.py")
@@ -453,4 +468,7 @@ def test_pilot_overall_status_distinguishes_success_degraded_partial_failed():
     assert status(run(), run(ok=False)) == "partial"
     assert status(run(failed_docs=1, stored=2)) == "partial"  # failed documents are not success
     assert status(run(ok=False), run(ok=True, optional=True)) == "failed"
+    assert status() == "failed"  # empty plan
+    assert status(run(optional=True)) == "failed"  # only optional sources, even if they succeeded
+    assert status(run(optional=True), run(ok=False, optional=True)) == "failed"
     assert pilot.EXIT == {"success": 0, "degraded": 2, "partial": 3, "failed": 4}
