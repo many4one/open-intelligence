@@ -4,7 +4,7 @@ name: Documents with Docling (CPU)
 # 1. keeps uv.lock in sync with pyproject.toml for this group (same-repository PRs only;
 #    the lock cannot be refreshed from the development sandbox),
 # 2. installs Docling with CPU-only PyTorch, downloads the layout and table models once,
-# 3. runs the real Docling tests and the document tests offline (HF_HUB_OFFLINE=1),
+# 3. runs the whole test suite offline with a real Docling installed (HF_HUB_OFFLINE=1),
 # 4. measures extraction time and peak memory on the committed fixtures and public
 #    Bundestag PDFs, and posts the result as a PR comment and job summary.
 # The regular CI does not install Docling or download models.
@@ -114,7 +114,7 @@ jobs:
         env:
           HF_HUB_OFFLINE: '1'
           TRANSFORMERS_OFFLINE: '1'
-        run: uv run --locked --group documents pytest -q -rfE --tb=short tests/test_documents_docling.py tests/test_documents.py | tee work/tests.txt
+        run: uv run --locked --group documents pytest -q -rfE --tb=short | tee work/tests.txt   # whole suite: test order matters with a real Docling
 
       - name: Fetch public sample PDFs (Bundestag Drucksachen)
         if: always()

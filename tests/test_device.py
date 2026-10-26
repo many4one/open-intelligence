@@ -80,7 +80,9 @@ def test_environment_variable_selects_the_device(monkeypatch):
 
 
 def test_the_device_used_is_recorded_for_pdfs_only(root, capsys, monkeypatch):
-    monkeypatch.setitem(sys.modules, "torch", None)
+    # not via sys.modules["torch"] = None: processing imports parts of a real Docling, which
+    # would then remember a missing PyTorch for the rest of the test session
+    monkeypatch.setattr(devices, "mps_status", lambda: (False, "test: no Apple GPU"))
     pdf = store(root, None, b"%PDF-1.4 synthetic", name="report.pdf", content_type="application/pdf")
     html = store(root, None, HTML)
     code, out = run(root, "process", pdf.retrieval_id, html.retrieval_id, capsys=capsys)

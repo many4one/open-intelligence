@@ -352,7 +352,7 @@ def _docling(content: bytes, fmt: str, name: str | None, config: ExtractionConfi
     try:
         converted = converter.convert(source, raises_on_error=False, max_num_pages=MAX_PAGES)
     except Exception as error:  # noqa: BLE001 - Docling and its backends raise many types; none may escape
-        result.warnings.append(f"Docling conversion failed ({type(error).__name__})")
+        result.warnings.append(f"Docling conversion failed ({type(error).__name__}: {' '.join(str(error).split())[:200]})")
         return result
     status = str(getattr(getattr(converted, "status", None), "value", getattr(converted, "status", ""))).lower()
     for error in getattr(converted, "errors", None) or []:
