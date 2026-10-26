@@ -12,8 +12,10 @@ name: Search comparison (embeddings, CPU)
 # Nothing here changes stored data outside the runner; the store exists only during the run.
 
 on:
-  # An evaluation run (about an hour on five runners), started on demand by adding the
-  # label "run-search-comparison" to the pull request (remove and add it again to repeat).
+  # An evaluation run, started on demand by adding a label to the pull request (remove and
+  # add it again to repeat): "run-search-comparison" embeds on Linux CPUs (2 cores; the
+  # larger models take hours), "run-search-comparison-mac" embeds on Apple silicon runners
+  # with the Apple GPU (macOS minutes count ten times on private repositories).
   pull_request:
     types: [labeled]
 
@@ -30,7 +32,7 @@ env:
 jobs:
   corpus:
     name: Corpus and full-text rankings
-    if: github.event.label.name == 'run-search-comparison' && github.event.pull_request.head.repo.full_name == github.repository
+    if: (github.event.label.name == 'run-search-comparison' || github.event.label.name == 'run-search-comparison-mac') && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -106,8 +108,11 @@ jobs:
   models:
     name: Embeddings with ${{ matrix.model }}
     needs: corpus
-    runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    runs-on: ${{ github.event.label.name == 'run-search-comparison-mac' && 'macos-15' || 'ubuntu-24.04' }}
+    timeout-minutes: 240
+    env:
+      # no CPython 3.12.14 from actions/setup-python on macOS arm64: uv installs it there
+      UV_PYTHON_DOWNLOADS: ${{ github.event.label.name == 'run-search-comparison-mac' && 'automatic' || 'never' }}
     strategy:
       fail-fast: false
       matrix:
@@ -122,6 +127,7 @@ jobs:
           ref: ${{ github.head_ref }}
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: runner.os == 'Linux'
         with:
           python-version: '3.12.14'
       - uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
@@ -141,7 +147,7 @@ jobs:
           MODEL: ${{ matrix.model }}
         run: uv run --locked --no-dev --group embeddings python scripts/fetch_embedding_model.py "$MODEL" work/model
 
-      - name: Embed the corpus and rank (offline, CPU)
+      - name: Embed the corpus and rank (offline; Apple GPU when usable, else CPU)
         env:
           HF_HUB_OFFLINE: '1'
           TRANSFORMERS_OFFLINE: '1'
@@ -149,7 +155,7 @@ jobs:
         run: |
           name="result-$(echo "$MODEL" | tr '/' '_')"
           echo "RESULT=$name" >> "$GITHUB_ENV"
-          echo "CPU: $(nproc) cores, $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2)"
+          uv run --locked --no-dev --group embeddings python -c "import os, platform; from open_intelligence.documents.device import resolve; print(platform.platform(), os.cpu_count(), 'cores; device', resolve('auto'))"
           uv run --locked --no-dev --group embeddings python scripts/compare_search.py --store work/store \
             --questions examples/semantic-questions.json --model-dir work/model --out "work/$name.json"
 

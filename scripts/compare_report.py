@@ -50,16 +50,16 @@ def main(argv: list[str]) -> int:
     corpus = results[0]["corpus"] if results else {}
     lines = ["## Search comparison: full text, semantic and hybrid", "",
              f"Corpus: {corpus.get('documents')} documents, {corpus.get('chunks')} chunks "
-             f"({', '.join(corpus.get('providers', []))}). CPU only, offline after the model download.", "",
-             "| model | revision | licence | size MiB | dims | load s | embed s | chunks/s | peak RSS MiB | query ms |",
-             "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+             f"({', '.join(corpus.get('providers', []))}). Offline after the model download.", "",
+             "| model | revision | licence | size MiB | dims | device | load s | embed s | chunks/s | peak RSS MiB | query ms |",
+             "| --- | --- | --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: |"]
     for r in results:
         m, t = r["model"], r["timing"]
         if m is None:
-            lines.append(f"| full text (BM25) | – | – | – | – | – | – | – | {t.get('peak_mib')} | {t.get('query_ms_mean')} |")
+            lines.append(f"| full text (BM25) | – | – | – | – | – | – | – | – | {t.get('peak_mib')} | {t.get('query_ms_mean')} |")
             continue
         lines.append(f"| {m['model']} | {str(m['revision'])[:10]} | {m.get('license')} | {m.get('size_mib')} | "
-                     f"{m['dimensions']} | {t.get('load_seconds')} | {t.get('embed_seconds')} | "
+                     f"{m['dimensions']} | {m.get('device', 'cpu')} | {t.get('load_seconds')} | {t.get('embed_seconds')} | "
                      f"{t.get('chunks_per_second')} | {t.get('peak_mib')} | {t.get('query_ms_mean')} |")
     lines += ["", "Results per question and method (number returned, at most 10):", "",
               "| question | " + " | ".join(methods) + " |", "| --- |" + " ---: |" * len(methods)]
