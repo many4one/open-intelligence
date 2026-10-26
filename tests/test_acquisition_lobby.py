@@ -622,6 +622,8 @@ def test_lobby_pilot_runs_sources_independently_twice(tmp_path, fake_transport, 
     report = (tmp_path / "out/inventory.md").read_text()
     assert "Gesamtstatus: TEILWEISE" in report and "LOBBYREGISTER_API_KEY" in report
     assert "Wiederholung (Lauf 2): 0 Originale wegen unveränderter Versionsangabe" in report
+    assert "`lobby fara search Tourism` → exit 0\n  - 2 Treffer;" in report and "Datenbasis registrants: stored copy" in report
+    assert "0 Bytes" not in report
     assert "nicht die Originale" in report
     plan["sources"] = [dict(plan["sources"][1], optional=True)]
     (tmp_path / "plan.json").write_text(json.dumps(plan))

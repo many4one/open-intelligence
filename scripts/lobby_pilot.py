@@ -117,7 +117,18 @@ def markdown(plan, first, second, status) -> str:
         for step in a["steps"]:
             lines.append(f"- `lobby {' '.join(step['args'])}` → exit {step['code']}")
             data = step.get("result") or {}
-            if isinstance(data, dict) and "datasets" in data:
+            if isinstance(data, dict) and "results" in data:
+                results = data["results"]
+                count = sum(len(v) for v in results.values()) if isinstance(results, dict) else len(results)
+                lines.append(f"  - {count} Treffer" + (f"; {data['note']}" if data.get("note") else ""))
+                for d in data.get("datasets") or []:
+                    lines.append(f"  - Datenbasis {d['dataset']}: {d.get('source')}"
+                                 + (f", abgerufen {d['retrieved_at']} ({d['age_hours']} h alt)" if d.get("retrieved_at") else "")
+                                 + (f" – VERALTET, Aktualisierung fehlgeschlagen ({d['failure']})" if d.get("stale") else "")
+                                 + (f" – NICHT VERFÜGBAR ({d['failure']})" if d.get("source") == "unavailable" else ""))
+                for warning in data.get("warnings") or []:
+                    lines.append(f"  - Hinweis: {warning}")
+            elif isinstance(data, dict) and "datasets" in data:
                 for item in ((data.get("report") or {}).get("items") or []):
                     for p in item["parts"]:
                         if p["status"] == "failed":
@@ -141,12 +152,6 @@ def markdown(plan, first, second, status) -> str:
                                      if p.get("sha256") else f"{p['record_kind']} {p['status']} {p.get('error', '')}"
                                      for p in item["parts"])
                     lines.append(f"  - {item['record_id']}: {' '.join(item['title'].split())[:90]} — {shas}")
-            elif isinstance(data, dict) and "results" in data:
-                results = data["results"]
-                count = sum(len(v) for v in results.values()) if isinstance(results, dict) else len(results)
-                lines.append(f"  - {count} Treffer" + (f"; {data['note']}" if data.get("note") else ""))
-                for warning in data.get("warnings") or []:
-                    lines.append(f"  - Hinweis: {warning}")
         second_parts = [p for s in b["steps"] for p in parts_of(s.get("result"))]
         counts = {k: sum(1 for p in second_parts if p["status"] == k) for k in ("stored", "unchanged", "already_stored",
                                                                                 "failed")}
