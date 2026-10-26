@@ -1,57 +1,30 @@
 """Bounded first or first-two Schedule 13D signature roles, not general SEC extraction.
 
-Reuses the bounded original-XML mapper, not the LEI schema/interpretation profile.
-No research references, expected names, dates, offsets or document hashes are read.
+Used by the graph importer for SEC Schedule 13D XML. It reuses the bounded original-XML
+mapper (``data.lei_cdf``). No research references, expected names, dates, offsets or
+document hashes are read. Limitations of what it interprets:
+
+- a dated reported signature role, not independently established business truth or a
+  current role; signature/event date equality is a supported-profile restriction
+- only the first (or first two) corporate signatures and the matching occupation
+  clause or joint reporting-person context; other signatures and transactions are not
+  interpreted; the second designation grammar supports only "Sole Administrator"
+- no SEC XSD validation, no full-document contradiction detection, no ownership,
+  control or cross-source identity conclusion; unsupported qualifications are refused
+- human review and independent corroboration are not performed
 """
 from dataclasses import dataclass
 from datetime import datetime
-import json
 import re
 
 from lxml import etree
 
-from open_intelligence.core.foundation import (
-    ClaimProposal, ProposedEvidence, ReportedRoleProduction, SourceLocation,
-    Operation, digest, local_component,
-)
+from open_intelligence.core.foundation import SourceLocation
 from open_intelligence.data import lei_cdf as xml
 
-COMPONENT = local_component("sec13d-signature-role-producer", __file__)
-PACK = local_component("sec13d-first-reported-role-pack", __file__)
 NS = "http://www.sec.gov/edgar/schedule13D"
 LIMITS = xml.XMLLimits(input_bytes=16384, depth=16, elements=512,
-                       expanded_bytes=16384, mapping_bytes=131072, seconds=5,
-                       proposal_bytes=16384)
-
-
-def configuration(role_scope='first'):
-    # Reuse actual XML environment conventions, not LEI schema/format claims.
-    return (("profile", "sec13d-first-signature-role/v1" if role_scope == 'first'
-             else "sec13d-first-two-signature-roles/v1"),) + tuple(
-        (k, v) for k, v in xml.configuration(LIMITS) if k in {'python', 'lxml', 'libxml', 'expat'})
-
-
-CONFIGURATION = configuration()
-LIMITATIONS = (
-    "dated reported signature role; not independently established business truth or current role",
-    "only the first corporate signature and matching occupation clause are interpreted",
-    "no SEC XSD validation or full-document semantic assessment",
-    "no ownership, beneficial ownership, operational control or cross-source identity conclusion",
-    "human review and independent corroboration not performed; other signatures and transactions not interpreted",
-    "signature/event date equality is a supported-profile restriction, not a general SEC validity rule; publication date unverified",
-    "bounded affirmative occupation/business-context grammar only; unsupported qualifications refused, not general semantic verification",
-)
-SECOND_LIMITATIONS = tuple(item for item in LIMITATIONS if not any(
-    phrase in item for phrase in ('only the first', 'other signatures'))) + (
-    'first two corporate signatures only; second role requires the joint reporting-person context and individual signature',
-    'second designation grammar supports only Sole Administrator; no equivalence to director, president or owner',
-    'Schedule A and other incorporated materials not acquired; no full-document contradiction detection',
-    'human review and independent corroboration not performed; transactions not interpreted',
-)
-
-
-def limitations(role_scope):
-    return LIMITATIONS if role_scope == 'first' else SECOND_LIMITATIONS
+                       expanded_bytes=16384, mapping_bytes=131072, seconds=5)
 
 
 @dataclass(frozen=True)
@@ -64,28 +37,6 @@ class Role:
     occupation_location: SourceLocation | None
     ordinal: int = 1
     reporting_persons_location: SourceLocation | None = None
-
-    def assertion(self):
-        months = 'January February March April May June July August September October November December'.split()
-        date = f'{months[int(self.as_of[5:7])-1]} {int(self.as_of[8:10])}, {self.as_of[:4]}'
-        text = f'In a signature dated {date}, {self.signer} was reported as {self.role} of {self.entity}'
-        return text if text.endswith('.') else text + '.'
-
-    def payload(self):
-        context = ({"occupation_bytes": [self.occupation_location.start, self.occupation_location.end]}
-                   if self.occupation_location is not None else
-                   {"reporting_persons_bytes": [self.reporting_persons_location.start, self.reporting_persons_location.end]})
-        return json.dumps({"reporting_entity": self.entity, "signer": self.signer,
-            "reported_role": self.role, "as_of": self.as_of,
-            "date_basis": "signature date; not SEC filing/publication date",
-            "signature_bytes": [self.location.start, self.location.end],
-            **context,
-            "identity_scope": "this source version only; no cross-source identity resolution"},
-            sort_keys=True, ensure_ascii=True, separators=(",", ":"))
-
-
-def interpret(processing, *, checkpoint=lambda: None):
-    return interpret_roles(processing, checkpoint=checkpoint)[0]
 
 
 def interpret_roles(processing, *, role_scope='first', checkpoint=lambda: None):
@@ -247,28 +198,3 @@ def interpret_roles(processing, *, role_scope='first', checkpoint=lambda: None):
         raise xml.XMLFailure('inconsistent_signer')
     return (first_role, Role(reporter_names[1], second_signer, second_role, parsed.date().isoformat(),
                             locate(second), None, 2, locate(joint_path)))
-
-
-def propose(processing, *, context, authorization, references, checkpoint=lambda: None, role_scope='first'):
-    version = processing.request.expected_version
-    if (context.component != COMPONENT or context.configuration != configuration(role_scope)
-            or authorization is None or not all(authorization.permits(context, op, version)
-                for op in (Operation.PROPOSE, Operation.REFERENCE))):
-        raise ValueError("current SEC producer authority/binding unavailable")
-    roles = interpret_roles(processing, role_scope=role_scope, checkpoint=checkpoint)
-    proposals = tuple(_proposal(processing, role, context, authorization, references, role_scope) for role in roles)
-    return proposals[0] if role_scope == 'first' else proposals
-
-
-def _proposal(processing, role, context, authorization, references, role_scope):
-    version = processing.request.expected_version
-    evidence = references.resolve(role.location, context=context, authorization=authorization)
-    if evidence.reasons or evidence.content is None:
-        raise ValueError("original signature reference unavailable")
-    return ClaimProposal(context.operation_id + '/role' + (f'/{role.ordinal}' if role_scope == 'first-two' else ''),
-        role.assertion(),
-        version.source.identity + '#' + version.sha256 + f'/signature/{role.ordinal}/signer',
-        'reported-role-as-of', role.payload(),
-        ProposedEvidence(role.location, evidence.content, 'supports'), context,
-        ReportedRoleProduction(COMPONENT, digest(role.payload().encode()), pack=PACK),
-        processing.context.operation_id, authorization, limitations(role_scope))

@@ -1,1 +1,1 @@
-"""Bounded local source capture and original-byte reference resolution."""
+"""Original store, data scopes and bounded safe XML processing."""

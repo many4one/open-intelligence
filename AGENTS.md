@@ -38,10 +38,11 @@ Current priorities and their order: [docs/sanierungsplan.md](docs/sanierungsplan
 - Keep the distinction visible: value reported by a structured source (e.g. a
   register field), claim reported in a document, AI interpretation, unverified
   hypothesis. A source reporting something is not the same as it being true.
-- Reuse what exists: `core/foundation.py`, `core/admission.py`,
-  `data/local_sources.py`, `data/persistence.py`, the safe XML parser,
-  `runtime/records.py`. Do not extend the hard-coded demonstration profiles
-  (fixtures, founding-year, SEC signature roles, pinned LEI examples).
+- Reuse what exists: `core/foundation.py`, `data/original_store.py` and
+  `data/scope.py`, the safe XML parser (`data/lei_cdf.py`), `ai/evidence.py`
+  for quotation checks, the connectors in `acquisition/` and the entity store in
+  `graph/`. The earlier hard-coded demonstration profiles were removed; do not
+  reintroduce document-specific demonstration paths.
 - Prefer small, working end-to-end increments over complete abstractions.
 
 ## Security and governance boundaries (still binding)

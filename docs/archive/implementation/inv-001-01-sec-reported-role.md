@@ -29,7 +29,7 @@ Two new modules are necessary:
   maps the original XML and proposes one role. It reuses the existing bounded
   Expat original-byte mapper and secure lxml parser, **not** the LEI schema or
   example corpus. XML fields supply entity, signer, role and signature date.
-- [`runtime/sec_profile.py`](../../../src/open_intelligence/runtime/sec_profile.py)
+- [`runtime/sec_profile.py`](https://github.com/many4one/open-intelligence/blob/f92db652230359595f2dbe646fa81e31d6c86f0e/src/open_intelligence/runtime/sec_profile.py)
   binds five fixed Steps into the existing Runtime: preflight, capture, extract,
   independent Core admission and current-authority presentation. It reuses
   `acquire_local`, `LocalSourceReferences`, the existing Work/dependency records,

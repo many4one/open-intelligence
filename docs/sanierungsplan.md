@@ -21,18 +21,17 @@ Steuerung: Absicherung und Protokollierung wurden wichtiger als Fähigkeiten.
 | Baustein | Datei | Rolle im Prototyp |
 | --- | --- | --- |
 | Quellversion, Prüfsumme, Byte-Belegstelle | `core/foundation.py` (`SourceVersion`, `SourceLocation`, `digest`) | Jede Aussage zeigt auf exakte Bytes eines Originals |
-| Belegstellen-Prüfung vor Aufnahme | `core/admission.py` | Prüft bei KI-Ausgaben die Quellintegrität: Das Zitat steht an den angegebenen Bytes im Original. Prüft **nicht**, ob die Aussage daraus folgt oder wahr ist |
-| Original-Erfassung und Referenzauflösung | `data/local_sources.py` | Basis für heruntergeladene Dokumente |
-| Original-Speicher (SQLite, Integritätsprüfung) | `data/persistence.py` | Speicher für abgerufene Originale |
-| Sicherer XML-Parser mit Byte-Mapping | `data/lei_cdf.py` (`_safe_parser`, `_locations`) | In ein allgemeines Modul `data/xml_safe.py` herauslösen |
-| Run-Protokoll, Provenienz-Records | `runtime/records.py` | Nachvollziehbarkeit, welches Modell was erzeugt hat |
+| Belegstellen-Prüfung | `ai/evidence.py` (ersetzt `core/admission.py`) | Prüft bei KI-Ausgaben die Quellintegrität: Das Zitat steht an den angegebenen Bytes im Original. Prüft **nicht**, ob die Aussage daraus folgt oder wahr ist |
+| Original-Speicher (SQLite, Integritätsprüfung, Scopes) | `data/original_store.py`, `data/scope.py` (ersetzen `data/local_sources.py` und `data/persistence.py`) | Speicher für abgerufene und importierte Originale |
+| Sicherer XML-Parser mit Byte-Mapping | `data/lei_cdf.py` (`_safe_parser`, `_locations`) | Später in ein allgemein benanntes Modul `data/xml_safe.py` umbenennen |
+| Provenienz der Analysen | Analyse-Datei von `analyze-original` (ersetzt `runtime/records.py`) | Nachvollziehbarkeit, welches Modell was erzeugt hat |
 | Logging, Konfiguration, CLI-Gerüst | `logging.py`, `config.py`, `cli.py` | Unverändert nutzbar |
 
 ## 3. Hart codierte Demonstrationen
 
-Diese Teile bleiben vorerst als Regressionstests und Beispiele erhalten, werden
-aber **nicht weiter ausgebaut**. Sie werden entfernt, sobald der allgemeine Weg
-sie ersetzt.
+**Stand 26.10.2026: entfernt (Phase 2B).** Connectoren, Original-Speicher,
+`analyze-original` und Graph ersetzen sie. Erhalten blieb nur `analysis/sec_role.py`,
+weil der SEC-13D-Importer des Graphen es nutzt. Die Liste unten ist historisch.
 
 - `analysis/deterministic.py`, `first_analysis.py`, `assertion_inventory.py`,
   `composition_summary.py`: Gründungsjahr-Regex auf synthetischen 37-Byte-Dateien
@@ -109,8 +108,8 @@ open-intelligence ask "Welche Personen sind mit Firma X verbunden?"
    und übermittelte Inhalte werden protokolliert (ADR-039).
 5. **Prüfung in drei getrennten Stufen**, jede wird einzeln angezeigt:
    - **Zitatprüfung (deterministisch):** Das Zitat wird im Original gesucht und
-     auf Byte-Offsets abgebildet; hier wird `core/admission.py`
-     wiederverwendet. Ergebnis: „Zitat im Original gefunden“ bzw. „nicht
+     auf Byte-Offsets abgebildet (`ai/evidence.py`; die frühere
+     `core/admission.py` ist entfernt). Ergebnis: „Zitat im Original gefunden“ bzw. „nicht
      gefunden“. Das belegt nur, dass die Quelle diesen Text enthält, nicht,
      dass die extrahierte Aussage daraus folgt oder wahr ist. Ohne gefundenes
      Zitat bleibt die Aussage eine KI-Interpretation.
