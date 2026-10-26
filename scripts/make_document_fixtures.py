@@ -76,7 +76,9 @@ def _para(text, style=None):
 
 def docx() -> bytes:
     rows = [("Shareholder", "Share"), ("Mueller Beteiligungen GmbH", "40 %"), ("Schmidt Invest AG", "60 %")]
-    table = "<w:tbl><w:tblPr><w:tblStyle w:val=\"TableGrid\"/></w:tblPr>" + "".join(
+    # tblGrid declares the columns, as every table Word writes does (readers rely on it)
+    table = ("<w:tbl><w:tblPr><w:tblStyle w:val=\"TableGrid\"/><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr>"
+             "<w:tblGrid><w:gridCol w:w=\"4500\"/><w:gridCol w:w=\"2000\"/></w:tblGrid>") + "".join(
         "<w:tr>" + "".join(f"<w:tc>{_para(cell)}</w:tc>" for cell in row) + "</w:tr>" for row in rows) + "</w:tbl>"
     body = (_para("Annual Report 2025", "Heading1") + _para("Business Overview", "Heading2")
             + _para("Example Holding AG reported revenue of 12 million euro in 2025.")

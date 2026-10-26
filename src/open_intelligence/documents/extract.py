@@ -282,7 +282,7 @@ def _docling(content: bytes, fmt: str, name: str | None, config: ExtractionConfi
         return result
     result.blocks = list(_docling_blocks(document))
     pages = getattr(document, "pages", None)
-    result.pages = len(pages) if pages is not None else None
+    result.pages = len(pages) or None if pages is not None else None   # formats without pages: None
     result.status = "partial" if status == "partial_success" else "ok"
     if not result.blocks:
         result.status = "partial"

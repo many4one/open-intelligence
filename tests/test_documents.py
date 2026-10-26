@@ -122,9 +122,20 @@ def root(tmp_path):
     return root
 
 
+def block_connections(monkeypatch, message):
+    """Creating a socket is harmless (libraries probe IPv6 at import); connecting or
+    resolving names is what would reach the network."""
+    def refuse(*args, **kwargs):
+        pytest.fail(message)
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.setattr(socket.socket, "connect_ex", refuse)
+    monkeypatch.setattr(socket, "create_connection", refuse)
+    monkeypatch.setattr(socket, "getaddrinfo", refuse)
+
+
 @pytest.fixture(autouse=True)
 def no_network(monkeypatch):
-    monkeypatch.setattr(socket, "socket", lambda *a, **k: pytest.fail("document processing opened a socket"))
+    block_connections(monkeypatch, "document processing tried to reach the network")
     monkeypatch.setattr(documents_cli, "DOCLING", fake_docling())
 
 

@@ -19,15 +19,20 @@ pytestmark = pytest.mark.skipif(not docling_version() or not os.environ.get("OI_
                                 reason="Docling (group 'documents') and local models (OI_DOCLING_ARTIFACTS) needed")
 
 
+def block_connections(monkeypatch, message):
+    """Creating a socket is harmless (libraries probe IPv6 at import); connecting or
+    resolving names is what would reach the network."""
+    def refuse(*args, **kwargs):
+        pytest.fail(message)
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.setattr(socket.socket, "connect_ex", refuse)
+    monkeypatch.setattr(socket, "create_connection", refuse)
+    monkeypatch.setattr(socket, "getaddrinfo", refuse)
+
+
 @pytest.fixture(autouse=True)
 def offline(monkeypatch):
-    real = socket.socket
-
-    def guarded(family=-1, *args, **kwargs):
-        if family in (socket.AF_INET, socket.AF_INET6):
-            pytest.fail("Docling tried to open a network connection")
-        return real(family, *args, **kwargs)
-    monkeypatch.setattr(socket, "socket", guarded)
+    block_connections(monkeypatch, "Docling tried to open a network connection")
 
 
 def test_real_pdf_headings_table_and_pages():
@@ -48,6 +53,7 @@ def test_real_pdf_headings_table_and_pages():
 def test_real_docx_headings_and_table():
     result = extract((FIXTURES / "sample-report.docx").read_bytes(), None, "sample-report.docx")
     assert result.engine == "docling" and result.status == "ok", result.warnings
+    assert result.pages is None   # a DOCX has no pages
     headings = [(b.text, b.level) for b in result.blocks if b.kind == "heading"]
     assert [h for h, _ in headings][:3] == ["Annual Report 2025", "Business Overview", "Shareholders"]
     (table,) = [b for b in result.blocks if b.kind == "table"]
