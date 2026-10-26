@@ -28,6 +28,7 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+      actions: read          # download the corpus artifact of the search comparison
       pull-requests: write
     env:
       # actions/setup-python has no CPython 3.12.14 for macOS arm64; uv installs the pinned
@@ -75,16 +76,24 @@ jobs:
           echo "exit $?" >> work/tests.txt
           tail -15 work/tests.txt
 
-      - name: Small real corpus (Bundestag DIP texts on Cum-Ex) and sample PDFs
+      - name: Real corpus (from the latest search comparison) and sample PDFs
         env:
-          DIP_API_KEY: ${{ secrets.DIP_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set +e
-          oi() { uv run --locked --group documents --group embeddings open-intelligence "$@" --actor mac-check --store work/store; }
-          {
-            oi dip acquire Cum-Ex Cum-Cum --max-documents 15 --procedure-documents 0 --no-pdf | tail -3
-            oi documents process --all --device cpu | awk '{print $1}' | sort | uniq -c
-          } 2>&1 | tee work/corpus.txt
+          # DIP refuses connections from these runners; the comparison workflow's processed
+          # corpus (DIP texts, court decisions, LDA filings) is reused instead.
+          for run in $(gh run list --repo "$GITHUB_REPOSITORY" --workflow embeddings-compare.yml --limit 10 \
+                         --json databaseId --jq '.[].databaseId'); do
+            gh run download "$run" --repo "$GITHUB_REPOSITORY" -n corpus -D work/corpus-download && break
+          done
+          if [ -f work/corpus-download/corpus.tar ]; then
+            tar -C work -xf work/corpus-download/corpus.tar && echo "corpus from search-comparison run $run" | tee work/corpus.txt
+            uv run --locked --group documents --group embeddings open-intelligence documents status \
+              --actor mac-check --store work/store | head -2 | tee -a work/corpus.txt
+          else
+            echo "no corpus artifact found" | tee work/corpus.txt
+          fi
           mkdir -p work/pdfs
           for url in https://dserver.bundestag.de/btd/20/000/2000001.pdf https://dserver.bundestag.de/btd/20/150/2015000.pdf; do
             curl -fsSL --max-time 60 -o "work/pdfs/$(basename "$url")" "$url" || echo "not fetched: $url"
