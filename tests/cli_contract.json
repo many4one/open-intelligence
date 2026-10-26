@@ -1703,6 +1703,85 @@
  "documents": {
   "<commands-required>": true,
   "<commands>": {
+   "embed": {
+    "--actor": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "actor",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    "--batch-size": {
+     "action": "_StoreAction",
+     "choices": "range(1, 257)",
+     "const": null,
+     "default": 16,
+     "dest": "batch_size",
+     "metavar": "N",
+     "nargs": null,
+     "required": false,
+     "type": "int"
+    },
+    "--json": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "json",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--model-dir": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "model_dir",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--replace": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "replace",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--store": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "open-intelligence-store",
+     "dest": "store",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--workspace": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "workspace",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    }
+   },
    "process": {
     "--actor": {
      "action": "_StoreAction",
@@ -1916,6 +1995,46 @@
      "nargs": null,
      "required": false,
      "type": "int"
+    },
+    "--match": {
+     "action": "_StoreAction",
+     "choices": [
+      "all",
+      "any"
+     ],
+     "const": null,
+     "default": "all",
+     "dest": "match",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--mode": {
+     "action": "_StoreAction",
+     "choices": [
+      "words",
+      "semantic",
+      "hybrid"
+     ],
+     "const": null,
+     "default": "words",
+     "dest": "mode",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--model-dir": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "model_dir",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
     },
     "--phrase": {
      "action": "_StoreTrueAction",

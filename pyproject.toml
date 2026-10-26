@@ -23,9 +23,13 @@ dev = ["pytest==8.3.5"]
 # torch/torchvision are listed so that the CPU-only source below applies to them
 # (uv sources only apply to direct dependencies); their versions are pinned by uv.lock.
 documents = ["docling==2.95.0", "torch", "torchvision"]
+# Optional local embeddings for semantic and hybrid search (CPU-only PyTorch as above):
+#   uv sync --locked --group embeddings
+# Models are fetched once with scripts/fetch_embedding_model.py; search and embedding run offline.
+embeddings = ["sentence-transformers>=5.1,<7", "torch"]
 
 [tool.uv.sources]
-# CPU-only PyTorch for the optional documents group on Linux (no CUDA, no GPU requirement).
+# CPU-only PyTorch for the optional documents and embeddings groups on Linux (no CUDA, no GPU requirement).
 torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 

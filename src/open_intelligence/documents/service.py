@@ -11,6 +11,9 @@ Authorization:
   in a readable partition and currently permits READ and REFERENCE. Anything else is
   withheld and only counted, never shown. A workspace searches its own index and the
   public index, never another workspace.
+- Embedding (semantic search) reads only chunks of this scope's own index and only of
+  originals that still permit READ and PROCESS; semantic and hybrid results pass the
+  same disclosure check as full-text results.
 """
 
 from __future__ import annotations
@@ -24,6 +27,7 @@ from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import PUBLIC, ScopeContext
 from open_intelligence.documents.chunking import CHUNKER_VERSION, ChunkConfig, chunk, digest
+from open_intelligence.documents.embeddings import document_text, pack, similarities
 from open_intelligence.documents.extract import EXTRACTOR_VERSION, ExtractionConfig, docling_version, extract
 from open_intelligence.documents.index import DocumentIndex, fts_query
 
@@ -103,14 +107,14 @@ def process(ctx: ScopeContext, retrieval_id: str, *, authority, extraction: Extr
 
 
 class _Authorizer:
-    """Current disclosure decision per index record (cached for one search).
+    """Current disclosure (or processing) decision per index record (cached for one run).
 
     The cache key is the original's SHA-256 *and* the exact capture set of the record:
     the same bytes can be indexed in a workspace and in the public area with different
     captures and restrictions, and one decision must never stand in for the other."""
 
-    def __init__(self, ctx: ScopeContext, authority):
-        self.ctx, self.authority, self.cache = ctx, authority, {}
+    def __init__(self, ctx: ScopeContext, authority, operations=DISCLOSE):
+        self.ctx, self.authority, self.cache, self.operations = ctx, authority, {}, operations
 
     def problems(self, sha256_hex: str, captures: list) -> list[str]:
         key = (sha256_hex, json.dumps(captures, sort_keys=True, default=str))
@@ -128,7 +132,7 @@ class _Authorizer:
                 current = current_restrictions(retrieval)
                 if current is None:
                     raise StoreError("restricted", "no trusted restrictions configured")
-                for operation in DISCLOSE:
+                for operation in self.operations:
                     holder.check(retrieval, operation, authority=self.authority, current=current)
             except StoreError as error:
                 problems.append(error.code)
@@ -136,19 +140,15 @@ class _Authorizer:
         return problems
 
 
-def search(ctx: ScopeContext, query: str, *, authority, phrase: bool = False, provider: str | None = None,
-           limit: int = 10) -> dict:
-    """Authorized, BM25-ranked results; raises ``QueryError`` for unusable queries."""
-    expression = fts_query(query, phrase=phrase)
-    authorizer, hits, seen, scan_limited = _Authorizer(ctx, authority), [], set(), []
-    withheld = indexed = 0
-    unusable = {"failed": 0, "unsupported": 0}
+MODES = ("words", "semantic", "hybrid")
+RRF_K = 60            # reciprocal rank fusion constant (Cormack et al. 2009)
+CANDIDATES = 50       # per ranking, before fusion
+MAX_CANDIDATES = 2000
+
+
+def _ranked_words(ctx, authorizer, expression, provider, limit, counts) -> list[tuple[str, object]]:
+    hits, seen = [], set()
     for scope, index in readable_indexes(ctx):
-        documents = index.documents()
-        indexed += sum(1 for d in documents if d["status"] in ("ok", "partial"))
-        for d in documents:
-            if d["status"] in unusable:
-                unusable[d["status"]] += 1
         # Page through the ranking until ``limit`` permitted results are found, so withheld
         # results ranked higher cannot push permitted ones out; bounded by SCAN_LIMIT rows.
         taken = scanned = 0
@@ -162,7 +162,7 @@ def search(ctx: ScopeContext, query: str, *, authority, phrase: bool = False, pr
                 if key in seen:
                     continue
                 if authorizer.problems(hit.sha256, hit.captures):
-                    withheld += 1
+                    counts["withheld"].add(key)
                     continue
                 seen.add(key)
                 hits.append((scope, hit))
@@ -170,14 +170,97 @@ def search(ctx: ScopeContext, query: str, *, authority, phrase: bool = False, pr
             if len(page) < batch:
                 break
         if taken < limit and scanned >= SCAN_LIMIT:
-            scan_limited.append(scope)
+            counts["scan_limited"].append(scope)
     # BM25 scores from two indexes are not strictly comparable (different corpus statistics);
     # results are merged by score and the index each result comes from is shown.
     hits.sort(key=lambda item: (item[1].score, item[1].sha256, item[1].chunk_id))
+    return hits[:limit]
+
+
+def _ranked_semantic(ctx, authorizer, query, encoder, provider, limit, counts) -> list[tuple[str, object]]:
+    """Cosine similarity with the query; scores of indexes embedded with the same model are
+    comparable, indexes embedded with another model (or not at all) are reported."""
+    vector, hits, seen = encoder.encode_query(query), [], set()
+    for scope, index in readable_indexes(ctx):
+        model = index.embedding_model()
+        if model is None:
+            continue
+        if model.get("digest") != encoder.info["digest"]:
+            counts["indexes_without_vectors"].append(scope)
+            continue
+        if model["vectors"] < model["chunks"]:
+            counts["chunks_without_vectors"] += model["chunks"] - model["vectors"]
+        ids, blobs = index.vectors(provider)
+        order = sorted(zip(similarities(vector, blobs), ids), key=lambda x: (-x[0], x[1]))[:MAX_CANDIDATES]
+        taken = 0
+        for start in range(0, len(order), limit * 3):
+            batch = order[start:start + limit * 3]
+            for hit in index.hits_for([i for _, i in batch], [score for score, _ in batch]):
+                key = (hit.sha256, hit.chunk_id)
+                if key in seen:
+                    continue
+                if authorizer.problems(hit.sha256, hit.captures):
+                    counts["withheld"].add(key)
+                    continue
+                seen.add(key)
+                hits.append((scope, hit))
+                taken += 1
+            if taken >= limit:
+                break
+    hits.sort(key=lambda item: (-item[1].score, item[1].sha256, item[1].chunk_id))
+    return hits[:limit]
+
+
+def search(ctx: ScopeContext, query: str, *, authority, phrase: bool = False, provider: str | None = None,
+           limit: int = 10, mode: str = "words", match: str = "all", encoder=None) -> dict:
+    """Authorized results; raises ``QueryError`` for unusable queries.
+
+    - ``words``: BM25 full-text ranking (``match`` all terms, or any term ranked by BM25).
+    - ``semantic``: cosine similarity of embeddings (needs ``encoder`` and embedded indexes).
+    - ``hybrid``: reciprocal rank fusion of BM25 (any term) and semantic rankings.
+    """
+    if mode not in MODES or match not in ("all", "any"):
+        raise ValueError("mode: words, semantic or hybrid; match: all or any")
+    if mode != "words" and encoder is None:
+        raise ValueError(f"{mode} search needs a local embedding model")
+    authorizer = _Authorizer(ctx, authority)
+    counts = {"withheld": set(), "indexes_without_vectors": [], "chunks_without_vectors": 0, "scan_limited": []}
+    expression = fts_query(query, phrase=phrase, any_term=(match == "any" or mode == "hybrid"))
+    scores: dict = {}
+    if mode == "words":
+        ranked = _ranked_words(ctx, authorizer, expression, provider, limit, counts)
+        for _, hit in ranked:
+            scores[hit.chunk_id] = {"bm25": round(-hit.score, 6)}
+    elif mode == "semantic":
+        ranked = _ranked_semantic(ctx, authorizer, query, encoder, provider, limit, counts)
+        for _, hit in ranked:
+            scores[hit.chunk_id] = {"cosine": round(hit.score, 6)}
+    else:
+        words = _ranked_words(ctx, authorizer, expression, provider, CANDIDATES, counts)
+        semantic = _ranked_semantic(ctx, authorizer, query, encoder, provider, CANDIDATES, counts)
+        fused: dict = {}
+        for name, ranking in (("bm25", words), ("cosine", semantic)):
+            for rank, (scope, hit) in enumerate(ranking, 1):
+                entry = fused.setdefault(hit.chunk_id, {"scope": scope, "hit": hit, "rrf": 0.0, "detail": {}})
+                entry["rrf"] += 1.0 / (RRF_K + rank)
+                entry["detail"][name] = round(-hit.score if name == "bm25" else hit.score, 6)
+                entry["detail"][name + "_rank"] = rank
+        order = sorted(fused.values(), key=lambda e: (-e["rrf"], e["hit"].sha256, e["hit"].chunk_id))[:limit]
+        ranked = [(e["scope"], e["hit"]) for e in order]
+        for e in order:
+            scores[e["hit"].chunk_id] = {"rrf": round(e["rrf"], 6), **e["detail"]}
+    indexed, unusable = 0, {"failed": 0, "unsupported": 0}
+    for _, index in readable_indexes(ctx):
+        for d in index.documents():
+            indexed += d["status"] in ("ok", "partial")
+            if d["status"] in unusable:
+                unusable[d["status"]] += 1
     results = []
-    for rank, (scope, hit) in enumerate(hits[:limit], 1):
+    for rank, (scope, hit) in enumerate(ranked, 1):
+        score = scores[hit.chunk_id]
         results.append({
-            "rank": rank, "score": round(-hit.score, 6), "index_scope": scope, "snippet": hit.snippet,
+            "rank": rank, "score": score.get("rrf", score.get("cosine", score.get("bm25"))), "scores": score,
+            "index_scope": scope, "snippet": hit.snippet,
             "text": hit.text, "headings": hit.headings, "pages": hit.pages, "kinds": hit.kinds,
             "chunk_id": hit.chunk_id, "source_sha256": hit.sha256, "sources": hit.captures,
             "extraction": hit.document,
@@ -186,14 +269,58 @@ def search(ctx: ScopeContext, query: str, *, authority, phrase: bool = False, pr
                          "original_bytes": hit.byte_range,
                          "original_bytes_basis": "mapped from the deterministic text preparation; not a verified "
                                                  "quotation location" if hit.byte_range else None}})
-    return {"query": query, "fts_expression": expression, "scope": ctx.scope, "results": results,
-            "coverage": {"indexed_documents": indexed, "not_extractable_documents": unusable,
-                         "withheld_results": withheld,
-                         # indexes whose first SCAN_LIMIT ranked rows did not hold `limit` permitted results
-                         "scan_limit_reached": scan_limited,
-                         "searched_indexes": [scope for scope, index in readable_indexes(ctx) if index.exists()]},
-            "limitations": ["Only processed originals are searchable; run 'documents process' for new originals.",
-                            "A match shows where the text occurs; it does not establish that a statement is true."]}
+    limitations = ["Only processed originals are searchable; run 'documents process' for new originals.",
+                   "A match shows where the text occurs; it does not establish that a statement is true."]
+    if mode != "words":
+        limitations.append("Semantic similarity ranks passages for reading; it is not evidence that a passage "
+                           "supports a statement.")
+    report = {"query": query, "mode": mode, "fts_expression": expression, "scope": ctx.scope, "results": results,
+              "coverage": {"indexed_documents": indexed, "not_extractable_documents": unusable,
+                           "withheld_results": len(counts["withheld"]),
+                           # indexes whose first SCAN_LIMIT ranked rows did not hold `limit` permitted results
+                           "scan_limit_reached": sorted(set(counts["scan_limited"])),
+                           "searched_indexes": [scope for scope, index in readable_indexes(ctx) if index.exists()]},
+              "limitations": limitations}
+    if mode != "words":
+        report["embedding_model"] = {k: encoder.info.get(k) for k in ("model", "revision", "digest", "dimensions")}
+        report["coverage"]["indexes_without_vectors_of_this_model"] = sorted(set(counts["indexes_without_vectors"]))
+        report["coverage"]["chunks_without_vectors"] = counts["chunks_without_vectors"]
+    return report
+
+
+def embed(ctx: ScopeContext, *, authority, encoder, replace: bool = False, batch: int = 64,
+          progress=None) -> dict:
+    """Compute missing vectors of this scope's own index with ``encoder``. Only chunks whose
+    original still permits READ and PROCESS are embedded; the others are skipped and counted."""
+    index = own_index(ctx)
+    if not index.exists():
+        return {"scope": ctx.scope, "embedded": 0, "skipped_not_permitted": 0, "model": encoder.info}
+    index.use_embedding_model(encoder.info, replace=replace)
+    authorizer = _Authorizer(ctx, authority, PROCESS)
+    captures = {d["sha256"]: d["captures"] for d in index.documents()}
+    embedded = skipped = 0
+    refused: set = set()
+    started = time.monotonic()
+    while True:
+        rows = [r for r in index.chunks_without_vectors(batch + len(refused)) if r[0] not in refused][:batch]
+        if not rows:
+            break
+        allowed = []
+        for row_id, sha, heading_path, text in rows:
+            if authorizer.problems(sha, captures.get(sha, [])):
+                refused.add(row_id)
+                skipped += 1
+            else:
+                allowed.append((row_id, document_text(heading_path, text)))
+        if allowed:
+            vectors = encoder.encode_documents([text for _, text in allowed])
+            embedded += index.add_vectors([(row_id, pack(v)) for (row_id, _), v in zip(allowed, vectors)],
+                                          digest=encoder.info["digest"])
+            if progress:
+                progress(embedded)
+    return {"scope": ctx.scope, "embedded": embedded, "skipped_not_permitted": skipped,
+            "seconds": round(time.monotonic() - started, 3), "model": encoder.info,
+            "index": index.embedding_model()}
 
 
 def status(ctx: ScopeContext, *, authority) -> dict:
@@ -213,6 +340,7 @@ def status(ctx: ScopeContext, *, authority) -> dict:
             "documents": len(documents), "by_status": by_status, "chunks": sum(d["chunk_count"] for d in documents),
             "originals_in_scope": originals, "stale_or_not_permitted": stale,
             "docling": {"installed": docling_version(), "models_configured": bool(os.environ.get("OI_DOCLING_ARTIFACTS"))},
+            "embeddings": index.embedding_model(),
             "documents_detail": documents}
 
 
@@ -247,4 +375,5 @@ def rebuild(ctx: ScopeContext, *, authority, reprocess: bool, extraction: Extrac
             reprocessed.append(process(ctx, capture["retrieval_id"], authority=authority, extraction=extraction,
                                        chunking=chunking, force=True, docling=docling))
     return {"scope": ctx.scope, "removed_captures": removed_captures, "removed_documents": removed_documents,
-            "reprocessed": [o.__dict__ for o in reprocessed], "fts": index.rebuild_fts()}
+            "reprocessed": [o.__dict__ for o in reprocessed], "fts": index.rebuild_fts(),
+            "embeddings": index.embedding_model()}

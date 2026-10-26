@@ -2,10 +2,14 @@
 
 Routing (by content type and magic bytes):
 
-- HTML, XML, plain text and JSON: the existing deterministic preparation
+- HTML, XML and plain text: the existing deterministic preparation
   (``ai.document.prepare``). Every block keeps the byte range of the original its text
   was mapped from (basis ``mapped``). HTML headings (h1-h6) and table rows/cells are
   recovered from the original's element byte spans.
+- JSON (API responses such as DIP full texts or register filings): string values are
+  decoded and rendered as text, generically: short values as ``key.path: value`` lines,
+  long or multi-line strings as paragraphs. Decoding changes the characters (escapes),
+  so there are no original byte ranges (basis ``none``).
 - PDF, DOCX, PPTX, XLSX: Docling, an optional local dependency (group ``documents``).
   Blocks keep headings, paragraphs, tables and page numbers, but no original byte
   ranges: Docling text is extracted text, not a verified original location.
@@ -26,6 +30,7 @@ from dataclasses import dataclass, field
 import html
 from importlib import metadata
 import io
+import json
 import os
 from pathlib import Path
 import re
@@ -33,7 +38,7 @@ import zipfile
 
 from open_intelligence.ai.document import PreparedText, detect_mode, prepare
 
-EXTRACTOR_VERSION = "documents-extract/v1"
+EXTRACTOR_VERSION = "documents-extract/v2"   # v2: JSON rendered as decoded text
 DOCLING_FORMATS = ("pdf", "docx", "pptx", "xlsx")
 MAX_PAGES = 2000
 
@@ -51,8 +56,8 @@ class Block:
 
 @dataclass
 class Extraction:
-    format: str                     # html | xml | plain | pdf | docx | pptx | xlsx | unsupported
-    engine: str                     # deterministic-prepare | docling | none
+    format: str                     # html | xml | plain | json | pdf | docx | pptx | xlsx | unsupported
+    engine: str                     # deterministic-prepare | deterministic-json | docling | none
     engine_version: str
     status: str                     # ok | partial | failed | unsupported
     blocks: list[Block] = field(default_factory=list)
@@ -94,7 +99,11 @@ def detect_format(content: bytes, content_type: str | None, name: str | None = N
     if b"\x00" in content[:4096]:
         return "unsupported"   # binary
     if kind in ("application/json",) or suffix == ".json" or content.lstrip()[:1] in (b"{", b"["):
-        return "plain"
+        try:
+            json.loads(content)
+        except (ValueError, UnicodeDecodeError, RecursionError):
+            return "plain"
+        return "json"
     return detect_mode(content, content_type)
 
 
@@ -102,6 +111,8 @@ def extract(content: bytes, content_type: str | None, name: str | None = None, *
             config: ExtractionConfig = ExtractionConfig(), docling=None) -> Extraction:
     """``docling`` replaces the Docling converter factory (tests)."""
     fmt = detect_format(content, content_type, name)
+    if fmt == "json":
+        return _json(content)
     if fmt in ("html", "xml", "plain"):
         return _deterministic(content, content_type, fmt)
     if fmt in DOCLING_FORMATS:
@@ -208,6 +219,63 @@ def _blocks_from_lines(prepared: PreparedText, headings, rows) -> list[Block]:
         else:
             blocks.append(Block("paragraph", line.strip(), byte_range=(byte_start, byte_end)))
     flush_table()
+    return blocks
+
+
+# -- JSON --------------------------------------------------------------------------------
+
+JSON_LONG_TEXT = 300      # strings longer than this (or with line breaks) become paragraphs
+JSON_FIELDS_PER_BLOCK = 40
+
+
+def _json(content: bytes) -> Extraction:
+    result = Extraction("json", "deterministic-json", EXTRACTOR_VERSION, "ok")
+    result.warnings.append("JSON rendered as decoded text; locations refer to the extracted text, "
+                           "not to original bytes")
+    try:
+        result.blocks = _json_blocks(json.loads(content))
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        result.status = "failed"
+        result.warnings = ["the original could not be decoded as JSON"]
+        return result
+    if not result.blocks:
+        result.status = "partial"
+        result.warnings.append("no text found in the original")
+    return result
+
+
+def _json_blocks(data) -> list[Block]:
+    """Document order is kept: runs of short fields become one paragraph of
+    ``path: value`` lines; a long or multi-line string becomes one paragraph per line."""
+    blocks: list[Block] = []
+    fields: list[str] = []
+
+    def flush():
+        for start in range(0, len(fields), JSON_FIELDS_PER_BLOCK):
+            blocks.append(Block("paragraph", "\n".join(fields[start:start + JSON_FIELDS_PER_BLOCK])))
+        fields.clear()
+
+    def walk(value, path):
+        if isinstance(value, dict):
+            for key, item in value.items():
+                walk(item, f"{path}.{key}" if path else str(key))
+        elif isinstance(value, list):
+            for position, item in enumerate(value):
+                walk(item, f"{path}[{position}]")
+        elif isinstance(value, str):
+            text = value.strip()
+            if not text:
+                return
+            if "\n" in text or len(text) > JSON_LONG_TEXT:
+                flush()
+                blocks.extend(Block("paragraph", line.strip()) for line in text.splitlines() if line.strip())
+            else:
+                fields.append(f"{path}: {' '.join(text.split())}")
+        elif value is not None:
+            fields.append(f"{path}: {json.dumps(value)}")
+
+    walk(data, "")
+    flush()
     return blocks
 
 

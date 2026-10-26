@@ -186,7 +186,8 @@ def test_docx_is_routed_to_docling_and_formats_are_detected():
     assert detect_format(b"%PDF-1.7", None) == "pdf"
     assert detect_format(b"PK\x03\x04garbage", None) == "unsupported"
     assert detect_format(b"\x89PNG\r\n\x1a\n\x00", "image/png") == "unsupported"
-    assert detect_format(b'{"a": 1}', "application/json") == "plain"
+    assert detect_format(b'{"a": 1}', "application/json") == "json"
+    assert detect_format(b'{"a": broken', "application/json") == "plain"
 
 
 def test_without_docling_or_local_models_nothing_is_downloaded(monkeypatch):

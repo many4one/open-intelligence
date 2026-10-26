@@ -1,7 +1,8 @@
 # Document extraction and local search
 
 `open-intelligence documents` turns stored originals into a local full-text index.
-The index can be searched with BM25 ranking, phrases and snippets.
+The index can be searched with BM25 ranking, phrases and snippets, and optionally by
+meaning (semantic search with local embeddings) or both combined (hybrid).
 
 ```text
 stored original (original store, unchanged)
@@ -9,6 +10,7 @@ stored original (original store, unchanged)
   -> structured blocks: headings, paragraphs, list items, captions, tables, page references
   -> deterministic structure-aware chunks
   -> SQLite FTS5 index of the scope (store root or workspace)
+  -> optional: one embedding vector per chunk (local model, same index file)
   -> results shown only after a current authorization check
 ```
 
@@ -18,6 +20,8 @@ stored original (original store, unchanged)
 uv run open-intelligence documents process <ID>... --actor NAME [--workspace W]   # or --all
 uv run open-intelligence documents search 'Mueller "40 percent"' --actor NAME [--workspace W] [--provider dip] [--json]
 uv run open-intelligence documents search 'Schmidt Invest' --phrase --actor NAME
+uv run open-intelligence documents search 'Einfluss auf Krypto-Gesetzgebung' --mode hybrid --actor NAME
+uv run open-intelligence documents embed --actor NAME [--workspace W] [--model-dir DIR] [--replace]
 uv run open-intelligence documents status --actor NAME [--workspace W]
 uv run open-intelligence documents rebuild-index --actor NAME [--workspace W] [--reprocess]
 ```
@@ -29,12 +33,19 @@ uv run open-intelligence documents rebuild-index --actor NAME [--workspace W] [-
   - `--ocr` enables local OCR for scanned PDFs (see below).
 - `search`
   - All terms must occur; `"quoted words"` are phrases. `--phrase` treats the whole query as one phrase.
+    `--match any` ranks chunks containing any of the terms by BM25 (common function words such as
+    "und" or "the" are dropped from such queries).
+  - `--mode semantic` ranks by embedding similarity, `--mode hybrid` fuses the BM25 (any term) and
+    semantic rankings by reciprocal rank fusion. Both need a local embedding model (see below).
   - User input never reaches FTS5 as query syntax.
   - A result is shown only if every capture of its original is still stored and currently permits READ and REFERENCE. Anything else is counted as *withheld* and not shown.
     Each index record is checked on its own captures: the same bytes in a workspace and in the public area are decided separately.
   - Withheld results never push permitted ones out: the ranking is read page by page until enough permitted results are found, up to 2,000 ranked rows per index. If that bound is reached, `coverage.scan_limit_reached` names the index.
   - A workspace searches its own index and the public index, never another workspace.
-- `status`: lists processed documents with extraction status and warnings, and stale entries (original deleted or no longer permitted).
+- `embed`: computes missing vectors of this scope's index with a local model. Only chunks of
+  originals that still permit READ and PROCESS are embedded. Another model is refused unless
+  `--replace` (all vectors are recomputed).
+- `status`: lists processed documents with extraction status and warnings, embedding coverage, and stale entries (original deleted or no longer permitted).
 - `rebuild-index`
   - Rebuilds the full-text table from the stored chunks.
   - Removes entries whose originals are gone or no longer permit processing.
@@ -47,7 +58,8 @@ uv run open-intelligence documents rebuild-index --actor NAME [--workspace W] [-
 | Format | Engine | Structure | Location kept |
 | --- | --- | --- | --- |
 | HTML | existing deterministic preparation (`ai/document.py`) | h1–h6 headings, table rows and cells, paragraphs | original byte range of the source block, *mapped* through the preparation |
-| XML, plain text, JSON | same | lines as paragraphs | same |
+| XML, plain text | same | lines as paragraphs | same |
+| JSON (API responses, register filings) | generic JSON rendering | short values as `key.path: value` lines, long or multi-line strings as paragraphs (escapes decoded) | none (decoding changes the characters) |
 | PDF (born-digital) | Docling, optional | headings, paragraphs, lists, captions, tables | page numbers |
 | PDF (scanned) | Docling with OCR, only with `--ocr` | as above | page numbers |
 | DOCX, PPTX, XLSX | Docling, optional | headings, paragraphs, tables | none (no pages) |
@@ -91,6 +103,44 @@ To move the installation to an offline machine, copy the virtual environment (or
 
 The workflow [documents-docling.yml](../.github/workflows/documents-docling.yml) installs the group with CPU-only PyTorch, downloads the models once and runs the real Docling tests offline. It also measures time and peak memory on the committed fixtures and public Bundestag PDFs, and posts the result in the pull request.
 
+## Semantic search: local embeddings (CPU only)
+
+An embedding model turns each chunk into a vector; texts with similar meaning get nearby
+vectors. A question then finds passages that share no word with it, also across languages
+(a German question, English lobbying filings).
+
+```sh
+# with network access, once
+uv sync --locked --group embeddings                              # sentence-transformers, CPU-only PyTorch
+uv run --group embeddings python scripts/fetch_embedding_model.py BAAI/bge-m3 ~/oi-embedding-model
+
+# afterwards, offline
+export OI_EMBEDDING_MODEL=~/oi-embedding-model
+uv run --group embeddings open-intelligence documents embed --actor NAME
+uv run --group embeddings open-intelligence documents search 'Wer ist verantwortlich?' --mode hybrid --actor NAME
+```
+
+- `fetch_embedding_model.py` resolves the revision to a commit, downloads only the files
+  sentence-transformers needs and writes `oi-embedding.json` (model, commit, prompts, size and
+  SHA-256 of every file). This is the only network step.
+- Loading checks every listed file and its size, sets the Hugging Face hub offline and never
+  runs code from the model repository (`trust_remote_code=False`).
+- The index stores one model per scope (name, commit, digest of the file list, dimensions)
+  and one normalized float32 vector per chunk. Vectors disappear with their chunks
+  (re-processing, deletion) and are recomputed by `embed`.
+- Similarity of the same model is comparable across the workspace and the public index;
+  an index embedded with another model is reported, not mixed in.
+- Search is a full comparison with every vector (no approximate index); suitable up to
+  some hundred thousand chunks.
+- A similarity score ranks passages for reading. It is not evidence that a passage supports
+  a statement.
+
+The workflow [embeddings-compare.yml](../.github/workflows/embeddings-compare.yml) compares
+candidate models with full-text search on a real corpus (DIP texts and court decisions on
+Cum-Cum/Cum-Ex, LDA filings of crypto companies) for the questions in
+[semantic-questions.json](../examples/semantic-questions.json), and posts CPU cost and the
+pooled top passages per question for relevance judgment.
+
 ## Chunking
 
 - A heading closes the current chunk and updates the heading ancestry that every chunk carries.
@@ -110,5 +160,6 @@ The workflow [documents-docling.yml](../.github/workflows/documents-docling.yml)
 
 - BM25 scores from the workspace index and the public index have different corpus statistics. Merged results are ordered by score, and each result shows which index it comes from.
 - HTML structure is recovered from heading and table-row elements only. XML, text and JSON are indexed line by line.
-- No embeddings, semantic search or question answering. A match shows where text occurs; it does not establish that a statement is true.
+- No question answering: search returns passages to read. A match shows where text occurs; it does not establish that a statement is true.
+- Embedding models truncate long chunks (at most 1024 tokens; e5-small: 512).
 - Separation of scopes is for one local operator, as everywhere in the store. It is not access control between users.

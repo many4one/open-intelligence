@@ -2,8 +2,13 @@
 
     open-intelligence documents process ID... | --all   [--workspace W] [--ocr] [--target-chars N]
     open-intelligence documents search QUERY            [--workspace W] [--phrase] [--provider P] [--limit N]
+                                                        [--mode words|semantic|hybrid] [--match all|any] [--model-dir D]
+    open-intelligence documents embed                   [--workspace W] [--model-dir D] [--replace]
     open-intelligence documents status                  [--workspace W]
     open-intelligence documents rebuild-index           [--workspace W] [--reprocess]
+
+Semantic and hybrid search need the optional ``embeddings`` group and a local model
+directory (``--model-dir`` or OI_EMBEDDING_MODEL); nothing is downloaded.
 
 Processing reads originals only through the original store (READ and PROCESS must be
 permitted) and writes the derived index of the current scope. Search shows only
@@ -15,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 
 from open_intelligence.acquisition.sources import TERMS
@@ -27,14 +33,18 @@ from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeError
 from open_intelligence.documents import service
 from open_intelligence.documents.chunking import ChunkConfig
+from open_intelligence.documents.embeddings import ENV_MODEL, Encoder, ModelError
 from open_intelligence.documents.extract import ExtractionConfig
 from open_intelligence.documents.index import QueryError
 
 COMMANDS = {"process": "extract and index stored originals of this scope",
-            "search": "full-text search (BM25) in this scope's index (a workspace also searches public)",
+            "search": "full-text (BM25), semantic or hybrid search in this scope's index (a workspace also "
+                      "searches public)",
+            "embed": "compute embedding vectors of this scope's chunks with a local model (semantic search)",
             "status": "processed documents, extraction status and stale entries",
             "rebuild-index": "remove entries of deleted or no longer permitted originals and rebuild the index"}
 DOCLING = None  # replaced in tests
+ENCODER = None  # replaced in tests: callable(model_dir) -> encoder
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -59,9 +69,27 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument("--provider", choices=tuple(TERMS) + (LOCAL_FILE,), help="only originals of this provider")
             p.add_argument("--limit", type=int, default=10, choices=range(1, 101), metavar="N",
                            help="results shown (default 10, max 100)")
+            p.add_argument("--mode", choices=service.MODES, default="words",
+                           help="words: BM25 full text (default); semantic: embedding similarity; "
+                                "hybrid: both, fused by rank")
+            p.add_argument("--match", choices=("all", "any"), default="all",
+                           help="words mode: all terms must occur (default) or any term, ranked by BM25")
+        if name in ("search", "embed"):
+            p.add_argument("--model-dir", help=f"local embedding model directory (default: ${ENV_MODEL})")
+        if name == "embed":
+            p.add_argument("--replace", action="store_true",
+                           help="replace vectors of another model (all chunks are embedded again)")
+            p.add_argument("--batch-size", type=int, default=16, choices=range(1, 257), metavar="N",
+                           help="texts per model call (default 16)")
         elif name == "rebuild-index":
             p.add_argument("--reprocess", action="store_true", help="also re-extract every indexed original")
     return parser
+
+
+def _encoder(args):
+    directory = args.model_dir or os.environ.get(ENV_MODEL, "")
+    return (ENCODER or (lambda d, batch_size=16: Encoder(d, batch_size=batch_size)))(
+        directory, batch_size=getattr(args, "batch_size", 16))
 
 
 def _configs(args):
@@ -94,7 +122,7 @@ def _print_search(report):
             where.append("page " + ", ".join(map(str, r["pages"])))
         print(f"{r['rank']:>2}. [{r['index_scope'] if r['index_scope'] == 'public' else 'workspace'}] "
               f"{source.get('provider')} {source.get('record_id')}  (retrieval {source.get('retrieval_id', '')[:12]}, "
-              f"sha256 {r['source_sha256'][:16]}..., score {r['score']})")
+              f"sha256 {r['source_sha256'][:16]}..., {', '.join(f'{k} {v}' for k, v in r['scores'].items())})")
         if where:
             print("    " + "; ".join(where))
         print("    " + " ".join(r["snippet"].split()))
@@ -104,6 +132,14 @@ def _print_search(report):
              if c["withheld_results"] else "")
           + (f"; not extractable: {c['not_extractable_documents']}" if any(c["not_extractable_documents"].values())
              else ""))
+    if report["mode"] != "words":
+        model = report["embedding_model"]
+        print(f"Embedding model {model['model']} (revision {str(model['revision'])[:12]})"
+              + (f"; not embedded with this model: {', '.join(c['indexes_without_vectors_of_this_model'])}"
+                 if c["indexes_without_vectors_of_this_model"] else "")
+              + (f"; {c['chunks_without_vectors']} chunk(s) without vectors - run 'documents embed'"
+                 if c["chunks_without_vectors"] else ""))
+        print("Similarity ranks passages for reading; it is not evidence that a passage supports a statement.")
     print("A match shows where text occurs in an extracted document; it does not establish that a statement is true.")
 
 
@@ -131,13 +167,28 @@ def main(argv) -> int:
             good = [o for o in outcomes if o.status in ("indexed", "unchanged", "capture_added")]
             return OK if len(good) == len(outcomes) else PARTIAL if good else FAILED
         if args.action == "search":
+            encoder = _encoder(args) if args.mode != "words" else None
             report = service.search(ctx, args.query, authority=operator_authority(args.actor, service.DISCLOSE),
-                                    phrase=args.phrase, provider=args.provider, limit=args.limit)
+                                    phrase=args.phrase, provider=args.provider, limit=args.limit, mode=args.mode,
+                                    match=args.match, encoder=encoder)
             if args.json:
                 print(json.dumps(report, indent=2, ensure_ascii=False))
             else:
                 _print_search(report)
             return OK if report["results"] else NOTHING
+        if args.action == "embed":
+            report = service.embed(ctx, authority=operator_authority(args.actor, service.PROCESS),
+                                   encoder=_encoder(args), replace=args.replace)
+            if args.json:
+                print(json.dumps(report, indent=2, ensure_ascii=False))
+            else:
+                state = report.get("index") or {}
+                print(f"Embedded {report['embedded']} chunk(s) of {ctx.label} with {report['model']['model']} "
+                      f"(revision {report['model']['revision'][:12]}, {report['model']['dimensions']} dimensions)"
+                      f"; {state.get('vectors', 0)} of {state.get('chunks', 0)} chunk(s) have vectors"
+                      + (f"; skipped {report['skipped_not_permitted']} chunk(s) of originals no longer permitted"
+                         if report["skipped_not_permitted"] else ""))
+            return OK if report["embedded"] or (report.get("index") or {}).get("chunks") else NOTHING
         if args.action == "status":
             report = service.status(ctx, authority=operator_authority(args.actor, (Operation.READ, Operation.REFERENCE)))
             if args.json:
@@ -148,6 +199,9 @@ def main(argv) -> int:
             print("  by status: " + (", ".join(f"{k} {v}" for k, v in sorted(report["by_status"].items())) or "none"))
             print(f"  Docling: {report['docling']['installed'] or 'not installed'}"
                   f"{'' if report['docling']['models_configured'] else '; PDF models not configured (OI_DOCLING_ARTIFACTS)'}")
+            vectors = report["embeddings"] or {}
+            print(f"  Embeddings: {vectors.get('model') or 'none'}"
+                  + (f", {vectors['vectors']} of {vectors['chunks']} chunk(s) embedded" if vectors.get("model") else ""))
             for item in report["stale_or_not_permitted"]:
                 print(f"  STALE {item['sha256'][:16]}...: {', '.join(item['problems'])} - run 'documents rebuild-index'")
             for d in report["documents_detail"]:
@@ -164,6 +218,9 @@ def main(argv) -> int:
                   f"{report['removed_documents']} document(s) whose originals are gone or no longer permitted; "
                   f"re-extracted {len(report['reprocessed'])}; full-text index {report['fts']}. Originals unchanged.")
         return OK
+    except ModelError as error:
+        print(f"Embedding model: {error}", file=sys.stderr)
+        return USAGE
     except (ScopeError, QueryError) as error:
         print(f"{'Workspace' if isinstance(error, ScopeError) else 'Query'}: {error}", file=sys.stderr)
         return USAGE

@@ -226,10 +226,14 @@ uv run open-intelligence graph import <ID> --workspace case-1 --actor "your-name
 ```sh
 uv run open-intelligence documents process --all --actor "your-name" [--workspace case-1]
 uv run open-intelligence documents search 'Mueller "40 percent"' --actor "your-name" [--workspace case-1]
+# optional: search by meaning with a local embedding model (CPU)
+uv run --group embeddings open-intelligence documents embed --actor "your-name"
+uv run --group embeddings open-intelligence documents search 'Wer ist verantwortlich?' --mode hybrid --actor "your-name"
 ```
 
-Local extraction (HTML/XML/text deterministic; PDF and DOCX with the optional Docling
-group), structure-aware chunks and a SQLite FTS5 index per scope. Results are shown only
+Local extraction (HTML/XML/text/JSON deterministic; PDF and DOCX with the optional Docling
+group), structure-aware chunks and a SQLite FTS5 index per scope; optional semantic and
+hybrid search with a local embedding model. Results are shown only
 if their originals are still stored and permitted. Details, formats and the offline
 Docling installation: [docs/documents.md](docs/documents.md).
 
