@@ -20,7 +20,9 @@ dev = ["pytest==8.3.5"]
 # Optional local document extraction (PDF, DOCX, PPTX, XLSX). Not installed by default:
 #   uv sync --locked --group documents
 # Models are installed separately once (see docs/documents.md); nothing is downloaded during processing.
-documents = ["docling==2.95.0"]
+# torch/torchvision are listed so that the CPU-only source below applies to them
+# (uv sources only apply to direct dependencies); their versions are pinned by uv.lock.
+documents = ["docling==2.95.0", "torch", "torchvision"]
 
 [tool.uv.sources]
 # CPU-only PyTorch for the optional documents group on Linux (no CUDA, no GPU requirement).
