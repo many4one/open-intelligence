@@ -50,8 +50,13 @@ jobs:
         run: |
           mkdir -p work
           start=$(date +%s)
-          uv sync --locked --group documents --group embeddings
-          echo "install: $(( $(date +%s) - start )) s" | tee work/install.txt
+          set +e
+          uv sync --locked --group documents --group embeddings > work/install-log.txt 2>&1
+          code=$?
+          set -e
+          tail -30 work/install-log.txt
+          echo "install: exit $code, $(( $(date +%s) - start )) s" | tee work/install.txt
+          [ "$code" = 0 ]
           uv run --locked --group documents --group embeddings python -c "import platform, torch, docling, sentence_transformers; from importlib.metadata import version; from open_intelligence.documents.device import mps_status; print(platform.platform(), platform.machine()); print('torch', torch.__version__, '| docling', version('docling'), '| sentence-transformers', version('sentence-transformers')); print('MPS reported available:', torch.backends.mps.is_available(), '| probe:', mps_status())" | tee work/versions.txt
 
       - name: Download models once (the only model network step)
@@ -105,6 +110,7 @@ jobs:
           {
             echo "## macOS check (Apple silicon runner)"
             echo; echo '```'; cat work/versions.txt work/install.txt 2>/dev/null; echo '```'
+            grep -q "exit 0," work/install.txt 2>/dev/null || { echo "Install log:"; echo '```'; tail -40 work/install-log.txt 2>/dev/null; echo '```'; }
             echo; echo "### Tests (offline)"; echo '```'; grep -vE "^(PASSED|SKIPPED) " work/tests.txt 2>/dev/null | tail -40; echo '```'
             echo; cat work/measure.md 2>/dev/null || echo "not measured (see job log)"
             printf '\nRun: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
