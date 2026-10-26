@@ -51,6 +51,42 @@ def test_redirect_to_allowed_host_is_followed_and_recorded(acquisition_helpers):
     assert result.requested_url == HOST + "/a" and result.body == b"data"
 
 
+CREDENTIALS = {"Authorization": "ApiKey SECRET-1", "cookie": "session=SECRET-2", "X-API-Key": "SECRET-3",
+               "Proxy-Authorization": "Basic SECRET-4", "Api-Key": "SECRET-5"}
+
+
+def test_credentials_are_not_forwarded_to_another_allowed_host(acquisition_helpers):
+    """Redirect api -> files -> api: credentials only on the first request, never restored."""
+    T, R = acquisition_helpers["FakeTransport"], acquisition_helpers["FakeResponse"]
+    transport = T({HOST + "/a": [R(302, b"", {"Location": "https://files.example.org/b"})],
+                   "https://files.example.org/b": [R(307, b"", {"Location": HOST + "/c"})],
+                   HOST + "/c": [R(200, b"data")]})
+    result = fetcher(transport, []).get(HOST + "/a", headers={**CREDENTIALS, "User-Agent": "Org", "Accept": "x/y"})
+    assert result.body == b"data" and len(transport.calls) == 3
+    first, second, third = (headers for _, headers in transport.calls)
+    assert all(first[k] == v for k, v in CREDENTIALS.items())
+    for later in (second, third):
+        assert "SECRET" not in json.dumps(later)
+        assert later["User-Agent"] == "Org" and later["Accept"] == "x/y"  # non-credential headers are kept
+
+
+def test_credentials_are_kept_on_a_same_host_redirect(acquisition_helpers):
+    T, R = acquisition_helpers["FakeTransport"], acquisition_helpers["FakeResponse"]
+    transport = T({HOST + "/a": [R(301, b"", {"Location": "/v2/a"})], HOST + "/v2/a": [R(200, b"ok")]})
+    fetcher(transport, []).get(HOST + "/a", headers={"Authorization": "Token SECRET"})
+    assert [h.get("Authorization") for _, h in transport.calls] == ["Token SECRET", "Token SECRET"]
+
+
+def test_refusal_after_withheld_credentials_says_why(acquisition_helpers):
+    T, R = acquisition_helpers["FakeTransport"], acquisition_helpers["FakeResponse"]
+    transport = T({HOST + "/a": [R(302, b"", {"Location": "https://files.example.org/b"})],
+                   "https://files.example.org/b": [R(401, b"no")]})
+    with pytest.raises(FetchError) as error:
+        fetcher(transport, []).get(HOST + "/a", headers={"Authorization": "ApiKey SECRET"})
+    assert error.value.kind is FailureKind.FORBIDDEN and "not forwarded to another host" in str(error.value)
+    assert "SECRET" not in str(error.value) and "Authorization" not in transport.calls[1][1]
+
+
 @pytest.mark.parametrize("location", ["https://evil.example.com/x", "http://files.example.org/x",
                                       "https://169.254.169.254/", "//evil.example.com/x"])
 def test_unsafe_redirect_is_refused(location, acquisition_helpers):

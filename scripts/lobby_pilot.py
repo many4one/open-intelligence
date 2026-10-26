@@ -49,7 +49,7 @@ def auto_registration(store: str) -> str | None:
     from open_intelligence.data.original_store import OriginalStore
     authority = cli._authority("lobby-pilot")
     try:
-        table, _ = lobby.bulk_table(OriginalStore(store), authority, "foreign-principals")
+        table, _, _ = lobby.usable_bulk(OriginalStore(store), authority, "foreign-principals")
     except (ValueError, OSError):
         return None
     if table is None:
@@ -123,15 +123,18 @@ def markdown(plan, first, second, status) -> str:
                         if p["status"] == "failed":
                             lines.append(f"  - {item['record_id']}: {p.get('error')}")
                 for d in data["datasets"]:
-                    if d.get("source") == "download failed" or d.get("invalid"):
-                        lines.append(f"  - Bulk {d['dataset']}: " + (f"UNGÜLTIG – {d['invalid']}" if d.get("invalid")
-                                                                     else "Download fehlgeschlagen (siehe unten)"))
+                    if d.get("rows") is None:
+                        lines.append(f"  - Bulk {d['dataset']}: NICHT VERFÜGBAR – {d.get('failure')}")
                         continue
                     lines.append(f"  - Bulk {d['dataset']}: {d.get('rows', 0):,} Zeilen"
                                  + (f" (+{d['malformed_rows']} fehlerhaft, roh behalten)" if d.get("malformed_rows") else "")
                                  + ", "
                                  f"Kodierung {d.get('encoding')}, {d.get('byte_length', 0):,} Bytes, sha256 "
-                                 f"`{str(d.get('sha256'))[:16]}…`, Last-Modified {d.get('last_modified')}")
+                                 f"`{str(d.get('sha256'))[:16]}…`, Last-Modified {d.get('last_modified')}"
+                                 + (f" – VERALTET: Aktualisierung fehlgeschlagen ({d['failure']}), verwendet wird die "
+                                    f"Kopie vom {d['retrieved_at']} ({d['age_hours']} h alt)" if d.get("stale") else ""))
+                for warning in data.get("warnings") or []:
+                    lines.append(f"  - Hinweis: {warning}")
             elif isinstance(data, dict) and "items" in data:
                 for item in data["items"][:12]:
                     shas = ", ".join(f"{p['record_kind']} {p['status']} `{p['sha256'][:12]}…` {p['byte_length']:,} B"
@@ -142,6 +145,8 @@ def markdown(plan, first, second, status) -> str:
                 results = data["results"]
                 count = sum(len(v) for v in results.values()) if isinstance(results, dict) else len(results)
                 lines.append(f"  - {count} Treffer" + (f"; {data['note']}" if data.get("note") else ""))
+                for warning in data.get("warnings") or []:
+                    lines.append(f"  - Hinweis: {warning}")
         second_parts = [p for s in b["steps"] for p in parts_of(s.get("result"))]
         counts = {k: sum(1 for p in second_parts if p["status"] == k) for k in ("stored", "unchanged", "already_stored",
                                                                                 "failed")}

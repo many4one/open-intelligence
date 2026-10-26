@@ -57,8 +57,9 @@ README section "Search and download sources". They are parsed by
 
 ```text
 src/open_intelligence/
-  acquisition/http.py    shared HTTPS fetcher: host allowlist, validated redirects,
-                         timeouts, bounded retries, rate limit, size limit, SHA-256
+  acquisition/http.py    shared HTTPS fetcher: host allowlist, validated redirects
+                         (credentials dropped on a host change), timeouts, bounded
+                         retries, rate limit, size limit, SHA-256
   acquisition/gleif.py   GLEIF API connector (search, LEI lookup, parents/exceptions)
   acquisition/sec.py     SEC EDGAR connector (name list, submissions, filing documents)
   acquisition/dip.py     Bundestag DIP connector (title search, cursor pages, metadata/text/PDF)

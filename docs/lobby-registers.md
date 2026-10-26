@@ -36,8 +36,21 @@ organisation.
   encryption, size and compression-ratio limits, expected header, equal field
   counts) and never extracted to disk. The served bytes are stored even when
   validation fails, and the failure is reported. A new bulk version is compared with
-  the previous stored version (rows added/removed). Search re-uses a stored bulk
-  copy younger than 24 hours.
+  the previous valid stored version (rows added/removed). Search re-uses a valid
+  stored bulk copy younger than 24 hours.
+- If a bulk download or its validation fails, the newest valid stored copy is used
+  and marked: `source: "older stored copy"`, `stale: true`, `failure`, retrieval time
+  and `age_hours`, plus a warning; `search`/`acquire` then exit 3 (partial), never 0.
+  Invalid originals are kept but never read as data, and they force a new download on
+  the next run. Without any valid copy the dataset is `unavailable`.
+- Rows whose field count differs from the header (unescaped quotes in the official
+  foreign-principals file) stay unchanged in the original but cannot be searched by
+  column. Search output reports them under `coverage` and as a warning (count, CSV
+  row numbers, rows in which the search term occurs as text): no hit is not proof
+  that no such record exists.
+- API keys are sent only to the API host. The shared fetcher drops `Authorization`,
+  `Cookie` and API-key headers when a redirect leads to another host, even an
+  allowed one, and does not restore them.
 
 ## Known limitations
 
@@ -47,5 +60,6 @@ organisation.
   carry no change marker.
 - FARA: the API has no search and no change markers; the `Registrants/json/New`
   endpoint requires both dates; RegDocs ignores country/document-type query
-  parameters in the observed responses; bulk files are re-downloaded completely.
+  parameters in the observed responses; bulk files are re-downloaded completely;
+  malformed bulk rows are not parsed (see above).
 - In GitHub Actions the store lives on the ephemeral runner only.

@@ -419,13 +419,107 @@ def test_fara_unsafe_or_malformed_bulk_is_flagged_not_extracted(run, archive, re
 def test_fara_search_is_local_over_stored_bulk_and_reuses_it(run):
     fara_bulk_routes(run.transport)
     code, out, _ = run("fara", "search", "Tourism")
-    assert code == 0 and "Local search in the official FARA bulk datasets" in out
+    assert code == 0 and "Local search in the official FARA bulk datasets" in out, out
     assert "7784" in out and "foreign principal name" in out and "UNITED ARAB EMIRATES" in out
     calls = len(run.transport.calls)
     code, out, _ = run("fara", "search", "hill & knowlton")
     assert code == 0 and "7784" in out and "registrant name" in out
     assert len(run.transport.calls) == calls  # bulk copy younger than 24 h is re-used
     assert run("fara", "search", "zzzz-nothing")[0] == 1
+
+
+REG_ZIP = f"{fara.BULK_BASE}FARA_All_Registrants.csv.zip"
+FP_ZIP = f"{fara.BULK_BASE}FARA_All_ForeignPrincipals.csv.zip"
+
+
+@pytest.mark.parametrize("failure, reason", [
+    (lambda: FakeResponse(503, b"down"), "temporarily unavailable"),
+    (lambda: FakeResponse(200, b"<html>maintenance</html>", {"Content-Type": "text/html"}), "not a readable ZIP"),
+])
+def test_fara_failed_refresh_uses_older_copy_only_with_a_visible_stale_status(run, failure, reason):
+    """Review #40: a failed bulk refresh must not be hidden behind an older stored copy."""
+    fara_bulk_routes(run.transport)
+    assert run("fara", "search", "Tourism")[0] == 0
+    first = {r.record_id: r for r in records(run.store, "fara") if r.record_kind == "bulk-zip"}
+    run.transport.routes[REG_ZIP] = [failure()]
+
+    code, out, _ = run("fara", "search", "Tourism", "--refresh-bulk", "--json")
+    result = json.loads(out)
+    assert code == 3 and result["status"] == "partial"  # results exist, but they are not current
+    assert any(h["registration_number"] == "7784" for h in result["results"])
+    reg = next(d for d in result["datasets"] if d["dataset"] == "registrants")
+    assert reg["source"] == "older stored copy" and reg["stale"] is True and reason in reg["failure"]
+    assert reg["retrieved_at"] == first["FARA_All_Registrants"].retrieved_at and reg["age_hours"] >= 0
+    assert reg["sha256"] == first["FARA_All_Registrants"].sha256
+    fp = next(d for d in result["datasets"] if d["dataset"] == "foreign-principals")
+    assert fp["source"] == "downloaded" and not fp.get("failure")
+    assert any("refresh failed" in w and "Newer registrations may be missing" in w for w in result["warnings"])
+
+    code, out, _ = run("fara", "search", "Tourism", "--refresh-bulk")
+    assert code == 3 and "WARNING: FARA registrants: refresh failed" in out and "(older stored copy)" in out
+
+    # A failed refresh is not silently skipped later either: without --refresh-bulk the copy is younger than
+    # 24 h, but a newer invalid original (case 2) forces a new download, and the failure is shown again.
+    calls = len(run.transport.calls)
+    code, out, _ = run("fara", "search", "Tourism", "--json")
+    if reason == "not a readable ZIP":
+        assert code == 3 and len(run.transport.calls) > calls
+        assert json.loads(out)["datasets"][0]["source"] == "older stored copy"
+    else:
+        assert code == 0 and len(run.transport.calls) == calls  # nothing new was stored: valid copy re-used
+
+    code, out, _ = run("fara", "bulk", "--dataset", "registrants", "--json")
+    detail = json.loads(out)["datasets"][0]
+    assert code == 4 and detail["stale"] is True and reason in detail["failure"]
+
+
+def test_fara_acquire_by_name_reports_a_stale_bulk_copy(run):
+    fara_bulk_routes(run.transport)
+    fara_registration_routes(run.transport)
+    run("fara", "bulk", "--dataset", "registrants", "--dataset", "foreign-principals")
+    run.transport.routes[FP_ZIP] = [FakeResponse(503, b"down")]
+    code, out, _ = run("fara", "acquire", "Tourism", "--refresh-bulk", "--pdf", "0", "--max-documents", "1", "--json")
+    report = json.loads(out)
+    assert code == 3 and report["documents"]["failed"] == 0  # the registration itself was stored completely
+    assert any(d["dataset"] == "foreign-principals" and d["stale"] for d in report["bulk_datasets"])
+    assert any("FARA foreign-principals: refresh failed" in n for n in report["notes"])
+
+
+def test_fara_without_any_valid_bulk_copy_fails_clearly(run):
+    run.transport.add(REG_ZIP, FakeResponse(503, b"down"))
+    run.transport.add(FP_ZIP, FakeResponse(503, b"down"))
+    code, out, _ = run("fara", "search", "Tourism", "--json")
+    result = json.loads(out)
+    assert code == 4 and result["status"] == "failed"
+    assert {d["source"] for d in result["datasets"]} == {"unavailable"}
+
+
+def test_fara_search_warns_about_records_that_could_not_be_searched(run):
+    """Review #40: rows with unescaped quotes stay raw in the original; a search says it could not see them."""
+    good = (FIX / "fara/FARA_All_ForeignPrincipals.csv.excerpt").read_bytes()
+    broken = (b'"06/30/2025","Trace Group Hold Plc","06/17/2024","BULGARIA","7424","06/17/2024",'
+              b'"BlackSummit Capital LLC","Nikola obrazopisov" 12 Sofia, Region Triaditsa","","","",""\r\n')
+    served = bulk_zip("foreign-principals", rows_text=good + broken)
+    fara_bulk_routes(run.transport, principals=served)
+
+    code, out, _ = run("fara", "search", "Trace Group", "--json")
+    result = json.loads(out)
+    assert code == 1 and result["results"] == []  # no structured hit ...
+    (cov,) = result["coverage"]
+    rows_in_file = len(good.splitlines()) + 1
+    assert cov == {"dataset": "foreign-principals", "unsearched_rows": 1, "row_numbers": [rows_in_file],
+                   "query_in_unsearched_rows": [rows_in_file], "original": cov["original"]}
+    warning = next(w for w in result["warnings"] if "could not be split" in w)
+    assert "The search term occurs as text in 1 of them" in warning and "No hit is not proof" in warning
+
+    code, out, _ = run("fara", "search", "Tourism")  # a hit elsewhere still carries the coverage warning
+    assert code == 0 and "WARNING: FARA foreign-principals: 1 record(s) could not be split" in out
+    assert "occurs as text" not in out
+
+    stored = next(r for r in records(run.store, "fara") if r.record_id == "FARA_All_ForeignPrincipals")
+    assert stored.sha256 == sha256(served).hexdigest() and stored.retrieval_id.startswith(cov["original"][:12])
+    _, content = OriginalStore(run.store).read(stored.retrieval_id, authority=cli._authority("lobby-test"))
+    assert broken in zipfile.ZipFile(io.BytesIO(content)).read("FARA_All_ForeignPrincipals.csv")  # unchanged
 
 
 def fara_registration_routes(t, number="7784"):
@@ -532,3 +626,43 @@ def test_lobby_pilot_runs_sources_independently_twice(tmp_path, fake_transport, 
     plan["sources"] = [dict(plan["sources"][1], optional=True)]
     (tmp_path / "plan.json").write_text(json.dumps(plan))
     assert pilot.main(str(tmp_path / "plan.json"), str(tmp_path / "store"), str(tmp_path / "out2")) == 4
+
+
+# -- credentials across redirects (all connectors that send a key) ----------------------
+
+@pytest.mark.parametrize("module, connector, api_url, other", [
+    ("lobbyregister", lambda f: lobbyregister.LobbyregisterConnector(f, LR_KEY), f"{LR}/registerentries/R001234",
+     "https://www.lobbyregister.bundestag.de/x.pdf"),
+    ("dip", lambda f: __import__("open_intelligence.acquisition.dip", fromlist=["x"]).DIPConnector(f, LR_KEY),
+     "https://search.dip.bundestag.de/api/v1/drucksache/1", "https://dserver.bundestag.de/btd/20/001/2000001.pdf"),
+])
+def test_api_keys_are_not_forwarded_when_the_api_redirects_to_another_allowed_host(module, connector, api_url, other,
+                                                                                 fake_transport):
+    from open_intelligence.acquisition import dip
+    from open_intelligence.acquisition.collect import Part
+    from open_intelligence.acquisition.http import Fetcher
+    policy = {"lobbyregister": lobbyregister, "dip": dip}[module].policy()
+    assert urllib.parse.urlsplit(other).hostname in policy.allowed_hosts  # the redirect itself is allowed
+    fake_transport.add(api_url, FakeResponse(302, b"", {"Location": other}))
+    fake_transport.add(other, FakeResponse(200, b"%PDF-1.7", {"Content-Type": "application/pdf"}))
+    fetched = connector(Fetcher(policy, transport=fake_transport, sleep=lambda s: None)).fetch(
+        Part("x", api_url))
+    assert fetched.final_url == other
+    (_, first), (_, second) = fake_transport.calls
+    assert first["Authorization"] == "ApiKey " + LR_KEY
+    assert "Authorization" not in second and LR_KEY not in json.dumps(second)
+
+
+def test_lda_token_is_kept_on_the_same_host_and_cross_host_redirects_are_refused(fake_transport):
+    from open_intelligence.acquisition.collect import Part
+    from open_intelligence.acquisition.http import FailureKind, FetchError, Fetcher
+    connector = lda.LDAConnector(Fetcher(lda.policy(True), transport=fake_transport, sleep=lambda s: None),
+                                 "abc123token")
+    fake_transport.add(f"{LDA}filings/1/", FakeResponse(301, b"", {"Location": "/api/v1/filings/1/?x=1"}))
+    fake_transport.add(f"{LDA}filings/1/?x=1", json_response({"filing_uuid": "1"}, content_type="application/json"))
+    connector.fetch(Part("filing", f"{LDA}filings/1/"))
+    assert [h.get("Authorization") for _, h in fake_transport.calls] == ["Token abc123token"] * 2
+    fake_transport.add(f"{LDA}filings/2/", FakeResponse(302, b"", {"Location": "https://lda.senate.gov/api/v1/filings/2/"}))
+    with pytest.raises(FetchError) as error:
+        connector.fetch(Part("filing", f"{LDA}filings/2/"))
+    assert error.value.kind is FailureKind.UNSAFE_REDIRECT and len(fake_transport.calls) == 3
