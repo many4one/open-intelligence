@@ -23,20 +23,18 @@ Exit codes: 0 success, 1 nothing found, 2 usage/permission, 4 failed, 5 integrit
 
 import argparse
 import json
-import os
 from pathlib import Path
 import sys
 
-from open_intelligence.acquisition.cli import context, current_restrictions
-from open_intelligence.acquisition.common import RESEARCH_PURPOSE
+from open_intelligence.cli_common import (
+    FAILED, INTEGRITY, NOTHING, OK, USAGE, add_common, context, current_restrictions, operator_authority,
+)
 from open_intelligence.core.foundation import Operation
-from open_intelligence.data.original_store import OperatorAuthority, StoreError
+from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeContext, ScopeError
 from open_intelligence.graph import ftm
 from open_intelligence.graph.importers import ImportError_, import_analysis, import_original
 from open_intelligence.graph.store import EntityStore, Source
-
-OK, NOTHING, USAGE, FAILED, INTEGRITY = 0, 1, 2, 4, 5
 
 
 def graph_path(store) -> Path:
@@ -184,33 +182,39 @@ def analysis_record(ctx: ScopeContext, name: str) -> dict:
     return record
 
 
-def main(argv) -> int:
+COMMANDS = {"import": "import stored GLEIF/SEC 13D originals", "import-analysis": "import verified findings "
+            "of analyze-original results", "show": "show entities, relationships and their source assertions",
+            "export-ftm": "export FollowTheMoney entities and the OI sidecar", "stats": "count stored rows",
+            "revoke-source": "remove everything derived from one original"}
+
+
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="open-intelligence graph",
                                      description="Source-aware entity and relationship store")
     sub = parser.add_subparsers(dest="action", required=True)
-    for name in ("import", "import-analysis", "show", "export-ftm", "stats", "revoke-source"):
-        p = sub.add_parser(name)
-        p.add_argument("--actor", required=True, help="local operator name (recorded; not authentication)")
-        p.add_argument("--store", default=os.environ.get("OI_STORE", "open-intelligence-store"))
-        p.add_argument("--workspace", help="private workspace (label or id); default: public area")
+    for name, summary in COMMANDS.items():
+        p = sub.add_parser(name, help=summary)
+        add_common(p, json=False)
         if name == "import":
             p.add_argument("ids", nargs="+", help="retrieval ids of stored originals")
         elif name == "import-analysis":
             p.add_argument("files", nargs="+", help="analysis JSON files from analyze-original")
         elif name == "show":
             p.add_argument("text", help="entity id, identifier (LEI/CIK) or part of a name")
-            p.add_argument("--json", action="store_true")
+            p.add_argument("--json", action="store_true", help="machine-readable output")
         elif name == "revoke-source":
             p.add_argument("sha256", help="SHA-256 of the original whose derived assertions are removed")
         elif name == "export-ftm":
             p.add_argument("--output", required=True, help="directory for entities.ftm.json and oi-sidecar.json")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def main(argv) -> int:
+    args = build_parser().parse_args(argv)
     if not args.actor.strip():
         print("--actor must name the local operator", file=sys.stderr)
         return USAGE
-    authority = OperatorAuthority(args.actor.strip(), RESEARCH_PURPOSE,
-                                  frozenset({Operation.READ, Operation.PROCESS, Operation.REFERENCE}),
-                                  "explicit local CLI operator invocation")
+    authority = operator_authority(args.actor, (Operation.READ, Operation.PROCESS, Operation.REFERENCE))
     try:
         ctx = context(args.store, args.workspace)
     except ScopeError as error:

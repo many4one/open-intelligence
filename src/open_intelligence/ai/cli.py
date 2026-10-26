@@ -20,17 +20,17 @@ from pathlib import Path
 import sys
 import uuid
 
-from open_intelligence.acquisition.cli import context, current_restrictions
-from open_intelligence.acquisition.common import RESEARCH_PURPOSE
 from open_intelligence.ai import analyze as engine
 from open_intelligence.ai import support
 from open_intelligence.ai.document import chunks, prepare
 from open_intelligence.ai.model import ModelConfig, ModelError, OpenAICompatibleModel, parse_prices
+from open_intelligence.cli_common import (
+    FAILED, INTEGRITY, OK, PARTIAL, USAGE, add_common, context, current_restrictions, operator_authority,
+)
 from open_intelligence.core.foundation import Operation
-from open_intelligence.data.original_store import OperatorAuthority, StoreError
+from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeError
 
-OK, USAGE, PARTIAL, FAILED, INTEGRITY = 0, 2, 3, 4, 5
 FORMAT = "open-intelligence/analysis/v3"
 MODEL_FACTORY = OpenAICompatibleModel  # replaced in tests
 
@@ -39,7 +39,6 @@ def build_parser():
     p = argparse.ArgumentParser(prog="open-intelligence analyze-original",
                                 description="Analyze a stored original with a configurable OpenAI-compatible model")
     p.add_argument("id", help="retrieval id from 'originals list' (at least 6 characters)")
-    p.add_argument("--actor", required=True, help="local operator name (recorded; this is not authentication)")
     p.add_argument("--model", default=os.environ.get("OI_MODEL"), help="model name (default: $OI_MODEL)")
     p.add_argument("--base-url", default=os.environ.get("OI_MODEL_BASE_URL"),
                    help="OpenAI-compatible API base URL (default: $OI_MODEL_BASE_URL)")
@@ -47,8 +46,7 @@ def build_parser():
                    default=os.environ.get("OI_ALLOW_EXTERNAL_MODEL") == "1",
                    help="authorize sending document text to an endpoint that is not listed in "
                         "$OI_TRUSTED_MODEL_ENDPOINTS ($OI_ALLOW_EXTERNAL_MODEL=1)")
-    p.add_argument("--store", default=os.environ.get("OI_STORE", "open-intelligence-store"))
-    p.add_argument("--workspace", help="private workspace (label or id) to analyze in; default: public area")
+    add_common(p, json=False)
     p.add_argument("--max-chunks", type=int, default=4, metavar="N", help="excerpts to analyze in this run (default 4)")
     p.add_argument("--start-chunk", type=int, default=1, metavar="K", help="first excerpt, 1-based (default 1)")
     p.add_argument("--resume", action="store_true",
@@ -247,8 +245,7 @@ def main(argv) -> int:
     operations = {Operation.READ, Operation.PROCESS, Operation.PERSIST}
     if args.allow_external:
         operations.add(Operation.EXTERNAL_PROCESS)
-    authority = OperatorAuthority(args.actor.strip(), RESEARCH_PURPOSE, frozenset(operations),
-                                  "explicit local CLI operator invocation (not authentication)")
+    authority = operator_authority(args.actor, operations)
     try:
         config = ModelConfig.from_env(model=args.model, base_url=args.base_url,
                                       max_output_tokens=args.max_output_tokens, timeout=args.timeout)

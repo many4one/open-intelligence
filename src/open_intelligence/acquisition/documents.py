@@ -13,8 +13,8 @@ from open_intelligence.acquisition import caselaw, dip, fara, lda, lobbyregister
 from open_intelligence.acquisition.collect import Outcome, collect, store_fetched
 from open_intelligence.acquisition.common import InvalidResponse, public_restrictions
 from open_intelligence.acquisition.http import FetchError
+from open_intelligence.cli_common import FAILED, NOTHING, OK, PARTIAL, USAGE
 
-OK, NOTHING, USAGE, PARTIAL, FAILED = 0, 1, 2, 3, 4
 TOC_MAX_AGE = timedelta(hours=24)
 RESTRICTIONS = {dip.PROVIDER: public_restrictions(), caselaw.NEURIS: public_restrictions(),
                 caselaw.RII: public_restrictions(), lobbyregister.PROVIDER: public_restrictions(),

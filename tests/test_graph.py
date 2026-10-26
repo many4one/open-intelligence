@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from open_intelligence.acquisition.cli import PUBLIC_PROVIDERS
+from open_intelligence.acquisition.sources import PUBLIC_PROVIDERS
 from open_intelligence.acquisition.common import public_restrictions
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import OperatorAuthority, OriginalRecord, OriginalStore
@@ -333,10 +333,10 @@ def test_current_trusted_restrictions_and_deleted_originals_also_block(tmp_path,
     assert graph_cli.main(["import", *ids.values(), *common]) == 0
     capsys.readouterr()
     # stored restrictions permit it, but the current trusted restrictions for SEC no longer do
-    from open_intelligence.acquisition import cli as acquisition_cli
-    narrowed = dict(acquisition_cli.TRUSTED_RESTRICTIONS)
+    from open_intelligence.acquisition import sources
+    narrowed = dict(sources.TRUSTED_RESTRICTIONS)
     narrowed["sec"] = SourceRestrictions("open-source-research", frozenset({Operation.READ, Operation.PROCESS}))
-    monkeypatch.setattr(acquisition_cli, "TRUSTED_RESTRICTIONS", narrowed)
+    monkeypatch.setattr(sources, "TRUSTED_RESTRICTIONS", narrowed)
     assert graph_cli.main(["show", "Devasini", *common]) == 2
     assert "do not permit reference" in capsys.readouterr().err
     monkeypatch.undo()

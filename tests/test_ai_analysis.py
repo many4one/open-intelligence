@@ -3,7 +3,7 @@ import logging
 
 import pytest
 
-from open_intelligence.acquisition.cli import PUBLIC_PROVIDERS
+from open_intelligence.acquisition.sources import PUBLIC_PROVIDERS
 from open_intelligence.acquisition.common import public_restrictions
 from open_intelligence.ai import analyze as engine
 from open_intelligence.ai import cli as ai_cli

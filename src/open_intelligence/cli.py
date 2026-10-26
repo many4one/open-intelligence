@@ -9,6 +9,17 @@ from open_intelligence.config import Settings
 from open_intelligence.logging import configure_logging
 
 ACQUISITION_COMMANDS = ("research", "acquire", "originals", "dip", "caselaw", "lobby", "workspace")
+COMMANDS = (
+    ("research", "find candidate companies in GLEIF and SEC EDGAR"),
+    ("acquire", "download and store originals of one company (GLEIF, SEC EDGAR)"),
+    ("dip", "search and store Bundestag DIP documents"),
+    ("caselaw", "search and store federal court decisions"),
+    ("lobby", "search and store lobbying and foreign-agent register records"),
+    ("originals", "list, show, export, verify, delete or import stored originals"),
+    ("workspace", "create or list private research workspaces"),
+    ("analyze-original", "AI analysis of a stored original with verified quotations"),
+    ("graph", "entity and relationship store, FollowTheMoney export"),
+)
 
 
 def main() -> int:
@@ -22,8 +33,10 @@ def main() -> int:
         from open_intelligence.ai import cli as ai_cli
         return ai_cli.main(sys.argv[2:])
     parser = argparse.ArgumentParser(
-        description="Open Intelligence. Commands: " + ", ".join(ACQUISITION_COMMANDS)
-        + ", graph, analyze-original (each has --help).")
+        prog="open-intelligence", formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="Open Intelligence: retrieve sources, analyze them and check results against the originals.",
+        epilog="commands (each has --help):\n" + "\n".join(f"  {name:<17} {text}" for name, text in COMMANDS)
+        + "\n\nWithout a command, the configuration is checked and the installation reported ready.")
     parser.add_argument("--version", action="version", version=version("open-intelligence"))
     parser.parse_args()
 
