@@ -190,9 +190,9 @@ def test_docx_is_routed_to_docling_and_formats_are_detected():
 
 
 def test_without_docling_or_local_models_nothing_is_downloaded(monkeypatch):
-    for name in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE"):
+    for name in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE", "OI_DOCLING_ARTIFACTS"):
         monkeypatch.delenv(name, raising=False)
-    result = extract(b"%PDF-1.4", "application/pdf", "x.pdf")  # real default converter
+    result = extract(b"%PDF-1.4", "application/pdf", "x.pdf")  # real default converter, no local models
     assert result.status == "unsupported" and result.engine == "docling"
     assert any("not installed" in w or "OI_DOCLING_ARTIFACTS" in w for w in result.warnings)
     import os
