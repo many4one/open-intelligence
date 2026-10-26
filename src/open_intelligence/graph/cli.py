@@ -1,5 +1,15 @@
 """``graph`` commands: import stored originals or analysis results, query, export to FtM.
 
+Disclosure (``show``, ``export-ftm``) is checked per contributing original with the
+original store's existing permission check: the operator authority must permit READ
+and REFERENCE, and both the restrictions stored with the original and the current
+trusted restrictions of its provider must permit them for the operator's purpose.
+Restrictions only narrow; they never authorize. If any contributing original is not
+permitted, missing from the original store (deleted: run ``graph revoke-source``) or
+has no trusted restrictions, nothing is shown or written (fail closed). ``--actor``
+is a recorded name, not authentication; the original store has no separate export
+operation, so files written by ``export-ftm`` are outside its control once written.
+
 Exit codes: 0 success, 1 nothing found, 2 usage/permission, 4 failed, 5 integrity failure.
 """
 
@@ -38,6 +48,43 @@ def _read(originals: OriginalStore, retrieval_id: str, authority):
     return retrieval, content
 
 
+DISCLOSE = (Operation.READ, Operation.REFERENCE)
+
+
+def disclosure_problems(store: EntityStore, originals: OriginalStore, authority, shas) -> list[str]:
+    """Reasons why data derived from these originals may not be shown or exported (empty = permitted)."""
+    known = {row[0]: row for row in store.dump()["sources"]}
+    problems = []
+    for sha in sorted(shas):
+        row = known.get(sha)
+        label = f"{row[2]} {row[4]} (sha256 {sha[:16]}...)" if row else f"sha256 {sha[:16]}..."
+        if row is None:
+            problems.append(f"{label}: source not recorded in the entity store")
+            continue
+        current = TRUSTED_RESTRICTIONS.get(row[2])
+        if current is None:
+            problems.append(f"{label}: no trusted restrictions configured for provider '{row[2]}'")
+            continue
+        try:
+            retrieval = originals.resolve(row[1], authority=authority)
+            if retrieval.sha256 != sha:
+                raise StoreError("not_found", "retrieval does not hold this original")
+            for operation in DISCLOSE:
+                originals.check(retrieval, operation, authority=authority, current=current)
+        except StoreError as error:
+            hint = "; the original is no longer stored - run 'graph revoke-source'" \
+                if error.code in ("not_found", "missing_store") else ""
+            problems.append(f"{label}: {error}{hint}")
+    return problems
+
+
+def _refuse(problems: list[str], what: str) -> int:
+    print(f"Not {what}: derived data from these originals may not be disclosed:", file=sys.stderr)
+    for problem in problems:
+        print("  " + problem, file=sys.stderr)
+    return USAGE
+
+
 def describe_assertion(a: dict) -> str:
     s = a["source"]
     where = a["locator"].get("bytes") or a["locator"].get("json_pointer") or a["locator"]
@@ -59,16 +106,23 @@ def describe_assertion(a: dict) -> str:
     return line
 
 
-def show(store: EntityStore, text: str, as_json: bool) -> int:
+def show(store: EntityStore, text: str, as_json: bool, *, originals: OriginalStore, authority) -> int:
     entities = store.find(text)
     if not entities:
         print(f"No entity matches {text!r}.")
         return NOTHING
-    report = []
+    report, shas = [], set()
     for entity in entities:
         entity["relationships"] = store.relationships(entity["entity_id"])
         entity["name_candidates"] = store.name_candidates(entity["entity_id"])
         report.append(entity)
+        shas.update(a["source"]["sha256"] for a in entity["assertions"])
+        shas.update(a["source"]["sha256"] for r in entity["relationships"] for a in r["assertions"])
+        shas.update(a["source"]["sha256"] for c in entity["name_candidates"]
+                    for a in store.entity(c["entity_id"])["assertions"])
+    problems = disclosure_problems(store, originals, authority, shas)
+    if problems:
+        return _refuse(problems, "shown")
     if as_json:
         print(json.dumps(report, indent=2, ensure_ascii=False))
         return OK
@@ -117,7 +171,8 @@ def main(argv) -> int:
         print("--actor must name the local operator", file=sys.stderr)
         return USAGE
     authority = OperatorAuthority(args.actor.strip(), RESEARCH_PURPOSE,
-                                  frozenset({Operation.READ, Operation.PROCESS}), "explicit local CLI operator invocation")
+                                  frozenset({Operation.READ, Operation.PROCESS, Operation.REFERENCE}),
+                                  "explicit local CLI operator invocation")
     store = EntityStore(graph_path(args.store))
     try:
         if args.action == "import":
@@ -135,16 +190,17 @@ def main(argv) -> int:
             originals = OriginalStore(args.store)
             for path in args.files:
                 record = json.loads(Path(path).read_text())
-                retrieval, _ = _read(originals, record["source"]["retrieval_id"], authority)
+                retrieval, content = _read(originals, record["source"]["retrieval_id"], authority)
                 with store.transaction() as writer:
                     writer.source(source_of(retrieval))
-                    skipped = import_analysis(writer, source_of(retrieval), record)
+                    skipped = import_analysis(writer, source_of(retrieval), record, content, retrieval.content_type)
                 r = writer.result
                 print(f"{Path(path).name}: {r.assertions_new} new, {r.assertions_existing} already stored; "
                       f"not imported: {skipped['unverified']} unverified quotation(s), "
+                      f"{skipped['failed_verification']} quotation(s) not confirmed at the stated byte range, "
                       f"{skipped['unsupported_type']} finding(s) without an FtM target (e.g. claims)")
         elif args.action == "show":
-            return show(store, args.text, args.json)
+            return show(store, args.text, args.json, originals=OriginalStore(args.store), authority=authority)
         elif args.action == "revoke-source":
             removed = store.revoke_source(args.sha256)
             print("Removed: " + ", ".join(f"{v} {k}" for k, v in removed.items()))
@@ -152,6 +208,10 @@ def main(argv) -> int:
         elif args.action == "stats":
             print(json.dumps(store.counts(), indent=2))
         else:
+            problems = disclosure_problems(store, OriginalStore(args.store), authority,
+                                           {row[0] for row in store.dump()["sources"]})
+            if problems:
+                return _refuse(problems, "exported")
             entities, sidecar = ftm.export(store)
             problems = [p for e in entities for p in ftm.validate(e)]
             output = Path(args.output)

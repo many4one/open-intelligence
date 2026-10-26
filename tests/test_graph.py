@@ -7,6 +7,8 @@ import pytest
 from open_intelligence.acquisition.common import public_restrictions
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import OperatorAuthority, OriginalRecord, OriginalStore
+from open_intelligence.ai.document import prepare
+from open_intelligence.ai.evidence import Verifier
 from open_intelligence.graph import cli as graph_cli
 from open_intelligence.graph import ftm
 from open_intelligence.graph.importers import ImportError_, import_analysis, import_original
@@ -141,7 +143,9 @@ def test_ftm_validation_and_sidecar_consistency_failures(store, tmp_path):
 
 
 def analysis_record(body: bytes, quote: str, *, support=None):
-    start = body.index(quote.encode())
+    """Synthetic analysis record whose evidence location is what analyze-original's verifier reports."""
+    check = Verifier(body, prepare(body, "text/xml"), "text/xml").check(quote)
+    start = check.byte_start
     return {"analysis_id": "a1", "source": {"sha256": sha256(body).hexdigest(), "retrieval_id": "r1"},
             "model": {"model": "test-model", "endpoint_host": "models.example.test", "prompt_version": "general-extraction/v1"},
             "findings": [
@@ -164,8 +168,8 @@ def test_llm_findings_keep_quotes_support_and_model_and_never_merge_by_name(stor
     s = source(body)
     record = analysis_record(body, "Tether Holdings, S.A. de C.V.")
     with store.transaction() as writer:
-        skipped = import_analysis(writer, s, record)
-    assert skipped == {"unverified": 1, "unsupported_type": 1}
+        skipped = import_analysis(writer, s, record, body, "text/xml")
+    assert skipped == {"unverified": 1, "failed_verification": 0, "unsupported_type": 1}
     (link,) = [r for r in store.relationships() if r["schema"] == "UnknownLink"]
     # LLM-named entities are scoped to the document: not the CIK entities, only a name hint.
     assert link["source"].startswith("oi-name-") and link["source"] != HOLDINGS_CIK
@@ -176,7 +180,8 @@ def test_llm_findings_keep_quotes_support_and_model_and_never_merge_by_name(stor
     before = store.dump()
     with store.transaction() as writer:
         import_analysis(writer, s, analysis_record(body, "Tether Holdings, S.A. de C.V.",
-                                                   support={"status": "supported", "assessed_by": "judge"}))
+                                                   support={"status": "supported", "assessed_by": "judge"}),
+                        body, "text/xml")
     after = store.dump()
     assert len(after["assertions"]) == len(before["assertions"])  # same evidence, verdict updated in place
     (link,) = [r for r in store.relationships() if r["schema"] == "UnknownLink"]
@@ -184,7 +189,44 @@ def test_llm_findings_keep_quotes_support_and_model_and_never_merge_by_name(stor
     other = source(b"another document", record_id="other.txt")
     with pytest.raises(ImportError_):
         with store.transaction() as writer:
-            import_analysis(writer, other, record)
+            import_analysis(writer, other, record, b"another document")
+    with pytest.raises(ImportError_):  # bytes that are not the analysed original
+        with store.transaction() as writer:
+            import_analysis(writer, s, record, body + b" ", "text/xml")
+
+
+def test_claimed_verification_is_rechecked_against_the_original(store):
+    """`verified: true` in an analysis file is a claim; a wrong quotation or byte range creates no assertion."""
+    body = SEC.read_bytes()
+    s = source(body)
+    good = analysis_record(body, "Tether Holdings, S.A. de C.V.")
+    f1 = good["findings"][0]
+    start, end = f1["evidence"]["byte_start"], f1["evidence"]["byte_end"]
+    tampered = []
+    for quote, b_start, b_end in (("Tether Holdings, S.A. de C.X.", start, end),   # quotation not in the source
+                                  (f1["quote"], start + 1, end + 1),               # shifted byte range
+                                  (f1["quote"], start, end + 40),                  # range too long
+                                  (f1["quote"], len(body) - 5, len(body) + 25),    # outside the original
+                                  (f1["quote"], None, None)):                      # no range at all
+        tampered.append({**f1, "id": f"t{len(tampered)}", "quote": quote,
+                         "evidence": {"verified": True, "status": "exact_in_original",
+                                      "byte_start": b_start, "byte_end": b_end}})
+    before = store.dump()
+    with store.transaction() as writer:
+        skipped = import_analysis(writer, s, {**good, "findings": tampered}, body, "text/xml")
+    assert skipped == {"unverified": 0, "failed_verification": 5, "unsupported_type": 0}
+    after = store.dump()
+    assert after["assertions"] == before["assertions"] and after["entities"] == before["entities"]
+    assert not [r for r in store.relationships() if r["schema"] == "UnknownLink"]
+
+    # the correct location is accepted and the status is the one determined here, not the file's
+    with store.transaction() as writer:
+        import_analysis(writer, s, {**good, "findings": [{**f1, "evidence": {**f1["evidence"],
+                                                                            "status": "claimed-anything"}}]},
+                        body, "text/xml")
+    (link,) = [r for r in store.relationships() if r["schema"] == "UnknownLink"]
+    assert link["assertions"][0]["quote_status"] == "exact_in_original"
+    assert link["assertions"][0]["locator"] == {"bytes": [start, end]}
 
 
 def test_offshore_leaks_rows_keep_row_provenance_and_links(tmp_path):
@@ -247,3 +289,67 @@ def test_cli_import_show_export(tmp_path, capsys):
     sec_object.write_bytes(b"tampered")
     capsys.readouterr()
     assert graph_cli.main(["import", ids[0], *common]) == 5
+
+
+def _stored(tmp_path, restrictions_for):
+    authority = OperatorAuthority("t", "open-source-research",
+                                  frozenset({Operation.READ, Operation.PERSIST, Operation.DELETE}), "test")
+    originals = OriginalStore(tmp_path / "store")
+    ids = {}
+    for provider, kind, path in FIXTURES:
+        record = OriginalRecord(path.read_bytes(), provider, kind, path.name, f"https://example.test/{path.name}",
+                                f"https://example.test/{path.name}", "2026-10-24T12:00:00+00:00", None, 200, {})
+        ids[path.name] = originals.put(record, restrictions=restrictions_for(path), authority=authority
+                                       ).retrieval.retrieval_id
+    return originals, authority, ids, ["--actor", "t", "--store", str(tmp_path / "store")]
+
+
+def test_restrictions_that_do_not_permit_reference_block_show_and_export(tmp_path, capsys):
+    from open_intelligence.core.foundation import SourceRestrictions
+    no_reference = SourceRestrictions("open-source-research", frozenset({Operation.READ, Operation.PROCESS,
+                                                                         Operation.PERSIST}))
+    _, _, ids, common = _stored(tmp_path, lambda p: no_reference if p == SEC else public_restrictions())
+    assert graph_cli.main(["import", *ids.values(), *common]) == 0  # processing is permitted
+    capsys.readouterr()
+    assert graph_cli.main(["show", "Devasini", "--json", *common]) == 2
+    out = capsys.readouterr()
+    assert out.out == "" and "do not permit reference" in out.err and "SEC.body" in out.err
+    # the GLEIF entity itself is permitted, but its name candidate (shown with it) comes from the SEC filing
+    assert graph_cli.main(["show", "984500967FB0F9003A22", *common]) == 2
+    assert "SEC.body" in capsys.readouterr().err
+    assert graph_cli.main(["export-ftm", "--output", str(tmp_path / "ftm"), *common]) == 2
+    assert not (tmp_path / "ftm").exists() and "Not exported" in capsys.readouterr().err
+
+
+def test_current_trusted_restrictions_and_deleted_originals_also_block(tmp_path, capsys, monkeypatch):
+    from open_intelligence.core.foundation import SourceRestrictions
+    originals, authority, ids, common = _stored(tmp_path, lambda p: public_restrictions())
+    assert graph_cli.main(["import", *ids.values(), *common]) == 0
+    capsys.readouterr()
+    # stored restrictions permit it, but the current trusted restrictions for SEC no longer do
+    narrowed = dict(graph_cli.TRUSTED_RESTRICTIONS)
+    narrowed["sec"] = SourceRestrictions("open-source-research", frozenset({Operation.READ, Operation.PROCESS}))
+    monkeypatch.setattr(graph_cli, "TRUSTED_RESTRICTIONS", narrowed)
+    assert graph_cli.main(["show", "Devasini", *common]) == 2
+    assert "do not permit reference" in capsys.readouterr().err
+    monkeypatch.undo()
+    # the original was deleted from the store: derived data is withheld until revoked
+    originals.delete(ids["SEC.body"], authority=authority)
+    assert graph_cli.main(["show", "Devasini", *common]) == 2
+    assert "graph revoke-source" in capsys.readouterr().err
+    assert graph_cli.main(["revoke-source", sha256(SEC.read_bytes()).hexdigest(), *common]) == 0
+    assert graph_cli.main(["export-ftm", "--output", str(tmp_path / "ftm"), *common]) == 0
+
+
+def test_cli_import_analysis_rechecks_evidence(tmp_path, capsys):
+    originals, _, ids, common = _stored(tmp_path, lambda p: public_restrictions())
+    body = SEC.read_bytes()
+    record = analysis_record(body, "Tether Holdings, S.A. de C.V.")
+    record["source"]["retrieval_id"] = ids["SEC.body"]
+    raw = body.index(b"Tether Holdings, S.A. de C.V.")  # verbatim bytes, but not document text the model saw
+    record["findings"][0]["evidence"].update(byte_start=raw, byte_end=raw + 29)
+    (tmp_path / "analysis.json").write_text(json.dumps(record))
+    assert graph_cli.main(["import-analysis", str(tmp_path / "analysis.json"), *common]) == 0
+    out = capsys.readouterr().out
+    assert "0 new" in out and "1 quotation(s) not confirmed at the stated byte range" in out
+    assert EntityStore(tmp_path / "store/graph.sqlite3").counts()["assertions"] == 0

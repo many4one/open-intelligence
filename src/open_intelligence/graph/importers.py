@@ -10,11 +10,14 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import datetime
+from hashlib import sha256
 import json
 from types import SimpleNamespace
 
 from lxml import etree
 
+from open_intelligence.ai.document import prepare
+from open_intelligence.ai.evidence import Verifier
 from open_intelligence.analysis import sec_role
 from open_intelligence.core.foundation import SourceIdentity, SourceVersion
 from open_intelligence.graph.store import Evidence, Identity, Source, Writer, normalize_name
@@ -212,12 +215,21 @@ def import_sec_13d(writer: Writer, source: Source, body: bytes) -> None:
 FINDING_SCHEMAS = {"person": "Person", "organization": "Organization", "government_body": "Organization"}
 
 
-def import_analysis(writer: Writer, source: Source, record: dict) -> dict:
-    """Import verified findings of one analysis. Unverified quotations are not imported."""
+def import_analysis(writer: Writer, source: Source, record: dict, original: bytes,
+                    content_type: str | None = None) -> dict:
+    """Import findings of one analysis whose quotation is verified again here.
+
+    The ``verified`` flag, status and byte range in the analysis file are claims, not
+    evidence: each quotation is re-checked deterministically against the original bytes
+    at the stated byte range (``ai.evidence``). Findings that fail are not imported.
+    """
     if record.get("source", {}).get("sha256") != source.sha256:
         raise ImportError_("analysis does not belong to this original")
+    if sha256(original).hexdigest() != source.sha256:
+        raise ImportError_("original bytes do not match the source SHA-256")
+    verifier = Verifier(original, prepare(original, content_type), content_type)
     model = record.get("model") or {}
-    skipped = {"unverified": 0, "unsupported_type": 0}
+    skipped = {"unverified": 0, "failed_verification": 0, "unsupported_type": 0}
 
     def named(name, kind):
         schema = FINDING_SCHEMAS.get(kind, "LegalEntity")
@@ -228,8 +240,13 @@ def import_analysis(writer: Writer, source: Source, record: dict) -> dict:
         if not evidence_data.get("verified"):
             skipped["unverified"] += 1
             continue
-        evidence = Evidence(source.sha256, {"bytes": [evidence_data["byte_start"], evidence_data["byte_end"]]},
-                            finding.get("quote"), evidence_data["status"],
+        check = verifier.check_location(finding.get("quote"), evidence_data.get("byte_start"),
+                                        evidence_data.get("byte_end"))
+        if not check.verified:
+            skipped["failed_verification"] += 1
+            continue
+        evidence = Evidence(source.sha256, {"bytes": [check.byte_start, check.byte_end]},
+                            finding.get("quote"), check.status,
                             {"kind": "llm", "model": model.get("model"), "endpoint_host": model.get("endpoint_host"),
                              "prompt_version": model.get("prompt_version"),
                              "analysis_id": record.get("analysis_id"), "finding_id": finding.get("id")},

@@ -48,6 +48,25 @@ document understanding. AI findings stay AI interpretations: a verified quotatio
 shows the source contains the text, the support verdict is a model judgment, and
 neither is corroboration.
 
+## Evidence and disclosure checks
+
+- `graph import-analysis` does not trust the `verified` flag, status or byte range in
+  an analysis file. Each quotation is checked again against the original bytes at the
+  stated range (`ai.evidence.Verifier.check_location`); findings that fail are skipped
+  and counted, and the stored status is the one determined at import.
+- `graph show` and `graph export-ftm` use the original store's permission check for
+  every original that contributes to the output (for `show` including name
+  candidates): the operator authority and both the restrictions stored with the
+  original and the provider's current trusted restrictions must permit `read` and
+  `reference`. Restrictions only narrow, they never authorize. If any contributing
+  original is not permitted, deleted from the original store, or its provider has no
+  trusted restrictions, nothing is shown or written.
+- Limits: `--actor` is a recorded name, not authentication; there is no user or tenant
+  model. The original store has no dedicated export operation, so `export-ftm` checks
+  `read` and `reference`; files it writes are outside the system's control. A graph
+  rebuilt from an FtM export in another store fails these checks until its originals
+  are stored there too.
+
 ## What FtM cannot carry (sidecar `oi-sidecar.json`)
 
 `graph export-ftm` writes `entities.ftm.json` (FtM JSON lines) and the sidecar.

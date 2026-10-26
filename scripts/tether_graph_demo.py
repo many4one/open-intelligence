@@ -52,9 +52,9 @@ def main(store_dir):
         graph_cli.main(["import", *ids, "--actor", "demo", "--store", str(store_dir)])
         print("counts:", graph.counts())
     print("--- query: Devasini")
-    graph_cli.show(graph, "Devasini", as_json=False)
+    graph_cli.main(["show", "Devasini", "--actor", "demo", "--store", str(store_dir)])
     print("--- query: Tether Holdings")
-    graph_cli.show(graph, "Tether Holdings", as_json=False)
+    graph_cli.main(["show", "Tether Holdings", "--actor", "demo", "--store", str(store_dir)])
     entities, sidecar = ftm.export(graph)
     problems = [p for e in entities for p in ftm.validate(e)]
     rebuilt = EntityStore(store_dir / "graph-rebuilt-from-ftm.sqlite3")

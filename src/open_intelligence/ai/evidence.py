@@ -111,3 +111,40 @@ class Verifier:
         return QuoteCheck("found_in_extracted_text", byte_start, byte_end, len(positions),
                           "match after " + ", ".join(self.prepared.transformations + ("quote/dash equivalence",)),
                           self._excerpt(byte_start, byte_end), start, start + len(wanted))
+
+    def check_location(self, quote: str, byte_start, byte_end) -> QuoteCheck:
+        """Verify that ``quote`` occurs at exactly the stated original byte range.
+
+        Used when a quotation and its location come from outside (e.g. a stored analysis
+        file): the location is accepted only if it is a range ``check`` could have
+        produced - a verbatim match in plain text, or the byte span of an occurrence in the
+        extracted document text whose original bytes reproduce the quotation.
+        """
+        if (type(byte_start) is not int or type(byte_end) is not int
+                or not 0 <= byte_start < byte_end <= len(self.original)):
+            return QuoteCheck("not_found", method="byte range missing or outside the original")
+        if not isinstance(quote, str) or len(quote.strip()) < MIN_QUOTE_CHARS:
+            return QuoteCheck("not_found", method="quotation missing or too short")
+        quote = quote.strip()
+        try:
+            encoded = quote.encode(self.prepared.encoding)
+        except (UnicodeEncodeError, LookupError):
+            encoded = b""
+        if encoded and self.prepared.mode == "plain" and self.original[byte_start:byte_end] == encoded:
+            return QuoteCheck("exact_in_original", byte_start, byte_end, 1, "verbatim byte match at the stated range",
+                              self._excerpt(byte_start, byte_end))
+        wanted = key(quote)
+        if len(wanted) < MIN_QUOTE_CHARS:
+            return QuoteCheck("not_found", method="quotation missing or too short")
+        for match in re.finditer(re.escape(wanted), self._key_text):
+            start = match.start()
+            if self.prepared.byte_range(start, start + len(wanted)) != (byte_start, byte_end):
+                continue
+            again = prepare(self.original[byte_start:byte_end], self.content_type,
+                            mode=self.prepared.mode, encoding=self.prepared.encoding)
+            if key(again.text) != wanted:
+                break
+            status = "exact_in_original" if self.original[byte_start:byte_end] == encoded else "found_in_extracted_text"
+            return QuoteCheck(status, byte_start, byte_end, 1, "quotation confirmed at the stated range",
+                              self._excerpt(byte_start, byte_end), start, start + len(wanted))
+        return QuoteCheck("not_found", method="quotation not found at the stated byte range")

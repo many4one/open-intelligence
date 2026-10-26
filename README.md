@@ -241,7 +241,13 @@ uv run open-intelligence graph revoke-source <sha256> --actor "your-name"
 - Each relationship lists every source assertion: original SHA-256, byte range
   or JSON pointer, exact quotation, extractor or model, support verdict.
   Conflicting values from different sources stay side by side.
-- From AI analyses only findings with a verified quotation are imported.
+- From AI analyses only findings whose quotation is confirmed again against
+  the original at the stated byte range are imported; the analysis file's own
+  `verified` flag is not trusted.
+- `show` and `export-ftm` check the source restrictions of every contributing
+  original in the original store (operations `read` and `reference`) and refuse
+  the whole output if one is not permitted or no longer stored. `--actor` is
+  not authentication.
 - Demo without network: `python scripts/tether_graph_demo.py DIR`.
 - Mapping, identity rules and what FtM cannot carry: [docs/ftm-mapping.md](docs/ftm-mapping.md).
 
