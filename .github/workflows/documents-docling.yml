@@ -114,9 +114,10 @@ jobs:
         env:
           HF_HUB_OFFLINE: '1'
           TRANSFORMERS_OFFLINE: '1'
-        run: uv run --locked --group documents pytest -q -rA tests/test_documents_docling.py tests/test_documents.py | tee work/tests.txt
+        run: uv run --locked --group documents pytest -q -rfE --tb=short tests/test_documents_docling.py tests/test_documents.py | tee work/tests.txt
 
       - name: Fetch public sample PDFs (Bundestag Drucksachen)
+        if: always()
         continue-on-error: true
         run: |
           mkdir -p work/pdfs
@@ -126,6 +127,7 @@ jobs:
           done
 
       - name: Measure extraction (CPU, offline)
+        if: always()
         env:
           HF_HUB_OFFLINE: '1'
           TRANSFORMERS_OFFLINE: '1'
@@ -139,13 +141,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
+          set +e +o pipefail   # the summary must always be written, whatever is missing
           {
             echo "## Documents with Docling (CPU-only)"
             echo
             echo '```'; cat work/versions.txt 2>/dev/null; grep -E "Elapsed|Maximum resident" work/install-time.txt 2>/dev/null | sed 's/^\s*/install: /'
             echo "models: $(cat work/models-size.txt 2>/dev/null)"; echo '```'
             echo
-            echo "### Tests (offline)"; echo '```'; tail -25 work/tests.txt 2>/dev/null; echo '```'
+            echo "### Tests (offline)"; echo '```'; grep -vE "^(PASSED|SKIPPED) " work/tests.txt 2>/dev/null | tail -80; echo '```'
             echo
             echo "### Measurements"; cat work/measure.md 2>/dev/null || echo "not measured (see job log)"
             cat work/fetch.txt 2>/dev/null
