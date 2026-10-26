@@ -49,7 +49,7 @@ what they do and do not show. `--json` prints the full structured run record.
 Entity store: `graph import|import-analysis|show|export-ftm|stats|revoke-source`
 (parsed by `graph/cli.py`; see README "Entity store").
 
-Source acquisition (network): `research`, `acquire`, `originals`, `dip`, `caselaw`; see the
+Source acquisition (network): `research`, `acquire`, `originals`, `dip`, `caselaw`, `lobby`; see the
 README section "Search and download sources". They are parsed by
 `acquisition/cli.py`; the old commands are unchanged.
 
@@ -65,6 +65,8 @@ src/open_intelligence/
   acquisition/caselaw.py federal decisions: NeuRIS API and rechtsprechung-im-internet.de (TOC + ZIP)
   acquisition/collect.py provider-neutral download/store loop (version check, dedup, keyword filter)
   acquisition/documents.py dip / caselaw commands
+  acquisition/lobbyregister.py, lda.py, fara.py  official lobbying / foreign-agent register connectors
+  acquisition/lobby.py   lobby de|us|fara commands
   acquisition/cli.py     research / acquire / originals commands
   ai/model.py            OpenAI-compatible chat adapter (configurable endpoint/model/key)
   ai/document.py         original -> text with a per-character map to original bytes
@@ -109,6 +111,9 @@ Core does not import `data` or `analysis`. Keep that direction.
   removes/recreates containers, moves the store to another directory, verifies it
   and runs `analyze-original` with two models (`OI_MODEL_BASE_URL`,
   `OI_MODEL_API_KEY`, `OI_MODEL_A`, `OI_MODEL_B` repository secrets).
+- `.github/workflows/lobby-pilot.yml` runs `scripts/lobby_pilot.py` with
+  `examples/pilot-lobby-registers.json` (secrets `LOBBYREGISTER_API_KEY`,
+  optional `LDA_API_KEY`), twice, and posts the inventory to the PR.
 - `.github/workflows/source-pilot.yml` runs `scripts/source_pilot.py` with
   `examples/pilot-cum-cum.json` against DIP (secret `DIP_API_KEY`) and the
   court sources, twice, and posts the inventory to the PR.

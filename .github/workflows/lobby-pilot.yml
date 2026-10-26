@@ -1,0 +1,109 @@
+name: Lobby registers live pilot
+
+# Bounded live run of the Lobbyregister, LDA and FARA connectors with
+# examples/pilot-lobby-registers.json, each source run independently and twice.
+# Exit status: 0 success, 2 degraded (warning), 3 partial and 4 failed (job fails).
+# Persistence: the store exists only on the ephemeral runner during the run; the
+# artifact keeps the inventory and the SQLite index for seven days, not originals.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/open_intelligence/acquisition/lobby.py'
+      - 'src/open_intelligence/acquisition/lobbyregister.py'
+      - 'src/open_intelligence/acquisition/lda.py'
+      - 'src/open_intelligence/acquisition/fara.py'
+      - 'src/open_intelligence/acquisition/collect.py'
+      - 'scripts/lobby_pilot.py'
+      - 'examples/pilot-lobby-registers.json'
+      - '.github/workflows/lobby-pilot.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lobby-pilot
+  cancel-in-progress: false
+
+jobs:
+  pilot:
+    name: Lobbyregister, LDA and FARA live acquisition
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      UV_PYTHON_DOWNLOADS: never
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up CPython
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.14'
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
+        with:
+          version: '0.12.19'
+          enable-cache: false
+          download-from-astral-mirror: false
+
+      - name: Install locked dependencies
+        run: uv sync --locked --no-dev
+
+      - name: Acquire twice and write the inventory
+        env:
+          LOBBYREGISTER_API_KEY: ${{ secrets.LOBBYREGISTER_API_KEY }}
+          LDA_API_KEY: ${{ secrets.LDA_API_KEY }}
+        run: |
+          set +e
+          uv run --locked --no-dev python scripts/lobby_pilot.py examples/pilot-lobby-registers.json work/lobby/store work/lobby/out
+          code=$?
+          set -e
+          case "$code" in
+            0) echo "Pilot: success" ;;
+            2) echo "::warning title=Pilot degraded::an optional source failed; see the inventory" ;;
+            3) echo "::error title=Pilot partial::a required source failed"; exit 3 ;;
+            *) echo "::error title=Pilot failed::exit status $code"; exit "$code" ;;
+          esac
+
+      - name: Verify stored originals (SHA-256)
+        if: always()
+        run: |
+          mkdir -p work/lobby/out
+          uv run --locked --no-dev open-intelligence originals verify --actor lobby-pilot --store work/lobby/store \
+            | tee work/lobby/out/verify.txt | tail -1
+
+      - name: Publish inventory
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          test -f work/lobby/out/inventory.md || echo "Pilot produced no inventory (see job log)." > work/lobby/out/inventory.md
+          head -c 58000 work/lobby/out/inventory.md > work/lobby/comment.md
+          printf '\nSHA-256 verification: %s\n' "$(tail -1 work/lobby/out/verify.txt 2>/dev/null || echo 'not run')" >> work/lobby/comment.md
+          printf 'Run: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> work/lobby/comment.md
+          cat work/lobby/comment.md >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$PR_NUMBER" ]; then
+            gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file work/lobby/comment.md
+          fi
+
+      - name: Keep inventory, verification and store index
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: lobby-pilot-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            work/lobby/out/
+            work/lobby/store/index.sqlite3
+          retention-days: 7
+          if-no-files-found: warn

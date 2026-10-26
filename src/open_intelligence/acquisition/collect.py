@@ -187,8 +187,9 @@ def collect(store: OriginalStore, connector, items: Iterable[Discovered], *, aut
             progress(outcome)
             continue
         for part, fetched, content, content_type in pending:
-            metadata = {"version": part.version, "document": item.record_id, "title": item.title,
-                        "official_link": item.link, "dates": item.dates, **item.metadata, **part.metadata}
+            metadata = {"document": item.record_id, "title": item.title, "official_link": item.link,
+                        "dates": item.dates, **item.metadata, **part.metadata,
+                        "version": part.version}  # the change marker must not be overridden by provider fields
             try:
                 outcome.parts.append(store_fetched(store, fetched, provider=connector.provider,
                                                    record_kind=part.record_kind, record_id=item.record_id,

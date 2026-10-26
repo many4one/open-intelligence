@@ -1,4 +1,4 @@
-"""Commands: research, acquire, originals, dip, caselaw.
+"""Commands: research, acquire, originals, dip, caselaw, lobby.
 
 Exit codes: 0 success, 1 nothing found / no matching filings, 2 usage,
 configuration or authorization error, 3 partial success, 4 failed (nothing
@@ -14,7 +14,7 @@ from pathlib import Path
 import sys
 import uuid
 
-from open_intelligence.acquisition import caselaw, dip, documents, gleif, sec
+from open_intelligence.acquisition import caselaw, dip, documents, fara, gleif, lda, lobby, lobbyregister, sec
 from open_intelligence.acquisition.common import (
     RESEARCH_PURPOSE, Download, InvalidResponse, SearchResult, public_restrictions,
 )
@@ -24,12 +24,13 @@ from open_intelligence.data.original_store import (
     OperatorAuthority, OriginalRecord, OriginalStore, StoreError,
 )
 
-COMMANDS = ("research", "acquire", "originals", "dip", "caselaw")
+COMMANDS = ("research", "acquire", "originals", "dip", "caselaw", "lobby")
 OK, NOTHING, USAGE, PARTIAL, FAILED, INTEGRITY = 0, 1, 2, 3, 4, 5
 NAME_LIST_MAX_AGE = timedelta(hours=24)
 TRUSTED_RESTRICTIONS = {gleif.PROVIDER: public_restrictions(), sec.PROVIDER: public_restrictions(),
                         **documents.RESTRICTIONS}
-TERMS = {gleif.PROVIDER: gleif.TERMS, sec.PROVIDER: sec.TERMS, dip.PROVIDER: dip.TERMS, **caselaw.TERMS}
+TERMS = {gleif.PROVIDER: gleif.TERMS, sec.PROVIDER: sec.TERMS, dip.PROVIDER: dip.TERMS, **caselaw.TERMS,
+         lobbyregister.PROVIDER: lobbyregister.TERMS, lda.PROVIDER: lda.TERMS, fara.PROVIDER: fara.TERMS}
 PROVIDER_NAMES = {gleif.PROVIDER: "GLEIF", sec.PROVIDER: "SEC EDGAR", **documents.LABELS}
 
 # Fetchers are built here so tests can substitute a transport.
@@ -431,6 +432,7 @@ def build_parser() -> argparse.ArgumentParser:
                        help="maximum size of one downloaded original (default 64)")
 
     documents.add_parsers(sub, document_common)
+    lobby.add_parsers(sub, document_common)
     return parser
 
 
@@ -440,6 +442,9 @@ def main(argv: list[str]) -> int:
         print("--actor must identify the local operator", file=sys.stderr)
         return USAGE
     try:
+        if args.command == "lobby":
+            return lobby.run(args, fetcher_factory=_fetcher, authority=_authority(args.actor),
+                             store_factory=lambda a: OriginalStore(a.store, max_bytes=a.max_mb * 1024 * 1024))
         if args.command in ("dip", "caselaw"):
             return documents.run(args, fetcher_factory=_fetcher, authority=_authority(args.actor),
                                  store_factory=lambda a: OriginalStore(a.store, max_bytes=a.max_mb * 1024 * 1024))

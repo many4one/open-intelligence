@@ -63,6 +63,31 @@ python scripts/source_pilot.py examples/pilot-cum-cum.json STORE OUT   # query f
   that storage works, not that a durable archive exists; durable storage needs a
   persistent `--store` (e.g. the Docker data volume on a server).
 
+## Lobbying and foreign-agent registers
+
+```sh
+export LOBBYREGISTER_API_KEY=...   # required for the German register; LDA_API_KEY is optional
+uv run open-intelligence lobby de search "Siemens" --actor "your-name"
+uv run open-intelligence lobby de acquire "Siemens" --max-documents 10 --versions 1 --pdf --actor "your-name"
+uv run open-intelligence lobby de acquire --number R001234 --actor "your-name"
+uv run open-intelligence lobby us search "Microsoft" --actor "your-name"
+uv run open-intelligence lobby us acquire "Microsoft" --year 2025 --type Q2 --max-documents 10 --actor "your-name"
+uv run open-intelligence lobby us acquire --filing-id <UUID> --actor "your-name"
+uv run open-intelligence lobby fara bulk --dataset registrants --dataset foreign-principals --actor "your-name"
+uv run open-intelligence lobby fara search "Example Organization" --actor "your-name"   # local search in bulk data
+uv run open-intelligence lobby fara acquire --registration-number 1234 --pdf 1 --actor "your-name"
+uv run open-intelligence lobby fara list --status new --from 01-01-2026 --to 03-31-2026 --actor "your-name"
+python scripts/lobby_pilot.py examples/pilot-lobby-registers.json STORE OUT
+```
+
+- Official interfaces, authentication, rate limits and storage rules:
+  [docs/lobby-registers.md](docs/lobby-registers.md).
+- The FARA API has no name search; `lobby fara search` searches the official
+  bulk datasets stored locally and says so.
+- Records are stored as served, with SHA-256 and the source's own dates and
+  version markers; equal names across registers are never merged. A register
+  entry is not a finding about a person or organisation.
+
 ## Current status (October 2026)
 
 **Early prototype.**
@@ -77,6 +102,9 @@ What exists and works (Python, tested, CI green):
   (Rechtsinformationsportal des Bundes, rechtsprechung-im-internet.de): search
   by keyword, date, court or file number and store the originals without
   duplicates. See [Parliamentary documents and court decisions](#parliamentary-documents-and-court-decisions).
+- **Lobbying registers** (Lobbyregister des Bundestages, U.S. LDA, U.S. FARA):
+  search and store official register records. See
+  [Lobbying and foreign-agent registers](#lobbying-and-foreign-agent-registers).
 - **AI analysis of a stored original** with any OpenAI-compatible model:
   entities, relationships and claims, each with a quotation that is checked
   independently against the stored original. See
