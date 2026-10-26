@@ -145,14 +145,18 @@ def markdown(config, first, second, store_dir) -> str:
                or any(x["status"] == "failed" for x in i["parts"])}
     repeats_first = sum(1 for p, i in items if i["status"] in ("unchanged", "already_stored"))
     second_parts = [r["parts"] for r in second if r["status"] == "ran"]
-    second_kept = sum(x["unchanged"] + x["already_stored"] for x in second_parts)
+    second_unchanged = sum(x["unchanged"] for x in second_parts)
+    second_identical = sum(x["already_stored"] for x in second_parts)
+    second_kept = second_unchanged + second_identical
     second_new = sum(x["stored"] for x in second_parts)
     lines += ["### Zusammenfassung", "",
               f"- Dokumente gefunden (eindeutig): {len(unique)}"
               + (f", davon ohne Suchbegriff im Text verworfen: {len(discarded)}" if discarded else ""),
               f"- Originale gespeichert bzw. vorhanden: {len(kept)} Dokumente; fehlgeschlagen: {len(failed)}",
               f"- Duplikate vermieden: {repeats_first} Mehrfachfunde in Lauf 1; Lauf 2 (Wiederholung): "
-              f"{second_kept} Originale nicht erneut gespeichert, {second_new} neu gespeichert",
+              f"{second_kept} Originale nicht erneut gespeichert ({second_unchanged} mit unveränderter "
+              f"Versionsangabe nicht abgerufen, {second_identical} ohne Versionsangabe erneut abgerufen und "
+              f"byte-identisch), {second_new} neu gespeichert",
               f"- Dokumente mit Einschränkungen (z. B. kein Volltext, Teil nicht abrufbar): {len(limited)}",
               "- Nicht ausgeführt/fehlgeschlagen: " + ("; ".join(f"{r['run']}: {r['message']}" for r in first
                                                             if r["status"] != "ran") or "–"), ""]
