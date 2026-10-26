@@ -1,0 +1,21 @@
+{
+  "name": "Cum-Cum / Cum-Ex pilot",
+  "report_keywords": ["Cum-Cum", "Cum/Cum", "Cum-Ex", "Cum/Ex", "Dividendenarbitrage", "Dividendenstripping",
+                      "Kapitalertragsteuer", "Wertpapierleihe", "Steuererstattung"],
+  "dip": {
+    "terms": ["Cum-Cum", "Cum/Cum", "Cum-Ex", "Cum/Ex", "Dividendenarbitrage", "Dividendenstripping"],
+    "max_documents": 30,
+    "procedure_documents": 10,
+    "pdf": true,
+    "procedures": true
+  },
+  "caselaw": [
+    {"source": "neuris", "terms": ["Cum-Cum", "Cum/Cum", "Cum-Ex", "Cum/Ex", "Dividendenarbitrage", "Dividendenstripping"],
+     "max_documents": 15},
+    {"source": "neuris", "terms": ["Wertpapierleihe"], "court": "BFH", "max_documents": 5},
+    {"source": "rii", "optional": true, "terms": ["Cum-Cum", "Cum/Cum", "Cum-Ex", "Cum/Ex", "Dividendenstripping", "Wertpapierleihe"],
+     "court": "BFH", "file_numbers_from_previous_runs": true, "max_scan": 25, "max_documents": 10},
+    {"source": "rii", "optional": true, "terms": ["Cum-Cum", "Cum/Cum", "Cum-Ex", "Cum/Ex", "Dividendenstripping"],
+     "court": "BFH 1. Senat", "from": "2024-01-01", "max_scan": 15, "max_documents": 5}
+  ]
+}
