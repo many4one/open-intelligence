@@ -1,0 +1,260 @@
+{
+ "@type": "hydra:Collection",
+ "@context": "https://testphase.rechtsinformationen.bund.de/v1/context.jsonld",
+ "@id": "/v1/rechtsprechung?pageIndex=0&size=5",
+ "totalItems": 150,
+ "member": [
+  {
+   "@type": "SearchResult",
+   "item": {
+    "@type": "Decision",
+    "documentNumber": "KORE602712021",
+    "ecli": "ECLI:DE:BGH:2021:300721U4STR333.20.0",
+    "headline": "BGH, Urteil vom 30. Juli 2021 - 4 StR 333/20",
+    "titleLine": "(Versuchter Mord: Abgrenzung des bedingten Tötungsvorsatzes von der bewussten Fahrlässigkeit)",
+    "otherLongText": null,
+    "decisionDate": "2021-07-30",
+    "fileNumbers": [
+     "4 StR 333/20"
+    ],
+    "courtType": "BGH",
+    "location": "Karlsruhe",
+    "documentType": "Urteil",
+    "outline": null,
+    "judicialBody": "4. Strafsenat",
+    "courtName": "BGH",
+    "decisionName": [],
+    "deviatingDocumentNumber": null,
+    "encoding": [
+     {
+      "@type": "MediaObject",
+      "@id": "/v1/rechtsprechung/KORE602712021/html",
+      "contentUrl": "/v1/rechtsprechung/KORE602712021.html",
+      "encodingFormat": "text/html",
+      "inLanguage": "de"
+     },
+     {
+      "@type": "MediaObject",
+      "@id": "/v1/rechtsprechung/KORE602712021/xml",
+      "contentUrl": "/v1/rechtsprechung/KORE602712021.xml",
+      "encodingFormat": "application/xml",
+      "inLanguage": "de"
+     },
+     {
+      "@type": "MediaObject",
+      "@id": "/v1/rechtsprechung/KORE602712021/zip",
+      "contentUrl": "/v1/rechtsprechung/KORE602712021.zip",
+      "encodingFormat": "application/zip",
+      "inLanguage": "de"
+     }
+    ],
+    "@id": "/v1/rechtsprechung/KORE602712021",
+    "inLanguage": "de"
+   },
+   "textMatches": []
+  },
+  {
+   "@type": "SearchResult",
+   "item": {
+    "@type": "Decision",
+    "documentNumber": "KORE304912021",
+    "ecli": "ECLI:DE:BGH:2021:290721BIIIZR163.20.0",
+    "headline": "BGH, Beschluss vom 29. Juli 2021 - III ZR 163/20",
+    "titleLine": "(Nichtzulassungsbeschwerde: Zuständigkeit des BGH bei Anwendbarkeit von im Landesrecht Bayerns enthaltenen Rechtsnormen)",
+    "otherLongText": null,
+    "decisionDate": "2021-07-29",
+    "fileNumbers": [
+     "III ZR 163/20"
+    ],
+    "courtType": "BGH",
+    "location": "Karlsruhe",
+    "documentType": "Beschluss",
+    "outline": null,
+    "judicialBody": "3. Zivilsenat",
+    "courtName": "BGH",
+    "decisionName": [],
+    "deviatingDocumentNumber": null,
+    "encoding": [
+     {
+      "@type": "MediaObject",
+      "@id": "/v1/rechtsprechung/KORE304912021/html",
+      "contentUrl": "/v1/rechtsprechung/KORE304912021.html",
+      "encodingFormat": "text/html",
+      "inLanguage": "de"
+     },
+     {
+      "@type": "MediaObject",
+      "@id": "/v1/rechtsprechung/KORE304912021/xml",
+      "contentUrl": "/v1/rechtsprechung/KORE304912021.xml",
+      "encodingFormat": "application/xml",
+      "inLanguage": "de"
+     },
+     {
+      "@type": "MediaObject",
+      "@id": "/v1/rechtsprechung/KORE304912021/zip",
+      "contentUrl": "/v1/rechtsprechung/KORE304912021.zip",
+      "encodingFormat": "application/zip",
+      "inLanguage": "de"
+     }
+    ],
+    "@id": "/v1/rechtsprechung/KORE304912021",
+    "inLanguage": "de"
+   },
+   "textMatches": []
+  },
+  {
+   "@type": "SearchResult",
+   "item": {
+    "@type": "Decision",
+    "documentNumber": "KORE311442021",
+    "ecli": "ECLI:DE:BGH:2021:290721UIZR163.19.0",
+    "headline": "BGH, Urteil vom 29. Juli 2021 - I ZR 163/19",
+    "titleLine": "(Kollektivmarke; Reichweite des Schutzes geografischer Herkunftsangaben; Schutzschranke der guten Sitten – Hohenloher Landschwein)",
+    "otherLongText": null,
+    "decisionDate": "2021-07-29",
+    "fileNumbers": [
+     "I ZR 163/19"
+    ],
+    "courtType": "BGH",
+    "location": "Karlsruhe",
+    "documentType": "Urteil",
+    "outline": null,
+    "judicialBody": "1. Zivilsenat",
+    "courtName": "BGH",
+    "decisionName": [],
+    "deviatingDocumentNumber": null,
+    "encoding": [
+     {
+      "@type": "MediaObject",
+      "@id": "/v1/rechtsprechung/KORE311442021/html",
+      "contentUrl": "/v1/rechtsprechung/KORE311442021.html",
+      "encodingFormat": "text/html",
+      "inLanguage": "de"
+     },
+     {
+      "@type": "MediaObject",
+      "@id": "/v1/rechtsprechung/KORE311442021/xml",
+      "contentUrl": "/v1/rechtsprechung/KORE311442021.xml",
+      "encodingFormat": "application/xml",
+      "inLanguage": "de"
+     },
+     {
+      "@type": "MediaObject",
+      "@id": "/v1/rechtsprechung/KORE311442021/zip",
+      "contentUrl": "/v1/rechtsprechung/KORE311442021.zip",
+      "encodingFormat": "application/zip",
+      "inLanguage": "de"
+     }
+    ],
+    "@id": "/v1/rechtsprechung/KORE311442021",
+    "inLanguage": "de"
+   },
+   "textMatches": []
+  },
+  {
+   "@type": "SearchResult",
+   "item": {
+    "@type": "Decision",
+    "documentNumber": "KORE646712021",
+    "ecli": "ECLI:DE:BGH:2021:290721B1STR30.21.0",
+    "headline": "BGH, Beschluss vom 29. Juli 2021 - 1 StR 30/21",
+    "titleLine": "(Umsatzsteuerhinterziehung: Gerichtliche Schätzung der Besteuerungsgrundlagen)",
+    "otherLongText": null,
+    "decisionDate": "2021-07-29",
+    "fileNumbers": [
+     "1 StR 30/21"
+    ],
+    "courtType": "BGH",
+    "location": "Karlsruhe",
+    "documentType": "Beschluss",
+    "outline": null,
+    "judicialBody": "1. Strafsenat",
+    "courtName": "BGH",
+    "decisionName": [],
+    "deviatingDocumentNumber": null,
+    "encoding": [
+     {
+      "@type": "MediaObject",
+      "@id": "/v1/rechtsprechung/KORE646712021/html",
+      "contentUrl": "/v1/rechtsprechung/KORE646712021.html",
+      "encodingFormat": "text/html",
+      "inLanguage": "de"
+     },
+     {
+      "@type": "MediaObject",
+      "@id": "/v1/rechtsprechung/KORE646712021/xml",
+      "contentUrl": "/v1/rechtsprechung/KORE646712021.xml",
+      "encodingFormat": "application/xml",
+      "inLanguage": "de"
+     },
+     {
+      "@type": "MediaObject",
+      "@id": "/v1/rechtsprechung/KORE646712021/zip",
+      "contentUrl": "/v1/rechtsprechung/KORE646712021.zip",
+      "encodingFormat": "application/zip",
+      "inLanguage": "de"
+     }
+    ],
+    "@id": "/v1/rechtsprechung/KORE646712021",
+    "inLanguage": "de"
+   },
+   "textMatches": []
+  },
+  {
+   "@type": "SearchResult",
+   "item": {
+    "@type": "Decision",
+    "documentNumber": "KORE602782021",
+    "ecli": "ECLI:DE:BGH:2021:290721B4STR156.20.0",
+    "headline": "BGH, Beschluss vom 29. Juli 2021 - 4 StR 156/20",
+    "titleLine": "(Betrug: Anforderungen an die Bereicherungsabsicht)",
+    "otherLongText": null,
+    "decisionDate": "2021-07-29",
+    "fileNumbers": [
+     "4 StR 156/20"
+    ],
+    "courtType": "BGH",
+    "location": "Karlsruhe",
+    "documentType": "Beschluss",
+    "outline": null,
+    "judicialBody": "4. Strafsenat",
+    "courtName": "BGH",
+    "decisionName": [],
+    "deviatingDocumentNumber": null,
+    "encoding": [
+     {
+      "@type": "MediaObject",
+      "@id": "/v1/rechtsprechung/KORE602782021/html",
+      "contentUrl": "/v1/rechtsprechung/KORE602782021.html",
+      "encodingFormat": "text/html",
+      "inLanguage": "de"
+     },
+     {
+      "@type": "MediaObject",
+      "@id": "/v1/rechtsprechung/KORE602782021/xml",
+      "contentUrl": "/v1/rechtsprechung/KORE602782021.xml",
+      "encodingFormat": "application/xml",
+      "inLanguage": "de"
+     },
+     {
+      "@type": "MediaObject",
+      "@id": "/v1/rechtsprechung/KORE602782021/zip",
+      "contentUrl": "/v1/rechtsprechung/KORE602782021.zip",
+      "encodingFormat": "application/zip",
+      "inLanguage": "de"
+     }
+    ],
+    "@id": "/v1/rechtsprechung/KORE602782021",
+    "inLanguage": "de"
+   },
+   "textMatches": []
+  }
+ ],
+ "view": {
+  "@type": "hydra:PartialCollectionView",
+  "first": "/v1/rechtsprechung?pageIndex=0&size=5",
+  "previous": null,
+  "next": "/v1/rechtsprechung?pageIndex=1&size=5",
+  "last": "/v1/rechtsprechung?pageIndex=29&size=5"
+ }
+}

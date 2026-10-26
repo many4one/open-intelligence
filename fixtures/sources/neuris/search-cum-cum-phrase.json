@@ -1,0 +1,71 @@
+{
+ "@type": "hydra:Collection",
+ "@context": "https://testphase.rechtsinformationen.bund.de/v1/context.jsonld",
+ "@id": "/v1/rechtsprechung?pageIndex=0&size=50",
+ "totalItems": 1,
+ "member": [
+  {
+   "@type": "SearchResult",
+   "item": {
+    "@type": "Decision",
+    "documentNumber": "STRE202210037",
+    "ecli": "ECLI:DE:BFH:2022:U.020222.IR22.20.0",
+    "headline": "BFH, Urteil vom 2. Februar 2022 - I R 22/20",
+    "titleLine": "(Sog. Cum/Ex-Geschäfte: Übergang des wirtschaftlichen Eigentums beim Handel mit Aktien)",
+    "otherLongText": null,
+    "decisionDate": "2022-02-02",
+    "fileNumbers": [
+     "I R 22/20"
+    ],
+    "courtType": "BFH",
+    "location": "München",
+    "documentType": "Urteil",
+    "outline": null,
+    "judicialBody": "1. Senat",
+    "courtName": "BFH",
+    "decisionName": [],
+    "deviatingDocumentNumber": null,
+    "encoding": [
+     {
+      "@type": "MediaObject",
+      "@id": "/v1/rechtsprechung/STRE202210037/html",
+      "contentUrl": "/v1/rechtsprechung/STRE202210037.html",
+      "encodingFormat": "text/html",
+      "inLanguage": "de"
+     },
+     {
+      "@type": "MediaObject",
+      "@id": "/v1/rechtsprechung/STRE202210037/xml",
+      "contentUrl": "/v1/rechtsprechung/STRE202210037.xml",
+      "encodingFormat": "application/xml",
+      "inLanguage": "de"
+     },
+     {
+      "@type": "MediaObject",
+      "@id": "/v1/rechtsprechung/STRE202210037/zip",
+      "contentUrl": "/v1/rechtsprechung/STRE202210037.zip",
+      "encodingFormat": "application/zip",
+      "inLanguage": "de"
+     }
+    ],
+    "@id": "/v1/rechtsprechung/STRE202210037",
+    "inLanguage": "de"
+   },
+   "textMatches": [
+    {
+     "@type": "SearchResultMatch",
+     "name": "decisionGrounds",
+     "text": "BMF-Schreiben vom 09.07.2021, BStBl I 2021, 1002 [\"Wirtschaftliche Zurechnung bei Wertpapiergeschäften\"], Rz 2, und vom 09.07.2021, BStBl I 2021, 995 [\"Steuerliche Behandlung von '<mark>Cum</mark>/<mark>Cum</mark>-Transaktionen'\"], Rz 11 ff.; z.B. auch Kolbinger, Das wirtschaftliche Eigentum an Aktien, 2008, S. 141 ff.; Drüen in Tipke/Kruse, § 39",
+     "location": null
+    }
+   ]
+  }
+ ],
+ "view": {
+  "@type": "hydra:PartialCollectionView",
+  "first": "/v1/rechtsprechung?pageIndex=0&size=50",
+  "previous": null,
+  "next": null,
+  "last": "/v1/rechtsprechung?pageIndex=0&size=50"
+ }
+}

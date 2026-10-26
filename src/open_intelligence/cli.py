@@ -10,7 +10,7 @@ from open_intelligence.logging import configure_logging
 
 
 def main() -> int:
-    if len(sys.argv) > 1 and sys.argv[1] in ("research", "acquire", "originals"):
+    if len(sys.argv) > 1 and sys.argv[1] in ("research", "acquire", "originals", "dip", "caselaw"):
         from open_intelligence.acquisition import cli as acquisition_cli
         return acquisition_cli.main(sys.argv[1:])
     if len(sys.argv) > 1 and sys.argv[1] == "analyze-original":

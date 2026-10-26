@@ -17,6 +17,52 @@ investigations, for example into financial networks, subsidies, political
 influence or housing markets. Domain-specific capabilities are meant to come
 from modular Intelligence Packs; the platform itself stays general.
 
+## Parliamentary documents and court decisions
+
+```sh
+export DIP_API_KEY=...   # personal key from parlamentsdokumentation@bundestag.de, or the public key on dip.bundestag.de
+uv run open-intelligence dip search "Cum-Cum" "Cum-Ex" --from 2015-01-01 --actor "your-name"
+uv run open-intelligence dip acquire "Cum-Cum" "Cum-Ex" --max-documents 30 --actor "your-name"
+uv run open-intelligence dip acquire --number 20/1234 --actor "your-name"
+uv run open-intelligence caselaw search "Cum-Cum" --court BFH --actor "your-name"
+uv run open-intelligence caselaw acquire "Cum-Ex" --from 2020-01-01 --max-documents 10 --actor "your-name"
+uv run open-intelligence caselaw acquire --file-number "I R 88/13" --actor "your-name"
+uv run open-intelligence caselaw acquire "Wertpapierleihe" --source rii --court "BFH 1. Senat" --from 2014-01-01 --actor "your-name"
+python scripts/source_pilot.py examples/pilot-cum-cum.json STORE OUT   # query file -> stored originals + inventory
+```
+
+- Every term is searched as a phrase; several terms are combined with OR.
+  `search` lists, `acquire` stores; `--max-documents` is a hard limit.
+- **DIP** (`search.dip.bundestag.de/api/v1`, API key required): searches
+  document titles (the API has no full-text search) and adds documents of
+  procedures (Vorgänge) whose title matches, within a separate limit
+  (`--procedure-documents`, default 10). Per document it stores the
+  metadata response, DIP's full-text response when available, and the official
+  PDF. `--updated-since` restricts to recently updated documents.
+- **Court decisions**, `--source neuris` (default): the API of the
+  Rechtsinformationsportal des Bundes (test phase, incomplete data set;
+  full-text search, court, date, file number). Stores the metadata response and
+  the LegalDocML XML. `--source rii`: rechtsprechung-im-internet.de has no
+  search API; candidates come from its official table of contents
+  (court, date, file number), terms are matched locally in the downloaded
+  XML, and only matching decisions are stored. That site refuses many cloud
+  networks.
+- Decision date, document date, distribution date, record update and retrieval
+  time are kept as separate fields.
+- Repeated acquisition does not fetch a document part again while its source
+  version marker is unchanged (DIP `aktualisiert`, RII `modified`). Parts
+  without a marker (NeuRIS) are fetched again on every run; `--refresh`
+  fetches everything again. Identical bytes are never stored twice; changed
+  bytes become a new original. Keyword counts in the output are occurrences in the source
+  text, not findings.
+- Cite DIP as "Deutscher Bundestag/Bundesrat – DIP" with document type and number.
+- The pilot exits with 0 (success), 2 (only optional sources failed), 3 (a
+  required source failed) or 4 (failed). In the GitHub Actions pilot the store
+  exists only on the ephemeral runner during the run; the artifact keeps the
+  inventory and SQLite index for seven days, not the originals. A green run shows
+  that storage works, not that a durable archive exists; durable storage needs a
+  persistent `--store` (e.g. the Docker data volume on a server).
+
 ## Current status (October 2026)
 
 **Early prototype.**
@@ -27,6 +73,10 @@ What exists and works (Python, tested, CI green):
   look up by CIK or LEI, download original records and filing documents, and
   store them durably with SHA-256, source URL, retrieval time and source
   restrictions. See [Search and download sources](#search-and-download-sources).
+- **Parliamentary documents (Bundestag DIP) and federal court decisions**
+  (Rechtsinformationsportal des Bundes, rechtsprechung-im-internet.de): search
+  by keyword, date, court or file number and store the originals without
+  duplicates. See [Parliamentary documents and court decisions](#parliamentary-documents-and-court-decisions).
 - **AI analysis of a stored original** with any OpenAI-compatible model:
   entities, relationships and claims, each with a quotation that is checked
   independently against the stored original. See
@@ -175,7 +225,7 @@ uv run open-intelligence analyze-original <ID> --model <model> --allow-external 
 
 ```text
 src/open_intelligence/
-  acquisition/ HTTPS fetcher, GLEIF and SEC connectors, CLI commands
+  acquisition/ HTTPS fetcher, GLEIF, SEC, DIP and case-law connectors, CLI commands
   ai/         model adapter, document preparation, extraction, quotation checks
   core/       source versions, byte references, claim admission
   data/       original store, source capture, safe XML processing
