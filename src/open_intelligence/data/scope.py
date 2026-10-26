@@ -1,0 +1,235 @@
+"""Data scopes for local single-operator use: PUBLIC and private research workspaces.
+
+Every stored original, graph and analysis belongs to exactly one **partition**:
+
+- PUBLIC: the store root. Only providers on the trusted list of public sources may
+  write here, so a private import can never create a public entry.
+- PRIVATE: ``<store>/workspaces/<id>/``, one directory per workspace (ADR-060/062),
+  with its own original index, object files, graph and analyses. Identical bytes in
+  another partition are stored again; nothing is shared or deduplicated across them.
+
+A workspace may read PUBLIC originals as inputs; everything it derives is written to
+the workspace. It can never read another workspace.
+
+Trust boundary: a ``ScopeContext`` is the trusted execution context. It is built only
+by ``ScopeContext.public`` or ``ScopeContext.workspace``, which resolve the workspace
+through the store's own registry and verify the partition's recorded scope. Stored
+metadata, analysis files, model output and remote content never select or widen a
+scope. This separates data for one local operator; it is **not** authentication and
+does not protect against other users or processes that can read the store directory
+(only its 0700 file permissions do).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import re
+import uuid
+
+PUBLIC = "public"
+UNCLASSIFIED = "unclassified"  # stored before scopes existed; never used until the operator classifies it
+_WORKSPACE_ID = re.compile(r"^[0-9a-f]{32}$")
+_LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+MANIFEST = "workspace.json"
+MANIFEST_FORMAT = "open-intelligence/workspace/v1"
+
+
+class ScopeError(Exception):
+    """Invalid, unknown or mismatching scope (safe message, no paths)."""
+
+
+def private(workspace_id: str) -> str:
+    if not _WORKSPACE_ID.match(workspace_id or ""):
+        raise ScopeError("invalid workspace id")
+    return f"private:{workspace_id}"
+
+
+def validate(scope) -> str:
+    """Return ``scope`` if it is PUBLIC or a well-formed private scope; raise otherwise."""
+    if scope == PUBLIC:
+        return scope
+    if isinstance(scope, str) and scope.startswith("private:") and _WORKSPACE_ID.match(scope[8:]):
+        return scope
+    raise ScopeError("missing or invalid scope")
+
+
+def is_private(scope: str) -> bool:
+    return isinstance(scope, str) and scope.startswith("private:")
+
+
+@dataclass(frozen=True)
+class Workspace:
+    workspace_id: str
+    label: str
+    created_by: str
+    created_at: str
+    purpose: str
+
+    @property
+    def scope(self) -> str:
+        return private(self.workspace_id)
+
+
+class WorkspaceRegistry:
+    """Workspaces of one store, created only by an explicit operator command."""
+
+    def __init__(self, root):
+        self.root = Path(root)
+        self.directory = self.root / "workspaces"
+
+    def path(self, workspace_id: str) -> Path:
+        private(workspace_id)  # validates; the path is derived only from validated hex
+        return self.directory / workspace_id
+
+    def _load(self, directory: Path) -> Workspace:
+        if directory.is_symlink() or not directory.is_dir():
+            raise ScopeError("workspace directory is missing or a symbolic link")
+        manifest = directory / MANIFEST
+        if manifest.is_symlink() or not manifest.is_file():
+            raise ScopeError("workspace manifest is missing")
+        try:
+            data = json.loads(manifest.read_text())
+            workspace = Workspace(data["workspace_id"], data["label"], data["created_by"],
+                                  data["created_at"], data["purpose"])
+        except (OSError, ValueError, KeyError, TypeError):
+            raise ScopeError("workspace manifest is unreadable") from None
+        if (data.get("format") != MANIFEST_FORMAT or workspace.workspace_id != directory.name
+                or data.get("scope") != private(directory.name)):
+            raise ScopeError("workspace manifest does not match its directory")
+        return workspace
+
+    def list(self) -> tuple[list[Workspace], list[str]]:
+        """(valid workspaces, names of directories that are not valid workspaces)."""
+        valid, invalid = [], []
+        if self.directory.is_dir() and not self.directory.is_symlink():
+            for entry in sorted(self.directory.iterdir()):
+                try:
+                    if not _WORKSPACE_ID.match(entry.name):
+                        raise ScopeError("not a workspace id")
+                    valid.append(self._load(entry))
+                except ScopeError:
+                    invalid.append(entry.name)
+        return sorted(valid, key=lambda w: w.label), invalid
+
+    def resolve(self, reference: str) -> Workspace:
+        """Exact label, or a unique prefix of at least 6 characters of the workspace id."""
+        reference = (reference or "").strip()
+        if not (_LABEL.match(reference) or re.fullmatch(r"[0-9a-f]{6,32}", reference)):
+            raise ScopeError("invalid workspace reference")
+        workspaces, _ = self.list()
+        matches = [w for w in workspaces if w.label == reference]
+        if not matches and re.fullmatch(r"[0-9a-f]{6,32}", reference):
+            matches = [w for w in workspaces if w.workspace_id.startswith(reference)]
+        if not matches:
+            raise ScopeError("no such workspace; create it with 'workspace create'")
+        if len(matches) > 1:
+            raise ScopeError("workspace reference is ambiguous")
+        return matches[0]
+
+    def create(self, label: str, *, actor: str, purpose: str) -> Workspace:
+        from open_intelligence.data.original_store import OriginalStore
+        if not _LABEL.match(label or ""):
+            raise ScopeError("label: 1-64 letters, digits, '.', '_' or '-', starting with a letter or digit")
+        if not (actor or "").strip():
+            raise ScopeError("actor is required")
+        for path in (self.root, self.directory):
+            if path.is_symlink():
+                raise ScopeError("store paths must not be symbolic links")
+        if any(w.label == label for w in self.list()[0]):
+            raise ScopeError("a workspace with this label already exists")
+        workspace = Workspace(uuid.uuid4().hex, label, actor.strip(),
+                              datetime.now(timezone.utc).isoformat(), purpose)
+        self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        directory = self.path(workspace.workspace_id)
+        directory.mkdir(mode=0o700)
+        manifest = {"format": MANIFEST_FORMAT, "workspace_id": workspace.workspace_id,
+                    "scope": workspace.scope, "label": label, "created_by": workspace.created_by,
+                    "created_at": workspace.created_at, "purpose": purpose}
+        temp = directory / f".{MANIFEST}.{uuid.uuid4().hex}.tmp"
+        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as handle:
+            handle.write(json.dumps(manifest, indent=2, sort_keys=True))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, directory / MANIFEST)
+        OriginalStore(directory, scope=workspace.scope).initialize()  # records the partition's scope
+        return workspace
+
+
+_TOKEN = object()
+
+
+class ScopeContext:
+    """Trusted execution context: which partition is written and which may be read."""
+
+    def __init__(self, token, root: Path, scope: str, directory: Path, label: str,
+                 public_providers: frozenset[str]):
+        if token is not _TOKEN:
+            raise ScopeError("use ScopeContext.public or ScopeContext.workspace")
+        self.root, self.scope, self.directory, self.label = root, validate(scope), directory, label
+        self.public_providers = frozenset(public_providers)
+
+    @classmethod
+    def public(cls, root, *, public_providers=frozenset()) -> "ScopeContext":
+        root = Path(root)
+        return cls(_TOKEN, root, PUBLIC, root, "public", public_providers)
+
+    @classmethod
+    def workspace(cls, root, reference: str, *, public_providers=frozenset()) -> "ScopeContext":
+        root = Path(root)
+        registry = WorkspaceRegistry(root)
+        workspace = registry.resolve(reference)
+        return cls(_TOKEN, root, workspace.scope, registry.path(workspace.workspace_id),
+                   f"workspace {workspace.label} ({workspace.workspace_id[:8]})", public_providers)
+
+    @property
+    def is_private(self) -> bool:
+        return is_private(self.scope)
+
+    @property
+    def graph_path(self) -> Path:
+        return self.directory / "graph.sqlite3"
+
+    @property
+    def analyses_dir(self) -> Path:
+        return self.directory / "analyses"
+
+    def originals(self, **options):
+        """The original store of this context's own partition (read and write)."""
+        from open_intelligence.data.original_store import OriginalStore
+        return OriginalStore(self.directory, scope=self.scope,
+                             public_providers=self.public_providers if self.scope == PUBLIC else frozenset(),
+                             **options)
+
+    def readable(self):
+        """Original stores this context may read, own partition first; a workspace also reads PUBLIC."""
+        from open_intelligence.data.original_store import OriginalStore
+        stores = [self.originals()]
+        if self.is_private:
+            stores.append(OriginalStore(self.root, scope=PUBLIC))
+        return stores
+
+    def find_original(self, retrieval_id: str, *, authority):
+        """(store, retrieval) for an id in a readable partition; never another workspace."""
+        from open_intelligence.data.original_store import StoreError
+        found, unclassified = [], None
+        for store in self.readable():
+            try:
+                found.append((store, store.resolve(retrieval_id, authority=authority)))
+            except StoreError as error:
+                if error.code == "ambiguous_id":
+                    raise
+                if error.code == "unclassified":
+                    unclassified = error
+                elif error.code not in ("not_found", "missing_store"):
+                    raise
+        if len(found) > 1:
+            raise StoreError("ambiguous_id", "id prefix matches retrievals in this workspace and in public")
+        if found:
+            return found[0]
+        raise unclassified or StoreError("not_found", f"no stored retrieval with this id in {self.label}"
+                                         + (" or public" if self.is_private else ""))
