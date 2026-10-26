@@ -3,6 +3,12 @@ name: Official document sources pilot
 # Bounded live run of the Bundestag DIP and federal case-law connectors with the
 # query file examples/pilot-cum-cum.json (run twice to show de-duplication).
 # No model calls. The inventory is posted as a PR comment and the job summary.
+# Exit status of the pilot: 0 success, 2 degraded (only optional sources such as
+# rechtsprechung-im-internet.de failed; reported as a warning), 3 partial and
+# 4 failed (the job fails).
+# Persistence: the original store lives on the ephemeral runner for the duration
+# of the run only; the artifact keeps the inventory and the SQLite index for seven
+# days, not the original bodies. This is not a durable archive.
 
 on:
   workflow_dispatch:
@@ -59,7 +65,17 @@ jobs:
       - name: Acquire twice and write the inventory
         env:
           DIP_API_KEY: ${{ secrets.DIP_API_KEY }}
-        run: uv run --locked --no-dev python scripts/source_pilot.py examples/pilot-cum-cum.json work/pilot/store work/pilot/out
+        run: |
+          set +e
+          uv run --locked --no-dev python scripts/source_pilot.py examples/pilot-cum-cum.json work/pilot/store work/pilot/out
+          code=$?
+          set -e
+          case "$code" in
+            0) echo "Pilot: success" ;;
+            2) echo "::warning title=Pilot degraded::an optional source failed; see the inventory" ;;
+            3) echo "::error title=Pilot partial::a required source failed"; exit 3 ;;
+            *) echo "::error title=Pilot failed::exit status $code"; exit "$code" ;;
+          esac
 
       - name: Verify stored originals
         if: always()

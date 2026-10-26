@@ -6,6 +6,11 @@ the sources' own text and say nothing about what a document asserts.
 
 Usage: python scripts/source_pilot.py QUERIES.json STORE_DIR OUT_DIR
 (DIP needs DIP_API_KEY; rechtsprechung-im-internet.de refuses many cloud networks.)
+
+A source marked ``"optional": true`` in the query file is best effort. Exit status:
+0 success (every source ran without failed documents in both passes),
+2 degraded (only optional sources failed), 3 partial (a required source failed,
+but something was stored), 4 failed (no required source ran successfully).
 """
 
 from __future__ import annotations
@@ -28,6 +33,7 @@ AUTHORITY = OperatorAuthority("source-pilot", RESEARCH_PURPOSE,
 def run_dip(config, store, keywords):
     connector = dip.DIPConnector(Fetcher(dip.policy()), dip.api_key())
     items = connector.search(config["terms"], max_results=config.get("max_documents", 30),
+                             procedure_documents=config.get("procedure_documents", 10),
                              date_from=config.get("from"), date_to=config.get("to"),
                              procedures=config.get("procedures", True), pdf=config.get("pdf", True))
     return connector, items, ()
@@ -72,7 +78,8 @@ def one_pass(plan, store, keywords):
                                           else runner(config, store, keywords, file_numbers))
             outcomes = collect(store, connector, items, authority=AUTHORITY,
                                restrictions=documents.RESTRICTIONS[provider], keywords=tuple(keywords),
-                               required_terms=required, max_documents=config.get("max_documents", 10))
+                               required_terms=required,
+                               max_documents=config.get("max_documents", 10) + config.get("procedure_documents", 0))
             notes = dip.describe_stats(connector.stats) if provider == dip.PROVIDER else list(connector.stats)
             entry.update(documents.acquire_report(provider, outcomes, notes, len(items)))
             file_numbers += [n for o in outcomes if o.status != "not_matching"
@@ -88,11 +95,46 @@ def one_pass(plan, store, keywords):
     return results
 
 
+EXIT = {"success": 0, "degraded": 2, "partial": 3, "failed": 4}
+LABEL = {"success": "ERFOLG", "degraded": "EINGESCHRÄNKT (nur optionale Quellen fehlgeschlagen)",
+         "partial": "TEILWEISE (eine erforderliche Quelle ist fehlgeschlagen)", "failed": "FEHLGESCHLAGEN"}
+
+
+def source_ok(run) -> bool:
+    d = run.get("documents") or {}
+    return run["status"] == "ran" and not d.get("failed") and not d.get("partial")
+
+
+def overall(first, second) -> tuple[str, list[dict]]:
+    """Overall status and, per configured source, whether it succeeded in both passes."""
+    sources = [{"run": a["run"], "optional": bool(a["config"].get("optional")),
+                "ok": source_ok(a) and source_ok(b),
+                "message": a.get("message") or b.get("message") or ""} for a, b in zip(first, second)]
+    required = [s for s in sources if not s["optional"]]
+    if all(s["ok"] for s in sources):
+        status = "success"
+    elif all(s["ok"] for s in required):
+        status = "degraded"
+    elif any(s["ok"] or r["status"] == "ran" and r["documents"]["stored"]
+             for s, r in zip(sources, first) if not s["optional"]):
+        status = "partial"
+    else:
+        status = "failed"
+    return status, sources
+
+
 def markdown(config, first, second, store_dir) -> str:
     lines = [f"## Quelleninventar: {config.get('name', 'Pilot')}", "",
              "Automatisch erzeugt, ohne KI. Treffer = Vorkommen der Suchbegriffe im Text der Quelle; "
              "sie sagen nichts darüber aus, was das Dokument behauptet. Vorwürfe in Dokumenten sind keine "
              "festgestellten Tatsachen.", ""]
+    status, sources = overall(first, second)
+    lines += [f"**Gesamtstatus: {LABEL[status]}** (Exit-Code {EXIT[status]})", ""]
+    for s in sources:
+        state = "ok" if s["ok"] else ("fehlgeschlagen, optional (best effort)" if s["optional"]
+                                      else "FEHLGESCHLAGEN (erforderlich)")
+        lines.append(f"- {s['run']}: {state}" + ("" if s["ok"] or not s["message"] else f" – {s['message']}"))
+    lines.append("")
     ran = [r for r in first if r["status"] == "ran"]
     items = [(r["provider"], i) for r in ran for i in r["items"]]
     unique = {(p, i["record_id"]) for p, i in items}
@@ -116,7 +158,8 @@ def markdown(config, first, second, store_dir) -> str:
                                                             if r["status"] != "ran") or "–"), ""]
     for run in first:
         label = documents.LABELS[run["provider"]]
-        lines.append(f"### {run['run']}" + ("" if run["run"] == label else f" ({label})"))
+        lines.append(f"### {run['run']}" + ("" if run["run"] == label else f" ({label})")
+                     + (" – optional" if run["config"].get("optional") else ""))
         if run["status"] != "ran":
             lines += ["", f"Nicht ausgeführt / fehlgeschlagen: {run['message']}", ""]
             continue
@@ -135,9 +178,14 @@ def markdown(config, first, second, store_dir) -> str:
                     + f"; {xml.get('archive_member', '')})"
             limits = "; ".join(item["limitations"] + [p["error"] for p in item["parts"] if p["status"] == "failed"])
             title = " ".join(item["title"].split()).replace("|", "/")[:90]
+            if str(m.get("found_by", "")).startswith("linked to procedure"):
+                title = "[über Vorgang] " + title
             lines.append(f"| {date} | [{ident}]({item['link']}) | {title} | {hits} | {parts} | {limits or '–'} |")
         lines.append("")
-    lines.append(f"Store: `{store_dir}` (SQLite-Index + inhaltsadressierte Originale, SHA-256).")
+    lines.append(f"Store: `{store_dir}` (SQLite-Index + inhaltsadressierte Originale, SHA-256). In GitHub Actions "
+                 "liegt dieser Store nur für die Dauer des Laufs auf dem flüchtigen Runner; als Artefakt bleiben "
+                 "7 Tage lang nur Inventar und SQLite-Index erhalten, nicht die Originale. Ein grüner Lauf zeigt "
+                 "erfolgreiche Speicherung während des Laufs, kein dauerhaftes externes Archiv.")
     return "\n".join(lines) + "\n"
 
 
@@ -154,12 +202,15 @@ def main(config_path, store_dir, out_dir) -> int:
     first, second = one_pass(plan, store, keywords), one_pass(plan, store, keywords)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "inventory.json").write_text(json.dumps({"config": config, "first_run": first, "second_run": second},
+    status, sources = overall(first, second)
+    (out / "inventory.json").write_text(json.dumps({"config": config, "status": status, "exit_code": EXIT[status],
+                                                    "sources": sources, "first_run": first, "second_run": second},
                                                    indent=1, ensure_ascii=False))
     report = markdown(config, first, second, store_dir)
     (out / "inventory.md").write_text(report)
     print(report)
-    return 0 if any(r["status"] == "ran" for r in first) else 1
+    status, _ = overall(first, second)
+    return EXIT[status]
 
 
 if __name__ == "__main__":

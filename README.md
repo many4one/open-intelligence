@@ -34,8 +34,9 @@ python scripts/source_pilot.py examples/pilot-cum-cum.json STORE OUT   # query f
 - Every term is searched as a phrase; several terms are combined with OR.
   `search` lists, `acquire` stores; `--max-documents` is a hard limit.
 - **DIP** (`search.dip.bundestag.de/api/v1`, API key required): searches
-  document titles (the API has no full-text search) and adds the documents of
-  procedures (Vorgänge) whose title matches. Per document it stores the
+  document titles (the API has no full-text search) and adds documents of
+  procedures (Vorgänge) whose title matches, within a separate limit
+  (`--procedure-documents`, default 10). Per document it stores the
   metadata response, DIP's full-text response when available, and the official
   PDF. `--updated-since` restricts to recently updated documents.
 - **Court decisions**, `--source neuris` (default): the API of the
@@ -48,11 +49,19 @@ python scripts/source_pilot.py examples/pilot-cum-cum.json STORE OUT   # query f
   networks.
 - Decision date, document date, distribution date, record update and retrieval
   time are kept as separate fields.
-- Repeated acquisition does not fetch a document again while its source
-  version is unchanged; `--refresh` fetches again and identical bytes are not
-  stored twice. Keyword counts in the output are occurrences in the source
+- Repeated acquisition does not fetch a document part again while its source
+  version marker is unchanged (DIP `aktualisiert`, RII `modified`). Parts
+  without a marker (NeuRIS) are fetched again on every run; `--refresh`
+  fetches everything again. Identical bytes are never stored twice; changed
+  bytes become a new original. Keyword counts in the output are occurrences in the source
   text, not findings.
 - Cite DIP as "Deutscher Bundestag/Bundesrat – DIP" with document type and number.
+- The pilot exits with 0 (success), 2 (only optional sources failed), 3 (a
+  required source failed) or 4 (failed). In the GitHub Actions pilot the store
+  exists only on the ephemeral runner during the run; the artifact keeps the
+  inventory and SQLite index for seven days, not the originals. A green run shows
+  that storage works, not that a durable archive exists; durable storage needs a
+  persistent `--store` (e.g. the Docker data volume on a server).
 
 ## Current status (October 2026)
 

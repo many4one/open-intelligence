@@ -59,6 +59,7 @@ def discover_dip(args, connector):
                             updated_since=args.updated_since, periods=tuple(args.period or ()),
                             doc_types=tuple(args.type or ()), procedures=not args.no_procedures,
                             max_results=args.max_results if args.action == "search" else args.max_documents,
+                            procedure_documents=args.procedure_documents,
                             pdf=not args.no_pdf)
 
 
@@ -199,7 +200,8 @@ def run(args, *, fetcher_factory, store_factory, authority) -> int:
         return OK if items else NOTHING
     outcomes = collect(store, connector, items, authority=authority, restrictions=RESTRICTIONS[provider],
                        keywords=tuple(keywords), required_terms=required, refresh=args.refresh,
-                       max_documents=args.max_documents)
+                       max_documents=args.max_documents + (getattr(args, "procedure_documents", 0)
+                                                           if command == "dip" and not args.number else 0))
     report = acquire_report(provider, outcomes, notes, len(items))
     print(json.dumps(report, indent=2, ensure_ascii=False)) if args.json else print_acquire(report)
     if not items:
@@ -223,6 +225,8 @@ def add_parsers(sub, common):
     p.add_argument("--type", action="append", help="Drucksache type, e.g. 'Kleine Anfrage' (repeatable)")
     p.add_argument("--no-procedures", action="store_true",
                    help="do not add documents of procedures (Vorgänge) whose title matches")
+    p.add_argument("--procedure-documents", type=int, default=10, choices=range(0, 51), metavar="N",
+                   help="separate limit for documents added from matching procedures (default 10)")
     p.add_argument("--no-pdf", action="store_true", help="store metadata and DIP text only")
     _limits(p)
     common(p)

@@ -5,8 +5,10 @@ and describes, per document, the parts to download (``Part``: metadata response,
 full text, original file). ``collect`` downloads and stores them:
 
 - Parts already stored with the same provider version marker are not fetched
-  again (``unchanged``); with ``refresh`` they are fetched, and identical bytes
-  add a retrieval event without a second copy (``already_stored``).
+  again (``unchanged``). A part without a version marker is always fetched
+  again, because an unknown version is no proof that nothing changed. Fetched
+  bytes identical to a stored original add a retrieval event without a second
+  copy (``already_stored``); changed bytes are stored as a new original.
 - A failed optional part (e.g. no full text published) is a limitation of the
   document, not a failure of the run.
 - With ``required_terms`` a document whose downloaded text contains none of the
@@ -140,8 +142,8 @@ def collect(store: OriginalStore, connector, items: Iterable[Discovered], *, aut
         outcomes.append(outcome)
         text_parts, pending = [item.title], []
         for part in item.parts:
-            previous = None if refresh else store.latest(connector.provider, part.record_kind, item.record_id,
-                                                         authority=authority)
+            previous = None if refresh or part.version is None else store.latest(
+                connector.provider, part.record_kind, item.record_id, authority=authority)
             if previous is not None and previous.metadata.get("version") == part.version:
                 outcome.parts.append({"record_kind": part.record_kind, "status": "unchanged",
                                       "retrieval_id": previous.retrieval_id, "sha256": previous.sha256,

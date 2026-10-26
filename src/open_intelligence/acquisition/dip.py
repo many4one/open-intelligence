@@ -41,6 +41,7 @@ TERMS = ("Deutscher Bundestag/Bundesrat – DIP (search.dip.bundestag.de). Cite 
          "DIP accepts no liability for the accuracy of the data.")
 KINDS = {"drucksache": "Drucksache", "plenarprotokoll": "Plenarprotokoll"}
 MAX_PAGES = 20
+MAX_PROCEDURES = 20  # procedures (Vorgänge) checked per search for linked documents
 
 
 def policy(max_bytes: int = 64 * 1024 * 1024) -> FetchPolicy:
@@ -103,9 +104,11 @@ class DIPConnector:
     # -- discovery -----------------------------------------------------------
     def search(self, terms: list[str], *, date_from: str | None = None, date_to: str | None = None,
                updated_since: str | None = None, periods: tuple[int, ...] = (), doc_types: tuple[str, ...] = (),
-               procedures: bool = True, max_results: int = 30, pdf: bool = True) -> list[Discovered]:
-        """Drucksachen whose title contains any term, then documents linked to procedures
-        (Vorgänge) whose title contains a term. Newest first, de-duplicated."""
+               procedures: bool = True, max_results: int = 30, procedure_documents: int = 10,
+               pdf: bool = True) -> list[Discovered]:
+        """Up to ``max_results`` Drucksachen whose title contains any term, plus up to
+        ``procedure_documents`` further documents linked to procedures (Vorgänge) whose title
+        contains a term. The two budgets are independent; results are de-duplicated."""
         terms = [t.strip().strip('"') for t in terms if t.strip().strip('"')]
         if not terms or any(len(t) > 200 for t in terms):
             raise ValueError("give 1-200 character search terms")
@@ -117,16 +120,22 @@ class DIPConnector:
         items = {("drucksache", str(d["id"])): self.discovered("drucksache", d, terms, pdf=pdf,
                                                                found_by="title search (f.titel)")
                  for d in documents}
-        if procedures and len(items) < max_results:
-            for vorgang in self._list("vorgang", common, 10):
+        direct = sorted(items.values(), key=lambda i: (i.dates.get("document_date") or "", i.record_id), reverse=True)
+        linked: dict = {}
+        if procedures and procedure_documents > 0:
+            checked = 0
+            for vorgang in self._list("vorgang", common, MAX_PROCEDURES):
+                checked += 1
                 positions = self._list("vorgangsposition", [("f.vorgang", str(vorgang["id"]))], 100)
                 wanted = {}
                 for position in positions:
                     fundstelle = position.get("fundstelle") or {}
                     kind = {"Drucksache": "drucksache", "Plenarprotokoll": "plenarprotokoll"}.get(
                         fundstelle.get("dokumentart"))
-                    if kind and str(fundstelle.get("id", "")).isdigit() and (kind, str(fundstelle["id"])) not in items:
-                        wanted.setdefault(kind, []).append(str(fundstelle["id"]))
+                    key = (kind, str(fundstelle.get("id", "")))
+                    if kind and key[1].isdigit() and key not in items and key not in linked \
+                            and key[1] not in wanted.get(kind, []):
+                        wanted.setdefault(kind, []).append(key[1])
                 for kind, ids in wanted.items():
                     for chunk in range(0, len(ids), 50):
                         batch = [("f.id", i) for i in ids[chunk:chunk + 50]]
@@ -134,13 +143,17 @@ class DIPConnector:
                             if date_from and str(d.get("datum", "")) < date_from or \
                                     date_to and str(d.get("datum", "")) > date_to:
                                 continue
-                            items.setdefault((kind, str(d["id"])), self.discovered(
-                                kind, d, terms, pdf=pdf,
-                                found_by=f"linked to procedure {vorgang['id']} ({vorgang.get('titel', '')[:120]})"))
-                if len(items) >= max_results:
+                            if len(linked) < procedure_documents:
+                                linked.setdefault((kind, str(d["id"])), self.discovered(
+                                    kind, d, terms, pdf=pdf,
+                                    found_by=f"linked to procedure {vorgang['id']} ({vorgang.get('titel', '')[:120]})"))
+                if len(linked) >= procedure_documents:
                     break
-        ordered = sorted(items.values(), key=lambda i: (i.dates.get("document_date") or "", i.record_id), reverse=True)
-        return ordered[:max_results]
+            self.stats.append(SearchStats(f"procedure expansion ({checked} procedures checked)", (),
+                                          len(linked), 0, len(linked)))
+        ordered = sorted(linked.values(), key=lambda i: (i.dates.get("document_date") or "", i.record_id),
+                         reverse=True)
+        return direct[:max_results] + ordered
 
     def by_number(self, number: str, *, kind: str = "drucksache", pdf: bool = True) -> list[Discovered]:
         """Exact lookup by document number, e.g. ``20/1234``."""
@@ -192,6 +205,9 @@ class DIPConnector:
 def describe_stats(stats: list[SearchStats]) -> list[str]:
     lines = []
     for s in stats:
+        if s.endpoint.startswith("procedure expansion"):
+            lines.append(f"{s.endpoint}: {s.taken} additional document(s) linked to matching procedures")
+            continue
         shown = ", ".join(f"{k}={v}" for k, v in s.params)
         lines.append(f"{s.endpoint}?{shown}: {s.num_found} found, {s.taken} taken, {s.pages} page(s)")
     return lines

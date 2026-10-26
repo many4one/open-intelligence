@@ -105,7 +105,8 @@ def test_dip_search_uses_title_filter_cursor_and_procedures(run):
     code, out, _ = run("dip", "search", "Cum-Cum", '"Cum-Ex"')
     assert code == 0
     assert "20/14" in out and "Antwort der Bundesregierung" in out  # found via the procedure
-    assert out.index("20/14") < out.index("20/11") < out.index("20/12")  # newest first
+    assert out.index("20/11") < out.index("20/12") < out.index("20/13")  # title matches, newest first
+    assert out.index("20/13") < out.index("20/14")  # then documents linked to matching procedures
     assert "drucksache?f.titel=Cum-Cum, f.titel=Cum-Ex: 3 found, 3 taken, 3 page(s)" in out
     sent = [h for url, h in run.transport.calls if url.startswith(API)]
     assert all(h["Authorization"] == "ApiKey " + KEY for h in sent)
@@ -149,6 +150,24 @@ def test_dip_acquire_stores_metadata_text_and_pdf_without_duplicates(run):
     assert len(objects) == 12  # identical bytes are stored once; only retrieval events are added
 
 
+def test_dip_procedure_documents_have_their_own_budget(run):
+    """Procedure expansion runs even when the title results fill --max-documents, within its own limit."""
+    dip_routes(run.transport)
+    code, out, _ = run("dip", "acquire", "Cum-Cum", "Cum-Ex", "--max-documents", "2",
+                       "--procedure-documents", "1", "--json")
+    report = json.loads(out)
+    found_by = {i["record_id"]: i["metadata"]["found_by"] for i in report["items"]}
+    assert code == 0 and report["processed"] == 3 and set(found_by) == {"11", "12", "14"}
+    assert found_by["14"].startswith("linked to procedure 900") and found_by["11"].startswith("title search")
+    assert "procedure expansion (1 procedures checked): 1 additional document(s)" in " ".join(report["notes"])
+
+    calls = len(run.transport.calls)
+    code, out, _ = run("dip", "search", "Cum-Cum", "Cum-Ex", "--max-results", "2", "--procedure-documents", "0",
+                       "--json")
+    assert [d["record_id"] for d in json.loads(out)["documents"]] == ["11", "12"]
+    assert not any("vorgang" in u for u in run.transport.urls()[calls:])
+
+
 def test_dip_changed_document_is_fetched_again(run):
     dip_routes(run.transport)
     run("dip", "acquire", "Cum-Cum", "Cum-Ex", "--no-procedures")
@@ -168,7 +187,8 @@ def test_dip_missing_full_text_is_a_limitation_not_a_failure(run):
     dip_routes(run.transport, text_ok=False, second_page=False)
     for doc_id in (11, 12, 14):
         run.transport.add(f"{API}drucksache-text/{doc_id}", FakeResponse(404, b'{"code":404}'))
-    code, out, _ = run("dip", "acquire", "Cum-Cum", "Cum-Ex", "--max-documents", "2", "--json")
+    code, out, _ = run("dip", "acquire", "Cum-Cum", "Cum-Ex", "--max-documents", "2", "--procedure-documents", "0",
+                       "--json")
     report = json.loads(out)
     assert code == 0 and report["processed"] == 2
     assert all(any("DIP full text: not published" in x for x in i["limitations"]) for i in report["items"])
@@ -229,7 +249,35 @@ def test_neuris_search_and_acquire_store_xml_with_metadata(run):
     assert xml["sha256"] == sha256((FIX / "neuris/KORE600092017.xml").read_bytes()).hexdigest()
     assert item["matches"].get("Cum-Cum") is None  # the stand-in XML is about Cum/Ex, matched exactly
     code, out, _ = run("caselaw", "acquire", "Cum-Cum", "--json")
-    assert json.loads(out)["documents"]["unchanged"] == 1
+    assert json.loads(out)["documents"]["already_stored"] == 1  # re-fetched (no version marker), not duplicated
+
+
+def test_unversioned_decision_is_refetched_and_a_change_is_stored(run):
+    """NeuRIS publishes no version marker: every run fetches again; identical bytes are not stored twice,
+    changed bytes become a new original."""
+    neuris_routes(run.transport)
+    xml_url = f"{NEURIS}/v1/rechtsprechung/STRE202210037.xml"
+    original = (FIX / "neuris/KORE600092017.xml").read_bytes()
+    run("caselaw", "acquire", "Cum-Cum")
+    code, out, _ = run("caselaw", "acquire", "Cum-Cum", "--json")
+    parts = {p["record_kind"]: p for p in json.loads(out)["items"][0]["parts"]}
+    assert code == 0 and parts["decision-xml"]["status"] == "already_stored"
+    assert run.transport.urls().count(xml_url) == 2
+
+    updated = original.replace(b"</akn:akomaNtoso>", b"<!-- corrected -->\n</akn:akomaNtoso>")
+    run.transport.routes[xml_url] = [FakeResponse(200, updated, {"Content-Type": "application/xml"})]
+    code, out, _ = run("caselaw", "acquire", "Cum-Cum", "--json")
+    parts = {p["record_kind"]: p for p in json.loads(out)["items"][0]["parts"]}
+    assert code == 0 and parts["decision-xml"]["status"] == "stored"
+    assert parts["decision-xml"]["sha256"] == sha256(updated).hexdigest()
+    assert parts["decision"]["status"] == "already_stored"
+    store = OriginalStore(run.store)
+    xml_records = [r for r in store.list(authority=cli._authority("doc-test"), provider="neuris")
+                   if r.record_kind == "decision-xml"]
+    assert len(xml_records) == 3 and {r.sha256 for r in xml_records} == {sha256(original).hexdigest(),
+                                                                        sha256(updated).hexdigest()}
+    objects = [p for p in (run.store / "objects").rglob("*") if p.is_file()]
+    assert len(objects) == 3  # metadata JSON once, both XML versions once each
 
 
 def test_neuris_pagination_follows_next_link_up_to_the_limit(run):
@@ -363,11 +411,46 @@ def test_pilot_runs_twice_and_writes_an_inventory(tmp_path, fake_transport, monk
     spec = importlib.util.spec_from_file_location("source_pilot", ROOT / "scripts/source_pilot.py")
     pilot = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(pilot)
-    assert pilot.main(str(ROOT / "examples/pilot-cum-cum.json"), str(tmp_path / "store"), str(tmp_path / "out")) == 0
+    # DIP (required) cannot run without a key -> partial, not success
+    assert pilot.main(str(ROOT / "examples/pilot-cum-cum.json"), str(tmp_path / "store"), str(tmp_path / "out")) == 3
     inventory = json.loads((tmp_path / "out/inventory.json").read_text())
+    assert inventory["status"] == "partial" and inventory["exit_code"] == 3
+    assert [(s["optional"], s["ok"]) for s in inventory["sources"]] == [
+        (False, False), (False, True), (False, True), (True, False), (True, False)]
     first, second = inventory["first_run"], inventory["second_run"]
     assert [r["status"] for r in first] == ["not_run", "ran", "ran", "failed", "failed"]
-    assert first[1]["documents"]["stored"] == 1 and first[2]["documents"]["unchanged"] == 1
-    assert second[1]["parts"] == {"stored": 0, "already_stored": 0, "unchanged": 2, "failed": 0}
+    assert first[1]["documents"]["stored"] == 1 and first[2]["documents"]["already_stored"] == 1
+    assert second[1]["parts"] == {"stored": 0, "already_stored": 2, "unchanged": 0, "failed": 0}
     report = (tmp_path / "out/inventory.md").read_text()
     assert "Dokumente gefunden (eindeutig): 1" in report and "DIP_API_KEY" in report and "cloud networks" in report
+    assert "Gesamtstatus: TEILWEISE" in report and "fehlgeschlagen, optional (best effort)" in report
+    assert "nicht die Originale" in report
+
+    # without the DIP entry only optional sources fail -> degraded (exit 2)
+    config = json.loads((ROOT / "examples/pilot-cum-cum.json").read_text())
+    del config["dip"]
+    (tmp_path / "no-dip.json").write_text(json.dumps(config))
+    assert pilot.main(str(tmp_path / "no-dip.json"), str(tmp_path / "store"), str(tmp_path / "out2")) == 2
+    assert "Gesamtstatus: EINGESCHRÄNKT" in (tmp_path / "out2/inventory.md").read_text()
+
+
+def test_pilot_overall_status_distinguishes_success_degraded_partial_failed():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("source_pilot", ROOT / "scripts/source_pilot.py")
+    pilot = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pilot)
+
+    def run(ok=True, optional=False, stored=1, failed_docs=0):
+        documents = {"stored": stored, "failed": failed_docs, "partial": 0}
+        return ({"run": "r", "config": {"optional": optional}, "status": "ran", "documents": documents} if ok
+                else {"run": "r", "config": {"optional": optional}, "status": "failed", "message": "down"})
+
+    def status(*runs):
+        return pilot.overall(list(runs), list(runs))[0]
+
+    assert status(run(), run(optional=True)) == "success"
+    assert status(run(), run(ok=False, optional=True)) == "degraded"
+    assert status(run(), run(ok=False)) == "partial"
+    assert status(run(failed_docs=1, stored=2)) == "partial"  # failed documents are not success
+    assert status(run(ok=False), run(ok=True, optional=True)) == "failed"
+    assert pilot.EXIT == {"success": 0, "degraded": 2, "partial": 3, "failed": 4}
