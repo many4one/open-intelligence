@@ -1,0 +1,326 @@
+"""SQLite storage for canonical entities, canonical relationships and source assertions.
+
+Identity rules (conservative):
+- An entity with a hard identifier gets a deterministic id from it (``oi-lei-…``,
+  ``oi-sec-cik-…``). The same identifier from any source is the same entity.
+- An entity without one is scoped to the source document (``oi-name-<hash of normalized
+  name and source SHA-256>``). Equal names in different sources stay
+  different entities; ``name_candidates`` only reports them as hints.
+- A canonical relationship is (schema, source entity, target entity, normalized role).
+  Dates, amounts and other details are values of individual assertions, so differing
+  or conflicting statements by different sources are kept side by side.
+- Assertion ids hash the source, locator, target and asserted values (not the import
+  time), so importing the same evidence again changes nothing.
+"""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import sqlite3
+import unicodedata
+
+FORMAT_VERSION = 1
+_ID_PART = re.compile(r"[^0-9a-zA-Z.\-]+")
+
+
+def canonical(value) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+
+def digest(value) -> str:
+    return sha256(canonical(value).encode()).hexdigest()
+
+
+def normalize_name(name: str) -> str:
+    """Case-, accent- and punctuation-insensitive form, used for hints only, never for merging."""
+    text = unicodedata.normalize("NFKD", name or "")
+    text = "".join(c for c in text if not unicodedata.combining(c)).casefold()
+    return " ".join(re.sub(r"[^0-9a-z]+", " ", text).split())
+
+
+@dataclass(frozen=True)
+class Source:
+    sha256: str
+    retrieval_id: str
+    provider: str
+    record_kind: str
+    record_id: str
+    source_url: str
+    retrieved_at: str
+    content_type: str | None = None
+    restrictions: dict | None = None  # usage restrictions carried from the original store
+
+
+@dataclass(frozen=True)
+class Evidence:
+    """Where and how a source states something. ``locator`` is ``{"bytes": [start, end]}``
+    for a position in the original or ``{"json_pointer": "/..."}`` for a structured field."""
+    source_sha256: str
+    locator: dict
+    quote: str | None
+    quote_status: str            # exact_in_original | found_in_extracted_text | registry_field | not_found
+    extractor: dict              # {"kind": "registry-field" | "deterministic" | "llm", ...}
+    support: dict | None = None  # semantic-support verdict, if any
+    note: str | None = None
+
+
+@dataclass(frozen=True)
+class Identity:
+    scheme: str  # "lei" or "sec-cik"
+    value: str
+
+
+@dataclass
+class Result:
+    entity_ids: set = field(default_factory=set)
+    relationship_ids: set = field(default_factory=set)
+    assertions_new: int = 0
+    assertions_existing: int = 0
+
+
+SCHEMA_SQL = """
+BEGIN IMMEDIATE;
+CREATE TABLE sources (
+    sha256 TEXT PRIMARY KEY CHECK (length(sha256) = 64), retrieval_id TEXT NOT NULL,
+    provider TEXT NOT NULL, record_kind TEXT NOT NULL, record_id TEXT NOT NULL,
+    source_url TEXT NOT NULL, retrieved_at TEXT NOT NULL, content_type TEXT, restrictions TEXT);
+CREATE TABLE entities (
+    entity_id TEXT PRIMARY KEY, schema TEXT NOT NULL, identity_scheme TEXT, identity_value TEXT,
+    scope_sha256 TEXT REFERENCES sources(sha256));
+CREATE TABLE relationships (
+    rel_id TEXT PRIMARY KEY, schema TEXT NOT NULL,
+    source_entity TEXT NOT NULL REFERENCES entities(entity_id),
+    target_entity TEXT NOT NULL REFERENCES entities(entity_id), role_key TEXT NOT NULL,
+    UNIQUE (schema, source_entity, target_entity, role_key));
+CREATE TABLE assertions (
+    assertion_id TEXT PRIMARY KEY, target_kind TEXT NOT NULL CHECK (target_kind IN ('entity', 'relationship')),
+    target_id TEXT NOT NULL, source_sha256 TEXT NOT NULL REFERENCES sources(sha256),
+    locator TEXT NOT NULL, quote TEXT, quote_status TEXT NOT NULL, extractor TEXT NOT NULL,
+    support TEXT, note TEXT, asserted TEXT NOT NULL);
+CREATE TABLE statements (
+    entity_id TEXT NOT NULL, prop TEXT NOT NULL, value TEXT NOT NULL,
+    assertion_id TEXT NOT NULL REFERENCES assertions(assertion_id),
+    PRIMARY KEY (entity_id, prop, value, assertion_id));
+CREATE INDEX assertions_target ON assertions(target_kind, target_id);
+CREATE INDEX statements_value ON statements(prop, value);
+PRAGMA user_version = 1;
+COMMIT;
+"""
+
+
+class EntityStore:
+    def __init__(self, path):
+        self.path = Path(path)
+
+    @contextmanager
+    def _db(self):
+        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        db = sqlite3.connect(self.path, timeout=5, isolation_level=None)
+        try:
+            db.execute("PRAGMA foreign_keys=ON")
+            db.execute("PRAGMA synchronous=FULL")
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version == 0:
+                db.executescript(SCHEMA_SQL)
+            elif version != FORMAT_VERSION:
+                raise ValueError("unsupported entity store format")
+            yield db
+        finally:
+            db.close()
+
+    @contextmanager
+    def transaction(self):
+        """One atomic import: everything or nothing is committed."""
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                yield Writer(db)
+                db.execute("COMMIT")
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+
+    # -- queries ---------------------------------------------------------------
+    def counts(self) -> dict:
+        with self._db() as db:
+            return {t: db.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
+                    for t in ("sources", "entities", "relationships", "assertions", "statements")}
+
+    def find(self, text: str) -> list[dict]:
+        """Entities whose id or identifier equals ``text`` or whose name contains it."""
+        wanted = normalize_name(text)
+        with self._db() as db:
+            rows = db.execute("SELECT DISTINCT e.entity_id FROM entities e LEFT JOIN statements s "
+                              "ON s.entity_id = e.entity_id AND s.prop IN ('name', 'alias', 'previousName') "
+                              "WHERE e.entity_id = ? OR e.identity_value = ? OR s.value LIKE ? ORDER BY e.entity_id",
+                              (text, text, f"%{text}%")).fetchall()
+            ids = [r[0] for r in rows]
+            if wanted:
+                for entity_id, value in db.execute("SELECT entity_id, value FROM statements WHERE prop IN "
+                                                   "('name', 'alias', 'previousName')"):
+                    if wanted in normalize_name(value) and entity_id not in ids:
+                        ids.append(entity_id)
+        return [self.entity(i) for i in sorted(ids)]
+
+    def entity(self, entity_id: str) -> dict:
+        with self._db() as db:
+            row = db.execute("SELECT schema, identity_scheme, identity_value, scope_sha256 FROM entities "
+                             "WHERE entity_id = ?", (entity_id,)).fetchone()
+            if row is None:
+                raise KeyError(entity_id)
+            properties = {}
+            for prop, value in db.execute("SELECT DISTINCT prop, value FROM statements WHERE entity_id = ? "
+                                          "ORDER BY prop, value", (entity_id,)):
+                properties.setdefault(prop, []).append(value)
+            assertions = self._assertions(db, "entity", entity_id)
+        return {"entity_id": entity_id, "schema": row[0],
+                "identity": {"scheme": row[1], "value": row[2]} if row[1] else None,
+                "scoped_to_source": row[3], "properties": properties, "assertions": assertions}
+
+    def relationships(self, entity_id: str | None = None) -> list[dict]:
+        with self._db() as db:
+            query = "SELECT rel_id, schema, source_entity, target_entity, role_key FROM relationships"
+            rows = db.execute(query + (" WHERE source_entity = ? OR target_entity = ?" if entity_id else "")
+                              + " ORDER BY schema, source_entity, target_entity, role_key",
+                              (entity_id, entity_id) if entity_id else ()).fetchall()
+            names = dict(db.execute("SELECT entity_id, min(value) FROM statements WHERE prop = 'name' "
+                                    "GROUP BY entity_id").fetchall())
+            return [{"rel_id": r[0], "schema": r[1], "source": r[2], "source_name": names.get(r[2]),
+                     "target": r[3], "target_name": names.get(r[3]), "role_key": r[4],
+                     "assertions": self._assertions(db, "relationship", r[0])} for r in rows]
+
+    @staticmethod
+    def _assertions(db, kind, target_id) -> list[dict]:
+        rows = db.execute("SELECT a.assertion_id, a.locator, a.quote, a.quote_status, a.extractor, a.support, "
+                          "a.note, a.asserted, s.sha256, s.retrieval_id, s.provider, s.record_kind, s.record_id, "
+                          "s.source_url, s.retrieved_at FROM assertions a JOIN sources s ON s.sha256 = a.source_sha256 "
+                          "WHERE a.target_kind = ? AND a.target_id = ? ORDER BY s.provider, a.assertion_id",
+                          (kind, target_id)).fetchall()
+        return [{"assertion_id": r[0], "locator": json.loads(r[1]), "quote": r[2], "quote_status": r[3],
+                 "extractor": json.loads(r[4]), "support": json.loads(r[5]) if r[5] else None, "note": r[6],
+                 "asserted": json.loads(r[7]),
+                 "source": {"sha256": r[8], "retrieval_id": r[9], "provider": r[10], "record_kind": r[11],
+                            "record_id": r[12], "source_url": r[13], "retrieved_at": r[14]}} for r in rows]
+
+    def name_candidates(self, entity_id: str) -> list[dict]:
+        """Other entities sharing a normalized name or alias. A hint for review, never a merge."""
+        with self._db() as db:
+            names = {}
+            for other, value in db.execute("SELECT entity_id, value FROM statements WHERE prop IN "
+                                           "('name', 'alias', 'previousName')"):
+                names.setdefault(other, set()).add(normalize_name(value))
+        mine = names.get(entity_id, set())
+        return [{"entity_id": other, "shared_names": sorted(mine & theirs),
+                 "status": "hypothesis: same normalized name, not merged"}
+                for other, theirs in sorted(names.items()) if other != entity_id and mine & theirs]
+
+    def revoke_source(self, sha256_hex: str) -> dict:
+        """Remove everything derived from one original (e.g. after it was deleted or its
+        restrictions changed): its assertions, their statements, and entities and
+        relationships no remaining assertion supports. Returns the removed counts."""
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                removed = {"statements": db.execute(
+                    "DELETE FROM statements WHERE assertion_id IN "
+                    "(SELECT assertion_id FROM assertions WHERE source_sha256 = ?)", (sha256_hex,)).rowcount}
+                removed["assertions"] = db.execute("DELETE FROM assertions WHERE source_sha256 = ?",
+                                                   (sha256_hex,)).rowcount
+                removed["relationships"] = db.execute(
+                    "DELETE FROM relationships WHERE rel_id NOT IN (SELECT target_id FROM assertions "
+                    "WHERE target_kind = 'relationship')").rowcount
+                removed["entities"] = db.execute(
+                    "DELETE FROM entities WHERE entity_id NOT IN (SELECT target_id FROM assertions "
+                    "WHERE target_kind = 'entity') AND entity_id NOT IN (SELECT source_entity FROM relationships) "
+                    "AND entity_id NOT IN (SELECT target_entity FROM relationships)").rowcount
+                removed["sources"] = db.execute("DELETE FROM sources WHERE sha256 = ?", (sha256_hex,)).rowcount
+                db.execute("COMMIT")
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+        return removed
+
+    def dump(self) -> dict:
+        """Complete canonical content, for comparisons (round trips, idempotency)."""
+        with self._db() as db:
+            return {table: [list(r) for r in db.execute(f"SELECT * FROM {table} ORDER BY 1, 2")]
+                    for table in ("sources", "entities", "relationships", "assertions", "statements")}
+
+
+class Writer:
+    def __init__(self, db):
+        self.db = db
+        self.result = Result()
+
+    def source(self, source: Source):
+        self.db.execute("INSERT OR IGNORE INTO sources VALUES (?,?,?,?,?,?,?,?,?)",
+                        (source.sha256, source.retrieval_id, source.provider, source.record_kind,
+                         source.record_id, source.source_url, source.retrieved_at, source.content_type,
+                         None if source.restrictions is None else canonical(source.restrictions)))
+
+    def entity(self, schema: str, *, identity: Identity | None = None, name: str | None = None,
+               scope_sha256: str | None = None, entity_id: str | None = None) -> str:
+        if entity_id is None:
+            if identity is not None:
+                entity_id = f"oi-{identity.scheme}-{_ID_PART.sub('-', identity.value)}".lower()
+            else:
+                if not (name and scope_sha256):
+                    raise ValueError("an entity without identifier needs a name and a source scope")
+                # Same normalized name within one source document = one entity; never across sources.
+                entity_id = "oi-name-" + digest([normalize_name(name), scope_sha256])[:32]
+        row = self.db.execute("SELECT schema FROM entities WHERE entity_id = ?", (entity_id,)).fetchone()
+        if row is None:
+            self.db.execute("INSERT INTO entities VALUES (?,?,?,?,?)",
+                            (entity_id, schema, identity.scheme if identity else None,
+                             identity.value if identity else None, None if identity else scope_sha256))
+        self.result.entity_ids.add(entity_id)
+        return entity_id
+
+    def _assert(self, kind, target_id, evidence: Evidence, asserted: dict) -> str:
+        assertion_id = "oi-as-" + digest([kind, target_id, evidence.source_sha256, evidence.locator,
+                                           evidence.quote, asserted])[:40]
+        exists = self.db.execute("SELECT 1 FROM assertions WHERE assertion_id = ?", (assertion_id,)).fetchone()
+        if exists:
+            self.result.assertions_existing += 1
+            if evidence.support is not None:  # a later support check may add a verdict
+                self.db.execute("UPDATE assertions SET support = ? WHERE assertion_id = ?",
+                                (canonical(evidence.support), assertion_id))
+            return assertion_id
+        self.db.execute("INSERT INTO assertions VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                        (assertion_id, kind, target_id, evidence.source_sha256, canonical(evidence.locator),
+                         evidence.quote, evidence.quote_status, canonical(evidence.extractor),
+                         canonical(evidence.support) if evidence.support is not None else None,
+                         evidence.note, canonical(asserted)))
+        self.result.assertions_new += 1
+        return assertion_id
+
+    def assert_entity(self, entity_id: str, evidence: Evidence, properties: dict[str, list[str]],
+                      extensions: dict | None = None) -> str:
+        """FtM properties go to statements; ``extensions`` holds facts FtM has no property for."""
+        values = {k: sorted({str(v) for v in vs if str(v).strip()}) for k, vs in properties.items()}
+        values = {k: v for k, v in values.items() if v}
+        asserted = {"properties": values, "extensions": extensions or {}}
+        assertion_id = self._assert("entity", entity_id, evidence, asserted)
+        for prop, vs in values.items():
+            for value in vs:
+                self.db.execute("INSERT OR IGNORE INTO statements VALUES (?,?,?,?)",
+                                (entity_id, prop, value, assertion_id))
+        return assertion_id
+
+    def assert_relationship(self, schema: str, source_entity: str, target_entity: str, evidence: Evidence,
+                            properties: dict[str, list[str]], *, role: str = "",
+                            extensions: dict | None = None) -> tuple[str, str]:
+        role_key = normalize_name(role)
+        rel_id = "oi-rel-" + digest([schema, source_entity, target_entity, role_key])[:40]
+        self.db.execute("INSERT OR IGNORE INTO relationships VALUES (?,?,?,?,?)",
+                        (rel_id, schema, source_entity, target_entity, role_key))
+        values = {k: sorted({str(v) for v in vs if str(v).strip()}) for k, vs in properties.items()}
+        asserted = {"properties": {k: v for k, v in values.items() if v}, "extensions": extensions or {}}
+        assertion_id = self._assert("relationship", rel_id, evidence, asserted)
+        self.result.relationship_ids.add(rel_id)
+        return rel_id, assertion_id

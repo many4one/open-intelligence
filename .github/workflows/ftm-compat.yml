@@ -1,0 +1,79 @@
+name: FollowTheMoney and Offshore Leaks compatibility
+
+# Exports the Tether demo graph to FollowTheMoney and re-validates it with the real
+# followthemoney library (installed ad hoc, not a project dependency), then checks the
+# published ICIJ Offshore Leaks CSV headers and imports only name-matched rows.
+# No model calls. Results are posted as a PR comment and the job summary.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/open_intelligence/graph/**'
+      - 'scripts/ftm_compat_check.py'
+      - 'scripts/tether_graph_demo.py'
+      - '.github/workflows/ftm-compat.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  compat:
+    name: FtM and Offshore Leaks compatibility
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      UV_PYTHON_DOWNLOADS: never
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up CPython
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.14'
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
+        with:
+          version: '0.12.19'
+          enable-cache: false
+          download-from-astral-mirror: false
+
+      - name: Install locked dependencies
+        run: uv sync --locked --no-dev
+
+      - name: Run compatibility check
+        run: uv run --locked --no-dev --with followthemoney==4.11.1 python scripts/ftm_compat_check.py work/compat work/compat/summary.md
+
+      - name: Publish summary
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          test -f work/compat/summary.md || echo "Compatibility check produced no summary (see job log)." > work/compat/summary.md
+          printf '\nRun: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> work/compat/summary.md
+          cat work/compat/summary.md >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$PR_NUMBER" ]; then
+            gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file work/compat/summary.md
+          fi
+
+      - name: Keep exported entities and matched rows
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ftm-compat-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            work/compat/summary.md
+            work/compat/entities.ftm.json
+            work/compat/offshore-leaks-matched-rows.json
+          retention-days: 7
+          if-no-files-found: warn

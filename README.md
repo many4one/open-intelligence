@@ -81,6 +81,10 @@ What exists and works (Python, tested, CI green):
   entities, relationships and claims, each with a quotation that is checked
   independently against the stored original. See
   [Analyze a stored original](#analyze-a-stored-original-with-an-ai-model).
+- **Entity and relationship store** (SQLite) with FollowTheMoney export:
+  every entity and relationship keeps the separate source assertions behind
+  it; repeated imports add nothing; equal names are never merged. See
+  [Entity store](#entity-store).
 - **Docker** setup with a mounted data directory. See
   [docs/deployment.md](docs/deployment.md).
 - Storage of source originals with SHA-256 integrity checks (SQLite).
@@ -99,8 +103,8 @@ extended):
 - Inspection of six pinned GLEIF LEI example records.
 - Extraction of the first two signature roles from one SEC Schedule 13D filing.
 
-What does not exist yet: assessment of semantic support, linking findings
-across documents, a knowledge graph, follow-up questions. See the
+What does not exist yet: entity resolution beyond shared identifiers,
+follow-up questions. See the
 [remediation plan](docs/sanierungsplan.md) (German).
 
 ## Quick start
@@ -221,12 +225,39 @@ uv run open-intelligence analyze-original <ID> --model <model> --allow-external 
 - Results are saved as JSON under `<store>/analyses/`; `--json` prints them.
 - `--actor` records who ran the command; it is not authentication.
 
+## Entity store
+
+```sh
+uv run open-intelligence graph import <ID>... --actor "your-name"          # stored GLEIF/SEC 13D originals
+uv run open-intelligence graph import-analysis <store>/analyses/<file>.json --actor "your-name"
+uv run open-intelligence graph show Devasini --actor "your-name"           # [--json]
+uv run open-intelligence graph export-ftm --output DIR --actor "your-name" # FtM JSON lines + OI sidecar
+uv run open-intelligence graph revoke-source <sha256> --actor "your-name"
+```
+
+- Entities with a shared identifier (LEI, SEC CIK, ICIJ node id) are one entity;
+  entities without one stay scoped to their source document. Equal names are
+  shown as "possible same entity (NOT merged)".
+- Each relationship lists every source assertion: original SHA-256, byte range
+  or JSON pointer, exact quotation, extractor or model, support verdict.
+  Conflicting values from different sources stay side by side.
+- From AI analyses only findings whose quotation is confirmed again against
+  the original at the stated byte range are imported; the analysis file's own
+  `verified` flag is not trusted.
+- `show` and `export-ftm` check the source restrictions of every contributing
+  original in the original store (operations `read` and `reference`) and refuse
+  the whole output if one is not permitted or no longer stored. `--actor` is
+  not authentication.
+- Demo without network: `python scripts/tether_graph_demo.py DIR`.
+- Mapping, identity rules and what FtM cannot carry: [docs/ftm-mapping.md](docs/ftm-mapping.md).
+
 ## Repository layout
 
 ```text
 src/open_intelligence/
   acquisition/ HTTPS fetcher, GLEIF, SEC, DIP and case-law connectors, CLI commands
   ai/         model adapter, document preparation, extraction, quotation checks
+  graph/      entity/relationship store, importers, FollowTheMoney export
   core/       source versions, byte references, claim admission
   data/       original store, source capture, safe XML processing
   analysis/   current demonstration extractors
@@ -243,6 +274,7 @@ docs/
 ## Documentation
 
 - [Remediation plan](docs/sanierungsplan.md): current priorities and order.
+- [Entity store and FtM mapping](docs/ftm-mapping.md).
 - [Datashare integration assessment](docs/datashare-integration-assessment.md) (German): build-versus-integrate decision for ICIJ Datashare and FollowTheMoney.
 - [Architecture overview](docs/architecture/README.md) and
   [architecture decisions (ADRs)](docs/architecture/decisions/README.md).
