@@ -96,7 +96,7 @@ src/open_intelligence/
   data/original_store.py durable original store: SQLite metadata + content-addressed
                          files, operator authority, source restrictions, scope, verify, delete
   data/scope.py          public area and private workspaces (trusted scope context)
-  data/lei_cdf.py        safe XML parser and original byte mapping (historical name)
+  data/xml_safe.py       safe XML parser and original byte mapping
   core/foundation.py     SourceVersion, SourceLocation, digests, operations, restrictions
   analysis/sec_role.py   SEC Schedule 13D signature roles, used by graph/importers.py
 ```

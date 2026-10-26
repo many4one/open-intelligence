@@ -1,4 +1,4 @@
-"""Bounded safe XML processing (``data.lei_cdf``), used by the SEC Schedule 13D importer
+"""Bounded safe XML processing (``data.xml_safe``), used by the SEC Schedule 13D importer
 and the case-law connector. Ported from the removed LEI demonstration-profile tests."""
 
 from dataclasses import replace
@@ -7,7 +7,7 @@ import socket
 from lxml import etree
 import pytest
 
-from open_intelligence.data import lei_cdf as xml
+from open_intelligence.data import xml_safe as xml
 
 DOC = ('<?xml version="1.0" encoding="UTF-8"?>\n<root xmlns="urn:test"><a>first</a>'
        '<b note="x">Zoë &amp; partners</b><c/></root>').encode()

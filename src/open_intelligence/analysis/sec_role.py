@@ -1,7 +1,7 @@
 """Bounded first or first-two Schedule 13D signature roles, not general SEC extraction.
 
 Used by the graph importer for SEC Schedule 13D XML. It reuses the bounded original-XML
-mapper (``data.lei_cdf``). No research references, expected names, dates, offsets or
+mapper (``data.xml_safe``). No research references, expected names, dates, offsets or
 document hashes are read. Limitations of what it interprets:
 
 - a dated reported signature role, not independently established business truth or a
@@ -20,7 +20,7 @@ import re
 from lxml import etree
 
 from open_intelligence.core.foundation import SourceLocation
-from open_intelligence.data import lei_cdf as xml
+from open_intelligence.data import xml_safe as xml
 
 NS = "http://www.sec.gov/edgar/schedule13D"
 LIMITS = xml.XMLLimits(input_bytes=16384, depth=16, elements=512,

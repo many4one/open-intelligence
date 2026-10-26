@@ -39,7 +39,7 @@ Current priorities and their order: [docs/sanierungsplan.md](docs/sanierungsplan
   register field), claim reported in a document, AI interpretation, unverified
   hypothesis. A source reporting something is not the same as it being true.
 - Reuse what exists: `core/foundation.py`, `data/original_store.py` and
-  `data/scope.py`, the safe XML parser (`data/lei_cdf.py`), `ai/evidence.py`
+  `data/scope.py`, the safe XML parser (`data/xml_safe.py`), `ai/evidence.py`
   for quotation checks, the connectors in `acquisition/` and the entity store in
   `graph/`. The earlier hard-coded demonstration profiles were removed; do not
   reintroduce document-specific demonstration paths.
