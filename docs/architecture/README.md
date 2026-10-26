@@ -22,6 +22,10 @@ The Claim/Evidence foundation, truth-neutral Core, Pack model, non-destructive o
 
 [Storage, Multimodal and Deployment Architecture Review](storage-architecture-review.md#formal-acceptance-and-consistency-verification) records project-owner acceptance of ADR-058 through ADR-061 for storage portability, multimodal integrity, workspace isolation and persistence/lifecycle. All four are **Accepted**; earlier accepted decisions and unresolved questions retain their scope. Deployment independence is consolidated into ADR-058, applying accepted ADR-055 rather than creating a duplicate ADR-062. The review preserves the original merged PR #20 record and adds consistency verification against the separately authorized bounded MVP1-08 Draft PR #21. This acceptance changes documentation only; no implementation, infrastructure or MVP1-09 is included. Acceptance does not establish production durability, cloud readiness, secure deletion or multi-user isolation.
 
+## Accepted Target Architecture Extension
+
+The [target architecture overview](target-architecture.md) records project-owner acceptance of N1=A to N4=A and F1=A to F3=A (26 October 2026) as [ADR-062 through ADR-065](decisions/README.md#accepted-target-architecture-extension): protected research workspaces with purpose-bound release, configurable public data access (online service, packages, direct sources, fully private), a shared public knowledge base with separate checks and revocable releases, and the engine/Pack responsibility boundary. ADR-001 through ADR-061 remain unchanged. Number 062 is now allocated to this topic; the earlier note above about ADR-062 concerned the provisional deployment-independence record, which stays consolidated into ADR-058. This acceptance changes documentation only.
+
 ## Architecture Development Approach
 
 The agreed approach is breadth before detail: first describe the complete platform at component and responsibility level, then prioritise detailed contracts, pilot scope, algorithms, and implementation decisions. The [Architecture Roadmap](architecture-roadmap.md) records coverage, the next areas, and the conceptual coverage check. Remaining OPEN QUESTIONS do not imply that every later feature must be fully specified now.
@@ -62,6 +66,7 @@ v0.10 completes the requested conceptual coverage for these three areas. It does
 14. [Outputs and External Actions](outputs-and-external-actions.md): versioned releases, disclosure, bounded actions, uncertain effects, and Examples C/D/E/F.
 15. [Operations and Diagnostics](operations-and-diagnostics.md): self-hosted/offline operation, diagnostic privacy, safe recovery/updates, and Examples F/G/H.
 16. [Architecture Roadmap](architecture-roadmap.md): platform-wide completeness/contradiction review and remaining conceptual work before detailed contracts, MVP boundaries and implementation planning.
+17. [Target Architecture](target-architecture.md): workspaces, public data access modes, shared public knowledge base, engine/Pack boundary and operating modes (ADR-062 to ADR-065).
 
 The main running example is an **EU Funding Intelligence Pack**. v0.3 also uses investigative / corporate network analysis to illustrate identity, contradictory Claims, Relationships, and temporal knowledge. All examples are hypothetical; funding examples do not constitute funding advice.
 

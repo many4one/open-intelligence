@@ -14,7 +14,7 @@ ADR-049 through ADR-057 record the nine explicitly accepted v0.10 decisions on E
 
 The architecture distinguishes three categories:
 
-1. **Accepted Architecture Decisions:** ADR-001 through ADR-061 and their stated current scope, including the accepted storage extension indexed below; Proposed records are not accepted.
+1. **Accepted Architecture Decisions:** ADR-001 through ADR-065 and their stated current scope, including the accepted storage and target architecture extensions indexed below; Proposed records are not accepted.
 2. **Current architectural model and constraints:** The architecture documents explain concepts, dependencies, and examples consistent with those decisions.
 3. **Explicit OPEN QUESTIONS:** Unresolved alternatives and details, not accepted decisions or implicit implementation assumptions.
 
@@ -140,6 +140,21 @@ The following four records have **Status: Accepted**, under explicit project-own
 
 Deployment and Storage Independence is consolidated into ADR-058: ADR-055 already accepts independent offline/self-hosted operation, while ADR-058 adds the storage portability contract. No ADR-062 is allocated or reserved. The [coverage review](../storage-architecture-review.md) records baseline/PR #19 verification, contradictions and overlaps, guarantees versus later controls, MVP1-08 readiness, and prioritized owner decisions. This is documentation-only acceptance; no implementation, new increment or production capability is authorized by it.
 
+## Accepted Target Architecture Extension
+
+The following four records have **Status: Accepted**, under explicit project-owner approval of N1=A, N2=A, N3=A, N4=A, F1=A, F2=A and F3=A on 26 October 2026 (Europe/Berlin), for documentation. ADR-001 through ADR-061 remain unchanged and none is superseded. The [target architecture overview](../target-architecture.md) contains the decision evidence, boundaries, operating modes, conflicts and open questions. No implementation, infrastructure or network service is authorized, and the architecture revision is not renumbered.
+
+| Accepted ADR | Owner decisions | Architectural responsibility | Earlier scope applied |
+| --- | --- | --- | --- |
+| [ADR-062: Research Workspaces and Purpose-Bound Release](0062-research-workspaces-and-purpose-bound-release.md) | N1, F1 (workspace part) | Workspace as investigation context; public-scope use; explicit, purpose-bound, revocable release of workspace-bound artifacts | ADR-060 refined; ADR-024/035/036 applied |
+| [ADR-063: Configurable Public Data Access](0063-configurable-public-data-access.md) | N2, F1, F2, F3 | Access modes A–D in one retrieval boundary; operator maximum and workspace narrowing; evidence capture for online results; priority | ADR-035/037/038/039/055/058/059 applied |
+| [ADR-064: Shared Public Knowledge Base and Release](0064-shared-public-knowledge-base-and-release.md) | N3 | Original/Assertion/Interpretation; separate checks; release records; public-scope write authority | ADR-001/002/005/008/045/046/054 applied |
+| [ADR-065: Engine and Intelligence Pack Boundary](0065-engine-and-intelligence-pack-boundary.md) | N4, web applications | Pack declarations and executable algorithms; engine/Pack responsibilities; Host-chosen execution; composition evaluation; web-app presets | Pack Model v0.2 and ADR-004/006/007/012/024/035/053 applied |
+
+**Numbering note:** The statement above that no ADR-062 is allocated or reserved referred to the provisional “Deployment and Storage Independence” record, which remains consolidated into ADR-058. Number 062 is now allocated to a different topic. ADR-058 and the historical storage review are not edited.
+
+Per [AGENTS.md](../../../AGENTS.md), ADR-062 to ADR-065 govern capabilities that are mostly not enabled yet (multi-workspace use, releases, public knowledge base, online service, package distribution). They need no implementation now, must not be contradicted, and apply as soon as the capability is enabled.
+
 ## Current Applicability of Earlier Decisions
 
 | Historical decision | Current applicability through v0.10 |
@@ -246,7 +261,7 @@ Historical basis or decision context:
 
 ## Explicitly Unresolved Topics
 
-- **OPEN QUESTION:** Which Packs or components may create Claims, and under what extraction, derivation, refinement, and review responsibilities?
+- **OPEN QUESTION:** Which Packs or components may create Claims, and under what extraction, derivation, refinement, and review responsibilities? For the public scope only, ADR-064 assigns write authority to authorized central or editorial processes; within workspaces the question remains open.
 - **OPEN QUESTION:** Formal Claim schemas, Evidence locators, Event and projection representations, temporal models, and equivalence handling.
 - **OPEN QUESTION:** Pack formats, composition/conflict-resolution algorithms, selection algorithms, exact General Intelligence activation policy, Evaluation protocols, baselines, and final scoring thresholds. v0.5 accepts controlled proposal/validation boundaries, not those algorithms.
 - **OPEN QUESTION:** Entity Resolution algorithms and review criteria, permission enforcement, and isolation/sandboxing implementation.

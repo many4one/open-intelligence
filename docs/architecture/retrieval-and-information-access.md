@@ -126,3 +126,7 @@ v0.8 resolves the conceptual retrieval boundary, composability, coverage respons
 ## Accepted Storage Extension
 
 [ADR-060](decisions/0060-workspace-and-tenant-isolation.md) defines trusted workspace scope through indexes, caches, metadata and background jobs, with ADR-061 covering index lag and recovery. The [focused coverage review](storage-architecture-review.md#formal-acceptance-and-consistency-verification) records formal acceptance of ADR-058 through ADR-061, consistency with earlier accepted decisions and bounded MVP1-08 Draft PR #21, and remaining profile choices and verification. These accepted responsibilities preserve this reference's OPEN QUESTIONS and existing semantics. This acceptance changes documentation only; it establishes no production durability, cloud readiness, secure deletion or multi-user isolation, and starts no MVP1-09 work.
+
+## Accepted Target Architecture Extension
+
+[ADR-063](decisions/0063-configurable-public-data-access.md) defines four public data access modes within this retrieval boundary: optional shared online service, imported packages, direct source access and fully private operation. Actual source, freshness, version, restrictions and coverage stay visible, and no fallback from online to older local data happens silently. Online results used as evidence need captured originals or verifiable, durable source states.
