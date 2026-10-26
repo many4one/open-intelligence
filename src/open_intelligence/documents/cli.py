@@ -1,0 +1,175 @@
+"""``documents`` commands: process stored originals into a local full-text index and search it.
+
+    open-intelligence documents process ID... | --all   [--workspace W] [--ocr] [--target-chars N]
+    open-intelligence documents search QUERY            [--workspace W] [--phrase] [--provider P] [--limit N]
+    open-intelligence documents status                  [--workspace W]
+    open-intelligence documents rebuild-index           [--workspace W] [--reprocess]
+
+Processing reads originals only through the original store (READ and PROCESS must be
+permitted) and writes the derived index of the current scope. Search shows only
+results whose originals are still stored and currently permit READ and REFERENCE.
+Exit codes as in ``cli_common``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+from open_intelligence.acquisition.sources import TERMS
+from open_intelligence.acquisition.common import LOCAL_FILE
+from open_intelligence.cli_common import (
+    FAILED, NOTHING, OK, PARTIAL, USAGE, add_common, context, operator_authority,
+)
+from open_intelligence.core.foundation import Operation
+from open_intelligence.data.original_store import StoreError
+from open_intelligence.data.scope import ScopeError
+from open_intelligence.documents import service
+from open_intelligence.documents.chunking import ChunkConfig
+from open_intelligence.documents.extract import ExtractionConfig
+from open_intelligence.documents.index import QueryError
+
+COMMANDS = {"process": "extract and index stored originals of this scope",
+            "search": "full-text search (BM25) in this scope's index (a workspace also searches public)",
+            "status": "processed documents, extraction status and stale entries",
+            "rebuild-index": "remove entries of deleted or no longer permitted originals and rebuild the index"}
+DOCLING = None  # replaced in tests
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="open-intelligence documents",
+                                     description="Local document extraction and full-text search")
+    sub = parser.add_subparsers(dest="action", required=True)
+    for name, summary in COMMANDS.items():
+        p = sub.add_parser(name, help=summary)
+        add_common(p)
+        if name in ("process", "rebuild-index"):
+            p.add_argument("--target-chars", type=int, default=1500, metavar="N",
+                           help="target chunk size in characters (default 1500; maximum is twice the target)")
+            p.add_argument("--ocr", action="store_true",
+                           help="enable local OCR for scanned PDFs (needs the local OCR models; off by default)")
+        if name == "process":
+            p.add_argument("ids", nargs="*", help="retrieval ids of stored originals")
+            p.add_argument("--all", action="store_true", help="every original stored in this scope")
+            p.add_argument("--force", action="store_true", help="re-extract even if already processed")
+        elif name == "search":
+            p.add_argument("query", help='search terms (all must occur); "quoted words" are phrases')
+            p.add_argument("--phrase", action="store_true", help="treat the whole query as one phrase")
+            p.add_argument("--provider", choices=tuple(TERMS) + (LOCAL_FILE,), help="only originals of this provider")
+            p.add_argument("--limit", type=int, default=10, choices=range(1, 101), metavar="N",
+                           help="results shown (default 10, max 100)")
+        elif name == "rebuild-index":
+            p.add_argument("--reprocess", action="store_true", help="also re-extract every indexed original")
+    return parser
+
+
+def _configs(args):
+    chunking = ChunkConfig(target_chars=args.target_chars, max_chars=2 * args.target_chars)
+    return ExtractionConfig(ocr=args.ocr), chunking
+
+
+def _print_process(outcomes, as_json):
+    if as_json:
+        print(json.dumps([o.__dict__ for o in outcomes], indent=2, ensure_ascii=False))
+        return
+    for o in outcomes:
+        detail = {"indexed": f"{o.chunks} chunk(s) from {o.format} via {o.engine} in {o.seconds}s",
+                  "unchanged": f"already indexed with the same configuration ({o.chunks} chunk(s))",
+                  "capture_added": "identical bytes already indexed; this retrieval recorded as another capture",
+                  }.get(o.status, o.message)
+        print(f"{o.status.upper():<13} {o.retrieval_id[:12]}  {detail}")
+        for warning in o.warnings if o.status == "indexed" else []:
+            print(f"    warning: {warning}")
+
+
+def _print_search(report):
+    c = report["coverage"]
+    for r in report["results"]:
+        source = r["sources"][0] if r["sources"] else {}
+        where = []
+        if r["headings"]:
+            where.append(" > ".join(r["headings"]))
+        if r["pages"]:
+            where.append("page " + ", ".join(map(str, r["pages"])))
+        print(f"{r['rank']:>2}. [{r['index_scope'] if r['index_scope'] == 'public' else 'workspace'}] "
+              f"{source.get('provider')} {source.get('record_id')}  (retrieval {source.get('retrieval_id', '')[:12]}, "
+              f"sha256 {r['source_sha256'][:16]}..., score {r['score']})")
+        if where:
+            print("    " + "; ".join(where))
+        print("    " + " ".join(r["snippet"].split()))
+    print(f"{len(report['results'])} result(s); {c['indexed_documents']} document(s) indexed in "
+          f"{', '.join(c['searched_indexes']) or 'no index'}"
+          + (f"; {c['withheld_results']} result(s) withheld (original deleted or not permitted)"
+             if c["withheld_results"] else "")
+          + (f"; not extractable: {c['not_extractable_documents']}" if any(c["not_extractable_documents"].values())
+             else ""))
+    print("A match shows where text occurs in an extracted document; it does not establish that a statement is true.")
+
+
+def main(argv) -> int:
+    args = build_parser().parse_args(argv)
+    if not args.actor.strip():
+        print("--actor must name the local operator", file=sys.stderr)
+        return USAGE
+    try:
+        ctx = context(args.store, args.workspace)
+        if args.action == "process":
+            if bool(args.ids) == bool(args.all):
+                print("documents process needs retrieval ids or --all (not both)", file=sys.stderr)
+                return USAGE
+            authority = operator_authority(args.actor, service.PROCESS)
+            extraction, chunking = _configs(args)
+            ids = args.ids or ([r.retrieval_id for r in ctx.originals().list(authority=authority)]
+                               if ctx.originals().index.exists() else [])
+            outcomes = [service.process(ctx, rid, authority=authority, extraction=extraction, chunking=chunking,
+                                        force=args.force, docling=DOCLING) for rid in ids]
+            _print_process(outcomes, args.json)
+            if not outcomes:
+                print("No stored originals in this scope.", file=sys.stderr)
+                return NOTHING
+            good = [o for o in outcomes if o.status in ("indexed", "unchanged", "capture_added")]
+            return OK if len(good) == len(outcomes) else PARTIAL if good else FAILED
+        if args.action == "search":
+            report = service.search(ctx, args.query, authority=operator_authority(args.actor, service.DISCLOSE),
+                                    phrase=args.phrase, provider=args.provider, limit=args.limit)
+            if args.json:
+                print(json.dumps(report, indent=2, ensure_ascii=False))
+            else:
+                _print_search(report)
+            return OK if report["results"] else NOTHING
+        if args.action == "status":
+            report = service.status(ctx, authority=operator_authority(args.actor, (Operation.READ, Operation.REFERENCE)))
+            if args.json:
+                print(json.dumps(report, indent=2, ensure_ascii=False))
+                return OK
+            print(f"Index of {ctx.label}: {report['documents']} document(s), {report['chunks']} chunk(s); "
+                  f"{report['originals_in_scope']} original(s) stored in this scope")
+            print("  by status: " + (", ".join(f"{k} {v}" for k, v in sorted(report["by_status"].items())) or "none"))
+            print(f"  Docling: {report['docling']['installed'] or 'not installed'}"
+                  f"{'' if report['docling']['models_configured'] else '; PDF models not configured (OI_DOCLING_ARTIFACTS)'}")
+            for item in report["stale_or_not_permitted"]:
+                print(f"  STALE {item['sha256'][:16]}...: {', '.join(item['problems'])} - run 'documents rebuild-index'")
+            for d in report["documents_detail"]:
+                if d["status"] not in ("ok",):
+                    print(f"  {d['status'].upper()} {d['sha256'][:16]}... {d['format']}: {'; '.join(d['warnings'])}")
+            return OK
+        extraction, chunking = _configs(args)
+        report = service.rebuild(ctx, authority=operator_authority(args.actor, service.PROCESS),
+                                 reprocess=args.reprocess, extraction=extraction, chunking=chunking, docling=DOCLING)
+        if args.json:
+            print(json.dumps(report, indent=2, ensure_ascii=False))
+        else:
+            print(f"Rebuilt index of {ctx.label}: removed {report['removed_captures']} capture(s) and "
+                  f"{report['removed_documents']} document(s) whose originals are gone or no longer permitted; "
+                  f"re-extracted {len(report['reprocessed'])}; full-text index {report['fts']}. Originals unchanged.")
+        return OK
+    except (ScopeError, QueryError) as error:
+        print(f"{'Workspace' if isinstance(error, ScopeError) else 'Query'}: {error}", file=sys.stderr)
+        return USAGE
+    except StoreError as error:
+        print(f"Store: {error}", file=sys.stderr)
+        return USAGE
+    except ValueError as error:
+        print(f"Invalid option: {error}", file=sys.stderr)
+        return USAGE

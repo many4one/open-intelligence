@@ -1700,6 +1700,337 @@
    "type": null
   }
  },
+ "documents": {
+  "<commands-required>": true,
+  "<commands>": {
+   "process": {
+    "--actor": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "actor",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    "--all": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "all",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--force": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "force",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--json": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "json",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--ocr": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "ocr",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--store": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "open-intelligence-store",
+     "dest": "store",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--target-chars": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": 1500,
+     "dest": "target_chars",
+     "metavar": "N",
+     "nargs": null,
+     "required": false,
+     "type": "int"
+    },
+    "--workspace": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "workspace",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "<ids>": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "ids",
+     "metavar": null,
+     "nargs": "*",
+     "required": false,
+     "type": null
+    }
+   },
+   "rebuild-index": {
+    "--actor": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "actor",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    "--json": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "json",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--ocr": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "ocr",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--reprocess": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "reprocess",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--store": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "open-intelligence-store",
+     "dest": "store",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--target-chars": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": 1500,
+     "dest": "target_chars",
+     "metavar": "N",
+     "nargs": null,
+     "required": false,
+     "type": "int"
+    },
+    "--workspace": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "workspace",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    }
+   },
+   "search": {
+    "--actor": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "actor",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    "--json": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "json",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--limit": {
+     "action": "_StoreAction",
+     "choices": "range(1, 101)",
+     "const": null,
+     "default": 10,
+     "dest": "limit",
+     "metavar": "N",
+     "nargs": null,
+     "required": false,
+     "type": "int"
+    },
+    "--phrase": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "phrase",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--provider": {
+     "action": "_StoreAction",
+     "choices": [
+      "gleif",
+      "sec",
+      "dip",
+      "neuris",
+      "rii",
+      "lobbyregister",
+      "lda",
+      "fara",
+      "local-file"
+     ],
+     "const": null,
+     "default": null,
+     "dest": "provider",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--store": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "open-intelligence-store",
+     "dest": "store",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--workspace": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "workspace",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "<query>": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "query",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    }
+   },
+   "status": {
+    "--actor": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "actor",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    "--json": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "json",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--store": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "open-intelligence-store",
+     "dest": "store",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--workspace": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "workspace",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    }
+   }
+  }
+ },
  "graph": {
   "<commands-required>": true,
   "<commands>": {

@@ -23,6 +23,7 @@ from open_intelligence.cli_common import (
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import OriginalRecord
 from open_intelligence.data.scope import ScopeContext, WorkspaceRegistry
+from open_intelligence.documents.index import DocumentIndex
 
 OPERATIONS = (Operation.READ, Operation.PERSIST, Operation.DELETE)
 
@@ -175,6 +176,10 @@ def originals(args) -> int:
         print(f"Deleted retrieval {retrieval.retrieval_id[:12]}"
               + ("; stored bytes removed (physical erasure on disk is not guaranteed)" if removed
                  else "; bytes kept because another retrieval references them"))
+        derived = DocumentIndex(ctx.directory, scope=ctx.scope).remove_capture(retrieval.retrieval_id)
+        if derived["captures"]:
+            print(f"Removed it from this scope's document index ({derived['documents']} document(s) no longer "
+                  "indexed); other workspaces' indexes withhold it until 'documents rebuild-index'")
         return OK
     raise SystemExit(f"unknown originals action {action}")
 

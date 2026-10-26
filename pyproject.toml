@@ -17,6 +17,20 @@ open-intelligence = "open_intelligence.cli:main"
 
 [dependency-groups]
 dev = ["pytest==8.3.5"]
+# Optional local document extraction (PDF, DOCX, PPTX, XLSX). Not installed by default:
+#   uv sync --locked --group documents
+# Models are installed separately once (see docs/documents.md); nothing is downloaded during processing.
+documents = ["docling==2.95.0"]
+
+[tool.uv.sources]
+# CPU-only PyTorch for the optional documents group on Linux (no CUDA, no GPU requirement).
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
