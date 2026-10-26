@@ -65,6 +65,7 @@ class ProcessOutcome:
     chunks: int = 0
     warnings: list = field(default_factory=list)
     seconds: float | None = None
+    device: str | None = None
 
 
 def _capture(retrieval) -> dict:
@@ -100,10 +101,11 @@ def process(ctx: ScopeContext, retrieval_id: str, *, authority, extraction: Extr
         "engine_version": result.engine_version, "status": result.status, "warnings": result.warnings,
         "byte_basis": result.byte_basis, "pages": result.pages, "processing_digest": configuration,
         "configuration": {"extractor": EXTRACTOR_VERSION, "extraction": extraction.describe(),
-                          **chunking.describe()}, "duration_seconds": seconds})
+                          **chunking.describe(), **({"device": result.device} if result.device else {})},
+        "duration_seconds": seconds})
     status = {"ok": "indexed", "partial": "indexed"}.get(result.status, result.status)
     return ProcessOutcome(retrieval.retrieval_id, status, "; ".join(result.warnings), retrieval.sha256, result.format,
-                          result.engine, len(pieces), result.warnings, seconds)
+                          result.engine, len(pieces), result.warnings, seconds, result.device)
 
 
 class _Authorizer:

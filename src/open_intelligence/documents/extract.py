@@ -64,12 +64,14 @@ class Extraction:
     warnings: list[str] = field(default_factory=list)
     byte_basis: str = "none"        # mapped (deterministic byte map) | none (no original byte ranges)
     pages: int | None = None
+    device: str | None = None       # processor of the PDF models (cpu | mps); None without models
 
 
 @dataclass(frozen=True)
 class ExtractionConfig:
     ocr: bool = False
     docling_artifacts: str | None = None   # local model directory; None = OI_DOCLING_ARTIFACTS
+    device: str = "cpu"                     # resolved device (documents.device); recorded, not part of the digest
 
     def describe(self) -> dict:
         return {"ocr": self.ocr}
@@ -313,6 +315,7 @@ def default_converter(fmt: str, config: ExtractionConfig):
                                "automatically)")
         pipeline = PdfPipelineOptions(artifacts_path=artifacts, do_ocr=config.ocr, do_table_structure=True,
                                       enable_remote_services=False)
+        pipeline.accelerator_options = _accelerator(config.device)
         if config.ocr:
             from docling.datamodel.pipeline_options import EasyOcrOptions
             pipeline.ocr_options = EasyOcrOptions(download_enabled=False,
@@ -321,9 +324,19 @@ def default_converter(fmt: str, config: ExtractionConfig):
     return DocumentConverter(allowed_formats=[formats[fmt]], format_options=options)
 
 
+def _accelerator(device: str):
+    """Docling accelerator options: the resolved device and all CPU cores."""
+    try:
+        from docling.datamodel.accelerator_options import AcceleratorDevice, AcceleratorOptions
+    except ImportError:   # older Docling releases
+        from docling.datamodel.pipeline_options import AcceleratorDevice, AcceleratorOptions
+    return AcceleratorOptions(num_threads=os.cpu_count() or 4,
+                              device=AcceleratorDevice.MPS if device == "mps" else AcceleratorDevice.CPU)
+
+
 def _docling(content: bytes, fmt: str, name: str | None, config: ExtractionConfig, factory) -> Extraction:
     version = docling_version() or ("test" if factory else "not installed")
-    result = Extraction(fmt, "docling", version, "failed")
+    result = Extraction(fmt, "docling", version, "failed", device=config.device if fmt == "pdf" else None)
     try:
         converter = (factory or default_converter)(fmt, config)
     except RuntimeError as error:

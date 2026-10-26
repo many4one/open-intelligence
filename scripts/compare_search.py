@@ -22,6 +22,7 @@ from open_intelligence.cli_common import context
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import OperatorAuthority
 from open_intelligence.documents import service
+from open_intelligence.documents.device import resolve
 from open_intelligence.documents.embeddings import Encoder, read_manifest
 from open_intelligence.documents.index import DocumentIndex, QueryError
 
@@ -66,6 +67,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--model-dir")
     parser.add_argument("--limit", type=int, default=10)
     parser.add_argument("--batch-size", type=int, default=16)
+    parser.add_argument("--device", default="auto", help="auto, cpu or mps")
     args = parser.parse_args(argv)
     ctx = context(args.store, None)
     questions = json.loads(args.questions.read_text(encoding="utf-8"))["questions"]
@@ -78,7 +80,7 @@ def main(argv: list[str]) -> int:
     encoder = None
     if args.model_dir:
         started = time.monotonic()
-        encoder = Encoder(args.model_dir, batch_size=args.batch_size)
+        encoder = Encoder(args.model_dir, batch_size=args.batch_size, device=resolve(args.device)[0])
         result["timing"]["load_seconds"] = round(time.monotonic() - started, 2)
         result["timing"]["load_peak_mib"] = peak_mib()
         manifest = read_manifest(args.model_dir)

@@ -1726,6 +1726,21 @@
      "required": false,
      "type": "int"
     },
+    "--device": {
+     "action": "_StoreAction",
+     "choices": [
+      "auto",
+      "cpu",
+      "mps"
+     ],
+     "const": null,
+     "default": null,
+     "dest": "device",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
     "--json": {
      "action": "_StoreTrueAction",
      "choices": null,
@@ -1802,6 +1817,21 @@
      "dest": "all",
      "metavar": null,
      "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--device": {
+     "action": "_StoreAction",
+     "choices": [
+      "auto",
+      "cpu",
+      "mps"
+     ],
+     "const": null,
+     "default": null,
+     "dest": "device",
+     "metavar": null,
+     "nargs": null,
      "required": false,
      "type": null
     },
@@ -1895,6 +1925,21 @@
      "required": true,
      "type": null
     },
+    "--device": {
+     "action": "_StoreAction",
+     "choices": [
+      "auto",
+      "cpu",
+      "mps"
+     ],
+     "const": null,
+     "default": null,
+     "dest": "device",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
     "--json": {
      "action": "_StoreTrueAction",
      "choices": null,
@@ -1972,6 +2017,21 @@
      "metavar": null,
      "nargs": null,
      "required": true,
+     "type": null
+    },
+    "--device": {
+     "action": "_StoreAction",
+     "choices": [
+      "auto",
+      "cpu",
+      "mps"
+     ],
+     "const": null,
+     "default": null,
+     "dest": "device",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
      "type": null
     },
     "--json": {

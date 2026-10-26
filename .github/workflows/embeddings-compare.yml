@@ -12,12 +12,10 @@ name: Search comparison (embeddings, CPU)
 # Nothing here changes stored data outside the runner; the store exists only during the run.
 
 on:
+  # An evaluation run (about an hour on five runners), so it starts only when the comparison
+  # itself changes: this workflow or the questions.
   pull_request:
     paths:
-      - 'src/open_intelligence/documents/embeddings.py'
-      - 'scripts/compare_search.py'
-      - 'scripts/compare_report.py'
-      - 'scripts/fetch_embedding_model.py'
       - 'examples/semantic-questions.json'
       - '.github/workflows/embeddings-compare.yml'
 

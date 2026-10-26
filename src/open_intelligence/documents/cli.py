@@ -33,6 +33,7 @@ from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeError
 from open_intelligence.documents import service
 from open_intelligence.documents.chunking import ChunkConfig
+from open_intelligence.documents.device import DEVICES, ENV_DEVICE, DeviceError, resolve
 from open_intelligence.documents.embeddings import ENV_MODEL, Encoder, ModelError
 from open_intelligence.documents.extract import ExtractionConfig
 from open_intelligence.documents.index import QueryError
@@ -76,6 +77,10 @@ def build_parser() -> argparse.ArgumentParser:
                            help="words mode: all terms must occur (default) or any term, ranked by BM25")
         if name in ("search", "embed"):
             p.add_argument("--model-dir", help=f"local embedding model directory (default: ${ENV_MODEL})")
+        if name in ("process", "rebuild-index", "search", "embed"):
+            p.add_argument("--device", choices=DEVICES,
+                           help=f"processor for local models: auto (Apple GPU if it works, else CPU; default), "
+                                f"cpu or mps (default: ${ENV_DEVICE} or auto)")
         if name == "embed":
             p.add_argument("--replace", action="store_true",
                            help="replace vectors of another model (all chunks are embedded again)")
@@ -88,13 +93,15 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _encoder(args):
     directory = args.model_dir or os.environ.get(ENV_MODEL, "")
-    return (ENCODER or (lambda d, batch_size=16: Encoder(d, batch_size=batch_size)))(
-        directory, batch_size=getattr(args, "batch_size", 16))
+    device, _ = resolve(args.device)
+    return (ENCODER or (lambda d, batch_size=16, device="cpu": Encoder(d, batch_size=batch_size, device=device)))(
+        directory, batch_size=getattr(args, "batch_size", 16), device=device)
 
 
 def _configs(args):
     chunking = ChunkConfig(target_chars=args.target_chars, max_chars=2 * args.target_chars)
-    return ExtractionConfig(ocr=args.ocr), chunking
+    device, _ = resolve(args.device)
+    return ExtractionConfig(ocr=args.ocr, device=device), chunking
 
 
 def _print_process(outcomes, as_json):
@@ -102,7 +109,8 @@ def _print_process(outcomes, as_json):
         print(json.dumps([o.__dict__ for o in outcomes], indent=2, ensure_ascii=False))
         return
     for o in outcomes:
-        detail = {"indexed": f"{o.chunks} chunk(s) from {o.format} via {o.engine} in {o.seconds}s",
+        detail = {"indexed": f"{o.chunks} chunk(s) from {o.format} via {o.engine}"
+                             f"{' on ' + o.device if o.device else ''} in {o.seconds}s",
                   "unchanged": f"already indexed with the same configuration ({o.chunks} chunk(s))",
                   "capture_added": "identical bytes already indexed; this retrieval recorded as another capture",
                   }.get(o.status, o.message)
@@ -184,7 +192,8 @@ def main(argv) -> int:
             else:
                 state = report.get("index") or {}
                 print(f"Embedded {report['embedded']} chunk(s) of {ctx.label} with {report['model']['model']} "
-                      f"(revision {report['model']['revision'][:12]}, {report['model']['dimensions']} dimensions)"
+                      f"(revision {report['model']['revision'][:12]}, {report['model']['dimensions']} dimensions, "
+                      f"on {report['model'].get('device', 'cpu')}, {report.get('seconds', 0)}s)"
                       f"; {state.get('vectors', 0)} of {state.get('chunks', 0)} chunk(s) have vectors"
                       + (f"; skipped {report['skipped_not_permitted']} chunk(s) of originals no longer permitted"
                          if report["skipped_not_permitted"] else ""))
@@ -220,6 +229,9 @@ def main(argv) -> int:
         return OK
     except ModelError as error:
         print(f"Embedding model: {error}", file=sys.stderr)
+        return USAGE
+    except DeviceError as error:
+        print(f"Device: {error}", file=sys.stderr)
         return USAGE
     except (ScopeError, QueryError) as error:
         print(f"{'Workspace' if isinstance(error, ScopeError) else 'Query'}: {error}", file=sys.stderr)

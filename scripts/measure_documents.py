@@ -29,7 +29,7 @@ print(json.dumps({"file": path.name, "bytes": len(data), "status": result.status
                   "version": result.engine_version, "pages": result.pages, "blocks": len(result.blocks),
                   "tables": sum(1 for b in result.blocks if b.kind == "table"), "chunks": len(chunks),
                   "seconds": round(extracted, 2), "warnings": result.warnings[:3],
-                  "peak_mib": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1)}))
+                  "peak_mib": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (2 ** 20 if sys.platform == "darwin" else 1024), 1)}))
 """
 
 
@@ -44,7 +44,7 @@ def main(argv):
             row = json.loads(done.stdout.strip().splitlines()[-1])
         except (IndexError, ValueError):
             row = {"file": path.name, "status": f"error (exit {done.returncode})", "warnings": [done.stderr[-300:]]}
-        row.setdefault("peak_mib", None)  # peak resident memory of that child process (Linux: KiB -> MiB)
+        row.setdefault("peak_mib", None)  # peak resident memory of that child process (MiB; Linux KiB, macOS bytes)
         rows.append(row)
     print(f"CPU: {platform.processor() or platform.machine()}, {os.cpu_count()} cores; Python {platform.python_version()}; "
           f"OCR {'on' if ocr else 'off'}\n")

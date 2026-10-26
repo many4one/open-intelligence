@@ -2,7 +2,7 @@
 
 An embedding model turns a text into a vector; texts with similar meaning get nearby
 vectors, so a question can find passages that share no word with it (also across
-languages). Everything runs locally on the CPU:
+languages). Everything runs locally, on the CPU or an Apple GPU (``documents.device``):
 
 - A model is used only from a local directory prepared beforehand with
   ``scripts/fetch_embedding_model.py`` (the only network step, run explicitly). That
@@ -99,7 +99,8 @@ class Encoder:
     """A local sentence-transformers model. Tests pass any object with ``info``,
     ``encode_documents`` and ``encode_query``."""
 
-    def __init__(self, directory, *, batch_size: int = 16):
+    def __init__(self, directory, *, batch_size: int = 16, device: str = "cpu"):
+        """``device``: a resolved device (``documents.device.resolve``)."""
         self.manifest = read_manifest(directory)
         self.batch_size = batch_size
         _offline_environment()
@@ -109,7 +110,7 @@ class Encoder:
         except ImportError:
             raise ModelError("sentence-transformers is not installed: uv sync --group embeddings") from None
         try:
-            self.model = SentenceTransformer(str(directory), device="cpu", trust_remote_code=False,
+            self.model = SentenceTransformer(str(directory), device=device, trust_remote_code=False,
                                              local_files_only=True)
         except Exception as error:  # noqa: BLE001 - library errors vary; report safely
             raise ModelError(f"the embedding model could not be loaded ({type(error).__name__})") from None
@@ -121,7 +122,8 @@ class Encoder:
                      "digest": self.manifest["digest"], "dimensions": int(dimensions),
                      "query_prefix": self.manifest["query_prefix"],
                      "document_prefix": self.manifest["document_prefix"],
-                     "max_tokens": self.model.max_seq_length, "library": "sentence-transformers " +
+                     "max_tokens": self.model.max_seq_length, "device": device,
+                     "library": "sentence-transformers " +
                      version("sentence-transformers"), "python": sys.version.split()[0]}
 
     def _encode(self, texts: list[str]):

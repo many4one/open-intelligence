@@ -207,7 +207,10 @@ def test_pdf_needs_local_models_before_any_conversion(monkeypatch, tmp_path):
     modules = {"docling": fake}
     for name, attrs in (("docling.datamodel", {}), ("docling.datamodel.base_models", {"InputFormat": types.SimpleNamespace(
             PDF="pdf", DOCX="docx", PPTX="pptx", XLSX="xlsx")}), ("docling.datamodel.pipeline_options",
-            {"PdfPipelineOptions": lambda **kw: kw}), ("docling.document_converter",
+            {"PdfPipelineOptions": lambda **kw: types.SimpleNamespace(**kw)}),
+            ("docling.datamodel.accelerator_options", {
+                "AcceleratorDevice": types.SimpleNamespace(CPU="cpu", MPS="mps"),
+                "AcceleratorOptions": lambda **kw: kw}), ("docling.document_converter",
             {"DocumentConverter": lambda **kw: kw, "PdfFormatOption": lambda **kw: kw})):
         module = types.ModuleType(name)
         module.__dict__.update(attrs)
@@ -218,9 +221,12 @@ def test_pdf_needs_local_models_before_any_conversion(monkeypatch, tmp_path):
     with pytest.raises(RuntimeError, match="OI_DOCLING_ARTIFACTS"):
         default_converter("pdf", ExtractionConfig())
     converter = default_converter("pdf", ExtractionConfig(docling_artifacts=str(tmp_path)))
-    options = converter["format_options"]["pdf"]["pipeline_options"]
+    options = vars(converter["format_options"]["pdf"]["pipeline_options"])
     assert options["artifacts_path"] == str(tmp_path) and options["do_ocr"] is False
     assert options["enable_remote_services"] is False
+    assert options["accelerator_options"]["device"] == "cpu" and options["accelerator_options"]["num_threads"] >= 1
+    on_gpu = default_converter("pdf", ExtractionConfig(docling_artifacts=str(tmp_path), device="mps"))
+    assert on_gpu["format_options"]["pdf"]["pipeline_options"].accelerator_options["device"] == "mps"
     assert default_converter("docx", ExtractionConfig())["format_options"] == {}  # DOCX needs no models
 
 

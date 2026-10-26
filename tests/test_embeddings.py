@@ -231,7 +231,7 @@ def test_embedding_skips_originals_no_longer_permitted(root, monkeypatch):
 # -- CLI ----------------------------------------------------------------------------------------------
 
 def test_cli_embed_and_search_modes(root, capsys, monkeypatch):
-    monkeypatch.setattr(documents_cli, "ENCODER", lambda directory, batch_size=16: FakeEncoder())
+    monkeypatch.setattr(documents_cli, "ENCODER", lambda directory, **options: FakeEncoder())
     corpus(root)
     code, out = run(root, "embed", "--model-dir", "unused", capsys=capsys)
     assert code == 0 and "Embedded" in out and "fake/model" in out
