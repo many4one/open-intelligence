@@ -4,6 +4,7 @@ before the CLI refactoring; update it only together with a deliberate CLI change
 (``python tests/cli_contract.py > tests/cli_contract.json``)."""
 
 import argparse
+import ast
 import contextlib
 import io
 import json
@@ -61,19 +62,80 @@ def test_exit_codes_are_shared():
                 assert getattr(module, name) == getattr(cli_common, name), (module.__name__, name)
 
 
-def test_graph_and_analysis_do_not_depend_on_the_acquisition_cli():
-    root = Path(__file__).resolve().parents[1] / "src/open_intelligence"
-    for path in (root / "graph/cli.py", root / "ai/cli.py"):
-        assert "acquisition.cli" not in path.read_text() and "acquisition import cli" not in path.read_text()
+def _imported_modules(path: Path, package: str) -> set[str]:
+    """Every module (and ``module.name``) a source file imports, from its syntax tree."""
+    found = set()
+    for node in ast.walk(ast.parse(path.read_text())):
+        if isinstance(node, ast.Import):
+            found.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            base = node.module or ""
+            if node.level:  # relative import: resolve against the file's package
+                parent = package.rsplit(".", node.level - 1)[0] if node.level > 1 else package
+                base = f"{parent}.{base}" if base else parent
+            found.add(base)
+            found.update(f"{base}.{alias.name}" for alias in node.names)
+    return found
 
 
-def test_top_level_help_lists_every_command(monkeypatch):
+@pytest.mark.parametrize("relative,package", [("graph/cli.py", "open_intelligence.graph"),
+                                              ("ai/cli.py", "open_intelligence.ai")])
+def test_graph_and_analysis_do_not_depend_on_the_acquisition_cli(relative, package):
+    path = Path(__file__).resolve().parents[1] / "src/open_intelligence" / relative
+    imported = _imported_modules(path, package)
+    assert "open_intelligence.cli_common" in imported  # sanity: the inspection sees real imports
+    assert "open_intelligence.acquisition.cli" not in imported
+
+
+def _top_level_help(monkeypatch) -> str:
     from open_intelligence import cli
     monkeypatch.setattr(sys, "argv", ["open-intelligence", "--help"])
     out = io.StringIO()
     with contextlib.redirect_stdout(out), pytest.raises(SystemExit) as stop:
         cli.main()
     assert stop.value.code == 0
-    listed = {line.split()[0] for line in out.getvalue().split("commands (each has --help):")[1].splitlines()
-              if line.startswith("  ")}
-    assert listed == set(cli.ACQUISITION_COMMANDS) | {"graph", "analyze-original"}
+    return out.getvalue()
+
+
+def test_top_level_help_lists_exactly_the_command_table(monkeypatch):
+    from open_intelligence import cli
+    text = _top_level_help(monkeypatch).split("commands (each has --help):")[1]
+    listed = [line.split()[0] for line in text.splitlines() if line.startswith("  ")]
+    assert listed == [name for name, _, _ in cli.COMMANDS]
+
+
+def test_command_table_matches_the_real_parsers():
+    """The table cannot drift from what the acquisition parser actually implements."""
+    from open_intelligence import cli
+    from open_intelligence.acquisition import cli as acquisition
+    (subcommands,) = [a for a in acquisition.build_parser()._actions if isinstance(a, argparse._SubParsersAction)]
+    assert set(cli.ACQUISITION_COMMANDS) == set(subcommands.choices) == set(acquisition.COMMANDS)
+
+
+def test_every_advertised_command_is_dispatched_to_its_module(monkeypatch):
+    from open_intelligence import cli
+    from open_intelligence.acquisition import cli as acquisition
+    from open_intelligence.ai import cli as ai
+    from open_intelligence.graph import cli as graph
+    targets = {"acquisition": acquisition, "graph": graph, "analysis": ai}
+    for name, target, _ in cli.COMMANDS:
+        calls = []
+        for key, module in targets.items():
+            monkeypatch.setattr(module, "main", lambda argv, key=key: calls.append((key, argv)) or 42)
+        monkeypatch.setattr(sys, "argv", ["open-intelligence", name, "--example", "value"])
+        assert cli.main() == 42
+        expected = [name, "--example", "value"] if target == "acquisition" else ["--example", "value"]
+        assert calls == [(target, expected)], name
+    monkeypatch.undo()
+
+
+@pytest.mark.parametrize("name", [name for name, _, _ in __import__("open_intelligence.cli").cli.COMMANDS])
+def test_every_advertised_command_reaches_its_real_parser(monkeypatch, name):
+    """End to end without mocks: ``open-intelligence NAME --help`` shows that command's own usage."""
+    from open_intelligence import cli
+    monkeypatch.setattr(sys, "argv", ["open-intelligence", name, "--help"])
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), pytest.raises(SystemExit) as stop:
+        cli.main()
+    assert stop.value.code == 0
+    assert out.getvalue().startswith(f"usage: open-intelligence {name}")

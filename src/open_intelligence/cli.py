@@ -8,34 +8,41 @@ import sys
 from open_intelligence.config import Settings
 from open_intelligence.logging import configure_logging
 
-ACQUISITION_COMMANDS = ("research", "acquire", "originals", "dip", "caselaw", "lobby", "workspace")
+# The single command table: what --help advertises is exactly what is dispatched.
 COMMANDS = (
-    ("research", "find candidate companies in GLEIF and SEC EDGAR"),
-    ("acquire", "download and store originals of one company (GLEIF, SEC EDGAR)"),
-    ("dip", "search and store Bundestag DIP documents"),
-    ("caselaw", "search and store federal court decisions"),
-    ("lobby", "search and store lobbying and foreign-agent register records"),
-    ("originals", "list, show, export, verify, delete or import stored originals"),
-    ("workspace", "create or list private research workspaces"),
-    ("analyze-original", "AI analysis of a stored original with verified quotations"),
-    ("graph", "entity and relationship store, FollowTheMoney export"),
+    ("research", "acquisition", "find candidate companies in GLEIF and SEC EDGAR"),
+    ("acquire", "acquisition", "download and store originals of one company (GLEIF, SEC EDGAR)"),
+    ("dip", "acquisition", "search and store Bundestag DIP documents"),
+    ("caselaw", "acquisition", "search and store federal court decisions"),
+    ("lobby", "acquisition", "search and store lobbying and foreign-agent register records"),
+    ("originals", "acquisition", "list, show, export, verify, delete or import stored originals"),
+    ("workspace", "acquisition", "create or list private research workspaces"),
+    ("analyze-original", "analysis", "AI analysis of a stored original with verified quotations"),
+    ("graph", "graph", "entity and relationship store, FollowTheMoney export"),
 )
+ACQUISITION_COMMANDS = tuple(name for name, target, _ in COMMANDS if target == "acquisition")
+
+
+def _dispatch(command: str, argv: list[str]) -> int:
+    """Run ``command``; ``argv`` are the arguments after the command name."""
+    target = next(t for name, t, _ in COMMANDS if name == command)
+    if target == "acquisition":
+        from open_intelligence.acquisition import cli as acquisition_cli
+        return acquisition_cli.main([command, *argv])
+    if target == "graph":
+        from open_intelligence.graph import cli as graph_cli
+        return graph_cli.main(argv)
+    from open_intelligence.ai import cli as ai_cli
+    return ai_cli.main(argv)
 
 
 def main() -> int:
-    if len(sys.argv) > 1 and sys.argv[1] in ACQUISITION_COMMANDS:
-        from open_intelligence.acquisition import cli as acquisition_cli
-        return acquisition_cli.main(sys.argv[1:])
-    if len(sys.argv) > 1 and sys.argv[1] == "graph":
-        from open_intelligence.graph import cli as graph_cli
-        return graph_cli.main(sys.argv[2:])
-    if len(sys.argv) > 1 and sys.argv[1] == "analyze-original":
-        from open_intelligence.ai import cli as ai_cli
-        return ai_cli.main(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] in {name for name, _, _ in COMMANDS}:
+        return _dispatch(sys.argv[1], sys.argv[2:])
     parser = argparse.ArgumentParser(
         prog="open-intelligence", formatter_class=argparse.RawDescriptionHelpFormatter,
         description="Open Intelligence: retrieve sources, analyze them and check results against the originals.",
-        epilog="commands (each has --help):\n" + "\n".join(f"  {name:<17} {text}" for name, text in COMMANDS)
+        epilog="commands (each has --help):\n" + "\n".join(f"  {name:<17} {text}" for name, _, text in COMMANDS)
         + "\n\nWithout a command, the configuration is checked and the installation reported ready.")
     parser.add_argument("--version", action="version", version=version("open-intelligence"))
     parser.parse_args()
