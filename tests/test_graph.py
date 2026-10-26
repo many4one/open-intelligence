@@ -175,7 +175,7 @@ def test_llm_findings_keep_quotes_support_and_model_and_never_merge_by_name(stor
     record = analysis_record(body, "Tether Holdings, S.A. de C.V.")
     with store.transaction() as writer:
         skipped = import_analysis(writer, s, record, body, "text/xml")
-    assert skipped == {"unverified": 1, "failed_verification": 0, "unsupported_type": 1}
+    assert skipped == {"malformed": 0, "unverified": 1, "failed_verification": 0, "unsupported_type": 1}
     (link,) = [r for r in store.relationships() if r["schema"] == "UnknownLink"]
     # LLM-named entities are scoped to the document: not the CIK entities, only a name hint.
     assert link["source"].startswith("oi-name-") and link["source"] != HOLDINGS_CIK
@@ -184,14 +184,14 @@ def test_llm_findings_keep_quotes_support_and_model_and_never_merge_by_name(stor
     assert a["extractor"] == {"kind": "llm", "model": "test-model", "endpoint_host": "models.example.test",
                               "prompt_version": "general-extraction/v1", "analysis_id": "a1", "finding_id": "f1"}
     before = store.dump()
+    judged = analysis_record(body, "Tether Holdings, S.A. de C.V.", support={"status": "supported"})
+    judged["support_model"] = "judge"  # analyze-original records the support model with every verdict
     with store.transaction() as writer:
-        import_analysis(writer, s, analysis_record(body, "Tether Holdings, S.A. de C.V.",
-                                                   support={"status": "supported", "assessed_by": "judge"}),
-                        body, "text/xml")
+        import_analysis(writer, s, judged, body, "text/xml")
     after = store.dump()
     assert len(after["assertions"]) == len(before["assertions"])  # same evidence, verdict updated in place
     (link,) = [r for r in store.relationships() if r["schema"] == "UnknownLink"]
-    assert link["assertions"][0]["support"]["status"] == "supported"
+    assert link["assertions"][0]["support"] == {"status": "supported", "assessed_by": "judge"}
     other = source(b"another document", record_id="other.txt")
     with pytest.raises(ImportError_):
         with store.transaction() as writer:
@@ -220,7 +220,7 @@ def test_claimed_verification_is_rechecked_against_the_original(store):
     before = store.dump()
     with store.transaction() as writer:
         skipped = import_analysis(writer, s, {**good, "findings": tampered}, body, "text/xml")
-    assert skipped == {"unverified": 0, "failed_verification": 5, "unsupported_type": 0}
+    assert skipped == {"malformed": 0, "unverified": 0, "failed_verification": 5, "unsupported_type": 0}
     after = store.dump()
     assert after["assertions"] == before["assertions"] and after["entities"] == before["entities"]
     assert not [r for r in store.relationships() if r["schema"] == "UnknownLink"]
@@ -361,3 +361,55 @@ def test_cli_import_analysis_rechecks_evidence(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "0 new" in out and "1 quotation(s) not confirmed at the stated byte range" in out
     assert EntityStore(tmp_path / "store/graph.sqlite3", scope="public").counts()["assertions"] == 0
+
+
+def test_malformed_findings_are_not_imported(store):
+    """Structural minimum for an assertion (ported from the removed Core admission): a known
+    type and non-empty subject, predicate and object, or entity name and type."""
+    body = SEC.read_bytes()
+    s = source(body)
+    record = analysis_record(body, "Tether Holdings, S.A. de C.V.")
+    good = record["findings"][0]
+    variants = [None, "text", {**good, "type": "unknown"}, {**good, "content": None},
+                {**good, "content": {**good["content"], "predicate": ""}},
+                {**good, "content": {**good["content"], "subject": "   "}},
+                {**good, "content": {**good["content"], "object": ["B"]}},
+                {**good, "type": "entity", "content": {"name": "", "entity_type": "person"}},
+                {**good, "type": "entity", "content": {"name": "X"}},
+                {**good, "evidence": "verified"}]
+    record["findings"] = variants
+    before = store.dump()
+    with store.transaction() as writer:
+        skipped = import_analysis(writer, s, record, body, "text/xml")
+    assert skipped["malformed"] == len(variants) and store.dump() == before
+
+
+@pytest.mark.parametrize("verdict,support_model", [
+    ({"status": "supported"}, None),                  # no recorded support model
+    ({"status": "proven true"}, "judge"),            # not a support status
+    ("supported", "judge"),                           # not a verdict record
+    ({"status": "supported"}, "   "),
+])
+def test_unattributed_or_malformed_support_verdicts_are_not_trusted(store, verdict, support_model):
+    body = SEC.read_bytes()
+    record = analysis_record(body, "Tether Holdings, S.A. de C.V.", support=None)
+    record["findings"][0]["semantic_support"] = verdict
+    if support_model is not None:
+        record["support_model"] = support_model
+    with store.transaction() as writer:
+        import_analysis(writer, source(body), record, body, "text/xml")
+    (link,) = [r for r in store.relationships() if r["schema"] == "UnknownLink"]
+    assert link["assertions"][0]["support"]["status"] == "not_assessed"
+
+
+@pytest.mark.parametrize("prefix", [b'<!DOCTYPE edgarSubmission [<!ENTITY x SYSTEM "file:///etc/passwd">]>',
+                                    b'<!DOCTYPE edgarSubmission SYSTEM "https://unit.invalid/x.dtd">'])
+def test_sec_import_refuses_declarations_and_writes_nothing(store, prefix):
+    body = SEC.read_bytes().replace(b"<edgarSubmission", prefix + b"<edgarSubmission", 1)
+    before = store.dump()
+    with pytest.raises(ImportError_):
+        with store.transaction() as writer:
+            s = source(body)
+            writer.source(s)
+            import_original(writer, s, body)
+    assert store.dump() == before

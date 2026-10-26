@@ -37,21 +37,22 @@ Model: `OI_MODEL_BASE_URL`, `OI_MODEL`, `OI_MODEL_API_KEY`, optional
 
 ```sh
 uv run --locked open-intelligence --version
-uv run --locked open-intelligence analyze-fixture --actor NAME [--pack ...] [--dataset ...] [--composition ...]
-uv run --locked open-intelligence analyze-lei --actor NAME
-uv run --locked open-intelligence analyze-sec --actor NAME --source FILE --source-id ID --sha256 HEX --byte-length N [--role-scope first|first-two]
-uv run --locked open-intelligence persist-lei|read-stored-lei|delete-stored-lei --actor NAME --store DIR --storage-operation ID
+uv run --locked open-intelligence          # checks configuration, prints "bootstrap ready"
 ```
 
-The commands above are local demonstrations; see the README status section for
-what they do and do not show. `--json` prints the full structured run record.
+The earlier demonstration commands (`analyze-fixture`, `analyze-lei`,
+`analyze-sec`, `persist-lei`, `read-stored-lei`, `delete-stored-lei`) and their
+runtime were removed; connectors, `originals`, `analyze-original` and `graph`
+replace them.
 
 Entity store: `graph import|import-analysis|show|export-ftm|stats|revoke-source`
 (parsed by `graph/cli.py`; see README "Entity store").
 
 Source acquisition (network): `research`, `acquire`, `originals`, `dip`, `caselaw`, `lobby`; see the
 README section "Search and download sources". They are parsed by
-`acquisition/cli.py`; the old commands are unchanged.
+`acquisition/cli.py`. `workspace create|list` manages private workspaces.
+
+AI analysis: `analyze-original` (parsed by `ai/cli.py`).
 
 ## Code layout
 
@@ -81,17 +82,11 @@ src/open_intelligence/
   graph/offshore_leaks.py ICIJ Offshore Leaks CSV mapping
   graph/cli.py           graph command
   data/original_store.py durable original store: SQLite metadata + content-addressed
-                         files, operator authority, source restrictions, verify, delete
-  core/foundation.py     SourceVersion, SourceLocation, digests, grants
-  core/admission.py      proposal validation against original bytes
-  data/local_sources.py  original capture and byte-reference resolution
-  data/persistence.py    SQLite original store with integrity checks
-  data/lei_cdf.py        safe XML parser, byte mapping, LEI-CDF validation
-  analysis/              demonstration extractors (founding year, LEI, SEC 13D roles)
-  runtime/runner.py      run execution: preflight, steps, attempts, deadlines
-  runtime/records.py     run records and canonical encoding
-  runtime/*_profile.py   fixed demonstration profiles
-  lei_assets/            pinned official GLEIF schemas and examples
+                         files, operator authority, source restrictions, scope, verify, delete
+  data/scope.py          public area and private workspaces (trusted scope context)
+  data/lei_cdf.py        safe XML parser and original byte mapping (historical name)
+  core/foundation.py     SourceVersion, SourceLocation, digests, operations, restrictions
+  analysis/sec_role.py   SEC Schedule 13D signature roles, used by graph/importers.py
 ```
 
 Core does not import `data` or `analysis`. Keep that direction.
@@ -99,11 +94,11 @@ Core does not import `data` or `analysis`. Keep that direction.
 ## Tests and CI
 
 - `tests/` runs offline; network and model calls must be mocked.
-- `fixtures/mvp1/` holds synthetic inputs, `fixtures/inv-001/` retrieved SEC and
-  GLEIF originals with their acquisition manifests. Do not edit these bytes;
-  tests check their hashes.
-- `.github/workflows/ci.yml` runs smoke tests, demonstrations and the full suite
-  on every pull request to `main`.
+- `fixtures/inv-001/` holds retrieved SEC and GLEIF originals with their
+  acquisition manifests, `fixtures/sources/` recorded source responses. Do not
+  edit these bytes; tests check their hashes.
+- `.github/workflows/ci.yml` runs smoke tests and the full suite on every pull
+  request to `main`.
 - `scripts/check_installed_package.sh` checks a built wheel/sdist offline.
 - `.github/workflows/ftm-compat.yml` validates the FtM export with the real
   `followthemoney` package (installed only for the check) and checks the ICIJ

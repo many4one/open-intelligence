@@ -213,6 +213,40 @@ def import_sec_13d(writer: Writer, source: Source, body: bytes) -> None:
 # -- analyze-original results ------------------------------------------------------------
 
 FINDING_SCHEMAS = {"person": "Person", "organization": "Organization", "government_body": "Organization"}
+SUPPORT_STATUSES = ("supported", "unsupported", "uncertain", "not_assessed")
+
+
+def _text(value) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _well_formed(finding) -> bool:
+    """The structural minimum an assertion needs: a known type and non-empty meaning.
+    (Formerly checked by the removed Core admission for demonstration proposals.)"""
+    if not isinstance(finding, dict) or not isinstance(finding.get("content"), dict):
+        return False
+    content = finding["content"]
+    if finding.get("type") == "entity":
+        return _text(content.get("name")) and _text(content.get("entity_type"))
+    if finding.get("type") == "relationship":
+        return all(_text(content.get(k)) for k in ("subject", "predicate", "object"))
+    return finding.get("type") == "claim"
+
+
+def _support(finding: dict, record: dict):
+    """A semantic-support verdict from the analysis file is a model judgment that the file
+    only reports. It is kept only if well-formed and attributed to a recorded support
+    model; otherwise it is replaced by 'not assessed' (never upgraded, never invented)."""
+    verdict = finding.get("semantic_support")
+    if verdict is None:
+        return None
+    status = verdict.get("status") if isinstance(verdict, dict) else None
+    if status == "not_assessed":
+        return verdict
+    if status in SUPPORT_STATUSES and _text(record.get("support_model")):
+        return {**verdict, "assessed_by": record["support_model"]}
+    return {"status": "not_assessed",
+            "note": "support verdict in the analysis file was malformed or not attributed to a support model"}
 
 
 def import_analysis(writer: Writer, source: Source, record: dict, original: bytes,
@@ -229,14 +263,21 @@ def import_analysis(writer: Writer, source: Source, record: dict, original: byte
         raise ImportError_("original bytes do not match the source SHA-256")
     verifier = Verifier(original, prepare(original, content_type), content_type)
     model = record.get("model") or {}
-    skipped = {"unverified": 0, "failed_verification": 0, "unsupported_type": 0}
+    skipped = {"malformed": 0, "unverified": 0, "failed_verification": 0, "unsupported_type": 0}
 
     def named(name, kind):
         schema = FINDING_SCHEMAS.get(kind, "LegalEntity")
         return writer.entity(schema, name=name, scope_sha256=source.sha256)
 
-    for finding in record.get("findings", []):
+    findings = record.get("findings", [])
+    for finding in findings if isinstance(findings, list) else []:
+        if not _well_formed(finding):
+            skipped["malformed"] += 1
+            continue
         evidence_data = finding.get("evidence") or {}
+        if not isinstance(evidence_data, dict):
+            skipped["malformed"] += 1
+            continue
         if not evidence_data.get("verified"):
             skipped["unverified"] += 1
             continue
@@ -250,8 +291,8 @@ def import_analysis(writer: Writer, source: Source, record: dict, original: byte
                             {"kind": "llm", "model": model.get("model"), "endpoint_host": model.get("endpoint_host"),
                              "prompt_version": model.get("prompt_version"),
                              "analysis_id": record.get("analysis_id"), "finding_id": finding.get("id")},
-                            support=finding.get("semantic_support"))
-        content = finding.get("content") or {}
+                            support=_support(finding, record))
+        content = finding["content"]
         if finding["type"] == "entity" and content.get("entity_type") in FINDING_SCHEMAS:
             entity_id = named(content["name"], content["entity_type"])
             writer.assert_entity(entity_id, evidence, {"name": [content["name"]]},

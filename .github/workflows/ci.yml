@@ -50,53 +50,8 @@ jobs:
       - name: Check version behavior
         run: uv run --locked open-intelligence --version
 
-      - name: Demonstrate deterministic Analysis Run
-        run: uv run --locked open-intelligence analyze-fixture --actor github-actions-fixture-operator
-
-      - name: Demonstrate interchangeable assertion inventory Pack
-        run: uv run --locked open-intelligence analyze-fixture --actor github-actions-fixture-operator --pack assertion-inventory --json
-
       - name: Run complete offline test suite
         run: uv run --locked --offline pytest -q
-
-      - name: Demonstrate pinned genuine LEI examples offline
-        run: |
-          uv run --locked --offline open-intelligence analyze-lei --actor github-actions-lei-operator
-          uv run --locked --offline open-intelligence analyze-lei --actor github-actions-lei-operator --json > /dev/null
-
-      - name: Demonstrate independent persistent-original processes offline
-        run: |
-          args=(--actor github-actions-local-operator --store work/ci-original-store --storage-operation ci-capture)
-          uv run --locked --offline open-intelligence persist-lei "${args[@]}"
-          uv run --locked --offline open-intelligence read-stored-lei "${args[@]}" --json > /dev/null
-          if uv run --locked --offline open-intelligence read-stored-lei "${args[@]}" --deny-storage-read; then
-            exit 1
-          else
-            test "$?" -eq 2
-          fi
-          uv run --locked --offline open-intelligence delete-stored-lei "${args[@]}"
-
-      - name: Demonstrate each accepted dataset with both Packs
-        run: |
-          for dataset in original-conflict matching-years different-conflict; do
-            for pack in founding-year assertion-inventory; do
-              uv run --locked --offline open-intelligence analyze-fixture --actor github-actions-fixture-operator --dataset "$dataset" --pack "$pack"
-            done
-          done
-
-      - name: Demonstrate each predefined composition and dataset
-        run: |
-          for dataset in original-conflict matching-years different-conflict; do
-            for composition in sequential-review branched-review; do
-              uv run --locked --offline open-intelligence analyze-fixture --actor github-actions-fixture-operator --dataset "$dataset" --composition "$composition"
-            done
-          done
-
-      - name: Demonstrate sequential, fan-in and controlled branch failure
-        run: |
-          for scenario in A B C; do
-            uv run --locked --offline python scripts/demonstrate_compositions.py --actor github-actions-fixture-operator --scenario "$scenario"
-          done
 
       - name: Build distributions
         run: uv build

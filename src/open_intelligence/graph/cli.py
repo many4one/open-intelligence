@@ -239,7 +239,8 @@ def main(argv) -> int:
                     skipped = import_analysis(writer, source_of(retrieval), record, content, retrieval.content_type)
                 r = writer.result
                 print(f"{Path(path).name}: {r.assertions_new} new, {r.assertions_existing} already stored; "
-                      f"not imported: {skipped['unverified']} unverified quotation(s), "
+                      f"not imported: {skipped['malformed']} malformed finding(s), "
+                      f"{skipped['unverified']} unverified quotation(s), "
                       f"{skipped['failed_verification']} quotation(s) not confirmed at the stated byte range, "
                       f"{skipped['unsupported_type']} finding(s) without an FtM target (e.g. claims)")
         elif args.action == "show":

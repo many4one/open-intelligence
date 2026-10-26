@@ -115,21 +115,15 @@ What exists and works (Python, tested, CI green):
   [Entity store](#entity-store).
 - **Docker** setup with a mounted data directory. See
   [docs/deployment.md](docs/deployment.md).
-- Storage of source originals with SHA-256 integrity checks (SQLite).
-- Exact byte-offset references from every claim to its original source.
-- Independent admission check: a proposed claim is only admitted if its cited
-  evidence exists at the referenced bytes of the stored original. This checks
-  source integrity only; it does not establish that the evidence semantically
-  supports the claim or that the claim is true.
+- Storage of source originals with SHA-256 integrity checks (SQLite), separated
+  into a public area and private workspaces.
+- Exact byte-offset references from every assertion to its original source.
+- Quotation checks: an AI finding is imported into the entity store only if its
+  quotation is confirmed again at the stated bytes of the stored original. This
+  checks source integrity only; it does not establish that the evidence
+  semantically supports the finding or that the finding is true.
 - Safe XML processing (no external entities/DTDs, size and time limits).
-- Run records that show which component produced what.
-
-What exists only as fixed demonstrations (kept as regression tests, not
-extended):
-
-- A founding-year comparison on two synthetic text files.
-- Inspection of six pinned GLEIF LEI example records.
-- Extraction of the first two signature roles from one SEC Schedule 13D filing.
+- Each analysis file records the model, configuration and what was sent.
 
 What does not exist yet: entity resolution beyond shared identifiers,
 follow-up questions. See the
@@ -146,20 +140,9 @@ uv sync --locked
 uv run --locked pytest -q
 ```
 
-Run the existing demonstrations:
-
-```sh
-uv run --locked open-intelligence analyze-fixture --actor "your-name"
-uv run --locked open-intelligence analyze-lei --actor "your-name"
-uv run --locked open-intelligence analyze-sec --actor "your-name" \
-  --source fixtures/inv-001/verified-acquisition/SEC.body \
-  --source-id https://www.sec.gov/Archives/edgar/data/1830081/000110465925010616/primary_doc.xml \
-  --sha256 8da12be8c382e595528d2ed2de6df49b5c2510b73a96718af1699a939dc8f24f \
-  --byte-length 14450 --role-scope first-two
-```
-
-Add `--json` for the full structured record. See [DEVELOPMENT.md](DEVELOPMENT.md)
-for details.
+Try it without network access: `uv run --locked python scripts/tether_graph_demo.py DIR`
+stores retrieved SEC and GLEIF originals, builds the entity store and exports
+FollowTheMoney. See [DEVELOPMENT.md](DEVELOPMENT.md) for details.
 
 ## Search and download sources
 
@@ -318,16 +301,15 @@ src/open_intelligence/
   acquisition/ HTTPS fetcher, GLEIF, SEC, DIP and case-law connectors, CLI commands
   ai/         model adapter, document preparation, extraction, quotation checks
   graph/      entity/relationship store, importers, FollowTheMoney export
-  core/       source versions, byte references, claim admission
-  data/       original store, source capture, safe XML processing
-  analysis/   current demonstration extractors
-  runtime/    run execution, records, demonstration profiles
-fixtures/     test inputs (synthetic files and retrieved SEC/GLEIF originals)
+  core/       source versions, byte locations, operations, source restrictions
+  data/       original store, public/private scopes, safe XML processing
+  analysis/   SEC Schedule 13D signature roles (used by the SEC importer)
+fixtures/     test inputs (retrieved SEC/GLEIF originals, recorded source responses)
 tests/        automated tests
 docs/
   sanierungsplan.md   current plan and priorities
   architecture/       architecture descriptions and ADRs
-  mvp1/               MVP1 decision records
+  mvp1/               MVP1 decision records (historical; implementation removed)
   archive/            history of earlier phases (not current instructions)
 ```
 

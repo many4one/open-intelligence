@@ -1,1 +1,1 @@
-"""Deterministic analytical test production, separate from Core; no AI runtime."""
+"""Bounded deterministic interpretation of structured sources (SEC Schedule 13D signature roles)."""
