@@ -23,7 +23,7 @@ AUTHORITY = OperatorAuthority("tether-graph-demo", "open-source-research",
 
 def stored_fixtures(store_dir: Path) -> list[str]:
     """Put the fixture originals into an original store with their recorded acquisition metadata."""
-    originals, ids = OriginalStore(store_dir), []
+    originals, ids = OriginalStore(store_dir, scope="public", public_providers={"sec", "gleif"}), []
     for folder, kinds in (("verified-acquisition", {"SEC": ("sec", "filing-document"), "G1": ("gleif", "lei-record"),
                                                      "G2": ("gleif", "lei-record")}),
                           ("gleif-parent-exceptions", None)):
@@ -46,7 +46,7 @@ def stored_fixtures(store_dir: Path) -> list[str]:
 def main(store_dir):
     store_dir = Path(store_dir)
     ids = stored_fixtures(store_dir)
-    graph = EntityStore(graph_cli.graph_path(store_dir))
+    graph = EntityStore(graph_cli.graph_path(store_dir), scope="public")
     for round_number in (1, 2):
         print(f"--- import round {round_number}")
         graph_cli.main(["import", *ids, "--actor", "demo", "--store", str(store_dir)])
@@ -57,7 +57,7 @@ def main(store_dir):
     graph_cli.main(["show", "Tether Holdings", "--actor", "demo", "--store", str(store_dir)])
     entities, sidecar = ftm.export(graph)
     problems = [p for e in entities for p in ftm.validate(e)]
-    rebuilt = EntityStore(store_dir / "graph-rebuilt-from-ftm.sqlite3")
+    rebuilt = EntityStore(store_dir / "graph-rebuilt-from-ftm.sqlite3", scope="public")
     ftm.import_ftm(rebuilt, entities, sidecar)
     print(f"--- FtM export: {len(entities)} entities, schema problems: {problems or 'none'}; "
           f"round trip differences: {ftm.compare(graph.dump(), rebuilt.dump()) or 'none'}")

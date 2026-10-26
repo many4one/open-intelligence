@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from open_intelligence.acquisition.cli import PUBLIC_PROVIDERS
 from open_intelligence.acquisition.common import public_restrictions
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import OperatorAuthority, OriginalRecord, OriginalStore
@@ -42,7 +43,7 @@ def load(store, items=FIXTURES, retrieval_id="r1"):
 
 @pytest.fixture
 def store(tmp_path):
-    graph = EntityStore(tmp_path / "graph.sqlite3")
+    graph = EntityStore(tmp_path / "graph.sqlite3", scope="public")
     load(graph)
     return graph
 
@@ -72,8 +73,13 @@ def test_tether_relationships_with_evidence(store):
 def test_repeated_imports_create_no_duplicates(store):
     before = store.dump()
     load(store)                          # same bytes, same retrieval
-    load(store, retrieval_id="r2")       # same bytes, another retrieval of them
     assert store.dump() == before
+    load(store, retrieval_id="r2")       # same bytes, another retrieval: only a second capture is recorded
+    after = store.dump()
+    assert {k: v for k, v in after.items() if k != "source_captures"} == \
+        {k: v for k, v in before.items() if k != "source_captures"}
+    assert len(after["source_captures"]) == 2 * len(before["source_captures"])
+    assert all(store.captures(sha)[1][0] == "r2" for sha, *_ in after["sources"])
     assert store.counts() == {"sources": 7, "entities": 6, "relationships": 5, "assertions": 15, "statements": 29}
 
 
@@ -108,7 +114,7 @@ def test_conflicting_sources_stay_separate_assertions(store, tmp_path):
     assert "which source asserted which value" in lost
     # Revoking the variant (e.g. its original was deleted) removes exactly what it contributed.
     assert store.revoke_source(s.sha256) == {"statements": 7, "assertions": 9, "relationships": 0,
-                                             "entities": 0, "sources": 1}
+                                             "entities": 0, "captures": 1, "sources": 1}
     assert store.dump() == before
 
 
@@ -121,7 +127,7 @@ def test_ftm_export_validates_and_round_trips(store, tmp_path):
     assert directorship["properties"]["proof"][0].startswith("oi-doc-")
     holdings = next(e for e in entities if e["id"] == HOLDINGS_LEI)
     assert holdings["properties"]["jurisdiction"] == ["sv"]  # FtM-normalized; original "SV" in the sidecar
-    rebuilt = EntityStore(tmp_path / "rebuilt.sqlite3")
+    rebuilt = EntityStore(tmp_path / "rebuilt.sqlite3", scope="public")
     ftm.import_ftm(rebuilt, json.loads(json.dumps(entities)), json.loads(json.dumps(sidecar)))
     assert ftm.compare(store.dump(), rebuilt.dump()) == []
     lost = {item["field"] for item in ftm.unrepresentable(store)}
@@ -139,7 +145,7 @@ def test_ftm_validation_and_sidecar_consistency_failures(store, tmp_path):
         if entity["id"] == DEVASINI_CIK:
             entity["properties"]["name"] = ["Someone Else"]
     with pytest.raises(ValueError):
-        ftm.import_ftm(EntityStore(tmp_path / "x.sqlite3"), entities, sidecar)
+        ftm.import_ftm(EntityStore(tmp_path / "x.sqlite3", scope="public"), entities, sidecar)
 
 
 def analysis_record(body: bytes, quote: str, *, support=None):
@@ -240,7 +246,7 @@ def test_offshore_leaks_rows_keep_row_provenance_and_links(tmp_path):
                          "20002,10001,officer_of,shareholder of,,01-JAN-2010,,Panama Papers\n"
                          "20002,20003,same_name_as,same name as,,,,Paradise Papers\n"
                          "20002,30004,registered_address,registered address,,,,Panama Papers\n")
-    store = EntityStore(tmp_path / "graph.sqlite3")
+    store = EntityStore(tmp_path / "graph.sqlite3", scope="public")
     archive = source(b"zip bytes", "icij", "offshore-leaks-csv", record_id="full-oldb.LATEST.zip")
     for _ in range(2):
         with store.transaction() as writer:
@@ -262,7 +268,7 @@ def test_offshore_leaks_rows_keep_row_provenance_and_links(tmp_path):
 
 def test_cli_import_show_export(tmp_path, capsys):
     authority = OperatorAuthority("t", "open-source-research", frozenset({Operation.READ, Operation.PERSIST}), "test")
-    originals = OriginalStore(tmp_path / "store")
+    originals = OriginalStore(tmp_path / "store", scope="public", public_providers=PUBLIC_PROVIDERS)
     ids = []
     for provider, kind, path in FIXTURES:
         record = OriginalRecord(path.read_bytes(), provider, kind, path.name, f"https://example.test/{path.name}",
@@ -279,7 +285,7 @@ def test_cli_import_show_export(tmp_path, capsys):
                    if r["schema"] == "Directorship" for a in r["assertions"])
     assert roles == ["President", "Sole Administrator"]
     assert graph_cli.main(["show", "Nobody Of That Name", *common]) == 1
-    graph = EntityStore(tmp_path / "store/graph.sqlite3")
+    graph = EntityStore(tmp_path / "store/graph.sqlite3", scope="public")
     assert all(json.loads(row[-1])["purpose"] == "open-source-research" for row in graph.dump()["sources"])
     assert graph_cli.main(["export-ftm", "--output", str(tmp_path / "ftm"), *common]) == 0
     lines = (tmp_path / "ftm/entities.ftm.json").read_text().splitlines()
@@ -294,7 +300,7 @@ def test_cli_import_show_export(tmp_path, capsys):
 def _stored(tmp_path, restrictions_for):
     authority = OperatorAuthority("t", "open-source-research",
                                   frozenset({Operation.READ, Operation.PERSIST, Operation.DELETE}), "test")
-    originals = OriginalStore(tmp_path / "store")
+    originals = OriginalStore(tmp_path / "store", scope="public", public_providers=PUBLIC_PROVIDERS)
     ids = {}
     for provider, kind, path in FIXTURES:
         record = OriginalRecord(path.read_bytes(), provider, kind, path.name, f"https://example.test/{path.name}",
@@ -327,9 +333,10 @@ def test_current_trusted_restrictions_and_deleted_originals_also_block(tmp_path,
     assert graph_cli.main(["import", *ids.values(), *common]) == 0
     capsys.readouterr()
     # stored restrictions permit it, but the current trusted restrictions for SEC no longer do
-    narrowed = dict(graph_cli.TRUSTED_RESTRICTIONS)
+    from open_intelligence.acquisition import cli as acquisition_cli
+    narrowed = dict(acquisition_cli.TRUSTED_RESTRICTIONS)
     narrowed["sec"] = SourceRestrictions("open-source-research", frozenset({Operation.READ, Operation.PROCESS}))
-    monkeypatch.setattr(graph_cli, "TRUSTED_RESTRICTIONS", narrowed)
+    monkeypatch.setattr(acquisition_cli, "TRUSTED_RESTRICTIONS", narrowed)
     assert graph_cli.main(["show", "Devasini", *common]) == 2
     assert "do not permit reference" in capsys.readouterr().err
     monkeypatch.undo()
@@ -348,8 +355,9 @@ def test_cli_import_analysis_rechecks_evidence(tmp_path, capsys):
     record["source"]["retrieval_id"] = ids["SEC.body"]
     raw = body.index(b"Tether Holdings, S.A. de C.V.")  # verbatim bytes, but not document text the model saw
     record["findings"][0]["evidence"].update(byte_start=raw, byte_end=raw + 29)
-    (tmp_path / "analysis.json").write_text(json.dumps(record))
-    assert graph_cli.main(["import-analysis", str(tmp_path / "analysis.json"), *common]) == 0
+    (tmp_path / "store/analyses").mkdir()
+    (tmp_path / "store/analyses/analysis.json").write_text(json.dumps(record))
+    assert graph_cli.main(["import-analysis", str(tmp_path / "store/analyses/analysis.json"), *common]) == 0
     out = capsys.readouterr().out
     assert "0 new" in out and "1 quotation(s) not confirmed at the stated byte range" in out
-    assert EntityStore(tmp_path / "store/graph.sqlite3").counts()["assertions"] == 0
+    assert EntityStore(tmp_path / "store/graph.sqlite3", scope="public").counts()["assertions"] == 0

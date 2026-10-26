@@ -11,6 +11,15 @@ There is no automatic expiry. Deletion removes the logical record and, when no
 other retrieval references the bytes, the object file; physical erasure on the
 storage medium is not guaranteed.
 
+Scope (format 2): each store directory is one partition with a fixed scope, recorded
+when it is created (``open_intelligence.data.scope``). Opening it with another scope
+fails. Every row carries its scope and every query filters on it. A PUBLIC partition
+only accepts providers from the trusted public-source list given by the caller.
+Stores of format 1 are upgraded in place: the scope column is added and every
+existing retrieval becomes ``unclassified``. Unclassified retrievals are invisible to
+normal operations until the operator classifies them (``classify_public``); bytes and
+metadata are kept unchanged.
+
 The store knows nothing about provider schemas.
 """
 
@@ -28,8 +37,9 @@ import sqlite3
 import uuid
 
 from open_intelligence.core.foundation import Operation, SourceRestrictions, nonempty
+from open_intelligence.data import scope as scopes
 
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 DEFAULT_MAX_BYTES = 64 * 1024 * 1024
 MAX_METADATA_BYTES = 256 * 1024
 _HEX = re.compile(r"^[0-9a-f]{64}$")
@@ -91,6 +101,7 @@ class StoredRetrieval:
     metadata: dict
     actor: str
     purpose: str
+    scope: str
 
     def describe(self) -> dict:
         return {"retrieval_id": self.retrieval_id, "sha256": self.sha256,
@@ -101,7 +112,8 @@ class StoredRetrieval:
                 "content_type": self.content_type, "http_status": self.http_status,
                 "restrictions": {"purpose": self.restrictions.purpose,
                                  "allowed_operations": sorted(o.value for o in self.restrictions.allowed_operations)},
-                "metadata": self.metadata, "stored_by": self.actor, "purpose": self.purpose}
+                "metadata": self.metadata, "stored_by": self.actor, "purpose": self.purpose,
+                "scope": self.scope}
 
 
 @dataclass(frozen=True)
@@ -125,9 +137,30 @@ def _restrictions(raw: str) -> SourceRestrictions:
     return SourceRestrictions(data["purpose"], frozenset(Operation(o) for o in data["allowed_operations"]))
 
 
+_SCOPE_CHECK = ("CHECK (scope = 'public' OR scope = 'unclassified' OR "
+                "(scope GLOB 'private:*' AND length(scope) = 40))")
+_V2_TABLES = """
+    CREATE TABLE partition (
+        singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+        scope TEXT NOT NULL, created_at TEXT NOT NULL, upgraded_from INTEGER);
+    CREATE TABLE scope_events (
+        event_id TEXT PRIMARY KEY, retrieval_id TEXT NOT NULL, from_scope TEXT NOT NULL,
+        to_scope TEXT NOT NULL, actor TEXT NOT NULL, purpose TEXT NOT NULL, basis TEXT NOT NULL,
+        at TEXT NOT NULL);
+"""
+
+
 class OriginalStore:
-    def __init__(self, directory, *, max_bytes: int = DEFAULT_MAX_BYTES, now=_now):
+    def __init__(self, directory, *, scope: str, public_providers=frozenset(),
+                 max_bytes: int = DEFAULT_MAX_BYTES, now=_now):
         self.directory = Path(directory)
+        try:
+            self.scope = scopes.validate(scope)
+        except scopes.ScopeError:
+            raise StoreError("invalid_scope", "a store needs an explicit, valid scope") from None
+        if scopes.is_private(self.scope) and self.directory.name != self.scope[8:]:
+            raise StoreError("scope_mismatch", "a workspace store must live in its workspace directory")
+        self.public_providers = frozenset(public_providers)
         self.index = self.directory / "index.sqlite3"
         self.objects = self.directory / "objects"
         self.max_bytes = max_bytes
@@ -159,7 +192,7 @@ class OriginalStore:
             connection.execute("PRAGMA synchronous=FULL")
             version = connection.execute("PRAGMA user_version").fetchone()[0]
             if version == 0 and create:
-                connection.executescript("""
+                connection.executescript(f"""
                     BEGIN IMMEDIATE;
                     CREATE TABLE objects (
                         sha256 TEXT PRIMARY KEY CHECK (length(sha256) = 64),
@@ -173,20 +206,51 @@ class OriginalStore:
                         retrieved_at TEXT NOT NULL, stored_at TEXT NOT NULL,
                         content_type TEXT, http_status INTEGER,
                         restrictions TEXT NOT NULL, metadata TEXT NOT NULL,
-                        actor TEXT NOT NULL, purpose TEXT NOT NULL);
+                        actor TEXT NOT NULL, purpose TEXT NOT NULL,
+                        scope TEXT NOT NULL {_SCOPE_CHECK});
                     CREATE INDEX retrievals_record ON retrievals(provider, record_kind, record_id);
                     CREATE INDEX retrievals_object ON retrievals(sha256);
-                    PRAGMA user_version = 1;
+                    {_V2_TABLES}
+                    INSERT INTO partition VALUES (1, '{self.scope}', '{self._stamp()}', NULL);
+                    PRAGMA user_version = 2;
                     COMMIT;
                 """)
+            elif version == 1:
+                self._upgrade_v1(connection)
             elif version != FORMAT_VERSION:
                 raise StoreError("unsupported_format")
+            row = connection.execute("SELECT scope FROM partition WHERE singleton = 1").fetchone()
+            if row is None or row[0] != self.scope:
+                raise StoreError("scope_mismatch", "this store directory belongs to another scope")
             yield connection
         except sqlite3.DatabaseError as error:
             raise StoreError("store_unavailable", type(error).__name__) from None
         finally:
             if connection is not None:
                 connection.close()
+
+    def _upgrade_v1(self, connection):
+        """Format 1 had no scopes. Add them without touching bytes or metadata; every
+        existing retrieval becomes ``unclassified`` (never silently public)."""
+        if self.scope != scopes.PUBLIC:
+            raise StoreError("scope_mismatch", "a store from before scopes can only be opened as the public root")
+        connection.executescript(f"""
+            BEGIN IMMEDIATE;
+            ALTER TABLE retrievals ADD COLUMN scope TEXT NOT NULL DEFAULT 'unclassified' {_SCOPE_CHECK};
+            {_V2_TABLES}
+            INSERT INTO partition VALUES (1, 'public', '{self._stamp()}', 1);
+            PRAGMA user_version = 2;
+            COMMIT;
+        """)
+
+    def _stamp(self) -> str:
+        """Timestamp for use inside a schema script (the scope itself is validated)."""
+        return str(self._now()).replace("'", "''")
+
+    def initialize(self):
+        """Create the partition (and record its scope) if it does not exist yet."""
+        with self._db(create=True):
+            pass
 
     @staticmethod
     def _fsync_dir(path: Path):
@@ -236,17 +300,18 @@ class OriginalStore:
     @staticmethod
     def _row_to_retrieval(row) -> StoredRetrieval:
         (rid, digest, length, provider, kind, record_id, source_url, final_url, retrieved_at,
-         stored_at, content_type, http_status, restrictions, metadata, actor, purpose) = row
+         stored_at, content_type, http_status, restrictions, metadata, actor, purpose, scope) = row
         try:
             return StoredRetrieval(rid, digest, length, provider, kind, record_id, source_url, final_url,
                                    retrieved_at, stored_at, content_type, http_status,
-                                   _restrictions(restrictions), json.loads(metadata), actor, purpose)
+                                   _restrictions(restrictions), json.loads(metadata), actor, purpose, scope)
         except (ValueError, KeyError, TypeError):
             raise StoreError("corrupt_metadata", f"retrieval {rid}") from None
 
     _SELECT = ("SELECT r.retrieval_id, r.sha256, o.byte_length, r.provider, r.record_kind, r.record_id, "
                "r.source_url, r.final_url, r.retrieved_at, r.stored_at, r.content_type, r.http_status, "
-               "r.restrictions, r.metadata, r.actor, r.purpose FROM retrievals r JOIN objects o USING (sha256)")
+               "r.restrictions, r.metadata, r.actor, r.purpose, r.scope "
+               "FROM retrievals r JOIN objects o USING (sha256)")
 
     def _permitted(self, retrieval: StoredRetrieval, authority: OperatorAuthority, operation: Operation,
                    current: SourceRestrictions | None):
@@ -262,6 +327,9 @@ class OriginalStore:
         authority.require(Operation.PERSIST)
         if not isinstance(restrictions, SourceRestrictions) or not restrictions.permits(authority.purpose, Operation.PERSIST):
             raise StoreError("restricted", "source restrictions do not permit storage for this purpose")
+        if self.scope == scopes.PUBLIC and record.provider not in self.public_providers:
+            raise StoreError("not_public_source", f"provider '{record.provider}' is not a trusted public "
+                                                  "source; store it in a workspace instead")
         if not isinstance(record.content, bytes):
             raise StoreError("invalid_record", "content must be bytes")
         if len(record.content) > self.max_bytes:
@@ -280,11 +348,13 @@ class OriginalStore:
             db.execute("BEGIN IMMEDIATE")
             db.execute("INSERT OR IGNORE INTO objects(sha256, byte_length, first_stored_at) VALUES (?,?,?)",
                        (digest, len(record.content), stored_at))
-            db.execute("INSERT INTO retrievals VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            db.execute("INSERT INTO retrievals (retrieval_id, sha256, provider, record_kind, record_id, "
+                       "source_url, final_url, retrieved_at, stored_at, content_type, http_status, restrictions, "
+                       "metadata, actor, purpose, scope) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                        (rid, digest, record.provider, record.record_kind, record.record_id, record.source_url,
                         record.final_url, record.retrieved_at, stored_at, record.content_type,
                         record.http_status, _restrictions_json(restrictions), metadata,
-                        authority.actor, authority.purpose))
+                        authority.actor, authority.purpose, self.scope))
             db.execute("COMMIT")  # durable commit point (synchronous=FULL)
             row = db.execute(self._SELECT + " WHERE r.retrieval_id = ?", (rid,)).fetchone()
         return PutResult(self._row_to_retrieval(row), already and not repaired, repaired)
@@ -294,7 +364,13 @@ class OriginalStore:
         if not re.fullmatch(r"[0-9a-f]{6,32}", prefix or ""):
             raise StoreError("invalid_id", "use at least 6 hex characters of a retrieval id")
         with self._db() as db:
-            rows = db.execute(self._SELECT + " WHERE r.retrieval_id LIKE ? LIMIT 2", (prefix + "%",)).fetchall()
+            rows = db.execute(self._SELECT + " WHERE r.scope = ? AND r.retrieval_id LIKE ? LIMIT 2",
+                              (self.scope, prefix + "%")).fetchall()
+            legacy = not rows and db.execute("SELECT 1 FROM retrievals WHERE scope = 'unclassified' AND "
+                                             "retrieval_id LIKE ? LIMIT 1", (prefix + "%",)).fetchone()
+        if legacy:
+            raise StoreError("unclassified", "this retrieval was stored before scopes existed and is not "
+                                             "classified yet; see 'originals legacy-list'")
         if not rows:
             raise StoreError("not_found", "no stored retrieval with this id")
         if len(rows) > 1:
@@ -305,18 +381,20 @@ class OriginalStore:
         authority.require(Operation.READ)
         with self._db() as db:
             if provider:
-                rows = db.execute(self._SELECT + " WHERE r.provider = ? ORDER BY r.stored_at, r.retrieval_id",
-                                  (provider,)).fetchall()
+                rows = db.execute(self._SELECT + " WHERE r.scope = ? AND r.provider = ? "
+                                  "ORDER BY r.stored_at, r.retrieval_id", (self.scope, provider)).fetchall()
             else:
-                rows = db.execute(self._SELECT + " ORDER BY r.stored_at, r.retrieval_id").fetchall()
+                rows = db.execute(self._SELECT + " WHERE r.scope = ? ORDER BY r.stored_at, r.retrieval_id",
+                                  (self.scope,)).fetchall()
         return [self._row_to_retrieval(row) for row in rows]
 
     def latest(self, provider: str, record_kind: str, record_id: str, *,
                authority: OperatorAuthority) -> StoredRetrieval | None:
         authority.require(Operation.READ)
         with self._db(create=True) as db:
-            row = db.execute(self._SELECT + " WHERE r.provider=? AND r.record_kind=? AND r.record_id=? "
-                             "ORDER BY r.retrieved_at DESC LIMIT 1", (provider, record_kind, record_id)).fetchone()
+            row = db.execute(self._SELECT + " WHERE r.scope=? AND r.provider=? AND r.record_kind=? AND "
+                             "r.record_id=? ORDER BY r.retrieved_at DESC LIMIT 1",
+                             (self.scope, provider, record_kind, record_id)).fetchone()
         return self._row_to_retrieval(row) if row else None
 
     def read(self, retrieval_id: str, *, authority: OperatorAuthority,
@@ -351,7 +429,8 @@ class OriginalStore:
         self._permitted(retrieval, authority, Operation.DELETE, current)
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
-            db.execute("DELETE FROM retrievals WHERE retrieval_id = ?", (retrieval.retrieval_id,))
+            db.execute("DELETE FROM retrievals WHERE retrieval_id = ? AND scope = ?",
+                       (retrieval.retrieval_id, self.scope))
             remaining = db.execute("SELECT count(*) FROM retrievals WHERE sha256 = ?",
                                    (retrieval.sha256,)).fetchone()[0]
             if not remaining:
@@ -363,3 +442,70 @@ class OriginalStore:
                 path.unlink()
             return True
         return False
+
+    # -- data stored before scopes existed -------------------------------
+    def unclassified_count(self) -> int:
+        if self.scope != scopes.PUBLIC or not self.index.exists():
+            return 0
+        with self._db() as db:
+            return db.execute("SELECT count(*) FROM retrievals WHERE scope = 'unclassified'").fetchone()[0]
+
+    def legacy_list(self, *, authority: OperatorAuthority) -> list[StoredRetrieval]:
+        """Retrievals stored before scopes existed (public root only)."""
+        authority.require(Operation.READ)
+        if self.scope != scopes.PUBLIC:
+            raise StoreError("scope_mismatch", "data from before scopes exists only in the public root")
+        with self._db() as db:
+            rows = db.execute(self._SELECT + " WHERE r.scope = 'unclassified' ORDER BY r.stored_at, "
+                              "r.retrieval_id").fetchall()
+        return [self._row_to_retrieval(row) for row in rows]
+
+    def classification_problem(self, retrieval: StoredRetrieval, trusted: SourceRestrictions | None) -> str | None:
+        """Why an unclassified retrieval may not become PUBLIC (None = it may)."""
+        if retrieval.scope != scopes.UNCLASSIFIED:
+            return "not unclassified"
+        if retrieval.provider not in self.public_providers:
+            return f"provider '{retrieval.provider}' is not a trusted public source"
+        if trusted is None or retrieval.restrictions != trusted:
+            return "stored restrictions differ from the current trusted restrictions of this public source"
+        try:
+            self._read_object(retrieval.sha256, retrieval.byte_length)
+        except StoreError as error:
+            return f"integrity check failed ({error.code})"
+        return None
+
+    def classify_public(self, retrieval_id: str, *, authority: OperatorAuthority,
+                        trusted: SourceRestrictions | None, basis: str) -> StoredRetrieval:
+        """Explicit, recorded operator decision: one unclassified retrieval becomes PUBLIC.
+        Only bytes, metadata and restrictions that already qualify are accepted; nothing is rewritten."""
+        authority.require(Operation.PERSIST)
+        if self.scope != scopes.PUBLIC:
+            raise StoreError("scope_mismatch", "only the public root holds data from before scopes")
+        if not nonempty(basis):
+            raise StoreError("invalid_record", "a classification needs a stated basis")
+        with self._db() as db:
+            row = db.execute(self._SELECT + " WHERE r.scope = 'unclassified' AND r.retrieval_id = ?",
+                             (retrieval_id,)).fetchone()
+        if row is None:
+            raise StoreError("not_found", "no unclassified retrieval with this id")
+        retrieval = self._row_to_retrieval(row)
+        problem = self.classification_problem(retrieval, trusted)
+        if problem:
+            raise StoreError("not_classifiable", problem)
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            changed = db.execute("UPDATE retrievals SET scope = 'public' WHERE retrieval_id = ? "
+                                 "AND scope = 'unclassified'", (retrieval_id,)).rowcount
+            if changed != 1:
+                db.execute("ROLLBACK")
+                raise StoreError("not_found", "retrieval changed concurrently")
+            db.execute("INSERT INTO scope_events VALUES (?,?,?,?,?,?,?,?)",
+                       (uuid.uuid4().hex, retrieval_id, scopes.UNCLASSIFIED, scopes.PUBLIC, authority.actor,
+                        authority.purpose, basis, self._now()))
+            db.execute("COMMIT")
+        return self.resolve(retrieval_id, authority=authority)
+
+    def scope_events(self) -> list[dict]:
+        with self._db() as db:
+            return [dict(zip(("event_id", "retrieval_id", "from_scope", "to_scope", "actor", "purpose", "basis",
+                              "at"), row)) for row in db.execute("SELECT * FROM scope_events ORDER BY at")]

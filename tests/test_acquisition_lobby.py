@@ -49,7 +49,7 @@ def run(monkeypatch, tmp_path, fake_transport, capsys):
 
 
 def records(store_dir, provider):
-    return OriginalStore(store_dir).list(authority=cli._authority("lobby-test"), provider=provider)
+    return OriginalStore(store_dir, scope="public").list(authority=cli._authority("lobby-test"), provider=provider)
 
 
 def objects(store_dir):
@@ -368,7 +368,7 @@ def test_fara_bulk_is_stored_validated_decoded_and_versioned(run):
     assert detail["last_modified"] == "Sun, 25 Oct 2026 09:15:09 GMT"
     original = bulk_zip("registrants", rows_text=cp1252_registrants())
     assert detail["sha256"] == sha256(original).hexdigest()
-    store = OriginalStore(run.store)
+    store = OriginalStore(run.store, scope="public")
     table, _ = __import__("open_intelligence.acquisition.lobby", fromlist=["x"]).bulk_table(
         store, cli._authority("lobby-test"), "registrants")
     assert any(r["Name"] == "Wiss ’n Partners LLP" for r in table.rows)  # reproducible from the stored original
@@ -518,7 +518,7 @@ def test_fara_search_warns_about_records_that_could_not_be_searched(run):
 
     stored = next(r for r in records(run.store, "fara") if r.record_id == "FARA_All_ForeignPrincipals")
     assert stored.sha256 == sha256(served).hexdigest() and stored.retrieval_id.startswith(cov["original"][:12])
-    _, content = OriginalStore(run.store).read(stored.retrieval_id, authority=cli._authority("lobby-test"))
+    _, content = OriginalStore(run.store, scope="public").read(stored.retrieval_id, authority=cli._authority("lobby-test"))
     assert broken in zipfile.ZipFile(io.BytesIO(content)).read("FARA_All_ForeignPrincipals.csv")  # unchanged
 
 

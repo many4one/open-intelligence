@@ -71,7 +71,9 @@ def export(store: EntityStore) -> tuple[list[dict], dict]:
         sidecar["sources"][_document_id(sha)] = {
             "sha256": sha, "retrieval_id": retrieval_id, "provider": provider, "record_kind": kind,
             "record_id": record_id, "source_url": url, "retrieved_at": retrieved, "content_type": content_type,
-            "restrictions": restrictions and json.loads(restrictions)}
+            "restrictions": restrictions and json.loads(restrictions),
+            "captures": [{"retrieval_id": rid, "restrictions": r and json.loads(r)}
+                         for s2, rid, r in dump["source_captures"] if s2 == sha]}
 
     for assertion_id, kind, target, sha, locator, quote, status, extractor, support, note, asserted in dump["assertions"]:
         sidecar["assertions"][assertion_id] = {
@@ -127,6 +129,10 @@ def import_ftm(store: EntityStore, entities: list[dict], sidecar: dict) -> None:
                 raise ValueError(f"document {document_id} missing from FtM entities")
             writer.source(Source(s["sha256"], s["retrieval_id"], s["provider"], s["record_kind"], s["record_id"],
                                  s["source_url"], s["retrieved_at"], s["content_type"], s["restrictions"]))
+            for capture in s.get("captures", []):  # every capture keeps its own restrictions
+                writer.db.execute("INSERT OR IGNORE INTO source_captures VALUES (?,?,?)",
+                                  (s["sha256"], capture["retrieval_id"],
+                                   None if capture["restrictions"] is None else canonical(capture["restrictions"])))
         for entity_id, side in sidecar["entities"].items():
             entity = by_id[entity_id]
             identity = side["identity"]
