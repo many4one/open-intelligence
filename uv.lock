@@ -774,7 +774,7 @@ documents = [
     { name = "torchvision", marker = "sys_platform == 'linux'", index = "https://download.pytorch.org/whl/cpu" },
 ]
 embeddings = [
-    { name = "sentence-transformers", specifier = ">=5.1,<7" },
+    { name = "sentence-transformers", specifier = "==6.2.0" },
     { name = "torch", marker = "sys_platform != 'linux'" },
     { name = "torch", marker = "sys_platform == 'linux'", index = "https://download.pytorch.org/whl/cpu" },
 ]

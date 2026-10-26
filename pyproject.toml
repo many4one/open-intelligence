@@ -26,7 +26,7 @@ documents = ["docling==2.95.0", "torch", "torchvision"]
 # Optional local embeddings for semantic and hybrid search (CPU-only PyTorch as above):
 #   uv sync --locked --group embeddings
 # Models are fetched once with scripts/fetch_embedding_model.py; search and embedding run offline.
-embeddings = ["sentence-transformers>=5.1,<7", "torch"]
+embeddings = ["sentence-transformers==6.2.0", "torch"]
 
 [tool.uv.sources]
 # CPU-only PyTorch for the optional documents and embeddings groups on Linux (no CUDA, no GPU requirement).

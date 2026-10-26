@@ -114,7 +114,9 @@ class Encoder:
         except Exception as error:  # noqa: BLE001 - library errors vary; report safely
             raise ModelError(f"the embedding model could not be loaded ({type(error).__name__})") from None
         self.model.max_seq_length = min(self.model.max_seq_length or MAX_TOKENS, MAX_TOKENS)
-        dimensions = self.model.get_sentence_embedding_dimension()
+        dimension_of = getattr(self.model, "get_embedding_dimension", None) or \
+            self.model.get_sentence_embedding_dimension
+        dimensions = dimension_of()
         self.info = {"model": self.manifest["model"], "revision": self.manifest["revision"],
                      "digest": self.manifest["digest"], "dimensions": int(dimensions),
                      "query_prefix": self.manifest["query_prefix"],
