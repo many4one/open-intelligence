@@ -139,7 +139,8 @@ The workflow [embeddings-compare.yml](../.github/workflows/embeddings-compare.ym
 candidate models with full-text search on a real corpus (DIP texts and court decisions on
 Cum-Cum/Cum-Ex, LDA filings of crypto companies) for the questions in
 [semantic-questions.json](../examples/semantic-questions.json), and posts CPU cost and the
-pooled top passages per question for relevance judgment.
+pooled top passages per question for relevance judgment. It runs when the pull-request label
+`run-search-comparison` is added.
 
 ## CPU or Apple GPU
 
@@ -152,7 +153,7 @@ pooled top passages per question for relevance judgment.
   and per embedding run.
 - GitHub's macOS runners cannot use the GPU (virtual machines). The workflow
   [mac-check.yml](../.github/workflows/mac-check.yml) checks installation, tests and CPU
-  times on Apple silicon there. On a real Mac, compare CPU and GPU with:
+  times on Apple silicon there (started by the pull-request label `run-mac-check`). On a real Mac, compare CPU and GPU with:
 
 ```sh
 uv sync --locked --group documents --group embeddings

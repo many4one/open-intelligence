@@ -12,19 +12,13 @@ name: Search comparison (embeddings, CPU)
 # Nothing here changes stored data outside the runner; the store exists only during the run.
 
 on:
-  # An evaluation run (about an hour on five runners), so it starts only when the comparison
-  # itself changes: this workflow or the questions.
+  # An evaluation run (about an hour on five runners), started on demand by adding the
+  # label "run-search-comparison" to the pull request (remove and add it again to repeat).
   pull_request:
-    paths:
-      - 'examples/semantic-questions.json'
-      - '.github/workflows/embeddings-compare.yml'
+    types: [labeled]
 
 permissions:
   contents: read
-
-concurrency:   # a new push replaces a running comparison
-  group: embeddings-compare-${{ github.head_ref }}
-  cancel-in-progress: true
 
 defaults:
   run:
@@ -36,7 +30,7 @@ env:
 jobs:
   corpus:
     name: Corpus and full-text rankings
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event.label.name == 'run-search-comparison' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

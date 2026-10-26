@@ -6,22 +6,15 @@ name: macOS check (Apple silicon)
 # GitHub's macOS runners are virtual machines in which the Apple GPU is not usable; the
 # measurement then reports this and the CPU results only. On a real Mac run
 # scripts/measure_devices.py (see docs/documents.md).
-# macOS minutes count ten times on private repositories, so this runs only when the
-# Mac-specific parts change.
+# macOS minutes count ten times on private repositories, so this runs only on demand:
+# add the label "run-mac-check" to the pull request (remove and add it again to repeat).
 
 on:
   pull_request:
-    paths:
-      - 'src/open_intelligence/documents/device.py'
-      - 'scripts/measure_devices.py'
-      - '.github/workflows/mac-check.yml'
+    types: [labeled]
 
 permissions:
   contents: read
-
-concurrency:
-  group: mac-check-${{ github.head_ref }}
-  cancel-in-progress: true
 
 defaults:
   run:
@@ -30,7 +23,7 @@ defaults:
 jobs:
   mac:
     name: Apple silicon (macos-15)
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event.label.name == 'run-mac-check' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: macos-15
     timeout-minutes: 60
     permissions:
