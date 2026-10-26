@@ -117,6 +117,7 @@ class BulkTable:
     rows: list
     encoding: str
     checks: list
+    malformed: list = ()   # (row number, raw fields) whose field count differs from the header
 
 
 def read_bulk(content: bytes, dataset: str) -> BulkTable:
@@ -163,23 +164,31 @@ def read_bulk(content: bytes, dataset: str) -> BulkTable:
         raise ValueError(f"bulk CSV columns differ from the expected header: {columns[:12]}")
     checks.append("header matches the expected columns" if expected else
                   f"header recorded ({len(columns)} columns; no fixed expectation)")
-    table = []
+    table, malformed = [], []
     for number, values in enumerate(reader, 2):
         if not values:
             continue
         if len(values) != len(columns):
-            raise ValueError(f"bulk CSV row {number} has {len(values)} fields, header has {len(columns)}")
+            # Seen in the official files: unescaped quotes inside fields. The row is kept raw and reported,
+            # never guessed into columns.
+            malformed.append((number, values))
+            continue
         table.append(dict(zip(columns, values)))
-    checks.append(f"{len(table):,} rows, all with {len(columns)} fields")
-    return BulkTable(dataset, member.filename, columns, table, encoding, checks)
+    checks.append(f"{len(table):,} rows with {len(columns)} fields")
+    if malformed:
+        checks.append(f"{len(malformed)} record(s) with a different field count (e.g. records "
+                      f"{', '.join(str(n) for n, _ in malformed[:5])}); kept raw, not mapped to columns or searched")
+    if not table:
+        raise ValueError("bulk CSV has no well-formed rows")
+    return BulkTable(dataset, member.filename, columns, table, encoding, checks, malformed)
 
 
 def diff_tables(old: BulkTable | None, new: BulkTable) -> dict:
     """Rows added and removed between two versions of a dataset (rows compared as a whole)."""
     if old is None:
         return {"previous_version": False, "rows": len(new.rows)}
-    before = Counter(tuple(r.values()) for r in old.rows)
-    after = Counter(tuple(r.values()) for r in new.rows)
+    before = Counter([tuple(r.values()) for r in old.rows] + [tuple(v) for _, v in old.malformed])
+    after = Counter([tuple(r.values()) for r in new.rows] + [tuple(v) for _, v in new.malformed])
     return {"previous_version": True, "rows": len(new.rows), "rows_before": len(old.rows),
             "added": sum((after - before).values()), "removed": sum((before - after).values())}
 

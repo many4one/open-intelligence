@@ -385,13 +385,26 @@ def test_fara_bulk_is_stored_validated_decoded_and_versioned(run):
     assert len(objects(run.store)) == 2  # both versions kept
 
 
+def test_fara_rows_with_unescaped_quotes_are_reported_not_guessed(run):
+    """The official foreign-principals file has rows like this (unescaped quote -> extra field)."""
+    good = (FIX / "fara/FARA_All_ForeignPrincipals.csv.excerpt").read_bytes()
+    broken = (b'"06/30/2025","Trace Group Hold Plc","06/17/2024","BULGARIA","7424","06/17/2024",'
+              b'"BlackSummit Capital LLC","Nikola obrazopisov" 12 Sofia, Region Triaditsa","","","",""\r\n')
+    run.transport.add(f"{fara.BULK_BASE}FARA_All_ForeignPrincipals.csv.zip",
+                      FakeResponse(200, bulk_zip("foreign-principals", rows_text=good + broken)))
+    code, out, _ = run("fara", "bulk", "--dataset", "foreign-principals", "--json")
+    detail = json.loads(out)["datasets"][0]
+    assert code == 0 and detail["rows"] == 5 and detail["malformed_rows"] == 1
+    assert any("kept raw, not mapped" in c for c in detail["checks"])
+
+
 @pytest.mark.parametrize("archive, reason", [
     (lambda: b"not a zip", "not a readable ZIP"),
     (lambda: bulk_zip("registrants", extra={"other.csv": "x"}), "expected exactly one CSV"),
     (lambda: bulk_zip("registrants", member="../FARA_All_Registrants.csv"), "is not the expected"),
     (lambda: bulk_zip("registrants", rows_text=b'"A","B"\r\n"1","2"\r\n'), "columns differ"),
     (lambda: bulk_zip("registrants", rows_text=(FIX / "fara/FARA_All_Registrants.csv.excerpt").read_bytes()
-                      + b'"1","2"\r\n'), "fields"),
+                      .split(b"\n")[0] + b'\n"1","2"\r\n'), "no well-formed rows"),
     (lambda: bulk_zip("registrants", rows_text=(FIX / "fara/FARA_All_Registrants.csv.excerpt").read_bytes()
                       + b'"' + b"0" * 3_000_000 + b'"\r\n'), "compression ratio"),
 ])

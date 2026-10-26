@@ -48,7 +48,10 @@ def invoke(args: list[str], store: str) -> tuple[int, dict | None, str]:
 def auto_registration(store: str) -> str | None:
     from open_intelligence.data.original_store import OriginalStore
     authority = cli._authority("lobby-pilot")
-    table, _ = lobby.bulk_table(OriginalStore(store), authority, "foreign-principals")
+    try:
+        table, _ = lobby.bulk_table(OriginalStore(store), authority, "foreign-principals")
+    except (ValueError, OSError):
+        return None
     if table is None:
         return None
     active = [r for r in table.rows if not r.get("Foreign Principal Termination Date")
@@ -75,7 +78,10 @@ def run_source(source: dict, store: str, pause: float = 5.0) -> dict:
                 failed_steps += 1
                 continue
             args = [number if a == AUTO else a for a in args]
-        code, data, error = invoke(args, store)
+        try:
+            code, data, error = invoke(args, store)
+        except Exception as exc:  # a crash in one step is a failed step, not a crashed pilot
+            code, data, error = 4, None, f"{type(exc).__name__}: {exc}"
         step = {"args": args, "code": code, "result": data, "error": error.strip()[:500] or None}
         for key in totals:
             totals[key] += documents_of(data).get(key, 0)
@@ -121,7 +127,9 @@ def markdown(plan, first, second, status) -> str:
                         lines.append(f"  - Bulk {d['dataset']}: " + (f"UNGÜLTIG – {d['invalid']}" if d.get("invalid")
                                                                      else "Download fehlgeschlagen (siehe unten)"))
                         continue
-                    lines.append(f"  - Bulk {d['dataset']}: {d.get('rows', 0):,} Zeilen, "
+                    lines.append(f"  - Bulk {d['dataset']}: {d.get('rows', 0):,} Zeilen"
+                                 + (f" (+{d['malformed_rows']} fehlerhaft, roh behalten)" if d.get("malformed_rows") else "")
+                                 + ", "
                                  f"Kodierung {d.get('encoding')}, {d.get('byte_length', 0):,} Bytes, sha256 "
                                  f"`{str(d.get('sha256'))[:16]}…`, Last-Modified {d.get('last_modified')}")
             elif isinstance(data, dict) and "items" in data:
