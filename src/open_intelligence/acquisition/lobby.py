@@ -23,8 +23,8 @@ from open_intelligence.acquisition.documents import (
 )
 from open_intelligence.acquisition.http import FetchError
 from open_intelligence.data.original_store import StoreError
+from open_intelligence.cli_common import FAILED, NOTHING, OK, PARTIAL, USAGE
 
-OK, NOTHING, USAGE, PARTIAL, FAILED = 0, 1, 2, 3, 4
 BULK_MAX_AGE_HOURS = 24
 LABELS = {"de": "Lobbyregister des Deutschen Bundestages", "us": "U.S. Lobbying Disclosure Act (LDA.gov)",
           "fara": "U.S. FARA eFile"}

@@ -23,7 +23,7 @@ Steuerung: Absicherung und Protokollierung wurden wichtiger als Fähigkeiten.
 | Quellversion, Prüfsumme, Byte-Belegstelle | `core/foundation.py` (`SourceVersion`, `SourceLocation`, `digest`) | Jede Aussage zeigt auf exakte Bytes eines Originals |
 | Belegstellen-Prüfung | `ai/evidence.py` (ersetzt `core/admission.py`) | Prüft bei KI-Ausgaben die Quellintegrität: Das Zitat steht an den angegebenen Bytes im Original. Prüft **nicht**, ob die Aussage daraus folgt oder wahr ist |
 | Original-Speicher (SQLite, Integritätsprüfung, Scopes) | `data/original_store.py`, `data/scope.py` (ersetzen `data/local_sources.py` und `data/persistence.py`) | Speicher für abgerufene und importierte Originale |
-| Sicherer XML-Parser mit Byte-Mapping | `data/lei_cdf.py` (`_safe_parser`, `_locations`) | Später in ein allgemein benanntes Modul `data/xml_safe.py` umbenennen |
+| Sicherer XML-Parser mit Byte-Mapping | `data/xml_safe.py` (`_safe_parser`, `_locations`; früher `data/lei_cdf.py`) | Für XML-Quellen mit exakten Byte-Belegstellen |
 | Provenienz der Analysen | Analyse-Datei von `analyze-original` (ersetzt `runtime/records.py`) | Nachvollziehbarkeit, welches Modell was erzeugt hat |
 | Logging, Konfiguration, CLI-Gerüst | `logging.py`, `config.py`, `cli.py` | Unverändert nutzbar |
 

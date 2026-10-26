@@ -256,11 +256,6 @@ class FARAConnector:
         self.stats.append(f"Registrants/json/{status}: {len(found)} rows")
         return found
 
-    def new_registrants(self, date_from: str, date_to: str) -> list[dict]:
-        """Registrations between two dates (MM-DD-YYYY, both required by the API)."""
-        fetched = self.get(new_path(date_from, date_to))
-        return rows(fetched.body, fetched.content_type, "new registrants")
-
     def registration(self, number: str, *, name: str | None = None) -> Discovered:
         """API metadata of one registration: document list, foreign principals, short-form registrants."""
         number = registration_number(number)

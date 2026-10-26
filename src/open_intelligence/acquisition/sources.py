@@ -1,0 +1,17 @@
+"""Registry of the trusted public sources: restrictions, terms of use and display names.
+
+Only these providers may store originals in the PUBLIC area (``PUBLIC_PROVIDERS``).
+The restrictions here are the operator's current trusted configuration; restrictions
+stored with an original and these both apply, and neither grants anything on its own.
+"""
+
+from open_intelligence.acquisition import caselaw, dip, documents, fara, gleif, lda, lobbyregister, sec
+from open_intelligence.acquisition.common import public_restrictions
+
+TRUSTED_RESTRICTIONS = {gleif.PROVIDER: public_restrictions(), sec.PROVIDER: public_restrictions(),
+                        **documents.RESTRICTIONS}
+TERMS = {gleif.PROVIDER: gleif.TERMS, sec.PROVIDER: sec.TERMS, dip.PROVIDER: dip.TERMS, **caselaw.TERMS,
+         lobbyregister.PROVIDER: lobbyregister.TERMS, lda.PROVIDER: lda.TERMS, fara.PROVIDER: fara.TERMS}
+PROVIDER_NAMES = {gleif.PROVIDER: "GLEIF", sec.PROVIDER: "SEC EDGAR", **documents.LABELS}
+# The only providers that may write into the PUBLIC area.
+PUBLIC_PROVIDERS = frozenset(TRUSTED_RESTRICTIONS)

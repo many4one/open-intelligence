@@ -43,7 +43,6 @@ FORMAT_VERSION = 2
 DEFAULT_MAX_BYTES = 64 * 1024 * 1024
 MAX_METADATA_BYTES = 256 * 1024
 _HEX = re.compile(r"^[0-9a-f]{64}$")
-_ID = re.compile(r"^[0-9a-f]{32}$")
 
 
 class StoreError(Exception):

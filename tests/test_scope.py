@@ -13,7 +13,8 @@ import sys
 import pytest
 
 from open_intelligence.acquisition import cli
-from open_intelligence.acquisition.cli import PUBLIC_PROVIDERS, context
+from open_intelligence.acquisition.sources import PUBLIC_PROVIDERS
+from open_intelligence.cli_common import context
 from open_intelligence.acquisition.common import LOCAL_FILE, private_file_restrictions, public_restrictions
 from open_intelligence.core.foundation import Operation, SourceRestrictions
 from open_intelligence.data.original_store import OperatorAuthority, OriginalRecord, OriginalStore, StoreError
@@ -498,7 +499,8 @@ def test_scopes_hold_in_a_new_process(root, workspaces):
     secret = put(ScopeContext.workspace(root, "alpha"), b"alpha private")
     public = put(public_ctx(root), b"public doc", record_id="pub.xml")
     code = ("import sys\n"
-            "from open_intelligence.acquisition.cli import context, _authority\n"
+            "from open_intelligence.acquisition.cli import _authority\n"
+            "from open_intelligence.cli_common import context\n"
             "from open_intelligence.data.original_store import StoreError\n"
             "a = _authority('restart')\n"
             "root, secret, public = sys.argv[1:4]\n"

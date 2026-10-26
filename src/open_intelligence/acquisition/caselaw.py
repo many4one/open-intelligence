@@ -37,7 +37,7 @@ from lxml import etree
 from open_intelligence.acquisition.collect import Discovered, Part, json_body
 from open_intelligence.acquisition.common import InvalidResponse
 from open_intelligence.acquisition.http import Fetched, Fetcher, FetchPolicy
-from open_intelligence.data.lei_cdf import _safe_parser
+from open_intelligence.data.xml_safe import _safe_parser
 
 NEURIS, RII = "neuris", "rii"
 NEURIS_BASE = "https://testphase.rechtsinformationen.bund.de"

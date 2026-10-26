@@ -6,8 +6,8 @@ resolves anything over the network or from files, and enforces size, depth,
 element, expanded-content, location-mapping and time limits. Locations are byte
 ranges in the original, so quoted evidence can point at exact original bytes.
 
-The module name is historical: it began as the bounded LEI-CDF 3.1 processor of an
-early demonstration profile (removed). Only the generic safety layer remains.
+It began as the bounded LEI-CDF 3.1 processor (``data/lei_cdf.py``) of an early
+demonstration profile, which was removed; only this generic safety layer remains.
 """
 
 from dataclasses import dataclass

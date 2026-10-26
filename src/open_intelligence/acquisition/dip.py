@@ -24,7 +24,6 @@ response (``/drucksache-text/{id}``) when DIP has text, and the official PDF fro
 from __future__ import annotations
 
 from dataclasses import dataclass
-import json
 import os
 import urllib.parse
 
@@ -211,11 +210,3 @@ def describe_stats(stats: list[SearchStats]) -> list[str]:
         shown = ", ".join(f"{k}={v}" for k, v in s.params)
         lines.append(f"{s.endpoint}?{shown}: {s.num_found} found, {s.taken} taken, {s.pages} page(s)")
     return lines
-
-
-def parse_document(content: bytes) -> dict:
-    """Metadata response of one DIP document (for tests and inventories)."""
-    data = json.loads(content)
-    if not isinstance(data, dict) or "id" not in data:
-        raise InvalidResponse("DIP document response lacks an id")
-    return data

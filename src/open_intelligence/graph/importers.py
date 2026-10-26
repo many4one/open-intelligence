@@ -9,7 +9,6 @@ deterministic SEC Schedule 13D signature-role extractor. LLM findings are import
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import datetime
 from hashlib import sha256
 import json
 from types import SimpleNamespace
@@ -107,10 +106,6 @@ def _gleif_relationship(writer, source, data):
 
 
 # -- SEC Schedule 13D ----------------------------------------------------------------
-
-def _sec_date(value: str) -> str:
-    return datetime.strptime(value.strip(), "%m/%d/%Y").date().isoformat()
-
 
 def import_sec_13d(writer: Writer, source: Source, body: bytes) -> None:
     try:

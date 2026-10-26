@@ -50,7 +50,15 @@ Entity store: `graph import|import-analysis|show|export-ftm|stats|revoke-source`
 
 Source acquisition (network): `research`, `acquire`, `originals`, `dip`, `caselaw`, `lobby`; see the
 README section "Search and download sources". They are parsed by
-`acquisition/cli.py`. `workspace create|list` manages private workspaces.
+`acquisition/cli.py`; `originals` and `workspace create|list` by
+`acquisition/originals_cli.py`.
+
+Shared conventions are in `cli_common.py`: exit codes (0 success, 1 nothing found,
+2 usage/authorization, 3 partial, 4 failed, 5 integrity), the common options
+`--actor`, `--store`, `--workspace`, `--json`, the operator authority and the trusted
+scope context. `tests/cli_contract.json` records every command, option, default and
+choice; `tests/test_cli_contract.py` fails on any unintended change. After a deliberate
+CLI change, regenerate it with `python tests/cli_contract.py > tests/cli_contract.json`.
 
 AI analysis: `analyze-original` (parsed by `ai/cli.py`).
 
@@ -69,7 +77,9 @@ src/open_intelligence/
   acquisition/documents.py dip / caselaw commands
   acquisition/lobbyregister.py, lda.py, fara.py  official lobbying / foreign-agent register connectors
   acquisition/lobby.py   lobby de|us|fara commands
-  acquisition/cli.py     research / acquire / originals commands
+  acquisition/sources.py trusted public sources: restrictions, terms, names
+  acquisition/cli.py     research / acquire commands, parser of all source commands
+  acquisition/originals_cli.py originals / workspace commands
   ai/model.py            OpenAI-compatible chat adapter (configurable endpoint/model/key)
   ai/document.py         original -> text with a per-character map to original bytes
   ai/analyze.py          general extraction prompt, excerpts, coverage, budget
@@ -81,10 +91,12 @@ src/open_intelligence/
   graph/ftm.py           FtM export/import with OI sidecar; graph/ftm_schema.json (FtM subset)
   graph/offshore_leaks.py ICIJ Offshore Leaks CSV mapping
   graph/cli.py           graph command
+  cli_common.py          exit codes, common options, operator authority, scope context
+  cli.py                 entry point and dispatch
   data/original_store.py durable original store: SQLite metadata + content-addressed
                          files, operator authority, source restrictions, scope, verify, delete
   data/scope.py          public area and private workspaces (trusted scope context)
-  data/lei_cdf.py        safe XML parser and original byte mapping (historical name)
+  data/xml_safe.py       safe XML parser and original byte mapping
   core/foundation.py     SourceVersion, SourceLocation, digests, operations, restrictions
   analysis/sec_role.py   SEC Schedule 13D signature roles, used by graph/importers.py
 ```
