@@ -49,7 +49,7 @@ def auto_registration(store: str) -> str | None:
     from open_intelligence.data.original_store import OriginalStore
     authority = cli._authority("lobby-pilot")
     try:
-        table, _, _ = lobby.usable_bulk(OriginalStore(store), authority, "foreign-principals")
+        table, _, _ = lobby.usable_bulk(OriginalStore(store, scope="public"), authority, "foreign-principals")
     except (ValueError, OSError):
         return None
     if table is None:

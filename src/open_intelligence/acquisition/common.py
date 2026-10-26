@@ -16,6 +16,19 @@ def public_restrictions() -> SourceRestrictions:
     return SourceRestrictions(RESEARCH_PURPOSE, PUBLIC_SOURCE_OPERATIONS)
 
 
+# A file the operator imports into a private workspace. It is never a public source.
+LOCAL_FILE = "local-file"
+PRIVATE_FILE_OPERATIONS = frozenset({Operation.READ, Operation.PROCESS, Operation.REFERENCE,
+                                     Operation.PERSIST, Operation.DELETE})
+
+
+def private_file_restrictions(allow_external: bool = False) -> SourceRestrictions:
+    """Restrictions the operator sets when importing a private file; external model
+    processing only if explicitly allowed at import."""
+    operations = PRIVATE_FILE_OPERATIONS | ({Operation.EXTERNAL_PROCESS} if allow_external else set())
+    return SourceRestrictions(RESEARCH_PURPOSE, frozenset(operations))
+
+
 class InvalidResponse(Exception):
     """A provider answered, but not in the documented shape."""
 

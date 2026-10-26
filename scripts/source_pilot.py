@@ -209,7 +209,7 @@ def main(config_path, store_dir, out_dir) -> int:
         print("The query file must configure at least one required source (\"optional\" not true).",
               file=sys.stderr)
         return EXIT["failed"]
-    store = OriginalStore(store_dir)
+    store = OriginalStore(store_dir, scope="public", public_providers=frozenset(documents.RESTRICTIONS))
     first, second = one_pass(plan, store, keywords), one_pass(plan, store, keywords)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)

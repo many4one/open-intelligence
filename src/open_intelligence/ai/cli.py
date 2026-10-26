@@ -1,6 +1,12 @@
 """``analyze-original``: AI analysis of a stored original, with verified quotations
 and an optional model-based semantic-support check.
 
+Scope: without ``--workspace`` the original must be in the public area and the result
+is saved in ``<store>/analyses``. With ``--workspace`` the original may be in that
+workspace or in the public area; the result is always saved in the workspace's
+``analyses`` directory and records its scope and the input's restrictions, so it never
+carries fewer restrictions than its input.
+
 Exit codes: 0 analyzed, 2 usage/configuration/permission, 3 partial (some excerpts
 failed), 4 failed (model unavailable or nothing analyzed), 5 integrity failure.
 Prompts, document text and the API key are never logged.
@@ -14,14 +20,15 @@ from pathlib import Path
 import sys
 import uuid
 
-from open_intelligence.acquisition.cli import TRUSTED_RESTRICTIONS
+from open_intelligence.acquisition.cli import context, current_restrictions
 from open_intelligence.acquisition.common import RESEARCH_PURPOSE
 from open_intelligence.ai import analyze as engine
 from open_intelligence.ai import support
 from open_intelligence.ai.document import chunks, prepare
 from open_intelligence.ai.model import ModelConfig, ModelError, OpenAICompatibleModel, parse_prices
 from open_intelligence.core.foundation import Operation
-from open_intelligence.data.original_store import OperatorAuthority, OriginalStore, StoreError
+from open_intelligence.data.original_store import OperatorAuthority, StoreError
+from open_intelligence.data.scope import ScopeError
 
 OK, USAGE, PARTIAL, FAILED, INTEGRITY = 0, 2, 3, 4, 5
 FORMAT = "open-intelligence/analysis/v3"
@@ -41,6 +48,7 @@ def build_parser():
                    help="authorize sending document text to an endpoint that is not listed in "
                         "$OI_TRUSTED_MODEL_ENDPOINTS ($OI_ALLOW_EXTERNAL_MODEL=1)")
     p.add_argument("--store", default=os.environ.get("OI_STORE", "open-intelligence-store"))
+    p.add_argument("--workspace", help="private workspace (label or id) to analyze in; default: public area")
     p.add_argument("--max-chunks", type=int, default=4, metavar="N", help="excerpts to analyze in this run (default 4)")
     p.add_argument("--start-chunk", type=int, default=1, metavar="K", help="first excerpt, 1-based (default 1)")
     p.add_argument("--resume", action="store_true",
@@ -179,12 +187,18 @@ def _save(path: Path, record: dict):
     os.replace(temp, path)
 
 
-def _latest_session(directory: Path, key: dict):
+def _latest_session(directory: Path, key: dict, scope: str):
+    """Latest resumable analysis in this scope's own directory. Files from before scopes
+    (no ``scope``) are resumable only in the public area."""
     best = None
     for path in directory.glob("*.json") if directory.is_dir() else ():
+        if path.is_symlink():
+            continue
         try:
             record = json.loads(path.read_text())
         except (OSError, ValueError):
+            continue
+        if record.get("scope", "public") != scope:
             continue
         if record.get("format") == FORMAT and record.get("resume_key") == key:
             if best is None or record["updated_at"] > best[1]["updated_at"]:
@@ -248,10 +262,13 @@ def main(argv) -> int:
         config = support_config = None
     if args.budget_usd is not None and config is not None and config.price_input_per_mtok is None:
         return _fail("--budget-usd needs model prices (OI_MODEL_PRICES or OI_MODEL_PRICE_*_PER_MTOK)", USAGE)
-    store = OriginalStore(args.store)
     try:
-        retrieval = store.resolve(args.id, authority=authority)
-        current = TRUSTED_RESTRICTIONS.get(retrieval.provider)
+        ctx = context(args.store, args.workspace)
+    except ScopeError as error:
+        return _fail(f"Workspace: {error}", USAGE)
+    try:
+        store, retrieval = ctx.find_original(args.id, authority=authority)
+        current = current_restrictions(retrieval)
         retrieval, content = store.read(retrieval.retrieval_id, authority=authority, current=current)
         store.check(retrieval, Operation.PROCESS, authority=authority, current=current)
         if config is not None and not config.is_trusted and not args.dry_run:
@@ -289,13 +306,17 @@ def main(argv) -> int:
         print(json.dumps(plan, indent=2) if args.json else "\n".join(f"{k}: {v}" for k, v in plan.items()))
         return OK
 
-    directory = Path(args.store) / "analyses"
+    directory = ctx.analyses_dir
     key = {"retrieval_id": retrieval.retrieval_id, "sha256": retrieval.sha256, "model": config.model,
            "base_url": config.base_url.rstrip("/"), "chunk_chars": args.chunk_chars,
            "prompt_version": engine.PROMPT_VERSION}
-    previous = _latest_session(directory, key) if args.resume else None
+    previous = _latest_session(directory, key, ctx.scope) if args.resume else None
+    source_scope = {"scope": retrieval.scope,
+                    "restrictions": retrieval.describe()["restrictions"]}
     if previous:
         path, record = previous
+        record["scope"] = ctx.scope  # from before scopes: only resumable in public, from a public original
+        record["source"].update(source_scope)
         done = set(record["coverage"]["excerpts_analyzed"])
         todo = [i for i in range(len(ranges)) if i + 1 not in done][:args.max_chunks]
     else:
@@ -306,9 +327,11 @@ def main(argv) -> int:
             return _fail(f"--start-chunk must be between 1 and {len(ranges)}", USAGE)
         record = {
             "format": FORMAT, "analysis_id": analysis_id, "resume_key": key,
+            # The result belongs to the scope it was produced in, never a weaker one than its input.
+            "scope": ctx.scope,
             "source": {**{k: v for k, v in retrieval.describe().items() if k in (
                 "retrieval_id", "sha256", "byte_length", "provider", "record_kind", "record_id", "source_url",
-                "retrieved_at", "content_type")}, "integrity": "sha256 verified before every run"},
+                "retrieved_at", "content_type")}, **source_scope, "integrity": "sha256 verified before every run"},
             "model": {**config.describe(), "prompt_version": engine.PROMPT_VERSION, "reported_models": []},
             "support_model": None,
             "disclosure": {"external_transmission": not config.is_trusted,

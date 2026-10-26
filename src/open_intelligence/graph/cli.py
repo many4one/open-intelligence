@@ -1,9 +1,17 @@
 """``graph`` commands: import stored originals or analysis results, query, export to FtM.
 
-Disclosure (``show``, ``export-ftm``) is checked per contributing original with the
-original store's existing permission check: the operator authority must permit READ
-and REFERENCE, and both the restrictions stored with the original and the current
-trusted restrictions of its provider must permit them for the operator's purpose.
+Scope: each scope partition has its own graph (``graph.sqlite3`` in the public root or
+in the workspace directory). With ``--workspace`` a command imports into and queries
+only that workspace's graph; it may use public originals as inputs, and what it
+derives stays in the workspace. Analysis files are imported only from the same
+scope's ``analyses`` directory.
+
+Disclosure (``show``, ``export-ftm``) is checked per contributing original, for every
+recorded capture of it, with the original store's existing permission check: the
+operator authority must permit READ and REFERENCE, and both the restrictions stored
+with the original and the current trusted restrictions of its provider must permit
+them for the operator's purpose. Captures are looked up only in partitions this scope
+may read; a reference to anything else counts as not permitted.
 Restrictions only narrow; they never authorize. If any contributing original is not
 permitted, missing from the original store (deleted: run ``graph revoke-source``) or
 has no trusted restrictions, nothing is shown or written (fail closed). ``--actor``
@@ -19,10 +27,11 @@ import os
 from pathlib import Path
 import sys
 
-from open_intelligence.acquisition.cli import TRUSTED_RESTRICTIONS
+from open_intelligence.acquisition.cli import context, current_restrictions
 from open_intelligence.acquisition.common import RESEARCH_PURPOSE
 from open_intelligence.core.foundation import Operation
-from open_intelligence.data.original_store import OperatorAuthority, OriginalStore, StoreError
+from open_intelligence.data.original_store import OperatorAuthority, StoreError
+from open_intelligence.data.scope import ScopeContext, ScopeError
 from open_intelligence.graph import ftm
 from open_intelligence.graph.importers import ImportError_, import_analysis, import_original
 from open_intelligence.graph.store import EntityStore, Source
@@ -30,7 +39,8 @@ from open_intelligence.graph.store import EntityStore, Source
 OK, NOTHING, USAGE, FAILED, INTEGRITY = 0, 1, 2, 4, 5
 
 
-def graph_path(store: str) -> Path:
+def graph_path(store) -> Path:
+    """The public area's graph (kept for scripts); workspaces use ``ScopeContext.graph_path``."""
     return Path(store) / "graph.sqlite3"
 
 
@@ -40,41 +50,49 @@ def source_of(retrieval) -> Source:
                   retrieval.describe()["restrictions"])
 
 
-def _read(originals: OriginalStore, retrieval_id: str, authority):
-    retrieval = originals.resolve(retrieval_id, authority=authority)
-    current = TRUSTED_RESTRICTIONS.get(retrieval.provider)
-    retrieval, content = originals.read(retrieval.retrieval_id, authority=authority, current=current)
-    originals.check(retrieval, Operation.PROCESS, authority=authority, current=current)
+def _read(ctx: ScopeContext, retrieval_id: str, authority):
+    holder, retrieval = ctx.find_original(retrieval_id, authority=authority)
+    current = current_restrictions(retrieval)
+    retrieval, content = holder.read(retrieval.retrieval_id, authority=authority, current=current)
+    holder.check(retrieval, Operation.PROCESS, authority=authority, current=current)
     return retrieval, content
 
 
 DISCLOSE = (Operation.READ, Operation.REFERENCE)
 
 
-def disclosure_problems(store: EntityStore, originals: OriginalStore, authority, shas) -> list[str]:
-    """Reasons why data derived from these originals may not be shown or exported (empty = permitted)."""
+def disclosure_problems(store: EntityStore, ctx: ScopeContext, authority, shas) -> list[str]:
+    """Reasons why data derived from these originals may not be shown or exported (empty = permitted).
+    Every capture of every original must be readable in this scope and permit disclosure."""
     known = {row[0]: row for row in store.dump()["sources"]}
     problems = []
     for sha in sorted(shas):
         row = known.get(sha)
         label = f"{row[2]} {row[4]} (sha256 {sha[:16]}...)" if row else f"sha256 {sha[:16]}..."
-        if row is None:
+        captures = store.captures(sha) if row else []
+        if not captures:
             problems.append(f"{label}: source not recorded in the entity store")
             continue
-        current = TRUSTED_RESTRICTIONS.get(row[2])
-        if current is None:
-            problems.append(f"{label}: no trusted restrictions configured for provider '{row[2]}'")
-            continue
-        try:
-            retrieval = originals.resolve(row[1], authority=authority)
-            if retrieval.sha256 != sha:
-                raise StoreError("not_found", "retrieval does not hold this original")
-            for operation in DISCLOSE:
-                originals.check(retrieval, operation, authority=authority, current=current)
-        except StoreError as error:
-            hint = "; the original is no longer stored - run 'graph revoke-source'" \
-                if error.code in ("not_found", "missing_store") else ""
-            problems.append(f"{label}: {error}{hint}")
+        for retrieval_id, _ in captures:
+            try:
+                if not isinstance(retrieval_id, str) or len(retrieval_id) != 32:
+                    raise StoreError("not_found", "invalid capture reference")
+                holder, retrieval = ctx.find_original(retrieval_id, authority=authority)
+                if retrieval.retrieval_id != retrieval_id or retrieval.sha256 != sha:
+                    raise StoreError("not_found", "retrieval does not hold this original")
+                current = current_restrictions(retrieval)
+                if current is None:
+                    problems.append(f"{label}: no trusted restrictions configured for provider "
+                                    f"'{retrieval.provider}'")
+                    continue
+                for operation in DISCLOSE:
+                    holder.check(retrieval, operation, authority=authority, current=current)
+            except StoreError as error:
+                hint = {"not_found": "; the original is not stored in a scope readable here - run "
+                                     "'graph revoke-source' if it was deleted",
+                        "missing_store": "; the original is not stored here - run 'graph revoke-source'",
+                        "unclassified": "; classify it with 'originals classify-public'"}.get(error.code, "")
+                problems.append(f"{label}: {error}{hint}")
     return problems
 
 
@@ -106,7 +124,7 @@ def describe_assertion(a: dict) -> str:
     return line
 
 
-def show(store: EntityStore, text: str, as_json: bool, *, originals: OriginalStore, authority) -> int:
+def show(store: EntityStore, text: str, as_json: bool, *, ctx: ScopeContext, authority) -> int:
     entities = store.find(text)
     if not entities:
         print(f"No entity matches {text!r}.")
@@ -120,7 +138,7 @@ def show(store: EntityStore, text: str, as_json: bool, *, originals: OriginalSto
         shas.update(a["source"]["sha256"] for r in entity["relationships"] for a in r["assertions"])
         shas.update(a["source"]["sha256"] for c in entity["name_candidates"]
                     for a in store.entity(c["entity_id"])["assertions"])
-    problems = disclosure_problems(store, originals, authority, shas)
+    problems = disclosure_problems(store, ctx, authority, shas)
     if problems:
         return _refuse(problems, "shown")
     if as_json:
@@ -147,6 +165,25 @@ def show(store: EntityStore, text: str, as_json: bool, *, originals: OriginalSto
     return OK
 
 
+def analysis_record(ctx: ScopeContext, name: str) -> dict:
+    """Load an analysis file only from this scope's own analyses directory. A file from
+    another workspace, a copy elsewhere or a symbolic link is refused, so a private
+    result cannot be imported into the public graph or into another workspace."""
+    path = Path(name)
+    if path.is_symlink() or not path.is_file():
+        raise ScopeError(f"{path.name}: not a regular analysis file")
+    if path.resolve().parent != ctx.analyses_dir.resolve():
+        raise ScopeError(f"{path.name}: analysis files are imported only from the analyses directory of "
+                         f"{ctx.label}")
+    record = json.loads(path.read_text())
+    recorded = record.get("scope")
+    if recorded is None and ctx.is_private:
+        raise ScopeError(f"{path.name}: analysis from before scopes; it can only be imported in the public area")
+    if recorded is not None and recorded != ctx.scope:
+        raise ScopeError(f"{path.name}: analysis belongs to another scope")
+    return record
+
+
 def main(argv) -> int:
     parser = argparse.ArgumentParser(prog="open-intelligence graph",
                                      description="Source-aware entity and relationship store")
@@ -155,6 +192,7 @@ def main(argv) -> int:
         p = sub.add_parser(name)
         p.add_argument("--actor", required=True, help="local operator name (recorded; not authentication)")
         p.add_argument("--store", default=os.environ.get("OI_STORE", "open-intelligence-store"))
+        p.add_argument("--workspace", help="private workspace (label or id); default: public area")
         if name == "import":
             p.add_argument("ids", nargs="+", help="retrieval ids of stored originals")
         elif name == "import-analysis":
@@ -173,12 +211,16 @@ def main(argv) -> int:
     authority = OperatorAuthority(args.actor.strip(), RESEARCH_PURPOSE,
                                   frozenset({Operation.READ, Operation.PROCESS, Operation.REFERENCE}),
                                   "explicit local CLI operator invocation")
-    store = EntityStore(graph_path(args.store))
+    try:
+        ctx = context(args.store, args.workspace)
+    except ScopeError as error:
+        print(f"Workspace: {error}", file=sys.stderr)
+        return USAGE
+    store = EntityStore(ctx.graph_path, scope=ctx.scope)
     try:
         if args.action == "import":
-            originals = OriginalStore(args.store)
             for retrieval_id in args.ids:
-                retrieval, content = _read(originals, retrieval_id, authority)
+                retrieval, content = _read(ctx, retrieval_id, authority)
                 with store.transaction() as writer:
                     writer.source(source_of(retrieval))
                     importer = import_original(writer, source_of(retrieval), content)
@@ -187,10 +229,11 @@ def main(argv) -> int:
                       f"{r.assertions_new} new assertion(s), {r.assertions_existing} already stored; "
                       f"{len(r.entity_ids)} entities, {len(r.relationship_ids)} relationships touched")
         elif args.action == "import-analysis":
-            originals = OriginalStore(args.store)
             for path in args.files:
-                record = json.loads(Path(path).read_text())
-                retrieval, content = _read(originals, record["source"]["retrieval_id"], authority)
+                record = analysis_record(ctx, path)
+                retrieval, content = _read(ctx, record["source"]["retrieval_id"], authority)
+                if retrieval.sha256 != record["source"].get("sha256"):
+                    raise ImportError_(f"{Path(path).name}: the stored original does not match the analysed bytes")
                 with store.transaction() as writer:
                     writer.source(source_of(retrieval))
                     skipped = import_analysis(writer, source_of(retrieval), record, content, retrieval.content_type)
@@ -200,7 +243,7 @@ def main(argv) -> int:
                       f"{skipped['failed_verification']} quotation(s) not confirmed at the stated byte range, "
                       f"{skipped['unsupported_type']} finding(s) without an FtM target (e.g. claims)")
         elif args.action == "show":
-            return show(store, args.text, args.json, originals=OriginalStore(args.store), authority=authority)
+            return show(store, args.text, args.json, ctx=ctx, authority=authority)
         elif args.action == "revoke-source":
             removed = store.revoke_source(args.sha256)
             print("Removed: " + ", ".join(f"{v} {k}" for k, v in removed.items()))
@@ -208,11 +251,11 @@ def main(argv) -> int:
         elif args.action == "stats":
             print(json.dumps(store.counts(), indent=2))
         else:
-            problems = disclosure_problems(store, OriginalStore(args.store), authority,
-                                           {row[0] for row in store.dump()["sources"]})
+            problems = disclosure_problems(store, ctx, authority, {row[0] for row in store.dump()["sources"]})
             if problems:
                 return _refuse(problems, "exported")
             entities, sidecar = ftm.export(store)
+            sidecar["scope"] = ctx.scope
             problems = [p for e in entities for p in ftm.validate(e)]
             output = Path(args.output)
             output.mkdir(parents=True, exist_ok=True)
@@ -223,6 +266,9 @@ def main(argv) -> int:
             for p in problems:
                 print("  " + p)
             return FAILED if problems else OK
+    except ScopeError as error:
+        print(f"Scope: {error}", file=sys.stderr)
+        return USAGE
     except StoreError as error:
         print(f"Store: {error}", file=sys.stderr)
         return INTEGRITY if error.code == "integrity_failed" else USAGE

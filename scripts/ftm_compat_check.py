@@ -129,12 +129,12 @@ def main(work_dir: str, summary_path: str) -> int:
     ids = stored_fixtures(work / "store")
     for _ in (1, 2):
         graph_cli.main(["import", *ids, "--actor", "ci-compat", "--store", str(work / "store")])
-    graph = EntityStore(graph_cli.graph_path(work / "store"))
+    graph = EntityStore(graph_cli.graph_path(work / "store"), scope="public")
     counts = graph.counts()
     entities, sidecar = ftm.export(graph)
     (work / "entities.ftm.json").write_text("".join(json.dumps(e) + "\n" for e in entities))
     errors, changes, version = check_with_followthemoney(entities)
-    rebuilt = EntityStore(work / "rebuilt.sqlite3")
+    rebuilt = EntityStore(work / "rebuilt.sqlite3", scope="public")
     ftm.import_ftm(rebuilt, entities, sidecar)
     lines = ["## FollowTheMoney compatibility", "",
              f"Tether demo store after two identical imports: {counts}",

@@ -127,7 +127,7 @@ def test_dip_acquire_stores_metadata_text_and_pdf_without_duplicates(run):
     pdf = next(p for p in item["parts"] if p["record_kind"] == "drucksache-pdf")
     assert pdf["sha256"] == sha256(b"%PDF-1.4 drucksache 11").hexdigest()
 
-    store = OriginalStore(run.store)
+    store = OriginalStore(run.store, scope="public")
     authority = cli._authority("doc-test")
     retrievals = store.list(authority=authority, provider="dip")
     assert len(retrievals) == 12
@@ -271,7 +271,7 @@ def test_unversioned_decision_is_refetched_and_a_change_is_stored(run):
     assert code == 0 and parts["decision-xml"]["status"] == "stored"
     assert parts["decision-xml"]["sha256"] == sha256(updated).hexdigest()
     assert parts["decision"]["status"] == "already_stored"
-    store = OriginalStore(run.store)
+    store = OriginalStore(run.store, scope="public")
     xml_records = [r for r in store.list(authority=cli._authority("doc-test"), provider="neuris")
                    if r.record_kind == "decision-xml"]
     assert len(xml_records) == 3 and {r.sha256 for r in xml_records} == {sha256(original).hexdigest(),
@@ -353,7 +353,7 @@ def test_rii_local_keyword_filter_stores_only_matching_decisions(run):
     xml_part = next(p for p in stored[0]["parts"] if p["record_kind"] == "decision-xml")
     assert xml_part["sha256"] == sha256(hit_xml).hexdigest()
     assert report["documents"]["not_matching"] == len(report["items"]) - 1
-    store = OriginalStore(run.store)
+    store = OriginalStore(run.store, scope="public")
     kinds = sorted(r.record_kind for r in store.list(authority=cli._authority("doc-test"), provider="rii"))
     assert kinds == ["decision-xml", "decision-zip", "toc"]
     xml_record = next(r for r in store.list(authority=cli._authority("doc-test"), provider="rii")

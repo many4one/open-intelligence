@@ -11,6 +11,13 @@ Identity rules (conservative):
   or conflicting statements by different sources are kept side by side.
 - Assertion ids hash the source, locator, target and asserted values (not the import
   time), so importing the same evidence again changes nothing.
+- A source (document content, by SHA-256) can have several captures (retrievals),
+  each with its own restrictions. Every capture is kept in ``source_captures``;
+  disclosure must satisfy all of them, so identical bytes never inherit the weaker
+  restrictions of another capture.
+- One store file belongs to one scope partition (see ``open_intelligence.data.scope``),
+  recorded when it is created; opening it with another scope fails, and queries never
+  span partitions.
 """
 
 from __future__ import annotations
@@ -24,7 +31,9 @@ import re
 import sqlite3
 import unicodedata
 
-FORMAT_VERSION = 1
+from open_intelligence.data import scope as scopes
+
+FORMAT_VERSION = 2
 _ID_PART = re.compile(r"[^0-9a-zA-Z.\-]+")
 
 
@@ -108,14 +117,32 @@ CREATE TABLE statements (
     PRIMARY KEY (entity_id, prop, value, assertion_id));
 CREATE INDEX assertions_target ON assertions(target_kind, target_id);
 CREATE INDEX statements_value ON statements(prop, value);
-PRAGMA user_version = 1;
+CREATE TABLE source_captures (
+    sha256 TEXT NOT NULL REFERENCES sources(sha256), retrieval_id TEXT NOT NULL, restrictions TEXT,
+    PRIMARY KEY (sha256, retrieval_id));
+CREATE TABLE partition (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), scope TEXT NOT NULL);
+PRAGMA user_version = 2;
+COMMIT;
+"""
+
+# Format 1 recorded only the first capture per SHA-256; keep it as a capture (nothing is lost or loosened).
+UPGRADE_V1_SQL = """
+BEGIN IMMEDIATE;
+CREATE TABLE source_captures (
+    sha256 TEXT NOT NULL REFERENCES sources(sha256), retrieval_id TEXT NOT NULL, restrictions TEXT,
+    PRIMARY KEY (sha256, retrieval_id));
+INSERT INTO source_captures SELECT sha256, retrieval_id, restrictions FROM sources;
+CREATE TABLE partition (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), scope TEXT NOT NULL);
+INSERT INTO partition VALUES (1, 'public');
+PRAGMA user_version = 2;
 COMMIT;
 """
 
 
 class EntityStore:
-    def __init__(self, path):
+    def __init__(self, path, *, scope: str):
         self.path = Path(path)
+        self.scope = scopes.validate(scope)  # raises ScopeError for a missing or invalid scope
 
     @contextmanager
     def _db(self):
@@ -126,9 +153,20 @@ class EntityStore:
             db.execute("PRAGMA synchronous=FULL")
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version == 0:
-                db.executescript(SCHEMA_SQL)
+                # the scope is validated (public or private:<32 hex>), so it is safe inside the script;
+                # the partition row is created in the same transaction as the schema
+                db.executescript(SCHEMA_SQL.replace("PRAGMA user_version = 2;",
+                                                    f"INSERT INTO partition VALUES (1, '{self.scope}');\n"
+                                                    "PRAGMA user_version = 2;"))
+            elif version == 1:
+                if self.scope != scopes.PUBLIC:  # graphs from before scopes existed only in the public root
+                    raise scopes.ScopeError("this graph belongs to another scope")
+                db.executescript(UPGRADE_V1_SQL)
             elif version != FORMAT_VERSION:
                 raise ValueError("unsupported entity store format")
+            row = db.execute("SELECT scope FROM partition WHERE singleton = 1").fetchone()
+            if row is None or row[0] != self.scope:
+                raise scopes.ScopeError("this graph belongs to another scope")
             yield db
         finally:
             db.close()
@@ -150,6 +188,13 @@ class EntityStore:
         with self._db() as db:
             return {t: db.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
                     for t in ("sources", "entities", "relationships", "assertions", "statements")}
+
+    def captures(self, sha256_hex: str) -> list[tuple[str, dict | None]]:
+        """Every recorded capture (retrieval id, restrictions) of one source."""
+        with self._db() as db:
+            return [(r[0], json.loads(r[1]) if r[1] else None) for r in db.execute(
+                "SELECT retrieval_id, restrictions FROM source_captures WHERE sha256 = ? ORDER BY retrieval_id",
+                (sha256_hex,))]
 
     def find(self, text: str) -> list[dict]:
         """Entities whose id or identifier equals ``text`` or whose name contains it."""
@@ -238,6 +283,8 @@ class EntityStore:
                     "DELETE FROM entities WHERE entity_id NOT IN (SELECT target_id FROM assertions "
                     "WHERE target_kind = 'entity') AND entity_id NOT IN (SELECT source_entity FROM relationships) "
                     "AND entity_id NOT IN (SELECT target_entity FROM relationships)").rowcount
+                removed["captures"] = db.execute("DELETE FROM source_captures WHERE sha256 = ?",
+                                                 (sha256_hex,)).rowcount
                 removed["sources"] = db.execute("DELETE FROM sources WHERE sha256 = ?", (sha256_hex,)).rowcount
                 db.execute("COMMIT")
             except BaseException:
@@ -249,7 +296,8 @@ class EntityStore:
         """Complete canonical content, for comparisons (round trips, idempotency)."""
         with self._db() as db:
             return {table: [list(r) for r in db.execute(f"SELECT * FROM {table} ORDER BY 1, 2")]
-                    for table in ("sources", "entities", "relationships", "assertions", "statements")}
+                    for table in ("sources", "source_captures", "entities", "relationships", "assertions",
+                                  "statements")}
 
 
 class Writer:
@@ -261,6 +309,9 @@ class Writer:
         self.db.execute("INSERT OR IGNORE INTO sources VALUES (?,?,?,?,?,?,?,?,?)",
                         (source.sha256, source.retrieval_id, source.provider, source.record_kind,
                          source.record_id, source.source_url, source.retrieved_at, source.content_type,
+                         None if source.restrictions is None else canonical(source.restrictions)))
+        self.db.execute("INSERT OR IGNORE INTO source_captures VALUES (?,?,?)",
+                        (source.sha256, source.retrieval_id,
                          None if source.restrictions is None else canonical(source.restrictions)))
 
     def entity(self, schema: str, *, identity: Identity | None = None, name: str | None = None,

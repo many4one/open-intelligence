@@ -197,14 +197,46 @@ uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
   filings listed by SEC (`filings.recent`) are offered.
 - Originals are stored under `--store` (default `./open-intelligence-store`, or
   `$OI_STORE`): `index.sqlite3` for metadata and `objects/` for the bytes,
-  addressed by SHA-256. Identical bytes are stored once; every retrieval is
-  recorded. There is no automatic expiry.
+  addressed by SHA-256. Identical bytes are stored once per scope (see below);
+  every retrieval is recorded. There is no automatic expiry.
 - The output says clearly whether nothing was found, several candidates
   exist, the provider is unavailable or rate-limiting, a download failed, an
   original was stored, or identical bytes were already stored. Exit codes:
   0 success, 1 nothing found, 2 usage/authorization, 3 partial, 4 failed,
   5 integrity check failed.
 - Stored data is what the registry or filer reports, not verified fact.
+
+## Public area and private workspaces
+
+```sh
+uv run open-intelligence workspace create case-1 --actor "your-name"
+uv run open-intelligence originals import notes.pdf --workspace case-1 --actor "your-name"
+uv run open-intelligence acquire sec <CIK> --workspace case-1 --actor "your-name"
+uv run open-intelligence analyze-original <ID> --workspace case-1 --actor "your-name"
+uv run open-intelligence graph import <ID> --workspace case-1 --actor "your-name"
+```
+
+- Without `--workspace` every command works in the **public area** (the store
+  root). Only the official public sources above can be stored there.
+- A **workspace** (`<store>/workspaces/<id>/`) holds one private investigation:
+  its own originals, analyses and entity graph. Local files can only be
+  imported into a workspace. A workspace can use public originals as inputs;
+  everything it derives stays in the workspace. It cannot see other
+  workspaces, and the public area cannot see it. Identical bytes in two scopes
+  are stored separately.
+- Imported files may not be sent to external model services unless you import
+  them with `--allow-external-processing`.
+- Analysis files are imported into the graph only from the same scope's
+  `analyses/` directory.
+- Stores created before this version: their originals become
+  `unclassified` and are not used. `originals classify-public` shows which can
+  become public (trusted public source, unchanged restrictions, SHA-256
+  verified); `--confirm` classifies them and records who did it, when and why.
+  No bytes or metadata are changed.
+- This separates data for **one local operator**. It is not access control:
+  `--workspace` and `--actor` are not authentication, and anyone who can read
+  the store directory can read every workspace. There is no multi-user or
+  multi-tenant security.
 
 ## Analyze a stored original with an AI model
 

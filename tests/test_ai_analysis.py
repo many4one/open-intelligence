@@ -3,6 +3,7 @@ import logging
 
 import pytest
 
+from open_intelligence.acquisition.cli import PUBLIC_PROVIDERS
 from open_intelligence.acquisition.common import public_restrictions
 from open_intelligence.ai import analyze as engine
 from open_intelligence.ai import cli as ai_cli
@@ -246,7 +247,7 @@ AUTHORITY = OperatorAuthority("t", "open-source-research", frozenset({Operation.
 
 
 def stored(tmp_path, content, content_type, restrictions=None, provider="sec"):
-    store = OriginalStore(tmp_path / "store")
+    store = OriginalStore(tmp_path / "store", scope="public", public_providers=PUBLIC_PROVIDERS)
     record = OriginalRecord(content, provider, "filing-document", "0000000001-26-000001/doc",
                             "https://www.sec.gov/x", "https://www.sec.gov/x", "2026-10-25T00:00:00+00:00",
                             content_type, 200, {})
@@ -351,7 +352,7 @@ def test_external_transmission_needs_operator_permission_and_source_permission(r
     no_external = SourceRestrictions("open-source-research", frozenset({Operation.READ, Operation.PROCESS,
                                                                         Operation.PERSIST}))
     restricted = stored(tmp_path, b"<html><p>Another document text.</p></html>", "text/html",
-                        restrictions=no_external, provider="other")
+                        restrictions=no_external)
     code, _, err = run(restricted.retrieval_id, endpoint, "--model", "m", "--allow-external")
     assert code == 2 and "do not permit external model processing" in err and endpoint.requests == []
 
@@ -632,3 +633,44 @@ def test_every_batch_gets_the_document_passage_and_null_dates_are_absent(run, tm
     assert all(len(f["semantic_support"]["components"]) == 1 for f in record["findings"])
     assert record["summary"]["semantic_support_of_verified"]["supported"] == 14
     assert record["usage"]["support"]["requests"] == 3  # 5 findings per request
+
+
+# -- scopes -------------------------------------------------------------------------
+
+def _workspace(tmp_path, label="case"):
+    from open_intelligence.data.scope import WorkspaceRegistry
+    return WorkspaceRegistry(tmp_path / "store").create(label, actor="tester", purpose="open-source-research")
+
+
+def test_workspace_analysis_of_a_public_original_is_saved_privately(run, tmp_path):
+    from open_intelligence.data.scope import ScopeContext
+    workspace = _workspace(tmp_path)
+    r = stored(tmp_path, PRESS_RELEASE, "text/html")
+    code, out, _ = run(r.retrieval_id, FakeEndpoint(answer_press_release), "--model", "m", "--allow-external",
+                       "--json", "--workspace", "case")
+    record = json.loads(out)
+    assert code == 0 and record["scope"] == workspace.scope
+    assert record["source"]["scope"] == "public" and record["source"]["restrictions"]["purpose"] == "open-source-research"
+    saved = ScopeContext.workspace(tmp_path / "store", "case").analyses_dir / f"{record['analysis_id']}.json"
+    assert json.loads(saved.read_text()) == record
+    assert not (tmp_path / "store/analyses").exists()  # nothing written to the public area
+    # resuming in the public area does not continue (or reveal) the workspace's analysis
+    code, out, _ = run(r.retrieval_id, FakeEndpoint(answer_press_release), "--model", "m", "--allow-external",
+                       "--json", "--resume")
+    public_record = json.loads(out)
+    assert code == 0 and public_record["analysis_id"] != record["analysis_id"] and public_record["scope"] == "public"
+
+
+def test_private_files_are_not_analyzed_from_public_or_sent_externally_by_default(run, tmp_path):
+    from open_intelligence.acquisition.common import LOCAL_FILE, private_file_restrictions
+    from open_intelligence.data.scope import ScopeContext
+    _workspace(tmp_path)
+    private = ScopeContext.workspace(tmp_path / "store", "case").originals().put(
+        OriginalRecord(PRESS_RELEASE, LOCAL_FILE, "file", "notes.html", "local-file:notes.html",
+                       "local-file:notes.html", "2026-10-26T00:00:00+00:00", "text/html", None, {}),
+        restrictions=private_file_restrictions(), authority=AUTHORITY).retrieval
+    endpoint = FakeEndpoint(answer_press_release)
+    code, _, err = run(private.retrieval_id, endpoint, "--model", "m", "--allow-external")
+    assert code == 2 and "no stored retrieval" in err and endpoint.requests == []
+    code, _, err = run(private.retrieval_id, endpoint, "--model", "m", "--allow-external", "--workspace", "case")
+    assert code == 2 and "do not permit external model processing" in err and endpoint.requests == []
