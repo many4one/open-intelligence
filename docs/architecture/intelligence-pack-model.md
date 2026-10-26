@@ -300,3 +300,7 @@ Recurring Discovery can motivate a proposed domain model or Pack draft, followed
 The [Knowledge Architecture](knowledge-architecture.md) analyses alternatives for Claim creation by Packs, semantic duplication, and specialised refinement. All remain **OPEN QUESTION**: extraction responsibilities might apply to all Packs, to extraction-oriented Packs, or to explicit workflow components. No example workflow or requested capability grants universal authority to create factual Claims.
 
 Future Pack selection may consider task relevance, compatibility, Evaluation Evidence, regressions, costs, and limitations rather than run all available Packs. Selection and composition algorithms remain **OPEN QUESTION**; a recommendation does not verify an untested combination or grant permissions.
+
+## Accepted Target Architecture Extension
+
+[ADR-065](decisions/0065-engine-and-intelligence-pack-boundary.md) keeps this model as the basis and makes the engine boundary explicit: mandatory declarations, optional executable domain algorithms, access only through engine interfaces, engine-recorded Provenance, Host-chosen execution (an SDK is not a sandbox), composition evaluation and a new linked Run for an added Pack. Domain web applications are an interface plus a preset, versioned and evaluated Pack combination. Isolation technology, Pack format and SDK remain OPEN QUESTIONS.

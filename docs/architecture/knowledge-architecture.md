@@ -284,3 +284,7 @@ Claims, Relationships, Documents, semantic retrieval, and full-text retrieval ha
 ## Accepted Storage Extension
 
 [ADR-058](decisions/0058-storage-architecture-and-portability.md) defines logical persistence roles without selecting physical stores or changing Claim/Evidence or projection semantics. The [focused coverage review](storage-architecture-review.md#formal-acceptance-and-consistency-verification) records formal acceptance of ADR-058 through ADR-061, consistency with earlier accepted decisions and bounded MVP1-08 Draft PR #21, and remaining profile choices and verification. These accepted responsibilities preserve this reference's OPEN QUESTIONS and existing semantics. This acceptance changes documentation only; it establishes no production durability, cloud readiness, secure deletion or multi-user isolation, and starts no MVP1-09 work.
+
+## Accepted Target Architecture Extension
+
+[ADR-064](decisions/0064-shared-public-knowledge-base-and-release.md) maps the shared public knowledge base onto the existing concepts: captured original, Claim with Evidence (assertion) and Interpretation. Quotation verification, semantic support and corroboration remain separate, appended assessments; a release record is versioned, revocable and no statement of truth. ADR-064 resolves the Claim-creation question above **only for the public scope** (authorized central or editorial processes). Within workspaces it remains an OPEN QUESTION.

@@ -143,3 +143,17 @@ Working order for this extension:
 5. Implement only within each separately authorized mandate, then verify architectural requirements using profile-specific fault, isolation, lifecycle, portability and offline tests. Existing CI cannot establish unimplemented capabilities or untested guarantees.
 
 **OPEN QUESTIONS:** The [prioritized issue and owner-decision register](storage-architecture-review.md#prioritized-unresolved-issues-and-owner-decisions) is the review checklist for this extension. Overall completeness review, Pack Lifecycle/AI Components, general Claim-writing policy and other previously deferred mechanisms remain on the roadmap; this focused review does not settle them. The local durability implementation and evidence are scoped in merged PR #21; its bounded original-store evidence does not establish complete persistent Run history, hosted isolation, production durability, backup recovery or secure deletion. The earlier PR #20 readiness assessment is historical and is preserved as such.
+
+## Accepted Target Architecture Extension
+
+The [target architecture overview](target-architecture.md) records owner acceptance of ADR-062 through ADR-065 (26 October 2026, documentation only). Number 062 is now allocated to research workspaces; the note above that no ADR-062 is allocated concerned the provisional deployment-independence record, which stays consolidated into ADR-058.
+
+Priority for later operating modes (F3, [ADR-063](decisions/0063-configurable-public-data-access.md#priority)):
+
+1. Reliable acquisition and storage of originals.
+2. Traceable, evidence-based research.
+3. Safe separation of public and private data.
+4. Composable Packs and Evaluation.
+5. Further operating modes, packages and services only as actually needed.
+
+The shared online service is optional and not a prerequisite. No multi-tenant cloud platform, public API service or synchronization infrastructure is built now. This order is consistent with the [remediation plan](../sanierungsplan.md) and does not replace it.
