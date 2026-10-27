@@ -121,24 +121,28 @@ uv run --group embeddings open-intelligence documents search 'Wer ist verantwort
 ```
 
 - The default model is **Qwen/Qwen3-Embedding-0.6B** (Apache-2.0, 1.2 GB), pinned to the commit
-  that was evaluated. In the comparison (10 German questions on DIP texts, court decisions
-  and U.S. LDA filings) it ranked best and was the only candidate that found the English
-  filings for German questions. multilingual-e5-small is 14 times faster on the CPU but failed
-  across languages. Another model: `fetch_embedding_model.py MODEL DIR`.
+  that was evaluated. In a small comparison (10 German questions on DIP texts, court decisions
+  and U.S. LDA filings; one assessor; bge-m3 and granite timed out) it ranked best of the
+  measured candidates and found the English filings for German questions, which
+  multilingual-e5-small (14 times faster on the CPU) did not. This is an observation on that
+  corpus, not a general quality ranking. Another model: `fetch_embedding_model.py MODEL DIR`.
 - CPU and Apple GPU give the same vectors (e5-small and bge-m3: cosine 1.000000 in the macOS check); the GPU is
   only faster. Qwen3 embedded about 0.5 chunks per second on two Linux CPU cores.
 - `fetch_embedding_model.py` resolves the revision to a commit, downloads only the files
   sentence-transformers needs and writes `oi-embedding.json` (model, commit, prompts, size and
   SHA-256 of every file). This is the only network step.
-- Loading checks every listed file and its size, sets the Hugging Face hub offline and never
-  runs code from the model repository (`trust_remote_code=False`).
+- Loading checks every listed file, its size and its SHA-256 (recomputed on every load, a few
+  seconds for 1.2 GB), sets the Hugging Face hub offline and never runs code from the model
+  repository (`trust_remote_code=False`). A changed file stops the command.
 - The index stores one model per scope (name, commit, digest of the file list, dimensions)
   and one normalized float32 vector per chunk. Vectors disappear with their chunks
   (re-processing, deletion) and are recomputed by `embed`.
 - Similarity of the same model is comparable across the workspace and the public index;
   an index embedded with another model is reported, not mixed in.
 - Search is a full comparison with every vector (no approximate index); suitable up to
-  some hundred thousand chunks.
+  some hundred thousand chunks. As in full-text search, the ranking is authorized from the
+  top until enough permitted results are found, up to 2,000 rows per index
+  (`coverage.scan_limit_reached` names an index where that bound was reached).
 - A similarity score ranks passages for reading. It is not evidence that a passage supports
   a statement.
 

@@ -329,3 +329,68 @@ def test_default_model_is_pinned_and_commit_prefixes_resolve():
     assert fetch.resolve_revision(Api(), "m", "main") == "main"
     with pytest.raises(SystemExit):
         fetch.resolve_revision(Api(), "m", "deadbeef00")
+
+
+def test_same_size_tampering_of_a_model_file_is_detected(tmp_path):
+    directory, manifest = make_model_dir(tmp_path)
+    (directory / "model.safetensors").write_bytes(b"WEIGHTS")              # same size, other bytes
+    with pytest.raises(embeddings.ModelError, match="SHA-256"):
+        embeddings.read_manifest(directory)
+    assert embeddings.read_manifest(directory, verify_hashes=False)["digest"]   # sizes alone would pass
+    for broken in ({"config.json": {"size": 2}}, {"config.json": {"size": "2", "sha256": "0" * 64}},
+                   {"config.json": {"size": 2, "sha256": "xyz"}}, {}):
+        manifest["files"] = broken
+        (directory / embeddings.MANIFEST).write_text(json.dumps(manifest))
+        with pytest.raises(embeddings.ModelError, match="not a valid model manifest"):
+            embeddings.read_manifest(directory)
+
+
+@pytest.mark.parametrize("mode", ["semantic", "hybrid"])
+def test_semantic_and_hybrid_decide_each_capture_set_separately(root, monkeypatch, mode):
+    from open_intelligence.documents.chunking import ChunkConfig
+    from open_intelligence.documents.extract import ExtractionConfig
+    from test_documents import fake_docling
+    body = b"<p>Lobbying on digital asset legislation and a stablecoin bill.</p>"
+    public = store(root, None, body, name="register.html")
+    private = store(root, "alpha", body, name="notiz.html")
+    process(root, public.retrieval_id)
+    alpha = context(root, "alpha")
+    service.process(alpha, private.retrieval_id, authority=AUTHORITY, extraction=ExtractionConfig(),
+                    chunking=ChunkConfig(target_chars=800, max_chars=1600), docling=fake_docling())
+    embedded(root)
+    embedded(root, "alpha")
+    narrowed = dict(sources.TRUSTED_RESTRICTIONS)
+    narrowed["sec"] = SourceRestrictions("open-source-research", frozenset({Operation.READ, Operation.PROCESS}))
+    monkeypatch.setattr(sources, "TRUSTED_RESTRICTIONS", narrowed)
+    report = search(root, "Krypto Gesetzgebung lobbying", "alpha", mode=mode, encoder=FakeEncoder())
+    assert report["results"] and {r["index_scope"] for r in report["results"]} == {alpha.scope}
+    assert "register.html" not in json.dumps(report["results"])
+    monkeypatch.undo()
+    beta = context(root, "beta")
+    hidden = store(root, "beta", body, name="geheim.html", restrictions=SourceRestrictions(
+        "open-source-research", frozenset({Operation.READ, Operation.PROCESS, Operation.PERSIST})))
+    service.process(beta, hidden.retrieval_id, authority=AUTHORITY, extraction=ExtractionConfig(),
+                    chunking=ChunkConfig(target_chars=800, max_chars=1600), docling=fake_docling())
+    embedded(root, "beta")
+    report = search(root, "Krypto Gesetzgebung lobbying", "beta", mode=mode, encoder=FakeEncoder())
+    assert report["results"] and {r["index_scope"] for r in report["results"]} == {"public"}
+    assert "geheim.html" not in json.dumps(report["results"])
+
+
+def test_withheld_semantic_results_do_not_push_permitted_ones_out(root, monkeypatch):
+    for i in range(40):                                    # most similar, but will be withheld
+        process(root, store(root, None, f"<p>Crypto lobbying legislation stablecoin bill {i}.</p>".encode(),
+                            name=f"hoch{i}.html").retrieval_id)
+    for i in range(2):
+        process(root, store(root, None, f"<p>Weather report {i} with a single crypto remark.</p>".encode(),
+                            provider="gleif", name=f"niedrig{i}.html").retrieval_id)
+    embedded(root)
+    narrowed = dict(sources.TRUSTED_RESTRICTIONS)
+    narrowed["sec"] = SourceRestrictions("open-source-research", frozenset({Operation.READ, Operation.PROCESS}))
+    monkeypatch.setattr(sources, "TRUSTED_RESTRICTIONS", narrowed)
+    report = search(root, "Krypto Einfluss Gesetzgebung", limit=2, mode="semantic", encoder=FakeEncoder())
+    assert sorted(r["sources"][0]["record_id"] for r in report["results"]) == ["niedrig0.html", "niedrig1.html"]
+    assert report["coverage"]["withheld_results"] == 40 and report["coverage"]["scan_limit_reached"] == []
+    monkeypatch.setattr(service, "SCAN_LIMIT", 10)
+    bounded = search(root, "Krypto Einfluss Gesetzgebung", limit=2, mode="semantic", encoder=FakeEncoder())
+    assert bounded["results"] == [] and bounded["coverage"]["scan_limit_reached"] == ["public"]

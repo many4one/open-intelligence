@@ -8,9 +8,9 @@ languages). Everything runs locally, on the CPU or an Apple GPU (``documents.dev
   ``scripts/fetch_embedding_model.py`` (the only network step, run explicitly). That
   script pins the model revision and writes ``oi-embedding.json`` with the size and
   SHA-256 of every file; the digest of that file list identifies the model in the index.
-- Loading checks that every listed file is present with its recorded size, disables
-  Hugging Face downloads, and never runs code from the model repository
-  (``trust_remote_code=False``).
+- Loading checks that every listed file is present with its recorded size and SHA-256
+  (recomputed on every load), disables Hugging Face downloads, and never runs code from
+  the model repository (``trust_remote_code=False``).
 - Vectors are L2-normalized float32, so the dot product is the cosine similarity.
 
 A similarity score ranks passages for reading; it is not evidence that a passage
@@ -25,6 +25,7 @@ from hashlib import sha256
 import json
 import math
 import os
+import re
 from pathlib import Path
 import sys
 
@@ -42,9 +43,10 @@ class ModelSpec:
     revision: str | None = None
 
 
-# The default model, chosen in the search comparison of PR #47 (German and English
-# questions on DIP texts, court decisions and LDA filings): best relevance overall and the
-# only candidate that finds English documents for German questions. Apache-2.0.
+# The default model, chosen by the owner after a small search comparison (PR #47: 10
+# questions on DIP texts, court decisions and LDA filings, one assessor, two candidates
+# timed out). There it ranked best and found English documents for German questions; this
+# is an observation on that corpus, not a general quality ranking. Apache-2.0.
 DEFAULT_MODEL = "Qwen/Qwen3-Embedding-0.6B"
 
 # Candidates for German/English retrieval on the CPU (open licences, no remote code).
@@ -75,8 +77,10 @@ def manifest_digest(files: dict) -> str:
     return sha256(json.dumps(files, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def read_manifest(directory) -> dict:
-    """The manifest of a local model directory, checked against the files present."""
+def read_manifest(directory, *, verify_hashes: bool = True) -> dict:
+    """The manifest of a local model directory, checked against the files present: every
+    listed file must exist inside the directory with its recorded size and SHA-256 (the
+    hashes are recomputed; ``verify_hashes=False`` checks sizes only, for listings)."""
     directory = Path(directory or "")
     path = directory / MANIFEST
     if not str(directory) or not path.is_file():
@@ -88,13 +92,21 @@ def read_manifest(directory) -> dict:
         for name in ("model", "revision", "query_prefix", "document_prefix"):
             if not isinstance(manifest.get(name), str):
                 raise KeyError(name)
+        if not isinstance(files, dict) or not files:
+            raise KeyError("files")
+        for name, entry in files.items():
+            if not (isinstance(name, str) and isinstance(entry, dict) and type(entry.get("size")) is int
+                    and isinstance(entry.get("sha256"), str) and re.fullmatch(r"[0-9a-f]{64}", entry["sha256"])):
+                raise KeyError(name)
     except (ValueError, KeyError, TypeError):
         raise ModelError(f"{MANIFEST} is not a valid model manifest") from None
-    for name, entry in files.items():
+    root = directory.resolve()
+    for name, entry in sorted(files.items()):
         target = (directory / name).resolve()
-        if directory.resolve() not in target.parents or not target.is_file() \
-                or target.stat().st_size != entry.get("size"):
+        if root not in target.parents or not target.is_file() or target.stat().st_size != entry["size"]:
             raise ModelError(f"model file missing or changed: {name}")
+        if verify_hashes and file_digest(target) != entry["sha256"]:
+            raise ModelError(f"model file changed (SHA-256 differs from the manifest): {name}")
     manifest["digest"] = manifest_digest(files)
     return manifest
 

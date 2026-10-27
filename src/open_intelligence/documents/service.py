@@ -145,7 +145,6 @@ class _Authorizer:
 MODES = ("words", "semantic", "hybrid")
 RRF_K = 60            # reciprocal rank fusion constant (Cormack et al. 2009)
 CANDIDATES = 50       # per ranking, before fusion
-MAX_CANDIDATES = 2000
 
 
 def _ranked_words(ctx, authorizer, expression, provider, limit, counts) -> list[tuple[str, object]]:
@@ -193,10 +192,15 @@ def _ranked_semantic(ctx, authorizer, query, encoder, provider, limit, counts) -
         if model["vectors"] < model["chunks"]:
             counts["chunks_without_vectors"] += model["chunks"] - model["vectors"]
         ids, blobs = index.vectors(provider)
-        order = sorted(zip(similarities(vector, blobs), ids), key=lambda x: (-x[0], x[1]))[:MAX_CANDIDATES]
-        taken = 0
-        for start in range(0, len(order), limit * 3):
-            batch = order[start:start + limit * 3]
+        order = sorted(zip(similarities(vector, blobs), ids), key=lambda x: (-x[0], x[1]))
+        # Authorize down the ranking until ``limit`` permitted results are found, as in the
+        # full-text ranking: withheld results never push permitted ones out. Bounded by
+        # SCAN_LIMIT examined rows per index; reaching the bound is reported in coverage.
+        taken = scanned = 0
+        batch_size = max(3 * limit, 30)
+        while taken < limit and scanned < min(len(order), SCAN_LIMIT):
+            batch = order[scanned:min(scanned + batch_size, SCAN_LIMIT)]
+            scanned += len(batch)
             for hit in index.hits_for([i for _, i in batch], [score for score, _ in batch]):
                 key = (hit.sha256, hit.chunk_id)
                 if key in seen:
@@ -207,8 +211,8 @@ def _ranked_semantic(ctx, authorizer, query, encoder, provider, limit, counts) -
                 seen.add(key)
                 hits.append((scope, hit))
                 taken += 1
-            if taken >= limit:
-                break
+        if taken < limit and scanned >= SCAN_LIMIT and len(order) > SCAN_LIMIT:
+            counts["scan_limited"].append(scope)
     hits.sort(key=lambda item: (-item[1].score, item[1].sha256, item[1].chunk_id))
     return hits[:limit]
 
