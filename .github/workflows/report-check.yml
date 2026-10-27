@@ -54,10 +54,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p work
-          for run in $(gh run list --repo "$GITHUB_REPOSITORY" --workflow embeddings-compare.yml --limit 10 \
-                         --json databaseId --jq '.[].databaseId'); do
-            gh run download "$run" --repo "$GITHUB_REPOSITORY" -n corpus -D work/corpus-download && break
-          done
+          # newest unexpired corpus artifact (label-gated runs are often skipped, so do not scan runs)
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=corpus&per_page=20" \
+                  --jq '[.artifacts[] | select(.expired | not)][0].workflow_run.id // empty')
+          if [ -z "$run" ]; then
+            echo "::error::no unexpired corpus artifact; run the search comparison (label run-search-comparison) first"
+            exit 1
+          fi
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" -n corpus -D work/corpus-download
           tar -C work -xf work/corpus-download/corpus.tar
           uv run --locked --no-dev open-intelligence documents status --actor report-check --store work/store | head -2
 
