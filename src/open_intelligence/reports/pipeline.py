@@ -1,19 +1,30 @@
 """The report pipeline. Generic: no rules for particular documents, sources or questions.
 
-Three checks stay separate and are reported separately (AGENTS.md):
+Output states (never promoted from one to another):
 
-1. Quotation: the quoted text occurs in the source. For HTML/XML/text originals it is
-   checked against the original bytes (``ai.evidence``: ``exact_in_original`` or
-   ``found_in_extracted_text``); for PDF/DOCX/JSON only against the text the extractor
-   produced (``found_in_document_extraction``), which is not an original-byte check.
-2. Semantic support: a model judges whether the quoted passage supports the statement
-   (``supported`` / ``uncertain`` / ``unsupported``), labeled as a model judgment.
-3. Independent corroboration: not assessed; several documents saying the same thing
-   are not shown to be independent.
+- Quotation (check 1, deterministic): ``original`` - found in the original bytes
+  (``exact_in_original`` / ``found_in_extracted_text`` of ``ai.evidence``; HTML/XML/text);
+  ``extraction`` - found only in the text an extractor produced (PDF/DOCX/JSON:
+  ``found_in_document_extraction``, *not* an original-byte check); ``not_found``.
+- Semantic support (check 2, model judgment): ``supported`` / ``uncertain`` /
+  ``unsupported`` / ``not_assessed``.
+- Independent corroboration (check 3): ``not_assessed``; reports are preliminary,
+  single-source research drafts. Independence is never inferred from several retrievals
+  or copies of the same material.
 
-Only findings with a found quotation that were not judged unsupported reach the report
-text. The report text may cite only those findings; every paragraph without a valid
-citation and every number that does not occur in its cited findings is flagged.
+Publication gate:
+
+- A *verified report* (default) uses only statements with a found quotation that the
+  model judged ``supported``; missing or failed verdicts exclude a statement (fail
+  closed). ``original_only`` additionally requires an original-byte quotation.
+- A *draft* (explicit) may also use ``uncertain`` and ``not_assessed`` statements; they are
+  labelled as such for the writing model and the report is marked as a draft.
+- The writing model's text is published only block by block: each summary point and
+  paragraph must cite usable statements, every number in it must occur in those
+  statements, and the model must judge it ``supported`` by the cited quotations. Headings
+  are checked the same way (else replaced by a neutral heading); the title is
+  deterministic; open questions appear only in drafts. Everything else is kept out of the
+  publishable report (``quarantine`` in the JSON record).
 """
 
 from __future__ import annotations
@@ -32,13 +43,13 @@ from open_intelligence.data.original_store import StoreError
 from open_intelligence.documents import service
 
 EXTRACT_VERSION = "report-findings/v1"
-COMPOSE_VERSION = "report-compose/v1"
+COMPOSE_VERSION = "report-compose/v2"
 BATCH_PASSAGES = 4
 PASSAGE_CHARS = 2800
 MAX_FINDINGS = 80
 MAX_QUOTE_CHARS = 500
 LANGUAGES = {"de": "German", "en": "English"}
-USABLE_SUPPORT = ("supported", "uncertain", "not_assessed")
+TEXT_CHECK_VERSION = "report-text-check/v1"
 
 EXTRACT_PROMPT = """You help an investigative researcher answer a research question from source passages.
 
@@ -61,8 +72,9 @@ Rules:
 COMPOSE_PROMPT = """You write a research report in {language} for an investigative researcher.
 
 You receive a research question and numbered FINDINGS (F1, F2, ...). Each finding was
-extracted from a source document and its quotation was found in that source. Findings
-marked "uncertain" are only partly supported by their passage.
+extracted from a source document and its quotation was found in that source. The label
+in brackets says how well a model found the statement supported by its quotation:
+"supported", "uncertain" (only partly supported) or "not checked".
 
 Return ONE JSON object and nothing else:
 {{"title": str,
@@ -226,13 +238,15 @@ def extract_findings(question: str, passages: list[Passage], model, *, language:
 
 
 def verify_quotes(findings: list[dict], passages: list[Passage], ctx, authority) -> None:
-    """Check 1 (quotation), in place. Original bytes are read only through the store."""
+    """Check 1 (quotation), in place. Original bytes are read only through the store.
+    ``found``: the quotation occurs in the source text; ``verified``: confirmed against the
+    original bytes (``level == "original"``). An extraction match is found, not verified."""
     by_id = {p.pid: p for p in passages}
     verifiers: dict = {}
     for finding in findings:
         passage = by_id[finding["passage"]]
         position = locate(finding["quote"], passage.text) if len(finding["quote"]) >= 3 else None
-        evidence = {"status": "not_found", "verified": False, "level": None, "byte_start": None,
+        evidence = {"status": "not_found", "level": None, "found": False, "verified": False, "byte_start": None,
                     "byte_end": None, "method": "quotation not found in the passage the model received",
                     "text_start": None, "text_end": None, "pages": passage.pages}
         if position is not None:
@@ -244,19 +258,19 @@ def verify_quotes(findings: list[dict], passages: list[Passage], ctx, authority)
                 verifier = verifiers[key]
                 check = verifier.check(finding["quote"]) if verifier else None
                 if check is not None and check.verified:
-                    evidence.update(status=check.status, verified=True, level="original",
+                    evidence.update(status=check.status, level="original", found=True, verified=True,
                                     byte_start=check.byte_start, byte_end=check.byte_end, method=check.method)
                 else:
                     evidence.update(method="found in the passage, but not confirmed against the original bytes")
             else:
                 extraction = passage.extraction
-                evidence.update(status="found_in_document_extraction", verified=True, level="extraction",
+                evidence.update(status="found_in_document_extraction", level="extraction", found=True,
                                 method=f"found in the text extracted by {extraction.get('engine')} "
                                        f"{extraction.get('engine_version')} ({extraction.get('format')}); "
                                        "not checked against the original bytes")
         finding["evidence"] = evidence
         finding["semantic_support"] = support.not_assessed(
-            "quotation not found" if not evidence["verified"] else "not assessed yet")
+            "quotation not found" if not evidence["found"] else "not assessed yet")
         finding["corroboration"] = {"status": "not_assessed",
                                     "reason": "independence of sources is not assessed"}
 
@@ -274,23 +288,21 @@ def _verifier(ctx, passage: Passage, authority):
         return None
 
 
-def assess_support(findings: list[dict], passages: list[Passage], model, *, usage: dict,
-                   progress=lambda message: None) -> list[str]:
-    """Check 2 (semantic support), in place, with the prompt and rules of ``ai.support``."""
-    by_id = {p.pid: p for p in passages}
-    todo = [f for f in findings if f["evidence"]["verified"]]
-    problems, missing = [], []
-    for start in range(0, len(todo), support.BATCH):
-        batch = todo[start:start + support.BATCH]
-        progress(f"support check {start + 1}-{start + len(batch)} of {len(todo)}")
-        items = []
-        for finding in batch:
-            e, text = finding["evidence"], by_id[finding["passage"]].text
-            listed = "\n".join(f"  {finding['id']}.{n}: {c}" for n, c in enumerate(support.components(finding), 1))
-            items.append(f"FINDING {finding['id']} (claim), COMPONENTS:\n{listed}\n"
-                         f"PASSAGE: {support.passage(text, e['text_start'], e['text_end'])}")
+def _judge(items: list[tuple[str, list[str], str]], model, *, usage: dict, label: str,
+           progress=lambda message: None) -> tuple[dict, list[str]]:
+    """Model judgment with the prompt and rules of ``ai.support``: does the PASSAGE support
+    each component? ``items`` are (id, components, passage with [[marked]] parts). Returns
+    ({id: [per-component verdicts]} for ids with at least one valid verdict, problems)."""
+    results, problems = {}, []
+    for start in range(0, len(items), support.BATCH):
+        batch = items[start:start + support.BATCH]
+        progress(f"{label} {start + 1}-{start + len(batch)} of {len(items)}")
+        blocks = []
+        for item_id, components, passage in batch:
+            listed = "\n".join(f"  {item_id}.{n}: {c}" for n, c in enumerate(components, 1))
+            blocks.append(f"FINDING {item_id} (claim), COMPONENTS:\n{listed}\nPASSAGE: {passage}")
         messages = [{"role": "system", "content": support.SYSTEM_PROMPT},
-                    {"role": "user", "content": "\n\n---\n\n".join(items) + "\n\nReturn the JSON object now."}]
+                    {"role": "user", "content": "\n\n---\n\n".join(blocks) + "\n\nReturn the JSON object now."}]
         try:
             reply = model.complete(messages)
             _usage(usage, reply)
@@ -298,43 +310,64 @@ def assess_support(findings: list[dict], passages: list[Passage], model, *, usag
             if not isinstance(verdicts, list):
                 raise ModelError("invalid_response", "no verdict list")
         except ModelError as error:
-            problems.append(f"support check {start + 1}-{start + len(batch)}: {error.kind}")
-            for finding in batch:
-                finding["semantic_support"] = support.not_assessed(f"assessment failed: {error.kind}")
+            problems.append(f"{label} {start + 1}-{start + len(batch)}: model error ({error.kind})")
             continue
-        given = {_clean(v.get("id"), 20): v for v in verdicts
-                 if isinstance(v, dict) and _clean(v.get("verdict"), 20).lower() in support.VERDICTS}
-        for v in given.values():
-            v["verdict"] = _clean(v["verdict"], 20).lower()
-        for finding in batch:
-            listed = support.components(finding)
-            if len(listed) == 1 and f"{finding['id']}.1" not in given and finding["id"] in given:
-                given[f"{finding['id']}.1"] = given[finding["id"]]   # "F3" for its only component
-            per = []
-            for n, component in enumerate(listed, 1):
-                item = given.get(f"{finding['id']}.{n}")
-                per.append({"component": component, "verdict": item["verdict"] if item else "uncertain",
-                            "reason": _clean(item.get("reason"), 200) if item else "no verdict returned"})
-            if not any(given.get(f"{finding['id']}.{n}") for n in range(1, len(listed) + 1)):
-                finding["semantic_support"] = support.not_assessed("no valid verdict returned")
-                missing.append(finding["id"])
+        given = {}
+        for v in verdicts:
+            if isinstance(v, dict) and _clean(v.get("verdict"), 20).lower() in support.VERDICTS:
+                given[_clean(v.get("id"), 20)] = {"verdict": _clean(v["verdict"], 20).lower(),
+                                                 "reason": _clean(v.get("reason"), 200)}
+        for item_id, components, _ in batch:
+            if len(components) == 1 and f"{item_id}.1" not in given and item_id in given:
+                given[f"{item_id}.1"] = given[item_id]                 # "F3" for its only component
+            if not any(f"{item_id}.{n}" in given for n in range(1, len(components) + 1)):
                 continue
-            finding["semantic_support"] = {
-                "status": support.overall(per), "assessed_by": getattr(getattr(model, "config", None), "model", None),
-                "prompt_version": support.PROMPT_VERSION, "components": per,
-                "method": "model judgment on the quoted passage with context (not proof)"}
+            results[item_id] = [{"component": c, **given.get(f"{item_id}.{n}", {
+                "verdict": "uncertain", "reason": "no verdict returned for this component"})}
+                for n, c in enumerate(components, 1)]
+    return results, problems
+
+
+def assess_support(findings: list[dict], passages: list[Passage], model, *, usage: dict,
+                   progress=lambda message: None) -> list[str]:
+    """Check 2 (semantic support), in place. A statement without a valid verdict stays
+    ``not_assessed`` and is listed in the problems (it is excluded from a verified report)."""
+    by_id = {p.pid: p for p in passages}
+    todo = [f for f in findings if f["evidence"]["found"]]
+    items = []
+    for f in todo:
+        e = f["evidence"]
+        items.append((f["id"], support.components(f),
+                      support.passage(by_id[f["passage"]].text, e["text_start"], e["text_end"])))
+    results, problems = _judge(items, model, usage=usage, label="support check", progress=progress)
+    missing = []
+    for f in todo:
+        per = results.get(f["id"])
+        if per is None:
+            f["semantic_support"] = support.not_assessed("no valid verdict (model error or no answer)")
+            missing.append(f["id"])
+            continue
+        f["semantic_support"] = {
+            "status": support.overall(per), "assessed_by": getattr(getattr(model, "config", None), "model", None),
+            "prompt_version": support.PROMPT_VERSION, "components": per,
+            "method": "model judgment on the quoted passage with context (not proof)"}
     if missing:
-        problems.append(f"support check: no valid verdict for {', '.join(missing)} (shown as not checked)")
+        problems.append(f"support check: no valid verdict for {', '.join(missing)} (not assessed; excluded from "
+                        "a verified report)")
     return problems
 
 
-def usable(findings: list[dict]) -> list[dict]:
-    return [f for f in findings if f["evidence"]["verified"] and f["semantic_support"]["status"] in USABLE_SUPPORT]
+def usable(findings: list[dict], *, draft: bool = False, original_only: bool = False) -> list[dict]:
+    """The publication gate for statements (see the module docstring)."""
+    allowed = ("supported", "uncertain", "not_assessed") if draft else ("supported",)
+    return [f for f in findings if f["evidence"]["found"] and f["semantic_support"]["status"] in allowed
+            and (f["evidence"]["verified"] or not original_only)]
 
 
 # -- composition ------------------------------------------------------------------------------
 
 _NUMBER = re.compile(r"\d[\d.,']*\d|\d")
+SUPPORT_LABELS = {"supported": "supported", "uncertain": "uncertain", "not_assessed": "not checked"}
 
 
 def _numbers(text: str) -> set[str]:
@@ -343,61 +376,127 @@ def _numbers(text: str) -> set[str]:
 
 
 def compose(question: str, findings: list[dict], passages: list[Passage], model, *, language: str,
-            usage: dict) -> tuple[dict, list[str]]:
-    """The report text from the usable findings, then deterministic checks of its citations
-    and numbers. Returns (report, issues)."""
+            usage: dict) -> dict:
+    """The writing model's raw text, structured as blocks with their cited statements. Nothing
+    here is publishable yet; ``gate`` decides."""
     by_pid = {p.pid: p for p in passages}
-    lines = []
-    for f in findings:
-        p = by_pid[f["passage"]]
-        support_status = f["semantic_support"]["status"]
-        lines.append(f"{f['id']} [{'uncertain' if support_status == 'uncertain' else 'checked'}] "
-                     f"(source: {p.label()}): {f['content']['statement']}\n    quotation: \"{f['quote']}\"")
+    lines = [f"{f['id']} [{SUPPORT_LABELS[f['semantic_support']['status']]}] (source: {by_pid[f['passage']].label()}): "
+             f"{f['content']['statement']}\n    quotation: \"{f['quote']}\"" for f in findings]
     messages = [{"role": "system", "content": COMPOSE_PROMPT.format(language=LANGUAGES[language])},
                 {"role": "user", "content": f"Research question: {question}\n\nFINDINGS:\n" + "\n".join(lines)
                  + "\n\nReturn the JSON object now."}]
     reply = model.complete(messages)
     _usage(usage, reply)
     data = reply_json(reply.text)
-    known = {f["id"]: f for f in findings}
-    issues: list[str] = []
 
-    def block(raw, where):
-        if not isinstance(raw, dict):
+    def block(raw):
+        if not isinstance(raw, dict) or not _clean(raw.get("text"), 3000):
             return None
-        text = _clean(raw.get("text"), 3000)
-        if not text:
-            return None
-        cites_raw = [_clean(c, 10).strip("[]") for c in (raw.get("cites") or []) if isinstance(c, str)]
+        return {"text": _clean(raw.get("text"), 3000),
+                "cites": [_clean(c, 10).strip("[]") for c in (raw.get("cites") or []) if isinstance(c, str)]}
+
+    summary = [b for raw in data.get("summary") or [] if (b := block(raw))]
+    sections = []
+    for raw in data.get("sections") or []:
+        if isinstance(raw, dict):
+            paragraphs = [b for item in raw.get("paragraphs") or [] if (b := block(item))]
+            if paragraphs:
+                sections.append({"heading": _clean(raw.get("heading"), 200), "paragraphs": paragraphs})
+    if not summary and not sections:
+        raise ModelError("invalid_response", "the model returned no report text")
+    return {"title": _clean(data.get("title"), 200), "summary": summary, "sections": sections,
+            "open_questions": [_clean(q, 500) for q in data.get("open_questions") or [] if _clean(q, 500)],
+            "finish_reason": reply.finish_reason}
+
+
+def _cited_passage(cites: list[str], known: dict) -> str:
+    return " … ".join(f"[[{known[c]['quote']}]]" for c in cites)
+
+
+def gate(question: str, draft_text: dict, findings: list[dict], model, *, usage: dict, check_text: bool,
+         progress=lambda message: None) -> tuple[dict, list[dict], list[str], list[str]]:
+    """Decide which of the writing model's text is publishable. Returns (report,
+    quarantine, issues, problems). ``check_text=False`` (drafts without support check)
+    skips the model judgment and marks published blocks as not checked."""
+    known = {f["id"]: f for f in findings}
+    quarantine, issues = [], []
+    candidates = []                                  # (where, block, section index or None)
+
+    def deterministic(block, where):
+        cites_raw = block["cites"]
         cites = [c for c in dict.fromkeys(cites_raw) if c in known]
         unknown = [c for c in cites_raw if c not in known]
-        flags = []
         if unknown:
             issues.append(f"{where}: Verweise auf unbekannte oder nicht verwendbare Aussagen entfernt: "
                           f"{', '.join(unknown)}")
+        reasons = []
         if not cites:
-            flags.append("uncited")
-            issues.append(f"{where}: kein gültiger Beleg")
+            reasons.append("kein gültiger Beleg")
         cited_text = " ".join(known[c]["content"]["statement"] + " " + known[c]["quote"] for c in cites)
-        missing = sorted(_numbers(text) - _numbers(cited_text))
+        missing = sorted(_numbers(block["text"]) - _numbers(cited_text))
         if missing:
-            flags.append("numbers_not_in_cited_findings")
-            issues.append(f"{where}: Zahlen nicht in den zitierten Belegen gefunden: {', '.join(missing)}")
-        return {"text": text, "cites": cites, "flags": flags, "missing_numbers": missing}
+            reasons.append("Zahlen nicht in den zitierten Belegen: " + ", ".join(missing))
+        return cites, reasons
 
-    summary = [b for i, raw in enumerate(data.get("summary") or []) if (b := block(raw, f"Kurzfassung {i + 1}"))]
-    sections = []
-    for s_index, raw in enumerate(data.get("sections") or []):
-        if not isinstance(raw, dict):
+    for i, b in enumerate(draft_text["summary"]):
+        candidates.append((f"Kurzfassung {i + 1}", b, None))
+    for s_index, section in enumerate(draft_text["sections"]):
+        for p_index, b in enumerate(section["paragraphs"]):
+            candidates.append((f"Abschnitt {s_index + 1}, Absatz {p_index + 1}", b, s_index))
+    accepted = []
+    for where, b, s_index in candidates:
+        cites, reasons = deterministic(b, where)
+        if reasons:
+            quarantine.append({"where": where, "text": b["text"], "cites": cites, "reasons": reasons})
+            issues.append(f"{where}: nicht veröffentlicht ({'; '.join(r.split(':')[0] for r in reasons)})")
             continue
-        paragraphs = [b for p_index, item in enumerate(raw.get("paragraphs") or [])
-                      if (b := block(item, f"Abschnitt {s_index + 1}, Absatz {p_index + 1}"))]
-        if paragraphs:
-            sections.append({"heading": _clean(raw.get("heading"), 200) or f"Abschnitt {s_index + 1}",
-                             "paragraphs": paragraphs})
-    report = {"title": _clean(data.get("title"), 200) or question, "summary": summary, "sections": sections,
-              "open_questions": [_clean(q, 500) for q in data.get("open_questions") or [] if _clean(q, 500)],
-              "finish_reason": reply.finish_reason}
-    if not summary and not sections:
-        raise ModelError("invalid_response", "the model returned no report text")
-    return report, issues
+        accepted.append({"where": where, "text": b["text"], "cites": cites, "section": s_index})
+    problems: list[str] = []
+    if check_text and accepted:
+        items = [(f"B{n + 1}", [a["text"]], _cited_passage(a["cites"], known)) for n, a in enumerate(accepted)]
+        results, problems = _judge(items, model, usage=usage, label="text check", progress=progress)
+        kept = []
+        for n, a in enumerate(accepted):
+            per = results.get(f"B{n + 1}")
+            verdict = support.overall(per) if per else "not_assessed"
+            a["text_check"] = {"status": verdict, "components": per or [], "prompt_version": TEXT_CHECK_VERSION}
+            if verdict == "supported":
+                kept.append(a)
+            else:
+                reason = {"not_assessed": "Textprüfung ohne gültiges Urteil"}.get(
+                    verdict, f"Text von den zitierten Stellen {'nicht' if verdict == 'unsupported' else 'nicht sicher'} "
+                             "gestützt")
+                quarantine.append({"where": a["where"], "text": a["text"], "cites": a["cites"], "reasons": [reason],
+                                   "text_check": a["text_check"]})
+                issues.append(f"{a['where']}: nicht veröffentlicht ({reason})")
+        accepted = kept
+    elif accepted:
+        for a in accepted:
+            a["text_check"] = {"status": "not_assessed", "components": []}
+    sections = []
+    for s_index, section in enumerate(draft_text["sections"]):
+        paragraphs = [a for a in accepted if a["section"] == s_index]
+        if not paragraphs:
+            continue
+        heading, heading_check = f"Abschnitt {len(sections) + 1}", None
+        proposed = section.get("heading") or ""
+        cites = list(dict.fromkeys(c for a in paragraphs for c in a["cites"]))
+        if proposed and check_text and not (_numbers(proposed) - _numbers(
+                " ".join(known[c]["content"]["statement"] + " " + known[c]["quote"] for c in cites))):
+            results, extra = _judge([("H1", [f"the passage is about: {proposed}"], _cited_passage(cites, known))],
+                                    model, usage=usage, label="heading check")
+            problems += extra
+            per = results.get("H1")
+            heading_check = {"status": support.overall(per) if per else "not_assessed", "components": per or []}
+            if heading_check["status"] == "supported":
+                heading = proposed
+        if heading != proposed and proposed:
+            issues.append(f"Abschnitt {len(sections) + 1}: vorgeschlagene Überschrift nicht von den zitierten Stellen "
+                          "gestützt; neutral ersetzt")
+        sections.append({"heading": heading, "proposed_heading": proposed, "heading_check": heading_check,
+                         "paragraphs": [{k: a[k] for k in ("text", "cites", "text_check")} for a in paragraphs]})
+    report = {"title": f"Recherchebericht: {question}", "model_title": draft_text["title"],
+              "summary": [{k: a[k] for k in ("text", "cites", "text_check")} for a in accepted if a["section"] is None],
+              "sections": sections, "model_open_questions": draft_text["open_questions"],
+              "finish_reason": draft_text.get("finish_reason")}
+    return report, quarantine, issues, problems

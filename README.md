@@ -248,9 +248,11 @@ uv run open-intelligence report "Was sind die bisherigen wichtigsten Ergebnisse 
 
 Finds passages in the processed documents, lets a local (or rented) model extract statements with
 verbatim quotations, checks every quotation against the source, has the model judge whether it
-supports the statement, and writes Markdown/HTML/JSON reports in which every paragraph cites its
-evidence; uncited text and numbers missing from the cited evidence are flagged. Details and model
-setups (Mac, rented GPU): [docs/reports.md](docs/reports.md).
+supports the statement, and writes a preliminary, single-source report (Markdown/HTML/JSON).
+Only supported statements are used, and only text that cites them, adds no numbers and is judged
+supported by the cited quotations is published; the rest is withheld (`--draft` relaxes the first
+rule and marks the report). Reports are removed when their originals are deleted or no longer
+permitted. Details and model setups (Mac, rented GPU): [docs/reports.md](docs/reports.md).
 
 ## Analyze a stored original with an AI model
 

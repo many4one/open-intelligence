@@ -8,17 +8,40 @@ question
   -> search (documents index; hybrid with a local embedding model, else full text)
   -> passages whose originals permit processing (and external processing, if needed)
   -> model: statements with verbatim quotations, per passage
-  -> check 1, quotation (deterministic): against the original bytes for HTML/XML/text,
-     against the extracted text for PDF/DOCX/JSON
-  -> check 2, semantic support (model, labeled; unsupported statements are dropped)
-  -> model: report text from the remaining statements only, with citations
-  -> checks of the text (deterministic): citations must name usable statements,
-     paragraphs without a citation and numbers missing from the cited statements are flagged
+  -> check 1, quotation (deterministic)
+  -> check 2, semantic support (model judgment)
+  -> gate: which statements may be used (below)
+  -> model: report text from those statements only, with citations
+  -> gate for the text: citations, numbers, model text check (below)
   -> report.md, report.html (self-contained, prints well), report.json (full provenance)
 ```
 
-Check 3, independent corroboration, is not assessed. A source reporting something does
-not make it true; the report says so.
+**Quotation (check 1).** *In the original*: found in the original bytes (HTML/XML/text,
+green badge). *Only in the extracted text*: found in what Docling or the JSON rendering
+produced (PDF/DOCX/JSON, amber badge); this is not a check against the original.
+`--original-only` uses only the first kind. *Not found*: never used.
+
+**Which statements are used.** A report (default) uses only statements with a found
+quotation that the model judged *supported*. Missing, unreadable or failed verdicts
+exclude a statement (fail closed) and are listed under "Prüfhinweise". `--draft` also
+uses *uncertain* and *not checked* statements; the writing model sees each statement's
+label (`[supported]`, `[uncertain]`, `[not checked]`) and the report is marked ENTWURF.
+`--no-support-check` is allowed only with `--draft`.
+
+**Which text is published.** The writing model's output is a proposal, checked block by
+block. A summary point or paragraph is published only if it cites usable statements,
+every number in it occurs in those statements, and the model judges it supported by the
+cited quotations (same check as check 2). Headings are checked the same way, otherwise
+replaced by "Abschnitt n". The title is fixed ("Recherchebericht: question"); the model's
+title and open questions stay in the JSON (open questions are shown only in drafts). A
+withheld block appears in the report only as location and reason; its text is in
+`report.json` under `quarantine` (in drafts also in a separate section "Nicht belegte
+Modellausgabe"). If no block passes, only `report.json` is written (exit 1).
+
+**Corroboration (check 3)** is not assessed. Every report is labelled "Vorläufiger
+Recherchebericht auf Basis einzelner Quellen — Aussagen nicht unabhängig bestätigt".
+Several passages, copies or retrievals of the same material never count as independent
+confirmation. A source reporting something does not make it true.
 
 ## Use
 
@@ -30,15 +53,25 @@ export OI_MODEL=<model name in your server>
 uv run open-intelligence report "Was sind die bisherigen wichtigsten Ergebnisse zu Cum-Cum?" --actor NAME
 uv run open-intelligence report "..." --dry-run --actor NAME          # passages only, no model
 uv run open-intelligence report "..." --workspace case-1 --limit 30 --actor NAME
+uv run open-intelligence report "..." --draft --actor NAME            # also uncertain statements, marked
+uv run open-intelligence report --prune --actor NAME                  # remove reports no longer permitted
 ```
 
 - With `OI_EMBEDDING_MODEL` set (see [documents.md](documents.md)) passages are found by
   hybrid search, otherwise by full text (any term, ranked by BM25). `--mode` chooses.
-- The report is written to `reports/<time>-<question>/` in the scope's directory (store
-  root or workspace), files readable by the owner only; `--out-dir` writes elsewhere.
-- `--no-support-check` skips check 2 (fewer model requests; statements stay "not checked").
-- Exit codes: 0 report written, 1 no passages or no usable statements, 2 usage or
-  authorization, 3 report written but some model requests failed, 4 failed.
+- The report is written to a new folder `reports/<time>-<question>/` in the scope's
+  directory (store root or workspace), files readable by the owner only. A symbolic link
+  there is refused.
+- Revocation: a stored report is deleted when an original it used is deleted
+  (`originals delete`; a public original also removes workspace reports that used it) or
+  when `report --prune` finds an original no longer stored or no longer permitting what
+  the report needed (read, reference, process, persist; external processing for reports
+  made with an external model). Run `--prune` after narrowing restrictions.
+- `--out-dir NEW_DIR` exports to a directory that must not exist yet (files 0600, no
+  symbolic links followed). Exports are outside the store and are **not** pruned.
+- Exit codes: 0 report written, 1 no passages, no usable statements or no text passed
+  the checks, 2 usage or authorization, 3 report written but some model requests failed,
+  4 failed (for example: the support check failed, so nothing could be used).
 
 ## Models
 
@@ -63,9 +96,9 @@ label `run-report-check`) runs the whole pipeline with a small model under Ollam
 
 ## Limitations
 
-- The model may still misstate something its quotation does not say; check 2 is a model
-  judgment, and names or dates in the report text are not checked deterministically
-  (numbers are).
-- Quotations from PDF/DOCX/JSON are checked against the extracted text, not the original bytes.
-- A report is a file: deleting an original later does not delete reports that quote it.
+- Checks 2 and the text check are model judgments: a small or careless model can judge
+  wrongly in both directions. Names and dates in the text are only checked that way;
+  numbers are also checked deterministically.
+- Quotations from PDF/DOCX/JSON are found in the extracted text, not in the original bytes.
+- Exported reports (`--out-dir`) and copies are not revoked.
 - Long questions over many documents are limited by `--limit` passages (default 20, at most 60).

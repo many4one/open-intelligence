@@ -1,5 +1,6 @@
-"""Report pipeline with a deterministic fake model: quotation, support and citation checks,
-authorization and trust boundary, scope isolation, safe rendering."""
+"""Report pipeline with a deterministic fake model: quotation levels, fail-closed support
+gate, checked report text, drafts, revocation, safe export, trust boundary, scope isolation,
+safe rendering."""
 
 import json
 from pathlib import Path
@@ -25,10 +26,11 @@ LOCAL = "http://localhost:11434/v1"
 
 class FakeModel:
     """Extracts the first sentence of each passage (plus a bogus and an off-batch finding),
-    judges weather statements unsupported, and writes a report with deliberate defects."""
+    judges weather statements, a BaFin synthesis and a court-case heading unsupported, and
+    writes a report with deliberate defects."""
 
     def __init__(self, config=None):
-        self.config, self.calls = config, []
+        self.config, self.calls, self.prompts = config, [], []
 
     def reply(self, text):
         return type("Reply", (), {"text": text, "prompt_tokens": 100, "completion_tokens": 50,
@@ -37,6 +39,7 @@ class FakeModel:
     def complete(self, messages):
         system, user = messages[0]["content"], messages[1]["content"]
         self.calls.append(system[:40])
+        self.prompts.append(user)
         if "answer a research question from source passages" in system:
             findings = []
             for pid, body in re.findall(r"<<<(P\d+) \|[^\n]*>>>\n(.*?)\n<<<END \1>>>", user, re.S):
@@ -47,9 +50,9 @@ class FakeModel:
             return self.reply("<think>{ignored}</think>" + json.dumps({"findings": findings}))
         if "You check evidence" in system:
             verdicts = []
-            for fid, statement in re.findall(r"  (F\d+)\.1: (.*)", user):
-                verdicts.append({"id": f"{fid}.1", "verdict": "unsupported" if "Wetter" in statement else "supported",
-                                 "reason": "test"})
+            for item, text in re.findall(r"  ([FBH]\d+)\.1: (.*)", user):
+                bad = any(word in text for word in ("Wetter", "BaFin", "Bundesverfassungsgericht"))
+                verdicts.append({"id": f"{item}.1", "verdict": "unsupported" if bad else "supported", "reason": "t"})
             return self.reply(json.dumps({"verdicts": verdicts}))
         ids = re.findall(r"^(F\d+) \[", user, re.M)
         money = next(fid for fid, line in re.findall(r"^(F\d+) (\[.*)$", user, re.M) if "205" in line)
@@ -59,7 +62,10 @@ class FakeModel:
             "sections": [{"heading": "Befunde", "paragraphs": [
                 {"text": "Alle Belege zusammen.", "cites": ids},
                 {"text": "Ohne Beleg.", "cites": []},
-                {"text": "Es waren 999 Fälle.", "cites": [ids[0], "F99"]}]}],
+                {"text": "Es waren 999 Fälle.", "cites": [ids[0], "F99"]}]},
+                {"heading": "Bundesverfassungsgerichtsverfahren", "paragraphs": [
+                    {"text": "Die BaFin forderte Aufklärung.", "cites": [money]},
+                    {"text": "Weitere Rückforderungen <b>laut Quelle</b>.", "cites": [money]}]}],
             "open_questions": ["Wer ist verantwortlich?"]}))
 
 
@@ -89,46 +95,190 @@ def written(root, workspace=None):
     return folder, json.loads((folder / "report.json").read_text())
 
 
-def test_report_checks_quotes_support_citations_and_numbers(setup, capsys):
+QUESTION = "Rückforderung Kapitalertragsteuer Fälle Wetter Lobbying stablecoin"
+WITHHELD = ("Ohne Beleg", "999 Fälle", "BaFin", "Bundesverfassungsgerichtsverfahren", "Wer ist verantwortlich",
+            "Ergebnisse")
+
+
+def test_verified_report_publishes_only_checked_statements_and_text(setup, capsys):
     root, models = setup
-    code = run(root, "Rückforderung Kapitalertragsteuer Fälle Wetter Lobbying stablecoin")
+    code = run(root, QUESTION)
     assert code == 0, capsys.readouterr().err
     folder, record = written(root)
     assert {p.name for p in folder.iterdir()} == {"report.md", "report.html", "report.json"}
     assert oct(folder.stat().st_mode & 0o777) == "0o700" and oct((folder / "report.json").stat().st_mode & 0o777) == "0o600"
     by_quote = {f["quote"]: f for f in record["findings"]}
     html_finding = next(f for f in record["findings"] if "205 Millionen" in f["quote"])
-    assert html_finding["evidence"]["status"] == "exact_in_original" and html_finding["evidence"]["level"] == "original"
+    assert html_finding["evidence"]["status"] == "exact_in_original" and html_finding["evidence"]["verified"]
     assert html_finding["evidence"]["byte_start"] is not None
-    json_finding = next(f for f in record["findings"] if "registrant" in f["quote"] or "Lobbying" in f["quote"])
+    json_finding = next(f for f in record["findings"] if f["passage"] in
+                        {p["pid"] for p in record["passages"] if p["source"]["record_id"] == "filing.json"})
     assert json_finding["evidence"]["status"] == "found_in_document_extraction"
+    assert json_finding["evidence"]["found"] and not json_finding["evidence"]["verified"]
     assert by_quote["Dieser Satz steht nirgends."]["evidence"]["status"] == "not_found"
     assert not any(f["passage"] == "P99" for f in record["findings"])                  # off-batch finding dropped
     weather = next(f for f in record["findings"] if "Wetter" in f["quote"])
     assert weather["semantic_support"]["status"] == "unsupported"
+    # only supported statements are used, and the writing model is told so (never "[checked]")
+    assert set(record["used_findings"]) == {f["id"] for f in record["findings"]
+                                            if f["evidence"]["found"] and f["semantic_support"]["status"] == "supported"}
+    compose_prompt = models[0].prompts[next(i for i, c in enumerate(models[0].calls) if "write a research" in c)]
+    assert "[checked]" not in compose_prompt and "[supported]" in compose_prompt
+    assert "[uncertain]" not in compose_prompt and "[not checked]" not in compose_prompt
     cited = {c for b in record["report"]["summary"] for c in b["cites"]} | {
         c for s in record["report"]["sections"] for p in s["paragraphs"] for c in p["cites"]}
-    usable = {f["id"] for f in pipeline.usable(record["findings"])}
-    assert cited <= usable and weather["id"] not in cited and by_quote["Dieser Satz steht nirgends."]["id"] not in cited
-    flags = [p["flags"] for p in record["report"]["sections"][0]["paragraphs"]]
-    assert flags[1] == ["uncited"] and "numbers_not_in_cited_findings" in flags[2]
-    assert record["report"]["summary"][0]["flags"] == []                               # 205 is in the cited quote
-    assert any("F99" in i for i in record["issues"]) and any("999" in i for i in record["issues"])
+    assert cited <= set(record["used_findings"]) and weather["id"] not in cited
+    # report text: deterministic title, checked headings, only text that passed every check
+    assert record["report"]["title"] == f"Recherchebericht: {QUESTION}"
+    assert record["report"]["model_title"] == "Ergebnisse <b>Test</b>"
+    assert [s["heading"] for s in record["report"]["sections"]] == ["Befunde", "Abschnitt 2"]
+    published = json.dumps(record["report"]["summary"] + record["report"]["sections"], ensure_ascii=False)
+    assert "Alle Belege zusammen." in published and "205 Millionen" in published and "Weitere" in published
+    reasons = {q["text"]: q["reasons"] for q in record["quarantine"]}
+    assert reasons["Ohne Beleg."] == ["kein gültiger Beleg"]
+    assert any("999" in r for r in reasons["Es waren 999 Fälle."])
+    assert any("nicht gestützt" in r for r in reasons["Die BaFin forderte Aufklärung."])
+    assert any("F99" in i for i in record["issues"])
+    for name in ("report.md", "report.html"):
+        page = (folder / name).read_text()
+        assert not [w for w in WITHHELD if w in page], name
+        assert "Vorläufiger Recherchebericht auf Basis einzelner Quellen" in page and "ENTWURF" not in page
+    assert record["mode"] == "verified" and record["published"] and not record["export"]
     assert all(f["corroboration"]["status"] == "not_assessed" for f in record["findings"])
     assert record["model"]["endpoint_trusted"] and not record["disclosure"]["external_transmission"]
     assert record["usage"]["requests"] == len(models[0].calls) and "api_key" not in json.dumps(record["model"])
 
 
-def test_rendering_escapes_source_text_and_shows_checks(setup):
+def test_rendering_escapes_text_and_distinguishes_quotation_levels(setup):
     root, _ = setup
-    run(root, "Lobbying stablecoin Rückforderung Kapitalertragsteuer")
+    run(root, QUESTION)
     folder, record = written(root)
     page = (folder / "report.html").read_text()
-    assert "<img src=x" not in page and "<b>Test</b>" not in page and "&lt;b&gt;Test&lt;/b&gt;" in page
-    assert "Zitat wörtlich im Original" in page and "unabhängige Bestätigung nicht geprüft" in page
-    assert "ohne gültigen Beleg" in page and "http" not in re.sub(r'href="https?://[^"]*"', "", page).split("<style>")[0]
+    assert "<img src=x" not in page and "<b>laut Quelle</b>" not in page and "&lt;b&gt;laut Quelle&lt;/b&gt;" in page
+    assert '<span class="badge ok">Zitat wörtlich im Original</span>' in page
+    assert ('<span class="badge mid">Zitat nur im extrahierten Text gefunden (nicht gegen Original geprüft)</span>'
+            in page)
+    assert "unabhängige Bestätigung nicht geprüft" in page
+    assert "http" not in re.sub(r'href="https?://[^"]*"', "", page).split("<style>")[0]
     markdown = (folder / "report.md").read_text()
-    assert markdown.startswith("# Ergebnisse") and "## Belege" in markdown and "[1]" in markdown
+    assert markdown.startswith("# Recherchebericht: ") and "## Belege" in markdown and "[1]" in markdown
+
+
+def test_original_only_excludes_extraction_matches(setup):
+    root, _ = setup
+    assert run(root, QUESTION, "--original-only") == 0
+    _, record = written(root)
+    used = {f["id"]: f for f in record["findings"] if f["id"] in record["used_findings"]}
+    assert used and all(f["evidence"]["verified"] for f in used.values()) and record["original_only"]
+
+
+def test_missing_verdicts_fail_closed_and_drafts_are_labelled(setup, monkeypatch, capsys):
+    root, _ = setup
+
+    class Silent(FakeModel):
+        def complete(self, messages):
+            if "You check evidence" in messages[0]["content"]:
+                self.calls.append("check")
+                return self.reply(json.dumps({"verdicts": []}))
+            return super().complete(messages)
+    models = []
+    monkeypatch.setattr(report_cli, "MODEL_FACTORY", lambda config: models.append(Silent(config)) or models[-1])
+    from open_intelligence.cli_common import context
+    reports_dir = context(root, None).directory / "reports"
+    assert run(root, QUESTION) == 4                                                    # verified: nothing usable
+    err = capsys.readouterr().err
+    assert "no valid verdict" in err and "No report written" in err and not reports_dir.exists()
+    # a draft may use the unchecked statements, but its text is not checked either: nothing published
+    assert run(root, QUESTION, "--draft") == 1
+    (folder,) = list(reports_dir.iterdir())
+    assert [p.name for p in folder.iterdir()] == ["report.json"]
+    record = json.loads((folder / "report.json").read_text())
+    assert record["mode"] == "draft" and not record["published"] and record["quarantine"]
+    compose_prompt = next(p for p in models[-1].prompts if "FINDINGS:" in p)
+    assert "[not checked]" in compose_prompt and "[checked]" not in compose_prompt
+
+
+def test_draft_without_checks_is_marked_throughout(setup, capsys):
+    root, models = setup
+    assert run(root, QUESTION, "--no-support-check") == 2
+    assert "only with --draft" in capsys.readouterr().err and models == []
+    assert run(root, QUESTION, "--draft", "--no-support-check") == 0
+    folder, record = written(root)
+    markdown = (folder / "report.md").read_text()
+    assert markdown.startswith("# ENTWURF – Recherchebericht") and "Text nicht geprüft" in markdown
+    assert "Offene Fragen (Modellvorschlag, nicht geprüft)" in markdown and "Wer ist verantwortlich?" in markdown
+    assert "## Nicht belegte Modellausgabe" in markdown and "Ohne Beleg." in markdown
+    assert "## Bundesverfassungsgerichtsverfahren" not in markdown                      # unchecked heading: neutral
+    assert not any("You check evidence" in c for c in models[0].calls)
+    assert all(f["semantic_support"]["status"] == "not_assessed" for f in record["findings"])
+
+
+def test_failed_support_check_writes_no_verified_report(setup, monkeypatch, capsys):
+    root, _ = setup
+    from open_intelligence.ai.model import ModelError
+
+    class Broken(FakeModel):
+        def complete(self, messages):
+            if "You check evidence" in messages[0]["content"]:
+                raise ModelError("unavailable", "server down")
+            return super().complete(messages)
+    monkeypatch.setattr(report_cli, "MODEL_FACTORY", lambda config: Broken(config))
+    assert run(root, QUESTION) == 4
+    assert "model error (unavailable)" in capsys.readouterr().err
+
+
+def test_reports_are_removed_when_originals_go_or_restrictions_narrow(root, monkeypatch, capsys):
+    from open_intelligence.acquisition import cli as acquisition_cli, sources
+    from open_intelligence.cli_common import context
+    from open_intelligence.core.foundation import Operation, SourceRestrictions
+    monkeypatch.setenv("OI_MODEL_BASE_URL", LOCAL)
+    monkeypatch.setenv("OI_TRUSTED_MODEL_ENDPOINTS", LOCAL)
+    monkeypatch.setenv("OI_MODEL", "fake-27b")
+    monkeypatch.setattr(report_cli, "MODEL_FACTORY", lambda config: FakeModel(config))
+    stored = store(root, None, HTML, name="antwort.html", content_type="text/html")
+    process(root, stored.retrieval_id)
+    reports_dir = context(root, None).directory / "reports"
+    assert run(root, "Rückforderung Kapitalertragsteuer") == 0
+    assert run(root, "Rückforderung Kapitalertragsteuer", workspace="alpha") == 0      # uses the public document
+    alpha_dir = context(root, "alpha").directory / "reports"
+    assert run(root, "x", "--prune") == 2
+    assert run(root, "--prune") == 0 and len(list(reports_dir.iterdir())) == 1        # still permitted: kept
+    narrowed = dict(sources.TRUSTED_RESTRICTIONS)
+    narrowed["sec"] = SourceRestrictions("open-source-research", frozenset({Operation.READ, Operation.PROCESS}))
+    monkeypatch.setattr(sources, "TRUSTED_RESTRICTIONS", narrowed)
+    assert run(root, "--prune") == 0 and list(reports_dir.iterdir()) == []
+    assert "1 report(s) removed" in capsys.readouterr().out
+    monkeypatch.undo()
+    code = acquisition_cli.main(["originals", "delete", stored.retrieval_id, "--confirm", "--actor", "t",
+                                 "--store", str(root)])
+    assert code == 0 and "stored report(s) that used it" in capsys.readouterr().out
+    assert list(alpha_dir.iterdir()) == []                                              # workspace report removed too
+
+
+def test_export_directory_must_be_new(setup, tmp_path, capsys):
+    root, _ = setup
+    existing = tmp_path / "existing"
+    existing.mkdir()
+    assert run(root, QUESTION, "--out-dir", str(existing)) == 2
+    link = tmp_path / "link"
+    link.symlink_to(tmp_path / "elsewhere")
+    assert run(root, QUESTION, "--out-dir", str(link)) == 2 and not (tmp_path / "elsewhere").exists()
+    target = tmp_path / "export"
+    assert run(root, QUESTION, "--out-dir", str(target)) == 0
+    assert "NOT removed" in capsys.readouterr().err
+    assert sorted(p.name for p in target.iterdir()) == ["report.html", "report.json", "report.md"]
+    assert all(oct(p.stat().st_mode & 0o777) == "0o600" for p in target.iterdir())
+    assert json.loads((target / "report.json").read_text())["export"] is True
+
+
+def test_symlinked_reports_directory_is_refused(setup, tmp_path, capsys):
+    root, _ = setup
+    from open_intelligence.cli_common import context
+    target = tmp_path / "target"
+    target.mkdir()
+    (context(root, None).directory / "reports").symlink_to(target)
+    assert run(root, QUESTION) == 4 and "symbolic link" in capsys.readouterr().err
+    assert list(target.iterdir()) == []
 
 
 def test_untrusted_endpoint_needs_explicit_permission(setup, monkeypatch, capsys):
@@ -181,7 +331,7 @@ def test_no_passages_and_no_usable_findings(setup, capsys, monkeypatch):
         def complete(self, messages):
             return self.reply(json.dumps({"findings": []}))
     monkeypatch.setattr(report_cli, "MODEL_FACTORY", lambda config: Empty(config))
-    assert run(root, "Kapitalertragsteuer") == 1 and "No usable findings" in capsys.readouterr().err
+    assert run(root, "Kapitalertragsteuer") == 1 and "No usable statements" in capsys.readouterr().err
 
 
 def test_helpers():
@@ -189,6 +339,8 @@ def test_helpers():
     assert pipeline.locate("in  Höhe von – ca.", "Steuer in Höhe von - ca. 205") == (7, 24)
     assert pipeline.locate("fehlt", "Text") is None
     assert pipeline._numbers("28,5 Mrd. Euro, 2024 und 1.084.500 €") == {"285", "2024", "1084500"}
+    assert pipeline.usable([{"evidence": {"found": True, "verified": False},
+                             "semantic_support": {"status": "not_assessed"}}]) == []
     record = {"report": {"summary": [{"cites": ["F2"]}], "sections": [{"paragraphs": [{"cites": ["F1", "F2"]}]}]}}
     assert render._numbering(record) == {"F2": 1, "F1": 2}
     assert render._safe_url("javascript:alert(1)") is None and render._safe_url("https://dip.bundestag.de/x")
@@ -199,7 +351,7 @@ def test_support_verdicts_without_component_suffix_are_accepted(setup):
 
     class Short(FakeModel):
         def complete(self, messages):
-            if "You check evidence" in messages[0]["content"]:
+            if "You check evidence" in messages[0]["content"] and "FINDING F" in messages[1]["content"]:
                 ids = re.findall(r"  (F\d+)\.1: ", messages[1]["content"])
                 return self.reply(json.dumps({"verdicts": [{"id": i, "verdict": "Supported", "reason": "x"}
                                                            for i in ids]}))
@@ -210,19 +362,27 @@ def test_support_verdicts_without_component_suffix_are_accepted(setup):
     finally:
         report_cli.MODEL_FACTORY = None
     _, record = written(root)
-    checked = [f for f in record["findings"] if f["evidence"]["verified"]]
+    checked = [f for f in record["findings"] if f["evidence"]["found"]]
     assert checked and all(f["semantic_support"]["status"] == "supported" for f in checked)
 
 
-def test_missing_support_verdicts_are_reported(setup, monkeypatch):
-    root, _ = setup
+def test_gate_withholds_altered_dates_and_invented_attribution():
+    finding = {"id": "F1", "quote": "Im Jahr 2024 wurden 205 Millionen Euro zurückgefordert.",
+               "content": {"statement": "2024 wurden 205 Millionen Euro zurückgefordert."}}
 
-    class Silent(FakeModel):
+    class Judge(FakeModel):
         def complete(self, messages):
-            if "You check evidence" in messages[0]["content"]:
-                return self.reply(json.dumps({"verdicts": []}))
-            return super().complete(messages)
-    monkeypatch.setattr(report_cli, "MODEL_FACTORY", lambda config: Silent(config))
-    assert run(root, "Kapitalertragsteuer Rückforderung") == 3                       # report written, partial
-    _, record = written(root)
-    assert any("no valid verdict" in p for p in record["problems"])
+            verdicts = [{"id": f"{i}.1", "verdict": "unsupported" if "Ministerin" in t else "supported", "reason": "t"}
+                        for i, t in re.findall(r"  ([BH]\d+)\.1: (.*)", messages[1]["content"])]
+            return self.reply(json.dumps({"verdicts": verdicts}))
+    raw = {"title": "x", "open_questions": [], "summary": [
+        {"text": "2019 wurden 205 Millionen Euro zurückgefordert.", "cites": ["F1"]},
+        {"text": "Die Ministerin ordnete die Rückforderung an.", "cites": ["F1"]},
+        {"text": "2024 wurden 205 Millionen Euro zurückgefordert.", "cites": ["F1"]}], "sections": []}
+    report, quarantine, issues, problems = pipeline.gate("Frage", raw, [finding], Judge(), check_text=True,
+                                                         usage={"requests": 0, "prompt_tokens": 0, "completion_tokens": 0})
+    assert [b["text"] for b in report["summary"]] == ["2024 wurden 205 Millionen Euro zurückgefordert."]
+    assert {q["text"]: q["reasons"][0] for q in quarantine} == {
+        "2019 wurden 205 Millionen Euro zurückgefordert.": "Zahlen nicht in den zitierten Belegen: 2019",
+        "Die Ministerin ordnete die Rückforderung an.": "Text von den zitierten Stellen nicht gestützt"}
+    assert report["title"] == "Recherchebericht: Frage" and not problems

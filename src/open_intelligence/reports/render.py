@@ -9,13 +9,20 @@ import re
 QUOTE_LABELS = {
     "exact_in_original": "Zitat wörtlich im Original",
     "found_in_extracted_text": "Zitat im Original (nach Entfernen von Markup/Leerraum)",
-    "found_in_document_extraction": "Zitat im extrahierten Text (nicht gegen Original-Bytes geprüft)",
+    "found_in_document_extraction": "Zitat nur im extrahierten Text gefunden (nicht gegen Original geprüft)",
     "not_found": "Zitat nicht gefunden",
 }
 SUPPORT_LABELS = {"supported": "inhaltlich gestützt", "uncertain": "Stützung unsicher",
                   "unsupported": "nicht gestützt", "not_assessed": "Stützung nicht geprüft"}
-FLAG_LABELS = {"uncited": "ohne gültigen Beleg",
-               "numbers_not_in_cited_findings": "Zahl nicht in den zitierten Belegen"}
+TEXT_LABELS = {"supported": "", "not_assessed": "Text nicht geprüft"}
+PRELIMINARY = ("Vorläufiger Recherchebericht auf Basis einzelner Quellen — Aussagen nicht unabhängig bestätigt.")
+NOTE = ("KI-erstellter Bericht. Veröffentlicht sind nur Aussagen, deren wörtliches Zitat in der Quelle gefunden "
+        "wurde und die ein Modell als gestützt beurteilt hat, und nur Berichtstext, der sich auf solche Aussagen "
+        "beruft, keine fremden Zahlen enthält und vom Modell als von den Zitaten gestützt beurteilt wurde. "
+        "Modellurteile sind kein Beweis. Ob unabhängige Quellen übereinstimmen, wurde nicht geprüft. Eine Quelle, "
+        "die etwas berichtet, beweist nicht, dass es zutrifft.")
+DRAFT_NOTE = ("ENTWURF. Enthält auch Aussagen, deren Stützung unsicher ist oder nicht geprüft wurde; sie sind "
+              "markiert. Nicht als geprüfter Bericht verwenden.")
 
 
 def _numbering(record: dict) -> dict:
@@ -52,20 +59,37 @@ def _context(record: dict):
 
 
 def _flags(block: dict) -> list[str]:
-    labels = [FLAG_LABELS[f] for f in block["flags"]]
-    if block.get("missing_numbers"):
-        labels[-1] += ": " + ", ".join(block["missing_numbers"])
-    return labels
+    label = TEXT_LABELS.get((block.get("text_check") or {}).get("status"), "")
+    return [label] if label else []
 
 
 def _stats(record: dict) -> dict:
     findings = record["findings"]
     return {"passages": len(record["passages"]), "findings": len(findings),
-            "quoted": sum(f["evidence"]["verified"] for f in findings),
+            "found": sum(f["evidence"]["found"] for f in findings),
+            "original": sum(f["evidence"]["verified"] for f in findings),
             "supported": sum(f["semantic_support"]["status"] == "supported" for f in findings),
             "uncertain": sum(f["semantic_support"]["status"] == "uncertain" for f in findings),
             "unsupported": sum(f["semantic_support"]["status"] == "unsupported" for f in findings),
-            "used": len({c for c in _numbering(record)})}
+            "not_assessed": sum(f["evidence"]["found"] and f["semantic_support"]["status"] == "not_assessed"
+                                for f in findings),
+            "used": len(_numbering(record)), "withheld": len(record.get("quarantine") or [])}
+
+
+def _method_lines(record: dict) -> list[str]:
+    stats = _stats(record)
+    rule = ("nur gefundene Zitate mit Urteil „gestützt“" if record.get("mode") != "draft"
+            else "Entwurf: auch unsichere und ungeprüfte Aussagen")
+    if record.get("original_only"):
+        rule += ", nur im Original bestätigte Zitate"
+    return [f"{stats['passages']} Fundstellen gesucht ({record['search']['mode']}), {stats['findings']} Aussagen "
+            f"extrahiert; Zitat gefunden: {stats['found']} (davon im Original bestätigt: {stats['original']}); "
+            f"Stützung: {stats['supported']} gestützt, {stats['uncertain']} unsicher, {stats['unsupported']} nicht "
+            f"gestützt, {stats['not_assessed']} ohne Urteil. Auswahlregel: {rule}. Im Bericht verwendet: "
+            f"{stats['used']}. Nicht veröffentlichte Textblöcke: {stats['withheld']}.",
+            f"Modell: {_model_line(record)}; Prompts {', '.join(record['prompt_versions'].values())}.",
+            "Zitate aus PDF/DOCX/JSON sind nur im extrahierten Text gefunden, nicht gegen die Original-Bytes geprüft.",
+            "Nur verarbeitete Dokumente dieses Bereichs (und öffentlicher Dokumente) wurden durchsucht."]
 
 
 def _model_line(record: dict) -> str:
@@ -76,27 +100,31 @@ def _model_line(record: dict) -> str:
 
 def markdown(record: dict) -> str:
     report, (findings, passages, numbers) = record["report"], _context(record)
-    stats = _stats(record)
+    draft = record.get("mode") == "draft"
 
     def cites(block):
-        marks = "".join(f"[{numbers[c]}]" for c in sorted(block["cites"], key=numbers.get))
+        marks = "".join(f"[{numbers[c]}]" for c in sorted(block["cites"], key=numbers.get) if c in numbers)
         flags = "".join(f" ⚠ *{label}*" for label in _flags(block))
         return f"{block['text']} {marks}{flags}".rstrip()
 
-    out = [f"# {report['title']}", "", f"**Forschungsfrage:** {record['question']}", "",
+    out = [f"# {'ENTWURF – ' if draft else ''}{report['title']}", "", f"**{PRELIMINARY}**", "",
            f"Erstellt {record['created_at'][:16].replace('T', ' ')} UTC · Modell {_model_line(record)} · "
-           f"Suche: {record['search']['mode']}, {stats['passages']} Fundstellen", "",
-           "> KI-erstellter Bericht. Jede Aussage verweist auf einen Beleg mit wörtlichem Zitat. Ob das Zitat in "
-           "der Quelle steht, wurde automatisch geprüft; ob es die Aussage stützt, hat ein Modell beurteilt (kein "
-           "Beweis); ob unabhängige Quellen übereinstimmen, wurde nicht geprüft. Eine Quelle, die etwas berichtet, "
-           "beweist nicht, dass es zutrifft.", "", "## Kurzfassung", ""]
-    out += [f"- {cites(b)}" for b in report["summary"]]
+           f"Suche: {record['search']['mode']}, {len(record['passages'])} Fundstellen", ""]
+    if draft:
+        out += [f"> **{DRAFT_NOTE}**", ">"]
+    out += [f"> {NOTE}", ""]
+    if report["summary"]:
+        out += ["## Kurzfassung", ""] + [f"- {cites(b)}" for b in report["summary"]]
     for section in report["sections"]:
         out += ["", f"## {section['heading']}", ""]
         for paragraph in section["paragraphs"]:
             out += [cites(paragraph), ""]
-    if report["open_questions"]:
-        out += ["", "## Offene Fragen", ""] + [f"- {q}" for q in report["open_questions"]]
+    if draft and report.get("model_open_questions"):
+        out += ["", "## Offene Fragen (Modellvorschlag, nicht geprüft)", ""]
+        out += [f"- {q}" for q in report["model_open_questions"]]
+    if draft and record.get("quarantine"):
+        out += ["", "## Nicht belegte Modellausgabe (nicht verwenden)", ""]
+        out += [f"- *{q['where']}* ({'; '.join(q['reasons'])}): {q['text']}" for q in record["quarantine"]]
     out += ["", "## Belege", ""]
     for fid, number in sorted(numbers.items(), key=lambda kv: kv[1]):
         f, p = findings[fid], passages[findings[fid]["passage"]]
@@ -106,15 +134,7 @@ def markdown(record: dict) -> str:
                    + f"  \n   {QUOTE_LABELS[f['evidence']['status']]} · {SUPPORT_LABELS[f['semantic_support']['status']]}"
                    + " · unabhängige Bestätigung nicht geprüft"
                    + f"  \n   Original: Abruf {p['source'].get('retrieval_id', '')[:12]}, SHA-256 {p['sha256'][:16]}…")
-    out += ["", "## Methode und Grenzen", "",
-            f"- {stats['passages']} Fundstellen gesucht ({record['search']['mode']}), {stats['findings']} Aussagen "
-            f"extrahiert, davon {stats['quoted']} mit gefundenem Zitat; Stützung: {stats['supported']} gestützt, "
-            f"{stats['uncertain']} unsicher, {stats['unsupported']} nicht gestützt (verworfen). Im Bericht "
-            f"verwendet: {stats['used']}.",
-            f"- Modell: {_model_line(record)}; Prompts {record['prompt_versions']['extract']}, "
-            f"{record['prompt_versions']['compose']}, {record['prompt_versions']['support']}.",
-            "- Zitate aus PDF/DOCX/JSON sind nur gegen den extrahierten Text geprüft, nicht gegen die Original-Bytes.",
-            "- Nur verarbeitete Dokumente dieses Bereichs (und öffentlicher Dokumente) wurden durchsucht."]
+    out += ["", "## Methode und Grenzen", ""] + [f"- {line}" for line in _method_lines(record)]
     notes = list(record["issues"]) + list(record.get("problems") or [])
     if notes:
         out += ["", "**Prüfhinweise:**", ""] + [f"- {i}" for i in notes]
@@ -130,7 +150,7 @@ font:17px/1.6 "Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif}
 main{max-width:46rem;margin:0 auto;padding:3rem 1.25rem 4rem}
 h1{font-size:2rem;line-height:1.2;margin:0 0 .5rem}h2{font-size:1.25rem;margin:2.2rem 0 .6rem;
 padding-bottom:.25rem;border-bottom:1px solid var(--line)}
-.meta,.note,.sources,.method{font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+.meta,.note,.sources,.method,.prelim{font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
 .meta{color:var(--muted);font-size:.85rem}.question{font-size:1.05rem;margin:.75rem 0}
 .note{background:var(--soft);border-left:3px solid var(--accent);padding:.7rem 1rem;font-size:.85rem;
 color:var(--muted);margin:1.5rem 0}
@@ -141,6 +161,8 @@ ol.sources{padding-left:1.4rem;font-size:.88rem}ol.sources li{margin:0 0 1rem}
 .badge{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:0 .5rem;margin:.2rem .3rem 0 0;
 font-size:.75rem}.ok{border-color:#2e7d4f;color:#2e7d4f}.mid{border-color:var(--warn);color:var(--warn)}
 .bad{border-color:#b3261e;color:#b3261e}.method{font-size:.85rem;color:var(--muted)}
+.prelim{font-weight:600;color:var(--warn);font-size:.9rem;margin:.3rem 0}
+.draft{border-left-color:var(--warn);color:var(--warn)}.quarantine{opacity:.85;font-size:.88rem}
 a{color:var(--accent)}@media print{main{padding:0}.note{break-inside:avoid}a{color:inherit}}
 """
 
@@ -152,34 +174,39 @@ def _badge(text: str, tone: str) -> str:
 def to_html(record: dict) -> str:
     e = html.escape
     report, (findings, passages, numbers) = record["report"], _context(record)
-    stats = _stats(record)
+    draft = record.get("mode") == "draft"
 
     def block(b):
         marks = "".join(f'<sup><a href="#b{numbers[c]}">[{numbers[c]}]</a></sup>'
-                        for c in sorted(b["cites"], key=numbers.get))
+                        for c in sorted(b["cites"], key=numbers.get) if c in numbers)
         flags = "".join(f'<span class="flag">⚠ {e(label)}</span>' for label in _flags(b))
         return f"{e(b['text'])}{marks}{flags}"
 
-    parts = [f"<header><h1>{e(report['title'])}</h1>",
-             f'<p class="question"><strong>Forschungsfrage:</strong> {e(record["question"])}</p>',
+    title = ("ENTWURF – " if draft else "") + report["title"]
+    parts = [f"<header><h1>{e(title)}</h1>",
+             f'<p class="prelim">{e(PRELIMINARY)}</p>',
              f'<p class="meta">Erstellt {e(record["created_at"][:16].replace("T", " "))} UTC · Modell '
-             f'{e(_model_line(record))} · Suche: {e(record["search"]["mode"])}, {stats["passages"]} Fundstellen</p>'
-             "</header>",
-             '<p class="note">KI-erstellter Bericht. Jede Aussage verweist auf einen Beleg mit wörtlichem Zitat. '
-             "Ob das Zitat in der Quelle steht, wurde automatisch geprüft; ob es die Aussage stützt, hat ein Modell "
-             "beurteilt (kein Beweis); ob unabhängige Quellen übereinstimmen, wurde nicht geprüft. Eine Quelle, die "
-             "etwas berichtet, beweist nicht, dass es zutrifft.</p>",
-             "<h2>Kurzfassung</h2><ul>" + "".join(f"<li>{block(b)}</li>" for b in report["summary"]) + "</ul>"]
+             f'{e(_model_line(record))} · Suche: {e(record["search"]["mode"])}, {len(record["passages"])} '
+             "Fundstellen</p></header>"]
+    if draft:
+        parts.append(f'<p class="note draft"><strong>{e(DRAFT_NOTE)}</strong></p>')
+    parts.append(f'<p class="note">{e(NOTE)}</p>')
+    if report["summary"]:
+        parts.append("<h2>Kurzfassung</h2><ul>" + "".join(f"<li>{block(b)}</li>" for b in report["summary"]) + "</ul>")
     for section in report["sections"]:
         parts.append(f"<h2>{e(section['heading'])}</h2>" + "".join(f"<p>{block(p)}</p>" for p in section["paragraphs"]))
-    if report["open_questions"]:
-        parts.append("<h2>Offene Fragen</h2><ul>" + "".join(f"<li>{e(q)}</li>" for q in report["open_questions"])
-                     + "</ul>")
+    if draft and report.get("model_open_questions"):
+        parts.append("<h2>Offene Fragen (Modellvorschlag, nicht geprüft)</h2><ul>"
+                     + "".join(f"<li>{e(q)}</li>" for q in report["model_open_questions"]) + "</ul>")
+    if draft and record.get("quarantine"):
+        parts.append('<section class="quarantine"><h2>Nicht belegte Modellausgabe (nicht verwenden)</h2><ul>'
+                     + "".join(f"<li><em>{e(q['where'])}</em> ({e('; '.join(q['reasons']))}): {e(q['text'])}</li>"
+                               for q in record["quarantine"]) + "</ul></section>")
     items = []
     for fid, number in sorted(numbers.items(), key=lambda kv: kv[1]):
         f, p = findings[fid], passages[findings[fid]["passage"]]
         url = _safe_url(p["source"].get("url"))
-        quote_tone = {"exact_in_original": "ok", "found_in_extracted_text": "ok"}.get(f["evidence"]["status"], "mid")
+        quote_tone = "ok" if f["evidence"]["verified"] else "mid"
         support_tone = {"supported": "ok", "uncertain": "mid", "unsupported": "bad"}.get(
             f["semantic_support"]["status"], "mid")
         items.append(f'<li id="b{number}"><span class="quote">„{e(f["quote"])}“</span><br>'
@@ -191,14 +218,12 @@ def to_html(record: dict) -> str:
                      f'<br><span class="src">Abruf {e(p["source"].get("retrieval_id", "")[:12])} · '
                      f'SHA-256 {e(p["sha256"][:16])}…</span></li>')
     parts.append('<h2>Belege</h2><ol class="sources">' + "".join(items) + "</ol>")
-    method = (f"{stats['passages']} Fundstellen ({e(record['search']['mode'])}), {stats['findings']} Aussagen "
-              f"extrahiert, {stats['quoted']} mit gefundenem Zitat; {stats['supported']} gestützt, "
-              f"{stats['uncertain']} unsicher, {stats['unsupported']} nicht gestützt (verworfen); im Bericht "
-              f"verwendet: {stats['used']}. Zitate aus PDF/DOCX/JSON sind nur gegen den extrahierten Text geprüft.")
+    method = "".join(f"<li>{e(line)}</li>" for line in _method_lines(record))
     issues = "".join(f"<li>{e(i)}</li>" for i in list(record["issues"]) + list(record.get("problems") or []))
-    parts.append(f'<h2>Methode und Grenzen</h2><p class="method">{method}</p>'
-                 + (f'<ul class="method">{issues}</ul>' if issues else ""))
+    parts.append(f'<h2>Methode und Grenzen</h2><ul class="method">{method}</ul>'
+                 + (f'<p class="method"><strong>Prüfhinweise:</strong></p><ul class="method">{issues}</ul>'
+                    if issues else ""))
     return ("<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">"
             "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-            f"<title>{e(report['title'])}</title><style>{CSS}</style></head><body><main>"
+            f"<title>{e(title)}</title><style>{CSS}</style></head><body><main>"
             + "".join(parts) + "</main></body></html>\n")

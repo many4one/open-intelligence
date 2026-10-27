@@ -2,14 +2,21 @@
 
     open-intelligence report "QUESTION" --actor NAME [--workspace W] [--mode auto|hybrid|semantic|words]
                              [--limit N] [--provider P] [--model M] [--base-url URL] [--allow-external]
-                             [--no-support-check] [--out-dir DIR] [--dry-run] [--json]
+                             [--draft [--no-support-check]] [--original-only] [--out-dir NEW_DIR]
+                             [--dry-run] [--json]
+    open-intelligence report --prune --actor NAME [--workspace W]
 
 The model is any OpenAI-compatible endpoint (``OI_MODEL_BASE_URL``, ``OI_MODEL``): a local
 server on the Mac (Ollama, LM Studio, llama.cpp) or a rented GPU running vLLM. Text is
 sent only to endpoints listed in ``OI_TRUSTED_MODEL_ENDPOINTS``, or with
 ``--allow-external`` where the sources' restrictions permit external processing.
+By default only statements whose quotation was found and which the model judged supported
+are used, and only report text that passes the citation, number and text checks is
+published (see ``pipeline``); ``--draft`` relaxes the first rule and labels the result.
 The report (Markdown, HTML, JSON with full provenance) is written into this scope's
-``reports`` directory unless ``--out-dir`` is given. Exit codes as in ``cli_common``.
+``reports`` directory, where ``--prune`` (and ``originals delete``) removes reports whose
+originals are gone or no longer permitted; ``--out-dir`` exports to a new directory that is
+not pruned. Exit codes as in ``cli_common``.
 """
 
 from __future__ import annotations
@@ -33,7 +40,7 @@ from open_intelligence.data.scope import ScopeError
 from open_intelligence.documents.device import DEVICES, DeviceError, resolve
 from open_intelligence.documents.embeddings import ENV_MODEL, Encoder, ModelError as EmbeddingError
 from open_intelligence.documents.index import QueryError
-from open_intelligence.reports import pipeline, render
+from open_intelligence.reports import pipeline, render, store as reports
 
 MODEL_FACTORY = None   # tests: callable(config) -> model with .complete(messages) and .config
 ENCODER = None         # tests: callable(directory, **options) -> encoder
@@ -42,7 +49,9 @@ ENCODER = None         # tests: callable(directory, **options) -> encoder
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="open-intelligence report",
                                 description="Write a cited report from stored documents with a language model")
-    p.add_argument("question", help="the research question")
+    p.add_argument("question", nargs="?", help="the research question")
+    p.add_argument("--prune", action="store_true",
+                   help="delete stored reports of this scope whose originals are gone or no longer permitted")
     add_common(p, json=False)
     p.add_argument("--mode", choices=("auto", "hybrid", "semantic", "words"), default="auto",
                    help="how passages are found: auto (hybrid with a local embedding model, else full text, "
@@ -56,13 +65,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--allow-external", action="store_true",
                    default=os.environ.get("OI_ALLOW_EXTERNAL_MODEL") == "1",
                    help="authorize sending passages to an endpoint not listed in $OI_TRUSTED_MODEL_ENDPOINTS")
+    p.add_argument("--draft", action="store_true",
+                   help="draft: also use statements whose support is uncertain or not checked (labelled as such)")
     p.add_argument("--no-support-check", dest="support_check", action="store_false",
-                   help="skip the model check whether each quotation supports its statement (faster)")
+                   help="skip the model checks of statements and report text (only with --draft)")
+    p.add_argument("--original-only", action="store_true",
+                   help="use only quotations confirmed in the original bytes (excludes PDF/DOCX/JSON extraction)")
     p.add_argument("--max-output-tokens", type=int, help="output-token limit per request ($OI_MODEL_MAX_OUTPUT_TOKENS)")
     p.add_argument("--timeout", type=float, help="seconds per model request ($OI_MODEL_TIMEOUT, default 120)")
     p.add_argument("--model-dir", help=f"local embedding model for hybrid/semantic search (default: ${ENV_MODEL})")
     p.add_argument("--device", choices=DEVICES, help="processor for the embedding model (default auto)")
-    p.add_argument("--out-dir", help="write the report here instead of the scope's reports directory")
+    p.add_argument("--out-dir", help="export the report into this new directory (must not exist; not pruned)")
     p.add_argument("--dry-run", action="store_true", help="find and list the passages; contact no model")
     p.add_argument("--json", action="store_true", help="print the JSON record instead of the Markdown report")
     return p
@@ -78,17 +91,49 @@ def _slug(text: str) -> str:
     return slug[:50].strip("-") or "bericht"
 
 
-def _write(directory: Path, record: dict) -> dict:
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+def _write(directory: Path, record: dict, *, only_record: bool = False) -> dict:
+    """Write into a directory that this call creates: no existing path, no symbolic link,
+    files created exclusively with mode 0600."""
+    if os.path.lexists(directory):
+        raise OSError(f"{directory} already exists; choose a new directory")
+    if not directory.parent.is_dir():
+        raise OSError(f"{directory.parent} is not a directory")
+    directory.mkdir(mode=0o700)
+    files = [("report.json", json.dumps(record, indent=1, ensure_ascii=False) + "\n")]
+    if not only_record:
+        files = [("report.md", render.markdown(record)), ("report.html", render.to_html(record))] + files
     paths = {}
-    for name, content in (("report.md", render.markdown(record)), ("report.html", render.to_html(record)),
-                          ("report.json", json.dumps(record, indent=1, ensure_ascii=False) + "\n")):
+    for name, content in files:
         path = directory / name
-        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             handle.write(content)
         paths[name] = str(path)
     return paths
+
+
+def _reports_dir(ctx) -> Path:
+    base = reports.directory(ctx)
+    if base.is_symlink():
+        raise OSError(f"{base} is a symbolic link; refusing to write reports there")
+    base.mkdir(mode=0o700, exist_ok=True)
+    if base.is_symlink() or not base.is_dir():
+        raise OSError(f"{base} is not a directory")
+    return base
+
+
+def _prune(args) -> int:
+    try:
+        ctx = context(args.store, args.workspace)
+    except ScopeError as error:
+        return _fail(f"Scope: {error}", USAGE)
+    result = reports.prune(ctx, args.actor)
+    for name, reasons in result["removed"]:
+        print(f"Removed report {name}: {', '.join(reasons)}")
+    for name, reason in result["skipped"]:
+        print(f"Not checked: {name}: {reason}", file=sys.stderr)
+    print(f"{len(result['removed'])} report(s) removed, {result['kept']} kept.")
+    return PARTIAL if result["skipped"] else OK
 
 
 def _encoder(args, mode: str):
@@ -108,6 +153,15 @@ def main(argv) -> int:
     args = build_parser().parse_args(argv)
     if not args.actor.strip():
         return _fail("--actor must name the local operator", USAGE)
+    if args.prune:
+        if args.question:
+            return _fail("--prune takes no question", USAGE)
+        return _prune(args)
+    if not args.question or not args.question.strip():
+        return _fail("a research question is required (or --prune)", USAGE)
+    if not args.support_check and not args.draft:
+        return _fail("--no-support-check only with --draft: a report without the support and text checks is a "
+                     "draft", USAGE)
     operations = {Operation.READ, Operation.REFERENCE, Operation.PROCESS, Operation.PERSIST}
     if args.allow_external:
         operations.add(Operation.EXTERNAL_PROCESS)
@@ -124,6 +178,8 @@ def main(argv) -> int:
                          "as an external service and passages would leave your trust boundary. List your own "
                          "model server (local or rented GPU) in OI_TRUSTED_MODEL_ENDPOINTS, or re-run with "
                          "--allow-external if that is intended.", USAGE)
+    if args.out_dir and os.path.lexists(args.out_dir):
+        return _fail(f"--out-dir {args.out_dir} already exists; give a new directory", USAGE)
     external = config is not None and not config.is_trusted
     try:
         ctx = context(args.store, args.workspace)
@@ -155,39 +211,60 @@ def main(argv) -> int:
     pipeline.verify_quotes(findings, passages, ctx, authority)
     if args.support_check:
         problems += pipeline.assess_support(findings, passages, model, usage=usage, progress=progress)
-    chosen = pipeline.usable(findings)
+    chosen = pipeline.usable(findings, draft=args.draft, original_only=args.original_only)
+    found = sum(f["evidence"]["found"] for f in findings)
     if not chosen:
-        return _fail(f"No usable findings: {len(findings)} extracted, "
-                     f"{sum(f['evidence']['verified'] for f in findings)} with a found quotation"
-                     + (f"; problems: {'; '.join(problems)}" if problems else "") + ". No report written.",
-                     NOTHING if not problems else FAILED)
+        supported = sum(f["semantic_support"]["status"] == "supported" for f in findings)
+        return _fail(f"No usable statements: {len(findings)} extracted, {found} with a found quotation, "
+                     f"{supported} judged supported"
+                     + (f"; problems: {'; '.join(problems)}" if problems else "")
+                     + (". A draft (--draft) may use uncertain or unchecked statements" if not args.draft else "")
+                     + ". No report written.", NOTHING if not problems else FAILED)
     progress("writing the report")
     try:
-        report, issues = pipeline.compose(args.question, chosen, passages, model, language="de", usage=usage)
+        raw = pipeline.compose(args.question, chosen, passages, model, language="de", usage=usage)
     except ModelError as error:
         return _fail(f"Report text: model error ({error.kind}): {error}", FAILED)
+    progress("checking the report text")
+    report, quarantine, issues, text_problems = pipeline.gate(args.question, raw, chosen, model, usage=usage,
+                                                              check_text=args.support_check, progress=progress)
+    problems += text_problems
+    published = bool(report["summary"] or report["sections"])
     record = {
-        "format": "open-intelligence-report/v1", "question": args.question, "created_at": started.isoformat(),
+        "format": "open-intelligence-report/v2", "question": args.question, "created_at": started.isoformat(),
         "duration_seconds": round((datetime.now(timezone.utc) - started).total_seconds(), 1),
+        "mode": "draft" if args.draft else "verified", "original_only": args.original_only,
+        "published": published, "export": bool(args.out_dir),
         "scope": ctx.scope, "actor": args.actor, "search": search, "model": config.describe(),
         "prompt_versions": {"extract": pipeline.EXTRACT_VERSION, "compose": pipeline.COMPOSE_VERSION,
-                            "support": support.PROMPT_VERSION if args.support_check else "not run"},
+                            "support": support.PROMPT_VERSION if args.support_check else "not run",
+                            "text_check": pipeline.TEXT_CHECK_VERSION if args.support_check else "not run"},
         "disclosure": {"external_transmission": external,
                        "basis": "endpoint listed in OI_TRUSTED_MODEL_ENDPOINTS" if not external
                        else "external service; authorized by the operator (--allow-external)"},
-        "usage": usage, "report": report, "issues": issues, "problems": problems,
+        "usage": usage, "report": report, "quarantine": quarantine, "issues": issues, "problems": problems,
         "passages": [{**p.__dict__} for p in passages], "findings": findings,
+        "used_findings": [f["id"] for f in chosen],
         "source_restrictions": sorted({json.dumps(p.source.get("restrictions"), sort_keys=True) for p in passages}),
-        "limitations": ["Semantic support is a model judgment, not proof.",
-                        "Independent corroboration is not assessed.",
-                        "Quotations from PDF/DOCX/JSON are checked against the extracted text only.",
+        "limitations": ["Preliminary research report based on single sources; statements are not independently "
+                        "corroborated.",
+                        "Semantic support and the text check are model judgments, not proof.",
+                        "Quotations from PDF/DOCX/JSON are found in the extracted text only, not in the original "
+                        "bytes.",
                         "Only processed documents of this scope (and public documents) were searched."]}
-    directory = Path(args.out_dir) if args.out_dir else ctx.directory / "reports" / (
-        started.strftime("%Y%m%dT%H%M%SZ") + "-" + _slug(args.question))
+    name = started.strftime("%Y%m%dT%H%M%SZ") + "-" + _slug(args.question)
     try:
-        paths = _write(directory, record)
+        directory = Path(args.out_dir) if args.out_dir else _reports_dir(ctx) / name
+        paths = _write(directory, record, only_record=not published)
     except OSError as error:
         return _fail(f"Could not write the report: {error}", FAILED)
+    if args.out_dir:
+        print(f"Exported to {directory}. Exports are outside the store and are NOT removed when an original is "
+              "deleted or its restrictions narrow; delete them yourself then.", file=sys.stderr)
+    if not published:
+        return _fail(f"No report text passed the checks ({len(quarantine)} block(s) withheld); only the record "
+                     f"{paths['report.json']} was written." + (f" Problems: {'; '.join(problems)}" if problems else ""),
+                     NOTHING)
     if args.json:
         print(json.dumps({**record, "files": paths}, indent=1, ensure_ascii=False))
     else:
