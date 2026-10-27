@@ -226,7 +226,9 @@ uv run open-intelligence graph import <ID> --workspace case-1 --actor "your-name
 ```sh
 uv run open-intelligence documents process --all --actor "your-name" [--workspace case-1]
 uv run open-intelligence documents search 'Mueller "40 percent"' --actor "your-name" [--workspace case-1]
-# optional: search by meaning with a local embedding model (CPU)
+# optional: search by meaning with a local embedding model (CPU or Apple GPU)
+uv run --group embeddings python scripts/fetch_embedding_model.py ~/oi-embedding-model   # once, Qwen3-Embedding-0.6B
+export OI_EMBEDDING_MODEL=~/oi-embedding-model
 uv run --group embeddings open-intelligence documents embed --actor "your-name"
 uv run --group embeddings open-intelligence documents search 'Wer ist verantwortlich?' --mode hybrid --actor "your-name"
 ```

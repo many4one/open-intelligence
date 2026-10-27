@@ -112,7 +112,7 @@ vectors. A question then finds passages that share no word with it, also across 
 ```sh
 # with network access, once
 uv sync --locked --group embeddings                              # sentence-transformers, CPU-only PyTorch
-uv run --group embeddings python scripts/fetch_embedding_model.py BAAI/bge-m3 ~/oi-embedding-model
+uv run --group embeddings python scripts/fetch_embedding_model.py ~/oi-embedding-model   # Qwen3-Embedding-0.6B
 
 # afterwards, offline
 export OI_EMBEDDING_MODEL=~/oi-embedding-model
@@ -120,6 +120,13 @@ uv run --group embeddings open-intelligence documents embed --actor NAME
 uv run --group embeddings open-intelligence documents search 'Wer ist verantwortlich?' --mode hybrid --actor NAME
 ```
 
+- The default model is **Qwen/Qwen3-Embedding-0.6B** (Apache-2.0, 1.2 GB), pinned to the commit
+  that was evaluated. In the comparison (10 German questions on DIP texts, court decisions
+  and U.S. LDA filings) it ranked best and was the only candidate that found the English
+  filings for German questions. multilingual-e5-small is 14 times faster on the CPU but failed
+  across languages. Another model: `fetch_embedding_model.py MODEL DIR`.
+- CPU and Apple GPU give the same vectors (e5-small and bge-m3: cosine 1.000000 in the macOS check); the GPU is
+  only faster. Qwen3 embedded about 0.5 chunks per second on two Linux CPU cores.
 - `fetch_embedding_model.py` resolves the revision to a commit, downloads only the files
   sentence-transformers needs and writes `oi-embedding.json` (model, commit, prompts, size and
   SHA-256 of every file). This is the only network step.

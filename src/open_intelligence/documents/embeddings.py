@@ -35,18 +35,27 @@ ENV_MODEL = "OI_EMBEDDING_MODEL"
 
 @dataclass(frozen=True)
 class ModelSpec:
-    """Prompts recommended by the model card (queries and documents are encoded differently)."""
+    """Prompts recommended by the model card (queries and documents are encoded differently)
+    and, for evaluated models, the commit (or its unambiguous prefix) that was evaluated."""
     query_prefix: str = ""
     document_prefix: str = ""
+    revision: str | None = None
 
+
+# The default model, chosen in the search comparison of PR #47 (German and English
+# questions on DIP texts, court decisions and LDA filings): best relevance overall and the
+# only candidate that finds English documents for German questions. Apache-2.0.
+DEFAULT_MODEL = "Qwen/Qwen3-Embedding-0.6B"
 
 # Candidates for German/English retrieval on the CPU (open licences, no remote code).
 KNOWN_MODELS = {
-    "BAAI/bge-m3": ModelSpec(),
     "Qwen/Qwen3-Embedding-0.6B": ModelSpec(
-        query_prefix="Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:"),
+        query_prefix="Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:",
+        revision="97b0c614be"),
+    "BAAI/bge-m3": ModelSpec(),
     "ibm-granite/granite-embedding-311m-multilingual-r2": ModelSpec(),
-    "intfloat/multilingual-e5-small": ModelSpec(query_prefix="query: ", document_prefix="passage: "),
+    "intfloat/multilingual-e5-small": ModelSpec(query_prefix="query: ", document_prefix="passage: ",
+                                                revision="614241f622"),
 }
 
 

@@ -312,3 +312,20 @@ def test_vectors_are_normalized_and_similarities_match(monkeypatch):
     with pytest.raises(ValueError):
         embeddings.similarities([1, 2, 3], [a])
     assert math.isclose(sum(x * x for x in embeddings.similarities([1, 0], [b])), 1.0)
+
+
+def test_default_model_is_pinned_and_commit_prefixes_resolve():
+    import importlib.util
+    assert embeddings.KNOWN_MODELS[embeddings.DEFAULT_MODEL].revision
+    path = Path(__file__).parent.parent / "scripts" / "fetch_embedding_model.py"
+    spec = importlib.util.spec_from_file_location("fetch_embedding_model", path)
+    fetch = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fetch)
+
+    class Api:
+        def list_repo_commits(self, model):
+            return [type("C", (), {"commit_id": c})() for c in ("97b0c614be" + "1" * 30, "abc" + "2" * 37)]
+    assert fetch.resolve_revision(Api(), "m", "97b0c614be") == "97b0c614be" + "1" * 30
+    assert fetch.resolve_revision(Api(), "m", "main") == "main"
+    with pytest.raises(SystemExit):
+        fetch.resolve_revision(Api(), "m", "deadbeef00")
