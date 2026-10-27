@@ -239,6 +239,19 @@ hybrid search with a local embedding model. Results are shown only
 if their originals are still stored and permitted. Details, formats and the offline
 Docling installation: [docs/documents.md](docs/documents.md).
 
+## Write a cited report
+
+```sh
+export OI_MODEL_BASE_URL=http://localhost:11434/v1 OI_TRUSTED_MODEL_ENDPOINTS=http://localhost:11434/v1 OI_MODEL=<model>
+uv run open-intelligence report "Was sind die bisherigen wichtigsten Ergebnisse zu Cum-Cum?" --actor "your-name"
+```
+
+Finds passages in the processed documents, lets a local (or rented) model extract statements with
+verbatim quotations, checks every quotation against the source, has the model judge whether it
+supports the statement, and writes Markdown/HTML/JSON reports in which every paragraph cites its
+evidence; uncited text and numbers missing from the cited evidence are flagged. Details and model
+setups (Mac, rented GPU): [docs/reports.md](docs/reports.md).
+
 ## Analyze a stored original with an AI model
 
 Configure an OpenAI-compatible endpoint (hosted API, or a vLLM/Ollama server):

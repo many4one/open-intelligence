@@ -93,6 +93,7 @@ src/open_intelligence/
   graph/cli.py           graph command
   cli_common.py          exit codes, common options, operator authority, scope context
   documents/             extraction, chunking, FTS5 index per scope, embeddings, documents command
+  reports/               cited reports: findings, quotation/support/citation checks, Markdown/HTML/JSON
   cli.py                 entry point and dispatch
   data/original_store.py durable original store: SQLite metadata + content-addressed
                          files, operator authority, source restrictions, scope, verify, delete
