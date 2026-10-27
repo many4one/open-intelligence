@@ -355,6 +355,14 @@ def test_helpers():
                              "semantic_support": {"status": "not_assessed"}}]) == []
     record = {"report": {"summary": [{"cites": ["F2"]}], "sections": [{"paragraphs": [{"cites": ["F1", "F2"]}]}]}}
     assert render._numbering(record) == {"F2": 1, "F1": 2}
+    record = {"report": {"summary": [{"cites": ["F1", "F2", "F3"]}], "sections": []},
+              "findings": [{"id": "F1", "quote": "Gleicher  Satz.", "passage": "P1"},
+                           {"id": "F2", "quote": "Gleicher Satz.", "passage": "P2"},
+                           {"id": "F3", "quote": "Gleicher Satz.", "passage": "P3"}],
+              "passages": [{"pid": "P1", "source": {"title": "BGH 1 StR"}}, {"pid": "P2", "source": {"title": "BGH 1 StR"}},
+                           {"pid": "P3", "source": {"title": "Anderes Dokument"}}]}
+    numbers = render._numbering(record)
+    assert numbers == {"F1": 1, "F2": 1, "F3": 2} and render._evidence(numbers) == [(1, "F1"), (2, "F3")]
     assert render._safe_url("javascript:alert(1)") is None and render._safe_url("https://dip.bundestag.de/x")
 
 

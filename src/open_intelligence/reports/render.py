@@ -26,13 +26,32 @@ DRAFT_NOTE = ("ENTWURF. Enthält auch Aussagen, deren Stützung unsicher ist ode
 
 
 def _numbering(record: dict) -> dict:
-    """Footnote number per cited finding, in order of first citation."""
-    order: dict = {}
+    """Footnote number per cited finding, in order of first citation. The same quotation from
+    the same document (for example a court decision stored as HTML and as XML) gets one
+    number: copies of the same material are one piece of evidence, not two."""
+    findings = {f["id"]: f for f in record.get("findings", [])}
+    titles = {p["pid"]: (p.get("source") or {}).get("title") for p in record.get("passages", [])}
+    order, keys = {}, {}
     blocks = list(record["report"]["summary"]) + [p for s in record["report"]["sections"] for p in s["paragraphs"]]
     for block in blocks:
         for cite in block["cites"]:
-            order.setdefault(cite, len(order) + 1)
+            f = findings.get(cite)
+            key = (" ".join(f["quote"].split()), titles.get(f["passage"])) if f else cite
+            keys.setdefault(key, len(keys) + 1)
+            order.setdefault(cite, keys[key])
     return order
+
+
+def _cite_marks(cites: list, numbers: dict) -> list:
+    return sorted({numbers[c] for c in cites if c in numbers})
+
+
+def _evidence(numbers: dict) -> list:
+    """(number, first finding id with that number) in number order."""
+    first = {}
+    for fid, number in numbers.items():
+        first.setdefault(number, fid)
+    return sorted(first.items())
 
 
 def _safe_url(url) -> str | None:
@@ -73,7 +92,7 @@ def _stats(record: dict) -> dict:
             "unsupported": sum(f["semantic_support"]["status"] == "unsupported" for f in findings),
             "not_assessed": sum(f["evidence"]["found"] and f["semantic_support"]["status"] == "not_assessed"
                                 for f in findings),
-            "used": len(_numbering(record)), "withheld": len(record.get("quarantine") or [])}
+            "used": len(set(_numbering(record).values())), "withheld": len(record.get("quarantine") or [])}
 
 
 def _method_lines(record: dict) -> list[str]:
@@ -103,7 +122,7 @@ def markdown(record: dict) -> str:
     draft = record.get("mode") == "draft"
 
     def cites(block):
-        marks = "".join(f"[{numbers[c]}]" for c in sorted(block["cites"], key=numbers.get) if c in numbers)
+        marks = "".join(f"[{n}]" for n in _cite_marks(block["cites"], numbers))
         flags = "".join(f" ⚠ *{label}*" for label in _flags(block))
         return f"{block['text']} {marks}{flags}".rstrip()
 
@@ -126,7 +145,7 @@ def markdown(record: dict) -> str:
         out += ["", "## Nicht belegte Modellausgabe (nicht verwenden)", ""]
         out += [f"- *{q['where']}* ({'; '.join(q['reasons'])}): {q['text']}" for q in record["quarantine"]]
     out += ["", "## Belege", ""]
-    for fid, number in sorted(numbers.items(), key=lambda kv: kv[1]):
+    for number, fid in _evidence(numbers):
         f, p = findings[fid], passages[findings[fid]["passage"]]
         url = _safe_url(p["source"].get("url"))
         out.append(f"{number}. „{f['quote']}“  \n   {_source_line(p)}"
@@ -177,8 +196,7 @@ def to_html(record: dict) -> str:
     draft = record.get("mode") == "draft"
 
     def block(b):
-        marks = "".join(f'<sup><a href="#b{numbers[c]}">[{numbers[c]}]</a></sup>'
-                        for c in sorted(b["cites"], key=numbers.get) if c in numbers)
+        marks = "".join(f'<sup><a href="#b{n}">[{n}]</a></sup>' for n in _cite_marks(b["cites"], numbers))
         flags = "".join(f'<span class="flag">⚠ {e(label)}</span>' for label in _flags(b))
         return f"{e(b['text'])}{marks}{flags}"
 
@@ -203,7 +221,7 @@ def to_html(record: dict) -> str:
                      + "".join(f"<li><em>{e(q['where'])}</em> ({e('; '.join(q['reasons']))}): {e(q['text'])}</li>"
                                for q in record["quarantine"]) + "</ul></section>")
     items = []
-    for fid, number in sorted(numbers.items(), key=lambda kv: kv[1]):
+    for number, fid in _evidence(numbers):
         f, p = findings[fid], passages[findings[fid]["passage"]]
         url = _safe_url(p["source"].get("url"))
         quote_tone = "ok" if f["evidence"]["verified"] else "mid"
