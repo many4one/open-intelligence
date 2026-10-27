@@ -1,0 +1,136 @@
+name: Report check (external model API)
+
+# End-to-end run of `open-intelligence report` with the two models configured as
+# repository secrets (OI_MODEL_A, OI_MODEL_B at OI_MODEL_BASE_URL with OI_MODEL_API_KEY),
+# to see what report quality larger models give before moving to a rented GPU.
+# The endpoint is external: passages are sent with --allow-external, and only from the
+# public corpus (DIP texts, court decisions, LDA filings) of the latest search comparison,
+# whose restrictions permit external processing. The key is passed only as an
+# environment variable and never written to the record or the logs.
+# Started on demand with the pull-request label "run-report-api".
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  report:
+    name: Reports with two API models
+    if: github.event.label.name == 'run-report-api' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read          # download the corpus artifact of the search comparison
+      pull-requests: write
+    env:
+      UV_PYTHON_DOWNLOADS: never
+      OI_MODEL_TIMEOUT: '300'
+      OI_MODEL_MAX_OUTPUT_TOKENS: '8000'
+      OI_MODEL_PRICES: ${{ vars.OI_MODEL_PRICES || 'gpt-5.4-mini=0.75/4.5,gpt-5.4=2.5/15' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.head_ref }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.14'
+      - uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
+        with:
+          version: '0.12.19'
+          enable-cache: false
+          download-from-astral-mirror: false
+      - run: uv sync --locked --no-dev
+
+      - name: Corpus from the latest search comparison
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p work/reports   # --out-dir needs an existing parent
+          # newest unexpired corpus artifact (label-gated runs are often skipped, so do not scan runs)
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=corpus&per_page=20" \
+                  --jq '[.artifacts[] | select(.expired | not)][0].workflow_run.id // empty')
+          if [ -z "$run" ]; then
+            echo "::error::no unexpired corpus artifact; run the search comparison (label run-search-comparison) first"
+            exit 1
+          fi
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" -n corpus -D work/corpus-download
+          tar -C work -xf work/corpus-download/corpus.tar
+          uv run --locked --no-dev open-intelligence documents status --actor report-api-check --store work/store | head -2
+
+      - name: Reports
+        env:
+          OI_MODEL_BASE_URL: ${{ secrets.OI_MODEL_BASE_URL }}
+          OI_MODEL_API_KEY: ${{ secrets.OI_MODEL_API_KEY }}
+          MODEL_A: ${{ secrets.OI_MODEL_A }}
+          MODEL_B: ${{ secrets.OI_MODEL_B }}
+        run: |
+          set +e
+          ask() {
+            name=$1; model=$2; shift 2
+            start=$(date +%s)
+            uv run --locked --no-dev open-intelligence report "$@" --model "$model" --allow-external --limit 20 \
+              --actor report-api-check --store work/store --out-dir "work/reports/$name" \
+              > "work/$name.md" 2> "work/$name.log"
+            echo "$name: exit $?, $(( $(date +%s) - start )) s" | tee -a work/timing.txt
+          }
+          for slot in a b; do
+            model=$MODEL_A; [ "$slot" = b ] && model=$MODEL_B
+            [ -n "$model" ] || { echo "model $slot not configured" | tee -a work/timing.txt; continue; }
+            ask "cum-cum-$slot" "$model" "Was sind die bisherigen wichtigsten Ergebnisse zu Cum-Cum?"
+            ask "rueckforderung-$slot" "$model" \
+              "Wie viel Steuern haben die Finanzbehörden von Banken zurückgefordert und tatsächlich zurückerhalten?"
+            ask "verantwortliche-$slot" "$model" \
+              "Wer sind die Verantwortlichen im Cum-Ex- und Cum-Cum-Skandal und was sagen die Bundestagsdokumente zum Ausmaß?"
+          done
+          exit 0
+
+      - name: Publish
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set +e +o pipefail
+          for slot in a b; do
+            for question in cum-cum rueckforderung verantwortliche; do
+              name="$question-$slot"
+              [ -f "work/$name.log" ] || continue
+              model=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["model"]["model"])' "work/reports/$name/report.json" 2>/dev/null)
+              {
+                echo "## Report check (API): $question, model \`${model:-?}\` (slot $slot)"
+                echo; echo '```'; grep "^$name:" work/timing.txt; grep -v '^  ' "work/$name.log" | tail -5
+                python3 - "work/reports/$name/report.json" <<'PY'
+          import json, os, sys
+          try:
+              record = json.load(open(sys.argv[1]))
+          except OSError:
+              sys.exit(0)
+          usage, model = record["usage"], record["model"]["model"]
+          prices = dict(p.split("=") for p in os.environ.get("OI_MODEL_PRICES", "").split(",") if "=" in p)
+          line = f'{usage["requests"]} requests, {usage["prompt_tokens"]:,} input / {usage["completion_tokens"]:,} output tokens'
+          if model in prices:
+              inp, out = map(float, prices[model].split("/"))
+              line += f', about ${(usage["prompt_tokens"] * inp + usage["completion_tokens"] * out) / 1e6:.3f}'
+          print(line)
+          PY
+                echo '```'
+                echo; echo "<details><summary>Checks per statement and withheld text</summary>"; echo; echo '```'
+                python3 scripts/report_checks.py "work/reports/$name/report.json"
+                echo '```'; echo "</details>"
+                echo; head -c 50000 "work/$name.md"
+                printf '\n\nRun: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+              } > "work/comment-$name.md"
+              cat "work/comment-$name.md" >> "$GITHUB_STEP_SUMMARY"
+              gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "work/comment-$name.md"
+            done
+          done
+          exit 0

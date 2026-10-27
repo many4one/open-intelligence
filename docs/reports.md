@@ -102,6 +102,10 @@ Reasoning blocks (`<think>...</think>`) are removed before the model's JSON is r
 The workflow [report-check.yml](../.github/workflows/report-check.yml) (pull-request
 label `run-report-check`) runs the whole pipeline with a small model under Ollama on a
 2-core GitHub runner; that checks the pipeline, not the quality of a mid-size model.
+[report-api-check.yml](../.github/workflows/report-api-check.yml) (label `run-report-api`)
+runs three questions with the two models configured as repository secrets (`OI_MODEL_A`,
+`OI_MODEL_B` at `OI_MODEL_BASE_URL`); that endpoint is external, so only public sources
+are sent, with `--allow-external`.
 
 ## Limitations
 
