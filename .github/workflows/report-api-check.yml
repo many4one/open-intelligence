@@ -4,7 +4,7 @@ name: Report check (external model API)
 # repository secrets (OI_MODEL_A, OI_MODEL_B at OI_MODEL_BASE_URL with OI_MODEL_API_KEY),
 # to see what report quality larger models give before moving to a rented GPU.
 # The endpoint is external: passages are sent with --allow-external, and only from the
-# public corpus (DIP texts, court decisions, LDA filings) of the latest search comparison,
+# frozen public corpus (release corpus-2026-10-26: DIP texts, court decisions, LDA filings),
 # whose restrictions permit external processing. The key is passed only as an
 # environment variable and never written to the record or the logs.
 # Started on demand with the pull-request label "run-report-api".
@@ -28,7 +28,6 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
-      actions: read          # download the corpus artifact of the search comparison
       pull-requests: write
     env:
       UV_PYTHON_DOWNLOADS: never
@@ -50,19 +49,15 @@ jobs:
           download-from-astral-mirror: false
       - run: uv sync --locked --no-dev
 
-      - name: Corpus from the latest search comparison
+      - name: Frozen evaluation corpus
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p work/reports   # --out-dir needs an existing parent
-          # newest unexpired corpus artifact (label-gated runs are often skipped, so do not scan runs)
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=corpus&per_page=20" \
-                  --jq '[.artifacts[] | select(.expired | not)][0].workflow_run.id // empty')
-          if [ -z "$run" ]; then
-            echo "::error::no unexpired corpus artifact; run the search comparison (label run-search-comparison) first"
-            exit 1
-          fi
-          gh run download "$run" --repo "$GITHUB_REPOSITORY" -n corpus -D work/corpus-download
+          # the frozen evaluation corpus (release corpus-2026-10-26, see PR #50), checksum-verified,
+          # so that every run uses the same documents
+          gh release download corpus-2026-10-26 --repo "$GITHUB_REPOSITORY" -p corpus.tar -p SHA256SUMS -D work/corpus-download
+          (cd work/corpus-download && sha256sum -c SHA256SUMS)
           tar -C work -xf work/corpus-download/corpus.tar
           uv run --locked --no-dev open-intelligence documents status --actor report-api-check --store work/store | head -2
 

@@ -1,8 +1,8 @@
 name: Report check (local model, CPU)
 
 # End-to-end run of `open-intelligence report` with a real local model served by Ollama
-# on the runner (no external model service). It reuses the processed corpus of the latest
-# search comparison (DIP texts, court decisions, LDA filings) and posts the reports as PR
+# on the runner (no external model service). It uses the frozen processed corpus of the
+# search comparison (release corpus-2026-10-26) (DIP texts, court decisions, LDA filings) and posts the reports as PR
 # comments. GitHub's runners have 2 cores and about 7 GB of memory, so only a small model
 # fits: this checks the pipeline, not the quality a mid-size model gives on a Mac or a
 # rented GPU. Started on demand with the pull-request label "run-report-check".
@@ -26,7 +26,6 @@ jobs:
     timeout-minutes: 180
     permissions:
       contents: read
-      actions: read          # download the corpus artifact of the search comparison
       pull-requests: write
     env:
       UV_PYTHON_DOWNLOADS: never
@@ -49,19 +48,15 @@ jobs:
           download-from-astral-mirror: false
       - run: uv sync --locked --no-dev
 
-      - name: Corpus from the latest search comparison
+      - name: Frozen evaluation corpus
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p work/reports   # --out-dir needs an existing parent
-          # newest unexpired corpus artifact (label-gated runs are often skipped, so do not scan runs)
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=corpus&per_page=20" \
-                  --jq '[.artifacts[] | select(.expired | not)][0].workflow_run.id // empty')
-          if [ -z "$run" ]; then
-            echo "::error::no unexpired corpus artifact; run the search comparison (label run-search-comparison) first"
-            exit 1
-          fi
-          gh run download "$run" --repo "$GITHUB_REPOSITORY" -n corpus -D work/corpus-download
+          # the frozen evaluation corpus (release corpus-2026-10-26, see PR #50), checksum-verified,
+          # so that every run uses the same documents
+          gh release download corpus-2026-10-26 --repo "$GITHUB_REPOSITORY" -p corpus.tar -p SHA256SUMS -D work/corpus-download
+          (cd work/corpus-download && sha256sum -c SHA256SUMS)
           tar -C work -xf work/corpus-download/corpus.tar
           uv run --locked --no-dev open-intelligence documents status --actor report-check --store work/store | head -2
 
