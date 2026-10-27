@@ -15,7 +15,7 @@ for f in record["findings"]:
     print(f'{f["id"]} {f["passage"]}: quote {f["evidence"]["status"]}; support {s["status"]}'
           f' ({s.get("reason") or "; ".join(c["reason"] for c in s.get("components", []))[:80]})')
     if (f.get("term_check") or {}).get("missing"):
-        print(f'   terms not in the quoted sentences: {", ".join(f["term_check"]["missing"])}')
+        print(f'   terms not in the passage or source label: {", ".join(f["term_check"]["missing"])}')
     print(f'   statement: {f["content"]["statement"][:160]}')
     print(f'   quote:     {f["quote"][:160]}')
 print(f'used statements: {", ".join(record.get("used_findings", [])) or "none"}; '

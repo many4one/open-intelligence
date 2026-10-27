@@ -449,3 +449,11 @@ def test_term_helpers():
     assert window.startswith("Laut BMF") or window.startswith("Erster")
     assert pipeline._missing_terms("Die Bundesanstalt forderte 200 Mio. Euro zurück.", window) == ["Bundesanstalt"]
     assert pipeline._missing_terms("Laut BMF wurden Gelder zurückgefordert.", window) == []
+    assert pipeline._terms("Es wurden 3,1 Milliarden Euro in fünf Jahren zurückgefordert.") == set()   # units
+    passage = pipeline.Passage.__new__(pipeline.Passage)
+    passage.source, passage.pages, passage.text = (
+        {"title": "BGH, Urteil 1 StR 519/20", "provider": "neuris", "record_kind": "decision", "record_id": "K1"},
+        [], "Der Angeklagte S. leistete Beihilfe.")
+    evidence = pipeline._term_evidence(passage)
+    assert pipeline._missing_terms("Laut BGH leistete der Angeklagte S. Beihilfe.", evidence) == []
+    assert pipeline._missing_terms("Laut BaFin leistete der Angeklagte Beihilfe.", evidence) == ["BaFin"]

@@ -235,7 +235,7 @@ def main(argv) -> int:
             progress("checking the report text")
             report, quarantine, issues, text_problems = pipeline.gate(
                 args.question, raw, chosen, model, usage=usage, check_text=args.support_check, progress=progress,
-                diagnostics=diagnostics)
+                diagnostics=diagnostics, passages=passages)
             problems += text_problems
             if not (report["summary"] or report["sections"]):
                 failure = (f"No report text passed the checks ({len(quarantine)} block(s) withheld)"

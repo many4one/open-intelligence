@@ -28,16 +28,18 @@ uses *uncertain* and *not checked* statements; the writing model sees each state
 label (`[supported]`, `[uncertain]`, `[not checked]`) and the report is marked ENTWURF.
 `--no-support-check` is allowed only with `--draft`.
 In both modes a statement is not used if one of its capitalised words (names,
-abbreviations, German nouns) does not occur, as a word stem, in the quoted sentence or
-the sentence before. This deterministic term check guards against invented actors,
-which small models also judge "supported" (real run: "Die Bundesanstalt … hat 200 Mio.
-Euro zurückgefordert" for a passive sentence about figures published by the BMF). It
-also drops loose paraphrases (fail closed).
+abbreviations, German nouns; not units such as Mio. or Milliarden, which the number check
+covers) does not occur, as a word stem, in the passage or the source label (title,
+provider, kind, id, date) the model was given. This deterministic term check stops actors
+that occur nowhere in the source, which small models also judge "supported" (real run:
+"Die BaFin hat 200 Mio. Euro zurückgefordert" for a passive sentence about figures
+published by the BMF). A name that occurs elsewhere in the passage in another role is
+left to the model checks.
 
 **Which text is published.** The writing model's output is a proposal, checked block by
 block. A summary point or paragraph is published only if it cites usable statements,
 every number in it occurs in those statements, its capitalised words occur in the cited
-quoted sentences (term check), and the model judges it supported by the cited
+passages or source labels (term check), and the model judges it supported by the cited
 quotations (same check as check 2). Headings are checked the same way, otherwise
 replaced by "Abschnitt n". The title is fixed ("Recherchebericht: question"); the model's
 title and open questions stay in the JSON (open questions are shown only in drafts). A
