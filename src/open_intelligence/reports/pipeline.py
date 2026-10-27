@@ -48,13 +48,13 @@ from open_intelligence.data.original_store import StoreError
 from open_intelligence.documents import service
 
 EXTRACT_VERSION = "report-findings/v1"
-COMPOSE_VERSION = "report-compose/v3"
+COMPOSE_VERSION = "report-compose/v4"
 BATCH_PASSAGES = 4
 PASSAGE_CHARS = 2800
 MAX_FINDINGS = 80
 MAX_QUOTE_CHARS = 500
 LANGUAGES = {"de": "German", "en": "English"}
-TEXT_CHECK_VERSION = "report-text-check/v4"
+TEXT_CHECK_VERSION = "report-text-check/v5"
 
 EXTRACT_PROMPT = """You help an investigative researcher answer a research question from source passages.
 
@@ -92,6 +92,8 @@ Rules:
 - Every summary point and every paragraph cites the findings it relies on in "cites".
   Do not put citation marks into "text".
 - Names, numbers, amounts and dates must come from the cited findings.
+- Stay close to the wording of the cited findings: use only names, nouns and terms that
+  occur in them or in their quotations.
 - Say so when findings are uncertain, when they contradict each other, and when a
   finding only reports what a source claims.
 - 3 to 5 summary points, 2 to 6 sections with clear headings, neutral and precise.
@@ -500,16 +502,27 @@ def compose(question: str, findings: list[dict], passages: list[Passage], model,
 
 
 def _cited_context(cites: list[str], known: dict, passages: dict | None = None) -> str:
-    """What the model was given about the cited sources (label and passage), or at least the
-    quotations with their sentences - never the model's own statements."""
+    """The cited statements (which passed the term check themselves) and what the model was
+    given about their sources (label and passage); without passages, the quotations with
+    their sentences."""
     if passages:
-        return "\n".join(dict.fromkeys(_term_evidence(passages[known[c]["passage"]]) for c in cites
-                                        if known[c]["passage"] in passages))
+        return "\n".join([known[c]["content"]["statement"] for c in cites] + list(dict.fromkeys(
+            _term_evidence(passages[known[c]["passage"]]) for c in cites if known[c]["passage"] in passages)))
     return " ".join(known[c]["evidence"].get("context") or known[c]["quote"] for c in cites)
 
 
-def _cited_passage(cites: list[str], known: dict) -> str:
-    return " … ".join(f"[[{known[c]['quote']}]]" for c in cites)
+def _cited_passage(cites: list[str], known: dict, passages: dict | None = None) -> str:
+    """The cited quotations, marked [[...]], with their source label and surrounding text when
+    the passages are known (as in check 2), else the bare quotations."""
+    parts = []
+    for c in cites:
+        f, source = known[c], (passages or {}).get(known[c].get("passage"))
+        e = f["evidence"]
+        if source is not None and e.get("text_start") is not None:
+            parts.append(f"(source: {source.label()}) " + support.passage(source.text, e["text_start"], e["text_end"]))
+        else:
+            parts.append(f"[[{f['quote']}]]")
+    return "\n\n".join(parts)
 
 
 def gate(question: str, draft_text: dict, findings: list[dict], model, *, usage: dict, check_text: bool,
@@ -557,7 +570,7 @@ def gate(question: str, draft_text: dict, findings: list[dict], model, *, usage:
         accepted.append({"where": where, "text": b["text"], "cites": cites, "section": s_index})
     problems: list[str] = []
     if check_text and accepted:
-        items = [(f"B{n + 1}", [a["text"]], _cited_passage(a["cites"], known)) for n, a in enumerate(accepted)]
+        items = [(f"B{n + 1}", [a["text"]], _cited_passage(a["cites"], known, by_pid)) for n, a in enumerate(accepted)]
         results, problems = _judge(items, model, usage=usage, label="text check", progress=progress,
                                    diagnostics=diagnostics)
         kept = []
@@ -589,7 +602,7 @@ def gate(question: str, draft_text: dict, findings: list[dict], model, *, usage:
         if proposed and check_text and not (_numbers(proposed) - _numbers(
                 " ".join(known[c]["content"]["statement"] + " " + known[c]["quote"] for c in cites))) \
                 and not _missing_terms(proposed, _cited_context(cites, known, by_pid)):
-            results, extra = _judge([("H1", [f"the passage is about: {proposed}"], _cited_passage(cites, known))],
+            results, extra = _judge([("H1", [f"the passage is about: {proposed}"], _cited_passage(cites, known, by_pid))],
                                     model, usage=usage, label="heading check", diagnostics=diagnostics)
             problems += extra
             per = results.get("H1")
