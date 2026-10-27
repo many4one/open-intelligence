@@ -288,8 +288,13 @@ def _verifier(ctx, passage: Passage, authority):
         return None
 
 
+def _verdict_id(value) -> str:
+    """Tolerate case, spaces and separators in returned ids ("f3.1", "F3-1", " F3 ")."""
+    return re.sub(r"[_\-]", ".", re.sub(r"\s+", "", _clean(value, 20))).upper()
+
+
 def _judge(items: list[tuple[str, list[str], str]], model, *, usage: dict, label: str,
-           progress=lambda message: None) -> tuple[dict, list[str]]:
+           progress=lambda message: None, diagnostics: list | None = None) -> tuple[dict, list[str]]:
     """Model judgment with the prompt and rules of ``ai.support``: does the PASSAGE support
     each component? ``items`` are (id, components, passage with [[marked]] parts). Returns
     ({id: [per-component verdicts]} for ids with at least one valid verdict, problems)."""
@@ -303,6 +308,7 @@ def _judge(items: list[tuple[str, list[str], str]], model, *, usage: dict, label
             blocks.append(f"FINDING {item_id} (claim), COMPONENTS:\n{listed}\nPASSAGE: {passage}")
         messages = [{"role": "system", "content": support.SYSTEM_PROMPT},
                     {"role": "user", "content": "\n\n---\n\n".join(blocks) + "\n\nReturn the JSON object now."}]
+        reply = None
         try:
             reply = model.complete(messages)
             _usage(usage, reply)
@@ -311,12 +317,18 @@ def _judge(items: list[tuple[str, list[str], str]], model, *, usage: dict, label
                 raise ModelError("invalid_response", "no verdict list")
         except ModelError as error:
             problems.append(f"{label} {start + 1}-{start + len(batch)}: model error ({error.kind})")
+            if diagnostics is not None:
+                diagnostics.append({"step": label, "items": [i for i, _, _ in batch], "error": error.kind,
+                                    "reply_start": _clean(reply.text if reply else "", 400)})
             continue
         given = {}
         for v in verdicts:
             if isinstance(v, dict) and _clean(v.get("verdict"), 20).lower() in support.VERDICTS:
-                given[_clean(v.get("id"), 20)] = {"verdict": _clean(v["verdict"], 20).lower(),
-                                                 "reason": _clean(v.get("reason"), 200)}
+                given[_verdict_id(v.get("id"))] = {"verdict": _clean(v["verdict"], 20).lower(),
+                                                  "reason": _clean(v.get("reason"), 200)}
+        if diagnostics is not None and not any(i in given or f"{i}.1" in given for i, _, _ in batch):
+            diagnostics.append({"step": label, "items": [i for i, _, _ in batch], "error": "no matching verdict",
+                                "reply_start": _clean(reply.text, 400)})
         for item_id, components, _ in batch:
             if len(components) == 1 and f"{item_id}.1" not in given and item_id in given:
                 given[f"{item_id}.1"] = given[item_id]                 # "F3" for its only component
@@ -329,7 +341,7 @@ def _judge(items: list[tuple[str, list[str], str]], model, *, usage: dict, label
 
 
 def assess_support(findings: list[dict], passages: list[Passage], model, *, usage: dict,
-                   progress=lambda message: None) -> list[str]:
+                   progress=lambda message: None, diagnostics: list | None = None) -> list[str]:
     """Check 2 (semantic support), in place. A statement without a valid verdict stays
     ``not_assessed`` and is listed in the problems (it is excluded from a verified report)."""
     by_id = {p.pid: p for p in passages}
@@ -339,7 +351,8 @@ def assess_support(findings: list[dict], passages: list[Passage], model, *, usag
         e = f["evidence"]
         items.append((f["id"], support.components(f),
                       support.passage(by_id[f["passage"]].text, e["text_start"], e["text_end"])))
-    results, problems = _judge(items, model, usage=usage, label="support check", progress=progress)
+    results, problems = _judge(items, model, usage=usage, label="support check", progress=progress,
+                               diagnostics=diagnostics)
     missing = []
     for f in todo:
         per = results.get(f["id"])
@@ -414,7 +427,7 @@ def _cited_passage(cites: list[str], known: dict) -> str:
 
 
 def gate(question: str, draft_text: dict, findings: list[dict], model, *, usage: dict, check_text: bool,
-         progress=lambda message: None) -> tuple[dict, list[dict], list[str], list[str]]:
+         progress=lambda message: None, diagnostics: list | None = None) -> tuple[dict, list[dict], list[str], list[str]]:
     """Decide which of the writing model's text is publishable. Returns (report,
     quarantine, issues, problems). ``check_text=False`` (drafts without support check)
     skips the model judgment and marks published blocks as not checked."""
@@ -454,7 +467,8 @@ def gate(question: str, draft_text: dict, findings: list[dict], model, *, usage:
     problems: list[str] = []
     if check_text and accepted:
         items = [(f"B{n + 1}", [a["text"]], _cited_passage(a["cites"], known)) for n, a in enumerate(accepted)]
-        results, problems = _judge(items, model, usage=usage, label="text check", progress=progress)
+        results, problems = _judge(items, model, usage=usage, label="text check", progress=progress,
+                                   diagnostics=diagnostics)
         kept = []
         for n, a in enumerate(accepted):
             per = results.get(f"B{n + 1}")
@@ -484,7 +498,7 @@ def gate(question: str, draft_text: dict, findings: list[dict], model, *, usage:
         if proposed and check_text and not (_numbers(proposed) - _numbers(
                 " ".join(known[c]["content"]["statement"] + " " + known[c]["quote"] for c in cites))):
             results, extra = _judge([("H1", [f"the passage is about: {proposed}"], _cited_passage(cites, known))],
-                                    model, usage=usage, label="heading check")
+                                    model, usage=usage, label="heading check", diagnostics=diagnostics)
             problems += extra
             per = results.get("H1")
             heading_check = {"status": support.overall(per) if per else "not_assessed", "components": per or []}

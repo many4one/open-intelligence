@@ -36,7 +36,9 @@ replaced by "Abschnitt n". The title is fixed ("Recherchebericht: question"); th
 title and open questions stay in the JSON (open questions are shown only in drafts). A
 withheld block appears in the report only as location and reason; its text is in
 `report.json` under `quarantine` (in drafts also in a separate section "Nicht belegte
-Modellausgabe"). If no block passes, only `report.json` is written (exit 1).
+Modellausgabe"). If no statement is usable or no block passes, only `report.json` is
+written: it records what was sent to which model, all checks, and for each failed or
+unmatched model check the start of the model's reply (`diagnostics`).
 
 **Corroboration (check 3)** is not assessed. Every report is labelled "Vorläufiger
 Recherchebericht auf Basis einzelner Quellen — Aussagen nicht unabhängig bestätigt".

@@ -209,27 +209,38 @@ def main(argv) -> int:
     findings, problems = pipeline.extract_findings(args.question, passages, model, language="de", usage=usage,
                                                    progress=progress)
     pipeline.verify_quotes(findings, passages, ctx, authority)
+    diagnostics: list = []
     if args.support_check:
-        problems += pipeline.assess_support(findings, passages, model, usage=usage, progress=progress)
+        problems += pipeline.assess_support(findings, passages, model, usage=usage, progress=progress,
+                                            diagnostics=diagnostics)
     chosen = pipeline.usable(findings, draft=args.draft, original_only=args.original_only)
-    found = sum(f["evidence"]["found"] for f in findings)
+    report = {"title": f"Recherchebericht: {args.question}", "model_title": "", "summary": [], "sections": [],
+              "model_open_questions": [], "finish_reason": None}
+    quarantine, issues, failure = [], [], None
     if not chosen:
+        found = sum(f["evidence"]["found"] for f in findings)
         supported = sum(f["semantic_support"]["status"] == "supported" for f in findings)
-        return _fail(f"No usable statements: {len(findings)} extracted, {found} with a found quotation, "
-                     f"{supported} judged supported"
-                     + (f"; problems: {'; '.join(problems)}" if problems else "")
-                     + (". A draft (--draft) may use uncertain or unchecked statements" if not args.draft else "")
-                     + ". No report written.", NOTHING if not problems else FAILED)
-    progress("writing the report")
-    try:
-        raw = pipeline.compose(args.question, chosen, passages, model, language="de", usage=usage)
-    except ModelError as error:
-        return _fail(f"Report text: model error ({error.kind}): {error}", FAILED)
-    progress("checking the report text")
-    report, quarantine, issues, text_problems = pipeline.gate(args.question, raw, chosen, model, usage=usage,
-                                                              check_text=args.support_check, progress=progress)
-    problems += text_problems
-    published = bool(report["summary"] or report["sections"])
+        failure = (f"No usable statements: {len(findings)} extracted, {found} with a found quotation, "
+                   f"{supported} judged supported" + (f"; problems: {'; '.join(problems)}" if problems else "")
+                   + (". A draft (--draft) may use uncertain or unchecked statements" if not args.draft else "")
+                   + ". No report text written", NOTHING if not problems else FAILED)
+    else:
+        progress("writing the report")
+        try:
+            raw = pipeline.compose(args.question, chosen, passages, model, language="de", usage=usage)
+        except ModelError as error:
+            problems.append(f"report text: model error ({error.kind})")
+            failure = (f"Report text: model error ({error.kind}): {error}. No report text written", FAILED)
+        else:
+            progress("checking the report text")
+            report, quarantine, issues, text_problems = pipeline.gate(
+                args.question, raw, chosen, model, usage=usage, check_text=args.support_check, progress=progress,
+                diagnostics=diagnostics)
+            problems += text_problems
+            if not (report["summary"] or report["sections"]):
+                failure = (f"No report text passed the checks ({len(quarantine)} block(s) withheld)"
+                           + (f"; problems: {'; '.join(problems)}" if problems else ""), NOTHING)
+    published = failure is None
     record = {
         "format": "open-intelligence-report/v2", "question": args.question, "created_at": started.isoformat(),
         "duration_seconds": round((datetime.now(timezone.utc) - started).total_seconds(), 1),
@@ -244,7 +255,7 @@ def main(argv) -> int:
                        else "external service; authorized by the operator (--allow-external)"},
         "usage": usage, "report": report, "quarantine": quarantine, "issues": issues, "problems": problems,
         "passages": [{**p.__dict__} for p in passages], "findings": findings,
-        "used_findings": [f["id"] for f in chosen],
+        "used_findings": [f["id"] for f in chosen], "diagnostics": diagnostics,
         "source_restrictions": sorted({json.dumps(p.source.get("restrictions"), sort_keys=True) for p in passages}),
         "limitations": ["Preliminary research report based on single sources; statements are not independently "
                         "corroborated.",
@@ -262,9 +273,9 @@ def main(argv) -> int:
         print(f"Exported to {directory}. Exports are outside the store and are NOT removed when an original is "
               "deleted or its restrictions narrow; delete them yourself then.", file=sys.stderr)
     if not published:
-        return _fail(f"No report text passed the checks ({len(quarantine)} block(s) withheld); only the record "
-                     f"{paths['report.json']} was written." + (f" Problems: {'; '.join(problems)}" if problems else ""),
-                     NOTHING)
+        message, code = failure
+        return _fail(f"{message}; only the record {paths['report.json']} was written (passages, checks, model "
+                     "disclosure).", code)
     if args.json:
         print(json.dumps({**record, "files": paths}, indent=1, ensure_ascii=False))
     else:

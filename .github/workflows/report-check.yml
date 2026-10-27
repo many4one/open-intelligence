@@ -118,6 +118,8 @@ jobs:
               print(f'   quote:     {f["quote"][:160]}')
           print(f'used statements: {", ".join(record.get("used_findings", [])) or "none"}; '
                 f'published: {record.get("published")}')
+          for d in record.get("diagnostics", []):
+              print(f'{d["step"]} {",".join(d["items"])}: {d["error"]}; reply starts: {d["reply_start"][:300]!r}')
           for q in record.get("quarantine", []):
               print(f'withheld {q["where"]}: {"; ".join(q["reasons"])[:120]}')
               print(f'   text: {q["text"][:200]}')

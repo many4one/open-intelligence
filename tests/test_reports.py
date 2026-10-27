@@ -5,6 +5,7 @@ safe rendering."""
 import json
 from pathlib import Path
 import re
+import shutil
 import sys
 
 import pytest
@@ -187,7 +188,14 @@ def test_missing_verdicts_fail_closed_and_drafts_are_labelled(setup, monkeypatch
     reports_dir = context(root, None).directory / "reports"
     assert run(root, QUESTION) == 4                                                    # verified: nothing usable
     err = capsys.readouterr().err
-    assert "no valid verdict" in err and "No report written" in err and not reports_dir.exists()
+    assert "no valid verdict" in err and "No report text written" in err
+    (folder,) = list(reports_dir.iterdir())                                            # record only, for audit
+    assert [p.name for p in folder.iterdir()] == ["report.json"]
+    record = json.loads((folder / "report.json").read_text())
+    assert not record["published"] and record["used_findings"] == [] and record["report"]["summary"] == []
+    assert record["diagnostics"][0]["error"] == "no matching verdict"
+    assert "verdicts" in record["diagnostics"][0]["reply_start"]
+    shutil.rmtree(folder)
     # a draft may use the unchecked statements, but its text is not checked either: nothing published
     assert run(root, QUESTION, "--draft") == 1
     (folder,) = list(reports_dir.iterdir())
@@ -225,6 +233,8 @@ def test_failed_support_check_writes_no_verified_report(setup, monkeypatch, caps
     monkeypatch.setattr(report_cli, "MODEL_FACTORY", lambda config: Broken(config))
     assert run(root, QUESTION) == 4
     assert "model error (unavailable)" in capsys.readouterr().err
+    _, record = written(root)
+    assert not record["published"] and record["diagnostics"][0]["error"] == "unavailable"
 
 
 def test_reports_are_removed_when_originals_go_or_restrictions_narrow(root, monkeypatch, capsys):
@@ -332,6 +342,8 @@ def test_no_passages_and_no_usable_findings(setup, capsys, monkeypatch):
             return self.reply(json.dumps({"findings": []}))
     monkeypatch.setattr(report_cli, "MODEL_FACTORY", lambda config: Empty(config))
     assert run(root, "Kapitalertragsteuer") == 1 and "No usable statements" in capsys.readouterr().err
+    _, record = written(root)
+    assert record["findings"] == [] and not record["published"]
 
 
 def test_helpers():
@@ -346,14 +358,14 @@ def test_helpers():
     assert render._safe_url("javascript:alert(1)") is None and render._safe_url("https://dip.bundestag.de/x")
 
 
-def test_support_verdicts_without_component_suffix_are_accepted(setup):
+def test_support_verdicts_without_suffix_and_in_lower_case_are_accepted(setup):
     root, _ = setup
 
     class Short(FakeModel):
         def complete(self, messages):
             if "You check evidence" in messages[0]["content"] and "FINDING F" in messages[1]["content"]:
                 ids = re.findall(r"  (F\d+)\.1: ", messages[1]["content"])
-                return self.reply(json.dumps({"verdicts": [{"id": i, "verdict": "Supported", "reason": "x"}
+                return self.reply(json.dumps({"verdicts": [{"id": i.lower(), "verdict": "Supported", "reason": "x"}
                                                            for i in ids]}))
             return super().complete(messages)
     report_cli.MODEL_FACTORY = lambda config: Short(config)
