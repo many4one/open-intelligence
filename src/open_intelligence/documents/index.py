@@ -42,7 +42,7 @@ CREATE TABLE chunks (
     id INTEGER PRIMARY KEY, chunk_id TEXT NOT NULL UNIQUE,
     sha256 TEXT NOT NULL REFERENCES documents(sha256) ON DELETE CASCADE,
     sequence INTEGER NOT NULL, text TEXT NOT NULL, headings TEXT NOT NULL, heading_path TEXT NOT NULL,
-    pages TEXT NOT NULL, kinds TEXT NOT NULL, text_start INTEGER NOT NULL, text_end INTEGER NOT NULL,
+    pages TEXT NOT NULL, kinds TEXT NOT NULL, text_start INTEGER, text_end INTEGER,
     byte_start INTEGER, byte_end INTEGER);
 CREATE INDEX chunks_document ON chunks(sha256, sequence);
 CREATE INDEX captures_retrieval ON captures(retrieval_id);
@@ -96,8 +96,8 @@ class Hit:
     headings: list
     pages: list
     kinds: list
-    text_start: int
-    text_end: int
+    text_start: int | None
+    text_end: int | None
     byte_range: list | None
     document: dict
     captures: list
@@ -243,8 +243,9 @@ class DocumentIndex:
                     for r in db.execute("SELECT chunk_id, sequence, text, headings, pages, kinds FROM chunks "
                                         "WHERE sha256 = ? ORDER BY sequence", (sha256_hex,))]
 
-    def search(self, expression: str, *, limit: int, provider: str | None = None) -> list[Hit]:
-        """BM25-ranked chunks for a safe ``fts_query`` expression (most relevant first)."""
+    def search(self, expression: str, *, limit: int, provider: str | None = None, offset: int = 0) -> list[Hit]:
+        """BM25-ranked chunks for a safe ``fts_query`` expression (most relevant first);
+        ``offset`` pages through the same deterministic order."""
         if not self.exists():
             return []
         sql = ("SELECT c.chunk_id, c.sha256, bm25(chunks_fts, 1.0, 0.5), "
@@ -255,8 +256,8 @@ class DocumentIndex:
         if provider:
             sql += " AND EXISTS (SELECT 1 FROM captures p WHERE p.sha256 = c.sha256 AND p.provider = ?)"
             params.append(provider)
-        sql += " ORDER BY bm25(chunks_fts, 1.0, 0.5), c.sha256, c.sequence LIMIT ?"
-        params.append(limit)
+        sql += " ORDER BY bm25(chunks_fts, 1.0, 0.5), c.sha256, c.sequence LIMIT ? OFFSET ?"
+        params += [limit, offset]
         documents = {d["sha256"]: d for d in self.documents()}
         with self._db() as db:
             try:

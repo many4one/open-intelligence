@@ -283,6 +283,48 @@ def test_chunk_ids_are_stable_and_depend_on_content_and_configuration():
     assert [x.chunk_id for x in a] == [x.chunk_id for x in b] and a[0].chunk_id != c[0].chunk_id
 
 
+def extracted_text(blocks):
+    """The documented coordinate system of chunk offsets: block texts joined by newlines."""
+    return "\n".join(b.text for b in blocks)
+
+
+def test_chunk_offsets_locate_exactly_the_emitted_text():
+    long = "  ".join(f"Satz {i} mit  doppelten Leerzeichen\nund Umbruch." for i in range(120))
+    rows = (("Name", "Anteil"),) + tuple((f"Halter {i}", f"{i} %") for i in range(200))
+    blocks = [Block("heading", "Bericht", level=1), Block("paragraph", "Kurzer Absatz."),
+              Block("paragraph", long), Block("caption", "Tabelle 1"),
+              Block("table", "\n".join(" | ".join(r) for r in rows), rows=rows), Block("paragraph", "Ende.")]
+    text = extracted_text(blocks)
+    chunks = chunk(blocks, source_sha256="e" * 64, config=ChunkConfig(target_chars=400, max_chars=800),
+                   processing_digest="d")
+    located = [c for c in chunks if c.text_start is not None]
+    assert len(located) > 5
+    for c in located:
+        assert text[c.text_start:c.text_end] == c.text, c.sequence
+    pieces = [c for c in located if "Satz" in c.text]
+    assert len(pieces) > 2 and len({(c.text_start, c.text_end) for c in pieces}) == len(pieces)
+    assert all(a.text_end <= b.text_start for a, b in zip(pieces, pieces[1:]))     # in order, no overlap
+    repeated = [c for c in chunks if c.kinds == ("table",) and c.text_start is None]
+    assert repeated and all(c.text.startswith("Name | Anteil\n") for c in repeated)  # header repeated: no offsets
+
+
+@pytest.mark.parametrize("rows", [
+    (("Name", "Text"), ("a", "x" * 2000), ("b", "kurz")),                       # oversized cell
+    (("H" * 900, "Kopf"), ("a", "1"), ("b", "2")),                                # header longer than max
+    (("K" * 230, "Kopf"),) + tuple((f"r{i}", "y" * 150) for i in range(20)),      # header just over half of max
+    (("Name", "Text"),) + tuple(("z", "w " * 300) for _ in range(5)),            # several oversized rows
+])
+def test_no_table_part_exceeds_the_maximum(rows):
+    config = ChunkConfig(target_chars=250, max_chars=450)
+    blocks = [Block("caption", "C" * 100), Block("table", "\n".join(" | ".join(r) for r in rows), rows=rows)]
+    chunks = chunk(blocks, source_sha256="f" * 64, config=config, processing_digest="d")
+    assert chunks and all(len(c.text) <= config.max_chars for c in chunks), [len(c.text) for c in chunks]
+    text = extracted_text(blocks)
+    assert all(text[c.text_start:c.text_end] == c.text for c in chunks if c.text_start is not None)
+    content = "".join(c.text for c in chunks)
+    assert all(cell[:50] in content for row in rows for cell in row)          # nothing is dropped
+
+
 # 5 / 6 / 7 / 8 -- processing, ranking, queries, provenance ---------------------------------------------
 
 def test_repeated_processing_creates_no_duplicates(root):
@@ -396,6 +438,55 @@ def test_copied_or_forged_indexes_disclose_nothing(root):
         db.execute("UPDATE captures SET retrieval_id = ?", (private.retrieval_id,))
     report = search(root, "whistleblower")
     assert report["results"] == [] and report["coverage"]["withheld_results"] == 1
+
+
+def test_one_decision_never_stands_in_for_another_capture_set(root, monkeypatch):
+    """Same bytes in a workspace and in the public area, with different captures and
+    restrictions: each index record is authorized on its own captures, in both directions."""
+    body = b"<p>Die Zeugin Frau Beispiel berichtete von Absprachen.</p>"
+    public = store(root, None, body, name="register.html")
+    private = store(root, "alpha", body, name="notiz.html")
+    assert public.sha256 == private.sha256
+    process(root, public.retrieval_id)
+    alpha = context(root, "alpha")
+    service.process(alpha, private.retrieval_id, authority=AUTHORITY, extraction=ExtractionConfig(),
+                    chunking=ChunkConfig(target_chars=800, max_chars=1600), docling=fake_docling())  # other chunk ids
+    narrowed = dict(sources.TRUSTED_RESTRICTIONS)
+    narrowed["sec"] = SourceRestrictions("open-source-research", frozenset({Operation.READ, Operation.PROCESS}))
+    monkeypatch.setattr(sources, "TRUSTED_RESTRICTIONS", narrowed)       # public capture: no REFERENCE any more
+    report = search(root, "Zeugin", "alpha")
+    assert [r["index_scope"] for r in report["results"]] == [alpha.scope]
+    assert all(c["provider"] != "sec" for r in report["results"] for c in r["sources"])
+    assert "register.html" not in json.dumps(report["results"]) and report["coverage"]["withheld_results"] == 1
+    monkeypatch.undo()
+    # the other direction: the workspace record is not permitted, the public one is
+    beta = context(root, "beta")
+    hidden = store(root, "beta", body, name="geheim.html", restrictions=SourceRestrictions(
+        "open-source-research", frozenset({Operation.READ, Operation.PROCESS, Operation.PERSIST})))
+    service.process(beta, hidden.retrieval_id, authority=AUTHORITY, extraction=ExtractionConfig(),
+                    chunking=ChunkConfig(target_chars=800, max_chars=1600), docling=fake_docling())
+    report = search(root, "Zeugin", "beta")
+    assert [r["index_scope"] for r in report["results"]] == ["public"]
+    assert "geheim.html" not in json.dumps(report["results"]) and report["coverage"]["withheld_results"] == 1
+
+
+def test_withheld_top_results_do_not_push_permitted_results_out(root, monkeypatch):
+    for i in range(40):                                   # many higher-ranked results that will be withheld
+        process(root, store(root, None, f"<p>Zeugin Zeugin Zeugin Zeugin Nummer {i}.</p>".encode(),
+                            name=f"hoch{i}.html").retrieval_id)
+    for i in range(2):
+        process(root, store(root, None, f"<p>Eine lange Notiz, die einmal die Zeugin nennt, Teil {i}, mit vielen "
+                                        f"weiteren Wörtern über andere Dinge.</p>".encode(), provider="gleif",
+                            name=f"niedrig{i}.html").retrieval_id)
+    narrowed = dict(sources.TRUSTED_RESTRICTIONS)
+    narrowed["sec"] = SourceRestrictions("open-source-research", frozenset({Operation.READ, Operation.PROCESS}))
+    monkeypatch.setattr(sources, "TRUSTED_RESTRICTIONS", narrowed)
+    report = search(root, "Zeugin", limit=2)
+    assert sorted(r["sources"][0]["record_id"] for r in report["results"]) == ["niedrig0.html", "niedrig1.html"]
+    assert report["coverage"]["withheld_results"] == 40 and report["coverage"]["scan_limit_reached"] == []
+    monkeypatch.setattr(service, "SCAN_LIMIT", 10)       # bounded: the limit is reported, not hidden
+    bounded = search(root, "Zeugin", limit=2)
+    assert bounded["results"] == [] and bounded["coverage"]["scan_limit_reached"] == ["public"]
 
 
 # 10 / 11 -- permission changes, deletion, revocation, rebuild ------------------------------------------

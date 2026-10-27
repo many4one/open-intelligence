@@ -31,6 +31,8 @@ uv run open-intelligence documents rebuild-index --actor NAME [--workspace W] [-
   - All terms must occur; `"quoted words"` are phrases. `--phrase` treats the whole query as one phrase.
   - User input never reaches FTS5 as query syntax.
   - A result is shown only if every capture of its original is still stored and currently permits READ and REFERENCE. Anything else is counted as *withheld* and not shown.
+    Each index record is checked on its own captures: the same bytes in a workspace and in the public area are decided separately.
+  - Withheld results never push permitted ones out: the ranking is read page by page until enough permitted results are found, up to 2,000 ranked rows per index. If that bound is reached, `coverage.scan_limit_reached` names the index.
   - A workspace searches its own index and the public index, never another workspace.
 - `status`: lists processed documents with extraction status and warnings, and stale entries (original deleted or no longer permitted).
 - `rebuild-index`
@@ -55,7 +57,7 @@ Archives such as FARA bulk data or case-law ZIPs are not documents. Their contai
 
 Locations are reported with the basis they actually have:
 
-- `location.extracted_text`: character offsets in the extracted text of the document.
+- `location.extracted_text`: exact character offsets in the extracted text of the document (all block texts joined by newlines), so that the offsets select exactly the chunk text. `null` for a table part that repeats the header row, because such a part is not one contiguous piece of the extracted text.
 - `location.pages`: page references from Docling.
 - `location.original_bytes`: given only for deterministic formats. It is the byte range of the block(s) the chunk comes from, mapped through the text preparation. It is **not** a verified quotation location.
 
@@ -92,8 +94,8 @@ The workflow [documents-docling.yml](../.github/workflows/documents-docling.yml)
 ## Chunking
 
 - A heading closes the current chunk and updates the heading ancestry that every chunk carries.
-- Paragraphs are joined up to the target size. Longer blocks are split at sentence boundaries, then at whitespace.
-- A table is its own chunk, with a directly preceding caption. Large tables are split by rows, with the header row repeated.
+- Paragraphs are joined up to the target size. Longer blocks are split at sentence boundaries, then at whitespace; each piece is an exact slice of its block.
+- A table is its own chunk, with a directly preceding caption if both fit. Large tables are split by rows, with the header row repeated when it takes at most half a chunk. Rows or headers longer than a chunk are split like long text. No chunk exceeds the maximum size.
 - Chunk ids hash the source SHA-256, the processing digest (extractor, chunker, Docling version and settings), the position and the text. The same original processed with the same configuration gives the same ids.
 - Docling's HybridChunker would download a Hugging Face tokenizer on first use, so sizes are measured in characters instead.
 

@@ -16,6 +16,7 @@ Authorization:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import json
 import time
 
 from open_intelligence.cli_common import current_restrictions
@@ -27,6 +28,7 @@ from open_intelligence.documents.extract import EXTRACTOR_VERSION, ExtractionCon
 from open_intelligence.documents.index import DocumentIndex, fts_query
 
 PROCESS = (Operation.READ, Operation.PROCESS)
+SCAN_LIMIT = 2000   # ranked rows examined per index and search
 DISCLOSE = (Operation.READ, Operation.REFERENCE)
 
 
@@ -101,14 +103,19 @@ def process(ctx: ScopeContext, retrieval_id: str, *, authority, extraction: Extr
 
 
 class _Authorizer:
-    """Current disclosure decision per original (cached for one search)."""
+    """Current disclosure decision per index record (cached for one search).
+
+    The cache key is the original's SHA-256 *and* the exact capture set of the record:
+    the same bytes can be indexed in a workspace and in the public area with different
+    captures and restrictions, and one decision must never stand in for the other."""
 
     def __init__(self, ctx: ScopeContext, authority):
         self.ctx, self.authority, self.cache = ctx, authority, {}
 
     def problems(self, sha256_hex: str, captures: list) -> list[str]:
-        if sha256_hex in self.cache:
-            return self.cache[sha256_hex]
+        key = (sha256_hex, json.dumps(captures, sort_keys=True, default=str))
+        if key in self.cache:
+            return self.cache[key]
         problems = [] if captures else ["no recorded capture"]
         for capture in captures:
             rid = capture.get("retrieval_id")
@@ -125,7 +132,7 @@ class _Authorizer:
                     holder.check(retrieval, operation, authority=self.authority, current=current)
             except StoreError as error:
                 problems.append(error.code)
-        self.cache[sha256_hex] = problems
+        self.cache[key] = problems
         return problems
 
 
@@ -133,7 +140,7 @@ def search(ctx: ScopeContext, query: str, *, authority, phrase: bool = False, pr
            limit: int = 10) -> dict:
     """Authorized, BM25-ranked results; raises ``QueryError`` for unusable queries."""
     expression = fts_query(query, phrase=phrase)
-    authorizer, hits, seen = _Authorizer(ctx, authority), [], set()
+    authorizer, hits, seen, scan_limited = _Authorizer(ctx, authority), [], set(), []
     withheld = indexed = 0
     unusable = {"failed": 0, "unsupported": 0}
     for scope, index in readable_indexes(ctx):
@@ -142,15 +149,28 @@ def search(ctx: ScopeContext, query: str, *, authority, phrase: bool = False, pr
         for d in documents:
             if d["status"] in unusable:
                 unusable[d["status"]] += 1
-        for hit in index.search(expression, limit=limit * 3, provider=provider):
-            key = (hit.sha256, hit.chunk_id)
-            if key in seen:
-                continue
-            if authorizer.problems(hit.sha256, hit.captures):
-                withheld += 1
-                continue
-            seen.add(key)
-            hits.append((scope, hit))
+        # Page through the ranking until ``limit`` permitted results are found, so withheld
+        # results ranked higher cannot push permitted ones out; bounded by SCAN_LIMIT rows.
+        taken = scanned = 0
+        batch = max(3 * limit, 30)
+        while taken < limit and scanned < SCAN_LIMIT:
+            page = index.search(expression, limit=min(batch, SCAN_LIMIT - scanned), provider=provider,
+                                offset=scanned)
+            scanned += len(page)
+            for hit in page:
+                key = (hit.sha256, hit.chunk_id)
+                if key in seen:
+                    continue
+                if authorizer.problems(hit.sha256, hit.captures):
+                    withheld += 1
+                    continue
+                seen.add(key)
+                hits.append((scope, hit))
+                taken += 1
+            if len(page) < batch:
+                break
+        if taken < limit and scanned >= SCAN_LIMIT:
+            scan_limited.append(scope)
     # BM25 scores from two indexes are not strictly comparable (different corpus statistics);
     # results are merged by score and the index each result comes from is shown.
     hits.sort(key=lambda item: (item[1].score, item[1].sha256, item[1].chunk_id))
@@ -161,13 +181,16 @@ def search(ctx: ScopeContext, query: str, *, authority, phrase: bool = False, pr
             "text": hit.text, "headings": hit.headings, "pages": hit.pages, "kinds": hit.kinds,
             "chunk_id": hit.chunk_id, "source_sha256": hit.sha256, "sources": hit.captures,
             "extraction": hit.document,
-            "location": {"extracted_text": [hit.text_start, hit.text_end], "pages": hit.pages,
+            "location": {"extracted_text": [hit.text_start, hit.text_end] if hit.text_start is not None else None,
+                         "pages": hit.pages,
                          "original_bytes": hit.byte_range,
                          "original_bytes_basis": "mapped from the deterministic text preparation; not a verified "
                                                  "quotation location" if hit.byte_range else None}})
     return {"query": query, "fts_expression": expression, "scope": ctx.scope, "results": results,
             "coverage": {"indexed_documents": indexed, "not_extractable_documents": unusable,
                          "withheld_results": withheld,
+                         # indexes whose first SCAN_LIMIT ranked rows did not hold `limit` permitted results
+                         "scan_limit_reached": scan_limited,
                          "searched_indexes": [scope for scope, index in readable_indexes(ctx) if index.exists()]},
             "limitations": ["Only processed originals are searchable; run 'documents process' for new originals.",
                             "A match shows where the text occurs; it does not establish that a statement is true."]}
