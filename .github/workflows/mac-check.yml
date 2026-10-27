@@ -83,10 +83,10 @@ jobs:
           set +e
           # DIP refuses connections from these runners; the comparison workflow's processed
           # corpus (DIP texts, court decisions, LDA filings) is reused instead.
-          for run in $(gh run list --repo "$GITHUB_REPOSITORY" --workflow embeddings-compare.yml --limit 10 \
-                         --json databaseId --jq '.[].databaseId'); do
-            gh run download "$run" --repo "$GITHUB_REPOSITORY" -n corpus -D work/corpus-download && break
-          done
+          # newest unexpired corpus artifact (label-gated runs are often skipped, so do not scan runs)
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=corpus&per_page=20" \
+                  --jq '[.artifacts[] | select(.expired | not)][0].workflow_run.id // empty')
+          [ -n "$run" ] && gh run download "$run" --repo "$GITHUB_REPOSITORY" -n corpus -D work/corpus-download
           if [ -f work/corpus-download/corpus.tar ]; then
             tar -C work -xf work/corpus-download/corpus.tar && echo "corpus from search-comparison run $run" | tee work/corpus.txt
             uv run --locked --group documents --group embeddings open-intelligence documents status \
