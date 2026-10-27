@@ -186,7 +186,8 @@ def test_docx_is_routed_to_docling_and_formats_are_detected():
     assert detect_format(b"%PDF-1.7", None) == "pdf"
     assert detect_format(b"PK\x03\x04garbage", None) == "unsupported"
     assert detect_format(b"\x89PNG\r\n\x1a\n\x00", "image/png") == "unsupported"
-    assert detect_format(b'{"a": 1}', "application/json") == "plain"
+    assert detect_format(b'{"a": 1}', "application/json") == "json"
+    assert detect_format(b'{"a": broken', "application/json") == "plain"
 
 
 def test_without_docling_or_local_models_nothing_is_downloaded(monkeypatch):
@@ -206,7 +207,10 @@ def test_pdf_needs_local_models_before_any_conversion(monkeypatch, tmp_path):
     modules = {"docling": fake}
     for name, attrs in (("docling.datamodel", {}), ("docling.datamodel.base_models", {"InputFormat": types.SimpleNamespace(
             PDF="pdf", DOCX="docx", PPTX="pptx", XLSX="xlsx")}), ("docling.datamodel.pipeline_options",
-            {"PdfPipelineOptions": lambda **kw: kw}), ("docling.document_converter",
+            {"PdfPipelineOptions": lambda **kw: types.SimpleNamespace(**kw)}),
+            ("docling.datamodel.accelerator_options", {
+                "AcceleratorDevice": types.SimpleNamespace(CPU="cpu", MPS="mps"),
+                "AcceleratorOptions": lambda **kw: kw}), ("docling.document_converter",
             {"DocumentConverter": lambda **kw: kw, "PdfFormatOption": lambda **kw: kw})):
         module = types.ModuleType(name)
         module.__dict__.update(attrs)
@@ -217,9 +221,12 @@ def test_pdf_needs_local_models_before_any_conversion(monkeypatch, tmp_path):
     with pytest.raises(RuntimeError, match="OI_DOCLING_ARTIFACTS"):
         default_converter("pdf", ExtractionConfig())
     converter = default_converter("pdf", ExtractionConfig(docling_artifacts=str(tmp_path)))
-    options = converter["format_options"]["pdf"]["pipeline_options"]
+    options = vars(converter["format_options"]["pdf"]["pipeline_options"])
     assert options["artifacts_path"] == str(tmp_path) and options["do_ocr"] is False
     assert options["enable_remote_services"] is False
+    assert options["accelerator_options"]["device"] == "cpu" and options["accelerator_options"]["num_threads"] >= 1
+    on_gpu = default_converter("pdf", ExtractionConfig(docling_artifacts=str(tmp_path), device="mps"))
+    assert on_gpu["format_options"]["pdf"]["pipeline_options"].accelerator_options["device"] == "mps"
     assert default_converter("docx", ExtractionConfig())["format_options"] == {}  # DOCX needs no models
 
 

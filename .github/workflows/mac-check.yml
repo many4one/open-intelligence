@@ -1,0 +1,131 @@
+name: macOS check (Apple silicon)
+
+# Installs the optional documents and embeddings groups on an Apple silicon runner, runs
+# the whole test suite offline (including the real Docling tests), and measures Docling
+# and embeddings on the CPU and, where it works, on the Apple GPU (MPS).
+# GitHub's macOS runners are virtual machines in which the Apple GPU is not usable; the
+# measurement then reports this and the CPU results only. On a real Mac run
+# scripts/measure_devices.py (see docs/documents.md).
+# macOS minutes count ten times on private repositories, so this runs only on demand:
+# add the label "run-mac-check" to the pull request (remove and add it again to repeat).
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  mac:
+    name: Apple silicon (macos-15)
+    if: github.event.label.name == 'run-mac-check' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: macos-15
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read          # download the corpus artifact of the search comparison
+      pull-requests: write
+    env:
+      # actions/setup-python has no CPython 3.12.14 for macOS arm64; uv installs the pinned
+      # version (.python-version) from its standalone builds instead.
+      UV_PYTHON_DOWNLOADS: automatic
+      OI_DOCLING_ARTIFACTS: ${{ github.workspace }}/work/docling-models
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.head_ref }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
+        with:
+          version: '0.12.19'
+          enable-cache: false
+          download-from-astral-mirror: false
+
+      - name: Install both optional groups
+        run: |
+          mkdir -p work
+          start=$(date +%s)
+          set +e
+          uv sync --locked --group documents --group embeddings > work/install-log.txt 2>&1
+          code=$?
+          set -e
+          tail -30 work/install-log.txt
+          echo "install: exit $code, $(( $(date +%s) - start )) s" | tee work/install.txt
+          [ "$code" = 0 ]
+          uv run --locked --group documents --group embeddings python -c "import platform, torch, docling, sentence_transformers; from importlib.metadata import version; from open_intelligence.documents.device import mps_status; print(platform.platform(), platform.machine()); print('torch', torch.__version__, '| docling', version('docling'), '| sentence-transformers', version('sentence-transformers')); print('MPS reported available:', torch.backends.mps.is_available(), '| probe:', mps_status())" | tee work/versions.txt
+
+      - name: Download models once (the only model network step)
+        run: |
+          R="uv run --locked --group documents --group embeddings"
+          $R docling-tools models download layout tableformer -o "$OI_DOCLING_ARTIFACTS"
+          $R python scripts/fetch_embedding_model.py intfloat/multilingual-e5-small work/e5-small
+          $R python scripts/fetch_embedding_model.py BAAI/bge-m3 work/bge-m3
+
+      - name: Whole test suite (offline)
+        env:
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+        run: |
+          set +e
+          uv run --locked --group documents --group embeddings pytest -q -rfE --tb=short > work/tests.txt 2>&1
+          echo "exit $?" >> work/tests.txt
+          tail -15 work/tests.txt
+
+      - name: Real corpus (from the latest search comparison) and sample PDFs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          # DIP refuses connections from these runners; the comparison workflow's processed
+          # corpus (DIP texts, court decisions, LDA filings) is reused instead.
+          # newest unexpired corpus artifact (label-gated runs are often skipped, so do not scan runs)
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=corpus&per_page=20" \
+                  --jq '[.artifacts[] | select(.expired | not)][0].workflow_run.id // empty')
+          [ -n "$run" ] && gh run download "$run" --repo "$GITHUB_REPOSITORY" -n corpus -D work/corpus-download
+          if [ -f work/corpus-download/corpus.tar ]; then
+            tar -C work -xf work/corpus-download/corpus.tar && echo "corpus from search-comparison run $run" | tee work/corpus.txt
+            uv run --locked --group documents --group embeddings open-intelligence documents status \
+              --actor mac-check --store work/store | head -2 | tee -a work/corpus.txt
+          else
+            echo "no corpus artifact found" | tee work/corpus.txt
+          fi
+          mkdir -p work/pdfs
+          for url in https://dserver.bundestag.de/btd/20/000/2000001.pdf https://dserver.bundestag.de/btd/20/150/2015000.pdf; do
+            curl -fsSL --max-time 60 -o "work/pdfs/$(basename "$url")" "$url" || echo "not fetched: $url"
+          done
+          exit 0
+
+      - name: Measure CPU and Apple GPU (offline)
+        if: always()
+        env:
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+        run: |
+          uv run --locked --group documents --group embeddings python scripts/measure_devices.py \
+            --pdf fixtures/documents/sample-report.pdf work/pdfs/*.pdf \
+            --model-dir work/e5-small work/bge-m3 --store work/store --max-chunks 1000 | tee work/measure.md
+
+      - name: Publish summary
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set +e +o pipefail
+          {
+            echo "## macOS check (Apple silicon runner)"
+            echo; echo '```'; cat work/versions.txt work/install.txt 2>/dev/null; echo '```'
+            grep -q "exit 0," work/install.txt 2>/dev/null || { echo "Install log:"; echo '```'; tail -40 work/install-log.txt 2>/dev/null; echo '```'; }
+            echo; echo "### Tests (offline)"; echo '```'; grep -vE "^(PASSED|SKIPPED) " work/tests.txt 2>/dev/null | tail -40; echo '```'
+            echo; echo "### Corpus"; echo '```'; tail -12 work/corpus.txt 2>/dev/null; echo '```'
+            echo; cat work/measure.md 2>/dev/null || echo "not measured (see job log)"
+            printf '\nRun: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+          } > work/summary.md
+          cat work/summary.md >> "$GITHUB_STEP_SUMMARY"
+          [ -n "$PR_NUMBER" ] && gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file work/summary.md
+          exit 0

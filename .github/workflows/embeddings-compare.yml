@@ -1,0 +1,209 @@
+name: Search comparison (embeddings, CPU)
+
+# Compares full-text, semantic and hybrid search on a real corpus, CPU only:
+# 1. corpus: acquires public originals (Bundestag DIP texts and court decisions on
+#    Cum-Cum/Cum-Ex, U.S. LDA lobbying filings of crypto companies), processes them into
+#    the document index and records the full-text rankings for the questions in
+#    examples/semantic-questions.json,
+# 2. models: per candidate model, downloads the model once (the only model network step),
+#    embeds the corpus offline and records semantic and hybrid rankings, time and memory,
+# 3. report: posts the CPU cost and the pooled top passages per question as PR comments,
+#    for relevance judgment.
+# Nothing here changes stored data outside the runner; the store exists only during the run.
+
+on:
+  # An evaluation run, started on demand by adding a label to the pull request (remove and
+  # add it again to repeat): "run-search-comparison" embeds on Linux CPUs (2 cores; the
+  # larger models take hours), "run-search-comparison-mac" embeds on Apple silicon runners
+  # with the Apple GPU (macOS minutes count ten times on private repositories).
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  UV_PYTHON_DOWNLOADS: never
+
+jobs:
+  corpus:
+    name: Corpus and full-text rankings
+    if: (github.event.label.name == 'run-search-comparison' || github.event.label.name == 'run-search-comparison-mac') && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.head_ref }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.14'
+      - uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
+        with:
+          version: '0.12.19'
+          enable-cache: false
+          download-from-astral-mirror: false
+      - run: uv sync --locked --no-dev
+
+      - name: Acquire public originals
+        env:
+          DIP_API_KEY: ${{ secrets.DIP_API_KEY }}
+          LDA_API_KEY: ${{ secrets.LDA_API_KEY }}
+        run: |
+          set +e   # a failing source is logged; the comparison runs with what was acquired
+          mkdir -p work
+          oi() { uv run --locked --no-dev open-intelligence "$@" --actor search-comparison --store work/store; }
+          log() { echo "$1: exit $2" | tee -a work/acquire.txt; }
+          oi dip acquire Cum-Cum Cum/Cum Cum-Ex Cum/Ex Dividendenstripping Dividendenarbitrage \
+            --max-documents 40 --procedure-documents 5 --no-pdf > work/dip.txt 2>&1; log "DIP" $?
+          oi caselaw acquire Cum-Ex Cum-Cum Dividendenstripping --max-documents 15 > work/caselaw.txt 2>&1; log "court decisions" $?
+          while IFS='|' read -r client year; do
+            oi lobby us acquire "$client" --year "$year" --max-documents 6 --no-parties < /dev/null >> work/lda.txt 2>&1; log "LDA $client $year" $?
+          done <<'EOF'
+          FTX|2022
+          Binance|2023
+          Coinbase|2025
+          Blockchain Association|2025
+          Ripple|2025
+          Crypto Council for Innovation|2024
+          EOF
+          oi lobby us acquire Coinbase --role registrant --contributions --year 2024 --max-documents 4 >> work/lda.txt 2>&1
+          log "LDA contributions Coinbase 2024" $?
+          tail -3 work/dip.txt work/caselaw.txt
+          exit 0
+
+      - name: Process into the document index (no Docling, PDFs are not acquired)
+        run: |
+          uv run --locked --no-dev open-intelligence documents process --all --actor search-comparison --store work/store \
+            > work/process.txt 2>&1 || true
+          awk '{print $1}' work/process.txt | sort | uniq -c | tee work/process-summary.txt
+          uv run --locked --no-dev open-intelligence documents status --actor search-comparison --store work/store | head -4 \
+            | tee -a work/process-summary.txt
+
+      - name: Full-text rankings
+        run: |
+          uv run --locked --no-dev python scripts/compare_search.py --store work/store \
+            --questions examples/semantic-questions.json --out work/result-words.json
+          tar -C work -cf work/corpus.tar store
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: corpus
+          path: work/corpus.tar
+          retention-days: 2
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: result-words
+          path: |
+            work/result-words.json
+            work/acquire.txt
+            work/process-summary.txt
+          retention-days: 7
+
+  models:
+    name: Embeddings with ${{ matrix.model }}
+    needs: corpus
+    runs-on: ${{ github.event.label.name == 'run-search-comparison-mac' && 'macos-15' || 'ubuntu-24.04' }}
+    timeout-minutes: 240
+    env:
+      # no CPython 3.12.14 from actions/setup-python on macOS arm64: uv installs it there
+      UV_PYTHON_DOWNLOADS: ${{ github.event.label.name == 'run-search-comparison-mac' && 'automatic' || 'never' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        model:
+          - BAAI/bge-m3
+          - Qwen/Qwen3-Embedding-0.6B
+          - ibm-granite/granite-embedding-311m-multilingual-r2
+          - intfloat/multilingual-e5-small
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.head_ref }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: runner.os == 'Linux'
+        with:
+          python-version: '3.12.14'
+      - uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
+        with:
+          version: '0.12.19'
+          enable-cache: false
+          download-from-astral-mirror: false
+      - run: uv sync --locked --no-dev --group embeddings
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: corpus
+          path: work
+      - run: tar -C work -xf work/corpus.tar
+
+      - name: Download the model once (the only network step for the model)
+        env:
+          MODEL: ${{ matrix.model }}
+        run: uv run --locked --no-dev --group embeddings python scripts/fetch_embedding_model.py "$MODEL" work/model
+
+      - name: Embed the corpus and rank (offline; Apple GPU when usable, else CPU)
+        env:
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+          MODEL: ${{ matrix.model }}
+        run: |
+          name="result-$(echo "$MODEL" | tr '/' '_')"
+          echo "RESULT=$name" >> "$GITHUB_ENV"
+          uv run --locked --no-dev --group embeddings python -c "import os, platform; from open_intelligence.documents.device import resolve; print(platform.platform(), os.cpu_count(), 'cores; device', resolve('auto'))"
+          uv run --locked --no-dev --group embeddings python scripts/compare_search.py --store work/store \
+            --questions examples/semantic-questions.json --model-dir work/model --out "work/$name.json"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: ${{ env.RESULT || 'result-missing' }}
+          path: work/result-*.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  report:
+    name: Report
+    needs: [corpus, models]
+    if: always() && needs.corpus.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.head_ref }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.14'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: result-*
+          path: work
+          merge-multiple: true
+      - name: Build and post the report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set +e +o pipefail
+          PYTHONPATH=src python scripts/compare_report.py --questions examples/semantic-questions.json \
+            --out-dir work/report work/result-*.json
+          {
+            echo; echo "Acquisition:"; echo '```'; cat work/acquire.txt; echo '```'
+            echo "Processing:"; echo '```'; cat work/process-summary.txt; echo '```'
+            printf 'Run: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+          } >> work/report/summary.md
+          cat work/report/summary.md >> "$GITHUB_STEP_SUMMARY"
+          for file in work/report/summary.md work/report/pool-*.md; do
+            [ -f "$file" ] && gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$file"
+          done
+          exit 0

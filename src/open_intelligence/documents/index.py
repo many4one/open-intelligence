@@ -22,7 +22,7 @@ import sqlite3
 
 from open_intelligence.data import scope as scopes
 
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2   # 2: embedding vectors (added to version-1 indexes on open)
 MAX_QUERY_CHARS = 500
 MAX_TERMS = 32
 
@@ -56,15 +56,39 @@ PRAGMA user_version = 1;
 COMMIT;
 """
 
+# Version 2: one embedding model per index and one normalized float32 vector per chunk.
+# Vectors are derived from chunks and disappear with them (re-processing, deletion).
+EMBEDDING_SCHEMA = """
+BEGIN IMMEDIATE;
+CREATE TABLE embedding_model (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), model TEXT NOT NULL,
+    digest TEXT NOT NULL, dimensions INTEGER NOT NULL, description TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE embeddings (chunk INTEGER PRIMARY KEY REFERENCES chunks(id) ON DELETE CASCADE, vector BLOB NOT NULL);
+PRAGMA user_version = 2;
+COMMIT;
+"""
+
+
+# Function words dropped from any-term queries (otherwise "und", "the", ... match almost
+# every chunk). All-terms queries and quoted phrases keep every word.
+STOPWORDS = frozenset("""
+aber alle als also am an auch auf aus bei beim bis da damit dann das dass dem den denen der des die dies diese
+dieser dieses doch dort du durch ein eine einem einen einer eines er es für hat haben hatte hier ich ihr im in
+ist ja kann man mit nach nicht noch nur ob oder ohne sein seit sich sie sind so solche über um und uns unter
+vom von vor war waren was welche welchen welcher welches wer werden wie wir wird wo zu zum zur zwischen
+a about an and are as at be by for from has have how in into is it its of on or that the their this to was
+were what which who why will with
+""".split())
+
 
 class QueryError(ValueError):
     """A search query that cannot be used (empty or too long)."""
 
 
-def fts_query(text: str, *, phrase: bool = False) -> str:
+def fts_query(text: str, *, phrase: bool = False, any_term: bool = False) -> str:
     """A safe FTS5 expression: every term or "quoted phrase" becomes a literal string, so
     user input can never inject FTS5 operators, column filters or syntax errors. Terms are
-    combined with AND. Unbalanced quotes are treated as ordinary characters."""
+    combined with AND (``any_term``: OR, ranked by BM25). Unbalanced quotes are treated as
+    ordinary characters."""
     text = (text or "").strip()
     if not text:
         raise QueryError("empty search query")
@@ -81,9 +105,12 @@ def fts_query(text: str, *, phrase: bool = False) -> str:
     parts = [" ".join(p.split()) for p in parts if re.search(r"\w", p)]
     if not parts:
         raise QueryError("search query contains no words")
+    if any_term and not phrase:
+        content = [p for p in parts if " " in p or p.strip("?!.,;:()").lower() not in STOPWORDS]
+        parts = content or parts
     if len(parts) > MAX_TERMS:
         raise QueryError(f"search query has more than {MAX_TERMS} terms")
-    return " ".join('"' + p.replace('"', '""') + '"' for p in parts)
+    return (" OR " if any_term else " ").join('"' + p.replace('"', '""') + '"' for p in parts)
 
 
 @dataclass
@@ -101,6 +128,12 @@ class Hit:
     byte_range: list | None
     document: dict
     captures: list
+
+
+def _lead(text: str, size: int = 240) -> str:
+    """The start of a chunk as its snippet (semantic matches have no highlighted terms)."""
+    text = " ".join(text.split())
+    return text if len(text) <= size else text[:size].rsplit(" ", 1)[0] + " …"
 
 
 def _now() -> str:
@@ -134,6 +167,9 @@ class DocumentIndex:
                 db.executescript(SCHEMA.replace("PRAGMA user_version = 1;",
                                                 f"INSERT INTO partition VALUES (1, '{self.scope}');\n"
                                                 "PRAGMA user_version = 1;"))
+                version = 1
+            if version == 1:
+                db.executescript(EMBEDDING_SCHEMA)
             elif version != FORMAT_VERSION:
                 raise ValueError("unsupported document index format")
             row = db.execute("SELECT scope FROM partition WHERE singleton = 1").fetchone()
@@ -258,12 +294,15 @@ class DocumentIndex:
             params.append(provider)
         sql += " ORDER BY bm25(chunks_fts, 1.0, 0.5), c.sha256, c.sequence LIMIT ? OFFSET ?"
         params += [limit, offset]
-        documents = {d["sha256"]: d for d in self.documents()}
         with self._db() as db:
             try:
                 rows = db.execute(sql, params).fetchall()
             except sqlite3.OperationalError:
                 raise QueryError("the search query could not be processed") from None
+        return self._hits(rows)
+
+    def _hits(self, rows) -> list[Hit]:
+        documents = {d["sha256"]: d for d in self.documents()}
         hits = []
         for r in rows:
             document = documents.get(r[1], {})
@@ -273,3 +312,83 @@ class DocumentIndex:
                                                            "byte_basis", "content_type")},
                             document.get("captures", [])))
         return hits
+
+    # -- embeddings --------------------------------------------------------------------
+    def embedding_model(self) -> dict | None:
+        if not self.exists():
+            return None
+        with self._db() as db:
+            row = db.execute("SELECT model, digest, dimensions, description, created_at FROM embedding_model").fetchone()
+            vectors = db.execute("SELECT count(*) FROM embeddings").fetchone()[0]
+            chunks = db.execute("SELECT count(*) FROM chunks").fetchone()[0]
+        if row is None:
+            return {"model": None, "vectors": vectors, "chunks": chunks}
+        return {"model": row[0], "digest": row[1], "dimensions": row[2], "description": json.loads(row[3]),
+                "created_at": row[4], "vectors": vectors, "chunks": chunks}
+
+    def use_embedding_model(self, info: dict, *, replace: bool = False) -> None:
+        """Record the model of this index's vectors. Vectors of different models are never
+        mixed: another model is refused unless ``replace`` deletes all existing vectors."""
+        with self._db(create=True) as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT digest FROM embedding_model").fetchone()
+            if row is not None and row[0] != info["digest"]:
+                if not replace:
+                    db.execute("ROLLBACK")
+                    raise ValueError("this index holds vectors of another embedding model; use --replace to "
+                                     "recompute them with the new model")
+                db.execute("DELETE FROM embeddings")
+            if row is None or row[0] != info["digest"]:
+                db.execute("DELETE FROM embedding_model")
+                db.execute("INSERT INTO embedding_model VALUES (1,?,?,?,?,?)",
+                           (info["model"], info["digest"], info["dimensions"],
+                            json.dumps(info, sort_keys=True), _now()))
+            db.execute("COMMIT")
+
+    def chunks_without_vectors(self, limit: int) -> list[tuple[int, str, str, str]]:
+        """(row id, source sha256, heading path, text) of chunks that have no vector yet."""
+        with self._db() as db:
+            return db.execute("SELECT c.id, c.sha256, c.heading_path, c.text FROM chunks c "
+                              "LEFT JOIN embeddings e ON e.chunk = c.id WHERE e.chunk IS NULL "
+                              "ORDER BY c.sha256, c.sequence LIMIT ?", (limit,)).fetchall()
+
+    def add_vectors(self, rows: list[tuple[int, bytes]], *, digest: str) -> int:
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT digest FROM embedding_model").fetchone()
+            if row is None or row[0] != digest:
+                db.execute("ROLLBACK")
+                raise ValueError("the embedding model of this index changed during the run")
+            # chunks replaced meanwhile are skipped (their row ids no longer exist)
+            added = sum(db.execute("INSERT OR REPLACE INTO embeddings SELECT id, ? FROM chunks WHERE id = ?",
+                                   (vector, chunk)).rowcount for chunk, vector in rows)
+            db.execute("COMMIT")
+        return added
+
+    def vectors(self, provider: str | None = None) -> tuple[list[int], list[bytes]]:
+        if not self.exists():
+            return [], []
+        sql = "SELECT e.chunk, e.vector FROM embeddings e"
+        params: list = []
+        if provider:
+            sql += (" JOIN chunks c ON c.id = e.chunk WHERE EXISTS (SELECT 1 FROM captures p "
+                    "WHERE p.sha256 = c.sha256 AND p.provider = ?)")
+            params.append(provider)
+        with self._db() as db:
+            rows = db.execute(sql + " ORDER BY e.chunk", params).fetchall()
+        return [r[0] for r in rows], [r[1] for r in rows]
+
+    def hits_for(self, row_ids: list[int], scores: list[float]) -> list[Hit]:
+        """Hits for chunk row ids in the given order, with the given scores."""
+        if not row_ids:
+            return []
+        with self._db() as db:
+            rows = {r[0]: r[1:] for r in db.execute(
+                "SELECT id, chunk_id, sha256, text, headings, pages, kinds, text_start, text_end, byte_start, byte_end "
+                f"FROM chunks WHERE id IN ({','.join('?' * len(row_ids))})", row_ids)}
+        out = []
+        for row_id, score in zip(row_ids, scores):
+            if row_id in rows:
+                r = rows[row_id]
+                out.append((r[0], r[1], score, _lead(r[2]), r[2], *r[3:]))
+        return self._hits(out)

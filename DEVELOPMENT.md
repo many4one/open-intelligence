@@ -92,7 +92,7 @@ src/open_intelligence/
   graph/offshore_leaks.py ICIJ Offshore Leaks CSV mapping
   graph/cli.py           graph command
   cli_common.py          exit codes, common options, operator authority, scope context
-  documents/             extraction, chunking, FTS5 index per scope, documents command
+  documents/             extraction, chunking, FTS5 index per scope, embeddings, documents command
   cli.py                 entry point and dispatch
   data/original_store.py durable original store: SQLite metadata + content-addressed
                          files, operator authority, source restrictions, scope, verify, delete

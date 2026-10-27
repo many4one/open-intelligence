@@ -1,0 +1,26 @@
+{
+  "name": "Research questions for comparing full-text, semantic and hybrid search",
+  "note": "origin 'owner': questions asked by the project owner; 'derived': narrower questions added to cover the same topics. Search returns passages to read, not answers.",
+  "questions": [
+    {"id": "us-1", "origin": "owner",
+     "question": "Wie haben Täter und andere Krypto-Verantwortliche auf die US-Gesetzgebung zur Krypto-Regulierung Einfluss genommen?"},
+    {"id": "us-2", "origin": "derived",
+     "question": "Zu welchen Gesetzentwürfen über digitale Vermögenswerte und Stablecoins haben Krypto-Unternehmen Lobbyarbeit betrieben?"},
+    {"id": "us-3", "origin": "derived",
+     "question": "Wie viel Geld haben Kryptobörsen für Lobbyarbeit beim US-Kongress ausgegeben?"},
+    {"id": "us-4", "origin": "derived",
+     "question": "Welche politischen Spenden haben Lobbyisten von Krypto-Firmen an Abgeordnete gemeldet?"},
+    {"id": "de-1", "origin": "owner",
+     "question": "Was sind die bisherigen wichtigsten Ergebnisse zu Cum-Cum?"},
+    {"id": "de-2", "origin": "owner",
+     "question": "Wer sind die Verantwortlichen für Cum-Cum- und Cum-Ex-Geschäfte?"},
+    {"id": "de-3", "origin": "owner",
+     "question": "Was sagen die Bundestagsdokumente zum Ausmaß der Cum-Ex- und Cum-Cum-Skandale?"},
+    {"id": "de-4", "origin": "derived",
+     "question": "Wie viel Steuern haben die Finanzbehörden von Banken zurückgefordert und tatsächlich zurückerhalten?"},
+    {"id": "de-5", "origin": "derived",
+     "question": "Aktiengeschäfte rund um den Dividendenstichtag, um sich nicht gezahlte Kapitalertragsteuer erstatten zu lassen"},
+    {"id": "de-6", "origin": "derived",
+     "question": "Sind solche Geschäfte nach der Rechtsprechung strafbar und verjähren die Ansprüche?"}
+  ]
+}

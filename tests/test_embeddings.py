@@ -1,0 +1,396 @@
+"""Semantic and hybrid search: JSON extraction, embedding storage, model identity, scope
+isolation and authorization. The model is replaced by a small deterministic fake encoder;
+real models run only in the separate comparison workflow."""
+
+import json
+import math
+from pathlib import Path
+import sqlite3
+import sys
+
+import pytest
+
+from open_intelligence.acquisition import sources
+from open_intelligence.cli_common import context
+from open_intelligence.core.foundation import Operation, SourceRestrictions
+from open_intelligence.documents import cli as documents_cli, embeddings, service
+from open_intelligence.documents.extract import detect_format, extract
+from open_intelligence.documents.index import SCHEMA, DocumentIndex, fts_query
+
+sys.path.insert(0, str(Path(__file__).parent))
+from test_documents import AUTHORITY, no_network, process, root, run, search, store  # noqa: F401 (fixtures)
+
+# Words mapped to shared "concepts" across German and English, so the fake model behaves
+# like a multilingual embedding model: related texts share no word but get close vectors.
+CONCEPTS = {
+    "crypto": 0, "krypto": 0, "digital": 0, "asset": 0, "stablecoin": 0, "stablecoins": 0,
+    "lobbied": 1, "lobbying": 1, "einfluss": 1, "influence": 1, "lobbyarbeit": 1,
+    "legislation": 2, "gesetzgebung": 2, "bill": 2, "gesetz": 2, "regulation": 2, "regulierung": 2,
+    "dividend": 3, "dividende": 3, "dividendenstichtag": 3, "aktien": 3, "shares": 3,
+    "tax": 4, "steuer": 4, "kapitalertragsteuer": 4, "steuerschaden": 4, "refund": 4, "erstattung": 4,
+    "weather": 5, "wetter": 5, "rain": 5,
+}
+
+
+class FakeEncoder:
+    def __init__(self, name="fake/model", digest="f" * 64, dimensions=8):
+        self.info = {"model": name, "revision": "0" * 40, "digest": digest, "dimensions": dimensions,
+                     "query_prefix": "", "document_prefix": ""}
+        self.calls = []
+
+    def _vector(self, text):
+        v = [0.0] * self.info["dimensions"]
+        for word in "".join(c.lower() if c.isalnum() else " " for c in text).split():
+            for stem, concept in CONCEPTS.items():
+                if word.startswith(stem):
+                    v[concept] += 1.0
+        v[-1] += 0.05   # every text is slightly similar to every other
+        return v
+
+    def encode_documents(self, texts):
+        self.calls.append(len(texts))
+        return [self._vector(t) for t in texts]
+
+    def encode_query(self, text):
+        return self._vector(text)
+
+
+LDA = json.dumps({"filing_uuid": "a" * 8, "registrant": {"name": "Example Exchange Inc."},
+                  "lobbying_activities": [{"general_issue_code": "FIN",
+                                           "description": "Digital asset market structure legislation; "
+                                                          "stablecoin bill."}]}).encode()
+DIP = json.dumps({"id": "1", "text": "Antwort der Bundesregierung\nAktiengeschäfte um den Dividendenstichtag "
+                                     "führten zur Erstattung nicht gezahlter Kapitalertragsteuer.\n\nZweiter "
+                                     "Absatz."}).encode()
+WEATHER = b"<p>Rain is expected tomorrow, the weather stays cold.</p>"
+
+
+def embedded(root, workspace=None, encoder=None, **kw):
+    return service.embed(context(root, workspace), authority=AUTHORITY, encoder=encoder or FakeEncoder(), **kw)
+
+
+def corpus(root, workspace=None):
+    ids = [store(root, workspace, LDA, name="filing.json", content_type="application/json"),
+           store(root, workspace, DIP, name="dip-text.json", content_type="application/json"),
+           store(root, workspace, WEATHER, name="weather.html")]
+    for r in ids:
+        assert process(root, r.retrieval_id, workspace).status == "indexed"
+    return ids
+
+
+# -- JSON extraction ---------------------------------------------------------------------------------
+
+def test_json_is_rendered_as_decoded_text_without_byte_ranges():
+    assert detect_format(DIP, "application/json") == "json"
+    result = extract(DIP, "application/json")
+    assert (result.format, result.engine, result.status, result.byte_basis) == \
+        ("json", "deterministic-json", "ok", "none")
+    texts = [b.text for b in result.blocks]
+    assert "id: \"1\"" not in texts and texts[0] == "id: 1"
+    assert "Antwort der Bundesregierung" in texts and "Zweiter Absatz." in texts       # escapes decoded
+    assert all(b.byte_range is None for b in result.blocks) and "not to original bytes" in result.warnings[0]
+    lda = [b.text for b in extract(LDA, "application/json").blocks]
+    assert lda[0].splitlines() == ["filing_uuid: aaaaaaaa", "registrant.name: Example Exchange Inc.",
+                                   "lobbying_activities[0].general_issue_code: FIN",
+                                   "lobbying_activities[0].description: Digital asset market structure "
+                                   "legislation; stablecoin bill."]
+    assert extract(b"[]", "application/json").status == "partial"
+    assert extract(b'{"a": broken', "application/json").format == "plain"
+
+
+# -- semantic and hybrid search ----------------------------------------------------------------------
+
+def test_semantic_search_finds_related_text_without_shared_words(root):
+    corpus(root)
+    report = embedded(root)
+    assert report["embedded"] == report["index"]["vectors"] == report["index"]["chunks"] > 0
+    question = "Wie wurde Einfluss auf die Krypto-Gesetzgebung genommen?"
+    assert search(root, question)["results"] == []                         # no shared words
+    found = search(root, question, mode="semantic", encoder=FakeEncoder())
+    best = found["results"][0]
+    assert best["sources"][0]["record_id"] == "filing.json" and 0 < best["scores"]["cosine"] <= 1
+    assert found["embedding_model"]["digest"] == "f" * 64 and "not evidence" in found["limitations"][-1]
+    assert [r["scores"]["cosine"] for r in found["results"]] == \
+        sorted((r["scores"]["cosine"] for r in found["results"]), reverse=True)
+    assert best["extraction"]["byte_basis"] == "none" and best["location"]["original_bytes"] is None
+
+
+def test_hybrid_search_fuses_word_and_semantic_rankings(root):
+    corpus(root)
+    embedded(root)
+    report = search(root, "Kapitalertragsteuer Erstattung Dividendenstichtag", mode="hybrid", encoder=FakeEncoder())
+    best = report["results"][0]
+    assert best["sources"][0]["record_id"] == "dip-text.json"
+    assert {"rrf", "bm25", "cosine", "bm25_rank", "cosine_rank"} <= set(best["scores"])
+    assert report["fts_expression"] == '"Kapitalertragsteuer" OR "Erstattung" OR "Dividendenstichtag"'
+    assert len({r["chunk_id"] for r in report["results"]}) == len(report["results"])     # no duplicates
+    # words mode with --match any ranks by BM25 instead of requiring every term
+    assert search(root, "Kapitalertragsteuer unbekanntesWort")["results"] == []
+    assert search(root, "Kapitalertragsteuer unbekanntesWort", match="any")["results"]
+    assert fts_query("x y", any_term=True) == '"x" OR "y"'
+    assert fts_query("Wer sind die Verantwortlichen?", any_term=True) == '"Verantwortlichen?"'   # function words
+    assert fts_query("die und", any_term=True) == '"die" OR "und"'          # nothing else left: kept
+    assert fts_query("die Bank", phrase=True, any_term=True) == '"die Bank"'
+
+
+def test_semantic_modes_need_a_model(root):
+    corpus(root)
+    with pytest.raises(ValueError):
+        search(root, "Krypto", mode="semantic")
+    with pytest.raises(ValueError):
+        search(root, "Krypto", mode="nonsense", encoder=FakeEncoder())
+
+
+# -- vectors follow the chunks; one model per index ---------------------------------------------------
+
+def test_embedding_is_incremental_and_follows_reprocessing(root):
+    ids = corpus(root)
+    first = embedded(root)
+    assert embedded(root)["embedded"] == 0                                  # nothing missing
+    process(root, ids[0].retrieval_id, force=True)                          # chunks replaced -> vectors gone
+    state = DocumentIndex(root, scope="public").embedding_model()
+    assert state["vectors"] < state["chunks"]
+    report = search(root, "Krypto Einfluss", mode="semantic", encoder=FakeEncoder())
+    assert report["coverage"]["chunks_without_vectors"] == state["chunks"] - state["vectors"]
+    again = embedded(root)
+    assert again["embedded"] == state["chunks"] - state["vectors"] and again["index"]["vectors"] == \
+        first["index"]["vectors"]
+
+
+def test_another_model_is_refused_unless_replaced(root):
+    corpus(root)
+    embedded(root)
+    other = FakeEncoder("other/model", digest="e" * 64)
+    with pytest.raises(ValueError, match="another embedding model"):
+        embedded(root, encoder=other)
+    report = search(root, "Krypto", mode="semantic", encoder=other)       # vectors of model f are not used
+    assert report["results"] == [] and report["coverage"]["indexes_without_vectors_of_this_model"] == ["public"]
+    replaced = embedded(root, encoder=other, replace=True)
+    assert replaced["embedded"] == replaced["index"]["chunks"] and replaced["index"]["model"] == "other/model"
+    assert search(root, "Krypto", mode="semantic", encoder=other)["results"]
+
+
+def test_version_1_indexes_gain_the_embedding_tables(tmp_path):
+    path = tmp_path / DocumentIndex.FILENAME
+    db = sqlite3.connect(path, isolation_level=None)
+    db.executescript(SCHEMA.replace("PRAGMA user_version = 1;", "INSERT INTO partition VALUES (1, 'public');\n"
+                                                                "PRAGMA user_version = 1;"))
+    db.close()
+    index = DocumentIndex(tmp_path, scope="public")
+    assert index.embedding_model() == {"model": None, "vectors": 0, "chunks": 0}
+    with sqlite3.connect(path) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 2
+
+
+# -- scopes and authorization --------------------------------------------------------------------------
+
+def test_semantic_search_respects_scopes(root):
+    private = store(root, "alpha", LDA, name="notes.json", content_type="application/json")
+    process(root, private.retrieval_id, "alpha")
+    public = store(root, None, DIP, name="dip.json", content_type="application/json")
+    process(root, public.retrieval_id)
+    embedded(root, "alpha")
+    embedded(root)
+    question, encoder = "Krypto Einfluss Gesetzgebung", FakeEncoder()
+    assert all(r["sources"][0]["record_id"] != "notes.json"
+               for r in search(root, question, mode="semantic", encoder=encoder)["results"])
+    assert all(r["sources"][0]["record_id"] != "notes.json"
+               for r in search(root, question, "beta", mode="semantic", encoder=encoder)["results"])
+    in_alpha = search(root, question, "alpha", mode="hybrid", encoder=encoder)["results"]
+    assert in_alpha[0]["sources"][0]["record_id"] == "notes.json"
+    assert {r["index_scope"] for r in in_alpha} == {context(root, "alpha").scope, "public"}
+
+
+def test_withdrawn_permission_and_deletion_withhold_semantic_results(root, monkeypatch, capsys):
+    from open_intelligence.acquisition import cli as acquisition_cli
+    ids = corpus(root)
+    embedded(root)
+    narrowed = dict(sources.TRUSTED_RESTRICTIONS)
+    narrowed["sec"] = SourceRestrictions("open-source-research", frozenset({Operation.READ, Operation.PROCESS}))
+    monkeypatch.setattr(sources, "TRUSTED_RESTRICTIONS", narrowed)
+    report = search(root, "Krypto Einfluss", mode="semantic", encoder=FakeEncoder())
+    assert report["results"] == [] and report["coverage"]["withheld_results"] > 0
+    monkeypatch.undo()
+    acquisition_cli.main(["originals", "delete", ids[0].retrieval_id, "--confirm", "--actor", "t", "--store", str(root)])
+    capsys.readouterr()
+    report = search(root, "Krypto Einfluss Gesetzgebung", mode="semantic", encoder=FakeEncoder())
+    assert all(r["source_sha256"] != ids[0].sha256 for r in report["results"])
+
+
+def test_embedding_skips_originals_no_longer_permitted(root, monkeypatch):
+    corpus(root)
+    narrowed = dict(sources.TRUSTED_RESTRICTIONS)
+    narrowed["sec"] = SourceRestrictions("open-source-research", frozenset({Operation.READ, Operation.REFERENCE}))
+    monkeypatch.setattr(sources, "TRUSTED_RESTRICTIONS", narrowed)
+    encoder = FakeEncoder()
+    report = embedded(root, encoder=encoder)
+    assert report["embedded"] == 0 and report["skipped_not_permitted"] == report["index"]["chunks"] > 0
+    assert encoder.calls == []                                             # no text reached the model
+
+
+# -- CLI ----------------------------------------------------------------------------------------------
+
+def test_cli_embed_and_search_modes(root, capsys, monkeypatch):
+    monkeypatch.setattr(documents_cli, "ENCODER", lambda directory, **options: FakeEncoder())
+    corpus(root)
+    code, out = run(root, "embed", "--model-dir", "unused", capsys=capsys)
+    assert code == 0 and "Embedded" in out and "fake/model" in out
+    code, out = run(root, "search", "Einfluss auf Krypto-Gesetzgebung", "--mode", "semantic", capsys=capsys)
+    assert code == 0 and "filing.json" in out and "cosine" in out and "not evidence" in out
+    code, out = run(root, "search", "Einfluss auf Krypto-Gesetzgebung", "--mode", "hybrid", "--json", capsys=capsys)
+    assert code == 0 and json.loads(out)["mode"] == "hybrid"
+    code, out = run(root, "status", capsys=capsys)
+    assert "Embeddings: fake/model" in out
+
+
+def test_cli_without_a_local_model_explains_and_downloads_nothing(root, capsys, monkeypatch):
+    monkeypatch.delenv(embeddings.ENV_MODEL, raising=False)
+    corpus(root)
+    code = documents_cli.main(["search", "Krypto", "--mode", "semantic", "--actor", "t", "--store", str(root)])
+    assert code == 2 and "no local embedding model" in capsys.readouterr().err
+    assert run(root, "search", "Kapitalertragsteuer", capsys=capsys)[0] == 0   # words mode needs no model
+
+
+# -- model directory, manifest and vector math ------------------------------------------------------
+
+def make_model_dir(tmp_path, files=None):
+    directory = tmp_path / "model"
+    directory.mkdir()
+    files = files or {"config.json": b"{}", "model.safetensors": b"weights"}
+    for name, data in files.items():
+        (directory / name).write_bytes(data)
+    manifest = {"model": "BAAI/bge-m3", "revision": "1" * 40, "query_prefix": "", "document_prefix": "",
+                "files": {name: {"size": len(data), "sha256": embeddings.file_digest(directory / name)}
+                          for name, data in files.items()}}
+    (directory / embeddings.MANIFEST).write_text(json.dumps(manifest))
+    return directory, manifest
+
+
+def test_model_manifest_is_checked(tmp_path):
+    with pytest.raises(embeddings.ModelError, match="no local embedding model"):
+        embeddings.read_manifest(tmp_path / "missing")
+    directory, manifest = make_model_dir(tmp_path)
+    assert embeddings.read_manifest(directory)["digest"] == embeddings.manifest_digest(manifest["files"])
+    (directory / "model.safetensors").write_bytes(b"changed weights")
+    with pytest.raises(embeddings.ModelError, match="missing or changed"):
+        embeddings.read_manifest(directory)
+    manifest["files"] = {"../outside": {"size": 1}}
+    (directory / embeddings.MANIFEST).write_text(json.dumps(manifest))
+    with pytest.raises(embeddings.ModelError):
+        embeddings.read_manifest(directory)
+
+
+def test_encoder_without_the_library_fails_safely(tmp_path, monkeypatch):
+    import builtins
+    real_import = builtins.__import__
+
+    def no_library(name, *args, **kwargs):
+        if name == "sentence_transformers":
+            raise ImportError(name)
+        return real_import(name, *args, **kwargs)
+    monkeypatch.setattr(builtins, "__import__", no_library)
+    for name in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE"):
+        monkeypatch.delenv(name, raising=False)
+    directory, _ = make_model_dir(tmp_path)
+    with pytest.raises(embeddings.ModelError, match="not installed"):
+        embeddings.Encoder(directory)
+    import os
+    assert os.environ["HF_HUB_OFFLINE"] == "1"
+
+
+def test_vectors_are_normalized_and_similarities_match(monkeypatch):
+    a, b = embeddings.pack([3.0, 4.0]), embeddings.pack([1.0, 0.0])
+    assert len(a) == 8
+    expected = [1.0, 0.6]
+    assert [round(x, 5) for x in embeddings.similarities([3, 4], [a, b])] == expected
+    import builtins
+    real_import = builtins.__import__
+    monkeypatch.setattr(builtins, "__import__",
+                        lambda name, *args, **kw: (_ for _ in ()).throw(ImportError(name)) if name == "numpy"
+                        else real_import(name, *args, **kw))
+    assert [round(x, 5) for x in embeddings.similarities([3, 4], [a, b])] == expected   # pure Python path
+    with pytest.raises(ValueError):
+        embeddings.similarities([1, 2, 3], [a])
+    assert math.isclose(sum(x * x for x in embeddings.similarities([1, 0], [b])), 1.0)
+
+
+def test_default_model_is_pinned_and_commit_prefixes_resolve():
+    import importlib.util
+    assert embeddings.KNOWN_MODELS[embeddings.DEFAULT_MODEL].revision
+    path = Path(__file__).parent.parent / "scripts" / "fetch_embedding_model.py"
+    spec = importlib.util.spec_from_file_location("fetch_embedding_model", path)
+    fetch = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fetch)
+
+    class Api:
+        def list_repo_commits(self, model):
+            return [type("C", (), {"commit_id": c})() for c in ("97b0c614be" + "1" * 30, "abc" + "2" * 37)]
+    assert fetch.resolve_revision(Api(), "m", "97b0c614be") == "97b0c614be" + "1" * 30
+    assert fetch.resolve_revision(Api(), "m", "main") == "main"
+    with pytest.raises(SystemExit):
+        fetch.resolve_revision(Api(), "m", "deadbeef00")
+
+
+def test_same_size_tampering_of_a_model_file_is_detected(tmp_path):
+    directory, manifest = make_model_dir(tmp_path)
+    (directory / "model.safetensors").write_bytes(b"WEIGHTS")              # same size, other bytes
+    with pytest.raises(embeddings.ModelError, match="SHA-256"):
+        embeddings.read_manifest(directory)
+    assert embeddings.read_manifest(directory, verify_hashes=False)["digest"]   # sizes alone would pass
+    for broken in ({"config.json": {"size": 2}}, {"config.json": {"size": "2", "sha256": "0" * 64}},
+                   {"config.json": {"size": 2, "sha256": "xyz"}}, {}):
+        manifest["files"] = broken
+        (directory / embeddings.MANIFEST).write_text(json.dumps(manifest))
+        with pytest.raises(embeddings.ModelError, match="not a valid model manifest"):
+            embeddings.read_manifest(directory)
+
+
+@pytest.mark.parametrize("mode", ["semantic", "hybrid"])
+def test_semantic_and_hybrid_decide_each_capture_set_separately(root, monkeypatch, mode):
+    from open_intelligence.documents.chunking import ChunkConfig
+    from open_intelligence.documents.extract import ExtractionConfig
+    from test_documents import fake_docling
+    body = b"<p>Lobbying on digital asset legislation and a stablecoin bill.</p>"
+    public = store(root, None, body, name="register.html")
+    private = store(root, "alpha", body, name="notiz.html")
+    process(root, public.retrieval_id)
+    alpha = context(root, "alpha")
+    service.process(alpha, private.retrieval_id, authority=AUTHORITY, extraction=ExtractionConfig(),
+                    chunking=ChunkConfig(target_chars=800, max_chars=1600), docling=fake_docling())
+    embedded(root)
+    embedded(root, "alpha")
+    narrowed = dict(sources.TRUSTED_RESTRICTIONS)
+    narrowed["sec"] = SourceRestrictions("open-source-research", frozenset({Operation.READ, Operation.PROCESS}))
+    monkeypatch.setattr(sources, "TRUSTED_RESTRICTIONS", narrowed)
+    report = search(root, "Krypto Gesetzgebung lobbying", "alpha", mode=mode, encoder=FakeEncoder())
+    assert report["results"] and {r["index_scope"] for r in report["results"]} == {alpha.scope}
+    assert "register.html" not in json.dumps(report["results"])
+    monkeypatch.undo()
+    beta = context(root, "beta")
+    hidden = store(root, "beta", body, name="geheim.html", restrictions=SourceRestrictions(
+        "open-source-research", frozenset({Operation.READ, Operation.PROCESS, Operation.PERSIST})))
+    service.process(beta, hidden.retrieval_id, authority=AUTHORITY, extraction=ExtractionConfig(),
+                    chunking=ChunkConfig(target_chars=800, max_chars=1600), docling=fake_docling())
+    embedded(root, "beta")
+    report = search(root, "Krypto Gesetzgebung lobbying", "beta", mode=mode, encoder=FakeEncoder())
+    assert report["results"] and {r["index_scope"] for r in report["results"]} == {"public"}
+    assert "geheim.html" not in json.dumps(report["results"])
+
+
+def test_withheld_semantic_results_do_not_push_permitted_ones_out(root, monkeypatch):
+    for i in range(40):                                    # most similar, but will be withheld
+        process(root, store(root, None, f"<p>Crypto lobbying legislation stablecoin bill {i}.</p>".encode(),
+                            name=f"hoch{i}.html").retrieval_id)
+    for i in range(2):
+        process(root, store(root, None, f"<p>Weather report {i} with a single crypto remark.</p>".encode(),
+                            provider="gleif", name=f"niedrig{i}.html").retrieval_id)
+    embedded(root)
+    narrowed = dict(sources.TRUSTED_RESTRICTIONS)
+    narrowed["sec"] = SourceRestrictions("open-source-research", frozenset({Operation.READ, Operation.PROCESS}))
+    monkeypatch.setattr(sources, "TRUSTED_RESTRICTIONS", narrowed)
+    report = search(root, "Krypto Einfluss Gesetzgebung", limit=2, mode="semantic", encoder=FakeEncoder())
+    assert sorted(r["sources"][0]["record_id"] for r in report["results"]) == ["niedrig0.html", "niedrig1.html"]
+    assert report["coverage"]["withheld_results"] == 40 and report["coverage"]["scan_limit_reached"] == []
+    monkeypatch.setattr(service, "SCAN_LIMIT", 10)
+    bounded = search(root, "Krypto Einfluss Gesetzgebung", limit=2, mode="semantic", encoder=FakeEncoder())
+    assert bounded["results"] == [] and bounded["coverage"]["scan_limit_reached"] == ["public"]
