@@ -56,7 +56,7 @@ class FakeModel:
                 verdicts.append({"id": f"{item}.1", "verdict": "unsupported" if bad else "supported", "reason": "t"})
             return self.reply(json.dumps({"verdicts": verdicts}))
         ids = re.findall(r"^(F\d+) \[", user, re.M)
-        money = next(fid for fid, line in re.findall(r"^(F\d+) (\[.*)$", user, re.M) if "205" in line)
+        money = next((fid for fid, line in re.findall(r"^(F\d+) (\[.*)$", user, re.M) if "205" in line), ids[0])
         return self.reply(json.dumps({
             "title": "Ergebnisse <b>Test</b>",
             "summary": [{"text": "Es wurden 205 Millionen Euro zurückgefordert.", "cites": [money]}],
@@ -138,7 +138,7 @@ def test_verified_report_publishes_only_checked_statements_and_text(setup, capsy
     reasons = {q["text"]: q["reasons"] for q in record["quarantine"]}
     assert reasons["Ohne Beleg."] == ["kein gültiger Beleg"]
     assert any("999" in r for r in reasons["Es waren 999 Fälle."])
-    assert any("nicht gestützt" in r for r in reasons["Die BaFin forderte Aufklärung."])
+    assert reasons["Die BaFin forderte Aufklärung."] == ["Namen/Abkürzungen nicht in den zitierten Stellen: bafin"]
     assert any("F99" in i for i in record["issues"])
     for name in ("report.md", "report.html"):
         page = (folder / name).read_text()
@@ -380,7 +380,8 @@ def test_support_verdicts_without_suffix_and_in_lower_case_are_accepted(setup):
 
 def test_gate_withholds_altered_dates_and_invented_attribution():
     finding = {"id": "F1", "quote": "Im Jahr 2024 wurden 205 Millionen Euro zurückgefordert.",
-               "content": {"statement": "2024 wurden 205 Millionen Euro zurückgefordert."}}
+               "content": {"statement": "2024 wurden 205 Millionen Euro zurückgefordert."},
+               "evidence": {"context": "Laut BMF: [[Im Jahr 2024 wurden 205 Millionen Euro zurückgefordert.]]"}}
 
     class Judge(FakeModel):
         def complete(self, messages):
@@ -390,11 +391,54 @@ def test_gate_withholds_altered_dates_and_invented_attribution():
     raw = {"title": "x", "open_questions": [], "summary": [
         {"text": "2019 wurden 205 Millionen Euro zurückgefordert.", "cites": ["F1"]},
         {"text": "Die Ministerin ordnete die Rückforderung an.", "cites": ["F1"]},
+        {"text": "Die BaFin forderte 2024 205 Millionen Euro zurück.", "cites": ["F1"]},
+        {"text": "Laut BMF wurden 2024 205 Millionen Euro zurückgefordert.", "cites": ["F1"]},
         {"text": "2024 wurden 205 Millionen Euro zurückgefordert.", "cites": ["F1"]}], "sections": []}
     report, quarantine, issues, problems = pipeline.gate("Frage", raw, [finding], Judge(), check_text=True,
                                                          usage={"requests": 0, "prompt_tokens": 0, "completion_tokens": 0})
-    assert [b["text"] for b in report["summary"]] == ["2024 wurden 205 Millionen Euro zurückgefordert."]
+    assert [b["text"] for b in report["summary"]] == ["Laut BMF wurden 2024 205 Millionen Euro zurückgefordert.",
+                                                      "2024 wurden 205 Millionen Euro zurückgefordert."]
     assert {q["text"]: q["reasons"][0] for q in quarantine} == {
         "2019 wurden 205 Millionen Euro zurückgefordert.": "Zahlen nicht in den zitierten Belegen: 2019",
-        "Die Ministerin ordnete die Rückforderung an.": "Text von den zitierten Stellen nicht gestützt"}
+        "Die Ministerin ordnete die Rückforderung an.": "Text von den zitierten Stellen nicht gestützt",
+        "Die BaFin forderte 2024 205 Millionen Euro zurück.": "Namen/Abkürzungen nicht in den zitierten Stellen: bafin"}
     assert report["title"] == "Recherchebericht: Frage" and not problems
+
+
+def test_invented_actor_is_excluded_even_when_the_model_judges_it_supported(setup, monkeypatch):
+    """The earlier real-model misattribution: a statement names an actor (here BaFin) that its
+    quotation and context do not name, and a lenient model judges it supported."""
+    root, _ = setup
+
+    class Lenient(FakeModel):
+        def complete(self, messages):
+            system, user = messages[0]["content"], messages[1]["content"]
+            if "answer a research question from source passages" in system:
+                reply = json.loads(super().complete(messages).text.split("</think>")[1])
+                for f in reply["findings"]:
+                    if "205 Millionen" in f["quote"]:
+                        f["statement"] = "Die BaFin forderte 205 Millionen Euro Kapitalertragsteuer zurück."
+                return self.reply(json.dumps(reply))
+            if "You check evidence" in system:
+                self.calls.append(system[:40])
+                self.prompts.append(user)
+                ids = re.findall(r"  ([FBH]\d+\.\d+): ", user)
+                return self.reply(json.dumps({"verdicts": [{"id": i, "verdict": "supported", "reason": "t"} for i in ids]}))
+            return super().complete(messages)
+    models = []
+    monkeypatch.setattr(report_cli, "MODEL_FACTORY", lambda config: models.append(Lenient(config)) or models[-1])
+    run(root, QUESTION)
+    _, record = written(root)
+    bafin = next(f for f in record["findings"] if "205 Millionen" in f["quote"])
+    assert bafin["semantic_support"]["status"] == "supported"                           # the model was fooled
+    assert bafin["name_check"] == {"status": "missing", "missing": ["bafin"], "method": bafin["name_check"]["method"]}
+    assert bafin["id"] not in record["used_findings"]
+    assert "BaFin" not in json.dumps(record["report"], ensure_ascii=False)
+    judge = next(p for p in models[0].prompts if "COMPONENTS" in p)                     # ids listed explicitly
+    assert re.search(r"exactly one verdict for each of these ids: F\d+\.1", judge)
+
+
+def test_names_helper():
+    assert pipeline._names("Die BaFin und das BMF, laut EStG und SolZ; Cum-Cum, Euro, SPD-Fraktion") == {
+        "bafin", "bmf", "estg", "solz", "spd"}
+    assert pipeline._missing_names("Die BaFin forderte", "[[200 Mio. Euro]] laut BMF") == ["bafin"]

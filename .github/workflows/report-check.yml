@@ -114,6 +114,8 @@ jobs:
               s = f["semantic_support"]
               print(f'{f["id"]} {f["passage"]}: quote {f["evidence"]["status"]}; support {s["status"]}'
                     f' ({s.get("reason") or "; ".join(c["reason"] for c in s.get("components", []))[:80]})')
+              if (f.get("name_check") or {}).get("missing"):
+                  print(f'   names not in quotation/context: {", ".join(f["name_check"]["missing"])}')
               print(f'   statement: {f["content"]["statement"][:160]}')
               print(f'   quote:     {f["quote"][:160]}')
           print(f'used statements: {", ".join(record.get("used_findings", [])) or "none"}; '
