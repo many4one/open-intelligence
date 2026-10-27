@@ -192,3 +192,37 @@ def test_helpers():
     record = {"report": {"summary": [{"cites": ["F2"]}], "sections": [{"paragraphs": [{"cites": ["F1", "F2"]}]}]}}
     assert render._numbering(record) == {"F2": 1, "F1": 2}
     assert render._safe_url("javascript:alert(1)") is None and render._safe_url("https://dip.bundestag.de/x")
+
+
+def test_support_verdicts_without_component_suffix_are_accepted(setup):
+    root, _ = setup
+
+    class Short(FakeModel):
+        def complete(self, messages):
+            if "You check evidence" in messages[0]["content"]:
+                ids = re.findall(r"  (F\d+)\.1: ", messages[1]["content"])
+                return self.reply(json.dumps({"verdicts": [{"id": i, "verdict": "Supported", "reason": "x"}
+                                                           for i in ids]}))
+            return super().complete(messages)
+    report_cli.MODEL_FACTORY = lambda config: Short(config)
+    try:
+        assert run(root, "Kapitalertragsteuer Rückforderung") == 0
+    finally:
+        report_cli.MODEL_FACTORY = None
+    _, record = written(root)
+    checked = [f for f in record["findings"] if f["evidence"]["verified"]]
+    assert checked and all(f["semantic_support"]["status"] == "supported" for f in checked)
+
+
+def test_missing_support_verdicts_are_reported(setup, monkeypatch):
+    root, _ = setup
+
+    class Silent(FakeModel):
+        def complete(self, messages):
+            if "You check evidence" in messages[0]["content"]:
+                return self.reply(json.dumps({"verdicts": []}))
+            return super().complete(messages)
+    monkeypatch.setattr(report_cli, "MODEL_FACTORY", lambda config: Silent(config))
+    assert run(root, "Kapitalertragsteuer Rückforderung") == 3                       # report written, partial
+    _, record = written(root)
+    assert any("no valid verdict" in p for p in record["problems"])

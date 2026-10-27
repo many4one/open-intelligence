@@ -115,8 +115,9 @@ def markdown(record: dict) -> str:
             f"{record['prompt_versions']['compose']}, {record['prompt_versions']['support']}.",
             "- Zitate aus PDF/DOCX/JSON sind nur gegen den extrahierten Text geprüft, nicht gegen die Original-Bytes.",
             "- Nur verarbeitete Dokumente dieses Bereichs (und öffentlicher Dokumente) wurden durchsucht."]
-    if record["issues"]:
-        out += ["", "**Prüfhinweise:**", ""] + [f"- {i}" for i in record["issues"]]
+    notes = list(record["issues"]) + list(record.get("problems") or [])
+    if notes:
+        out += ["", "**Prüfhinweise:**", ""] + [f"- {i}" for i in notes]
     return "\n".join(out) + "\n"
 
 
@@ -194,7 +195,7 @@ def to_html(record: dict) -> str:
               f"extrahiert, {stats['quoted']} mit gefundenem Zitat; {stats['supported']} gestützt, "
               f"{stats['uncertain']} unsicher, {stats['unsupported']} nicht gestützt (verworfen); im Bericht "
               f"verwendet: {stats['used']}. Zitate aus PDF/DOCX/JSON sind nur gegen den extrahierten Text geprüft.")
-    issues = "".join(f"<li>{e(i)}</li>" for i in record["issues"])
+    issues = "".join(f"<li>{e(i)}</li>" for i in list(record["issues"]) + list(record.get("problems") or []))
     parts.append(f'<h2>Methode und Grenzen</h2><p class="method">{method}</p>'
                  + (f'<ul class="method">{issues}</ul>' if issues else ""))
     return ("<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">"

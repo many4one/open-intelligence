@@ -279,7 +279,7 @@ def assess_support(findings: list[dict], passages: list[Passage], model, *, usag
     """Check 2 (semantic support), in place, with the prompt and rules of ``ai.support``."""
     by_id = {p.pid: p for p in passages}
     todo = [f for f in findings if f["evidence"]["verified"]]
-    problems = []
+    problems, missing = [], []
     for start in range(0, len(todo), support.BATCH):
         batch = todo[start:start + support.BATCH]
         progress(f"support check {start + 1}-{start + len(batch)} of {len(todo)}")
@@ -303,9 +303,13 @@ def assess_support(findings: list[dict], passages: list[Passage], model, *, usag
                 finding["semantic_support"] = support.not_assessed(f"assessment failed: {error.kind}")
             continue
         given = {_clean(v.get("id"), 20): v for v in verdicts
-                 if isinstance(v, dict) and v.get("verdict") in support.VERDICTS}
+                 if isinstance(v, dict) and _clean(v.get("verdict"), 20).lower() in support.VERDICTS}
+        for v in given.values():
+            v["verdict"] = _clean(v["verdict"], 20).lower()
         for finding in batch:
             listed = support.components(finding)
+            if len(listed) == 1 and f"{finding['id']}.1" not in given and finding["id"] in given:
+                given[f"{finding['id']}.1"] = given[finding["id"]]   # "F3" for its only component
             per = []
             for n, component in enumerate(listed, 1):
                 item = given.get(f"{finding['id']}.{n}")
@@ -313,11 +317,14 @@ def assess_support(findings: list[dict], passages: list[Passage], model, *, usag
                             "reason": _clean(item.get("reason"), 200) if item else "no verdict returned"})
             if not any(given.get(f"{finding['id']}.{n}") for n in range(1, len(listed) + 1)):
                 finding["semantic_support"] = support.not_assessed("no valid verdict returned")
+                missing.append(finding["id"])
                 continue
             finding["semantic_support"] = {
                 "status": support.overall(per), "assessed_by": getattr(getattr(model, "config", None), "model", None),
                 "prompt_version": support.PROMPT_VERSION, "components": per,
                 "method": "model judgment on the quoted passage with context (not proof)"}
+    if missing:
+        problems.append(f"support check: no valid verdict for {', '.join(missing)} (shown as not checked)")
     return problems
 
 
