@@ -27,14 +27,17 @@ exclude a statement (fail closed) and are listed under "Prüfhinweise". `--draft
 uses *uncertain* and *not checked* statements; the writing model sees each statement's
 label (`[supported]`, `[uncertain]`, `[not checked]`) and the report is marked ENTWURF.
 `--no-support-check` is allowed only with `--draft`.
-In both modes a statement is not used if an abbreviation or name with several capitals in
-it (BaFin, BMF, EStG) does not occur in its quotation or the quotation's context: a
-deterministic guard against invented actors, which small models also judge "supported".
+In both modes a statement is not used if one of its capitalised words (names,
+abbreviations, German nouns) does not occur, as a word stem, in the quoted sentence or
+the sentence before. This deterministic term check guards against invented actors,
+which small models also judge "supported" (real run: "Die Bundesanstalt … hat 200 Mio.
+Euro zurückgefordert" for a passive sentence about figures published by the BMF). It
+also drops loose paraphrases (fail closed).
 
 **Which text is published.** The writing model's output is a proposal, checked block by
 block. A summary point or paragraph is published only if it cites usable statements,
-every number in it occurs in those statements, its abbreviations and names occur in the
-cited quotations or their context, and the model judges it supported by the cited
+every number in it occurs in those statements, its capitalised words occur in the cited
+quoted sentences (term check), and the model judges it supported by the cited
 quotations (same check as check 2). Headings are checked the same way, otherwise
 replaced by "Abschnitt n". The title is fixed ("Recherchebericht: question"); the model's
 title and open questions stay in the JSON (open questions are shown only in drafts). A
@@ -103,9 +106,9 @@ label `run-report-check`) runs the whole pipeline with a small model under Ollam
 ## Limitations
 
 - Check 2 and the text check are model judgments: a small or careless model can judge
-  wrongly in both directions. Numbers, abbreviations and names with several capitals are
-  also checked deterministically; ordinary capitalised names (Bundesregierung, Müller)
-  and dates written as words are not.
+  wrongly in both directions. Numbers and capitalised words are also checked
+  deterministically, but only for presence: a name that occurs nearby in another role
+  passes the term check.
 - Quotations from PDF/DOCX/JSON are found in the extracted text, not in the original bytes.
 - Exported reports (`--out-dir`) and copies are not revoked.
 - Long questions over many documents are limited by `--limit` passages (default 20, at most 60).

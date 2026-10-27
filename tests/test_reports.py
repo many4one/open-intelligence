@@ -60,13 +60,13 @@ class FakeModel:
         return self.reply(json.dumps({
             "title": "Ergebnisse <b>Test</b>",
             "summary": [{"text": "Es wurden 205 Millionen Euro zurückgefordert.", "cites": [money]}],
-            "sections": [{"heading": "Befunde", "paragraphs": [
-                {"text": "Alle Belege zusammen.", "cites": ids},
+            "sections": [{"heading": "Kapitalertragsteuer", "paragraphs": [
+                {"text": "Insgesamt betrifft dies Kapitalertragsteuer.", "cites": ids},
                 {"text": "Ohne Beleg.", "cites": []},
                 {"text": "Es waren 999 Fälle.", "cites": [ids[0], "F99"]}]},
                 {"heading": "Bundesverfassungsgerichtsverfahren", "paragraphs": [
                     {"text": "Die BaFin forderte Aufklärung.", "cites": [money]},
-                    {"text": "Weitere Rückforderungen <b>laut Quelle</b>.", "cites": [money]}]}],
+                    {"text": "Kapitalertragsteuer <b>in Höhe von 205 Millionen Euro</b>.", "cites": [money]}]}],
             "open_questions": ["Wer ist verantwortlich?"]}))
 
 
@@ -98,7 +98,7 @@ def written(root, workspace=None):
 
 QUESTION = "Rückforderung Kapitalertragsteuer Fälle Wetter Lobbying stablecoin"
 WITHHELD = ("Ohne Beleg", "999 Fälle", "BaFin", "Bundesverfassungsgerichtsverfahren", "Wer ist verantwortlich",
-            "Ergebnisse")
+            "Ergebnisse", "Befunde")
 
 
 def test_verified_report_publishes_only_checked_statements_and_text(setup, capsys):
@@ -132,13 +132,13 @@ def test_verified_report_publishes_only_checked_statements_and_text(setup, capsy
     # report text: deterministic title, checked headings, only text that passed every check
     assert record["report"]["title"] == f"Recherchebericht: {QUESTION}"
     assert record["report"]["model_title"] == "Ergebnisse <b>Test</b>"
-    assert [s["heading"] for s in record["report"]["sections"]] == ["Befunde", "Abschnitt 2"]
+    assert [s["heading"] for s in record["report"]["sections"]] == ["Kapitalertragsteuer", "Abschnitt 2"]
     published = json.dumps(record["report"]["summary"] + record["report"]["sections"], ensure_ascii=False)
-    assert "Alle Belege zusammen." in published and "205 Millionen" in published and "Weitere" in published
+    assert "Insgesamt betrifft dies" in published and "205 Millionen" in published and "in Höhe von" in published
     reasons = {q["text"]: q["reasons"] for q in record["quarantine"]}
     assert reasons["Ohne Beleg."] == ["kein gültiger Beleg"]
     assert any("999" in r for r in reasons["Es waren 999 Fälle."])
-    assert reasons["Die BaFin forderte Aufklärung."] == ["Namen/Abkürzungen nicht in den zitierten Stellen: bafin"]
+    assert reasons["Die BaFin forderte Aufklärung."] == ["Begriffe nicht in den zitierten Stellen: Aufklärung, BaFin"]
     assert any("F99" in i for i in record["issues"])
     for name in ("report.md", "report.html"):
         page = (folder / name).read_text()
@@ -155,7 +155,7 @@ def test_rendering_escapes_text_and_distinguishes_quotation_levels(setup):
     run(root, QUESTION)
     folder, record = written(root)
     page = (folder / "report.html").read_text()
-    assert "<img src=x" not in page and "<b>laut Quelle</b>" not in page and "&lt;b&gt;laut Quelle&lt;/b&gt;" in page
+    assert "<img src=x" not in page and "<b>in Höhe" not in page and "&lt;b&gt;in Höhe von 205 Millionen Euro&lt;/b&gt;" in page
     assert '<span class="badge ok">Zitat wörtlich im Original</span>' in page
     assert ('<span class="badge mid">Zitat nur im extrahierten Text gefunden (nicht gegen Original geprüft)</span>'
             in page)
@@ -385,12 +385,13 @@ def test_gate_withholds_altered_dates_and_invented_attribution():
 
     class Judge(FakeModel):
         def complete(self, messages):
-            verdicts = [{"id": f"{i}.1", "verdict": "unsupported" if "Ministerin" in t else "supported", "reason": "t"}
+            verdicts = [{"id": f"{i}.1", "verdict": "unsupported" if "keine" in t else "supported", "reason": "t"}
                         for i, t in re.findall(r"  ([BH]\d+)\.1: (.*)", messages[1]["content"])]
             return self.reply(json.dumps({"verdicts": verdicts}))
     raw = {"title": "x", "open_questions": [], "summary": [
         {"text": "2019 wurden 205 Millionen Euro zurückgefordert.", "cites": ["F1"]},
         {"text": "Die Ministerin ordnete die Rückforderung an.", "cites": ["F1"]},
+        {"text": "2024 wurden keine 205 Millionen Euro zurückgefordert.", "cites": ["F1"]},
         {"text": "Die BaFin forderte 2024 205 Millionen Euro zurück.", "cites": ["F1"]},
         {"text": "Laut BMF wurden 2024 205 Millionen Euro zurückgefordert.", "cites": ["F1"]},
         {"text": "2024 wurden 205 Millionen Euro zurückgefordert.", "cites": ["F1"]}], "sections": []}
@@ -400,8 +401,9 @@ def test_gate_withholds_altered_dates_and_invented_attribution():
                                                       "2024 wurden 205 Millionen Euro zurückgefordert."]
     assert {q["text"]: q["reasons"][0] for q in quarantine} == {
         "2019 wurden 205 Millionen Euro zurückgefordert.": "Zahlen nicht in den zitierten Belegen: 2019",
-        "Die Ministerin ordnete die Rückforderung an.": "Text von den zitierten Stellen nicht gestützt",
-        "Die BaFin forderte 2024 205 Millionen Euro zurück.": "Namen/Abkürzungen nicht in den zitierten Stellen: bafin"}
+        "Die Ministerin ordnete die Rückforderung an.": "Begriffe nicht in den zitierten Stellen: Ministerin, Rückforderung",
+        "2024 wurden keine 205 Millionen Euro zurückgefordert.": "Text von den zitierten Stellen nicht gestützt",
+        "Die BaFin forderte 2024 205 Millionen Euro zurück.": "Begriffe nicht in den zitierten Stellen: BaFin"}
     assert report["title"] == "Recherchebericht: Frage" and not problems
 
 
@@ -431,14 +433,19 @@ def test_invented_actor_is_excluded_even_when_the_model_judges_it_supported(setu
     _, record = written(root)
     bafin = next(f for f in record["findings"] if "205 Millionen" in f["quote"])
     assert bafin["semantic_support"]["status"] == "supported"                           # the model was fooled
-    assert bafin["name_check"] == {"status": "missing", "missing": ["bafin"], "method": bafin["name_check"]["method"]}
+    assert bafin["term_check"]["status"] == "missing" and bafin["term_check"]["missing"] == ["BaFin"]
     assert bafin["id"] not in record["used_findings"]
     assert "BaFin" not in json.dumps(record["report"], ensure_ascii=False)
     judge = next(p for p in models[0].prompts if "COMPONENTS" in p)                     # ids listed explicitly
     assert re.search(r"exactly one verdict for each of these ids: F\d+\.1", judge)
 
 
-def test_names_helper():
-    assert pipeline._names("Die BaFin und das BMF, laut EStG und SolZ; Cum-Cum, Euro, SPD-Fraktion") == {
-        "bafin", "bmf", "estg", "solz", "spd"}
-    assert pipeline._missing_names("Die BaFin forderte", "[[200 Mio. Euro]] laut BMF") == ["bafin"]
+def test_term_helpers():
+    assert pipeline._terms("Die BaFin und das BMF prüften. BaFin-Abfrage zu Rückstellungen") == {
+        "BaFin", "BMF", "Abfrage", "Rückstellungen"}
+    text = "Erster Satz. Laut BMF wurden rund 200 Mio. Euro der Gelder zurückgefordert. Danach mehr. Ende."
+    start = text.index("200 Mio")
+    window = pipeline._local_context(text, start, text.index(" Danach"))
+    assert window.startswith("Laut BMF") or window.startswith("Erster")
+    assert pipeline._missing_terms("Die Bundesanstalt forderte 200 Mio. Euro zurück.", window) == ["Bundesanstalt"]
+    assert pipeline._missing_terms("Laut BMF wurden Gelder zurückgefordert.", window) == []

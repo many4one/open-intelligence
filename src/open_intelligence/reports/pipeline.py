@@ -19,12 +19,13 @@ Publication gate:
   closed). ``original_only`` additionally requires an original-byte quotation.
 - A *draft* (explicit) may also use ``uncertain`` and ``not_assessed`` statements; they are
   labelled as such for the writing model and the report is marked as a draft.
-- A statement whose abbreviations or names with several capitals (BaFin, BMF) do not
-  occur in its quotation or the quotation's context is not used (deterministic).
+- A statement is not used if one of its capitalised words (names, abbreviations, German
+  nouns) does not occur, as a word stem, in the quoted sentence or the sentence before
+  (deterministic; catches invented actors that models also judge "supported").
 - The writing model's text is published only block by block: each summary point and
   paragraph must cite usable statements, every number in it must occur in those
-  statements, its abbreviations and names must occur in the cited quotations or their
-  context, and the model must judge it ``supported`` by the cited quotations. Headings
+  statements, its capitalised words must occur in the cited quoted sentences, and the
+  model must judge it ``supported`` by the cited quotations. Headings
   are checked the same way (else replaced by a neutral heading); the title is
   deterministic; open questions appear only in drafts. Everything else is kept out of the
   publishable report (``quarantine`` in the JSON record).
@@ -52,7 +53,7 @@ PASSAGE_CHARS = 2800
 MAX_FINDINGS = 80
 MAX_QUOTE_CHARS = 500
 LANGUAGES = {"de": "German", "en": "English"}
-TEXT_CHECK_VERSION = "report-text-check/v2"
+TEXT_CHECK_VERSION = "report-text-check/v3"
 
 EXTRACT_PROMPT = """You help an investigative researcher answer a research question from source passages.
 
@@ -272,14 +273,15 @@ def verify_quotes(findings: list[dict], passages: list[Passage], ctx, authority)
                                        f"{extraction.get('engine_version')} ({extraction.get('format')}); "
                                        "not checked against the original bytes")
         if evidence["found"]:
-            window = support.passage(passage.text, evidence["text_start"], evidence["text_end"])
+            window = _local_context(passage.text, evidence["text_start"], evidence["text_end"])
             evidence["context"] = window
-            missing = _missing_names(finding["content"]["statement"], window)
-            finding["name_check"] = {"status": "missing" if missing else "ok", "missing": missing,
-                                     "method": "abbreviations and names with several capitals in the statement "
-                                               "must occur in the quotation or its context (deterministic)"}
+            missing = _missing_terms(finding["content"]["statement"], window)
+            finding["term_check"] = {"status": "missing" if missing else "ok", "missing": missing,
+                                     "method": "every capitalised word of the statement (names, abbreviations, "
+                                               "nouns) must occur, as a word stem, in the quoted sentence or the "
+                                               "sentence before (deterministic)"}
         else:
-            finding["name_check"] = {"status": "not_assessed", "missing": []}
+            finding["term_check"] = {"status": "not_assessed", "missing": []}
         finding["evidence"] = evidence
         finding["semantic_support"] = support.not_assessed(
             "quotation not found" if not evidence["found"] else "not assessed yet")
@@ -389,7 +391,7 @@ def usable(findings: list[dict], *, draft: bool = False, original_only: bool = F
     """The publication gate for statements (see the module docstring)."""
     allowed = ("supported", "uncertain", "not_assessed") if draft else ("supported",)
     return [f for f in findings if f["evidence"]["found"] and f["semantic_support"]["status"] in allowed
-            and (f.get("name_check") or {}).get("status", "ok") == "ok"
+            and (f.get("term_check") or {}).get("status", "ok") == "ok"
             and (f["evidence"]["verified"] or not original_only)]
 
 
@@ -399,19 +401,46 @@ _NUMBER = re.compile(r"\d[\d.,']*\d|\d")
 SUPPORT_LABELS = {"supported": "supported", "uncertain": "uncertain", "not_assessed": "not checked"}
 
 
-_NAME = re.compile(r"(?<![\w-])[A-ZÄÖÜ][\wÄÖÜäöüß]*[A-ZÄÖÜ][\wÄÖÜäöüß]*")
+_WORD = re.compile(r"[^\W\d_]+")
+_SENTENCE_END = re.compile(r"[.!?;:](?=\s)|\n")
 
 
-def _names(text: str) -> set[str]:
-    """Abbreviations and names with more than one capital letter (BaFin, BMF, SolZ, EStG),
-    case-folded: a generic, deterministic check like the number check (it does not catch
-    ordinary capitalised words)."""
-    return {n.casefold() for n in _NAME.findall(text or "") if sum(ch.isupper() for ch in n) >= 2}
+def _stem(word: str) -> str:
+    """A crude, language-neutral stem: long words lose up to three trailing letters, so
+    inflections still match (Kenntnisse/Kenntnis, Rückstellungen/Rückstellung)."""
+    word = word.casefold()
+    return word[:max(5, len(word) - 3)] if len(word) > 5 else word
 
 
-def _missing_names(text: str, evidence: str) -> list[str]:
+def _terms(text: str) -> set[str]:
+    """Capitalised words: names, abbreviations and (in German) nouns. A sentence's first
+    word counts only with a second capital (BaFin, BMF), since any word is capitalised
+    there. Not a parser."""
+    terms = set()
+    for sentence in _SENTENCE_END.split(text or ""):
+        for n, word in enumerate(_WORD.findall(sentence)):
+            if word[0].isupper() and (n > 0 or sum(ch.isupper() for ch in word) >= 2):
+                terms.add(word)
+    return terms
+
+
+def _missing_terms(text: str, evidence: str) -> list[str]:
+    """Capitalised words of ``text`` whose stem occurs nowhere in ``evidence``."""
     folded = (evidence or "").casefold()
-    return sorted(n for n in _names(text) if n not in folded)
+    return sorted({w for w in _terms(text) if _stem(w) not in folded}, key=str.casefold)
+
+
+def _local_context(text: str, start: int, end: int) -> str:
+    """The sentence(s) containing the quotation plus the sentence before: the place where
+    a subject or actor of the quoted statement is normally named."""
+    bounds = [0] + [m.end() for m in _SENTENCE_END.finditer(text, 0, start)]
+    begin = bounds[-2] if len(bounds) >= 2 else 0               # start of the sentence before
+    if end and text[end - 1] in ".!?;:\n":
+        stop = end
+    else:
+        follow = _SENTENCE_END.search(text, end)
+        stop = follow.end() if follow else len(text)
+    return text[begin:stop].strip()
 
 
 def _numbers(text: str) -> set[str]:
@@ -485,9 +514,9 @@ def gate(question: str, draft_text: dict, findings: list[dict], model, *, usage:
         missing = sorted(_numbers(block["text"]) - _numbers(cited_text))
         if missing:
             reasons.append("Zahlen nicht in den zitierten Belegen: " + ", ".join(missing))
-        names = _missing_names(block["text"], _cited_context(cites, known))
-        if names:
-            reasons.append("Namen/Abkürzungen nicht in den zitierten Stellen: " + ", ".join(names))
+        terms = _missing_terms(block["text"], _cited_context(cites, known)) if cites else []
+        if terms:
+            reasons.append("Begriffe nicht in den zitierten Stellen: " + ", ".join(terms))
         return cites, reasons
 
     for i, b in enumerate(draft_text["summary"]):
@@ -536,7 +565,7 @@ def gate(question: str, draft_text: dict, findings: list[dict], model, *, usage:
         cites = list(dict.fromkeys(c for a in paragraphs for c in a["cites"]))
         if proposed and check_text and not (_numbers(proposed) - _numbers(
                 " ".join(known[c]["content"]["statement"] + " " + known[c]["quote"] for c in cites))) \
-                and not _missing_names(proposed, _cited_context(cites, known)):
+                and not _missing_terms(proposed, _cited_context(cites, known)):
             results, extra = _judge([("H1", [f"the passage is about: {proposed}"], _cited_passage(cites, known))],
                                     model, usage=usage, label="heading check", diagnostics=diagnostics)
             problems += extra
