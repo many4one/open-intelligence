@@ -221,6 +221,18 @@ uv run open-intelligence graph import <ID> --workspace case-1 --actor "your-name
   the store directory can read every workspace. There is no multi-user or
   multi-tenant security.
 
+## Search stored documents
+
+```sh
+uv run open-intelligence documents process --all --actor "your-name" [--workspace case-1]
+uv run open-intelligence documents search 'Mueller "40 percent"' --actor "your-name" [--workspace case-1]
+```
+
+Local extraction (HTML/XML/text deterministic; PDF and DOCX with the optional Docling
+group), structure-aware chunks and a SQLite FTS5 index per scope. Results are shown only
+if their originals are still stored and permitted. Details, formats and the offline
+Docling installation: [docs/documents.md](docs/documents.md).
+
 ## Analyze a stored original with an AI model
 
 Configure an OpenAI-compatible endpoint (hosted API, or a vLLM/Ollama server):

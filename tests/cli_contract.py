@@ -64,12 +64,14 @@ def contract() -> dict:
         from open_intelligence import cli as top
         from open_intelligence.acquisition import cli as acquisition
         from open_intelligence.ai import cli as ai
+        from open_intelligence.documents import cli as documents
         from open_intelligence.graph import cli as graph
         sys.argv = ["open-intelligence"]
         return {"top": describe(_capture(top.main)),
                 "acquisition": describe(_capture(lambda: acquisition.main(["--help"]))),
                 "graph": describe(_capture(lambda: graph.main(["--help"]))),
-                "analyze-original": describe(_capture(lambda: ai.main(["--help"])))}
+                "analyze-original": describe(_capture(lambda: ai.main(["--help"]))),
+                "documents": describe(_capture(lambda: documents.main(["--help"])))}
     finally:
         sys.argv = argv
         os.environ.update(saved)

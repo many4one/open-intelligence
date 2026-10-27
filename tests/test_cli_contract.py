@@ -38,6 +38,8 @@ def _leaf_parsers():
     yield from walk(acquisition.build_parser(), ())
     yield from walk(graph.build_parser(), ("graph",))
     yield ("analyze-original",), ai.build_parser()
+    from open_intelligence.documents import cli as documents
+    yield from walk(documents.build_parser(), ("documents",))
 
 
 @pytest.mark.parametrize("option", ["--actor", "--store", "--workspace"])
@@ -116,8 +118,9 @@ def test_every_advertised_command_is_dispatched_to_its_module(monkeypatch):
     from open_intelligence import cli
     from open_intelligence.acquisition import cli as acquisition
     from open_intelligence.ai import cli as ai
+    from open_intelligence.documents import cli as documents
     from open_intelligence.graph import cli as graph
-    targets = {"acquisition": acquisition, "graph": graph, "analysis": ai}
+    targets = {"acquisition": acquisition, "graph": graph, "analysis": ai, "documents": documents}
     for name, target, _ in cli.COMMANDS:
         calls = []
         for key, module in targets.items():
