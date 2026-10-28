@@ -10,7 +10,11 @@ name: Gold-standard evaluation
 # Started on demand with a pull-request label: "run-gold-eval" measures full-text search
 # (no model); "run-gold-eval-semantic" also embeds the corpus copy with the local open model
 # Qwen/Qwen3-Embedding-0.6B on CPU (downloaded once, then offline) and measures semantic and
-# hybrid search. No hosted or paid model is called.
+# hybrid search. No hosted or paid model is called. Embedding the corpus on two CPU cores
+# takes longer than one job may run, so it proceeds in stages: each run embeds for at most
+# EMBED_MINUTES, saves the index with its vectors as the artifact gold-semantic-index-<key>,
+# and the next run (label again) restores it and continues where the last one stopped.
+# Rankings are measured once every chunk has a vector.
 
 on:
   pull_request:
@@ -34,9 +38,11 @@ jobs:
     env:
       SEMANTIC: ${{ github.event.label.name == 'run-gold-eval-semantic' }}
       MODEL: Qwen/Qwen3-Embedding-0.6B
+      EMBED_MINUTES: 230
     permissions:
       contents: read
       pull-requests: write
+      actions: read          # restore the index of the previous stage
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -90,6 +96,55 @@ jobs:
         if: env.SEMANTIC == 'true'
         run: uv run --locked --no-dev --group embeddings python scripts/fetch_embedding_model.py "$MODEL" work/model
 
+      - name: Embed the corpus copy (staged; restores the previous stage)
+        if: env.SEMANTIC == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+        run: |
+          set -euo pipefail
+          key="$(cut -c1-16 work/download/SHA256SUMS | head -1)-$(echo "$MODEL" | tr '/' '_')"
+          echo "INDEX_ARTIFACT=gold-semantic-index-$key" >> "$GITHUB_ENV"
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=gold-semantic-index-$key&per_page=1" \
+                 --jq '[.artifacts[] | select(.expired | not)][0].id // empty')
+          if [ -n "$id" ]; then
+            mkdir -p work/previous && gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > work/previous/index.zip
+            unzip -q -o work/previous/index.zip -d work/previous
+            # take the previous stage only if it indexes exactly the same chunks as this corpus copy
+            if python3 - <<'PY'
+          import sqlite3, sys
+          ids = lambda p: sqlite3.connect(p).execute("SELECT chunk_id FROM chunks ORDER BY chunk_id").fetchall()
+          same = ids("work/previous/documents.sqlite3") == ids("work/store/documents.sqlite3")
+          print("previous stage:", "same chunks, restored" if same else "different chunks, ignored")
+          sys.exit(0 if same else 1)
+          PY
+            then cp work/previous/documents.sqlite3 work/store/documents.sqlite3; fi
+          fi
+          set +e
+          # the venv's own entry point, so that the time limit stops the embedding process itself;
+          # every batch is one transaction, an interrupted batch is rolled back
+          timeout --kill-after=60s "${EMBED_MINUTES}m" .venv/bin/open-intelligence documents embed \
+            --actor gold-eval --store work/store --model-dir work/model --device cpu
+          code=$?
+          set -e
+          python3 - "$code" <<'PY' | tee work/eval/embedding-stage.txt
+          import sqlite3, sys
+          db = sqlite3.connect("work/store/documents.sqlite3")
+          vectors, chunks = db.execute("SELECT count(*) FROM embeddings").fetchone()[0], db.execute("SELECT count(*) FROM chunks").fetchone()[0]
+          state = "complete" if vectors == chunks else "incomplete"
+          print(f"embedding stage: {vectors} of {chunks} chunks have vectors ({state}; embed exit {sys.argv[1]})")
+          open("work/eval/embedding-state", "w").write(state)
+          PY
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && env.SEMANTIC == 'true' && env.INDEX_ARTIFACT != ''
+        with:
+          name: ${{ env.INDEX_ARTIFACT }}
+          path: work/store/documents.sqlite3
+          retention-days: 14
+          overwrite: true
+
       - name: Rankings and measurement (twice)
         env:
           HF_HUB_OFFLINE: '1'
@@ -97,17 +152,18 @@ jobs:
         run: |
           set -euo pipefail
           group=$([ "$SEMANTIC" = true ] && echo "--group embeddings" || true)
+          complete=$(cat work/eval/embedding-state 2>/dev/null || echo none)
           for run in 1 2; do
-            # full text is ranked in both runs; the corpus is embedded once (run 1) and the
-            # semantic rankings are measured twice, so run 2 checks the measurement, not the model
-            if [ "$SEMANTIC" = true ] && [ "$run" = 1 ]; then
+            # full text is ranked in both runs; the semantic rankings are computed once, after the
+            # last embedding stage, and measured twice, so run 2 checks the measurement, not the model
+            if [ "$SEMANTIC" = true ] && [ "$complete" = complete ] && [ "$run" = 1 ]; then
               uv run --locked --no-dev $group python scripts/compare_search.py --store work/store \
                 --questions eval/gold/v1/questions.json --model-dir work/model --out work/eval/rankings-semantic.json \
                 --limit 50 --device cpu
             fi
             uv run --locked --no-dev python scripts/compare_search.py --store work/store --questions eval/gold/v1/questions.json \
               --out work/eval/rankings-words-$run.json --limit 50
-            extra=$([ "$SEMANTIC" = true ] && echo "--rankings work/eval/rankings-semantic.json" || true)
+            extra=$([ -f work/eval/rankings-semantic.json ] && echo "--rankings work/eval/rankings-semantic.json" || true)
             uv run --locked --no-dev python scripts/evaluate_gold.py measure --store work/store --gold eval/gold/v1 \
               --rankings work/eval/rankings-words-$run.json $extra --verification work/eval/verification.jsonl --out work/eval/run-$run
           done
@@ -140,6 +196,8 @@ jobs:
             python3 -c 'import json; d=json.load(open("work/eval/pdfs.json")); [print(x["doc_id"], x["status"], x.get("pdf_sha256", "")[:16], "md5 matches DIP:", x.get("md5_matches_dip"), "pages", x.get("pages")) for x in d["documents"]]' 2>/dev/null
             echo "determinism: $(cat work/eval/determinism.txt 2>/dev/null || echo 'not run')"
             cat work/eval/verify.txt 2>/dev/null
+            cat work/eval/embedding-stage.txt 2>/dev/null
+            [ "$(cat work/eval/embedding-state 2>/dev/null)" = incomplete ] && echo "semantic: not measured yet - add the label run-gold-eval-semantic again to continue embedding"
             python3 -c 'import json; d=json.load(open("work/eval/rankings-semantic.json")); print("embedding model:", d.get("model"), "| timing:", d.get("timing"))' 2>/dev/null
             python3 -c 'import json
           for line in open("work/eval/verification.jsonl"):
