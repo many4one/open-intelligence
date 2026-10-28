@@ -16,7 +16,9 @@ labelled evidence spans (``eval/gold/v1``). The pipeline itself is not changed.
   compares them with the stored chunks, and follows every span through the stages; the
   retrieval ranks come from ``scripts/compare_search.py`` output for the gold questions.
 - Matching is a fixed ladder: L0 exact, L1 whitespace and quote/dash variants
-  (``ai.evidence.key``), L2 additionally line-break hyphenation. Nothing else is repaired.
+  (``ai.evidence.key``), L2 additionally line-break hyphenation, L3 additionally running
+  headers and page numbers at page breaks (spans may cross pages). Nothing else is
+  repaired; page footers and other text are never removed.
 
 This is an evaluation helper. It only reads the stores and the gold files and writes into
 ``--out``.
@@ -48,7 +50,9 @@ from open_intelligence.documents.index import DocumentIndex
 AUTHORITY = OperatorAuthority("gold-evaluation", "open-source-research",
                               frozenset({Operation.READ, Operation.REFERENCE, Operation.PROCESS}), "evaluation")
 FORMAT = "open-intelligence-gold-evaluation/v1"
-LEVELS = ("L0", "L1", "L2")
+LEVELS = ("L0", "L1", "L2", "L3")
+HEADER_LINES = 4                                  # lines at the top of a page that may be a running header
+PAGE_NUMBER = re.compile(r"[-–—\s]*#[-–—\s]*")    # a page number after digits became "#"
 KS = (5, 10, 20)
 SCAN = 50
 ROLES = ("government", "questioners", "motion", "committee", "plenary_speaker", "quoted_third_party")
@@ -75,12 +79,50 @@ class Normalized:
     index: list          # position in the original text for every character of ``text``
 
 
+def running_headers(text: str) -> list[tuple[int, int]]:
+    """Character ranges of running headers at page breaks (form feeds, as pdftotext writes
+    them): up to HEADER_LINES non-empty lines directly after a form feed, contiguous from
+    the top of the page, that are a page number (``–3–``) or recur, digits ignored, at the
+    top of another page. Lines at the bottom of a page and the first page are not touched."""
+    if "\f" not in text:
+        return []
+    tops = []                                     # per page: [(start, end, key), ...]
+    for start in [0] + [m.end() for m in re.finditer("\f", text)]:
+        lines, i = [], start
+        while len(lines) < HEADER_LINES and i < len(text):
+            j = min([k for k in (text.find("\n", i), text.find("\f", i)) if k >= 0] or [len(text)])
+            line = " ".join(text[i:j].split())
+            if line:
+                lines.append((i, j, re.sub(r"\d+", "#", line.translate(EQUIVALENT))))
+            if j < len(text) and text[j] == "\f":
+                break
+            i = j + 1
+        tops.append(lines)
+    pages_with = {}
+    for n, lines in enumerate(tops):
+        for _, _, key in lines:
+            pages_with.setdefault(key, set()).add(n)
+    ranges = []
+    for lines in tops[1:]:
+        for start, end, key in lines:
+            if not (PAGE_NUMBER.fullmatch(key) or len(pages_with[key]) >= 2):
+                break
+            ranges.append((start, end))
+    return ranges
+
+
 def normalize(text: str, level: str) -> Normalized:
     """L0 identity; L1 quote/dash variants and whitespace runs as one space; L2 also joins
     line-break hyphenation (``Kredit-\\ninstitute`` -> ``Kreditinstitute``) and removes the
-    break after a hyphen or slash before a capital (``Cum/Cum-\\nGestaltungen``)."""
+    break after a hyphen or slash before a capital (``Cum/Cum-\\nGestaltungen``); L3 also
+    removes running headers and page numbers at page breaks (``running_headers``)."""
     if level == "L0":
         return Normalized(text, list(range(len(text))))
+    if level == "L3":
+        removed = {i for start, end in running_headers(text) for i in range(start, end)}
+        keep = [i for i in range(len(text)) if i not in removed]
+        n = normalize("".join(text[i] for i in keep), "L2")
+        return Normalized(n.text, [keep[i] for i in n.index])
     drop = set()
     if level == "L2":
         for m in re.finditer(r"(?<=\w)-[ \t]*\n\s*(?=[a-zäöüß])", text):
@@ -114,6 +156,8 @@ def find(quote: str, text: str) -> tuple[str, int, int] | None:
             if start >= 0:
                 return level, start, start + len(quote)
             continue
+        if level == "L3" and "\f" not in text:
+            break                                 # no page break: L3 is L2
         n = normalize(text, level)
         start = n.text.find(q1)
         if start >= 0:
@@ -205,7 +249,7 @@ def pdf_text(pdf: bytes) -> tuple[str, str]:
 
 
 def diagnose(quote: str, text: str) -> dict:
-    """For an unverified quote: how many leading words are found (L2), and the PDF text that
+    """For an unverified quote: how many leading words are found (ladder), and the PDF text that
     follows them - to let a person see the difference. Nothing is corrected."""
     words = quote.split()
     found, hit = 0, None
@@ -252,13 +296,16 @@ def verify_pdfs(args) -> int:
         else:
             hit = find(span["quote"], text)
             if hit is None:
-                entry.update(status="unverified", reason="quote not found in the PDF text layer at L0-L2",
+                entry.update(status="unverified", reason="quote not found in the PDF text layer at L0-L3",
                              **diagnose(span["quote"], text))
             else:
                 level, start, end = hit
                 entry.update(status="verified", level=level, pages=sorted({text.count("\f", 0, start) + 1,
                                                                             text.count("\f", 0, end) + 1}),
                              pdf_wording=text[start:end])
+                if level == "L3":                 # show what was left out
+                    entry["removed_headers"] = [" ".join(text[a:b].split()) for a, b in running_headers(text)
+                                                if start <= a < end]
         results.append(entry)
     (out / "pdfs.json").write_text(json.dumps({"format": FORMAT, "basis": basis, "documents": acquired},
                                               ensure_ascii=False, indent=1), encoding="utf-8")

@@ -54,7 +54,8 @@
    "required": ["span_id", "status", "method"],
    "properties": {
     "status": {"enum": ["verified", "unverified"]},
-    "level": {"enum": ["L0", "L1", "L2"]},
+    "level": {"enum": ["L0", "L1", "L2", "L3"]},
+    "removed_headers": {"type": "array", "items": {"type": "string"}, "description": "L3 only: running headers and page numbers inside the span that were left out"},
     "pages": {"type": "array", "items": {"type": "integer"}},
     "pdf_wording": {"type": "string"}
    }

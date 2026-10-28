@@ -32,6 +32,24 @@ def test_ladder_levels_and_no_silent_repair():
     assert gold.find("nicht im Text", text) is None
 
 
+def test_l3_removes_running_headers_at_page_breaks_only():
+    pages = ["Drucksache 21/915\nDeutscher Bundestag – 21. Wahlperiode\nAntwort\n"
+             "Seite eins endet mit Kapitalertragsteuer\n\n",
+             "Drucksache 21/915\n\n–2–\n\nDeutscher Bundestag – 21. Wahlperiode\n\nin Höhe von 5 Mio. Euro. Fußzeile\n\n",
+             "Deutscher Bundestag – 21. Wahlperiode\n\n–3–\n\nDrucksache 21/915\n\nin Höhe von ca. 226,7 Mio. Euro.\n",
+             "Drucksache 21/915\n\n–4–\n\nDeutscher Bundestag – 21. Wahlperiode\n\nLetzte Seite."]
+    text = "\f".join(pages)
+    assert gold.find("Fußzeile Deutscher Bundestag – 21. Wahlperiode –3– Drucksache 21/915 in Höhe", text)[0] == "L1"
+    hit = gold.find("Kapitalertragsteuer in Höhe von 5 Mio. Euro", text)
+    assert hit[0] == "L3" and "–2–" in text[hit[1]:hit[2]]
+    assert gold.find("Fußzeile in Höhe von ca. 226,7 Mio. Euro", text)[0] == "L3"
+    assert gold.find("Seite eins endet mit Kapitalertragsteuer in Höhe", text)[0] == "L3"
+    assert all(start > len(pages[0]) for start, _ in gold.running_headers(text))     # first page untouched
+    assert gold.find("Kapitalertragsteuer Drucksache 21/915 in Höhe", text) is None   # nothing left half-removed
+    assert gold.find("in Höhe von 5 Mio. Euro. in Höhe", text) is None               # page text stays
+    assert gold.running_headers("ohne Seitenwechsel") == []
+
+
 def test_unverified_quotes_get_a_diagnosis_not_a_correction():
     d = gold.diagnose("Bei insgesamt 81 weiteren Fällen wurden", "Text: Bei insgesamt 81 weiteren\nFall wurden.")
     assert d["leading_words_found"] == 4 and d["of_words"] == 6 and d["pdf_text_from_match"].startswith("Bei insgesamt")
