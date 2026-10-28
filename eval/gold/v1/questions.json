@@ -39,10 +39,28 @@
       "F-burden-includes-paid-and-future",
       "F-burden-not-only-tax"
      ]
+    ],
+    "owner": [
+     [
+      "F-cumcum-in-progress-2024"
+     ],
+     [
+      "F-cumcum-closed-2024"
+     ],
+     [
+      "F-bafin-survey-2025-burden"
+     ],
+     [
+      "F-burden-not-fiscal-assessment",
+      "F-burden-double-counting",
+      "F-burden-includes-paid-and-future",
+      "F-burden-not-only-tax"
+     ]
     ]
    },
    "required_facts_notes": {
-    "chatgpt": "Reclaimed/not credited must be kept apart from paid. Provisions and sector breakdowns are supplementary, the §36a facts are context, not minimum facts. (ChatGPT answers a-f, PR #51 comment 6466713060, not adjudicated)"
+    "chatgpt": "Reclaimed/not credited must be kept apart from paid. Provisions and sector breakdowns are supplementary, the §36a facts are context, not minimum facts. (ChatGPT answers a-f, PR #51 comment 6466713060, not adjudicated)",
+    "owner": "ChatGPT's list adopted (owner decision list in chat, 2026-10-28)"
    }
   },
   {
@@ -86,10 +104,32 @@
       "F-burden-includes-paid-and-future",
       "F-burden-not-only-tax"
      ]
+    ],
+    "owner": [
+     [
+      "F-cumex-in-progress-2023"
+     ],
+     [
+      "F-cumcum-in-progress-2024"
+     ],
+     [
+      "C-spengel-28.5"
+     ],
+     [
+      "F-govt-not-estimable",
+      "F-govt-no-evidence-of-damage"
+     ],
+     [
+      "F-burden-not-fiscal-assessment",
+      "F-burden-double-counting",
+      "F-burden-includes-paid-and-future",
+      "F-burden-not-only-tax"
+     ]
     ]
    },
    "required_facts_notes": {
-    "chatgpt": "Estimates are attributed claims, not confirmed by the government. No adding of estimates and official case or burden amounts. Not every estimate in the corpus is a minimum fact. (ChatGPT answers a-f, PR #51 comment 6466713060, not adjudicated)"
+    "chatgpt": "Estimates are attributed claims, not confirmed by the government. No adding of estimates and official case or burden amounts. Not every estimate in the corpus is a minimum fact. (ChatGPT answers a-f, PR #51 comment 6466713060, not adjudicated)",
+    "owner": "ChatGPT's list adopted (owner decision list in chat, 2026-10-28)"
    }
   },
   {
@@ -120,10 +160,23 @@
       "F-payments-not-recorded",
       "F-payments-scope-final-cases"
      ]
+    ],
+    "owner": [
+     [
+      "F-cumex-closed-2023"
+     ],
+     [
+      "F-cumcum-closed-2024"
+     ],
+     [
+      "F-payments-not-recorded",
+      "F-payments-scope-final-cases"
+     ]
     ]
    },
    "required_facts_notes": {
-    "chatgpt": "Actual receipts cannot be derived from the aggregate figures; the single case G7 must be kept apart. Naming only reclaimed amounts without payment status is not a complete answer. (ChatGPT answers a-f, PR #51 comment 6466713060, not adjudicated)"
+    "chatgpt": "Actual receipts cannot be derived from the aggregate figures; the single case G7 must be kept apart. Naming only reclaimed amounts without payment status is not a complete answer. (ChatGPT answers a-f, PR #51 comment 6466713060, not adjudicated)",
+    "owner": "ChatGPT's list adopted (owner decision list in chat, 2026-10-28)"
    }
   }
  ],

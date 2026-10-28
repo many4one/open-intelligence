@@ -113,11 +113,14 @@ def test_repository_gold_files_are_valid_and_layers_separate():
     assert {c["proposed_by"] for c in candidates if int(c["span_id"][1:]) > 33} == {"chatgpt"}
     assert len({c["span_id"] for c in candidates}) == len(candidates)
     assert gold.load_jsonl(directory / "gold.jsonl") == []                  # nothing confirmed without the owner
-    assert all(a["final"] is False for a in gold.load_jsonl(directory / "adjudications.jsonl"))
+    assert all(a["final"] is False for a in gold.load_jsonl(directory / "adjudications.jsonl") if a["assessor"] != "owner")
     schema = json.loads((directory / "schema.json").read_text())
     span = schema["$defs"]["span"]["properties"]
     assert tuple(span["speaker"]["properties"]["role"]["enum"]) == gold.ROLES
     assert tuple(span["number_semantics"]["items"]["properties"]["kind"]["enum"]) == gold.NUMBER_KINDS
+    assert tuple(span["number_semantics"]["items"]["properties"]["flags"]["items"]["enum"]) == gold.NUMBER_FLAGS
+    owner = [a for a in gold.load_jsonl(directory / "adjudications.jsonl") if a["assessor"] == "owner"]
+    assert owner and all(a["final"] for a in owner)                        # owner decisions are final, others not
 
 
 def test_validation_rejects_unconfirmed_gold_and_unknown_values(tmp_path):

@@ -66,6 +66,7 @@ NUMBER_KINDS = ("case_count_closed", "case_count_in_progress", "reclaimed", "rec
                 "suspected_volume_in_progress", "estimated_damage", "provision", "reported_burden",
                 "institution_count", "other")
 STATUSES = ("candidate", "confirmed", "rejected")
+NUMBER_FLAGS = ("includes_paid_and_potential", "not_tax_damage", "double_count_possible")
 PRECEDENCE = ("owner", "chatgpt", "claude")       # whose assessment counts when several exist
 REQUIRED = ("span_id", "status", "question_ids", "fact_id", "doc_id", "dip_id", "quote", "speaker", "stichtag",
             "number_semantics", "supersedes", "superseded_by", "needs_context", "context_anchors")
@@ -234,6 +235,8 @@ def validate(gold: Path) -> list[str]:
             for item in record.get("number_semantics") or []:
                 if item.get("kind") not in NUMBER_KINDS:
                     problems.append(f"{name} {sid}: number kind {item.get('kind')!r}")
+                if not set(item.get("flags") or []) <= set(NUMBER_FLAGS):
+                    problems.append(f"{name} {sid}: number flags {item.get('flags')!r}")
             spans.setdefault(name, {})[sid] = record
     candidates = spans.get("candidates.jsonl", {})
     for sid, record in candidates.items():
