@@ -18,7 +18,10 @@ labelled evidence spans (``eval/gold/v1``). The pipeline itself is not changed.
 - Matching is a fixed ladder: L0 exact, L1 whitespace and quote/dash variants
   (``ai.evidence.key``), L2 additionally line-break hyphenation, L3 additionally running
   headers and page numbers at page breaks (spans may cross pages). Nothing else is
-  repaired; page footers and other text are never removed.
+  repaired; page footers and other text are never removed. The PDF is read twice:
+  in reading order, and, for spans not found there, with ``pdftotext -layout`` (lines as
+  printed: table rows, hyphens at line ends); a span found only there is marked
+  ``text_layer: layout``.
 
 This is an evaluation helper. It only reads the stores and the gold files and writes into
 ``--out``.
@@ -238,13 +241,15 @@ def manifest(gold: Path) -> dict:
 
 # -- verify-pdfs ------------------------------------------------------------------------------
 
-def pdf_text(pdf: bytes) -> tuple[str, str]:
-    """(text with form feeds between pages, tool version) from poppler pdftotext."""
+def pdf_text(pdf: bytes, layout: bool = False) -> tuple[str, str]:
+    """(text with form feeds between pages, tool version) from poppler pdftotext: reading
+    order (default), or ``-layout`` - lines as printed, which keeps table rows together and
+    the hyphen at a line end that reading order drops when it joins the lines."""
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "document.pdf"
         path.write_bytes(pdf)
-        text = subprocess.run(["pdftotext", "-enc", "UTF-8", str(path), "-"], check=True,
-                              capture_output=True, timeout=120).stdout.decode("utf-8")
+        text = subprocess.run(["pdftotext", "-enc", "UTF-8", *(["-layout"] if layout else []), str(path), "-"],
+                              check=True, capture_output=True, timeout=120).stdout.decode("utf-8")
     version = subprocess.run(["pdftotext", "-v"], capture_output=True, text=True).stderr.splitlines()[0]
     return text, version
 
@@ -294,21 +299,27 @@ def verify_pdfs(args) -> int:
         md5 = hashlib.md5(content).hexdigest()
         reported = (retrieval.metadata or {}).get("pdf_md5_reported_by_dip")
         text, tool = pdf_text(content)
-        texts[doc["doc_id"]] = text
+        texts[doc["doc_id"]] = {"reading_order": text, "layout": pdf_text(content, layout=True)[0]}
         acquired.append({"doc_id": doc["doc_id"], "status": "acquired", "retrieval_id": retrieval.retrieval_id,
                          "pdf_sha256": retrieval.sha256, "pdf_md5": md5, "dip_pdf_md5": reported,
                          "md5_matches_dip": (md5 == reported) if reported else None,
                          "pages": text.count("\f") + (0 if text.endswith("\f") else 1), "tool": tool})
     for span in spans:
-        text = texts.get(span["doc_id"])
+        layers = texts.get(span["doc_id"])
         entry = {"span_id": span["span_id"], "doc_id": span["doc_id"], "method": "pdftotext text layer",
                  "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
-        if text is None:
+        if layers is None:
             entry.update(status="unverified", reason="PDF not acquired")
         else:
-            hit = find(span["quote"], text)
+            text, hit = layers["reading_order"], find(span["quote"], layers["reading_order"])
+            if hit is None:                       # second reading: lines as printed (tables, line-end hyphens)
+                layout_hit = find(span["quote"], layers["layout"])
+                if layout_hit is not None:
+                    text, hit = layers["layout"], layout_hit
+                    entry["text_layer"] = "layout"
             if hit is None:
-                entry.update(status="unverified", reason="quote not found in the PDF text layer at L0-L3",
+                entry.update(status="unverified", reason="quote not found in the PDF text layer at L0-L3 "
+                             "(reading order and layout)",
                              **diagnose(span["quote"], text))
             else:
                 level, start, end = hit
@@ -408,7 +419,8 @@ def measure(args) -> int:
         row = {"span_id": span["span_id"], "fact_id": span["fact_id"], "doc_id": span["doc_id"],
                "question_ids": span["question_ids"], "relevance": span.get("relevance_final"),
                "speaker": span["speaker"]["role"], "stichtag": span["stichtag"],
-               "pdf": v["status"] if v else "not_checked", "pdf_level": (v or {}).get("level"),
+               "pdf": v["status"] if v else "not_checked",
+               "pdf_level": " ".join(x for x in ((v or {}).get("level"), (v or {}).get("text_layer")) if x) or None,
                "pdf_pages": (v or {}).get("pages")}
         hit = find(span["quote"], d["rendition"])
         row["rendition"] = hit[0] if hit else None

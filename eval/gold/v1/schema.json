@@ -55,6 +55,7 @@
    "properties": {
     "status": {"enum": ["verified", "unverified"]},
     "level": {"enum": ["L0", "L1", "L2", "L3"]},
+    "text_layer": {"enum": ["layout"], "description": "present when the span was found only in pdftotext -layout"},
     "removed_headers": {"type": "array", "items": {"type": "string"}, "description": "L3 only: running headers and page numbers inside the span that were left out"},
     "pages": {"type": "array", "items": {"type": "integer"}},
     "pdf_wording": {"type": "string"}

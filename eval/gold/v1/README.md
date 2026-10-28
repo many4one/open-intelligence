@@ -37,5 +37,7 @@ status `confirmed`. Nothing in this directory is derived from search results.
 - **Relevance** (in `adjudications.jsonl`): 2 = answers the question directly, 1 = relevant with context or partly, 0 = not relevant or wrongly attributed.
 - **Quotes** are the wording of DIP's text rendition. Verification against the official PDF (`verify-pdfs`) records the PDF wording and page, and marks unconfirmed spans `unverified`. Quotes are never edited to make them match.
 - **Page breaks** (owner decision 2026-10-28): a span may cross a page break. Running headers and page numbers at the top of the next page may be left out (match level `L3`, the removed lines are recorded in `removed_headers`). Footers and other text are never removed.
+- **PDF reading** (owner decision 2026-10-28): spans not found in the PDF's reading-order text are looked up in its layout text (`pdftotext -layout`, lines as printed). This keeps table rows together and the hyphen at a line end that reading order drops (`Cum-CumGestaltungen`). Such spans are marked `text_layer: layout`.
+- **Wrongly transcribed quotes** stay `unverified` and are not corrected (G53, G55: single instead of double quotation marks). A corrected wording needs a new assessment.
 
 Bundestag documents are official works (§ 5 UrhG). They are quoted here unaltered, and the PDFs themselves are not stored in the repository.
