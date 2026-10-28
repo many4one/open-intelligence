@@ -106,6 +106,53 @@ jobs:
           PY
           ls -la shots
 
+      - name: Real data - the frozen corpus release (public DIP texts)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p real/download
+          gh release download corpus-2026-10-26 --repo "$GITHUB_REPOSITORY" -p corpus.tar -p SHA256SUMS -D real/download
+          (cd real/download && sha256sum -c SHA256SUMS)
+          tar -C real -xf real/download/corpus.tar
+          uv run --locked python - <<'PY' | tee real/check.txt
+          from open_intelligence.review.sources import ReviewData
+          d = ReviewData("real/store")
+          o = d.overview()
+          print("overview:", o)
+          hits = d.search("Cum-Cum zurückgefordert", match="all")["results"]
+          print("search hits:", len(hits))
+          view = d.chunk(hits[0]["chunk_id"])
+          c = view["chunk"]
+          print("chunk:", c["chunk_id"], "seq", c["sequence"], "prev", len(view["previous"]), "next", len(view["next"]),
+                "text range", c["text_start"], c["text_end"], "bytes", c["byte_start"], "byte basis", view["document"].get("byte_basis"))
+          original = d.original(view["sources"][0]["retrieval_id"])
+          print("original:", original["kind"], original["retrieval"]["record_kind"], original["retrieval"]["record_id"],
+                "related:", [r["record_kind"] for r in original["related"]])
+          print(f"::notice title=real data::{o['documents']} documents, {o['chunks']} chunks, {len(hits)} hits; "
+                f"original kind {original['kind']}, related {[r['record_kind'] for r in original['related']]}")
+          PY
+          uv run --locked --with "$STREAMLIT" python -m open_intelligence.review --store real/store \
+            --review-dir real/review --port 8766 > real/server.log 2>&1 &
+          for i in $(seq 60); do curl -fsS http://127.0.0.1:8766/_stcore/health && break; sleep 1; done
+          uv run --with "$PLAYWRIGHT" python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+              page = p.chromium.launch().new_page(viewport={"width": 1400, "height": 1000})
+              page.goto("http://127.0.0.1:8766")
+              page.get_by_text("Suchbegriffe").wait_for()
+              page.wait_for_timeout(2000)
+              page.get_by_label("Suchbegriffe").fill("Cum-Cum zurückgefordert")
+              page.get_by_role("button", name="Suchen").click()
+              page.get_by_text("Treffer ·").wait_for()
+              page.wait_for_timeout(1500)
+              page.screenshot(path="shots/5-echte-daten-suche.png", full_page=True)
+              page.get_by_role("button", name="Chunk prüfen").first.click()
+              page.get_by_text("Extraktion").first.wait_for()
+              page.wait_for_timeout(1500)
+              page.screenshot(path="shots/6-echte-daten-chunk.png", full_page=True)
+          PY
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -113,6 +160,8 @@ jobs:
           path: |
             shots
             work/server.log
+            real/check.txt
+            real/server.log
           retention-days: 14
 
       - name: Push screenshots to branch review-ui-screenshots
