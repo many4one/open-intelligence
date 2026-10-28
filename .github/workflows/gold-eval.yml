@@ -1,0 +1,123 @@
+name: Gold-standard evaluation
+
+# Measures the existing document pipeline against the labelled spans in eval/gold/v1:
+# source rendition, extraction, chunking, context, speaker cues and full-text retrieval
+# ranks (scripts/evaluate_gold.py). Inputs are frozen: the corpus release
+# corpus-2026-10-26 (checksum-verified) and the gold manifest. The official PDFs of the
+# labelled documents are fetched from DIP into a separate evaluation store and the spans
+# are verified against their text layer (poppler). The pipeline and the frozen corpus are
+# not changed; the measurement runs on a copy and twice, to check determinism.
+# Started on demand with the pull-request label "run-gold-eval". No model is called.
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  UV_PYTHON_DOWNLOADS: never
+
+jobs:
+  evaluate:
+    if: github.event.label.name == 'run-gold-eval' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.head_ref }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.14'
+      - uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
+        with:
+          version: '0.12.19'
+          enable-cache: false
+          download-from-astral-mirror: false
+      - run: uv sync --locked --no-dev
+      - name: poppler (PDF text layer, independent of the pipeline)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils > /dev/null
+          pdftotext -v 2>&1 | head -1
+
+      - name: Gold files valid and unchanged
+        run: uv run --locked --no-dev python scripts/evaluate_gold.py validate --gold eval/gold/v1
+
+      - name: Frozen corpus (copy)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p work/download work/eval
+          gh release download corpus-2026-10-26 --repo "$GITHUB_REPOSITORY" -p corpus.tar -p SHA256SUMS -D work/download
+          (cd work/download && sha256sum -c SHA256SUMS)
+          tar -C work -xf work/download/corpus.tar        # work/store, used only as a copy here
+
+      - name: Official PDFs into a separate evaluation store
+        env:
+          DIP_API_KEY: ${{ secrets.DIP_API_KEY }}
+        run: |
+          set +e
+          for number in $(python3 -c 'import json; print(" ".join(d["doc_id"] for d in json.load(open("eval/gold/v1/documents.json"))["documents"]))'); do
+            uv run --locked --no-dev open-intelligence dip acquire --number "$number" \
+              --actor gold-eval --store work/eval-store >> work/eval/acquisition.log 2>&1
+            echo "$number: exit $?" | tee -a work/eval/acquisition.txt
+          done
+          exit 0
+
+      - name: Verify spans in the PDFs
+        run: uv run --locked --no-dev python scripts/evaluate_gold.py verify-pdfs --store work/eval-store --gold eval/gold/v1 --out work/eval
+
+      - name: Rankings and measurement (twice)
+        run: |
+          set -euo pipefail
+          for run in 1 2; do
+            uv run --locked --no-dev python scripts/compare_search.py --store work/store --questions eval/gold/v1/questions.json \
+              --out work/eval/rankings-words-$run.json --limit 50
+            uv run --locked --no-dev python scripts/evaluate_gold.py measure --store work/store --gold eval/gold/v1 \
+              --rankings work/eval/rankings-words-$run.json --verification work/eval/verification.jsonl --out work/eval/run-$run
+          done
+          python3 - <<'PY'
+          import json
+          a, b = (json.load(open(f"work/eval/run-{n}/results.json")) for n in (1, 2))
+          for x in (a, b):
+              x.pop("created_at"); x["inputs"]["rankings"] = None
+          print("determinism: identical results" if a == b else "determinism: RESULTS DIFFER")
+          open("work/eval/determinism.txt", "w").write("identical" if a == b else "differ")
+          PY
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: gold-evaluation
+          path: work/eval
+          retention-days: 90
+
+      - name: Publish
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set +e
+          {
+            echo "## Gold-standard evaluation run"
+            echo; echo '```'; cat work/eval/acquisition.txt 2>/dev/null
+            python3 -c 'import json; d=json.load(open("work/eval/pdfs.json")); [print(x["doc_id"], x["status"], x.get("pdf_sha256", "")[:16], "md5 matches DIP:", x.get("md5_matches_dip"), "pages", x.get("pages")) for x in d["documents"]]' 2>/dev/null
+            echo "determinism: $(cat work/eval/determinism.txt 2>/dev/null || echo 'not run')"; echo '```'; echo
+            head -c 60000 work/eval/run-1/report.md
+            printf '\n\nArtifact `gold-evaluation` (90 days): %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+          } > work/comment.md
+          cat work/comment.md >> "$GITHUB_STEP_SUMMARY"
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file work/comment.md
+          exit 0

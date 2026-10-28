@@ -1,0 +1,118 @@
+"""Gold-standard evaluation helper (scripts/evaluate_gold.py): matching ladder, chunk
+coverage, failure classification, validation of the versioned gold files, and an
+end-to-end measurement on a small store. No network, no models."""
+
+import importlib.util
+import json
+from pathlib import Path
+import shutil
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).parent))
+from test_documents import no_network, process, root, store  # noqa: E402,F401 (fixtures)
+
+spec = importlib.util.spec_from_file_location("evaluate_gold", ROOT / "scripts/evaluate_gold.py")
+gold = importlib.util.module_from_spec(spec)
+sys.modules["evaluate_gold"] = gold          # dataclasses look the module up while it executes
+spec.loader.exec_module(gold)
+spec = importlib.util.spec_from_file_location("compare_search", ROOT / "scripts/compare_search.py")
+compare_search = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(compare_search)
+
+
+def test_ladder_levels_and_no_silent_repair():
+    text = "Bei insgesamt 76 weiteren Fällen wurden\nbislang „205 Mio. Euro“ zurückgefordert. 15 genossen-\nschaftliche Kredit-\nDie Antwort wurde übermittelt.\ninstitute sowie Cum/Cum-\nGestaltungen."
+    assert gold.find("insgesamt 76", text)[0] == "L0"
+    level, start, end = gold.find('Fällen wurden bislang "205 Mio. Euro" zurückgefordert', text)
+    assert level == "L1" and text[start:end].startswith("Fällen") and text[start:end].endswith("zurückgefordert")
+    assert gold.find("15 genossenschaftliche", text)[0] == "L2"          # line-break hyphenation joined
+    assert gold.find("Cum/Cum-Gestaltungen", text)[0] == "L2"            # break after the hyphen removed
+    assert gold.find("Kreditinstitute sowie", text) is None              # a page footer is never removed
+    assert gold.find("nicht im Text", text) is None
+
+
+def test_covering_chunks_single_split_missing():
+    chunks = [{"chunk_id": "a", "text": "Erster Satz. In den"}, {"chunk_id": "b", "text": "Vergleichsperioden 75 Prozent."},
+              {"chunk_id": "c", "text": "Anderes."}]
+    assert gold.covering("Erster Satz.", chunks) == (["a"], "L0")
+    assert gold.covering("In den Vergleichsperioden 75 Prozent.", chunks)[0] == ["a", "b"]
+    assert gold.covering("fehlt", chunks) == ([], None)
+
+
+def test_classification_takes_the_first_failing_stage():
+    base = {"pdf": "verified", "rendition": "L1", "extraction": "L1", "chunk": "single", "context": "lost",
+            "speaker_cue_in_chunk": False, "doc_type_misleads": True, "ranks": {"m": {"lenient": 12, "strict": 12}}}
+    assert gold.classify(base, "m", 10) == {"outcome": "ranking", "risks": ["context_loss", "speaker_cue_missing",
+                                                                            "doc_type_speaker_mismatch"]}
+    assert gold.classify(base, "m", 20)["outcome"] == "hit"
+    assert gold.classify({**base, "ranks": {"m": {"lenient": None, "strict": None}}}, "m", 20)["outcome"] == "retrieval"
+    assert gold.classify({**base, "rendition": None}, "m", 20)["outcome"] == "source_rendition"
+    assert gold.classify({**base, "pdf": "unverified"}, "m", 20)["outcome"] == "unverified"
+
+
+def test_repository_gold_files_are_valid_and_layers_separate():
+    directory = ROOT / "eval/gold/v1"
+    assert gold.validate(directory) == []
+    assert gold.main(["validate", "--gold", str(directory)]) == 0           # files match MANIFEST.sha256
+    candidates = gold.load_jsonl(directory / "candidates.jsonl")
+    assert len(candidates) == 33 and all(c["status"] == "candidate" for c in candidates)
+    assert gold.load_jsonl(directory / "gold.jsonl") == []                  # nothing confirmed without the owner
+    assert all(a["final"] is False for a in gold.load_jsonl(directory / "adjudications.jsonl"))
+    schema = json.loads((directory / "schema.json").read_text())
+    span = schema["$defs"]["span"]["properties"]
+    assert tuple(span["speaker"]["properties"]["role"]["enum"]) == gold.ROLES
+    assert tuple(span["number_semantics"]["items"]["properties"]["kind"]["enum"]) == gold.NUMBER_KINDS
+
+
+def test_validation_rejects_unconfirmed_gold_and_unknown_values(tmp_path):
+    directory = tmp_path / "gold"
+    shutil.copytree(ROOT / "eval/gold/v1", directory)
+    record = gold.load_jsonl(directory / "candidates.jsonl")[0]
+    (directory / "gold.jsonl").write_text(json.dumps({**record, "speaker": {"role": "chatbot"}}) + "\n")
+    problems = gold.validate(directory)
+    assert any("only confirmed" in p for p in problems) and any("speaker role" in p for p in problems)
+    assert gold.main(["validate", "--gold", str(directory)]) == 1
+
+
+def test_measure_end_to_end_on_a_small_store(root, tmp_path, capsys):
+    text = ("Antwort der Bundesregierung\nV o r b e m e r k u n g  d e r  F r a g e s t e l l e r\n"
+            "Der geschätzte Schaden beläuft sich auf 28,5 Mrd. Euro.\n"
+            "Zum Stichtag 31. Dezember 2024 befinden sich 253 Cum/Cum-Verdachtsfälle in Bearbeitung.\n"
+            "Bei insgesamt 81 weiteren Fällen wurden 226,7 Mio. Euro zurückgefordert.")
+    original = store(root, None, json.dumps({"id": "1", "text": text}).encode(), provider="dip", name="1",
+                     content_type="application/json")
+    assert process(root, original.retrieval_id).status == "indexed"
+    directory = tmp_path / "gold"
+    directory.mkdir()
+    (directory / "questions.json").write_text(json.dumps({"questions": [
+        {"id": "q1", "question": "Cum/Cum Verdachtsfälle zurückgefordert", "required_facts": [["F-new"]]}]}))
+    (directory / "documents.json").write_text(json.dumps({"documents": [
+        {"doc_id": "21/1", "dip_id": "1", "type": "Antwort", "text_original": {"retrieval_id": original.retrieval_id,
+                                                                              "sha256": original.sha256}}]}))
+    span = {"status": "candidate", "question_ids": ["q1"], "doc_id": "21/1", "dip_id": "1", "stichtag": None,
+            "number_semantics": [], "supersedes": [], "superseded_by": [], "needs_context": False, "context_anchors": []}
+    rows = [{**span, "span_id": "G1", "fact_id": "F-new", "quote": "Bei insgesamt 81 weiteren Fällen",
+             "speaker": {"role": "government"}, "needs_context": True, "context_anchors": ["Cum/Cum", "31. Dezember 2024"]},
+            {**span, "span_id": "G2", "fact_id": "C-claim", "quote": "Schaden beläuft sich auf 28,5 Mrd. Euro",
+             "speaker": {"role": "questioners"}}]
+    (directory / "candidates.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (directory / "gold.jsonl").write_text("")
+    (directory / "adjudications.jsonl").write_text(json.dumps({"span_id": "G1", "assessor": "claude", "field": "relevance",
+                                                               "value": 2, "final": False}) + "\n")
+    rankings = tmp_path / "rankings.json"
+    assert compare_search.main(["--store", str(root), "--questions", str(directory / "questions.json"),
+                                "--out", str(rankings), "--limit", "50"]) == 0
+    out = tmp_path / "out"
+    assert gold.main(["measure", "--store", str(root), "--gold", str(directory), "--rankings", str(rankings),
+                      "--out", str(out)]) == 0
+    result = json.loads((out / "results.json").read_text())
+    by_id = {r["span_id"]: r for r in result["spans"]}
+    assert result["basis"].startswith("PROVISIONAL")
+    assert by_id["G1"]["rendition"] == "L0" and by_id["G1"]["chunk"] == "single" and by_id["G1"]["context"] == "in_chunk"
+    assert by_id["G2"]["doc_type_misleads"] is True and by_id["G2"]["speaker_cue_in_chunk"] is True
+    assert by_id["G1"]["ranks"]["words-any"]["lenient"] == 1
+    assert result["metrics"]["q1"]["words-any"]["10"]["answer_coverage"] is True
+    assert result["pipeline"]["documents"]["21/1"]["rechunk_identical_text"] is True
+    report = (out / "report.md").read_text()
+    assert "PROVISIONAL" in report and "lower bound" in report and "| G1 |" in report

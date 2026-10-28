@@ -1,0 +1,39 @@
+# Gold standard v1: Cum-Ex / Cum-Cum Bundestag documents
+
+This directory holds evidence spans that are labelled independently of the search, so that
+the document pipeline (source rendition, extraction, chunking, retrieval) can be measured
+against them. It contains data only. The tool is `scripts/evaluate_gold.py`; the procedure
+is described in PR #49.
+
+## Files
+
+| file | content |
+| --- | --- |
+| `questions.json` | the owner's original questions (de-1, de-3, de-4), their `required_facts`, and the excluded LDA questions |
+| `documents.json` | the 8 labelled Bundestag documents: number, type, date, official PDF URL, and the DIP text original in the frozen corpus `corpus-2026-10-26` (retrieval id, SHA-256). `pdf_sha256` / `dip_pdf_md5` stay `null` until the PDFs are acquired. |
+| `candidates.jsonl` | **proposed** spans (status `candidate`), with who proposed them and how |
+| `adjudications.jsonl` | one line per assessment: span, assessor (`claude`, `chatgpt`, `owner`), field, value, whether it is final |
+| `gold.jsonl` | **only** spans that are verified in the official PDF and confirmed by the owner (status `confirmed`). Empty until adjudication. |
+| `schema.json` | JSON Schema of the records (documentation; `evaluate_gold.py validate` checks the same rules) |
+| `MANIFEST.sha256` | SHA-256 of every file; `validate` fails when a file changed without a new manifest |
+
+The three layers are never mixed. A candidate becomes gold only through a reviewed change
+that adds an owner line in `adjudications.jsonl` and copies the record to `gold.jsonl` with
+status `confirmed`. Nothing in this directory is derived from search results.
+
+## Scope and limits
+
+- **Documents:** 8 of the 45 DIP documents in the frozen corpus. 20/14669 (Warburg) is labelled for recovery passages only. Recall is therefore measured against these documents only, and is no statement about the completeness of retrieval in the corpus.
+- **LDA (us-3, us-4) is excluded:** the assessor could not reach lda.gov. The register facts stay unverified candidates outside this directory (PR #49).
+- **Labels:** proposed by Claude from reading whole documents (DIP text rendition, 2026-10-27). Independent review by ChatGPT and adjudication by the owner are pending.
+
+## Labelling rules
+
+- **Speaker** (`speaker.role`): `government` (answer of the Bundesregierung), `questioners` (preface and question text of a Kleine/Große Anfrage), `motion` (Antrag), `committee`, `plenary_speaker`, `quoted_third_party` (`quoted_from` names the source). A figure given by questioners or movers is not confirmed by the government.
+- **Number semantics** (`number_semantics[].kind`): "reclaimed" (`reclaimed`, `reclaimed_or_not_credited`, `reclaimed_or_refund_rejected`) is not `payment_received`; `suspected_volume_in_progress` is not `estimated_damage`; `reported_burden` (BaFin survey) is not a fiscal assessment.
+- **Supersession** (`supersedes` / `superseded_by`) only between spans with the same `data_basis` and definition. For example, G4 (31.12.2024) supersedes G2 (31.12.2023). G19 (BaFin 2025/26, all supervisory areas) does **not** supersede G18 (2021 survey, banks only).
+- **Context** (`needs_context`, `context_anchors`): the span is not interpretable alone. The anchors are words that must be present together with it (Stichtag, subject).
+- **Relevance** (in `adjudications.jsonl`): 2 = answers the question directly, 1 = relevant with context or partly, 0 = not relevant or wrongly attributed.
+- **Quotes** are the wording of DIP's text rendition. Verification against the official PDF (`verify-pdfs`) records the PDF wording and page, and marks unconfirmed spans `unverified`. Quotes are never edited to make them match.
+
+Bundestag documents are official works (§ 5 UrhG). They are quoted here unaltered, and the PDFs themselves are not stored in the repository.

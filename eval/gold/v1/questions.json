@@ -1,0 +1,79 @@
+{
+ "name": "Gold-standard questions v1 (owner's original wording)",
+ "questions": [
+  {
+   "id": "de-1",
+   "question": "Was sind die bisherigen wichtigsten Ergebnisse zu Cum-Cum?",
+   "language": "de",
+   "answerable": "partly",
+   "required_facts": [
+    [
+     "F-cumcum-in-progress-2024"
+    ],
+    [
+     "F-cumcum-closed-2024"
+    ],
+    [
+     "F-bafin-survey-2025-burden",
+     "F-bafin-provisions-2025"
+    ],
+    [
+     "F-no-cases-after-36a",
+     "F-36a-decline"
+    ]
+   ],
+   "required_facts_status": "proposed by claude, not adjudicated"
+  },
+  {
+   "id": "de-3",
+   "question": "Was sagen die Bundestagsdokumente zum Ausmaß der Cum-Ex- und Cum-Cum-Skandale?",
+   "language": "de",
+   "answerable": "partly",
+   "required_facts": [
+    [
+     "F-govt-not-estimable",
+     "F-govt-no-evidence-of-damage"
+    ],
+    [
+     "C-spengel-28.5",
+     "C-38.5-40",
+     "C-afd-36",
+     "C-pua-cumex-10-12"
+    ],
+    [
+     "F-cumex-in-progress-2023"
+    ]
+   ],
+   "required_facts_status": "proposed by claude, not adjudicated"
+  },
+  {
+   "id": "de-4",
+   "question": "Wie viel Steuern haben die Finanzbehörden von Banken zurückgefordert und tatsächlich zurückerhalten?",
+   "language": "de",
+   "answerable": "partly",
+   "required_facts": [
+    [
+     "F-cumex-closed-2023"
+    ],
+    [
+     "F-cumcum-closed-2024"
+    ],
+    [
+     "F-payments-not-recorded"
+    ]
+   ],
+   "required_facts_status": "proposed by claude, not adjudicated"
+  }
+ ],
+ "excluded": [
+  {
+   "id": "us-3",
+   "reason": "LDA sources excluded in phase 1 (assessor could not access lda.gov)"
+  },
+  {
+   "id": "us-4",
+   "reason": "LDA sources excluded in phase 1 (assessor could not access lda.gov)"
+  }
+ ],
+ "notes": "required_facts: a list of alternatives per requirement; a requirement is met if any listed fact is covered. Format compatible with scripts/compare_search.py (questions[].id, question)."
+}
