@@ -73,7 +73,8 @@ jobs:
                   page.goto("http://127.0.0.1:8765")
                   page.get_by_text("Prüfoberfläche").first.wait_for()
                   step = "saved runs"
-                  page.get_by_text("Gespeicherte Runs").click()
+                  page.wait_for_timeout(2000)
+                  page.locator("label").filter(has_text="Gespeicherte Runs").click()
                   page.get_by_text("DEMONSTRATIONSDATEN").wait_for()
                   page.wait_for_timeout(1500)
                   page.screenshot(path="shots/1-aussagen.png", full_page=True)
@@ -83,7 +84,7 @@ jobs:
                   page.wait_for_timeout(1500)
                   page.screenshot(path="shots/2-chunk.png", full_page=True)
                   step = "rating"
-                  page.get_by_text("teilweise", exact=True).click()
+                  page.locator("label").filter(has_text="teilweise").click()
                   page.get_by_role("button", name="Bewertung als").click()
                   page.get_by_text("Gespeichert").wait_for()
                   step = "original"
@@ -92,7 +93,7 @@ jobs:
                   page.wait_for_timeout(1500)
                   page.screenshot(path="shots/3-original.png", full_page=True)
                   step = "ratings view"
-                  page.get_by_text("4 Bewertungen und Export").click()
+                  page.locator("label").filter(has_text="4 Bewertungen und Export").click()
                   page.get_by_text("Review-Export").wait_for()
                   page.wait_for_timeout(1500)
                   page.screenshot(path="shots/4-bewertungen.png", full_page=True)

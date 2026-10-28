@@ -48,7 +48,7 @@ def main(argv: list[str]) -> int:
     app = Path(__file__).with_name("app.py")
     command = [sys.executable, "-m", "streamlit", "run", str(app), "--server.address", "127.0.0.1",
                "--server.port", str(args.port), "--server.headless", "true", "--browser.gatherUsageStats", "false",
-               "--global.developmentMode", "false"]
+               "--global.developmentMode", "false", "--client.toolbarMode", "minimal"]
     print(f"Review interface: http://127.0.0.1:{args.port}  (Ctrl+C to stop)")
     return subprocess.call(command, env=env)
 
