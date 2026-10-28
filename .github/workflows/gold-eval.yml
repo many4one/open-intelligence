@@ -7,7 +7,10 @@ name: Gold-standard evaluation
 # labelled documents are fetched from DIP into a separate evaluation store and the spans
 # are verified against their text layer (poppler). The pipeline and the frozen corpus are
 # not changed; the measurement runs on a copy and twice, to check determinism.
-# Started on demand with the pull-request label "run-gold-eval". No model is called.
+# Started on demand with a pull-request label: "run-gold-eval" measures full-text search
+# (no model); "run-gold-eval-semantic" also embeds the corpus copy with the local open model
+# Qwen/Qwen3-Embedding-0.6B on CPU (downloaded once, then offline) and measures semantic and
+# hybrid search. No hosted or paid model is called.
 
 on:
   pull_request:
@@ -25,9 +28,12 @@ env:
 
 jobs:
   evaluate:
-    if: github.event.label.name == 'run-gold-eval' && github.event.pull_request.head.repo.full_name == github.repository
+    if: (github.event.label.name == 'run-gold-eval' || github.event.label.name == 'run-gold-eval-semantic') && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: ${{ github.event.label.name == 'run-gold-eval-semantic' && 300 || 30 }}
+    env:
+      SEMANTIC: ${{ github.event.label.name == 'run-gold-eval-semantic' }}
+      MODEL: Qwen/Qwen3-Embedding-0.6B
     permissions:
       contents: read
       pull-requests: write
@@ -44,7 +50,7 @@ jobs:
           version: '0.12.19'
           enable-cache: false
           download-from-astral-mirror: false
-      - run: uv sync --locked --no-dev
+      - run: uv sync --locked --no-dev $([ "$SEMANTIC" = true ] && echo --group embeddings)
       - name: poppler (PDF text layer, independent of the pipeline)
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils > /dev/null
@@ -80,14 +86,30 @@ jobs:
           set -o pipefail
           uv run --locked --no-dev python scripts/evaluate_gold.py verify-pdfs --store work/eval-store --gold eval/gold/v1 --out work/eval | tee work/eval/verify.txt
 
+      - name: Embedding model (downloaded once; the only network step for the model)
+        if: env.SEMANTIC == 'true'
+        run: uv run --locked --no-dev --group embeddings python scripts/fetch_embedding_model.py "$MODEL" work/model
+
       - name: Rankings and measurement (twice)
+        env:
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
         run: |
           set -euo pipefail
+          group=$([ "$SEMANTIC" = true ] && echo "--group embeddings" || true)
           for run in 1 2; do
+            # full text is ranked in both runs; the corpus is embedded once (run 1) and the
+            # semantic rankings are measured twice, so run 2 checks the measurement, not the model
+            if [ "$SEMANTIC" = true ] && [ "$run" = 1 ]; then
+              uv run --locked --no-dev $group python scripts/compare_search.py --store work/store \
+                --questions eval/gold/v1/questions.json --model-dir work/model --out work/eval/rankings-semantic.json \
+                --limit 50 --device cpu
+            fi
             uv run --locked --no-dev python scripts/compare_search.py --store work/store --questions eval/gold/v1/questions.json \
               --out work/eval/rankings-words-$run.json --limit 50
+            extra=$([ "$SEMANTIC" = true ] && echo "--rankings work/eval/rankings-semantic.json" || true)
             uv run --locked --no-dev python scripts/evaluate_gold.py measure --store work/store --gold eval/gold/v1 \
-              --rankings work/eval/rankings-words-$run.json --verification work/eval/verification.jsonl --out work/eval/run-$run
+              --rankings work/eval/rankings-words-$run.json $extra --verification work/eval/verification.jsonl --out work/eval/run-$run
           done
           python3 - <<'PY'
           import json
@@ -118,6 +140,7 @@ jobs:
             python3 -c 'import json; d=json.load(open("work/eval/pdfs.json")); [print(x["doc_id"], x["status"], x.get("pdf_sha256", "")[:16], "md5 matches DIP:", x.get("md5_matches_dip"), "pages", x.get("pages")) for x in d["documents"]]' 2>/dev/null
             echo "determinism: $(cat work/eval/determinism.txt 2>/dev/null || echo 'not run')"
             cat work/eval/verify.txt 2>/dev/null
+            python3 -c 'import json; d=json.load(open("work/eval/rankings-semantic.json")); print("embedding model:", d.get("model"), "| timing:", d.get("timing"))' 2>/dev/null
             python3 -c 'import json
           for line in open("work/eval/verification.jsonl"):
               r = json.loads(line)
