@@ -6,63 +6,125 @@
    "question": "Was sind die bisherigen wichtigsten Ergebnisse zu Cum-Cum?",
    "language": "de",
    "answerable": "partly",
-   "required_facts": [
-    [
-     "F-cumcum-in-progress-2024"
+   "required_facts_proposals": {
+    "claude": [
+     [
+      "F-cumcum-in-progress-2024"
+     ],
+     [
+      "F-cumcum-closed-2024"
+     ],
+     [
+      "F-bafin-survey-2025-burden",
+      "F-bafin-provisions-2025"
+     ],
+     [
+      "F-no-cases-after-36a",
+      "F-36a-decline"
+     ]
     ],
-    [
-     "F-cumcum-closed-2024"
-    ],
-    [
-     "F-bafin-survey-2025-burden",
-     "F-bafin-provisions-2025"
-    ],
-    [
-     "F-no-cases-after-36a",
-     "F-36a-decline"
+    "chatgpt": [
+     [
+      "F-cumcum-in-progress-2024"
+     ],
+     [
+      "F-cumcum-closed-2024"
+     ],
+     [
+      "F-bafin-survey-2025-burden"
+     ],
+     [
+      "F-burden-not-fiscal-assessment",
+      "F-burden-double-counting",
+      "F-burden-includes-paid-and-future",
+      "F-burden-not-only-tax"
+     ]
     ]
-   ],
-   "required_facts_status": "proposed by claude, not adjudicated"
+   },
+   "required_facts_notes": {
+    "chatgpt": "Reclaimed/not credited must be kept apart from paid. Provisions and sector breakdowns are supplementary, the §36a facts are context, not minimum facts. (ChatGPT answers a-f, PR #51 comment 6466713060, not adjudicated)"
+   }
   },
   {
    "id": "de-3",
    "question": "Was sagen die Bundestagsdokumente zum Ausmaß der Cum-Ex- und Cum-Cum-Skandale?",
    "language": "de",
    "answerable": "partly",
-   "required_facts": [
-    [
-     "F-govt-not-estimable",
-     "F-govt-no-evidence-of-damage"
+   "required_facts_proposals": {
+    "claude": [
+     [
+      "F-govt-not-estimable",
+      "F-govt-no-evidence-of-damage"
+     ],
+     [
+      "C-spengel-28.5",
+      "C-38.5-40",
+      "C-afd-36",
+      "C-pua-cumex-10-12"
+     ],
+     [
+      "F-cumex-in-progress-2023"
+     ]
     ],
-    [
-     "C-spengel-28.5",
-     "C-38.5-40",
-     "C-afd-36",
-     "C-pua-cumex-10-12"
-    ],
-    [
-     "F-cumex-in-progress-2023"
+    "chatgpt": [
+     [
+      "F-cumex-in-progress-2023"
+     ],
+     [
+      "F-cumcum-in-progress-2024"
+     ],
+     [
+      "C-spengel-28.5"
+     ],
+     [
+      "F-govt-not-estimable",
+      "F-govt-no-evidence-of-damage"
+     ],
+     [
+      "F-burden-not-fiscal-assessment",
+      "F-burden-double-counting",
+      "F-burden-includes-paid-and-future",
+      "F-burden-not-only-tax"
+     ]
     ]
-   ],
-   "required_facts_status": "proposed by claude, not adjudicated"
+   },
+   "required_facts_notes": {
+    "chatgpt": "Estimates are attributed claims, not confirmed by the government. No adding of estimates and official case or burden amounts. Not every estimate in the corpus is a minimum fact. (ChatGPT answers a-f, PR #51 comment 6466713060, not adjudicated)"
+   }
   },
   {
    "id": "de-4",
    "question": "Wie viel Steuern haben die Finanzbehörden von Banken zurückgefordert und tatsächlich zurückerhalten?",
    "language": "de",
    "answerable": "partly",
-   "required_facts": [
-    [
-     "F-cumex-closed-2023"
+   "required_facts_proposals": {
+    "claude": [
+     [
+      "F-cumex-closed-2023"
+     ],
+     [
+      "F-cumcum-closed-2024"
+     ],
+     [
+      "F-payments-not-recorded"
+     ]
     ],
-    [
-     "F-cumcum-closed-2024"
-    ],
-    [
-     "F-payments-not-recorded"
+    "chatgpt": [
+     [
+      "F-cumex-closed-2023"
+     ],
+     [
+      "F-cumcum-closed-2024"
+     ],
+     [
+      "F-payments-not-recorded",
+      "F-payments-scope-final-cases"
+     ]
     ]
-   ],
-   "required_facts_status": "proposed by claude, not adjudicated"
+   },
+   "required_facts_notes": {
+    "chatgpt": "Actual receipts cannot be derived from the aggregate figures; the single case G7 must be kept apart. Naming only reclaimed amounts without payment status is not a complete answer. (ChatGPT answers a-f, PR #51 comment 6466713060, not adjudicated)"
+   }
   }
  ],
  "excluded": [
@@ -75,5 +137,5 @@
    "reason": "LDA sources excluded in phase 1 (assessor could not access lda.gov)"
   }
  ],
- "notes": "required_facts: a list of alternatives per requirement; a requirement is met if any listed fact is covered. Format compatible with scripts/compare_search.py (questions[].id, question)."
+ "notes": "required_facts_proposals: per assessor, a list of requirements, each a list of alternative fact ids; a requirement is met if any listed fact is covered. The measurement uses owner, then chatgpt, then claude. Format compatible with scripts/compare_search.py (questions[].id, question)."
 }

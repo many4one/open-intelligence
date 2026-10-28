@@ -32,6 +32,25 @@ def test_ladder_levels_and_no_silent_repair():
     assert gold.find("nicht im Text", text) is None
 
 
+def test_numbers_are_not_cut_and_table_cells_are_found_in_their_table():
+    text = ("Es gibt 253 Fälle.\nKalenderjahr Anzahl der Fälle\n2001 \u2002\u200214\n2002 \u2002\u20021\n253\n"
+            "Institut 1 229 900 000,00\nInstitut 12 182 000,00")
+    assert gold.find("2001 1", text) is None                                  # would cut 14
+    assert gold.find("2002 1", text)[0] == "L1"
+    start = gold.find("253", text, after="Kalenderjahr Anzahl der Fälle")[1]
+    assert text[start - 1] == "\n" and start > text.index("Kalenderjahr")    # the total, not "253 Fälle"
+    assert gold.find("253", text, after="fehlende Überschrift") is None
+    assert gold.find("Institut 1 182 000,00", text) is None
+    assert gold.find("Institut 1 229 900 000,00", text)[0] == "L0"
+
+
+def test_required_facts_proposals_take_the_assessor_precedence():
+    q = {"required_facts_proposals": {"claude": [["F-a"]], "chatgpt": [["F-b"], ["F-c"]]}}
+    assert gold.required_facts(q) == ("chatgpt", q["required_facts_proposals"])
+    assert gold.required_facts({"required_facts": [["F-a"]]}) == ("claude", {"claude": [["F-a"]]})
+    assert gold.required_facts({"id": "x"}) == (None, {})
+
+
 def test_pages_given_by_assessors_are_collected_for_comparison():
     span = {"span_id": "G40", "proposed_by": "chatgpt", "pdf_pages": [5]}
     adjudications = [{"span_id": "G40", "assessor": "owner", "field": "pdf_pages", "value": [4, 5]},

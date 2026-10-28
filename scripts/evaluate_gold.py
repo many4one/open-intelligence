@@ -30,6 +30,7 @@ This is an evaluation helper. It only reads the stores and the gold files and wr
 from __future__ import annotations
 
 import argparse
+import bisect
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
@@ -54,6 +55,7 @@ AUTHORITY = OperatorAuthority("gold-evaluation", "open-source-research",
                               frozenset({Operation.READ, Operation.REFERENCE, Operation.PROCESS}), "evaluation")
 FORMAT = "open-intelligence-gold-evaluation/v1"
 LEVELS = ("L0", "L1", "L2", "L3")
+TABLE_WINDOW = 4000                               # characters after a table caption that hold its cells
 HEADER_LINES = 4                                  # lines at the top of a page that may be a running header
 PAGE_NUMBER = re.compile(r"[-–—\s]*#[-–—\s]*")    # a page number after digits became "#"
 KS = (5, 10, 20)
@@ -151,21 +153,44 @@ def normalize(text: str, level: str) -> Normalized:
     return Normalized("".join(chars), index)
 
 
-def find(quote: str, text: str) -> tuple[str, int, int] | None:
-    """(level, start, end) in ``text`` of the first ladder level that finds ``quote``."""
+def whole_numbers(quote: str, text: str, start: int, end: int) -> bool:
+    """A quote that starts or ends with a digit must not cut a number in ``text``
+    (``2001 1`` does not match ``2001 14``; ``253`` does not match ``1253``)."""
+    if quote[:1].isdigit() and start > 0 and text[start - 1].isalnum():
+        return False
+    if quote[-1:].isdigit() and re.match(r"\d|[.,]\d", text[end:end + 2]):
+        return False
+    return True
+
+
+def find(quote: str, text: str, after: str | None = None) -> tuple[str, int, int] | None:
+    """(level, start, end) in ``text`` of the first ladder level that finds ``quote``.
+    With ``after`` (a table caption), only a match within TABLE_WINDOW characters after
+    the caption counts - so that a short table cell is found in its table."""
+    lo, hi = 0, len(text)
+    if after is not None:
+        anchor = find(after, text)
+        if anchor is None:
+            return None
+        lo, hi = anchor[2], anchor[2] + TABLE_WINDOW
     q1 = normalize(quote, "L1").text
     for level in LEVELS:
-        if level == "L0":
-            start = text.find(quote)
-            if start >= 0:
-                return level, start, start + len(quote)
-            continue
         if level == "L3" and "\f" not in text:
             break                                 # no page break: L3 is L2
-        n = normalize(text, level)
-        start = n.text.find(q1)
-        if start >= 0:
-            return level, n.index[start], n.index[start + len(q1) - 1] + 1
+        if level == "L0":
+            haystack, needle, index = text, quote, None
+        else:
+            n = normalize(text, level)
+            haystack, needle, index = n.text, q1, n.index
+        position = lo if index is None else bisect.bisect_left(index, lo)
+        while (position := haystack.find(needle, position)) >= 0:
+            start, end = ((position, position + len(needle)) if index is None
+                          else (index[position], index[position + len(needle) - 1] + 1))
+            if start >= hi:
+                break
+            if start >= lo and whole_numbers(quote, text, start, end):
+                return level, start, end
+            position += 1
     return None
 
 
@@ -204,6 +229,8 @@ def validate(gold: Path) -> list[str]:
                 problems.append(f"{name} {sid}: unknown question {record.get('question_ids')}")
             if record.get("doc_id") not in documents:
                 problems.append(f"{name} {sid}: unknown document {record.get('doc_id')}")
+            if "table" in record and not (record["table"] or {}).get("id"):
+                problems.append(f"{name} {sid}: table cell without table id")
             for item in record.get("number_semantics") or []:
                 if item.get("kind") not in NUMBER_KINDS:
                     problems.append(f"{name} {sid}: number kind {item.get('kind')!r}")
@@ -213,12 +240,14 @@ def validate(gold: Path) -> list[str]:
         for other in record["supersedes"] + record["superseded_by"]:
             if other not in candidates:
                 problems.append(f"candidates.jsonl {sid}: supersession refers to unknown {other}")
-    facts = {r["fact_id"] for r in candidates.values()}
     for q in questions:
-        for alternatives in q.get("required_facts") or []:
-            for fact in alternatives:
-                if fact not in facts:
-                    problems.append(f"questions.json {q['id']}: required fact {fact} has no span")
+        facts = {r["fact_id"] for r in candidates.values() if q["id"] in r["question_ids"]}
+        for assessor, required in required_facts(q)[1].items():
+            for alternatives in required:
+                for fact in alternatives:
+                    if fact not in facts:
+                        problems.append(f"questions.json {q['id']}: required fact {fact} ({assessor}) has no span "
+                                        f"for this question")
     for record in load_jsonl(gold / "adjudications.jsonl"):
         if record.get("span_id") not in candidates:
             problems.append(f"adjudications.jsonl: unknown span {record.get('span_id')}")
@@ -270,6 +299,20 @@ def diagnose(quote: str, text: str) -> dict:
             "pdf_text_from_match": text[hit[1]:hit[2] + 200]}
 
 
+def required_facts(question: dict) -> tuple[str | None, dict]:
+    """(assessor whose list counts, {assessor: [[fact alternatives], ...]}) from
+    ``required_facts_proposals`` (or an older plain ``required_facts`` list, Claude's)."""
+    proposals = question.get("required_facts_proposals")
+    if proposals is None:
+        proposals = {"claude": question["required_facts"]} if question.get("required_facts") else {}
+    return next((a for a in PRECEDENCE if a in proposals), None), proposals
+
+
+def caption_of(span: dict) -> str | None:
+    """Caption of the table that holds a table cell (``table.caption``), else None."""
+    return (span.get("table") or {}).get("caption")
+
+
 def proposed_pages(span: dict, adjudications: list[dict]) -> dict:
     """PDF pages that assessors gave for a span ({assessor: [pages]}): the proposer's
     ``pdf_pages`` and every ``pdf_pages`` assessment, to compare with the machine result."""
@@ -311,9 +354,10 @@ def verify_pdfs(args) -> int:
         if layers is None:
             entry.update(status="unverified", reason="PDF not acquired")
         else:
-            text, hit = layers["reading_order"], find(span["quote"], layers["reading_order"])
+            caption = caption_of(span)
+            text, hit = layers["reading_order"], find(span["quote"], layers["reading_order"], caption)
             if hit is None:                       # second reading: lines as printed (tables, line-end hyphens)
-                layout_hit = find(span["quote"], layers["layout"])
+                layout_hit = find(span["quote"], layers["layout"], caption)
                 if layout_hit is not None:
                     text, hit = layers["layout"], layout_hit
                     entry["text_layer"] = "layout"
@@ -329,6 +373,14 @@ def verify_pdfs(args) -> int:
                 if level == "L3":                 # show what was left out
                     entry["removed_headers"] = [" ".join(text[a:b].split()) for a, b in running_headers(text)
                                                 if start <= a < end]
+        corrections = [r for r in adjudications if r["span_id"] == span["span_id"] and r["field"] == "wording_correction"]
+        for r in corrections if layers is not None else []:   # checked like a quote; the span's quote stays as it is
+            found = [(name, h) for name in ("reading_order", "layout")
+                     if (h := find(r["value"], layers[name], caption_of(span)))]
+            entry.setdefault("corrections", []).append(
+                {"assessor": r["assessor"], "wording": r["value"],
+                 **({"status": "verified", "level": found[0][1][0], "text_layer": found[0][0]} if found
+                    else {"status": "unverified"})})
         given = proposed_pages(span, adjudications)
         if given:
             entry["pages_given"] = given
@@ -343,6 +395,9 @@ def verify_pdfs(args) -> int:
     print(f"PDFs: {sum(a['status'] == 'acquired' for a in acquired)}/{len(acquired)} acquired; "
           f"spans verified in the PDF: {verified}/{len(results)}")
     for r in results:
+        for c in r.get("corrections", []):
+            print(f"{r['span_id']}: span {r['status']}; wording corrected by {c['assessor']}: {c['status']}"
+                  f"{' ' + c['level'] + ' ' + c['text_layer'] if c['status'] == 'verified' else ''}")
         for assessor, agree in (r.get("pages_agree") or {}).items():
             if not agree:
                 print(f"{r['span_id']}: pages {r['pages']} in the PDF, {assessor} gave {r['pages_given'][assessor]}")
@@ -351,9 +406,26 @@ def verify_pdfs(args) -> int:
 
 # -- measure ------------------------------------------------------------------------------
 
-def covering(quote: str, chunks: list[dict]) -> tuple[list[str], str | None]:
+def covering(quote: str, chunks: list[dict], caption: str | None = None) -> tuple[list[str], str | None]:
     """Chunk ids that hold the span: one chunk, or the smallest run of up to four
-    consecutive chunks (joined as in the extracted text). ([], None) if none."""
+    consecutive chunks (joined as in the extracted text). ([], None) if none. A table
+    cell (``caption``) is looked for after the caption, in the caption's chunk or later."""
+    if caption is not None:
+        first = covering(caption, chunks)[0]
+        if not first:
+            return [], None
+        begin = next(i for i, c in enumerate(chunks) if c["chunk_id"] == first[0])
+        for end in range(begin + 1, min(begin + 5, len(chunks)) + 1):
+            run = chunks[begin:end]
+            hit = find(quote, "\n".join(c["text"] for c in run), caption)
+            if hit:                               # the smallest run from the caption on: keep only the chunks needed
+                joined, offset, ids = "\n".join(c["text"] for c in run), 0, []
+                for c in run:
+                    if offset < hit[2] and offset + len(c["text"]) > hit[1]:
+                        ids.append(c["chunk_id"])
+                    offset += len(c["text"]) + 1
+                return ids, hit[0]
+        return [], None
     for c in chunks:
         hit = find(quote, c["text"])
         if hit:
@@ -417,16 +489,18 @@ def measure(args) -> int:
         d = docs[span["doc_id"]]
         v = verification.get(span["span_id"])
         row = {"span_id": span["span_id"], "fact_id": span["fact_id"], "doc_id": span["doc_id"],
+               "table_id": (span.get("table") or {}).get("id"),
                "question_ids": span["question_ids"], "relevance": span.get("relevance_final"),
                "speaker": span["speaker"]["role"], "stichtag": span["stichtag"],
                "pdf": v["status"] if v else "not_checked",
                "pdf_level": " ".join(x for x in ((v or {}).get("level"), (v or {}).get("text_layer")) if x) or None,
                "pdf_pages": (v or {}).get("pages")}
-        hit = find(span["quote"], d["rendition"])
+        caption = caption_of(span)
+        hit = find(span["quote"], d["rendition"], caption)
         row["rendition"] = hit[0] if hit else None
-        hit = find(span["quote"], d["extracted"])
+        hit = find(span["quote"], d["extracted"], caption)
         row["extraction"] = hit[0] if hit else None
-        ids, level = covering(span["quote"], d["chunks"])
+        ids, level = covering(span["quote"], d["chunks"], caption)
         row["chunks"], row["chunk_level"] = ids, level
         row["chunk"] = "single" if len(ids) == 1 else ("split" if ids else "missing")
         text = "\n".join(c["text"] for c in d["chunks"] if c["chunk_id"] in ids)
@@ -469,21 +543,31 @@ def measure(args) -> int:
                 def hit(r):
                     rank = r["ranks"][mode]["lenient"]
                     return rank is not None and rank <= k
-                rel2 = [r for r in qrows if r["relevance"] == 2]
-                rel1 = [r for r in qrows if r["relevance"] >= 1]
+                units = {}                        # the cells of one table count as one unit
+                for r in qrows:
+                    units.setdefault(r.get("table_id") or r["span_id"], []).append(r)
+                unit_relevance = {u: max(r["relevance"] for r in rs) for u, rs in units.items()}
+                unit_hit = {u: any(map(hit, rs)) for u, rs in units.items()}
+                rel2 = [u for u, v in unit_relevance.items() if v == 2]
+                rel1 = [u for u, v in unit_relevance.items() if v >= 1]
                 facts = {}
-                for r in rel1:
-                    facts[r["fact_id"]] = facts.get(r["fact_id"], False) or hit(r)
-                required = q.get("required_facts") or []
-                met = [any(facts.get(f) for f in alternatives) for alternatives in required]
+                for r in qrows:
+                    if r["relevance"] >= 1:
+                        facts[r["fact_id"]] = facts.get(r["fact_id"], False) or hit(r)
+                counted_by, proposals = required_facts(q)
+                met_by = {a: [any(facts.get(f) for f in alternatives) for alternatives in req]
+                          for a, req in proposals.items()}
+                met = met_by.get(counted_by, [])
                 top = ranked[:k]
                 pairs = [(r, o) for r in qrows for o in qrows if o["span_id"] in
                          next(s for s in spans if s["span_id"] == r["span_id"])["superseded_by"]]
                 stale = [r["span_id"] for r, newer in pairs if hit(r) and not hit(newer)]
-                per[k] = {"recall_rel2": [sum(map(hit, rel2)), len(rel2)],
-                          "recall_rel1": [sum(map(hit, rel1)), len(rel1)],
+                per[k] = {"recall_rel2": [sum(unit_hit[u] for u in rel2), len(rel2)],
+                          "recall_rel1": [sum(unit_hit[u] for u in rel1), len(rel1)],
                           "fact_recall": [sum(facts.values()), len(facts)],
                           "required_facts_met": [sum(met), len(met)],
+                          "required_facts_by": counted_by,
+                          "required_facts_met_by": {a: [sum(m), len(m)] for a, m in met_by.items()},
                           "answer_coverage": bool(met) and all(met),
                           "precision_lower_bound": [sum(c in relevant_chunks for c in top), len(top)],
                           "stale_figure_only": stale}
@@ -576,7 +660,15 @@ def render(result: dict, questions: list[dict]) -> str:
               f"{result['pipeline']['processing_digest'][:12]}).", ""]
     lines += ["## Retrieval per question", ""]
     for q in questions:
-        lines += [f"### {q['id']}: {q['question']}", "", "| mode | k | recall rel=2 | recall rel≥1 | fact recall | "
+        counted_by, proposals = required_facts(q)
+        lines += [f"### {q['id']}: {q['question']}", "",
+                  f"Required facts: the list proposed by {counted_by or '–'} counts"
+                  + (f"; met by the others at k=10: " + ", ".join(
+                      f"{a} {m['required_facts_met_by'][a][0]}/{m['required_facts_met_by'][a][1]} ({mode})"
+                      for mode, per in result["metrics"].get(q["id"], {}).items() for m in [per.get(10) or per.get("10")]
+                      if m for a in sorted(proposals) if a != counted_by) if len(proposals) > 1 else "") + ". "
+                  "Table cells count as one unit per table.", "",
+                  "| mode | k | recall rel=2 | recall rel≥1 | fact recall | "
                   "required facts | precision (lower bound) | stale figure only |", "| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |"]
         for mode, per in result["metrics"].get(q["id"], {}).items():
             for k, m in per.items():

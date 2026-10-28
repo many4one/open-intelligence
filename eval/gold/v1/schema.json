@@ -32,6 +32,9 @@
     "superseded_by": {"type": "array", "items": {"type": "string"}},
     "needs_context": {"type": "boolean"},
     "context_anchors": {"type": "array", "items": {"type": "string"}},
+    "table": {"type": "object", "required": ["id"], "description": "table cell: one unit per table in the recall metrics; with a caption, the quote (row header and value as printed) must follow the caption", "properties": {
+     "id": {"type": "string"}, "caption": {"type": "string"}, "row": {"type": "string"}, "column": {"type": "string"},
+     "value": {"type": "string"}, "unit": {"type": "string"}}},
     "flags": {"type": "array", "items": {"type": "string"}},
     "note": {"type": "string"}
    }
@@ -56,6 +59,7 @@
     "status": {"enum": ["verified", "unverified"]},
     "level": {"enum": ["L0", "L1", "L2", "L3"]},
     "text_layer": {"enum": ["layout"], "description": "present when the span was found only in pdftotext -layout"},
+    "corrections": {"type": "array", "description": "wording corrections from adjudications (field wording_correction), checked like a quote; the span's own quote is never changed", "items": {"type": "object"}},
     "removed_headers": {"type": "array", "items": {"type": "string"}, "description": "L3 only: running headers and page numbers inside the span that were left out"},
     "pages": {"type": "array", "items": {"type": "integer"}},
     "pdf_wording": {"type": "string"}
