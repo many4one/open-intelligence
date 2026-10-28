@@ -61,6 +61,7 @@ NUMBER_KINDS = ("case_count_closed", "case_count_in_progress", "reclaimed", "rec
                 "suspected_volume_in_progress", "estimated_damage", "provision", "reported_burden",
                 "institution_count", "other")
 STATUSES = ("candidate", "confirmed", "rejected")
+PRECEDENCE = ("owner", "chatgpt", "claude")       # whose assessment counts when several exist
 REQUIRED = ("span_id", "status", "question_ids", "fact_id", "doc_id", "dip_id", "quote", "speaker", "stichtag",
             "number_semantics", "supersedes", "superseded_by", "needs_context", "context_anchors")
 # speaker cues that the chunk text itself can carry (letters may be spaced out in DIP texts)
@@ -264,6 +265,16 @@ def diagnose(quote: str, text: str) -> dict:
             "pdf_text_from_match": text[hit[1]:hit[2] + 200]}
 
 
+def proposed_pages(span: dict, adjudications: list[dict]) -> dict:
+    """PDF pages that assessors gave for a span ({assessor: [pages]}): the proposer's
+    ``pdf_pages`` and every ``pdf_pages`` assessment, to compare with the machine result."""
+    out = {span["proposed_by"]: span["pdf_pages"]} if span.get("pdf_pages") and span.get("proposed_by") else {}
+    for r in adjudications:
+        if r["span_id"] == span["span_id"] and r["field"] == "pdf_pages":
+            out[r["assessor"]] = r["value"]
+    return out
+
+
 def verify_pdfs(args) -> int:
     gold, out = Path(args.gold), Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -272,6 +283,7 @@ def verify_pdfs(args) -> int:
     pdfs = {r.record_id: r for r in store.list(authority=AUTHORITY, provider="dip") if r.record_kind == "drucksache-pdf"}
     documents = json.loads((gold / "documents.json").read_text(encoding="utf-8"))["documents"]
     spans, basis = evaluation_set(gold)
+    adjudications = load_jsonl(gold / "adjudications.jsonl")
     acquired, results, texts = [], [], {}
     for doc in documents:
         retrieval = pdfs.get(doc["dip_id"])
@@ -306,6 +318,11 @@ def verify_pdfs(args) -> int:
                 if level == "L3":                 # show what was left out
                     entry["removed_headers"] = [" ".join(text[a:b].split()) for a, b in running_headers(text)
                                                 if start <= a < end]
+        given = proposed_pages(span, adjudications)
+        if given:
+            entry["pages_given"] = given
+            if "pages" in entry:
+                entry["pages_agree"] = {a: sorted(p) == entry["pages"] for a, p in given.items()}
         results.append(entry)
     (out / "pdfs.json").write_text(json.dumps({"format": FORMAT, "basis": basis, "documents": acquired},
                                               ensure_ascii=False, indent=1), encoding="utf-8")
@@ -314,6 +331,10 @@ def verify_pdfs(args) -> int:
     verified = sum(r["status"] == "verified" for r in results)
     print(f"PDFs: {sum(a['status'] == 'acquired' for a in acquired)}/{len(acquired)} acquired; "
           f"spans verified in the PDF: {verified}/{len(results)}")
+    for r in results:
+        for assessor, agree in (r.get("pages_agree") or {}).items():
+            if not agree:
+                print(f"{r['span_id']}: pages {r['pages']} in the PDF, {assessor} gave {r['pages_given'][assessor]}")
     return 0
 
 
@@ -412,9 +433,11 @@ def measure(args) -> int:
     for r in load_jsonl(gold / "adjudications.jsonl"):
         if r["field"] == "relevance":
             relevance.setdefault(r["span_id"], {})[r["assessor"]] = r["value"]
-    final_or_claude = {sid: v.get("owner", v.get("chatgpt", v.get("claude"))) for sid, v in relevance.items()}
     for row in rows:
-        row["relevance"] = final_or_claude.get(row["span_id"], 1)
+        by = relevance.get(row["span_id"], {})
+        row["relevance_assessments"] = by
+        row["relevance_by"] = next((a for a in PRECEDENCE if a in by), None)
+        row["relevance"] = by[row["relevance_by"]] if row["relevance_by"] else 1
 
     by_question, metrics = {}, {}
     for q in questions:
@@ -550,14 +573,20 @@ def render(result: dict, questions: list[dict]) -> str:
                              f"{f(m['required_facts_met'])} | {f(m['precision_lower_bound'])} | "
                              f"{', '.join(m['stale_figure_only']) or '–'} |")
         lines.append("")
-    lines += ["## Every span (k = 10)", "", "| span | question | doc | speaker | PDF | rendition | extraction | chunk | "
-              "context | ranks (lenient) | outcome @10 | risks |", "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+    lines += ["## Every span (k = 10)", "", "Relevance: the value that counts, by whom, and differing assessments in "
+              "brackets.", "", "| span | question | doc | speaker | relevance | PDF | rendition | extraction | chunk | "
+              "context | ranks (lenient) | outcome @10 | risks |",
+              "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for r in result["spans"]:
+        others = [f"{a} {v}" for a, v in sorted(r["relevance_assessments"].items())
+                  if a != r["relevance_by"] and v != r["relevance"]]
+        relevance = f"{r['relevance']} {r['relevance_by'] or 'default'}" + (f" ({', '.join(others)})" if others else "")
         modes = sorted(r.get("classification", {}))
         ranks_text = "; ".join(f"{m} {r['ranks'][m]['lenient'] or '>50'}" for m in modes) or "–"
         outcome = "; ".join(f"{m}: {r['classification'][m]['10']['outcome']}" for m in modes) or "–"
         risks = sorted({x for m in modes for x in r["classification"][m]["10"]["risks"]})
-        lines.append(f"| {r['span_id']} | {', '.join(r['question_ids'])} | {r['doc_id']} | {r['speaker']} | {r['pdf']}"
+        lines.append(f"| {r['span_id']} | {', '.join(r['question_ids'])} | {r['doc_id']} | {r['speaker']} | {relevance} | "
+                     f"{r['pdf']}"
                      f"{' ' + r['pdf_level'] if r['pdf_level'] else ''} | {r['rendition'] or 'missing'} | "
                      f"{r['extraction'] or 'missing'} | {r['chunk']} | {r['context'] or '–'}"
                      f"{' (' + ', '.join(r['context_missing']) + ')' if r['context_missing'] else ''} | {ranks_text} | "

@@ -25,7 +25,8 @@ status `confirmed`. Nothing in this directory is derived from search results.
 
 - **Documents:** 8 of the 45 DIP documents in the frozen corpus. 20/14669 (Warburg) is labelled for recovery passages only. Recall is therefore measured against these documents only, and is no statement about the completeness of retrieval in the corpus.
 - **LDA (us-3, us-4) is excluded:** the assessor could not reach lda.gov. The register facts stay unverified candidates outside this directory (PR #49).
-- **Labels:** proposed by Claude from reading whole documents (DIP text rendition, 2026-10-27). Independent review by ChatGPT and adjudication by the owner are pending.
+- **Labels:** G1-G33 proposed by Claude from reading whole documents (DIP text rendition, 2026-10-27). ChatGPT's independent assessment (PR #49, comment 6464876176) was imported on 2026-10-28 (owner decision): relevance, speaker, wording and PDF pages for G1-G33 as `chatgpt` lines in `adjudications.jsonl`, and its additional findings as candidates G34-G68 (`proposed_by: chatgpt`). The quotes are as ChatGPT gave them. Fact ids, number kinds, Stichtag and context fields of G34-G68 are Claude's proposals. Four of ChatGPT's rows were not imported: two repeat G6 and G7 (noted on those spans), and two are incomplete table ranges (21/915: years 2001-2015, institutions 1-18) waiting for a full transcription. Adjudication by the owner is pending.
+- **Which assessment counts:** owner, then chatgpt, then claude. The report shows the others where they differ.
 
 ## Labelling rules
 

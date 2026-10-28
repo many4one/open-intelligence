@@ -32,6 +32,15 @@ def test_ladder_levels_and_no_silent_repair():
     assert gold.find("nicht im Text", text) is None
 
 
+def test_pages_given_by_assessors_are_collected_for_comparison():
+    span = {"span_id": "G40", "proposed_by": "chatgpt", "pdf_pages": [5]}
+    adjudications = [{"span_id": "G40", "assessor": "owner", "field": "pdf_pages", "value": [4, 5]},
+                     {"span_id": "G40", "assessor": "chatgpt", "field": "relevance", "value": 2},
+                     {"span_id": "G1", "assessor": "chatgpt", "field": "pdf_pages", "value": [1]}]
+    assert gold.proposed_pages(span, adjudications) == {"chatgpt": [5], "owner": [4, 5]}
+    assert gold.proposed_pages({"span_id": "G1", "pdf_pages": None}, []) == {}
+
+
 def test_l3_removes_running_headers_at_page_breaks_only():
     pages = ["Drucksache 21/915\nDeutscher Bundestag – 21. Wahlperiode\nAntwort\n"
              "Seite eins endet mit Kapitalertragsteuer\n\n",
@@ -80,7 +89,10 @@ def test_repository_gold_files_are_valid_and_layers_separate():
     assert gold.validate(directory) == []
     assert gold.main(["validate", "--gold", str(directory)]) == 0           # files match MANIFEST.sha256
     candidates = gold.load_jsonl(directory / "candidates.jsonl")
-    assert len(candidates) == 33 and all(c["status"] == "candidate" for c in candidates)
+    assert all(c["status"] == "candidate" for c in candidates)
+    assert {c["proposed_by"] for c in candidates if int(c["span_id"][1:]) <= 33} == {"claude"}
+    assert {c["proposed_by"] for c in candidates if int(c["span_id"][1:]) > 33} == {"chatgpt"}
+    assert len({c["span_id"] for c in candidates}) == len(candidates)
     assert gold.load_jsonl(directory / "gold.jsonl") == []                  # nothing confirmed without the owner
     assert all(a["final"] is False for a in gold.load_jsonl(directory / "adjudications.jsonl"))
     schema = json.loads((directory / "schema.json").read_text())
@@ -122,8 +134,9 @@ def test_measure_end_to_end_on_a_small_store(root, tmp_path, capsys):
              "speaker": {"role": "questioners"}}]
     (directory / "candidates.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     (directory / "gold.jsonl").write_text("")
-    (directory / "adjudications.jsonl").write_text(json.dumps({"span_id": "G1", "assessor": "claude", "field": "relevance",
-                                                               "value": 2, "final": False}) + "\n")
+    (directory / "adjudications.jsonl").write_text("".join(json.dumps({"span_id": "G1", "assessor": a, "field": "relevance",
+                                                                       "value": v, "final": False}) + "\n"
+                                                           for a, v in (("claude", 1), ("chatgpt", 2))))
     rankings = tmp_path / "rankings.json"
     assert compare_search.main(["--store", str(root), "--questions", str(directory / "questions.json"),
                                 "--out", str(rankings), "--limit", "50"]) == 0
@@ -136,7 +149,10 @@ def test_measure_end_to_end_on_a_small_store(root, tmp_path, capsys):
     assert by_id["G1"]["rendition"] == "L0" and by_id["G1"]["chunk"] == "single" and by_id["G1"]["context"] == "in_chunk"
     assert by_id["G2"]["doc_type_misleads"] is True and by_id["G2"]["speaker_cue_in_chunk"] is True
     assert by_id["G1"]["ranks"]["words-any"]["lenient"] == 1
+    assert by_id["G1"]["relevance"] == 2 and by_id["G1"]["relevance_by"] == "chatgpt"   # chatgpt before claude
+    assert by_id["G2"]["relevance_by"] is None and by_id["G2"]["relevance"] == 1
     assert result["metrics"]["q1"]["words-any"]["10"]["answer_coverage"] is True
     assert result["pipeline"]["documents"]["21/1"]["rechunk_identical_text"] is True
     report = (out / "report.md").read_text()
     assert "PROVISIONAL" in report and "lower bound" in report and "| G1 |" in report
+    assert "| 2 chatgpt (claude 1) |" in report

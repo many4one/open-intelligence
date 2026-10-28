@@ -76,7 +76,9 @@ jobs:
           exit 0
 
       - name: Verify spans in the PDFs
-        run: uv run --locked --no-dev python scripts/evaluate_gold.py verify-pdfs --store work/eval-store --gold eval/gold/v1 --out work/eval
+        run: |
+          set -o pipefail
+          uv run --locked --no-dev python scripts/evaluate_gold.py verify-pdfs --store work/eval-store --gold eval/gold/v1 --out work/eval | tee work/eval/verify.txt
 
       - name: Rankings and measurement (twice)
         run: |
@@ -115,6 +117,7 @@ jobs:
             echo; echo '```'; cat work/eval/acquisition.txt 2>/dev/null
             python3 -c 'import json; d=json.load(open("work/eval/pdfs.json")); [print(x["doc_id"], x["status"], x.get("pdf_sha256", "")[:16], "md5 matches DIP:", x.get("md5_matches_dip"), "pages", x.get("pages")) for x in d["documents"]]' 2>/dev/null
             echo "determinism: $(cat work/eval/determinism.txt 2>/dev/null || echo 'not run')"
+            cat work/eval/verify.txt 2>/dev/null
             python3 -c 'import json
           for line in open("work/eval/verification.jsonl"):
               r = json.loads(line)
