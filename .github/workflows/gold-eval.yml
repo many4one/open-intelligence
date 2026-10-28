@@ -114,7 +114,13 @@ jobs:
             echo "## Gold-standard evaluation run"
             echo; echo '```'; cat work/eval/acquisition.txt 2>/dev/null
             python3 -c 'import json; d=json.load(open("work/eval/pdfs.json")); [print(x["doc_id"], x["status"], x.get("pdf_sha256", "")[:16], "md5 matches DIP:", x.get("md5_matches_dip"), "pages", x.get("pages")) for x in d["documents"]]' 2>/dev/null
-            echo "determinism: $(cat work/eval/determinism.txt 2>/dev/null || echo 'not run')"; echo '```'; echo
+            echo "determinism: $(cat work/eval/determinism.txt 2>/dev/null || echo 'not run')"
+            python3 -c 'import json
+          for line in open("work/eval/verification.jsonl"):
+              r = json.loads(line)
+              if r["status"] != "verified":
+                  print(r["span_id"], r["doc_id"], "unverified:", r.get("reason"), "| leading words found:", r.get("leading_words_found"), "of", r.get("of_words"), "| PDF text:", repr(r.get("pdf_text_from_match", ""))[:400])' 2>/dev/null
+            echo '```'; echo
             head -c 60000 work/eval/run-1/report.md
             printf '\n\nArtifact `gold-evaluation` (90 days): %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
           } > work/comment.md

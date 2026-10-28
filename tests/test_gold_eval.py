@@ -32,6 +32,12 @@ def test_ladder_levels_and_no_silent_repair():
     assert gold.find("nicht im Text", text) is None
 
 
+def test_unverified_quotes_get_a_diagnosis_not_a_correction():
+    d = gold.diagnose("Bei insgesamt 81 weiteren Fällen wurden", "Text: Bei insgesamt 81 weiteren\nFall wurden.")
+    assert d["leading_words_found"] == 4 and d["of_words"] == 6 and d["pdf_text_from_match"].startswith("Bei insgesamt")
+    assert gold.diagnose("fehlt ganz", "Text") == {"leading_words_found": 0, "of_words": 2}
+
+
 def test_covering_chunks_single_split_missing():
     chunks = [{"chunk_id": "a", "text": "Erster Satz. In den"}, {"chunk_id": "b", "text": "Vergleichsperioden 75 Prozent."},
               {"chunk_id": "c", "text": "Anderes."}]

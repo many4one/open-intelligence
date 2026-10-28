@@ -204,6 +204,22 @@ def pdf_text(pdf: bytes) -> tuple[str, str]:
     return text, version
 
 
+def diagnose(quote: str, text: str) -> dict:
+    """For an unverified quote: how many leading words are found (L2), and the PDF text that
+    follows them - to let a person see the difference. Nothing is corrected."""
+    words = quote.split()
+    found, hit = 0, None
+    for n in range(1, len(words) + 1):
+        h = find(" ".join(words[:n]), text)
+        if h is None:
+            break
+        found, hit = n, h
+    if hit is None:
+        return {"leading_words_found": 0, "of_words": len(words)}
+    return {"leading_words_found": found, "of_words": len(words),
+            "pdf_text_from_match": text[hit[1]:hit[2] + 200]}
+
+
 def verify_pdfs(args) -> int:
     gold, out = Path(args.gold), Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -236,7 +252,8 @@ def verify_pdfs(args) -> int:
         else:
             hit = find(span["quote"], text)
             if hit is None:
-                entry.update(status="unverified", reason="quote not found in the PDF text layer at L0-L2")
+                entry.update(status="unverified", reason="quote not found in the PDF text layer at L0-L2",
+                             **diagnose(span["quote"], text))
             else:
                 level, start, end = hit
                 entry.update(status="verified", level=level, pages=sorted({text.count("\f", 0, start) + 1,
