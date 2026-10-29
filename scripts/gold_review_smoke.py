@@ -83,8 +83,10 @@ def main() -> int:
                 note("notice", "decision of G66 shown again after the restart; backup state 'In GitHub gesichert'")
         except Exception as error:   # noqa: BLE001 - report the failing step with a screenshot
             page.screenshot(path=f"shots/{PHASE}-failed-{step.replace(' ', '-')}.png", full_page=True)
-            body = page.inner_text("body")[:3000].replace("%", "%25").replace("\n", "%0A")
-            note("error", f"step '{step}' failed: {type(error).__name__}: {str(error)[:300]}%0A%0A{body}")
+            body = page.inner_text("body")
+            alerts = [a.inner_text() for a in page.locator('[data-testid="stAlert"]').all()]
+            text = f"step '{step}' failed: {type(error).__name__}: {str(error)[:300]}\n\nalerts: {alerts}\n\n{body[:2500]}"
+            note("error", text.replace("%", "%25").replace("\r", "").replace("\n", "%0A"))
             return 1
     return 0
 
