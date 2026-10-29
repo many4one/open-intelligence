@@ -2,10 +2,14 @@
 
     snapshot INDEX                         digests of chunks, documents and captures
     coverage INDEX [--dimensions N]        vector coverage (exit 1 if incomplete)
-    verify-comparable --baseline INDEX --candidate INDEX --questions F --gold DIR --limit N
-        --mode M [--mode M ...] --commit SHA --dimensions N [--expect RECORDED.json] [--out REPORT.json]
-                                           exit 0 only if comparable, complete and (with --expect)
-                                           the questions, gold and retrieval parameters are the recorded ones
+    record-baseline   --baseline INDEX --candidate INDEX --baseline-role snapshot|embedded INPUTS [--out F]
+                                           first record: snapshot identity and coverage checked, inputs
+                                           recorded (not compared); exit 0 if the snapshot checks pass
+    verify-comparable --baseline INDEX --candidate INDEX --baseline-role snapshot|embedded INPUTS
+        --expect RECORDED.json [--out F]   the comparability gate: exit 0 only if snapshots, coverage and
+                                           the recorded questions, gold and retrieval parameters all match
+    INPUTS = --questions F --gold DIR --limit N --mode M [--mode M ...] --commit SHA --dimensions N
+             [--baseline-dimensions N]
     compare-rankings SAVED.json RECOMPUTED.json [--k 10] [--score-tolerance 0]
                                            exit 0 only if every ranking is identical in order and scores
 """
@@ -28,17 +32,22 @@ def main(argv: list[str]) -> int:
     p = sub.add_parser("coverage")
     p.add_argument("index")
     p.add_argument("--dimensions", type=int)
-    p = sub.add_parser("verify-comparable")
-    p.add_argument("--baseline", required=True)
-    p.add_argument("--candidate", required=True)
-    p.add_argument("--questions", required=True)
-    p.add_argument("--gold", required=True)
-    p.add_argument("--limit", type=int, required=True)
-    p.add_argument("--mode", action="append", required=True)
-    p.add_argument("--commit", required=True)
-    p.add_argument("--dimensions", type=int, required=True)
-    p.add_argument("--expect", help="comparability report recorded for the baseline")
-    p.add_argument("--out")
+    for name in ("record-baseline", "verify-comparable"):
+        p = sub.add_parser(name)
+        p.add_argument("--baseline", required=True)
+        p.add_argument("--candidate", required=True)
+        p.add_argument("--baseline-role", choices=comparable.BASELINE_ROLES, required=True,
+                       help="snapshot: the corpus index without vectors; embedded: an index with vectors of its own")
+        p.add_argument("--questions", required=True)
+        p.add_argument("--gold", required=True)
+        p.add_argument("--limit", type=int, required=True)
+        p.add_argument("--mode", action="append", required=True)
+        p.add_argument("--commit", required=True)
+        p.add_argument("--dimensions", type=int, required=True)
+        p.add_argument("--baseline-dimensions", type=int)
+        if name == "verify-comparable":
+            p.add_argument("--expect", required=True, help="the report recorded for the baseline (record-baseline)")
+        p.add_argument("--out")
     p = sub.add_parser("compare-rankings")
     p.add_argument("saved")
     p.add_argument("recomputed")
@@ -51,12 +60,17 @@ def main(argv: list[str]) -> int:
         elif args.command == "coverage":
             result = comparable.coverage(args.index, dimensions=args.dimensions)
             ok = result["complete"]
-        elif args.command == "verify-comparable":
-            expect = json.loads(Path(args.expect).read_text(encoding="utf-8")) if args.expect else None
-            result = comparable.verify(args.baseline, args.candidate, questions=args.questions, gold=args.gold,
-                                       limit=args.limit, modes=args.mode, commit=args.commit,
-                                       dimensions=args.dimensions, expect=expect)
-            ok = result["ok"]
+        elif args.command in ("record-baseline", "verify-comparable"):
+            inputs = dict(baseline_role=args.baseline_role, questions=args.questions, gold=args.gold,
+                          limit=args.limit, modes=args.mode, commit=args.commit, dimensions=args.dimensions,
+                          baseline_dimensions=args.baseline_dimensions)
+            if args.command == "record-baseline":
+                result = comparable.record(args.baseline, args.candidate, **inputs)
+                ok = result["snapshot_ok"]
+            else:
+                expect = json.loads(Path(args.expect).read_text(encoding="utf-8"))
+                result = comparable.verify(args.baseline, args.candidate, expect=expect, **inputs)
+                ok = result["ok"]
         else:
             result = comparable.compare_rankings(json.loads(Path(args.saved).read_text(encoding="utf-8")),
                                                  json.loads(Path(args.recomputed).read_text(encoding="utf-8")),

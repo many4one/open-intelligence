@@ -153,13 +153,13 @@ def retrieval_parameters(*, limit: int, modes) -> dict:
     return {**params, "digest": digest(params)}
 
 
-def verify(baseline, candidate, *, questions, gold, limit: int, modes, commit: str, dimensions: int,
-           expect: dict | None = None) -> dict:
-    """Comparability report of a candidate index against the baseline index. All inputs of
-    an evaluation comparison are required. ``ok`` only if the snapshots are identical, the
-    candidate's vectors are complete and - with ``expect``, the report recorded for the
-    baseline - the questions, the gold manifest and the retrieval parameters are the
-    recorded ones. Fails closed: missing inputs raise, missing recorded values fail."""
+BASELINE_ROLES = ("snapshot", "embedded")
+
+
+def _report(baseline, candidate, *, baseline_role, questions, gold, limit, modes, commit, dimensions,
+            baseline_dimensions=None) -> dict:
+    if baseline_role not in BASELINE_ROLES:
+        raise ComparabilityError(f"baseline role must be one of {', '.join(BASELINE_ROLES)}")
     if not (questions and gold and modes and limit and commit and dimensions):
         raise ComparabilityError("questions, gold, modes, limit, commit and dimensions are all required")
     manifest = Path(gold) / "MANIFEST.sha256"
@@ -169,24 +169,48 @@ def verify(baseline, candidate, *, questions, gold, limit: int, modes, commit: s
     checks = [{"check": key, "baseline": base[key], "candidate": cand[key], "equal": base[key] == cand[key]}
               for key in ("scope", "providers", "documents", "captures", "chunks", "documents_digest",
                           "captures_digest", "chunks_digest")]
+    if baseline_role == "embedded":           # two embedded indexes: the baseline's vectors must be complete too
+        own = coverage(baseline, dimensions=baseline_dimensions)
+        checks.append({"check": "baseline_vectors_complete", "baseline": own, "equal": own["complete"]})
     vectors = coverage(candidate, dimensions=dimensions)
     checks.append({"check": "candidate_vectors_complete", "candidate": vectors, "equal": vectors["complete"]})
-    shared = {"questions_sha256": file_sha256(questions), "gold_manifest_sha256": file_sha256(manifest)}
-    retrieval = retrieval_parameters(limit=limit, modes=modes)
-    if expect is not None:
-        recorded_shared, recorded_retrieval = expect.get("shared_inputs") or {}, expect.get("retrieval") or {}
-        for key, value in shared.items():
-            checks.append({"check": f"recorded_{key}", "baseline": recorded_shared.get(key), "candidate": value,
-                           "equal": recorded_shared.get(key) == value})
-        recorded = recorded_retrieval.get("digest")
-        if recorded is not None and "code_commit" in recorded_retrieval:     # reports before the commit was split off
-            recorded = digest({k: v for k, v in recorded_retrieval.items() if k not in ("digest", "code_commit")})
-        checks.append({"check": "recorded_retrieval_parameters", "baseline": recorded, "candidate": retrieval["digest"],
-                       "equal": recorded == retrieval["digest"]})
-    report = {"format": FORMAT, "baseline": {"path": Path(baseline).name, **base},
-              "candidate": {"path": Path(candidate).name, **cand}, "shared_inputs": shared,
-              "retrieval": retrieval, "code_commit": commit, "checks": checks}
-    report["ok"] = all(c["equal"] for c in checks)
+    return {"format": FORMAT, "baseline_role": baseline_role, "baseline": {"path": Path(baseline).name, **base},
+            "candidate": {"path": Path(candidate).name, **cand},
+            "shared_inputs": {"questions_sha256": file_sha256(questions), "gold_manifest_sha256": file_sha256(manifest)},
+            "retrieval": retrieval_parameters(limit=limit, modes=modes), "code_commit": commit, "checks": checks}
+
+
+def record(baseline, candidate, **inputs) -> dict:
+    """First record of a baseline: snapshot identity and complete vectors are checked, the
+    questions, gold manifest and retrieval parameters are only *recorded* (there is nothing
+    to compare them with yet). ``snapshot_ok`` - deliberately not ``ok``: this is not a
+    comparability gate. Its output is the ``expect`` of later ``verify`` calls."""
+    report = _report(baseline, candidate, **inputs)
+    report["kind"] = "recorded: snapshot identity and vector coverage checked, inputs recorded, not compared"
+    report["snapshot_ok"] = all(c["equal"] for c in report["checks"])
+    return report
+
+
+def verify(baseline, candidate, *, expect: dict, **inputs) -> dict:
+    """Comparability gate of a candidate index against the baseline. Requires ``expect``,
+    the report recorded for the baseline (``record``): ``ok`` only if the snapshots are
+    identical, the vectors are complete (the candidate's, and the baseline's too when it is
+    an embedded index) and the questions, gold manifest and retrieval parameters are the
+    recorded ones. Fails closed: missing inputs raise, missing recorded values fail."""
+    if not isinstance(expect, dict):
+        raise ComparabilityError("verify needs the report recorded for the baseline (--expect)")
+    report = _report(baseline, candidate, **inputs)
+    recorded_shared, recorded_retrieval = expect.get("shared_inputs") or {}, expect.get("retrieval") or {}
+    for key, value in report["shared_inputs"].items():
+        report["checks"].append({"check": f"recorded_{key}", "baseline": recorded_shared.get(key), "candidate": value,
+                                 "equal": recorded_shared.get(key) == value})
+    recorded = recorded_retrieval.get("digest")
+    if recorded is not None and "code_commit" in recorded_retrieval:     # reports before the commit was split off
+        recorded = digest({k: v for k, v in recorded_retrieval.items() if k not in ("digest", "code_commit")})
+    report["checks"].append({"check": "recorded_retrieval_parameters", "baseline": recorded,
+                             "candidate": report["retrieval"]["digest"], "equal": recorded == report["retrieval"]["digest"]})
+    report["kind"] = "comparability gate against the recorded baseline"
+    report["ok"] = all(c["equal"] for c in report["checks"])
     return report
 
 

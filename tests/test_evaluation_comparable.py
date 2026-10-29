@@ -38,8 +38,8 @@ def inputs(tmp_path):
     gold = tmp_path / "gold"
     gold.mkdir()
     (gold / "MANIFEST.sha256").write_text("abc  candidates.jsonl\n")
-    return {"questions": questions, "gold": gold, "limit": 50, "modes": ["semantic", "hybrid"], "commit": "abc",
-            "dimensions": 4}
+    return {"baseline_role": "snapshot", "questions": questions, "gold": gold, "limit": 50,
+            "modes": ["semantic", "hybrid"], "commit": "abc", "dimensions": 4}
 
 
 def embed_all(path, dimensions=4, skip=0):
@@ -61,7 +61,9 @@ def copy(path, tmp_path, name):
 def test_copies_of_one_snapshot_are_comparable_when_vectors_are_complete(index, tmp_path, inputs):
     variant = copy(index, tmp_path, "variant")
     assert embed_all(variant) > 3
-    report = comparable.verify(index, variant, **inputs)
+    recorded = comparable.record(index, variant, **inputs)
+    assert recorded["snapshot_ok"] and "ok" not in recorded                 # a record is not a comparability gate
+    report = comparable.verify(index, variant, **inputs, expect=recorded)
     assert report["ok"] and report["baseline"]["chunks_digest"] == report["candidate"]["chunks_digest"]
     assert report["candidate"]["scope"] == "public" and report["candidate"]["providers"] == ["sec"]
     vectors = next(c for c in report["checks"] if c["check"] == "candidate_vectors_complete")["candidate"]
@@ -76,10 +78,12 @@ def test_copies_of_one_snapshot_are_comparable_when_vectors_are_complete(index, 
 def test_inputs_are_required_and_compared_with_the_recorded_ones(index, tmp_path, inputs):
     variant = copy(index, tmp_path, "variant")
     embed_all(variant)
-    recorded = comparable.verify(index, variant, **inputs)
-    for missing in ("questions", "gold", "modes", "commit", "dimensions"):
+    recorded = comparable.record(index, variant, **inputs)
+    for missing in ("questions", "gold", "modes", "commit", "dimensions", "baseline_role"):
         with pytest.raises(comparable.ComparabilityError):
-            comparable.verify(index, variant, **{**inputs, missing: None})
+            comparable.verify(index, variant, **{**inputs, missing: None}, expect=recorded)
+    with pytest.raises(comparable.ComparabilityError):
+        comparable.verify(index, variant, **inputs, expect=None)              # no recorded baseline: no gate
     other = tmp_path / "other-questions.json"
     other.write_text(json.dumps({"questions": [{"id": "q1", "question": "anders"}]}))
     report = comparable.verify(index, variant, **{**inputs, "questions": other}, expect=recorded)
@@ -95,8 +99,8 @@ def test_changed_chunks_and_incomplete_or_wrong_vectors_are_detected(index, tmp_
     with sqlite3.connect(changed) as db:
         db.execute("UPDATE chunks SET text = text || ' x' WHERE sequence = 0")
     embed_all(changed)
-    report = comparable.verify(index, changed, **inputs)
-    assert not report["ok"] and [c["check"] for c in report["checks"] if not c["equal"]] == ["chunks_digest"]
+    report = comparable.record(index, changed, **inputs)
+    assert not report["snapshot_ok"] and [c["check"] for c in report["checks"] if not c["equal"]] == ["chunks_digest"]
 
     partial = copy(index, tmp_path, "partial")
     embed_all(partial, skip=1)
@@ -111,6 +115,19 @@ def test_changed_chunks_and_incomplete_or_wrong_vectors_are_detected(index, tmp_
                    (b"\0" * 16,))                              # not normalized
     assert comparable.coverage(broken)["not_normalized"] == 1
     assert comparable.coverage(index)["complete"] is False                      # no vectors, no profile
+
+
+def test_an_embedded_baseline_must_have_complete_vectors_too(index, tmp_path, inputs):
+    baseline, candidate = copy(index, tmp_path, "baseline"), copy(index, tmp_path, "candidate")
+    embed_all(candidate)
+    embedded = {**inputs, "baseline_role": "embedded", "baseline_dimensions": 4}
+    recorded = comparable.record(baseline, candidate, **embedded)
+    assert not recorded["snapshot_ok"] and [c["check"] for c in recorded["checks"] if not c["equal"]] == [
+        "baseline_vectors_complete"]                                       # baseline without vectors
+    report = comparable.verify(baseline, candidate, **embedded, expect=comparable.record(index, candidate, **inputs))
+    assert not report["ok"]
+    embed_all(baseline)
+    assert comparable.verify(baseline, candidate, **embedded, expect=recorded)["ok"]
 
 
 def test_profile_metadata_must_be_single_and_readable(index, tmp_path):
@@ -157,11 +174,13 @@ def test_command_line_exit_codes(index, tmp_path, inputs, capsys):
     assert cli.main(["coverage", str(variant)]) == 1
     embed_all(variant)
     out = tmp_path / "report.json"
-    args = ["verify-comparable", "--baseline", str(index), "--candidate", str(variant), "--questions",
-            str(inputs["questions"]), "--gold", str(inputs["gold"]), "--limit", "50", "--mode", "semantic",
-            "--commit", "abc", "--dimensions", "4"]
-    assert cli.main(args + ["--out", str(out)]) == 0 and out.is_file()
-    assert cli.main(args + ["--expect", str(out)]) == 0
+    common = ["--baseline", str(index), "--candidate", str(variant), "--baseline-role", "snapshot", "--questions",
+              str(inputs["questions"]), "--gold", str(inputs["gold"]), "--limit", "50", "--mode", "semantic",
+              "--commit", "abc", "--dimensions", "4"]
+    assert cli.main(["record-baseline", *common, "--out", str(out)]) == 0 and out.is_file()
+    assert cli.main(["verify-comparable", *common, "--expect", str(out)]) == 0
+    with pytest.raises(SystemExit):                                       # --expect is required for the gate
+        cli.main(["verify-comparable", *common])
     with pytest.raises(SystemExit):                                       # required inputs
         cli.main(["verify-comparable", "--baseline", str(index), "--candidate", str(variant)])
     assert cli.main(["snapshot", str(tmp_path / "missing.sqlite3")]) == 2

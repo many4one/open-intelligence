@@ -77,8 +77,8 @@ jobs:
           set -euo pipefail
           mkdir -p frozen
           commit=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" --jq .head_sha)
-          uv run --locked --no-dev python -m open_intelligence.evaluation verify-comparable \
-            --baseline corpus/store/documents.sqlite3 --candidate source/index/documents.sqlite3 \
+          uv run --locked --no-dev python -m open_intelligence.evaluation record-baseline \
+            --baseline corpus/store/documents.sqlite3 --candidate source/index/documents.sqlite3 --baseline-role snapshot \
             --questions eval/gold/v1/questions.json --gold eval/gold/v1 --limit 50 --mode semantic --mode hybrid \
             --commit "$commit" --dimensions "$DIMENSIONS" --out frozen/comparability.json > /dev/null
           uv run --locked --no-dev python -m open_intelligence.evaluation coverage source/index/documents.sqlite3 \
@@ -195,7 +195,7 @@ jobs:
           check() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> checks.tsv; echo "$1: $2 - $3"; }
           commit=$(git rev-parse HEAD)
           if uv run --locked --no-dev python -m open_intelligence.evaluation verify-comparable \
-               --baseline corpus/store/documents.sqlite3 --candidate baseline/qwen-index.sqlite3 \
+               --baseline corpus/store/documents.sqlite3 --candidate baseline/qwen-index.sqlite3 --baseline-role snapshot \
                --questions eval/gold/v1/questions.json --gold eval/gold/v1 --limit 50 --mode semantic --mode hybrid \
                --commit "$commit" --dimensions "$DIMENSIONS" --expect baseline/comparability.json --out comparability.json > /dev/null
           then check "snapshot, inputs, coverage" PASS "chunks, documents, captures identical; questions, gold and retrieval parameters as recorded; $(python3 -c 'import json; c=[x for x in json.load(open("comparability.json"))["checks"] if x["check"]=="candidate_vectors_complete"][0]["candidate"]; print(c["vectors"], "of", c["chunks"], "chunks with one", c["dimensions"], "-dim vector")')"
