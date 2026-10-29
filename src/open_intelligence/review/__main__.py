@@ -2,10 +2,16 @@
 
     uv run --with streamlit==1.50.0 python -m open_intelligence.review --store STORE \
         [--workspace NAME] [--review-dir DIR] [--reviewer owner] [--port 8501]
+    uv run --with streamlit==1.50.0 python -m open_intelligence.review --gold eval/gold/v1 [--store STORE]
 
 Streamlit is optional and not installed with the platform. The interface only reads the
-store; ratings and exports are written under ``--review-dir``. Usage statistics of
-Streamlit are switched off, the server is not reachable from other machines.
+store and the gold files; ratings and exports are written under ``--review-dir``, gold
+review decisions to ``--decisions`` (append-only). With ``--gold`` the page "Gold-Standard
+prüfen" is shown; a store is then optional. Usage statistics of Streamlit are switched
+off, the server listens on 127.0.0.1 only. In GitHub Codespaces (``--codespaces``, set
+automatically there) the port is reached through the codespace's private port forwarding,
+which requires the GitHub login; Streamlit's origin checks (CORS, XSRF) are then switched
+off because the forwarded address is a different origin.
 """
 
 from __future__ import annotations
@@ -31,25 +37,41 @@ def main(argv: list[str]) -> int:
                         help="ratings, exports and saved runs (runs/*.json)")
     parser.add_argument("--reviewer", default="owner")
     parser.add_argument("--port", type=int, default=8501)
+    parser.add_argument("--gold", help="gold directory (e.g. eval/gold/v1): adds the page 'Gold-Standard prüfen'")
+    parser.add_argument("--decisions", default=os.environ.get("OI_GOLD_DECISIONS", "eval/gold-review/decisions.jsonl"),
+                        help="append-only file of the gold review decisions")
+    parser.add_argument("--review-branch", default="gold-review/owner", help="GitHub branch for 'In GitHub sichern'")
+    parser.add_argument("--codespaces", action="store_true", default=os.environ.get("CODESPACES") == "true",
+                        help="running in GitHub Codespaces (set automatically there)")
     args = parser.parse_args(argv)
     if importlib.util.find_spec("streamlit") is None:
         print("Streamlit is not installed. Start with:\n  uv run --with streamlit==1.50.0 python -m "
               "open_intelligence.review --store ...", file=sys.stderr)
         return 2
-    if not Path(args.store).is_dir():
+    if args.gold and not (Path(args.gold) / "candidates.jsonl").is_file():
+        print(f"gold directory not found: {args.gold}", file=sys.stderr)
+        return 2
+    if not Path(args.store).is_dir() and not args.gold:
         print(f"store directory not found: {args.store}", file=sys.stderr)
         return 2
     if not REVIEWER.fullmatch(args.reviewer):
         print("--reviewer: 1-40 letters, digits, '.', '_' or '-'", file=sys.stderr)
         return 2
-    env = {**os.environ, "OI_REVIEW_STORE": str(Path(args.store).resolve()),
+    env = {**os.environ, "OI_REVIEW_STORE": str(Path(args.store).resolve()) if Path(args.store).is_dir() else "",
            "OI_REVIEW_WORKSPACE": args.workspace or "", "OI_REVIEW_DIR": str(Path(args.review_dir).resolve()),
-           "OI_REVIEW_REVIEWER": args.reviewer}
+           "OI_REVIEW_REVIEWER": args.reviewer, "OI_REVIEW_GOLD": str(Path(args.gold).resolve()) if args.gold else "",
+           "OI_GOLD_DECISIONS": str(Path(args.decisions).resolve()), "OI_GOLD_REVIEW_BRANCH": args.review_branch}
     app = Path(__file__).with_name("app.py")
     command = [sys.executable, "-m", "streamlit", "run", str(app), "--server.address", "127.0.0.1",
                "--server.port", str(args.port), "--server.headless", "true", "--browser.gatherUsageStats", "false",
                "--global.developmentMode", "false", "--client.toolbarMode", "minimal"]
-    print(f"Review interface: http://127.0.0.1:{args.port}  (Ctrl+C to stop)")
+    url = f"http://127.0.0.1:{args.port}"
+    if args.codespaces:            # the private forwarded port has another origin; it requires the GitHub login
+        command += ["--server.enableCORS", "false", "--server.enableXsrfProtection", "false"]
+        name, domain = os.environ.get("CODESPACE_NAME"), os.environ.get("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN")
+        if name and domain:
+            url = f"https://{name}-{args.port}.{domain} (private: only with your GitHub login)"
+    print(f"Review interface: {url}  (Ctrl+C to stop)")
     return subprocess.call(command, env=env)
 
 

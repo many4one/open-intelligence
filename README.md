@@ -259,6 +259,12 @@ quotation is checked against the original again when shown. Ratings
 `open-intelligence-review/ratings.jsonl` per reviewer; an export writes only the chosen
 fields with a SHA-256 manifest. The interface only reads the store and transmits nothing.
 
+**Gold review** (page "Gold-Standard prüfen", `--gold eval/gold/v1`, no store needed): the
+owner reviews the gold candidates and records draft decisions in the append-only file
+`eval/gold-review/decisions.jsonl`. The gold files stay unchanged. "In GitHub sichern"
+commits only that file to the branch `gold-review/owner`. In GitHub Codespaces it starts
+by itself: [docs/gold-review-codespaces.md](docs/gold-review-codespaces.md).
+
 ## Analyze a stored original with an AI model
 
 Configure an OpenAI-compatible endpoint (hosted API, or a vLLM/Ollama server):

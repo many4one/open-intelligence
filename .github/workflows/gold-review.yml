@@ -1,0 +1,120 @@
+name: Gold review (Streamlit, Codespaces start path)
+
+# Tests the page "Gold-Standard prüfen" with Streamlit installed and runs the start path of
+# the codespace (.devcontainer/start.sh options) in a headless browser: the gold review on
+# 127.0.0.1 in Codespaces mode, a decision saved, the server restarted, the decision shown
+# again, "In GitHub sichern" against a LOCAL bare repository (nothing is pushed to GitHub),
+# and the two optional sources (PDF verification artifact, the eight DIP texts) loaded with
+# the GitHub CLI. Runs on pull requests that change the review; read-only token. Results are
+# reported as annotations; screenshots are an artifact. No model is called.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'src/open_intelligence/review/**'
+      - 'tests/test_gold_review*.py'
+      - 'tests/test_review.py'
+      - '.devcontainer/**'
+      - 'scripts/evaluate_gold.py'
+      - 'eval/gold/**'
+      - '.github/workflows/gold-review.yml'
+      - 'scripts/gold_review_smoke.py'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  UV_PYTHON_DOWNLOADS: never
+  STREAMLIT: streamlit==1.50.0
+  PLAYWRIGHT: playwright==1.55.0
+
+jobs:
+  gold-review:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read          # the PDF verification artifact of the gold evaluation
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.14'
+      - uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
+        with:
+          version: '0.12.19'
+          enable-cache: false
+          download-from-astral-mirror: false
+      - run: uv sync --locked
+
+      - name: Tests with Streamlit (gold review, app test, review cockpit)
+        run: |
+          set -o pipefail
+          uv run --locked --with "$STREAMLIT" pytest -q -rfE --tb=short tests/test_gold_review.py \
+            tests/test_gold_review_app.py tests/test_review.py 2>&1 | tee pytest.txt
+          code=$?
+          python3 - "$code" <<'PY'
+          import sys
+          text = open("pytest.txt").read()
+          tail = text[-6000:].replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+          print(f"::{'notice' if sys.argv[1] == '0' else 'error'} title=pytest gold review::{tail}")
+          PY
+          exit $code
+
+      - name: Codespaces start path (headless browser, local bare origin)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODESPACE_NAME: smoke
+          GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN: app.github.dev
+        run: |
+          set -euo pipefail
+          smoke=$RUNNER_TEMP/smoke
+          mkdir -p "$smoke" shots
+          git clone -q "$GITHUB_WORKSPACE" "$smoke/repo"
+          git -C "$smoke/repo" switch -q -c feat/gold-review-codespaces
+          git init -q --bare -b main "$smoke/origin.git"
+          git -C "$smoke/repo" remote set-url origin "$smoke/origin.git"
+          git -C "$smoke/repo" -c user.name=smoke -c user.email=smoke@example.test push -q origin feat/gold-review-codespaces
+          git -C "$smoke/repo" config user.name smoke && git -C "$smoke/repo" config user.email smoke@example.test
+          echo "GH_REPO=$GITHUB_REPOSITORY" >> "$GITHUB_ENV"
+          start() {   # the options of .devcontainer/start.sh
+            (cd "$smoke/repo" && GH_REPO="$GITHUB_REPOSITORY" uv run --project "$GITHUB_WORKSPACE" --locked --no-dev \
+               --with "$STREAMLIT" python -m open_intelligence.review --gold eval/gold/v1 \
+               --decisions eval/gold-review/decisions.jsonl --review-branch gold-review/owner --codespaces \
+               >> "$smoke/server.log" 2>&1 &)
+            for i in $(seq 90); do curl -fsS http://127.0.0.1:8501/_stcore/health > /dev/null 2>&1 && return 0; sleep 1; done
+            echo "::error title=smoke::server did not start"; tail -50 "$smoke/server.log"; return 1
+          }
+          start
+          grep -q "smoke-8501.app.github.dev (private" "$smoke/server.log" && echo "::notice title=smoke::codespace URL printed"
+          if curl -fsS --max-time 3 "http://$(hostname -I | awk '{print $1}'):8501/_stcore/health" > /dev/null 2>&1; then
+            echo "::error title=smoke::the server is reachable from outside 127.0.0.1"; exit 1
+          fi
+          uv run --with "$PLAYWRIGHT" python -m playwright install --with-deps chromium > /dev/null
+          SMOKE_PHASE=first uv run --with "$PLAYWRIGHT" python scripts/gold_review_smoke.py
+          pkill -f "open_intelligence.review" || true
+          for i in $(seq 30); do curl -fsS http://127.0.0.1:8501/_stcore/health > /dev/null 2>&1 || break; sleep 1; done
+          pkill -f "streamlit run" || true
+          sleep 2
+          start
+          SMOKE_PHASE=restart uv run --with "$PLAYWRIGHT" python scripts/gold_review_smoke.py
+          lines=$(git -C "$smoke/origin.git" show gold-review/owner:eval/gold-review/decisions.jsonl | wc -l)
+          echo "::notice title=smoke::review branch in the local origin holds $lines decision lines"
+          git -C "$smoke/origin.git" rev-parse --verify -q refs/heads/main > /dev/null && { echo "::error::main written"; exit 1; } || true
+          ls "$smoke/repo/eval/gold-review/.cache/originals" | wc -l | xargs -I{} echo "::notice title=smoke::{} DIP texts kept in the cache"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: gold-review-screenshots
+          path: shots
+          retention-days: 30

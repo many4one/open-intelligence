@@ -1,0 +1,124 @@
+"""The page "Gold-Standard prüfen" in Streamlit's app test (only where Streamlit is
+installed: workflow gold-review.yml). The repository is a copy with a local bare
+repository as "origin", so that "In GitHub sichern" never reaches GitHub."""
+
+import json
+from pathlib import Path
+import shutil
+import subprocess
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = ROOT / "src/open_intelligence/review/app.py"
+
+
+def git(path, *args):
+    return subprocess.run(["git", "-C", str(path), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    pytest.importorskip("streamlit")
+    work, bare = tmp_path / "repo", tmp_path / "origin.git"
+    shutil.copytree(ROOT / "eval/gold/v1", work / "eval/gold/v1")
+    shutil.copytree(ROOT / "scripts", work / "scripts")
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(bare)], check=True)
+    subprocess.run(["git", "init", "-q", "-b", "feat/gold-review-codespaces", str(work)], check=True)
+    for key, value in (("user.name", "Owner"), ("user.email", "owner@example.test")):
+        git(work, "config", key, value)
+    git(work, "add", "eval", "scripts")
+    git(work, "commit", "-q", "-m", "gold")
+    git(work, "remote", "add", "origin", str(bare))
+    git(work, "push", "-q", "origin", "feat/gold-review-codespaces")
+    monkeypatch.setenv("OI_REVIEW_STORE", "")
+    monkeypatch.setenv("OI_REVIEW_GOLD", str(work / "eval/gold/v1"))
+    monkeypatch.setenv("OI_GOLD_DECISIONS", str(work / "eval/gold-review/decisions.jsonl"))
+    monkeypatch.setenv("OI_GOLD_REVIEW_BRANCH", "gold-review/owner")
+    monkeypatch.setenv("OI_REVIEW_DIR", str(tmp_path / "review"))
+    return work, bare
+
+
+def start():
+    from streamlit.testing.v1 import AppTest
+    app = AppTest.from_file(str(APP), default_timeout=60).run()
+    assert not app.exception, app.exception
+    return app
+
+
+def by_label(elements, label):
+    return next(e for e in elements if e.label == label)
+
+
+def jump(app, span_id):
+    by_label(app.text_input, "Gehe zu").input(span_id).run()
+    assert not app.exception, app.exception
+    return app
+
+
+def test_the_page_shows_progress_without_counting_owner_lines_as_confirmed(repo):
+    app = start()
+    assert any(t.value == "Gold-Standard prüfen" for t in app.title)
+    metrics = {m.label: m.value for m in app.metric}
+    assert metrics["Gesamt"] == "102" and metrics["Offen"] == "102" and metrics["Bestätigt (Entwurf)"] == "0"
+    assert any("40 Zeilen zu 38 Stellen" in c.value and "keine bestätigten Belege" in c.value for c in app.caption)
+    assert any("Noch keine Entscheidungen" in m.value for m in app.markdown)
+    assert any("PDF-Prüfergebnisse nicht geladen" in w.value for w in app.warning)
+
+
+def test_a_decision_is_saved_and_shown_again_after_a_restart(repo):
+    work, _ = repo
+    app = jump(start(), "G66")
+    assert any("Sektor Öffentlich-rechtlich" in c.value for c in app.code)
+    by_label(app.radio, "Status").set_value("confirmed")
+    by_label(app.radio, "Relevanz").set_value(2)
+    by_label(app.text_area, "Kommentar (optional)").input("Kopfzeile beider Tabellen")
+    by_label(app.button, "Entscheidung speichern").click().run()
+    assert not app.exception and any("nur im Codespace" in s.value for s in app.success)
+    lines = (work / "eval/gold-review/decisions.jsonl").read_text().splitlines()
+    assert [json.loads(x)["field"] for x in lines] == ["status", "relevance", "comment"]
+    again = jump(start(), "G66")                                        # a new session: restart of the page
+    assert by_label(again.radio, "Status").value == "confirmed" and by_label(again.radio, "Relevanz").value == 2
+    assert again.dataframe and any("Nur im Codespace gespeichert" in m.value for m in again.markdown)
+    assert {m.label: m.value for m in again.metric}["Bestätigt (Entwurf)"] == "1"
+
+
+def test_changing_a_final_owner_decision_needs_the_checkbox(repo):
+    app = jump(start(), "G2")
+    assert by_label(app.radio, "Relevanz").value == 2                   # prefilled from the owner's decision
+    assert any("verbindlichen Entscheidung in adjudications.jsonl" in c.value for c in app.caption)
+    by_label(app.radio, "Relevanz").set_value(1)
+    by_label(app.button, "Entscheidung speichern").click().run()
+    assert any("verbindlichen Owner-Entscheidung" in e.value for e in app.error)
+    by_label(app.radio, "Relevanz").set_value(1)
+    next(c for c in app.checkbox if c.label.startswith("Ich ändere bewusst")).check()
+    by_label(app.button, "Entscheidung speichern").click().run()
+    assert any(s.value.startswith("Gespeichert: relevance") for s in app.success)
+
+
+def test_backup_to_the_review_branch_only_after_the_remote_shows_it(repo):
+    work, bare = repo
+    app = jump(start(), "G5")
+    by_label(app.radio, "Status").set_value("rejected")
+    by_label(app.button, "Entscheidung speichern").click().run()
+    by_label(app.button, "In GitHub sichern").click().run()
+    assert not app.exception and any(s.value.startswith("In GitHub gesichert: Commit") for s in app.success)
+    assert "rejected" in git(bare, "show", "gold-review/owner:eval/gold-review/decisions.jsonl")
+    assert git(work, "branch", "--show-current") == "feat/gold-review-codespaces"
+    assert any("In GitHub gesichert" in m.value for m in start().markdown)
+
+
+def test_corrected_wording_and_table_cells_are_shown(repo):
+    app = jump(start(), "G53")
+    assert any("Ursprünglicher Wortlaut" in c.value for c in app.caption)
+    app = jump(app, "G85")
+    assert any(t for t in app.table)                                     # table id, caption, row and value
+
+
+def test_changed_gold_files_make_the_page_read_only(repo):
+    work, _ = repo
+    path = work / "eval/gold/v1/candidates.jsonl"
+    path.write_text(path.read_text(encoding="utf-8").replace("Cum", "Kum", 1), encoding="utf-8")
+    app = start()
+    assert any("nur Ansicht" in e.value for e in app.error)
+    assert by_label(app.button, "Entscheidung speichern").disabled

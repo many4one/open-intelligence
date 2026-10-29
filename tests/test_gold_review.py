@@ -1,0 +1,426 @@
+"""Owner review of the gold standard (review.gold, review.gitsync) without Streamlit: the
+102 candidates, assessor precedence and owner decisions, separate status and relevance,
+filters, append-only draft decisions across restarts, fail-closed behaviour on changed
+gold files and invalid input, and the backup to a review branch (against a local bare
+repository, never GitHub). No network, no model."""
+
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tarfile
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parent))
+from test_documents import no_network, process, root, store  # noqa: E402,F401 (fixtures)
+
+from open_intelligence.review import __main__ as launcher, gitsync, gold as g  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+GOLD = ROOT / "eval/gold/v1"
+
+
+@pytest.fixture
+def gold():
+    return g.GoldSet.load(GOLD)
+
+
+@pytest.fixture
+def decisions(tmp_path):
+    return g.DecisionStore(tmp_path / "decisions.jsonl")
+
+
+def copy_gold(tmp_path):
+    """A repository-shaped copy (<root>/eval/gold/v1 and scripts/) to change files in."""
+    target = tmp_path / "repo"
+    shutil.copytree(GOLD, target / "eval/gold/v1")
+    shutil.copytree(ROOT / "scripts", target / "scripts")
+    return target / "eval/gold/v1"
+
+
+# -- reading the gold files ---------------------------------------------------------------------
+
+def test_all_candidates_and_owner_decisions_are_shown_without_counting_them_as_confirmed(gold, decisions):
+    assert gold.writable and len(gold.ids()) == 102 and gold.ids()[0] == "G1" and gold.ids()[-1] == "G102"
+    assert len(g.select(gold, decisions, filter="all")) == 102
+    assert g.progress(gold, decisions) == {"total": 102, "confirmed": 0, "rejected": 0, "needs_review": 0, "open": 102,
+                                           "owner_field_decisions": 40, "spans_with_owner_field_decisions": 38,
+                                           "final_gold": 0}
+
+
+def test_precedence_owner_fields_and_disputes(gold):
+    v = g.view(gold, "G2")
+    assert v["relevance"] == {"claude": 1, "chatgpt": 2, "owner": 2}
+    assert (v["relevance_by"], v["relevance_counted"]) == ("owner", 2) and v["owner"] == {"relevance": 2}
+    assert v["disputes"] == ["relevance"] and "Bewertungen weichen ab: relevance." in v["warnings"]
+    v = g.view(gold, "G1")
+    assert v["relevance_by"] == "chatgpt" and v["owner"] == {}
+    assert g.view(gold, "G13")["owner"]["question_ids"] == ["de-1", "de-3"]
+
+
+def test_corrected_wording_tables_and_pdf_pages(gold):
+    for sid in ("G53", "G55"):
+        v = g.view(gold, sid)
+        assert v["span"]["quote"] == v["owner"]["quote"] and v["span"]["quote_corrected_from"]
+        assert any("korrigiert" in w for w in v["warnings"])
+    cells = [g.view(gold, f"G{n}") for n in range(69, 103)]
+    assert all(c["span"]["table"]["id"].startswith("T-21/915-") for c in cells)
+    assert {c["span"]["table"].get("caption") for c in cells} == {"Kalenderjahr Anzahl der Fälle",
+                                                                  "Finanzielle Rückstellungen nach Instituten"}
+    assert len(g.select(gold, g.DecisionStore("/nonexistent/d.jsonl"), filter="tables")) == 40
+    v = g.view(gold, "G2")
+    assert v["pdf_link"] == "https://dserver.bundestag.de/btd/20/129/2012988.pdf#page=2"
+    assert "PDF-Prüfergebnis nicht geladen: Verifikation und ermittelte Seiten unbekannt." in v["warnings"]
+
+
+def test_ambiguous_quotes_are_warned_about_and_never_resolved(gold, decisions):
+    verification = {"G66": {"span_id": "G66", "status": "verified", "level": "L1", "pages": [2], "occurrences": 2,
+                            "ambiguous_pages": [[2], [3]]}}
+    v = g.view(gold, "G66", verification)
+    assert any(w.startswith("MEHRDEUTIG: 2 Fundstellen im PDF") for w in v["warnings"])
+    assert "G66" in g.select(gold, decisions, filter="duplicates", verification=verification)
+    quote = g.view(gold, "G66")["span"]["quote"]
+    originals = {"21/7322": {"text": f"Erste Tabelle\n{quote}\nAnzahl 21 16 17\nZweite Tabelle\n{quote}\nWert"}}
+    v = g.view(gold, "G66", originals=originals)
+    assert len(v["located"]["matches"]) == 2 and any("2 Fundstellen im DIP-Text" in w for w in v["warnings"])
+    assert "G66" in g.select(gold, decisions, filter="duplicates", originals=originals)
+    v = g.view(gold, "G1", verification={"G1": {"status": "verified", "pages": [5], "occurrences": 1}})
+    assert any("Seitenangaben weichen ab" in w for w in v["warnings"])
+
+
+# -- decisions ------------------------------------------------------------------------------
+
+def test_status_and_relevance_are_separate_and_relevance_zero_is_not_rejection(gold, decisions):
+    written = decisions.add(gold, "G1", relevance=0, comment="nicht einschlägig")
+    assert [r["field"] for r in written] == ["relevance", "comment"]
+    assert g.progress(gold, decisions)["rejected"] == 0 and g.progress(gold, decisions)["open"] == 102
+    decisions.add(gold, "G1", status="needs_review")
+    assert g.progress(gold, decisions)["needs_review"] == 1
+    decisions.add(gold, "G3", status="rejected")
+    stats = g.progress(gold, decisions)
+    assert (stats["rejected"], stats["needs_review"], stats["open"]) == (1, 1, 100)
+    record = decisions.current("G1")["relevance"]
+    assert record["gold_manifest_sha256"] == gold.manifest_sha256 and record["inputs_sha256"] == gold.inputs_sha256
+    assert record["reviewer"] == "owner" and record["supersedes"] is None
+
+
+def test_decisions_survive_a_restart_and_keep_their_history(gold, tmp_path):
+    first = g.DecisionStore(tmp_path / "d.jsonl")
+    one = first.add(gold, "G5", status="confirmed", relevance=2)
+    two = first.add(gold, "G5", status="needs_review")
+    reopened = g.DecisionStore(tmp_path / "d.jsonl")                 # a new process after a restart
+    assert reopened.current("G5")["status"]["value"] == "needs_review"
+    assert reopened.current("G5")["status"]["supersedes"] == one[0]["decision_id"]
+    assert [r["field"] for r in reopened.history("G5")] == ["status", "relevance", "status"]
+    assert reopened.all()[-1] == two[0]
+    with pytest.raises(g.GoldReviewError, match="nichts zu speichern"):   # unchanged: nothing new is written
+        reopened.add(gold, "G5", status="needs_review")
+    assert len(reopened.all()) == 3
+
+
+def test_filters_and_navigation(gold, decisions):
+    assert g.select(gold, decisions, filter="disputed")[:2] == ["G2", "G8"]
+    decisions.add(gold, "G1", status="confirmed")
+    decisions.add(gold, "G2", status="needs_review")
+    unresolved = g.select(gold, decisions, filter="unresolved")
+    assert "G1" not in unresolved and "G2" in unresolved and len(unresolved) == 101
+    assert g.next_unresolved(gold, decisions, "G1") == "G2"
+    assert g.next_unresolved(gold, decisions, "G102") == "G2"           # wraps around, skips G1
+    assert set(g.select(gold, decisions, filter="recent")) == {"G1", "G2"}       # most recently edited first
+    assert "G1" not in g.select(gold, decisions, filter="no_owner")
+    assert all(gold.span(s)["doc_id"] == "21/7322" for s in g.select(gold, decisions, filter="all", doc_id="21/7322"))
+    assert all("de-3" in gold.span(s)["question_ids"] for s in g.select(gold, decisions, filter="all", question="de-3"))
+    with pytest.raises(g.GoldReviewError):
+        g.select(gold, decisions, filter="unbekannt")
+
+
+def test_invalid_decisions_are_refused(gold, decisions):
+    for kwargs, message in (({"status": "final"}, "Status muss"), ({"relevance": 3}, "Relevanz muss"),
+                            ({"relevance": True}, "Relevanz muss"), ({"relevance": "2"}, "Relevanz muss"),
+                            ({"status": "confirmed", "reviewer": "x y"}, "Reviewer"),
+                            ({"comment": "x" * 5000}, "Kommentar länger")):
+        with pytest.raises(g.GoldReviewError, match=message):
+            decisions.add(gold, "G1", **kwargs)
+    with pytest.raises(g.GoldReviewError, match="unbekannte Stelle"):
+        decisions.add(gold, "G999", status="confirmed")
+    with pytest.raises(g.GoldReviewError, match="nichts zu speichern"):
+        decisions.add(gold, "G1")
+    assert decisions.all() == []
+
+
+def test_a_change_of_a_final_owner_decision_needs_acknowledgement(gold, decisions):
+    with pytest.raises(g.GoldReviewError, match="verbindlichen Owner-Entscheidung"):
+        decisions.add(gold, "G2", relevance=1)                       # the owner decided 2 for G2
+    assert decisions.all() == []
+    record, = decisions.add(gold, "G2", relevance=1, acknowledge_owner_change=True)
+    assert record["changes_owner_decision"] == {"field": "relevance", "value": 2}
+    same, = decisions.add(gold, "G8", relevance=2)                    # equal to the owner's value: no conflict
+    assert same["changes_owner_decision"] is None
+
+
+def test_changed_gold_files_or_duplicate_ids_make_the_review_read_only(tmp_path):
+    directory = copy_gold(tmp_path)
+    lines = (directory / "candidates.jsonl").read_text(encoding="utf-8").splitlines()
+    (directory / "candidates.jsonl").write_text("\n".join(lines + [lines[0]]) + "\n", encoding="utf-8")
+    changed = g.GoldSet.load(directory)
+    assert not changed.writable and any("not unique" in p for p in changed.problems)
+    with pytest.raises(g.GoldReviewError, match="nichts gespeichert"):
+        g.DecisionStore(tmp_path / "d.jsonl").add(changed, "G1", status="confirmed")
+    (directory / "candidates.jsonl").write_text("\n".join(lines).replace("Cum", "Kum", 1) + "\n", encoding="utf-8")
+    edited = g.GoldSet.load(directory)                                # still valid, but not the manifest's bytes
+    assert not edited.writable and any("candidates.jsonl changed" in p for p in edited.problems)
+    assert not (tmp_path / "d.jsonl").exists()
+
+
+def test_a_damaged_or_linked_decisions_file_fails_closed(gold, tmp_path):
+    path = tmp_path / "d.jsonl"
+    store = g.DecisionStore(path)
+    store.add(gold, "G1", status="confirmed")
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write("{kaputt\n")
+    with pytest.raises(g.GoldReviewError, match="kein gültiges JSON"):
+        store.all()
+    with pytest.raises(g.GoldReviewError):
+        store.add(gold, "G2", status="confirmed")
+    link = tmp_path / "link.jsonl"
+    link.symlink_to(tmp_path / "elsewhere.jsonl")
+    with pytest.raises(g.GoldReviewError, match="symbolischer Link"):
+        g.DecisionStore(link).add(gold, "G1", status="confirmed")
+
+
+# -- sources: verification and DIP texts ----------------------------------------------------
+
+class Runner:
+    def __init__(self, handler):
+        self.handler, self.calls = handler, []
+
+    def __call__(self, command, **kw):
+        self.calls.append(command)
+        code, out = self.handler(command)
+        return subprocess.CompletedProcess(command, code, out, "")
+
+
+def test_verification_is_downloaded_with_the_github_cli_or_reported_missing(tmp_path):
+    def handler(command):
+        if command[:3] == ["gh", "run", "list"]:
+            return 0, json.dumps([{"databaseId": 41, "headSha": "a" * 40}])
+        target = Path(command[command.index("-D") + 1])
+        (target / "verification.jsonl").write_text(json.dumps({"span_id": "G1", "status": "verified"}) + "\n")
+        return 0, ""
+    runner = Runner(handler)
+    meta = g.fetch_verification(tmp_path, runner=runner)
+    assert meta["run"] == 41 and runner.calls[1][:4] == ["gh", "run", "download", "41"]
+    loaded, meta = g.load_verification(tmp_path)
+    assert loaded["G1"]["status"] == "verified" and meta["head_sha"] == "a" * 40
+    with pytest.raises(g.GoldReviewError, match="nicht abgefragt"):
+        g.fetch_verification(tmp_path / "x", runner=Runner(lambda c: (1, "")))
+    with pytest.raises(g.GoldReviewError, match="kein erfolgreicher Lauf"):
+        g.fetch_verification(tmp_path / "x", runner=Runner(lambda c: (0, "[]")))
+    assert g.load_verification(tmp_path / "x") == (None, None)
+
+
+def test_only_the_labelled_dip_texts_are_kept_after_checking_their_digests(root, tmp_path):
+    from test_gold_eval import sealed
+
+    text = "Antwort der Bundesregierung\nBei insgesamt 81 weiteren Fällen wurden 226,7 Mio. Euro zurückgefordert."
+    original = store(root, None, json.dumps({"id": "1", "text": text}).encode(), provider="dip", name="1",
+                     content_type="application/json")
+    other = store(root, None, json.dumps({"id": "2", "text": "Anderes Dokument"}).encode(), provider="dip",
+                  name="2", content_type="application/json")
+    assert process(root, original.retrieval_id).status == process(root, other.retrieval_id).status == "indexed"
+    tar = tmp_path / "corpus.tar"
+    with tarfile.open(tar, "w") as archive:
+        archive.add(root, arcname="store")
+    digest = g._sha256(tar.read_bytes())
+    directory = tmp_path / "repo/eval/gold/v1"
+    directory.mkdir(parents=True)
+    shutil.copytree(ROOT / "scripts", tmp_path / "repo/scripts")
+    (directory / "questions.json").write_text(json.dumps({"questions": [{"id": "q1", "question": "x",
+                                                                          "required_facts": [["F-a"]]}]}))
+    (directory / "documents.json").write_text(json.dumps({"documents": [
+        {"doc_id": "21/1", "dip_id": "1", "type": "Antwort", "pdf_url": "https://example.test/1.pdf",
+         "text_original": {"corpus": {"release": "corpus-test", "sha256": digest},
+                           "retrieval_id": original.retrieval_id, "sha256": original.sha256}}]}))
+    (directory / "candidates.jsonl").write_text(json.dumps(
+        {"span_id": "G1", "status": "candidate", "question_ids": ["q1"], "fact_id": "F-a", "doc_id": "21/1",
+         "dip_id": "1", "quote": "Bei insgesamt 81 weiteren Fällen", "speaker": {"role": "government"},
+         "stichtag": None, "number_semantics": [], "supersedes": [], "superseded_by": [], "needs_context": False,
+         "context_anchors": []}) + "\n")
+    (directory / "gold.jsonl").write_text("")
+    (directory / "adjudications.jsonl").write_text("")
+    sealed(directory)
+    small = g.GoldSet.load(directory)
+    assert small.writable, small.problems
+
+    def release(command):
+        shutil.copy(tar, Path(command[command.index("-D") + 1]) / "corpus.tar")
+        return 0, ""
+    cache = tmp_path / "cache"
+    assert g.fetch_originals(small, cache, runner=Runner(lambda c: release(c) if c[0] == "gh" else
+                                                         (subprocess.run(c).returncode, ""))) == ["21/1"]
+    kept = sorted(p.name for p in (cache / "originals").iterdir())
+    assert kept == [f"{original.retrieval_id}.json"]                   # only the labelled document
+    originals = g.load_originals(small, cache)
+    assert originals["21/1"]["sha256"] == original.sha256
+    located = g.view(small, "G1", originals=originals)["located"]
+    assert located["level"] == "L0" and located["matches"][0]["match"] == "Bei insgesamt 81 weiteren Fällen"
+    tar.write_bytes(b"replaced")                                       # another corpus under the same name
+    with pytest.raises(g.GoldReviewError, match="SHA-256"):
+        g.fetch_originals(small, tmp_path / "c2", runner=Runner(lambda c: release(c)))
+
+
+# -- backup to GitHub (here: a local bare repository) --------------------------------------
+
+def git(path, *args):
+    return subprocess.run(["git", "-C", str(path), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+@pytest.fixture
+def repos(tmp_path):
+    """A working clone with an "origin" bare repository, as in a codespace."""
+    bare, work = tmp_path / "origin.git", tmp_path / "work"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(bare)], check=True)
+    subprocess.run(["git", "init", "-q", "-b", "feat/gold-review-codespaces", str(work)], check=True)
+    for key, value in (("user.name", "Owner"), ("user.email", "owner@example.test")):
+        git(work, "config", key, value)
+    (work / "README.md").write_text("repo\n")
+    git(work, "add", "README.md")
+    git(work, "commit", "-q", "-m", "start")
+    git(work, "remote", "add", "origin", str(bare))
+    git(work, "push", "-q", "origin", "feat/gold-review-codespaces")
+    return bare, work
+
+
+def decide(work, line):
+    path = work / "eval/gold-review/decisions.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a") as handle:
+        handle.write(line + "\n")
+    return path
+
+
+BRANCH = "gold-review/owner"
+
+
+def test_backup_commits_only_the_decisions_file_to_the_review_branch(repos):
+    bare, work = repos
+    head = git(work, "rev-parse", "HEAD")
+    path = decide(work, '{"n": 1}')
+    assert gitsync.state(work, path, BRANCH)["state"] == "not_in_github"
+    result = gitsync.push(work, path, BRANCH, "decisions")
+    assert result["state"] == "in_github" and result["commit"] == git(bare, "rev-parse", BRANCH)
+    assert git(bare, "show", f"{BRANCH}:eval/gold-review/decisions.jsonl") == '{"n": 1}'
+    assert git(work, "rev-parse", "HEAD") == head and git(work, "branch", "--show-current") == "feat/gold-review-codespaces"
+    assert git(work, "status", "--porcelain", "--untracked-files=no") == ""   # nothing staged or changed
+    decide(work, '{"n": 2}')
+    assert gitsync.state(work, path, BRANCH)["state"] == "local_ahead"
+    second = gitsync.push(work, path, BRANCH, "decisions")
+    assert git(bare, "rev-parse", f"{second['commit']}^") == result["commit"]    # fast-forward on the branch
+    assert git(bare, "rev-parse", "feat/gold-review-codespaces") == head          # other branches untouched
+    assert gitsync.push(work, path, BRANCH, "decisions")["state"] == "in_github"  # nothing new: no commit
+
+
+def test_protected_branches_are_never_written(repos):
+    _, work = repos
+    path = decide(work, '{"n": 1}')
+    for branch in ("main", "eval/gold-standard", "feat/gold-review-codespaces", "gold-review/../main", "gold-review/"):
+        with pytest.raises(gitsync.SyncError, match="nur Review-Branches"):
+            gitsync.push(work, path, branch, "x")
+
+
+def test_newer_decisions_on_github_are_taken_over_and_divergence_is_refused(repos, tmp_path):
+    bare, work = repos
+    path = decide(work, '{"n": 1}')
+    gitsync.push(work, path, BRANCH, "decisions")
+    other = tmp_path / "other"                                        # a second codespace
+    subprocess.run(["git", "clone", "-q", "-b", BRANCH, str(bare), str(other)], check=True)
+    for key, value in (("user.name", "Owner"), ("user.email", "owner@example.test")):
+        git(other, "config", key, value)
+    other_path = decide(other, '{"n": 2}')
+    gitsync.push(other, other_path, BRANCH, "decisions")
+    assert gitsync.state(work, path, BRANCH)["state"] == "remote_ahead"
+    with pytest.raises(gitsync.SyncError, match="neuere Entscheidungen"):
+        gitsync.push(work, path, BRANCH, "x")
+    assert gitsync.restore(work, path, BRANCH)["state"] == "in_github" and path.read_text().count("\n") == 2
+    decide(work, '{"n": 3, "here": true}')
+    decide(other, '{"n": 3, "there": true}')
+    gitsync.push(other, other_path, BRANCH, "decisions")
+    assert gitsync.state(work, path, BRANCH)["state"] == "diverged"
+    with pytest.raises(gitsync.SyncError, match="unterscheiden sich"):
+        gitsync.push(work, path, BRANCH, "x")
+
+
+def test_a_new_codespace_restores_the_decisions_from_github(repos, tmp_path):
+    bare, work = repos
+    path = decide(work, '{"n": 1}')
+    gitsync.push(work, path, BRANCH, "decisions")
+    fresh = tmp_path / "fresh"
+    subprocess.run(["git", "clone", "-q", "-b", "feat/gold-review-codespaces", str(bare), str(fresh)], check=True)
+    fresh_path = fresh / "eval/gold-review/decisions.jsonl"
+    assert gitsync.state(fresh, fresh_path, BRANCH)["state"] == "remote_only"
+    assert gitsync.restore(fresh, fresh_path, BRANCH)["state"] == "in_github"
+    assert fresh_path.read_text() == '{"n": 1}\n'
+
+
+def test_refused_pushes_missing_permission_and_network_errors_fail_closed(repos):
+    bare, work = repos
+    path = decide(work, '{"n": 1}')
+    hook = bare / "hooks/pre-receive"
+    hook.write_text("#!/bin/sh\necho 'remote: Permission to many4one/open-intelligence.git denied' >&2\nexit 1\n")
+    hook.chmod(0o755)
+    with pytest.raises(gitsync.SyncError, match="keine Schreibberechtigung"):
+        gitsync.push(work, path, BRANCH, "x")
+    assert gitsync.state(work, path, BRANCH)["state"] == "not_in_github"        # not marked as backed up
+    hook.write_text("#!/bin/sh\necho 'connection reset' >&2\nexit 1\n")
+    with pytest.raises(gitsync.SyncError, match="Übertragung fehlgeschlagen"):
+        gitsync.push(work, path, BRANCH, "x")
+    hook.unlink()
+    git(work, "remote", "set-url", "origin", str(bare.parent / "missing.git"))
+    assert gitsync.state(work, path, BRANCH)["state"] == "unknown"
+    with pytest.raises(gitsync.SyncError, match="GitHub nicht erreichbar"):
+        gitsync.push(work, path, BRANCH, "x")
+
+
+def test_git_messages_are_redacted():
+    text = ("fatal: unable to access 'https://x-access-token:ghs_" + "a" * 36 + "@github.com/o/r.git/': 403\n"
+            "Authorization: Bearer abc\npassword=hunter2")
+    clean = gitsync.redact(text)
+    assert "ghs_" not in clean and "hunter2" not in clean and "Bearer abc" not in clean
+    assert "https://***@github.com/o/r.git" in clean
+
+
+# -- launcher and codespace configuration ---------------------------------------------------
+
+def test_launcher_starts_the_gold_review_without_a_store_on_localhost(monkeypatch, tmp_path, capsys):
+    calls = []
+    monkeypatch.setattr(launcher.importlib.util, "find_spec", lambda name: object())
+    monkeypatch.setattr(launcher.subprocess, "call", lambda command, env: calls.append((command, env)) or 0)
+    monkeypatch.setenv("CODESPACE_NAME", "owner-gold")
+    monkeypatch.setenv("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN", "app.github.dev")
+    assert launcher.main(["--gold", str(GOLD), "--store", str(tmp_path / "none"), "--codespaces"]) == 0
+    command, env = calls[0]
+    assert command[command.index("--server.address") + 1] == "127.0.0.1"
+    assert command[command.index("--server.enableXsrfProtection") + 1] == "false"
+    assert env["OI_REVIEW_GOLD"] == str(GOLD.resolve()) and env["OI_REVIEW_STORE"] == ""
+    assert env["OI_GOLD_REVIEW_BRANCH"] == "gold-review/owner"
+    assert "https://owner-gold-8501.app.github.dev (private" in capsys.readouterr().out
+    calls.clear()
+    assert launcher.main(["--store", str(tmp_path)]) == 0 and "--server.enableCORS" not in calls[0][0]   # local
+    assert launcher.main(["--gold", str(tmp_path / "missing")]) == 2
+
+
+def test_codespace_configuration_is_slim_private_and_starts_the_review():
+    text = (ROOT / ".devcontainer/devcontainer.json").read_text()
+    config = json.loads("\n".join(line for line in text.splitlines() if not line.strip().startswith("//")))
+    assert config["forwardPorts"] == [8501] and config["portsAttributes"]["8501"]["label"] == "Gold-Prüfung"
+    assert "public" not in text.lower().replace("nothing here or in the scripts makes a port public", "")
+    assert "bash .devcontainer/start.sh" in config["postAttachCommand"].values()
+    start = (ROOT / ".devcontainer/start.sh").read_text()
+    setup = (ROOT / ".devcontainer/setup.sh").read_text()
+    assert "--gold eval/gold/v1" in start and "--codespaces" in start and "streamlit==1.50.0" in start
+    assert "uv sync --locked --no-dev" in setup and "embeddings" not in setup + start
+    assert "visibility" not in setup + start
+    guide = (ROOT / "docs/gold-review-codespaces.md").read_text()
+    assert guide.count("\n1. ") + guide.count("\n2. ") + guide.count("\n3. ") == 3 and "\n4. " not in guide

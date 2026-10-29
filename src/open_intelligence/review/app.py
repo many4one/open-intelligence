@@ -16,8 +16,10 @@ import streamlit as st
 from open_intelligence.ai.evidence import key
 from open_intelligence.review.ratings import (DEFAULT_EXPORT_FIELDS, EXPORT_FIELDS, FLAGS, REVIEWER, VALUES,
                                               RatingError, RatingStore, export, preview, target_of)
+from open_intelligence.review import gold_page
 from open_intelligence.review.sources import ReviewData, ReviewError
 
+GOLD_VIEW = "0 Gold-Standard prüfen"
 VIEWS = ("1 Aussagen und Suche", "2 Chunk", "3 Original", "4 Bewertungen und Export")
 VALUE_LABELS = {"relevant": "relevant", "partial": "teilweise", "not_relevant": "nicht relevant", "unclear": "unklar"}
 FLAG_LABELS = {"chunk_boundary_problem": "Chunk-Grenze problematisch", "evidence_missing": "Beleg fehlt"}
@@ -33,8 +35,8 @@ def data(store: str, workspace: str, review_dir: str) -> ReviewData:
 
 def config() -> tuple[str, str, str, str]:
     store = os.environ.get("OI_REVIEW_STORE")
-    if not store:
-        st.error("Bitte über `python -m open_intelligence.review --store …` starten.")
+    if not store and not os.environ.get("OI_REVIEW_GOLD"):
+        st.error("Bitte über `python -m open_intelligence.review --store …` (oder `--gold …`) starten.")
         st.stop()
     return store, os.environ.get("OI_REVIEW_WORKSPACE", ""), os.environ.get("OI_REVIEW_DIR", "open-intelligence-review"), \
         os.environ.get("OI_REVIEW_REVIEWER", "owner")
@@ -328,26 +330,36 @@ def view_ratings(store: RatingStore, review_dir: str, reviewer: str):
 
 def main():
     store_path, workspace, review_dir, default_reviewer = config()
-    try:
-        d = data(store_path, workspace, review_dir)
-    except Exception as error:   # e.g. an unknown workspace: shown instead of a traceback
-        st.error(f"Daten nicht verfügbar: {error}")
-        st.stop()
+    gold = gold_page.configured()
+    d = None
+    if store_path:
+        try:
+            d = data(store_path, workspace, review_dir)
+        except Exception as error:   # e.g. an unknown workspace: shown instead of a traceback
+            st.error(f"Daten nicht verfügbar: {error}")
+            st.stop()
+    views = ((GOLD_VIEW,) if gold else ()) + (VIEWS if d else ())
     store = RatingStore(review_dir)
     with st.sidebar:
         st.title("Prüfoberfläche")
-        overview = d.overview()
-        st.caption(f"{overview['label']} · {overview['documents']} Dokumente · {overview['chunks']} Chunks · "
-                   f"{overview['analyses']} KI-Analysen · {overview['runs']} gespeicherte Runs")
+        if d:
+            overview = d.overview()
+            st.caption(f"{overview['label']} · {overview['documents']} Dokumente · {overview['chunks']} Chunks · "
+                       f"{overview['analyses']} KI-Analysen · {overview['runs']} gespeicherte Runs")
+        else:
+            st.caption("Gold-Prüfung ohne Korpus: Gold-Dateien, offizielle PDF-Links, bei Bedarf die acht DIP-Texte.")
         reviewer = st.text_input("Reviewer", value=st.session_state.get("reviewer", default_reviewer))
         if not REVIEWER.fullmatch(reviewer):
             st.error("Reviewer: Buchstaben, Ziffern, '.', '_' oder '-'")
             reviewer = default_reviewer
         st.session_state["reviewer"] = reviewer
-        view = st.radio("Ansicht", VIEWS, index=VIEWS.index(st.session_state.get("view", VIEWS[0])))
+        chosen = st.session_state.get("view", views[0])
+        view = st.radio("Ansicht", views, index=views.index(chosen) if chosen in views else 0)
         st.session_state["view"] = view
-        st.caption("Nur lesend auf den Store; Bewertungen lokal in " + review_dir)
-    if view == VIEWS[0]:
+        st.caption("Nur lesend auf Store und Gold-Dateien; Bewertungen lokal in " + review_dir)
+    if view == GOLD_VIEW:
+        gold_page.page(*gold, reviewer)
+    elif view == VIEWS[0]:
         view_statements(d)
     elif view == VIEWS[1]:
         view_chunk(d, store, reviewer)

@@ -1,0 +1,301 @@
+"""Streamlit page "Gold-Standard prüfen" of the review cockpit (``review.gold`` holds the
+logic; this module only lays it out). The gold files are read only; decisions go to the
+append-only decisions file and to GitHub only when "In GitHub sichern" is pressed."""
+
+from __future__ import annotations
+
+import html
+import json
+import os
+from pathlib import Path
+
+import streamlit as st
+
+from open_intelligence.review import gitsync
+from open_intelligence.review.gold import (CACHE, FILTERS, STATUS, STATUS_LABELS, DecisionStore, GoldReviewError,
+                                           GoldSet, fetch_originals, fetch_verification, load_originals,
+                                           load_verification, next_unresolved, progress, select, view)
+
+ASSESSORS = ("claude", "chatgpt", "owner")
+UNDECIDED = "— noch nicht entschieden —"
+SYNC_LABELS = {"in_github": "✅ In GitHub gesichert", "local_ahead": "💾 Nur im Codespace gespeichert",
+               "not_in_github": "💾 Nur im Codespace gespeichert", "remote_ahead": "⚠️ GitHub hat neuere Entscheidungen",
+               "remote_only": "⬇️ Entscheidungen liegen nur in GitHub", "diverged": "⛔ GitHub und Codespace weichen ab",
+               "empty": "Noch keine Entscheidungen", "unknown": "⚠️ GitHub nicht erreichbar – Stand unbekannt"}
+
+
+def _value(value) -> str:
+    if value is None:
+        return "–"
+    if isinstance(value, dict) and set(value) <= {"role", "quoted_from"}:
+        return value.get("role", "") + (f" (zitiert: {value['quoted_from']})" if value.get("quoted_from") else "")
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+
+
+def _sync_state(repo: Path, decisions: Path, branch: str, refresh: bool = False) -> dict:
+    if refresh or "gold_sync" not in st.session_state:
+        st.session_state["gold_sync"] = gitsync.state(repo, decisions, branch)
+    return st.session_state["gold_sync"]
+
+
+def backup(repo: Path, decisions: Path, branch: str, read_only: bool):
+    state = _sync_state(repo, decisions, branch)
+    if state["state"] == "remote_only" and not read_only:       # nothing here yet: take over what GitHub has
+        try:
+            state = st.session_state["gold_sync"] = gitsync.restore(repo, decisions, branch)
+            st.info(f"Entscheidungen aus GitHub übernommen ({branch}).")
+        except gitsync.SyncError as error:
+            st.error(str(error))
+    label = SYNC_LABELS.get(state["state"], state["state"])
+    detail = (f"Branch `{branch}`, Commit `{(state.get('commit') or '')[:7]}`, {state.get('remote_lines', 0)} Zeilen in "
+              f"GitHub, {state.get('local_lines', 0)} hier" if state["state"] != "unknown" else state.get("message", ""))
+    st.markdown(f"**Sicherung:** {label}  \n{detail}")
+    if state["state"] in ("local_ahead", "not_in_github"):
+        st.caption("Dateien nur im Codespace gehen verloren, wenn der Codespace gelöscht wird.")
+    left, mid, right = st.columns(3)
+    if left.button("In GitHub sichern", disabled=read_only or state["state"] not in ("local_ahead", "not_in_github"),
+                   help=f"Commit nur der Entscheidungsdatei in den Branch {branch}; kein Force-Push, nie main oder "
+                        "eval/gold-standard"):
+        try:
+            result = gitsync.push(repo, decisions, branch, "Gold review: owner draft decisions (not final)")
+            st.session_state["gold_sync"] = result
+            st.success(f"In GitHub gesichert: Commit {result['commit'][:7]} auf {branch}.")
+        except gitsync.SyncError as error:
+            st.error(f"Nicht gesichert: {error}")
+            _sync_state(repo, decisions, branch, refresh=True)
+    if mid.button("Aus GitHub übernehmen", disabled=read_only or state["state"] != "remote_ahead"):
+        try:
+            st.session_state["gold_sync"] = gitsync.restore(repo, decisions, branch)
+            st.success("Neuere Entscheidungen aus GitHub übernommen.")
+        except gitsync.SyncError as error:
+            st.error(str(error))
+    if right.button("Stand prüfen"):
+        _sync_state(repo, decisions, branch, refresh=True)
+        st.rerun()
+
+
+def sources(gold: GoldSet, cache: Path) -> tuple[dict | None, dict]:
+    verification, meta = load_verification(cache)
+    originals = load_originals(gold, cache)
+    with st.expander("Prüfquellen (PDF-Prüfergebnisse, DIP-Texte)", expanded=verification is None):
+        if verification is None:
+            st.warning("PDF-Prüfergebnisse nicht geladen: Verifikationsstatus und ermittelte PDF-Seiten fehlen.")
+        else:
+            st.caption(f"PDF-Prüfergebnisse aus Lauf {meta.get('run')} (Commit {str(meta.get('head_sha'))[:7]}, "
+                       f"geladen {meta.get('fetched_at')}).")
+        if st.button("PDF-Prüfergebnisse aus GitHub laden"):
+            try:
+                fetch_verification(cache)
+                st.rerun()
+            except GoldReviewError as error:
+                st.error(str(error))
+        st.caption(f"DIP-Texte: {len(originals)} von {len(gold.documents)} geladen (nur die gelabelten Dokumente, "
+                   "SHA-256 gegen documents.json geprüft).")
+        if len(originals) < len(gold.documents) and st.button(f"DIP-Texte laden ({len(gold.documents)} Dokumente)"):
+            with st.spinner("Lade das eingefrorene Korpus und behalte nur die gelabelten Texte …"):
+                try:
+                    fetch_originals(gold, cache)
+                    st.rerun()
+                except GoldReviewError as error:
+                    st.error(str(error))
+    return verification, originals
+
+
+def details(v: dict):
+    span, document = v["span"], v["document"]
+    for q in v["questions"]:
+        st.markdown(f"**Frage {q.get('id')}:** {html.escape(q.get('question') or '')}")
+    st.caption(f"{span['span_id']} · fact_id `{span.get('fact_id')}` · Drucksache {span.get('doc_id')} · "
+               f"{document.get('type', '')} · {document.get('date', '')}")
+    for warning in v["warnings"]:
+        (st.error if warning.startswith("MEHRDEUTIG") or "nicht verifiziert" in warning else st.warning)(warning)
+    st.markdown("**Zitat (unverändert aus candidates.jsonl)**")
+    st.code(span["quote"], language=None, wrap_lines=True)
+    if span.get("quote_corrected_from"):
+        st.caption("Ursprünglicher Wortlaut vor der Owner-Korrektur:")
+        st.code(span["quote_corrected_from"], language=None, wrap_lines=True)
+    table = span.get("table")
+    rows = {"Sprecher": _value(span.get("speaker")), "Stichtag": _value(span.get("stichtag")),
+            "Kontext nötig": "ja" if span.get("needs_context") else "nein",
+            "Kontext-Anker": ", ".join(span.get("context_anchors") or []) or "–",
+            "Löst ab": ", ".join(v["supersedes"]) or "–", "Abgelöst durch": ", ".join(v["superseded_by"]) or "–",
+            "PDF-Seiten (angegeben)": _value(v["pages_given"] or None),
+            "PDF-Seiten (ermittelt)": _value(v["pages_verified"]),
+            "PDF-Prüfung": _value((v["verification"] or {}).get("status") and
+                                  f"{v['verification']['status']} {v['verification'].get('level', '')} "
+                                  f"{v['verification'].get('text_layer', '')}".strip())}
+    if table:
+        rows.update({"Tabelle": table.get("id"), "Tabellenüberschrift": table.get("caption") or "–",
+                     "Zeile / Spalte": f"{table.get('row', '–')} / {table.get('column', '–')}",
+                     "Wert": f"{table.get('value', '–')} {table.get('unit', '')}".strip()})
+    st.table({"Feld": list(rows), "Wert": [str(x) for x in rows.values()]})
+    if span.get("number_semantics"):
+        st.markdown("**Zahlensemantik**")
+        st.table([{"Wert": n.get("value"), "Art": n.get("kind"), "ungefähr": n.get("approximate", False),
+                   "Hinweise": ", ".join(n.get("flags") or [])} for n in span["number_semantics"]])
+    if v["pdf_link"]:
+        st.link_button("Original öffnen (offizielles PDF" + (", Seite" if "#page=" in v["pdf_link"] else "") + ")",
+                       v["pdf_link"])
+    else:
+        st.caption("Kein offizielles PDF verzeichnet.")
+    located = v["located"]
+    if located is None:
+        st.caption("Kontext im DIP-Text nicht verfügbar (DIP-Texte nicht geladen).")
+    else:
+        for n, m in enumerate(located["matches"], 1):
+            with st.expander(f"Kontext im DIP-Text, Fundstelle {n} von {len(located['matches'])} ({located['level']})",
+                             expanded=len(located["matches"]) == 1):
+                st.markdown("<div style='white-space:pre-wrap'>" + html.escape(m["before"]) + "<mark>" +
+                            html.escape(m["match"]) + "</mark>" + html.escape(m["after"]) + "</div>",
+                            unsafe_allow_html=True)
+
+
+def assessments_table(v: dict):
+    st.markdown("**Bewertungen** (es gilt: Owner vor ChatGPT vor Claude)")
+    by = v["assessments"]
+    rows = []
+    for name in sorted(by):
+        row = {"Feld": name + (" ⚠️" if name in v["disputes"] else "")}
+        for a in ASSESSORS:
+            values = by[name].get(a) or []
+            row[a] = " → ".join(_value(x["value"]) for x in values) or "–"
+        row["verbindlich (Owner)"] = "ja" if name in v["owner"] else ""
+        rows.append(row)
+    if rows:
+        st.dataframe(rows, hide_index=True, use_container_width=True)
+    else:
+        st.caption("Keine Bewertungen in adjudications.jsonl.")
+    if v["relevance_by"]:
+        st.caption(f"Geltende Relevanz: {v['relevance_counted']} (von {v['relevance_by']}).")
+    reasons = [(name, a, x) for name in by for a in ASSESSORS for x in by[name].get(a) or [] if x.get("reason")]
+    if reasons:
+        with st.expander("Begründungen"):
+            for name, a, x in reasons:
+                st.markdown(f"- **{a}**, {name} = {html.escape(_value(x['value']))}: {html.escape(x['reason'])}")
+
+
+def decision_form(gold: GoldSet, store: DecisionStore, v: dict, reviewer: str, read_only: bool):
+    sid = v["span"]["span_id"]
+    current = store.current(sid)
+    st.markdown("**Entscheidung des Owners** (Entwurf; die Gold-Dateien bleiben unverändert)")
+    owner_relevance = v["owner"].get("relevance")
+    with st.form(f"decide-{sid}"):
+        options = [UNDECIDED, *STATUS]
+        drafted = (current.get("status") or {}).get("value")
+        status = st.radio("Status", options, index=options.index(drafted) if drafted in options else 0,
+                          format_func=lambda x: STATUS_LABELS.get(x, x), horizontal=True)
+        levels = [UNDECIDED, 0, 1, 2]
+        prefill = (current.get("relevance") or {}).get("value")
+        source = "Ihrem letzten Entwurf" if prefill is not None else None
+        if prefill is None and owner_relevance is not None:
+            prefill, source = owner_relevance, "Ihrer verbindlichen Entscheidung in adjudications.jsonl"
+        relevance = st.radio("Relevanz", levels, index=levels.index(prefill) if prefill in levels else 0, horizontal=True,
+                             help="2 beantwortet die Frage direkt, 1 mit Kontext oder teilweise, 0 nicht relevant. "
+                                  "Relevanz 0 lehnt die Stelle nicht ab.")
+        if source:
+            st.caption(f"Vorbelegt aus {source}.")
+        acknowledge = False
+        if owner_relevance is not None:
+            acknowledge = st.checkbox(f"Ich ändere bewusst meine bestehende verbindliche Entscheidung "
+                                      f"(Relevanz {owner_relevance}), falls ich hier etwas anderes wähle")
+        comment = st.text_area("Kommentar (optional)")
+        if st.form_submit_button("Entscheidung speichern", disabled=read_only):
+            try:
+                written = store.add(gold, sid, status=None if status == UNDECIDED else status,
+                                    relevance=None if relevance == UNDECIDED else relevance, comment=comment,
+                                    reviewer=reviewer, acknowledge_owner_change=acknowledge)
+                st.session_state.pop("gold_sync", None)
+                st.success(f"Gespeichert: {', '.join(r['field'] for r in written)} – nur im Codespace, "
+                           "noch nicht in GitHub gesichert.")
+            except GoldReviewError as error:
+                st.error(str(error))
+    history = store.history(sid)
+    if history:
+        st.caption("Verlauf (append-only, neueste zuletzt):")
+        st.dataframe([{"Zeit": r["created_at"], "Feld": r["field"], "Wert": _value(r["value"]), "Kommentar": r["comment"],
+                       "ändert Owner-Entscheidung": _value(r.get("changes_owner_decision")),
+                       "Gold-Manifest": (r.get("gold_manifest_sha256") or "")[:12] +
+                       ("" if r.get("gold_manifest_sha256") == gold.manifest_sha256 else " ⚠️ anderer Gold-Stand")}
+                      for r in history], hide_index=True, use_container_width=True)
+
+
+def page(gold_dir: str, decisions_path: str, branch: str, reviewer: str):
+    gold_dir, decisions = Path(gold_dir), Path(decisions_path)
+    try:
+        gold = GoldSet.load(gold_dir)
+    except GoldReviewError as error:
+        st.error(f"Gold-Daten nicht verfügbar: {error}")
+        return
+    repo, store = gold.root, DecisionStore(decisions)
+    st.title("Gold-Standard prüfen")
+    read_only = not gold.writable
+    if read_only:
+        st.error("Die Gold-Dateien sind ungültig oder passen nicht zu MANIFEST.sha256 – nur Ansicht, es wird nichts "
+                 "gespeichert:\n\n" + "\n".join(f"- {p}" for p in gold.problems[:20]))
+    try:
+        stats = progress(gold, store)
+    except GoldReviewError as error:
+        st.error(f"Entscheidungsdatei nicht lesbar – nur Ansicht: {error}")
+        return
+    cols = st.columns(5)
+    for col, (label, key) in zip(cols, (("Gesamt", "total"), ("Bestätigt (Entwurf)", "confirmed"),
+                                        ("Abgelehnt (Entwurf)", "rejected"), ("Offen", "open"),
+                                        ("Zurückgestellt", "needs_review"))):
+        col.metric(label, stats[key])
+    st.caption(f"Verbindliche Owner-Feldentscheidungen in adjudications.jsonl: {stats['owner_field_decisions']} Zeilen "
+               f"zu {stats['spans_with_owner_field_decisions']} Stellen – das sind einzelne Feldentscheidungen, keine "
+               f"bestätigten Belege. Final im Gold-Standard (gold.jsonl): {stats['final_gold']}. Entwürfe werden erst "
+               "durch eine separate, geprüfte Finalisierung zu Gold.")
+    backup(repo, decisions, branch, read_only)
+    verification, originals = sources(gold, repo / CACHE)
+    st.divider()
+
+    left, mid, right, jump = st.columns([2, 2, 2, 1])
+    chosen = left.selectbox("Auswahl", list(FILTERS), format_func=FILTERS.get)
+    doc = mid.selectbox("Dokument", [None, *gold.documents], format_func=lambda d: "alle" if d is None else d)
+    question = right.selectbox("Frage", [None, *gold.questions], format_func=lambda q: "alle" if q is None else q)
+    target = jump.text_input("Gehe zu", placeholder="G66").strip().upper()
+    ids = select(gold, store, filter=chosen, doc_id=doc, question=question, verification=verification,
+                 originals=originals)
+    if target and target != st.session_state.get("gold_jump"):     # a new jump target, applied once
+        st.session_state["gold_jump"] = target
+        if target in gold.ids():
+            st.session_state["gold_span"] = target
+        else:
+            st.error(f"Unbekannte Stelle {target}.")
+    sid = st.session_state.get("gold_span")
+    if sid in gold.ids() and sid not in ids and sid == st.session_state.get("gold_jump"):
+        ids = [sid, *ids]                                             # the jumped-to span, even outside the filter
+    if not ids:
+        st.info("Keine Stellen in dieser Auswahl.")
+        return
+    if sid not in ids:
+        sid = ids[0]
+    position = ids.index(sid)
+    back, forward, unresolved, where = st.columns([1, 1, 2, 3])
+    if back.button("Zurück", disabled=position == 0):
+        st.session_state["gold_span"] = ids[position - 1]
+        st.rerun()
+    if forward.button("Weiter", disabled=position == len(ids) - 1):
+        st.session_state["gold_span"] = ids[position + 1]
+        st.rerun()
+    if unresolved.button("Nächste ungeklärte"):
+        following = next_unresolved(gold, store, sid)
+        if following:
+            st.session_state["gold_span"] = following
+            st.rerun()
+        st.info("Keine ungeklärten Stellen mehr.")
+    where.caption(f"Stelle {position + 1} von {len(ids)} in dieser Auswahl")
+    st.session_state["gold_span"] = sid
+    v = view(gold, sid, verification, originals)
+    details(v)
+    assessments_table(v)
+    decision_form(gold, store, v, reviewer, read_only)
+
+
+def configured() -> tuple[str, str, str] | None:
+    gold = os.environ.get("OI_REVIEW_GOLD")
+    if not gold:
+        return None
+    return gold, os.environ.get("OI_GOLD_DECISIONS", "eval/gold-review/decisions.jsonl"), \
+        os.environ.get("OI_GOLD_REVIEW_BRANCH", "gold-review/owner")

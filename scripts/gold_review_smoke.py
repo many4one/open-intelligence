@@ -1,0 +1,93 @@
+"""Browser smoke test of the gold review page (workflow gold-review.yml): the codespace start
+path on 127.0.0.1:8501. SMOKE_PHASE=first saves a decision for G66, loads the optional
+sources and backs up to the (local) review branch; SMOKE_PHASE=restart checks after a
+server restart that the decision is still shown. Writes screenshots to shots/ and reports
+every step as a GitHub annotation."""
+
+from __future__ import annotations
+
+import os
+import sys
+
+from playwright.sync_api import sync_playwright
+
+URL = "http://127.0.0.1:8501"
+PHASE = os.environ.get("SMOKE_PHASE", "first")
+
+
+def note(kind: str, text: str):
+    print(f"::{kind} title=smoke {PHASE}::{text}", flush=True)
+
+
+def radio_group(page, label: str):
+    return page.locator('[data-testid="stRadio"]').filter(has_text=label)
+
+
+def jump(page, span_id: str):
+    field = page.get_by_label("Gehe zu")
+    field.fill(span_id)
+    field.press("Enter")
+    page.get_by_text(span_id + " · fact_id").first.wait_for(timeout=30000)
+    page.wait_for_timeout(1500)
+
+
+def main() -> int:
+    step = "open"
+    with sync_playwright() as p:
+        page = p.chromium.launch().new_page(viewport={"width": 1400, "height": 1100})
+        try:
+            page.goto(URL)
+            page.get_by_text("Gold-Standard prüfen").first.wait_for(timeout=60000)
+            page.wait_for_timeout(2000)
+            page.screenshot(path=f"shots/{PHASE}-1-start.png", full_page=True)
+            if PHASE == "first":
+                step = "progress"
+                page.get_by_text("40 Zeilen zu 38 Stellen").first.wait_for(timeout=10000)
+                note("notice", "page open, progress with owner field decisions counted apart")
+                step = "DIP texts"
+                page.get_by_role("button", name="DIP-Texte laden (8 Dokumente)").click()
+                page.get_by_text("DIP-Texte: 8 von 8 geladen").first.wait_for(timeout=180000)
+                note("notice", "8 DIP texts loaded and checked")
+                step = "PDF verification"
+                page.get_by_role("button", name="PDF-Prüfergebnisse aus GitHub laden").click()
+                page.get_by_text("PDF-Prüfergebnisse aus Lauf").first.wait_for(timeout=120000)
+                note("notice", "PDF verification of the latest gold evaluation loaded")
+                step = "G66 ambiguous"
+                jump(page, "G66")
+                page.get_by_text("MEHRDEUTIG: 2 Fundstellen im PDF").first.wait_for(timeout=10000)
+                page.get_by_text("MEHRDEUTIG: 2 Fundstellen im DIP-Text").first.wait_for(timeout=10000)
+                page.screenshot(path="shots/first-2-g66.png", full_page=True)
+                note("notice", "G66 shown as ambiguous in the PDF and the DIP text")
+                step = "save"
+                radio_group(page, "Status").get_by_text("Bestätigen", exact=True).click()
+                radio_group(page, "Relevanz").get_by_text("2", exact=True).click()
+                page.get_by_label("Kommentar (optional)").fill("Smoke-Test: Kopfzeile beider Tabellen")
+                page.get_by_role("button", name="Entscheidung speichern").click()
+                page.get_by_text("nur im Codespace, noch nicht in GitHub gesichert").first.wait_for(timeout=20000)
+                page.screenshot(path="shots/first-3-saved.png", full_page=True)
+                note("notice", "decision saved")
+                step = "backup"
+                page.get_by_role("button", name="In GitHub sichern").click()
+                page.get_by_text("In GitHub gesichert: Commit").first.wait_for(timeout=60000)
+                page.screenshot(path="shots/first-4-backup.png", full_page=True)
+                note("notice", "backed up to the review branch of the local origin")
+            else:
+                step = "after restart"
+                page.get_by_text("In GitHub gesichert").first.wait_for(timeout=30000)
+                jump(page, "G66")
+                checked = radio_group(page, "Status").locator("label:has(input:checked)").inner_text()
+                if "Bestätigen" not in checked:
+                    raise AssertionError(f"status of G66 after the restart: {checked!r}")
+                page.get_by_text("Smoke-Test: Kopfzeile beider Tabellen").first.wait_for(timeout=10000)
+                page.screenshot(path="shots/restart-1-g66.png", full_page=True)
+                note("notice", "decision of G66 shown again after the restart; backup state 'In GitHub gesichert'")
+        except Exception as error:   # noqa: BLE001 - report the failing step with a screenshot
+            page.screenshot(path=f"shots/{PHASE}-failed-{step.replace(' ', '-')}.png", full_page=True)
+            body = page.inner_text("body")[:3000].replace("%", "%25").replace("\n", "%0A")
+            note("error", f"step '{step}' failed: {type(error).__name__}: {str(error)[:300]}%0A%0A{body}")
+            return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
