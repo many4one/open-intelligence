@@ -50,7 +50,7 @@ def main() -> int:
                 note("notice", "8 DIP texts loaded and checked")
                 step = "PDF verification"
                 page.get_by_role("button", name="PDF-Prüfergebnisse aus GitHub laden").click()
-                page.get_by_text("PDF-Prüfergebnisse aus Lauf").first.wait_for(timeout=120000)
+                page.get_by_text("PDF-Prüfergebnisse aus Lauf").first.wait_for(state="attached", timeout=120000)
                 note("notice", "PDF verification of the latest gold evaluation loaded")
                 step = "G66 ambiguous"
                 jump(page, "G66")

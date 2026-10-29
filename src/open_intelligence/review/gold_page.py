@@ -47,8 +47,9 @@ def backup(repo: Path, decisions: Path, branch: str, read_only: bool):
         except gitsync.SyncError as error:
             st.error(str(error))
     label = SYNC_LABELS.get(state["state"], state["state"])
-    detail = (f"Branch `{branch}`, Commit `{(state.get('commit') or '')[:7]}`, {state.get('remote_lines', 0)} Zeilen in "
-              f"GitHub, {state.get('local_lines', 0)} hier" if state["state"] != "unknown" else state.get("message", ""))
+    detail = (f"Branch `{branch}`" + (f", Commit `{state['commit'][:7]}`" if state.get("commit") else ", noch nicht angelegt")
+              + f", {state.get('remote_lines', 0)} Zeilen in GitHub, {state.get('local_lines', 0)} hier"
+              if state["state"] != "unknown" else state.get("message", ""))
     st.markdown(f"**Sicherung:** {label}  \n{detail}")
     if state["state"] in ("local_ahead", "not_in_github"):
         st.caption("Dateien nur im Codespace gehen verloren, wenn der Codespace gelöscht wird.")
