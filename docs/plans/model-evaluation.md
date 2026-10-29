@@ -2,124 +2,188 @@
 
 Stand 29.10.2026, Basis `main` (b2be2b8). Es geht um zwei Aufträge des Owners vom 29.10.: die Modellintegration mit systematischer Evaluation sowie die Streamlit-WebUI als Teststeuerzentrale.
 
-**Status: Vorschlag zur Review.** Es gibt noch keinen Code, keine API-Aufrufe und keine Kosten. Bezüge: #48 (Berichte), #49 (Retrieval-Diskussion), #51 (Gold-Evaluation), #52 (Streamlit), #53 (Embedding-Profile).
+**Status:** Fassung 2, überarbeitet nach dem Review von ChatGPT (29.10.2026, siehe Abschnitt 10). Es gibt noch keinen Code, keine API-Aufrufe und keine Kosten. Die Owner-Entscheidungen vom 29.10. (Abschnitt 9) bleiben unverändert.
 
 ## 1. Vorhandener Stand
 
 | Baustein | Stand | Fundstelle |
 | --- | --- | --- |
-| Embedding-Schnittstelle | Duck-Typing, nicht formalisiert: jedes Objekt mit `info`, `encode_documents`, `encode_query` funktioniert; heute nur das lokale `Encoder` (sentence-transformers). | `documents/embeddings.py`, `documents/service.py` (`embed`, `_ranked_semantic`) |
+| Embedding-Schnittstelle | Duck-Typing (`info`, `encode_documents`, `encode_query`); heute nur das lokale `Encoder` (sentence-transformers). | `documents/embeddings.py`, `documents/service.py` (`embed`, `_ranked_semantic`) |
 | Speicherung der Vektoren | **ein** Modell je Index. Ein Modellwechsel löscht alle Vektoren (`use_embedding_model(..., replace=True)`), eine Neuverarbeitung ebenso (Kaskade). Die Modell-Kennung enthält weder Prefixe noch Tokenlimit. | `documents/index.py`; Befunde 1–3 in #53 |
-| Sprachmodell-Adapter | OpenAI-kompatibel (`POST /chat/completions`). Er passt Parameter an (`max_tokens` ↔ `max_completion_tokens`, Temperatur, JSON-Modus), loggt keinen Schlüssel, folgt keinen Redirects und kennt Preisangaben aus der Konfiguration (`OI_MODEL_PRICES`). Eine **Responses-API** wird nicht unterstützt. | `ai/model.py` |
-| Externe Übertragung | Öffentliche Quellen (DIP, NeuRIS, LDA …) erlauben `EXTERNAL_PROCESS`, aber nur mit ausdrücklicher Zustimmung des Operators je Lauf (`--allow-external`, Offenlegung im Ergebnis). **`documents embed` prüft heute nur READ+PROCESS**, weil es bisher nur lokale Modelle gab. | `acquisition/common.py`, `ai/cli.py`, `documents/service.py` |
-| Messung | Gold-Datensatz, Messung der Stufen, Recall@5/10/20, Fakten- und Mindestfaktenabdeckung, Precision-Untergrenze, Ränge je Belegstelle; Qwen-Baseline gemessen (Kommentar 6485979505). | #51: `scripts/evaluate_gold.py`, `eval/gold/v1` |
-| Ranglisten | `compare_search.py` (Volltext oder semantisch/hybrid, bis 50 Treffer). Volle Chunk-Texte in der Ausgabe. | `scripts/compare_search.py` |
-| Berichte | Pipeline mit Zitatprüfung, semantischer Prüfung und Freigabe nur gestützter Aussagen; noch nicht gemergt. | #48: `reports/` |
-| Oberfläche | Streamlit lesend über die Autorisierung; Bewertungen append-only; Export. Noch keine Teststeuerung. | #52: `review/` |
+| Sprachmodell-Adapter | OpenAI-kompatibel (`POST /chat/completions`). Er passt Parameter an (`max_tokens` ↔ `max_completion_tokens`, Temperatur, JSON-Modus), loggt keinen Schlüssel und folgt keinen Redirects. Eine Responses-API wird nicht unterstützt. | `ai/model.py` |
+| Externe Übertragung | Öffentliche Quellen (DIP, NeuRIS, LDA …) erlauben `EXTERNAL_PROCESS`, aber nur mit ausdrücklicher Zustimmung je Lauf. **`documents embed` prüft heute nur READ+PROCESS.** | `acquisition/common.py`, `ai/cli.py`, `documents/service.py` |
+| Messung | Gold-Datensatz, Stufen, Recall@5/10/20, Fakten- und Mindestfaktenabdeckung, Precision-Untergrenze, Ränge je Belegstelle; Qwen-Baseline gemessen. | #51 |
+| Ranglisten | `compare_search.py`, bis 50 Treffer, volle Chunk-Texte in der Ausgabe | `scripts/compare_search.py` |
+| Berichte | Zitatprüfung, semantische Prüfung, Freigabe nur gestützter Aussagen; nicht gemergt | #48 |
+| Oberfläche | Streamlit lesend über die Autorisierung, Bewertungen append-only, Export; keine Teststeuerung | #52 |
 
 Daraus folgt:
+- Ohne Trennung würden OpenAI-Vektoren die Qwen-Vektoren löschen.
+- Externe Einbettung braucht die Freigabe- und Offenlegungslogik von `analyze-original`.
+- Die Messung aus #51 wird wiederverwendet, nicht neu gebaut.
 
-1. Ohne die Profile aus #53 würden OpenAI-Vektoren im selben Index die Qwen-Vektoren **löschen**.
-2. Eine externe Einbettung muss dieselbe Freigabe- und Offenlegungslogik bekommen wie `analyze-original`.
-3. Die Messung steht schon (#51) und wird nicht neu gebaut.
+## 2. Geprüfte Abhängigkeiten
 
-## 2. Korpus und Kosten für Phase A (ohne API gemessen)
+| PR | Geprüfter Stand | Was genutzt wird | Status |
+| --- | --- | --- | --- |
+| #51 Gold-Evaluation | `31621da` | `scripts/evaluate_gold.py` (`measure`, `verify-pdfs`), `eval/gold/v1` mit `MANIFEST.sha256`, Workflow `gold-eval.yml`, Qwen-Messung (Kommentar 6485979505), Artefakt `gold-semantic-index-32ca0eb0417a62b3-Qwen_Qwen3-Embedding-0.6B` | Draft, Gold nicht finalisiert |
+| #52 Streamlit | `4def1a8` | `review/sources.py`, `review/ratings.py`, `review/app.py` | Draft |
+| #53 Embedding-Profile | `8ddaa2e` + Entwurf (Kommentar 6470729244) | Profil-Identität (Abschnitt 3 übernimmt die Felder); Teil A ersetzt später die Index-Kopien | Draft, ChatGPT-Review offen |
+| #48 Berichte | `21423b1` | `reports/pipeline.py` (Zitat- und Stützungsprüfung, Freigabe gestützter Aussagen) | Draft, Voraussetzung für Phase C |
 
-Grundlage ist der eingefrorene Korpus `corpus-2026-10-26`: 201 Dokumente, 4 451 Chunks. Eingebettet wird `document_text(heading_path, text)`, das sind 5 070 008 Zeichen bzw. 5 168 618 UTF-8-Bytes (größter Chunk 3 000 Zeichen).
+Ändert sich einer dieser Stände, prüft der jeweilige Schritt seine Abhängigkeit neu und nennt den neuen Commit.
 
-- **Tokens:** Für deutschen Text sind etwa 1,3–1,7 Mio. Tokens zu erwarten. Eine **beweisbare Obergrenze** liefern die UTF-8-Bytes: Ein BPE-Token umfasst mindestens ein Byte, also höchstens 5,17 Mio. Tokens. Das Budget wird gegen diese Obergrenze geprüft, die tatsächliche Abrechnung kommt aus `usage` der API-Antwort.
-- **Preise** kommen nur aus einer versionierten Preisdatei (`config/model-prices.json`, mit Datum und Quelle), die der Owner vor dem Lauf bestätigt. Nach meinem Wissensstand (2024) kostete `text-embedding-3-large` 0,13 USD und `-small` 0,02 USD je 1 Mio. Tokens. Daraus ergäben sich für den ganzen Korpus etwa 0,20 bzw. 0,03 USD, höchstens 0,67 bzw. 0,10 USD. **Das sind keine geprüften Preise.**
-- **Abfragen:** 3 Fragen je Modell, vernachlässigbar.
-- **Grenzen der API:** höchstens 8 191 Tokens je Eingabe (Chunks liegen weit darunter), Batches nach Anzahl und Tokens begrenzt.
+## 3. Modellprofile und Identität
 
-## 3. Zielarchitektur (klein, austauschbar)
+Für jede Embedding-Variante gibt es drei getrennt geführte Teile. Nur die ersten beiden bestimmen die Vergleichbarkeit.
 
-```text
-config/models.json          Modellkatalog: Provider, Zweck, Parameter, Endpunkt-ENV, Schlüssel-ENV (nie der Schlüssel)
-config/model-prices.json    versionierte Preise (Datum, Quelle, USD je 1 Mio. Tokens)
-src/open_intelligence/
-  providers/                (neu, schmal)
-    embeddings.py           EmbeddingProvider-Protokoll; LocalSentenceTransformer (bisheriges Encoder) und OpenAIEmbeddings
-    chat.py                 Verweis auf ai/model.py (OpenAI-kompatibel), ggf. Responses-API als zweite Klasse
-    catalog.py              Katalog laden, Modell nach Name auflösen, Verfügbarkeit prüfen (GET /models, kostenfrei)
-  evaluation/               (neu)
-    runs.py                 Lauf = feste Konfiguration -> run_id (Digest), Verzeichnis, Fortschritt, Fortsetzen
-    budget.py               Schätzung, Obergrenze, Freigabe-Datensatz, Budgetprüfung je Batch (im Backend)
-    runner.py               python -m open_intelligence.evaluation run RUN_DIR (eigener Prozess, nicht in Streamlit)
-  review/                   (#52) wird Teststeuerzentrale: Seiten "Modelle", "Neuer Test", "Läufe", "Vergleich"
-```
+**a) Logische Embedding-Identität**, `profile_id` = SHA-256 über kanonisches JSON:
 
-**EmbeddingProvider** (formalisiert, was heute schon so benutzt wird):
-- `profile`: Identität wie in #53, ergänzt um `provider`, `endpoint_host`, `dimensions_requested`, `encoding_format` und `api_model_reported`.
-- `encode_documents(texts) -> (vectors, usage)` und `encode_query(text) -> (vector, usage)`.
-- `external: bool`.
+| Feld | Beispiel OpenAI | Beispiel Qwen |
+| --- | --- | --- |
+| `provider`, `endpoint` (Host und Pfad) | `openai`, `api.openai.com/v1/embeddings` | `local`, – |
+| `model` (angefordert) | `text-embedding-3-large` | `Qwen/Qwen3-Embedding-0.6B` |
+| `revision` | `provider-managed, not pinned` | voller Commit + `files_digest` |
+| `input_preparation` | `oi-embedding-input/v1` (`heading_path`, Zeilenumbruch, Text; keine Kürzung: Eingaben über dem Limit sind ein Fehler) | dto. |
+| `document_prefix`, `query_prefix` | `""`, `""` | Manifest |
+| `max_input_tokens` | 8 191 (API-Grenze) | effektive `max_seq_length` |
+| `dimensions_requested` | 1024 | – (fest) |
+| Aufrufparameter | `encoding_format: float`, sonst keine | – |
+| `vector_format` | float32 little-endian, L2-normalisiert durch uns | dto. |
+| `similarity` | Kosinus = Skalarprodukt normierter Vektoren | dto. |
 
-Für OpenAI gibt es **keine pinbare Revision**. Das Profil sagt das ausdrücklich (`revision: "provider-managed, not pinned"`). Vergleiche über längere Zeit gelten daher nur als „gleiche Konfiguration“, nicht als „gleiche Gewichte“.
+**b) Daten-Identität:** `input_digest` = SHA-256 über die sortierte Liste `(chunk_id, sha256(Eingabetext))` aller eingebetteten Texte, außerdem die Snapshot-Kennung (Abschnitt 4). Die Variante heißt `variant_id = sha256(profile_id, input_digest, snapshot_id)`.
 
-**Getrennte Speicherung, sofort und ohne Schemaänderung:** Jede Embedding-Variante bekommt für Phase A eine **eigene Kopie des Index** (`<experiments>/indexes/<profile_id>/documents.sqlite3`, aus dem eingefrorenen Korpus kopiert). Das verlangt der Auftrag („getrennte persistente Indizes“), Qwen bleibt unberührt, und die Messung aus #51 läuft unverändert. Die Profile im selben Index (#53 Teil A) bleiben das Ziel für den Alltag, sind aber keine Voraussetzung für Phase A.
+**c) Ausführung und Metadaten** (protokolliert, nicht Teil der Identität):
+- Batchgröße, Timeout, Retry-Regeln, Client-Version, Gerät (bei lokal).
+- Je Aufruf: `dimensions_returned` (muss gleich `dimensions_requested` sein, sonst Abbruch), das vom API gemeldete `model`, `usage`, `x-request-id`, die Verarbeitungszeit und das Datum.
 
-**Externe Einbettung:** Ein externer Provider bettet nur Chunks ein, deren Originale aktuell `READ+PROCESS+EXTERNAL_PROCESS` erlauben. Zusätzlich braucht es eine ausdrückliche Zustimmung im Lauf: `--allow-external` bzw. die Freigabe in der UI. Jeder Lauf protokolliert Anbieter, Modell, Anzahl der Texte, Zeichen und Tokens; Texte und Schlüssel werden nicht protokolliert. Private Arbeitsbereiche sind ausgeschlossen, solange ihre Dateien nicht beim Import für externe Verarbeitung freigegeben wurden.
+**Nicht pinbar:** OpenAI-Modelle werden ausdrücklich als `provider-managed, not pinned` geführt. Gleiche `profile_id` heißt dort „gleiche Konfiguration“, nicht „gleiche Gewichte“.
 
-**Schlüssel:** Der Provider `openai` liest `OPENAI_API_KEY`, der Katalog nennt nur den Variablennamen. Der Schlüssel erscheint nie in Logs, Laufverzeichnissen, Exporten oder Fehlermeldungen; das prüft ein Test mit einem Fake-Schlüssel.
+**Drift-Prüfung:** Ein fester Kontrollsatz wird je Variante beim ersten Lauf gesichert: 32 Eingabetexte aus dem Snapshot, deterministisch ausgewählt (je der erste Chunk der 8 Gold-Dokumente und 24 nach `chunk_id`-Hash), plus die 3 Fragen. Gesichert werden die Vektoren und ihre SHA-256. Jeder spätere Lauf bettet den Kontrollsatz zuerst erneut ein. Abweichungen werden berichtet: exakt gleich, Kosinus ≥ 0,9999 oder darunter. Ein Unterschied unter der Schwelle stoppt den Lauf, bis der Owner entscheidet.
 
-## 4. Kostenfreigabe und Budget (im Backend durchgesetzt)
+## 4. Vergleichbarkeit der Indizes (M0)
 
-1. **Schätzung** aus den konkreten Eingaben: Anzahl der Texte, Zeichen, Byte-Obergrenze und optional Tokenizer-Schätzung, mal Preis aus der Preisdatei, mal Reserve für Retries (Standard +20 %).
-2. **Freigabe-Datensatz** (append-only, `<experiments>/approvals.jsonl`): `approval_id`, `run_config_digest`, Preisdatei-Digest, Schätzung, **Limit in USD**, Zeit, Owner. Ändern sich Modell, Korpus, Parameter, Preisdatei oder die Schätzung, ändert sich der Digest, und die Freigabe gilt nicht mehr.
-3. **Runner:** startet nur mit gültiger Freigabe für genau diesen Digest. Vor jedem Batch prüft er `bisherige Kosten (aus usage) + Obergrenze des nächsten Batches <= Limit`, sonst hält er an (Status `budget_stopped`). Fehlt `usage` in einer Antwort, zählt die Byte-Obergrenze. Retries zählen mit.
-4. **Kein doppelter Aufruf:** Jeder Batch hat eine stabile Nummer, das Ergebnis wird **vor** dem nächsten Aufruf in die Index-Kopie geschrieben (eine Transaktion), und ein Lockfile verhindert zwei Runner je Lauf. Streamlit startet den Runner als eigenen Prozess und liest nur den Fortschritt (`progress.jsonl`, `state.json`). Neu-Rendern der Seite ruft nichts auf. Fortsetzen nach Abbruch ist dieselbe `run_id` und überspringt fertige Chunks (wie heute beim CPU-Etappenlauf).
+- **Ein Snapshot:** Alle Varianten stammen aus dem eingefrorenen Release `corpus-2026-10-26` (`corpus.tar` SHA-256 `32ca0eb0…`). Je Variante wird `documents.sqlite3` kopiert. Es gibt keine erneute Extraktion und kein erneutes Chunking; der Runner ruft `documents process` nie auf.
+- **Maschineller Nachweis** vor jedem Test (`evaluation verify-comparable`). Ohne Übereinstimmung startet kein Lauf, der Bericht wird im Lauf gespeichert. Verglichen werden:
 
-## 5. Streamlit als Teststeuerzentrale (Erweiterung von #52, keine zweite Oberfläche)
+  | Prüfung | Grundlage |
+  | --- | --- |
+  | Chunks | Digest über sortierte `(chunk_id, sequence, sha256(text), heading_path, pages, kinds, text_start, text_end, byte_start, byte_end)` |
+  | Dokumente und Erfassungen | Digest über `documents` und `captures`, ohne Embedding-Tabellen |
+  | Fragen | Digest von `questions.json` |
+  | Gold-Version | `MANIFEST.sha256` von `eval/gold/v1` |
+  | Retrieval-Parameter | Digest über Modi, `limit`, RRF `k`, Kandidaten je Liste, Stoppwortliste und Code-Commit |
+
+- **Qwen-Baseline unverändert und dauerhaft:** Der Qwen-Index liegt bisher nur als Artefakt mit 14 Tagen Aufbewahrung vor (bis etwa 12.11.2026). M0 legt ihn als eigenes Release ab, zusammen mit Ranglisten, `results.json` und SHA-256, z. B. `eval-baseline-qwen-2026-10-29`. Danach wird er nur noch gelesen.
+
+## 5. Kosten, Freigabe und Budget (im Runner durchgesetzt)
+
+**Schätzung (Phase A):** Eingebettet wird `document_text(heading_path, text)` aus 4 451 Chunks, 5 070 008 Zeichen, 5 168 618 UTF-8-Bytes.
+- Erwartet sind 1,3–1,7 Mio. Tokens.
+- Die Byte-Zahl ist eine Obergrenze für **einen einzelnen vollständigen Durchlauf über genau diese Eingaben**. Sie gilt nur unter drei Annahmen: ein BPE-Token umfasst mindestens ein Byte, abgerechnet werden nur Eingabetokens, und es gibt keine Mindestabrechnung je Aufruf. Sie gilt nicht für Wiederholungen, Abfragen oder den Kontrollsatz; diese werden getrennt reserviert.
+
+**Drei Kostenarten** in einem Kostenbuch je Lauf (append-only):
+
+| Art | Bedeutung |
+| --- | --- |
+| reserviert | vor dem Absenden eingetragene Obergrenze eines Aufrufs |
+| bestätigt | aus `usage` einer erfolgreichen Antwort |
+| ungewiss | Aufruf wurde gesendet, das Ergebnis ist unbekannt (Timeout nach dem Senden, Verbindungsabbruch, 5xx ohne verwertbare Antwort). Er zählt mit der vollen Reservierung, bis der Owner ihn klärt, z. B. mit dem Verbrauch aus dem Dashboard. Er wird nie automatisch freigegeben. |
+
+Verfügbar ist `Limit − bestätigt − offen reserviert − ungewiss`. Ein Aufruf wird nur gesendet, wenn seine Reservierung hineinpasst; die Reservierung wird **vor** dem Senden dauerhaft geschrieben. Das gilt auch über Abbruch und Wiederaufnahme hinweg, weil das Kostenbuch auf der Platte liegt.
+
+**Wiederholungen:** Automatisch höchstens 2 weitere Versuche je Batch, und nur bei Fehlern, die sicher nicht verarbeitet wurden: 400/401/403/404 werden nicht wiederholt, sondern gemeldet; wiederholt werden 429 und Verbindungsfehler **vor** dem Senden. Alles andere wird `uncertain`. Jeder Versuch reserviert neu.
+
+**Freigabe:** Ein Datensatz in `<experiments>/approvals.jsonl` (append-only) enthält `approval_id`, `config_digest` (Profil, Variante, Snapshot, Parameter, Preisdatei-Digest), Schätzung, Limit in USD, Zeit und Owner. Er gilt für genau **einen** Lauf (`run_id`). Ein neuer Lauf mit derselben Konfiguration braucht eine neue Freigabe; ändert sich eine Eingabe, ändert sich der Digest.
+
+## 6. Runner gegen doppelte Aufrufe
+
+- **Kennungen:** `config_digest` steht für die Konfiguration. `run_id` ist eine Ausführung mit eigener Freigabe und eigenem Kostenbuch. `attempt_id` ist ein Prozessstart innerhalb eines Laufs, also ein Fortsetzen. Kostenbuch und Batchzustände tragen alle drei.
+- **Zustand** in `<run>/run.sqlite3` (Transaktionen, `integrity_check` beim Öffnen). Ein Batch durchläuft `prepared → reserved → in_flight → completed | uncertain | failed`:
+  - Jeder Übergang ist eine Transaktion.
+  - Die Vektoren eines erfolgreichen Aufrufs werden **in derselben Transaktion** wie `completed` und die bestätigten Kosten gespeichert. Erst danach schreibt ein idempotenter Schritt sie in die Index-Kopie.
+  - Ein beim Start vorgefundenes `in_flight` (Prozess abgebrochen) wird `uncertain`.
+  - `uncertain` wird nie automatisch neu gesendet. Fortsetzen verarbeitet nur `prepared`. Für `uncertain` gibt es eine ausdrückliche Owner-Entscheidung („verwerfen und neu senden“ mit neuer Reservierung, oder „als erledigt markieren“).
+- **Sperre:** `flock` auf `<run>/lock`. Der Kernel gibt sie beim Prozessende frei, daher gibt es keine verwaisten Sperren; ein zweiter Start desselben Laufs wird abgelehnt. Eine defekte Zustandsdatei führt zum Abbruch mit Meldung, nie zu einem stillen Neustart.
+- **Streamlit** startet den Runner als eigenen Prozess (`python -m open_intelligence.evaluation run RUN`) nur über einen Knopf, der eine freigegebene, noch nicht gestartete `run_id` braucht. Ein Neu-Rendern startet nichts. Die Seite liest nur `run.sqlite3`.
+- **Fehlertests** (Fake-Server, keine echten Aufrufe):
+  - Abbruch während `in_flight` → `uncertain`, kein erneuter Aufruf;
+  - Timeout nach dem Senden;
+  - 429 → Wiederholung innerhalb der Grenze;
+  - doppelter Start;
+  - Neu-Rendern in Streamlit;
+  - defekte oder fremde `run.sqlite3`;
+  - Budget erschöpft → `budget_stopped`;
+  - Fortsetzen ohne erneute Aufrufe für `completed`.
+
+## 7. Streamlit als Teststeuerzentrale (Erweiterung von #52)
 
 | Priorität | Seite | Inhalt |
 | --- | --- | --- |
-| 1 | Modelle | Katalog mit Zweck, Parametern und Preis (mit Datum). Knopf „Verfügbarkeit prüfen“ (`GET /models`, kostenfrei) zeigt je Modell verfügbar / nicht verfügbar / Schlüssel fehlt. Lokales Qwen mit Pfad und Prüfsumme. |
-| 1 | Neuer Test | Korpus (Liste eingefrorener Korpora), Gold-Version und Status (vorläufig/bestätigt), Fragen, Testtyp, Modelle, Ranking-Verfahren, k-Werte. Vorbelegt mit den bisherigen Standardwerten. Dann „Kosten schätzen“ → Tabelle → Limit eingeben → „Freigeben und starten“ (getrennte Bestätigung, Hinweis auf externe Übertragung mit Anbieter und Datenmenge). |
-| 2 | Läufe | Status, Fortschritt, Kosten bisher, Abbrechen (Signal an den Runner), Fortsetzen. |
-| 2 | Vergleich | Modelle nebeneinander: Recall@5/10/20/50, Fakten, Mindestfakten, Precision-Untergrenze, Ränge der Kernbelege (G13, G43, G19, G25, G26 …), Kosten und Laufzeit; Beispiele „A findet, B nicht“. |
-| 3 | Prüfung | Frage → Treffer → Chunk → Original → Beleg (vorhanden aus #52), Bewertung, Gold-Adjudikation, später Berichte. |
+| 1 | Modelle | Katalog mit Zweck, Parametern, Preis (mit Datum und Quelle); „Verfügbarkeit prüfen“ (`GET /models`, kostenfrei); lokales Qwen mit Pfad und Prüfsumme |
+| 1 | Neuer Test | Snapshot, Gold-Version und Status, Fragen, Testtyp, Modelle, Ranking, k-Werte (vorbelegt mit den bisherigen Standardwerten). Ablauf: „Vergleichbarkeit prüfen“ → „Kosten schätzen“ (reserviert/erwartet/Obergrenze) → Limit → „Freigeben“ (mit Hinweis auf externe Übertragung: Anbieter, Anzahl der Texte, Zeichen) → „Starten“ |
+| 2 | Läufe | Zustand je Batch, Kosten in den drei Arten, Abbrechen, Fortsetzen, Klärung ungewisser Batches |
+| 2 | Vergleich | Recall@5/10/20/50, Fakten, Mindestfakten, Precision-Untergrenze, Ränge der Kernbelege (G13, G43, G19, G25, G26 …), Kosten, Laufzeit, Beispiele „A findet, B nicht“, Drift-Ergebnis |
+| 3 | Prüfung | Frage → Treffer → Chunk → Original → Beleg (aus #52), Bewertung, Gold-Adjudikation, Berichte |
 
-Der Server läuft weiter nur auf 127.0.0.1 und kennt einen Owner. Für den Start „ohne Terminal“ auf dem Mac gibt es eine einmalige Installation (ein Skript) und danach eine doppelklickbare `Open Intelligence.command` im Programmordner. Eine echte macOS-App ist nicht nötig.
+Nur 127.0.0.1, ein Owner. Auf dem Mac nach einmaliger Installation Start per Doppelklick (`Open Intelligence.command`).
 
-## 6. Phasen
+## 8. Phasen
 
-**Phase A – Embedding-Vergleich:**
-1. Qwen-Baseline sichern; der Index liegt bereits als Artefakt vor.
-2. `GET /models` und ein kostenfreier Konfigurationstest.
-3. Smoke-Test mit 20 Chunks (< 0,01 USD; Freigabe).
-4. Kostenschätzung für den ganzen Korpus mit `text-embedding-3-large` (1024 Dimensionen) und Freigabe.
-5. Lauf und Messung mit #51, zusätzlich Recall@50.
+**Phase A – Embedding-Vergleich** (je Schritt einzeln freigegeben, per CLI):
+1. M0: Baseline sichern und Vergleichbarkeit nachweisen.
+2. `GET /models`.
+3. Smoke-Test mit dem Kontrollsatz (35 Texte, < 0,01 USD).
+4. Kostenschätzung und Freigabe für `text-embedding-3-large` mit 1024 Dimensionen.
+5. Lauf, dann Messung mit #51 plus Recall@50.
 6. Dasselbe mit `-small`.
-7. Bericht: bestätigte Verbesserungen, vorläufige Beobachtungen, offene Probleme, Beispiele.
+7. Bericht, getrennt nach bestätigten Verbesserungen, vorläufigen Beobachtungen und offenen Problemen, mit Beispielen.
 
-Dimensionen werden über den API-Parameter `dimensions` gesetzt und sind Teil des Profils. 3072 Dimensionen sind eine eigene Variante (A4).
+3072 Dimensionen sind eine eigene Variante (A4).
 
-**Phase B – Kandidatentiefe und Reranking:** Zuerst ein diagnostischer Lauf mit 200 statt 50 Kandidaten je Variante: Liegen G13, G43, G19, G25 und G26 im Pool? Nur wenn ja, ein Vorschlag (Cross-Encoder lokal oder LLM-Relevanzurteil) auf einer **festen** Kandidatenmenge, zur Review vor der Implementierung.
+**Phase B – Kandidatentiefe und Reranking:** zuerst ein diagnostischer Lauf mit 200 Kandidaten je Variante: Liegen die Kernbelege im Pool? Nur dann ein Reranking-Vorschlag auf einer festen Kandidatenmenge, zur Review vor der Implementierung. Chunking, Embeddings und Ranking werden nie gleichzeitig geändert.
 
-**Phase C – Sprachmodelle:** Eingefrorene Belegstellen, ein Berichtsauftrag, identische Prompts für C1–C5. Die Bewertung nutzt die Prüfungen aus #48 (Zitat, semantische Stützung, Freigabe nur gestützter Aussagen) und eine Prüfung gegen die Mindestfakten und Prüfregeln (Rückforderung ≠ Zahlung usw.). **Voraussetzung: #48 ist reviewt.** Modelle, die nur über die Responses-API erreichbar sind oder Parameter ablehnen, werden als Fehler dokumentiert und nicht ersetzt; ein Responses-Adapter wäre ein eigener kleiner Schritt.
+**Phase C – Sprachmodelle:**
+- **Schnittstelle:** Die Responses-API kommt als eigener kleiner Adapter (C0) neben `ai/model.py`. Je Modell wird vor den Tests festgehalten:
+  - Endpunkt und erlaubte Parameter (`reasoning.effort`, `max_output_tokens`, Temperatur, JSON-Ausgabe);
+  - Ausgabegrenze und Kontextlänge.
 
-## 7. PR-Folge
+  Die Prüfung liest zuerst die kostenfreie Modellliste. Dann folgt ein Mini-Aufruf je Modell, der kostenpflichtig ist und eine Freigabe braucht.
+- **Kosten** werden getrennt erfasst: Eingabe, Eingabe aus dem Cache, Ausgabe und Reasoning-Tokens, wenn gemeldet.
+- **Keine stillen Ersetzungen:** Das gemeldete Modell muss zum angeforderten passen, sonst wird der Lauf markiert. Nicht verfügbare oder parameterinkompatible Modelle werden als Fehler dokumentiert.
+- **Eingaben:** eingefrorene Belege, ein Berichtsauftrag, identische Prompts und Ausgabeanforderungen. Abweichende Parameter je Modell werden offen dokumentiert.
+- **Bewertung** in zwei Richtungen:
+  - **Auslassungen:** fehlende Mindestfakten;
+  - **Fehlaussagen:**
+    - falsche, unbelegte oder falsch zugeordnete Aussagen;
+    - falsche Zeiträume;
+    - unzulässige Gleichsetzungen (Rückforderung = Zahlung, Verdachtsvolumen = Schaden, Fragesteller = Regierung, Schätzung ohne Kennzeichnung);
+    - ergänzte Angaben und verschwiegene Widersprüche.
 
-| PR | Inhalt | Voraussetzung |
+  Zitate und semantische Stützung prüft die Pipeline aus #48; das Urteil des Owners ist maßgeblich.
+
+## 9. PR-Folge
+
+| Schritt | Inhalt | Voraussetzung |
 | --- | --- | --- |
-| M1 | `providers/` (EmbeddingProvider, OpenAIEmbeddings mit Fake-Server-Tests), Modellkatalog, Preisdatei, Verfügbarkeitsprüfung, externe Freigabe beim Einbetten | – |
-| M2 | `evaluation/` (Läufe, Budget, Freigaben, Runner, getrennte Index-Kopien) und Anschluss an `evaluate_gold measure` | #51 im Review akzeptiert (Messcode) |
-| M3 | Streamlit-Seiten Modelle, Neuer Test, Läufe | #52, M1, M2 |
-| M4 | Vergleichsseite und Export für Reviews (Austauschformat aus #53/C, ohne Texte) | M3 |
-| – | Phase-A-Läufe (kostenpflichtig, einzeln freigegeben) | M2 (CLI) oder M3 (UI) |
-| M5 | Reranking-Vorschlag | Phase A |
-| M6 | Berichtsmodellvergleich | #48, Phase A/B |
+| **M0** | Qwen-Baseline dauerhaft sichern (Release mit Index, Ranglisten, Ergebnissen, SHA-256); `evaluation verify-comparable`; Snapshot-Kennung | #51 `31621da` (Messcode, Gold-Manifest) |
+| **M1** | Minimaler Embedding-Provider: Protokoll, `OpenAIEmbeddings` (Tests nur gegen Fake-Server), Profil nach Abschnitt 3, Katalog, Preisdatei, Verfügbarkeitsprüfung, externe Freigabe beim Einbetten, Schlüssel nur aus `OPENAI_API_KEY` | `main` b2be2b8 |
+| **M2** | Robuster Runner: Kostenbuch, Reservierung, Batchzustände, Sperre, Freigaben, Drift-Kontrollsatz, Index-Kopien, Fehlertests | M0, M1 |
+| Phase A | einzeln freigegebene CLI-Vergleiche | M2 |
+| **M3/M4** | Streamlit: Modelle, Neuer Test, Läufe, Vergleich, Export ohne Texte | #52 `4def1a8`, M2 |
+| **M5** | Reranking-Diagnose und Vorschlag | Phase A |
+| **M6** | C0 Responses-Adapter und Berichtsmodelle | #48 `21423b1`, Phase A/B |
 
-#53 Teil A (Profile im selben Index) läuft unabhängig davon weiter und ersetzt später die Index-Kopien.
+#53 Teil A läuft unabhängig und ersetzt später die Index-Kopien.
 
-## 8. Entscheidungen des Owners (29.10.2026)
+**Entscheidungen des Owners (29.10.2026):**
+1. Getrennte Index-Kopien je Modell.
+2. Der öffentliche eingefrorene Korpus darf an OpenAI übertragen werden, mit Freigabe je Lauf. Private Arbeitsbereiche sind ausgeschlossen. Das ersetzt die frühere Vorgabe „keine OpenAI-Embeddings“ für diesen Auftrag.
+3. Die ersten Tests laufen per CLI, die UI-Teststeuerung folgt danach.
+4. Die Preise hat der Owner bestätigt.
 
-1. Phase A über **getrennte Index-Kopien je Modell**, ohne auf #53 Teil A zu warten.
-2. Der Korpusinhalt (öffentliche Bundestags-, Gerichts- und LDA-Texte des eingefrorenen Korpus) darf an OpenAI übertragen werden, mit Freigabe je Lauf. Private Arbeitsbereiche sind ausgeschlossen. Das ersetzt die frühere Vorgabe „keine OpenAI-Embeddings“ für diesen Auftrag.
-3. Die ersten kostenpflichtigen Tests laufen **per Befehl**, die UI-Teststeuerung folgt danach.
-4. Preise: Claude trägt sie von der offiziellen Preisseite ein, der Owner bestätigt sie vor dem Lauf.
-
-**Preise, vom Owner am 29.10.2026 bestätigt.** Abruf am 29.10.2026, USD je 1 Mio. Tokens, Standard (nicht Batch):
+**Preise, vom Owner am 29.10.2026 bestätigt.** Abruf am 29.10.2026, USD je 1 Mio. Tokens, Standard:
 
 | Modell | Eingabe | Eingabe (Cache) | Ausgabe | Quelle |
 | --- | ---: | ---: | ---: | --- |
@@ -130,4 +194,15 @@ Dimensionen werden über den API-Parameter `dimensions` gesetzt und sind Teil de
 | gpt-6-luna | 0,10 | 0,01 | 0,50 | developers.openai.com/api/docs/pricing |
 | gpt-5.1, gpt-5.4-mini | nicht in der Haupttabelle gefunden | | | vor Phase C im Dashboard prüfen |
 
-Die Phase-A-Kosten für den ganzen Korpus liegen damit bei etwa 0,17–0,22 USD (`large`) bzw. 0,03–0,04 USD (`small`). Harte Obergrenze: 0,67 bzw. 0,10 USD.
+Phase A für den ganzen Korpus: etwa 0,17–0,22 USD (`large`) bzw. 0,03–0,04 USD (`small`) für einen Durchlauf. Obergrenze eines Durchlaufs: 0,67 bzw. 0,10 USD.
+
+## 10. Änderungen nach dem Review von ChatGPT (29.10.2026)
+
+| Punkt | Änderung |
+| --- | --- |
+| 1 Modellprofile | Abschnitt 3: drei Teile (logische Identität, Daten-Identität mit Digest der tatsächlichen Eingabetexte, Ausführung und Metadaten). Prefixe, Textaufbereitung, angeforderte und tatsächliche Dimensionen, Normalisierung, Speicherformat, Ähnlichkeitsmaß, Endpunkt, Parameter und Request-Metadaten sind erfasst. „Nicht pinbar“ ist ausdrücklich vermerkt; Drift-Kontrollsatz. |
+| 2 Budget | Abschnitt 5: Die Byte-Grenze gilt nur für einen vollständigen Durchlauf unter genannten Annahmen. Drei Kostenarten (bestätigt, reserviert, ungewiss), Reservierung vor dem Senden, ungewisse Kosten werden nie automatisch freigegeben, Wiederholungen begrenzt und nur bei sicher nicht verarbeiteten Fehlern, das Kostenbuch überlebt Abbruch und Wiederaufnahme. |
+| 3 Runner | Abschnitt 6: Batchzustände `prepared/reserved/in_flight/completed/uncertain/failed` in SQLite mit Transaktionen, keine automatische Wiederholung von `uncertain`, `flock`-Sperre, getrennte `run_id`/`attempt_id`, Freigabe je Lauf, Fehlertests. |
+| 4 Vergleichbarkeit | Abschnitt 4: ein Snapshot, keine erneute Extraktion, maschineller Nachweis (Chunks, Metadaten, Fragen, Gold-Version, Retrieval-Parameter); Qwen-Baseline als dauerhaftes Release statt 14-Tage-Artefakt. |
+| 5 Phase C | Abschnitt 8: Responses-Adapter als eigener Schritt, Fähigkeiten und Reasoning-Parameter vorher prüfen, Tokens und Kosten getrennt, keine stillen Ersetzungen, Bewertung von Auslassungen und Fehlaussagen. |
+| 6 Schritte | Abschnitt 9: neuer Schritt M0; M1 minimal; M2 Runner; Phase A per CLI; M3/M4 Streamlit; M5 Reranking; M6 Berichtsmodelle. Abschnitt 2: Abhängigkeiten mit geprüften Commits. |
