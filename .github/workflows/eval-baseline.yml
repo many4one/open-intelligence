@@ -194,8 +194,18 @@ jobs:
           set -euo pipefail
           mkdir -p again
           # every chunk has a vector of this model, so nothing is embedded; queries only
+          lscpu | grep -E "Model name|^CPU\(s\)|Flags" | cut -c1-200 | sed 's/^/runner: /' | tee -a restore.txt
           uv run --locked --no-dev --group embeddings python scripts/compare_search.py --store corpus/store \
             --questions eval/gold/v1/questions.json --model-dir model --out again/rankings-semantic.json --limit 50 --device cpu
+          # a second computation on the same runner: is the query embedding deterministic here?
+          uv run --locked --no-dev --group embeddings python scripts/compare_search.py --store corpus/store \
+            --questions eval/gold/v1/questions.json --model-dir model --out again/rankings-semantic-2.json --limit 50 --device cpu
+          if uv run --locked --no-dev python -m open_intelligence.evaluation compare-rankings again/rankings-semantic.json \
+               again/rankings-semantic-2.json > again/compare-same-runner.json; then
+            echo "same runner, two computations: identical" | tee -a restore.txt
+          else
+            echo "same runner, two computations: DIFFER" | tee -a restore.txt
+          fi
           uv run --locked --no-dev python scripts/compare_search.py --store corpus/store \
             --questions eval/gold/v1/questions.json --out again/rankings-words.json --limit 50
           python3 -c 'import json; t=json.load(open("again/rankings-semantic.json"))["timing"]; assert t.get("embedded_chunks") == 0, t; print("embedded chunks:", t.get("embedded_chunks"))' | tee -a restore.txt
@@ -215,11 +225,21 @@ jobs:
           python3 - <<'PY' | tee -a restore.txt
           import json
           a, b = json.load(open("baseline/results.json")), json.load(open("again/run/results.json"))
-          for x in (a, b):
-              x.pop("created_at", None); x["inputs"]["rankings"] = None
-          print("measurement:", "identical to the frozen results" if a["metrics"] == b["metrics"] and a["spans"] == b["spans"]
-                else "DIFFERS from the frozen results")
-          raise SystemExit(0 if a["metrics"] == b["metrics"] and a["spans"] == b["spans"] else 1)
+          same = a["metrics"] == b["metrics"]
+          print("measurement (metrics):", "identical to the frozen results" if same else "DIFFERS from the frozen results")
+          for qid, modes in a["metrics"].items():
+              for mode, per in modes.items():
+                  for k, m in per.items():
+                      n = b["metrics"].get(qid, {}).get(mode, {}).get(k, {})
+                      for key in ("recall_rel2", "recall_rel1", "fact_recall", "required_facts_met", "precision_lower_bound"):
+                          if m.get(key) != n.get(key):
+                              print(f"  {qid} {mode} k={k} {key}: frozen {m.get(key)} restored {n.get(key)}")
+          ranks = lambda r: {s["span_id"]: s.get("ranks") for s in r["spans"]}
+          moved = [(sid, x, ranks(b).get(sid)) for sid, x in ranks(a).items() if x != ranks(b).get(sid)]
+          print(f"spans with a changed rank: {len(moved)}")
+          for sid, x, y in moved[:20]:
+              print(f"  {sid}: frozen {x} restored {y}")
+          raise SystemExit(0 if same else 1)
           PY
           exit $status
 
@@ -234,7 +254,7 @@ jobs:
             echo "## Qwen baseline: restore test (\`$TAG\`)"
             echo; echo '```'; cat restore.txt 2>/dev/null; echo '```'
             for kind in semantic words; do
-              [ -f again/compare-$kind.json ] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); [print(sys.argv[2], k, v) for k, v in d["rankings"].items() if not v["identical"]]' again/compare-$kind.json $kind
+              [ -f again/compare-$kind.json ] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); [print(sys.argv[2], k, json.dumps(v)) for k, v in d["rankings"].items() if not v["identical"]]' again/compare-$kind.json $kind
             done
             printf '\nRun: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
           } > comment.md

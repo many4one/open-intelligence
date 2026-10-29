@@ -150,20 +150,37 @@ def verify(baseline, candidate, *, questions=None, gold=None, limit: int = 50, m
     return report
 
 
+def _score(entry: dict):
+    scores = entry.get("scores") or {}
+    for key in ("rrf", "cosine", "bm25"):
+        if isinstance(scores.get(key), (int, float)):
+            return float(scores[key])
+    return None
+
+
 def compare_rankings(saved: dict, recomputed: dict, *, k: int = 10) -> dict:
     """Rankings of ``scripts/compare_search.py`` output files, per question and mode:
-    identical order, and the overlap of the top ``k`` (for floating-point differences)."""
-    out, identical = {}, True
+    identical order, the overlap of the top ``k``, and the largest score difference of
+    chunks present in both (to tell floating-point differences from real changes).
+    Two empty rankings are identical; the files as a whole must hold at least one result."""
+    out, identical, results = {}, True, 0
     questions = sorted(set(saved.get("rankings", {})) | set(recomputed.get("rankings", {})))
     for qid in questions:
         a, b = saved.get("rankings", {}).get(qid, {}), recomputed.get("rankings", {}).get(qid, {})
         for mode in sorted(set(a) | set(b)):
-            ids_a = [r["chunk_id"] for r in a.get(mode) or [] if isinstance(r, dict)]
-            ids_b = [r["chunk_id"] for r in b.get(mode) or [] if isinstance(r, dict)]
-            same = ids_a == ids_b and bool(ids_a)
+            rows_a = [r for r in a.get(mode) or [] if isinstance(r, dict)]
+            rows_b = [r for r in b.get(mode) or [] if isinstance(r, dict)]
+            ids_a, ids_b = [r["chunk_id"] for r in rows_a], [r["chunk_id"] for r in rows_b]
+            results += len(ids_a)
+            same = ids_a == ids_b and isinstance(a.get(mode), list) and isinstance(b.get(mode), list)
             identical &= same
+            score_b = {r["chunk_id"]: _score(r) for r in rows_b}
+            deltas = [abs(_score(r) - score_b[r["chunk_id"]]) for r in rows_a
+                      if r["chunk_id"] in score_b and _score(r) is not None and score_b[r["chunk_id"]] is not None]
             out[f"{qid}/{mode}"] = {"identical": same, "length": [len(ids_a), len(ids_b)],
+                                    f"top{k}_same_set": set(ids_a[:k]) == set(ids_b[:k]),
                                     f"top{k}_overlap": len(set(ids_a[:k]) & set(ids_b[:k])),
                                     "first_difference": next((i + 1 for i, (x, y) in enumerate(zip(ids_a, ids_b))
-                                                              if x != y), None)}
-    return {"identical": identical and bool(out), "rankings": out}
+                                                              if x != y), None),
+                                    "max_score_difference": max(deltas) if deltas else None}
+    return {"identical": identical and results > 0, "rankings": out}

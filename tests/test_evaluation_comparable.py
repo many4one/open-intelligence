@@ -86,6 +86,12 @@ def test_rankings_compare_order_and_top_k(tmp_path):
     assert not result["identical"]
     assert result["rankings"]["q1/semantic"]["first_difference"] == 3
     assert result["rankings"]["q1/semantic"]["top3_overlap"] == 2
+    empty = {"rankings": {"q1": {"words-all": [], "semantic": [{"chunk_id": "a", "scores": {"cosine": 0.5}}]}}}
+    drift = {"rankings": {"q1": {"words-all": [], "semantic": [{"chunk_id": "a", "scores": {"cosine": 0.5000004}}]}}}
+    result = comparable.compare_rankings(empty, drift)
+    assert result["identical"] and result["rankings"]["q1/words-all"]["identical"]       # two empty lists agree
+    assert abs(result["rankings"]["q1/semantic"]["max_score_difference"] - 4e-7) < 1e-9
+    assert not comparable.compare_rankings({"rankings": {}}, {"rankings": {}})["identical"]   # nothing compared
 
 
 def test_command_line_exit_codes(index, tmp_path, capsys):
