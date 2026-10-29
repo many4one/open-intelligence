@@ -7,8 +7,9 @@ name: Evaluation baseline (Qwen) - freeze and restore
 # that run, after proving that the index is the frozen corpus snapshot with complete
 # vectors. It then runs the restore test. Label "restore-qwen-baseline" runs only the
 # restore test: download the release, check checksums, comparability and coverage,
-# recompute the rankings with the same local model and measure them again; everything must
-# equal the saved results. No hosted or paid model is called; the gold files are read only.
+# recompute the rankings with the same local model and measure them again. Passes when the
+# data, all metrics and the top-10 sets equal the saved results (owner decision 2026-10-29);
+# any difference in order or score is reported. No hosted or paid model is called; the gold files are read only.
 
 on:
   pull_request:
@@ -215,8 +216,12 @@ jobs:
             if uv run --locked --no-dev python -m open_intelligence.evaluation compare-rankings "$saved" \
                  again/rankings-$kind.json > again/compare-$kind.json; then
               echo "rankings $kind: identical" | tee -a restore.txt
+            elif python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if all(v["top10_same_set"] for v in d["rankings"].values()) else 1)' again/compare-$kind.json; then
+              # owner decision 2026-10-29: data, all metrics and the top-10 sets must match; a different
+              # order (query embedding on another CPU) passes but is always reported
+              echo "rankings $kind: same top-10 sets, order differs (reported below; not bit-identical)" | tee -a restore.txt
             else
-              echo "rankings $kind: DIFFER (see compare-$kind.json)" | tee -a restore.txt; status=1
+              echo "rankings $kind: DIFFER in the top 10 (see compare-$kind.json)" | tee -a restore.txt; status=1
             fi
           done
           uv run --locked --no-dev python scripts/evaluate_gold.py measure --store corpus/store --gold eval/gold/v1 \
