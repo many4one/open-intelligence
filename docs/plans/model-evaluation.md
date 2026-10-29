@@ -2,7 +2,7 @@
 
 Stand 29.10.2026, Basis `main` (b2be2b8). Es geht um zwei Aufträge des Owners vom 29.10.: die Modellintegration mit systematischer Evaluation sowie die Streamlit-WebUI als Teststeuerzentrale.
 
-**Status:** Fassung 2, überarbeitet nach dem Review von ChatGPT (29.10.2026, siehe Abschnitt 10). Es gibt noch keinen Code, keine API-Aufrufe und keine Kosten. Die Owner-Entscheidungen vom 29.10. (Abschnitt 9) bleiben unverändert.
+**Status:** Fassung 3, überarbeitet nach zwei Reviews von ChatGPT (29.10.2026, siehe Abschnitt 10). M0 ist aus Architektursicht freigabefähig; M1/M2 erst nach den Präzisierungen dieser Fassung. Es gibt noch keinen Code, keine API-Aufrufe und keine Kosten. Die Owner-Entscheidungen vom 29.10. (Abschnitt 9) bleiben unverändert.
 
 ## 1. Vorhandener Stand
 
@@ -52,7 +52,12 @@ Für jede Embedding-Variante gibt es drei getrennt geführte Teile. Nur die erst
 | `vector_format` | float32 little-endian, L2-normalisiert durch uns | dto. |
 | `similarity` | Kosinus = Skalarprodukt normierter Vektoren | dto. |
 
-**b) Daten-Identität:** `input_digest` = SHA-256 über die sortierte Liste `(chunk_id, sha256(Eingabetext))` aller eingebetteten Texte, außerdem die Snapshot-Kennung (Abschnitt 4). Die Variante heißt `variant_id = sha256(profile_id, input_digest, snapshot_id)`.
+**b) Daten-Identität:**
+- `input_digest` = SHA-256 über die sortierte Liste `(chunk_id, sha256(Eingabetext))` aller eingebetteten Dokumenttexte, außerdem die Snapshot-Kennung (Abschnitt 4).
+- `query_input_digest` = SHA-256 über die sortierte Liste `(question_id, sha256(query_prefix + Fragetext))` der tatsächlich eingebetteten Abfragen.
+- Die Variante heißt `variant_id = sha256(profile_id, input_digest, snapshot_id)`. Ein Lauf enthält zusätzlich `query_input_digest`.
+
+**Vektorprüfsummen** werden immer über die **kanonisch gespeicherten Bytes** berechnet (float32 little-endian, nach unserer L2-Normalisierung, Reihenfolge nach `chunk_id`), nie über die JSON-Antwort der API.
 
 **c) Ausführung und Metadaten** (protokolliert, nicht Teil der Identität):
 - Batchgröße, Timeout, Retry-Regeln, Client-Version, Gerät (bei lokal).
@@ -60,12 +65,19 @@ Für jede Embedding-Variante gibt es drei getrennt geführte Teile. Nur die erst
 
 **Nicht pinbar:** OpenAI-Modelle werden ausdrücklich als `provider-managed, not pinned` geführt. Gleiche `profile_id` heißt dort „gleiche Konfiguration“, nicht „gleiche Gewichte“.
 
-**Drift-Prüfung:** Ein fester Kontrollsatz wird je Variante beim ersten Lauf gesichert: 32 Eingabetexte aus dem Snapshot, deterministisch ausgewählt (je der erste Chunk der 8 Gold-Dokumente und 24 nach `chunk_id`-Hash), plus die 3 Fragen. Gesichert werden die Vektoren und ihre SHA-256. Jeder spätere Lauf bettet den Kontrollsatz zuerst erneut ein. Abweichungen werden berichtet: exakt gleich, Kosinus ≥ 0,9999 oder darunter. Ein Unterschied unter der Schwelle stoppt den Lauf, bis der Owner entscheidet.
+**Drift-Prüfung:** Ein fester Kontrollsatz wird je Variante beim ersten Lauf gesichert: 32 Eingabetexte aus dem Snapshot, deterministisch ausgewählt (je der erste Chunk der 8 Gold-Dokumente und 24 nach `chunk_id`-Hash), plus die 3 Fragen. Gesichert werden die kanonischen Vektorbytes und ihre SHA-256. Jeder spätere Lauf bettet den Kontrollsatz zuerst erneut ein und bewertet die Abweichung auf drei Ebenen:
+
+1. Bytes exakt gleich (SHA-256).
+2. Kosinus je Text. Unter 0,9999 wird gewarnt und der Lauf gestoppt, bis der Owner entscheidet. Die Schwelle ist vorläufig und wird nicht gegen die Gold-Labels eingestellt.
+3. **Ranglisten:** Die neuen Frage-Vektoren werden gegen die gespeicherten Korpusvektoren derselben Variante gerankt und mit der gesicherten Top-10 je Frage verglichen. Gemessen werden die Überschneidung der Top-10 und die Rangverschiebungen. Berichtet wird das als Auswirkung, ohne Gold-Bezug.
 
 ## 4. Vergleichbarkeit der Indizes (M0)
 
 - **Ein Snapshot:** Alle Varianten stammen aus dem eingefrorenen Release `corpus-2026-10-26` (`corpus.tar` SHA-256 `32ca0eb0…`). Je Variante wird `documents.sqlite3` kopiert. Es gibt keine erneute Extraktion und kein erneutes Chunking; der Runner ruft `documents process` nie auf.
-- **Maschineller Nachweis** vor jedem Test (`evaluation verify-comparable`). Ohne Übereinstimmung startet kein Lauf, der Bericht wird im Lauf gespeichert. Verglichen werden:
+- **Maschineller Nachweis** vor jedem Test (`evaluation verify-comparable`). Ohne Übereinstimmung startet kein Lauf, der Bericht wird im Lauf gespeichert. **Vor jeder Evaluation** wird zusätzlich je Variante geprüft:
+  - Jeder Chunk hat genau einen Vektor dieses Profils (vollständige Belegung, keine verwaisten Vektoren).
+  - Alle Vektoren haben die Profil-Dimension, sind endlich und normiert.
+  - Die Prüfsumme über die kanonischen Vektorbytes ist protokolliert. Verglichen werden:
 
   | Prüfung | Grundlage |
   | --- | --- |
@@ -75,7 +87,12 @@ Für jede Embedding-Variante gibt es drei getrennt geführte Teile. Nur die erst
   | Gold-Version | `MANIFEST.sha256` von `eval/gold/v1` |
   | Retrieval-Parameter | Digest über Modi, `limit`, RRF `k`, Kandidaten je Liste, Stoppwortliste und Code-Commit |
 
-- **Qwen-Baseline unverändert und dauerhaft:** Der Qwen-Index liegt bisher nur als Artefakt mit 14 Tagen Aufbewahrung vor (bis etwa 12.11.2026). M0 legt ihn als eigenes Release ab, zusammen mit Ranglisten, `results.json` und SHA-256, z. B. `eval-baseline-qwen-2026-10-29`. Danach wird er nur noch gelesen.
+- **Qwen-Baseline unverändert und dauerhaft:** Der Qwen-Index liegt bisher nur als Artefakt mit 14 Tagen Aufbewahrung vor (bis etwa 12.11.2026). M0 sichert ihn **vor Ablauf** als eigenes Release, z. B. `eval-baseline-qwen-2026-10-29`. Das Release enthält Index, Ranglisten, `results.json`, Modell-Manifest und SHA256SUMS. Danach wird er nur noch gelesen.
+- **Wiederherstellungstest** (Teil von M0, im CI):
+  1. Release herunterladen und Prüfsummen prüfen.
+  2. Vergleichbarkeit gegen den Korpus-Snapshot und vollständige Vektorbelegung prüfen.
+  3. Mit dem gesicherten Modell die semantischen und hybriden Ranglisten neu berechnen. Sie müssen den gesicherten gleichen; CPU-Gleitkomma-Abweichungen werden als Rangvergleich berichtet.
+  4. Die Messung mit #51 muss dieselben Ergebnisse liefern.
 
 ## 5. Kosten, Freigabe und Budget (im Runner durchgesetzt)
 
@@ -91,9 +108,22 @@ Für jede Embedding-Variante gibt es drei getrennt geführte Teile. Nur die erst
 | bestätigt | aus `usage` einer erfolgreichen Antwort |
 | ungewiss | Aufruf wurde gesendet, das Ergebnis ist unbekannt (Timeout nach dem Senden, Verbindungsabbruch, 5xx ohne verwertbare Antwort). Er zählt mit der vollen Reservierung, bis der Owner ihn klärt, z. B. mit dem Verbrauch aus dem Dashboard. Er wird nie automatisch freigegeben. |
 
-Verfügbar ist `Limit − bestätigt − offen reserviert − ungewiss`. Ein Aufruf wird nur gesendet, wenn seine Reservierung hineinpasst; die Reservierung wird **vor** dem Senden dauerhaft geschrieben. Das gilt auch über Abbruch und Wiederaufnahme hinweg, weil das Kostenbuch auf der Platte liegt.
+**Verrechnung je API-Versuch, ohne Doppelzählung:** Jeder Versuch hat eine eigene Zeile `attempt` mit genau einem Zustand: `reserved`, `confirmed`, `uncertain`, `released` oder `reconciled`.
+- Ein Übergang ersetzt die Reservierung, statt sie zu ergänzen: `reserved → confirmed` (Betrag aus `usage`), `reserved → uncertain` (Betrag = Reservierung) oder `reserved → released`.
+- `released` ist nur erlaubt, wenn der Versuch nachweislich nicht gesendet oder vom Server abgelehnt wurde (z. B. 400, 401, 429 mit Antwort), und mit Grund.
+- `uncertain → reconciled` (Betrag vom Owner, z. B. aus dem Dashboard) geschieht nur durch eine Owner-Entscheidung.
 
-**Wiederholungen:** Automatisch höchstens 2 weitere Versuche je Batch, und nur bei Fehlern, die sicher nicht verarbeitet wurden: 400/401/403/404 werden nicht wiederholt, sondern gemeldet; wiederholt werden 429 und Verbindungsfehler **vor** dem Senden. Alles andere wird `uncertain`. Jeder Versuch reserviert neu.
+Summen werden aus den Zeilen berechnet, nie fortgeschrieben. Verfügbar ist `Limit − Σ confirmed − Σ reserved − Σ uncertain − Σ reconciled`. Ein Versuch wird nur gesendet, wenn seine Reservierung hineinpasst. Die Reservierung wird **vor** dem Senden dauerhaft geschrieben. Das gilt auch über Abbruch und Wiederaufnahme hinweg.
+
+**Wiederholungen nur durch uns:** Automatische Wiederholungen im HTTP-Client sind ausgeschaltet; wir verwenden keinen SDK mit eingebauten Retries, sondern den bestehenden urllib-Adapter ohne Redirects. Je Batch sind automatisch höchstens 2 weitere Versuche erlaubt, jeder mit eigener Reservierung:
+
+| Antwort | Verhalten |
+| --- | --- |
+| 429 Rate-Limit mit `Retry-After` | warten (höchstens 120 s), dann erneut |
+| 429 Quote erschöpft (`insufficient_quota`) | **Stopp** des Laufs, keine Wiederholung, Meldung |
+| Verbindungsfehler **vor** dem Senden (DNS, TLS, Verbindung abgelehnt) | erneut |
+| 400/401/403/404/422 | keine Wiederholung, `failed` mit Meldung |
+| 5xx, Timeout oder Abbruch nach dem Senden, unvollständige Antwort | `uncertain`, keine Wiederholung |
 
 **Freigabe:** Ein Datensatz in `<experiments>/approvals.jsonl` (append-only) enthält `approval_id`, `config_digest` (Profil, Variante, Snapshot, Parameter, Preisdatei-Digest), Schätzung, Limit in USD, Zeit und Owner. Er gilt für genau **einen** Lauf (`run_id`). Ein neuer Lauf mit derselben Konfiguration braucht eine neue Freigabe; ändert sich eine Eingabe, ändert sich der Digest.
 
@@ -104,7 +134,7 @@ Verfügbar ist `Limit − bestätigt − offen reserviert − ungewiss`. Ein Auf
   - Jeder Übergang ist eine Transaktion.
   - Die Vektoren eines erfolgreichen Aufrufs werden **in derselben Transaktion** wie `completed` und die bestätigten Kosten gespeichert. Erst danach schreibt ein idempotenter Schritt sie in die Index-Kopie.
   - Ein beim Start vorgefundenes `in_flight` (Prozess abgebrochen) wird `uncertain`.
-  - `uncertain` wird nie automatisch neu gesendet. Fortsetzen verarbeitet nur `prepared`. Für `uncertain` gibt es eine ausdrückliche Owner-Entscheidung („verwerfen und neu senden“ mit neuer Reservierung, oder „als erledigt markieren“).
+  - `uncertain` wird nie automatisch neu gesendet. Fortsetzen verarbeitet nur `prepared`. Ein `uncertain`-Batch wird **nie** `completed`, solange vollständige, validierte Vektoren fehlen. Validiert heißt: Anzahl gleich der Eingaben, `dimensions_returned` gleich `dimensions_requested`, alle Werte endlich, Norm nach Normalisierung 1 ± 1e-6. Die einzige Owner-Entscheidung lautet „erneut senden“: neuer Versuch mit neuer Reservierung, der alte bleibt `uncertain`, bis er abgeglichen ist. Ohne diese Entscheidung bleibt der Batch offen, und die Evaluation startet nicht.
 - **Sperre:** `flock` auf `<run>/lock`. Der Kernel gibt sie beim Prozessende frei, daher gibt es keine verwaisten Sperren; ein zweiter Start desselben Laufs wird abgelehnt. Eine defekte Zustandsdatei führt zum Abbruch mit Meldung, nie zu einem stillen Neustart.
 - **Streamlit** startet den Runner als eigenen Prozess (`python -m open_intelligence.evaluation run RUN`) nur über einen Knopf, der eine freigegebene, noch nicht gestartete `run_id` braucht. Ein Neu-Rendern startet nichts. Die Seite liest nur `run.sqlite3`.
 - **Fehlertests** (Fake-Server, keine echten Aufrufe):
@@ -196,7 +226,9 @@ Nur 127.0.0.1, ein Owner. Auf dem Mac nach einmaliger Installation Start per Dop
 
 Phase A für den ganzen Korpus: etwa 0,17–0,22 USD (`large`) bzw. 0,03–0,04 USD (`small`) für einen Durchlauf. Obergrenze eines Durchlaufs: 0,67 bzw. 0,10 USD.
 
-## 10. Änderungen nach dem Review von ChatGPT (29.10.2026)
+## 10. Änderungen nach den Reviews von ChatGPT (29.10.2026)
+
+**Erstes Review (Fassung 2):**
 
 | Punkt | Änderung |
 | --- | --- |
@@ -206,3 +238,15 @@ Phase A für den ganzen Korpus: etwa 0,17–0,22 USD (`large`) bzw. 0,03–0,04 
 | 4 Vergleichbarkeit | Abschnitt 4: ein Snapshot, keine erneute Extraktion, maschineller Nachweis (Chunks, Metadaten, Fragen, Gold-Version, Retrieval-Parameter); Qwen-Baseline als dauerhaftes Release statt 14-Tage-Artefakt. |
 | 5 Phase C | Abschnitt 8: Responses-Adapter als eigener Schritt, Fähigkeiten und Reasoning-Parameter vorher prüfen, Tokens und Kosten getrennt, keine stillen Ersetzungen, Bewertung von Auslassungen und Fehlaussagen. |
 | 6 Schritte | Abschnitt 9: neuer Schritt M0; M1 minimal; M2 Runner; Phase A per CLI; M3/M4 Streamlit; M5 Reranking; M6 Berichtsmodelle. Abschnitt 2: Abhängigkeiten mit geprüften Commits. |
+
+**Zweites Review (Fassung 3):**
+
+| Punkt | Änderung |
+| --- | --- |
+| 1 Digests | `query_input_digest` ergänzt; Vektorprüfsummen nur über kanonisch gespeicherte Bytes (Abschnitt 3). |
+| 2 Drift | zusätzlich Auswirkung auf die Top-10-Ranglisten; 0,9999 bleibt vorläufige Warn- und Stoppschwelle, nicht gegen Gold eingestellt (Abschnitt 3). |
+| 3 `uncertain` | nie `completed` ohne vollständige, validierte Vektoren; „als erledigt markieren“ entfernt; einzige Owner-Entscheidung: „erneut senden“ (Abschnitt 6). |
+| 4 Verrechnung | eine Zeile je API-Versuch mit genau einem Zustand; Übergänge ersetzen statt addieren; Summen nur berechnet (Abschnitt 5). |
+| 5 Retries | keine impliziten HTTP-/SDK-Retries; 429 mit `Retry-After` vs. `insufficient_quota` (Stopp); unklare 5xx → `uncertain` (Abschnitt 5). |
+| 6 Belegung | vor der Evaluation vollständige Vektorbelegung, Dimensionen, Endlichkeit und Norm nachweisen (Abschnitt 4). |
+| M0 | Sicherung vor Ablauf des CI-Artefakts und Wiederherstellungstest (Abschnitt 4). |
