@@ -260,6 +260,10 @@ def test_the_implementation_is_fingerprinted_and_cross_code_comparisons_are_labe
     compared = comparable.verify(index, variant, expect={**old, "code_commit": "31621da"}, **inputs)
     assert compared["ok"] and compared["implementation_compared"]["same"] is None
     assert "across code versions (recorded with commit 31621da)" in compared["implementation_compared"]["note"]
+    legacy = {k: v for k, v in old.items() if k != "code_commit"}
+    legacy["retrieval"] = {**old["retrieval"], "code_commit": "31621da"}       # reports before the commit was split off
+    assert comparable.verify(index, variant, expect=legacy, **inputs)["implementation_compared"]["recorded_commit"] == \
+        "31621da"
     other = {**recorded, "implementation": {**recorded["implementation"], "digest": "0" * 64}}
     assert comparable.verify(index, variant, expect=other, **inputs)["implementation_compared"]["same"] is False
 

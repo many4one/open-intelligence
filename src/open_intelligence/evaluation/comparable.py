@@ -281,13 +281,14 @@ def verify(baseline, candidate, *, expect: dict, **inputs) -> dict:
                                  "equal": expect.get("baseline_vectors") == report["baseline_vectors"]})
     # reported, not gated: whether the recorded report was produced by the same implementation
     recorded_code = (expect.get("implementation") or {}).get("digest")
+    recorded_commit = expect.get("code_commit") or (expect.get("retrieval") or {}).get("code_commit")   # older reports
     report["implementation_compared"] = {
-        "recorded": recorded_code, "recorded_commit": expect.get("code_commit"),
+        "recorded": recorded_code, "recorded_commit": recorded_commit,
         "same": recorded_code == report["implementation"]["digest"] if recorded_code else None,
         "note": ("same implementation" if recorded_code == report["implementation"]["digest"] else
                  "implementation differs from the recorded one: a comparison across code versions" if recorded_code
                  else "the recorded report has no implementation fingerprint: compared across code versions "
-                      f"(recorded with commit {expect.get('code_commit')})")}
+                      f"(recorded with commit {recorded_commit})")}
     report["kind"] = "comparability gate against the recorded baseline"
     report["ok"] = all(c["equal"] for c in report["checks"])
     return report
