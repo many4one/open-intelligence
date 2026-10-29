@@ -112,9 +112,22 @@ Dimensionen werden über den API-Parameter `dimensions` gesetzt und sind Teil de
 
 #53 Teil A (Profile im selben Index) läuft unabhängig davon weiter und ersetzt später die Index-Kopien.
 
-## 8. Offene Entscheidungen für den Owner
+## 8. Entscheidungen des Owners (29.10.2026)
 
-1. Phase A über **getrennte Index-Kopien** jetzt (empfohlen) oder warten auf #53 Teil A?
-2. Darf der Korpusinhalt (öffentliche Bundestags-, Gerichts- und LDA-Texte) an OpenAI übertragen werden? Private Arbeitsbereiche sind ausgeschlossen.
-3. Für die ersten Tests: per CLI starten (schneller) oder erst die UI-Teststeuerung (Abnahme „ohne Terminal“) bauen?
-4. Preise: Trägt der Owner die aktuellen Preise aus dem OpenAI-Dashboard ein, oder sollen sie von der Preisseite übernommen und vom Owner bestätigt werden?
+1. Phase A über **getrennte Index-Kopien je Modell**, ohne auf #53 Teil A zu warten.
+2. Der Korpusinhalt (öffentliche Bundestags-, Gerichts- und LDA-Texte des eingefrorenen Korpus) darf an OpenAI übertragen werden, mit Freigabe je Lauf. Private Arbeitsbereiche sind ausgeschlossen. Das ersetzt die frühere Vorgabe „keine OpenAI-Embeddings“ für diesen Auftrag.
+3. Die ersten kostenpflichtigen Tests laufen **per Befehl**, die UI-Teststeuerung folgt danach.
+4. Preise: Claude trägt sie von der offiziellen Preisseite ein, der Owner bestätigt sie vor dem Lauf.
+
+**Preisvorschlag, unbestätigt.** Abruf am 29.10.2026, USD je 1 Mio. Tokens, Standard (nicht Batch):
+
+| Modell | Eingabe | Eingabe (Cache) | Ausgabe | Quelle |
+| --- | ---: | ---: | ---: | --- |
+| text-embedding-3-large | 0,13 | – | – | developers.openai.com/api/docs/models/text-embedding-3-large |
+| text-embedding-3-small | 0,02 | – | – | developers.openai.com/api/docs/models/text-embedding-3-small |
+| gpt-6.1-sol | 2,00 | 0,10 | 10,00 | developers.openai.com/api/docs/pricing |
+| gpt-6-astra | 10,00 | 1,00 | 50,00 | developers.openai.com/api/docs/pricing |
+| gpt-6-luna | 0,10 | 0,01 | 0,50 | developers.openai.com/api/docs/pricing |
+| gpt-5.1, gpt-5.4-mini | nicht in der Haupttabelle gefunden | | | vor Phase C im Dashboard prüfen |
+
+Die Phase-A-Kosten für den ganzen Korpus liegen damit bei etwa 0,17–0,22 USD (`large`) bzw. 0,03–0,04 USD (`small`). Harte Obergrenze: 0,67 bzw. 0,10 USD.
