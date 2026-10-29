@@ -80,11 +80,15 @@ def test_a_saved_stage_of_other_chunks_is_not_reused(root, tmp_path):
 
 def test_tampered_or_inconsistent_vectors_are_not_reused(root, tmp_path):
     copy, previous = saved_stage(root, tmp_path)
+    pristine = tmp_path / "pristine"
+    shutil.copytree(previous, pristine)
     with sqlite3.connect(previous / ci.INDEX) as db:                # vectors replaced after the provenance
         db.execute("UPDATE embeddings SET vector = (SELECT vector FROM embeddings ORDER BY chunk DESC LIMIT 1)")
     problems = check(copy, previous)
     assert any("re-embedded chunk" in p for p in problems), problems
-    copy, previous = saved_stage(root, tmp_path / "second")
+    shutil.rmtree(previous)
+    shutil.copytree(pristine, previous)
+    assert check(copy, previous) == []
     with sqlite3.connect(previous / ci.INDEX) as db:
         db.execute("DELETE FROM embeddings WHERE chunk = (SELECT min(chunk) FROM embeddings)")
     assert any("provenance records" in p for p in check(copy, previous))
