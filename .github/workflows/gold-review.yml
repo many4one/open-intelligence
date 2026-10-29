@@ -77,14 +77,17 @@ jobs:
           GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN: app.github.dev
         run: |
           set -euo pipefail
+          trap 'echo "::error title=smoke::failed at line $LINENO: $BASH_COMMAND"' ERR
           smoke=$RUNNER_TEMP/smoke
-          mkdir -p "$smoke" shots
-          git clone -q "$GITHUB_WORKSPACE" "$smoke/repo"
-          git -C "$smoke/repo" switch -q -c feat/gold-review-codespaces
-          git init -q --bare -b main "$smoke/origin.git"
-          git -C "$smoke/repo" remote set-url origin "$smoke/origin.git"
-          git -C "$smoke/repo" -c user.name=smoke -c user.email=smoke@example.test push -q origin feat/gold-review-codespaces
+          mkdir -p "$smoke/repo" shots
+          # a copy of this commit as the codespace's repository, with a local bare repository as "origin"
+          git archive HEAD | tar -x -C "$smoke/repo"
+          git init -q -b feat/gold-review-codespaces "$smoke/repo"
           git -C "$smoke/repo" config user.name smoke && git -C "$smoke/repo" config user.email smoke@example.test
+          git -C "$smoke/repo" add -A && git -C "$smoke/repo" commit -q -m "codespace copy"
+          git init -q --bare -b main "$smoke/origin.git"
+          git -C "$smoke/repo" remote add origin "$smoke/origin.git"
+          git -C "$smoke/repo" push -q origin feat/gold-review-codespaces
           echo "GH_REPO=$GITHUB_REPOSITORY" >> "$GITHUB_ENV"
           start() {   # the options of .devcontainer/start.sh
             (cd "$smoke/repo" && GH_REPO="$GITHUB_REPOSITORY" uv run --project "$GITHUB_WORKSPACE" --locked --no-dev \
