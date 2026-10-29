@@ -119,7 +119,7 @@ Dimensionen werden über den API-Parameter `dimensions` gesetzt und sind Teil de
 3. Die ersten kostenpflichtigen Tests laufen **per Befehl**, die UI-Teststeuerung folgt danach.
 4. Preise: Claude trägt sie von der offiziellen Preisseite ein, der Owner bestätigt sie vor dem Lauf.
 
-**Preisvorschlag, unbestätigt.** Abruf am 29.10.2026, USD je 1 Mio. Tokens, Standard (nicht Batch):
+**Preise, vom Owner am 29.10.2026 bestätigt.** Abruf am 29.10.2026, USD je 1 Mio. Tokens, Standard (nicht Batch):
 
 | Modell | Eingabe | Eingabe (Cache) | Ausgabe | Quelle |
 | --- | ---: | ---: | ---: | --- |
