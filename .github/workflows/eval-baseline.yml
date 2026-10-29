@@ -6,10 +6,12 @@ name: Evaluation baseline (Qwen) - freeze and restore
 # checksum-verified, into the release TAG together with the rankings and measurements of
 # that run, after proving that the index is the frozen corpus snapshot with complete
 # vectors. It then runs the restore test. Label "restore-qwen-baseline" runs only the
-# restore test: download the release, check checksums, comparability and coverage,
-# recompute the rankings with the same local model and measure them again. Passes when the
-# data, all metrics and the top-10 sets equal the saved results (owner decision 2026-10-29);
-# any difference in order or score is reported. No hosted or paid model is called; the gold files are read only.
+# restore test: download the release, check every asset against the digests committed in
+# eval/baselines/, check comparability (snapshot, recorded inputs), coverage, scope and model
+# files, recompute the rankings with the same local model and measure them again. Result per
+# check, overall PASS, PASS-NOT-BIT-IDENTICAL (owner decision 2026-10-29: semantic order may
+# differ between runners if the top-10 sets are the same, scores stay within 0.005 and all
+# metrics are identical; always reported) or FAIL. No hosted or paid model is called; the gold files are read only.
 
 on:
   pull_request:
@@ -164,27 +166,53 @@ jobs:
           download-from-astral-mirror: false
       - run: uv sync --locked --no-dev --group embeddings
 
-      - name: Download the release and the corpus, check checksums
+      - name: Download the release and the corpus, check against the committed anchor
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          check() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> checks.tsv; echo "$1: $2 - $3"; }
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -D baseline
-          (cd baseline && sha256sum -c SHA256SUMS) | tee restore.txt
+          # independent anchor: digests committed in Git, not only the SHA256SUMS of the release itself
+          if python3 - "eval/baselines/$TAG.json" <<'PY'
+          import hashlib, json, pathlib, sys
+          anchor = json.load(open(sys.argv[1]))
+          files = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in pathlib.Path("baseline").iterdir()}
+          expected = {**anchor["assets_sha256"], "SHA256SUMS": anchor["sha256sums_sha256"]}
+          bad = sorted(n for n in set(files) | set(expected) if files.get(n) != expected.get(n))
+          print("assets differing from the committed anchor:", bad or "none")
+          sys.exit(1 if bad else 0)
+          PY
+          then check "release assets" PASS "all $(ls baseline | wc -l) files match eval/baselines/$TAG.json and SHA256SUMS"
+          else check "release assets" FAIL "differ from the committed anchor"; exit 1; fi
+          (cd baseline && sha256sum -c --quiet SHA256SUMS)
           gh release download "$CORPUS_TAG" --repo "$GITHUB_REPOSITORY" -p corpus.tar -p SHA256SUMS -D corpus
           (cd corpus && sha256sum -c SHA256SUMS && tar -xf corpus.tar)
 
-      - name: Comparability, coverage and model identity
+      - name: Snapshot, coverage, scope and model identity
         run: |
           set -euo pipefail
-          uv run --locked --no-dev python -m open_intelligence.evaluation verify-comparable \
-            --baseline corpus/store/documents.sqlite3 --candidate baseline/qwen-index.sqlite3 \
-            --questions eval/gold/v1/questions.json --gold eval/gold/v1 --dimensions "$DIMENSIONS" > /dev/null
-          echo "comparability: ok (snapshot identical, vectors complete)" | tee -a restore.txt
+          check() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> checks.tsv; echo "$1: $2 - $3"; }
+          commit=$(git rev-parse HEAD)
+          if uv run --locked --no-dev python -m open_intelligence.evaluation verify-comparable \
+               --baseline corpus/store/documents.sqlite3 --candidate baseline/qwen-index.sqlite3 \
+               --questions eval/gold/v1/questions.json --gold eval/gold/v1 --limit 50 --mode semantic --mode hybrid \
+               --commit "$commit" --dimensions "$DIMENSIONS" --expect baseline/comparability.json --out comparability.json > /dev/null
+          then check "snapshot, inputs, coverage" PASS "chunks, documents, captures identical; questions, gold and retrieval parameters as recorded; $(python3 -c 'import json; c=[x for x in json.load(open("comparability.json"))["checks"] if x["check"]=="candidate_vectors_complete"][0]["candidate"]; print(c["vectors"], "of", c["chunks"], "chunks with one", c["dimensions"], "-dim vector")')"
+          else check "snapshot, inputs, coverage" FAIL "see comparability.json"; exit 1; fi
+          python3 - <<'PY'
+          import json
+          c = json.load(open("comparability.json"))["candidate"]
+          ok = c["scope"] == "public" and set(c["providers"]) <= {"dip", "lda", "neuris"}
+          line = f"scope {c['scope']}, providers {', '.join(c['providers'])}"
+          open("checks.tsv", "a").write(f"scope of the release\t{'PASS' if ok else 'FAIL'}\t{line} (public sources only)\n")
+          print(line); raise SystemExit(0 if ok else 1)
+          PY
           uv run --locked --no-dev --group embeddings python scripts/fetch_embedding_model.py "$MODEL" model \
-            --revision "$MODEL_REVISION"
-          python3 -c 'import json,sys; a=json.load(open("model/oi-embedding.json"))["files"]; b=json.load(open("baseline/oi-embedding.json"))["files"]; sys.exit(0 if a == b else "model files differ from the frozen manifest")'
-          echo "model files: identical to the frozen manifest" | tee -a restore.txt
+            --revision "$MODEL_REVISION" > /dev/null
+          if python3 -c 'import json,sys; a=json.load(open("model/oi-embedding.json"))["files"]; b=json.load(open("baseline/oi-embedding.json"))["files"]; sys.exit(0 if a == b else 1)'
+          then check "model files" PASS "$MODEL @ ${MODEL_REVISION:0:12}, identical to the frozen manifest"
+          else check "model files" FAIL "differ from the frozen manifest"; exit 1; fi
           cp baseline/qwen-index.sqlite3 corpus/store/documents.sqlite3              # the restored index
 
       - name: Recompute rankings and measurement, compare with the frozen results
@@ -193,60 +221,79 @@ jobs:
           TRANSFORMERS_OFFLINE: '1'
         run: |
           set -euo pipefail
+          check() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> checks.tsv; echo "$1: $2 - $3"; }
           mkdir -p again
+          echo "runner: $(lscpu | sed -n 's/^Model name: *//p'), $(nproc) cores" | tee runner.txt
           # every chunk has a vector of this model, so nothing is embedded; queries only
-          lscpu | grep -E "Model name|^CPU\(s\)|Flags" | cut -c1-200 | sed 's/^/runner: /' | tee -a restore.txt
-          uv run --locked --no-dev --group embeddings python scripts/compare_search.py --store corpus/store \
-            --questions eval/gold/v1/questions.json --model-dir model --out again/rankings-semantic.json --limit 50 --device cpu
-          # a second computation on the same runner: is the query embedding deterministic here?
-          uv run --locked --no-dev --group embeddings python scripts/compare_search.py --store corpus/store \
-            --questions eval/gold/v1/questions.json --model-dir model --out again/rankings-semantic-2.json --limit 50 --device cpu
-          if uv run --locked --no-dev python -m open_intelligence.evaluation compare-rankings again/rankings-semantic.json \
-               again/rankings-semantic-2.json > again/compare-same-runner.json; then
-            echo "same runner, two computations: identical" | tee -a restore.txt
-          else
-            echo "same runner, two computations: DIFFER" | tee -a restore.txt
-          fi
+          for n in 1 2; do
+            uv run --locked --no-dev --group embeddings python scripts/compare_search.py --store corpus/store \
+              --questions eval/gold/v1/questions.json --model-dir model --out again/rankings-semantic-$n.json --limit 50 --device cpu
+          done
+          python3 -c 'import json,sys; t=json.load(open("again/rankings-semantic-1.json"))["timing"]; sys.exit(0 if t.get("embedded_chunks") == 0 else 1)' \
+            && check "re-embedding" PASS "0 chunks embedded (vectors restored, only the questions)" \
+            || { check "re-embedding" FAIL "chunks were embedded again"; exit 1; }
+          if uv run --locked --no-dev python -m open_intelligence.evaluation compare-rankings again/rankings-semantic-1.json \
+               again/rankings-semantic-2.json > /dev/null
+          then check "same runner, two computations" PASS "semantic and hybrid rankings identical (order and scores)"
+          else check "same runner, two computations" FAIL "differ on one runner"; fi
           uv run --locked --no-dev python scripts/compare_search.py --store corpus/store \
             --questions eval/gold/v1/questions.json --out again/rankings-words.json --limit 50
-          python3 -c 'import json; t=json.load(open("again/rankings-semantic.json"))["timing"]; assert t.get("embedded_chunks") == 0, t; print("embedded chunks:", t.get("embedded_chunks"))' | tee -a restore.txt
-          status=0
-          for kind in semantic words; do
-            saved=baseline/rankings-$kind.json; [ "$kind" = words ] && saved=baseline/rankings-words-1.json
-            if uv run --locked --no-dev python -m open_intelligence.evaluation compare-rankings "$saved" \
-                 again/rankings-$kind.json > again/compare-$kind.json; then
-              echo "rankings $kind: identical" | tee -a restore.txt
-            elif python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if all(v["top10_same_set"] for v in d["rankings"].values()) else 1)' again/compare-$kind.json; then
-              # owner decision 2026-10-29: data, all metrics and the top-10 sets must match; a different
-              # order (query embedding on another CPU) passes but is always reported
-              echo "rankings $kind: same top-10 sets, order differs (reported below; not bit-identical)" | tee -a restore.txt
-            else
-              echo "rankings $kind: DIFFER in the top 10 (see compare-$kind.json)" | tee -a restore.txt; status=1
-            fi
-          done
+          if uv run --locked --no-dev python -m open_intelligence.evaluation compare-rankings baseline/rankings-words-1.json \
+               again/rankings-words.json > again/compare-words.json
+          then check "lexical rankings" PASS "identical to the frozen ones (order and scores)"
+          else check "lexical rankings" FAIL "differ (see compare-words.json)"; fi
+          set +e
+          uv run --locked --no-dev python -m open_intelligence.evaluation compare-rankings baseline/rankings-semantic.json \
+            again/rankings-semantic-1.json > again/compare-semantic.json
+          exact=$?
+          set -e
+          # gate (owner decision 2026-10-29): exact, or - if the query embedding differs between
+          # runners - the same top-10 sets and cosine scores within TOLERANCE; reported as not bit-identical
+          python3 - "$exact" <<'PY'
+          import json, sys
+          tolerance = 0.005
+          d = json.load(open("again/compare-semantic.json"))
+          worst = max((v["max_score_difference"] or 0) for v in d["rankings"].values())
+          if sys.argv[1] == "0":
+              status, detail = "PASS", "identical to the frozen ones (order and scores)"
+          elif not d["missing"] and all(v["top10_same_set"] for v in d["rankings"].values()) and \
+                  all((v["max_score_difference"] or 0) <= tolerance for k, v in d["rankings"].items() if k.endswith("/semantic")):
+              first = sorted(v["first_difference"] for v in d["rankings"].values() if v["first_difference"])
+              status = "PASS-NOT-BIT-IDENTICAL"
+              detail = (f"same top-10 sets; order differs from rank {first[0] if first else '-'}; largest score "
+                        f"difference {worst:.6f} (cosine tolerance {tolerance})")
+          else:
+              status, detail = "FAIL", f"top-10 sets differ or score difference {worst:.6f} above {tolerance}"
+          open("checks.tsv", "a").write(f"semantic and hybrid rankings\t{status}\t{detail}\n")
+          print(status, detail); raise SystemExit(1 if status == "FAIL" else 0)
+          PY
           uv run --locked --no-dev python scripts/evaluate_gold.py measure --store corpus/store --gold eval/gold/v1 \
-            --rankings again/rankings-words.json --rankings again/rankings-semantic.json \
-            --verification baseline/verification.jsonl --out again/run
-          python3 - <<'PY' | tee -a restore.txt
+            --rankings again/rankings-words.json --rankings again/rankings-semantic-1.json \
+            --verification baseline/verification.jsonl --out again/run > /dev/null
+          python3 - <<'PY' | tee spans.txt
           import json
           a, b = json.load(open("baseline/results.json")), json.load(open("again/run/results.json"))
-          same = a["metrics"] == b["metrics"]
-          print("measurement (metrics):", "identical to the frozen results" if same else "DIFFERS from the frozen results")
+          diffs = []
           for qid, modes in a["metrics"].items():
               for mode, per in modes.items():
                   for k, m in per.items():
                       n = b["metrics"].get(qid, {}).get(mode, {}).get(k, {})
-                      for key in ("recall_rel2", "recall_rel1", "fact_recall", "required_facts_met", "precision_lower_bound"):
-                          if m.get(key) != n.get(key):
-                              print(f"  {qid} {mode} k={k} {key}: frozen {m.get(key)} restored {n.get(key)}")
+                      diffs += [f"{qid} {mode} k={k} {key}: {m.get(key)} -> {n.get(key)}"
+                                for key in ("recall_rel2", "recall_rel1", "fact_recall", "required_facts_met",
+                                            "precision_lower_bound", "answer_coverage") if m.get(key) != n.get(key)]
+          same = not diffs and a["metrics"].keys() == b["metrics"].keys()
           ranks = lambda r: {s["span_id"]: s.get("ranks") for s in r["spans"]}
           moved = [(sid, x, ranks(b).get(sid)) for sid, x in ranks(a).items() if x != ranks(b).get(sid)]
-          print(f"spans with a changed rank: {len(moved)}")
-          for sid, x, y in moved[:20]:
-              print(f"  {sid}: frozen {x} restored {y}")
+          with open("checks.tsv", "a") as f:
+              f.write(f"headline metrics (Recall@5/10/20, facts, required facts, precision)\t{'PASS' if same else 'FAIL'}\t"
+                      f"{'identical for all questions and modes' if same else '; '.join(diffs[:5])}\n")
+              f.write(f"per-span ranks\t{'PASS' if not moved else 'REPORTED'}\t"
+                      f"{'identical' if not moved else f'{len(moved)} spans moved, listed below'}\n")
+          for sid, x, y in moved:
+              changed = {m: (x[m]["lenient"], y[m]["lenient"]) for m in x if x[m] != y.get(m)}
+              print(sid, ", ".join(f"{m}: {u or '>50'} -> {v or '>50'}" for m, (u, v) in changed.items()))
           raise SystemExit(0 if same else 1)
           PY
-          exit $status
 
       - name: Publish
         if: always()
@@ -255,17 +302,24 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set +e
+          overall=PASS
+          grep -q $'\tFAIL\t' checks.tsv 2>/dev/null && overall=FAIL
+          [ -f checks.tsv ] || overall=FAIL
+          [ "$overall" = PASS ] && grep -q $'\tPASS-NOT-BIT-IDENTICAL\t' checks.tsv && overall=PASS-NOT-BIT-IDENTICAL
           {
-            echo "## Qwen baseline: restore test (\`$TAG\`)"
-            echo; echo '```'; cat restore.txt 2>/dev/null; echo '```'
-            for kind in semantic words; do
-              [ -f again/compare-$kind.json ] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); [print(sys.argv[2], k, json.dumps(v)) for k, v in d["rankings"].items() if not v["identical"]]' again/compare-$kind.json $kind
-            done
+            echo "## Qwen baseline: restore test (\`$TAG\`) - **$overall**"
+            echo
+            echo "Head \`$(git rev-parse --short HEAD)\` · $(cat runner.txt 2>/dev/null)"
+            echo
+            echo "| check | result | detail |"; echo "| --- | --- | --- |"
+            awk -F'\t' '{printf "| %s | %s | %s |\n", $1, $2, $3}' checks.tsv 2>/dev/null
+            if [ -s spans.txt ]; then echo; echo "Spans whose rank changed (lenient rank, frozen -> restored):"; echo '```'; cat spans.txt; echo '```'; fi
+            [ -f again/compare-semantic.json ] && { echo; echo "Semantic/hybrid per question:"; echo '```'; python3 -c 'import json; d=json.load(open("again/compare-semantic.json")); [print(k, "order", "same" if v["order_identical"] else "differs@" + str(v["first_difference"]), "| top10 set", "same" if v["top10_same_set"] else "differs", "| max score diff", v["max_score_difference"]) for k, v in d["rankings"].items()]'; echo '```'; }
             printf '\nRun: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
           } > comment.md
           cat comment.md >> "$GITHUB_STEP_SUMMARY"
           gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file comment.md
-          exit 0
+          [ "$overall" != FAIL ]
 
   diagnose:
     # label "diagnose-qwen-queries": the same query embedding on several runners (which may have

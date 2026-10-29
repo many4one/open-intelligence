@@ -58,7 +58,8 @@ def _open(path) -> sqlite3.Connection:
 
 
 def snapshot(path) -> dict:
-    """Digests of everything that extraction and chunking produced in one index."""
+    """Digests of everything that extraction and chunking produced in one index, plus its
+    scope and the providers of its captures (to check that nothing private is in it)."""
     with _open(path) as db:
         chunks = [[r[0], r[1], r[2], sha256(r[3].encode()).hexdigest(), *r[4:]] for r in db.execute(
             "SELECT chunk_id, sha256, sequence, text, heading_path, headings, pages, kinds, text_start, text_end, "
@@ -66,8 +67,9 @@ def snapshot(path) -> dict:
         documents = [list(r) for r in db.execute("SELECT * FROM documents ORDER BY sha256")]
         captures = [list(r) for r in db.execute("SELECT * FROM captures ORDER BY sha256, retrieval_id")]
         scope = db.execute("SELECT scope FROM partition").fetchone()
+        providers = sorted({r[0] for r in db.execute("SELECT DISTINCT provider FROM captures")})
     return {"chunks": len(chunks), "documents": len(documents), "captures": len(captures),
-            "scope": scope[0] if scope else None, "chunks_digest": digest(chunks),
+            "scope": scope[0] if scope else None, "providers": providers, "chunks_digest": digest(chunks),
             "documents_digest": digest(documents), "captures_digest": digest(captures)}
 
 
@@ -80,19 +82,38 @@ def _floats(blob: bytes) -> array:
 
 
 def coverage(path, *, dimensions: int | None = None) -> dict:
-    """Vector coverage of one index: model, counts, problems and the vector digest."""
+    """Vector coverage of one index. ``complete`` only if there is exactly one embedding
+    profile with readable metadata, exactly one vector per chunk (``vectors == chunks``),
+    none without a chunk, all of the profile's dimension, finite and normalized."""
+    problems = []
     with _open(path) as db:
         tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-        if "embeddings" not in tables:
-            return {"model": None, "complete": False, "problem": "index has no embedding tables"}
-        model = db.execute("SELECT model, digest, dimensions, description FROM embedding_model").fetchone()
+        if not {"embeddings", "embedding_model"} <= tables:
+            return {"model": None, "complete": False, "problems": ["index has no embedding tables"]}
+        models = db.execute("SELECT model, digest, dimensions, description FROM embedding_model").fetchall()
         chunks = db.execute("SELECT count(*) FROM chunks").fetchone()[0]
         missing = db.execute("SELECT count(*) FROM chunks c LEFT JOIN embeddings e ON e.chunk = c.id "
                              "WHERE e.chunk IS NULL").fetchone()[0]
         orphans = db.execute("SELECT count(*) FROM embeddings e LEFT JOIN chunks c ON c.id = e.chunk "
                              "WHERE c.id IS NULL").fetchone()[0]
+        per_chunk = db.execute("SELECT count(*) FROM (SELECT chunk FROM embeddings GROUP BY chunk "
+                               "HAVING count(*) > 1)").fetchone()[0]
         rows = db.execute("SELECT c.chunk_id, e.vector FROM embeddings e JOIN chunks c ON c.id = e.chunk "
                           "ORDER BY c.chunk_id").fetchall()
+    model = models[0] if len(models) == 1 else None
+    if len(models) != 1:
+        problems.append(f"{len(models)} embedding profiles in the index, expected exactly one")
+    description = None
+    if model:
+        try:
+            description = json.loads(model[3])
+            if not isinstance(description, dict) or description.get("model") != model[0] or \
+                    description.get("dimensions") != model[2]:
+                problems.append("embedding profile metadata does not match its model or dimensions")
+        except (TypeError, ValueError):
+            problems.append("embedding profile metadata is not valid JSON")
+        if dimensions is not None and model[2] != dimensions:
+            problems.append(f"index profile has {model[2]} dimensions, expected {dimensions}")
     expected = dimensions or (model[2] if model else None)
     h, wrong, non_finite, bad_norm = sha256(), 0, 0, 0
     for chunk_id, blob in rows:
@@ -106,46 +127,65 @@ def coverage(path, *, dimensions: int | None = None) -> dict:
             continue
         if abs(math.sqrt(sum(x * x for x in values)) - 1.0) > NORM_TOLERANCE:
             bad_norm += 1
-    result = {"model": model[0] if model else None, "model_digest": model[1] if model else None,
-              "dimensions": expected, "chunks": chunks, "vectors": len(rows), "missing": missing,
-              "orphans": orphans, "wrong_dimensions": wrong, "non_finite": non_finite, "not_normalized": bad_norm,
-              "vectors_digest": h.hexdigest() if rows else None}
-    result["complete"] = bool(model) and bool(chunks) and not (missing or orphans or wrong or non_finite or bad_norm)
-    if model and dimensions is not None and model[2] != dimensions:
-        result["complete"], result["problem"] = False, f"index model has {model[2]} dimensions, expected {dimensions}"
-    return result
+    for name, count in (("chunks without a vector", missing), ("vectors without a chunk", orphans),
+                        ("chunks with more than one vector", per_chunk), ("vectors of the wrong dimension", wrong),
+                        ("vectors with non-finite values", non_finite), ("vectors not normalized", bad_norm)):
+        if count:
+            problems.append(f"{count} {name}")
+    if not chunks:
+        problems.append("index has no chunks")
+    if len(rows) != chunks:
+        problems.append(f"{len(rows)} vectors for {chunks} chunks")
+    return {"model": model[0] if model else None, "model_digest": model[1] if model else None,
+            "model_description": description, "dimensions": expected, "chunks": chunks, "vectors": len(rows),
+            "missing": missing, "orphans": orphans, "duplicates": per_chunk, "wrong_dimensions": wrong,
+            "non_finite": non_finite, "not_normalized": bad_norm, "vectors_digest": h.hexdigest() if rows else None,
+            "problems": problems, "complete": not problems}
 
 
-def retrieval_parameters(*, limit: int, modes, commit: str | None) -> dict:
-    """The retrieval settings that define a comparison (taken from the code, not typed in)."""
+def retrieval_parameters(*, limit: int, modes) -> dict:
+    """The retrieval settings that define a comparison (taken from the code, not typed in).
+    The code commit is reported separately: it identifies a run, not the comparison."""
     from open_intelligence.documents import service
     from open_intelligence.documents.index import STOPWORDS
     params = {"modes": sorted(modes), "limit": limit, "rrf_k": service.RRF_K, "candidates": service.CANDIDATES,
-              "scan_limit": service.SCAN_LIMIT, "stopwords_sha256": digest(sorted(STOPWORDS)), "code_commit": commit}
+              "scan_limit": service.SCAN_LIMIT, "stopwords_sha256": digest(sorted(STOPWORDS))}
     return {**params, "digest": digest(params)}
 
 
-def verify(baseline, candidate, *, questions=None, gold=None, limit: int = 50, modes=(), commit=None,
-           dimensions: int | None = None) -> dict:
-    """Comparability report of a candidate index against the baseline index (``ok`` only
-    if the snapshots are identical and the candidate's vectors are complete)."""
+def verify(baseline, candidate, *, questions, gold, limit: int, modes, commit: str, dimensions: int,
+           expect: dict | None = None) -> dict:
+    """Comparability report of a candidate index against the baseline index. All inputs of
+    an evaluation comparison are required. ``ok`` only if the snapshots are identical, the
+    candidate's vectors are complete and - with ``expect``, the report recorded for the
+    baseline - the questions, the gold manifest and the retrieval parameters are the
+    recorded ones. Fails closed: missing inputs raise, missing recorded values fail."""
+    if not (questions and gold and modes and limit and commit and dimensions):
+        raise ComparabilityError("questions, gold, modes, limit, commit and dimensions are all required")
+    manifest = Path(gold) / "MANIFEST.sha256"
+    if not Path(questions).is_file() or not manifest.is_file():
+        raise ComparabilityError("questions file or gold manifest not found")
     base, cand = snapshot(baseline), snapshot(candidate)
     checks = [{"check": key, "baseline": base[key], "candidate": cand[key], "equal": base[key] == cand[key]}
-              for key in ("scope", "documents", "captures", "chunks", "documents_digest", "captures_digest",
-                          "chunks_digest")]
+              for key in ("scope", "providers", "documents", "captures", "chunks", "documents_digest",
+                          "captures_digest", "chunks_digest")]
     vectors = coverage(candidate, dimensions=dimensions)
     checks.append({"check": "candidate_vectors_complete", "candidate": vectors, "equal": vectors["complete"]})
-    shared = {}
-    if questions:
-        shared["questions_sha256"] = file_sha256(questions)
-    if gold:
-        manifest = Path(gold) / "MANIFEST.sha256"
-        shared["gold_manifest_sha256"] = file_sha256(manifest) if manifest.is_file() else None
-        if shared["gold_manifest_sha256"] is None:
-            checks.append({"check": "gold_manifest", "candidate": None, "equal": False})
+    shared = {"questions_sha256": file_sha256(questions), "gold_manifest_sha256": file_sha256(manifest)}
+    retrieval = retrieval_parameters(limit=limit, modes=modes)
+    if expect is not None:
+        recorded_shared, recorded_retrieval = expect.get("shared_inputs") or {}, expect.get("retrieval") or {}
+        for key, value in shared.items():
+            checks.append({"check": f"recorded_{key}", "baseline": recorded_shared.get(key), "candidate": value,
+                           "equal": recorded_shared.get(key) == value})
+        recorded = recorded_retrieval.get("digest")
+        if recorded is not None and "code_commit" in recorded_retrieval:     # reports before the commit was split off
+            recorded = digest({k: v for k, v in recorded_retrieval.items() if k not in ("digest", "code_commit")})
+        checks.append({"check": "recorded_retrieval_parameters", "baseline": recorded, "candidate": retrieval["digest"],
+                       "equal": recorded == retrieval["digest"]})
     report = {"format": FORMAT, "baseline": {"path": Path(baseline).name, **base},
               "candidate": {"path": Path(candidate).name, **cand}, "shared_inputs": shared,
-              "retrieval": retrieval_parameters(limit=limit, modes=modes, commit=commit), "checks": checks}
+              "retrieval": retrieval, "code_commit": commit, "checks": checks}
     report["ok"] = all(c["equal"] for c in checks)
     return report
 
@@ -158,29 +198,38 @@ def _score(entry: dict):
     return None
 
 
-def compare_rankings(saved: dict, recomputed: dict, *, k: int = 10) -> dict:
-    """Rankings of ``scripts/compare_search.py`` output files, per question and mode:
-    identical order, the overlap of the top ``k``, and the largest score difference of
-    chunks present in both (to tell floating-point differences from real changes).
-    Two empty rankings are identical; the files as a whole must hold at least one result."""
-    out, identical, results = {}, True, 0
-    questions = sorted(set(saved.get("rankings", {})) | set(recomputed.get("rankings", {})))
-    for qid in questions:
-        a, b = saved.get("rankings", {}).get(qid, {}), recomputed.get("rankings", {}).get(qid, {})
+def compare_rankings(saved: dict, recomputed: dict, *, k: int = 10, score_tolerance: float = 0.0) -> dict:
+    """Rankings of ``scripts/compare_search.py`` output files, per question and mode, with
+    separate answers: the same ids in the same order (``order_identical``), the same scores
+    within ``score_tolerance`` (``scores_identical``; 0 = exact), the same top-``k`` set and
+    overlap. A question or mode present in only one file is ``missing``. ``identical`` only
+    if every ranking agrees in order and scores and nothing is missing."""
+    out, missing, results = {}, [], 0
+    a_all, b_all = saved.get("rankings") or {}, recomputed.get("rankings") or {}
+    for qid in sorted(set(a_all) | set(b_all)):
+        a, b = a_all.get(qid), b_all.get(qid)
+        if a is None or b is None:
+            missing.append(f"{qid} only in the {'recomputed' if a is None else 'saved'} file")
+            continue
         for mode in sorted(set(a) | set(b)):
-            rows_a = [r for r in a.get(mode) or [] if isinstance(r, dict)]
-            rows_b = [r for r in b.get(mode) or [] if isinstance(r, dict)]
+            if not isinstance(a.get(mode), list) or not isinstance(b.get(mode), list):
+                missing.append(f"{qid}/{mode} missing or not a ranking in the "
+                               f"{'saved' if not isinstance(a.get(mode), list) else 'recomputed'} file")
+                continue
+            rows_a, rows_b = a[mode], b[mode]
             ids_a, ids_b = [r["chunk_id"] for r in rows_a], [r["chunk_id"] for r in rows_b]
             results += len(ids_a)
-            same = ids_a == ids_b and isinstance(a.get(mode), list) and isinstance(b.get(mode), list)
-            identical &= same
             score_b = {r["chunk_id"]: _score(r) for r in rows_b}
             deltas = [abs(_score(r) - score_b[r["chunk_id"]]) for r in rows_a
                       if r["chunk_id"] in score_b and _score(r) is not None and score_b[r["chunk_id"]] is not None]
-            out[f"{qid}/{mode}"] = {"identical": same, "length": [len(ids_a), len(ids_b)],
+            scores_same = ids_a == ids_b and len(deltas) == len(ids_a) and all(d <= score_tolerance for d in deltas)
+            out[f"{qid}/{mode}"] = {"order_identical": ids_a == ids_b, "scores_identical": scores_same,
+                                    "length": [len(ids_a), len(ids_b)],
                                     f"top{k}_same_set": set(ids_a[:k]) == set(ids_b[:k]),
                                     f"top{k}_overlap": len(set(ids_a[:k]) & set(ids_b[:k])),
                                     "first_difference": next((i + 1 for i, (x, y) in enumerate(zip(ids_a, ids_b))
                                                               if x != y), None),
                                     "max_score_difference": max(deltas) if deltas else None}
-    return {"identical": identical and results > 0, "rankings": out}
+    identical = bool(out) and results > 0 and not missing and all(
+        v["order_identical"] and v["scores_identical"] for v in out.values())
+    return {"identical": identical, "score_tolerance": score_tolerance, "missing": missing, "rankings": out}
