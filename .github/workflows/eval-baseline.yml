@@ -266,3 +266,48 @@ jobs:
           cat comment.md >> "$GITHUB_STEP_SUMMARY"
           gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file comment.md
           exit 0
+
+  diagnose:
+    # label "diagnose-qwen-queries": the same query embedding on several runners (which may have
+    # different CPUs), compared with the frozen scores - evidence for the cause of rank changes
+    if: github.event.label.name == 'diagnose-qwen-queries' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2, 3, 4, 5, 6]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.head_ref }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.14'
+      - uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
+        with:
+          version: '0.12.19'
+          enable-cache: false
+          download-from-astral-mirror: false
+      - run: uv sync --locked --no-dev --group embeddings
+      - name: Query embedding against the frozen scores
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HF_HUB_OFFLINE: '0'
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -p qwen-index.sqlite3 -p rankings-semantic.json \
+            -p oi-embedding.json -p SHA256SUMS -D baseline
+          (cd baseline && grep -E "qwen-index|rankings-semantic|oi-embedding" SHA256SUMS | sha256sum -c -)
+          uv run --locked --no-dev --group embeddings python scripts/fetch_embedding_model.py "$MODEL" model \
+            --revision "$MODEL_REVISION" > /dev/null
+          python3 -c 'import json,sys; sys.exit(0 if json.load(open("model/oi-embedding.json"))["files"] == json.load(open("baseline/oi-embedding.json"))["files"] else "model differs")'
+          for threads in default 1; do
+            extra=$([ "$threads" = 1 ] && echo "--threads 1" || true)
+            HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 uv run --locked --no-dev --group embeddings python \
+              scripts/diagnose_query_embedding.py --index baseline/qwen-index.sqlite3 --rankings baseline/rankings-semantic.json \
+              --questions eval/gold/v1/questions.json --model-dir model $extra --out diag-$threads.json | tail -1
+          done
