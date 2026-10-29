@@ -92,6 +92,14 @@ def test_inputs_are_required_and_compared_with_the_recorded_ones(index, tmp_path
     report = comparable.verify(index, variant, **{**inputs, "limit": 20}, expect=recorded)
     assert [c["check"] for c in report["checks"] if not c["equal"]] == ["recorded_retrieval_parameters"]
     assert not comparable.verify(index, variant, **inputs, expect={})["ok"]          # nothing recorded: fail closed
+    # a report recorded for another snapshot is not accepted, even with matching questions and parameters
+    other_snapshot = copy(index, tmp_path, "other-snapshot")
+    with sqlite3.connect(other_snapshot) as db:
+        db.execute("UPDATE chunks SET text = text || ' y' WHERE sequence = 1")
+    foreign = comparable.record(other_snapshot, other_snapshot, **inputs)
+    report = comparable.verify(index, variant, **inputs, expect=foreign)
+    assert not report["ok"] and "recorded_baseline_chunks_digest" in [c["check"] for c in report["checks"]
+                                                                       if not c["equal"]]
 
 
 def test_changed_chunks_and_incomplete_or_wrong_vectors_are_detected(index, tmp_path, inputs):

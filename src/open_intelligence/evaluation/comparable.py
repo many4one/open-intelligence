@@ -193,13 +193,21 @@ def record(baseline, candidate, **inputs) -> dict:
 
 def verify(baseline, candidate, *, expect: dict, **inputs) -> dict:
     """Comparability gate of a candidate index against the baseline. Requires ``expect``,
-    the report recorded for the baseline (``record``): ``ok`` only if the snapshots are
+    the report recorded for the baseline (``record``), which must belong to the same baseline
+    snapshot (its chunk, document and capture digests): ``ok`` only if the snapshots are
     identical, the vectors are complete (the candidate's, and the baseline's too when it is
     an embedded index) and the questions, gold manifest and retrieval parameters are the
     recorded ones. Fails closed: missing inputs raise, missing recorded values fail."""
     if not isinstance(expect, dict):
         raise ComparabilityError("verify needs the report recorded for the baseline (--expect)")
     report = _report(baseline, candidate, **inputs)
+    # the recorded report must belong to this baseline snapshot, not just carry matching input hashes
+    report["checks"].append({"check": "recorded_report_format", "baseline": expect.get("format"), "candidate": FORMAT,
+                             "equal": expect.get("format") == FORMAT})
+    for key in ("chunks_digest", "documents_digest", "captures_digest"):
+        recorded = (expect.get("baseline") or {}).get(key)
+        report["checks"].append({"check": f"recorded_baseline_{key}", "baseline": recorded,
+                                 "candidate": report["baseline"][key], "equal": recorded == report["baseline"][key]})
     recorded_shared, recorded_retrieval = expect.get("shared_inputs") or {}, expect.get("retrieval") or {}
     for key, value in report["shared_inputs"].items():
         report["checks"].append({"check": f"recorded_{key}", "baseline": recorded_shared.get(key), "candidate": value,
