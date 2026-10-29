@@ -57,6 +57,8 @@ Für jede Embedding-Variante gibt es drei getrennt geführte Teile. Nur die erst
 - `query_input_digest` = SHA-256 über die sortierte Liste `(question_id, sha256(query_prefix + Fragetext))` der tatsächlich eingebetteten Abfragen.
 - Die Variante heißt `variant_id = sha256(profile_id, input_digest, snapshot_id)`. Ein Lauf enthält zusätzlich `query_input_digest`.
 
+**Fragevektoren** werden je Lauf gespeichert (kanonische Bytes, SHA-256, `query_input_digest`). Alle Varianten eines Vergleichs werden in **derselben Umgebung** gerankt: gleicher Rechner und gleiche Bibliotheksversionen, bei Qwen auch dasselbe Gerät. Die Umgebung (CPU-Modell, Kerne, Gerät, torch- und sentence-transformers-Version) steht im Lauf. Grund: Der M0-Wiederherstellungstest (#56) zeigt, dass dieselben Dokumentvektoren mit auf einem anderen CI-Rechner eingebetteten Fragen andere Ränge ab Platz 3 ergeben. Die Kosinuswerte weichen um bis zu 0,003 ab, auf demselben Rechner sind die Ergebnisse identisch. Die Top-10-Mengen und alle Kennzahlen bleiben gleich.
+
 **Vektorprüfsummen** werden immer über die **kanonisch gespeicherten Bytes** berechnet (float32 little-endian, nach unserer L2-Normalisierung, Reihenfolge nach `chunk_id`), nie über die JSON-Antwort der API.
 
 **c) Ausführung und Metadaten** (protokolliert, nicht Teil der Identität):
@@ -92,7 +94,8 @@ Für jede Embedding-Variante gibt es drei getrennt geführte Teile. Nur die erst
   1. Release herunterladen und Prüfsummen prüfen.
   2. Vergleichbarkeit gegen den Korpus-Snapshot und vollständige Vektorbelegung prüfen.
   3. Mit dem gesicherten Modell die semantischen und hybriden Ranglisten neu berechnen. Sie müssen den gesicherten gleichen; CPU-Gleitkomma-Abweichungen werden als Rangvergleich berichtet.
-  4. Die Messung mit #51 muss dieselben Ergebnisse liefern.
+  4. Die Messung mit #51 muss dieselben Kennzahlen liefern.
+  5. Bestanden ist der Test, wenn Daten, alle Kennzahlen und die Top-10-Mengen gleich sind (Owner-Entscheidung 29.10.2026). Abweichungen in Reihenfolge und Scores werden immer berichtet.
 
 ## 5. Kosten, Freigabe und Budget (im Runner durchgesetzt)
 
@@ -250,3 +253,5 @@ Phase A für den ganzen Korpus: etwa 0,17–0,22 USD (`large`) bzw. 0,03–0,04 
 | 5 Retries | keine impliziten HTTP-/SDK-Retries; 429 mit `Retry-After` vs. `insufficient_quota` (Stopp); unklare 5xx → `uncertain` (Abschnitt 5). |
 | 6 Belegung | vor der Evaluation vollständige Vektorbelegung, Dimensionen, Endlichkeit und Norm nachweisen (Abschnitt 4). |
 | M0 | Sicherung vor Ablauf des CI-Artefakts und Wiederherstellungstest (Abschnitt 4). |
+
+**Ergänzung nach M0 (Owner-Entscheidung 29.10.2026):** Fragevektoren werden je Lauf gespeichert, Varianten werden in derselben Umgebung gerankt (Abschnitt 3). Der Wiederherstellungstest gilt als bestanden, wenn Daten, alle Kennzahlen und die Top-10-Mengen gleich sind. Abweichungen in Reihenfolge und Scores werden immer berichtet (Abschnitt 4).
