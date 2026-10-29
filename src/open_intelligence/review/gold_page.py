@@ -60,7 +60,8 @@ def backup(repo: Path, decisions: Path, branch: str, read_only: bool):
         try:
             result = gitsync.push(repo, decisions, branch, "Gold review: owner draft decisions (not final)")
             st.session_state["gold_sync"] = result
-            st.success(f"In GitHub gesichert: Commit {result['commit'][:7]} auf {branch}.")
+            st.session_state["gold_flash"] = f"In GitHub gesichert: Commit {result['commit'][:7]} auf {branch}."
+            st.rerun()
         except gitsync.SyncError as error:
             st.error(f"Nicht gesichert: {error}")
             _sync_state(repo, decisions, branch, refresh=True)
@@ -206,8 +207,10 @@ def decision_form(gold: GoldSet, store: DecisionStore, v: dict, reviewer: str, r
                                     relevance=None if relevance == UNDECIDED else relevance, comment=comment,
                                     reviewer=reviewer, acknowledge_owner_change=acknowledge)
                 st.session_state.pop("gold_sync", None)
-                st.success(f"Gespeichert: {', '.join(r['field'] for r in written)} – nur im Codespace, "
-                           "noch nicht in GitHub gesichert.")
+                # rerun, so that progress and backup state above show the new decision
+                st.session_state["gold_flash"] = (f"Gespeichert: {', '.join(r['field'] for r in written)} – nur im "
+                                                  "Codespace, noch nicht in GitHub gesichert.")
+                st.rerun()
             except GoldReviewError as error:
                 st.error(str(error))
     history = store.history(sid)
@@ -229,6 +232,8 @@ def page(gold_dir: str, decisions_path: str, branch: str, reviewer: str):
         return
     repo, store = gold.root, DecisionStore(decisions)
     st.title("Gold-Standard prüfen")
+    if st.session_state.get("gold_flash"):
+        st.success(st.session_state.pop("gold_flash"))
     read_only = not gold.writable
     if read_only:
         st.error("Die Gold-Dateien sind ungültig oder passen nicht zu MANIFEST.sha256 – nur Ansicht, es wird nichts "
