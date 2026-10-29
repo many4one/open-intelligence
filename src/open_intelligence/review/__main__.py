@@ -71,7 +71,7 @@ def main(argv: list[str]) -> int:
         name, domain = os.environ.get("CODESPACE_NAME"), os.environ.get("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN")
         if name and domain:
             url = f"https://{name}-{args.port}.{domain} (private: only with your GitHub login)"
-    print(f"Review interface: {url}  (Ctrl+C to stop)")
+    print(f"Review interface: {url}  (Ctrl+C to stop)", flush=True)
     return subprocess.call(command, env=env)
 
 
