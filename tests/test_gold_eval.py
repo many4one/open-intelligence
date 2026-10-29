@@ -129,7 +129,7 @@ def test_validation_rejects_unconfirmed_gold_and_unknown_values(tmp_path):
     record = gold.load_jsonl(directory / "candidates.jsonl")[0]
     (directory / "gold.jsonl").write_text(json.dumps({**record, "speaker": {"role": "chatbot"}}) + "\n")
     problems = gold.validate(directory)
-    assert any("only confirmed" in p for p in problems) and any("speaker role" in p for p in problems)
+    assert any("only confirmed" in p for p in problems) and any("speaker.role" in p for p in problems)
     assert gold.main(["validate", "--gold", str(directory)]) == 1
 
 
@@ -159,6 +159,7 @@ def test_measure_end_to_end_on_a_small_store(root, tmp_path, capsys):
     (directory / "adjudications.jsonl").write_text("".join(json.dumps({"span_id": "G1", "assessor": a, "field": "relevance",
                                                                        "value": v, "final": False}) + "\n"
                                                            for a, v in (("claude", 1), ("chatgpt", 2))))
+    sealed(directory)
     rankings = tmp_path / "rankings.json"
     assert compare_search.main(["--store", str(root), "--questions", str(directory / "questions.json"),
                                 "--out", str(rankings), "--limit", "50"]) == 0
@@ -266,6 +267,12 @@ def test_stale_figures_use_both_supersession_directions_within_the_question():
     assert gold.question_metrics(question, [old, newer_found], ["c1", "c2"], pairs, "m", 2)["stale_figure_only"] == []
     assert gold.question_metrics(question, [_row("G15", 2, ["c1"]), _row("G13", 2, [])], ["c1"], pairs, "m",
                                  1)["stale_figure_only"] == ["G15"]
+
+
+def sealed(directory):
+    """Schema and manifest for a small gold directory, as a reviewed change would add them."""
+    shutil.copy(ROOT / "eval/gold/v1/schema.json", directory / "schema.json")
+    assert gold.main(["validate", "--gold", str(directory), "--write-manifest"]) == 0
 
 
 def _gold_copy(tmp_path):
@@ -402,6 +409,7 @@ def test_owner_relevance_takes_precedence_in_the_measurement(root, tmp_path):
         {"span_id": "G1", "assessor": "claude", "field": "relevance", "value": 2, "final": False},
         {"span_id": "G1", "assessor": "chatgpt", "field": "relevance", "value": 2, "final": False},
         _owner("G1", "relevance", 0)])
+    sealed(directory)
     rankings = tmp_path / "rankings.json"
     assert compare_search.main(["--store", str(root), "--questions", str(directory / "questions.json"),
                                 "--out", str(rankings), "--limit", "50"]) == 0
@@ -414,3 +422,185 @@ def test_owner_relevance_takes_precedence_in_the_measurement(root, tmp_path):
     m = result["metrics"]["q1"]["words-any"]["10"]
     assert m["recall_rel1"] == [0, 0] and m["precision_lower_bound"][0] == 0     # owner 0 overrides chatgpt/claude 2
     assert "| 0 owner (chatgpt 2, claude 2) |" in (out / "report.md").read_text()
+
+
+# -- second review follow-up (PR #51): fail closed on inputs, schema, ambiguity ------------------
+
+def small_gold(root, tmp_path):
+    """A one-document store, a sealed gold directory for it and full-text rankings."""
+    text = "Antwort der Bundesregierung\nBei insgesamt 81 weiteren Fällen wurden 226,7 Mio. Euro zurückgefordert."
+    original = store(root, None, json.dumps({"id": "1", "text": text}).encode(), provider="dip", name="1",
+                     content_type="application/json")
+    assert process(root, original.retrieval_id).status == "indexed"
+    directory = tmp_path / "gold"
+    directory.mkdir()
+    (directory / "questions.json").write_text(json.dumps({"questions": [{"id": "q1", "question": "zurückgefordert",
+                                                                          "required_facts": [["F-a"]]}]}))
+    (directory / "documents.json").write_text(json.dumps({"documents": [
+        {"doc_id": "21/1", "dip_id": "1", "type": "Antwort", "text_original": {"retrieval_id": original.retrieval_id,
+                                                                              "sha256": original.sha256}}]}))
+    _write(directory, "candidates.jsonl", [
+        {"span_id": "G1", "status": "candidate", "question_ids": ["q1"], "fact_id": "F-a", "doc_id": "21/1",
+         "dip_id": "1", "quote": "Bei insgesamt 81 weiteren Fällen", "speaker": {"role": "government"},
+         "stichtag": None, "number_semantics": [], "supersedes": [], "superseded_by": [], "needs_context": False,
+         "context_anchors": []}])
+    (directory / "gold.jsonl").write_text("")
+    _write(directory, "adjudications.jsonl", [{"span_id": "G1", "assessor": "chatgpt", "field": "relevance",
+                                               "value": 2, "final": False}])
+    sealed(directory)
+    rankings = tmp_path / "rankings.json"
+    assert compare_search.main(["--store", str(root), "--questions", str(directory / "questions.json"),
+                                "--out", str(rankings), "--limit", "50"]) == 0
+    return directory, rankings
+
+
+def _measure(root, directory, out, *rankings, modes=None):
+    return gold.main(["measure", "--store", str(root), "--gold", str(directory), "--out", str(out)]
+                     + [x for r in rankings for x in ("--rankings", str(r))] + (["--modes", modes] if modes else []))
+
+
+def test_failed_or_missing_ranking_modes_fail_the_measurement(root, tmp_path, monkeypatch, capsys):
+    directory, rankings = small_gold(root, tmp_path)
+    assert _measure(root, directory, tmp_path / "ok", rankings) == 0
+    data = json.loads(rankings.read_text())
+    broken = tmp_path / "broken.json"
+    broken.write_text(json.dumps({**data, "rankings": {"q1": {**data["rankings"]["q1"],
+                                                              "words-all": {"error": "query syntax"}}}}))
+    assert _measure(root, directory, tmp_path / "a", broken) == 2               # an error entry is not a ranking
+    assert "q1 words-all failed (query syntax)" in capsys.readouterr().err
+    assert _measure(root, directory, tmp_path / "b", rankings, modes="words-all,words-any,semantic,hybrid") == 2
+    assert "q1: expected mode semantic not in the rankings" in capsys.readouterr().err
+    assert _measure(root, directory, tmp_path / "c") == 2                       # no rankings at all
+    for changed in ({"q1": {"words-any": data["rankings"]["q1"]["words-any"]}},          # a mode missing
+                    {**data["rankings"], "q9": data["rankings"]["q1"]},                    # unexpected question
+                    {"q1": {**data["rankings"]["q1"], "words-any": data["rankings"]["q1"]["words-any"] * 2}}):
+        broken.write_text(json.dumps({**data, "rankings": changed}))
+        assert _measure(root, directory, tmp_path / "d", broken) == 2
+    assert _measure(root, directory, tmp_path / "e", rankings, rankings) == 2  # the same modes twice
+    from open_intelligence.documents.index import QueryError
+
+    def refuse(*args, **kw):
+        raise QueryError("query syntax")
+    monkeypatch.setattr(compare_search.service, "search", refuse)
+    assert compare_search.main(["--store", str(root), "--questions", str(directory / "questions.json"),
+                                "--out", str(tmp_path / "failed.json")]) == 1           # written, but not passing
+    assert json.loads((tmp_path / "failed.json").read_text())["rankings"]["q1"]["words-all"] == {"error": "query syntax"}
+
+
+def test_changed_labels_without_a_new_manifest_are_refused(root, tmp_path, capsys):
+    directory, rankings = small_gold(root, tmp_path)
+    record = gold.load_jsonl(directory / "candidates.jsonl")[0]
+    _write(directory, "candidates.jsonl", [{**record, "note": "changed after the review"}])   # still valid
+    assert gold.validate(directory) == []
+    assert gold.manifest_problems(directory) == [
+        f"{directory}: candidates.jsonl changed (MANIFEST.sha256 does not match the files; run validate "
+        f"--write-manifest after a reviewed change)"]
+    assert _measure(root, directory, tmp_path / "out", rankings) == 2
+    assert gold.main(["validate", "--gold", str(directory)]) == 1
+    (directory / "MANIFEST.sha256").unlink()
+    assert gold.manifest_problems(directory) == [f"{directory}: MANIFEST.sha256 missing"]
+    assert gold.main(["validate", "--gold", str(directory)]) == 1
+
+
+def test_a_corpus_copy_with_other_text_originals_is_refused(root, tmp_path, capsys):
+    directory, rankings = small_gold(root, tmp_path)
+    documents = json.loads((directory / "documents.json").read_text())
+    documents["documents"][0]["text_original"]["sha256"] = "0" * 64
+    (directory / "documents.json").write_text(json.dumps(documents))
+    sealed(directory)
+    assert _measure(root, directory, tmp_path / "out", rankings) == 2
+    assert "text originals differ from documents.json: 21/1" in capsys.readouterr().err
+
+
+def test_schema_types_are_validated_without_exceptions(tmp_path):
+    directory = _gold_copy(tmp_path)
+    candidates = gold.load_jsonl(directory / "candidates.jsonl")
+    first = candidates[0]
+
+    def problems(*changed, lines=()):
+        (directory / "candidates.jsonl").write_text(
+            "".join(json.dumps(c, ensure_ascii=False) + "\n" for c in list(changed) + candidates[1:]) + "".join(lines))
+        return gold.validate(directory)
+
+    item = {"value": "253", "kind": "other"}
+    cases = {"number_semantics[0].value: expected string": {**first, "number_semantics": [{**item, "value": 253}]},
+             "number_semantics[0].approximate: expected boolean": {**first, "number_semantics": [{**item,
+                                                                                                "approximate": "ja"}]},
+             "number_semantics[0].flags: expected array": {**first, "number_semantics": [{**item, "flags": "x"}]},
+             "number_semantics[0].kind": {**first, "number_semantics": [{"value": "1", "kind": "guess"}]},
+             "stichtag '2024-13'": {**first, "stichtag": "2024-13"},
+             "stichtag: expected string or null": {**first, "stichtag": 2024},
+             "pdf_pages must be page numbers": {**first, "pdf_pages": [0]},
+             "pdf_pages[0]: expected integer": {**first, "pdf_pages": [True]},
+             "question_ids: fewer than 1 items": {**first, "question_ids": []},
+             "speaker: expected object": {**first, "speaker": "government"},
+             "table: missing id": {**first, "table": {"caption": "x"}},
+             "span_id": {**first, "span_id": "X1"}}
+    for expected, record in cases.items():
+        found = problems(record)
+        assert any(expected in p for p in found), (expected, found)
+    assert any("line 103: not valid JSON" in p for p in problems(first, lines=["{broken\n"]))
+    assert any("not a JSON object" in p for p in problems(first, lines=["[1, 2]\n"]))
+    assert problems(first) == [] and gold.validate(directory) == []
+
+
+def test_supersession_cycles_of_any_length_are_found():
+    assert gold.cycles({("G1", "G2"), ("G2", "G3"), ("G3", "G1")}) == [["G1", "G2", "G3"]]
+    assert gold.cycles({("G1", "G1")}) == [["G1"]]
+    assert gold.cycles({("G2", "G4"), ("G4", "G2")}) == [["G2", "G4"]]
+    assert gold.cycles({("G1", "G2"), ("G2", "G3"), ("G1", "G3")}) == []          # a chain, no cycle
+
+
+def test_validation_reports_a_three_span_supersession_cycle(tmp_path):
+    directory = _gold_copy(tmp_path)
+    candidates = {c["span_id"]: c for c in gold.load_jsonl(directory / "candidates.jsonl")}
+    changed = {"G1": {"supersedes": ["G3"], "superseded_by": ["G2"]}, "G2": {"supersedes": ["G1"], "superseded_by": ["G3"]},
+               "G3": {"supersedes": ["G2"], "superseded_by": ["G1"]}}
+    _write(directory, "candidates.jsonl", [{**c, **changed.get(sid, {})} for sid, c in candidates.items()])
+    assert any("G1/G2/G3: supersede each other (cycle)" in p for p in gold.validate(directory))
+
+
+def test_matches_must_end_in_the_table_and_count_at_every_ladder_level():
+    caption = "Kalenderjahr Anzahl"
+    text = f"{caption}\n2001 1\n{caption}\n2002 2"
+    window_end = text.index(caption, 1)
+    assert gold.find("2001 1 Kalenderjahr", text, after=caption) is None          # crosses into the next table
+    assert gold.find("2002 2", text, after=caption)[1] > window_end
+    text = "Die Kredit-\ninstitute melden. Später: die Kreditinstitute melden."
+    level, hits = gold.find_all("Kreditinstitute melden", text)
+    assert level == "L0" and len(hits) == 2                                        # the L2-only match counts too
+    assert gold.find("Kreditinstitute melden", text)[1] == text.index("Kredit-")   # first in the text
+
+
+def test_ambiguous_spans_get_a_conservative_count_and_tables_are_units_per_document():
+    question = {"id": "q", "required_facts_proposals": {"owner": [["F-G1"]]}}
+    rows = [{**_row("G1", 2, ["c1"]), "ambiguous": True}, _row("G2", 1, ["c3"])]
+    m = gold.question_metrics(question, rows, ["c1", "c2"], set(), "m", 2)
+    assert m["recall_rel2"] == [1, 1] and m["precision_lower_bound"] == [1, 2] and m["ambiguous_spans"] == ["G1"]
+    assert m["conservative"] == {"recall_rel2": [0, 1], "recall_rel1": [0, 2], "fact_recall": [0, 2],
+                                 "required_facts_met": [0, 1], "answer_coverage": False,
+                                 "precision_lower_bound": [0, 2]}
+    cells = [{**_row("G5", 2, ["c1"], table="T-1"), "doc_id": "21/1"}, {**_row("G6", 2, [], table="T-1"),
+                                                                          "doc_id": "21/2"}]
+    assert gold.question_metrics(question, cells, ["c1"], set(), "m", 1)["recall_rel2"] == [1, 2]
+
+
+def test_pdfs_without_an_md5_from_dip_do_not_pass():
+    acquired = [{"doc_id": "a", "status": "acquired", "md5_matches_dip": True},
+                {"doc_id": "b", "status": "acquired", "md5_matches_dip": None},
+                {"doc_id": "c", "status": "acquired", "md5_matches_dip": False},
+                {"doc_id": "d", "status": "missing"}]
+    assert gold.pdf_failures(acquired) == ["b", "c", "d"]
+
+
+def test_ranking_files_need_supported_metadata():
+    questions = [{"id": "q1"}]
+    good = {"model": None, "rankings": {"q1": {"words-all": [], "words-any": [{"chunk_id": "a"}]}}}
+    assert gold.ranking_problems([good], questions, gold.FULL_TEXT_MODES) == []
+    assert gold.ranking_problems([{**good, "model": "qwen"}], questions, gold.FULL_TEXT_MODES) == [
+        "rankings file 1: unsupported model metadata"]
+    assert gold.ranking_problems([{**good, "rankings": {"q1": {"words-all": [], "words-any": [{"id": "a"}]}}}],
+                                 questions, gold.FULL_TEXT_MODES) == ["rankings file 1: q1 words-any has entries "
+                                                                      "without chunk id"]
+    assert "rankings file 1: q1 unknown mode 'bm25'" in gold.ranking_problems(
+        [{**good, "rankings": {"q1": {**good["rankings"]["q1"], "bm25": []}}}], questions, gold.FULL_TEXT_MODES)

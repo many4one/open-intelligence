@@ -192,3 +192,26 @@ def test_workflow_pins_the_commit_and_fails_and_hides_what_it_must():
         assert secret == "DIP_API_KEY"
     assert not re.search(r"echo[^\n]*\$(DIP_API_KEY|GH_TOKEN|SCAN_GITHUB_TOKEN)", WORKFLOW)
     assert "set -x" not in WORKFLOW
+
+
+def test_a_replaced_corpus_with_its_own_checksum_list_is_refused(tmp_path):
+    documents = ROOT / "eval/gold/v1/documents.json"
+    assert ci.pinned_corpus(documents) == "32ca0eb0417a62b362c6f0a825c5995f17d1a792545dc97f11b956602f6eadd0"
+    replaced = tmp_path / "corpus.tar"
+    replaced.write_bytes(b"another corpus")
+    (tmp_path / "SHA256SUMS").write_text(f"{ci.file_sha256(replaced)}  corpus.tar\n")   # self-consistent list
+    assert ci.main(["verify-corpus", "--documents", str(documents), "--file", str(replaced)]) == 1
+    pinned = tmp_path / "documents.json"
+    pinned.write_text(json.dumps({"documents": [{"text_original": {"corpus": {"sha256": ci.file_sha256(replaced)}}}]}))
+    assert ci.main(["verify-corpus", "--documents", str(pinned), "--file", str(replaced)]) == 0
+    pinned.write_text(json.dumps({"documents": [{"text_original": {"corpus": {"sha256": "a" * 64}}},
+                                                {"text_original": {"corpus": {"sha256": "b" * 64}}}]}))
+    try:
+        ci.pinned_corpus(pinned)
+        raise AssertionError("two corpus digests must be refused")
+    except ValueError:
+        pass
+    corpus = next(s for s in WORKFLOW.split("\n      - ") if s.startswith("name: Frozen corpus"))
+    assert "gold_eval_ci.py verify-corpus --documents eval/gold/v1/documents.json" in corpus
+    measure = next(s for s in WORKFLOW.split("\n      - ") if s.startswith("name: Rankings and measurement"))
+    assert '--modes "$modes"' in measure and "modes=words-all,words-any,semantic,hybrid" in measure

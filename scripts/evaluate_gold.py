@@ -30,6 +30,7 @@ This is an evaluation helper. It only reads the stores and the gold files and wr
 from __future__ import annotations
 
 import argparse
+import functools
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
@@ -177,31 +178,39 @@ def whole_numbers(quote: str, text: str, start: int, end: int) -> bool:
     return True
 
 
+@functools.lru_cache(maxsize=64)
+def _normalized(text: str, level: str) -> Normalized:
+    return normalize(text, level)                 # the same document is searched for many quotes
+
+
 def _matches(quote: str, text: str, windows: list[tuple[int, int]]) -> tuple[str, list[tuple[int, int]]] | None:
-    """(level, [(start, end), ...]) of every match of ``quote`` that starts inside one of
-    ``windows``, at the first ladder level that has any; None if no level finds it."""
+    """(level, [(start, end), ...]): the first ladder level that finds ``quote`` inside one of
+    ``windows`` (a match must start and end inside the same window), and every distinct
+    match at any level - a match found only at a higher level is still another occurrence.
+    Matches that overlap are one occurrence. None if no level finds it."""
     q1 = normalize(quote, "L1").text
     if not q1:
         return None
+    first, hits = None, []
     for level in LEVELS:
         if level == "L3" and "\f" not in text:
             break                                 # no page break: L3 is L2
         if level == "L0":
             haystack, needle, index = text, quote, None
         else:
-            n = normalize(text, level)
+            n = _normalized(text, level)
             haystack, needle, index = n.text, q1, n.index
-        hits, position = [], 0
+        position = 0
         while (position := haystack.find(needle, position)) >= 0:
             start, end = ((position, position + len(needle)) if index is None
                           else (index[position], index[position + len(needle) - 1] + 1))
-            if any(lo <= start < hi for lo, hi in windows) and whole_numbers(quote, text, start, end) \
-                    and (start, end) not in hits:
-                hits.append((start, end))
             position += 1
-        if hits:
-            return level, hits
-    return None
+            if not any(lo <= start and end <= hi for lo, hi in windows) or not whole_numbers(quote, text, start, end):
+                continue
+            if not any(start < e and s < end for s, e in hits):
+                hits.append((start, end))
+                first = first or level
+    return (first, sorted(hits)) if hits else None
 
 
 def find_all(quote: str, text: str, after: str | None = None) -> tuple[str, list[tuple[int, int]]] | None:
@@ -247,66 +256,96 @@ def _is_list_of_str(value, *, empty: bool = True) -> bool:
     return isinstance(value, list) and (empty or bool(value)) and all(isinstance(x, str) for x in value)
 
 
-def _span_problems(name: str, record: dict, qids: set, documents: dict) -> list[str]:
-    """Schema rules of one span record (schema.json ``$defs.span``)."""
-    sid, problems = record.get("span_id"), []
-    for key in REQUIRED:
-        if key not in record:
-            problems.append(f"{name} {sid}: missing {key}")
-    if not (isinstance(sid, str) and re.fullmatch(r"G[0-9]+", sid)):
-        problems.append(f"{name} {sid!r}: span_id must look like G<number>")
-    if record.get("status") not in STATUSES:
-        problems.append(f"{name} {sid}: status {record.get('status')!r}")
-    if "proposed_by" in record and record["proposed_by"] not in PRECEDENCE:
-        problems.append(f"{name} {sid}: proposed_by {record['proposed_by']!r}")
-    if not isinstance(record.get("speaker"), dict) or record["speaker"].get("role") not in ROLES:
-        problems.append(f"{name} {sid}: speaker role {record.get('speaker')!r}")
-    if not _is_list_of_str(record.get("question_ids"), empty=False) or not set(record["question_ids"]) <= qids:
-        problems.append(f"{name} {sid}: unknown or missing question {record.get('question_ids')}")
-    if record.get("doc_id") not in documents:
-        problems.append(f"{name} {sid}: unknown document {record.get('doc_id')}")
-    elif record.get("dip_id") != documents[record["doc_id"]].get("dip_id"):
-        problems.append(f"{name} {sid}: dip_id {record.get('dip_id')!r} is not the one of {record['doc_id']}")
-    if not (isinstance(record.get("quote"), str) and len(record["quote"].strip()) >= 3):
+JSON_TYPES = {"string": (str,), "boolean": (bool,), "integer": (int,), "number": (int, float), "array": (list,),
+              "object": (dict,), "null": (type(None),)}
+STICHTAG = re.compile(r"(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?")     # YYYY, YYYY-MM or YYYY-MM-DD (schema.json)
+
+
+def schema_problems(value, schema: dict, where: str) -> list[str]:
+    """Problems of ``value`` against the JSON Schema keywords that schema.json uses (type,
+    enum, pattern, minLength, minItems, required, properties, items). Never raises."""
+    types = schema.get("type")
+    if types is not None:
+        types = [types] if isinstance(types, str) else types
+        if not any(isinstance(value, JSON_TYPES[t]) and not (t in ("integer", "number") and isinstance(value, bool))
+                   for t in types):
+            return [f"{where}: expected {' or '.join(types)}, not {type(value).__name__}"]
+    if "enum" in schema and not any(value == e and type(value) is type(e) for e in schema["enum"]):
+        return [f"{where}: {value!r} is not one of the allowed values"]
+    problems = []
+    if isinstance(value, str):
+        if len(value) < schema.get("minLength", 0):
+            problems.append(f"{where}: shorter than {schema['minLength']} characters")
+        if "pattern" in schema and not re.search(schema["pattern"], value):
+            problems.append(f"{where}: {value!r} does not match {schema['pattern']}")
+    if isinstance(value, list):
+        if len(value) < schema.get("minItems", 0):
+            problems.append(f"{where}: fewer than {schema['minItems']} items")
+        if "items" in schema:
+            for i, item in enumerate(value):
+                problems += schema_problems(item, schema["items"], f"{where}[{i}]")
+    if isinstance(value, dict):
+        for key in schema.get("required", []):
+            if key not in value:
+                problems.append(f"{where}: missing {key}")
+        for key, sub in schema.get("properties", {}).items():
+            if key in value:
+                problems += schema_problems(value[key], sub, f"{where}.{key}")
+    return problems
+
+
+def _stichtag_ok(value) -> bool:
+    if value is None:
+        return True
+    m = STICHTAG.fullmatch(value) if isinstance(value, str) else None
+    if m is None:
+        return False
+    try:
+        datetime(int(m[1]), int(m[2] or 1), int(m[3] or 1))
+    except ValueError:
+        return False
+    return True
+
+
+def _span_problems(name: str, record: dict, schema: dict, qids: set, documents: dict) -> list[str]:
+    """One span record: schema.json ``$defs.span`` plus what the schema cannot express."""
+    sid = record.get("span_id")
+    problems = schema_problems(record, schema["$defs"]["span"], f"{name} {sid}")
+    if problems:
+        return problems                           # the checks below assume the schema holds
+    if not set(record["question_ids"]) <= qids:
+        problems.append(f"{name} {sid}: unknown question {record['question_ids']}")
+    if record["doc_id"] not in documents:
+        problems.append(f"{name} {sid}: unknown document {record['doc_id']}")
+    elif record["dip_id"] != documents[record["doc_id"]].get("dip_id"):
+        problems.append(f"{name} {sid}: dip_id {record['dip_id']!r} is not the one of {record['doc_id']}")
+    if len(record["quote"].strip()) < 3:
         problems.append(f"{name} {sid}: quote must be text of at least 3 characters")
-    if not isinstance(record.get("fact_id"), str) or not record.get("fact_id"):
+    if not record["fact_id"].strip():
         problems.append(f"{name} {sid}: fact_id must be text")
-    if not isinstance(record.get("needs_context"), bool):
-        problems.append(f"{name} {sid}: needs_context must be true or false")
-    for key in ("supersedes", "superseded_by", "context_anchors"):
-        if not _is_list_of_str(record.get(key)):
-            problems.append(f"{name} {sid}: {key} must be a list of texts")
-    if "table" in record and not (isinstance(record["table"], dict) and isinstance(record["table"].get("id"), str)
-                                  and record["table"]["id"]):
+    if not _stichtag_ok(record["stichtag"]):
+        problems.append(f"{name} {sid}: stichtag {record['stichtag']!r} is not a date YYYY, YYYY-MM or YYYY-MM-DD")
+    if any(type(p) is not int or p < 1 for p in record.get("pdf_pages") or []):
+        problems.append(f"{name} {sid}: pdf_pages must be page numbers")
+    if "table" in record and not record["table"]["id"].strip():
         problems.append(f"{name} {sid}: table cell without table id")
-    if not isinstance(record.get("number_semantics"), list):
-        problems.append(f"{name} {sid}: number_semantics must be a list")
-    for item in record.get("number_semantics") or []:
-        if not isinstance(item, dict) or item.get("kind") not in NUMBER_KINDS:
-            problems.append(f"{name} {sid}: number kind {item!r}")
-        elif not set(item.get("flags") or []) <= set(NUMBER_FLAGS):
-            problems.append(f"{name} {sid}: number flags {item.get('flags')!r}")
     if record.get("relevance_final") is not None and not is_relevance(record["relevance_final"]):
         problems.append(f"{name} {sid}: relevance_final {record['relevance_final']!r}")
     return problems
 
 
-def _adjudication_problems(record: dict, qids: set) -> list[str]:
-    """Schema rules of one adjudication (schema.json ``$defs.adjudication``): known assessor,
-    ``final`` true for the owner and only for the owner, valid values of the fields the
-    evaluation reads."""
-    sid, field, value, problems = record.get("span_id"), record.get("field"), record.get("value"), []
+def _adjudication_problems(record: dict, schema: dict, qids: set) -> list[str]:
+    """One adjudication: schema.json ``$defs.adjudication``, ``final`` true for the owner and
+    only for the owner, and valid values of the fields the evaluation reads."""
+    sid, field, value = record.get("span_id"), record.get("field"), record.get("value")
     where = f"adjudications.jsonl {sid} {record.get('assessor')} {field}"
-    for key in ("span_id", "assessor", "field", "value", "final"):
-        if key not in record:
-            problems.append(f"{where}: missing {key}")
-    if record.get("assessor") not in PRECEDENCE:
-        problems.append(f"{where}: unknown assessor")
-    if not isinstance(record.get("final"), bool) or record["final"] != (record.get("assessor") == "owner"):
+    problems = [p.replace(f"{where}.assessor: ", f"{where}: unknown assessor ")
+                for p in schema_problems(record, schema["$defs"]["adjudication"], where)]
+    if problems:
+        return problems
+    if record["final"] != (record["assessor"] == "owner"):
         problems.append(f"{where}: final must be true for owner decisions and only for them")
-    if not isinstance(field, str) or not field:
-        problems.append(f"{where}: field must be text")
-    elif field == "relevance" and not is_relevance(value):
+    if field == "relevance" and not is_relevance(value):
         problems.append(f"{where}: relevance must be 0, 1 or 2, not {value!r}")
     elif field == "status" and value not in STATUSES:
         problems.append(f"{where}: status {value!r}")
@@ -319,7 +358,51 @@ def _adjudication_problems(record: dict, qids: set) -> list[str]:
         problems.append(f"{where}: speaker role {value!r}")
     elif field == "number_flags" and not (_is_list_of_str(value) and set(value) <= set(NUMBER_FLAGS)):
         problems.append(f"{where}: number flags {value!r}")
+    elif field == "stichtag" and not _stichtag_ok(value):
+        problems.append(f"{where}: stichtag {value!r}")
     return problems
+
+
+def _records(path: Path, problems: list) -> list[dict]:
+    """The JSON objects of a JSONL file; lines that are no JSON object become problems."""
+    if not path.exists():
+        return []
+    out = []
+    for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError:
+            problems.append(f"{path.name} line {n}: not valid JSON")
+            continue
+        if not isinstance(record, dict):
+            problems.append(f"{path.name} line {n}: not a JSON object")
+            continue
+        out.append(record)
+    return out
+
+
+def cycles(pairs: set[tuple[str, str]]) -> list[list[str]]:
+    """Supersession cycles of any length (each once, as its sorted span ids)."""
+    following = {}
+    for older, newer in pairs:
+        following.setdefault(newer, set()).add(older)
+    found, state = set(), {}
+
+    def visit(node, path):
+        state[node] = "open"
+        for nxt in sorted(following.get(node, ())):
+            if state.get(nxt) == "open":
+                found.add(tuple(sorted(path[path.index(nxt):])))
+            elif nxt not in state:
+                visit(nxt, path + [nxt])
+        state[node] = "done"
+
+    for node in sorted(following):
+        if node not in state:
+            visit(node, [node])
+    return [list(c) for c in sorted(found)]
 
 
 def _owner_decision_applied(record: dict, field: str, value) -> bool:
@@ -346,25 +429,37 @@ def validate(gold: Path, notes: list | None = None) -> list[str]:
     the owner decides, gold holds owner-confirmed copies of candidates), supersession and
     required facts. Findings that do not affect a metric go to ``notes``."""
     problems, notes = [], notes if notes is not None else []
-    questions = json.loads((gold / "questions.json").read_text(encoding="utf-8"))["questions"]
-    documents = {d["doc_id"]: d for d in json.loads((gold / "documents.json").read_text(encoding="utf-8"))["documents"]}
-    qids = {q["id"] for q in questions}
+    try:
+        schema = json.loads((gold / "schema.json").read_text(encoding="utf-8"))
+        questions = json.loads((gold / "questions.json").read_text(encoding="utf-8"))["questions"]
+        documents = {d["doc_id"]: d for d in json.loads((gold / "documents.json").read_text(encoding="utf-8"))["documents"]}
+        qids = {q["id"] for q in questions}
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        return [f"{gold}: schema.json, questions.json or documents.json unreadable ({type(error).__name__})"]
     if len(qids) != len(questions):
         problems.append("questions.json: question ids are not unique")
     files = {}
     for name in ("candidates.jsonl", "gold.jsonl"):
         files[name] = {}
-        for record in load_jsonl(gold / name):
-            problems += _span_problems(name, record, qids, documents)
+        for record in _records(gold / name, problems):
             sid = record.get("span_id")
             if sid in files[name]:
                 problems.append(f"{name} {sid}: span id is not unique")
-            files[name][sid] = record
+            found = _span_problems(name, record, schema, qids, documents)
+            if name == "gold.jsonl" and record.get("status") != "confirmed":
+                found.append(f"gold.jsonl {sid}: only confirmed spans belong in gold")
+            problems += found
+            if not found:                         # only well-formed records enter the checks across records
+                files[name].setdefault(sid, record)
     candidates, confirmed = files["candidates.jsonl"], files["gold.jsonl"]
-    adjudications = load_jsonl(gold / "adjudications.jsonl")
+    adjudications = []
+    for record in _records(gold / "adjudications.jsonl", problems):
+        found = _adjudication_problems(record, schema, qids)
+        problems += found
+        if not found:
+            adjudications.append(record)
     owner = {}
     for record in adjudications:
-        problems += _adjudication_problems(record, qids)
         if record.get("span_id") not in candidates:
             problems.append(f"adjudications.jsonl: unknown span {record.get('span_id')}")
         if record.get("assessor") == "owner":
@@ -389,8 +484,6 @@ def validate(gold: Path, notes: list | None = None) -> list[str]:
             if span == sid and not _owner_decision_applied(record, field, value):
                 problems.append(f"candidates.jsonl {sid}: {field} differs from the owner's final decision")
     for sid, record in confirmed.items():
-        if record.get("status") != "confirmed":
-            problems.append(f"gold.jsonl {sid}: only confirmed spans belong in gold")
         if sid not in candidates:
             problems.append(f"gold.jsonl {sid}: not a candidate")
             continue
@@ -407,14 +500,13 @@ def validate(gold: Path, notes: list | None = None) -> list[str]:
     # supersession: known spans, no self-reference or cycle, both directions recorded
     # where the two spans answer a common question (only there it enters a metric)
     pairs = supersession(list(candidates.values()))
+    for cycle in cycles(pairs):
+        problems.append(f"candidates.jsonl {cycle[0]}: supersedes itself" if len(cycle) == 1 else
+                        f"candidates.jsonl {'/'.join(cycle)}: supersede each other (cycle)")
     for older, newer in sorted(pairs):
         if older not in candidates or newer not in candidates:
             problems.append(f"candidates.jsonl: supersession {newer} > {older} refers to an unknown span")
             continue
-        if older == newer:
-            problems.append(f"candidates.jsonl {older}: supersedes itself")
-        elif (newer, older) in pairs:
-            problems.append(f"candidates.jsonl {older}/{newer}: supersede each other")
         if newer not in candidates[older]["superseded_by"] or older not in candidates[newer]["supersedes"]:
             message = f"candidates.jsonl: supersession {newer} > {older} is recorded in one direction only"
             common = set(candidates[older]["question_ids"]) & set(candidates[newer]["question_ids"])
@@ -449,6 +541,77 @@ def evaluation_set(gold: Path) -> tuple[list[dict], str, set[str]]:
 def manifest(gold: Path) -> dict:
     return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(gold.iterdir())
             if p.is_file() and p.name != "MANIFEST.sha256"}
+
+
+def manifest_problems(gold: Path) -> list[str]:
+    """MANIFEST.sha256 must exist and list exactly the files of the gold directory with
+    their current SHA-256 - so that no measurement uses changed labels unnoticed."""
+    recorded = gold / "MANIFEST.sha256"
+    if not recorded.is_file():
+        return [f"{gold}: MANIFEST.sha256 missing"]
+    listed = {}
+    for line in recorded.read_text(encoding="utf-8").splitlines():
+        digest, _, name = line.partition("  ")
+        if line and not (re.fullmatch(r"[0-9a-f]{64}", digest) and name):
+            return [f"{gold}: MANIFEST.sha256 is malformed"]
+        if line:
+            listed[name] = digest
+    actual = manifest(gold)
+    return [f"{gold}: {name} {'missing' if name not in actual else 'not in MANIFEST.sha256' if name not in listed else 'changed'}"
+            f" (MANIFEST.sha256 does not match the files; run validate --write-manifest after a reviewed change)"
+            for name in sorted(set(listed) | set(actual)) if listed.get(name) != actual.get(name)]
+
+
+KNOWN_MODES = ("words-all", "words-any", "semantic", "hybrid")
+FULL_TEXT_MODES = ("words-all", "words-any")
+
+
+def ranking_problems(rankings: list[dict], questions: list[dict], expected_modes) -> list[str]:
+    """The rankings must cover exactly the gold questions with every expected mode: a mode
+    that failed (``{"error": ...}``), is missing, unknown, given twice or holds malformed or
+    duplicate chunk ids makes the measurement fail instead of silently dropping out."""
+    qids, problems, seen = [q["id"] for q in questions], [], {}
+    for n, data in enumerate(rankings, 1):
+        got = data.get("rankings") if isinstance(data, dict) else None
+        if not isinstance(got, dict):
+            problems.append(f"rankings file {n}: no rankings")
+            continue
+        model = data.get("model")
+        if model is not None and not (isinstance(model, dict) and isinstance(model.get("model"), str)
+                                      and isinstance(model.get("digest"), str)):
+            problems.append(f"rankings file {n}: unsupported model metadata")
+        for qid in sorted(set(got) - set(qids)):
+            problems.append(f"rankings file {n}: unexpected question {qid}")
+        modes = set()
+        for qid in qids:
+            per = got.get(qid)
+            if not isinstance(per, dict) or not per:
+                problems.append(f"rankings file {n}: question {qid} missing")
+                continue
+            modes |= set(per)
+            for mode, ranked in per.items():
+                if mode not in KNOWN_MODES:
+                    problems.append(f"rankings file {n}: {qid} unknown mode {mode!r}")
+                if not isinstance(ranked, list):
+                    reason = ranked.get("error") if isinstance(ranked, dict) else type(ranked).__name__
+                    problems.append(f"rankings file {n}: {qid} {mode} failed ({reason})")
+                    continue
+                ids = [r.get("chunk_id") if isinstance(r, dict) else None for r in ranked]
+                if not all(isinstance(i, str) and i for i in ids):
+                    problems.append(f"rankings file {n}: {qid} {mode} has entries without chunk id")
+                elif len(set(ids)) != len(ids):
+                    problems.append(f"rankings file {n}: {qid} {mode} has duplicate chunk ids")
+                if (qid, mode) in seen:
+                    problems.append(f"{qid} {mode}: in rankings files {seen[(qid, mode)]} and {n}")
+                seen.setdefault((qid, mode), n)
+        for qid in qids:
+            for mode in sorted(modes - set((got.get(qid) or {}))):
+                problems.append(f"rankings file {n}: {qid} lacks mode {mode}")
+    for qid in qids:
+        for mode in expected_modes:
+            if (qid, mode) not in seen:
+                problems.append(f"{qid}: expected mode {mode} not in the rankings")
+    return problems
 
 
 # -- verify-pdfs ------------------------------------------------------------------------------
@@ -506,12 +669,22 @@ def proposed_pages(span: dict, adjudications: list[dict]) -> dict:
     return out
 
 
+def pdf_failures(acquired: list[dict]) -> list[str]:
+    """Documents whose official PDF is missing, differs from DIP's MD5, or has no MD5 from
+    DIP (unknown provenance is not verified provenance)."""
+    return [a["doc_id"] for a in acquired if a["status"] != "acquired" or a.get("md5_matches_dip") is not True]
+
+
 def verify_pdfs(args) -> int:
     gold, out = Path(args.gold), Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     ctx = context(args.store, None)
     store = ctx.originals()
     pdfs = {r.record_id: r for r in store.list(authority=AUTHORITY, provider="dip") if r.record_kind == "drucksache-pdf"}
+    problems = validate(gold) + manifest_problems(gold)
+    if problems:
+        print("gold files invalid:\n" + "\n".join(problems), file=sys.stderr)
+        return 2
     documents = json.loads((gold / "documents.json").read_text(encoding="utf-8"))["documents"]
     spans, basis, _ = evaluation_set(gold)
     adjudications = load_jsonl(gold / "adjudications.jsonl")
@@ -529,6 +702,7 @@ def verify_pdfs(args) -> int:
         acquired.append({"doc_id": doc["doc_id"], "status": "acquired", "retrieval_id": retrieval.retrieval_id,
                          "pdf_sha256": retrieval.sha256, "pdf_md5": md5, "dip_pdf_md5": reported,
                          "md5_matches_dip": (md5 == reported) if reported else None,
+                         "md5_status": ("verified" if md5 == reported else "differs") if reported else "not reported",
                          "pages": text.count("\f") + (0 if text.endswith("\f") else 1), "tool": tool})
     for span in spans:
         layers = texts.get(span["doc_id"])
@@ -578,7 +752,7 @@ def verify_pdfs(args) -> int:
                                             encoding="utf-8")
     verified = sum(r["status"] == "verified" for r in results)
     print(f"PDFs: {sum(a['status'] == 'acquired' for a in acquired)}/{len(acquired)} acquired; "
-          f"spans verified in the PDF: {verified}/{len(results)}")
+          f"spans verified in the PDF: {verified}/{len(results)}; unverified: {len(results) - verified}")
     for r in results:
         if r.get("occurrences", 1) > 1:
             print(f"{r['span_id']}: AMBIGUOUS, {r['occurrences']} matches in the PDF on pages {r['ambiguous_pages']}")
@@ -589,9 +763,9 @@ def verify_pdfs(args) -> int:
         for assessor, agree in (r.get("pages_agree") or {}).items():
             if not agree:
                 print(f"{r['span_id']}: pages {r['pages']} in the PDF, {assessor} gave {r['pages_given'][assessor]}")
-    failed = [a["doc_id"] for a in acquired if a["status"] != "acquired" or a.get("md5_matches_dip") is False]
-    if failed:                                    # the run must not pass with PDFs missing or changed
-        print(f"PDF missing or MD5 differs from DIP: {', '.join(failed)}", file=sys.stderr)
+    failed = pdf_failures(acquired)
+    if failed:                                    # missing, changed, or without the MD5 that DIP reports
+        print(f"PDF missing, MD5 differs from DIP or DIP reports no MD5: {', '.join(failed)}", file=sys.stderr)
         return 1
     return 0
 
@@ -641,58 +815,76 @@ def span_ranks(runs: list[list[str]], position: dict) -> dict:
 
 def question_metrics(question: dict, qrows: list[dict], ranked: list[str], pairs: set, mode: str, k: int) -> dict:
     """Metrics of one question, one search mode and cut-off ``k``. Only spans with a
-    relevance assessment count; table cells count as one unit per table; precision counts
-    the chunks of positively relevant spans (relevance >= 1) as relevant; a stale figure is
-    a span that is retrieved while a span that supersedes it for the same question is not."""
-    def hit(r):
+    relevance assessment count; table cells count as one unit per table (of one document);
+    precision counts the chunks of positively relevant spans (relevance >= 1) as relevant; a
+    stale figure is a span that is retrieved while a span that supersedes it for the same
+    question is not. Every match of an ambiguous quote counts; ``conservative`` repeats the
+    headline metrics with ambiguous spans neither hit nor relevant (a lower bound)."""
+    def retrieved(r):
         rank = r["ranks"][mode]["lenient"]
         return rank is not None and rank <= k
     assessed = [r for r in qrows if r["relevance"] is not None]
-    units = {}
-    for r in assessed:
-        units.setdefault(r.get("table_id") or r["span_id"], []).append(r)
-    unit_relevance = {u: max(r["relevance"] for r in rs) for u, rs in units.items()}
-    unit_hit = {u: any(map(hit, rs)) for u, rs in units.items()}
-    rel2 = [u for u, v in unit_relevance.items() if v == 2]
-    rel1 = [u for u, v in unit_relevance.items() if v >= 1]
-    positive = [r for r in assessed if r["relevance"] >= 1]
-    facts = {}
-    for r in positive:
-        facts[r["fact_id"]] = facts.get(r["fact_id"], False) or hit(r)
-    counted_by, proposals = required_facts(question)
-    met_by = {a: [any(facts.get(f) for f in alternatives) for alternatives in req] for a, req in proposals.items()}
-    met = met_by.get(counted_by, [])
-    relevant_chunks = {c for r in positive for run in r["chunk_runs"] for c in run}
-    top = ranked[:k]
+
+    def headline(hit, spans):
+        units = {}
+        for r in spans:
+            units.setdefault((r.get("doc_id"), r["table_id"]) if r.get("table_id") else r["span_id"], []).append(r)
+        unit_relevance = {u: max(r["relevance"] for r in rs) for u, rs in units.items()}
+        unit_hit = {u: any(map(hit, rs)) for u, rs in units.items()}
+        rel2 = [u for u, v in unit_relevance.items() if v == 2]
+        rel1 = [u for u, v in unit_relevance.items() if v >= 1]
+        positive = [r for r in spans if r["relevance"] >= 1]
+        facts = {}
+        for r in positive:
+            facts[r["fact_id"]] = facts.get(r["fact_id"], False) or hit(r)
+        counted_by, proposals = required_facts(question)
+        met_by = {a: [any(facts.get(f) for f in alternatives) for alternatives in req] for a, req in proposals.items()}
+        met = met_by.get(counted_by, [])
+        relevant = {c for r in positive if hit is retrieved or not r.get("ambiguous") for run in r["chunk_runs"]
+                    for c in run}
+        top = ranked[:k]
+        return {"recall_rel2": [sum(unit_hit[u] for u in rel2), len(rel2)],
+                "recall_rel1": [sum(unit_hit[u] for u in rel1), len(rel1)],
+                "fact_recall": [sum(facts.values()), len(facts)],
+                "required_facts_met": [sum(met), len(met)],
+                "required_facts_by": counted_by,
+                "required_facts_met_by": {a: [sum(m), len(m)] for a, m in met_by.items()},
+                "answer_coverage": bool(met) and all(met),
+                "precision_lower_bound": [sum(c in relevant for c in top), len(top)]}
+
+    out = headline(retrieved, assessed)
+    conservative = headline(lambda r: retrieved(r) and not r.get("ambiguous"), assessed)
     by_id = {r["span_id"]: r for r in qrows}
-    stale = sorted({older for older, newer in pairs if older in by_id and newer in by_id
-                    and hit(by_id[older]) and not hit(by_id[newer])})
-    return {"recall_rel2": [sum(unit_hit[u] for u in rel2), len(rel2)],
-            "recall_rel1": [sum(unit_hit[u] for u in rel1), len(rel1)],
-            "fact_recall": [sum(facts.values()), len(facts)],
-            "required_facts_met": [sum(met), len(met)],
-            "required_facts_by": counted_by,
-            "required_facts_met_by": {a: [sum(m), len(m)] for a, m in met_by.items()},
-            "answer_coverage": bool(met) and all(met),
-            "precision_lower_bound": [sum(c in relevant_chunks for c in top), len(top)],
-            "stale_figure_only": stale,
-            "unassessed_spans": len(qrows) - len(assessed)}
+    out["stale_figure_only"] = sorted({older for older, newer in pairs if older in by_id and newer in by_id
+                                       and retrieved(by_id[older]) and not retrieved(by_id[newer])})
+    out["unassessed_spans"] = len(qrows) - len(assessed)
+    out["ambiguous_spans"] = sorted(r["span_id"] for r in qrows if r.get("ambiguous"))
+    out["conservative"] = {key: conservative[key] for key in ("recall_rel2", "recall_rel1", "fact_recall",
+                                                             "required_facts_met", "answer_coverage",
+                                                             "precision_lower_bound")}
+    return out
 
 
 def measure(args) -> int:
     gold, out = Path(args.gold), Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    problems = validate(gold)
+    problems = validate(gold) + manifest_problems(gold)
     if problems:
         print("gold files invalid:\n" + "\n".join(problems), file=sys.stderr)
         return 2
+    questions = json.loads((gold / "questions.json").read_text(encoding="utf-8"))["questions"]
+    rankings = [json.loads(Path(p).read_text(encoding="utf-8")) for p in args.rankings]
+    expected = [m.strip() for m in args.modes.split(",") if m.strip()]
+    problems = ([f"unknown mode {m!r}" for m in expected if m not in KNOWN_MODES]
+                + ranking_problems(rankings, questions, expected))
+    if problems:
+        print("rankings incomplete or invalid:\n" + "\n".join(problems), file=sys.stderr)
+        return 2
     ctx = context(args.store, None)
     index = DocumentIndex(ctx.directory, scope=ctx.scope)
-    questions = json.loads((gold / "questions.json").read_text(encoding="utf-8"))["questions"]
     documents = {d["doc_id"]: d for d in json.loads((gold / "documents.json").read_text(encoding="utf-8"))["documents"]}
     spans, basis, confirmed = evaluation_set(gold)
     verification = {r["span_id"]: r for r in load_jsonl(Path(args.verification))} if args.verification else {}
-    rankings = [json.loads(Path(p).read_text(encoding="utf-8")) for p in args.rankings]
     chunk_config = ChunkConfig()
     digest = service.processing_digest(ExtractionConfig(), chunk_config)
 
@@ -713,6 +905,10 @@ def measure(args) -> int:
                         "rechunk_identical_text": [c["text"] for c in stored] == [c.text for c in rechunked],
                         "rechunk_identical_ids": [c["chunk_id"] for c in stored] == [c.chunk_id for c in rechunked],
                         "stored_processing_digest": stored_digest.get(retrieval.sha256)}
+    changed = [doc_id for doc_id, d in docs.items() if not d["sha256_matches"]]
+    if changed:                                   # the corpus copy is not the one the gold was labelled on
+        print(f"text originals differ from documents.json: {', '.join(changed)}", file=sys.stderr)
+        return 2
 
     rows = []
     for span in spans:
@@ -882,6 +1078,14 @@ def render(result: dict, questions: list[dict]) -> str:
                              f"{f(m['required_facts_met'])} | {f(m['precision_lower_bound'])} | "
                              f"{', '.join(m['stale_figure_only']) or '–'} |")
         lines.append("")
+        changed = [f"{mode} k={k} {key.replace('_', ' ')} {m[key][0]}/{m[key][1]} -> {c[0]}/{c[1]}"
+                   for mode, per in result["metrics"].get(q["id"], {}).items() for k, m in per.items()
+                   for key, c in (m.get("conservative") or {}).items() if key != "answer_coverage" and c != m[key]]
+        ambiguous = sorted({x for per in result["metrics"].get(q["id"], {}).values() for m in per.values()
+                            for x in m.get("ambiguous_spans", [])})
+        if ambiguous:
+            lines += [f"Ambiguous quotes ({', '.join(ambiguous)}) count with every match above. Not counting them "
+                      f"(conservative): " + ("; ".join(changed) if changed else "no metric changes") + ".", ""]
     lines += ["## Every span (k = 10)", "", "Relevance: the value that counts, by whom, and differing assessments in "
               "brackets.", "", "| span | question | doc | speaker | relevance | PDF | rendition | extraction | chunk | "
               "context | ranks (lenient) | outcome @10 | risks |",
@@ -922,6 +1126,9 @@ def main(argv: list[str]) -> int:
     p.add_argument("--gold", required=True)
     p.add_argument("--rankings", action="append", default=[], help="compare_search.py output (repeatable)")
     p.add_argument("--verification", help="verification.jsonl from verify-pdfs")
+    p.add_argument("--modes", default=",".join(FULL_TEXT_MODES),
+                   help="search modes every question must have in the rankings (comma-separated; "
+                        f"default {','.join(FULL_TEXT_MODES)})")
     p.add_argument("--out", required=True)
     args = parser.parse_args(argv)
     if args.command == "validate":
@@ -935,13 +1142,11 @@ def main(argv: list[str]) -> int:
         files = manifest(gold)
         if args.write_manifest:
             (gold / "MANIFEST.sha256").write_text("".join(f"{h}  {n}\n" for n, h in files.items()), encoding="utf-8")
-        recorded = gold / "MANIFEST.sha256"
-        if recorded.exists():
-            listed = dict(reversed(line.split("  ", 1)) for line in recorded.read_text().splitlines() if line)
-            if listed != files:
-                print(f"{gold}: MANIFEST.sha256 does not match the files (run with --write-manifest after a reviewed change)")
-                return 1
-        print(f"{gold}: valid, {len(files)} files match MANIFEST.sha256" if recorded.exists() else f"{gold}: valid")
+        problems = manifest_problems(gold)
+        if problems:
+            print("\n".join(problems))
+            return 1
+        print(f"{gold}: valid, {len(files)} files match MANIFEST.sha256")
         return 0
     if args.command == "verify-pdfs":
         if shutil.which("pdftotext") is None:

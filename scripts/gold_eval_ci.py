@@ -1,12 +1,16 @@
 """Checks of the gold-evaluation workflow (.github/workflows/gold-eval.yml) that decide
 whether a run may continue, reuse a previous index or publish its artifacts.
 
+    python scripts/gold_eval_ci.py verify-corpus --documents eval/gold/v1/documents.json --file corpus.tar
     python scripts/gold_eval_ci.py provenance --store DIR --corpus-sha256 SHA --head-sha SHA --out FILE
     python scripts/gold_eval_ci.py check-reuse --previous DIR --store DIR --model-dir DIR --run-id ID
     python scripts/gold_eval_ci.py embed-exit --code N --elapsed SECONDS --limit SECONDS
     python scripts/gold_eval_ci.py determinism RESULTS_1 RESULTS_2
     python scripts/gold_eval_ci.py scan PATH... [--secret-env NAME ...]
 
+- ``verify-corpus``: the downloaded corpus must have the SHA-256 that the gold files
+  record for it (``documents.json``, protected by the gold manifest) - not merely the
+  checksum list shipped in the same release, which could be replaced together with it.
 - ``check-reuse``: a saved semantic index (``documents.sqlite3`` with ``provenance.json``)
   is taken over only if it was written by this workflow in this repository (run id as
   recorded by GitHub), indexes exactly the chunks of the current corpus copy (index
@@ -181,6 +185,25 @@ def check_reuse(previous: Path, store: Path, encoder, *, run_id: str, repository
     return problems
 
 
+# -- frozen corpus ------------------------------------------------------------------------------
+
+def pinned_corpus(documents: Path) -> str:
+    """The one corpus SHA-256 that every labelled document's text original refers to."""
+    data = json.loads(Path(documents).read_text(encoding="utf-8"))
+    digests = {((d.get("text_original") or {}).get("corpus") or {}).get("sha256") for d in data["documents"]}
+    if len(digests) != 1 or not re.fullmatch(r"[0-9a-f]{64}", str(next(iter(digests)))):
+        raise ValueError("documents.json must refer to exactly one corpus SHA-256")
+    return digests.pop()
+
+
+def file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
 # -- run outcome ------------------------------------------------------------------------------
 
 def embed_exit(code: int, elapsed: float, limit: float) -> str:
@@ -243,6 +266,9 @@ def scan(paths: list[Path], secrets: list[str]) -> list[tuple[str, str]]:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("verify-corpus")
+    p.add_argument("--documents", required=True)
+    p.add_argument("--file", required=True)
     p = sub.add_parser("provenance")
     p.add_argument("--store", required=True)
     p.add_argument("--corpus-sha256", required=True)
@@ -265,6 +291,10 @@ def main(argv: list[str]) -> int:
     p.add_argument("--secret-env", action="append", default=[], help="environment variable holding a secret")
     args = parser.parse_args(argv)
 
+    if args.command == "verify-corpus":
+        expected, actual = pinned_corpus(Path(args.documents)), file_sha256(Path(args.file))
+        print(f"corpus: SHA-256 {actual[:16]}, {'as pinned' if actual == expected else 'NOT the pinned ' + expected[:16]}")
+        return 0 if actual == expected else 1
     if args.command == "provenance":
         record = provenance(Path(args.store), corpus_sha256=args.corpus_sha256, head_sha=args.head_sha)
         Path(args.out).write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
