@@ -87,8 +87,8 @@ def test_unverified_quotes_get_a_diagnosis_not_a_correction():
 def test_covering_chunks_single_split_missing():
     chunks = [{"chunk_id": "a", "text": "Erster Satz. In den"}, {"chunk_id": "b", "text": "Vergleichsperioden 75 Prozent."},
               {"chunk_id": "c", "text": "Anderes."}]
-    assert gold.covering("Erster Satz.", chunks) == (["a"], "L0")
-    assert gold.covering("In den Vergleichsperioden 75 Prozent.", chunks)[0] == ["a", "b"]
+    assert gold.covering("Erster Satz.", chunks) == ([["a"]], "L0")
+    assert gold.covering("In den Vergleichsperioden 75 Prozent.", chunks)[0] == [["a", "b"]]
     assert gold.covering("fehlt", chunks) == ([], None)
 
 
@@ -172,9 +172,245 @@ def test_measure_end_to_end_on_a_small_store(root, tmp_path, capsys):
     assert by_id["G2"]["doc_type_misleads"] is True and by_id["G2"]["speaker_cue_in_chunk"] is True
     assert by_id["G1"]["ranks"]["words-any"]["lenient"] == 1
     assert by_id["G1"]["relevance"] == 2 and by_id["G1"]["relevance_by"] == "chatgpt"   # chatgpt before claude
-    assert by_id["G2"]["relevance_by"] is None and by_id["G2"]["relevance"] == 1
+    assert by_id["G2"]["relevance_by"] is None and by_id["G2"]["relevance"] is None     # unassessed: not counted
+    assert result["summary"]["unassessed"] == 1 and result["metrics"]["q1"]["words-any"]["10"]["unassessed_spans"] == 1
     assert result["metrics"]["q1"]["words-any"]["10"]["answer_coverage"] is True
     assert result["pipeline"]["documents"]["21/1"]["rechunk_identical_text"] is True
     report = (out / "report.md").read_text()
     assert "PROVISIONAL" in report and "lower bound" in report and "| G1 |" in report
     assert "| 2 chatgpt (claude 1) |" in report
+
+
+
+# -- review follow-up (PR #51): regression tests ---------------------------------------------------
+
+def test_numbers_with_thousands_and_decimal_separators_are_not_cut():
+    text = ("Insgesamt 1.253 Fälle; 2,5 Mio. Euro; 1.185,5 Mio.; Institut 1 229 900 000,00\n"
+            "Stand 31. Dezember 2024 253\nFälle. Wert in Mio. Euro\n1.185 264 2.628\nEnde")
+    assert gold.find("253 Fälle;", text) is None                      # "1.253": thousands separator before
+    assert gold.find("5 Mio. Euro", text) is None                     # "2,5": decimal separator before
+    assert gold.find("1.185", text)[1] == text.index("1.185 264")     # not the "1.185" of "1.185,5"
+    assert gold.find("900 000,00", text) is None                      # inside "229 900 000,00"
+    assert gold.find("Institut 1 229", text) is None                  # would cut "229 900 000,00"
+    assert gold.find("Institut 1 229 900 000,00", text)[0] == "L0"
+    start = gold.find("253", text)[1]                                 # a four-digit year is no thousands group
+    assert text[start - 5:start] == "2024 "
+    assert gold.find("1.185 264 2.628", text)[0] == "L0"
+    assert gold.whole_numbers("253", "a 253", 2, 5) is True        # "a" is no number
+    assert gold.whole_numbers("253", "12 253", 3, 6) is False       # narrow no-break space groups
+
+
+def test_repeated_table_captions_bound_the_table_and_ambiguous_cells_are_reported():
+    caption = "Finanzielle Rückstellungen nach Instituten"
+    text = (f"Einleitung: Institut 9 15 043 417,00 im Text.\n{caption}\nInstitut 1 229 900 000,00\n"
+            f"Institut 8 7 446 037,00\n{caption}\nInstitut 9 15 043 417,00\nInstitut 10 942 053,00\n"
+            f"Andere Tabelle\nInstitut 1 229 900 000,00")
+    second = text.index(caption, text.index(caption) + 1)
+    assert gold.find("Institut 9 15 043 417,00", text, after=caption)[1] > second   # the continued table
+    assert gold.find("Institut 9 15 043 417,00", text)[1] < text.index(caption)     # without caption: the first
+    level, hits = gold.find_all("Institut 1 229 900 000,00", text, after=caption)
+    assert level == "L0" and len(hits) == 2          # both within TABLE_WINDOW of a caption: reported, not resolved
+    assert gold.find_all("Institut 8 7 446 037,00", text, after=caption)[1] == [
+        (text.index("Institut 8"), text.index("Institut 8") + len("Institut 8 7 446 037,00"))]
+    assert gold.find("Institut 10 942 053,00", text, after="Keine Überschrift") is None
+
+
+def test_covering_assigns_table_cells_and_ambiguous_quotes_to_the_right_chunks():
+    caption = "Finanzielle Rückstellungen nach Instituten"
+    chunks = [{"chunk_id": "a", "text": f"Text Institut 9 15 043 417,00 und mehr.\n{caption}\nInstitut 1 229 900 000,00"},
+              {"chunk_id": "b", "text": f"{caption}\nInstitut 9"},
+              {"chunk_id": "c", "text": "15 043 417,00\nSektor Öffentlich-rechtlich Genossenschaftlich"},
+              {"chunk_id": "d", "text": "Sektor Öffentlich-rechtlich Genossenschaftlich\nWert"}]
+    assert gold.covering("Institut 9 15 043 417,00", chunks, caption) == ([["b", "c"]], "L1")   # not chunk a
+    assert gold.covering("Institut 1 229 900 000,00", chunks, caption) == ([["a"]], "L0")
+    runs, _ = gold.covering("Sektor Öffentlich-rechtlich Genossenschaftlich", chunks)
+    assert runs == [["c"], ["d"]]                                        # every match, in document order
+
+
+def test_span_ranks_need_every_part_of_a_split_span_for_strict():
+    position = {"a": 3, "b": 12, "d": 7}
+    assert gold.span_ranks([["a", "b"]], position) == {"lenient": 3, "strict": 12}
+    assert gold.span_ranks([["a", "c"]], position) == {"lenient": 3, "strict": None}   # part c not retrieved
+    assert gold.span_ranks([["a", "c"], ["d"]], position) == {"lenient": 3, "strict": 7}
+    assert gold.span_ranks([], position) == {"lenient": None, "strict": None}
+
+
+def _row(span_id, relevance, chunks, *, fact=None, table=None, mode="m"):
+    return {"span_id": span_id, "fact_id": fact or "F-" + span_id, "table_id": table, "relevance": relevance,
+            "chunk_runs": [chunks] if chunks else [], "ranks": {mode: gold.span_ranks([chunks] if chunks else [],
+                                                                                        {"c1": 1, "c2": 2, "c3": 3})}}
+
+
+def test_precision_counts_only_chunks_of_positively_relevant_spans():
+    question = {"id": "q", "required_facts_proposals": {"chatgpt": [["F-G1"]]}}
+    rows = [_row("G1", 2, ["c1"]), _row("G2", 0, ["c2"]), _row("G3", None, ["c3"])]
+    m = gold.question_metrics(question, rows, ["c1", "c2", "c3", "x"], set(), "m", 4)
+    assert m["precision_lower_bound"] == [1, 4]              # c2 (relevance 0) and c3 (unassessed) do not count
+    assert m["recall_rel1"] == [1, 1] and m["unassessed_spans"] == 1 and m["answer_coverage"] is True
+    rows = [_row("G1", 0, ["c1"]), _row("G4", 1, ["c1"])]    # the same chunk holds a relevant span: it counts
+    assert gold.question_metrics(question, rows, ["c1"], set(), "m", 1)["precision_lower_bound"] == [1, 1]
+
+
+def test_stale_figures_use_both_supersession_directions_within_the_question():
+    spans = [{"span_id": "G2", "superseded_by": ["G4"], "supersedes": []},
+             {"span_id": "G4", "superseded_by": [], "supersedes": ["G2"]},
+             {"span_id": "G14", "superseded_by": [], "supersedes": ["G2"]},      # recorded on one side only
+             {"span_id": "G15", "superseded_by": ["G13"], "supersedes": []}]
+    pairs = gold.supersession(spans)
+    assert pairs == {("G2", "G4"), ("G2", "G14"), ("G15", "G13")}
+    question = {"id": "q"}
+    old, new = _row("G2", 2, ["c1"]), _row("G4", 2, [])        # the older figure is retrieved, the newer not
+    assert gold.question_metrics(question, [old, new], ["c1"], pairs, "m", 1)["stale_figure_only"] == ["G2"]
+    assert gold.question_metrics(question, [old], ["c1"], pairs, "m", 1)["stale_figure_only"] == []   # newer elsewhere
+    newer_found = _row("G4", 2, ["c2"])
+    assert gold.question_metrics(question, [old, newer_found], ["c1", "c2"], pairs, "m", 2)["stale_figure_only"] == []
+    assert gold.question_metrics(question, [_row("G15", 2, ["c1"]), _row("G13", 2, [])], ["c1"], pairs, "m",
+                                 1)["stale_figure_only"] == ["G15"]
+
+
+def _gold_copy(tmp_path):
+    directory = tmp_path / "gold"
+    shutil.copytree(ROOT / "eval/gold/v1", directory)
+    return directory
+
+
+def _write(directory, name, records):
+    (directory / name).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records), encoding="utf-8")
+
+
+def _owner(span_id, field, value):
+    return {"span_id": span_id, "assessor": "owner", "field": field, "value": value, "final": True}
+
+
+def test_validation_enforces_the_schema_and_the_separation_of_layers(tmp_path):
+    directory = _gold_copy(tmp_path)
+    candidates = gold.load_jsonl(directory / "candidates.jsonl")
+    adjudications = gold.load_jsonl(directory / "adjudications.jsonl")
+    first = candidates[0]
+
+    def problems(candidates=candidates, adjudications=adjudications, confirmed=()):
+        _write(directory, "candidates.jsonl", candidates)
+        _write(directory, "adjudications.jsonl", adjudications)
+        _write(directory, "gold.jsonl", list(confirmed))
+        return gold.validate(directory)
+
+    assert problems() == []
+    assert any("not unique" in p for p in problems(candidates + [first]))
+    assert any("confirmed spans belong in gold.jsonl only" in p for p in problems([{**first, "status": "confirmed"}]
+                                                                                  + candidates[1:]))
+    chatgpt = next(a for a in adjudications if a["assessor"] == "chatgpt")
+    assert any("final must be true for owner decisions and only for them" in p
+               for p in problems(adjudications=adjudications + [{**chatgpt, "final": True}]))
+    assert any("final must be true" in p for p in problems(adjudications=adjudications + [
+        {**_owner("G1", "speaker", {"role": "government"}), "final": False}]))
+    assert any("unknown assessor" in p for p in problems(adjudications=adjudications + [{**chatgpt, "assessor": "gpt"}]))
+    for bad in (3, "2", True, None, 1.0):
+        assert any("relevance must be 0, 1 or 2" in p for p in problems(adjudications=adjudications + [
+            {"span_id": "G1", "assessor": "claude", "field": "relevance", "value": bad, "final": False}]))
+    assert any("more than one relevance by chatgpt" in p for p in problems(adjudications=adjudications + [
+        {"span_id": "G1", "assessor": "chatgpt", "field": "relevance", "value": 1, "final": False}]))
+    assert any("conflicting owner decisions" in p for p in problems(adjudications=adjudications + [
+        _owner("G2", "relevance", 1)]))
+    assert any("question_ids differs from the owner's final decision" in p for p in problems(adjudications=adjudications + [
+        _owner(first["span_id"], "question_ids", ["de-1", "de-3", "de-4"])]))
+    assert any("dip_id" in p for p in problems([{**first, "dip_id": "0"}] + candidates[1:]))
+    assert any("pdf_pages must be page numbers" in p for p in problems(adjudications=adjudications + [
+        {"span_id": "G1", "assessor": "chatgpt", "field": "pdf_pages", "value": [0], "final": False}]))
+
+
+def test_validation_of_gold_records_and_owner_confirmations(tmp_path):
+    directory = _gold_copy(tmp_path)
+    candidates = gold.load_jsonl(directory / "candidates.jsonl")
+    adjudications = gold.load_jsonl(directory / "adjudications.jsonl")
+    first = candidates[0]
+    _write(directory, "gold.jsonl", [{**first, "status": "confirmed"}])
+    assert any("no final owner decision 'status: confirmed'" in p for p in gold.validate(directory))
+    _write(directory, "adjudications.jsonl", adjudications + [_owner(first["span_id"], "status", "confirmed")])
+    assert gold.validate(directory) == []
+    _write(directory, "gold.jsonl", [{**first, "status": "confirmed", "quote": first["quote"] + " (geändert)"}])
+    assert any("quote differs from the candidate" in p for p in gold.validate(directory))
+    _write(directory, "gold.jsonl", [])
+    assert any("confirmed by the owner but missing" in p for p in gold.validate(directory))
+    _write(directory, "gold.jsonl", [{**first, "span_id": "G999", "status": "confirmed"}])
+    assert any("G999: not a candidate" in p for p in gold.validate(directory))
+    _write(directory, "gold.jsonl", [])
+    _write(directory, "adjudications.jsonl", adjudications + [_owner(first["span_id"], "status", "rejected")])
+    assert any("rejected by the owner but status 'candidate'" in p for p in gold.validate(directory))
+
+
+def test_validation_of_supersession_references(tmp_path):
+    directory = _gold_copy(tmp_path)
+    candidates = {c["span_id"]: c for c in gold.load_jsonl(directory / "candidates.jsonl")}
+    notes = []
+    assert gold.validate(directory, notes) == [] and notes == [
+        "candidates.jsonl: supersession G14 > G2 is recorded in one direction only (no common question, "
+        "not used in any metric)"]
+
+    def with_changes(**changed):
+        _write(directory, "candidates.jsonl", [{**c, **changed.get(sid, {})} for sid, c in candidates.items()])
+        return gold.validate(directory)
+
+    assert any("G4 > G2 is recorded in one direction only" in p for p in with_changes(G4={"supersedes": []}))
+    assert any("refers to an unknown span" in p for p in with_changes(G4={"supersedes": ["G2", "G9999"]}))
+    assert any("G1: supersedes itself" in p for p in with_changes(G1={"supersedes": ["G1"], "superseded_by": ["G1"]}))
+    assert any("supersede each other" in p for p in with_changes(G2={"supersedes": ["G4"], "superseded_by": ["G4"]},
+                                                                  G4={"supersedes": ["G2"], "superseded_by": ["G2"]}))
+
+
+def test_partial_finalization_keeps_the_population_and_says_so(tmp_path):
+    directory = _gold_copy(tmp_path)
+    candidates = gold.load_jsonl(directory / "candidates.jsonl")
+    adjudications = gold.load_jsonl(directory / "adjudications.jsonl")
+    spans, basis, done = gold.evaluation_set(directory)
+    assert len(spans) == len(candidates) and basis.startswith("PROVISIONAL") and done == set()
+    picked = candidates[:3]
+    _write(directory, "gold.jsonl", [{**c, "status": "confirmed"} for c in picked])
+    _write(directory, "adjudications.jsonl", adjudications + [_owner(c["span_id"], "status", "confirmed") for c in picked])
+    assert gold.validate(directory) == []
+    spans, basis, done = gold.evaluation_set(directory)
+    assert [s["span_id"] for s in spans] == [c["span_id"] for c in candidates]          # population unchanged
+    assert basis == f"PARTIAL: 3 of {len(candidates)} spans confirmed by the owner, the others are provisional candidates"
+    assert done == {c["span_id"] for c in picked} and spans[0]["status"] == "confirmed"
+    rejected = candidates[5]["span_id"]
+    _write(directory, "candidates.jsonl", [{**c, "status": "rejected"} if c["span_id"] == rejected else c
+                                           for c in candidates])
+    assert rejected not in {s["span_id"] for s in gold.evaluation_set(directory)[0]}    # only rejection removes a span
+    _write(directory, "candidates.jsonl", candidates)
+    _write(directory, "gold.jsonl", [{**c, "status": "confirmed"} for c in candidates])
+    assert gold.evaluation_set(directory)[1] == "gold (owner-adjudicated)"
+
+
+def test_owner_relevance_takes_precedence_in_the_measurement(root, tmp_path):
+    text = "Antwort der Bundesregierung\nBei insgesamt 81 weiteren Fällen wurden 226,7 Mio. Euro zurückgefordert."
+    original = store(root, None, json.dumps({"id": "1", "text": text}).encode(), provider="dip", name="1",
+                     content_type="application/json")
+    assert process(root, original.retrieval_id).status == "indexed"
+    directory = tmp_path / "gold"
+    directory.mkdir()
+    (directory / "questions.json").write_text(json.dumps({"questions": [{"id": "q1", "question": "zurückgefordert",
+                                                                          "required_facts": [["F-a"]]}]}))
+    (directory / "documents.json").write_text(json.dumps({"documents": [
+        {"doc_id": "21/1", "dip_id": "1", "type": "Antwort", "text_original": {"retrieval_id": original.retrieval_id,
+                                                                              "sha256": original.sha256}}]}))
+    span = {"span_id": "G1", "status": "candidate", "question_ids": ["q1"], "fact_id": "F-a", "doc_id": "21/1",
+            "dip_id": "1", "quote": "Bei insgesamt 81 weiteren Fällen", "speaker": {"role": "government"},
+            "stichtag": None, "number_semantics": [], "supersedes": [], "superseded_by": [], "needs_context": False,
+            "context_anchors": []}
+    _write(directory, "candidates.jsonl", [span])
+    (directory / "gold.jsonl").write_text("")
+    _write(directory, "adjudications.jsonl", [
+        {"span_id": "G1", "assessor": "claude", "field": "relevance", "value": 2, "final": False},
+        {"span_id": "G1", "assessor": "chatgpt", "field": "relevance", "value": 2, "final": False},
+        _owner("G1", "relevance", 0)])
+    rankings = tmp_path / "rankings.json"
+    assert compare_search.main(["--store", str(root), "--questions", str(directory / "questions.json"),
+                                "--out", str(rankings), "--limit", "50"]) == 0
+    out = tmp_path / "out"
+    assert gold.main(["measure", "--store", str(root), "--gold", str(directory), "--rankings", str(rankings),
+                      "--out", str(out)]) == 0
+    result = json.loads((out / "results.json").read_text())
+    row = result["spans"][0]
+    assert (row["relevance"], row["relevance_by"]) == (0, "owner") and row["ranks"]["words-any"]["lenient"] == 1
+    m = result["metrics"]["q1"]["words-any"]["10"]
+    assert m["recall_rel1"] == [0, 0] and m["precision_lower_bound"][0] == 0     # owner 0 overrides chatgpt/claude 2
+    assert "| 0 owner (chatgpt 2, claude 2) |" in (out / "report.md").read_text()

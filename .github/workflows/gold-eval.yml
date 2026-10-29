@@ -14,7 +14,13 @@ name: Gold-standard evaluation
 # takes longer than one job may run, so it proceeds in stages: each run embeds for at most
 # EMBED_MINUTES, saves the index with its vectors as the artifact gold-semantic-index-<key>,
 # and the next run (label again) restores it and continues where the last one stopped.
-# Rankings are measured once every chunk has a vector.
+# Rankings are measured once every chunk has a vector. A saved stage is reused only if
+# scripts/gold_eval_ci.py check-reuse confirms its provenance (this workflow, this
+# repository, the uploading run), the identity of the index (same chunks) and of the model
+# (full configuration), and re-embeds a sample of chunks. Semantic runs are serialized
+# (one concurrency group for the shared index); a run fails when a PDF cannot be acquired,
+# the embedding exits unexpectedly or the two measurements differ. Artifacts and the PR
+# comment are checked for credentials before they are published.
 
 on:
   pull_request:
@@ -35,10 +41,14 @@ jobs:
     if: (github.event.label.name == 'run-gold-eval' || github.event.label.name == 'run-gold-eval-semantic') && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ github.event.label.name == 'run-gold-eval-semantic' && 300 || 30 }}
+    concurrency:            # semantic runs share the saved index: one at a time, never cancelled
+      group: gold-eval-${{ github.event.label.name == 'run-gold-eval-semantic' && 'semantic-index' || format('pr-{0}-{1}', github.event.pull_request.number, github.event.label.name) }}
+      cancel-in-progress: false
     env:
       SEMANTIC: ${{ github.event.label.name == 'run-gold-eval-semantic' }}
       MODEL: Qwen/Qwen3-Embedding-0.6B
       EMBED_MINUTES: 230
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     permissions:
       contents: read
       pull-requests: write
@@ -46,7 +56,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.head_ref }}
+          ref: ${{ github.event.pull_request.head.sha }}     # the commit that was labelled, not the moving branch
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -74,18 +84,25 @@ jobs:
           gh release download corpus-2026-10-26 --repo "$GITHUB_REPOSITORY" -p corpus.tar -p SHA256SUMS -D work/download
           (cd work/download && sha256sum -c SHA256SUMS)
           tar -C work -xf work/download/corpus.tar        # work/store, used only as a copy here
+          echo "CORPUS_SHA256=$(cd work/download && sha256sum corpus.tar | cut -d' ' -f1)" >> "$GITHUB_ENV"
 
       - name: Official PDFs into a separate evaluation store
         env:
           DIP_API_KEY: ${{ secrets.DIP_API_KEY }}
         run: |
-          set +e
+          set -uo pipefail
+          failed=0
           for number in $(python3 -c 'import json; print(" ".join(d["doc_id"] for d in json.load(open("eval/gold/v1/documents.json"))["documents"]))'); do
             uv run --locked --no-dev open-intelligence dip acquire --number "$number" \
               --actor gold-eval --store work/eval-store >> work/eval/acquisition.log 2>&1
-            echo "$number: exit $?" | tee -a work/eval/acquisition.txt
+            code=$?
+            echo "$number: exit $code" | tee -a work/eval/acquisition.txt
+            [ "$code" -eq 0 ] || failed=$((failed + 1))
           done
-          exit 0
+          if [ "$failed" -ne 0 ]; then
+            echo "::error::$failed official PDFs could not be acquired (see acquisition.txt)"
+            exit 1
+          fi
 
       - name: Verify spans in the PDFs
         run: |
@@ -104,30 +121,42 @@ jobs:
           TRANSFORMERS_OFFLINE: '1'
         run: |
           set -euo pipefail
-          key="$(cut -c1-16 work/download/SHA256SUMS | head -1)-$(echo "$MODEL" | tr '/' '_')"
+          key="${CORPUS_SHA256:0:16}-$(echo "$MODEL" | tr '/' '_')"
           echo "INDEX_ARTIFACT=gold-semantic-index-$key" >> "$GITHUB_ENV"
-          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=gold-semantic-index-$key&per_page=1" \
-                 --jq '[.artifacts[] | select(.expired | not)][0].id // empty')
-          if [ -n "$id" ]; then
-            mkdir -p work/previous && gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > work/previous/index.zip
-            unzip -q -o work/previous/index.zip -d work/previous
-            # take the previous stage only if it indexes exactly the same chunks as this corpus copy
-            if python3 - <<'PY'
-          import sqlite3, sys
-          ids = lambda p: sqlite3.connect(p).execute("SELECT chunk_id FROM chunks ORDER BY chunk_id").fetchall()
-          same = ids("work/previous/documents.sqlite3") == ids("work/store/documents.sqlite3")
-          print("previous stage:", "same chunks, restored" if same else "different chunks, ignored")
-          sys.exit(0 if same else 1)
-          PY
-            then cp work/previous/documents.sqlite3 work/store/documents.sqlite3; fi
+          # the newest saved stage of this workflow in this repository (not from a fork)
+          artifact=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=gold-semantic-index-$key&per_page=100" \
+                       --jq '[.artifacts[] | select((.expired | not) and .workflow_run.repository_id == .workflow_run.head_repository_id)]
+                             | sort_by(.created_at) | reverse | .[0] | select(. != null) | "\(.id) \(.workflow_run.id)"')
+          if [ -n "$artifact" ]; then
+            read -r id run_id <<< "$artifact"
+            path=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq '.path + " " + .event')
+            mkdir -p work/previous
+            if [ "$path" != ".github/workflows/gold-eval.yml pull_request" ]; then
+              echo "previous stage: not reused - artifact of run $run_id was not written by this workflow" | tee work/eval/embedding-reuse.txt
+            # gh prints the signed download URL when a download fails: keep it out of the log
+            elif ! gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > work/previous/index.zip 2> /dev/null; then
+              echo "previous stage: not reused - download of the artifact of run $run_id failed" | tee work/eval/embedding-reuse.txt
+            else
+              unzip -q -o work/previous/index.zip -d work/previous
+              if uv run --locked --no-dev --group embeddings python scripts/gold_eval_ci.py check-reuse \
+                   --previous work/previous --store work/store --model-dir work/model --run-id "$run_id" \
+                   --corpus-sha256 "$CORPUS_SHA256" | tee work/eval/embedding-reuse.txt; then
+                cp work/previous/documents.sqlite3 work/store/documents.sqlite3
+              fi
+            fi
+            rm -rf work/previous
           fi
           set +e
           # the venv's own entry point, so that the time limit stops the embedding process itself;
           # every batch is one transaction, an interrupted batch is rolled back
+          started=$SECONDS
           timeout --kill-after=60s "${EMBED_MINUTES}m" .venv/bin/open-intelligence documents embed \
             --actor gold-eval --store work/store --model-dir work/model --device cpu
           code=$?
           set -e
+          # exit 0 or the stage time limit are expected; anything else fails the run (no index is saved)
+          python3 scripts/gold_eval_ci.py embed-exit --code "$code" --elapsed "$((SECONDS - started))" \
+            --limit "$((EMBED_MINUTES * 60))" | tee work/eval/embedding-exit.txt
           python3 - "$code" <<'PY' | tee work/eval/embedding-stage.txt
           import sqlite3, sys
           db = sqlite3.connect("work/store/documents.sqlite3")
@@ -136,12 +165,28 @@ jobs:
           print(f"embedding stage: {vectors} of {chunks} chunks have vectors ({state}; embed exit {sys.argv[1]})")
           open("work/eval/embedding-state", "w").write(state)
           PY
+          mkdir -p work/index
+          cp work/store/documents.sqlite3 work/index/documents.sqlite3
+          python3 scripts/gold_eval_ci.py provenance --store work/index --corpus-sha256 "$CORPUS_SHA256" \
+            --head-sha "$HEAD_SHA" --out work/index/provenance.json
+          echo "INDEX_READY=true" >> "$GITHUB_ENV"
+
+      - name: Credential check (index artifact)
+        if: always() && env.INDEX_READY == 'true'
+        env:
+          DIP_API_KEY: ${{ secrets.DIP_API_KEY }}
+          SCAN_GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/gold_eval_ci.py scan work/index --secret-env DIP_API_KEY --secret-env SCAN_GITHUB_TOKEN
+          echo "INDEX_CLEAN=true" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always() && env.SEMANTIC == 'true' && env.INDEX_ARTIFACT != ''
+        if: always() && env.SEMANTIC == 'true' && env.INDEX_CLEAN == 'true'
         with:
           name: ${{ env.INDEX_ARTIFACT }}
-          path: work/store/documents.sqlite3
+          path: |
+            work/index/documents.sqlite3
+            work/index/provenance.json
           retention-days: 14
           overwrite: true
 
@@ -167,17 +212,27 @@ jobs:
             uv run --locked --no-dev python scripts/evaluate_gold.py measure --store work/store --gold eval/gold/v1 \
               --rankings work/eval/rankings-words-$run.json $extra --verification work/eval/verification.jsonl --out work/eval/run-$run
           done
-          python3 - <<'PY'
-          import json
-          a, b = (json.load(open(f"work/eval/run-{n}/results.json")) for n in (1, 2))
-          for x in (a, b):
-              x.pop("created_at"); x["inputs"]["rankings"] = None
-          print("determinism: identical results" if a == b else "determinism: RESULTS DIFFER")
-          open("work/eval/determinism.txt", "w").write("identical" if a == b else "differ")
-          PY
+          # the two measurements must agree; a difference fails the run
+          if python3 scripts/gold_eval_ci.py determinism work/eval/run-1/results.json work/eval/run-2/results.json; then
+            echo identical > work/eval/determinism.txt
+          else
+            echo differ > work/eval/determinism.txt
+            echo "::error::the two measurements differ"
+            exit 1
+          fi
+
+      - name: Credential check (evaluation artifact)
+        if: always()
+        env:
+          DIP_API_KEY: ${{ secrets.DIP_API_KEY }}
+          SCAN_GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p work/eval
+          python3 scripts/gold_eval_ci.py scan work/eval --secret-env DIP_API_KEY --secret-env SCAN_GITHUB_TOKEN
+          echo "EVAL_CLEAN=true" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
+        if: always() && env.EVAL_CLEAN == 'true'
         with:
           name: gold-evaluation
           path: work/eval
@@ -187,6 +242,7 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
+          DIP_API_KEY: ${{ secrets.DIP_API_KEY }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set +e
@@ -196,7 +252,7 @@ jobs:
             python3 -c 'import json; d=json.load(open("work/eval/pdfs.json")); [print(x["doc_id"], x["status"], x.get("pdf_sha256", "")[:16], "md5 matches DIP:", x.get("md5_matches_dip"), "pages", x.get("pages")) for x in d["documents"]]' 2>/dev/null
             echo "determinism: $(cat work/eval/determinism.txt 2>/dev/null || echo 'not run')"
             cat work/eval/verify.txt 2>/dev/null
-            cat work/eval/embedding-stage.txt 2>/dev/null
+            cat work/eval/embedding-reuse.txt work/eval/embedding-exit.txt work/eval/embedding-stage.txt 2>/dev/null
             [ "$(cat work/eval/embedding-state 2>/dev/null)" = incomplete ] && echo "semantic: not measured yet - add the label run-gold-eval-semantic again to continue embedding"
             python3 -c 'import json; d=json.load(open("work/eval/rankings-semantic.json")); print("embedding model:", d.get("model"), "| timing:", d.get("timing"))' 2>/dev/null
             python3 -c 'import json
@@ -208,6 +264,10 @@ jobs:
             head -c 60000 work/eval/run-1/report.md
             printf '\n\nArtifact `gold-evaluation` (90 days): %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
           } > work/comment.md
+          # nothing is published that contains a credential
+          if ! python3 scripts/gold_eval_ci.py scan work/comment.md --secret-env DIP_API_KEY --secret-env GH_TOKEN; then
+            printf '## Gold-standard evaluation run\n\nNot published: the credential check found a finding (see the job log).\n' > work/comment.md
+          fi
           cat work/comment.md >> "$GITHUB_STEP_SUMMARY"
           gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file work/comment.md
           exit 0
