@@ -279,6 +279,43 @@ class DocumentIndex:
                     for r in db.execute("SELECT chunk_id, sequence, text, headings, pages, kinds FROM chunks "
                                         "WHERE sha256 = ? ORDER BY sequence", (sha256_hex,))]
 
+    def chunk_locations(self, sha256_hex: str) -> list[dict]:
+        """Every chunk of one document with its stored text and byte ranges (None if absent)."""
+        if not self.exists():
+            return []
+        with self._db() as db:
+            return [{"chunk_id": r[0], "sequence": r[1], "text": r[2], "text_start": r[3], "text_end": r[4],
+                     "byte_start": r[5], "byte_end": r[6]}
+                    for r in db.execute("SELECT chunk_id, sequence, text, text_start, text_end, byte_start, byte_end "
+                                        "FROM chunks WHERE sha256 = ? ORDER BY sequence", (sha256_hex,))]
+
+    def chunk_window(self, chunk_id: str, *, around: int = 1) -> dict | None:
+        """One chunk with all stored location fields and its ``around`` neighbours in the
+        same document (``previous`` / ``next``, in sequence order); None if unknown."""
+        if not self.exists():
+            return None
+        columns = ("chunk_id", "sha256", "sequence", "text", "headings", "pages", "kinds", "text_start", "text_end",
+                   "byte_start", "byte_end")
+        select = "SELECT " + ", ".join(columns) + " FROM chunks "
+
+        def row(r):
+            item = dict(zip(columns, r))
+            for key in ("headings", "pages", "kinds"):
+                item[key] = json.loads(item[key])
+            return item
+
+        with self._db() as db:
+            found = db.execute(select + "WHERE chunk_id = ?", (chunk_id,)).fetchone()
+            if found is None:
+                return None
+            chunk = row(found)
+            near = [row(r) for r in db.execute(select + "WHERE sha256 = ? AND sequence BETWEEN ? AND ? ORDER BY sequence",
+                                               (chunk["sha256"], chunk["sequence"] - around, chunk["sequence"] + around))]
+        document = next((d for d in self.documents() if d["sha256"] == chunk["sha256"]), {})
+        return {"chunk": chunk, "document": document,
+                "previous": [c for c in near if c["sequence"] < chunk["sequence"]],
+                "next": [c for c in near if c["sequence"] > chunk["sequence"]]}
+
     def search(self, expression: str, *, limit: int, provider: str | None = None, offset: int = 0) -> list[Hit]:
         """BM25-ranked chunks for a safe ``fts_query`` expression (most relevant first);
         ``offset`` pages through the same deterministic order."""
