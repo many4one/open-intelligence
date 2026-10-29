@@ -1,0 +1,243 @@
+name: Evaluation baseline (Qwen) - freeze and restore
+
+# Step M0 of docs/plans/model-evaluation.md (#55). The Qwen3 embedding baseline of the
+# gold evaluation exists only as workflow artifacts of run SOURCE_RUN (the index with all
+# vectors expires 2026-11-12). Label "freeze-qwen-baseline" copies it, unchanged and
+# checksum-verified, into the release TAG together with the rankings and measurements of
+# that run, after proving that the index is the frozen corpus snapshot with complete
+# vectors. It then runs the restore test. Label "restore-qwen-baseline" runs only the
+# restore test: download the release, check checksums, comparability and coverage,
+# recompute the rankings with the same local model and measure them again; everything must
+# equal the saved results. No hosted or paid model is called; the gold files are read only.
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  UV_PYTHON_DOWNLOADS: never
+  SOURCE_RUN: '40800739979'           # gold-eval run that completed the Qwen embedding (2026-10-29)
+  INDEX_ARTIFACT: gold-semantic-index-32ca0eb0417a62b3-Qwen_Qwen3-Embedding-0.6B
+  RESULTS_ARTIFACT: gold-evaluation
+  CORPUS_TAG: corpus-2026-10-26
+  TAG: eval-baseline-qwen-2026-10-29
+  MODEL: Qwen/Qwen3-Embedding-0.6B
+  MODEL_REVISION: 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
+  DIMENSIONS: '1024'
+
+jobs:
+  freeze:
+    if: github.event.label.name == 'freeze-qwen-baseline' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write        # create the release
+      actions: read          # download the artifacts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.head_ref }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.14'
+      - uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
+        with:
+          version: '0.12.19'
+          enable-cache: false
+          download-from-astral-mirror: false
+      - run: uv sync --locked --no-dev --group embeddings
+
+      - name: Artifacts of the source run and the corpus snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "::error::release $TAG exists already; nothing changed"; exit 1
+          fi
+          gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" -n "$INDEX_ARTIFACT" -D source/index
+          gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" -n "$RESULTS_ARTIFACT" -D source/results
+          gh release download "$CORPUS_TAG" --repo "$GITHUB_REPOSITORY" -p corpus.tar -p SHA256SUMS -D corpus
+          (cd corpus && sha256sum -c SHA256SUMS && tar -xf corpus.tar)          # corpus/store
+          ls -l source/index source/results
+
+      - name: Prove snapshot identity and complete vectors
+        run: |
+          set -euo pipefail
+          mkdir -p frozen
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" --jq .head_sha)
+          uv run --locked --no-dev python -m open_intelligence.evaluation verify-comparable \
+            --baseline corpus/store/documents.sqlite3 --candidate source/index/documents.sqlite3 \
+            --questions eval/gold/v1/questions.json --gold eval/gold/v1 --limit 50 --mode semantic --mode hybrid \
+            --commit "$commit" --dimensions "$DIMENSIONS" --out frozen/comparability.json > /dev/null
+          uv run --locked --no-dev python -m open_intelligence.evaluation coverage source/index/documents.sqlite3 \
+            --dimensions "$DIMENSIONS" > frozen/coverage.json
+          cat frozen/coverage.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Model manifest (the model files stay out of the release)
+        run: |
+          set -euo pipefail
+          uv run --locked --no-dev --group embeddings python scripts/fetch_embedding_model.py "$MODEL" model \
+            --revision "$MODEL_REVISION"
+          cp model/oi-embedding.json frozen/oi-embedding.json
+          python3 - <<'PY'
+          import json, sqlite3
+          from hashlib import sha256
+          manifest = json.load(open("model/oi-embedding.json"))
+          files = json.dumps(manifest["files"], sort_keys=True, separators=(",", ":")).encode()
+          stored = sqlite3.connect("file:source/index/documents.sqlite3?mode=ro", uri=True).execute(
+              "SELECT digest FROM embedding_model").fetchone()[0]
+          assert sha256(files).hexdigest() == stored, "model files differ from the ones the vectors were made with"
+          print("model digest matches the index:", stored)
+          PY
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cp source/index/documents.sqlite3 frozen/qwen-index.sqlite3
+          cp source/results/rankings-semantic.json source/results/rankings-words-1.json source/results/verification.jsonl \
+             source/results/pdfs.json frozen/
+          cp source/results/run-1/results.json frozen/results.json
+          cp source/results/run-1/report.md frozen/report.md
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" --jq .head_sha)
+          artifacts=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/artifacts" \
+                        --jq '[.artifacts[] | {name, id, size_in_bytes, created_at, expires_at, digest}]')
+          cd frozen
+          python3 - "$artifacts" "$commit" > manifest.json <<'PY'
+          import json, os, sys
+          print(json.dumps({"format": "open-intelligence/evaluation-baseline/v1", "tag": os.environ["TAG"],
+                            "source_run": os.environ["SOURCE_RUN"], "source_commit": sys.argv[2],
+                            "source_artifacts": json.loads(sys.argv[1]), "corpus": os.environ["CORPUS_TAG"],
+                            "model": os.environ["MODEL"], "model_revision": os.environ["MODEL_REVISION"],
+                            "dimensions": int(os.environ["DIMENSIONS"]), "gold": "eval/gold/v1 (provisional, not finalized)",
+                            "content": "Qwen3 baseline of the gold evaluation: document index of the frozen corpus with "
+                                       "all vectors, rankings (full text, semantic, hybrid), PDF verification, "
+                                       "measurement; public sources only, unchanged"}, indent=1))
+          PY
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+          {
+            echo "Qwen3-Embedding-0.6B baseline of the gold evaluation (#51), frozen from run $SOURCE_RUN, unchanged."
+            echo
+            echo "Corpus \`$CORPUS_TAG\` (no re-extraction), model \`$MODEL\` @ \`$MODEL_REVISION\`, $DIMENSIONS dimensions."
+            echo "Gold \`eval/gold/v1\`: provisional, not finalized. Plan: docs/plans/model-evaluation.md (#55), step M0."
+            echo
+            echo '```'; cat SHA256SUMS; echo '```'
+          } > ../notes.md
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease --target "$commit" \
+            --title "Evaluation baseline $TAG" --notes-file ../notes.md -- *
+          echo "Release: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
+
+  restore:
+    needs: freeze
+    if: always() && github.event.pull_request.head.repo.full_name == github.repository && ((github.event.label.name == 'freeze-qwen-baseline' && needs.freeze.result == 'success') || github.event.label.name == 'restore-qwen-baseline')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.head_ref }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.14'
+      - uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
+        with:
+          version: '0.12.19'
+          enable-cache: false
+          download-from-astral-mirror: false
+      - run: uv sync --locked --no-dev --group embeddings
+
+      - name: Download the release and the corpus, check checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -D baseline
+          (cd baseline && sha256sum -c SHA256SUMS) | tee restore.txt
+          gh release download "$CORPUS_TAG" --repo "$GITHUB_REPOSITORY" -p corpus.tar -p SHA256SUMS -D corpus
+          (cd corpus && sha256sum -c SHA256SUMS && tar -xf corpus.tar)
+
+      - name: Comparability, coverage and model identity
+        run: |
+          set -euo pipefail
+          uv run --locked --no-dev python -m open_intelligence.evaluation verify-comparable \
+            --baseline corpus/store/documents.sqlite3 --candidate baseline/qwen-index.sqlite3 \
+            --questions eval/gold/v1/questions.json --gold eval/gold/v1 --dimensions "$DIMENSIONS" > /dev/null
+          echo "comparability: ok (snapshot identical, vectors complete)" | tee -a restore.txt
+          uv run --locked --no-dev --group embeddings python scripts/fetch_embedding_model.py "$MODEL" model \
+            --revision "$MODEL_REVISION"
+          python3 -c 'import json,sys; a=json.load(open("model/oi-embedding.json"))["files"]; b=json.load(open("baseline/oi-embedding.json"))["files"]; sys.exit(0 if a == b else "model files differ from the frozen manifest")'
+          echo "model files: identical to the frozen manifest" | tee -a restore.txt
+          cp baseline/qwen-index.sqlite3 corpus/store/documents.sqlite3              # the restored index
+
+      - name: Recompute rankings and measurement, compare with the frozen results
+        env:
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+        run: |
+          set -euo pipefail
+          mkdir -p again
+          # every chunk has a vector of this model, so nothing is embedded; queries only
+          uv run --locked --no-dev --group embeddings python scripts/compare_search.py --store corpus/store \
+            --questions eval/gold/v1/questions.json --model-dir model --out again/rankings-semantic.json --limit 50 --device cpu
+          uv run --locked --no-dev python scripts/compare_search.py --store corpus/store \
+            --questions eval/gold/v1/questions.json --out again/rankings-words.json --limit 50
+          python3 -c 'import json; t=json.load(open("again/rankings-semantic.json"))["timing"]; assert t.get("embedded_chunks") == 0, t; print("embedded chunks:", t.get("embedded_chunks"))' | tee -a restore.txt
+          status=0
+          for kind in semantic words; do
+            saved=baseline/rankings-$kind.json; [ "$kind" = words ] && saved=baseline/rankings-words-1.json
+            if uv run --locked --no-dev python -m open_intelligence.evaluation compare-rankings "$saved" \
+                 again/rankings-$kind.json > again/compare-$kind.json; then
+              echo "rankings $kind: identical" | tee -a restore.txt
+            else
+              echo "rankings $kind: DIFFER (see compare-$kind.json)" | tee -a restore.txt; status=1
+            fi
+          done
+          uv run --locked --no-dev python scripts/evaluate_gold.py measure --store corpus/store --gold eval/gold/v1 \
+            --rankings again/rankings-words.json --rankings again/rankings-semantic.json \
+            --verification baseline/verification.jsonl --out again/run
+          python3 - <<'PY' | tee -a restore.txt
+          import json
+          a, b = json.load(open("baseline/results.json")), json.load(open("again/run/results.json"))
+          for x in (a, b):
+              x.pop("created_at", None); x["inputs"]["rankings"] = None
+          print("measurement:", "identical to the frozen results" if a["metrics"] == b["metrics"] and a["spans"] == b["spans"]
+                else "DIFFERS from the frozen results")
+          raise SystemExit(0 if a["metrics"] == b["metrics"] and a["spans"] == b["spans"] else 1)
+          PY
+          exit $status
+
+      - name: Publish
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set +e
+          {
+            echo "## Qwen baseline: restore test (\`$TAG\`)"
+            echo; echo '```'; cat restore.txt 2>/dev/null; echo '```'
+            for kind in semantic words; do
+              [ -f again/compare-$kind.json ] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); [print(sys.argv[2], k, v) for k, v in d["rankings"].items() if not v["identical"]]' again/compare-$kind.json $kind
+            done
+            printf '\nRun: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+          } > comment.md
+          cat comment.md >> "$GITHUB_STEP_SUMMARY"
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file comment.md
+          exit 0
