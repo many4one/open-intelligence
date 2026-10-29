@@ -9,8 +9,14 @@ the index files themselves:
   re-chunked;
 - complete vector coverage: every chunk has exactly one vector, of the profile's
   dimension, finite and normalized; no vector without a chunk;
-- digests of the shared inputs (questions, gold manifest) and of the retrieval
-  parameters, so that a report states exactly what was compared.
+- digests of the shared inputs (questions, gold manifest - checked against the bytes of
+  the gold files) and of the retrieval parameters, so that a report states exactly what
+  was compared; a fingerprint of the implementation (search, evaluation, lock file) is
+  reported separately, so that a comparison across code versions is labelled as such;
+- public scope only, before anything is published;
+- rankings: the full question/mode matrix, equal lengths, no duplicates, scores present;
+  differences between runners are tolerated only within stated score bounds, in the same
+  top-k set, and an item may drop out only at the cut-off of the other list.
 
 Indexes are opened read-only. Vector digests are computed over the canonically stored
 bytes (float32 little-endian, ordered by chunk id), never over an API response.
@@ -23,11 +29,19 @@ from hashlib import sha256
 import json
 import math
 from pathlib import Path
+import re
 import sqlite3
 import sys
 
 FORMAT = "open-intelligence/evaluation-comparability/v1"
 NORM_TOLERANCE = 1e-5          # float32 L2 normalization
+PUBLIC_PROVIDERS = ("dip", "lda", "neuris")
+# files whose code decides rankings and measurements (relative to the repository root)
+IMPLEMENTATION = ("src/open_intelligence/documents/service.py", "src/open_intelligence/documents/index.py",
+                  "src/open_intelligence/documents/embeddings.py", "src/open_intelligence/documents/chunking.py",
+                  "src/open_intelligence/documents/extract.py", "src/open_intelligence/evaluation/comparable.py",
+                  "scripts/compare_search.py", "scripts/evaluate_gold.py", "uv.lock")
+REPOSITORY = Path(__file__).resolve().parents[3]
 
 
 class ComparabilityError(Exception):
@@ -71,6 +85,47 @@ def snapshot(path) -> dict:
     return {"chunks": len(chunks), "documents": len(documents), "captures": len(captures),
             "scope": scope[0] if scope else None, "providers": providers, "chunks_digest": digest(chunks),
             "documents_digest": digest(documents), "captures_digest": digest(captures)}
+
+
+def scope_problems(path, providers=PUBLIC_PROVIDERS) -> list[str]:
+    """An index that may be published: public scope, captures of allowed providers only."""
+    snap = snapshot(path)
+    problems = [] if snap["scope"] == "public" else [f"scope {snap['scope']!r}, not public"]
+    other = sorted(set(snap["providers"]) - set(providers))
+    if other:
+        problems.append(f"captures of providers outside {', '.join(providers)}: {', '.join(other)}")
+    if not snap["providers"]:
+        problems.append("no captures")
+    return problems
+
+
+def gold_manifest_sha256(gold) -> str:
+    """SHA-256 of the gold directory's MANIFEST.sha256 after checking that it lists exactly
+    the files of the directory with their current digests (raises otherwise)."""
+    gold = Path(gold)
+    recorded = gold / "MANIFEST.sha256"
+    if not recorded.is_file():
+        raise ComparabilityError("gold manifest not found")
+    listed = {}
+    for line in recorded.read_text(encoding="utf-8").splitlines():
+        if not line:
+            continue
+        value, _, name = line.partition("  ")
+        if not (re.fullmatch(r"[0-9a-f]{64}", value) and name):
+            raise ComparabilityError("gold manifest is malformed")
+        listed[name] = value
+    actual = {f.name: file_sha256(f) for f in sorted(gold.iterdir()) if f.is_file() and f.name != "MANIFEST.sha256"}
+    differ = sorted(n for n in set(listed) | set(actual) if listed.get(n) != actual.get(n))
+    if differ:
+        raise ComparabilityError(f"gold files do not match MANIFEST.sha256: {', '.join(differ)}")
+    return file_sha256(recorded)
+
+
+def implementation(root=REPOSITORY) -> dict:
+    """Digests of the files that decide rankings and measurements, and of their set."""
+    files = {name: (file_sha256(Path(root) / name) if (Path(root) / name).is_file() else None)
+             for name in IMPLEMENTATION}
+    return {"files": files, "digest": digest(files)}
 
 
 def _floats(blob: bytes) -> array:
@@ -162,22 +217,25 @@ def _report(baseline, candidate, *, baseline_role, questions, gold, limit, modes
         raise ComparabilityError(f"baseline role must be one of {', '.join(BASELINE_ROLES)}")
     if not (questions and gold and modes and limit and commit and dimensions):
         raise ComparabilityError("questions, gold, modes, limit, commit and dimensions are all required")
-    manifest = Path(gold) / "MANIFEST.sha256"
-    if not Path(questions).is_file() or not manifest.is_file():
-        raise ComparabilityError("questions file or gold manifest not found")
+    if not Path(questions).is_file():
+        raise ComparabilityError("questions file not found")
+    manifest_sha256 = gold_manifest_sha256(gold)
     base, cand = snapshot(baseline), snapshot(candidate)
     checks = [{"check": key, "baseline": base[key], "candidate": cand[key], "equal": base[key] == cand[key]}
               for key in ("scope", "providers", "documents", "captures", "chunks", "documents_digest",
                           "captures_digest", "chunks_digest")]
+    baseline_vectors = None
     if baseline_role == "embedded":           # two embedded indexes: the baseline's vectors must be complete too
         own = coverage(baseline, dimensions=baseline_dimensions)
         checks.append({"check": "baseline_vectors_complete", "baseline": own, "equal": own["complete"]})
+        baseline_vectors = {k: own.get(k) for k in ("model", "model_digest", "dimensions", "vectors_digest")}
     vectors = coverage(candidate, dimensions=dimensions)
     checks.append({"check": "candidate_vectors_complete", "candidate": vectors, "equal": vectors["complete"]})
     return {"format": FORMAT, "baseline_role": baseline_role, "baseline": {"path": Path(baseline).name, **base},
-            "candidate": {"path": Path(candidate).name, **cand},
-            "shared_inputs": {"questions_sha256": file_sha256(questions), "gold_manifest_sha256": file_sha256(manifest)},
-            "retrieval": retrieval_parameters(limit=limit, modes=modes), "code_commit": commit, "checks": checks}
+            "candidate": {"path": Path(candidate).name, **cand}, "baseline_vectors": baseline_vectors,
+            "shared_inputs": {"questions_sha256": file_sha256(questions), "gold_manifest_sha256": manifest_sha256},
+            "retrieval": retrieval_parameters(limit=limit, modes=modes), "code_commit": commit,
+            "implementation": implementation(), "checks": checks}
 
 
 def record(baseline, candidate, **inputs) -> dict:
@@ -217,6 +275,19 @@ def verify(baseline, candidate, *, expect: dict, **inputs) -> dict:
         recorded = digest({k: v for k, v in recorded_retrieval.items() if k not in ("digest", "code_commit")})
     report["checks"].append({"check": "recorded_retrieval_parameters", "baseline": recorded,
                              "candidate": report["retrieval"]["digest"], "equal": recorded == report["retrieval"]["digest"]})
+    if report["baseline_role"] == "embedded":     # the baseline's own vectors are the recorded ones
+        report["checks"].append({"check": "recorded_baseline_vectors", "baseline": expect.get("baseline_vectors"),
+                                 "candidate": report["baseline_vectors"],
+                                 "equal": expect.get("baseline_vectors") == report["baseline_vectors"]})
+    # reported, not gated: whether the recorded report was produced by the same implementation
+    recorded_code = (expect.get("implementation") or {}).get("digest")
+    report["implementation_compared"] = {
+        "recorded": recorded_code, "recorded_commit": expect.get("code_commit"),
+        "same": recorded_code == report["implementation"]["digest"] if recorded_code else None,
+        "note": ("same implementation" if recorded_code == report["implementation"]["digest"] else
+                 "implementation differs from the recorded one: a comparison across code versions" if recorded_code
+                 else "the recorded report has no implementation fingerprint: compared across code versions "
+                      f"(recorded with commit {expect.get('code_commit')})")}
     report["kind"] = "comparability gate against the recorded baseline"
     report["ok"] = all(c["equal"] for c in report["checks"])
     return report
@@ -230,38 +301,92 @@ def _score(entry: dict):
     return None
 
 
-def compare_rankings(saved: dict, recomputed: dict, *, k: int = 10, score_tolerance: float = 0.0) -> dict:
+def compare_rankings(saved: dict, recomputed: dict, *, k: int = 10, score_tolerance: float = 0.0,
+                     questions=None, modes=None, tolerances: dict | None = None) -> dict:
     """Rankings of ``scripts/compare_search.py`` output files, per question and mode, with
     separate answers: the same ids in the same order (``order_identical``), the same scores
-    within ``score_tolerance`` (``scores_identical``; 0 = exact), the same top-``k`` set and
-    overlap. A question or mode present in only one file is ``missing``. ``identical`` only
-    if every ranking agrees in order and scores and nothing is missing."""
-    out, missing, results = {}, [], 0
+    within ``score_tolerance`` (``scores_identical``; 0 = exact), equal length, the same
+    top-``k`` set and overlap. ``questions``/``modes`` give the matrix that must be present
+    in both files; a question or mode present in only one file, or in neither, is
+    ``missing``. Entries without a chunk id or a finite score and duplicate ids are
+    ``problems``. ``identical`` only if every ranking agrees in order and scores and nothing
+    is missing or malformed. ``tolerances`` (mode -> score bound) feed ``gate``."""
+    out, missing, problems, results = {}, [], [], 0
     a_all, b_all = saved.get("rankings") or {}, recomputed.get("rankings") or {}
-    for qid in sorted(set(a_all) | set(b_all)):
+    qids = sorted(set(a_all) | set(b_all) | set(questions or ()))
+    for qid in qids:
         a, b = a_all.get(qid), b_all.get(qid)
         if a is None or b is None:
-            missing.append(f"{qid} only in the {'recomputed' if a is None else 'saved'} file")
+            missing.append(f"{qid} only in the {'recomputed' if a is None and b is not None else 'saved'} file"
+                           if (a is None) != (b is None) else f"{qid} in neither file")
             continue
-        for mode in sorted(set(a) | set(b)):
+        for mode in sorted(set(a) | set(b) | set(modes or ())):
             if not isinstance(a.get(mode), list) or not isinstance(b.get(mode), list):
-                missing.append(f"{qid}/{mode} missing or not a ranking in the "
-                               f"{'saved' if not isinstance(a.get(mode), list) else 'recomputed'} file")
+                where = ("either" if not isinstance(a.get(mode), list) and not isinstance(b.get(mode), list)
+                         else "saved" if not isinstance(a.get(mode), list) else "recomputed")
+                missing.append(f"{qid}/{mode} missing or not a ranking in the {where} file")
                 continue
             rows_a, rows_b = a[mode], b[mode]
+            malformed = False
+            for name, rows in (("saved", rows_a), ("recomputed", rows_b)):
+                ids = [r.get("chunk_id") if isinstance(r, dict) else None for r in rows]
+                if not all(isinstance(i, str) and i for i in ids):
+                    problems.append(f"{qid}/{mode}: entries without chunk id in the {name} file")
+                    malformed = True
+                elif len(set(ids)) != len(ids):
+                    problems.append(f"{qid}/{mode}: duplicate chunk ids in the {name} file")
+                    malformed = True
+                elif not all(_score(r) is not None and math.isfinite(_score(r)) for r in rows):
+                    problems.append(f"{qid}/{mode}: entries without a finite score in the {name} file")
+                    malformed = True
+            if malformed:
+                continue
             ids_a, ids_b = [r["chunk_id"] for r in rows_a], [r["chunk_id"] for r in rows_b]
             results += len(ids_a)
+            score_a = {r["chunk_id"]: _score(r) for r in rows_a}
             score_b = {r["chunk_id"]: _score(r) for r in rows_b}
-            deltas = [abs(_score(r) - score_b[r["chunk_id"]]) for r in rows_a
-                      if r["chunk_id"] in score_b and _score(r) is not None and score_b[r["chunk_id"]] is not None]
-            scores_same = ids_a == ids_b and len(deltas) == len(ids_a) and all(d <= score_tolerance for d in deltas)
+            deltas = [abs(score_a[c] - score_b[c]) for c in ids_a if c in score_b]
+            scores_same = ids_a == ids_b and all(d <= score_tolerance for d in deltas)
+            bound = (tolerances or {}).get(mode)
+            # an item may be absent from the other list only if it would sit at that list's cut-off
+            boundary = all(score_a[c] <= min(score_b.values()) + bound for c in set(ids_a) - set(ids_b)) and \
+                all(score_b[c] <= min(score_a.values()) + bound for c in set(ids_b) - set(ids_a)) \
+                if bound is not None and ids_a and ids_b else set(ids_a) == set(ids_b)
             out[f"{qid}/{mode}"] = {"order_identical": ids_a == ids_b, "scores_identical": scores_same,
-                                    "length": [len(ids_a), len(ids_b)],
+                                    "length": [len(ids_a), len(ids_b)], "length_equal": len(ids_a) == len(ids_b),
                                     f"top{k}_same_set": set(ids_a[:k]) == set(ids_b[:k]),
                                     f"top{k}_overlap": len(set(ids_a[:k]) & set(ids_b[:k])),
                                     "first_difference": next((i + 1 for i, (x, y) in enumerate(zip(ids_a, ids_b))
                                                               if x != y), None),
-                                    "max_score_difference": max(deltas) if deltas else None}
-    identical = bool(out) and results > 0 and not missing and all(
-        v["order_identical"] and v["scores_identical"] for v in out.values())
-    return {"identical": identical, "score_tolerance": score_tolerance, "missing": missing, "rankings": out}
+                                    "max_score_difference": max(deltas) if deltas else None,
+                                    "score_bound": bound,
+                                    "within_bound": bound is not None and all(d <= bound for d in deltas),
+                                    "dropped_only_at_cut_off": boundary}
+    identical = bool(out) and results > 0 and not missing and not problems and all(
+        v["order_identical"] and v["scores_identical"] and v["length_equal"] for v in out.values())
+    return {"identical": identical, "score_tolerance": score_tolerance, "tolerances": tolerances or {}, "k": k,
+            "missing": missing, "problems": problems, "rankings": out}
+
+
+def gate(result: dict) -> tuple[str, str]:
+    """PASS (identical), PASS-NOT-BIT-IDENTICAL (owner decision 2026-10-29: the order may
+    differ between runners if nothing is missing or malformed, every list has the same
+    length, the top-k sets are the same, every score difference is within its mode's bound
+    and items drop out only at the cut-off) or FAIL - with a one-line reason."""
+    k, rankings = result.get("k", 10), result["rankings"]
+    worst = max(((v["max_score_difference"] or 0) for v in rankings.values()), default=0)
+    if result["identical"]:
+        return "PASS", "identical (order and scores)"
+    failed = (result["missing"] + result["problems"]
+              + [f"{key}: lengths {v['length']}" for key, v in rankings.items() if not v["length_equal"]]
+              + [f"{key}: top-{k} sets differ" for key, v in rankings.items() if not v[f"top{k}_same_set"]]
+              + [f"{key}: score difference {v['max_score_difference']} above {v['score_bound']}"
+                 for key, v in rankings.items() if not v["scores_identical"] and not v["within_bound"]]
+              + [f"{key}: items missing before the cut-off" for key, v in rankings.items()
+                 if not v["dropped_only_at_cut_off"]])
+    if failed or not rankings:
+        return "FAIL", "; ".join(failed[:5]) or "nothing compared"
+    first = sorted(v["first_difference"] for v in rankings.values() if v["first_difference"])
+    return "PASS-NOT-BIT-IDENTICAL", (f"same lengths and top-{k} sets; order differs from rank "
+                                      f"{first[0] if first else '-'}; largest score difference {worst:.6f} "
+                                      f"(bounds {', '.join(f'{m} {b}' for m, b in sorted(result['tolerances'].items()))})")

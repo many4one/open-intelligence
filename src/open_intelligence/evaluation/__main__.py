@@ -11,7 +11,12 @@
     INPUTS = --questions F --gold DIR --limit N --mode M [--mode M ...] --commit SHA --dimensions N
              [--baseline-dimensions N]
     compare-rankings SAVED.json RECOMPUTED.json [--k 10] [--score-tolerance 0]
-                                           exit 0 only if every ranking is identical in order and scores
+        [--questions F] [--mode M ...]     the question/mode matrix that both files must contain
+        [--tolerance MODE=BOUND ...] [--gate]
+                                           exit 0 only if every ranking is identical in order and scores;
+                                           with --gate: PASS, PASS-NOT-BIT-IDENTICAL (within the bounds) or FAIL
+    public-scope INDEX [--provider P ...]  exit 0 only for public scope and allowed providers (default
+                                           dip, lda, neuris) - checked before anything is published
 """
 
 from __future__ import annotations
@@ -53,6 +58,14 @@ def main(argv: list[str]) -> int:
     p.add_argument("recomputed")
     p.add_argument("--k", type=int, default=10)
     p.add_argument("--score-tolerance", type=float, default=0.0)
+    p.add_argument("--questions", help="questions file: every question must be in both rankings")
+    p.add_argument("--mode", action="append", help="mode every question must have in both rankings (repeatable)")
+    p.add_argument("--tolerance", action="append", default=[], metavar="MODE=BOUND",
+                   help="score bound per mode for --gate (e.g. semantic=0.005)")
+    p.add_argument("--gate", action="store_true", help="PASS, PASS-NOT-BIT-IDENTICAL or FAIL instead of identical")
+    p = sub.add_parser("public-scope")
+    p.add_argument("index")
+    p.add_argument("--provider", action="append", help="allowed provider (repeatable; default dip, lda, neuris)")
     args = parser.parse_args(argv)
     try:
         if args.command == "snapshot":
@@ -71,11 +84,28 @@ def main(argv: list[str]) -> int:
                 expect = json.loads(Path(args.expect).read_text(encoding="utf-8"))
                 result = comparable.verify(args.baseline, args.candidate, expect=expect, **inputs)
                 ok = result["ok"]
+        elif args.command == "public-scope":
+            problems = comparable.scope_problems(args.index, tuple(args.provider or comparable.PUBLIC_PROVIDERS))
+            result, ok = {"index": Path(args.index).name, "problems": problems, "public": not problems}, not problems
         else:
+            tolerances = {}
+            for item in args.tolerance:
+                mode, _, bound = item.partition("=")
+                try:
+                    tolerances[mode] = float(bound)
+                except ValueError:
+                    raise comparable.ComparabilityError(f"--tolerance {item!r}: expected MODE=NUMBER") from None
+            questions = ([q["id"] for q in json.loads(Path(args.questions).read_text(encoding="utf-8"))["questions"]]
+                         if args.questions else None)
             result = comparable.compare_rankings(json.loads(Path(args.saved).read_text(encoding="utf-8")),
                                                  json.loads(Path(args.recomputed).read_text(encoding="utf-8")),
-                                                 k=args.k, score_tolerance=args.score_tolerance)
-            ok = result["identical"]
+                                                 k=args.k, score_tolerance=args.score_tolerance, questions=questions,
+                                                 modes=args.mode, tolerances=tolerances)
+            if args.gate:
+                result["gate"], result["gate_detail"] = comparable.gate(result)
+                ok = result["gate"] != "FAIL"
+            else:
+                ok = result["identical"]
     except comparable.ComparabilityError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
