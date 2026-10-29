@@ -78,7 +78,8 @@ def main() -> int:
                 checked = radio_group(page, "Status").locator("label:has(input:checked)").inner_text()
                 if "Bestätigen" not in checked:
                     raise AssertionError(f"status of G66 after the restart: {checked!r}")
-                page.get_by_text("Smoke-Test: Kopfzeile beider Tabellen").first.wait_for(timeout=10000)
+                # the history is a data grid (canvas): its cells exist in the DOM but are not "visible"
+                page.get_by_text("Smoke-Test: Kopfzeile beider Tabellen").first.wait_for(state="attached", timeout=10000)
                 page.screenshot(path="shots/restart-1-g66.png", full_page=True)
                 note("notice", "decision of G66 shown again after the restart; backup state 'In GitHub gesichert'")
         except Exception as error:   # noqa: BLE001 - report the failing step with a screenshot
