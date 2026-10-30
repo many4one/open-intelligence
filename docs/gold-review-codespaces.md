@@ -64,10 +64,10 @@ Im Terminal des Codespace `bash .devcontainer/start.sh` ausführen und danach im
 
 Im ersten echten Codespace (Branch-Stand `2bccb4c`) ließ sich nichts speichern:
 
-1. **„Fremde Herkunft https://localhost:8501“.** Die Codespaces-Weiterleitung ersetzt den Origin des Browsers (`https://<codespace>-8501.app.github.dev`) durch `https://localhost:8501`. Die Seite kannte diese Herkunft nicht.
+- **Fehler 1: „Fremde Herkunft https://localhost:8501“.** Die Codespaces-Weiterleitung ersetzt den Origin des Browsers (`https://<codespace>-8501.app.github.dev`) durch `https://localhost:8501`. Die Seite kannte diese Herkunft nicht.
    - Behoben: Im Codespaces-Modus ist genau diese Herkunft als die der Weiterleitung konfiguriert, mit den Gegenprüfungen von oben. Eine pauschale Freigabe gibt es nicht.
    - Nachgestellt im Workflow `gold-review.yml`: ein Proxy, der den Origin genauso ersetzt.
-2. **„Gold-Dateien ungültig oder nicht passend zu MANIFEST.sha256“.** Diese Meldung war eine Folge von Fehler 1. Die Seite zeigte bei jeder Schreibsperre den Text zu den Gold-Dateien, auch wenn nur die Herkunft gesperrt war.
+- **Fehler 2: „Gold-Dateien ungültig oder nicht passend zu MANIFEST.sha256“.** Diese Meldung war eine Folge von Fehler 1. Die Seite zeigte bei jeder Schreibsperre den Text zu den Gold-Dateien, auch wenn nur die Herkunft gesperrt war.
    - Die Gold-Dateien selbst waren in Ordnung: Ein frischer Klon des Branches besteht Validierung und Manifest-Prüfung, alle 7 Dateien haben die erwarteten Hashes.
    - Behoben: Gold-Integrität und Herkunft werden getrennt gemeldet, die Einzelheiten stehen im Feld „Integritätsprüfung und Verbindung“.
    - Nichts an `eval/gold/v1` wurde geändert oder neu signiert.

@@ -59,9 +59,9 @@ jobs:
       - name: Tests with Streamlit (gold review, app test, review cockpit)
         run: |
           set -o pipefail
+          code=0      # the step shell stops at the first error: keep the code for the annotation below
           uv run --locked --with "$STREAMLIT" pytest -q -rfE --tb=short tests/test_gold_review.py \
-            tests/test_gold_review_app.py tests/test_review.py 2>&1 | tee pytest.txt
-          code=$?
+            tests/test_gold_review_app.py tests/test_review.py 2>&1 | tee pytest.txt || code=$?
           python3 - "$code" <<'PY'
           import sys
           text = open("pytest.txt").read()
