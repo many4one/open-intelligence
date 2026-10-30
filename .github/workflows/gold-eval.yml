@@ -119,6 +119,19 @@ jobs:
         run: |
           set -o pipefail
           uv run --locked --no-dev python scripts/evaluate_gold.py verify-pdfs --store work/eval-store --gold eval/gold/v1 --out work/eval | tee work/eval/verify.txt
+          # the rows at the page edges of every PDF, to check the header and footer detection (owner decision 30.10)
+          python3 - <<'PY'
+          lines = open("work/eval/page-edges.txt", encoding="utf-8").read().splitlines()
+          chunks, current = [], ""
+          for line in lines:
+              if len(current) + len(line) > 3500:
+                  chunks.append(current)
+                  current = ""
+              current += line + "\n"
+          chunks.append(current)
+          for n, chunk in enumerate(chunks[:9], 1):
+              print(f"::notice title=page edges {n}/{len(chunks)}::" + chunk.replace("%", "%25").replace("\r", "").replace("\n", "%0A"))
+          PY
 
       - name: Embedding model (downloaded once; the only network step for the model)
         if: env.SEMANTIC == 'true'
