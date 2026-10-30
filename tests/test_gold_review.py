@@ -465,6 +465,10 @@ def test_codespace_configuration_is_slim_private_and_starts_the_review():
     setup = (ROOT / ".devcontainer/setup.sh").read_text()
     assert "--gold eval/gold/v1" in start and "--codespaces" in start and "streamlit==1.50.0" in start
     assert "uv sync --locked --no-dev" in setup and "embeddings" not in setup + start
+    # the image's Python is another 3.12.x than .python-version (3.12.14): installed explicitly, before use
+    pinned = "UV_PYTHON_DOWNLOADS=manual uv python install"
+    assert setup.index(pinned) < setup.index("uv sync") and start.index(pinned) < start.index("exec uv run")
+    assert '"UV_PYTHON_DOWNLOADS": "never"' in text and (ROOT / ".python-version").read_text().strip() == "3.12.14"
     assert "visibility" not in setup + start
     guide = (ROOT / "docs/gold-review-codespaces.md").read_text()
     assert guide.count("\n1. ") + guide.count("\n2. ") + guide.count("\n3. ") == 3 and "\n4. " not in guide

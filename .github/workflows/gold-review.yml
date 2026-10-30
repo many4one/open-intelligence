@@ -156,3 +156,37 @@ jobs:
           name: gold-review-screenshots
           path: shots
           retention-days: 30
+
+  codespace-setup:
+    # the codespace's own start path in its image: setup.sh (postCreateCommand), then start.sh
+    # (postAttachCommand) with the container environment of devcontainer.json
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: setup.sh and start.sh in mcr.microsoft.com/devcontainers/python:1-3.12-bookworm
+        run: |
+          set -uo pipefail
+          image=$(python3 -c 'import json,re; t=open(".devcontainer/devcontainer.json").read(); print(json.loads("\n".join(l for l in t.splitlines() if not l.strip().startswith("//")))["image"])')
+          docker run --rm --user root -v "$PWD:/workspaces/open-intelligence" -w /workspaces/open-intelligence \
+            -e UV_PYTHON_DOWNLOADS=never -e CODESPACES=true -e CODESPACE_NAME=smoke \
+            -e GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN=app.github.dev "$image" bash -c '
+              git config --global --add safe.directory /workspaces/open-intelligence
+              echo "image python: $(python3 --version)"
+              bash .devcontainer/setup.sh || exit 11
+              (bash .devcontainer/start.sh > /tmp/start.log 2>&1 &)
+              for i in $(seq 120); do curl -fsS http://127.0.0.1:8501/_stcore/health > /dev/null 2>&1 && break; sleep 1; done
+              curl -fsS http://127.0.0.1:8501/_stcore/health > /dev/null || { tail -30 /tmp/start.log; exit 12; }
+              echo "served by: $(.venv/bin/python --version)"; grep -m1 "Review interface" /tmp/start.log
+            ' 2>&1 | tee setup.txt
+          code=${PIPESTATUS[0]}
+          tail="$(tail -c 3000 setup.txt | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
+          if [ "$code" = 0 ]; then echo "::notice title=codespace setup::$tail"; else echo "::error title=codespace setup (exit $code)::$tail"; fi
+          exit "$code"
+
