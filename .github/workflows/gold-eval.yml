@@ -271,6 +271,9 @@ jobs:
             echo "::error::the two measurements differ"
             exit 1
           fi
+          # the artifact must pass the check that the gold review page applies before showing it
+          uv run --locked --no-dev python scripts/evaluate_gold.py check-report --gold eval/gold/v1 --dir work/eval \
+            | tee work/eval/report-check.txt
 
       - name: Credential check (evaluation artifact)
         if: always()
@@ -302,7 +305,7 @@ jobs:
             echo; echo '```'; cat work/eval/acquisition.txt 2>/dev/null
             python3 -c 'import json; d=json.load(open("work/eval/pdfs.json")); [print(x["doc_id"], x["status"], x.get("pdf_sha256", "")[:16], "md5 matches DIP:", x.get("md5_matches_dip"), "pages", x.get("pages")) for x in d["documents"]]' 2>/dev/null
             echo "determinism: $(cat work/eval/determinism.txt 2>/dev/null || echo 'not run')"
-            cat work/eval/verify.txt 2>/dev/null
+            cat work/eval/verify.txt work/eval/report-check.txt 2>/dev/null
             cat work/eval/seed-check.txt work/eval/embedding-reuse.txt work/eval/embedding-exit.txt work/eval/embedding-stage.txt 2>/dev/null
             echo "runner: $(lscpu | sed -n 's/^Model name: *//p'), $(nproc) cores"
             [ "$(cat work/eval/embedding-state 2>/dev/null)" = incomplete ] && echo "semantic: not measured yet - add the label run-gold-eval-semantic again to continue embedding"
