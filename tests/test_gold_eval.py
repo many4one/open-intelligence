@@ -604,3 +604,49 @@ def test_ranking_files_need_supported_metadata():
                                                                       "without chunk id"]
     assert "rankings file 1: q1 unknown mode 'bm25'" in gold.ranking_problems(
         [{**good, "rankings": {"q1": {**good["rankings"]["q1"], "bm25": []}}}], questions, gold.FULL_TEXT_MODES)
+
+
+def consistent_report(directory):
+    """verification.jsonl, pdfs.json and results.json as one gold-evaluation run writes them."""
+    spans, basis, _ = gold.evaluation_set(directory)
+    docs = [d["doc_id"] for d in json.loads((directory / "documents.json").read_text(encoding="utf-8"))["documents"]]
+    pdfs = {"format": gold.FORMAT, "basis": basis,
+            "documents": [{"doc_id": d, "status": "acquired", "md5_matches_dip": True, "pdf_sha256": f"{i:064x}"}
+                          for i, d in enumerate(docs)]}
+    sha = {a["doc_id"]: a["pdf_sha256"] for a in pdfs["documents"]}
+    records = [{"span_id": s["span_id"], "doc_id": s["doc_id"], "pdf_sha256": sha[s["doc_id"]], "status": "verified"}
+               for s in spans]
+    results = {"format": gold.FORMAT, "basis": basis, "gold_manifest": gold.manifest(directory),
+               "pipeline": {"documents": {d: {"sha256_matches": True} for d in docs}}}
+    return records, pdfs, results
+
+
+def test_a_run_report_is_accepted_only_for_these_gold_files_corpus_and_pdfs(tmp_path):
+    directory = ROOT / "eval/gold/v1"
+    records, pdfs, results = consistent_report(directory)
+    assert gold.report_problems(directory, records, pdfs, results) == []
+    cases = {
+        "other gold files": lambda r, p, m: m["gold_manifest"].update({"candidates.jsonl": "0" * 64}),
+        "other corpus": lambda r, p, m: m["pipeline"]["documents"]["20/14011"].update(sha256_matches=False),
+        "PDF without DIP's MD5": lambda r, p, m: p["documents"][1].update(md5_matches_dip=None),
+        "PDF missing": lambda r, p, m: p["documents"].pop(),
+        "result from another PDF file": lambda r, p, m: r[0].update(pdf_sha256="f" * 64),
+        "result without PDF (before 30.10)": lambda r, p, m: r[0].pop("pdf_sha256"),
+        "result for another document": lambda r, p, m: r[0].update(doc_id="21/915"),
+        "span missing": lambda r, p, m: r.pop(),
+        "span twice": lambda r, p, m: r.append(dict(r[0])),
+        "other basis": lambda r, p, m: m.update(basis="gold (owner-adjudicated)"),
+    }
+    for name, change in cases.items():
+        records, pdfs, results = consistent_report(directory)
+        change(records, pdfs, results)
+        assert gold.report_problems(directory, records, pdfs, results), name
+    folder = tmp_path / "run"
+    (folder / "run-1").mkdir(parents=True)
+    records, pdfs, results = consistent_report(directory)
+    (folder / "verification.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records))
+    (folder / "pdfs.json").write_text(json.dumps(pdfs))
+    (folder / "run-1/results.json").write_text(json.dumps(results))
+    assert gold.main(["check-report", "--gold", str(directory), "--dir", str(folder)]) == 0
+    (folder / "pdfs.json").write_text(json.dumps({**pdfs, "documents": pdfs["documents"][1:]}))
+    assert gold.main(["check-report", "--gold", str(directory), "--dir", str(folder)]) == 1

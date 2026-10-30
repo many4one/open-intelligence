@@ -6,6 +6,7 @@ labelled evidence spans (``eval/gold/v1``). The pipeline itself is not changed.
     python scripts/evaluate_gold.py verify-pdfs --store EVAL_STORE --gold eval/gold/v1 --out DIR
     python scripts/evaluate_gold.py measure --store CORPUS_COPY --gold eval/gold/v1 \
         --rankings RANKINGS.json [--rankings ...] [--verification DIR/verification.jsonl] --out DIR
+    python scripts/evaluate_gold.py check-report --gold eval/gold/v1 --dir DIR
 
 - ``verify-pdfs`` looks up each official PDF (``drucksache-pdf``, acquired with
   ``open-intelligence dip acquire --number ...``) in a separate evaluation store, checks
@@ -568,6 +569,43 @@ def manifest_problems(gold: Path) -> list[str]:
             for name in sorted(set(listed) | set(actual)) if listed.get(name) != actual.get(name)]
 
 
+def report_problems(gold: Path, records: list[dict], pdfs: dict, results: dict) -> list[str]:
+    """Whether the files of one gold-evaluation run (verification.jsonl, pdfs.json,
+    run-1/results.json) belong to exactly these gold files, this DIP corpus and these PDFs:
+    the measurement names the current gold manifest; every labelled text original matched
+    the SHA-256 in documents.json; every official PDF was acquired with the MD5 that DIP
+    reports (``pdf_failures``); every span result is there once, for its own document and
+    from the PDF file listed in pdfs.json. Empty if the run may be shown for these files."""
+    problems = []
+    if results.get("format") != FORMAT or pdfs.get("format") != FORMAT:
+        problems.append("report format unknown")
+    if results.get("gold_manifest") != manifest(gold):
+        problems.append("measured on other gold files (gold manifest differs)")
+    spans, basis, _ = evaluation_set(gold)
+    if results.get("basis") != basis or pdfs.get("basis") != basis:
+        problems.append("report of another evaluation basis")
+    documents = {d["doc_id"] for d in json.loads((gold / "documents.json").read_text(encoding="utf-8"))["documents"]}
+    measured = (results.get("pipeline") or {}).get("documents") or {}
+    if set(measured) != documents or not all(d.get("sha256_matches") is True for d in measured.values()):
+        problems.append("DIP text originals of the run differ from documents.json (other corpus)")
+    acquired = {a.get("doc_id"): a for a in pdfs.get("documents") or []}
+    if set(acquired) != documents or pdf_failures(list(acquired.values())):
+        problems.append("official PDFs missing or without the MD5 that DIP reports: "
+                        + ", ".join(sorted(set(pdf_failures(list(acquired.values()))) | (documents - set(acquired)))))
+    by_span = {}
+    for r in records:
+        by_span.setdefault(r.get("span_id"), []).append(r)
+    if set(by_span) != {s["span_id"] for s in spans} or any(len(v) != 1 for v in by_span.values()):
+        problems.append("span results do not cover exactly the spans of the gold files")
+    wrong = sorted(s["span_id"] for s in spans for r in by_span.get(s["span_id"], [])
+                   if r.get("doc_id") != s["doc_id"]
+                   or r.get("pdf_sha256") != (acquired.get(s["doc_id"]) or {}).get("pdf_sha256"))
+    if wrong:
+        problems.append(f"span results not made on the listed PDF of their document: {', '.join(wrong[:10])}"
+                        f"{' …' if len(wrong) > 10 else ''}")
+    return problems
+
+
 KNOWN_MODES = ("words-all", "words-any", "semantic", "hybrid")
 FULL_TEXT_MODES = ("words-all", "words-any")
 
@@ -945,7 +983,8 @@ def locate_in_pdf(quote: str, layers: dict, caption: str | None = None) -> dict:
             text, found = layers["layout"], layout_found
             entry["text_layer"] = "layout"
     if found is None:
-        entry.update(status="unverified", reason="quote not found in the PDF text layer at L0-L3 "
+        entry.update(status="unverified", localization="not_found",
+                     reason="quote not found in the PDF text layer at L0-L3 "
                      "(reading order and layout)",
                      **diagnose(quote, text))
         # the separate mode (owner decision 30.10); the status above stays "unverified"
@@ -961,10 +1000,14 @@ def locate_in_pdf(quote: str, layers: dict, caption: str | None = None) -> dict:
     else:
         level, ((start, end), *others) = found[0], found[1]
         pages = lambda a, b: sorted({text.count("\f", 0, a) + 1, text.count("\f", 0, b) + 1})
-        entry.update(status="verified", level=level, pages=pages(start, end), pdf_wording=text[start:end],
-                     occurrences=1 + len(others))
-        if others:                            # reported, not resolved: pages of every match
-            entry["ambiguous_pages"] = [pages(a, b) for a, b in found[1]]
+        # "verified": the wording is in the PDF text layer. Where it stands is a separate matter:
+        # only a single match is a location; for several, no page and no wording is picked
+        entry.update(status="verified", level=level, occurrences=1 + len(others),
+                     localization="ambiguous" if others else "unique")
+        if others:
+            entry.update(pages=None, ambiguous_pages=[pages(a, b) for a, b in found[1]])
+        else:
+            entry.update(pages=pages(start, end), pdf_wording=text[start:end])
         entry.update(match_class(level, 1 + len(others)))
         if level == "L3":                     # show what was left out
             removed = [(a, b) for a, b in running_headers(text) if start <= a < end]
@@ -1079,6 +1122,7 @@ def verify_pdfs(args) -> int:
         if layers is None:
             entry.update(status="unverified", reason="PDF not acquired", match_class="NOT_FOUND")
         else:
+            entry["pdf_sha256"] = next(a["pdf_sha256"] for a in acquired if a["doc_id"] == span["doc_id"])
             entry.update(locate_in_pdf(span["quote"], layers, caption_of(span)))
         corrections = [r for r in adjudications if r["span_id"] == span["span_id"] and r["field"] == "wording_correction"]
         for r in corrections if layers is not None else []:   # checked like a quote; the span's quote stays as it is
@@ -1091,7 +1135,7 @@ def verify_pdfs(args) -> int:
         given = proposed_pages(span, adjudications)
         if given:
             entry["pages_given"] = given
-            if "pages" in entry:
+            if entry.get("pages"):                # only a unique location is compared
                 entry["pages_agree"] = {a: sorted(p) == entry["pages"] for a, p in given.items()}
         results.append(entry)
     (out / "pdfs.json").write_text(json.dumps({"format": FORMAT, "basis": basis, "documents": acquired},
@@ -1100,8 +1144,13 @@ def verify_pdfs(args) -> int:
     (out / "verification.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in results),
                                             encoding="utf-8")
     verified = sum(r["status"] == "verified" for r in results)
+    ambiguous = [r["span_id"] for r in results if r.get("localization") == "ambiguous"]
     print(f"PDFs: {sum(a['status'] == 'acquired' for a in acquired)}/{len(acquired)} acquired; "
-          f"spans verified in the PDF: {verified}/{len(results)}; unverified: {len(results) - verified}")
+          f"spans verified in the PDF: {verified}/{len(results)} (status: the wording is in the PDF text layer, "
+          f"rule of 28.10); unverified: {len(results) - verified}")
+    print(f"location in the PDF: unique {sum(r.get('localization') == 'unique' for r in results)}, ambiguous "
+          f"{len(ambiguous)}{' (' + ', '.join(ambiguous) + ': no page chosen)' if ambiguous else ''}, not found "
+          f"{sum(r.get('localization') == 'not_found' for r in results)}")
     for r in results:
         if r.get("occurrences", 1) > 1:
             print(f"{r['span_id']}: AMBIGUOUS, {r['occurrences']} matches in the PDF on pages {r['ambiguous_pages']}")
@@ -1271,6 +1320,7 @@ def measure(args) -> int:
                "pdf": v["status"] if v else "not_checked",
                "pdf_level": " ".join(x for x in ((v or {}).get("level"), (v or {}).get("text_layer")) if x) or None,
                "pdf_pages": (v or {}).get("pages"), "pdf_occurrences": (v or {}).get("occurrences"),
+               "pdf_location": (v or {}).get("localization") or ("not_classified" if v else "not_checked"),
                "pdf_class": (v or {}).get("match_class") or ("not_classified" if v else "not_checked")}
         caption = caption_of(span)
         hit = find(span["quote"], d["rendition"], caption)
@@ -1326,7 +1376,8 @@ def measure(args) -> int:
             r["classification"][mode] = {str(k): classify(r, mode, k) for k in KS}
 
     summary = {"spans": len(rows),
-               "pdf": count(rows, "pdf"), "pdf_class": count(rows, "pdf_class"),
+               "pdf": count(rows, "pdf"), "pdf_location": count(rows, "pdf_location"),
+               "pdf_class": count(rows, "pdf_class"),
                "rendition": count(rows, "rendition"), "extraction": count(rows, "extraction"),
                "chunk": count(rows, "chunk"), "context": count(rows, "context"),
                "speaker_cue_in_chunk": count(rows, "speaker_cue_in_chunk"),
@@ -1394,7 +1445,9 @@ def render(result: dict, questions: list[dict]) -> str:
               "it is not a statement about retrieval completeness for the corpus. Precision counts chunks "
               "outside the labelled spans as not relevant and is therefore a lower bound.", "",
               "## Stages (all spans)", "", "| stage | result |", "| --- | --- |"]
-    for key, label in (("pdf", "PDF text layer (official PDF)"), ("rendition", "DIP text rendition"),
+    for key, label in (("pdf", "PDF: wording in the text layer (status, rule of 28.10)"),
+                       ("pdf_location", "PDF: location (only a single match is one)"),
+                       ("rendition", "DIP text rendition (quote integrity)"),
                        ("extraction", "extracted text (current code)"), ("chunk", "chunks"),
                        ("context", "context anchors in the same chunk"),
                        ("speaker_cue_in_chunk", "speaker cue in the chunk")):
@@ -1456,7 +1509,8 @@ def render(result: dict, questions: list[dict]) -> str:
         risks = sorted({x for m in modes for x in r["classification"][m]["10"]["risks"]})
         lines.append(f"| {r['span_id']} | {', '.join(r['question_ids'])} | {r['doc_id']} | {r['speaker']} | {relevance} | "
                      f"{r['pdf']}"
-                     f"{' ' + r['pdf_level'] if r['pdf_level'] else ''} | {r['rendition'] or 'missing'} | "
+                     f"{' ' + r['pdf_level'] if r['pdf_level'] else ''}"
+                     f"{' AMBIGUOUS' if r.get('pdf_location') == 'ambiguous' else ''} | {r['rendition'] or 'missing'} | "
                      f"{r['extraction'] or 'missing'} | {r['chunk']} | {r['context'] or '–'}"
                      f"{' (' + ', '.join(r['context_missing']) + ')' if r['context_missing'] else ''} | {ranks_text} | "
                      f"{outcome} | {', '.join(risks) or '–'} |")
@@ -1485,6 +1539,9 @@ def main(argv: list[str]) -> int:
                    help="search modes every question must have in the rankings (comma-separated; "
                         f"default {','.join(FULL_TEXT_MODES)})")
     p.add_argument("--out", required=True)
+    p = sub.add_parser("check-report", help="do the files of a run belong to these gold files, corpus and PDFs?")
+    p.add_argument("--gold", required=True)
+    p.add_argument("--dir", required=True, help="DIR with verification.jsonl, pdfs.json and run-1/results.json")
     args = parser.parse_args(argv)
     if args.command == "validate":
         gold, notes = Path(args.gold), []
@@ -1508,6 +1565,13 @@ def main(argv: list[str]) -> int:
             print("pdftotext (poppler-utils) is required", file=sys.stderr)
             return 2
         return verify_pdfs(args)
+    if args.command == "check-report":
+        folder = Path(args.dir)
+        problems = report_problems(Path(args.gold), load_jsonl(folder / "verification.jsonl"),
+                                   json.loads((folder / "pdfs.json").read_text(encoding="utf-8")),
+                                   json.loads((folder / "run-1" / "results.json").read_text(encoding="utf-8")))
+        print("\n".join(problems) or "report belongs to these gold files, this corpus and these PDFs")
+        return 1 if problems else 0
     return measure(args)
 
 

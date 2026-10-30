@@ -8,6 +8,12 @@ Gilt für `scripts/evaluate_gold.py verify-pdfs` (Workflow `gold-eval.yml`). Own
 - **Bisherige Zahlen:** Die Zeile `spans verified in the PDF: …` und die Zeile „PDF text layer“ im Bericht zählen nur diese Regel.
 - **Daten:** Gold-Dateien, DIP-Texte, gespeicherte PDFs, Prüfsummen, Byte-Offsets und Provenienz werden nicht verändert. Weggelassen wird nur beim Suchen, in einer Kopie des Textes.
 
+## Drei getrennte Aussagen
+
+- **Wortlaut im PDF (`status`):** „102/102 verifiziert“ heißt nur: Der Wortlaut steht im Textlayer des offiziellen PDF (Regel vom 28.10.). Über die Fundstelle sagt das nichts.
+- **Fundstelle im PDF (`localization`):** Nur ein einziger Treffer ist eine Fundstelle (`unique`, mit `pages` und `pdf_wording`). Bei mehreren Treffern (`ambiguous`, derzeit G66) wird keine Seite und kein Wortlaut gewählt: `pages` ist leer, `ambiguous_pages` nennt alle.
+- **Zitatintegrität im DIP-Text:** Die Zeile „DIP text rendition“ im Bericht. Sie wird unabhängig vom PDF gemessen.
+
 ## Was neu ist: die Trefferklasse `match_class`
 
 Jedes Prüfergebnis bekommt zusätzlich eine Klasse. Sie wird getrennt gezählt (eigene Zeile im Bericht, eigener Block in `verify.txt`):
@@ -30,6 +36,19 @@ Grundlage sind die Positionen im PDF (`pdftotext -bbox-layout`) und, bei getaggt
 4. **Eindeutig gefunden:** Sie ist im Lesetext ihrer Seite genau einmal zu finden.
 
 Alles andere am Seitenrand wird aufgeführt, aber nie weggelassen. Das gilt auch für einmalige Fußnoten wie „Die Antwort wurde namens der Bundesregierung … übermittelt.“ auf Seite 1. Jeder weggelassene Bereich steht im Prüfergebnis: `page_artifacts_skipped` mit Seite, Rand, Wortlaut, Zeichenbereich im Lesetext und Nachweis. Was weggelassen werden müsste, ohne nachgewiesen zu sein, steht in `page_artifacts_would_skip`.
+
+## Herkunft eines Prüfberichts
+
+`evaluate_gold.py check-report` prüft, ob die Dateien eines Laufs zusammengehören: `verification.jsonl`, `pdfs.json` und `run-1/results.json`. Die Gold-Evaluation führt diese Prüfung am Ende jedes Laufs aus, die Gold-Prüfseite vor jeder Anzeige. Geprüft wird:
+
+- **Gold-Stand:** Das Gold-Manifest der Messung entspricht den aktuellen Gold-Dateien.
+- **DIP-Korpus:** Alle gelabelten DIP-Texte hatten den SHA-256 aus `documents.json`.
+- **PDFs:** Alle offiziellen PDFs wurden mit dem MD5 geladen, den DIP meldet.
+- **Stellen:** Jede Stelle steht genau einmal im Bericht, für ihr eigenes Dokument und mit dem SHA-256 des PDF, das in `pdfs.json` für dieses Dokument steht.
+
+Schlägt eine Prüfung fehl, zeigt die Prüfseite keine PDF-Prüfung an. Berichte von vor dem 30.10. tragen noch keinen PDF-SHA-256 je Stelle und werden deshalb abgelehnt.
+
+**Grenze:** `documents.json` legt keine PDF-Prüfsumme fest. Die PDFs sind deshalb über den von DIP gemeldeten MD5 und über ihren SHA-256 im selben Bericht gebunden.
 
 ## Für die Gold-Prüfseite
 

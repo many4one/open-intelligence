@@ -208,6 +208,11 @@ def test_more_than_one_match_needs_a_person_in_both_modes():
     pages = recurring_footer_pages() + [header(5) + body(760, WIDE, "Weiter auf Seite drei.")]
     entry = check("Weiter auf Seite drei.", read(pages))
     assert entry["status"] == "verified" and entry["occurrences"] == 2 and entry["match_class"] == "NEEDS_MANUAL_REVIEW"
+    # the wording is in the PDF, but no location is chosen: no page, no wording, every match listed
+    assert entry["localization"] == "ambiguous" and entry["pages"] is None and "pdf_wording" not in entry
+    assert entry["ambiguous_pages"] == [[3], [5]]
+    one = check(QUOTE.replace("insgesamt 205 Mio. Euro.", "").strip(), read(recurring_footer_pages()))
+    assert one["localization"] == "unique" and one["pages"] == [2] and one["pdf_wording"]
 
 
 def test_page_breaks_are_described_for_showing_them_in_another_text():
