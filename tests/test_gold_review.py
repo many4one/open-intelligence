@@ -533,3 +533,63 @@ def test_invalid_decisions_on_github_are_not_restored_and_invalid_local_files_no
     with pytest.raises(gitsync.SyncError, match="lokale Datei: Entscheidungsdatei ungültig"):
         gitsync.push(work, path, BRANCH, "x", validate=valid)
     assert not fresh.exists()
+
+
+# -- Codespaces fix (30.10.): the forwarded origin and a diagnosable integrity check ----------
+
+ALLOWED = ["http://127.0.0.1:8501", "http://localhost:8501", "https://owner-8501.app.github.dev"]
+PROXY = ["https://localhost:8501"]
+HOST = "owner-8501.app.github.dev"
+
+
+def test_the_codespaces_forwarding_origin_is_accepted_only_as_configured():
+    decide = lambda headers, **kw: g.origin_decision(headers, **{"allowed": ALLOWED, "proxy_origins": PROXY,  # noqa: E731
+                                                                  "forwarded_host": HOST, **kw})[0]
+    assert decide({"Origin": "https://owner-8501.app.github.dev"})            # direct, configured
+    assert decide({"Origin": "https://localhost:8501"})                        # as the codespace proxy sends it
+    assert decide({"origin": "https://localhost:8501", "sec-fetch-site": "same-origin", "x-forwarded-host": HOST})
+    assert not decide({"Origin": "https://localhost:8501", "Sec-Fetch-Site": "cross-site"})
+    assert not decide({"Origin": "https://localhost:8501", "X-Forwarded-Host": "other-8501.app.github.dev"})
+    assert not decide({"Origin": "https://localhost:8501"}, proxy_origins=[])  # outside Codespaces mode
+    assert not decide({"Origin": "https://evil.example"})
+    assert not decide({"Origin": "https://localhost:8502"})                    # another port is not configured
+    assert not decide({"Origin": "null"})
+    ok, reason = g.origin_decision({"Origin": "https://evil.example"}, allowed=ALLOWED)
+    assert not ok and reason == "Aufruf von fremder Herkunft (https://evil.example)"
+    assert g.origin_decision({}, allowed=ALLOWED) == (True, "keine Origin-Angabe (kein Browser)")
+
+
+def test_the_launcher_configures_the_codespaces_proxy_origin_only_in_codespaces_mode(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(launcher.importlib.util, "find_spec", lambda name: object())
+    monkeypatch.setattr(launcher.subprocess, "call", lambda command, env: calls.append(env) or 0)
+    monkeypatch.setattr(launcher, "streamlit_option", lambda name: True)
+    monkeypatch.setenv("CODESPACE_NAME", "solitary-spider")
+    monkeypatch.setenv("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN", "app.github.dev")
+    monkeypatch.setenv("OI_REVIEW_PROXY_ORIGINS", "https://inherited.example")   # never taken from outside
+    assert launcher.main(["--gold", str(GOLD), "--codespaces"]) == 0
+    assert calls[0]["OI_REVIEW_PROXY_ORIGINS"] == "https://localhost:8501"
+    assert calls[0]["OI_REVIEW_FORWARDED_HOST"] == "solitary-spider-8501.app.github.dev"
+    assert launcher.main(["--gold", str(GOLD)]) == 0
+    assert calls[1]["OI_REVIEW_PROXY_ORIGINS"] == "" and calls[1]["OI_REVIEW_FORWARDED_HOST"] == ""
+
+
+def test_the_integrity_report_names_files_with_expected_and_actual_hashes(gold, tmp_path):
+    rows = g.integrity(gold)
+    assert [r["file"] for r in rows] == ["README.md", "adjudications.jsonl", "candidates.jsonl", "documents.json",
+                                         "gold.jsonl", "questions.json", "schema.json"]
+    assert all(r["status"] == "ok" and r["expected_sha256"] == r["actual_sha256"] for r in rows)
+    directory = copy_gold(tmp_path)
+    before = {r["file"]: r["actual_sha256"] for r in g.integrity(g.GoldSet.load(directory))}
+    path = directory / "adjudications.jsonl"
+    path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))               # e.g. line endings changed
+    (directory / "notes.txt").write_text("x")
+    changed = g.GoldSet.load(directory)
+    report = {r["file"]: r for r in g.integrity(changed)}
+    assert report["adjudications.jsonl"]["status"] == "changed"
+    assert report["adjudications.jsonl"]["expected_sha256"] == before["adjudications.jsonl"]
+    assert report["adjudications.jsonl"]["actual_sha256"] != before["adjudications.jsonl"]
+    assert report["notes.txt"]["status"] == "not in MANIFEST.sha256" and not changed.writable
+    with pytest.raises(g.GoldReviewError, match="nichts gespeichert"):          # writing only after the check
+        g.DecisionStore(tmp_path / "d.jsonl").add(changed, "G1", status="confirmed")
+    assert (directory / "MANIFEST.sha256").read_text() == (GOLD / "MANIFEST.sha256").read_text()   # not re-signed

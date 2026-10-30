@@ -118,6 +118,33 @@ jobs:
           sleep 2
           start
           SMOKE_PHASE=restart uv run --with "$PLAYWRIGHT" python scripts/gold_review_smoke.py
+          # like the Codespaces port forwarding: a proxy that replaces Origin and Host (observed 2026-10-30:
+          # Origin https://localhost:8501) and adds X-Forwarded-Host
+          sudo apt-get install -y -qq nginx > /dev/null
+          mkdir -p "$smoke/nginx"
+          cat > "$smoke/nginx/nginx.conf" <<EOF
+          worker_processes 1; pid $smoke/nginx/nginx.pid; error_log $smoke/nginx/error.log;
+          events {}
+          http {
+            access_log off; client_body_temp_path $smoke/nginx; proxy_temp_path $smoke/nginx;
+            fastcgi_temp_path $smoke/nginx; uwsgi_temp_path $smoke/nginx; scgi_temp_path $smoke/nginx;
+            server {
+              listen 127.0.0.1:9501;
+              location / {
+                proxy_pass http://127.0.0.1:8501;
+                proxy_http_version 1.1;
+                proxy_set_header Upgrade \$http_upgrade;
+                proxy_set_header Connection "upgrade";
+                proxy_set_header Host localhost:8501;
+                proxy_set_header Origin https://localhost:8501;
+                proxy_set_header X-Forwarded-Host smoke-8501.app.github.dev;
+                proxy_set_header X-Forwarded-Proto https;
+              }
+            }
+          }
+          EOF
+          nginx -e "$smoke/nginx/error.log" -p "$smoke/nginx" -c "$smoke/nginx/nginx.conf"
+          SMOKE_PHASE=proxy SMOKE_URL=http://127.0.0.1:9501 uv run --with "$PLAYWRIGHT" python scripts/gold_review_smoke.py
           lines=$(git -C "$smoke/origin.git" show gold-review/owner:eval/gold-review/decisions.jsonl | wc -l)
           echo "::notice title=smoke::review branch in the local origin holds $lines decision lines"
           git -C "$smoke/origin.git" rev-parse --verify -q refs/heads/main > /dev/null && { echo "::error::main written"; exit 1; } || true

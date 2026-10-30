@@ -137,3 +137,25 @@ def test_writing_needs_the_pages_own_origin(repo, monkeypatch):
     assert gold_page.write_allowed() == (True, "")
     Context.headers = {}                                                 # no browser: nothing to check
     assert gold_page.write_allowed() == (True, "")
+
+
+def test_the_codespaces_forwarding_origin_may_write_and_a_blocked_origin_is_not_called_a_gold_error(repo, monkeypatch):
+    from open_intelligence.review import gold_page
+
+    class Context:
+        headers = {"Origin": "https://localhost:8501", "X-Forwarded-Host": "owner-8501.app.github.dev"}
+    monkeypatch.setattr(gold_page.st, "context", Context())
+    monkeypatch.setenv("OI_REVIEW_ALLOWED_ORIGINS", "http://127.0.0.1:8501,https://owner-8501.app.github.dev")
+    monkeypatch.setenv("OI_REVIEW_PROXY_ORIGINS", "https://localhost:8501")
+    monkeypatch.setenv("OI_REVIEW_FORWARDED_HOST", "owner-8501.app.github.dev")
+    app = jump(start(), "G5")
+    assert not app.error and not by_label(app.button, "Entscheidung speichern").disabled
+    by_label(app.radio, "Status").set_value("confirmed")
+    by_label(app.button, "Entscheidung speichern").click().run()
+    assert any(s.value.startswith("Gespeichert: status") for s in app.success)
+    Context.headers = {"Origin": "https://evil.example"}
+    app = start()
+    errors = [e.value for e in app.error]
+    assert any("fremder Herkunft (https://evil.example)" in e for e in errors)
+    assert not any("Gold-Dateien sind ungültig" in e for e in errors)          # the gold files are fine
+    assert by_label(app.button, "Entscheidung speichern").disabled

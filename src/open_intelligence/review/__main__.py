@@ -13,6 +13,9 @@ automatically there) the port is reached through the codespace's private port fo
 which requires the GitHub login. Streamlit's origin (CORS) and XSRF checks stay on; the
 codespace's forwarded address is added as the one allowed origin. The gold page also lets
 only that address and 127.0.0.1/localhost save or back up (``OI_REVIEW_ALLOWED_ORIGINS``).
+The Codespaces port forwarding replaces the browser's Origin with ``https://localhost:<port>``;
+in Codespaces mode that origin is configured as the proxy's (``OI_REVIEW_PROXY_ORIGINS``) and
+accepted only if Sec-Fetch-Site and X-Forwarded-Host, when present, do not contradict it.
 ``--relax-origin-checks`` switches Streamlit's checks off as a last resort if the proxy
 needs it (the page's own origin check for writing stays). The reviewer name is a label,
 not a verified identity: one owner per codespace, not a multi-user setup.
@@ -84,11 +87,15 @@ def main(argv: list[str]) -> int:
                "--global.developmentMode", "false", "--client.toolbarMode", "minimal"]
     url = f"http://127.0.0.1:{args.port}"
     origins = [f"http://127.0.0.1:{args.port}", f"http://localhost:{args.port}"]
+    env["OI_REVIEW_PROXY_ORIGINS"] = env["OI_REVIEW_FORWARDED_HOST"] = ""      # only Codespaces mode sets them
     if args.codespaces:            # the private forwarded port has another origin; it requires the GitHub login
         name, domain = os.environ.get("CODESPACE_NAME"), os.environ.get("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN")
         if name and domain:
             forwarded = f"https://{name}-{args.port}.{domain}"
             origins.append(forwarded)
+            # the port forwarding replaces the browser's Origin with this one (observed in a real codespace)
+            env["OI_REVIEW_PROXY_ORIGINS"] = f"https://localhost:{args.port}"
+            env["OI_REVIEW_FORWARDED_HOST"] = f"{name}-{args.port}.{domain}"
             url = f"{forwarded} (private: only with your GitHub login)"
             if streamlit_option("server.corsAllowedOrigins"):
                 command += ["--server.corsAllowedOrigins", forwarded]

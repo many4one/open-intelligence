@@ -42,7 +42,8 @@ Die Prüfung läuft vollständig in GitHub. Auf deinem Rechner wird nichts geklo
 - **Zugang und Ursprungsprüfung:**
   - Der Server hört nur auf 127.0.0.1. Erreichbar ist er über den privaten Port des Codespace, also nur mit deiner GitHub-Anmeldung.
   - Streamlits Ursprungs- und XSRF-Prüfung bleiben eingeschaltet; als erlaubte Herkunft ist nur die Adresse deines Codespace eingetragen.
-  - Zusätzlich speichert und sichert die Seite nur, wenn sie von dieser Adresse oder von 127.0.0.1 aufgerufen wird. Eine fremde Webseite sieht höchstens eine Ansicht ohne Schreibrechte.
+  - Zusätzlich speichert und sichert die Seite nur bei einer konfigurierten Herkunft: 127.0.0.1/localhost, die Adresse deines Codespace oder, nur im Codespaces-Modus, `https://localhost:8501`. Die letzte setzt die Codespaces-Weiterleitung an die Stelle der Browser-Herkunft. Sie gilt nur, wenn `Sec-Fetch-Site` und `X-Forwarded-Host`, falls vorhanden, nicht widersprechen. Jede andere Herkunft bekommt nur eine Ansicht.
+  - Schreiben ist erst freigegeben, wenn die Integritätsprüfung der Gold-Dateien bestanden ist. Das Feld „Integritätsprüfung und Verbindung“ zeigt jede Datei mit erwartetem und tatsächlichem SHA-256 sowie die Herkunftsangaben der Verbindung.
 - **Prüfquellen sind an den Gold-Stand gebunden:**
   - PDF-Prüfergebnisse werden nur aus einem Lauf übernommen, der auf genau diesen Gold-Dateien gemessen wurde.
   - DIP-Texte werden bei jedem Laden gegen den SHA-256 in `documents.json` geprüft.
@@ -58,3 +59,15 @@ Einen Codespace stoppst du unter **github.com/codespaces → … → Stop codesp
 ## Falls die Seite nicht erscheint
 
 Im Terminal des Codespace `bash .devcontainer/start.sh` ausführen und danach im Reiter **Ports** die Zeile 8501 öffnen. Der Port bleibt privat. Seine Sichtbarkeit bitte nicht auf „Public“ stellen.
+
+## Behobene Fehler (30.10.2026)
+
+Im ersten echten Codespace (Branch-Stand `2bccb4c`) ließ sich nichts speichern:
+
+1. **„Fremde Herkunft https://localhost:8501“.** Die Codespaces-Weiterleitung ersetzt den Origin des Browsers (`https://<codespace>-8501.app.github.dev`) durch `https://localhost:8501`. Die Seite kannte diese Herkunft nicht.
+   - Behoben: Im Codespaces-Modus ist genau diese Herkunft als die der Weiterleitung konfiguriert, mit den Gegenprüfungen von oben. Eine pauschale Freigabe gibt es nicht.
+   - Nachgestellt im Workflow `gold-review.yml`: ein Proxy, der den Origin genauso ersetzt.
+2. **„Gold-Dateien ungültig oder nicht passend zu MANIFEST.sha256“.** Diese Meldung war eine Folge von Fehler 1. Die Seite zeigte bei jeder Schreibsperre den Text zu den Gold-Dateien, auch wenn nur die Herkunft gesperrt war.
+   - Die Gold-Dateien selbst waren in Ordnung: Ein frischer Klon des Branches besteht Validierung und Manifest-Prüfung, alle 7 Dateien haben die erwarteten Hashes.
+   - Behoben: Gold-Integrität und Herkunft werden getrennt gemeldet, die Einzelheiten stehen im Feld „Integritätsprüfung und Verbindung“.
+   - Nichts an `eval/gold/v1` wurde geändert oder neu signiert.

@@ -201,6 +201,59 @@ def view(gold: GoldSet, span_id: str, verification: dict | None = None, original
             "original": original, "located": located}
 
 
+# -- integrity of the gold files and origin of a write request ----------------------------
+
+def integrity(gold: GoldSet) -> list[dict]:
+    """Every file of the gold directory and every MANIFEST.sha256 entry: the expected (listed)
+    and actual SHA-256 and whether they agree. Read only; nothing is re-signed."""
+    listed, manifest = {}, gold.directory / "MANIFEST.sha256"
+    if manifest.is_file():
+        for line in manifest.read_text(encoding="utf-8").splitlines():
+            digest, _, name = line.partition("  ")
+            if name:
+                listed[name] = digest
+    actual = evaluator(gold.root).manifest(gold.directory)
+    rows = []
+    for name in sorted(set(listed) | set(actual)):
+        expected, found = listed.get(name), actual.get(name)
+        status = ("ok" if expected == found else "missing" if found is None else
+                  "not in MANIFEST.sha256" if expected is None else "changed")
+        rows.append({"file": name, "expected_sha256": expected, "actual_sha256": found, "status": status})
+    if not manifest.is_file():
+        rows.insert(0, {"file": "MANIFEST.sha256", "expected_sha256": None, "actual_sha256": None, "status": "missing"})
+    return rows
+
+
+def origin_decision(headers: dict, *, allowed: list[str], proxy_origins: list[str] = (),
+                    forwarded_host: str | None = None) -> tuple[bool, str]:
+    """Whether a request may write (save, back up), from the headers of the connection.
+
+    - ``allowed``: origins a browser sends when it opens the page directly (127.0.0.1,
+      localhost, the codespace's forwarded address).
+    - ``proxy_origins``: the origin that the GitHub Codespaces port forwarding puts in place
+      of the browser's (observed 2026-10-30: ``https://localhost:8501``); configured only in
+      Codespaces mode. Accepted only if nothing in the request contradicts it: a
+      ``Sec-Fetch-Site`` header must say ``same-origin``, an ``X-Forwarded-Host`` header must
+      be this codespace's address.
+
+    No Origin header (no browser, e.g. the app test) is accepted; every other origin is not."""
+    h = {str(k).lower(): str(v) for k, v in (headers or {}).items()}
+    origin = h.get("origin")
+    if origin is None:
+        return True, "keine Origin-Angabe (kein Browser)"
+    if origin in allowed:
+        return True, f"Herkunft {origin} ist konfiguriert"
+    if origin in proxy_origins:
+        site, host = h.get("sec-fetch-site"), h.get("x-forwarded-host")
+        if site is not None and site != "same-origin":
+            return False, f"Herkunft {origin} über den Codespaces-Proxy, aber Sec-Fetch-Site: {site}"
+        if host is not None and forwarded_host and host.split(",")[0].strip() != forwarded_host:
+            return False, f"Herkunft {origin} über den Codespaces-Proxy, aber X-Forwarded-Host: {host}"
+        return True, (f"Herkunft {origin} ist die konfigurierte Codespaces-Weiterleitung"
+                      + (f" (X-Forwarded-Host {host})" if host else "") + (f", Sec-Fetch-Site {site}" if site else ""))
+    return False, f"Aufruf von fremder Herkunft ({origin})"
+
+
 # -- draft decisions (append-only, outside eval/gold/v1) --------------------------------
 
 KEYS = frozenset({"format", "decision_id", "save_id", "span_id", "field", "value", "reviewer", "created_at",

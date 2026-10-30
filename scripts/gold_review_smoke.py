@@ -11,7 +11,7 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
-URL = "http://127.0.0.1:8501"
+URL = os.environ.get("SMOKE_URL", "http://127.0.0.1:8501")
 PHASE = os.environ.get("SMOKE_PHASE", "first")
 
 
@@ -71,6 +71,20 @@ def main() -> int:
                 page.get_by_text("In GitHub gesichert: Commit").first.wait_for(timeout=60000)
                 page.screenshot(path="shots/first-4-backup.png", full_page=True)
                 note("notice", "backed up to the review branch of the local origin")
+            elif PHASE == "proxy":
+                # through a proxy that, like the Codespaces port forwarding, replaces the browser's Origin
+                step = "connection"
+                page.get_by_text("Herkunft https://localhost:8501 ist die konfigurierte Codespaces-Weiterleitung") \
+                    .first.wait_for(state="attached", timeout=20000)
+                if page.get_by_text("fremder Herkunft").count() or page.get_by_text("Gold-Dateien sind ungültig").count():
+                    raise AssertionError("writing blocked behind the proxy")
+                step = "save behind the proxy"
+                jump(page, "G5")
+                radio_group(page, "Status").get_by_text("Zur Nachprüfung", exact=True).click()
+                page.get_by_role("button", name="Entscheidung speichern").click()
+                page.get_by_text("nur im Codespace, noch nicht in GitHub gesichert").first.wait_for(timeout=20000)
+                page.screenshot(path="shots/proxy-1-saved.png", full_page=True)
+                note("notice", "saved through the proxy that rewrites the Origin to https://localhost:8501")
             else:
                 step = "after restart"
                 page.get_by_text("In GitHub gesichert").first.wait_for(timeout=30000)

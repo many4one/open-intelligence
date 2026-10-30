@@ -14,8 +14,8 @@ import streamlit as st
 from open_intelligence.review import gitsync
 from open_intelligence.review.gold import (CACHE, FILTERS, STATUS, STATUS_LABELS, DecisionStore, GoldReviewError,
                                            GoldSet, fetch_originals, fetch_verification, load_originals,
-                                           load_verification, next_unresolved, parse_decisions, progress, select,
-                                           view)
+                                           integrity, load_verification, next_unresolved, origin_decision,
+                                           parse_decisions, progress, select, view)
 
 ASSESSORS = ("claude", "chatgpt", "owner")
 UNDECIDED = "— noch nicht entschieden —"
@@ -231,19 +231,41 @@ def decision_form(gold: GoldSet, store: DecisionStore, v: dict, reviewer: str, r
                       for r in history], hide_index=True, use_container_width=True)
 
 
-def write_allowed() -> tuple[bool, str]:
-    """Writing (saving, backing up) only from the page's own address. Browsers always send
-    the Origin header of the page that opens the connection; a page of another site (or a
-    forwarded address that is not this codespace's) gets a read-only view. Defence in depth
-    next to Streamlit's own origin and XSRF checks."""
-    allowed = [o for o in os.environ.get("OI_REVIEW_ALLOWED_ORIGINS", "").split(",") if o]
+CONNECTION_HEADERS = ("origin", "host", "x-forwarded-host", "x-forwarded-proto", "sec-fetch-site")
+
+
+def _headers() -> dict:
     try:
-        origin = st.context.headers.get("Origin")
-    except Exception:   # noqa: BLE001 - no request context (e.g. app test): no browser origin to check
-        origin = None
-    if origin is None or not allowed or origin in allowed:
-        return True, ""
-    return False, f"Aufruf von fremder Herkunft ({origin}) – nur Ansicht, es wird nichts gespeichert oder gesichert."
+        return {str(k).lower(): str(v) for k, v in st.context.headers.items()}
+    except Exception:   # noqa: BLE001 - no request context (e.g. app test)
+        return {}
+
+
+def write_allowed() -> tuple[bool, str]:
+    """Writing (saving, backing up) only from a configured origin (``origin_decision``)."""
+    split = lambda name: [o for o in os.environ.get(name, "").split(",") if o]   # noqa: E731
+    ok, reason = origin_decision(_headers(), allowed=split("OI_REVIEW_ALLOWED_ORIGINS"),
+                                 proxy_origins=split("OI_REVIEW_PROXY_ORIGINS"),
+                                 forwarded_host=os.environ.get("OI_REVIEW_FORWARDED_HOST") or None)
+    return ok, reason if ok else f"{reason} – nur Ansicht, es wird nichts gespeichert oder gesichert."
+
+
+def checks_panel(gold: GoldSet, origin_ok: bool, origin_reason: str):
+    """Why writing is or is not enabled: integrity of every gold file, then the connection."""
+    rows = integrity(gold)
+    bad = [r for r in rows if r["status"] != "ok"]
+    with st.expander("Integritätsprüfung und Verbindung", expanded=bool(bad or gold.problems or not origin_ok)):
+        st.markdown("**Gold-Dateien gegen MANIFEST.sha256** (nur gelesen, nichts wird neu signiert)")
+        st.dataframe([{"Datei": r["file"], "Status": r["status"], "erwartet (Manifest)": r["expected_sha256"] or "–",
+                       "tatsächlich": r["actual_sha256"] or "–"} for r in rows], hide_index=True,
+                     use_container_width=True)
+        other = [p for p in gold.problems if "MANIFEST.sha256" not in p]
+        if other:
+            st.markdown("**Weitere Befunde der Validierung**")
+            st.code("\n".join(other[:30]), language=None)
+        headers = _headers()
+        st.markdown("**Verbindung** – " + ("✅ " if origin_ok else "⛔ ") + origin_reason)
+        st.caption(" · ".join(f"{name}: {headers.get(name, '–')}" for name in CONNECTION_HEADERS))
 
 
 def page(gold_dir: str, decisions_path: str, branch: str, reviewer: str):
@@ -259,13 +281,16 @@ def page(gold_dir: str, decisions_path: str, branch: str, reviewer: str):
                "Bezeichnung, keine geprüfte Identität; für mehrere Prüfer ist diese Seite nicht geeignet.")
     if st.session_state.get("gold_flash"):
         st.success(st.session_state.pop("gold_flash"))
-    origin_ok, origin_problem = write_allowed()
+    # writing only after the integrity check of the gold files has passed, and only from a configured origin
+    origin_ok, origin_reason = write_allowed()
     read_only = not gold.writable or not origin_ok
-    if not origin_ok:
-        st.error(origin_problem)
-    if read_only:
+    if not gold.writable:
         st.error("Die Gold-Dateien sind ungültig oder passen nicht zu MANIFEST.sha256 – nur Ansicht, es wird nichts "
-                 "gespeichert:\n\n" + "\n".join(f"- {p}" for p in gold.problems[:20]))
+                 "gespeichert. Einzelheiten unter „Integritätsprüfung und Verbindung“:\n\n"
+                 + "\n".join(f"- {p}" for p in gold.problems[:20]))
+    if not origin_ok:
+        st.error(origin_reason)
+    checks_panel(gold, origin_ok, origin_reason)
     try:
         stats = progress(gold, store)
     except GoldReviewError as error:
