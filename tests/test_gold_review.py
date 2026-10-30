@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from test_documents import no_network, process, root, store  # noqa: E402,F401 (fixtures)
 
 from open_intelligence.review import __main__ as launcher, gitsync, gold as g  # noqa: E402
+from test_gold_eval import consistent_report  # noqa: E402  (one gold-evaluation run, as the workflow writes it)
 
 ROOT = Path(__file__).resolve().parents[1]
 GOLD = ROOT / "eval/gold/v1"
@@ -203,56 +204,75 @@ class Runner:
 
 
 def artifact_runner(runs):
-    """A fake GitHub CLI: ``runs`` maps run ids to (verification records, gold manifest[, pdfs.json])."""
+    """A fake GitHub CLI: ``runs`` maps run ids to (verification records, pdfs.json, results.json)."""
     def handler(command):
         if command[:3] == ["gh", "run", "list"]:
-            return 0, json.dumps([{"databaseId": r, "headSha": str(r) * 40} for r in runs][:1] and
-                                 [{"databaseId": r, "headSha": "a" * 40} for r in runs])
-        records, manifest, *pdfs = runs[int(command[3])]
+            return 0, json.dumps([{"databaseId": r, "headSha": "a" * 40} for r in runs])
+        records, pdfs, results = runs[int(command[3])]
         target = Path(command[command.index("-D") + 1])
         (target / "verification.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records))
-        if pdfs:
-            (target / "pdfs.json").write_text(json.dumps(pdfs[0], ensure_ascii=False))
+        (target / "pdfs.json").write_text(json.dumps(pdfs, ensure_ascii=False))
         (target / "run-1").mkdir()
-        (target / "run-1/results.json").write_text(json.dumps({"gold_manifest": manifest}))
+        (target / "run-1/results.json").write_text(json.dumps(results))
         return 0, ""
     return Runner(handler)
 
 
-def test_verification_is_taken_only_from_a_run_on_exactly_these_gold_files(gold, tmp_path):
-    ev = g.evaluator(gold.root)
-    current = ev.manifest(gold.directory)
-    complete = [{"span_id": sid, "status": "verified", "pages": [1], "occurrences": 1} for sid in gold.ids()]
-    other = {**current, "candidates.jsonl": "0" * 64}
-    runner = artifact_runner({42: (complete[:5], other), 41: (complete, current)})   # newest first
+def test_verification_is_taken_only_from_a_run_on_exactly_these_gold_files_corpus_and_pdfs(gold, tmp_path):
+    good = consistent_report(gold.directory)
+    other = consistent_report(gold.directory)
+    other[2]["gold_manifest"]["candidates.jsonl"] = "0" * 64
+    runner = artifact_runner({42: other, 41: good})                             # newest first
     meta = g.fetch_verification(tmp_path, gold, runner=runner)
     assert meta["run"] == 41 and [c[3] for c in runner.calls[1:]] == ["42", "41"]   # 42: other gold files, skipped
     loaded, meta = g.load_verification(tmp_path, gold)
-    assert len(loaded) == 102 and meta["gold_digest"] == g.gold_digest(gold)
-    with pytest.raises(g.GoldReviewError, match="auf genau diesen Gold-Dateien"):
-        g.fetch_verification(tmp_path / "x", gold, runner=artifact_runner({42: (complete, other)}))
+    assert len(loaded) == 102 and set(meta) >= {"verification_sha256", "pdfs_sha256", "results_sha256"}
+    for name, change in (("gold files", lambda r, p, m: m["gold_manifest"].update({"gold.jsonl": "0" * 64})),
+                         ("DIP corpus", lambda r, p, m: m["pipeline"]["documents"]["21/915"].update(sha256_matches=False)),
+                         ("PDF file", lambda r, p, m: r[0].update(pdf_sha256="f" * 64)),
+                         ("PDF from DIP", lambda r, p, m: p["documents"][0].update(md5_matches_dip=False))):
+        bad = consistent_report(gold.directory)
+        change(*bad)
+        with pytest.raises(g.GoldReviewError, match="passt zu genau diesen Gold-Dateien"):
+            g.fetch_verification(tmp_path / name, gold, runner=artifact_runner({43: bad}))
+        assert g.load_verification(tmp_path / name, gold) == (None, None)        # nothing kept
     with pytest.raises(g.GoldReviewError, match="nicht abgefragt"):
         g.fetch_verification(tmp_path / "x", gold, runner=Runner(lambda c: (1, "")))
     with pytest.raises(g.GoldReviewError, match="kein erfolgreicher Lauf"):
         g.fetch_verification(tmp_path / "x", gold, runner=Runner(lambda c: (0, "[]")))
-    assert g.load_verification(tmp_path / "x", gold) == (None, None)
     with open(tmp_path / "verification.jsonl", "a") as handle:          # the cache was changed afterwards
         handle.write(json.dumps({"span_id": "G1", "status": "verified"}) + "\n")
-    assert g.load_verification(tmp_path, gold)[1]["rejected"] == "Prüfergebnis im Cache wurde verändert"
+    assert "verändert (verification.jsonl)" in g.load_verification(tmp_path, gold)[1]["rejected"]
+    (tmp_path / "results.json").unlink()                               # a cache from before 30.10
+    assert "unvollständig oder verändert" in g.load_verification(tmp_path, gold)[1]["rejected"]
 
 
 def test_verification_of_another_gold_state_is_not_used(tmp_path):
     directory = copy_gold(tmp_path)
     gold = g.GoldSet.load(directory)
-    complete = [{"span_id": sid, "status": "verified", "pages": [1]} for sid in gold.ids()]
     cache = tmp_path / "cache"
-    g.fetch_verification(cache, gold, runner=artifact_runner({41: (complete, g.evaluator(gold.root).manifest(directory))}))
+    g.fetch_verification(cache, gold, runner=artifact_runner({41: consistent_report(directory)}))
     assert g.load_verification(cache, gold)[0] is not None
     note = json.loads((directory / "questions.json").read_text(encoding="utf-8"))
     (directory / "questions.json").write_text(json.dumps(note, ensure_ascii=False, indent=2), encoding="utf-8")
     changed = g.GoldSet.load(directory)                               # other bytes: another gold state
     verification, meta = g.load_verification(cache, changed)
-    assert verification is None and meta["rejected"] == "Prüfergebnis gehört zu einem anderen Gold-Stand"
+    assert verification is None and "measured on other gold files" in meta["rejected"]
+    assert g.load_page_layout(cache, meta) == (None, None)             # no page breaks from a rejected run
+
+
+def test_an_ambiguous_quote_has_no_location_in_the_pdf(gold):
+    v = g.view(gold, "G66", {"G66": {"span_id": "G66", "status": "verified", "level": "L1", "occurrences": 2,
+                                     "localization": "ambiguous", "pages": None, "ambiguous_pages": [[2], [3]],
+                                     "match_class": "NEEDS_MANUAL_REVIEW", "review_reason": "2 matches"}})
+    assert v["pdf_ambiguous"] and v["pages_verified"] is None and "#page=" not in (v["pdf_link"] or "")
+    # an older report that still names the pages of the first match: not taken as the location
+    v = g.view(gold, "G66", {"G66": {"span_id": "G66", "status": "verified", "level": "L1", "occurrences": 2,
+                                     "pages": [2], "ambiguous_pages": [[2], [3]]}})
+    assert v["pdf_ambiguous"] and v["pages_verified"] is None and "#page=" not in (v["pdf_link"] or "")
+    v = g.view(gold, "G17", {"G17": {"span_id": "G17", "status": "verified", "level": "L1", "occurrences": 1,
+                                     "localization": "unique", "pages": [1]}})
+    assert not v["pdf_ambiguous"] and v["pages_verified"] == [1] and v["pdf_link"].endswith("#page=1")
 
 
 def test_only_the_labelled_dip_texts_are_kept_after_checking_their_digests(root, tmp_path):
@@ -658,17 +678,16 @@ def test_match_classes_are_warned_about(gold):
 
 
 def test_page_layout_comes_only_from_the_same_run_and_unchanged(gold, tmp_path):
-    current = g.evaluator(gold.root).manifest(gold.directory)
-    complete = [{"span_id": sid, "status": "verified", "pages": [1], "occurrences": 1} for sid in gold.ids()]
-    pdfs = {"documents": [{"doc_id": "20/14011", "status": "acquired", "page_layout": LAYOUT_20_14011}]}
-    meta = g.fetch_verification(tmp_path, gold, runner=artifact_runner({41: (complete, current, pdfs)}))
+    records, pdfs, results = consistent_report(gold.directory)
+    next(d for d in pdfs["documents"] if d["doc_id"] == "20/14011")["page_layout"] = LAYOUT_20_14011
+    meta = g.fetch_verification(tmp_path, gold, runner=artifact_runner({41: (records, pdfs, results)}))
     layouts, problem = g.load_page_layout(tmp_path, g.load_verification(tmp_path, gold)[1])
     assert problem is None and layouts == {"20/14011": LAYOUT_20_14011} and meta["pdfs_sha256"]
     (tmp_path / "pdfs.json").write_text("{}")
     assert g.load_page_layout(tmp_path, meta) == (None, "Seitenangaben im Cache wurden verändert – nicht verwendet. "
                                                         "Bitte neu laden.")
+    assert g.load_verification(tmp_path, gold)[0] is None                # and the whole report is not used
     old = tmp_path / "old"
-    meta = g.fetch_verification(old, gold, runner=artifact_runner({40: (complete, current)}))     # a run before 30.10
-    assert meta["pdfs_sha256"] is None and not (old / "pdfs.json").exists()
-    assert "vor dem 30.10." in g.load_page_layout(old, meta)[1]
+    g.fetch_verification(old, gold, runner=artifact_runner({40: consistent_report(gold.directory)}))
+    assert "vor dem 30.10." in g.load_page_layout(old, g.load_verification(old, gold)[1])[1]   # no page_layout
     assert g.load_page_layout(old, None) == (None, None)

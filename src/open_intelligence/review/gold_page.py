@@ -134,10 +134,8 @@ def details(v: dict):
             "Kontext-Anker": ", ".join(span.get("context_anchors") or []) or "–",
             "Löst ab": ", ".join(v["supersedes"]) or "–", "Abgelöst durch": ", ".join(v["superseded_by"]) or "–",
             "PDF-Seiten (angegeben)": _value(v["pages_given"] or None),
-            "PDF-Seiten (ermittelt)": _value(v["pages_verified"]),
-            "PDF-Prüfung": _value((v["verification"] or {}).get("status") and
-                                  f"{v['verification']['status']} {v['verification'].get('level', '')} "
-                                  f"{v['verification'].get('text_layer', '')}".strip()),
+            "PDF: Wortlaut im Textlayer": wording_label(v["verification"]),
+            "PDF: Fundstelle": location_label(v),
             "PDF-Trefferklasse": match_label(v["verification"])}
     if table:
         rows.update({"Tabelle": table.get("id"), "Tabellenüberschrift": table.get("caption") or "–",
@@ -174,6 +172,28 @@ def details(v: dict):
         elif pages["unplaced"]:
             st.caption(f"Seitenwechsel im DIP-Text: {pages['unplaced']} von {pages['breaks']} ließen sich nicht "
                        "eindeutig verorten und sind nicht eingezeichnet.")
+
+
+def wording_label(verification: dict | None) -> str:
+    """Whether the wording is in the PDF text layer (status, rule of 28.10) - not where."""
+    if not verification:
+        return "–"
+    if verification.get("status") != "verified":
+        return "nicht gefunden"
+    layer = " im zweiten Lesen (-layout)" if verification.get("text_layer") == "layout" else ""
+    return f"vorhanden ({verification.get('level', '?')}{layer}) – sagt nichts über die Fundstelle"
+
+
+def location_label(v: dict) -> str:
+    verification = v["verification"]
+    if not verification:
+        return "–"
+    if v["pdf_ambiguous"]:
+        return (f"MEHRDEUTIG: {verification.get('occurrences')} Treffer auf den Seiten "
+                f"{verification.get('ambiguous_pages')} – keine Fundstelle gewählt")
+    if v["pages_verified"]:
+        return f"eindeutig, Seite {', '.join(map(str, v['pages_verified']))}"
+    return "keine"
 
 
 def match_label(verification: dict | None) -> str:

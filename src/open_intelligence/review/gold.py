@@ -181,7 +181,9 @@ def view(gold: GoldSet, span_id: str, verification: dict | None = None, original
     document = gold.documents.get(span.get("doc_id")) or {}
     given = ev.proposed_pages(span, gold.adjudications)
     v = (verification or {}).get(span_id)
-    pages = (v or {}).get("pages") or next(iter(given.values()), None)
+    ambiguous = bool(v) and ((v.get("occurrences") or 1) > 1 or v.get("localization") == "ambiguous")
+    located_pages = None if ambiguous else (v or {}).get("pages")     # only a single match is a location
+    pages = None if ambiguous else located_pages or next(iter(given.values()), None)
     url = document.get("pdf_url")
     warnings = []
     if span.get("quote_corrected_from"):
@@ -201,7 +203,7 @@ def view(gold: GoldSet, span_id: str, verification: dict | None = None, original
     if v and (v.get("occurrences") or 1) > 1:
         warnings.append(f"MEHRDEUTIG: {v['occurrences']} Fundstellen im PDF (Seiten {v.get('ambiguous_pages')}). "
                         "Keine wird automatisch gewählt.")
-    if v and given and any(sorted(p) != v.get("pages") for p in given.values()):
+    if located_pages and given and any(sorted(p) != located_pages for p in given.values()):
         warnings.append(f"Seitenangaben weichen ab: angegeben {given}, ermittelt {v.get('pages')}.")
     for name in disputes(gold, span_id):
         warnings.append(f"Bewertungen weichen ab: {name}.")
@@ -223,7 +225,7 @@ def view(gold: GoldSet, span_id: str, verification: dict | None = None, original
             "document": document, "assessments": by, "relevance": relevance, "relevance_by": counted,
             "relevance_counted": relevance.get(counted) if counted else None,
             "owner": owner_decisions(gold, span_id), "disputes": disputes(gold, span_id),
-            "pages_given": given, "pages_verified": (v or {}).get("pages"), "verification": v,
+            "pages_given": given, "pages_verified": located_pages, "pdf_ambiguous": ambiguous, "verification": v,
             "pdf_link": f"{url}#page={min(pages)}" if url and pages else url, "warnings": warnings,
             "superseded_by": span.get("superseded_by") or [], "supersedes": span.get("supersedes") or [],
             "original": original, "located": located}
@@ -529,26 +531,41 @@ def gold_digest(gold: GoldSet) -> str:
     return _sha256(json.dumps(files, sort_keys=True).encode())
 
 
+RUN_FILES = {"verification.jsonl": "verification_sha256", "pdfs.json": "pdfs_sha256",
+             "results.json": "results_sha256"}
+
+
+def _run_report(folder: Path, results: str) -> tuple[list[dict], dict, dict]:
+    records = [json.loads(line) for line in (folder / "verification.jsonl").read_text(encoding="utf-8").splitlines()
+               if line.strip()]
+    return (records, json.loads((folder / "pdfs.json").read_text(encoding="utf-8")),
+            json.loads((folder / results).read_text(encoding="utf-8")))
+
+
 def load_verification(cache: Path, gold: GoldSet) -> tuple[dict | None, dict | None]:
-    """({span_id: verification}, meta) from the cache - only if it was produced on exactly
-    the current gold files and covers every span; otherwise (None, meta with ``rejected``)
-    so that the page says why it is not used. (None, None) if nothing was loaded."""
-    path, meta_path = Path(cache) / "verification.jsonl", Path(cache) / "verification.meta.json"
-    if not path.is_file():
+    """({span_id: verification}, meta) from the cache - only if the three files of the run are
+    unchanged since they were fetched and pass ``report_problems`` of the gold evaluation for
+    the current gold files (gold manifest, DIP corpus, PDFs, every span from its listed PDF);
+    otherwise (None, meta with ``rejected``) so that the page says why nothing is shown.
+    (None, None) if nothing was loaded."""
+    folder, meta_path = Path(cache), Path(cache) / "verification.meta.json"
+    if not (folder / "verification.jsonl").is_file():
         return None, None
     try:
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        records = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-        found = {r["span_id"]: r for r in records}
-    except (OSError, ValueError, KeyError, TypeError):
-        return None, {"rejected": "Prüfergebnis im Cache ist unlesbar"}
-    if meta.get("gold_digest") != gold_digest(gold):
-        return None, {**meta, "rejected": "Prüfergebnis gehört zu einem anderen Gold-Stand"}
-    if meta.get("verification_sha256") != _sha256(path.read_bytes()):
-        return None, {**meta, "rejected": "Prüfergebnis im Cache wurde verändert"}
-    if set(found) != set(gold.ids()):
-        return None, {**meta, "rejected": "Prüfergebnis deckt nicht genau die Stellen des Gold-Stands ab"}
-    return found, meta
+        changed = [name for name, key in RUN_FILES.items()
+                   if not (folder / name).is_file() or meta.get(key) != _sha256((folder / name).read_bytes())]
+        if changed:
+            return None, {**meta, "rejected": "Prüfbericht im Cache unvollständig oder verändert (" + ", ".join(changed)
+                          + ") – bitte neu laden"}
+        records, pdfs, results = _run_report(folder, "results.json")
+        problems = evaluator(gold.root).report_problems(gold.directory, records, pdfs, results)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None, {"rejected": "Prüfbericht im Cache ist unlesbar"}
+    if problems:
+        return None, {**meta, "rejected": "Prüfbericht passt nicht zu Gold-Stand, DIP-Korpus oder PDFs: "
+                      + "; ".join(problems)}
+    return {r["span_id"]: r for r in records}, meta
 
 
 MATCH_LABELS = {
@@ -567,16 +584,19 @@ def load_page_layout(cache: Path, meta: dict | None) -> tuple[dict | None, str |
     has none (before 30.10) or the file does not match."""
     path = Path(cache) / "pdfs.json"
     if not meta or meta.get("rejected"):
-        return None, None
+        return None, None                         # nothing is shown from a run that did not pass
     if not meta.get("pdfs_sha256") or not path.is_file():
         return None, "Das geladene Prüfergebnis enthält keine Seitenangaben (Lauf vor dem 30.10.). Bitte neu laden."
     if _sha256(path.read_bytes()) != meta["pdfs_sha256"]:
         return None, "Seitenangaben im Cache wurden verändert – nicht verwendet. Bitte neu laden."
     try:
         documents = json.loads(path.read_text(encoding="utf-8"))["documents"]
-        return {d["doc_id"]: d["page_layout"] for d in documents if d.get("page_layout")}, None
+        layouts = {d["doc_id"]: d["page_layout"] for d in documents if d.get("page_layout")}
     except (OSError, ValueError, KeyError, TypeError):
         return None, "Seitenangaben im Cache sind unlesbar – nicht verwendet."
+    if not layouts:
+        return None, "Das geladene Prüfergebnis enthält keine Seitenangaben (Lauf vor dem 30.10.). Bitte neu laden."
+    return layouts, None
 
 
 def page_marks(gold: GoldSet, text: str, layout: dict) -> dict:
@@ -617,10 +637,11 @@ def page_marks(gold: GoldSet, text: str, layout: dict) -> dict:
 
 def fetch_verification(cache: Path, gold: GoldSet, *, repo: str | None = None, branch: str = "eval/gold-standard",
                        runner=run, limit: int = 20) -> dict:
-    """Download the PDF verification of a successful gold-evaluation run on ``branch`` whose
-    measurement was made on exactly the current gold files (``results.json`` records the
-    gold manifest): the newest such run among the last ``limit``. Fails if none matches -
-    a run for other candidates is never shown as evidence for these."""
+    """Download the PDF verification of the newest successful gold-evaluation run on ``branch``
+    (among the last ``limit``) whose files pass ``report_problems`` of the gold evaluation for
+    the current gold files: same gold manifest, same DIP corpus, the acquired PDFs, every span
+    from its listed PDF. A run that does not pass is never kept or shown; if none passes, the
+    reason for the newest one is given."""
     where = ["--repo", repo] if repo else []
     listed = runner(["gh", "run", "list", *where, "--workflow", "gold-eval.yml", "--branch", branch,
                      "--status", "success", "--limit", str(limit), "--json", "databaseId,headSha"])
@@ -629,34 +650,34 @@ def fetch_verification(cache: Path, gold: GoldSet, *, repo: str | None = None, b
     runs = json.loads(listed.stdout or "[]")
     if not runs:
         raise GoldReviewError(f"kein erfolgreicher Lauf der Gold-Evaluation auf {branch}")
-    wanted, files = gold_digest(gold), evaluator(gold.root).manifest(gold.directory)
+    ev, reasons = evaluator(gold.root), []
     for candidate in runs:
         with tempfile.TemporaryDirectory() as tmp:
             got = runner(["gh", "run", "download", str(candidate["databaseId"]), *where, "-n", "gold-evaluation",
                           "-D", tmp])
-            source, results = Path(tmp) / "verification.jsonl", Path(tmp) / "run-1" / "results.json"
-            if got.returncode != 0 or not source.is_file() or not results.is_file():
-                continue                          # expired or incomplete artifact
-            try:
-                measured = json.loads(results.read_text(encoding="utf-8")).get("gold_manifest")
-            except ValueError:
+            folder = Path(tmp)
+            if got.returncode != 0 or not all((folder / f).is_file() for f in
+                                              ("verification.jsonl", "pdfs.json", "run-1/results.json")):
+                reasons.append(f"Lauf {candidate['databaseId']}: Artefakt fehlt oder ist unvollständig")
                 continue
-            if measured != files:
-                continue                          # measured on other gold files
+            try:
+                problems = ev.report_problems(gold.directory, *_run_report(folder, "run-1/results.json"))
+            except (ValueError, KeyError, TypeError, AttributeError):
+                problems = ["Dateien unlesbar"]
+            if problems:
+                reasons.append(f"Lauf {candidate['databaseId']}: " + "; ".join(problems))
+                continue
             Path(cache).mkdir(parents=True, exist_ok=True)
-            shutil.copy(source, Path(cache) / "verification.jsonl")
-            pdfs = Path(tmp) / "pdfs.json"            # page edges and breaks (runs since 30.10)
-            (Path(cache) / "pdfs.json").unlink(missing_ok=True)
-            if pdfs.is_file():
-                shutil.copy(pdfs, Path(cache) / "pdfs.json")
+            for name, source in (("verification.jsonl", "verification.jsonl"), ("pdfs.json", "pdfs.json"),
+                                 ("results.json", "run-1/results.json")):
+                shutil.copy(folder / source, Path(cache) / name)
             meta = {"run": candidate["databaseId"], "head_sha": candidate["headSha"], "fetched_at": _now(),
-                    "branch": branch, "gold_digest": wanted,
-                    "verification_sha256": _sha256((Path(cache) / "verification.jsonl").read_bytes()),
-                    "pdfs_sha256": _sha256(pdfs.read_bytes()) if pdfs.is_file() else None}
+                    "branch": branch, "gold_digest": gold_digest(gold),
+                    **{key: _sha256((Path(cache) / name).read_bytes()) for name, key in RUN_FILES.items()}}
             (Path(cache) / "verification.meta.json").write_text(json.dumps(meta, indent=1))
             return meta
-    raise GoldReviewError(f"kein Lauf der Gold-Evaluation (letzte {len(runs)}) wurde auf genau diesen Gold-Dateien "
-                          "gemessen; es wird kein Prüfergebnis angezeigt")
+    raise GoldReviewError(f"kein Lauf der Gold-Evaluation (letzte {len(runs)}) passt zu genau diesen Gold-Dateien, "
+                          f"diesem DIP-Korpus und den PDFs; es wird keine PDF-Prüfung angezeigt. Neuester: {reasons[0]}")
 
 
 def load_originals(gold: GoldSet, cache: Path) -> tuple[dict, list[str]]:

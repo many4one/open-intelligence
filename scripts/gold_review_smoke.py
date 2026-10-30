@@ -71,8 +71,11 @@ def main() -> int:
                 jump(page, "G66")
                 page.get_by_text("MEHRDEUTIG: 2 Fundstellen im PDF").first.wait_for(timeout=10000)
                 page.get_by_text("MEHRDEUTIG: 2 Fundstellen im DIP-Text").first.wait_for(timeout=10000)
+                page.get_by_text("keine Fundstelle gewählt").first.wait_for(state="attached", timeout=10000)
+                if page.get_by_text("eindeutig, Seite").count():
+                    raise AssertionError("G66 shown with a unique location in the PDF")
                 page.screenshot(path="shots/first-3-g66.png", full_page=True)
-                note("notice", "G66 shown as ambiguous in the PDF and the DIP text")
+                note("notice", "G66 shown as ambiguous in the PDF and the DIP text, no PDF location chosen")
                 step = "save"
                 radio_group(page, "Status").get_by_text("Bestätigen", exact=True).click()
                 radio_group(page, "Relevanz für die Frage").get_by_text("2 – beantwortet die Frage direkt", exact=True).click()

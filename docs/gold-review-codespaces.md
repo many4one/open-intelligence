@@ -23,6 +23,8 @@ Die Prüfung läuft vollständig in GitHub. Auf deinem Rechner wird nichts geklo
 - **Seitenwechsel und Trefferklasse (seit 30.10.):**
   - Im Kontext aus dem DIP-Text sind die Seitenwechsel des offiziellen PDF als gestrichelte Linie eingezeichnet. Text vom Seitenrand, etwa die Fußnote auf Seite 1, ist gepunktet umrandet und als „nachgewiesen“ oder „nicht nachgewiesen“ beschriftet.
   - Das ist nur Anzeige: DIP-Text, Zitat und Belegstellen bleiben unverändert. Mit „Originaltext ohne Markierungen zeigen“ siehst du den Text wie bisher.
+  - „PDF: Wortlaut im Textlayer“ sagt nur, dass der Wortlaut im PDF steht. „PDF: Fundstelle“ nennt eine Seite nur bei genau einem Treffer; bei mehreren (G66) steht „MEHRDEUTIG“ und es wird keine Seite gewählt.
+  - Die PDF-Prüfung wird nur angezeigt, wenn der Bericht zu genau diesen Gold-Dateien, dem DIP-Korpus und den geladenen PDFs gehört (`check-report`, siehe unten verlinkt). Sonst nennt die Seite den Grund.
   - Die Zeile „PDF-Trefferklasse“ sagt, wie die Stelle im PDF gefunden wurde. Werden dabei Seitenränder weggelassen oder müssten sie weggelassen werden, listet eine Tabelle sie mit Nachweis auf. Regeln: [gold-pdf-verification.md](gold-pdf-verification.md).
 - **Status und Relevanz:**
   - Der Status („Bestätigen“, „Ablehnen“, „Zur Nachprüfung“) und die Relevanz (0, 1, 2 oder „noch nicht entschieden“) werden getrennt gewählt. Relevanz 0 bedeutet nicht „abgelehnt“.
