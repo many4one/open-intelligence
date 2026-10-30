@@ -2,8 +2,10 @@
 installed: workflow gold-review.yml). The repository is a copy with a local bare
 repository as "origin", so that "In GitHub sichern" never reaches GitHub."""
 
+import html
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 
@@ -169,3 +171,19 @@ def test_relevance_and_status_are_written_out_and_explained(repo):
                                  "0 – nicht relevant oder falsch zugeordnet"]
     assert by_label(app.radio, "Status").options == ["— noch nicht entschieden —", "Bestätigen", "Ablehnen",
                                                      "Zur Nachprüfung"]
+
+
+def test_page_breaks_and_page_edges_are_drawn_without_changing_the_text(repo):
+    from open_intelligence.review import gold_page
+    m = {"offset": 100, "start": 110, "end": 120, "before": "0123456789", "match": "ABCDEFGHIJ", "after": "klmnopqrst"}
+    marks = [{"kind": "edge", "start": 115, "end": 125, "page": 1, "edge": "bottom", "identified": False, "text": "x"},
+             {"kind": "break", "position": 125, "after_page": 1}]
+    out = gold_page.context_html(m, marks)
+    assert "Seitenwechsel im PDF: Ende Seite 1 · Beginn Seite 2" in out
+    assert "Seitenfuß S. 1, nicht als Seitenartefakt nachgewiesen" in out and out.count("<mark>") == 2
+    shown = re.sub(r"<div style='border-top[^>]*>.*?</div>|<sup[^>]*>.*?</sup>|<[^>]+>", "", out)
+    assert html.unescape(shown) == "0123456789ABCDEFGHIJklmnopqrst"           # the DIP text itself, unchanged
+    assert gold_page.context_html(m, []) == ("<div style='white-space:pre-wrap'>0123456789<mark>ABCDEFGHIJ</mark>"
+                                             "klmnopqrst</div>")
+    assert gold_page.match_label({"match_class": "MATCH_WITH_PAGE_ARTIFACTS"}).endswith("(MATCH_WITH_PAGE_ARTIFACTS)")
+    assert gold_page.match_label({"status": "verified"}) == "nicht vorhanden (Prüfergebnis vor dem 30.10.)"

@@ -58,11 +58,20 @@ def main() -> int:
                 page.get_by_role("button", name="PDF-Prüfergebnisse aus GitHub laden").click()
                 page.get_by_text("PDF-Prüfergebnisse aus Lauf").first.wait_for(state="attached", timeout=120000)
                 note("notice", "PDF verification of the latest gold evaluation loaded")
+                step = "G17 page break"
+                jump(page, "G17")
+                page.get_by_text("Seitenwechsel im PDF: Ende Seite 1 · Beginn Seite 2").first.wait_for(timeout=10000)
+                page.get_by_text("Seitenfuß S. 1, nicht als Seitenartefakt nachgewiesen").first.wait_for(
+                    state="attached", timeout=10000)
+                page.get_by_text("Exakter Treffer (L0–L2, nichts weggelassen)").first.wait_for(state="attached",
+                                                                                               timeout=10000)
+                page.screenshot(path="shots/first-2-g17.png", full_page=True)
+                note("notice", "G17: page break of the PDF and the footnote of page 1 marked in the DIP text")
                 step = "G66 ambiguous"
                 jump(page, "G66")
                 page.get_by_text("MEHRDEUTIG: 2 Fundstellen im PDF").first.wait_for(timeout=10000)
                 page.get_by_text("MEHRDEUTIG: 2 Fundstellen im DIP-Text").first.wait_for(timeout=10000)
-                page.screenshot(path="shots/first-2-g66.png", full_page=True)
+                page.screenshot(path="shots/first-3-g66.png", full_page=True)
                 note("notice", "G66 shown as ambiguous in the PDF and the DIP text")
                 step = "save"
                 radio_group(page, "Status").get_by_text("Bestätigen", exact=True).click()
@@ -70,12 +79,12 @@ def main() -> int:
                 page.get_by_label("Kommentar (optional)").fill("Smoke-Test: Kopfzeile beider Tabellen")
                 page.get_by_role("button", name="Entscheidung speichern").click()
                 page.get_by_text("nur im Codespace, noch nicht in GitHub gesichert").first.wait_for(timeout=20000)
-                page.screenshot(path="shots/first-3-saved.png", full_page=True)
+                page.screenshot(path="shots/first-4-saved.png", full_page=True)
                 note("notice", "decision saved")
                 step = "backup"
                 page.get_by_role("button", name="In GitHub sichern").click()
                 page.get_by_text("In GitHub gesichert: Commit").first.wait_for(timeout=60000)
-                page.screenshot(path="shots/first-4-backup.png", full_page=True)
+                page.screenshot(path="shots/first-5-backup.png", full_page=True)
                 note("notice", "backed up to the review branch of the local origin")
             elif PHASE == "proxy":
                 # through a proxy that, like the Codespaces port forwarding, replaces the browser's Origin

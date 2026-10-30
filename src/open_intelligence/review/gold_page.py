@@ -12,11 +12,11 @@ from pathlib import Path
 import streamlit as st
 
 from open_intelligence.review import gitsync
-from open_intelligence.review.gold import (CACHE, FILTERS, RELEVANCE_HELP, RELEVANCE_LABELS, STATUS, STATUS_HELP,
-                                           STATUS_LABELS, DecisionStore, GoldReviewError,
+from open_intelligence.review.gold import (CACHE, FILTERS, MATCH_LABELS, RELEVANCE_HELP, RELEVANCE_LABELS, STATUS,
+                                           STATUS_HELP, STATUS_LABELS, DecisionStore, GoldReviewError,
                                            GoldSet, fetch_originals, fetch_verification, load_originals,
-                                           integrity, load_verification, next_unresolved, origin_decision,
-                                           parse_decisions, progress, select, view)
+                                           integrity, load_page_layout, load_verification, next_unresolved,
+                                           origin_decision, parse_decisions, progress, select, view)
 
 ASSESSORS = ("claude", "chatgpt", "owner")
 UNDECIDED = "— noch nicht entschieden —"
@@ -81,8 +81,9 @@ def backup(gold: GoldSet, decisions: Path, branch: str, read_only: bool):
         st.rerun()
 
 
-def sources(gold: GoldSet, cache: Path) -> tuple[dict | None, dict]:
+def sources(gold: GoldSet, cache: Path) -> tuple[dict | None, dict, dict | None]:
     verification, meta = load_verification(cache, gold)
+    layouts, layout_problem = load_page_layout(cache, meta)
     originals, problems = load_originals(gold, cache)
     for problem in problems:
         st.error(problem)
@@ -94,6 +95,8 @@ def sources(gold: GoldSet, cache: Path) -> tuple[dict | None, dict]:
         else:
             st.caption(f"PDF-Prüfergebnisse aus Lauf {meta.get('run')} (Commit {str(meta.get('head_sha'))[:7]}, "
                        f"geladen {meta.get('fetched_at')}), gemessen auf genau diesen Gold-Dateien.")
+            if layout_problem:
+                st.caption(f"Seitenwechsel im DIP-Text: {layout_problem}")
         if st.button("PDF-Prüfergebnisse aus GitHub laden"):
             try:
                 fetch_verification(cache, gold)
@@ -109,7 +112,7 @@ def sources(gold: GoldSet, cache: Path) -> tuple[dict | None, dict]:
                     st.rerun()
                 except GoldReviewError as error:
                     st.error(str(error))
-    return verification, originals
+    return verification, originals, layouts
 
 
 def details(v: dict):
@@ -134,12 +137,14 @@ def details(v: dict):
             "PDF-Seiten (ermittelt)": _value(v["pages_verified"]),
             "PDF-Prüfung": _value((v["verification"] or {}).get("status") and
                                   f"{v['verification']['status']} {v['verification'].get('level', '')} "
-                                  f"{v['verification'].get('text_layer', '')}".strip())}
+                                  f"{v['verification'].get('text_layer', '')}".strip()),
+            "PDF-Trefferklasse": match_label(v["verification"])}
     if table:
         rows.update({"Tabelle": table.get("id"), "Tabellenüberschrift": table.get("caption") or "–",
                      "Zeile / Spalte": f"{table.get('row', '–')} / {table.get('column', '–')}",
                      "Wert": f"{table.get('value', '–')} {table.get('unit', '')}".strip()})
     st.table({"Feld": list(rows), "Wert": [str(x) for x in rows.values()]})
+    page_artifacts(v["verification"])
     if span.get("number_semantics"):
         st.markdown("**Zahlensemantik**")
         st.table([{"Wert": n.get("value"), "Art": n.get("kind"), "ungefähr": n.get("approximate", False),
@@ -153,12 +158,97 @@ def details(v: dict):
     if located is None:
         st.caption("Kontext im DIP-Text nicht verfügbar (DIP-Texte nicht geladen).")
     else:
+        pages = located.get("pages")
         for n, m in enumerate(located["matches"], 1):
             with st.expander(f"Kontext im DIP-Text, Fundstelle {n} von {len(located['matches'])} ({located['level']})",
                              expanded=len(located["matches"]) == 1):
-                st.markdown("<div style='white-space:pre-wrap'>" + html.escape(m["before"]) + "<mark>" +
-                            html.escape(m["match"]) + "</mark>" + html.escape(m["after"]) + "</div>",
-                            unsafe_allow_html=True)
+                st.markdown(context_html(m, m.get("marks") or []), unsafe_allow_html=True)
+                if m.get("marks"):
+                    st.caption("Seitenwechsel und Seitenränder sind aus dem offiziellen PDF übernommen und nur "
+                               "zur Anzeige eingezeichnet. Der DIP-Text, das Zitat und die Belegstellen bleiben "
+                               "unverändert; die Markierung prüft nichts.")
+                    if st.checkbox("Originaltext ohne Markierungen zeigen", key=f"plain-{v['span']['span_id']}-{n}"):
+                        st.markdown(context_html(m, []), unsafe_allow_html=True)
+        if pages is None:
+            st.caption("Seitenwechsel im DIP-Text: nicht eingezeichnet (keine Seitenangaben aus der PDF-Prüfung geladen).")
+        elif pages["unplaced"]:
+            st.caption(f"Seitenwechsel im DIP-Text: {pages['unplaced']} von {pages['breaks']} ließen sich nicht "
+                       "eindeutig verorten und sind nicht eingezeichnet.")
+
+
+def match_label(verification: dict | None) -> str:
+    if not verification:
+        return "–"
+    found = verification.get("match_class")
+    if not found:
+        return "nicht vorhanden (Prüfergebnis vor dem 30.10.)"
+    return f"{MATCH_LABELS.get(found, found)} ({found})"
+
+
+def page_artifacts(verification: dict | None):
+    """What a match left out at page breaks, or what it would have to leave out."""
+    verification = verification or {}
+    rows = [(e, "weggelassen (nachgewiesen)") for e in verification.get("page_artifacts_skipped") or []]
+    rows += [(e, "müsste weggelassen werden (nicht nachgewiesen)")
+             for e in verification.get("page_artifacts_would_skip") or []]
+    if rows:
+        st.markdown("**Seitenränder an Seitenwechseln (PDF)**")
+        st.table([{"Seite": e["page"], "Rand": "oben" if e["edge"] == "top" else "unten", "Text": e["text"],
+                   "Behandlung": how, "Nachweis": evidence(e)} for e, how in rows])
+    if verification.get("removed_headers"):
+        confirmed = verification.get("removed_headers_identified")
+        st.caption("L3 (Regel vom 28.10.) hat weggelassen: " + " · ".join(verification["removed_headers"]) + " – "
+                   + {True: "auch nach der strengen Prüfung als Kopfzeile nachgewiesen.",
+                      False: "nicht alles davon ist als Kopfzeile nachgewiesen.",
+                      None: "nicht geprüft."}[confirmed])
+
+
+def evidence(edge: dict) -> str:
+    parts = []
+    for part in (edge.get("evidence") or {}).get("parts") or []:
+        if part.get("page_number"):
+            parts.append(f"„{part['text']}“ ist die Seitenzahl")
+        elif part.get("recurs_at_same_place_on_pages"):
+            parts.append(f"„{part['text']}“ steht gleich auf S. {', '.join(map(str, part['recurs_at_same_place_on_pages']))}")
+        else:
+            parts.append(f"„{part['text']}“ kommt nur hier vor")
+    if (edge.get("evidence") or {}).get("in_structure_tree"):
+        parts.append("im Strukturbaum des PDF als Inhalt")
+    return "; ".join(parts)
+
+
+def context_html(m: dict, marks: list[dict]) -> str:
+    """The DIP text around a match (unchanged), the match highlighted; page-edge rows outlined
+    and page breaks drawn as a separate line - shown only, nothing is inserted into the text."""
+    start, text = m["offset"], m["before"] + m["match"] + m["after"]
+    end = start + len(text)
+    cuts = {start, end, m["start"], m["end"]}
+    for k in marks:
+        cuts.update([k["position"]] if k["kind"] == "break" else [k["start"], k["end"]])
+    cuts = sorted(c for c in cuts if start <= c <= end)
+    out = []
+    for a, b in zip(cuts, cuts[1:]):
+        for k in marks:
+            if k["kind"] == "break" and k["position"] == a:
+                out.append("<div style='border-top:2px dashed #888;margin:.4em 0;font-size:.8em;color:#666'>"
+                           f"Seitenwechsel im PDF: Ende Seite {k['after_page']} · Beginn Seite {k['after_page'] + 1}"
+                           "</div>")
+        piece = html.escape(text[a - start:b - start])
+        edge = next((k for k in marks if k["kind"] == "edge" and k["start"] <= a and b <= k["end"]), None)
+        if m["start"] <= a and b <= m["end"]:
+            piece = f"<mark>{piece}</mark>"
+        if edge:
+            label = (f"Seiten{'kopf' if edge['edge'] == 'top' else 'fuß'} S. {edge['page']}, "
+                     + ("als Seitenartefakt nachgewiesen" if edge["identified"] else "nicht als Seitenartefakt nachgewiesen"))
+            piece = (f"<span title='{html.escape(label)}' style='outline:1px dotted #888;color:#666'>{piece}</span>"
+                     f"<sup style='color:#666'>[{html.escape(label)}]</sup>" if b == edge["end"] else
+                     f"<span title='{html.escape(label)}' style='outline:1px dotted #888;color:#666'>{piece}</span>")
+        out.append(piece)
+    for k in marks:
+        if k["kind"] == "break" and k["position"] == end:
+            out.append(f"<div style='border-top:2px dashed #888;font-size:.8em;color:#666'>Seitenwechsel im PDF: Ende "
+                       f"Seite {k['after_page']} · Beginn Seite {k['after_page'] + 1}</div>")
+    return "<div style='white-space:pre-wrap'>" + "".join(out) + "</div>"
 
 
 def assessments_table(v: dict):
@@ -311,7 +401,7 @@ def page(gold_dir: str, decisions_path: str, branch: str, reviewer: str):
                f"bestätigten Belege. Final im Gold-Standard (gold.jsonl): {stats['final_gold']}. Entwürfe werden erst "
                "durch eine separate, geprüfte Finalisierung zu Gold.")
     backup(gold, decisions, branch, read_only)
-    verification, originals = sources(gold, repo / CACHE)
+    verification, originals, layouts = sources(gold, repo / CACHE)
     st.divider()
 
     left, mid, right, jump = st.columns([2, 2, 2, 1])
@@ -351,7 +441,7 @@ def page(gold_dir: str, decisions_path: str, branch: str, reviewer: str):
         st.info("Keine ungeklärten Stellen mehr.")
     where.caption(f"Stelle {position + 1} von {len(ids)} in dieser Auswahl")
     st.session_state["gold_span"] = sid
-    v = view(gold, sid, verification, originals)
+    v = view(gold, sid, verification, originals, layouts)
     details(v)
     assessments_table(v)
     decision_form(gold, store, v, reviewer, read_only)

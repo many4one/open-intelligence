@@ -166,10 +166,13 @@ def disputes(gold: GoldSet, span_id: str) -> list[str]:
     return sorted(out)
 
 
-def view(gold: GoldSet, span_id: str, verification: dict | None = None, originals: dict | None = None) -> dict:
+def view(gold: GoldSet, span_id: str, verification: dict | None = None, originals: dict | None = None,
+         layouts: dict | None = None) -> dict:
     """Everything the page shows for one span, with warnings for what needs attention.
     ``originals`` ({doc_id: DIP text record}, optional) adds where the quote stands in the
-    DIP text; every match is listed, none is chosen silently."""
+    DIP text; every match is listed, none is chosen silently. ``layouts`` ({doc_id:
+    page_layout} from the PDF verification, optional) adds the page breaks of the PDF to that
+    context, for showing only."""
     ev = evaluator(gold.root)
     span = gold.span(span_id)
     by = assessments(gold, span_id)
@@ -189,6 +192,12 @@ def view(gold: GoldSet, span_id: str, verification: dict | None = None, original
         warnings.append("PDF-Prüfergebnis nicht geladen: Verifikation und ermittelte Seiten unbekannt.")
     elif v.get("status") != "verified":
         warnings.append(f"Im offiziellen PDF nicht verifiziert: {v.get('reason')}")
+    match = (v or {}).get("match_class")
+    if match == "MATCH_WITH_PAGE_ARTIFACTS":
+        warnings.append("Im PDF nur gefunden, wenn nachgewiesene Seitenkopf- oder Seitenfußzeilen weggelassen werden "
+                        "(eigene Klasse, kein exakter Treffer). Die weggelassenen Bereiche stehen unten.")
+    elif match == "NEEDS_MANUAL_REVIEW":
+        warnings.append(f"Menschliche Prüfung nötig: {v.get('review_reason') or 'siehe PDF-Prüfung'}.")
     if v and (v.get("occurrences") or 1) > 1:
         warnings.append(f"MEHRDEUTIG: {v['occurrences']} Fundstellen im PDF (Seiten {v.get('ambiguous_pages')}). "
                         "Keine wird automatisch gewählt.")
@@ -198,6 +207,14 @@ def view(gold: GoldSet, span_id: str, verification: dict | None = None, original
         warnings.append(f"Bewertungen weichen ab: {name}.")
     original = (originals or {}).get(span.get("doc_id"))
     located = context_of(gold, span, original["text"]) if original else None
+    layout = (layouts or {}).get(span.get("doc_id"))
+    if located is not None:
+        located["pages"] = page_marks(gold, original["text"], layout) if layout else None
+        for m in located["matches"]:
+            hi = m["end"] + len(m["after"])
+            m["marks"] = [k for k in (located["pages"] or {}).get("marks", [])
+                          if (k["kind"] == "break" and m["offset"] <= k["position"] <= hi)
+                          or (k["kind"] == "edge" and k["start"] < hi and m["offset"] < k["end"])]
     if located is not None and not located["matches"]:
         warnings.append("Das Zitat steht nicht im DIP-Text (Stufen L0–L3).")
     if located is not None and len(located["matches"]) > 1:
@@ -534,6 +551,70 @@ def load_verification(cache: Path, gold: GoldSet) -> tuple[dict | None, dict | N
     return found, meta
 
 
+MATCH_LABELS = {
+    "EXACT_MATCH": "Exakter Treffer (L0–L2, nichts weggelassen)",
+    "MATCH_WITH_RUNNING_HEADERS": "Treffer mit weggelassener Kopfzeile (L3, Regel vom 28.10.)",
+    "MATCH_WITH_PAGE_ARTIFACTS": "Treffer nur ohne nachgewiesene Seitenkopf- oder Seitenfußzeilen "
+                                 "(eigene Klasse, nicht als exakter Treffer gezählt)",
+    "NEEDS_MANUAL_REVIEW": "Menschliche Prüfung nötig",
+    "NOT_FOUND": "Nicht gefunden",
+}
+
+
+def load_page_layout(cache: Path, meta: dict | None) -> tuple[dict | None, str | None]:
+    """({doc_id: page_layout}, problem) from the ``pdfs.json`` of the same run as the loaded
+    PDF verification (checked against its SHA-256 in the meta file). (None, reason) if the run
+    has none (before 30.10) or the file does not match."""
+    path = Path(cache) / "pdfs.json"
+    if not meta or meta.get("rejected"):
+        return None, None
+    if not meta.get("pdfs_sha256") or not path.is_file():
+        return None, "Das geladene Prüfergebnis enthält keine Seitenangaben (Lauf vor dem 30.10.). Bitte neu laden."
+    if _sha256(path.read_bytes()) != meta["pdfs_sha256"]:
+        return None, "Seitenangaben im Cache wurden verändert – nicht verwendet. Bitte neu laden."
+    try:
+        documents = json.loads(path.read_text(encoding="utf-8"))["documents"]
+        return {d["doc_id"]: d["page_layout"] for d in documents if d.get("page_layout")}, None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None, "Seitenangaben im Cache sind unlesbar – nicht verwendet."
+
+
+def page_marks(gold: GoldSet, text: str, layout: dict) -> dict:
+    """Where the page breaks of the official PDF fall in the DIP text, for showing them only:
+    a break is placed where the end of a PDF page is found exactly once in the DIP text and the
+    start of the next page follows it; the rows at the page edges (``page_layout.edges``) are
+    marked where they stand next to that break. The DIP text is not changed and nothing is
+    checked by this. Breaks that cannot be placed this way are counted, not guessed."""
+    ev = evaluator(gold.root)
+    marks, unplaced = [], 0
+    for b in layout.get("breaks") or []:
+        position = None
+        for width in (80, 40):
+            anchor = b["end_text"][-width:].strip()
+            found = ev.find_all(anchor, text) if anchor else None
+            if found and len(found[1]) == 1:
+                position = found[1][0][1]
+                break
+        follow = b["start_text"][:40].strip()
+        if position is not None and follow:
+            after = ev.find_all(follow, text[position:position + 600])
+            position = position if after and len(after[1]) == 1 else None
+        if position is None:
+            unplaced += 1
+            continue
+        marks.append({"kind": "break", "position": position, "after_page": b["after_page"]})
+        window = [(max(0, position - 800), min(len(text), position + 800))]
+        for e in layout.get("edges") or []:
+            if not ((e["page"] == b["after_page"] and e["edge"] == "bottom") or
+                    (e["page"] == b["after_page"] + 1 and e["edge"] == "top")):
+                continue
+            found = ev._matches(e["text"], text, window)
+            if found and len(found[1]) == 1:
+                marks.append({"kind": "edge", "start": found[1][0][0], "end": found[1][0][1], "page": e["page"],
+                              "edge": e["edge"], "identified": e["identified"], "text": e["text"]})
+    return {"marks": marks, "unplaced": unplaced, "breaks": len(layout.get("breaks") or [])}
+
+
 def fetch_verification(cache: Path, gold: GoldSet, *, repo: str | None = None, branch: str = "eval/gold-standard",
                        runner=run, limit: int = 20) -> dict:
     """Download the PDF verification of a successful gold-evaluation run on ``branch`` whose
@@ -564,9 +645,14 @@ def fetch_verification(cache: Path, gold: GoldSet, *, repo: str | None = None, b
                 continue                          # measured on other gold files
             Path(cache).mkdir(parents=True, exist_ok=True)
             shutil.copy(source, Path(cache) / "verification.jsonl")
+            pdfs = Path(tmp) / "pdfs.json"            # page edges and breaks (runs since 30.10)
+            (Path(cache) / "pdfs.json").unlink(missing_ok=True)
+            if pdfs.is_file():
+                shutil.copy(pdfs, Path(cache) / "pdfs.json")
             meta = {"run": candidate["databaseId"], "head_sha": candidate["headSha"], "fetched_at": _now(),
                     "branch": branch, "gold_digest": wanted,
-                    "verification_sha256": _sha256((Path(cache) / "verification.jsonl").read_bytes())}
+                    "verification_sha256": _sha256((Path(cache) / "verification.jsonl").read_bytes()),
+                    "pdfs_sha256": _sha256(pdfs.read_bytes()) if pdfs.is_file() else None}
             (Path(cache) / "verification.meta.json").write_text(json.dumps(meta, indent=1))
             return meta
     raise GoldReviewError(f"kein Lauf der Gold-Evaluation (letzte {len(runs)}) wurde auf genau diesen Gold-Dateien "
@@ -647,4 +733,5 @@ def context_of(gold: GoldSet, span: dict, text: str, width: int = 500) -> dict:
     if not found:
         return {"level": None, "matches": []}
     return {"level": found[0], "matches": [{"start": a, "end": b, "before": text[max(0, a - width):a],
-                                            "match": text[a:b], "after": text[b:b + width]} for a, b in found[1]]}
+                                            "match": text[a:b], "after": text[b:b + width],
+                                            "offset": max(0, a - width)} for a, b in found[1]]}

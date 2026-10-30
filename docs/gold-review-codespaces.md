@@ -20,6 +20,10 @@ Die Prüfung läuft vollständig in GitHub. Auf deinem Rechner wird nichts geklo
   - die PDF-Prüfergebnisse des letzten Laufs der Gold-Evaluation;
   - die acht gelabelten DIP-Texte aus dem eingefrorenen Korpus, mit SHA-256-Prüfung.
   Fehlen sie, steht das ausdrücklich auf der Seite.
+- **Seitenwechsel und Trefferklasse (seit 30.10.):**
+  - Im Kontext aus dem DIP-Text sind die Seitenwechsel des offiziellen PDF als gestrichelte Linie eingezeichnet. Text vom Seitenrand, etwa die Fußnote auf Seite 1, ist gepunktet umrandet und als „nachgewiesen“ oder „nicht nachgewiesen“ beschriftet.
+  - Das ist nur Anzeige: DIP-Text, Zitat und Belegstellen bleiben unverändert. Mit „Originaltext ohne Markierungen zeigen“ siehst du den Text wie bisher.
+  - Die Zeile „PDF-Trefferklasse“ sagt, wie die Stelle im PDF gefunden wurde. Werden dabei Seitenränder weggelassen oder müssten sie weggelassen werden, listet eine Tabelle sie mit Nachweis auf. Regeln: [gold-pdf-verification.md](gold-pdf-verification.md).
 - **Status und Relevanz:**
   - Der Status („Bestätigen“, „Ablehnen“, „Zur Nachprüfung“) und die Relevanz (0, 1, 2 oder „noch nicht entschieden“) werden getrennt gewählt. Relevanz 0 bedeutet nicht „abgelehnt“.
   - Weicht eine Wahl von deiner bestehenden verbindlichen Entscheidung ab, musst du das ausdrücklich bestätigen.

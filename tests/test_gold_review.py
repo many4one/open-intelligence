@@ -203,14 +203,16 @@ class Runner:
 
 
 def artifact_runner(runs):
-    """A fake GitHub CLI: ``runs`` maps run ids to (verification records, gold manifest)."""
+    """A fake GitHub CLI: ``runs`` maps run ids to (verification records, gold manifest[, pdfs.json])."""
     def handler(command):
         if command[:3] == ["gh", "run", "list"]:
             return 0, json.dumps([{"databaseId": r, "headSha": str(r) * 40} for r in runs][:1] and
                                  [{"databaseId": r, "headSha": "a" * 40} for r in runs])
-        records, manifest = runs[int(command[3])]
+        records, manifest, *pdfs = runs[int(command[3])]
         target = Path(command[command.index("-D") + 1])
         (target / "verification.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records))
+        if pdfs:
+            (target / "pdfs.json").write_text(json.dumps(pdfs[0], ensure_ascii=False))
         (target / "run-1").mkdir()
         (target / "run-1/results.json").write_text(json.dumps({"gold_manifest": manifest}))
         return 0, ""
@@ -597,3 +599,76 @@ def test_the_integrity_report_names_files_with_expected_and_actual_hashes(gold, 
     with pytest.raises(g.GoldReviewError, match="nichts gespeichert"):          # writing only after the check
         g.DecisionStore(tmp_path / "d.jsonl").add(changed, "G1", status="confirmed")
     assert (directory / "MANIFEST.sha256").read_text() == (GOLD / "MANIFEST.sha256").read_text()   # not re-signed
+
+
+# -- page breaks of the PDF in the DIP text (owner decision 30.10) -------------------------
+
+DIP_20_14011 = (
+    "Finanzinstitute, um Fonds und um Versicherungen?\n"
+    "Die Umfrage ergab, dass 54 Kreditinstitute eine unmittelbare Beteiligung an \n"
+    "Cum/Cum-Geschäften angegeben haben. Es handelt sich dabei um 19\n"
+    "Kreditinstitute in öffentlich-rechtlicher Trägerschaft, 15 genossenschaftliche Kredit-\n"
+    "Die Antwort wurde namens der Bundesregierung mit Schreiben des Bundesministeriums der Finanzen\n"
+    "vom 2. Dezember 2024 übermittelt.\n"
+    "Die Drucksache enthält zusätzlich – in kleinerer Schrifttype – den Fragetext.\n"
+    "institute sowie 20 private Finanzinstitute. Fonds und Versicherungen waren \n"
+    "nicht Adressaten dieser Umfrage.\n")
+NOTE = ["Die Antwort wurde namens der Bundesregierung mit Schreiben des Bundesministeriums der Finanzen",
+        "vom 2. Dezember 2024 übermittelt.",
+        "Die Drucksache enthält zusätzlich – in kleinerer Schrifttype – den Fragetext."]
+LAYOUT_20_14011 = {   # as verify-pdfs writes it into pdfs.json (page_layout)
+    "tagged": False, "structure_tree": False,
+    "breaks": [{"after_page": 1, "end_text": "übermittelt. Die Drucksache enthält zusätzlich – in kleinerer "
+                                             "Schrifttype – den Fragetext.",
+                "start_text": "institute sowie 20 private Finanzinstitute. Fonds und Versicherungen waren nicht"}],
+    "edges": [{"page": 1, "edge": "bottom", "text": t, "identified": False,
+               "evidence": {"parts": [{"text": t, "recurs_at_same_place_on_pages": [], "page_number": False}]}}
+              for t in NOTE] +
+             [{"page": 2, "edge": "top", "text": "Drucksache 20/14011 – 2 – Deutscher Bundestag – 20. Wahlperiode",
+               "identified": False, "evidence": {"parts": []}}]}
+
+
+def test_page_breaks_of_the_pdf_are_marked_in_the_dip_context_for_showing_only(gold):
+    original = {"20/14011": {"text": DIP_20_14011}}
+    v = g.view(gold, "G17", originals=original, layouts={"20/14011": LAYOUT_20_14011})
+    (match,) = v["located"]["matches"]
+    assert match["match"].startswith("Die Umfrage ergab") and original["20/14011"]["text"] == DIP_20_14011
+    breaks = [k for k in match["marks"] if k["kind"] == "break"]
+    assert [k["after_page"] for k in breaks] == [1]
+    assert DIP_20_14011[:breaks[0]["position"]].endswith("den Fragetext.")
+    assert DIP_20_14011[breaks[0]["position"]:].lstrip().startswith("institute sowie")
+    edges = [k for k in match["marks"] if k["kind"] == "edge"]
+    assert [DIP_20_14011[k["start"]:k["end"]] for k in edges] == NOTE           # the footnote, located
+    assert not any(k["identified"] for k in edges) and v["located"]["pages"]["unplaced"] == 0
+    # a break whose page end is not found exactly once is not drawn, but counted
+    unclear = {**LAYOUT_20_14011, "breaks": [{"after_page": 1, "end_text": "Kreditinstitute",
+                                              "start_text": "institute sowie"}]}
+    v = g.view(gold, "G17", originals=original, layouts={"20/14011": unclear})
+    assert v["located"]["matches"][0]["marks"] == [] and v["located"]["pages"]["unplaced"] == 1
+    assert g.view(gold, "G17", originals=original)["located"]["pages"] is None
+
+
+def test_match_classes_are_warned_about(gold):
+    base = {"span_id": "G17", "status": "unverified", "reason": "nicht gefunden"}
+    v = g.view(gold, "G17", {"G17": {**base, "match_class": "NEEDS_MANUAL_REVIEW", "review_reason": "zwei Treffer"}})
+    assert any(w.startswith("Menschliche Prüfung nötig: zwei Treffer") for w in v["warnings"])
+    v = g.view(gold, "G17", {"G17": {**base, "match_class": "MATCH_WITH_PAGE_ARTIFACTS"}})
+    assert any("nachgewiesene Seitenkopf- oder Seitenfußzeilen" in w for w in v["warnings"])
+    assert set(g.MATCH_LABELS) == set(g.evaluator(gold.root).MATCH_CLASSES)
+
+
+def test_page_layout_comes_only_from_the_same_run_and_unchanged(gold, tmp_path):
+    current = g.evaluator(gold.root).manifest(gold.directory)
+    complete = [{"span_id": sid, "status": "verified", "pages": [1], "occurrences": 1} for sid in gold.ids()]
+    pdfs = {"documents": [{"doc_id": "20/14011", "status": "acquired", "page_layout": LAYOUT_20_14011}]}
+    meta = g.fetch_verification(tmp_path, gold, runner=artifact_runner({41: (complete, current, pdfs)}))
+    layouts, problem = g.load_page_layout(tmp_path, g.load_verification(tmp_path, gold)[1])
+    assert problem is None and layouts == {"20/14011": LAYOUT_20_14011} and meta["pdfs_sha256"]
+    (tmp_path / "pdfs.json").write_text("{}")
+    assert g.load_page_layout(tmp_path, meta) == (None, "Seitenangaben im Cache wurden verändert – nicht verwendet. "
+                                                        "Bitte neu laden.")
+    old = tmp_path / "old"
+    meta = g.fetch_verification(old, gold, runner=artifact_runner({40: (complete, current)}))     # a run before 30.10
+    assert meta["pdfs_sha256"] is None and not (old / "pdfs.json").exists()
+    assert "vor dem 30.10." in g.load_page_layout(old, meta)[1]
+    assert g.load_page_layout(old, None) == (None, None)
