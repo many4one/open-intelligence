@@ -733,10 +733,12 @@ def pdf_layout(pdf: bytes) -> dict:
 
 
 def _rows(lines: list[dict]) -> list[dict]:
-    """Lines at the same height (a header in three parts) as one row, top to bottom."""
+    """Lines at the same height (a header in parts, in different type sizes) as one row, top
+    to bottom: a line joins the row it overlaps vertically by at least half its height."""
     rows = []
     for line in lines:
-        if rows and abs(line["y0"] - rows[-1]["y0"]) <= 1.0:
+        overlap = min(line["y1"], rows[-1]["y1"]) - max(line["y0"], rows[-1]["y0"]) if rows else 0
+        if rows and overlap >= 0.5 * min(line["y1"] - line["y0"], rows[-1]["y1"] - rows[-1]["y0"]):
             rows[-1]["parts"].append(line)
             rows[-1]["y1"] = max(rows[-1]["y1"], line["y1"])
         else:
@@ -745,6 +747,14 @@ def _rows(lines: list[dict]) -> list[dict]:
         row["parts"].sort(key=lambda l: l["x0"])
         row["text"] = " ".join(p["text"] for p in row["parts"])
     return rows
+
+
+def structure_content(listing: str | None) -> str | None:
+    """The text of a tagged PDF's logical structure (the quoted strings of ``pdfinfo
+    -struct-text``), joined and without whitespace (``compact``) - None without one."""
+    if not listing:
+        return None
+    return compact("".join(m.group(1) for m in re.finditer(r'^\s*"(.*)"\s*$', listing, re.M)))
 
 
 def _median(values: list[float]) -> float | None:
@@ -779,7 +789,7 @@ def page_edges(layout: dict) -> list[dict]:
     pitches = [b["y0"] - a["y0"] for rows in pages for a, b in zip(rows, rows[1:]) if b["y0"] > a["y0"]]
     pitch = _median(pitches) or 12.0
     height = _median([r["y1"] - r["y0"] for rows in pages for r in rows]) or 10.0
-    structure = compact(layout.get("structure_text") or "") if layout.get("structure_text") else None
+    structure = structure_content(layout.get("structure_text"))
     edges = []
     for n, (rows, page) in enumerate(zip(pages, layout["pages"]), 1):
         zone = EDGE_ZONE * page["height"]
@@ -978,19 +988,26 @@ def page_artifact_report(acquired: list[dict], results: list[dict]) -> str:
         layout = a.get("page_layout")
         if not layout:
             continue
-        groups = {}
+        groups, shown = {}, {}
         for e in layout["edges"]:
             key = (e["edge"], e["identified"], e["ranges"] is not None,
                    re.sub(r"\d+", "#", " ".join(e["text"].translate(EQUIVALENT).split())))
             groups.setdefault(key, []).append(e["page"])
+            shown.setdefault(key, e["evidence"])
         lines.append(f"{a['doc_id']}: {a['pages']} pages, tagged: {'yes' if layout['tagged'] else 'no'}"
                      f"{' (with structure tree)' if layout['structure_tree'] else ''}; "
                      f"identified {sum(e['identified'] for e in layout['edges'])}, "
                      f"not identified {sum(not e['identified'] for e in layout['edges'])}"
                      f"{'; ' + layout['error'] if layout.get('error') else ''}")
         for (edge, identified, located, key), pages in sorted(groups.items(), key=lambda g: (g[1][0], g[0][0])):
+            evidence = shown[(edge, identified, located, key)]
+            proof = "; ".join(f"{p['text'][:24]!r} " + ("page number" if p["page_number"] else
+                                                        f"same place p.{','.join(map(str, p['recurs_at_same_place_on_pages']))}"
+                                                        if p["recurs_at_same_place_on_pages"] else "only here")
+                              for p in evidence["parts"])
             lines.append(f"  {'IDENTIFIED' if identified else 'not identified'} {edge} p.{','.join(map(str, pages))}"
-                         f"{'' if located else ' (not located in the text)'}: {key[:90]!r}")
+                         f"{'' if located else ' (not located in the text)'}: {key[:90]!r} [{proof}"
+                         f"{'; content in the structure tree' if evidence['in_structure_tree'] else ''}]")
     counts = {c: sum(r.get("match_class") == c for r in results) for c in MATCH_CLASSES}
     lines.append("match classes: " + ", ".join(f"{c} {n}" for c, n in counts.items()))
     for r in results:
