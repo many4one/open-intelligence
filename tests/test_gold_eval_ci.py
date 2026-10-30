@@ -215,3 +215,108 @@ def test_a_replaced_corpus_with_its_own_checksum_list_is_refused(tmp_path):
     assert "gold_eval_ci.py verify-corpus --documents eval/gold/v1/documents.json" in corpus
     measure = next(s for s in WORKFLOW.split("\n      - ") if s.startswith("name: Rankings and measurement"))
     assert '--modes "$modes"' in measure and "modes=words-all,words-any,semantic,hybrid" in measure
+
+
+# -- seed: the frozen baseline index (M0 release) as the semantic index ----------------------
+
+MODEL_FILES = {"model.safetensors": {"size": 3, "sha256": "a" * 64}}
+
+
+def seeded(root, tmp_path, **profile):
+    """A corpus copy, a release directory holding its embedded index, and an anchor for it."""
+    from open_intelligence.documents.embeddings import ModelSpec, manifest_digest
+
+    encoder = Encoder(name="fake/model", digest=manifest_digest(MODEL_FILES))
+    encoder.info.update(revision="1" * 40, query_prefix="Query: ", **profile)
+    copy, previous = saved_stage(root, tmp_path, encoder=encoder)
+    release = tmp_path / "release"
+    release.mkdir()
+    shutil.copy(previous / ci.INDEX, release / "qwen-index.sqlite3")
+    (release / "oi-embedding.json").write_text(json.dumps({"model": "fake/model", "revision": "1" * 40,
+                                                           "files": MODEL_FILES}))
+    for name in ("manifest.json", "comparability.json", "coverage.json"):
+        (release / name).write_text("{}")
+    (release / "SHA256SUMS").write_text("sums\n")
+    anchor = {"tag": "seed-test", "release_id": 1, "source_run": 2, "source_commit": "c" * 40,
+              "corpus": {"corpus_tar_sha256": CORPUS},
+              "model": {"name": "fake/model", "revision": "1" * 40, "files_digest": manifest_digest(MODEL_FILES),
+                        "dimensions": 8},
+              "sha256sums_sha256": ci.file_sha256(release / "SHA256SUMS"),
+              "assets_sha256": {n: ci.file_sha256(release / n) for n in ci.SEED_ASSETS}}
+    spec = ModelSpec(query_prefix="Query: ", document_prefix="", revision="1111111")
+    return copy, release, anchor, encoder, spec
+
+
+def fresh(copy, release, anchor, tmp_path, name):
+    """Unchanged copies of the corpus copy and the release (the store is processed only once)."""
+    shutil.copytree(copy, tmp_path / name / "copy")
+    shutil.copytree(release, tmp_path / name / "release")
+    return tmp_path / name / "copy", tmp_path / name / "release", json.loads(json.dumps(anchor))
+
+
+def seed_check(copy, release, anchor, encoder, spec, **kw):
+    report = ci.check_seed(release, copy, encoder, anchor=anchor, corpus_sha256=kw.pop("corpus", CORPUS),
+                           pinned_corpus_sha256=CORPUS, known_model=spec, **kw)
+    return report, [c["check"] for c in report["checks"] if not c["ok"]]
+
+
+def test_the_frozen_index_is_used_only_when_snapshot_and_full_model_profile_match(root, tmp_path):
+    copy, release, anchor, encoder, spec = seeded(root, tmp_path)
+    report, failed = seed_check(copy, release, anchor, encoder, spec)
+    assert report["ok"] and failed == [] and len(report["checks"]) == 16 and report["seed"]["tag"] == "seed-test"
+    other = Encoder(name="fake/model", digest=encoder.info["digest"])
+    other.info.update(revision="1" * 40, query_prefix="Query: ", max_tokens=512)     # another token limit
+    assert seed_check(copy, release, anchor, other, spec)[1] == [
+        "full model profile of the stored vectors equals the current model"]
+    configured = type(spec)(query_prefix="query: ", document_prefix="", revision="1111111")
+    assert "prefixes and revision as configured for this model (KNOWN_MODELS)" in seed_check(
+        copy, release, anchor, encoder, configured)[1]
+    assert seed_check(copy, release, anchor, encoder, spec, corpus="d" * 64)[1] == [
+        "corpus: anchor, gold files and downloaded corpus.tar"]
+
+
+def test_a_frozen_index_of_other_chunks_or_configuration_is_refused(root, tmp_path):
+    original = seeded(root, tmp_path)
+    copy, release, anchor, encoder, spec = original
+    second = fresh(copy, release, anchor, tmp_path, "second")
+    index = release / "qwen-index.sqlite3"
+    with sqlite3.connect(index) as db:
+        db.execute("UPDATE documents SET configuration = replace(configuration, '1500', '1400')")
+    anchor["assets_sha256"]["qwen-index.sqlite3"] = ci.file_sha256(index)       # even with a matching anchor
+    failed = seed_check(copy, release, anchor, encoder, spec)[1]
+    assert "snapshot table documents (every row and column)" in failed
+    assert "processing configuration (configuration, processing digest, engine, version)" in failed
+    copy, release, anchor = second
+    with sqlite3.connect(copy / ci.INDEX) as db:
+        db.execute("UPDATE chunks SET text = text || ' x' WHERE id = (SELECT min(id) FROM chunks)")
+    assert seed_check(copy, release, anchor, encoder, spec)[1] == ["snapshot table chunks (every row and column)"]
+
+
+def test_a_frozen_index_with_missing_vectors_or_other_assets_is_refused(root, tmp_path):
+    copy, release, anchor, encoder, spec = seeded(root, tmp_path)
+    second = fresh(copy, release, anchor, tmp_path, "second")
+    with sqlite3.connect(release / "qwen-index.sqlite3") as db:
+        db.execute("DELETE FROM embeddings WHERE chunk = (SELECT min(chunk) FROM embeddings)")
+    failed = seed_check(copy, release, anchor, encoder, spec)[1]
+    assert failed == ["release assets against the committed anchor",
+                      "vectors: exactly one per chunk, dimensions, finite, normalized"]
+    copy, release, anchor = second
+    with sqlite3.connect(release / "qwen-index.sqlite3") as db:                  # other vectors, same chunks
+        db.execute("UPDATE embeddings SET vector = (SELECT vector FROM embeddings ORDER BY chunk DESC LIMIT 1)")
+    anchor["assets_sha256"]["qwen-index.sqlite3"] = ci.file_sha256(release / "qwen-index.sqlite3")
+    assert any(f.endswith("chunks embedded again on this runner") for f in seed_check(copy, release, anchor,
+                                                                                     encoder, spec)[1])
+    (release / "oi-embedding.json").unlink()
+    report, failed = seed_check(copy, release, anchor, encoder, spec)
+    assert not report["ok"] and failed == ["release assets against the committed anchor"]
+
+
+def test_the_workflow_seeds_from_the_anchored_release_and_stops_on_a_mismatch():
+    embed = next(s for s in WORKFLOW.split("\n      - ") if s.startswith("name: Embed the corpus copy"))
+    assert "SEED_RELEASE: eval-baseline-qwen-2026-10-29" in WORKFLOW
+    assert "gold_eval_ci.py check-seed" in embed and 'eval/baselines/$SEED_RELEASE.json' in embed
+    assert embed.index("check-seed") < embed.index("cp work/seed/qwen-index.sqlite3 work/store/documents.sqlite3")
+    assert "exit 1" in embed[embed.index("check-seed"):embed.index("# otherwise")]       # no silent fallback
+    anchor = json.loads((ROOT / "eval/baselines/eval-baseline-qwen-2026-10-29.json").read_text())
+    assert anchor["corpus"]["corpus_tar_sha256"] == ci.pinned_corpus(ROOT / "eval/gold/v1/documents.json")
+    assert set(ci.SEED_ASSETS) <= set(anchor["assets_sha256"])
