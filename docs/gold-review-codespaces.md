@@ -37,6 +37,20 @@ Die Prüfung läuft vollständig in GitHub. Auf deinem Rechner wird nichts geklo
 - **Fehlerfälle:** Bei fehlender Berechtigung, Netzwerkfehlern oder neueren Entscheidungen in GitHub wird nichts übertragen, und die Seite sagt warum. Neuere Stände lassen sich mit „Aus GitHub übernehmen“ holen.
 - **Neuer Codespace:** In einem neuen Codespace werden die Entscheidungen automatisch aus GitHub übernommen.
 
+## Sicherheit und Grenzen
+
+- **Zugang und Ursprungsprüfung:**
+  - Der Server hört nur auf 127.0.0.1. Erreichbar ist er über den privaten Port des Codespace, also nur mit deiner GitHub-Anmeldung.
+  - Streamlits Ursprungs- und XSRF-Prüfung bleiben eingeschaltet; als erlaubte Herkunft ist nur die Adresse deines Codespace eingetragen.
+  - Zusätzlich speichert und sichert die Seite nur, wenn sie von dieser Adresse oder von 127.0.0.1 aufgerufen wird. Eine fremde Webseite sieht höchstens eine Ansicht ohne Schreibrechte.
+- **Prüfquellen sind an den Gold-Stand gebunden:**
+  - PDF-Prüfergebnisse werden nur aus einem Lauf übernommen, der auf genau diesen Gold-Dateien gemessen wurde.
+  - DIP-Texte werden bei jedem Laden gegen den SHA-256 in `documents.json` geprüft.
+  - Passt etwas nicht, zeigt die Seite die Quelle nicht an und nennt den Grund.
+- **Übernehmen und Übertragen nur nach Prüfung:** Vor jeder Übernahme aus GitHub und vor jeder Sicherung wird die Entscheidungsdatei vollständig geprüft: Format, bekannte Stellen, Werte, lückenloser Verlauf. „In GitHub gesichert“ heißt nur, dass die Daten gesichert sind. Über die fachliche Gültigkeit sagt es nichts.
+- **Nur für dich als Owner:** Der Reviewer-Name ist eine Bezeichnung, keine geprüfte Identität. Für mehrere Prüfer oder externe Fachleute ist diese Seite nicht gedacht; dafür wären Anmeldung, Rollen und Herkunft der Bewertungen eigens zu entwerfen.
+- **Wenn die Seite hängen bleibt:** Bleibt sie im echten Codespace bei „Please wait…“ stehen, blockiert vermutlich der Proxy die Ursprungsprüfung. Notlösung: den laufenden Server im Terminal „gold-review“ mit Strg+C beenden, dann `bash .devcontainer/start.sh --relax-origin-checks` ausführen. Das schaltet Streamlits Prüfungen ab; die eigene Schreibsperre der Seite für fremde Herkunft bleibt. Bitte melden, falls das nötig war.
+
 ## Beenden und Kosten
 
 Einen Codespace stoppst du unter **github.com/codespaces → … → Stop codespace**. Inaktive Codespaces stoppen sich nach der eingestellten Zeit selbst (Standard 30 Minuten). Laufzeit und Speicher zählen gegen dein Codespaces-Kontingent. Ein gestoppter Codespace behält seine Dateien. Erst beim Löschen gehen nicht gesicherte Entscheidungen verloren.

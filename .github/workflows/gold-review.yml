@@ -102,6 +102,13 @@ jobs:
           if curl -fsS --max-time 3 "http://$(hostname -I | awk '{print $1}'):8501/_stcore/health" > /dev/null 2>&1; then
             echo "::error title=smoke::the server is reachable from outside 127.0.0.1"; exit 1
           fi
+          # Streamlit's origin check stays on: the codespace address may open the websocket, another site may not
+          handshake() { curl -s -o /dev/null -w '%{http_code}' --max-time 3 -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
+            -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H "Origin: $1" \
+            http://127.0.0.1:8501/_stcore/stream || true; }
+          own=$(handshake https://smoke-8501.app.github.dev); foreign=$(handshake https://evil.example)
+          echo "::notice title=smoke::websocket handshake: codespace origin $own, foreign origin $foreign; options: $(ps -eo args | grep -o -- '--server.corsAllowedOrigins [^ ]*' | head -1)"
+          [ "$own" = 101 ] && [ "$foreign" = 403 ] || { echo "::error title=smoke::origin check: own $own, foreign $foreign"; exit 1; }
           echo "::notice title=smoke::latest successful gold evaluation on eval/gold-standard: $(gh run list --workflow gold-eval.yml --branch eval/gold-standard --status success --limit 1 --json databaseId,headSha 2>&1 | head -c 300)"
           uv run --with "$PLAYWRIGHT" python -m playwright install --with-deps chromium > /dev/null
           SMOKE_PHASE=first uv run --with "$PLAYWRIGHT" python scripts/gold_review_smoke.py

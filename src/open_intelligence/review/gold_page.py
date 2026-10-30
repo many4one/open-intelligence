@@ -14,11 +14,12 @@ import streamlit as st
 from open_intelligence.review import gitsync
 from open_intelligence.review.gold import (CACHE, FILTERS, STATUS, STATUS_LABELS, DecisionStore, GoldReviewError,
                                            GoldSet, fetch_originals, fetch_verification, load_originals,
-                                           load_verification, next_unresolved, progress, select, view)
+                                           load_verification, next_unresolved, parse_decisions, progress, select,
+                                           view)
 
 ASSESSORS = ("claude", "chatgpt", "owner")
 UNDECIDED = "— noch nicht entschieden —"
-SYNC_LABELS = {"in_github": "✅ In GitHub gesichert", "local_ahead": "💾 Nur im Codespace gespeichert",
+SYNC_LABELS = {"in_github": "✅ In GitHub gesichert (Datensicherung – sagt nichts über die fachliche Gültigkeit)", "local_ahead": "💾 Nur im Codespace gespeichert",
                "not_in_github": "💾 Nur im Codespace gespeichert", "remote_ahead": "⚠️ GitHub hat neuere Entscheidungen",
                "remote_only": "⬇️ Entscheidungen liegen nur in GitHub", "diverged": "⛔ GitHub und Codespace weichen ab",
                "empty": "Noch keine Entscheidungen", "unknown": "⚠️ GitHub nicht erreichbar – Stand unbekannt"}
@@ -38,11 +39,13 @@ def _sync_state(repo: Path, decisions: Path, branch: str, refresh: bool = False)
     return st.session_state["gold_sync"]
 
 
-def backup(repo: Path, decisions: Path, branch: str, read_only: bool):
+def backup(gold: GoldSet, decisions: Path, branch: str, read_only: bool):
+    repo = gold.root
+    valid = lambda data: parse_decisions(data.decode("utf-8"), gold)     # noqa: E731 - full check before any transfer
     state = _sync_state(repo, decisions, branch)
     if state["state"] == "remote_only" and not read_only:       # nothing here yet: take over what GitHub has
         try:
-            state = st.session_state["gold_sync"] = gitsync.restore(repo, decisions, branch)
+            state = st.session_state["gold_sync"] = gitsync.restore(repo, decisions, branch, validate=valid)
             st.info(f"Entscheidungen aus GitHub übernommen ({branch}).")
         except gitsync.SyncError as error:
             st.error(str(error))
@@ -58,7 +61,8 @@ def backup(repo: Path, decisions: Path, branch: str, read_only: bool):
                    help=f"Commit nur der Entscheidungsdatei in den Branch {branch}; kein Force-Push, nie main oder "
                         "eval/gold-standard"):
         try:
-            result = gitsync.push(repo, decisions, branch, "Gold review: owner draft decisions (not final)")
+            result = gitsync.push(repo, decisions, branch, "Gold review: owner draft decisions (not final)",
+                                  validate=valid)
             st.session_state["gold_sync"] = result
             st.session_state["gold_flash"] = f"In GitHub gesichert: Commit {result['commit'][:7]} auf {branch}."
             st.rerun()
@@ -67,7 +71,7 @@ def backup(repo: Path, decisions: Path, branch: str, read_only: bool):
             _sync_state(repo, decisions, branch, refresh=True)
     if mid.button("Aus GitHub übernehmen", disabled=read_only or state["state"] != "remote_ahead"):
         try:
-            st.session_state["gold_sync"] = gitsync.restore(repo, decisions, branch)
+            st.session_state["gold_sync"] = gitsync.restore(repo, decisions, branch, validate=valid)
             st.success("Neuere Entscheidungen aus GitHub übernommen.")
         except gitsync.SyncError as error:
             st.error(str(error))
@@ -77,17 +81,21 @@ def backup(repo: Path, decisions: Path, branch: str, read_only: bool):
 
 
 def sources(gold: GoldSet, cache: Path) -> tuple[dict | None, dict]:
-    verification, meta = load_verification(cache)
-    originals = load_originals(gold, cache)
+    verification, meta = load_verification(cache, gold)
+    originals, problems = load_originals(gold, cache)
+    for problem in problems:
+        st.error(problem)
+    if meta and meta.get("rejected"):
+        st.error(f"PDF-Prüfergebnis nicht verwendet: {meta['rejected']} (Lauf {meta.get('run', '?')}). Bitte neu laden.")
     with st.expander("Prüfquellen (PDF-Prüfergebnisse, DIP-Texte)", expanded=verification is None):
         if verification is None:
             st.warning("PDF-Prüfergebnisse nicht geladen: Verifikationsstatus und ermittelte PDF-Seiten fehlen.")
         else:
             st.caption(f"PDF-Prüfergebnisse aus Lauf {meta.get('run')} (Commit {str(meta.get('head_sha'))[:7]}, "
-                       f"geladen {meta.get('fetched_at')}).")
+                       f"geladen {meta.get('fetched_at')}), gemessen auf genau diesen Gold-Dateien.")
         if st.button("PDF-Prüfergebnisse aus GitHub laden"):
             try:
-                fetch_verification(cache)
+                fetch_verification(cache, gold)
                 st.rerun()
             except GoldReviewError as error:
                 st.error(str(error))
@@ -223,6 +231,21 @@ def decision_form(gold: GoldSet, store: DecisionStore, v: dict, reviewer: str, r
                       for r in history], hide_index=True, use_container_width=True)
 
 
+def write_allowed() -> tuple[bool, str]:
+    """Writing (saving, backing up) only from the page's own address. Browsers always send
+    the Origin header of the page that opens the connection; a page of another site (or a
+    forwarded address that is not this codespace's) gets a read-only view. Defence in depth
+    next to Streamlit's own origin and XSRF checks."""
+    allowed = [o for o in os.environ.get("OI_REVIEW_ALLOWED_ORIGINS", "").split(",") if o]
+    try:
+        origin = st.context.headers.get("Origin")
+    except Exception:   # noqa: BLE001 - no request context (e.g. app test): no browser origin to check
+        origin = None
+    if origin is None or not allowed or origin in allowed:
+        return True, ""
+    return False, f"Aufruf von fremder Herkunft ({origin}) – nur Ansicht, es wird nichts gespeichert oder gesichert."
+
+
 def page(gold_dir: str, decisions_path: str, branch: str, reviewer: str):
     gold_dir, decisions = Path(gold_dir), Path(decisions_path)
     try:
@@ -232,9 +255,14 @@ def page(gold_dir: str, decisions_path: str, branch: str, reviewer: str):
         return
     repo, store = gold.root, DecisionStore(decisions)
     st.title("Gold-Standard prüfen")
+    st.caption(f"Für die Prüfung durch einen einzelnen Owner gedacht. Der Reviewer-Name („{reviewer}“) ist eine "
+               "Bezeichnung, keine geprüfte Identität; für mehrere Prüfer ist diese Seite nicht geeignet.")
     if st.session_state.get("gold_flash"):
         st.success(st.session_state.pop("gold_flash"))
-    read_only = not gold.writable
+    origin_ok, origin_problem = write_allowed()
+    read_only = not gold.writable or not origin_ok
+    if not origin_ok:
+        st.error(origin_problem)
     if read_only:
         st.error("Die Gold-Dateien sind ungültig oder passen nicht zu MANIFEST.sha256 – nur Ansicht, es wird nichts "
                  "gespeichert:\n\n" + "\n".join(f"- {p}" for p in gold.problems[:20]))
@@ -252,7 +280,7 @@ def page(gold_dir: str, decisions_path: str, branch: str, reviewer: str):
                f"zu {stats['spans_with_owner_field_decisions']} Stellen – das sind einzelne Feldentscheidungen, keine "
                f"bestätigten Belege. Final im Gold-Standard (gold.jsonl): {stats['final_gold']}. Entwürfe werden erst "
                "durch eine separate, geprüfte Finalisierung zu Gold.")
-    backup(repo, decisions, branch, read_only)
+    backup(gold, decisions, branch, read_only)
     verification, originals = sources(gold, repo / CACHE)
     st.divider()
 

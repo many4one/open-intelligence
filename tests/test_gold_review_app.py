@@ -122,3 +122,18 @@ def test_changed_gold_files_make_the_page_read_only(repo):
     app = start()
     assert any("nur Ansicht" in e.value for e in app.error)
     assert by_label(app.button, "Entscheidung speichern").disabled
+
+
+def test_writing_needs_the_pages_own_origin(repo, monkeypatch):
+    from open_intelligence.review import gold_page
+
+    class Context:
+        headers = {"Origin": "https://evil.example"}
+    monkeypatch.setattr(gold_page.st, "context", Context())
+    monkeypatch.setenv("OI_REVIEW_ALLOWED_ORIGINS", "http://127.0.0.1:8501,https://owner-8501.app.github.dev")
+    allowed, message = gold_page.write_allowed()
+    assert not allowed and "fremder Herkunft (https://evil.example)" in message
+    Context.headers = {"Origin": "https://owner-8501.app.github.dev"}
+    assert gold_page.write_allowed() == (True, "")
+    Context.headers = {}                                                 # no browser: nothing to check
+    assert gold_page.write_allowed() == (True, "")

@@ -10,8 +10,12 @@ review decisions to ``--decisions`` (append-only). With ``--gold`` the page "Gol
 prüfen" is shown; a store is then optional. Usage statistics of Streamlit are switched
 off, the server listens on 127.0.0.1 only. In GitHub Codespaces (``--codespaces``, set
 automatically there) the port is reached through the codespace's private port forwarding,
-which requires the GitHub login; Streamlit's origin checks (CORS, XSRF) are then switched
-off because the forwarded address is a different origin.
+which requires the GitHub login. Streamlit's origin (CORS) and XSRF checks stay on; the
+codespace's forwarded address is added as the one allowed origin. The gold page also lets
+only that address and 127.0.0.1/localhost save or back up (``OI_REVIEW_ALLOWED_ORIGINS``).
+``--relax-origin-checks`` switches Streamlit's checks off as a last resort if the proxy
+needs it (the page's own origin check for writing stays). The reviewer name is a label,
+not a verified identity: one owner per codespace, not a multi-user setup.
 """
 
 from __future__ import annotations
@@ -29,6 +33,16 @@ from open_intelligence.review.ratings import REVIEWER
 DEFAULT_REVIEW_DIR = "open-intelligence-review"
 
 
+def streamlit_option(name: str) -> bool:
+    """Whether the installed Streamlit knows a configuration option."""
+    try:
+        from streamlit import config
+        config.get_option(name)
+        return True
+    except Exception:   # noqa: BLE001 - unknown option or Streamlit missing
+        return False
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="python -m open_intelligence.review", description=__doc__.split("\n\n")[0])
     parser.add_argument("--store", default=os.environ.get("OI_STORE", DEFAULT_STORE))
@@ -43,6 +57,9 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--review-branch", default="gold-review/owner", help="GitHub branch for 'In GitHub sichern'")
     parser.add_argument("--codespaces", action="store_true", default=os.environ.get("CODESPACES") == "true",
                         help="running in GitHub Codespaces (set automatically there)")
+    parser.add_argument("--relax-origin-checks", action="store_true",
+                        help="switch Streamlit's CORS/XSRF checks off (last resort behind a proxy; the gold page "
+                             "still allows writing only from the allowed origins)")
     args = parser.parse_args(argv)
     if importlib.util.find_spec("streamlit") is None:
         print("Streamlit is not installed. Start with:\n  uv run --with streamlit==1.50.0 python -m "
@@ -66,11 +83,18 @@ def main(argv: list[str]) -> int:
                "--server.port", str(args.port), "--server.headless", "true", "--browser.gatherUsageStats", "false",
                "--global.developmentMode", "false", "--client.toolbarMode", "minimal"]
     url = f"http://127.0.0.1:{args.port}"
+    origins = [f"http://127.0.0.1:{args.port}", f"http://localhost:{args.port}"]
     if args.codespaces:            # the private forwarded port has another origin; it requires the GitHub login
-        command += ["--server.enableCORS", "false", "--server.enableXsrfProtection", "false"]
         name, domain = os.environ.get("CODESPACE_NAME"), os.environ.get("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN")
         if name and domain:
-            url = f"https://{name}-{args.port}.{domain} (private: only with your GitHub login)"
+            forwarded = f"https://{name}-{args.port}.{domain}"
+            origins.append(forwarded)
+            url = f"{forwarded} (private: only with your GitHub login)"
+            if streamlit_option("server.corsAllowedOrigins"):
+                command += ["--server.corsAllowedOrigins", forwarded]
+    if args.relax_origin_checks:
+        command += ["--server.enableCORS", "false", "--server.enableXsrfProtection", "false"]
+    env["OI_REVIEW_ALLOWED_ORIGINS"] = ",".join(origins)
     print(f"Review interface: {url}  (Ctrl+C to stop)", flush=True)
     return subprocess.call(command, env=env)
 

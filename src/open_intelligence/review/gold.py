@@ -203,6 +203,86 @@ def view(gold: GoldSet, span_id: str, verification: dict | None = None, original
 
 # -- draft decisions (append-only, outside eval/gold/v1) --------------------------------
 
+KEYS = frozenset({"format", "decision_id", "save_id", "span_id", "field", "value", "reviewer", "created_at",
+                  "comment", "gold_manifest_sha256", "inputs_sha256", "supersedes", "changes_owner_decision"})
+HEX32, HEX64, SPAN = re.compile(r"[0-9a-f]{32}"), re.compile(r"[0-9a-f]{64}"), re.compile(r"G[0-9]+")
+
+
+def _hex(pattern, value, optional=False) -> bool:
+    return (optional and value is None) or (isinstance(value, str) and bool(pattern.fullmatch(value)))
+
+
+def _decision_problems(r) -> list[str]:
+    """Every rule of one decision record (the format ``DecisionStore.add`` writes)."""
+    if not isinstance(r, dict):
+        return ["kein Objekt"]
+    problems = []
+    if set(r) != KEYS:
+        problems.append("Felder " + ", ".join(sorted(set(r) ^ KEYS)) + " fehlen oder sind unbekannt")
+    if r.get("format") != FORMAT:
+        problems.append("falsches Format")
+    if not (_hex(HEX32, r.get("decision_id")) and _hex(HEX32, r.get("save_id"))):
+        problems.append("decision_id/save_id ungültig")
+    if not (isinstance(r.get("span_id"), str) and SPAN.fullmatch(r["span_id"])):
+        problems.append("span_id ungültig")
+    field, value = r.get("field"), r.get("value")
+    if field == "status" and value not in STATUS:
+        problems.append(f"Status {value!r} ungültig")
+    elif field == "relevance" and not (type(value) is int and value in RELEVANCE):
+        problems.append(f"Relevanz {value!r} ungültig")
+    elif field == "comment" and not (isinstance(value, str) and value.strip() and len(value) <= MAX_COMMENT):
+        problems.append("Kommentar ungültig")
+    elif field not in FIELDS:
+        problems.append(f"Feld {field!r} unbekannt")
+    if not REVIEWER.fullmatch(str(r.get("reviewer") or "")):
+        problems.append("reviewer ungültig")
+    try:
+        if datetime.fromisoformat(str(r.get("created_at"))).tzinfo is None:
+            problems.append("created_at ohne Zeitzone")
+    except ValueError:
+        problems.append("created_at ungültig")
+    if not (isinstance(r.get("comment"), str) and len(r["comment"]) <= MAX_COMMENT):
+        problems.append("comment ungültig")
+    if not (_hex(HEX64, r.get("gold_manifest_sha256"), optional=True) and _hex(HEX64, r.get("inputs_sha256"))):
+        problems.append("Gold-/Input-Digest ungültig")
+    if not _hex(HEX32, r.get("supersedes"), optional=True):
+        problems.append("supersedes ungültig")
+    change = r.get("changes_owner_decision")
+    if change is not None and not (isinstance(change, dict) and set(change) == {"field", "value"}
+                                   and change["field"] == field):
+        problems.append("changes_owner_decision ungültig")
+    return problems
+
+
+def parse_decisions(text: str, gold: GoldSet | None = None, name: str = "decisions.jsonl") -> list[dict]:
+    """The records of a decisions file, fully checked: every record valid, decision ids
+    unique, each record replaces exactly the latest earlier one of its span and field (an
+    unbroken history), and - with ``gold`` - every span known. Raises on the first problem;
+    nothing is skipped."""
+    out, seen, latest = [], set(), {}
+    for n, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError:
+            raise GoldReviewError(f"{name} Zeile {n} ist kein gültiges JSON") from None
+        problems = _decision_problems(record)
+        if problems:
+            raise GoldReviewError(f"{name} Zeile {n} ist keine gültige Entscheidung: {'; '.join(problems)}")
+        if record["decision_id"] in seen:
+            raise GoldReviewError(f"{name} Zeile {n}: decision_id doppelt")
+        key = (record["span_id"], record["field"])
+        if record["supersedes"] != latest.get(key):
+            raise GoldReviewError(f"{name} Zeile {n}: Verlauf unterbrochen ({key[0]} {key[1]} ersetzt nicht die "
+                                  "vorherige Entscheidung)")
+        if gold is not None and record["span_id"] not in set(gold.ids()):
+            raise GoldReviewError(f"{name} Zeile {n}: unbekannte Stelle {record['span_id']}")
+        seen.add(record["decision_id"])
+        latest[key] = record["decision_id"]
+        out.append(record)
+    return out
+
 class DecisionStore:
     def __init__(self, path):
         self.path = Path(path)
@@ -213,23 +293,13 @@ class DecisionStore:
                 raise GoldReviewError(f"{p} darf kein symbolischer Link sein")
 
     def all(self) -> list[dict]:
-        """Every decision in the order written. A line that is no valid decision makes the
-        file unusable (fail closed) instead of being skipped."""
+        """Every decision in the order written, fully checked (``parse_decisions``). A line
+        that is no valid decision makes the file unusable (fail closed) instead of being
+        skipped."""
         self._check()
         if not self.path.exists():
             return []
-        out = []
-        for n, line in enumerate(self.path.read_text(encoding="utf-8").splitlines(), 1):
-            if not line.strip():
-                continue
-            try:
-                record = json.loads(line)
-            except ValueError:
-                raise GoldReviewError(f"{self.path.name} Zeile {n} ist kein gültiges JSON") from None
-            if not (isinstance(record, dict) and record.get("format") == FORMAT and record.get("field") in FIELDS):
-                raise GoldReviewError(f"{self.path.name} Zeile {n} ist keine Entscheidung der Gold-Prüfung")
-            out.append(record)
-        return out
+        return parse_decisions(self.path.read_text(encoding="utf-8"), name=self.path.name)
 
     def current(self, span_id: str) -> dict:
         """{field: latest record} for one span."""
@@ -372,47 +442,96 @@ def run(command: list[str], *, cwd=None, timeout: int = 300) -> subprocess.Compl
     return subprocess.run(command, cwd=cwd, capture_output=True, text=True, timeout=timeout)
 
 
-def load_verification(cache: Path) -> tuple[dict | None, dict | None]:
-    """({span_id: verification}, {run, head_sha, fetched_at}) from the cache, or (None, None)."""
-    path, meta = Path(cache) / "verification.jsonl", Path(cache) / "verification.meta.json"
+def gold_digest(gold: GoldSet) -> str:
+    """Digest of the current gold files (the manifest that measure writes into results.json)."""
+    files = evaluator(gold.root).manifest(gold.directory)
+    return _sha256(json.dumps(files, sort_keys=True).encode())
+
+
+def load_verification(cache: Path, gold: GoldSet) -> tuple[dict | None, dict | None]:
+    """({span_id: verification}, meta) from the cache - only if it was produced on exactly
+    the current gold files and covers every span; otherwise (None, meta with ``rejected``)
+    so that the page says why it is not used. (None, None) if nothing was loaded."""
+    path, meta_path = Path(cache) / "verification.jsonl", Path(cache) / "verification.meta.json"
     if not path.is_file():
         return None, None
-    records = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-    return {r["span_id"]: r for r in records}, (json.loads(meta.read_text()) if meta.is_file() else None)
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        records = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        found = {r["span_id"]: r for r in records}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None, {"rejected": "Prüfergebnis im Cache ist unlesbar"}
+    if meta.get("gold_digest") != gold_digest(gold):
+        return None, {**meta, "rejected": "Prüfergebnis gehört zu einem anderen Gold-Stand"}
+    if meta.get("verification_sha256") != _sha256(path.read_bytes()):
+        return None, {**meta, "rejected": "Prüfergebnis im Cache wurde verändert"}
+    if set(found) != set(gold.ids()):
+        return None, {**meta, "rejected": "Prüfergebnis deckt nicht genau die Stellen des Gold-Stands ab"}
+    return found, meta
 
 
-def fetch_verification(cache: Path, *, repo: str | None = None, branch: str = "eval/gold-standard",
-                       runner=run) -> dict:
-    """Download verification.jsonl of the latest successful gold-evaluation run on ``branch``
-    (artifact ``gold-evaluation``) with the GitHub CLI of the codespace."""
+def fetch_verification(cache: Path, gold: GoldSet, *, repo: str | None = None, branch: str = "eval/gold-standard",
+                       runner=run, limit: int = 20) -> dict:
+    """Download the PDF verification of a successful gold-evaluation run on ``branch`` whose
+    measurement was made on exactly the current gold files (``results.json`` records the
+    gold manifest): the newest such run among the last ``limit``. Fails if none matches -
+    a run for other candidates is never shown as evidence for these."""
     where = ["--repo", repo] if repo else []
     listed = runner(["gh", "run", "list", *where, "--workflow", "gold-eval.yml", "--branch", branch,
-                     "--status", "success", "--limit", "1", "--json", "databaseId,headSha"])
+                     "--status", "success", "--limit", str(limit), "--json", "databaseId,headSha"])
     if listed.returncode != 0:
         raise GoldReviewError("GitHub: die Läufe der Gold-Evaluation konnten nicht abgefragt werden (Zugriff oder Netzwerk)")
     runs = json.loads(listed.stdout or "[]")
     if not runs:
         raise GoldReviewError(f"kein erfolgreicher Lauf der Gold-Evaluation auf {branch}")
-    with tempfile.TemporaryDirectory() as tmp:
-        got = runner(["gh", "run", "download", str(runs[0]["databaseId"]), *where, "-n", "gold-evaluation", "-D", tmp])
-        source = Path(tmp) / "verification.jsonl"
-        if got.returncode != 0 or not source.is_file():
-            raise GoldReviewError("GitHub: das Artefakt gold-evaluation konnte nicht geladen werden (abgelaufen oder kein Zugriff)")
-        Path(cache).mkdir(parents=True, exist_ok=True)
-        shutil.copy(source, Path(cache) / "verification.jsonl")
-    meta = {"run": runs[0]["databaseId"], "head_sha": runs[0]["headSha"], "fetched_at": _now(), "branch": branch}
-    (Path(cache) / "verification.meta.json").write_text(json.dumps(meta, indent=1))
-    return meta
+    wanted, files = gold_digest(gold), evaluator(gold.root).manifest(gold.directory)
+    for candidate in runs:
+        with tempfile.TemporaryDirectory() as tmp:
+            got = runner(["gh", "run", "download", str(candidate["databaseId"]), *where, "-n", "gold-evaluation",
+                          "-D", tmp])
+            source, results = Path(tmp) / "verification.jsonl", Path(tmp) / "run-1" / "results.json"
+            if got.returncode != 0 or not source.is_file() or not results.is_file():
+                continue                          # expired or incomplete artifact
+            try:
+                measured = json.loads(results.read_text(encoding="utf-8")).get("gold_manifest")
+            except ValueError:
+                continue
+            if measured != files:
+                continue                          # measured on other gold files
+            Path(cache).mkdir(parents=True, exist_ok=True)
+            shutil.copy(source, Path(cache) / "verification.jsonl")
+            meta = {"run": candidate["databaseId"], "head_sha": candidate["headSha"], "fetched_at": _now(),
+                    "branch": branch, "gold_digest": wanted,
+                    "verification_sha256": _sha256((Path(cache) / "verification.jsonl").read_bytes())}
+            (Path(cache) / "verification.meta.json").write_text(json.dumps(meta, indent=1))
+            return meta
+    raise GoldReviewError(f"kein Lauf der Gold-Evaluation (letzte {len(runs)}) wurde auf genau diesen Gold-Dateien "
+                          "gemessen; es wird kein Prüfergebnis angezeigt")
 
 
-def load_originals(gold: GoldSet, cache: Path) -> dict:
-    """{doc_id: {"text", "sha256", "retrieval_id"}} of the DIP texts in the cache."""
-    out = {}
+def load_originals(gold: GoldSet, cache: Path) -> tuple[dict, list[str]]:
+    """({doc_id: {"text", "sha256", ...}}, problems) of the DIP texts in the cache. The stored
+    original bytes are checked against the SHA-256 in documents.json on every load; a text
+    that does not match is left out and named in ``problems``."""
+    out, problems = {}, []
     for doc_id, doc in gold.documents.items():
-        path = Path(cache) / "originals" / f"{doc['text_original']['retrieval_id']}.json"
-        if path.is_file():
-            out[doc_id] = json.loads(path.read_text(encoding="utf-8"))
-    return out
+        original = doc["text_original"]
+        raw = Path(cache) / "originals" / f"{original['retrieval_id']}.original"
+        meta = Path(cache) / "originals" / f"{original['retrieval_id']}.json"
+        if not raw.is_file():
+            continue
+        content = raw.read_bytes()
+        if _sha256(content) != original["sha256"]:
+            problems.append(f"{doc_id}: DIP-Text im Cache passt nicht zum SHA-256 in documents.json – nicht verwendet")
+            continue
+        try:
+            info = json.loads(meta.read_text(encoding="utf-8")) if meta.is_file() else {}
+            text = json.loads(content).get("text") or ""
+        except ValueError:
+            problems.append(f"{doc_id}: DIP-Text im Cache unlesbar – nicht verwendet")
+            continue
+        out[doc_id] = {**info, "doc_id": doc_id, "sha256": original["sha256"], "text": text}
+    return out, problems
 
 
 def fetch_originals(gold: GoldSet, cache: Path, *, repo: str | None = None, runner=run) -> list[str]:
@@ -447,11 +566,11 @@ def fetch_originals(gold: GoldSet, cache: Path, *, repo: str | None = None, runn
                                      current=current_restrictions(retrieval))
             if retrieval.sha256 != original["sha256"] or _sha256(content) != original["sha256"]:
                 raise GoldReviewError(f"{doc_id}: das Text-Original weicht von documents.json ab")
-            text = json.loads(content).get("text") or ""
-            (Path(cache) / "originals" / f"{original['retrieval_id']}.json").write_text(json.dumps(
+            folder = Path(cache) / "originals"
+            (folder / f"{original['retrieval_id']}.original").write_bytes(content)     # checked on every load
+            (folder / f"{original['retrieval_id']}.json").write_text(json.dumps(
                 {"doc_id": doc_id, "retrieval_id": original["retrieval_id"], "sha256": original["sha256"],
-                 "source_url": retrieval.source_url, "retrieved_at": retrieval.retrieved_at, "text": text},
-                ensure_ascii=False), encoding="utf-8")
+                 "source_url": retrieval.source_url, "retrieved_at": retrieval.retrieved_at}), encoding="utf-8")
             written.append(doc_id)
     return written                                   # the temporary corpus copy is gone
 

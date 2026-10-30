@@ -114,12 +114,25 @@ def state(repo, path, branch: str) -> dict:
             "local_lines": local.count(b"\n") if local else 0, "remote_lines": remote.count(b"\n") if remote else 0}
 
 
-def restore(repo, path, branch: str) -> dict:
-    """Take over the file from GitHub when the local file is missing or an earlier version."""
+def _validated(validate, data: bytes, where: str):
+    """Run the caller's full check of a decisions file (raises SyncError, never writes)."""
+    if validate is None:
+        return
+    try:
+        validate(data)
+    except Exception as error:   # noqa: BLE001 - any validation failure stops the transfer
+        raise SyncError(f"{where}: Entscheidungsdatei ungültig, nichts übernommen oder übertragen ({error})") from None
+
+
+def restore(repo, path, branch: str, validate=None) -> dict:
+    """Take over the file from GitHub when the local file is missing or an earlier version,
+    after ``validate`` (the full check of the decisions format) accepted its bytes. Backing
+    up keeps the data; it says nothing about whether the decisions are right."""
     current = state(repo, path, branch)
     if current["state"] not in ("remote_only", "remote_ahead"):
         raise SyncError(f"nichts zu übernehmen (Zustand {current['state']})")
     data = _remote_file(repo, current["commit"], _relative(repo, path))
+    _validated(validate, data, "Stand in GitHub")
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     tmp = Path(path).with_suffix(".tmp")
     tmp.write_bytes(data)
@@ -127,11 +140,14 @@ def restore(repo, path, branch: str) -> dict:
     return state(repo, path, branch)
 
 
-def push(repo, path, branch: str, message: str) -> dict:
-    """Commit the local file onto the review branch and push it (fast-forward only). Returns
-    the new state after checking on GitHub that the branch now points to the new commit."""
+def push(repo, path, branch: str, message: str, validate=None) -> dict:
+    """Commit the local file onto the review branch and push it (fast-forward only), after
+    ``validate`` accepted it. Returns the new state after checking on GitHub that the branch
+    now points to the new commit."""
     check_branch(branch)
     relative = _relative(repo, path)
+    if Path(path).is_file():
+        _validated(validate, Path(path).read_bytes(), "lokale Datei")
     current = state(repo, path, branch)
     if current["state"] == "in_github":
         return current

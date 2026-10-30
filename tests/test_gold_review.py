@@ -202,23 +202,55 @@ class Runner:
         return subprocess.CompletedProcess(command, code, out, "")
 
 
-def test_verification_is_downloaded_with_the_github_cli_or_reported_missing(tmp_path):
+def artifact_runner(runs):
+    """A fake GitHub CLI: ``runs`` maps run ids to (verification records, gold manifest)."""
     def handler(command):
         if command[:3] == ["gh", "run", "list"]:
-            return 0, json.dumps([{"databaseId": 41, "headSha": "a" * 40}])
+            return 0, json.dumps([{"databaseId": r, "headSha": str(r) * 40} for r in runs][:1] and
+                                 [{"databaseId": r, "headSha": "a" * 40} for r in runs])
+        records, manifest = runs[int(command[3])]
         target = Path(command[command.index("-D") + 1])
-        (target / "verification.jsonl").write_text(json.dumps({"span_id": "G1", "status": "verified"}) + "\n")
+        (target / "verification.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records))
+        (target / "run-1").mkdir()
+        (target / "run-1/results.json").write_text(json.dumps({"gold_manifest": manifest}))
         return 0, ""
-    runner = Runner(handler)
-    meta = g.fetch_verification(tmp_path, runner=runner)
-    assert meta["run"] == 41 and runner.calls[1][:4] == ["gh", "run", "download", "41"]
-    loaded, meta = g.load_verification(tmp_path)
-    assert loaded["G1"]["status"] == "verified" and meta["head_sha"] == "a" * 40
+    return Runner(handler)
+
+
+def test_verification_is_taken_only_from_a_run_on_exactly_these_gold_files(gold, tmp_path):
+    ev = g.evaluator(gold.root)
+    current = ev.manifest(gold.directory)
+    complete = [{"span_id": sid, "status": "verified", "pages": [1], "occurrences": 1} for sid in gold.ids()]
+    other = {**current, "candidates.jsonl": "0" * 64}
+    runner = artifact_runner({42: (complete[:5], other), 41: (complete, current)})   # newest first
+    meta = g.fetch_verification(tmp_path, gold, runner=runner)
+    assert meta["run"] == 41 and [c[3] for c in runner.calls[1:]] == ["42", "41"]   # 42: other gold files, skipped
+    loaded, meta = g.load_verification(tmp_path, gold)
+    assert len(loaded) == 102 and meta["gold_digest"] == g.gold_digest(gold)
+    with pytest.raises(g.GoldReviewError, match="auf genau diesen Gold-Dateien"):
+        g.fetch_verification(tmp_path / "x", gold, runner=artifact_runner({42: (complete, other)}))
     with pytest.raises(g.GoldReviewError, match="nicht abgefragt"):
-        g.fetch_verification(tmp_path / "x", runner=Runner(lambda c: (1, "")))
+        g.fetch_verification(tmp_path / "x", gold, runner=Runner(lambda c: (1, "")))
     with pytest.raises(g.GoldReviewError, match="kein erfolgreicher Lauf"):
-        g.fetch_verification(tmp_path / "x", runner=Runner(lambda c: (0, "[]")))
-    assert g.load_verification(tmp_path / "x") == (None, None)
+        g.fetch_verification(tmp_path / "x", gold, runner=Runner(lambda c: (0, "[]")))
+    assert g.load_verification(tmp_path / "x", gold) == (None, None)
+    with open(tmp_path / "verification.jsonl", "a") as handle:          # the cache was changed afterwards
+        handle.write(json.dumps({"span_id": "G1", "status": "verified"}) + "\n")
+    assert g.load_verification(tmp_path, gold)[1]["rejected"] == "Prüfergebnis im Cache wurde verändert"
+
+
+def test_verification_of_another_gold_state_is_not_used(tmp_path):
+    directory = copy_gold(tmp_path)
+    gold = g.GoldSet.load(directory)
+    complete = [{"span_id": sid, "status": "verified", "pages": [1]} for sid in gold.ids()]
+    cache = tmp_path / "cache"
+    g.fetch_verification(cache, gold, runner=artifact_runner({41: (complete, g.evaluator(gold.root).manifest(directory))}))
+    assert g.load_verification(cache, gold)[0] is not None
+    note = json.loads((directory / "questions.json").read_text(encoding="utf-8"))
+    (directory / "questions.json").write_text(json.dumps(note, ensure_ascii=False, indent=2), encoding="utf-8")
+    changed = g.GoldSet.load(directory)                               # other bytes: another gold state
+    verification, meta = g.load_verification(cache, changed)
+    assert verification is None and meta["rejected"] == "Prüfergebnis gehört zu einem anderen Gold-Stand"
 
 
 def test_only_the_labelled_dip_texts_are_kept_after_checking_their_digests(root, tmp_path):
@@ -261,11 +293,15 @@ def test_only_the_labelled_dip_texts_are_kept_after_checking_their_digests(root,
     assert g.fetch_originals(small, cache, runner=Runner(lambda c: release(c) if c[0] == "gh" else
                                                          (subprocess.run(c).returncode, ""))) == ["21/1"]
     kept = sorted(p.name for p in (cache / "originals").iterdir())
-    assert kept == [f"{original.retrieval_id}.json"]                   # only the labelled document
-    originals = g.load_originals(small, cache)
-    assert originals["21/1"]["sha256"] == original.sha256
+    assert kept == [f"{original.retrieval_id}.json", f"{original.retrieval_id}.original"]   # only the labelled one
+    originals, problems = g.load_originals(small, cache)
+    assert originals["21/1"]["sha256"] == original.sha256 and problems == []
     located = g.view(small, "G1", originals=originals)["located"]
     assert located["level"] == "L0" and located["matches"][0]["match"] == "Bei insgesamt 81 weiteren Fällen"
+    raw = cache / "originals" / f"{original.retrieval_id}.original"
+    raw.write_bytes(raw.read_bytes().replace(b"81", b"82"))          # the cached text was changed
+    originals, problems = g.load_originals(small, cache)
+    assert originals == {} and "passt nicht zum SHA-256" in problems[0]
     tar.write_bytes(b"replaced")                                       # another corpus under the same name
     with pytest.raises(g.GoldReviewError, match="SHA-256"):
         g.fetch_originals(small, tmp_path / "c2", runner=Runner(lambda c: release(c)))
@@ -397,17 +433,25 @@ def test_launcher_starts_the_gold_review_without_a_store_on_localhost(monkeypatc
     calls = []
     monkeypatch.setattr(launcher.importlib.util, "find_spec", lambda name: object())
     monkeypatch.setattr(launcher.subprocess, "call", lambda command, env: calls.append((command, env)) or 0)
+    monkeypatch.setattr(launcher, "streamlit_option", lambda name: name == "server.corsAllowedOrigins")
     monkeypatch.setenv("CODESPACE_NAME", "owner-gold")
     monkeypatch.setenv("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN", "app.github.dev")
     assert launcher.main(["--gold", str(GOLD), "--store", str(tmp_path / "none"), "--codespaces"]) == 0
     command, env = calls[0]
     assert command[command.index("--server.address") + 1] == "127.0.0.1"
-    assert command[command.index("--server.enableXsrfProtection") + 1] == "false"
+    assert "--server.enableXsrfProtection" not in command and "--server.enableCORS" not in command   # checks stay on
+    assert command[command.index("--server.corsAllowedOrigins") + 1] == "https://owner-gold-8501.app.github.dev"
+    assert env["OI_REVIEW_ALLOWED_ORIGINS"].split(",") == ["http://127.0.0.1:8501", "http://localhost:8501",
+                                                          "https://owner-gold-8501.app.github.dev"]
     assert env["OI_REVIEW_GOLD"] == str(GOLD.resolve()) and env["OI_REVIEW_STORE"] == ""
     assert env["OI_GOLD_REVIEW_BRANCH"] == "gold-review/owner"
     assert "https://owner-gold-8501.app.github.dev (private" in capsys.readouterr().out
     calls.clear()
     assert launcher.main(["--store", str(tmp_path)]) == 0 and "--server.enableCORS" not in calls[0][0]   # local
+    calls.clear()
+    assert launcher.main(["--gold", str(GOLD), "--codespaces", "--relax-origin-checks"]) == 0   # explicit last resort
+    assert calls[0][0][calls[0][0].index("--server.enableXsrfProtection") + 1] == "false"
+    assert "owner-gold-8501" in calls[0][1]["OI_REVIEW_ALLOWED_ORIGINS"]       # the page's own check stays
     assert launcher.main(["--gold", str(tmp_path / "missing")]) == 2
 
 
@@ -424,3 +468,68 @@ def test_codespace_configuration_is_slim_private_and_starts_the_review():
     assert "visibility" not in setup + start
     guide = (ROOT / "docs/gold-review-codespaces.md").read_text()
     assert guide.count("\n1. ") + guide.count("\n2. ") + guide.count("\n3. ") == 3 and "\n4. " not in guide
+
+
+# -- review of PR #57: full validation of decision files before restore and backup ----------
+
+def _valid_lines(gold, tmp_path):
+    store = g.DecisionStore(tmp_path / "v.jsonl")
+    store.add(gold, "G1", status="confirmed", relevance=2, comment="ok")
+    store.add(gold, "G1", status="needs_review")
+    return (tmp_path / "v.jsonl").read_text().splitlines()
+
+
+def test_decision_files_are_validated_completely(gold, tmp_path):
+    lines = _valid_lines(gold, tmp_path)
+    assert len(g.parse_decisions("\n".join(lines), gold)) == 4
+    first = json.loads(lines[0])
+
+    def broken(**changed):
+        record = {**first, **changed}
+        for key in [k for k, v in changed.items() if v is ...]:
+            del record[key]
+        return "\n".join([json.dumps(record)] + lines[1:])
+    cases = {"Felder": broken(extra="x"), "fehlen": broken(reviewer=...), "Status": broken(value="final"),
+             "decision_id": broken(decision_id="kurz"), "span_id": broken(span_id="X1"),
+             "created_at": broken(created_at="gestern"), "Zeitzone": broken(created_at="2026-10-29T10:00:00"),
+             "Digest": broken(inputs_sha256="0"), "reviewer": broken(reviewer="a b"),
+             "changes_owner_decision": broken(changes_owner_decision={"field": "relevance", "value": 2})}
+    for message, text in cases.items():
+        with pytest.raises(g.GoldReviewError, match=message):
+            g.parse_decisions(text, gold)
+    with pytest.raises(g.GoldReviewError, match="doppelt"):
+        g.parse_decisions("\n".join(lines + [lines[0]]), gold)
+    with pytest.raises(g.GoldReviewError, match="Verlauf unterbrochen"):
+        g.parse_decisions("\n".join(lines[1:]), gold)                          # the first status decision is missing
+    unknown = "\n".join(json.dumps({**json.loads(x), "span_id": "G999"}) for x in lines[:1])
+    with pytest.raises(g.GoldReviewError, match="unbekannte Stelle G999"):
+        g.parse_decisions(unknown, gold)
+    assert g.parse_decisions(unknown)                                     # without gold: only the format
+
+
+def test_invalid_decisions_on_github_are_not_restored_and_invalid_local_files_not_pushed(repos, gold):
+    bare, work = repos
+    path = work / "eval/gold-review/decisions.jsonl"
+    lines = _valid_lines(gold, work)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n")
+    valid = lambda data: g.parse_decisions(data.decode("utf-8"), gold)   # noqa: E731
+    gitsync.push(work, path, BRANCH, "decisions", validate=valid)
+    other = work.parent / "other"
+    subprocess.run(["git", "clone", "-q", "-b", BRANCH, str(bare), str(other)], check=True)
+    for key, value in (("user.name", "Owner"), ("user.email", "owner@example.test")):
+        git(other, "config", key, value)
+    other_path = other / "eval/gold-review/decisions.jsonl"
+    with open(other_path, "a") as handle:
+        handle.write(json.dumps({**json.loads(lines[0]), "decision_id": "f" * 32, "value": "final"}) + "\n")
+    gitsync.push(other, other_path, BRANCH, "unchecked")                  # someone pushed a broken line
+    before = path.read_bytes()
+    with pytest.raises(gitsync.SyncError, match="Stand in GitHub: Entscheidungsdatei ungültig"):
+        gitsync.restore(work, path, BRANCH, validate=valid)
+    assert path.read_bytes() == before                                    # nothing taken over
+    fresh = work.parent / "fresh.jsonl"
+    with open(path, "a") as handle:
+        handle.write("{kaputt\n")
+    with pytest.raises(gitsync.SyncError, match="lokale Datei: Entscheidungsdatei ungültig"):
+        gitsync.push(work, path, BRANCH, "x", validate=valid)
+    assert not fresh.exists()
