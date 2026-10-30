@@ -318,6 +318,14 @@ def test_validation_enforces_the_schema_and_the_separation_of_layers(tmp_path):
         {"span_id": "G1", "assessor": "chatgpt", "field": "relevance", "value": 1, "final": False}]))
     assert any("conflicting owner decisions" in p for p in problems(adjudications=adjudications + [
         _owner("G2", "relevance", 1)]))
+    # an owner revision counts only when it names what it replaces (review 30.10.); the earlier line stays
+    revised = {**_owner("G2", "relevance", 1), "replaces": {"value": 2, "at": "2026-10-28"}, "at": "2026-10-30"}
+    assert problems(adjudications=adjudications + [revised]) == []
+    assert any("conflicting owner decisions" in p for p in problems(adjudications=adjudications + [
+        {**revised, "replaces": {"value": 1, "at": "2026-10-28"}}]))                 # names the wrong value
+    assert any("repeated" in p for p in problems(adjudications=adjudications + [_owner("G2", "relevance", 2)]))
+    assert any("only owner decisions replace" in p for p in problems(adjudications=adjudications + [
+        {**chatgpt, "replaces": {"value": 1, "at": "2026-10-28"}}]))
     assert any("question_ids differs from the owner's final decision" in p for p in problems(adjudications=adjudications + [
         _owner(first["span_id"], "question_ids", ["de-1", "de-3", "de-4"])]))
     assert any("dip_id" in p for p in problems([{**first, "dip_id": "0"}] + candidates[1:]))

@@ -423,6 +423,16 @@ def _owner_decision_applied(record: dict, field: str, value) -> bool:
     return True                                   # relevance, status, ...: read from adjudications.jsonl
 
 
+def replaces(record: dict, current) -> bool:
+    """An owner decision revises the earlier one on the same field only explicitly: it names
+    the value it replaces (``replaces.value``, with when and where that was decided) and gives
+    another value. The earlier line stays in the file; the later one counts (owner review
+    2026-10-30)."""
+    old = record.get("replaces")
+    return (isinstance(old, dict) and "value" in old and old["value"] == current
+            and record.get("value") != current and isinstance(old.get("at"), str))
+
+
 def supersession(spans: list[dict]) -> set[tuple[str, str]]:
     """(older, newer) span ids from both directions: ``older.superseded_by`` and
     ``newer.supersedes``."""
@@ -471,14 +481,18 @@ def validate(gold: Path, notes: list | None = None) -> list[str]:
             problems.append(f"adjudications.jsonl: unknown span {record.get('span_id')}")
         if record.get("assessor") == "owner":
             key = (record.get("span_id"), record.get("field"))
-            if key in owner and owner[key] != record.get("value"):
-                problems.append(f"adjudications.jsonl {key[0]}: conflicting owner decisions on {key[1]}")
+            if key in owner and not replaces(record, owner[key]):
+                problems.append(f"adjudications.jsonl {key[0]}: conflicting owner decisions on {key[1]}"
+                                + (" (a later owner decision must name the one it replaces in 'replaces')"
+                                   if owner[key] != record.get("value") else " (repeated)"))
             owner[key] = record.get("value")
+        elif "replaces" in record:
+            problems.append(f"adjudications.jsonl {record.get('span_id')}: only owner decisions replace others")
     relevance = {}
     for record in adjudications:
         if record.get("field") == "relevance":
             key = (record.get("span_id"), record.get("assessor"))
-            if key in relevance:
+            if key in relevance and not (record.get("assessor") == "owner" and replaces(record, relevance[key])):
                 problems.append(f"adjudications.jsonl {key[0]}: more than one relevance by {key[1]}")
             relevance[key] = record.get("value")
     # layers: candidates are proposals, the owner decides, gold.jsonl holds confirmed copies
