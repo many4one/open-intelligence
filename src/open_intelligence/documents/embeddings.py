@@ -111,6 +111,19 @@ def read_manifest(directory, *, verify_hashes: bool = True) -> dict:
     return manifest
 
 
+PROFILE = ("model", "revision", "files_digest", "dimensions", "query_prefix", "document_prefix", "max_tokens")
+DOCUMENT_TEXT = "heading path, newline, text; normalized float32"     # what document_text and pack compute
+
+
+def profile_digest(info: dict) -> str:
+    """Identity of the vectors a model profile computes: the model files, revision,
+    dimensions, the prefixes put before queries and documents, the token limit and how
+    documents are turned into text. Device and library build are recorded, not part of it."""
+    data = {k: info.get(k) for k in PROFILE}
+    data["document_text"] = DOCUMENT_TEXT
+    return sha256(json.dumps(data, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
 def _offline_environment():
     for name in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE", "HF_DATASETS_OFFLINE"):
         os.environ[name] = "1"
@@ -140,12 +153,13 @@ class Encoder:
             self.model.get_sentence_embedding_dimension
         dimensions = dimension_of()
         self.info = {"model": self.manifest["model"], "revision": self.manifest["revision"],
-                     "digest": self.manifest["digest"], "dimensions": int(dimensions),
+                     "files_digest": self.manifest["digest"], "dimensions": int(dimensions),
                      "query_prefix": self.manifest["query_prefix"],
                      "document_prefix": self.manifest["document_prefix"],
                      "max_tokens": self.model.max_seq_length, "device": device,
                      "library": "sentence-transformers " +
                      version("sentence-transformers"), "python": sys.version.split()[0]}
+        self.info["digest"] = profile_digest(self.info)
 
     def _encode(self, texts: list[str]):
         return self.model.encode(texts, batch_size=self.batch_size, normalize_embeddings=True,

@@ -44,7 +44,13 @@ uv run open-intelligence documents rebuild-index --actor NAME [--workspace W] [-
   - A workspace searches its own index and the public index, never another workspace.
 - `embed`: computes missing vectors of this scope's index with a local model. Only chunks of
   originals that still permit READ and PROCESS are embedded. Another model is refused unless
-  `--replace` (all vectors are recomputed).
+  `--replace` (all vectors are recomputed). "Another model" means another profile: model files,
+  revision, dimensions, query and document prefixes, token limit and how chunks become text
+  (`embeddings.profile_digest`). Indexes written before recorded only the file digest; their
+  vectors are kept, and the profile recorded, only if the description stored with them names
+  the same prefixes, token limit and dimensions. A vector is stored only if its row still holds
+  the same chunk (chunk id, heading path, text), so a chunk replaced during a run never gets
+  the vector of the text it replaced.
 - `status`: lists processed documents with extraction status and warnings, embedding coverage, and stale entries (original deleted or no longer permitted).
 - `rebuild-index`
   - Rebuilds the full-text table from the stored chunks.

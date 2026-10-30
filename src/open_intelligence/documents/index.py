@@ -136,6 +136,9 @@ def _lead(text: str, size: int = 240) -> str:
     return text if len(text) <= size else text[:size].rsplit(" ", 1)[0] + " …"
 
 
+PROFILE_CHECKED = ("dimensions", "query_prefix", "document_prefix", "max_tokens")
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -326,12 +329,27 @@ class DocumentIndex:
         return {"model": row[0], "digest": row[1], "dimensions": row[2], "description": json.loads(row[3]),
                 "created_at": row[4], "vectors": vectors, "chunks": chunks}
 
-    def use_embedding_model(self, info: dict, *, replace: bool = False) -> None:
+    def use_embedding_model(self, info: dict, *, replace: bool = False) -> dict:
         """Record the model of this index's vectors. Vectors of different models are never
-        mixed: another model is refused unless ``replace`` deletes all existing vectors."""
+        mixed: another model is refused unless ``replace`` deletes all existing vectors.
+        ``info["digest"]`` is the profile identity (``embeddings.profile_digest``). An index
+        written before it recorded only the digest of the model files; its vectors are kept
+        only if the description stored with them names the same files, prefixes, token limit
+        and dimensions - then the profile identity is recorded, nothing else changes."""
+        upgraded = {}
         with self._db(create=True) as db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT digest FROM embedding_model").fetchone()
+            row = db.execute("SELECT digest, description FROM embedding_model").fetchone()
+            if row is not None and row[0] != info["digest"] and info.get("files_digest"):
+                stored = json.loads(row[1])
+                if row[0] == info["files_digest"] and all(
+                        k in stored and stored[k] == info.get(k) for k in PROFILE_CHECKED):
+                    db.execute("UPDATE embedding_model SET digest = ?, description = ?",
+                               (info["digest"], json.dumps({**info, "identity_recorded_from": stored},
+                                                           sort_keys=True)))
+                    row = (info["digest"], row[1])
+                    upgraded = {"identity": "profile recorded after checking files, prefixes, token limit and "
+                                            "dimensions"}
             if row is not None and row[0] != info["digest"]:
                 if not replace:
                     db.execute("ROLLBACK")
@@ -344,24 +362,29 @@ class DocumentIndex:
                            (info["model"], info["digest"], info["dimensions"],
                             json.dumps(info, sort_keys=True), _now()))
             db.execute("COMMIT")
+        return upgraded
 
-    def chunks_without_vectors(self, limit: int) -> list[tuple[int, str, str, str]]:
-        """(row id, source sha256, heading path, text) of chunks that have no vector yet."""
+    def chunks_without_vectors(self, limit: int) -> list[tuple[int, str, str, str, str]]:
+        """(row id, source sha256, heading path, text, chunk id) of chunks without a vector yet."""
         with self._db() as db:
-            return db.execute("SELECT c.id, c.sha256, c.heading_path, c.text FROM chunks c "
+            return db.execute("SELECT c.id, c.sha256, c.heading_path, c.text, c.chunk_id FROM chunks c "
                               "LEFT JOIN embeddings e ON e.chunk = c.id WHERE e.chunk IS NULL "
                               "ORDER BY c.sha256, c.sequence LIMIT ?", (limit,)).fetchall()
 
-    def add_vectors(self, rows: list[tuple[int, bytes]], *, digest: str) -> int:
+    def add_vectors(self, rows: list[tuple], *, digest: str) -> int:
+        """Store vectors for the rows of ``chunks_without_vectors`` - (row, vector) with row the
+        tuple it returned. A vector is stored only if that row id still holds the same chunk
+        (chunk id, heading path, text): a chunk replaced meanwhile, whose row id SQLite may give
+        to another chunk, is skipped."""
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT digest FROM embedding_model").fetchone()
             if row is None or row[0] != digest:
                 db.execute("ROLLBACK")
                 raise ValueError("the embedding model of this index changed during the run")
-            # chunks replaced meanwhile are skipped (their row ids no longer exist)
-            added = sum(db.execute("INSERT OR REPLACE INTO embeddings SELECT id, ? FROM chunks WHERE id = ?",
-                                   (vector, chunk)).rowcount for chunk, vector in rows)
+            added = sum(db.execute("INSERT OR REPLACE INTO embeddings SELECT id, ? FROM chunks WHERE id = ? "
+                                   "AND chunk_id = ? AND heading_path = ? AND text = ?",
+                                   (vector, row[0], row[4], row[2], row[3])).rowcount for row, vector in rows)
             db.execute("COMMIT")
         return added
 

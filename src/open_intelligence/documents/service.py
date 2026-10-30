@@ -312,15 +312,16 @@ def embed(ctx: ScopeContext, *, authority, encoder, replace: bool = False, batch
         if not rows:
             break
         allowed = []
-        for row_id, sha, heading_path, text in rows:
+        for row in rows:
+            row_id, sha, heading_path, text = row[:4]
             if authorizer.problems(sha, captures.get(sha, [])):
                 refused.add(row_id)
                 skipped += 1
             else:
-                allowed.append((row_id, document_text(heading_path, text)))
+                allowed.append((row, document_text(heading_path, text)))
         if allowed:
             vectors = encoder.encode_documents([text for _, text in allowed])
-            embedded += index.add_vectors([(row_id, pack(v)) for (row_id, _), v in zip(allowed, vectors)],
+            embedded += index.add_vectors([(row, pack(v)) for (row, _), v in zip(allowed, vectors)],
                                           digest=encoder.info["digest"])
             if progress:
                 progress(embedded)
