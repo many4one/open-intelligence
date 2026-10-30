@@ -15,7 +15,13 @@ URL = os.environ.get("SMOKE_URL", "http://127.0.0.1:8501")
 PHASE = os.environ.get("SMOKE_PHASE", "first")
 
 
+PASSED: list[str] = []
+
+
 def note(kind: str, text: str):
+    if kind == "notice":            # GitHub keeps at most 10 notices per step: one summary per phase
+        PASSED.append(text)
+        return
     print(f"::{kind} title=smoke {PHASE}::{text}", flush=True)
 
 
@@ -103,6 +109,7 @@ def main() -> int:
             text = f"step '{step}' failed: {type(error).__name__}: {str(error)[:300]}\n\nalerts: {alerts}\n\n{body[:2500]}"
             note("error", text.replace("%", "%25").replace("\r", "").replace("\n", "%0A"))
             return 1
+    print(f"::notice title=smoke {PHASE}::" + "; ".join(PASSED), flush=True)
     return 0
 
 
