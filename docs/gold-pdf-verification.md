@@ -5,7 +5,7 @@ Gilt für `scripts/evaluate_gold.py verify-pdfs` (Workflow `gold-eval.yml`). Own
 ## Was unverändert bleibt
 
 - **Regel vom 28.10.:** Die Leiter L0–L3 und das Feld `status` (`verified`/`unverified`) mit `level` bleiben wie bisher. L3 darf Kopfzeilen und Seitenzahlen oben auf der nächsten Seite weglassen. Fußzeilen und sonstiger Text werden dabei nie entfernt.
-- **Bisherige Zahlen:** Die Zeile `spans verified in the PDF: …` und die Zeile „PDF text layer“ im Bericht zählen nur diese Regel.
+- **Bisherige Zahlen:** Die Zeile `spans verified in the PDF: …` und die Berichtszeile „PDF: wording in the text layer“ zählen nur diese Regel.
 - **Daten:** Gold-Dateien, DIP-Texte, gespeicherte PDFs, Prüfsummen, Byte-Offsets und Provenienz werden nicht verändert. Weggelassen wird nur beim Suchen, in einer Kopie des Textes.
 
 ## Drei getrennte Aussagen
@@ -35,7 +35,7 @@ Grundlage sind die Positionen im PDF (`pdftotext -bbox-layout`) und, bei getaggt
 3. **Kein Inhalt laut PDF:** Bei getaggten PDFs gehört sie nicht zum Strukturbaum.
 4. **Eindeutig gefunden:** Sie ist im Lesetext ihrer Seite genau einmal zu finden.
 
-Alles andere am Seitenrand wird aufgeführt, aber nie weggelassen. Das gilt auch für einmalige Fußnoten wie „Die Antwort wurde namens der Bundesregierung … übermittelt.“ auf Seite 1. Jeder weggelassene Bereich steht im Prüfergebnis: `page_artifacts_skipped` mit Seite, Rand, Wortlaut, Zeichenbereich im Lesetext und Nachweis. Was weggelassen werden müsste, ohne nachgewiesen zu sein, steht in `page_artifacts_would_skip`.
+Alles andere am Seitenrand wird aufgeführt, aber nie weggelassen. Das gilt auch für einmalige Fußnoten wie „Die Antwort wurde namens der Bundesregierung … übermittelt.“ auf Seite 1. Owner-Entscheidung 30.10.: Tagging allein genügt nicht. Solche Fußnoten dürfen als mögliche Seitenartefakte gekennzeichnet werden, bleiben aber Teil der Prüfung. Jeder weggelassene Bereich steht im Prüfergebnis: `page_artifacts_skipped` mit Seite, Rand, Wortlaut, Zeichenbereich im Lesetext und Nachweis. Was weggelassen werden müsste, ohne nachgewiesen zu sein, steht in `page_artifacts_would_skip`.
 
 ## Herkunft eines Prüfberichts
 
