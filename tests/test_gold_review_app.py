@@ -134,9 +134,9 @@ def test_writing_needs_the_pages_own_origin(repo, monkeypatch):
     allowed, message = gold_page.write_allowed()
     assert not allowed and "fremder Herkunft (https://evil.example)" in message
     Context.headers = {"Origin": "https://owner-8501.app.github.dev"}
-    assert gold_page.write_allowed() == (True, "")
+    assert gold_page.write_allowed() == (True, "Herkunft https://owner-8501.app.github.dev ist konfiguriert")
     Context.headers = {}                                                 # no browser: nothing to check
-    assert gold_page.write_allowed() == (True, "")
+    assert gold_page.write_allowed() == (True, "keine Origin-Angabe (kein Browser)")
 
 
 def test_the_codespaces_forwarding_origin_may_write_and_a_blocked_origin_is_not_called_a_gold_error(repo, monkeypatch):
