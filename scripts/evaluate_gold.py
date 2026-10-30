@@ -991,10 +991,34 @@ def page_breaks(text: str, edges: list[dict], width: int = 80) -> list[dict]:
     return out
 
 
-def match_class(level: str, occurrences: int) -> dict:
-    """The class of a match the ladder found (the rule of 28.10, unchanged)."""
-    if occurrences > 1:
+def localize(views: dict) -> dict:
+    """Where a quote stands, from the pages of its matches in each reading of the PDF
+    ({"reading_order": [[pages], ...], "layout": [...]}). Each reading sees every physical
+    occurrence it can, so the same occurrence in both readings counts once: ``occurrences``
+    is the largest count of one reading. Unique only if every reading that finds the quote
+    finds it once and on the same pages; more matches in any reading are ``ambiguous``,
+    single matches on different pages ``conflicting`` - neither has pages."""
+    found = {name: hits for name, hits in views.items() if hits}
+    if not found:
+        return {"localization": "not_found", "occurrences": 0, "pages": None, "views": views}
+    most = max(found.values(), key=len)
+    if len(most) > 1:
+        return {"localization": "ambiguous", "occurrences": len(most), "pages": None, "ambiguous_pages": most,
+                "views": views}
+    places = {tuple(hits[0]) for hits in found.values()}
+    if len(places) > 1:
+        return {"localization": "conflicting", "occurrences": 1, "pages": None, "views": views}
+    return {"localization": "unique", "occurrences": 1, "pages": list(places.pop()), "views": views}
+
+
+def match_class(level: str, localization: str, occurrences: int = 1) -> dict:
+    """The class of a match the ladder found (the rule of 28.10, unchanged); a quote without a
+    unique location needs a person."""
+    if localization == "ambiguous":
         return {"match_class": "NEEDS_MANUAL_REVIEW", "review_reason": f"{occurrences} matches"}
+    if localization == "conflicting":
+        return {"match_class": "NEEDS_MANUAL_REVIEW",
+                "review_reason": "the reading order and the layout reading put it on different pages"}
     return {"match_class": "MATCH_WITH_RUNNING_HEADERS" if level == "L3" else "EXACT_MATCH"}
 
 
@@ -1016,11 +1040,13 @@ def locate_in_pdf(quote: str, layers: dict, caption: str | None = None) -> dict:
     in layout (status "verified" or "unverified", unchanged), and its match class; for a quote
     the ladder does not find, the separate page-artifact mode (``find_with_page_artifacts``)."""
     entry = {}
-    text, found = layers["reading_order"], find_all(quote, layers["reading_order"], caption)
+    readings = {name: find_all(quote, layers[name], caption) for name in ("reading_order", "layout")}
+    pages = lambda t, a, b: sorted({t.count("\f", 0, a) + 1, t.count("\f", 0, b) + 1})
+    views = {name: [pages(layers[name], a, b) for a, b in hit[1]] if hit else [] for name, hit in readings.items()}
+    text, found = layers["reading_order"], readings["reading_order"]
     if found is None:                         # second reading: lines as printed (tables, line-end hyphens)
-        layout_found = find_all(quote, layers["layout"], caption)
-        if layout_found is not None:
-            text, found = layers["layout"], layout_found
+        if readings["layout"] is not None:
+            text, found = layers["layout"], readings["layout"]
             entry["text_layer"] = "layout"
     if found is None:
         entry.update(status="unverified", localization="not_found",
@@ -1039,16 +1065,14 @@ def locate_in_pdf(quote: str, layers: dict, caption: str | None = None) -> dict:
                       for k, v in extra.items()})
     else:
         level, ((start, end), *others) = found[0], found[1]
-        pages = lambda a, b: sorted({text.count("\f", 0, a) + 1, text.count("\f", 0, b) + 1})
-        # "verified": the wording is in the PDF text layer. Where it stands is a separate matter:
-        # only a single match is a location; for several, no page and no wording is picked
-        entry.update(status="verified", level=level, occurrences=1 + len(others),
-                     localization="ambiguous" if others else "unique")
-        if others:
-            entry.update(pages=None, ambiguous_pages=[pages(a, b) for a, b in found[1]])
-        else:
-            entry.update(pages=pages(start, end), pdf_wording=text[start:end])
-        entry.update(match_class(level, 1 + len(others)))
+        # "verified": the wording is in the PDF text layer. Where it stands is a separate matter,
+        # judged from both readings (``localize``); without a unique location no page and no
+        # wording is picked
+        location = localize(views)
+        entry.update(status="verified", level=level, **location)
+        if location["localization"] == "unique":
+            entry["pdf_wording"] = text[start:end]
+        entry.update(match_class(level, location["localization"], location["occurrences"]))
         if level == "L3":                     # show what was left out
             removed = [(a, b) for a, b in running_headers(text) if start <= a < end]
             entry["removed_headers"] = [" ".join(text[a:b].split()) for a, b in removed]
@@ -1187,11 +1211,13 @@ def verify_pdfs(args) -> int:
                                             encoding="utf-8")
     verified = sum(r["status"] == "verified" for r in results)
     ambiguous = [r["span_id"] for r in results if r.get("localization") == "ambiguous"]
+    conflicting = [r["span_id"] for r in results if r.get("localization") == "conflicting"]
     print(f"PDFs: {sum(a['status'] == 'acquired' for a in acquired)}/{len(acquired)} acquired; "
           f"spans verified in the PDF: {verified}/{len(results)} (status: the wording is in the PDF text layer, "
           f"rule of 28.10); unverified: {len(results) - verified}")
     print(f"location in the PDF: unique {sum(r.get('localization') == 'unique' for r in results)}, ambiguous "
-          f"{len(ambiguous)}{' (' + ', '.join(ambiguous) + ': no page chosen)' if ambiguous else ''}, not found "
+          f"{len(ambiguous)}{' (' + ', '.join(ambiguous) + ': no page chosen)' if ambiguous else ''}, readings "
+          f"disagree {len(conflicting)}{' (' + ', '.join(conflicting) + ')' if conflicting else ''}, not found "
           f"{sum(r.get('localization') == 'not_found' for r in results)}")
     for r in results:
         if r.get("occurrences", 1) > 1:
