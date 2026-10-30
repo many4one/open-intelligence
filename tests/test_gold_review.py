@@ -47,6 +47,7 @@ def test_all_candidates_and_owner_decisions_are_shown_without_counting_them_as_c
     assert gold.writable and len(gold.ids()) == 102 and gold.ids()[0] == "G1" and gold.ids()[-1] == "G102"
     assert len(g.select(gold, decisions, filter="all")) == 102
     assert g.progress(gold, decisions) == {"total": 102, "confirmed": 0, "rejected": 0, "needs_review": 0, "open": 102,
+                                           "stale": 0,
                                            "owner_field_decisions": 40, "spans_with_owner_field_decisions": 38,
                                            "final_gold": 0}
 
@@ -691,3 +692,55 @@ def test_page_layout_comes_only_from_the_same_run_and_unchanged(gold, tmp_path):
     g.fetch_verification(old, gold, runner=artifact_runner({40: consistent_report(gold.directory)}))
     assert "vor dem 30.10." in g.load_page_layout(old, g.load_verification(old, gold)[1])[1]   # no page_layout
     assert g.load_page_layout(old, None) == (None, None)
+
+
+# -- decisions after a change of what they judged (review 30.10.) ------------------------------
+
+def _change_quote(directory, span_id, suffix):
+    ev = g.evaluator(directory.parents[2])
+    lines = (directory / "candidates.jsonl").read_text(encoding="utf-8").splitlines()
+    for n, line in enumerate(lines):
+        record = json.loads(line)
+        if record["span_id"] == span_id:
+            record["quote"] += suffix
+            lines[n] = json.dumps(record, ensure_ascii=False)
+    (directory / "candidates.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (directory / "MANIFEST.sha256").write_text("".join(f"{h}  {n}\n" for n, h in ev.manifest(directory).items()),
+                                               encoding="utf-8")       # a reviewed change of the copy
+    return g.GoldSet.load(directory)
+
+
+def test_a_decision_on_a_changed_span_is_to_be_reviewed_again_and_others_stay_valid(tmp_path):
+    directory = copy_gold(tmp_path)
+    gold = g.GoldSet.load(directory)
+    store = g.DecisionStore(tmp_path / "decisions.jsonl")
+    store.add(gold, "G1", status="confirmed", relevance=2)
+    store.add(gold, "G2", status="confirmed")
+    changed = _change_quote(directory, "G1", " (geändert)")
+    assert changed.writable
+    stats = g.progress(changed, store)
+    assert stats["confirmed"] == 1 and stats["stale"] == 1                  # G2 still counts, G1 no longer
+    unresolved = g.select(changed, store, filter="unresolved")
+    assert "G1" in unresolved and "G2" not in unresolved
+    assert g.stale_fields(changed, store, "G1") == ["relevance", "status"] and g.stale_fields(changed, store, "G2") == []
+    assert any("erneut prüfen" in w for w in g.view(changed, "G1", decisions=store)["warnings"])
+    again = store.add(changed, "G1", status="confirmed", relevance=2)        # the same values, confirmed again
+    assert [r["field"] for r in again] == ["status", "relevance"]
+    assert all(r["supersedes"] for r in again) and len(store.history("G1")) == 4   # history kept
+    assert g.stale_fields(changed, store, "G1") == [] and g.progress(changed, store)["confirmed"] == 2
+    with pytest.raises(g.GoldReviewError, match="nichts zu speichern"):
+        store.add(changed, "G2", status="confirmed")                        # unchanged and valid: nothing new
+
+
+def test_decisions_written_before_span_bases_are_judged_by_the_inputs_they_name(tmp_path):
+    directory = copy_gold(tmp_path)
+    gold = g.GoldSet.load(directory)
+    store = g.DecisionStore(tmp_path / "decisions.jsonl")
+    store.add(gold, "G2", status="rejected")
+    lines = [json.loads(x) for x in store.path.read_text().splitlines()]
+    for r in lines:
+        r.pop("basis_sha256")                                               # a file from before 30.10.
+    store.path.write_text("".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in lines))
+    assert g.stale_fields(gold, store, "G2") == []                            # same inputs: valid
+    changed = _change_quote(directory, "G1", " (geändert)")                  # another span changed
+    assert g.stale_fields(changed, store, "G2") == ["status"]                 # unknown basis: review again
