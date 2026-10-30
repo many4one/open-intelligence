@@ -586,11 +586,15 @@ def test_ambiguous_spans_get_a_conservative_count_and_tables_are_units_per_docum
 
 
 def test_pdfs_without_an_md5_from_dip_do_not_pass():
-    acquired = [{"doc_id": "a", "status": "acquired", "md5_matches_dip": True},
+    good = {"status": "acquired", "md5_matches_dip": True, "pdf_md5": "1" * 32, "dip_pdf_md5": "1" * 32,
+            "pdf_sha256": "2" * 64}
+    acquired = [{"doc_id": "a", **good},
                 {"doc_id": "b", "status": "acquired", "md5_matches_dip": None},
                 {"doc_id": "c", "status": "acquired", "md5_matches_dip": False},
-                {"doc_id": "d", "status": "missing"}]
-    assert gold.pdf_failures(acquired) == ["b", "c", "d"]
+                {"doc_id": "d", "status": "missing"},
+                {"doc_id": "e", **good, "dip_pdf_md5": None},             # the flag alone is not enough
+                {"doc_id": "f", **good, "pdf_sha256": None}]
+    assert gold.pdf_failures(acquired) == ["b", "c", "d", "e", "f"]
 
 
 def test_ranking_files_need_supported_metadata():
@@ -610,12 +614,13 @@ def consistent_report(directory):
     """verification.jsonl, pdfs.json and results.json as one gold-evaluation run writes them."""
     spans, basis, _ = gold.evaluation_set(directory)
     docs = [d["doc_id"] for d in json.loads((directory / "documents.json").read_text(encoding="utf-8"))["documents"]]
-    pdfs = {"format": gold.FORMAT, "basis": basis,
-            "documents": [{"doc_id": d, "status": "acquired", "md5_matches_dip": True, "pdf_sha256": f"{i:064x}"}
-                          for i, d in enumerate(docs)]}
+    pdfs = {"format": gold.FORMAT, "basis": basis, "gold_manifest": gold.manifest(directory),
+            "documents": [{"doc_id": d, "status": "acquired", "md5_matches_dip": True, "pdf_sha256": f"{i + 1:064x}",
+                           "pdf_md5": f"{i + 1:032x}", "dip_pdf_md5": f"{i + 1:032x}"} for i, d in enumerate(docs)]}
     sha = {a["doc_id"]: a["pdf_sha256"] for a in pdfs["documents"]}
-    records = [{"span_id": s["span_id"], "doc_id": s["doc_id"], "pdf_sha256": sha[s["doc_id"]], "status": "verified"}
-               for s in spans]
+    adjudications = gold.load_jsonl(directory / "adjudications.jsonl")
+    records = [{"span_id": s["span_id"], "doc_id": s["doc_id"], "pdf_sha256": sha[s["doc_id"]], "status": "verified",
+                "input_sha256": gold.verification_input(s, adjudications)} for s in spans]
     results = {"format": gold.FORMAT, "basis": basis, "gold_manifest": gold.manifest(directory),
                "pipeline": {"documents": {d: {"sha256_matches": True} for d in docs}}}
     return records, pdfs, results
@@ -650,3 +655,34 @@ def test_a_run_report_is_accepted_only_for_these_gold_files_corpus_and_pdfs(tmp_
     assert gold.main(["check-report", "--gold", str(directory), "--dir", str(folder)]) == 0
     (folder / "pdfs.json").write_text(json.dumps({**pdfs, "documents": pdfs["documents"][1:]}))
     assert gold.main(["check-report", "--gold", str(directory), "--dir", str(folder)]) == 1
+
+
+def test_a_verification_made_for_another_quote_or_pdf_is_not_accepted(tmp_path):
+    """Review 30.10.: a changed quote with the old verification, a copied manifest, missing
+    PDF hashes on both sides and contradicting MD5 values must all be refused."""
+    directory = tmp_path / "gold"
+    shutil.copytree(ROOT / "eval/gold/v1", directory)
+    records, pdfs, results = consistent_report(directory)
+    lines = (directory / "candidates.jsonl").read_text(encoding="utf-8").splitlines()
+    first = json.loads(lines[0])
+    first["quote"] = first["quote"] + " (geändert)"
+    lines[0] = json.dumps(first, ensure_ascii=False)
+    (directory / "candidates.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    results["gold_manifest"] = gold.manifest(directory)                      # manifest copied, verification old
+    pdfs["gold_manifest"] = gold.manifest(directory)
+    problems = gold.report_problems(directory, records, pdfs, results)
+    assert any(first["span_id"] in p and "quote" in p for p in problems), problems
+    records, pdfs, results = consistent_report(ROOT / "eval/gold/v1")
+    for a in pdfs["documents"]:
+        a["pdf_sha256"] = None
+    for r in records:
+        r["pdf_sha256"] = None
+    assert any("PDF SHA-256" in p for p in gold.report_problems(ROOT / "eval/gold/v1", records, pdfs, results))
+    records, pdfs, results = consistent_report(ROOT / "eval/gold/v1")
+    pdfs["documents"][0]["dip_pdf_md5"] = "0" * 32                           # flag says equal, values differ
+    problems = gold.report_problems(ROOT / "eval/gold/v1", records, pdfs, results)
+    assert any(pdfs["documents"][0]["doc_id"] in p and "MD5" in p for p in problems), problems
+    assert gold.pdf_failures(pdfs["documents"]) == [pdfs["documents"][0]["doc_id"]]
+    records, pdfs, results = consistent_report(ROOT / "eval/gold/v1")
+    pdfs.pop("gold_manifest")                                               # verification of unknown gold files
+    assert gold.report_problems(ROOT / "eval/gold/v1", records, pdfs, results)

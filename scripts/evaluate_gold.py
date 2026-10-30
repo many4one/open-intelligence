@@ -574,13 +574,19 @@ def report_problems(gold: Path, records: list[dict], pdfs: dict, results: dict) 
     run-1/results.json) belong to exactly these gold files, this DIP corpus and these PDFs:
     the measurement names the current gold manifest; every labelled text original matched
     the SHA-256 in documents.json; every official PDF was acquired with the MD5 that DIP
-    reports (``pdf_failures``); every span result is there once, for its own document and
-    from the PDF file listed in pdfs.json. Empty if the run may be shown for these files."""
-    problems = []
+    reports (``pdf_failures``); every span result is there once, for its own document, for
+    the quote it now has (``verification_input``) and from the PDF file listed in pdfs.json.
+    Missing values count as a mismatch. Empty if the run may be shown for these files."""
+    problems, current = [], manifest(gold)
     if results.get("format") != FORMAT or pdfs.get("format") != FORMAT:
         problems.append("report format unknown")
-    if results.get("gold_manifest") != manifest(gold):
-        problems.append("measured on other gold files (gold manifest differs)")
+    for name, measured in (("measurement", results.get("gold_manifest")), ("PDF check", pdfs.get("gold_manifest"))):
+        if measured != current:
+            changed = sorted(set(current) | set(measured or {}), key=str)
+            changed = [n for n in changed if (measured or {}).get(n) != current.get(n)]
+            problems.append(f"{name} made on other gold files: " + (", ".join(
+                f"{n} expected {str(current.get(n))[:12]}, found {str((measured or {}).get(n))[:12]}" for n in changed[:3])
+                if measured else "no gold manifest recorded"))
     spans, basis, _ = evaluation_set(gold)
     if results.get("basis") != basis or pdfs.get("basis") != basis:
         problems.append("report of another evaluation basis")
@@ -590,19 +596,33 @@ def report_problems(gold: Path, records: list[dict], pdfs: dict, results: dict) 
         problems.append("DIP text originals of the run differ from documents.json (other corpus)")
     acquired = {a.get("doc_id"): a for a in pdfs.get("documents") or []}
     if set(acquired) != documents or pdf_failures(list(acquired.values())):
-        problems.append("official PDFs missing or without the MD5 that DIP reports: "
-                        + ", ".join(sorted(set(pdf_failures(list(acquired.values()))) | (documents - set(acquired)))))
+        problems.append("official PDFs missing, without the MD5 that DIP reports, with contradicting MD5 values or "
+                        "without PDF SHA-256: " + ", ".join(sorted(map(str, set(pdf_failures(list(acquired.values())))
+                                                                       | (documents - set(acquired))))))
     by_span = {}
     for r in records:
         by_span.setdefault(r.get("span_id"), []).append(r)
     if set(by_span) != {s["span_id"] for s in spans} or any(len(v) != 1 for v in by_span.values()):
         problems.append("span results do not cover exactly the spans of the gold files")
-    wrong = sorted(s["span_id"] for s in spans for r in by_span.get(s["span_id"], [])
-                   if r.get("doc_id") != s["doc_id"]
-                   or r.get("pdf_sha256") != (acquired.get(s["doc_id"]) or {}).get("pdf_sha256"))
-    if wrong:
-        problems.append(f"span results not made on the listed PDF of their document: {', '.join(wrong[:10])}"
-                        f"{' …' if len(wrong) > 10 else ''}")
+    adjudications = load_jsonl(gold / "adjudications.jsonl")
+    wrong_pdf, wrong_input = [], []
+    for s in spans:
+        for r in by_span.get(s["span_id"], []):
+            listed = (acquired.get(s["doc_id"]) or {}).get("pdf_sha256")
+            if (r.get("doc_id") != s["doc_id"] or not isinstance(listed, str) or not HEX["sha256"].fullmatch(listed)
+                    or r.get("pdf_sha256") != listed):
+                wrong_pdf.append(f"{s['span_id']} (expected PDF SHA-256 {str(listed)[:12]} of {s['doc_id']}, "
+                                 f"found {str(r.get('pdf_sha256'))[:12]} of {r.get('doc_id')})")
+            expected = verification_input(s, adjudications)
+            if r.get("input_sha256") != expected:
+                wrong_input.append(f"{s['span_id']} (expected input {expected[:12]}, found "
+                                   f"{str(r.get('input_sha256'))[:12]})")
+    if wrong_pdf:
+        problems.append(f"span results not made on the listed PDF of their document: {'; '.join(wrong_pdf[:5])}"
+                        f"{' …' if len(wrong_pdf) > 5 else ''}")
+    if wrong_input:
+        problems.append(f"span results made for another quote, caption or wording correction: "
+                        f"{'; '.join(wrong_input[:5])}{' …' if len(wrong_input) > 5 else ''}")
     return problems
 
 
@@ -713,10 +733,30 @@ def proposed_pages(span: dict, adjudications: list[dict]) -> dict:
     return out
 
 
+HEX = {"md5": re.compile(r"[0-9a-f]{32}"), "sha256": re.compile(r"[0-9a-f]{64}")}
+
+
 def pdf_failures(acquired: list[dict]) -> list[str]:
-    """Documents whose official PDF is missing, differs from DIP's MD5, or has no MD5 from
-    DIP (unknown provenance is not verified provenance)."""
-    return [a["doc_id"] for a in acquired if a["status"] != "acquired" or a.get("md5_matches_dip") is not True]
+    """Documents whose official PDF is missing, differs from DIP's MD5, has no MD5 from DIP
+    (unknown provenance is not verified provenance), or whose recorded values contradict each
+    other: the MD5 of the file and DIP's must both be there and be equal, and the file must
+    have a SHA-256."""
+    def ok(a):
+        md5, dip = a.get("pdf_md5"), a.get("dip_pdf_md5")
+        return (a.get("status") == "acquired" and a.get("md5_matches_dip") is True
+                and isinstance(md5, str) and HEX["md5"].fullmatch(md5) and md5 == dip
+                and isinstance(a.get("pdf_sha256"), str) and HEX["sha256"].fullmatch(a["pdf_sha256"]))
+    return [a.get("doc_id") for a in acquired if not ok(a)]
+
+
+def verification_input(span: dict, adjudications: list[dict]) -> str:
+    """SHA-256 of what the PDF check of a span looks for: its document, quote, table caption
+    and the wording corrections given for it. A result is valid only for this input."""
+    corrections = sorted(r["value"] for r in adjudications
+                         if r["span_id"] == span["span_id"] and r["field"] == "wording_correction")
+    data = {"span_id": span["span_id"], "doc_id": span["doc_id"], "quote": span["quote"],
+            "caption": caption_of(span), "corrections": corrections}
+    return hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
 # -- page artifacts (owner decision 2026-10-30) ---------------------------------------------
@@ -1123,6 +1163,7 @@ def verify_pdfs(args) -> int:
             entry.update(status="unverified", reason="PDF not acquired", match_class="NOT_FOUND")
         else:
             entry["pdf_sha256"] = next(a["pdf_sha256"] for a in acquired if a["doc_id"] == span["doc_id"])
+            entry["input_sha256"] = verification_input(span, adjudications)
             entry.update(locate_in_pdf(span["quote"], layers, caption_of(span)))
         corrections = [r for r in adjudications if r["span_id"] == span["span_id"] and r["field"] == "wording_correction"]
         for r in corrections if layers is not None else []:   # checked like a quote; the span's quote stays as it is
@@ -1138,7 +1179,8 @@ def verify_pdfs(args) -> int:
             if entry.get("pages"):                # only a unique location is compared
                 entry["pages_agree"] = {a: sorted(p) == entry["pages"] for a, p in given.items()}
         results.append(entry)
-    (out / "pdfs.json").write_text(json.dumps({"format": FORMAT, "basis": basis, "documents": acquired},
+    (out / "pdfs.json").write_text(json.dumps({"format": FORMAT, "basis": basis, "gold_manifest": manifest(gold),
+                                               "documents": acquired},
                                               ensure_ascii=False, indent=1), encoding="utf-8")
     (out / "page-edges.txt").write_text(page_edge_listing(acquired, texts), encoding="utf-8")
     (out / "verification.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in results),
