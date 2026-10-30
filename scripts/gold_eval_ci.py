@@ -4,6 +4,8 @@ whether a run may continue, reuse a previous index or publish its artifacts.
     python scripts/gold_eval_ci.py verify-corpus --documents eval/gold/v1/documents.json --file corpus.tar
     python scripts/gold_eval_ci.py provenance --store DIR --corpus-sha256 SHA --head-sha SHA --out FILE
     python scripts/gold_eval_ci.py check-reuse --previous DIR --store DIR --model-dir DIR --run-id ID
+    python scripts/gold_eval_ci.py check-seed --seed-dir DIR --anchor eval/baselines/TAG.json --store DIR \
+        --model-dir DIR --documents eval/gold/v1/documents.json --corpus-sha256 SHA --out REPORT.json
     python scripts/gold_eval_ci.py embed-exit --code N --elapsed SECONDS --limit SECONDS
     python scripts/gold_eval_ci.py determinism RESULTS_1 RESULTS_2
     python scripts/gold_eval_ci.py scan PATH... [--secret-env NAME ...]
@@ -19,6 +21,11 @@ whether a run may continue, reuse a previous index or publish its artifacts.
   prompts, token limit, library, Python, device), every vector is well-formed, and a
   sample of chunks re-embedded now gives the stored vectors. Otherwise embedding starts
   from scratch.
+- ``check-seed``: the frozen baseline index of the M0 release (PR #56) as the semantic
+  index: release assets against the committed anchor, then corpus, every snapshot row
+  (documents with processing configuration, captures, chunk ids and contents), the full
+  model profile and the vectors (complete, well-formed, re-embedded sample). All checks
+  are written to a report; the index is used only if every check passes.
 - ``embed-exit``: exit 0 of ``documents embed`` or the stage time limit are expected;
   any other exit code fails the run.
 - ``determinism``: the two measurements must be identical (apart from time and file names).
@@ -145,8 +152,6 @@ def check_reuse(previous: Path, store: Path, encoder, *, run_id: str, repository
                 sample: int = SAMPLE, min_cosine: float = MIN_COSINE) -> list[str]:
     """Reasons not to take over the saved index in ``previous`` for the corpus copy in
     ``store`` (empty list: it may be reused). ``encoder`` is the current model."""
-    from open_intelligence.documents.embeddings import document_text, pack
-
     previous, store = Path(previous), Path(store)
     try:
         recorded = json.loads((previous / PROVENANCE).read_text(encoding="utf-8"))
@@ -171,18 +176,125 @@ def check_reuse(previous: Path, store: Path, encoder, *, run_id: str, repository
     if problems:
         return problems
     problems += vector_problems(previous / INDEX, int(current["dimensions"]))
-    with _connect(previous / INDEX) as db:
+    return problems + sample_problems(previous / INDEX, encoder, sample=sample, min_cosine=min_cosine)[0]
+
+
+def sample_problems(path: Path, encoder, *, sample: int = SAMPLE, min_cosine: float = MIN_COSINE) -> tuple[list, list]:
+    """(problems, cosines): ``sample`` chunks spread over the index, embedded again now with
+    ``encoder`` and compared with their stored vectors."""
+    from open_intelligence.documents.embeddings import document_text, pack
+
+    with _connect(path) as db:
         rows = db.execute("SELECT c.chunk_id, c.heading_path, c.text, e.vector FROM embeddings e "
                           "JOIN chunks c ON c.id = e.chunk ORDER BY c.chunk_id").fetchall()
     picked = rows[::max(1, len(rows) // sample)][:sample] if rows else []
+    problems, cosines = [], []
     if picked:
         fresh = encoder.encode_documents([document_text(heading, text) for _, heading, text, _ in picked])
         for (chunk_id, _, _, blob), vector in zip(picked, fresh):
             cosine = _cosine(_floats(blob), _floats(pack(vector)))
+            cosines.append(round(cosine, 6))
             if cosine < min_cosine:
                 problems.append(f"re-embedded chunk {chunk_id[:12]} differs from its saved vector "
                                 f"(cosine {cosine:.4f} < {min_cosine})")
-    return problems
+    return problems, cosines
+
+
+# -- seed: the frozen baseline index of another PR (M0 release) -------------------------------
+
+SEED_ASSETS = ("qwen-index.sqlite3", "oi-embedding.json", "manifest.json", "comparability.json", "coverage.json")
+SNAPSHOT_TABLES = {"partition": "SELECT * FROM partition", "documents": "SELECT * FROM documents ORDER BY sha256",
+                   "captures": "SELECT * FROM captures ORDER BY sha256, retrieval_id",
+                   "chunks": "SELECT chunk_id, sha256, sequence, text, headings, heading_path, pages, kinds, text_start, "
+                             "text_end, byte_start, byte_end FROM chunks ORDER BY chunk_id"}
+
+
+def _rows_digest(rows) -> str:
+    return hashlib.sha256(json.dumps(rows, separators=(",", ":"), default=str).encode()).hexdigest()
+
+
+def check_seed(seed_dir: Path, store: Path, encoder, *, anchor: dict, corpus_sha256: str, pinned_corpus_sha256: str,
+               known_model=None, sample: int = SAMPLE, min_cosine: float = MIN_COSINE) -> dict:
+    """Whether the frozen baseline index in ``seed_dir`` (release assets) may be used as the
+    semantic index of the corpus copy in ``store``. Every check is recorded with what was
+    expected and found; ``ok`` only if all pass. The anchor check is only the first: the
+    corpus, every row of the extraction/chunking snapshot (documents with their processing
+    configuration, captures, chunk ids and contents), the full model profile (model,
+    revision, file digest, dimensions, prefixes, token limit, library, Python, device) and
+    the vectors (complete, well-formed, a re-embedded sample) must match too."""
+    from open_intelligence.documents.embeddings import manifest_digest
+
+    seed_dir, checks = Path(seed_dir), []
+
+    def check(name, ok, expected, found, detail=""):
+        checks.append({"check": name, "ok": bool(ok), "expected": expected, "found": found, "detail": detail})
+
+    index, model_manifest = seed_dir / "qwen-index.sqlite3", seed_dir / "oi-embedding.json"
+    found = {n: file_sha256(seed_dir / n) if (seed_dir / n).is_file() else None for n in SEED_ASSETS}
+    expected = {n: anchor["assets_sha256"].get(n) for n in SEED_ASSETS}
+    check("release assets against the committed anchor", found == expected and None not in found.values(),
+          expected, found)
+    sums = seed_dir / "SHA256SUMS"
+    check("SHA256SUMS against the anchor", sums.is_file() and file_sha256(sums) == anchor["sha256sums_sha256"],
+          anchor["sha256sums_sha256"], file_sha256(sums) if sums.is_file() else None)
+    check("corpus: anchor, gold files and downloaded corpus.tar",
+          anchor["corpus"]["corpus_tar_sha256"] == pinned_corpus_sha256 == corpus_sha256,
+          pinned_corpus_sha256, {"anchor": anchor["corpus"]["corpus_tar_sha256"], "corpus.tar": corpus_sha256})
+    if not (index.is_file() and model_manifest.is_file()):
+        return {"ok": False, "checks": checks}
+    with _connect(index) as seed, _connect(Path(store) / INDEX) as copy:
+        for table, sql in SNAPSHOT_TABLES.items():
+            a, b = seed.execute(sql).fetchall(), copy.execute(sql).fetchall()
+            check(f"snapshot table {table} (every row and column)", a == b, {"rows": len(b), "digest": _rows_digest(b)},
+                  {"rows": len(a), "digest": _rows_digest(a)})
+        config = "SELECT DISTINCT configuration, processing_digest, engine, engine_version FROM documents ORDER BY 1, 2, 3, 4"
+        a, b = seed.execute(config).fetchall(), copy.execute(config).fetchall()
+        check("processing configuration (configuration, processing digest, engine, version)", a == b,
+              [list(r) for r in b], [list(r) for r in a])
+        check("index schema version", seed.execute("PRAGMA user_version").fetchone() ==
+              copy.execute("PRAGMA user_version").fetchone(), copy.execute("PRAGMA user_version").fetchone()[0],
+              seed.execute("PRAGMA user_version").fetchone()[0])
+        profiles = seed.execute("SELECT model, digest, dimensions, description FROM embedding_model").fetchall()
+        chunks = seed.execute("SELECT count(*) FROM chunks").fetchone()[0]
+        per_chunk = seed.execute("SELECT count(*) FROM chunks c LEFT JOIN embeddings e ON e.chunk = c.id "
+                                 "GROUP BY c.id HAVING count(e.chunk) != 1").fetchall()
+    check("exactly one embedding profile", len(profiles) == 1, 1, len(profiles))
+    if len(profiles) != 1:
+        return {"ok": False, "checks": checks}
+    model, digest, dimensions, description = profiles[0]
+    stored = json.loads(description)
+    current = model_identity(encoder.info)
+    check("full model profile of the stored vectors equals the current model",
+          model_identity(stored) == current and (model, digest, dimensions) ==
+          (current["model"], current["digest"], current["dimensions"]), current, model_identity(stored))
+    release_files = manifest_digest(json.loads(model_manifest.read_text(encoding="utf-8"))["files"])
+    check("model files: release manifest, current model directory, anchor",
+          release_files == current["digest"] == anchor["model"]["files_digest"] == digest,
+          anchor["model"]["files_digest"], {"release manifest": release_files, "current": current["digest"],
+                                            "index": digest})
+    check("model revision and dimensions against the anchor",
+          stored.get("revision") == anchor["model"]["revision"] and stored.get("model") == anchor["model"]["name"]
+          and dimensions == anchor["model"]["dimensions"],
+          {k: anchor["model"][k] for k in ("name", "revision", "dimensions")},
+          {"name": stored.get("model"), "revision": stored.get("revision"), "dimensions": dimensions})
+    if known_model is not None:
+        check("prefixes and revision as configured for this model (KNOWN_MODELS)",
+              stored.get("query_prefix") == known_model.query_prefix
+              and stored.get("document_prefix") == known_model.document_prefix
+              and str(stored.get("revision", "")).startswith(known_model.revision or ""),
+              {"query_prefix": known_model.query_prefix, "document_prefix": known_model.document_prefix,
+               "revision": known_model.revision},
+              {k: stored.get(k) for k in ("query_prefix", "document_prefix", "revision")})
+    problems = vector_problems(index, int(dimensions))
+    check("vectors: exactly one per chunk, dimensions, finite, normalized", not problems and not per_chunk,
+          {"chunks": chunks}, {"chunks without exactly one vector": len(per_chunk), "problems": problems})
+    resampled, cosines = sample_problems(index, encoder, sample=sample, min_cosine=min_cosine)
+    check(f"{len(cosines)} chunks embedded again on this runner", cosines and not resampled,
+          f"cosine >= {min_cosine}", cosines, "; ".join(resampled))
+    return {"ok": all(c["ok"] for c in checks), "checks": checks,
+            "seed": {"tag": anchor["tag"], "release_id": anchor["release_id"], "source_run": anchor["source_run"],
+                     "source_commit": anchor["source_commit"], "anchor_sha256s": anchor["assets_sha256"]}}
+
 
 
 # -- frozen corpus ------------------------------------------------------------------------------
@@ -284,6 +396,14 @@ def main(argv: list[str]) -> int:
     p.add_argument("--code", type=int, required=True)
     p.add_argument("--elapsed", type=float, required=True)
     p.add_argument("--limit", type=float, required=True)
+    p = sub.add_parser("check-seed")
+    p.add_argument("--seed-dir", required=True, help="the downloaded release assets")
+    p.add_argument("--anchor", required=True, help="eval/baselines/<tag>.json")
+    p.add_argument("--store", required=True)
+    p.add_argument("--model-dir", required=True)
+    p.add_argument("--documents", required=True, help="eval/gold/v1/documents.json (pinned corpus)")
+    p.add_argument("--corpus-sha256", required=True)
+    p.add_argument("--out", required=True)
     p = sub.add_parser("determinism")
     p.add_argument("results", nargs=2)
     p = sub.add_parser("scan")
@@ -309,6 +429,22 @@ def main(argv: list[str]) -> int:
                                corpus_sha256=args.corpus_sha256)
         print("previous stage: " + ("reusable" if not problems else "not reused - " + "; ".join(problems)))
         return 0 if not problems else 1
+    if args.command == "check-seed":
+        from open_intelligence.documents.embeddings import KNOWN_MODELS, Encoder
+
+        anchor = json.loads(Path(args.anchor).read_text(encoding="utf-8"))
+        encoder = Encoder(args.model_dir, device="cpu")
+        report = check_seed(Path(args.seed_dir), Path(args.store), encoder, anchor=anchor,
+                            corpus_sha256=args.corpus_sha256, pinned_corpus_sha256=pinned_corpus(Path(args.documents)),
+                            known_model=KNOWN_MODELS.get(encoder.info["model"]))
+        Path(args.out).write_text(json.dumps(report, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        for c in report["checks"]:
+            print(f"seed check: {'PASS' if c['ok'] else 'FAIL'} - {c['check']}"
+                  + ("" if c["ok"] else f" (expected {json.dumps(c['expected'], ensure_ascii=False)[:300]}, found "
+                                        f"{json.dumps(c['found'], ensure_ascii=False)[:300]}) {c['detail']}"))
+        print("seed: " + ("all checks passed, the frozen index is used" if report["ok"] else
+                          "NOT used - see the failed checks"))
+        return 0 if report["ok"] else 1
     if args.command == "embed-exit":
         outcome = embed_exit(args.code, args.elapsed, args.limit)
         print(f"embedding exit {args.code} after {args.elapsed:.0f} s: {outcome}")

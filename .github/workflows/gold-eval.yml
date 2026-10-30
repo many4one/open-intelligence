@@ -14,7 +14,13 @@ name: Gold-standard evaluation
 # takes longer than one job may run, so it proceeds in stages: each run embeds for at most
 # EMBED_MINUTES, saves the index with its vectors as the artifact gold-semantic-index-<key>,
 # and the next run (label again) restores it and continues where the last one stopped.
-# Rankings are measured once every chunk has a vector. A saved stage is reused only if
+# Rankings are measured once every chunk has a vector. Owner decision 2026-10-30: the
+# semantic index is the frozen Qwen baseline of the M0 release eval-baseline-qwen-2026-10-29
+# (PR #56, committed anchor eval/baselines/), used only after gold_eval_ci.py check-seed has
+# proved that it is exactly this corpus snapshot (every row of documents with their
+# processing configuration, captures and chunks) with exactly this model profile (revision,
+# file digest, dimensions, prefixes, token limit, library) and well-formed, complete vectors
+# that a re-embedded sample reproduces; a mismatch stops the run (no silent fallback). A saved stage is reused only if
 # scripts/gold_eval_ci.py check-reuse confirms its provenance (this workflow, this
 # repository, the uploading run), the identity of the index (same chunks) and of the model
 # (full configuration), and re-embeds a sample of chunks. Semantic runs are serialized
@@ -48,6 +54,9 @@ jobs:
       SEMANTIC: ${{ github.event.label.name == 'run-gold-eval-semantic' }}
       MODEL: Qwen/Qwen3-Embedding-0.6B
       EMBED_MINUTES: 230
+      # semantic index: the frozen Qwen baseline of the M0 release (PR #56), used only after
+      # gold_eval_ci.py check-seed proved it is this corpus snapshot with this model profile
+      SEED_RELEASE: eval-baseline-qwen-2026-10-29
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     permissions:
       contents: read
@@ -110,6 +119,19 @@ jobs:
         run: |
           set -o pipefail
           uv run --locked --no-dev python scripts/evaluate_gold.py verify-pdfs --store work/eval-store --gold eval/gold/v1 --out work/eval | tee work/eval/verify.txt
+          # the rows at the page edges of every PDF, to check the header and footer detection (owner decision 30.10)
+          python3 - <<'PY'
+          lines = open("work/eval/page-edges.txt", encoding="utf-8").read().splitlines()
+          chunks, current = [], ""
+          for line in lines:
+              if len(current) + len(line) > 3500:
+                  chunks.append(current)
+                  current = ""
+              current += line + "\n"
+          chunks.append(current)
+          for n, chunk in enumerate(chunks[:9], 1):
+              print(f"::notice title=page edges {n}/{len(chunks)}::" + chunk.replace("%", "%25").replace("\r", "").replace("\n", "%0A"))
+          PY
 
       - name: Embedding model (downloaded once; the only network step for the model)
         if: env.SEMANTIC == 'true'
@@ -125,11 +147,28 @@ jobs:
           set -euo pipefail
           key="${CORPUS_SHA256:0:16}-$(echo "$MODEL" | tr '/' '_')"
           echo "INDEX_ARTIFACT=gold-semantic-index-$key" >> "$GITHUB_ENV"
-          # the newest saved stage of this workflow in this repository (not from a fork)
+          seeded=false
+          if [ -n "$SEED_RELEASE" ]; then
+            # the frozen baseline: every check must pass, otherwise the run stops (no silent fallback)
+            mkdir -p work/seed
+            gh release download "$SEED_RELEASE" --repo "$GITHUB_REPOSITORY" -D work/seed -p qwen-index.sqlite3 \
+              -p oi-embedding.json -p manifest.json -p comparability.json -p coverage.json -p SHA256SUMS
+            if uv run --locked --no-dev --group embeddings python scripts/gold_eval_ci.py check-seed --seed-dir work/seed \
+                 --anchor "eval/baselines/$SEED_RELEASE.json" --store work/store --model-dir work/model \
+                 --documents eval/gold/v1/documents.json --corpus-sha256 "$CORPUS_SHA256" \
+                 --out work/eval/seed-check.json | tee work/eval/seed-check.txt; then
+              cp work/seed/qwen-index.sqlite3 work/store/documents.sqlite3
+              seeded=true
+            else
+              echo "::error title=seed::the frozen index of $SEED_RELEASE does not match - not used (see seed-check.txt)"
+              exit 1
+            fi
+          fi
+          # otherwise: the newest saved stage of this workflow in this repository (not from a fork)
           artifact=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=gold-semantic-index-$key&per_page=100" \
                        --jq '[.artifacts[] | select((.expired | not) and .workflow_run.repository_id == .workflow_run.head_repository_id)]
                              | sort_by(.created_at) | reverse | .[0] | select(. != null) | "\(.id) \(.workflow_run.id)"')
-          if [ -n "$artifact" ]; then
+          if [ "$seeded" = false ] && [ -n "$artifact" ]; then
             read -r id run_id <<< "$artifact"
             path=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq '.path + " " + .event')
             mkdir -p work/previous
@@ -167,6 +206,11 @@ jobs:
           print(f"embedding stage: {vectors} of {chunks} chunks have vectors ({state}; embed exit {sys.argv[1]})")
           open("work/eval/embedding-state", "w").write(state)
           PY
+          if [ "$seeded" = true ]; then
+            echo "seed: vectors from release $SEED_RELEASE (checks in seed-check.json); no stage artifact is written" \
+              | tee -a work/eval/embedding-stage.txt
+            exit 0
+          fi
           mkdir -p work/index
           cp work/store/documents.sqlite3 work/index/documents.sqlite3
           python3 scripts/gold_eval_ci.py provenance --store work/index --corpus-sha256 "$CORPUS_SHA256" \
@@ -259,7 +303,8 @@ jobs:
             python3 -c 'import json; d=json.load(open("work/eval/pdfs.json")); [print(x["doc_id"], x["status"], x.get("pdf_sha256", "")[:16], "md5 matches DIP:", x.get("md5_matches_dip"), "pages", x.get("pages")) for x in d["documents"]]' 2>/dev/null
             echo "determinism: $(cat work/eval/determinism.txt 2>/dev/null || echo 'not run')"
             cat work/eval/verify.txt 2>/dev/null
-            cat work/eval/embedding-reuse.txt work/eval/embedding-exit.txt work/eval/embedding-stage.txt 2>/dev/null
+            cat work/eval/seed-check.txt work/eval/embedding-reuse.txt work/eval/embedding-exit.txt work/eval/embedding-stage.txt 2>/dev/null
+            echo "runner: $(lscpu | sed -n 's/^Model name: *//p'), $(nproc) cores"
             [ "$(cat work/eval/embedding-state 2>/dev/null)" = incomplete ] && echo "semantic: not measured yet - add the label run-gold-eval-semantic again to continue embedding"
             python3 -c 'import json; d=json.load(open("work/eval/rankings-semantic.json")); print("embedding model:", d.get("model"), "| timing:", d.get("timing"))' 2>/dev/null
             python3 -c 'import json
