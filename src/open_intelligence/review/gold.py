@@ -37,6 +37,17 @@ FORMAT = "open-intelligence/gold-review-decision/v1"
 STATUS = ("confirmed", "rejected", "needs_review")
 STATUS_LABELS = {"confirmed": "Bestätigen", "rejected": "Ablehnen", "needs_review": "Zur Nachprüfung"}
 RELEVANCE = (0, 1, 2)
+# what each value means (eval/gold/v1/README.md, "Relevance"), shown on the page
+RELEVANCE_LABELS = {2: "2 – beantwortet die Frage direkt",
+                    1: "1 – relevant, aber nur mit Kontext oder teilweise",
+                    0: "0 – nicht relevant oder falsch zugeordnet"}
+RELEVANCE_HELP = {2: "Die Stelle liefert selbst die gesuchte Antwort (z. B. eine Zahl der Bundesregierung mit Stichtag).",
+                  1: "Sie trägt etwas bei, reicht allein aber nicht: Stichtag oder Bezug fehlen, nur ein Teil der Frage, "
+                     "oder eine Angabe Dritter, die die Regierung nicht bestätigt.",
+                  0: "Sie hilft für diese Frage nicht, oder die Aussage ist der falschen Person oder Stelle zugeschrieben."}
+STATUS_HELP = {"confirmed": "Zitat und Zuordnung stimmen: die Stelle gehört in den Goldstandard.",
+               "rejected": "Die Stelle gehört nicht in den Goldstandard (z. B. falsches Zitat, falsche Zuordnung, Dublette).",
+               "needs_review": "Noch offen – erscheint wieder bei „Nächste ungeklärte“."}
 FIELDS = ("status", "relevance", "comment")
 REVIEWER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,39}")
 MAX_COMMENT = 4000

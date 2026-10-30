@@ -66,7 +66,7 @@ def main() -> int:
                 note("notice", "G66 shown as ambiguous in the PDF and the DIP text")
                 step = "save"
                 radio_group(page, "Status").get_by_text("Bestätigen", exact=True).click()
-                radio_group(page, "Relevanz").get_by_text("2", exact=True).click()
+                radio_group(page, "Relevanz für die Frage").get_by_text("2 – beantwortet die Frage direkt", exact=True).click()
                 page.get_by_label("Kommentar (optional)").fill("Smoke-Test: Kopfzeile beider Tabellen")
                 page.get_by_role("button", name="Entscheidung speichern").click()
                 page.get_by_text("nur im Codespace, noch nicht in GitHub gesichert").first.wait_for(timeout=20000)

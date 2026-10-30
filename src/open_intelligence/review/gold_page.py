@@ -12,7 +12,8 @@ from pathlib import Path
 import streamlit as st
 
 from open_intelligence.review import gitsync
-from open_intelligence.review.gold import (CACHE, FILTERS, STATUS, STATUS_LABELS, DecisionStore, GoldReviewError,
+from open_intelligence.review.gold import (CACHE, FILTERS, RELEVANCE_HELP, RELEVANCE_LABELS, STATUS, STATUS_HELP,
+                                           STATUS_LABELS, DecisionStore, GoldReviewError,
                                            GoldSet, fetch_originals, fetch_verification, load_originals,
                                            integrity, load_verification, next_unresolved, origin_decision,
                                            parse_decisions, progress, select, view)
@@ -193,15 +194,19 @@ def decision_form(gold: GoldSet, store: DecisionStore, v: dict, reviewer: str, r
         options = [UNDECIDED, *STATUS]
         drafted = (current.get("status") or {}).get("value")
         status = st.radio("Status", options, index=options.index(drafted) if drafted in options else 0,
-                          format_func=lambda x: STATUS_LABELS.get(x, x), horizontal=True)
-        levels = [UNDECIDED, 0, 1, 2]
+                          format_func=lambda x: STATUS_LABELS.get(x, x),
+                          captions=["noch keine Entscheidung"] + [STATUS_HELP[x] for x in STATUS],
+                          help="Gehört die Stelle in den Goldstandard? Unabhängig davon, wie gut sie die Frage beantwortet.")
+        levels = [UNDECIDED, 2, 1, 0]
         prefill = (current.get("relevance") or {}).get("value")
         source = "Ihrem letzten Entwurf" if prefill is not None else None
         if prefill is None and owner_relevance is not None:
             prefill, source = owner_relevance, "Ihrer verbindlichen Entscheidung in adjudications.jsonl"
-        relevance = st.radio("Relevanz", levels, index=levels.index(prefill) if prefill in levels else 0, horizontal=True,
-                             help="2 beantwortet die Frage direkt, 1 mit Kontext oder teilweise, 0 nicht relevant. "
-                                  "Relevanz 0 lehnt die Stelle nicht ab.")
+        relevance = st.radio("Relevanz für die Frage", levels, index=levels.index(prefill) if prefill in levels else 0,
+                             format_func=lambda x: RELEVANCE_LABELS.get(x, x),
+                             captions=["noch keine Bewertung"] + [RELEVANCE_HELP[x] for x in levels[1:]],
+                             help="Wie gut beantwortet die Stelle die Frage oben? Relevanz 0 lehnt die Stelle nicht ab – "
+                                  "das entscheidet allein der Status.")
         if source:
             st.caption(f"Vorbelegt aus {source}.")
         acknowledge = False

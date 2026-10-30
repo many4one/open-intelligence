@@ -71,26 +71,26 @@ def test_a_decision_is_saved_and_shown_again_after_a_restart(repo):
     app = jump(start(), "G66")
     assert any("Sektor Öffentlich-rechtlich" in c.value for c in app.code)
     by_label(app.radio, "Status").set_value("confirmed")
-    by_label(app.radio, "Relevanz").set_value(2)
+    by_label(app.radio, "Relevanz für die Frage").set_value(2)
     by_label(app.text_area, "Kommentar (optional)").input("Kopfzeile beider Tabellen")
     by_label(app.button, "Entscheidung speichern").click().run()
     assert not app.exception and any("nur im Codespace" in s.value for s in app.success)
     lines = (work / "eval/gold-review/decisions.jsonl").read_text().splitlines()
     assert [json.loads(x)["field"] for x in lines] == ["status", "relevance", "comment"]
     again = jump(start(), "G66")                                        # a new session: restart of the page
-    assert by_label(again.radio, "Status").value == "confirmed" and by_label(again.radio, "Relevanz").value == 2
+    assert by_label(again.radio, "Status").value == "confirmed" and by_label(again.radio, "Relevanz für die Frage").value == 2
     assert again.dataframe and any("Nur im Codespace gespeichert" in m.value for m in again.markdown)
     assert {m.label: m.value for m in again.metric}["Bestätigt (Entwurf)"] == "1"
 
 
 def test_changing_a_final_owner_decision_needs_the_checkbox(repo):
     app = jump(start(), "G2")
-    assert by_label(app.radio, "Relevanz").value == 2                   # prefilled from the owner's decision
+    assert by_label(app.radio, "Relevanz für die Frage").value == 2                   # prefilled from the owner's decision
     assert any("verbindlichen Entscheidung in adjudications.jsonl" in c.value for c in app.caption)
-    by_label(app.radio, "Relevanz").set_value(1)
+    by_label(app.radio, "Relevanz für die Frage").set_value(1)
     by_label(app.button, "Entscheidung speichern").click().run()
     assert any("verbindlichen Owner-Entscheidung" in e.value for e in app.error)
-    by_label(app.radio, "Relevanz").set_value(1)
+    by_label(app.radio, "Relevanz für die Frage").set_value(1)
     next(c for c in app.checkbox if c.label.startswith("Ich ändere bewusst")).check()
     by_label(app.button, "Entscheidung speichern").click().run()
     assert any(s.value.startswith("Gespeichert: relevance") for s in app.success)
@@ -159,3 +159,13 @@ def test_the_codespaces_forwarding_origin_may_write_and_a_blocked_origin_is_not_
     assert any("fremder Herkunft (https://evil.example)" in e for e in errors)
     assert not any("Gold-Dateien sind ungültig" in e for e in errors)          # the gold files are fine
     assert by_label(app.button, "Entscheidung speichern").disabled
+
+
+def test_relevance_and_status_are_written_out_and_explained(repo):
+    app = jump(start(), "G1")
+    relevance = by_label(app.radio, "Relevanz für die Frage")
+    assert relevance.options == ["— noch nicht entschieden —", "2 – beantwortet die Frage direkt",
+                                 "1 – relevant, aber nur mit Kontext oder teilweise",
+                                 "0 – nicht relevant oder falsch zugeordnet"]
+    assert by_label(app.radio, "Status").options == ["— noch nicht entschieden —", "Bestätigen", "Ablehnen",
+                                                     "Zur Nachprüfung"]
