@@ -6,6 +6,7 @@ labelled evidence spans (``eval/gold/v1``). The pipeline itself is not changed.
     python scripts/evaluate_gold.py verify-pdfs --store EVAL_STORE --gold eval/gold/v1 --out DIR
     python scripts/evaluate_gold.py measure --store CORPUS_COPY --gold eval/gold/v1 \
         --rankings RANKINGS.json [--rankings ...] [--verification DIR/verification.jsonl] --out DIR
+    python scripts/evaluate_gold.py check-report --gold eval/gold/v1 --dir DIR
 
 - ``verify-pdfs`` looks up each official PDF (``drucksache-pdf``, acquired with
   ``open-intelligence dip acquire --number ...``) in a separate evaluation store, checks
@@ -22,6 +23,12 @@ labelled evidence spans (``eval/gold/v1``). The pipeline itself is not changed.
   in reading order, and, for spans not found there, with ``pdftotext -layout`` (lines as
   printed: table rows, hyphens at line ends); a span found only there is marked
   ``text_layer: layout``.
+- Page headers and footers (owner decision 2026-10-30, docs/gold-pdf-verification.md): every
+  result also gets a ``match_class``, counted apart from ``status``. A span the ladder does
+  not find may be found again without page-edge rows that the PDF shows to be page furniture
+  (same text at the same place on other pages, or the page number; not content in a tagged
+  PDF): MATCH_WITH_PAGE_ARTIFACTS, ``status`` stays ``unverified``, every left-out range is
+  recorded. Other page-edge text is never left out; NEEDS_MANUAL_REVIEW names it.
 
 This is an evaluation helper. It only reads the stores and the gold files and writes into
 ``--out``.
@@ -416,6 +423,20 @@ def _owner_decision_applied(record: dict, field: str, value) -> bool:
     return True                                   # relevance, status, ...: read from adjudications.jsonl
 
 
+def replaced_identity(line: dict) -> dict:
+    """What a revising owner line must name of the line it replaces: its value, date and source."""
+    return {"value": line.get("value"), "at": line.get("at"), "source": line.get("source")}
+
+
+def replaces(record: dict, previous: dict) -> bool:
+    """An owner decision revises the earlier one on the same field only explicitly: ``replaces``
+    names exactly the preceding owner line (``replaced_identity``: value, date, source) and the
+    new line gives another value. The earlier line stays in the file; the later one counts
+    (owner review 2026-10-30; checked completely since the review of 2026-10-31)."""
+    return (record.get("replaces") == replaced_identity(previous) and record.get("value") != previous.get("value")
+            and isinstance(previous.get("at"), str))
+
+
 def supersession(spans: list[dict]) -> set[tuple[str, str]]:
     """(older, newer) span ids from both directions: ``older.superseded_by`` and
     ``newer.supersedes``."""
@@ -458,22 +479,27 @@ def validate(gold: Path, notes: list | None = None) -> list[str]:
         problems += found
         if not found:
             adjudications.append(record)
-    owner = {}
+    owner, owner_lines = {}, {}
     for record in adjudications:
         if record.get("span_id") not in candidates:
             problems.append(f"adjudications.jsonl: unknown span {record.get('span_id')}")
         if record.get("assessor") == "owner":
             key = (record.get("span_id"), record.get("field"))
-            if key in owner and owner[key] != record.get("value"):
-                problems.append(f"adjudications.jsonl {key[0]}: conflicting owner decisions on {key[1]}")
+            if key in owner_lines and not replaces(record, owner_lines[key]):
+                problems.append(f"adjudications.jsonl {key[0]}: conflicting owner decisions on {key[1]}"
+                                + (" (a later owner decision must name the exact line it replaces in 'replaces')"
+                                   if owner_lines[key].get("value") != record.get("value") else " (repeated)"))
+            owner_lines[key] = record
             owner[key] = record.get("value")
+        elif "replaces" in record:
+            problems.append(f"adjudications.jsonl {record.get('span_id')}: only owner decisions replace others")
     relevance = {}
     for record in adjudications:
         if record.get("field") == "relevance":
             key = (record.get("span_id"), record.get("assessor"))
-            if key in relevance:
+            if key in relevance and not (record.get("assessor") == "owner" and replaces(record, relevance[key])):
                 problems.append(f"adjudications.jsonl {key[0]}: more than one relevance by {key[1]}")
-            relevance[key] = record.get("value")
+            relevance[key] = record
     # layers: candidates are proposals, the owner decides, gold.jsonl holds confirmed copies
     for sid, record in candidates.items():
         if record.get("status") == "confirmed":
@@ -560,6 +586,78 @@ def manifest_problems(gold: Path) -> list[str]:
     return [f"{gold}: {name} {'missing' if name not in actual else 'not in MANIFEST.sha256' if name not in listed else 'changed'}"
             f" (MANIFEST.sha256 does not match the files; run validate --write-manifest after a reviewed change)"
             for name in sorted(set(listed) | set(actual)) if listed.get(name) != actual.get(name)]
+
+
+def report_problems(gold: Path, records: list[dict], pdfs: dict, results: dict) -> list[str]:
+    """Whether the files of one gold-evaluation run (verification.jsonl, pdfs.json,
+    run-1/results.json) belong to exactly these gold files, this DIP corpus and these PDFs:
+    the measurement names the current gold manifest; every labelled text original matched
+    the SHA-256 in documents.json; every official PDF was acquired with the MD5 that DIP
+    reports (``pdf_failures``); every span result is there once, for its own document, for
+    the quote it now has (``verification_input``) and from the PDF file listed in pdfs.json.
+    Missing values count as a mismatch. Empty if the run may be shown for these files."""
+    problems, current = [], manifest(gold)
+    if results.get("format") != FORMAT or pdfs.get("format") != FORMAT:
+        problems.append("report format unknown")
+    for name, measured in (("measurement", results.get("gold_manifest")), ("PDF check", pdfs.get("gold_manifest"))):
+        if measured != current:
+            changed = sorted(set(current) | set(measured or {}), key=str)
+            changed = [n for n in changed if (measured or {}).get(n) != current.get(n)]
+            problems.append(f"{name} made on other gold files: " + (", ".join(
+                f"{n} expected {str(current.get(n))[:12]}, found {str((measured or {}).get(n))[:12]}" for n in changed[:3])
+                if measured else "no gold manifest recorded"))
+    spans, basis, _ = evaluation_set(gold)
+    if results.get("basis") != basis or pdfs.get("basis") != basis:
+        problems.append("report of another evaluation basis")
+    listed = json.loads((gold / "documents.json").read_text(encoding="utf-8"))["documents"]
+    documents = {d["doc_id"] for d in listed}
+    originals = {d["doc_id"]: d["text_original"] for d in listed}
+    measured = (results.get("pipeline") or {}).get("documents") or {}
+    if set(measured) != documents:
+        problems.append("the run measured other documents than documents.json lists")
+    for doc_id, original in sorted(originals.items()):
+        got = measured.get(doc_id) or {}
+        if got.get("sha256_matches") is not True:
+            problems.append(f"{doc_id}: the run found its text original different from documents.json")
+        for key, expected in (("text_sha256", original["sha256"]), ("retrieval_id", original["retrieval_id"])):
+            if got.get(key) != expected:
+                problems.append(f"{doc_id}: text original of the run differs from documents.json ({key} expected "
+                                f"{str(expected)[:12]}, found {str(got.get(key))[:12]})")
+    pins = {o["corpus"]["sha256"] for o in originals.values()}
+    corpus = (results.get("inputs") or {}).get("corpus_sha256")
+    if len(pins) != 1 or corpus not in pins:
+        problems.append(f"corpus of the run differs from documents.json (expected {', '.join(p[:12] for p in pins)}, "
+                        f"found {str(corpus)[:12]})")
+    acquired = {a.get("doc_id"): a for a in pdfs.get("documents") or []}
+    if set(acquired) != documents or pdf_failures(list(acquired.values())):
+        problems.append("official PDFs missing, without the MD5 that DIP reports, with contradicting MD5 values or "
+                        "without PDF SHA-256: " + ", ".join(sorted(map(str, set(pdf_failures(list(acquired.values())))
+                                                                       | (documents - set(acquired))))))
+    by_span = {}
+    for r in records:
+        by_span.setdefault(r.get("span_id"), []).append(r)
+    if set(by_span) != {s["span_id"] for s in spans} or any(len(v) != 1 for v in by_span.values()):
+        problems.append("span results do not cover exactly the spans of the gold files")
+    adjudications = load_jsonl(gold / "adjudications.jsonl")
+    wrong_pdf, wrong_input = [], []
+    for s in spans:
+        for r in by_span.get(s["span_id"], []):
+            listed = (acquired.get(s["doc_id"]) or {}).get("pdf_sha256")
+            if (r.get("doc_id") != s["doc_id"] or not isinstance(listed, str) or not HEX["sha256"].fullmatch(listed)
+                    or r.get("pdf_sha256") != listed):
+                wrong_pdf.append(f"{s['span_id']} (expected PDF SHA-256 {str(listed)[:12]} of {s['doc_id']}, "
+                                 f"found {str(r.get('pdf_sha256'))[:12]} of {r.get('doc_id')})")
+            expected = verification_input(s, adjudications)
+            if r.get("input_sha256") != expected:
+                wrong_input.append(f"{s['span_id']} (expected input {expected[:12]}, found "
+                                   f"{str(r.get('input_sha256'))[:12]})")
+    if wrong_pdf:
+        problems.append(f"span results not made on the listed PDF of their document: {'; '.join(wrong_pdf[:5])}"
+                        f"{' …' if len(wrong_pdf) > 5 else ''}")
+    if wrong_input:
+        problems.append(f"span results made for another quote, caption or wording correction: "
+                        f"{'; '.join(wrong_input[:5])}{' …' if len(wrong_input) > 5 else ''}")
+    return problems
 
 
 KNOWN_MODES = ("words-all", "words-any", "semantic", "hybrid")
@@ -669,10 +767,427 @@ def proposed_pages(span: dict, adjudications: list[dict]) -> dict:
     return out
 
 
+HEX = {"md5": re.compile(r"[0-9a-f]{32}"), "sha256": re.compile(r"[0-9a-f]{64}")}
+
+
 def pdf_failures(acquired: list[dict]) -> list[str]:
-    """Documents whose official PDF is missing, differs from DIP's MD5, or has no MD5 from
-    DIP (unknown provenance is not verified provenance)."""
-    return [a["doc_id"] for a in acquired if a["status"] != "acquired" or a.get("md5_matches_dip") is not True]
+    """Documents whose official PDF is missing, differs from DIP's MD5, has no MD5 from DIP
+    (unknown provenance is not verified provenance), or whose recorded values contradict each
+    other: the MD5 of the file and DIP's must both be there and be equal, and the file must
+    have a SHA-256."""
+    def ok(a):
+        md5, dip = a.get("pdf_md5"), a.get("dip_pdf_md5")
+        return (a.get("status") == "acquired" and a.get("md5_matches_dip") is True
+                and isinstance(md5, str) and HEX["md5"].fullmatch(md5) and md5 == dip
+                and isinstance(a.get("pdf_sha256"), str) and HEX["sha256"].fullmatch(a["pdf_sha256"]))
+    return [a.get("doc_id") for a in acquired if not ok(a)]
+
+
+def verification_input(span: dict, adjudications: list[dict]) -> str:
+    """SHA-256 of what the PDF check of a span looks for: its document, quote, table caption
+    and the wording corrections given for it. A result is valid only for this input."""
+    corrections = sorted(r["value"] for r in adjudications
+                         if r["span_id"] == span["span_id"] and r["field"] == "wording_correction")
+    data = {"span_id": span["span_id"], "doc_id": span["doc_id"], "quote": span["quote"],
+            "caption": caption_of(span), "corrections": corrections}
+    return hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+
+
+# -- page artifacts (owner decision 2026-10-30) ---------------------------------------------
+#
+# The ladder of 28.10 (L0-L3) and its "verified" status stay as they are. In addition, a
+# strictly limited mode may leave out page headers and footers that the PDF itself shows to
+# be page furniture. A span found only that way is MATCH_WITH_PAGE_ARTIFACTS: its old status
+# stays "unverified", it is counted apart, and every left-out range is recorded. Text at a
+# page edge that is not shown to be furniture is never left out; a span that would need it
+# is NEEDS_MANUAL_REVIEW, as is every span with more than one match.
+
+MATCH_CLASSES = ("EXACT_MATCH", "MATCH_WITH_RUNNING_HEADERS", "MATCH_WITH_PAGE_ARTIFACTS", "NEEDS_MANUAL_REVIEW",
+                 "NOT_FOUND")
+SAME_PLACE = 2.0      # points: a header or footer stands at the same height on every page it recurs on
+EDGE_GAP = 1.5        # a page-edge band ends at an empty space taller than this many body line pitches
+SMALL_TYPE = 0.85     # or where the type gets larger again: band rows are smaller than the body (footnotes)
+EDGE_ZONE = 0.15      # band rows lie in the top or bottom 15 % of the page (a short last page has no band)
+
+
+def pdf_layout(pdf: bytes) -> dict:
+    """Lines with their position on each page (poppler ``pdftotext -bbox-layout``), whether
+    the PDF is tagged and, if so, the text of its logical structure (``pdfinfo -struct-text``;
+    page furniture marked as an artifact is not part of it)."""
+    from lxml import etree
+    from open_intelligence.data.xml_safe import _safe_parser
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "document.pdf"
+        path.write_bytes(pdf)
+        xhtml = subprocess.run(["pdftotext", "-bbox-layout", "-enc", "UTF-8", str(path), "-"],
+                               check=True, capture_output=True, timeout=120).stdout
+        info = subprocess.run(["pdfinfo", str(path)], capture_output=True, text=True, timeout=60).stdout
+        tagged = re.search(r"^Tagged:\s+yes", info, re.M) is not None
+        structure = None
+        if tagged:
+            got = subprocess.run(["pdfinfo", "-struct-text", str(path)], capture_output=True, timeout=120)
+            structure = got.stdout.decode("utf-8", "replace") if got.returncode == 0 and got.stdout.strip() else None
+    xhtml = re.sub(rb"<!DOCTYPE[^>]*>", b"", xhtml, count=1)    # the safe parser loads no external DTD
+    try:
+        root = etree.fromstring(xhtml, _safe_parser())
+    except etree.XMLSyntaxError as error:     # no positions: nothing can be shown to be page furniture
+        return {"tagged": tagged, "structure_text": structure, "pages": [], "error": f"bbox layout: {error}"[:200]}
+    pages = []
+    for page in root.iter("{*}page"):
+        lines = []
+        for line in page.iter("{*}line"):
+            text = " ".join(" ".join(w.text or "" for w in line.iter("{*}word")).split())
+            if text:
+                lines.append({"y0": float(line.get("yMin")), "y1": float(line.get("yMax")),
+                              "x0": float(line.get("xMin")), "text": text})
+        pages.append({"height": float(page.get("height")), "lines": sorted(lines, key=lambda l: (l["y0"], l["x0"]))})
+    return {"tagged": tagged, "structure_text": structure, "pages": pages}
+
+
+def _rows(lines: list[dict]) -> list[dict]:
+    """Lines at the same height (a header in parts, in different type sizes) as one row, top
+    to bottom: a line joins the row it overlaps vertically by at least half its height."""
+    rows = []
+    for line in lines:
+        overlap = min(line["y1"], rows[-1]["y1"]) - max(line["y0"], rows[-1]["y0"]) if rows else 0
+        if rows and overlap >= 0.5 * min(line["y1"] - line["y0"], rows[-1]["y1"] - rows[-1]["y0"]):
+            rows[-1]["parts"].append(line)
+            rows[-1]["y1"] = max(rows[-1]["y1"], line["y1"])
+        else:
+            rows.append({"y0": line["y0"], "y1": line["y1"], "parts": [line]})
+    for row in rows:
+        row["parts"].sort(key=lambda l: l["x0"])
+        row["text"] = " ".join(p["text"] for p in row["parts"])
+    return rows
+
+
+def structure_content(listing: str | None) -> str | None:
+    """The text of a tagged PDF's logical structure (the quoted strings of ``pdfinfo
+    -struct-text``), joined and without whitespace (``compact``) - None without one."""
+    if not listing:
+        return None
+    return compact("".join(m.group(1) for m in re.finditer(r'^\s*"(.*)"\s*$', listing, re.M)))
+
+
+def _median(values: list[float]) -> float | None:
+    values = sorted(values)
+    return values[len(values) // 2] if values else None
+
+
+def _band(rows: list[dict], pitch: float, height: float, margin) -> list[dict]:
+    """Rows from the page edge up to an empty space taller than EDGE_GAP line pitches or the
+    end of small type, at most HEADER_LINES rows and all within the page margin (EDGE_ZONE);
+    none if neither comes in time (no band)."""
+    for i in range(min(HEADER_LINES, len(rows) - 1)):
+        if not margin(rows[i]):
+            return []
+        upper, lower = sorted((rows[i], rows[i + 1]), key=lambda r: r["y0"])
+        gap = lower["y0"] - upper["y1"]
+        small = all(r["y1"] - r["y0"] < SMALL_TYPE * height for r in rows[:i + 1])
+        if gap > EDGE_GAP * pitch or (small and rows[i + 1]["y1"] - rows[i + 1]["y0"] >= SMALL_TYPE * height):
+            return rows[:i + 1]
+    return []
+
+
+def page_edges(layout: dict) -> list[dict]:
+    """Rows at the top and bottom edge of every page, each with the evidence that it is page
+    furniture. ``identified`` only if the PDF shows it for every part of the row: the same
+    text with letters (digits ignored) stands at the same height (SAME_PLACE) at the same edge
+    of at least one other page (headers of even and odd pages swap their parts), or the part
+    is the number of its own page - and, in a tagged PDF, the row is not part of the logical
+    structure.
+    Everything else at a page edge is listed but not identified."""
+    pages = [_rows(p["lines"]) for p in layout["pages"]]
+    pitches = [b["y0"] - a["y0"] for rows in pages for a, b in zip(rows, rows[1:]) if b["y0"] > a["y0"]]
+    pitch = _median(pitches) or 12.0
+    height = _median([r["y1"] - r["y0"] for rows in pages for r in rows]) or 10.0
+    structure = structure_content(layout.get("structure_text"))
+    edges = []
+    for n, (rows, page) in enumerate(zip(pages, layout["pages"]), 1):
+        zone = EDGE_ZONE * page["height"]
+        top = _band(rows, pitch, height, lambda r: r["y1"] <= zone)
+        bottom = [r for r in _band(rows[::-1], pitch, height, lambda r: r["y0"] >= page["height"] - zone)
+                  if r not in top]
+        for edge, band in (("top", top), ("bottom", bottom[::-1])):
+            for row in band:
+                edges.append({"page": n, "edge": edge, "text": row["text"], "parts": [p["text"] for p in row["parts"]],
+                              "y0": round(row["y0"], 1),
+                              "keys": [re.sub(r"\d+", "#", " ".join(p["text"].translate(EQUIVALENT).split()))
+                                       for p in row["parts"]]})
+    for e in edges:
+        parts = []
+        for text, key in zip(e["parts"], e["keys"]):
+            same = sorted({o["page"] for o in edges if o["page"] != e["page"] and o["edge"] == e["edge"]
+                           and key in o["keys"] and abs(o["y0"] - e["y0"]) <= SAME_PLACE})
+            number = bool(PAGE_NUMBER.fullmatch(key)) and re.sub(r"\D", "", text) == str(e["page"])
+            if not re.search(r"[^\W\d_]", key):
+                same = []                         # a bare number counts only as the number of its own page
+            parts.append({"text": text, "recurs_at_same_place_on_pages": same, "page_number": number})
+        in_tree = (compact(e["text"]) in structure) if structure is not None else None
+        e["evidence"] = {"parts": parts, "tagged": layout["tagged"], "in_structure_tree": in_tree}
+        e["identified"] = all(p["recurs_at_same_place_on_pages"] or p["page_number"] for p in parts) and not in_tree
+    for e in edges:
+        del e["keys"]
+    return edges
+
+
+def _loose(part: str) -> re.Pattern:
+    """``part`` with any whitespace between its characters (the reading order writes "–2–"
+    for the row "– 2 –"), not inside a longer word or number."""
+    chars = [re.escape(c) for c in part if not c.isspace()]
+    return re.compile((r"(?<!\w)" if part[:1].isalnum() else "") + r"\s*".join(chars)
+                      + (r"(?!\w)" if part[-1:].isalnum() else ""))
+
+
+def locate_edges(edges: list[dict], text: str) -> list[dict]:
+    """Each edge row with its character ranges in the reading-order text (``ranges``): every
+    part must occur exactly once on its own page (``_loose``), else ``ranges`` is None (not
+    located, so it is never left out)."""
+    starts = [0] + [m.end() for m in re.finditer("\f", text)]
+    ends = [m.start() for m in re.finditer("\f", text)] + [len(text)]
+    out = []
+    for e in edges:
+        ranges = []
+        if e["page"] <= len(starts):
+            window = [(starts[e["page"] - 1], ends[e["page"] - 1])]
+            for part in e["parts"]:
+                found = [m.span() for m in _loose(part).finditer(text, *window[0])]
+                if len(found) != 1:
+                    ranges = None
+                    break
+                ranges.append(found[0])
+        else:
+            ranges = None
+        out.append({**e, "ranges": ranges})
+    return out
+
+
+def _without(text: str, ranges: list[tuple[int, int]]) -> tuple[str, list[int]]:
+    removed = {i for a, b in ranges for i in range(a, b)}
+    keep = [i for i in range(len(text)) if i not in removed]
+    return "".join(text[i] for i in keep), keep
+
+
+def find_with_page_artifacts(quote: str, text: str, edges: list[dict], caption: str | None = None) -> dict:
+    """For a quote the ladder does not find: search again without the identified, located page
+    edges (MATCH_WITH_PAGE_ARTIFACTS, exactly one match that crosses a left-out range); if that
+    fails, without every located page edge, only to tell a person what would have to be left
+    out (NEEDS_MANUAL_REVIEW, never a match). The text itself is not changed."""
+    def search(chosen):
+        ranges = [r for e in chosen for r in e["ranges"]]
+        if not ranges:
+            return None
+        stripped, keep = _without(text, ranges)
+        found = find_all(quote, stripped, caption)
+        if found is None:
+            return None
+        hits = [(keep[a], keep[b - 1] + 1) for a, b in found[1]]
+        return found[0], hits, [[e for e in chosen if any(a < x < b for x, _ in e["ranges"])] for a, b in hits]
+
+    located = [e for e in edges if e["ranges"]]
+    record = lambda e: {k: e[k] for k in ("page", "edge", "text", "y0", "identified", "evidence", "ranges")}
+    found = search([e for e in located if e["identified"]])
+    if found:
+        level, hits, inside = found
+        if len(hits) > 1:
+            return {"match_class": "NEEDS_MANUAL_REVIEW", "review_reason": f"{len(hits)} matches without page artifacts",
+                    "candidates": [list(h) for h in hits]}
+        if inside[0]:
+            return {"match_class": "MATCH_WITH_PAGE_ARTIFACTS", "level": level, "span": list(hits[0]),
+                    "skipped": [record(e) for e in inside[0]]}
+    found = search(located)
+    if found:
+        level, hits, inside = found
+        return {"match_class": "NEEDS_MANUAL_REVIEW", "candidates": [list(h) for h in hits],
+                "review_reason": "found only if text at a page edge is left out that is not shown to be a page "
+                                 "header or footer" + (f" ({len(hits)} matches)" if len(hits) > 1 else ""),
+                "would_skip": [record(e) for e in inside[0]]}
+    if any(e["ranges"] is None for e in edges):
+        return {"match_class": "NOT_FOUND", "unlocated_edges": [e["text"] for e in edges if e["ranges"] is None]}
+    return {"match_class": "NOT_FOUND"}
+
+
+def page_breaks(text: str, edges: list[dict], width: int = 80) -> list[dict]:
+    """For every page break: the last characters of the page before it and the first of the
+    page after it, without that page's top edge rows (for showing the break elsewhere)."""
+    starts = [0] + [m.end() for m in re.finditer("\f", text)]
+    out = []
+    for n in range(1, len(starts)):
+        end, start = text[starts[n - 1]:starts[n] - 1], text[starts[n]:(starts[n + 1] - 1 if n + 1 < len(starts) else len(text))]
+        offset = starts[n]
+        top = [(a - offset, b - offset) for e in edges if e["page"] == n + 1 and e["edge"] == "top" and e["ranges"]
+               for a, b in e["ranges"]]
+        start = _without(start, top)[0]
+        if not start.strip():
+            continue                              # the form feed after the last page
+        out.append({"after_page": n, "end_text": " ".join(end.split())[-width:],
+                    "start_text": " ".join(start.split())[:width]})
+    return out
+
+
+def localize(views: dict) -> dict:
+    """Where a quote stands, from the pages of its matches in each reading of the PDF
+    ({"reading_order": [[pages], ...], "layout": [...]}).
+
+    - ``unique``: every reading that finds the quote finds it exactly once, and on the same
+      pages. That is one page location; it does not prove that both readings matched the
+      same characters.
+    - ``ambiguous``: a reading finds it more than once. ``ambiguous_pages`` is the union of
+      the pages of every match of every reading; ``occurrences`` is the largest count of one
+      reading, a lower bound of the physical occurrences.
+    - ``conflicting``: single matches on different pages; ``candidate_pages`` names them all.
+
+    Only ``unique`` has ``pages``."""
+    found = {name: hits for name, hits in views.items() if hits}
+    if not found:
+        return {"localization": "not_found", "occurrences": 0, "pages": None, "views": views}
+    union = sorted({tuple(p) for hits in found.values() for p in hits})
+    most = max(len(hits) for hits in found.values())
+    if most > 1:
+        return {"localization": "ambiguous", "occurrences": most, "pages": None,
+                "ambiguous_pages": [list(p) for p in union], "views": views}
+    if len(union) > 1:
+        return {"localization": "conflicting", "occurrences": 1, "pages": None,
+                "candidate_pages": [list(p) for p in union], "views": views}
+    return {"localization": "unique", "occurrences": 1, "pages": list(union[0]), "views": views}
+
+
+def match_class(level: str, localization: str, occurrences: int = 1) -> dict:
+    """The class of a match the ladder found (the rule of 28.10, unchanged); a quote without a
+    unique location needs a person."""
+    if localization == "ambiguous":
+        return {"match_class": "NEEDS_MANUAL_REVIEW", "review_reason": f"{occurrences} matches"}
+    if localization == "conflicting":
+        return {"match_class": "NEEDS_MANUAL_REVIEW",
+                "review_reason": "the reading order and the layout reading put it on different pages"}
+    return {"match_class": "MATCH_WITH_RUNNING_HEADERS" if level == "L3" else "EXACT_MATCH"}
+
+
+def read_pdf(content: bytes) -> dict:
+    """The text layers of a PDF that spans are checked against: reading order, layout, and the
+    rows at its page edges (``page_edges``) located in the reading order."""
+    text, tool = pdf_text(content)
+    layout = pdf_layout(content)
+    edges = locate_edges(page_edges(layout), text)
+    return {"reading_order": text, "layout": pdf_text(content, layout=True)[0], "edges": edges, "tool": tool,
+            "pdf_layout": layout,
+            "page_layout": {"tagged": layout["tagged"], "structure_tree": layout["structure_text"] is not None,
+                            "edges": edges, "breaks": page_breaks(text, edges),
+                            **({"error": layout["error"]} if "error" in layout else {})}}
+
+
+def locate_in_pdf(quote: str, layers: dict, caption: str | None = None) -> dict:
+    """Where ``quote`` stands in a PDF (``read_pdf``): the ladder of 28.10 in reading order, then
+    in layout (status "verified" or "unverified", unchanged), and its match class; for a quote
+    the ladder does not find, the separate page-artifact mode (``find_with_page_artifacts``)."""
+    entry = {}
+    readings = {name: find_all(quote, layers[name], caption) for name in ("reading_order", "layout")}
+    pages = lambda t, a, b: sorted({t.count("\f", 0, a) + 1, t.count("\f", 0, b) + 1})
+    views = {name: [pages(layers[name], a, b) for a, b in hit[1]] if hit else [] for name, hit in readings.items()}
+    text, found = layers["reading_order"], readings["reading_order"]
+    if found is None:                         # second reading: lines as printed (tables, line-end hyphens)
+        if readings["layout"] is not None:
+            text, found = layers["layout"], readings["layout"]
+            entry["text_layer"] = "layout"
+    if found is None:
+        entry.update(status="unverified", localization="not_found",
+                     reason="quote not found in the PDF text layer at L0-L3 "
+                     "(reading order and layout)",
+                     **diagnose(quote, text))
+        # the separate mode (owner decision 30.10); the status above stays "unverified"
+        text = layers["reading_order"]
+        extra = find_with_page_artifacts(quote, text, layers["edges"], caption)
+        pages = lambda a, b: sorted({text.count("\f", 0, a) + 1, text.count("\f", 0, b) + 1})
+        if "span" in extra:
+            extra.update(pages=pages(*extra["span"]), pdf_wording=text[extra["span"][0]:extra["span"][1]])
+        if "candidates" in extra:
+            extra["candidate_pages"] = [pages(a, b) for a, b in extra["candidates"]]
+        entry.update({k if k in ("match_class", "review_reason") else f"page_artifacts_{k}": v
+                      for k, v in extra.items()})
+    else:
+        level, ((start, end), *others) = found[0], found[1]
+        # "verified": the wording is in the PDF text layer. Where it stands is a separate matter,
+        # judged from both readings (``localize``); without a unique location no page and no
+        # wording is picked
+        location = localize(views)
+        entry.update(status="verified", level=level, **location)
+        if location["localization"] == "unique":
+            entry["pdf_wording"] = text[start:end]
+        entry.update(match_class(level, location["localization"], location["occurrences"]))
+        if level == "L3":                     # show what was left out
+            removed = [(a, b) for a, b in running_headers(text) if start <= a < end]
+            entry["removed_headers"] = [" ".join(text[a:b].split()) for a, b in removed]
+            # is what L3 left out also shown to be page furniture (separate mode)? Only the reading
+            # order has located page edges; in the layout reading it is not known.
+            shown = [r for e in layers["edges"] if e["identified"] and e["ranges"] for r in e["ranges"]]
+            entry["removed_headers_identified"] = (None if "text_layer" in entry else
+                                                   all(any(x < b and a < y for x, y in shown) for a, b in removed))
+            if not entry["removed_headers_identified"] and entry["match_class"] != "NEEDS_MANUAL_REVIEW":
+                entry.update(match_class="NEEDS_MANUAL_REVIEW", review_reason="L3 left out text at a page break "
+                             "that the PDF does not show to be a page header (the status of 28.10 is unchanged)")
+    return entry
+
+
+def page_artifact_report(acquired: list[dict], results: list[dict]) -> str:
+    """The separate account of the page-artifact mode: per PDF what was and was not shown to
+    be a page header or footer, and the count of every match class."""
+    lines = ["", "Page headers and footers (owner decision 30.10; separate - the verified count above is unchanged):"]
+    for a in acquired:
+        layout = a.get("page_layout")
+        if not layout:
+            continue
+        groups, shown = {}, {}
+        for e in layout["edges"]:
+            key = (e["edge"], e["identified"], e["ranges"] is not None,
+                   re.sub(r"\d+", "#", " ".join(e["text"].translate(EQUIVALENT).split())))
+            groups.setdefault(key, []).append(e["page"])
+            shown.setdefault(key, e["evidence"])
+        lines.append(f"{a['doc_id']}: {a['pages']} pages, tagged: {'yes' if layout['tagged'] else 'no'}"
+                     f"{' (with structure tree)' if layout['structure_tree'] else ''}; "
+                     f"identified {sum(e['identified'] for e in layout['edges'])}, "
+                     f"not identified {sum(not e['identified'] for e in layout['edges'])}"
+                     f"{'; ' + layout['error'] if layout.get('error') else ''}")
+        for (edge, identified, located, key), pages in sorted(groups.items(), key=lambda g: (g[1][0], g[0][0])):
+            evidence = shown[(edge, identified, located, key)]
+            proof = "; ".join(f"{p['text'][:24]!r} " + ("page number" if p["page_number"] else
+                                                        f"same place p.{','.join(map(str, p['recurs_at_same_place_on_pages']))}"
+                                                        if p["recurs_at_same_place_on_pages"] else "only here")
+                              for p in evidence["parts"])
+            lines.append(f"  {'IDENTIFIED' if identified else 'not identified'} {edge} p.{','.join(map(str, pages))}"
+                         f"{'' if located else ' (not located in the text)'}: {key[:90]!r} [{proof}"
+                         f"{'; content in the structure tree' if evidence['in_structure_tree'] else ''}]")
+    counts = {c: sum(r.get("match_class") == c for r in results) for c in MATCH_CLASSES}
+    lines.append("match classes: " + ", ".join(f"{c} {n}" for c, n in counts.items()))
+    for r in results:
+        if r.get("match_class") in ("MATCH_WITH_PAGE_ARTIFACTS", "NEEDS_MANUAL_REVIEW"):
+            skipped = r.get("page_artifacts_skipped") or r.get("page_artifacts_would_skip") or []
+            lines.append(f"{r['span_id']}: {r['match_class']}"
+                         f"{' - ' + r['review_reason'] if r.get('review_reason') else ''}"
+                         + "".join(f"; {'skipped' if e['identified'] else 'would skip'} p.{e['page']} {e['edge']} "
+                                   f"{e['text'][:70]!r}" for e in skipped))
+    return "\n".join(lines)
+
+
+def page_edge_listing(acquired: list[dict], texts: dict) -> str:
+    """Per page the top-most and bottom-most rows of the PDF with height and size, and the band
+    rows found there - to check the page-edge detection against the documents themselves."""
+    lines = []
+    for a in acquired:
+        layout = (texts.get(a["doc_id"]) or {}).get("pdf_layout")
+        if not layout:
+            continue
+        edges = a["page_layout"]["edges"]
+        lines.append(f"{a['doc_id']} tagged={layout['tagged']}")
+        for n, page in enumerate(layout["pages"], 1):
+            rows = _rows(page["lines"])
+            if not rows:
+                continue
+            show = lambda r: f"{r['text'][:60]!r} y={r['y0']:.0f}-{r['y1']:.0f}"
+            band = lambda edge: [("ID " if e["identified"] else "") + e["text"][:40] for e in edges
+                                 if e["page"] == n and e["edge"] == edge]
+            lines.append(f"  p{n} h={page['height']:.0f} first {show(rows[0])}; second {show(rows[1]) if len(rows) > 1 else '-'}"
+                         f"; last {show(rows[-1])}; band top {band('top')} bottom {band('bottom')}")
+    return "\n".join(lines)
 
 
 def verify_pdfs(args) -> int:
@@ -697,41 +1212,24 @@ def verify_pdfs(args) -> int:
         _, content = store.read(retrieval.retrieval_id, authority=AUTHORITY, current=current_restrictions(retrieval))
         md5 = hashlib.md5(content).hexdigest()
         reported = (retrieval.metadata or {}).get("pdf_md5_reported_by_dip")
-        text, tool = pdf_text(content)
-        texts[doc["doc_id"]] = {"reading_order": text, "layout": pdf_text(content, layout=True)[0]}
+        layers = texts[doc["doc_id"]] = read_pdf(content)
+        text = layers["reading_order"]
         acquired.append({"doc_id": doc["doc_id"], "status": "acquired", "retrieval_id": retrieval.retrieval_id,
                          "pdf_sha256": retrieval.sha256, "pdf_md5": md5, "dip_pdf_md5": reported,
                          "md5_matches_dip": (md5 == reported) if reported else None,
                          "md5_status": ("verified" if md5 == reported else "differs") if reported else "not reported",
-                         "pages": text.count("\f") + (0 if text.endswith("\f") else 1), "tool": tool})
+                         "pages": text.count("\f") + (0 if text.endswith("\f") else 1), "tool": layers["tool"],
+                         "page_layout": layers["page_layout"]})
     for span in spans:
         layers = texts.get(span["doc_id"])
         entry = {"span_id": span["span_id"], "doc_id": span["doc_id"], "method": "pdftotext text layer",
                  "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         if layers is None:
-            entry.update(status="unverified", reason="PDF not acquired")
+            entry.update(status="unverified", reason="PDF not acquired", match_class="NOT_FOUND")
         else:
-            caption = caption_of(span)
-            text, found = layers["reading_order"], find_all(span["quote"], layers["reading_order"], caption)
-            if found is None:                     # second reading: lines as printed (tables, line-end hyphens)
-                layout_found = find_all(span["quote"], layers["layout"], caption)
-                if layout_found is not None:
-                    text, found = layers["layout"], layout_found
-                    entry["text_layer"] = "layout"
-            if found is None:
-                entry.update(status="unverified", reason="quote not found in the PDF text layer at L0-L3 "
-                             "(reading order and layout)",
-                             **diagnose(span["quote"], text))
-            else:
-                level, ((start, end), *others) = found[0], found[1]
-                pages = lambda a, b: sorted({text.count("\f", 0, a) + 1, text.count("\f", 0, b) + 1})
-                entry.update(status="verified", level=level, pages=pages(start, end), pdf_wording=text[start:end],
-                             occurrences=1 + len(others))
-                if others:                        # reported, not resolved: pages of every match
-                    entry["ambiguous_pages"] = [pages(a, b) for a, b in found[1]]
-                if level == "L3":                 # show what was left out
-                    entry["removed_headers"] = [" ".join(text[a:b].split()) for a, b in running_headers(text)
-                                                if start <= a < end]
+            entry["pdf_sha256"] = next(a["pdf_sha256"] for a in acquired if a["doc_id"] == span["doc_id"])
+            entry["input_sha256"] = verification_input(span, adjudications)
+            entry.update(locate_in_pdf(span["quote"], layers, caption_of(span)))
         corrections = [r for r in adjudications if r["span_id"] == span["span_id"] and r["field"] == "wording_correction"]
         for r in corrections if layers is not None else []:   # checked like a quote; the span's quote stays as it is
             found = [(name, h) for name in ("reading_order", "layout")
@@ -743,19 +1241,29 @@ def verify_pdfs(args) -> int:
         given = proposed_pages(span, adjudications)
         if given:
             entry["pages_given"] = given
-            if "pages" in entry:
+            if entry.get("pages"):                # only a unique location is compared
                 entry["pages_agree"] = {a: sorted(p) == entry["pages"] for a, p in given.items()}
         results.append(entry)
-    (out / "pdfs.json").write_text(json.dumps({"format": FORMAT, "basis": basis, "documents": acquired},
+    (out / "pdfs.json").write_text(json.dumps({"format": FORMAT, "basis": basis, "gold_manifest": manifest(gold),
+                                               "documents": acquired},
                                               ensure_ascii=False, indent=1), encoding="utf-8")
+    (out / "page-edges.txt").write_text(page_edge_listing(acquired, texts), encoding="utf-8")
     (out / "verification.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in results),
                                             encoding="utf-8")
     verified = sum(r["status"] == "verified" for r in results)
+    ambiguous = [r["span_id"] for r in results if r.get("localization") == "ambiguous"]
+    conflicting = [r["span_id"] for r in results if r.get("localization") == "conflicting"]
     print(f"PDFs: {sum(a['status'] == 'acquired' for a in acquired)}/{len(acquired)} acquired; "
-          f"spans verified in the PDF: {verified}/{len(results)}; unverified: {len(results) - verified}")
+          f"spans verified in the PDF: {verified}/{len(results)} (status: the wording is in the PDF text layer, "
+          f"rule of 28.10); unverified: {len(results) - verified}")
+    print(f"location in the PDF: unique {sum(r.get('localization') == 'unique' for r in results)}, ambiguous "
+          f"{len(ambiguous)}{' (' + ', '.join(ambiguous) + ': no page chosen)' if ambiguous else ''}, readings "
+          f"disagree {len(conflicting)}{' (' + ', '.join(conflicting) + ')' if conflicting else ''}, not found "
+          f"{sum(r.get('localization') == 'not_found' for r in results)}")
     for r in results:
         if r.get("occurrences", 1) > 1:
             print(f"{r['span_id']}: AMBIGUOUS, {r['occurrences']} matches in the PDF on pages {r['ambiguous_pages']}")
+    print(page_artifact_report(acquired, results))
     for r in results:
         for c in r.get("corrections", []):
             print(f"{r['span_id']}: span {r['status']}; wording corrected by {c['assessor']}: {c['status']}"
@@ -902,6 +1410,7 @@ def measure(args) -> int:
                           processing_digest=digest)
         docs[doc_id] = {"type": doc["type"], "rendition": rendition, "extracted": extracted, "chunks": stored,
                         "sha256_matches": retrieval.sha256 == original["sha256"],
+                        "text_sha256": hashlib.sha256(content).hexdigest(), "retrieval_id": retrieval.retrieval_id,
                         "rechunk_identical_text": [c["text"] for c in stored] == [c.text for c in rechunked],
                         "rechunk_identical_ids": [c["chunk_id"] for c in stored] == [c.chunk_id for c in rechunked],
                         "stored_processing_digest": stored_digest.get(retrieval.sha256)}
@@ -920,7 +1429,9 @@ def measure(args) -> int:
                "speaker": span["speaker"]["role"], "stichtag": span["stichtag"],
                "pdf": v["status"] if v else "not_checked",
                "pdf_level": " ".join(x for x in ((v or {}).get("level"), (v or {}).get("text_layer")) if x) or None,
-               "pdf_pages": (v or {}).get("pages"), "pdf_occurrences": (v or {}).get("occurrences")}
+               "pdf_pages": (v or {}).get("pages"), "pdf_occurrences": (v or {}).get("occurrences"),
+               "pdf_location": (v or {}).get("localization") or ("not_classified" if v else "not_checked"),
+               "pdf_class": (v or {}).get("match_class") or ("not_classified" if v else "not_checked")}
         caption = caption_of(span)
         hit = find(span["quote"], d["rendition"], caption)
         row["rendition"] = hit[0] if hit else None
@@ -975,7 +1486,9 @@ def measure(args) -> int:
             r["classification"][mode] = {str(k): classify(r, mode, k) for k in KS}
 
     summary = {"spans": len(rows),
-               "pdf": count(rows, "pdf"), "rendition": count(rows, "rendition"), "extraction": count(rows, "extraction"),
+               "pdf": count(rows, "pdf"), "pdf_location": count(rows, "pdf_location"),
+               "pdf_class": count(rows, "pdf_class"),
+               "rendition": count(rows, "rendition"), "extraction": count(rows, "extraction"),
                "chunk": count(rows, "chunk"), "context": count(rows, "context"),
                "speaker_cue_in_chunk": count(rows, "speaker_cue_in_chunk"),
                "doc_type_misleads": sum(r["doc_type_misleads"] for r in rows),
@@ -987,10 +1500,11 @@ def measure(args) -> int:
               "basis": basis, "gold_manifest": manifest(gold),
               "inputs": {"store": str(args.store), "rankings": [{"file": Path(p).name, "model": r.get("model")}
                                                                 for p, r in zip(args.rankings, rankings)],
-                         "verification": bool(verification)},
+                         "verification": bool(verification), "corpus_sha256": args.corpus_sha256},
               "pipeline": {"processing_digest": digest, "chunker": CHUNKER_VERSION,
-                           "documents": {k: {x: v[x] for x in ("sha256_matches", "rechunk_identical_text",
-                                                                "rechunk_identical_ids", "stored_processing_digest")}
+                           "documents": {k: {x: v[x] for x in ("sha256_matches", "text_sha256", "retrieval_id",
+                                                                "rechunk_identical_text", "rechunk_identical_ids",
+                                                                "stored_processing_digest")}
                                          for k, v in docs.items()}},
               "summary": summary, "metrics": metrics, "spans": rows}
     (out / "results.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -1042,11 +1556,16 @@ def render(result: dict, questions: list[dict]) -> str:
               "it is not a statement about retrieval completeness for the corpus. Precision counts chunks "
               "outside the labelled spans as not relevant and is therefore a lower bound.", "",
               "## Stages (all spans)", "", "| stage | result |", "| --- | --- |"]
-    for key, label in (("pdf", "PDF text layer (official PDF)"), ("rendition", "DIP text rendition"),
+    for key, label in (("pdf", "PDF: wording in the text layer (status, rule of 28.10)"),
+                       ("pdf_location", "PDF: location (only a single match is one)"),
+                       ("rendition", "DIP text rendition (quote integrity)"),
                        ("extraction", "extracted text (current code)"), ("chunk", "chunks"),
                        ("context", "context anchors in the same chunk"),
                        ("speaker_cue_in_chunk", "speaker cue in the chunk")):
         lines.append(f"| {label} | " + ", ".join(f"{k}: {v}" for k, v in sorted(s[key].items())) + " |")
+    if "pdf_class" in s:                          # separate from the row above (owner decision 30.10)
+        lines.append("| PDF match class (separate; page headers and footers) | "
+                     + ", ".join(f"{k}: {v}" for k, v in sorted(s["pdf_class"].items())) + " |")
     lines.append(f"| document type would mislabel the speaker | {s['doc_type_misleads']} of {s['spans']} |")
     lines.append(f"| confirmed by the owner | {s['confirmed']} of {s['spans']} |")
     lines.append(f"| quote matches more than once (every match counts for the ranks) | "
@@ -1101,7 +1620,8 @@ def render(result: dict, questions: list[dict]) -> str:
         risks = sorted({x for m in modes for x in r["classification"][m]["10"]["risks"]})
         lines.append(f"| {r['span_id']} | {', '.join(r['question_ids'])} | {r['doc_id']} | {r['speaker']} | {relevance} | "
                      f"{r['pdf']}"
-                     f"{' ' + r['pdf_level'] if r['pdf_level'] else ''} | {r['rendition'] or 'missing'} | "
+                     f"{' ' + r['pdf_level'] if r['pdf_level'] else ''}"
+                     f"{' AMBIGUOUS' if r.get('pdf_location') == 'ambiguous' else ''} | {r['rendition'] or 'missing'} | "
                      f"{r['extraction'] or 'missing'} | {r['chunk']} | {r['context'] or '–'}"
                      f"{' (' + ', '.join(r['context_missing']) + ')' if r['context_missing'] else ''} | {ranks_text} | "
                      f"{outcome} | {', '.join(risks) or '–'} |")
@@ -1126,10 +1646,15 @@ def main(argv: list[str]) -> int:
     p.add_argument("--gold", required=True)
     p.add_argument("--rankings", action="append", default=[], help="compare_search.py output (repeatable)")
     p.add_argument("--verification", help="verification.jsonl from verify-pdfs")
+    p.add_argument("--corpus-sha256", help="SHA-256 of the corpus archive the store was unpacked from (recorded and "
+                                            "checked against documents.json by check-report)")
     p.add_argument("--modes", default=",".join(FULL_TEXT_MODES),
                    help="search modes every question must have in the rankings (comma-separated; "
                         f"default {','.join(FULL_TEXT_MODES)})")
     p.add_argument("--out", required=True)
+    p = sub.add_parser("check-report", help="do the files of a run belong to these gold files, corpus and PDFs?")
+    p.add_argument("--gold", required=True)
+    p.add_argument("--dir", required=True, help="DIR with verification.jsonl, pdfs.json and run-1/results.json")
     args = parser.parse_args(argv)
     if args.command == "validate":
         gold, notes = Path(args.gold), []
@@ -1153,6 +1678,13 @@ def main(argv: list[str]) -> int:
             print("pdftotext (poppler-utils) is required", file=sys.stderr)
             return 2
         return verify_pdfs(args)
+    if args.command == "check-report":
+        folder = Path(args.dir)
+        problems = report_problems(Path(args.gold), load_jsonl(folder / "verification.jsonl"),
+                                   json.loads((folder / "pdfs.json").read_text(encoding="utf-8")),
+                                   json.loads((folder / "run-1" / "results.json").read_text(encoding="utf-8")))
+        print("\n".join(problems) or "report belongs to these gold files, this corpus and these PDFs")
+        return 1 if problems else 0
     return measure(args)
 
 

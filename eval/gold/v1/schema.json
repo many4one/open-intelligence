@@ -53,7 +53,9 @@
     "value": {},
     "final": {"type": "boolean", "description": "true only for owner decisions"},
     "reason": {"type": "string"},
-    "at": {"type": "string"}
+    "at": {"type": "string"},
+    "source": {"type": "string", "description": "where the decision was made, e.g. the review commit and decision id"},
+    "replaces": {"type": "object", "required": ["value", "at", "source"], "description": "owner only: the exact earlier owner line on the same field that this one revises (its value, date and source)", "properties": {"value": {}, "at": {"type": "string"}, "source": {"type": ["string", "null"]}}}
    }
   },
   "verification": {

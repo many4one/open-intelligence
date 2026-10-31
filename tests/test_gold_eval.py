@@ -11,6 +11,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).parent))
 from test_documents import no_network, process, root, store  # noqa: E402,F401 (fixtures)
+from gold_fixture import reviewed_copy  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("evaluate_gold", ROOT / "scripts/evaluate_gold.py")
 gold = importlib.util.module_from_spec(spec)
@@ -108,11 +109,15 @@ def test_repository_gold_files_are_valid_and_layers_separate():
     assert gold.validate(directory) == []
     assert gold.main(["validate", "--gold", str(directory)]) == 0           # files match MANIFEST.sha256
     candidates = gold.load_jsonl(directory / "candidates.jsonl")
-    assert all(c["status"] == "candidate" for c in candidates)
+    assert {c["status"] for c in candidates} <= {"candidate", "rejected"}  # confirmed copies live in gold.jsonl
     assert {c["proposed_by"] for c in candidates if int(c["span_id"][1:]) <= 33} == {"claude"}
     assert {c["proposed_by"] for c in candidates if int(c["span_id"][1:]) > 33} == {"chatgpt"}
     assert len({c["span_id"] for c in candidates}) == len(candidates)
-    assert gold.load_jsonl(directory / "gold.jsonl") == []                  # nothing confirmed without the owner
+    confirmed = gold.load_jsonl(directory / "gold.jsonl")
+    owner_status = {a["span_id"]: a["value"] for a in gold.load_jsonl(directory / "adjudications.jsonl")
+                    if a["assessor"] == "owner" and a["field"] == "status"}
+    assert {g["span_id"] for g in confirmed} == {s for s, v in owner_status.items() if v == "confirmed"}
+    assert all(g["status"] == "confirmed" for g in confirmed)               # nothing confirmed without the owner
     assert all(a["final"] is False for a in gold.load_jsonl(directory / "adjudications.jsonl") if a["assessor"] != "owner")
     schema = json.loads((directory / "schema.json").read_text())
     span = schema["$defs"]["span"]["properties"]
@@ -276,9 +281,8 @@ def sealed(directory):
 
 
 def _gold_copy(tmp_path):
-    directory = tmp_path / "gold"
-    shutil.copytree(ROOT / "eval/gold/v1", directory)
-    return directory
+    """The gold files in the state the owner reviewed (before finalization), to change in tests."""
+    return reviewed_copy(tmp_path, "reviewed")
 
 
 def _write(directory, name, records):
@@ -318,6 +322,21 @@ def test_validation_enforces_the_schema_and_the_separation_of_layers(tmp_path):
         {"span_id": "G1", "assessor": "chatgpt", "field": "relevance", "value": 1, "final": False}]))
     assert any("conflicting owner decisions" in p for p in problems(adjudications=adjudications + [
         _owner("G2", "relevance", 1)]))
+    # an owner revision counts only when it names what it replaces (review 30.10.); the earlier line stays
+    earlier = next(a for a in adjudications if a["assessor"] == "owner" and a["span_id"] == "G2"
+                   and a["field"] == "relevance")
+    revised = {**_owner("G2", "relevance", 1), "replaces": gold.replaced_identity(earlier), "at": "2026-10-30"}
+    assert problems(adjudications=adjudications + [revised]) == []
+    assert any("conflicting owner decisions" in p for p in problems(adjudications=adjudications + [
+        {**revised, "replaces": {**revised["replaces"], "value": 1}}]))              # names the wrong value
+    # review 31.10.: the earlier line is identified completely - changing its date or source breaks it
+    for change in ({"at": "1900-01-01"}, {"source": "anderswo"}, {"source": ...}):
+        moved = [{k: v for k, v in {**a, **change}.items() if v is not ...} if a is earlier else a
+                 for a in adjudications]                                           # ... removes the source
+        assert any("conflicting owner decisions" in p for p in problems(adjudications=moved + [revised])), change
+    assert any("repeated" in p for p in problems(adjudications=adjudications + [_owner("G2", "relevance", 2)]))
+    assert any("only owner decisions replace" in p for p in problems(adjudications=adjudications + [
+        {**chatgpt, "replaces": {"value": 1, "at": "2026-10-28", "source": None}}]))
     assert any("question_ids differs from the owner's final decision" in p for p in problems(adjudications=adjudications + [
         _owner(first["span_id"], "question_ids", ["de-1", "de-3", "de-4"])]))
     assert any("dip_id" in p for p in problems([{**first, "dip_id": "0"}] + candidates[1:]))
@@ -586,11 +605,15 @@ def test_ambiguous_spans_get_a_conservative_count_and_tables_are_units_per_docum
 
 
 def test_pdfs_without_an_md5_from_dip_do_not_pass():
-    acquired = [{"doc_id": "a", "status": "acquired", "md5_matches_dip": True},
+    good = {"status": "acquired", "md5_matches_dip": True, "pdf_md5": "1" * 32, "dip_pdf_md5": "1" * 32,
+            "pdf_sha256": "2" * 64}
+    acquired = [{"doc_id": "a", **good},
                 {"doc_id": "b", "status": "acquired", "md5_matches_dip": None},
                 {"doc_id": "c", "status": "acquired", "md5_matches_dip": False},
-                {"doc_id": "d", "status": "missing"}]
-    assert gold.pdf_failures(acquired) == ["b", "c", "d"]
+                {"doc_id": "d", "status": "missing"},
+                {"doc_id": "e", **good, "dip_pdf_md5": None},             # the flag alone is not enough
+                {"doc_id": "f", **good, "pdf_sha256": None}]
+    assert gold.pdf_failures(acquired) == ["b", "c", "d", "e", "f"]
 
 
 def test_ranking_files_need_supported_metadata():
@@ -604,3 +627,111 @@ def test_ranking_files_need_supported_metadata():
                                                                       "without chunk id"]
     assert "rankings file 1: q1 unknown mode 'bm25'" in gold.ranking_problems(
         [{**good, "rankings": {"q1": {**good["rankings"]["q1"], "bm25": []}}}], questions, gold.FULL_TEXT_MODES)
+
+
+def consistent_report(directory):
+    """verification.jsonl, pdfs.json and results.json as one gold-evaluation run writes them."""
+    spans, basis, _ = gold.evaluation_set(directory)
+    docs = [d["doc_id"] for d in json.loads((directory / "documents.json").read_text(encoding="utf-8"))["documents"]]
+    pdfs = {"format": gold.FORMAT, "basis": basis, "gold_manifest": gold.manifest(directory),
+            "documents": [{"doc_id": d, "status": "acquired", "md5_matches_dip": True, "pdf_sha256": f"{i + 1:064x}",
+                           "pdf_md5": f"{i + 1:032x}", "dip_pdf_md5": f"{i + 1:032x}"} for i, d in enumerate(docs)]}
+    sha = {a["doc_id"]: a["pdf_sha256"] for a in pdfs["documents"]}
+    adjudications = gold.load_jsonl(directory / "adjudications.jsonl")
+    records = [{"span_id": s["span_id"], "doc_id": s["doc_id"], "pdf_sha256": sha[s["doc_id"]], "status": "verified",
+                "input_sha256": gold.verification_input(s, adjudications)} for s in spans]
+    originals = {d["doc_id"]: d["text_original"] for d in
+                 json.loads((directory / "documents.json").read_text(encoding="utf-8"))["documents"]}
+    results = {"format": gold.FORMAT, "basis": basis, "gold_manifest": gold.manifest(directory),
+               "inputs": {"corpus_sha256": next(iter(originals.values()))["corpus"]["sha256"]},
+               "pipeline": {"documents": {d: {"sha256_matches": True, "text_sha256": originals[d]["sha256"],
+                                              "retrieval_id": originals[d]["retrieval_id"]} for d in docs}}}
+    return records, pdfs, results
+
+
+def test_a_run_report_is_accepted_only_for_these_gold_files_corpus_and_pdfs(tmp_path):
+    directory = _gold_copy(tmp_path)
+    records, pdfs, results = consistent_report(directory)
+    assert gold.report_problems(directory, records, pdfs, results) == []
+    cases = {
+        "other gold files": lambda r, p, m: m["gold_manifest"].update({"candidates.jsonl": "0" * 64}),
+        "other corpus": lambda r, p, m: m["pipeline"]["documents"]["20/14011"].update(sha256_matches=False),
+        "PDF without DIP's MD5": lambda r, p, m: p["documents"][1].update(md5_matches_dip=None),
+        "PDF missing": lambda r, p, m: p["documents"].pop(),
+        "result from another PDF file": lambda r, p, m: r[0].update(pdf_sha256="f" * 64),
+        "result without PDF (before 30.10)": lambda r, p, m: r[0].pop("pdf_sha256"),
+        "result for another document": lambda r, p, m: r[0].update(doc_id="21/915"),
+        "span missing": lambda r, p, m: r.pop(),
+        "span twice": lambda r, p, m: r.append(dict(r[0])),
+        "other basis": lambda r, p, m: m.update(basis="PARTIAL: 1 of 102 spans confirmed by the owner"),
+    }
+    for name, change in cases.items():
+        records, pdfs, results = consistent_report(directory)
+        change(records, pdfs, results)
+        assert gold.report_problems(directory, records, pdfs, results), name
+    folder = tmp_path / "run"
+    (folder / "run-1").mkdir(parents=True)
+    records, pdfs, results = consistent_report(directory)
+    (folder / "verification.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records))
+    (folder / "pdfs.json").write_text(json.dumps(pdfs))
+    (folder / "run-1/results.json").write_text(json.dumps(results))
+    assert gold.main(["check-report", "--gold", str(directory), "--dir", str(folder)]) == 0
+    (folder / "pdfs.json").write_text(json.dumps({**pdfs, "documents": pdfs["documents"][1:]}))
+    assert gold.main(["check-report", "--gold", str(directory), "--dir", str(folder)]) == 1
+
+
+def test_a_verification_made_for_another_quote_or_pdf_is_not_accepted(tmp_path):
+    """Review 30.10.: a changed quote with the old verification, a copied manifest, missing
+    PDF hashes on both sides and contradicting MD5 values must all be refused."""
+    directory = tmp_path / "gold"
+    shutil.copytree(ROOT / "eval/gold/v1", directory)
+    records, pdfs, results = consistent_report(directory)
+    first = gold.evaluation_set(directory)[0][0]
+    for name in ("candidates.jsonl", "gold.jsonl"):          # provisional or finalized: change every copy
+        lines = gold.load_jsonl(directory / name)
+        changed = [{**r, "quote": r["quote"] + " (geändert)"} if r["span_id"] == first["span_id"] else r
+                   for r in lines]
+        (directory / name).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in changed),
+                                      encoding="utf-8")
+    assert gold.evaluation_set(directory)[0][0]["quote"].endswith("(geändert)")
+    results["gold_manifest"] = gold.manifest(directory)                      # manifest copied, verification old
+    pdfs["gold_manifest"] = gold.manifest(directory)
+    problems = gold.report_problems(directory, records, pdfs, results)
+    assert any(first["span_id"] in p and "quote" in p for p in problems), problems
+    records, pdfs, results = consistent_report(ROOT / "eval/gold/v1")
+    for a in pdfs["documents"]:
+        a["pdf_sha256"] = None
+    for r in records:
+        r["pdf_sha256"] = None
+    assert any("PDF SHA-256" in p for p in gold.report_problems(ROOT / "eval/gold/v1", records, pdfs, results))
+    records, pdfs, results = consistent_report(ROOT / "eval/gold/v1")
+    pdfs["documents"][0]["dip_pdf_md5"] = "0" * 32                           # flag says equal, values differ
+    problems = gold.report_problems(ROOT / "eval/gold/v1", records, pdfs, results)
+    assert any(pdfs["documents"][0]["doc_id"] in p and "MD5" in p for p in problems), problems
+    assert gold.pdf_failures(pdfs["documents"]) == [pdfs["documents"][0]["doc_id"]]
+    records, pdfs, results = consistent_report(ROOT / "eval/gold/v1")
+    pdfs.pop("gold_manifest")                                               # verification of unknown gold files
+    assert gold.report_problems(ROOT / "eval/gold/v1", records, pdfs, results)
+
+
+def test_a_report_is_bound_to_the_text_originals_and_the_corpus_it_measured(tmp_path):
+    """Review 30.10. (#58): a changed text-original SHA-256 in documents.json with the two
+    manifests copied into the report and the old measurement kept must be refused; the flag
+    sha256_matches alone is no evidence."""
+    directory = tmp_path / "gold"
+    shutil.copytree(ROOT / "eval/gold/v1", directory)
+    records, pdfs, results = consistent_report(directory)
+    assert gold.report_problems(directory, records, pdfs, results) == []      # positive control
+    documents = json.loads((directory / "documents.json").read_text(encoding="utf-8"))
+    documents["documents"][0]["text_original"]["sha256"] = "e" * 64
+    (directory / "documents.json").write_text(json.dumps(documents, ensure_ascii=False, indent=1), encoding="utf-8")
+    results["gold_manifest"] = pdfs["gold_manifest"] = gold.manifest(directory)
+    problems = gold.report_problems(directory, records, pdfs, results)
+    assert any("text original" in p and documents["documents"][0]["doc_id"] in p for p in problems), problems
+    for change in (lambda m: m["pipeline"]["documents"]["21/915"].pop("text_sha256"),
+                   lambda m: m["pipeline"]["documents"]["21/915"].update(retrieval_id="0" * 32),
+                   lambda m: m["inputs"].update(corpus_sha256="1" * 64),
+                   lambda m: m["inputs"].pop("corpus_sha256")):
+        records, pdfs, results = consistent_report(ROOT / "eval/gold/v1")
+        change(results)
+        assert gold.report_problems(ROOT / "eval/gold/v1", records, pdfs, results)
