@@ -669,9 +669,9 @@ def test_a_verification_made_for_another_quote_or_pdf_is_not_accepted(tmp_path):
     records, pdfs, results = consistent_report(directory)
     first = gold.evaluation_set(directory)[0][0]
     for name in ("candidates.jsonl", "gold.jsonl"):          # provisional or finalized: change every copy
-        records = gold.load_jsonl(directory / name)
+        lines = gold.load_jsonl(directory / name)
         changed = [{**r, "quote": r["quote"] + " (geändert)"} if r["span_id"] == first["span_id"] else r
-                   for r in records]
+                   for r in lines]
         (directory / name).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in changed),
                                       encoding="utf-8")
     assert gold.evaluation_set(directory)[0][0]["quote"].endswith("(geändert)")
