@@ -166,6 +166,12 @@ def disputes(gold: GoldSet, span_id: str) -> list[str]:
     return sorted(out)
 
 
+def unlocated_in_pdf(v: dict | None) -> bool:
+    """The PDF check found no single location: more than one match, or the two readings of the
+    PDF disagree (``ambiguous``/``conflicting``). The wording status stays separate."""
+    return bool(v) and ((v.get("occurrences") or 1) > 1 or v.get("localization") in ("ambiguous", "conflicting"))
+
+
 def view(gold: GoldSet, span_id: str, verification: dict | None = None, originals: dict | None = None,
          layouts: dict | None = None) -> dict:
     """Everything the page shows for one span, with warnings for what needs attention.
@@ -181,9 +187,10 @@ def view(gold: GoldSet, span_id: str, verification: dict | None = None, original
     document = gold.documents.get(span.get("doc_id")) or {}
     given = ev.proposed_pages(span, gold.adjudications)
     v = (verification or {}).get(span_id)
-    ambiguous = bool(v) and ((v.get("occurrences") or 1) > 1 or v.get("localization") == "ambiguous")
-    located_pages = None if ambiguous else (v or {}).get("pages")     # only a single match is a location
-    pages = None if ambiguous else located_pages or next(iter(given.values()), None)
+    unlocated = unlocated_in_pdf(v)
+    ambiguous = bool(v) and unlocated and v.get("localization") != "conflicting"
+    located_pages = None if unlocated else (v or {}).get("pages")     # only a single match is a location
+    pages = None if unlocated else located_pages or next(iter(given.values()), None)
     url = document.get("pdf_url")
     warnings = []
     if span.get("quote_corrected_from"):
@@ -200,6 +207,10 @@ def view(gold: GoldSet, span_id: str, verification: dict | None = None, original
                         "(eigene Klasse, kein exakter Treffer). Die weggelassenen Bereiche stehen unten.")
     elif match == "NEEDS_MANUAL_REVIEW":
         warnings.append(f"Menschliche Prüfung nötig: {v.get('review_reason') or 'siehe PDF-Prüfung'}.")
+    if v and v.get("localization") == "conflicting":
+        warnings.append(f"WIDERSPRÜCHLICH: Lesereihenfolge und Layout des PDF nennen verschiedene Seiten "
+                        f"({v.get('candidate_pages')}). Keine wird als Fundstelle gewählt; der Wortlaut ist davon "
+                        "getrennt geprüft.")
     if v and (v.get("occurrences") or 1) > 1:
         warnings.append(f"MEHRDEUTIG: {v['occurrences']} Fundstellen im PDF (Seiten {v.get('ambiguous_pages')}). "
                         "Keine wird automatisch gewählt.")
@@ -225,7 +236,8 @@ def view(gold: GoldSet, span_id: str, verification: dict | None = None, original
             "document": document, "assessments": by, "relevance": relevance, "relevance_by": counted,
             "relevance_counted": relevance.get(counted) if counted else None,
             "owner": owner_decisions(gold, span_id), "disputes": disputes(gold, span_id),
-            "pages_given": given, "pages_verified": located_pages, "pdf_ambiguous": ambiguous, "verification": v,
+            "pages_given": given, "pages_verified": located_pages, "pdf_ambiguous": ambiguous,
+            "pdf_unlocated": unlocated, "verification": v,
             "pdf_link": f"{url}#page={min(pages)}" if url and pages else url, "warnings": warnings,
             "superseded_by": span.get("superseded_by") or [], "supersedes": span.get("supersedes") or [],
             "original": original, "located": located}
@@ -473,7 +485,7 @@ def progress(gold: GoldSet, store: DecisionStore) -> dict:
 
 
 FILTERS = {"disputed": "Strittige zuerst", "unresolved": "Noch ungeklärt", "no_owner": "Ohne Owner-Entscheidung",
-           "tables": "Tabellenstellen", "duplicates": "Doppelte / mehrdeutige Treffer", "recent": "Zuletzt bearbeitet",
+           "tables": "Tabellenstellen", "duplicates": "Doppelte, mehrdeutige oder widersprüchliche Treffer", "recent": "Zuletzt bearbeitet",
            "all": "Alle"}
 
 
@@ -492,7 +504,7 @@ def select(gold: GoldSet, store: DecisionStore, *, filter: str = "disputed", doc
         flags = assessments(gold, s["span_id"])
         original = (originals or {}).get(s.get("doc_id"))
         in_text = len(context_of(gold, s, original["text"])["matches"]) > 1 if original else False
-        return ((v.get("occurrences") or 1) > 1 or in_text or "duplicate_fact" in (s.get("flags") or [])
+        return (unlocated_in_pdf(v) or in_text or "duplicate_fact" in (s.get("flags") or [])
                 or "part_b_duplicate" in flags)
 
     if filter == "disputed":

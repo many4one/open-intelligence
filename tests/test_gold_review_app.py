@@ -187,3 +187,11 @@ def test_page_breaks_and_page_edges_are_drawn_without_changing_the_text(repo):
                                              "klmnopqrst</div>")
     assert gold_page.match_label({"match_class": "MATCH_WITH_PAGE_ARTIFACTS"}).endswith("(MATCH_WITH_PAGE_ARTIFACTS)")
     assert gold_page.match_label({"status": "verified"}) == "nicht vorhanden (Prüfergebnis vor dem 30.10.)"
+
+
+def test_a_conflicting_pdf_location_is_labelled_and_names_every_page(repo):
+    from open_intelligence.review import gold_page
+    v = {"verification": {"status": "verified", "level": "L1", "localization": "conflicting",
+                          "candidate_pages": [[1], [2]]}, "pdf_ambiguous": False, "pages_verified": None}
+    assert gold_page.location_label(v) == "WIDERSPRÜCHLICH: Lesarten nennen die Seiten [[1], [2]] – keine Fundstelle gewählt"
+    assert gold_page.wording_label(v["verification"]).startswith("vorhanden (L1)")       # wording kept separately

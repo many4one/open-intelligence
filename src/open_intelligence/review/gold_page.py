@@ -122,7 +122,8 @@ def details(v: dict):
     st.caption(f"{span['span_id']} · fact_id `{span.get('fact_id')}` · Drucksache {span.get('doc_id')} · "
                f"{document.get('type', '')} · {document.get('date', '')}")
     for warning in v["warnings"]:
-        (st.error if warning.startswith("MEHRDEUTIG") or "nicht verifiziert" in warning else st.warning)(warning)
+        (st.error if warning.startswith(("MEHRDEUTIG", "WIDERSPRÜCHLICH")) or "nicht verifiziert" in warning
+         else st.warning)(warning)
     st.markdown("**Zitat (unverändert aus candidates.jsonl)**")
     st.code(span["quote"], language=None, wrap_lines=True)
     if span.get("quote_corrected_from"):
@@ -188,8 +189,11 @@ def location_label(v: dict) -> str:
     verification = v["verification"]
     if not verification:
         return "–"
+    if verification.get("localization") == "conflicting":
+        return (f"WIDERSPRÜCHLICH: Lesarten nennen die Seiten {verification.get('candidate_pages')} – keine "
+                "Fundstelle gewählt")
     if v["pdf_ambiguous"]:
-        return (f"MEHRDEUTIG: {verification.get('occurrences')} Treffer auf den Seiten "
+        return (f"MEHRDEUTIG: mindestens {verification.get('occurrences')} Treffer auf den Seiten "
                 f"{verification.get('ambiguous_pages')} – keine Fundstelle gewählt")
     if v["pages_verified"]:
         return f"eindeutig, Seite {', '.join(map(str, v['pages_verified']))}"
