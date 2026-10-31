@@ -5,8 +5,10 @@ name: Gold review (Streamlit, Codespaces start path)
 # 127.0.0.1 in Codespaces mode, a decision saved, the server restarted, the decision shown
 # again, "In GitHub sichern" against a LOCAL bare repository (nothing is pushed to GitHub),
 # and the two optional sources (PDF verification artifact, the eight DIP texts) loaded with
-# the GitHub CLI. Runs on pull requests that change the review; read-only token. Results are
-# reported as annotations; screenshots are an artifact. No model is called.
+# the GitHub CLI. A second step opens the FINAL gold files with the owner's decisions that the
+# finalization adopted (decisions.jsonl from the reviewed commit of the review branch, checked
+# against finalization.json). Runs on pull requests that change the review; read-only token.
+# Results are reported as annotations; screenshots are an artifact. No model is called.
 
 on:
   pull_request:
@@ -20,6 +22,7 @@ on:
       - 'eval/gold/**'
       - '.github/workflows/gold-review.yml'
       - 'scripts/gold_review_smoke.py'
+      - 'scripts/finalize_gold.py'
 
 permissions:
   contents: read
@@ -82,6 +85,28 @@ jobs:
           mkdir -p "$smoke/repo" shots
           # a copy of this commit as the codespace's repository, with a local bare repository as "origin"
           git archive HEAD | tar -x -C "$smoke/repo"
+          # the start path runs on the gold files exactly as the owner reviewed them: the data files
+          # rebuilt from the finalized ones (finalize_gold.py --before fails unless each is byte-identical
+          # to the reviewed state in finalization.json), README.md, schema.json and MANIFEST.sha256 from
+          # the reviewed commit; every file and the manifest checked against finalization.json
+          if [ -f eval/gold/v1/finalization.json ]; then
+            uv run --locked --no-dev python scripts/finalize_gold.py --gold "$smoke/repo/eval/gold/v1" --before "$smoke/reviewed"
+            reviewed=$(python3 -c 'import json; print(json.load(open("eval/gold/v1/finalization.json"))["reviewed"]["commit"])')
+            for name in README.md schema.json MANIFEST.sha256; do
+              gh api "repos/$GITHUB_REPOSITORY/contents/eval/gold/v1/$name?ref=$reviewed" \
+                -H "Accept: application/vnd.github.raw" > "$smoke/reviewed/$name"
+            done
+            python3 - "$smoke/reviewed" <<'PY'
+          import hashlib, json, pathlib, sys
+          d = pathlib.Path(sys.argv[1]); r = json.load(open("eval/gold/v1/finalization.json"))["reviewed"]
+          sha = lambda n: hashlib.sha256((d / n).read_bytes()).hexdigest()
+          bad = [n for n, h in r["files"].items() if sha(n) != h] + (["MANIFEST.sha256"] if sha("MANIFEST.sha256") != r["manifest_sha256"] else [])
+          assert not bad and not (d / "finalization.json").exists(), f"not the reviewed state: {bad}"
+          print(f"::notice title=smoke::start path on the reviewed gold files of {r['commit'][:7]} (manifest {r['manifest_sha256'][:12]})")
+          PY
+            (cd "$smoke/reviewed" && sha256sum -c --quiet MANIFEST.sha256)
+            rm -rf "$smoke/repo/eval/gold/v1" && mv "$smoke/reviewed" "$smoke/repo/eval/gold/v1"
+          fi
           git init -q -b feat/gold-review-codespaces "$smoke/repo"
           git -C "$smoke/repo" config user.name smoke && git -C "$smoke/repo" config user.email smoke@example.test
           git -C "$smoke/repo" add -A && git -C "$smoke/repo" commit -q -m "codespace copy"
@@ -93,7 +118,7 @@ jobs:
             (cd "$smoke/repo" && GH_REPO="$GITHUB_REPOSITORY" uv run --project "$GITHUB_WORKSPACE" --locked --no-dev \
                --with "$STREAMLIT" python -m open_intelligence.review --gold eval/gold/v1 \
                --decisions eval/gold-review/decisions.jsonl --review-branch gold-review/owner --codespaces \
-               >> "$smoke/server.log" 2>&1 &)
+               --verification-branch '*' >> "$smoke/server.log" 2>&1 &)
             for i in $(seq 90); do curl -fsS http://127.0.0.1:8501/_stcore/health > /dev/null 2>&1 && return 0; sleep 1; done
             echo "::error title=smoke::server did not start"; tail -50 "$smoke/server.log"; return 1
           }
@@ -109,7 +134,9 @@ jobs:
           own=$(handshake https://smoke-8501.app.github.dev); foreign=$(handshake https://evil.example)
           echo "::notice title=smoke::websocket handshake: codespace origin $own, foreign origin $foreign; options: $(ps -eo args | grep -o -- '--server.corsAllowedOrigins [^ ]*' | head -1)"
           [ "$own" = 101 ] && [ "$foreign" = 403 ] || { echo "::error title=smoke::origin check: own $own, foreign $foreign"; exit 1; }
-          echo "::notice title=smoke::latest successful gold evaluation on eval/gold-standard: $(gh run list --workflow gold-eval.yml --branch eval/gold-standard --status success --limit 1 --json databaseId,headSha 2>&1 | head -c 300)"
+          # the PDF verification may come from a run on any branch of this repository; the page takes it only
+          # if report_problems binds it to exactly these gold files, this corpus and these PDFs
+          echo "::notice title=smoke::latest successful gold evaluations: $(gh run list --workflow gold-eval.yml --status success --limit 3 --json databaseId,headBranch 2>&1 | head -c 300)"
           uv run --with "$PLAYWRIGHT" python -m playwright install --with-deps chromium > /dev/null
           SMOKE_PHASE=first uv run --with "$PLAYWRIGHT" python scripts/gold_review_smoke.py
           pkill -f "open_intelligence.review" || true
@@ -149,6 +176,42 @@ jobs:
           echo "::notice title=smoke::review branch in the local origin holds $lines decision lines"
           git -C "$smoke/origin.git" rev-parse --verify -q refs/heads/main > /dev/null && { echo "::error::main written"; exit 1; } || true
           ls "$smoke/repo/eval/gold-review/.cache/originals" | wc -l | xargs -I{} echo "::notice title=smoke::{} DIP texts kept in the cache"
+
+      - name: Final gold with the adopted owner decisions (headless browser)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODESPACE_NAME: smoke
+          GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN: app.github.dev
+        run: |
+          set -euo pipefail
+          trap 'echo "::error title=final::failed at line $LINENO: $BASH_COMMAND"' ERR
+          if [ ! -f eval/gold/v1/finalization.json ]; then echo "::notice title=final::gold not finalized, skipped"; exit 0; fi
+          pkill -f "open_intelligence.review" || true; pkill -f "streamlit run" || true
+          nginx -s stop -p "$RUNNER_TEMP/smoke/nginx" -c "$RUNNER_TEMP/smoke/nginx/nginx.conf" 2>/dev/null || true
+          for i in $(seq 30); do curl -fsS http://127.0.0.1:8501/_stcore/health > /dev/null 2>&1 || break; sleep 1; done
+          final=$RUNNER_TEMP/final
+          mkdir -p "$final/repo/eval/gold-review" shots
+          git archive HEAD | tar -x -C "$final/repo"           # the final gold files exactly as committed
+          # the owner's decisions as finalized: the file at the commit finalization.json names, same SHA-256
+          read -r source digest < <(python3 -c 'import json; d=json.load(open("eval/gold/v1/finalization.json"))["decisions"]; print(d["source"], d["file_sha256"])')
+          gh api "repos/$GITHUB_REPOSITORY/contents/eval/gold-review/decisions.jsonl?ref=${source#*@}" \
+            -H "Accept: application/vnd.github.raw" > "$final/repo/eval/gold-review/decisions.jsonl"
+          echo "$digest  $final/repo/eval/gold-review/decisions.jsonl" | sha256sum -c --quiet
+          git init -q -b feat/gold-review-codespaces "$final/repo"
+          git -C "$final/repo" config user.name smoke && git -C "$final/repo" config user.email smoke@example.test
+          git -C "$final/repo" add -A && git -C "$final/repo" commit -q -m "final copy"
+          git init -q --bare -b main "$final/origin.git"
+          git -C "$final/repo" remote add origin "$final/origin.git"
+          git -C "$final/repo" push -q origin feat/gold-review-codespaces HEAD:gold-review/owner
+          (cd "$final/repo" && GH_REPO="$GITHUB_REPOSITORY" uv run --project "$GITHUB_WORKSPACE" --locked --no-dev \
+             --with "$STREAMLIT" python -m open_intelligence.review --gold eval/gold/v1 \
+             --decisions eval/gold-review/decisions.jsonl --review-branch gold-review/owner --codespaces \
+             >> "$final/server.log" 2>&1 &)
+          for i in $(seq 90); do curl -fsS http://127.0.0.1:8501/_stcore/health > /dev/null 2>&1 && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8501/_stcore/health > /dev/null || { tail -50 "$final/server.log"; exit 1; }
+          SMOKE_PHASE=final uv run --with "$PLAYWRIGHT" python scripts/gold_review_smoke.py
+          git -C "$final/repo" diff --quiet HEAD -- eval/gold || { echo "::error title=final::gold files changed"; exit 1; }
+          echo "::notice title=final::decisions $source (sha256 $digest) on the final gold; gold files unchanged"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()

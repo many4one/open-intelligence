@@ -11,6 +11,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).parent))
 from test_documents import no_network, process, root, store  # noqa: E402,F401 (fixtures)
+from gold_fixture import reviewed_copy  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("evaluate_gold", ROOT / "scripts/evaluate_gold.py")
 gold = importlib.util.module_from_spec(spec)
@@ -108,11 +109,15 @@ def test_repository_gold_files_are_valid_and_layers_separate():
     assert gold.validate(directory) == []
     assert gold.main(["validate", "--gold", str(directory)]) == 0           # files match MANIFEST.sha256
     candidates = gold.load_jsonl(directory / "candidates.jsonl")
-    assert all(c["status"] == "candidate" for c in candidates)
+    assert {c["status"] for c in candidates} <= {"candidate", "rejected"}  # confirmed copies live in gold.jsonl
     assert {c["proposed_by"] for c in candidates if int(c["span_id"][1:]) <= 33} == {"claude"}
     assert {c["proposed_by"] for c in candidates if int(c["span_id"][1:]) > 33} == {"chatgpt"}
     assert len({c["span_id"] for c in candidates}) == len(candidates)
-    assert gold.load_jsonl(directory / "gold.jsonl") == []                  # nothing confirmed without the owner
+    confirmed = gold.load_jsonl(directory / "gold.jsonl")
+    owner_status = {a["span_id"]: a["value"] for a in gold.load_jsonl(directory / "adjudications.jsonl")
+                    if a["assessor"] == "owner" and a["field"] == "status"}
+    assert {g["span_id"] for g in confirmed} == {s for s, v in owner_status.items() if v == "confirmed"}
+    assert all(g["status"] == "confirmed" for g in confirmed)               # nothing confirmed without the owner
     assert all(a["final"] is False for a in gold.load_jsonl(directory / "adjudications.jsonl") if a["assessor"] != "owner")
     schema = json.loads((directory / "schema.json").read_text())
     span = schema["$defs"]["span"]["properties"]
@@ -276,9 +281,8 @@ def sealed(directory):
 
 
 def _gold_copy(tmp_path):
-    directory = tmp_path / "gold"
-    shutil.copytree(ROOT / "eval/gold/v1", directory)
-    return directory
+    """The gold files in the state the owner reviewed (before finalization), to change in tests."""
+    return reviewed_copy(tmp_path, "reviewed")
 
 
 def _write(directory, name, records):
@@ -318,6 +322,21 @@ def test_validation_enforces_the_schema_and_the_separation_of_layers(tmp_path):
         {"span_id": "G1", "assessor": "chatgpt", "field": "relevance", "value": 1, "final": False}]))
     assert any("conflicting owner decisions" in p for p in problems(adjudications=adjudications + [
         _owner("G2", "relevance", 1)]))
+    # an owner revision counts only when it names what it replaces (review 30.10.); the earlier line stays
+    earlier = next(a for a in adjudications if a["assessor"] == "owner" and a["span_id"] == "G2"
+                   and a["field"] == "relevance")
+    revised = {**_owner("G2", "relevance", 1), "replaces": gold.replaced_identity(earlier), "at": "2026-10-30"}
+    assert problems(adjudications=adjudications + [revised]) == []
+    assert any("conflicting owner decisions" in p for p in problems(adjudications=adjudications + [
+        {**revised, "replaces": {**revised["replaces"], "value": 1}}]))              # names the wrong value
+    # review 31.10.: the earlier line is identified completely - changing its date or source breaks it
+    for change in ({"at": "1900-01-01"}, {"source": "anderswo"}, {"source": ...}):
+        moved = [{k: v for k, v in {**a, **change}.items() if v is not ...} if a is earlier else a
+                 for a in adjudications]                                           # ... removes the source
+        assert any("conflicting owner decisions" in p for p in problems(adjudications=moved + [revised])), change
+    assert any("repeated" in p for p in problems(adjudications=adjudications + [_owner("G2", "relevance", 2)]))
+    assert any("only owner decisions replace" in p for p in problems(adjudications=adjudications + [
+        {**chatgpt, "replaces": {"value": 1, "at": "2026-10-28", "source": None}}]))
     assert any("question_ids differs from the owner's final decision" in p for p in problems(adjudications=adjudications + [
         _owner(first["span_id"], "question_ids", ["de-1", "de-3", "de-4"])]))
     assert any("dip_id" in p for p in problems([{**first, "dip_id": "0"}] + candidates[1:]))
@@ -622,7 +641,7 @@ def consistent_report(directory):
 
 
 def test_a_run_report_is_accepted_only_for_these_gold_files_corpus_and_pdfs(tmp_path):
-    directory = ROOT / "eval/gold/v1"
+    directory = _gold_copy(tmp_path)
     records, pdfs, results = consistent_report(directory)
     assert gold.report_problems(directory, records, pdfs, results) == []
     cases = {
@@ -635,7 +654,7 @@ def test_a_run_report_is_accepted_only_for_these_gold_files_corpus_and_pdfs(tmp_
         "result for another document": lambda r, p, m: r[0].update(doc_id="21/915"),
         "span missing": lambda r, p, m: r.pop(),
         "span twice": lambda r, p, m: r.append(dict(r[0])),
-        "other basis": lambda r, p, m: m.update(basis="gold (owner-adjudicated)"),
+        "other basis": lambda r, p, m: m.update(basis="PARTIAL: 1 of 102 spans confirmed by the owner"),
     }
     for name, change in cases.items():
         records, pdfs, results = consistent_report(directory)

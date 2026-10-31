@@ -59,7 +59,7 @@ Die Prüfung läuft vollständig in GitHub. Auf deinem Rechner wird nichts geklo
   - Zusätzlich speichert und sichert die Seite nur bei einer konfigurierten Herkunft: 127.0.0.1/localhost, die Adresse deines Codespace oder, nur im Codespaces-Modus, `https://localhost:8501`. Die letzte setzt die Codespaces-Weiterleitung an die Stelle der Browser-Herkunft. Sie gilt nur, wenn `Sec-Fetch-Site` und `X-Forwarded-Host`, falls vorhanden, nicht widersprechen. Jede andere Herkunft bekommt nur eine Ansicht.
   - Schreiben ist erst freigegeben, wenn die Integritätsprüfung der Gold-Dateien bestanden ist. Das Feld „Integritätsprüfung und Verbindung“ zeigt jede Datei mit erwartetem und tatsächlichem SHA-256 sowie die Herkunftsangaben der Verbindung.
 - **Prüfquellen sind an den Gold-Stand gebunden:**
-  - PDF-Prüfergebnisse werden nur aus einem Lauf übernommen, der auf genau diesen Gold-Dateien gemessen wurde.
+  - PDF-Prüfergebnisse werden nur aus einem Lauf übernommen, der auf genau diesen Gold-Dateien gemessen wurde. Gesucht wird in den Läufen auf `eval/gold-standard`; `--verification-branch` wählt einen anderen Branch, `'*'` alle Branches. Die Prüfung jedes Laufs bleibt dieselbe.
   - DIP-Texte werden bei jedem Laden gegen den SHA-256 in `documents.json` geprüft.
   - Passt etwas nicht, zeigt die Seite die Quelle nicht an und nennt den Grund.
 - **Übernehmen und Übertragen nur nach Prüfung:** Vor jeder Übernahme aus GitHub und vor jeder Sicherung wird die Entscheidungsdatei vollständig geprüft: Format, bekannte Stellen, Werte, lückenloser Verlauf. „In GitHub gesichert“ heißt nur, dass die Daten gesichert sind. Über die fachliche Gültigkeit sagt es nichts.

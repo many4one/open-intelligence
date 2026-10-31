@@ -8,8 +8,12 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 
 import pytest
+
+sys.path.insert(0, str(Path(__file__).parent))
+from gold_fixture import reviewed_copy  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "src/open_intelligence/review/app.py"
@@ -23,8 +27,7 @@ def git(path, *args):
 def repo(tmp_path, monkeypatch):
     pytest.importorskip("streamlit")
     work, bare = tmp_path / "repo", tmp_path / "origin.git"
-    shutil.copytree(ROOT / "eval/gold/v1", work / "eval/gold/v1")
-    shutil.copytree(ROOT / "scripts", work / "scripts")
+    reviewed_copy(tmp_path, "repo")                                   # the state the owner reviewed
     subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(bare)], check=True)
     subprocess.run(["git", "init", "-q", "-b", "feat/gold-review-codespaces", str(work)], check=True)
     for key, value in (("user.name", "Owner"), ("user.email", "owner@example.test")):
