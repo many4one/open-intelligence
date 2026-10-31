@@ -621,8 +621,12 @@ def consistent_report(directory):
     adjudications = gold.load_jsonl(directory / "adjudications.jsonl")
     records = [{"span_id": s["span_id"], "doc_id": s["doc_id"], "pdf_sha256": sha[s["doc_id"]], "status": "verified",
                 "input_sha256": gold.verification_input(s, adjudications)} for s in spans]
+    originals = {d["doc_id"]: d["text_original"] for d in
+                 json.loads((directory / "documents.json").read_text(encoding="utf-8"))["documents"]}
     results = {"format": gold.FORMAT, "basis": basis, "gold_manifest": gold.manifest(directory),
-               "pipeline": {"documents": {d: {"sha256_matches": True} for d in docs}}}
+               "inputs": {"corpus_sha256": next(iter(originals.values()))["corpus"]["sha256"]},
+               "pipeline": {"documents": {d: {"sha256_matches": True, "text_sha256": originals[d]["sha256"],
+                                              "retrieval_id": originals[d]["retrieval_id"]} for d in docs}}}
     return records, pdfs, results
 
 
@@ -663,11 +667,14 @@ def test_a_verification_made_for_another_quote_or_pdf_is_not_accepted(tmp_path):
     directory = tmp_path / "gold"
     shutil.copytree(ROOT / "eval/gold/v1", directory)
     records, pdfs, results = consistent_report(directory)
-    lines = (directory / "candidates.jsonl").read_text(encoding="utf-8").splitlines()
-    first = json.loads(lines[0])
-    first["quote"] = first["quote"] + " (geändert)"
-    lines[0] = json.dumps(first, ensure_ascii=False)
-    (directory / "candidates.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    first = gold.evaluation_set(directory)[0][0]
+    for name in ("candidates.jsonl", "gold.jsonl"):          # provisional or finalized: change every copy
+        records = gold.load_jsonl(directory / name)
+        changed = [{**r, "quote": r["quote"] + " (geändert)"} if r["span_id"] == first["span_id"] else r
+                   for r in records]
+        (directory / name).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in changed),
+                                      encoding="utf-8")
+    assert gold.evaluation_set(directory)[0][0]["quote"].endswith("(geändert)")
     results["gold_manifest"] = gold.manifest(directory)                      # manifest copied, verification old
     pdfs["gold_manifest"] = gold.manifest(directory)
     problems = gold.report_problems(directory, records, pdfs, results)
@@ -686,3 +693,26 @@ def test_a_verification_made_for_another_quote_or_pdf_is_not_accepted(tmp_path):
     records, pdfs, results = consistent_report(ROOT / "eval/gold/v1")
     pdfs.pop("gold_manifest")                                               # verification of unknown gold files
     assert gold.report_problems(ROOT / "eval/gold/v1", records, pdfs, results)
+
+
+def test_a_report_is_bound_to_the_text_originals_and_the_corpus_it_measured(tmp_path):
+    """Review 30.10. (#58): a changed text-original SHA-256 in documents.json with the two
+    manifests copied into the report and the old measurement kept must be refused; the flag
+    sha256_matches alone is no evidence."""
+    directory = tmp_path / "gold"
+    shutil.copytree(ROOT / "eval/gold/v1", directory)
+    records, pdfs, results = consistent_report(directory)
+    assert gold.report_problems(directory, records, pdfs, results) == []      # positive control
+    documents = json.loads((directory / "documents.json").read_text(encoding="utf-8"))
+    documents["documents"][0]["text_original"]["sha256"] = "e" * 64
+    (directory / "documents.json").write_text(json.dumps(documents, ensure_ascii=False, indent=1), encoding="utf-8")
+    results["gold_manifest"] = pdfs["gold_manifest"] = gold.manifest(directory)
+    problems = gold.report_problems(directory, records, pdfs, results)
+    assert any("text original" in p and documents["documents"][0]["doc_id"] in p for p in problems), problems
+    for change in (lambda m: m["pipeline"]["documents"]["21/915"].pop("text_sha256"),
+                   lambda m: m["pipeline"]["documents"]["21/915"].update(retrieval_id="0" * 32),
+                   lambda m: m["inputs"].update(corpus_sha256="1" * 64),
+                   lambda m: m["inputs"].pop("corpus_sha256")):
+        records, pdfs, results = consistent_report(ROOT / "eval/gold/v1")
+        change(results)
+        assert gold.report_problems(ROOT / "eval/gold/v1", records, pdfs, results)

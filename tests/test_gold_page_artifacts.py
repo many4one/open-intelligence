@@ -243,7 +243,11 @@ def test_a_location_is_unique_only_if_both_readings_of_the_pdf_agree():
 
 def test_readings_that_put_a_quote_on_different_pages_are_not_a_location():
     entry = gold.localize({"reading_order": [[2]], "layout": [[3]]})
-    assert entry == {"localization": "conflicting", "occurrences": 1, "pages": None,
+    assert entry == {"localization": "conflicting", "occurrences": 1, "pages": None, "candidate_pages": [[2], [3]],
                      "views": {"reading_order": [[2]], "layout": [[3]]}}
+    # review 31.10.: every page of every reading is kept (page 3 must not disappear)
+    entry = gold.localize({"reading_order": [[1], [2]], "layout": [[1], [3]]})
+    assert entry["localization"] == "ambiguous" and entry["ambiguous_pages"] == [[1], [2], [3]]
+    assert entry["occurrences"] == 2 and entry["pages"] is None                # a lower bound, documented
     assert gold.localize({"reading_order": [[2]], "layout": []}) == {
         "localization": "unique", "occurrences": 1, "pages": [2], "views": {"reading_order": [[2]], "layout": []}}

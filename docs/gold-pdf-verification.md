@@ -12,9 +12,9 @@ Gilt für `scripts/evaluate_gold.py verify-pdfs` (Workflow `gold-eval.yml`). Own
 
 - **Wortlaut im PDF (`status`):** „102/102 verifiziert“ heißt nur: Der Wortlaut steht im Textlayer des offiziellen PDF (Regel vom 28.10.). Über die Fundstelle sagt das nichts.
 - **Fundstelle im PDF (`localization`):** Beide Lesarten des PDF zählen, die Lesereihenfolge und das Layout. Ihre Treffer stehen in `views`. Dasselbe Vorkommen in beiden Lesarten zählt einmal.
-  - `unique`: Jede Lesart, die das Zitat findet, findet es genau einmal und auf derselben Seite. Nur dann gibt es `pages` und `pdf_wording`.
-  - `ambiguous`: Eine Lesart findet es mehrfach (derzeit G66). `pages` ist leer, `ambiguous_pages` nennt alle Treffer.
-  - `conflicting`: Die Lesarten finden es auf verschiedenen Seiten. Auch hier wird keine Seite gewählt.
+  - `unique`: Jede Lesart, die das Zitat findet, findet es genau einmal und auf derselben Seite. Nur dann gibt es `pages` und `pdf_wording`. Das belegt eine Seite. Dass beide Lesarten dieselben Zeichen getroffen haben, belegt es nicht.
+  - `ambiguous`: Eine Lesart findet es mehrfach (derzeit G66). `pages` ist leer. `ambiguous_pages` nennt die Seiten aller Treffer beider Lesarten. `occurrences` ist die höchste Trefferzahl einer Lesart, also eine Untergrenze.
+  - `conflicting`: Die Lesarten finden es auf verschiedenen Seiten. Es wird keine Seite gewählt, `candidate_pages` nennt alle.
 - **Zitatintegrität im DIP-Text:** Die Zeile „DIP text rendition“ im Bericht. Sie wird unabhängig vom PDF gemessen.
 
 ## Was neu ist: die Trefferklasse `match_class`

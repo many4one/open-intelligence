@@ -590,10 +590,25 @@ def report_problems(gold: Path, records: list[dict], pdfs: dict, results: dict) 
     spans, basis, _ = evaluation_set(gold)
     if results.get("basis") != basis or pdfs.get("basis") != basis:
         problems.append("report of another evaluation basis")
-    documents = {d["doc_id"] for d in json.loads((gold / "documents.json").read_text(encoding="utf-8"))["documents"]}
+    listed = json.loads((gold / "documents.json").read_text(encoding="utf-8"))["documents"]
+    documents = {d["doc_id"] for d in listed}
+    originals = {d["doc_id"]: d["text_original"] for d in listed}
     measured = (results.get("pipeline") or {}).get("documents") or {}
-    if set(measured) != documents or not all(d.get("sha256_matches") is True for d in measured.values()):
-        problems.append("DIP text originals of the run differ from documents.json (other corpus)")
+    if set(measured) != documents:
+        problems.append("the run measured other documents than documents.json lists")
+    for doc_id, original in sorted(originals.items()):
+        got = measured.get(doc_id) or {}
+        if got.get("sha256_matches") is not True:
+            problems.append(f"{doc_id}: the run found its text original different from documents.json")
+        for key, expected in (("text_sha256", original["sha256"]), ("retrieval_id", original["retrieval_id"])):
+            if got.get(key) != expected:
+                problems.append(f"{doc_id}: text original of the run differs from documents.json ({key} expected "
+                                f"{str(expected)[:12]}, found {str(got.get(key))[:12]})")
+    pins = {o["corpus"]["sha256"] for o in originals.values()}
+    corpus = (results.get("inputs") or {}).get("corpus_sha256")
+    if len(pins) != 1 or corpus not in pins:
+        problems.append(f"corpus of the run differs from documents.json (expected {', '.join(p[:12] for p in pins)}, "
+                        f"found {str(corpus)[:12]})")
     acquired = {a.get("doc_id"): a for a in pdfs.get("documents") or []}
     if set(acquired) != documents or pdf_failures(list(acquired.values())):
         problems.append("official PDFs missing, without the MD5 that DIP reports, with contradicting MD5 values or "
@@ -993,22 +1008,29 @@ def page_breaks(text: str, edges: list[dict], width: int = 80) -> list[dict]:
 
 def localize(views: dict) -> dict:
     """Where a quote stands, from the pages of its matches in each reading of the PDF
-    ({"reading_order": [[pages], ...], "layout": [...]}). Each reading sees every physical
-    occurrence it can, so the same occurrence in both readings counts once: ``occurrences``
-    is the largest count of one reading. Unique only if every reading that finds the quote
-    finds it once and on the same pages; more matches in any reading are ``ambiguous``,
-    single matches on different pages ``conflicting`` - neither has pages."""
+    ({"reading_order": [[pages], ...], "layout": [...]}).
+
+    - ``unique``: every reading that finds the quote finds it exactly once, and on the same
+      pages. That is one page location; it does not prove that both readings matched the
+      same characters.
+    - ``ambiguous``: a reading finds it more than once. ``ambiguous_pages`` is the union of
+      the pages of every match of every reading; ``occurrences`` is the largest count of one
+      reading, a lower bound of the physical occurrences.
+    - ``conflicting``: single matches on different pages; ``candidate_pages`` names them all.
+
+    Only ``unique`` has ``pages``."""
     found = {name: hits for name, hits in views.items() if hits}
     if not found:
         return {"localization": "not_found", "occurrences": 0, "pages": None, "views": views}
-    most = max(found.values(), key=len)
-    if len(most) > 1:
-        return {"localization": "ambiguous", "occurrences": len(most), "pages": None, "ambiguous_pages": most,
-                "views": views}
-    places = {tuple(hits[0]) for hits in found.values()}
-    if len(places) > 1:
-        return {"localization": "conflicting", "occurrences": 1, "pages": None, "views": views}
-    return {"localization": "unique", "occurrences": 1, "pages": list(places.pop()), "views": views}
+    union = sorted({tuple(p) for hits in found.values() for p in hits})
+    most = max(len(hits) for hits in found.values())
+    if most > 1:
+        return {"localization": "ambiguous", "occurrences": most, "pages": None,
+                "ambiguous_pages": [list(p) for p in union], "views": views}
+    if len(union) > 1:
+        return {"localization": "conflicting", "occurrences": 1, "pages": None,
+                "candidate_pages": [list(p) for p in union], "views": views}
+    return {"localization": "unique", "occurrences": 1, "pages": list(union[0]), "views": views}
 
 
 def match_class(level: str, localization: str, occurrences: int = 1) -> dict:
@@ -1369,6 +1391,7 @@ def measure(args) -> int:
                           processing_digest=digest)
         docs[doc_id] = {"type": doc["type"], "rendition": rendition, "extracted": extracted, "chunks": stored,
                         "sha256_matches": retrieval.sha256 == original["sha256"],
+                        "text_sha256": hashlib.sha256(content).hexdigest(), "retrieval_id": retrieval.retrieval_id,
                         "rechunk_identical_text": [c["text"] for c in stored] == [c.text for c in rechunked],
                         "rechunk_identical_ids": [c["chunk_id"] for c in stored] == [c.chunk_id for c in rechunked],
                         "stored_processing_digest": stored_digest.get(retrieval.sha256)}
@@ -1458,10 +1481,11 @@ def measure(args) -> int:
               "basis": basis, "gold_manifest": manifest(gold),
               "inputs": {"store": str(args.store), "rankings": [{"file": Path(p).name, "model": r.get("model")}
                                                                 for p, r in zip(args.rankings, rankings)],
-                         "verification": bool(verification)},
+                         "verification": bool(verification), "corpus_sha256": args.corpus_sha256},
               "pipeline": {"processing_digest": digest, "chunker": CHUNKER_VERSION,
-                           "documents": {k: {x: v[x] for x in ("sha256_matches", "rechunk_identical_text",
-                                                                "rechunk_identical_ids", "stored_processing_digest")}
+                           "documents": {k: {x: v[x] for x in ("sha256_matches", "text_sha256", "retrieval_id",
+                                                                "rechunk_identical_text", "rechunk_identical_ids",
+                                                                "stored_processing_digest")}
                                          for k, v in docs.items()}},
               "summary": summary, "metrics": metrics, "spans": rows}
     (out / "results.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -1603,6 +1627,8 @@ def main(argv: list[str]) -> int:
     p.add_argument("--gold", required=True)
     p.add_argument("--rankings", action="append", default=[], help="compare_search.py output (repeatable)")
     p.add_argument("--verification", help="verification.jsonl from verify-pdfs")
+    p.add_argument("--corpus-sha256", help="SHA-256 of the corpus archive the store was unpacked from (recorded and "
+                                            "checked against documents.json by check-report)")
     p.add_argument("--modes", default=",".join(FULL_TEXT_MODES),
                    help="search modes every question must have in the rankings (comma-separated; "
                         f"default {','.join(FULL_TEXT_MODES)})")
