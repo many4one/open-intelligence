@@ -748,15 +748,19 @@ def fetch_verification(cache: Path, gold: GoldSet, *, repo: str | None = None, b
     (among the last ``limit``) whose files pass ``report_problems`` of the gold evaluation for
     the current gold files: same gold manifest, same DIP corpus, the acquired PDFs, every span
     from its listed PDF. A run that does not pass is never kept or shown; if none passes, the
-    reason for the newest one is given."""
+    reason for the newest one is given. ``branch="*"`` looks at the runs of every branch of the
+    repository (the browser test uses it); the branch only chooses the candidates, the check of
+    each run is the same."""
     where = ["--repo", repo] if repo else []
-    listed = runner(["gh", "run", "list", *where, "--workflow", "gold-eval.yml", "--branch", branch,
+    on = [] if branch == "*" else ["--branch", branch]
+    listed = runner(["gh", "run", "list", *where, "--workflow", "gold-eval.yml", *on,
                      "--status", "success", "--limit", str(limit), "--json", "databaseId,headSha"])
     if listed.returncode != 0:
         raise GoldReviewError("GitHub: die Läufe der Gold-Evaluation konnten nicht abgefragt werden (Zugriff oder Netzwerk)")
     runs = json.loads(listed.stdout or "[]")
     if not runs:
-        raise GoldReviewError(f"kein erfolgreicher Lauf der Gold-Evaluation auf {branch}")
+        raise GoldReviewError("kein erfolgreicher Lauf der Gold-Evaluation" +
+                              ("" if branch == "*" else f" auf {branch}"))
     ev, reasons = evaluator(gold.root), []
     for candidate in runs:
         with tempfile.TemporaryDirectory() as tmp:
