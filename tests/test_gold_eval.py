@@ -2,6 +2,7 @@
 coverage, failure classification, validation of the versioned gold files, and an
 end-to-end measurement on a small store. No network, no models."""
 
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -177,6 +178,8 @@ def test_measure_end_to_end_on_a_small_store(root, tmp_path, capsys):
     assert by_id["G1"]["rendition"] == "L0" and by_id["G1"]["chunk"] == "single" and by_id["G1"]["context"] == "in_chunk"
     assert by_id["G2"]["doc_type_misleads"] is True and by_id["G2"]["speaker_cue_in_chunk"] is True
     assert by_id["G1"]["ranks"]["words-any"]["lenient"] == 1
+    assert by_id["G1"]["ranks_by_question"] == {"q1": by_id["G1"]["ranks"]}
+    assert result["inputs"]["rankings"][0]["sha256"] == hashlib.sha256(rankings.read_bytes()).hexdigest()
     assert by_id["G1"]["relevance"] == 2 and by_id["G1"]["relevance_by"] == "chatgpt"   # chatgpt before claude
     assert by_id["G2"]["relevance_by"] is None and by_id["G2"]["relevance"] is None     # unassessed: not counted
     assert result["summary"]["unassessed"] == 1 and result["metrics"]["q1"]["words-any"]["10"]["unassessed_spans"] == 1
