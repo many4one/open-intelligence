@@ -47,7 +47,7 @@ def test_all_candidates_and_owner_decisions_are_shown_without_counting_them_as_c
     assert gold.writable and len(gold.ids()) == 102 and gold.ids()[0] == "G1" and gold.ids()[-1] == "G102"
     assert len(g.select(gold, decisions, filter="all")) == 102
     assert g.progress(gold, decisions) == {"total": 102, "confirmed": 0, "rejected": 0, "needs_review": 0, "open": 102,
-                                           "stale": 0,
+                                           "stale": 0, "adopted": 0,
                                            "owner_field_decisions": 40, "spans_with_owner_field_decisions": 38,
                                            "final_gold": 0}
 
@@ -698,13 +698,14 @@ def test_page_layout_comes_only_from_the_same_run_and_unchanged(gold, tmp_path):
 
 def _change_quote(directory, span_id, suffix):
     ev = g.evaluator(directory.parents[2])
-    lines = (directory / "candidates.jsonl").read_text(encoding="utf-8").splitlines()
-    for n, line in enumerate(lines):
-        record = json.loads(line)
-        if record["span_id"] == span_id:
-            record["quote"] += suffix
-            lines[n] = json.dumps(record, ensure_ascii=False)
-    (directory / "candidates.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    for name in ("candidates.jsonl", "gold.jsonl"):                     # the candidate and a confirmed copy
+        lines = [x for x in (directory / name).read_text(encoding="utf-8").splitlines() if x.strip()]
+        for n, line in enumerate(lines):
+            record = json.loads(line)
+            if record["span_id"] == span_id:
+                record["quote"] += suffix
+                lines[n] = json.dumps(record, ensure_ascii=False)
+        (directory / name).write_text("".join(x + "\n" for x in lines), encoding="utf-8")
     (directory / "MANIFEST.sha256").write_text("".join(f"{h}  {n}\n" for n, h in ev.manifest(directory).items()),
                                                encoding="utf-8")       # a reviewed change of the copy
     return g.GoldSet.load(directory)
@@ -756,3 +757,65 @@ def test_readings_on_different_pages_are_shown_as_a_conflict_without_a_chosen_pa
     assert v["pdf_unlocated"] and v["pages_verified"] is None and "#page=" not in (v["pdf_link"] or "")
     assert any(w.startswith("WIDERSPRÜCHLICH") and "[[1], [2]]" in w for w in v["warnings"])
     assert "G1" in g.select(gold, decisions, filter="duplicates", verification={"G1": record})
+
+
+# -- decisions taken over by the finalization (review 31.10.) ----------------------------------
+
+def _finalize_by_hand(directory, store, gold, span_ids, source="gold-review/owner@test"):
+    """What finalize_gold.py records for adopted decisions: owner lines, gold copies and
+    finalization.json naming each adopted decision with the content it judged."""
+    ev = g.evaluator(directory.parents[2])
+    latest = store.latest()
+    adopted = [{"decision_id": r["decision_id"], "span_id": sid, "field": f, "value": r["value"],
+                "content_sha256": g.span_content(gold, sid)}
+               for sid in span_ids for f, r in sorted(latest[sid].items()) if f in g.JUDGED]
+    with open(directory / "adjudications.jsonl", "a", encoding="utf-8") as handle:
+        for a in adopted:
+            handle.write(json.dumps({"span_id": a["span_id"], "assessor": "owner", "field": a["field"],
+                                     "value": a["value"], "final": True, "at": "2026-10-31",
+                                     "source": f"{source} decision {a['decision_id']}"}) + "\n")
+    copies = [{**c, "status": "confirmed"} for c in ev.load_jsonl(directory / "candidates.jsonl") if c["span_id"] in span_ids]
+    (directory / "gold.jsonl").write_text("".join(json.dumps(c, ensure_ascii=False) + "\n" for c in copies))
+    (directory / "finalization.json").write_text(json.dumps({"format": g.FINALIZATION_FORMAT, "adopted": adopted}))
+    (directory / "MANIFEST.sha256").write_text("".join(f"{h}  {n}\n" for n, h in ev.manifest(directory).items()))
+    return g.GoldSet.load(directory)
+
+
+def test_decisions_taken_over_by_the_finalization_count_as_adopted_not_as_open(tmp_path):
+    directory = copy_gold(tmp_path)
+    gold = g.GoldSet.load(directory)
+    store = g.DecisionStore(tmp_path / "decisions.jsonl")
+    for sid in ("G1", "G3", "G5"):
+        store.add(gold, sid, status="confirmed", relevance=2 if sid != "G5" else 1)
+    final = _finalize_by_hand(directory, store, gold, ["G1", "G3"])
+    assert final.writable
+    stats = g.progress(final, store)
+    assert stats["adopted"] == 2 and stats["stale"] == 0 and stats["confirmed"] == 1     # G5 is still a draft
+    assert g.decision_state(final, store.current("G1")["status"]) == "adopted"
+    assert g.decision_state(final, store.current("G5")["status"]) == "draft"
+    unresolved = g.select(final, store, filter="unresolved")
+    assert "G1" not in unresolved and "G5" not in unresolved
+    v = g.view(final, "G1", decisions=store)
+    assert v["adopted"] == ["relevance", "status"] and not any("erneut prüfen" in w for w in v["warnings"])
+    # a later change of what was judged: no longer adopted, to be reviewed again
+    changed = _change_quote(directory, "G1", " (geändert)")
+    assert g.decision_state(changed, store.current("G1")["status"]) == "stale"
+    assert g.progress(changed, store)["adopted"] == 1 and "G1" in g.select(changed, store, filter="unresolved")
+
+
+def test_an_adoption_must_name_the_decision_field_value_and_content(tmp_path):
+    directory = copy_gold(tmp_path)
+    gold = g.GoldSet.load(directory)
+    store = g.DecisionStore(tmp_path / "decisions.jsonl")
+    store.add(gold, "G1", status="confirmed", relevance=2)
+    final = _finalize_by_hand(directory, store, gold, ["G1"])
+    record = json.loads((directory / "finalization.json").read_text())
+    assert g.decision_state(final, store.current("G1")["status"]) == "adopted"
+    for change in ({"value": "rejected"}, {"span_id": "G2"}, {"content_sha256": "0" * 64}, {"decision_id": "f" * 32}):
+        broken = {**record, "adopted": [{**a, **change} if a["field"] == "status" else a for a in record["adopted"]]}
+        (directory / "finalization.json").write_text(json.dumps(broken))
+        ev = g.evaluator(directory.parents[2])
+        (directory / "MANIFEST.sha256").write_text("".join(f"{h}  {n}\n" for n, h in ev.manifest(directory).items()))
+        assert g.decision_state(g.GoldSet.load(directory), store.current("G1")["status"]) != "adopted", change
+    (directory / "finalization.json").write_text(json.dumps(record))         # unsealed: gold files do not match
+    assert g.decision_state(g.GoldSet.load(directory), store.current("G1")["status"]) != "adopted"

@@ -244,7 +244,8 @@ def view(gold: GoldSet, span_id: str, verification: dict | None = None, original
             "pdf_unlocated": unlocated, "verification": v,
             "pdf_link": f"{url}#page={min(pages)}" if url and pages else url, "warnings": warnings,
             "superseded_by": span.get("superseded_by") or [], "supersedes": span.get("supersedes") or [],
-            "original": original, "located": located, "stale": stale}
+            "original": original, "located": located, "stale": stale,
+            "adopted": adopted_fields(gold, decisions, span_id) if decisions is not None else []}
 
 
 # -- integrity of the gold files and origin of a write request ----------------------------
@@ -485,6 +486,47 @@ def span_basis(gold: GoldSet, span_id: str) -> str:
     return _sha256(json.dumps(data, ensure_ascii=False, sort_keys=True).encode())
 
 
+FINALIZATION = "finalization.json"
+FINALIZATION_FORMAT = "open-intelligence/gold-finalization/v1"
+
+
+def span_content(gold: GoldSet, span_id: str) -> str:
+    """SHA-256 of what a decision on a span judged, as far as finalization does not change
+    it: the span record without its status, its questions and its document. A later change
+    of quote, speaker, Stichtag, question or table meaning changes it."""
+    span = {k: v for k, v in gold.span(span_id).items() if k != "status"}
+    data = {"span": span, "questions": [gold.questions.get(q) for q in span.get("question_ids") or []],
+            "document": gold.documents.get(span.get("doc_id"))}
+    return _sha256(json.dumps(data, ensure_ascii=False, sort_keys=True).encode())
+
+
+def adoptions(gold: GoldSet) -> dict:
+    """{decision_id: entry} of ``finalization.json`` in the gold directory - only if the gold
+    files are intact (the file is covered by MANIFEST.sha256). Empty otherwise."""
+    path = gold.directory / FINALIZATION
+    if gold.problems or not path.is_file():
+        return {}
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+        if record.get("format") != FINALIZATION_FORMAT:
+            return {}
+        return {a["decision_id"]: a for a in record["adopted"]
+                if isinstance(a, dict) and {"decision_id", "span_id", "field", "value", "content_sha256"} <= set(a)}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def decision_state(gold: GoldSet, record: dict, adopted: dict | None = None) -> str:
+    """``adopted``: taken over by the finalization for exactly this span, field and value, and
+    what it judged is unchanged since; ``stale``: its basis changed (to be reviewed again);
+    ``draft``: valid, not taken over."""
+    entry = (adoptions(gold) if adopted is None else adopted).get(record["decision_id"])
+    if (entry is not None and entry["span_id"] == record["span_id"] and entry["field"] == record["field"]
+            and entry["value"] == record["value"] and entry["content_sha256"] == span_content(gold, record["span_id"])):
+        return "adopted"
+    return "stale" if is_stale(gold, record) else "draft"
+
+
 def is_stale(gold: GoldSet, record: dict) -> bool:
     """A decision whose basis changed since it was written. Lines from before 30.10. carry no
     span basis; they stay valid only while all gold inputs are as they were."""
@@ -496,10 +538,20 @@ def is_stale(gold: GoldSet, record: dict) -> bool:
 JUDGED = ("status", "relevance")
 
 
-def stale_fields(gold: GoldSet, store: "DecisionStore", span_id: str, latest: dict | None = None) -> list[str]:
-    """Fields of a span whose latest decision is stale: to be reviewed again (never overwritten)."""
+def stale_fields(gold: GoldSet, store: "DecisionStore", span_id: str, latest: dict | None = None,
+                 adopted: dict | None = None) -> list[str]:
+    """Fields of a span whose latest decision is stale: to be reviewed again (never overwritten).
+    A decision the finalization took over is not stale while what it judged is unchanged."""
     current = (latest if latest is not None else store.latest()).get(span_id, {})
-    return sorted(f for f in JUDGED if f in current and is_stale(gold, current[f]))
+    adopted = adoptions(gold) if adopted is None else adopted
+    return sorted(f for f in JUDGED if f in current and decision_state(gold, current[f], adopted) == "stale")
+
+
+def adopted_fields(gold: GoldSet, store: "DecisionStore", span_id: str, latest: dict | None = None,
+                   adopted: dict | None = None) -> list[str]:
+    current = (latest if latest is not None else store.latest()).get(span_id, {})
+    adopted = adoptions(gold) if adopted is None else adopted
+    return sorted(f for f in JUDGED if f in current and decision_state(gold, current[f], adopted) == "adopted")
 
 
 # -- progress and selection ---------------------------------------------------------------
@@ -507,17 +559,18 @@ def stale_fields(gold: GoldSet, store: "DecisionStore", span_id: str, latest: di
 def progress(gold: GoldSet, store: DecisionStore) -> dict:
     """Counts for the top of the page. Owner field decisions (adjudications.jsonl) and
     final gold spans (gold.jsonl) are counted apart from the draft statuses."""
-    latest = store.latest()
-    stale = {sid for sid in gold.ids() if stale_fields(gold, store, sid, latest)}
-    status = {sid: None if "status" in stale_fields(gold, store, sid, latest) else
-              (latest.get(sid, {}).get("status") or {}).get("value") for sid in gold.ids()}
+    latest, adopted = store.latest(), adoptions(gold)
+    stale = {sid for sid in gold.ids() if stale_fields(gold, store, sid, latest, adopted)}
+    taken = {sid for sid in gold.ids() if "status" in adopted_fields(gold, store, sid, latest, adopted)}
+    status = {sid: None if "status" in stale_fields(gold, store, sid, latest, adopted) else
+              (latest.get(sid, {}).get("status") or {}).get("value") for sid in gold.ids() if sid not in taken}
     owner_lines = [r for r in gold.adjudications if r.get("assessor") == "owner" and r.get("final") is True]
     return {"total": len(gold.spans),
             "confirmed": sum(v == "confirmed" for v in status.values()),
             "rejected": sum(v == "rejected" for v in status.values()),
             "needs_review": sum(v == "needs_review" for v in status.values()),
             "open": sum(v is None for v in status.values()),          # includes stale statuses
-            "stale": len(stale),
+            "stale": len(stale), "adopted": len(taken),
             "owner_field_decisions": len(owner_lines),
             "spans_with_owner_field_decisions": len({r.get("span_id") for r in owner_lines}),
             "final_gold": len(gold.confirmed)}
@@ -549,8 +602,10 @@ def select(gold: GoldSet, store: DecisionStore, *, filter: str = "disputed", doc
     if filter == "disputed":
         spans = sorted(spans, key=lambda s: not disputes(gold, s["span_id"]))     # stable: disputed first
     elif filter == "unresolved":
-        spans = [s for s in spans if status(s) in (None, "needs_review")
-                 or stale_fields(gold, store, s["span_id"], latest)]
+        adopted = adoptions(gold)
+        spans = [s for s in spans if stale_fields(gold, store, s["span_id"], latest, adopted)
+                 or ("status" not in adopted_fields(gold, store, s["span_id"], latest, adopted)
+                     and status(s) in (None, "needs_review"))]
     elif filter == "no_owner":
         spans = [s for s in spans if not owner_decisions(gold, s["span_id"]) and s["span_id"] not in latest]
     elif filter == "tables":

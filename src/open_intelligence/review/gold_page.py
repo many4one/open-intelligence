@@ -121,6 +121,9 @@ def details(v: dict):
         st.markdown(f"**Frage {q.get('id')}:** {html.escape(q.get('question') or '')}")
     st.caption(f"{span['span_id']} · fact_id `{span.get('fact_id')}` · Drucksache {span.get('doc_id')} · "
                f"{document.get('type', '')} · {document.get('date', '')}")
+    if v.get("adopted"):
+        st.success("Übernommen in den Gold-Standard: " + ", ".join(v["adopted"]) + " (deine Entscheidung, unverändert "
+                   "seit der Finalisierung).")
     for warning in v["warnings"]:
         (st.error if warning.startswith(("MEHRDEUTIG", "WIDERSPRÜCHLICH")) or "nicht verifiziert" in warning
          else st.warning)(warning)
@@ -415,11 +418,16 @@ def page(gold_dir: str, decisions_path: str, branch: str, reviewer: str):
     except GoldReviewError as error:
         st.error(f"Entscheidungsdatei nicht lesbar – nur Ansicht: {error}")
         return
-    cols = st.columns(6)
-    for col, (label, key) in zip(cols, (("Gesamt", "total"), ("Bestätigt (Entwurf)", "confirmed"),
-                                        ("Abgelehnt (Entwurf)", "rejected"), ("Offen", "open"),
-                                        ("Zurückgestellt", "needs_review"), ("Erneut prüfen", "stale"))):
+    cols = st.columns(7)
+    for col, (label, key) in zip(cols, (("Gesamt", "total"), ("Übernommen (final)", "adopted"),
+                                        ("Bestätigt (Entwurf)", "confirmed"), ("Abgelehnt (Entwurf)", "rejected"),
+                                        ("Offen", "open"), ("Zurückgestellt", "needs_review"),
+                                        ("Erneut prüfen", "stale"))):
         col.metric(label, stats[key])
+    if stats["adopted"]:
+        st.caption("„Übernommen (final)“: Entscheidungen, die die Finalisierung in den Gold-Standard übernommen hat "
+                   "(finalization.json nennt Entscheidung, Feld, Wert und den geprüften Inhalt). Ändert sich der Inhalt "
+                   "einer Stelle später, ist sie wieder „Erneut prüfen“.")
     if stats["stale"]:
         st.caption("„Erneut prüfen“: Seit deiner Entscheidung hat sich die Grundlage dieser Stellen geändert "
                    "(Zitat, Bewertungen, Frage oder Dokument). Sie zählen als offen; die frühere Entscheidung bleibt "
