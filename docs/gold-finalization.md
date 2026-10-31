@@ -3,15 +3,21 @@
 Mit `scripts/finalize_gold.py` werden die Entscheidungen der Ownerin von der Prüfseite (`eval/gold-review/decisions.jsonl` auf `gold-review/owner`) in `eval/gold/v1` übernommen. Der Ablauf ist reproduzierbar und schreibt entweder alles oder nichts.
 
 ```
-python scripts/finalize_gold.py --gold eval/gold/v1 --decisions decisions.jsonl --source "gold-review/owner@<commit>"            # Plan, nichts wird geschrieben
+python scripts/finalize_gold.py --gold eval/gold/v1 --decisions decisions.jsonl --source "gold-review/owner@<commit>" \
+    --reviewed-commit <commit der geprüften Gold-Dateien>        # Plan, nichts wird geschrieben
 python scripts/finalize_gold.py ... --preview DIR    # fertige Dateien nur in DIR, für den Diff
 python scripts/finalize_gold.py ... --write          # schreiben, nur wenn das Ergebnis gültig ist
+python scripts/finalize_gold.py --gold eval/gold/v1 --before DIR   # Rückweg zum geprüften Stand
 ```
+
+`--preview` und `--before` schreiben nur in ein neues oder leeres Verzeichnis außerhalb von `eval/gold/v1`. Ein symbolischer Link, ein Verzeichnis mit Inhalt oder ein Pfad, der das Gold-Verzeichnis enthält oder darin liegt, wird abgelehnt (Exit-Code 2). Es wird nichts gelöscht.
 
 ## Prüfungen vor dem Schreiben
 
-- **Entscheidungsdatei:** Sie wird vollständig geprüft: Format, eindeutige IDs, lückenloser Verlauf, bekannte Stellen (dieselbe Prüfung wie auf der Prüfseite). Jede Zeile muss von der Ownerin stammen und auf genau diesen Gold-Dateien entstanden sein (Gold-Manifest und Input-Digest der Zeile).
+- **Entscheidungsdatei:** Sie wird vollständig geprüft: Format, eindeutige IDs, lückenloser Verlauf, bekannte Stellen (dieselbe Prüfung wie auf der Prüfseite). Jede Zeile muss von der Ownerin stammen.
+- **Bereits finalisiert:** Liegt `finalization.json` schon vor, wird nichts geschrieben. Dieselben Entscheidungen können nicht ein zweites Mal angewendet werden.
 - **Letzte Entscheidung:** Je Stelle und Feld gilt die letzte Entscheidung. Frühere bleiben in der Entscheidungsdatei.
+- **Grundlage:** Nur die geltenden Entscheidungen müssen zum aktuellen Inhalt ihrer Stelle passen. Es gilt dieselbe Regel wie auf der Prüfseite (`decision_state`). Hat sich die Grundlage einer geltenden Entscheidung geändert („Erneut prüfen“), stoppt der Lauf. Ältere Zeilen im Verlauf, die durch eine erneute Prüfung ersetzt sind, blockieren nicht.
 - **Vollständigkeit:** Jede Stelle braucht den Status `confirmed` oder `rejected` und eine Relevanz.
 - **Was den Lauf stoppt:** „Zur Nachprüfung“, eine fehlende Entscheidung oder „abgelehnt mit Relevanz ≥ 1“. Es wird nichts ergänzt.
 - **Erlaubt:** „Bestätigt mit Relevanz 0“: Der Datensatz ist richtig, hilft aber bei der Frage nicht (siehe `gold-bewertungsleitfaden.md`).
@@ -19,18 +25,24 @@ python scripts/finalize_gold.py ... --write          # schreiben, nur wenn das E
 ## Was geschrieben wird
 
 - **`adjudications.jsonl`:** Je Stelle kommt eine Owner-Zeile für Status und Relevanz hinzu. Sie trägt `source` (Review-Commit und Entscheidungs-ID) und `reason` (dein Kommentar). Bestehende Zeilen bleiben unverändert.
-- **Revision einer früheren Entscheidung:** Wurde auf der Prüfseite ausdrücklich bestätigt, dass sich eine frühere Owner-Entscheidung ändert, steht die neue Zeile mit `replaces` (alter Wert, Datum, Quelle). `validate` lässt eine zweite Owner-Entscheidung zum selben Feld nur so zu; die spätere gilt.
+- **Revision einer früheren Entscheidung:** Wurde auf der Prüfseite ausdrücklich bestätigt, dass sich eine frühere Owner-Entscheidung ändert, steht die neue Zeile mit `replaces`. Das ist die genaue Identität der ersetzten Zeile: `value`, `at` und `source`. `validate` lässt eine zweite Owner-Entscheidung zum selben Feld nur zu, wenn `replaces` genau der vorigen Owner-Zeile entspricht und der Wert sich ändert. Nur Owner-Zeilen dürfen `replaces` tragen. Die spätere Entscheidung gilt.
+- **`finalization.json`:** der Nachweis der Finalisierung. Er enthält:
+  - die Entscheidungsdatei (Quelle, SHA-256, Zeilenzahl);
+  - den geprüften Stand (Commit, Manifest, Inputs und SHA-256 jeder Datendatei vor der Finalisierung);
+  - jede übernommene Entscheidung (Entscheidungs-ID, Stelle, Feld, Wert, SHA-256 des geprüften Inhalts);
+  - die SHA-256 der geschriebenen Dateien.
+
+  Die Prüfseite zeigt diese Entscheidungen als „Übernommen (final)“. Das geschieht nur, solange die Gold-Dateien gültig sind und der Inhalt der Stelle unverändert ist.
 - **`candidates.jsonl`:** Abgelehnte Stellen bekommen `status: rejected`. Sonst ändert sich nichts.
 - **`gold.jsonl`:** eine Kopie jeder bestätigten Stelle mit `status: confirmed`.
 - **`MANIFEST.sha256`:** wird neu geschrieben.
-- **Prüfung:** `validate` läuft zuerst auf einer Kopie. Nur ein gültiges Ergebnis ersetzt die Dateien.
+- **Prüfung und Austausch:** Das Ergebnis entsteht zuerst in einem temporären Verzeichnis. Dort laufen `validate` und die Manifest-Prüfung. Nur ein gültiges Ergebnis ersetzt die Dateien in `eval/gold/v1`. Vorher wird jede Datei gesichert. Scheitert der Austausch an einer Stelle, etwa weil der Datenträger voll ist, werden alle Dateien aus der Sicherung wiederhergestellt und neu hinzugekommene entfernt. Es bleibt kein Gemisch aus altem und neuem Stand.
 - **Unverändert:** Zitate, Seiten, Sprecher, Stichtage, Fragen und Dokumente.
 
 ## Rückweg und Tests
 
-- **Rückweg:** `finalize_gold.py --before DIR` stellt den geprüften Stand vor der Finalisierung byte-genau wieder her. Das Manifest ist dann dasselbe, das die Entscheidungen nennen.
-- **Tests:** Die Tests der Prüfseite und der Finalisierung sowie der Browser-Test laufen auf diesem Stand.
-
-## Noch offen
-
-`eval/gold/v1/README.md` und `schema.json` beschreiben die Finalisierung und die Felder `source`/`replaces` noch nicht. Sie werden erst nachgezogen, wenn ein PDF-Prüflauf auf dem finalen Stand auf `eval/gold-standard` vorliegt. Jede Änderung an diesen Dateien ändert das Gold-Manifest; ein früherer Prüfbericht passt dann nicht mehr.
+- **Rückweg:** `finalize_gold.py --before DIR` schreibt die Datendateien so, wie sie vor der Finalisierung waren. Dazu entfernt es die geschriebenen Owner-Zeilen, setzt die Kandidaten auf `candidate` zurück und streicht die bestätigten Kopien aus `gold.jsonl`. Danach vergleicht es jede Datendatei mit dem SHA-256, den `finalization.json` für den geprüften Stand nennt. Bei einer Abweichung endet es mit Exit-Code 1.
+- **README und Schema:** `README.md` und `schema.json` beschreiben die Finalisierung und die Felder `source` und `replaces`. Sie werden beim Rückweg so kopiert, wie sie jetzt sind. Deshalb unterscheidet sich das Manifest des Rückwegs vom geprüften Manifest; die Datendateien sind byte-gleich.
+- **Tests:** Die Tests der Prüfseite und der Finalisierung laufen auf dem Rückweg-Stand. Der Browser-Test (`gold-review.yml`) prüft zwei Dinge:
+  - den Startpfad auf dem Rückweg-Stand;
+  - in einem eigenen Schritt die finalen Gold-Dateien mit den übernommenen Entscheidungen. Die Entscheidungsdatei kommt vom Commit, den `finalization.json` nennt, mit demselben SHA-256.

@@ -1,8 +1,10 @@
 """Browser smoke test of the gold review page (workflow gold-review.yml): the codespace start
 path on 127.0.0.1:8501. SMOKE_PHASE=first saves a decision for G66, loads the optional
 sources and backs up to the (local) review branch; SMOKE_PHASE=restart checks after a
-server restart that the decision is still shown. Writes screenshots to shots/ and reports
-every step as a GitHub annotation."""
+server restart that the decision is still shown; SMOKE_PHASE=proxy saves behind a proxy that
+rewrites the Origin. SMOKE_PHASE=final opens the FINAL gold files with the owner's decisions
+the finalization adopted: every span adopted, nothing open or stale, the decisions shown as
+taken over. Writes screenshots to shots/ and reports every step as a GitHub annotation."""
 
 from __future__ import annotations
 
@@ -89,6 +91,29 @@ def main() -> int:
                 page.get_by_text("In GitHub gesichert: Commit").first.wait_for(timeout=60000)
                 page.screenshot(path="shots/first-5-backup.png", full_page=True)
                 note("notice", "backed up to the review branch of the local origin")
+            elif PHASE == "final":
+                step = "checks"
+                if page.get_by_text("Gold-Dateien sind ungültig").count():
+                    raise AssertionError("the final gold files are shown as invalid")
+                step = "progress"
+                metrics = {}
+                for metric in page.locator('[data-testid="stMetric"]').all():
+                    label = metric.locator('[data-testid="stMetricLabel"]').inner_text().strip()
+                    metrics[label] = metric.locator('[data-testid="stMetricValue"]').inner_text().strip()
+                expected = {"Gesamt": "102", "Übernommen (final)": "102", "Offen": "0", "Erneut prüfen": "0",
+                            "Bestätigt (Entwurf)": "0", "Abgelehnt (Entwurf)": "0", "Zurückgestellt": "0"}
+                if any(metrics.get(k) != v for k, v in expected.items()):
+                    raise AssertionError(f"progress of the final gold: {metrics}")
+                note("notice", "final gold: 102 of 102 decisions adopted, none open or stale")
+                for span_id, status in (("G9", "Bestätigen"), ("G66", "Ablehnen")):
+                    step = f"{span_id} adopted"
+                    jump(page, span_id)
+                    page.get_by_text("Übernommen in den Gold-Standard: relevance, status").first.wait_for(timeout=10000)
+                    checked = radio_group(page, "Status").locator("label:has(input:checked)").inner_text()
+                    if status not in checked:
+                        raise AssertionError(f"status of {span_id} in the final gold: {checked!r}")
+                    page.screenshot(path=f"shots/final-{span_id}.png", full_page=True)
+                    note("notice", f"{span_id}: the owner's decision ({status}) shown as adopted")
             elif PHASE == "proxy":
                 # through a proxy that, like the Codespaces port forwarding, replaces the browser's Origin
                 step = "connection"
