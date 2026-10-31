@@ -99,7 +99,7 @@ def sources(gold: GoldSet, cache: Path) -> tuple[dict | None, dict, dict | None]
                 st.caption(f"Seitenwechsel im DIP-Text: {layout_problem}")
         if st.button("PDF-Prüfergebnisse aus GitHub laden"):
             try:
-                fetch_verification(cache, gold)
+                fetch_verification(cache, gold, branch=os.environ.get("OI_GOLD_VERIFICATION_BRANCH") or "eval/gold-standard")
                 st.rerun()
             except GoldReviewError as error:
                 st.error(str(error))

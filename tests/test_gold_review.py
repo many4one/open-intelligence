@@ -236,6 +236,12 @@ def test_verification_is_taken_only_from_a_run_on_exactly_these_gold_files_corpu
         with pytest.raises(g.GoldReviewError, match="passt zu genau diesen Gold-Dateien"):
             g.fetch_verification(tmp_path / name, gold, runner=artifact_runner({43: bad}))
         assert g.load_verification(tmp_path / name, gold) == (None, None)        # nothing kept
+    assert "--branch" in runner.calls[0] and runner.calls[0][runner.calls[0].index("--branch") + 1] == "eval/gold-standard"
+    every = artifact_runner({42: other, 41: good})
+    assert g.fetch_verification(tmp_path / "every", gold, runner=every, branch="*")["run"] == 41
+    assert "--branch" not in every.calls[0]                          # every branch: the same check of each run
+    with pytest.raises(g.GoldReviewError, match="passt zu genau diesen Gold-Dateien"):
+        g.fetch_verification(tmp_path / "every-bad", gold, runner=artifact_runner({42: other}), branch="*")
     with pytest.raises(g.GoldReviewError, match="nicht abgefragt"):
         g.fetch_verification(tmp_path / "x", gold, runner=Runner(lambda c: (1, "")))
     with pytest.raises(g.GoldReviewError, match="kein erfolgreicher Lauf"):

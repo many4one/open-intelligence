@@ -58,6 +58,9 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--decisions", default=os.environ.get("OI_GOLD_DECISIONS", "eval/gold-review/decisions.jsonl"),
                         help="append-only file of the gold review decisions")
     parser.add_argument("--review-branch", default="gold-review/owner", help="GitHub branch for 'In GitHub sichern'")
+    parser.add_argument("--verification-branch", default="eval/gold-standard",
+                        help="branch whose gold-evaluation runs are searched for the PDF verification ('*': every "
+                             "branch of the repository); each run is checked against these gold files either way")
     parser.add_argument("--codespaces", action="store_true", default=os.environ.get("CODESPACES") == "true",
                         help="running in GitHub Codespaces (set automatically there)")
     parser.add_argument("--relax-origin-checks", action="store_true",
@@ -80,7 +83,8 @@ def main(argv: list[str]) -> int:
     env = {**os.environ, "OI_REVIEW_STORE": str(Path(args.store).resolve()) if Path(args.store).is_dir() else "",
            "OI_REVIEW_WORKSPACE": args.workspace or "", "OI_REVIEW_DIR": str(Path(args.review_dir).resolve()),
            "OI_REVIEW_REVIEWER": args.reviewer, "OI_REVIEW_GOLD": str(Path(args.gold).resolve()) if args.gold else "",
-           "OI_GOLD_DECISIONS": str(Path(args.decisions).resolve()), "OI_GOLD_REVIEW_BRANCH": args.review_branch}
+           "OI_GOLD_DECISIONS": str(Path(args.decisions).resolve()), "OI_GOLD_REVIEW_BRANCH": args.review_branch,
+           "OI_GOLD_VERIFICATION_BRANCH": args.verification_branch}
     app = Path(__file__).with_name("app.py")
     command = [sys.executable, "-m", "streamlit", "run", str(app), "--server.address", "127.0.0.1",
                "--server.port", str(args.port), "--server.headless", "true", "--browser.gatherUsageStats", "false",
