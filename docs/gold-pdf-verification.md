@@ -11,7 +11,10 @@ Gilt für `scripts/evaluate_gold.py verify-pdfs` (Workflow `gold-eval.yml`). Own
 ## Drei getrennte Aussagen
 
 - **Wortlaut im PDF (`status`):** „102/102 verifiziert“ heißt nur: Der Wortlaut steht im Textlayer des offiziellen PDF (Regel vom 28.10.). Über die Fundstelle sagt das nichts.
-- **Fundstelle im PDF (`localization`):** Nur ein einziger Treffer ist eine Fundstelle (`unique`, mit `pages` und `pdf_wording`). Bei mehreren Treffern (`ambiguous`, derzeit G66) wird keine Seite und kein Wortlaut gewählt: `pages` ist leer, `ambiguous_pages` nennt alle.
+- **Fundstelle im PDF (`localization`):** Beide Lesarten des PDF zählen, die Lesereihenfolge und das Layout. Ihre Treffer stehen in `views`. Dasselbe Vorkommen in beiden Lesarten zählt einmal.
+  - `unique`: Jede Lesart, die das Zitat findet, findet es genau einmal und auf derselben Seite. Nur dann gibt es `pages` und `pdf_wording`. Das belegt eine Seite. Dass beide Lesarten dieselben Zeichen getroffen haben, belegt es nicht.
+  - `ambiguous`: Eine Lesart findet es mehrfach (derzeit G66). `pages` ist leer. `ambiguous_pages` nennt die Seiten aller Treffer beider Lesarten. `occurrences` ist die höchste Trefferzahl einer Lesart, also eine Untergrenze.
+  - `conflicting`: Die Lesarten finden es auf verschiedenen Seiten. Es wird keine Seite gewählt, `candidate_pages` nennt alle.
 - **Zitatintegrität im DIP-Text:** Die Zeile „DIP text rendition“ im Bericht. Sie wird unabhängig vom PDF gemessen.
 
 ## Was neu ist: die Trefferklasse `match_class`
@@ -45,6 +48,8 @@ Alles andere am Seitenrand wird aufgeführt, aber nie weggelassen. Das gilt auch
 - **DIP-Korpus:** Alle gelabelten DIP-Texte hatten den SHA-256 aus `documents.json`.
 - **PDFs:** Alle offiziellen PDFs wurden mit dem MD5 geladen, den DIP meldet.
 - **Stellen:** Jede Stelle steht genau einmal im Bericht, für ihr eigenes Dokument und mit dem SHA-256 des PDF, das in `pdfs.json` für dieses Dokument steht.
+- **Eingabe:** `input_sha256` jeder Stelle muss zum heutigen Zitat, zur Tabellenüberschrift und zu den Wortlaut-Korrekturen passen. Nach einer Zitatänderung gilt die alte Prüfung also nicht mehr.
+- **Werte:** Fehlende Prüfsummen gelten als Abweichung. MD5 der Datei und MD5 von DIP müssen beide vorhanden und gleich sein. `pdfs.json` nennt das Gold-Manifest der PDF-Prüfung.
 
 Schlägt eine Prüfung fehl, zeigt die Prüfseite keine PDF-Prüfung an. Berichte von vor dem 30.10. tragen noch keinen PDF-SHA-256 je Stelle und werden deshalb abgelehnt.
 

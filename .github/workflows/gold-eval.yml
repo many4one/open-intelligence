@@ -261,7 +261,7 @@ jobs:
             fi
             uv run --locked --no-dev python scripts/evaluate_gold.py measure --store work/store --gold eval/gold/v1 \
               --rankings work/eval/rankings-words-$run.json $extra --modes "$modes" \
-              --verification work/eval/verification.jsonl --out work/eval/run-$run
+              --verification work/eval/verification.jsonl --corpus-sha256 "$CORPUS_SHA256" --out work/eval/run-$run
           done
           # the two measurements must agree; a difference fails the run
           if python3 scripts/gold_eval_ci.py determinism work/eval/run-1/results.json work/eval/run-2/results.json; then

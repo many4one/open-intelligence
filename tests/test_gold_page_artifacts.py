@@ -221,3 +221,33 @@ def test_page_breaks_are_described_for_showing_them_in_another_text():
     (only,) = layers["page_layout"]["breaks"]
     assert only["after_page"] == 1 and only["end_text"].endswith("den Fragetext.")
     assert only["start_text"].startswith("institute sowie")                  # without the running header
+
+
+def test_a_location_is_unique_only_if_both_readings_of_the_pdf_agree():
+    """Review 30.10.: the reading order finds the quote once, the layout reading (lines as
+    printed) also in a table row - that is not a unique location. The same occurrence seen
+    in both readings counts once."""
+    table = ([(70, 600 - 14 * i, 11, y, "content") for i, y in enumerate(["2020", "2021", "2022"])]
+             + [(400, 600 - 14 * i, 11, v, "content") for i, v in enumerate(["7", "14", "12"])])
+    layers = read([FIRST + body(700, WIDE, "Im Jahr 2021 14 Fälle, so die Zählung.", "Tabelle 1") + table])
+    assert len(gold.find_all("2021 14", layers["reading_order"])[1]) == 1
+    entry = check("2021 14", layers)
+    assert entry["status"] == "verified" and entry["level"] == "L0"           # the wording is there, as before
+    assert entry["localization"] == "ambiguous" and entry["pages"] is None and "pdf_wording" not in entry
+    assert entry["occurrences"] == 2 and entry["match_class"] == "NEEDS_MANUAL_REVIEW"
+    assert entry["views"] == {"reading_order": [[1]], "layout": [[1], [1]]}
+    one = check("Im Jahr 2021 14 Fälle", layers)                              # in both readings, once
+    assert one["localization"] == "unique" and one["occurrences"] == 1 and one["pages"] == [1]
+    assert one["views"] == {"reading_order": [[1]], "layout": [[1]]}
+
+
+def test_readings_that_put_a_quote_on_different_pages_are_not_a_location():
+    entry = gold.localize({"reading_order": [[2]], "layout": [[3]]})
+    assert entry == {"localization": "conflicting", "occurrences": 1, "pages": None, "candidate_pages": [[2], [3]],
+                     "views": {"reading_order": [[2]], "layout": [[3]]}}
+    # review 31.10.: every page of every reading is kept (page 3 must not disappear)
+    entry = gold.localize({"reading_order": [[1], [2]], "layout": [[1], [3]]})
+    assert entry["localization"] == "ambiguous" and entry["ambiguous_pages"] == [[1], [2], [3]]
+    assert entry["occurrences"] == 2 and entry["pages"] is None                # a lower bound, documented
+    assert gold.localize({"reading_order": [[2]], "layout": []}) == {
+        "localization": "unique", "occurrences": 1, "pages": [2], "views": {"reading_order": [[2]], "layout": []}}
