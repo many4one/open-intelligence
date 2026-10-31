@@ -57,7 +57,13 @@ def test_a_complete_review_is_applied_by_the_rules_and_validates(tmp_path):
     assert after.startswith(before["adjudications.jsonl"])                     # earlier lines kept unchanged
     added = [json.loads(x) for x in after[len(before["adjudications.jsonl"]):].decode().splitlines()]
     g2 = [a for a in added if a["span_id"] == "G2" and a["field"] == "relevance"]
-    assert g2[0]["value"] == 1 and g2[0]["replaces"]["value"] == 2 and g2[0]["source"].startswith("gold-review/owner@test")
+    assert g2[0]["value"] == 1 and g2[0]["source"].startswith("gold-review/owner@test")
+    earlier = next(a for a in ev.load_jsonl(directory / "adjudications.jsonl") if a["assessor"] == "owner"
+                   and a["span_id"] == "G2" and a["field"] == "relevance")
+    assert g2[0]["replaces"] == {"value": 2, "at": earlier["at"], "source": earlier["source"]}
+    evidence = json.loads((directory / "finalization.json").read_text(encoding="utf-8"))
+    assert len(evidence["adopted"]) == 2 * 102 and evidence["decisions"]["file_sha256"]
+    assert all(evidence["outputs"][n] == finalize._sha((directory / n).read_bytes()) for n in finalize.DATA)
     assert next(a for a in added if a["span_id"] == "G1")["reason"] == "geprüft"
     assert (directory / "questions.json").read_bytes() == before["questions.json"]
     assert ev.validate(directory) == [] and ev.manifest_problems(directory) == []
@@ -65,7 +71,7 @@ def test_a_complete_review_is_applied_by_the_rules_and_validates(tmp_path):
     assert basis == "gold (owner-adjudicated)" and len(spans) == 99
     # applying the same decisions again is refused: they were made on the gold files before
     again = finalize.plan(directory, text, "gold-review/owner@test")
-    assert any("made on other gold files" in p for p in again["problems"])
+    assert any("already finalized" in p for p in again["problems"])
 
 
 def test_finalization_is_deterministic(tmp_path):
@@ -116,14 +122,84 @@ def test_rejecting_the_only_span_of_a_required_fact_is_not_written(tmp_path):
     assert {n: (directory / n).read_bytes() for n in before} == before        # the originals are untouched
 
 
-def test_decisions_on_other_gold_files_are_refused(tmp_path):
+def test_only_the_active_decisions_must_be_valid_and_a_stale_one_blocks(tmp_path):
+    """Review 31.10.: an outdated basis of older lines in the history must not block a span
+    that was reviewed again; an active decision whose basis changed still blocks."""
+    directory = copy(tmp_path)
+    path = tmp_path / "decisions.jsonl"
+    decide(directory, path)
+    ev = review.evaluator(directory.parents[2])
+    for name in ("candidates.jsonl",):
+        lines = ev.load_jsonl(directory / name)
+        (directory / name).write_text("".join(json.dumps({**r, "quote": r["quote"] + " (geändert)"} if r["span_id"] == "G1"
+                                                         else r, ensure_ascii=False) + "\n" for r in lines), encoding="utf-8")
+    (directory / "MANIFEST.sha256").write_text("".join(f"{h}  {n}\n" for n, h in ev.manifest(directory).items()))
+    plan = finalize.plan(directory, path.read_text(encoding="utf-8"), "src")
+    assert plan["problems"] and all(p.startswith("G1 ") and "stale" in p for p in plan["problems"])   # negative control
+    changed = review.GoldSet.load(directory)
+    review.DecisionStore(path).add(changed, "G1", status="confirmed", relevance=2)        # reviewed again
+    plan = finalize.plan(directory, path.read_text(encoding="utf-8"), "src")
+    assert plan["problems"] == [], plan["problems"][:3]
+    assert plan["records"] == len(path.read_text().splitlines()) > 2 * 102                # the history stays
+
+
+def test_a_line_not_by_the_owner_stops_the_run(tmp_path):
     directory = copy(tmp_path)
     text = decide(directory, tmp_path / "decisions.jsonl")
-    notes = json.loads((directory / "questions.json").read_text(encoding="utf-8"))
-    (directory / "questions.json").write_text(json.dumps(notes, ensure_ascii=False, indent=2), encoding="utf-8")
-    ev = review.evaluator(directory.parents[2])
-    (directory / "MANIFEST.sha256").write_text("".join(f"{h}  {n}\n" for n, h in ev.manifest(directory).items()))
+    lines = [json.loads(x) for x in text.splitlines()]
+    lines[0]["reviewer"] = "assistant"
+    plan = finalize.plan(directory, "".join(json.dumps(r) + "\n" for r in lines), "src")
+    assert any("not the owner" in p for p in plan["problems"])
+
+
+def test_outputs_go_only_into_new_or_empty_directories_outside_the_gold_files(tmp_path):
+    """Review 31.10. (P1): --preview and --before deleted existing directories."""
+    directory = copy(tmp_path)
+    text = decide(directory, tmp_path / "decisions.jsonl")
     plan = finalize.plan(directory, text, "src")
-    assert plan["problems"] and all("made on other gold files" in p for p in plan["problems"])
+    before = {p.name: p.read_bytes() for p in directory.iterdir()}
+    occupied = tmp_path / "occupied"
+    occupied.mkdir()
+    (occupied / "keep.txt").write_text("nicht löschen")
+    for target in (occupied, directory, directory / "inner", directory.parent):
+        with pytest.raises(finalize.FinalizeError):
+            finalize.preview(plan, directory, target)
+    link = tmp_path / "link"
+    link.symlink_to(tmp_path / "elsewhere", target_is_directory=True)
     with pytest.raises(finalize.FinalizeError):
-        finalize.plan(directory, text + "kein json\n", "src")
+        finalize.preview(plan, directory, link)
+    assert (occupied / "keep.txt").read_text() == "nicht löschen"
+    assert {p.name: p.read_bytes() for p in directory.iterdir()} == before                # nothing touched
+    assert finalize.preview(plan, directory, tmp_path / "new") == [] and (tmp_path / "new/finalization.json").exists()
+    assert finalize.main(["--gold", str(directory), "--before", str(directory)]) == 2       # the gold directory itself
+    assert {p.name: p.read_bytes() for p in directory.iterdir()} == before
+
+
+def test_a_failure_while_replacing_restores_every_file(tmp_path):
+    """Review 31.10. (P2): replacing the files one by one must not leave a mix."""
+    directory = copy(tmp_path)
+    plan = finalize.plan(directory, decide(directory, tmp_path / "decisions.jsonl"), "src")
+    before = {p.name: p.read_bytes() for p in directory.iterdir()}
+    calls = []
+
+    def failing(source, target):
+        calls.append(target)
+        if len(calls) == 2:
+            raise OSError("disk full")
+        shutil.copyfile(source, target)
+    with pytest.raises(OSError):
+        finalize.apply(plan, directory, _copy=failing)
+    assert {p.name: p.read_bytes() for p in directory.iterdir()} == before                # restored, nothing added
+    assert finalize.apply(plan, directory) == []
+
+
+def test_the_repository_finalization_can_be_traced_back_to_the_reviewed_state(tmp_path):
+    evidence = json.loads((ROOT / "eval/gold/v1/finalization.json").read_text(encoding="utf-8"))
+    assert evidence["reviewed"]["manifest_sha256"] and evidence["decisions"]["source"].startswith("gold-review/owner@")
+    compared = finalize.before_finalization(ROOT / "eval/gold/v1", tmp_path / "back")
+    assert compared and all(expected == rebuilt for expected, rebuilt in compared.values())
+    gold = review.GoldSet.load(ROOT / "eval/gold/v1")
+    adopted = review.adoptions(gold)
+    assert len(adopted) == len(evidence["adopted"]) == 2 * len(gold.ids())
+    assert all(a["content_sha256"] == review.span_content(gold, a["span_id"]) for a in adopted.values())
+    assert all(evidence["outputs"][n] == finalize._sha((ROOT / "eval/gold/v1" / n).read_bytes()) for n in finalize.DATA)

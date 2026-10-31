@@ -323,13 +323,20 @@ def test_validation_enforces_the_schema_and_the_separation_of_layers(tmp_path):
     assert any("conflicting owner decisions" in p for p in problems(adjudications=adjudications + [
         _owner("G2", "relevance", 1)]))
     # an owner revision counts only when it names what it replaces (review 30.10.); the earlier line stays
-    revised = {**_owner("G2", "relevance", 1), "replaces": {"value": 2, "at": "2026-10-28"}, "at": "2026-10-30"}
+    earlier = next(a for a in adjudications if a["assessor"] == "owner" and a["span_id"] == "G2"
+                   and a["field"] == "relevance")
+    revised = {**_owner("G2", "relevance", 1), "replaces": gold.replaced_identity(earlier), "at": "2026-10-30"}
     assert problems(adjudications=adjudications + [revised]) == []
     assert any("conflicting owner decisions" in p for p in problems(adjudications=adjudications + [
-        {**revised, "replaces": {"value": 1, "at": "2026-10-28"}}]))                 # names the wrong value
+        {**revised, "replaces": {**revised["replaces"], "value": 1}}]))              # names the wrong value
+    # review 31.10.: the earlier line is identified completely - changing its date or source breaks it
+    for change in ({"at": "1900-01-01"}, {"source": "anderswo"}, {"source": ...}):
+        moved = [{k: v for k, v in {**a, **change}.items() if v is not ...} if a is earlier else a
+                 for a in adjudications]                                           # ... removes the source
+        assert any("conflicting owner decisions" in p for p in problems(adjudications=moved + [revised])), change
     assert any("repeated" in p for p in problems(adjudications=adjudications + [_owner("G2", "relevance", 2)]))
     assert any("only owner decisions replace" in p for p in problems(adjudications=adjudications + [
-        {**chatgpt, "replaces": {"value": 1, "at": "2026-10-28"}}]))
+        {**chatgpt, "replaces": {"value": 1, "at": "2026-10-28", "source": None}}]))
     assert any("question_ids differs from the owner's final decision" in p for p in problems(adjudications=adjudications + [
         _owner(first["span_id"], "question_ids", ["de-1", "de-3", "de-4"])]))
     assert any("dip_id" in p for p in problems([{**first, "dip_id": "0"}] + candidates[1:]))
