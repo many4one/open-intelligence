@@ -162,6 +162,39 @@ def _write(p: dict, gold_dir: Path) -> list[str]:
     return ev.validate(gold_dir) + ev.manifest_problems(gold_dir)
 
 
+FINALIZED_BY = "gold-review/owner@"           # ``source`` of the owner lines this step writes
+
+
+def before_finalization(gold_dir: Path, target: Path) -> str:
+    """Write into ``target`` the gold files as they were before finalization: without the owner
+    lines whose source is the review branch, with those candidates back to ``candidate`` and an
+    empty gold.jsonl, and the manifest of that state. Returns the SHA-256 of that manifest, so
+    that it can be compared with the manifest the decisions name (the step is exactly
+    reversible; used by tests and the review smoke test on the reviewed state)."""
+    import hashlib
+    import shutil
+    ev = review.evaluator(ROOT)
+    if target.exists():
+        shutil.rmtree(target)
+    shutil.copytree(gold_dir, target)
+    lines = [a for a in ev.load_jsonl(gold_dir / "adjudications.jsonl")]
+    written = [a for a in lines if str(a.get("source", "")).startswith(FINALIZED_BY)]
+    decided = {a["span_id"] for a in written if a["field"] == "status"}
+    text = (gold_dir / "adjudications.jsonl").read_text(encoding="utf-8").splitlines(keepends=True)
+    kept = [line for line, record in zip(text, lines) if record not in written]
+    (target / "adjudications.jsonl").write_text("".join(kept), encoding="utf-8")
+    candidates = [{**c, "status": "candidate"} if c["span_id"] in decided else c
+                  for c in ev.load_jsonl(gold_dir / "candidates.jsonl")]
+    (target / "candidates.jsonl").write_text("".join(json.dumps(c, ensure_ascii=False) + "\n" for c in candidates),
+                                             encoding="utf-8")
+    confirmed = [g for g in ev.load_jsonl(gold_dir / "gold.jsonl") if g["span_id"] not in decided]
+    (target / "gold.jsonl").write_text("".join(json.dumps(g, ensure_ascii=False) + "\n" for g in confirmed),
+                                       encoding="utf-8")
+    manifest = "".join(f"{h}  {n}\n" for n, h in ev.manifest(target).items())
+    (target / "MANIFEST.sha256").write_text(manifest, encoding="utf-8")
+    return hashlib.sha256(manifest.encode()).hexdigest()
+
+
 def summary(p: dict) -> str:
     out = [f"decisions: {p['records']} lines, {p['superseded']} of them replace an earlier decision",
            "status: " + ", ".join(f"{k} {v}" for k, v in p["counts"].items()),
@@ -178,12 +211,18 @@ def summary(p: dict) -> str:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--gold", required=True)
-    parser.add_argument("--decisions", required=True, help="decisions.jsonl from the review branch")
-    parser.add_argument("--source", required=True, help='where the decisions come from, e.g. "gold-review/owner@8b97d76"')
+    parser.add_argument("--decisions", help="decisions.jsonl from the review branch")
+    parser.add_argument("--source", help='where the decisions come from, e.g. "gold-review/owner@8b97d76"')
+    parser.add_argument("--before", help="write the gold files as they were before finalization into this directory")
     parser.add_argument("--write", action="store_true")
     parser.add_argument("--preview", help="write the finalized files into this directory only (for a diff)")
     args = parser.parse_args(argv)
     gold_dir = Path(args.gold).resolve()
+    if args.before:
+        print(f"state before finalization in {args.before}; MANIFEST.sha256 {before_finalization(gold_dir, Path(args.before))}")
+        return 0
+    if not (args.decisions and args.source):
+        parser.error("--decisions and --source are required")
     try:
         p = plan(gold_dir, Path(args.decisions).read_text(encoding="utf-8"), args.source)
     except (FinalizeError, review.GoldReviewError) as error:

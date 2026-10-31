@@ -20,6 +20,7 @@ on:
       - 'eval/gold/**'
       - '.github/workflows/gold-review.yml'
       - 'scripts/gold_review_smoke.py'
+      - 'scripts/finalize_gold.py'
 
 permissions:
   contents: read
@@ -82,6 +83,10 @@ jobs:
           mkdir -p "$smoke/repo" shots
           # a copy of this commit as the codespace's repository, with a local bare repository as "origin"
           git archive HEAD | tar -x -C "$smoke/repo"
+          # the review runs on the gold files as the owner reviewed them, rebuilt exactly from the
+          # finalized ones (finalize_gold.py --before checks nothing is lost; tests check the manifest)
+          uv run --locked --no-dev python scripts/finalize_gold.py --gold "$smoke/repo/eval/gold/v1" --before "$smoke/reviewed"
+          rm -rf "$smoke/repo/eval/gold/v1" && mv "$smoke/reviewed" "$smoke/repo/eval/gold/v1"
           git init -q -b feat/gold-review-codespaces "$smoke/repo"
           git -C "$smoke/repo" config user.name smoke && git -C "$smoke/repo" config user.email smoke@example.test
           git -C "$smoke/repo" add -A && git -C "$smoke/repo" commit -q -m "codespace copy"

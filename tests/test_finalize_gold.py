@@ -12,6 +12,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from open_intelligence.review import gold as review  # noqa: E402
+sys.path.insert(0, str(Path(__file__).parent))
+from gold_fixture import reviewed_copy  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("finalize_gold", ROOT / "scripts/finalize_gold.py")
 finalize = importlib.util.module_from_spec(spec)
@@ -20,10 +22,7 @@ REJECT = ("G9", "G10", "G34")                                   # spans that car
 
 
 def copy(tmp_path, name="repo"):
-    target = tmp_path / name
-    shutil.copytree(ROOT / "eval/gold/v1", target / "eval/gold/v1")
-    shutil.copytree(ROOT / "scripts", target / "scripts")
-    return target / "eval/gold/v1"
+    return reviewed_copy(tmp_path, name)                         # the state the owner reviewed
 
 
 def decide(directory, path, *, skip=(), review_again=(), reject=REJECT):

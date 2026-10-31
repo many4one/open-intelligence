@@ -11,6 +11,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).parent))
 from test_documents import no_network, process, root, store  # noqa: E402,F401 (fixtures)
+from gold_fixture import reviewed_copy  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("evaluate_gold", ROOT / "scripts/evaluate_gold.py")
 gold = importlib.util.module_from_spec(spec)
@@ -108,11 +109,15 @@ def test_repository_gold_files_are_valid_and_layers_separate():
     assert gold.validate(directory) == []
     assert gold.main(["validate", "--gold", str(directory)]) == 0           # files match MANIFEST.sha256
     candidates = gold.load_jsonl(directory / "candidates.jsonl")
-    assert all(c["status"] == "candidate" for c in candidates)
+    assert {c["status"] for c in candidates} <= {"candidate", "rejected"}  # confirmed copies live in gold.jsonl
     assert {c["proposed_by"] for c in candidates if int(c["span_id"][1:]) <= 33} == {"claude"}
     assert {c["proposed_by"] for c in candidates if int(c["span_id"][1:]) > 33} == {"chatgpt"}
     assert len({c["span_id"] for c in candidates}) == len(candidates)
-    assert gold.load_jsonl(directory / "gold.jsonl") == []                  # nothing confirmed without the owner
+    confirmed = gold.load_jsonl(directory / "gold.jsonl")
+    owner_status = {a["span_id"]: a["value"] for a in gold.load_jsonl(directory / "adjudications.jsonl")
+                    if a["assessor"] == "owner" and a["field"] == "status"}
+    assert {g["span_id"] for g in confirmed} == {s for s, v in owner_status.items() if v == "confirmed"}
+    assert all(g["status"] == "confirmed" for g in confirmed)               # nothing confirmed without the owner
     assert all(a["final"] is False for a in gold.load_jsonl(directory / "adjudications.jsonl") if a["assessor"] != "owner")
     schema = json.loads((directory / "schema.json").read_text())
     span = schema["$defs"]["span"]["properties"]
@@ -276,9 +281,8 @@ def sealed(directory):
 
 
 def _gold_copy(tmp_path):
-    directory = tmp_path / "gold"
-    shutil.copytree(ROOT / "eval/gold/v1", directory)
-    return directory
+    """The gold files in the state the owner reviewed (before finalization), to change in tests."""
+    return reviewed_copy(tmp_path, "reviewed")
 
 
 def _write(directory, name, records):
@@ -630,7 +634,7 @@ def consistent_report(directory):
 
 
 def test_a_run_report_is_accepted_only_for_these_gold_files_corpus_and_pdfs(tmp_path):
-    directory = ROOT / "eval/gold/v1"
+    directory = _gold_copy(tmp_path)
     records, pdfs, results = consistent_report(directory)
     assert gold.report_problems(directory, records, pdfs, results) == []
     cases = {
@@ -643,7 +647,7 @@ def test_a_run_report_is_accepted_only_for_these_gold_files_corpus_and_pdfs(tmp_
         "result for another document": lambda r, p, m: r[0].update(doc_id="21/915"),
         "span missing": lambda r, p, m: r.pop(),
         "span twice": lambda r, p, m: r.append(dict(r[0])),
-        "other basis": lambda r, p, m: m.update(basis="gold (owner-adjudicated)"),
+        "other basis": lambda r, p, m: m.update(basis="PARTIAL: 1 of 102 spans confirmed by the owner"),
     }
     for name, change in cases.items():
         records, pdfs, results = consistent_report(directory)

@@ -17,15 +17,16 @@ sys.path.insert(0, str(Path(__file__).parent))
 from test_documents import no_network, process, root, store  # noqa: E402,F401 (fixtures)
 
 from open_intelligence.review import __main__ as launcher, gitsync, gold as g  # noqa: E402
-from test_gold_eval import consistent_report  # noqa: E402  (one gold-evaluation run, as the workflow writes it)
+from test_gold_eval import consistent_report  # noqa: E402
+from gold_fixture import reviewed_copy  # noqa: E402  (one gold-evaluation run, as the workflow writes it)
 
 ROOT = Path(__file__).resolve().parents[1]
 GOLD = ROOT / "eval/gold/v1"
 
 
 @pytest.fixture
-def gold():
-    return g.GoldSet.load(GOLD)
+def gold(tmp_path):
+    return g.GoldSet.load(reviewed_copy(tmp_path, "reviewed"))     # the state the owner reviewed
 
 
 @pytest.fixture
@@ -34,11 +35,9 @@ def decisions(tmp_path):
 
 
 def copy_gold(tmp_path):
-    """A repository-shaped copy (<root>/eval/gold/v1 and scripts/) to change files in."""
-    target = tmp_path / "repo"
-    shutil.copytree(GOLD, target / "eval/gold/v1")
-    shutil.copytree(ROOT / "scripts", target / "scripts")
-    return target / "eval/gold/v1"
+    """A repository-shaped copy (<root>/eval/gold/v1 and scripts/) to change files in, in the
+    state the owner reviewed."""
+    return reviewed_copy(tmp_path)
 
 
 # -- reading the gold files ---------------------------------------------------------------------
@@ -618,7 +617,7 @@ def test_the_integrity_report_names_files_with_expected_and_actual_hashes(gold, 
     assert report["notes.txt"]["status"] == "not in MANIFEST.sha256" and not changed.writable
     with pytest.raises(g.GoldReviewError, match="nichts gespeichert"):          # writing only after the check
         g.DecisionStore(tmp_path / "d.jsonl").add(changed, "G1", status="confirmed")
-    assert (directory / "MANIFEST.sha256").read_text() == (GOLD / "MANIFEST.sha256").read_text()   # not re-signed
+    assert g.evaluator(directory.parents[2]).manifest_problems(directory)                  # not re-signed
 
 
 # -- page breaks of the PDF in the DIP text (owner decision 30.10) -------------------------
