@@ -1,0 +1,23 @@
+{
+  // Codespace for the owner's gold review (docs/gold-review-codespaces.md). Slim: Python,
+  // the platform without optional groups, Streamlit 1.50.0 only for the review interface,
+  // the GitHub CLI. No embedding models, no GPU, no corpus vectors.
+  "name": "Gold-Prüfung (open-intelligence)",
+  "image": "mcr.microsoft.com/devcontainers/python:1-3.12-bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/github-cli:1": {}
+  },
+  "hostRequirements": {"cpus": 2, "memory": "4gb"},
+  "containerEnv": {"UV_PYTHON_DOWNLOADS": "never"},
+  "postCreateCommand": "bash .devcontainer/setup.sh",
+  // started whenever the codespace is opened; the script does nothing if the review already runs
+  "postAttachCommand": {"gold-review": "bash .devcontainer/start.sh"},
+  "forwardPorts": [8501],
+  // forwarded ports of a codespace are private unless someone changes them: only the owner's
+  // GitHub login reaches the page. Nothing here or in the scripts makes a port public.
+  "portsAttributes": {"8501": {"label": "Gold-Prüfung", "onAutoForward": "openBrowser"}},
+  "otherPortsAttributes": {"onAutoForward": "ignore"},
+  "customizations": {
+    "codespaces": {"openFiles": ["docs/gold-review-codespaces.md"]}
+  }
+}
