@@ -12,6 +12,11 @@ name: Evaluation baseline (Qwen) - restore
 # 0.001), items drop out only at the cut-off and all metrics are identical; always
 # reported) or FAIL. The frozen measurement was produced by the code of SOURCE_RUN; a
 # restore with other code is reported as a comparison across code versions. No hosted or paid model is called; the gold files are read only.
+# The restore test measures against the gold files of the frozen run (eval/gold/v1 at the
+# anchor's source_commit, provisional candidates), not the current ones: it checks that the
+# baseline can be restored, not how it scores on later labels. The comparison on the final
+# gold standard is the semantic gold evaluation (gold-eval.yml, label run-gold-eval-semantic),
+# which uses the same frozen index after its own identity checks.
 
 on:
   pull_request:
@@ -48,6 +53,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}     # the commit that was labelled, not the moving branch
           persist-credentials: false
+          fetch-depth: 0     # the gold files of the frozen run (source_commit of the anchor)
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12.14'
@@ -87,6 +93,16 @@ jobs:
           then check "corpus" PASS "corpus.tar has the digest of the anchor and of the gold files (${anchored:0:16})"
           else check "corpus" FAIL "corpus.tar differs from the anchored digest"; exit 1; fi
           (cd corpus && tar -xf corpus.tar)
+          # the gold files the frozen measurement was made on: eval/gold/v1 at the source commit of the
+          # anchor, which the release manifest must name too; valid and matching their own manifest
+          source=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source_commit"])' "eval/baselines/$TAG.json")
+          released=$(python3 -c 'import json; print(json.load(open("baseline/manifest.json"))["source_commit"])')
+          mkdir -p frozen
+          if [ "$source" = "$released" ] && git archive "$source" eval/gold/v1 | tar -x -C frozen && \
+             uv run --locked --no-dev python scripts/evaluate_gold.py validate --gold frozen/eval/gold/v1 > /dev/null
+          then check "gold files of the frozen run" PASS "eval/gold/v1 at ${source:0:7} (provisional); the current gold files are not used here"
+          else check "gold files of the frozen run" FAIL "not available or invalid at ${source:0:7}"; exit 1; fi
+          echo "FROZEN_GOLD=frozen/eval/gold/v1" >> "$GITHUB_ENV"
 
       - name: Snapshot, coverage, scope and model identity
         run: |
@@ -95,7 +111,7 @@ jobs:
           commit=$(git rev-parse HEAD)
           if uv run --locked --no-dev python -m open_intelligence.evaluation verify-comparable \
                --baseline corpus/store/documents.sqlite3 --candidate baseline/qwen-index.sqlite3 --baseline-role snapshot \
-               --questions eval/gold/v1/questions.json --gold eval/gold/v1 --limit 50 --mode semantic --mode hybrid \
+               --questions "$FROZEN_GOLD/questions.json" --gold "$FROZEN_GOLD" --limit 50 --mode semantic --mode hybrid \
                --commit "$commit" --dimensions "$DIMENSIONS" --expect baseline/comparability.json --out comparability.json > /dev/null
           then check "snapshot, inputs, coverage" PASS "chunks, documents, captures identical; questions, gold and retrieval parameters as recorded; $(python3 -c 'import json; c=[x for x in json.load(open("comparability.json"))["checks"] if x["check"]=="candidate_vectors_complete"][0]["candidate"]; print(c["vectors"], "of", c["chunks"], "chunks with one", c["dimensions"], "-dim vector")')"
           else check "snapshot, inputs, coverage" FAIL "see comparability.json"; exit 1; fi
@@ -127,18 +143,18 @@ jobs:
           # every chunk has a vector of this model, so nothing is embedded; queries only
           for n in 1 2; do
             uv run --locked --no-dev --group embeddings python scripts/compare_search.py --store corpus/store \
-              --questions eval/gold/v1/questions.json --model-dir model --out again/rankings-semantic-$n.json --limit 50 --device cpu
+              --questions "$FROZEN_GOLD/questions.json" --model-dir model --out again/rankings-semantic-$n.json --limit 50 --device cpu
           done
           python3 -c 'import json,sys; t=json.load(open("again/rankings-semantic-1.json"))["timing"]; sys.exit(0 if t.get("embedded_chunks") == 0 else 1)' \
             && check "re-embedding" PASS "0 chunks embedded (vectors restored, only the questions)" \
             || { check "re-embedding" FAIL "chunks were embedded again"; exit 1; }
-          matrix="--questions eval/gold/v1/questions.json"
+          matrix="--questions $FROZEN_GOLD/questions.json"
           if uv run --locked --no-dev python -m open_intelligence.evaluation compare-rankings again/rankings-semantic-1.json \
                again/rankings-semantic-2.json $matrix --mode semantic --mode hybrid > /dev/null
           then check "same runner, two computations" PASS "semantic and hybrid rankings identical (order and scores)"
           else check "same runner, two computations" FAIL "differ on one runner"; fi
           uv run --locked --no-dev python scripts/compare_search.py --store corpus/store \
-            --questions eval/gold/v1/questions.json --out again/rankings-words.json --limit 50
+            --questions "$FROZEN_GOLD/questions.json" --out again/rankings-words.json --limit 50
           if uv run --locked --no-dev python -m open_intelligence.evaluation compare-rankings baseline/rankings-words-1.json \
                again/rankings-words.json $matrix --mode words-all --mode words-any > again/compare-words.json
           then check "lexical rankings" PASS "identical to the frozen ones (order and scores)"
@@ -157,7 +173,7 @@ jobs:
           open("checks.tsv", "a").write(f"semantic and hybrid rankings\t{d['gate']}\t{d['gate_detail']}\n")
           print(d["gate"], d["gate_detail"]); raise SystemExit(1 if d["gate"] == "FAIL" else 0)
           PY
-          uv run --locked --no-dev python scripts/evaluate_gold.py measure --store corpus/store --gold eval/gold/v1 \
+          uv run --locked --no-dev python scripts/evaluate_gold.py measure --store corpus/store --gold "$FROZEN_GOLD" \
             --rankings again/rankings-words.json --rankings again/rankings-semantic-1.json \
             --modes words-all,words-any,semantic,hybrid --verification baseline/verification.jsonl --out again/run > /dev/null
           python3 - <<'PY' | tee spans.txt
