@@ -90,6 +90,11 @@ def test_missing_or_contradicting_decisions_stop_without_filling_in(tmp_path):
             r["value"] = 2                                                    # rejected with relevance 2
     plan = finalize.plan(directory, "".join(json.dumps(r) + "\n" for r in lines), "src")
     assert "G9: rejected but relevance 2 (contradiction)" in plan["problems"]
+    for r in lines:                          # a correct record that does not help the question: allowed
+        if r["span_id"] == "G1" and r["field"] == "relevance":
+            r["value"] = 0
+    assert not any(p.startswith("G1:") for p in finalize.plan(
+        directory, "".join(json.dumps(r) + "\n" for r in lines), "src")["problems"])
     for r in lines:
         if r["span_id"] == "G2" and r["field"] == "relevance" and r["changes_owner_decision"]:
             r["changes_owner_decision"] = None                                # an unacknowledged change

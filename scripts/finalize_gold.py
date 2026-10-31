@@ -11,7 +11,9 @@ conflict, applies them by the rules of ``eval/gold/v1/README.md``:
   the owner, on exactly these gold files (gold manifest and input digest of the decision);
 - the latest decision per span and field counts; earlier ones stay in the decisions file;
 - every span has a status ``confirmed`` or ``rejected`` and a relevance; a span marked for
-  review, without a decision or with contradicting values stops the run (nothing is filled in);
+  review, without a decision or rejected with relevance >= 1 stops the run (nothing is filled
+  in). Confirmed with relevance 0 is allowed: a correct record that does not help the question
+  (docs/gold-bewertungsleitfaden.md);
 - a change of a final owner decision in ``adjudications.jsonl`` must have been acknowledged on
   the page (``changes_owner_decision``) and is written as a new owner line that names the one it
   replaces (``replaces``); the earlier line stays;
@@ -84,8 +86,6 @@ def plan(gold_dir: Path, decisions_text: str, source: str) -> dict:
             problems.append(f"{sid}: no relevance")
         if status and rel and status["value"] == "rejected" and rel["value"] >= 1:
             problems.append(f"{sid}: rejected but relevance {rel['value']} (contradiction)")
-        if status and rel and status["value"] == "confirmed" and rel["value"] == 0:
-            problems.append(f"{sid}: confirmed but relevance 0 (contradiction)")
         if span.get("status") != "candidate":
             problems.append(f"{sid}: candidate status is {span.get('status')!r}, not 'candidate' (already finalized?)")
         comment = (fields.get("comment") or {}).get("value")

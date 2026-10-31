@@ -13,7 +13,8 @@ python scripts/finalize_gold.py ... --write          # schreiben, nur wenn das E
 - **Entscheidungsdatei:** Sie wird vollständig geprüft: Format, eindeutige IDs, lückenloser Verlauf, bekannte Stellen (dieselbe Prüfung wie auf der Prüfseite). Jede Zeile muss von der Ownerin stammen und auf genau diesen Gold-Dateien entstanden sein (Gold-Manifest und Input-Digest der Zeile).
 - **Letzte Entscheidung:** Je Stelle und Feld gilt die letzte Entscheidung. Frühere bleiben in der Entscheidungsdatei.
 - **Vollständigkeit:** Jede Stelle braucht den Status `confirmed` oder `rejected` und eine Relevanz.
-- **Was den Lauf stoppt:** „Zur Nachprüfung“, eine fehlende Entscheidung und Widersprüche wie „abgelehnt mit Relevanz ≥ 1“ oder „bestätigt mit Relevanz 0“. Es wird nichts ergänzt.
+- **Was den Lauf stoppt:** „Zur Nachprüfung“, eine fehlende Entscheidung oder „abgelehnt mit Relevanz ≥ 1“. Es wird nichts ergänzt.
+- **Erlaubt:** „Bestätigt mit Relevanz 0“: Der Datensatz ist richtig, hilft aber bei der Frage nicht (siehe `gold-bewertungsleitfaden.md`).
 
 ## Was geschrieben wird
 
