@@ -258,7 +258,7 @@ def test_verification_of_another_gold_state_is_not_used(tmp_path):
     (directory / "questions.json").write_text(json.dumps(note, ensure_ascii=False, indent=2), encoding="utf-8")
     changed = g.GoldSet.load(directory)                               # other bytes: another gold state
     verification, meta = g.load_verification(cache, changed)
-    assert verification is None and "measured on other gold files" in meta["rejected"]
+    assert verification is None and "other gold files" in meta["rejected"]
     assert g.load_page_layout(cache, meta) == (None, None)             # no page breaks from a rejected run
 
 
@@ -744,3 +744,15 @@ def test_decisions_written_before_span_bases_are_judged_by_the_inputs_they_name(
     assert g.stale_fields(gold, store, "G2") == []                            # same inputs: valid
     changed = _change_quote(directory, "G1", " (geändert)")                  # another span changed
     assert g.stale_fields(changed, store, "G2") == ["status"]                 # unknown basis: review again
+
+
+def test_readings_on_different_pages_are_shown_as_a_conflict_without_a_chosen_page(gold, decisions):
+    """Review 31.10. (#57): localization "conflicting" (one match per reading, different
+    pages) must not fall back to a single page, and belongs to the ambiguous filter."""
+    record = {"span_id": "G1", "status": "verified", "level": "L1", "occurrences": 1, "localization": "conflicting",
+              "pages": None, "candidate_pages": [[1], [2]],
+              "views": {"reading_order": [[1]], "layout": [[2]]}}
+    v = g.view(gold, "G1", {"G1": record})
+    assert v["pdf_unlocated"] and v["pages_verified"] is None and "#page=" not in (v["pdf_link"] or "")
+    assert any(w.startswith("WIDERSPRÜCHLICH") and "[[1], [2]]" in w for w in v["warnings"])
+    assert "G1" in g.select(gold, decisions, filter="duplicates", verification={"G1": record})

@@ -213,3 +213,11 @@ def test_a_decision_on_a_changed_span_is_shown_as_to_be_reviewed_again(repo):
     by_label(again.button, "Entscheidung speichern").click().run()
     assert any(s.value.startswith("Gespeichert: status") for s in again.success)
     assert {m.label: m.value for m in start().metric}["Erneut prüfen"] == "0"
+
+
+def test_a_conflicting_pdf_location_is_labelled_and_names_every_page(repo):
+    from open_intelligence.review import gold_page
+    v = {"verification": {"status": "verified", "level": "L1", "localization": "conflicting",
+                          "candidate_pages": [[1], [2]]}, "pdf_ambiguous": False, "pages_verified": None}
+    assert gold_page.location_label(v) == "WIDERSPRÜCHLICH: Lesarten nennen die Seiten [[1], [2]] – keine Fundstelle gewählt"
+    assert gold_page.wording_label(v["verification"]).startswith("vorhanden (L1)")       # wording kept separately
