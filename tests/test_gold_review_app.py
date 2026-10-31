@@ -190,3 +190,37 @@ def test_page_breaks_and_page_edges_are_drawn_without_changing_the_text(repo):
                                              "klmnopqrst</div>")
     assert gold_page.match_label({"match_class": "MATCH_WITH_PAGE_ARTIFACTS"}).endswith("(MATCH_WITH_PAGE_ARTIFACTS)")
     assert gold_page.match_label({"status": "verified"}) == "nicht vorhanden (Prüfergebnis vor dem 30.10.)"
+
+
+def test_a_decision_on_a_changed_span_is_shown_as_to_be_reviewed_again(repo):
+    work, _ = repo
+    app = jump(start(), "G5")
+    by_label(app.radio, "Status").set_value("confirmed")
+    by_label(app.button, "Entscheidung speichern").click().run()
+    directory = work / "eval/gold/v1"
+    lines = (directory / "candidates.jsonl").read_text(encoding="utf-8").splitlines()
+    for n, line in enumerate(lines):
+        record = json.loads(line)
+        if record["span_id"] == "G5":
+            record["quote"] += " (geändert)"
+            lines[n] = json.dumps(record, ensure_ascii=False)
+    (directory / "candidates.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    from open_intelligence.review import gold as g
+    ev = g.evaluator(work)
+    (directory / "MANIFEST.sha256").write_text("".join(f"{h}  {n}\n" for n, h in ev.manifest(directory).items()))
+    again = jump(start(), "G5")
+    metrics = {m.label: m.value for m in again.metric}
+    assert metrics["Erneut prüfen"] == "1" and metrics["Bestätigt (Entwurf)"] == "0"
+    assert any("erneut prüfen" in w.value for w in again.warning)
+    by_label(again.radio, "Status").set_value("confirmed")                   # the same value, confirmed again
+    by_label(again.button, "Entscheidung speichern").click().run()
+    assert any(s.value.startswith("Gespeichert: status") for s in again.success)
+    assert {m.label: m.value for m in start().metric}["Erneut prüfen"] == "0"
+
+
+def test_a_conflicting_pdf_location_is_labelled_and_names_every_page(repo):
+    from open_intelligence.review import gold_page
+    v = {"verification": {"status": "verified", "level": "L1", "localization": "conflicting",
+                          "candidate_pages": [[1], [2]]}, "pdf_ambiguous": False, "pages_verified": None}
+    assert gold_page.location_label(v) == "WIDERSPRÜCHLICH: Lesarten nennen die Seiten [[1], [2]] – keine Fundstelle gewählt"
+    assert gold_page.wording_label(v["verification"]).startswith("vorhanden (L1)")       # wording kept separately

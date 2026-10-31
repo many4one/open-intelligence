@@ -166,8 +166,14 @@ def disputes(gold: GoldSet, span_id: str) -> list[str]:
     return sorted(out)
 
 
+def unlocated_in_pdf(v: dict | None) -> bool:
+    """The PDF check found no single location: more than one match, or the two readings of the
+    PDF disagree (``ambiguous``/``conflicting``). The wording status stays separate."""
+    return bool(v) and ((v.get("occurrences") or 1) > 1 or v.get("localization") in ("ambiguous", "conflicting"))
+
+
 def view(gold: GoldSet, span_id: str, verification: dict | None = None, originals: dict | None = None,
-         layouts: dict | None = None) -> dict:
+         layouts: dict | None = None, decisions: "DecisionStore | None" = None) -> dict:
     """Everything the page shows for one span, with warnings for what needs attention.
     ``originals`` ({doc_id: DIP text record}, optional) adds where the quote stands in the
     DIP text; every match is listed, none is chosen silently. ``layouts`` ({doc_id:
@@ -181,9 +187,10 @@ def view(gold: GoldSet, span_id: str, verification: dict | None = None, original
     document = gold.documents.get(span.get("doc_id")) or {}
     given = ev.proposed_pages(span, gold.adjudications)
     v = (verification or {}).get(span_id)
-    ambiguous = bool(v) and ((v.get("occurrences") or 1) > 1 or v.get("localization") == "ambiguous")
-    located_pages = None if ambiguous else (v or {}).get("pages")     # only a single match is a location
-    pages = None if ambiguous else located_pages or next(iter(given.values()), None)
+    unlocated = unlocated_in_pdf(v)
+    ambiguous = bool(v) and unlocated and v.get("localization") != "conflicting"
+    located_pages = None if unlocated else (v or {}).get("pages")     # only a single match is a location
+    pages = None if unlocated else located_pages or next(iter(given.values()), None)
     url = document.get("pdf_url")
     warnings = []
     if span.get("quote_corrected_from"):
@@ -194,12 +201,20 @@ def view(gold: GoldSet, span_id: str, verification: dict | None = None, original
         warnings.append("PDF-Prüfergebnis nicht geladen: Verifikation und ermittelte Seiten unbekannt.")
     elif v.get("status") != "verified":
         warnings.append(f"Im offiziellen PDF nicht verifiziert: {v.get('reason')}")
+    stale = stale_fields(gold, decisions, span_id) if decisions is not None else []
+    if stale:
+        warnings.append("Grundlage geändert seit deiner Entscheidung (" + ", ".join(stale) + "): bitte erneut prüfen. "
+                        "Die frühere Entscheidung bleibt im Verlauf; eine erneute Bestätigung desselben Werts ist möglich.")
     match = (v or {}).get("match_class")
     if match == "MATCH_WITH_PAGE_ARTIFACTS":
         warnings.append("Im PDF nur gefunden, wenn nachgewiesene Seitenkopf- oder Seitenfußzeilen weggelassen werden "
                         "(eigene Klasse, kein exakter Treffer). Die weggelassenen Bereiche stehen unten.")
     elif match == "NEEDS_MANUAL_REVIEW":
         warnings.append(f"Menschliche Prüfung nötig: {v.get('review_reason') or 'siehe PDF-Prüfung'}.")
+    if v and v.get("localization") == "conflicting":
+        warnings.append(f"WIDERSPRÜCHLICH: Lesereihenfolge und Layout des PDF nennen verschiedene Seiten "
+                        f"({v.get('candidate_pages')}). Keine wird als Fundstelle gewählt; der Wortlaut ist davon "
+                        "getrennt geprüft.")
     if v and (v.get("occurrences") or 1) > 1:
         warnings.append(f"MEHRDEUTIG: {v['occurrences']} Fundstellen im PDF (Seiten {v.get('ambiguous_pages')}). "
                         "Keine wird automatisch gewählt.")
@@ -225,10 +240,12 @@ def view(gold: GoldSet, span_id: str, verification: dict | None = None, original
             "document": document, "assessments": by, "relevance": relevance, "relevance_by": counted,
             "relevance_counted": relevance.get(counted) if counted else None,
             "owner": owner_decisions(gold, span_id), "disputes": disputes(gold, span_id),
-            "pages_given": given, "pages_verified": located_pages, "pdf_ambiguous": ambiguous, "verification": v,
+            "pages_given": given, "pages_verified": located_pages, "pdf_ambiguous": ambiguous,
+            "pdf_unlocated": unlocated, "verification": v,
             "pdf_link": f"{url}#page={min(pages)}" if url and pages else url, "warnings": warnings,
             "superseded_by": span.get("superseded_by") or [], "supersedes": span.get("supersedes") or [],
-            "original": original, "located": located}
+            "original": original, "located": located, "stale": stale,
+            "adopted": adopted_fields(gold, decisions, span_id) if decisions is not None else []}
 
 
 # -- integrity of the gold files and origin of a write request ----------------------------
@@ -288,6 +305,7 @@ def origin_decision(headers: dict, *, allowed: list[str], proxy_origins: list[st
 
 KEYS = frozenset({"format", "decision_id", "save_id", "span_id", "field", "value", "reviewer", "created_at",
                   "comment", "gold_manifest_sha256", "inputs_sha256", "supersedes", "changes_owner_decision"})
+BASIS = "basis_sha256"                 # since 30.10.: what the decision judged (``span_basis``); older lines lack it
 HEX32, HEX64, SPAN = re.compile(r"[0-9a-f]{32}"), re.compile(r"[0-9a-f]{64}"), re.compile(r"G[0-9]+")
 
 
@@ -300,8 +318,10 @@ def _decision_problems(r) -> list[str]:
     if not isinstance(r, dict):
         return ["kein Objekt"]
     problems = []
-    if set(r) != KEYS:
-        problems.append("Felder " + ", ".join(sorted(set(r) ^ KEYS)) + " fehlen oder sind unbekannt")
+    if set(r) - {BASIS} != KEYS:
+        problems.append("Felder " + ", ".join(sorted((set(r) - {BASIS}) ^ KEYS)) + " fehlen oder sind unbekannt")
+    if BASIS in r and not _hex(HEX64, r[BASIS]):
+        problems.append("basis_sha256 ungültig")
     if r.get("format") != FORMAT:
         problems.append("falsches Format")
     if not (_hex(HEX32, r.get("decision_id")) and _hex(HEX32, r.get("save_id"))):
@@ -435,14 +455,16 @@ class DecisionStore:
             fcntl.flock(handle, fcntl.LOCK_EX)            # one writer; read the latest state under the lock
             previous = self.current(span_id)
             wanted = {"status": status, "relevance": relevance, "comment": comment or None}
-            save_id, records = uuid.uuid4().hex, []
+            save_id, records, basis = uuid.uuid4().hex, [], span_basis(gold, span_id)
             for name, value in wanted.items():
-                if value is None or (previous.get(name) or {}).get("value") == value:
-                    continue                              # not decided, or unchanged
+                if value is None or ((previous.get(name) or {}).get("value") == value
+                                     and not is_stale(gold, previous[name])):
+                    continue                              # not decided, or unchanged and still valid
                 records.append({"format": FORMAT, "decision_id": uuid.uuid4().hex, "save_id": save_id,
                                 "span_id": span_id, "field": name, "value": value, "reviewer": reviewer,
                                 "created_at": _now(), "comment": comment,
                                 "gold_manifest_sha256": gold.manifest_sha256, "inputs_sha256": gold.inputs_sha256,
+                                BASIS: basis,
                                 "supersedes": (previous.get(name) or {}).get("decision_id"),
                                 "changes_owner_decision": ({"field": name, "value": conflicts[name]}
                                                            if name in conflicts else None)})
@@ -454,26 +476,108 @@ class DecisionStore:
         return records
 
 
+def span_basis(gold: GoldSet, span_id: str) -> str:
+    """SHA-256 of what a decision on one span judges: the span record, its lines in
+    adjudications.jsonl, its questions and its document. A change of another span leaves it."""
+    span = gold.span(span_id)
+    data = {"span": span, "adjudications": [r for r in gold.adjudications if r.get("span_id") == span_id],
+            "questions": [gold.questions.get(q) for q in span.get("question_ids") or []],
+            "document": gold.documents.get(span.get("doc_id")), "final": span_id in gold.confirmed}
+    return _sha256(json.dumps(data, ensure_ascii=False, sort_keys=True).encode())
+
+
+FINALIZATION = "finalization.json"
+FINALIZATION_FORMAT = "open-intelligence/gold-finalization/v1"
+
+
+def span_content(gold: GoldSet, span_id: str) -> str:
+    """SHA-256 of what a decision on a span judged, as far as finalization does not change
+    it: the span record without its status, its questions and its document. A later change
+    of quote, speaker, Stichtag, question or table meaning changes it."""
+    span = {k: v for k, v in gold.span(span_id).items() if k != "status"}
+    data = {"span": span, "questions": [gold.questions.get(q) for q in span.get("question_ids") or []],
+            "document": gold.documents.get(span.get("doc_id"))}
+    return _sha256(json.dumps(data, ensure_ascii=False, sort_keys=True).encode())
+
+
+def adoptions(gold: GoldSet) -> dict:
+    """{decision_id: entry} of ``finalization.json`` in the gold directory - only if the gold
+    files are intact (the file is covered by MANIFEST.sha256). Empty otherwise."""
+    path = gold.directory / FINALIZATION
+    if gold.problems or not path.is_file():
+        return {}
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+        if record.get("format") != FINALIZATION_FORMAT:
+            return {}
+        return {a["decision_id"]: a for a in record["adopted"]
+                if isinstance(a, dict) and {"decision_id", "span_id", "field", "value", "content_sha256"} <= set(a)}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def decision_state(gold: GoldSet, record: dict, adopted: dict | None = None) -> str:
+    """``adopted``: taken over by the finalization for exactly this span, field and value, and
+    what it judged is unchanged since; ``stale``: its basis changed (to be reviewed again);
+    ``draft``: valid, not taken over."""
+    entry = (adoptions(gold) if adopted is None else adopted).get(record["decision_id"])
+    if (entry is not None and entry["span_id"] == record["span_id"] and entry["field"] == record["field"]
+            and entry["value"] == record["value"] and entry["content_sha256"] == span_content(gold, record["span_id"])):
+        return "adopted"
+    return "stale" if is_stale(gold, record) else "draft"
+
+
+def is_stale(gold: GoldSet, record: dict) -> bool:
+    """A decision whose basis changed since it was written. Lines from before 30.10. carry no
+    span basis; they stay valid only while all gold inputs are as they were."""
+    if BASIS in record:
+        return record[BASIS] != span_basis(gold, record["span_id"])
+    return record.get("inputs_sha256") != gold.inputs_sha256
+
+
+JUDGED = ("status", "relevance")
+
+
+def stale_fields(gold: GoldSet, store: "DecisionStore", span_id: str, latest: dict | None = None,
+                 adopted: dict | None = None) -> list[str]:
+    """Fields of a span whose latest decision is stale: to be reviewed again (never overwritten).
+    A decision the finalization took over is not stale while what it judged is unchanged."""
+    current = (latest if latest is not None else store.latest()).get(span_id, {})
+    adopted = adoptions(gold) if adopted is None else adopted
+    return sorted(f for f in JUDGED if f in current and decision_state(gold, current[f], adopted) == "stale")
+
+
+def adopted_fields(gold: GoldSet, store: "DecisionStore", span_id: str, latest: dict | None = None,
+                   adopted: dict | None = None) -> list[str]:
+    current = (latest if latest is not None else store.latest()).get(span_id, {})
+    adopted = adoptions(gold) if adopted is None else adopted
+    return sorted(f for f in JUDGED if f in current and decision_state(gold, current[f], adopted) == "adopted")
+
+
 # -- progress and selection ---------------------------------------------------------------
 
 def progress(gold: GoldSet, store: DecisionStore) -> dict:
     """Counts for the top of the page. Owner field decisions (adjudications.jsonl) and
     final gold spans (gold.jsonl) are counted apart from the draft statuses."""
-    latest = store.latest()
-    status = {sid: (latest.get(sid, {}).get("status") or {}).get("value") for sid in gold.ids()}
+    latest, adopted = store.latest(), adoptions(gold)
+    stale = {sid for sid in gold.ids() if stale_fields(gold, store, sid, latest, adopted)}
+    taken = {sid for sid in gold.ids() if "status" in adopted_fields(gold, store, sid, latest, adopted)}
+    status = {sid: None if "status" in stale_fields(gold, store, sid, latest, adopted) else
+              (latest.get(sid, {}).get("status") or {}).get("value") for sid in gold.ids() if sid not in taken}
     owner_lines = [r for r in gold.adjudications if r.get("assessor") == "owner" and r.get("final") is True]
     return {"total": len(gold.spans),
             "confirmed": sum(v == "confirmed" for v in status.values()),
             "rejected": sum(v == "rejected" for v in status.values()),
             "needs_review": sum(v == "needs_review" for v in status.values()),
-            "open": sum(v is None for v in status.values()),
+            "open": sum(v is None for v in status.values()),          # includes stale statuses
+            "stale": len(stale), "adopted": len(taken),
             "owner_field_decisions": len(owner_lines),
             "spans_with_owner_field_decisions": len({r.get("span_id") for r in owner_lines}),
             "final_gold": len(gold.confirmed)}
 
 
 FILTERS = {"disputed": "Strittige zuerst", "unresolved": "Noch ungeklärt", "no_owner": "Ohne Owner-Entscheidung",
-           "tables": "Tabellenstellen", "duplicates": "Doppelte / mehrdeutige Treffer", "recent": "Zuletzt bearbeitet",
+           "tables": "Tabellenstellen", "duplicates": "Doppelte, mehrdeutige oder widersprüchliche Treffer", "recent": "Zuletzt bearbeitet",
            "all": "Alle"}
 
 
@@ -492,13 +596,16 @@ def select(gold: GoldSet, store: DecisionStore, *, filter: str = "disputed", doc
         flags = assessments(gold, s["span_id"])
         original = (originals or {}).get(s.get("doc_id"))
         in_text = len(context_of(gold, s, original["text"])["matches"]) > 1 if original else False
-        return ((v.get("occurrences") or 1) > 1 or in_text or "duplicate_fact" in (s.get("flags") or [])
+        return (unlocated_in_pdf(v) or in_text or "duplicate_fact" in (s.get("flags") or [])
                 or "part_b_duplicate" in flags)
 
     if filter == "disputed":
         spans = sorted(spans, key=lambda s: not disputes(gold, s["span_id"]))     # stable: disputed first
     elif filter == "unresolved":
-        spans = [s for s in spans if status(s) in (None, "needs_review")]
+        adopted = adoptions(gold)
+        spans = [s for s in spans if stale_fields(gold, store, s["span_id"], latest, adopted)
+                 or ("status" not in adopted_fields(gold, store, s["span_id"], latest, adopted)
+                     and status(s) in (None, "needs_review"))]
     elif filter == "no_owner":
         spans = [s for s in spans if not owner_decisions(gold, s["span_id"]) and s["span_id"] not in latest]
     elif filter == "tables":
