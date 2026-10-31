@@ -121,6 +121,9 @@ def details(v: dict):
         st.markdown(f"**Frage {q.get('id')}:** {html.escape(q.get('question') or '')}")
     st.caption(f"{span['span_id']} · fact_id `{span.get('fact_id')}` · Drucksache {span.get('doc_id')} · "
                f"{document.get('type', '')} · {document.get('date', '')}")
+    if v.get("adopted"):
+        st.success("Übernommen in den Gold-Standard: " + ", ".join(v["adopted"]) + " (deine Entscheidung, unverändert "
+                   "seit der Finalisierung).")
     for warning in v["warnings"]:
         (st.error if warning.startswith(("MEHRDEUTIG", "WIDERSPRÜCHLICH")) or "nicht verifiziert" in warning
          else st.warning)(warning)
@@ -415,11 +418,20 @@ def page(gold_dir: str, decisions_path: str, branch: str, reviewer: str):
     except GoldReviewError as error:
         st.error(f"Entscheidungsdatei nicht lesbar – nur Ansicht: {error}")
         return
-    cols = st.columns(5)
-    for col, (label, key) in zip(cols, (("Gesamt", "total"), ("Bestätigt (Entwurf)", "confirmed"),
-                                        ("Abgelehnt (Entwurf)", "rejected"), ("Offen", "open"),
-                                        ("Zurückgestellt", "needs_review"))):
+    cols = st.columns(7)
+    for col, (label, key) in zip(cols, (("Gesamt", "total"), ("Übernommen (final)", "adopted"),
+                                        ("Bestätigt (Entwurf)", "confirmed"), ("Abgelehnt (Entwurf)", "rejected"),
+                                        ("Offen", "open"), ("Zurückgestellt", "needs_review"),
+                                        ("Erneut prüfen", "stale"))):
         col.metric(label, stats[key])
+    if stats["adopted"]:
+        st.caption("„Übernommen (final)“: Entscheidungen, die die Finalisierung in den Gold-Standard übernommen hat "
+                   "(finalization.json nennt Entscheidung, Feld, Wert und den geprüften Inhalt). Ändert sich der Inhalt "
+                   "einer Stelle später, ist sie wieder „Erneut prüfen“.")
+    if stats["stale"]:
+        st.caption("„Erneut prüfen“: Seit deiner Entscheidung hat sich die Grundlage dieser Stellen geändert "
+                   "(Zitat, Bewertungen, Frage oder Dokument). Sie zählen als offen; die frühere Entscheidung bleibt "
+                   "im Verlauf.")
     st.caption(f"Verbindliche Owner-Feldentscheidungen in adjudications.jsonl: {stats['owner_field_decisions']} Zeilen "
                f"zu {stats['spans_with_owner_field_decisions']} Stellen – das sind einzelne Feldentscheidungen, keine "
                f"bestätigten Belege. Final im Gold-Standard (gold.jsonl): {stats['final_gold']}. Entwürfe werden erst "
@@ -465,7 +477,7 @@ def page(gold_dir: str, decisions_path: str, branch: str, reviewer: str):
         st.info("Keine ungeklärten Stellen mehr.")
     where.caption(f"Stelle {position + 1} von {len(ids)} in dieser Auswahl")
     st.session_state["gold_span"] = sid
-    v = view(gold, sid, verification, originals, layouts)
+    v = view(gold, sid, verification, originals, layouts, decisions=store)
     details(v)
     assessments_table(v)
     decision_form(gold, store, v, reviewer, read_only)

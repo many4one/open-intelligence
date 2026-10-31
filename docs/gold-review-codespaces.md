@@ -29,6 +29,14 @@ Die Prüfung läuft vollständig in GitHub. Auf deinem Rechner wird nichts geklo
 - **Status und Relevanz:**
   - Der Status („Bestätigen“, „Ablehnen“, „Zur Nachprüfung“) und die Relevanz (0, 1, 2 oder „noch nicht entschieden“) werden getrennt gewählt. Relevanz 0 bedeutet nicht „abgelehnt“.
   - Weicht eine Wahl von deiner bestehenden verbindlichen Entscheidung ab, musst du das ausdrücklich bestätigen.
+- **Erneut prüfen:** Jede Entscheidung hält fest, worauf sie sich bezog: die Stelle, ihre Bewertungen, Fragen und das Dokument.
+  - Ändert sich davon etwas, zählt die Stelle als „Erneut prüfen“ und als offen, und die Seite warnt.
+  - Die frühere Entscheidung bleibt im Verlauf. Du kannst denselben Wert erneut bestätigen.
+  - Entscheidungen zu unveränderten Stellen bleiben gültig. Ältere Einträge ohne diese Angabe gelten, solange die Gold-Dateien unverändert sind.
+- **Übernommen (final):** Nach der Finalisierung nennt `eval/gold/v1/finalization.json` jede übernommene Entscheidung mit Entscheidungs-ID, Stelle, Feld, Wert und dem Inhalt, der geprüft wurde (Prüfsumme).
+  - Solche Entscheidungen zählen als „Übernommen“, nicht als offen.
+  - Ändert sich später Zitat, Sprecher, Stichtag, Frage oder Dokument, wird die Stelle wieder „Erneut prüfen“.
+  - Der Beleg gilt nur, wenn die Gold-Dateien zu ihrem Manifest passen.
 - **Speichern:** Entscheidungen landen in `eval/gold-review/decisions.jsonl`. Jede Änderung ist eine neue Zeile, nichts wird überschrieben. Jede Zeile trägt Zeit, Kommentar, vorherige Entscheidung und den Hash des Gold-Stands.
 - **Unverändert bleibt:** `eval/gold/v1`. Ein Entwurf wird nicht von selbst zu Gold. Die Finalisierung (`adjudications.jsonl`, `gold.jsonl`, Manifest) ist ein eigener, geprüfter Schritt nach deiner Freigabe.
 
