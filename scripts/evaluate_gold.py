@@ -574,35 +574,70 @@ def report_problems(gold: Path, records: list[dict], pdfs: dict, results: dict) 
     run-1/results.json) belong to exactly these gold files, this DIP corpus and these PDFs:
     the measurement names the current gold manifest; every labelled text original matched
     the SHA-256 in documents.json; every official PDF was acquired with the MD5 that DIP
-    reports (``pdf_failures``); every span result is there once, for its own document and
-    from the PDF file listed in pdfs.json. Empty if the run may be shown for these files."""
-    problems = []
+    reports (``pdf_failures``); every span result is there once, for its own document, for
+    the quote it now has (``verification_input``) and from the PDF file listed in pdfs.json.
+    Missing values count as a mismatch. Empty if the run may be shown for these files."""
+    problems, current = [], manifest(gold)
     if results.get("format") != FORMAT or pdfs.get("format") != FORMAT:
         problems.append("report format unknown")
-    if results.get("gold_manifest") != manifest(gold):
-        problems.append("measured on other gold files (gold manifest differs)")
+    for name, measured in (("measurement", results.get("gold_manifest")), ("PDF check", pdfs.get("gold_manifest"))):
+        if measured != current:
+            changed = sorted(set(current) | set(measured or {}), key=str)
+            changed = [n for n in changed if (measured or {}).get(n) != current.get(n)]
+            problems.append(f"{name} made on other gold files: " + (", ".join(
+                f"{n} expected {str(current.get(n))[:12]}, found {str((measured or {}).get(n))[:12]}" for n in changed[:3])
+                if measured else "no gold manifest recorded"))
     spans, basis, _ = evaluation_set(gold)
     if results.get("basis") != basis or pdfs.get("basis") != basis:
         problems.append("report of another evaluation basis")
-    documents = {d["doc_id"] for d in json.loads((gold / "documents.json").read_text(encoding="utf-8"))["documents"]}
+    listed = json.loads((gold / "documents.json").read_text(encoding="utf-8"))["documents"]
+    documents = {d["doc_id"] for d in listed}
+    originals = {d["doc_id"]: d["text_original"] for d in listed}
     measured = (results.get("pipeline") or {}).get("documents") or {}
-    if set(measured) != documents or not all(d.get("sha256_matches") is True for d in measured.values()):
-        problems.append("DIP text originals of the run differ from documents.json (other corpus)")
+    if set(measured) != documents:
+        problems.append("the run measured other documents than documents.json lists")
+    for doc_id, original in sorted(originals.items()):
+        got = measured.get(doc_id) or {}
+        if got.get("sha256_matches") is not True:
+            problems.append(f"{doc_id}: the run found its text original different from documents.json")
+        for key, expected in (("text_sha256", original["sha256"]), ("retrieval_id", original["retrieval_id"])):
+            if got.get(key) != expected:
+                problems.append(f"{doc_id}: text original of the run differs from documents.json ({key} expected "
+                                f"{str(expected)[:12]}, found {str(got.get(key))[:12]})")
+    pins = {o["corpus"]["sha256"] for o in originals.values()}
+    corpus = (results.get("inputs") or {}).get("corpus_sha256")
+    if len(pins) != 1 or corpus not in pins:
+        problems.append(f"corpus of the run differs from documents.json (expected {', '.join(p[:12] for p in pins)}, "
+                        f"found {str(corpus)[:12]})")
     acquired = {a.get("doc_id"): a for a in pdfs.get("documents") or []}
     if set(acquired) != documents or pdf_failures(list(acquired.values())):
-        problems.append("official PDFs missing or without the MD5 that DIP reports: "
-                        + ", ".join(sorted(set(pdf_failures(list(acquired.values()))) | (documents - set(acquired)))))
+        problems.append("official PDFs missing, without the MD5 that DIP reports, with contradicting MD5 values or "
+                        "without PDF SHA-256: " + ", ".join(sorted(map(str, set(pdf_failures(list(acquired.values())))
+                                                                       | (documents - set(acquired))))))
     by_span = {}
     for r in records:
         by_span.setdefault(r.get("span_id"), []).append(r)
     if set(by_span) != {s["span_id"] for s in spans} or any(len(v) != 1 for v in by_span.values()):
         problems.append("span results do not cover exactly the spans of the gold files")
-    wrong = sorted(s["span_id"] for s in spans for r in by_span.get(s["span_id"], [])
-                   if r.get("doc_id") != s["doc_id"]
-                   or r.get("pdf_sha256") != (acquired.get(s["doc_id"]) or {}).get("pdf_sha256"))
-    if wrong:
-        problems.append(f"span results not made on the listed PDF of their document: {', '.join(wrong[:10])}"
-                        f"{' …' if len(wrong) > 10 else ''}")
+    adjudications = load_jsonl(gold / "adjudications.jsonl")
+    wrong_pdf, wrong_input = [], []
+    for s in spans:
+        for r in by_span.get(s["span_id"], []):
+            listed = (acquired.get(s["doc_id"]) or {}).get("pdf_sha256")
+            if (r.get("doc_id") != s["doc_id"] or not isinstance(listed, str) or not HEX["sha256"].fullmatch(listed)
+                    or r.get("pdf_sha256") != listed):
+                wrong_pdf.append(f"{s['span_id']} (expected PDF SHA-256 {str(listed)[:12]} of {s['doc_id']}, "
+                                 f"found {str(r.get('pdf_sha256'))[:12]} of {r.get('doc_id')})")
+            expected = verification_input(s, adjudications)
+            if r.get("input_sha256") != expected:
+                wrong_input.append(f"{s['span_id']} (expected input {expected[:12]}, found "
+                                   f"{str(r.get('input_sha256'))[:12]})")
+    if wrong_pdf:
+        problems.append(f"span results not made on the listed PDF of their document: {'; '.join(wrong_pdf[:5])}"
+                        f"{' …' if len(wrong_pdf) > 5 else ''}")
+    if wrong_input:
+        problems.append(f"span results made for another quote, caption or wording correction: "
+                        f"{'; '.join(wrong_input[:5])}{' …' if len(wrong_input) > 5 else ''}")
     return problems
 
 
@@ -713,10 +748,30 @@ def proposed_pages(span: dict, adjudications: list[dict]) -> dict:
     return out
 
 
+HEX = {"md5": re.compile(r"[0-9a-f]{32}"), "sha256": re.compile(r"[0-9a-f]{64}")}
+
+
 def pdf_failures(acquired: list[dict]) -> list[str]:
-    """Documents whose official PDF is missing, differs from DIP's MD5, or has no MD5 from
-    DIP (unknown provenance is not verified provenance)."""
-    return [a["doc_id"] for a in acquired if a["status"] != "acquired" or a.get("md5_matches_dip") is not True]
+    """Documents whose official PDF is missing, differs from DIP's MD5, has no MD5 from DIP
+    (unknown provenance is not verified provenance), or whose recorded values contradict each
+    other: the MD5 of the file and DIP's must both be there and be equal, and the file must
+    have a SHA-256."""
+    def ok(a):
+        md5, dip = a.get("pdf_md5"), a.get("dip_pdf_md5")
+        return (a.get("status") == "acquired" and a.get("md5_matches_dip") is True
+                and isinstance(md5, str) and HEX["md5"].fullmatch(md5) and md5 == dip
+                and isinstance(a.get("pdf_sha256"), str) and HEX["sha256"].fullmatch(a["pdf_sha256"]))
+    return [a.get("doc_id") for a in acquired if not ok(a)]
+
+
+def verification_input(span: dict, adjudications: list[dict]) -> str:
+    """SHA-256 of what the PDF check of a span looks for: its document, quote, table caption
+    and the wording corrections given for it. A result is valid only for this input."""
+    corrections = sorted(r["value"] for r in adjudications
+                         if r["span_id"] == span["span_id"] and r["field"] == "wording_correction")
+    data = {"span_id": span["span_id"], "doc_id": span["doc_id"], "quote": span["quote"],
+            "caption": caption_of(span), "corrections": corrections}
+    return hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
 # -- page artifacts (owner decision 2026-10-30) ---------------------------------------------
@@ -951,10 +1006,41 @@ def page_breaks(text: str, edges: list[dict], width: int = 80) -> list[dict]:
     return out
 
 
-def match_class(level: str, occurrences: int) -> dict:
-    """The class of a match the ladder found (the rule of 28.10, unchanged)."""
-    if occurrences > 1:
+def localize(views: dict) -> dict:
+    """Where a quote stands, from the pages of its matches in each reading of the PDF
+    ({"reading_order": [[pages], ...], "layout": [...]}).
+
+    - ``unique``: every reading that finds the quote finds it exactly once, and on the same
+      pages. That is one page location; it does not prove that both readings matched the
+      same characters.
+    - ``ambiguous``: a reading finds it more than once. ``ambiguous_pages`` is the union of
+      the pages of every match of every reading; ``occurrences`` is the largest count of one
+      reading, a lower bound of the physical occurrences.
+    - ``conflicting``: single matches on different pages; ``candidate_pages`` names them all.
+
+    Only ``unique`` has ``pages``."""
+    found = {name: hits for name, hits in views.items() if hits}
+    if not found:
+        return {"localization": "not_found", "occurrences": 0, "pages": None, "views": views}
+    union = sorted({tuple(p) for hits in found.values() for p in hits})
+    most = max(len(hits) for hits in found.values())
+    if most > 1:
+        return {"localization": "ambiguous", "occurrences": most, "pages": None,
+                "ambiguous_pages": [list(p) for p in union], "views": views}
+    if len(union) > 1:
+        return {"localization": "conflicting", "occurrences": 1, "pages": None,
+                "candidate_pages": [list(p) for p in union], "views": views}
+    return {"localization": "unique", "occurrences": 1, "pages": list(union[0]), "views": views}
+
+
+def match_class(level: str, localization: str, occurrences: int = 1) -> dict:
+    """The class of a match the ladder found (the rule of 28.10, unchanged); a quote without a
+    unique location needs a person."""
+    if localization == "ambiguous":
         return {"match_class": "NEEDS_MANUAL_REVIEW", "review_reason": f"{occurrences} matches"}
+    if localization == "conflicting":
+        return {"match_class": "NEEDS_MANUAL_REVIEW",
+                "review_reason": "the reading order and the layout reading put it on different pages"}
     return {"match_class": "MATCH_WITH_RUNNING_HEADERS" if level == "L3" else "EXACT_MATCH"}
 
 
@@ -976,11 +1062,13 @@ def locate_in_pdf(quote: str, layers: dict, caption: str | None = None) -> dict:
     in layout (status "verified" or "unverified", unchanged), and its match class; for a quote
     the ladder does not find, the separate page-artifact mode (``find_with_page_artifacts``)."""
     entry = {}
-    text, found = layers["reading_order"], find_all(quote, layers["reading_order"], caption)
+    readings = {name: find_all(quote, layers[name], caption) for name in ("reading_order", "layout")}
+    pages = lambda t, a, b: sorted({t.count("\f", 0, a) + 1, t.count("\f", 0, b) + 1})
+    views = {name: [pages(layers[name], a, b) for a, b in hit[1]] if hit else [] for name, hit in readings.items()}
+    text, found = layers["reading_order"], readings["reading_order"]
     if found is None:                         # second reading: lines as printed (tables, line-end hyphens)
-        layout_found = find_all(quote, layers["layout"], caption)
-        if layout_found is not None:
-            text, found = layers["layout"], layout_found
+        if readings["layout"] is not None:
+            text, found = layers["layout"], readings["layout"]
             entry["text_layer"] = "layout"
     if found is None:
         entry.update(status="unverified", localization="not_found",
@@ -999,16 +1087,14 @@ def locate_in_pdf(quote: str, layers: dict, caption: str | None = None) -> dict:
                       for k, v in extra.items()})
     else:
         level, ((start, end), *others) = found[0], found[1]
-        pages = lambda a, b: sorted({text.count("\f", 0, a) + 1, text.count("\f", 0, b) + 1})
-        # "verified": the wording is in the PDF text layer. Where it stands is a separate matter:
-        # only a single match is a location; for several, no page and no wording is picked
-        entry.update(status="verified", level=level, occurrences=1 + len(others),
-                     localization="ambiguous" if others else "unique")
-        if others:
-            entry.update(pages=None, ambiguous_pages=[pages(a, b) for a, b in found[1]])
-        else:
-            entry.update(pages=pages(start, end), pdf_wording=text[start:end])
-        entry.update(match_class(level, 1 + len(others)))
+        # "verified": the wording is in the PDF text layer. Where it stands is a separate matter,
+        # judged from both readings (``localize``); without a unique location no page and no
+        # wording is picked
+        location = localize(views)
+        entry.update(status="verified", level=level, **location)
+        if location["localization"] == "unique":
+            entry["pdf_wording"] = text[start:end]
+        entry.update(match_class(level, location["localization"], location["occurrences"]))
         if level == "L3":                     # show what was left out
             removed = [(a, b) for a, b in running_headers(text) if start <= a < end]
             entry["removed_headers"] = [" ".join(text[a:b].split()) for a, b in removed]
@@ -1123,6 +1209,7 @@ def verify_pdfs(args) -> int:
             entry.update(status="unverified", reason="PDF not acquired", match_class="NOT_FOUND")
         else:
             entry["pdf_sha256"] = next(a["pdf_sha256"] for a in acquired if a["doc_id"] == span["doc_id"])
+            entry["input_sha256"] = verification_input(span, adjudications)
             entry.update(locate_in_pdf(span["quote"], layers, caption_of(span)))
         corrections = [r for r in adjudications if r["span_id"] == span["span_id"] and r["field"] == "wording_correction"]
         for r in corrections if layers is not None else []:   # checked like a quote; the span's quote stays as it is
@@ -1138,18 +1225,21 @@ def verify_pdfs(args) -> int:
             if entry.get("pages"):                # only a unique location is compared
                 entry["pages_agree"] = {a: sorted(p) == entry["pages"] for a, p in given.items()}
         results.append(entry)
-    (out / "pdfs.json").write_text(json.dumps({"format": FORMAT, "basis": basis, "documents": acquired},
+    (out / "pdfs.json").write_text(json.dumps({"format": FORMAT, "basis": basis, "gold_manifest": manifest(gold),
+                                               "documents": acquired},
                                               ensure_ascii=False, indent=1), encoding="utf-8")
     (out / "page-edges.txt").write_text(page_edge_listing(acquired, texts), encoding="utf-8")
     (out / "verification.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in results),
                                             encoding="utf-8")
     verified = sum(r["status"] == "verified" for r in results)
     ambiguous = [r["span_id"] for r in results if r.get("localization") == "ambiguous"]
+    conflicting = [r["span_id"] for r in results if r.get("localization") == "conflicting"]
     print(f"PDFs: {sum(a['status'] == 'acquired' for a in acquired)}/{len(acquired)} acquired; "
           f"spans verified in the PDF: {verified}/{len(results)} (status: the wording is in the PDF text layer, "
           f"rule of 28.10); unverified: {len(results) - verified}")
     print(f"location in the PDF: unique {sum(r.get('localization') == 'unique' for r in results)}, ambiguous "
-          f"{len(ambiguous)}{' (' + ', '.join(ambiguous) + ': no page chosen)' if ambiguous else ''}, not found "
+          f"{len(ambiguous)}{' (' + ', '.join(ambiguous) + ': no page chosen)' if ambiguous else ''}, readings "
+          f"disagree {len(conflicting)}{' (' + ', '.join(conflicting) + ')' if conflicting else ''}, not found "
           f"{sum(r.get('localization') == 'not_found' for r in results)}")
     for r in results:
         if r.get("occurrences", 1) > 1:
@@ -1301,6 +1391,7 @@ def measure(args) -> int:
                           processing_digest=digest)
         docs[doc_id] = {"type": doc["type"], "rendition": rendition, "extracted": extracted, "chunks": stored,
                         "sha256_matches": retrieval.sha256 == original["sha256"],
+                        "text_sha256": hashlib.sha256(content).hexdigest(), "retrieval_id": retrieval.retrieval_id,
                         "rechunk_identical_text": [c["text"] for c in stored] == [c.text for c in rechunked],
                         "rechunk_identical_ids": [c["chunk_id"] for c in stored] == [c.chunk_id for c in rechunked],
                         "stored_processing_digest": stored_digest.get(retrieval.sha256)}
@@ -1390,10 +1481,11 @@ def measure(args) -> int:
               "basis": basis, "gold_manifest": manifest(gold),
               "inputs": {"store": str(args.store), "rankings": [{"file": Path(p).name, "model": r.get("model")}
                                                                 for p, r in zip(args.rankings, rankings)],
-                         "verification": bool(verification)},
+                         "verification": bool(verification), "corpus_sha256": args.corpus_sha256},
               "pipeline": {"processing_digest": digest, "chunker": CHUNKER_VERSION,
-                           "documents": {k: {x: v[x] for x in ("sha256_matches", "rechunk_identical_text",
-                                                                "rechunk_identical_ids", "stored_processing_digest")}
+                           "documents": {k: {x: v[x] for x in ("sha256_matches", "text_sha256", "retrieval_id",
+                                                                "rechunk_identical_text", "rechunk_identical_ids",
+                                                                "stored_processing_digest")}
                                          for k, v in docs.items()}},
               "summary": summary, "metrics": metrics, "spans": rows}
     (out / "results.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -1535,6 +1627,8 @@ def main(argv: list[str]) -> int:
     p.add_argument("--gold", required=True)
     p.add_argument("--rankings", action="append", default=[], help="compare_search.py output (repeatable)")
     p.add_argument("--verification", help="verification.jsonl from verify-pdfs")
+    p.add_argument("--corpus-sha256", help="SHA-256 of the corpus archive the store was unpacked from (recorded and "
+                                            "checked against documents.json by check-report)")
     p.add_argument("--modes", default=",".join(FULL_TEXT_MODES),
                    help="search modes every question must have in the rankings (comma-separated; "
                         f"default {','.join(FULL_TEXT_MODES)})")
