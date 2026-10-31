@@ -25,3 +25,12 @@ python scripts/finalize_gold.py ... --write          # schreiben, nur wenn das E
 - **`MANIFEST.sha256`:** wird neu geschrieben.
 - **Prüfung:** `validate` läuft zuerst auf einer Kopie. Nur ein gültiges Ergebnis ersetzt die Dateien.
 - **Unverändert:** Zitate, Seiten, Sprecher, Stichtage, Fragen und Dokumente.
+
+## Rückweg und Tests
+
+- **Rückweg:** `finalize_gold.py --before DIR` stellt den geprüften Stand vor der Finalisierung byte-genau wieder her. Das Manifest ist dann dasselbe, das die Entscheidungen nennen.
+- **Tests:** Die Tests der Prüfseite und der Finalisierung sowie der Browser-Test laufen auf diesem Stand.
+
+## Noch offen
+
+`eval/gold/v1/README.md` und `schema.json` beschreiben die Finalisierung und die Felder `source`/`replaces` noch nicht. Sie werden erst nachgezogen, wenn ein PDF-Prüflauf auf dem finalen Stand auf `eval/gold-standard` vorliegt. Jede Änderung an diesen Dateien ändert das Gold-Manifest; ein früherer Prüfbericht passt dann nicht mehr.
