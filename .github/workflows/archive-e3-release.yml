@@ -1,0 +1,188 @@
+name: Archive completed E3 experiment
+
+# One bounded operation authorized by the owner: no checkout, experiment or merge.
+on:
+  pull_request:
+    types: [opened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: archive-experiment-e3-2026-11-01
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    if: >-
+      github.repository == 'many4one/open-intelligence' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'ops/archive-e3-release-2026-11-01' &&
+      github.event.pull_request.base.sha == 'fe987e7884617505e52adb8bf4d4d087674a4f11'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TARGET_COMMIT: fe987e7884617505e52adb8bf4d4d087674a4f11
+      RELEASE_TAG: experiment/e3-2026-11-01
+      ZIP_SHA256: 3cc39d61405e0fca4aac0449ecee1bc1b578d8984a69fb34637a1bf2db10d6b6
+    steps:
+      - name: Validate fixed source, existing tag and absent release
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p archive
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" > archive/tag.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/41303648365" > archive/source-run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/41303648365/artifacts" > archive/source-artifacts.json
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > archive/releases-before.json
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          root = Path('archive')
+          tag = json.loads((root/'tag.json').read_text())
+          run = json.loads((root/'source-run.json').read_text())
+          artifacts = json.loads((root/'source-artifacts.json').read_text())['artifacts']
+          releases = json.loads((root/'releases-before.json').read_text())
+          assert tag['object']['type'] == 'commit' and tag['object']['sha'] == os.environ['TARGET_COMMIT']
+          assert run['head_sha'] == os.environ['TARGET_COMMIT']
+          assert run['status'] == 'completed' and run['conclusion'] == 'success'
+          matches = [a for a in artifacts if a['name'] == 'e3-subquestion-ranking']
+          assert len(matches) == 1 and matches[0]['id'] == 13081254951 and not matches[0]['expired']
+          assert matches[0]['digest'] == 'sha256:' + os.environ['ZIP_SHA256']
+          assert not any(r['tag_name'] == os.environ['RELEASE_TAG'] for r in releases), 'release already exists; refusing to overwrite'
+          PY
+          if gh api "repos/$GITHUB_REPOSITORY/releases/latest" > archive/latest-before.json 2>archive/latest-error.txt; then
+            echo 'Existing Latest release recorded'
+          else
+            rg -q 'HTTP 404' archive/latest-error.txt
+            echo null > archive/latest-before.json
+          fi
+
+      - name: Download original ZIP and verify every frozen identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/13081254951/zip" > archive/e3-subquestion-ranking.zip
+          python3 - <<'PY'
+          import hashlib, json, os, zipfile
+          from pathlib import Path
+          root = Path('archive')
+          original = root/'e3-subquestion-ranking.zip'
+          assert hashlib.sha256(original.read_bytes()).hexdigest() == os.environ['ZIP_SHA256']
+          assert original.stat().st_size == 1726468
+          with zipfile.ZipFile(original) as z:
+              assert z.read('implementation-commit.txt').decode().strip() == os.environ['TARGET_COMMIT']
+              assert hashlib.sha256(z.read('registration.json')).hexdigest() == '4f129dcf77e6998d65a93aeb3d72658055bcce87e6364ef2a89438550f66a694'
+              for line in z.read('SHA256SUMS').decode().splitlines():
+                  digest, name = line.split('  ', 1)
+                  assert hashlib.sha256(z.read(name)).hexdigest() == digest
+              spec = json.loads(z.read('registration.json'))
+              for path, identity in [('inputs/e1-candidates.zip', 'e1_zip_sha256'),
+                                     ('inputs/e1-reference.zip', 'reference_zip_sha256'),
+                                     ('inputs/e1-selection-diagnosis.zip', 'diagnosis_zip_sha256')]:
+                  assert hashlib.sha256(z.read(path)).hexdigest() == spec['inputs'][identity]
+              result = json.loads(z.read('results.json'))
+              assert result['registration_commit'] == '0725013599493434431e39c200d3e2cea6bd9b8d'
+              assert result['verdict']['development_success'] is False
+              notes = '''# E3 – experimentelles Archiv, keine produktive Version
+
+          Abgeschlossenes Experiment aus [PR #70](https://github.com/many4one/open-intelligence/pull/70).
+          Implementierungs-Commit und Tag-Ziel: `fe987e7884617505e52adb8bf4d4d087674a4f11`.
+          Vorregistrierung: `0725013599493434431e39c200d3e2cea6bd9b8d`.
+          Quelle: [Actions Run 41303648365](https://github.com/many4one/open-intelligence/actions/runs/41303648365),
+          Originalartefakt `e3-subquestion-ranking`, ID `13081254951`. Das ZIP ist unverändert und wurde nicht neu gepackt.
+
+          **Negatives Ergebnis:** Die einzige vorregistrierte Ranking-Variante erfüllt das Entwicklungskriterium nicht.
+          de-3 gewinnt weder rel=2-Einheiten noch Pflichtfakten @20. Alle gemessenen Kennzahlen @10/@20 bleiben
+          gegenüber vollständiger B-Union mit unverändertem RRF gleich. G13 fällt von 97 auf 127, G55 von 132 auf 155,
+          G33 von 12 auf 19. Drei bekannte Entwicklungsfragen; unabhängige Evaluation ausstehend.
+          Keine produktive Integration und keine Parameternachjustierung. 705 Tests bestanden, 16 übersprungen.
+          Lokale und GitHub-Ergebnisse sind byteidentisch. Dieser Archivierungslauf startet keine neuen Experimente.
+
+          **Original-ZIP SHA256:** `3cc39d61405e0fca4aac0449ecee1bc1b578d8984a69fb34637a1bf2db10d6b6` (1.726.468 Bytes).
+          **Registrierungs-SHA256:** `4f129dcf77e6998d65a93aeb3d72658055bcce87e6364ef2a89438550f66a694`.
+
+          | Eingabe | SHA256 |
+          | --- | --- |
+          | E1-ZIP, Run 41293347628, Artefakt 13078017470 | `1621a1c737ebe144ec12e8a324467d40cf9b6d1cbd798a167c80c1c2e8acd96a` |
+          | Gold-Referenz-ZIP, Run 41289483794, Artefakt 13076413728 | `1ab46dffec5c7046dfb7790e0be1e36828b6a2b788f39c363093579214fb85fa` |
+          | Diagnose-ZIP aus PR #69, Run 41302245936, Artefakt 13081683216 | `500426a2fb3d1e3325fc082bfb1d10a3bfbe71477b8dcde15bcf2cfdc2b45daf` |
+          | Gold-v1 MANIFEST.sha256 | `57c035fbe33ee38f28f199a81165c405e0c612eaf17447c9f0fe930972a3b446` |
+          | Korpus corpus-2026-10-26, nur Identität | `32ca0eb0417a62b362c6f0a825c5995f17d1a792545dc97f11b956602f6eadd0` |
+          | Index eval-baseline-qwen-2026-10-29, nur Identität | `980b652208d04a7f456559a068f37cf31edd8327a2d2661f44c23089f2130be5` |
+
+          Das ZIP enthält alle drei Eingabe-ZIPs, Registrierung, Implementierungs-Commit, Bericht,
+          vollständige Ergebnisse mit rationalem Trace und Rangverschiebungen sowie interne SHA256SUMS.
+          Als experimenteller Prerelease veröffentlicht, ausdrücklich nicht als Latest.
+          '''
+              (root/'release-notes.md').write_text(notes, encoding='utf-8')
+          (root/'ZIP-SHA256SUMS').write_text(os.environ['ZIP_SHA256']+'  e3-subquestion-ranking.zip\n')
+          PY
+
+      - name: Publish experimental release using the existing exact tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --target "$TARGET_COMMIT" --prerelease --latest=false \
+            --title 'Experiment E3 – Teilfragenbewusstes Ranking (2026-11-01)' \
+            --notes-file archive/release-notes.md \
+            archive/e3-subquestion-ranking.zip archive/ZIP-SHA256SUMS
+
+      - name: Re-download release asset and prove byte identity and unchanged Latest
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern e3-subquestion-ranking.zip --dir archive/downloaded
+          cmp archive/e3-subquestion-ranking.zip archive/downloaded/e3-subquestion-ranking.zip
+          (cd archive/downloaded && sha256sum -c ../ZIP-SHA256SUMS)
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/experiment%2Fe3-2026-11-01" > archive/release.json
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" > archive/tag-after.json
+          if gh api "repos/$GITHUB_REPOSITORY/releases/latest" > archive/latest-after.json 2>archive/latest-error-after.txt; then
+            echo 'Latest release inspected'
+          else
+            rg -q 'HTTP 404' archive/latest-error-after.txt
+            echo null > archive/latest-after.json
+          fi
+          python3 - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          root = Path('archive')
+          release = json.loads((root/'release.json').read_text())
+          tag = json.loads((root/'tag-after.json').read_text())
+          before = json.loads((root/'latest-before.json').read_text())
+          after = json.loads((root/'latest-after.json').read_text())
+          assert release['prerelease'] is True and release['draft'] is False
+          assert release['target_commitish'] == os.environ['TARGET_COMMIT']
+          assert tag['object']['type'] == 'commit' and tag['object']['sha'] == os.environ['TARGET_COMMIT']
+          assert (before or {}).get('id') == (after or {}).get('id'), 'Latest release changed'
+          assert (after or {}).get('id') != release['id']
+          asset = next(a for a in release['assets'] if a['name'] == 'e3-subquestion-ranking.zip')
+          digest = hashlib.sha256((root/'downloaded/e3-subquestion-ranking.zip').read_bytes()).hexdigest()
+          assert digest == os.environ['ZIP_SHA256']
+          assert asset['digest'] == 'sha256:'+digest and asset['state'] == 'uploaded'
+          verification = {'release_url': release['html_url'], 'release_id': release['id'],
+              'tag': os.environ['RELEASE_TAG'], 'target_commit': tag['object']['sha'],
+              'source_run': 41303648365, 'source_artifact': 13081254951,
+              'asset_id': asset['id'], 'sha256': digest, 'redownload_verified': True,
+              'prerelease': True, 'latest': False, 'previous_latest_unchanged': True,
+              'archive_run_url': os.environ['GITHUB_SERVER_URL']+'/'+os.environ['GITHUB_REPOSITORY']+'/actions/runs/'+os.environ['GITHUB_RUN_ID']}
+          (root/'verification.json').write_text(json.dumps(verification, indent=2)+'\n')
+          print(json.dumps(verification, indent=2))
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              summary.write('Release: '+release['html_url']+'\n\nOriginal-ZIP und erneuter Release-Download byteidentisch.\n\nSHA256: `'+digest+'`\n\nExperimenteller Prerelease; Latest unverändert.\n')
+          PY
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: e3-release-integrity
+          path: |
+            archive/verification.json
+            archive/release.json
+            archive/ZIP-SHA256SUMS
+          retention-days: 90
