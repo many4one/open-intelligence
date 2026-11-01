@@ -5,9 +5,12 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
+import urllib.error
 
 from contract import positive_price, rank, validate_ratings
 from preflight import build_inputs, frozen_functions, load_capture, model_configuration
+from model_metadata import inspect
 
 SOURCE = Path(__file__).with_name('upstream').joinpath('e1_candidates.py.txt').read_bytes()
 
@@ -65,6 +68,44 @@ class ContractTests(unittest.TestCase):
         report = model_configuration(env)
         self.assertEqual(report['problems'], [])
         self.assertFalse(report['endpoint_probed'])
+
+    def test_model_metadata_missing_configuration_never_contacts_network(self):
+        with patch('urllib.request.build_opener') as opener:
+            report = inspect({})
+        opener.assert_not_called()
+        self.assertEqual(report['status'], 'BLOCKED')
+        self.assertEqual(report['inference_requests'], 0)
+
+    def test_model_metadata_can_admit_unlisted_official_snapshot_by_free_get(self):
+        env = {'OI_MODEL_BASE_URL': 'https://example.invalid/v1', 'OI_MODEL_API_KEY': 'never-export',
+               'OI_MODEL_A': 'gpt-5.4-mini', 'OI_MODEL_PRICES': 'gpt-5.4-mini=0.75/4.5'}
+        calls = []
+        class Response:
+            def __init__(self, data): self.data = data
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+            def read(self, limit): return json.dumps(self.data).encode()
+        class Opener:
+            def open(self, request, timeout):
+                calls.append(request)
+                return Response({'data': [{'id': 'gpt-5.4-mini'}]} if request.full_url.endswith('/models') else
+                                {'id': 'gpt-5.4-mini-2026-03-17', 'created': 1})
+        with patch('urllib.request.build_opener', return_value=Opener()):
+            report = inspect(env)
+        self.assertEqual(report['status'], 'METADATA_READY')
+        self.assertTrue(all(r.get_method() == 'GET' for r in calls))
+        self.assertNotIn('never-export', json.dumps(report))
+        self.assertEqual(report['inference_requests'], 0)
+
+    def test_unavailable_snapshot_blocks_without_model_substitution(self):
+        env = {'OI_MODEL_BASE_URL': 'https://example.invalid/v1', 'OI_MODEL_API_KEY': 'never-export',
+               'OI_MODEL_A': 'gpt-5.4-mini', 'OI_MODEL_PRICES': 'gpt-5.4-mini=0.75/4.5'}
+        with patch('urllib.request.build_opener') as factory:
+            factory.return_value.open.side_effect = urllib.error.HTTPError('https://example.invalid', 404, 'not found', {}, None)
+            report = inspect(env)
+        self.assertEqual(report['status'], 'BLOCKED')
+        self.assertEqual(report['inference_requests'], 0)
+        self.assertEqual(factory.return_value.open.call_count, 1)
 
     def test_frozen_e1_functions_preserve_late_single_channel_candidate(self):
         f = frozen_functions(SOURCE)

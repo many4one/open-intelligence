@@ -1,0 +1,52 @@
+{
+  "status": "BLOCKED",
+  "purpose": "model metadata only",
+  "inference_requests": 0,
+  "metadata_get_requests": 2,
+  "model_cost_usd": "0.00",
+  "configuration": {
+    "endpoint_configured": true,
+    "api_key_configured": true,
+    "configured_models": [
+      {
+        "slot": "A",
+        "model": "gpt-5.4-mini",
+        "explicit_prices_usd_per_million_tokens": [
+          "0.75",
+          "4.5"
+        ],
+        "snapshot_looks_dated": false
+      },
+      {
+        "slot": "B",
+        "model": "gpt-5.4",
+        "explicit_prices_usd_per_million_tokens": [
+          "2.5",
+          "15"
+        ],
+        "snapshot_looks_dated": false
+      }
+    ],
+    "explicit_price_variable_configured": true,
+    "inference_requests": 0,
+    "endpoint_probed": false,
+    "problems": []
+  },
+  "provider_host": "api.openai.com",
+  "configured_alias": "gpt-5.4-mini",
+  "explicit_prices_usd_per_million_tokens": [
+    "0.75",
+    "4.5"
+  ],
+  "alias_listed": true,
+  "dated_snapshots": [],
+  "related_model_ids": [
+    "gpt-5.4-mini"
+  ],
+  "http_metadata_access": "PASS",
+  "reasons": [
+    "Model metadata access failed: HTTP 404"
+  ],
+  "requested_snapshot": "gpt-5.4-mini-2026-03-17",
+  "snapshot_identity_source": "https://github.com/openai/openai-python/blob/main/src/openai/types/shared_params/chat_model.py"
+}

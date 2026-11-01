@@ -1,0 +1,230 @@
+{
+  "registration_commit": "186a9853a948e36a4de3da4c9f2bff910d01e9f9",
+  "base_main": "7ae36fc3e0fe274bfab45fa5ed19106dbd44aea0",
+  "input_run": 41343684628,
+  "input_jobs": {
+    "jobs": [
+      {
+        "id": 124958862666,
+        "name": "preflight",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 41343684628,
+        "logs_url": null,
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 1
+          },
+          {
+            "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 2
+          },
+          {
+            "name": "Verify scope and run synthetic technical tests",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 3
+          },
+          {
+            "name": "Restore and verify the exact E1 ZIP and sole authorized SQLite asset",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 4
+          },
+          {
+            "name": "Verify complete E1-B texts and inspect existing API configuration without any model call",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 5
+          },
+          {
+            "name": "Preserve decisive evidence, never export corpus or credentials",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 6
+          },
+          {
+            "name": "Delete temporary input archives, index and all candidate texts",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 7
+          },
+          {
+            "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 8
+          },
+          {
+            "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 16
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 17
+          }
+        ]
+      }
+    ]
+  },
+  "input_artifacts": {
+    "artifacts": [
+      {
+        "id": 13098467451,
+        "name": "e5a-preflight-41343684628-1",
+        "size_in_bytes": 30827,
+        "url": "https://api.github.com/repos/many4one/open-intelligence/actions/artifacts/13098467451",
+        "archive_download_url": "https://api.github.com/repos/many4one/open-intelligence/actions/artifacts/13098467451/zip",
+        "expired": false,
+        "created_at": "2026-11-01T19:49:44Z",
+        "expires_at": "2026-11-08T19:49:43Z",
+        "updated_at": "2026-11-01T19:49:44Z",
+        "digest": "sha256:a560a412dcdad40f1e04c6ef8a6c7007dc7a4ab8bf7544c7066b6ccba2997d63",
+        "workflow_run": {
+          "id": 41343684628,
+          "repository_id": 1406819035,
+          "head_repository_id": 1406819035,
+          "head_branch": "experiment/e5a-llm-passage-ranking",
+          "head_sha": "3f1b1d118800836428da78cce1fa0247078342da"
+        }
+      }
+    ]
+  },
+  "metadata_runs": [
+    {
+      "id": 41343883919,
+      "get_requests": 1,
+      "notes": "Initial no-inference model catalogue; uncompressed log export was masked."
+    },
+    {
+      "id": 41344104479,
+      "get_requests": 2,
+      "notes": "Catalogue plus alias detail; corrected compressed export."
+    },
+    {
+      "id": 41344401878,
+      "get_requests": 2,
+      "notes": "Catalogue plus official fixed-snapshot detail: HTTP 404."
+    }
+  ],
+  "metadata_final_jobs": {
+    "jobs": [
+      {
+        "id": 124961021538,
+        "name": "model_metadata",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 41344401878,
+        "logs_url": null,
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 1
+          },
+          {
+            "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 2
+          },
+          {
+            "name": "Free model metadata only, no chat/completion/embedding request",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 3
+          },
+          {
+            "name": "Preserve non-secret model identity and explicit tariff",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 4
+          },
+          {
+            "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 5
+          },
+          {
+            "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 10
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 11
+          }
+        ]
+      },
+      {
+        "id": 124961022917,
+        "name": "preflight",
+        "status": "completed",
+        "conclusion": "skipped",
+        "run_id": 41344401878,
+        "logs_url": null,
+        "steps": null
+      }
+    ]
+  },
+  "metadata_final_sha256": "f574d13522777fb6409643f9e219010960562e74f2af82105b87eceeb21fd575",
+  "inference_requests": 0,
+  "inference_input_tokens": 0,
+  "inference_output_tokens": 0,
+  "model_cost_usd": "0.00",
+  "regular_full_evaluations": 0,
+  "status": "BLOCKED",
+  "quality_decision": "NOT_ASSESSED",
+  "input_export_sha256": {
+    "preflight.json": "bae2926d080f348657d0c034bfc0f9bf4069ac7fb05e942595c8064c73991ef1",
+    "frozen-e1-rrf.json": "7852441a10e348079b67c264e3ca971e33e2dbb57ed7d81426bf8b19d2404da6",
+    "restore.json": "b2b999715dac27b101f7699f25eadc8de105b8b9ccd616db05ecbefba085ba09",
+    "run-context.json": "a0cd1e5509893c7c19e5f9941cfd1dbb63b57b44866ff9574ef7c536886c491f",
+    "e1-artifact.json": "ae94c4b55c9ebe3bdb4f5a87ad23946debaaaf93fdf22b283fc6ce71424b73a0"
+  },
+  "local_technical_validation": {
+    "command": "python3 -m unittest discover -s experiments/e5a -p 'test_*.py' -v",
+    "passed": 12,
+    "failed": 0,
+    "skipped": 0,
+    "model_calls": 0,
+    "network_calls": 0
+  },
+  "metadata_final_artifacts": {
+    "artifacts": [
+      {
+        "id": 13098274974,
+        "name": "e5a-model-metadata-41344401878-1",
+        "size_in_bytes": 661,
+        "url": "https://api.github.com/repos/many4one/open-intelligence/actions/artifacts/13098274974",
+        "archive_download_url": "https://api.github.com/repos/many4one/open-intelligence/actions/artifacts/13098274974/zip",
+        "expired": false,
+        "created_at": "2026-11-01T19:58:16Z",
+        "expires_at": "2026-11-08T19:58:16Z",
+        "updated_at": "2026-11-01T19:58:16Z",
+        "digest": "sha256:db64613363c59764ffdc129658d04f0d8bdf51098f77fa0e5d431badec72b72c",
+        "workflow_run": {
+          "id": 41344401878,
+          "repository_id": 1406819035,
+          "head_repository_id": 1406819035,
+          "head_branch": "experiment/e5a-llm-passage-ranking",
+          "head_sha": "0a7f7f2fe175e51d6619944b744b24ee634d356a"
+        }
+      }
+    ]
+  }
+}

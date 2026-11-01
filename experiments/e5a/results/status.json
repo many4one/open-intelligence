@@ -1,0 +1,1 @@
+{"status":"BLOCKED","reason":"Fixed mini-model snapshot is unavailable for the configured API credential (HTTP 404); only the model alias is listed.","model_cost_usd":"0.00","inference_requests":0,"regular_full_evaluations":0,"quality_decision":"NOT_ASSESSED","e5b_recommendation":"NOT_JUSTIFIED_BY_E5A_EVIDENCE"}

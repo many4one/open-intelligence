@@ -1,4 +1,13 @@
-# E5a: input/model preflight, no quality run yet
+# E5a: BLOCKED before inference; frozen inputs verified
+
+[Results and cost report](results/RESULTS.md): all 87/160/113 candidates and
+their exact chunk texts passed admission. The existing API and explicit prices
+are configured, but the configured model is only exposed as `gpt-5.4-mini`.
+The official fixed snapshot `gpt-5.4-mini-2026-03-17` returns HTTP 404 for the
+current credential. No fixed model version can therefore be admitted from the
+observed configuration. No inference, paid probe, gold evaluation or model
+substitution was performed. Actual model tokens/cost: **0 / USD 0.00**.
+E5a quality and the case for E5b remain **NOT_ASSESSED**.
 
 Isolated from main at `7ae36fc3e0fe274bfab45fa5ed19106dbd44aea0`.
 The E1 input ZIP is pinned by artifact ID, run, code commit and SHA-256 in
@@ -16,13 +25,15 @@ restore the one SQLite asset and the existing E1 ZIP; validate identities,
 scope/profile/vector coverage, the complete union and every actual chunk text;
 freeze the exact original questions and full-union RRF rankings. It inspects
 the already configured model slots and explicit operator prices without
-contacting a model endpoint. No inference, gold evaluation, tokenizer/model
+contacting a model endpoint. Separate subsequent jobs use only free GET model
+metadata to check access/version availability. No inference, gold evaluation, tokenizer/model
 download or production change. Raw index and chunk texts stay in the runner
 and are deleted; only hashes and identities are exported.
 
-No local API configuration is present. Existing repository workflow defaults
-for model prices are examples/defaults, not proof of actual configured pricing;
-E5a will not inherit them. Missing endpoint, key or explicit matching prices
+No local API configuration is present. Actions does have an existing endpoint,
+key and explicit repository price variable; the mini tariff is USD 0.75/4.50 per
+million input/output tokens. These were read from configuration, not substituted
+from workflow defaults. Missing endpoint, key or explicit matching prices
 means BLOCKED. Configuration presence alone does not prove model suitability,
 an immutable version, endpoint access or token accounting. Before any inference,
 an exact model admission record must be committed separately, and every HTTP
@@ -42,6 +53,12 @@ evaluation compare exactly the same B candidate union. The full-union RRF
 baseline is not the 50-candidate E1-B result. Primary success: at least one new
 de-3 R2 unit@20 and more owner-required facts@20, without primary regression
 for de-1/de-4. These remain three known development questions.
+
+Twelve synthetic technical tests pass locally; the initial nine also passed in
+the real input-preflight job. They include exact negative/uncertainty quotations,
+invalid evidence, complete input identity, frozen ties, missing prices and mocked
+free metadata requests. No hard-budget inference executor or gold-comparison
+runner was added after the model-admission blocker was established.
 
 ```sh
 python3 -m unittest discover -s experiments/e5a -p 'test_*.py' -v
