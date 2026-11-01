@@ -407,3 +407,18 @@ docs/
 ## License
 
 [Apache License 2.0](LICENSE).
+
+**E1 candidate-pool experiment** (offline, no production search change):
+[`eval/experiments/e1-v1.json`](eval/experiments/e1-v1.json) preregisters the query
+rules, global candidate budget and success criteria before evaluation. Label a same-repository
+PR `run-e1-candidates` to compare the original query, deterministic decomposition,
+lexical surface/inflection variants and their union on the existing frozen Qwen index.
+The workflow checks the existing restore contract and verified Gold reference, captures
+raw query vectors and E2 candidate traces once, and replays them on the same runner
+without model inference. `scripts/e1_candidates.py --help` describes local capture/replay
+inputs. Artifact `e1-candidates` contains plans, runtime/index/model identities, costs,
+all metrics and gained/lost relevant span–question pairs. The existing uncapped hybrid
+union and a separate 50-candidate control distinguish budget effects from query effects.
+The three Gold questions are development data; a positive result requires independent
+validation before a production decision. Surface variants do not provide semantic synonyms;
+recorded single-run timings exclude model load and are not a latency benchmark.

@@ -1,0 +1,119 @@
+name: E1 candidate experiment
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  UV_PYTHON_DOWNLOADS: never
+  OMP_NUM_THREADS: '1'
+  MKL_NUM_THREADS: '1'
+  OPENBLAS_NUM_THREADS: '1'
+
+jobs:
+  experiment:
+    if: github.event.label.name == 'run-e1-candidates' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    concurrency:
+      group: e1-candidates-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.14'
+      - uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
+        with:
+          version: '0.12.19'
+          enable-cache: false
+          download-from-astral-mirror: false
+      - run: uv sync --locked --no-dev --group embeddings
+      - name: Preregistered rules and frozen Gold
+        run: |
+          echo '7cd1f905300a14c68d37c9bede5687990e784930e6918d93abf1ae8c5b6d787f  eval/experiments/e1-v1.json' | sha256sum -c -
+          uv run --locked --no-dev python scripts/evaluate_gold.py validate --gold eval/gold/v1
+          mkdir -p work/e1
+          cp eval/experiments/e1-v1.json work/e1/spec.json
+          git rev-parse HEAD > work/e1/implementation-commit.txt
+      - name: Frozen inputs and existing verified reference
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p work/download work/seed work/reference
+          gh release download corpus-2026-10-26 --repo "$GITHUB_REPOSITORY" -p corpus.tar -p SHA256SUMS -D work/download
+          (cd work/download && sha256sum -c SHA256SUMS)
+          python3 scripts/gold_eval_ci.py verify-corpus --documents eval/gold/v1/documents.json --file work/download/corpus.tar
+          tar -C work -xf work/download/corpus.tar
+          echo "CORPUS_SHA256=$(sha256sum work/download/corpus.tar | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          gh release download eval-baseline-qwen-2026-10-29 --repo "$GITHUB_REPOSITORY" -D work/seed \
+            -p qwen-index.sqlite3 -p oi-embedding.json -p manifest.json -p comparability.json -p coverage.json -p SHA256SUMS
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/41289483794" > work/e1/reference-run.json
+          python3 - <<'PY'
+          import json
+          r=json.load(open('work/e1/reference-run.json'))
+          assert r['head_sha']=='64c5e572fac3ed08a85c284611ef721180352273'
+          assert r['path']=='.github/workflows/gold-eval.yml' and r['conclusion']=='success'
+          PY
+          gh run download 41289483794 --repo "$GITHUB_REPOSITORY" -n gold-evaluation -D work/reference 2>/dev/null
+          uv run --locked --no-dev python scripts/evaluate_gold.py check-report --gold eval/gold/v1 --dir work/reference
+      - name: Existing pinned Qwen model
+        run: >-
+          uv run --locked --no-dev --group embeddings python scripts/fetch_embedding_model.py
+          Qwen/Qwen3-Embedding-0.6B work/model --revision 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
+      - name: Existing restore contract on a disposable corpus copy
+        env:
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+        run: |
+          set -euo pipefail
+          uv run --locked --no-dev --group embeddings python scripts/gold_eval_ci.py check-seed \
+            --seed-dir work/seed --anchor eval/baselines/eval-baseline-qwen-2026-10-29.json \
+            --store work/store --model-dir work/model --documents eval/gold/v1/documents.json \
+            --corpus-sha256 "$CORPUS_SHA256" --out work/e1/seed-check.json | tee work/e1/seed-check.txt
+          cp work/seed/qwen-index.sqlite3 work/store/documents.sqlite3
+      - name: Capture all variants once, then replay without model inference
+        env:
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+        run: |
+          set -euo pipefail
+          uv run --locked --no-dev --group embeddings python scripts/e1_candidates.py \
+            --store work/store --reference work/reference --model-dir work/model --out work/e1/capture
+          uv run --locked --no-dev --group embeddings python scripts/e1_candidates.py \
+            --store work/store --reference work/reference --replay work/e1/capture/capture.json --out work/e1/replay
+          cmp work/e1/capture/capture.json work/e1/replay/capture.json
+          cmp work/e1/capture/results.json work/e1/replay/results.json
+          cmp work/e1/capture/report.md work/e1/replay/report.md
+          echo identical > work/e1/replay-check.txt
+      - name: Check artifact before publication
+        if: always()
+        env:
+          SCAN_GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p work/e1
+          python3 scripts/gold_eval_ci.py scan work/e1 --secret-env SCAN_GITHUB_TOKEN
+          (cd work/e1 && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          echo 'E1_CLEAN=true' >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && env.E1_CLEAN == 'true'
+        with:
+          name: e1-candidates
+          path: work/e1
+          retention-days: 90
+      - name: Report
+        if: success()
+        run: cat work/e1/capture/report.md >> "$GITHUB_STEP_SUMMARY"
