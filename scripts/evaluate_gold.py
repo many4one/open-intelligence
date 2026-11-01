@@ -1503,13 +1503,17 @@ def measure(args) -> int:
         by_question[qid] = [r["span_id"] for r in qrows]
 
     for r in rows:
+        r["classification_by_question"] = {
+            qid: {mode: {str(k): classify({**r, "ranks": per}, mode, k) for k in KS} for mode in per}
+            for qid, per in r.get("ranks_by_question", {}).items()}
+        # Preserve the historical restore fields; reports use question-specific ranks below.
         r["classification"] = {}
         for mode in sorted({m for q in metrics.values() for m in q}):
             if mode not in r.get("ranks", {}):
                 continue
             r["classification"][mode] = {str(k): classify(r, mode, k) for k in KS}
 
-    summary = {"spans": len(rows),
+    summary = {"spans": len(rows), "span_question_pairs": sum(len(r["question_ids"]) for r in rows),
                "pdf": count(rows, "pdf"), "pdf_location": count(rows, "pdf_location"),
                "pdf_class": count(rows, "pdf_class"),
                "rendition": count(rows, "rendition"), "extraction": count(rows, "extraction"),
@@ -1632,7 +1636,11 @@ def render(result: dict, questions: list[dict]) -> str:
         if ambiguous:
             lines += [f"Ambiguous quotes ({', '.join(ambiguous)}) count with every match above. Not counting them "
                       f"(conservative): " + ("; ".join(changed) if changed else "no metric changes") + ".", ""]
-    lines += ["## Every span (k = 10)", "", "Relevance: the value that counts, by whom, and differing assessments in "
+    lines += ["## Every span–question pair (k = 10)", "",
+              f"{s['spans']} unique spans; {sum(len(r['question_ids']) for r in result['spans'])} span–question pairs. "
+              "These counts precede the per-question table-unit collapsing used in recall denominators. "
+              "Ranks are question-specific; unavailable historical question ranks are shown as unknown.", "",
+              "Relevance: the value that counts, by whom, and differing assessments in "
               "brackets.", "", "| span | question | doc | speaker | relevance | PDF | rendition | extraction | chunk | "
               "context | ranks (lenient) | outcome @10 | risks |",
               "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
@@ -1641,17 +1649,22 @@ def render(result: dict, questions: list[dict]) -> str:
                   if a != r["relevance_by"] and v != r["relevance"]]
         relevance = (f"{r['relevance']} {r['relevance_by']}" if r["relevance_by"] else "unassessed") + \
             (f" ({', '.join(others)})" if others else "")
-        modes = sorted(r.get("classification", {}))
-        ranks_text = "; ".join(f"{m} {r['ranks'][m]['lenient'] or '>50'}" for m in modes) or "–"
-        outcome = "; ".join(f"{m}: {r['classification'][m]['10']['outcome']}" for m in modes) or "–"
-        risks = sorted({x for m in modes for x in r["classification"][m]["10"]["risks"]})
-        lines.append(f"| {r['span_id']} | {', '.join(r['question_ids'])} | {r['doc_id']} | {r['speaker']} | {relevance} | "
-                     f"{r['pdf']}"
-                     f"{' ' + r['pdf_level'] if r['pdf_level'] else ''}"
-                     f"{' AMBIGUOUS' if r.get('pdf_location') == 'ambiguous' else ''} | {r['rendition'] or 'missing'} | "
-                     f"{r['extraction'] or 'missing'} | {r['chunk']} | {r['context'] or '–'}"
-                     f"{' (' + ', '.join(r['context_missing']) + ')' if r['context_missing'] else ''} | {ranks_text} | "
-                     f"{outcome} | {', '.join(risks) or '–'} |")
+        for qid in r["question_ids"]:
+            per = r.get("ranks_by_question", {}).get(qid)
+            if per is None:
+                per = r.get("ranks", {}) if len(r["question_ids"]) == 1 else {}
+            classes = {m: classify({**r, "ranks": per}, m, 10) for m in per}
+            modes = sorted(per)
+            ranks_text = "; ".join(f"{m} {per[m]['lenient'] or '>50'}" for m in modes) or "unknown"
+            outcome = "; ".join(f"{m}: {classes[m]['outcome']}" for m in modes) or "unknown"
+            risks = sorted({x for m in modes for x in classes[m]["risks"]})
+            lines.append(f"| {r['span_id']} | {qid} | {r['doc_id']} | {r['speaker']} | {relevance} | "
+                         f"{r['pdf']}"
+                         f"{' ' + r['pdf_level'] if r['pdf_level'] else ''}"
+                         f"{' AMBIGUOUS' if r.get('pdf_location') == 'ambiguous' else ''} | {r['rendition'] or 'missing'} | "
+                         f"{r['extraction'] or 'missing'} | {r['chunk']} | {r['context'] or '–'}"
+                         f"{' (' + ', '.join(r['context_missing']) + ')' if r['context_missing'] else ''} | {ranks_text} | "
+                         f"{outcome} | {', '.join(risks) or '–'} |")
     lines += ["", "Not measured in phase 1: speaker, Stichtag and semantic errors in generated reports (needs report "
               "runs with a model, decision D7). `doc_type_speaker_mismatch` and `speaker_cue_missing` are retrieval-level "
               "risks, not observed errors."]

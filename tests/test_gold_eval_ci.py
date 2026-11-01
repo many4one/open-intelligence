@@ -71,6 +71,25 @@ def test_a_saved_stage_is_reused_only_with_matching_identity_and_provenance(root
     assert any("corpus_sha256" in p for p in check(copy, previous, corpus_sha256="d" * 64))
 
 
+def test_search_fingerprints_detect_vector_and_rowid_changes_without_modifying_index(root, tmp_path):
+    copy, previous = saved_stage(root, tmp_path)
+    path = previous / ci.INDEX
+    before = ci.file_sha256(path)
+    snapshot = ci.search_index_diagnostics(path)
+    assert ci.file_sha256(path) == before
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE embeddings SET vector = zeroblob(length(vector))")
+    changed = ci.search_index_diagnostics(path)
+    assert changed["snapshot_tables"] == snapshot["snapshot_tables"]
+    assert changed["vectors"] != snapshot["vectors"]
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE chunks SET id = id + 1000")
+    renumbered = ci.search_index_diagnostics(path)
+    assert renumbered["chunk_row_ids"] != changed["chunk_row_ids"]
+    assert renumbered["snapshot_tables"] == changed["snapshot_tables"]
+    assert ci.search_index_diagnostics(tmp_path / "absent") == {"exists": False}
+
+
 def test_a_saved_stage_of_other_chunks_is_not_reused(root, tmp_path):
     copy, previous = saved_stage(root, tmp_path)
     with sqlite3.connect(copy / ci.INDEX) as db:                    # the corpus copy differs in one chunk text
