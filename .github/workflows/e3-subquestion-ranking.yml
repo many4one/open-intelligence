@@ -1,0 +1,78 @@
+name: E3 subquestion ranking
+
+on:
+  pull_request:
+    paths:
+      - eval/experiments/e3-v1.json
+      - scripts/e3_subquestion_ranking.py
+      - tests/test_e3_subquestion_ranking.py
+      - .github/workflows/e3-subquestion-ranking.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  experiment:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      UV_PYTHON_DOWNLOADS: never
+      PYTHONPATH: src
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.14'
+      - uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
+        with:
+          version: '0.12.19'
+          enable-cache: false
+          download-from-astral-mirror: false
+      - run: uv sync --locked
+      - name: Registration and offline unit tests
+        run: |
+          set -euo pipefail
+          echo '4f129dcf77e6998d65a93aeb3d72658055bcce87e6364ef2a89438550f66a694  eval/experiments/e3-v1.json' | sha256sum -c -
+          uv run --locked --offline pytest -q tests/test_e3_subquestion_ranking.py tests/test_e1_selection_diagnosis.py tests/test_e1_candidates.py
+      - name: Download frozen inputs only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p work/e3/inputs
+          gh api repos/many4one/open-intelligence/actions/artifacts/13078017470/zip > work/e3/inputs/e1-candidates.zip
+          gh api repos/many4one/open-intelligence/actions/artifacts/13076413728/zip > work/e3/inputs/e1-reference.zip
+          gh api repos/many4one/open-intelligence/actions/artifacts/13081683216/zip > work/e3/inputs/e1-selection-diagnosis.zip
+      - name: Run registered E3 twice without search or inference
+        run: |
+          set -euo pipefail
+          for destination in work/e3 work/e3-repeat; do
+            uv run --locked --offline python scripts/e3_subquestion_ranking.py \
+              --e1-zip work/e3/inputs/e1-candidates.zip --reference-zip work/e3/inputs/e1-reference.zip \
+              --diagnosis-zip work/e3/inputs/e1-selection-diagnosis.zip --out "$destination"
+          done
+          cmp work/e3/report.md work/e3-repeat/report.md
+          cmp work/e3/results.json work/e3-repeat/results.json
+          cmp work/e3/SHA256SUMS work/e3-repeat/SHA256SUMS
+          git diff --exit-code
+          git rev-parse HEAD > work/e3/implementation-commit.txt
+          cp eval/experiments/e3-v1.json work/e3/registration.json
+          cat work/e3/report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Scan output
+        env:
+          SCAN_GITHUB_TOKEN: ${{ github.token }}
+        run: uv run --locked --offline python scripts/gold_eval_ci.py scan work/e3 --secret-env SCAN_GITHUB_TOKEN
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: e3-subquestion-ranking
+          path: work/e3
+          retention-days: 90
