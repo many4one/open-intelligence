@@ -1,0 +1,145 @@
+name: E4 document-first retrieval (one regular evaluation)
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [experiment/opensearch-quality]
+    types: [labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e4-document-first
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  e4:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-e4-once'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      METHOD_COMMIT: 2f64f06c48d475f8c563a9d10d116d359f316742
+      TAG: eval-baseline-qwen-2026-10-29
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify registration, protected files and remaining evaluation budget
+        run: |
+          mkdir -p work/e4/{input,results}
+          echo '{"status":"BLOCKED","regular_full_evaluations":0,"reason":"Required index not admitted yet"}' > work/e4/results/status.json
+          if [ -f experiments/e4/results/comparison.json ]; then
+            echo 'A completed E4 evaluation is already retained; another regular run is forbidden.'
+            exit 1
+          fi
+          git merge-base --is-ancestor "$METHOD_COMMIT" HEAD
+          git diff --exit-code "$METHOD_COMMIT" -- experiments/e4/parameters.json experiments/e4/METHOD.md
+          git diff --exit-code fb9e9515631d644e94927ed23387451562f6d75c -- src/ eval/ scripts/evaluate_gold.py compose.yaml Dockerfile compose.opensearch.yaml experiments/opensearch/
+          python3 - <<'PY'
+          import json, os, platform
+          from pathlib import Path
+          Path('work/e4/results/run-context.json').write_text(json.dumps({
+              'head_commit': '${{ github.event.pull_request.head.sha || github.sha }}',
+              'method_commit': os.environ['METHOD_COMMIT'],
+              'restore_authorization_commit': '085b20159b04115411cc0b8ba6dfabdba5dfe4af',
+              'run_url': os.environ['GITHUB_SERVER_URL'] + '/' + os.environ['GITHUB_REPOSITORY'] + '/actions/runs/' + os.environ['GITHUB_RUN_ID'],
+              'run_attempt': os.environ['GITHUB_RUN_ATTEMPT'], 'artifact_retention_days': 7,
+              'python': platform.python_version(), 'runner_cores': os.cpu_count()}))
+          PY
+      - name: Standard-library technical tests, no gold evaluation or installations
+        run: python3 -m unittest discover -s experiments/e4 -p 'test_*.py' -v
+      - name: Restore only the authorized SQLite release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json
+          a=json.load(open('eval/baselines/eval-baseline-qwen-2026-10-29.json'))
+          p=json.load(open('experiments/e4/parameters.json'))
+          expected='980b652208d04a7f456559a068f37cf31edd8327a2d2661f44c23089f2130be5'
+          assert a['tag']=='eval-baseline-qwen-2026-10-29'
+          assert a['assets_sha256']['qwen-index.sqlite3']==p['inputs']['index_sha256']==expected
+          PY
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -p qwen-index.sqlite3 -D work/e4/input
+          python3 - <<'PY'
+          import hashlib,json,time
+          from pathlib import Path
+          p=Path('work/e4/input/qwen-index.sqlite3')
+          a=json.load(open('eval/baselines/eval-baseline-qwen-2026-10-29.json'))
+          start=time.perf_counter()
+          h=hashlib.sha256()
+          with p.open('rb') as f:
+              for block in iter(lambda:f.read(1<<20),b''): h.update(block)
+          actual=h.hexdigest()
+          assert actual==a['assets_sha256']['qwen-index.sqlite3']
+          Path('work/e4/results/restore.json').write_text(json.dumps({
+              'status':'PASS','release':a['tag'],'asset':p.name,'sha256':actual,
+              'independent_anchor_release_id':a['release_id'],'bytes':p.stat().st_size,
+              'asset_hash_seconds':time.perf_counter()-start,'downloaded_assets':1,
+              'models_downloaded':0,'additional_original_sources_downloaded':0}))
+          PY
+      - name: Public scope, profile, full vector coverage and E4 preflight
+        run: python3 experiments/e4/preflight.py --index work/e4/input/qwen-index.sqlite3 --report work/e4/results/preflight.json
+      - name: Registered retrieval and technical plausibility before gold evaluation
+        run: |
+          echo '{"status":"FAIL","regular_full_evaluations":0,"reason":"Inputs ready; retrieval/evaluation not completed"}' > work/e4/results/status.json
+          python3 experiments/e4/retrieve.py --index work/e4/input/qwen-index.sqlite3 --out work/e4/results
+      - name: Exactly one full E4 gold comparison after rankings are fixed
+        run: |
+          python3 experiments/e4/evaluate.py --results work/e4/results
+          python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          p=Path('work/e4/input/qwen-index.sqlite3')
+          h=hashlib.sha256()
+          with p.open('rb') as f:
+              for block in iter(lambda:f.read(1<<20),b''): h.update(block)
+          assert h.hexdigest()==json.load(open('experiments/e4/parameters.json'))['inputs']['index_sha256']
+          PY
+          git diff --exit-code "$METHOD_COMMIT" -- experiments/e4/parameters.json experiments/e4/METHOD.md
+          git diff --exit-code fb9e9515631d644e94927ed23387451562f6d75c -- src/ eval/ scripts/evaluate_gold.py compose.yaml Dockerfile compose.opensearch.yaml experiments/opensearch/
+      - name: Always preserve status and decisive evidence without exporting the index
+        if: always()
+        timeout-minutes: 3
+        run: |
+          python3 - <<'PY'
+          import base64,gzip,hashlib,json,os
+          from pathlib import Path
+          root=Path('work/e4/results')
+          root.mkdir(parents=True,exist_ok=True)
+          summary=root/'summary.md'
+          if summary.is_file():
+              with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f: f.write(summary.read_text())
+          elif (root/'status.json').is_file():
+              text=(root/'status.json').read_text()
+              print(text)
+              with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f: f.write(text)
+          names=['comparison.json','retrieval.json','rankings.json','technical-checks.json','summary.md',
+                 'preflight.json','restore.json','run-context.json','status.json']
+          for name in names:
+              p=root/name
+              if p.is_file():
+                  raw=p.read_bytes()
+                  encoded=base64.b64encode(gzip.compress(raw,mtime=0)).decode()
+                  parts=[encoded[i:i+4096] for i in range(0,len(encoded),4096)]
+                  print('E4_FILE:'+name+':'+hashlib.sha256(raw).hexdigest()+':'+str(len(parts)),flush=True)
+                  for n,part in enumerate(parts): print('E4_CHUNK:'+name+':'+str(n)+':'+part,flush=True)
+          PY
+      - name: Delete the temporary restored index
+        if: always()
+        run: rm -f work/e4/input/qwen-index.sqlite3
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: e4-document-first-${{ github.run_id }}-${{ github.run_attempt }}
+          path: work/e4/results/
+          retention-days: 7
+          if-no-files-found: error
