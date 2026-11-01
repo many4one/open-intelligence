@@ -49,3 +49,119 @@ jobs:
           name: e5a-snapshot-probe-${{ github.run_id }}-${{ github.run_attempt }}
           path: work/e5a/quality/
           retention-days: 7
+
+  regular_ranking:
+    if: github.event.label.name == 'run-e5a-ranking-once' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify authorization/admission, unchanged method, scope and technical tests before inference
+        run: |
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test ! -e experiments/e5a/quality/comparison.json
+          git merge-base --is-ancestor d0a13c68362480c3c1cf374276ed42b9583b3139 HEAD
+          git merge-base --is-ancestor 2a2c2c29f6dc06f4ee8f0ec3eee55dc3dee3a8d8 HEAD
+          git diff --exit-code d0a13c68362480c3c1cf374276ed42b9583b3139 -- experiments/e5a/MODEL_AUTHORIZATION.json
+          git diff --exit-code 2a2c2c29f6dc06f4ee8f0ec3eee55dc3dee3a8d8 -- experiments/e5a/MODEL_ADMISSION.json
+          git diff --exit-code 186a9853a948e36a4de3da4c9f2bff910d01e9f9 -- experiments/e5a/registration.json experiments/e5a/prompt.txt
+          git diff --exit-code 7ae36fc3e0fe274bfab45fa5ed19106dbd44aea0 -- src eval scripts pyproject.toml uv.lock
+          python3 -m unittest discover -s experiments/e5a -p 'test_*.py' -v
+          mkdir -p work/e5a/input work/e5a/quality work/e5a/preflight
+          cp -R experiments/e5a/quality/. work/e5a/quality/
+          python3 - <<'PY'
+          import json,os,subprocess
+          from pathlib import Path
+          Path('work/e5a/quality/run-context.json').write_text(json.dumps({
+              'code_commit':subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),
+              'authorization_commit':'d0a13c68362480c3c1cf374276ed42b9583b3139',
+              'admission_commit':'2a2c2c29f6dc06f4ee8f0ec3eee55dc3dee3a8d8',
+              'run_url':f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
+              'run_attempt':os.environ['GITHUB_RUN_ATTEMPT'],'purpose':'single registered E5a quality comparison'})+'\n')
+          PY
+      - name: Restore only the pinned existing E1 ZIP and frozen SQLite asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/13078017470" > work/e5a/input/e1-artifact.json
+          python3 - <<'PY'
+          import json
+          m=json.load(open('work/e5a/input/e1-artifact.json'))
+          assert not m['expired'] and m['digest']=='sha256:1621a1c737ebe144ec12e8a324467d40cf9b6d1cbd798a167c80c1c2e8acd96a'
+          assert m['workflow_run']['id']==41293347628 and m['workflow_run']['head_sha']=='f369a76962be61c0b270fa8b79c7df2479fda014'
+          PY
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/13078017470/zip" > work/e5a/input/e1-candidates.zip
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/eval-baseline-qwen-2026-10-29" > work/e5a/input/release.json
+          python3 - <<'PY'
+          import json,subprocess
+          a=json.load(open('eval/baselines/eval-baseline-qwen-2026-10-29.json'))
+          r=json.load(open('work/e5a/input/release.json'))
+          assert r['id']==a['release_id'] and r['tag_name']==a['tag'] and not r['draft']
+          assert subprocess.check_output(['git','rev-parse',a['tag']+'^{commit}'],text=True).strip()==a['release_target_commit']
+          asset=[i for i in r['assets'] if i['name']=='qwen-index.sqlite3']
+          assert len(asset)==1 and (not asset[0].get('digest') or asset[0]['digest']=='sha256:'+a['assets_sha256']['qwen-index.sqlite3'])
+          PY
+          gh release download eval-baseline-qwen-2026-10-29 --repo "$GITHUB_REPOSITORY" -p qwen-index.sqlite3 -D work/e5a/input
+      - name: Revalidate all 360 existing candidate texts and freeze the identical full RRF baseline
+        run: |
+          python3 experiments/e5a/preflight.py --e1-zip work/e5a/input/e1-candidates.zip \
+            --e1-source experiments/e5a/upstream/e1_candidates.py.txt \
+            --index work/e5a/input/qwen-index.sqlite3 --out work/e5a/preflight
+          python3 - <<'PY'
+          import hashlib,json,shutil
+          from pathlib import Path
+          p=json.load(open('work/e5a/preflight/preflight.json'))
+          old=json.load(open('experiments/e5a/results/preflight.json'))
+          assert p['inputs']['status']=='PASS'
+          assert p['inputs']['candidates_with_text_sha256']==old['inputs']['candidates_with_text_sha256']
+          assert Path('work/e5a/preflight/frozen-e1-rrf.json').read_bytes()==Path('experiments/e5a/results/frozen-e1-rrf.json').read_bytes()
+          shutil.copyfile('work/e5a/preflight/frozen-e1-rrf.json','work/e5a/quality/frozen-e1-rrf.json')
+          Path('work/e5a/quality/input-admission.json').write_text(json.dumps({'status':'READY','inputs':p['inputs'],
+              'model_admission_sha256':hashlib.sha256(Path('experiments/e5a/MODEL_ADMISSION.json').read_bytes()).hexdigest()})+'\n')
+          PY
+      - name: Registered complete passage assessments with durable per-attempt budget, no gold
+        env:
+          OI_MODEL_BASE_URL: ${{ secrets.OI_MODEL_BASE_URL }}
+          OI_MODEL_API_KEY: ${{ secrets.OI_MODEL_API_KEY }}
+          OI_MODEL_A: ${{ secrets.OI_MODEL_A }}
+          OI_MODEL_B: ${{ secrets.OI_MODEL_B }}
+          OI_MODEL_PRICES: ${{ vars.OI_MODEL_PRICES }}
+        run: python3 experiments/e5a/rank_passages.py --inputs work/e5a/input/candidates-with-text.json --out work/e5a/quality
+      - name: Only after ranking freeze, restore existing gold mapping and original B-RRF diagnosis
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -f work/e5a/quality/ranking-freeze.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/13076413728/zip" > work/e5a/input/e1-reference.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/13081683216/zip" > work/e5a/input/e1-diagnosis.zip
+      - name: Exactly one complete existing gold evaluation against unchanged E1-B full-union RRF
+        run: |
+          python3 experiments/e5a/evaluate.py --out work/e5a/quality \
+            --reference-zip work/e5a/input/e1-reference.zip \
+            --diagnosis-zip work/e5a/input/e1-diagnosis.zip --e1-zip work/e5a/input/e1-candidates.zip
+          python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          expected=json.load(open('experiments/e5a/registration.json'))['index_sha256']
+          assert hashlib.sha256(Path('work/e5a/input/qwen-index.sqlite3').read_bytes()).hexdigest()==expected
+          PY
+          git diff --exit-code 7ae36fc3e0fe274bfab45fa5ed19106dbd44aea0 -- src eval scripts pyproject.toml uv.lock
+      - name: Always preserve every reservation, successful rating and HTTP evidence
+        if: always()
+        run: python3 experiments/e5a/export_results.py work/e5a/quality
+      - name: Delete temporary input archive, restored index and input-only text file
+        if: always()
+        run: rm -rf -- work/e5a/input
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: e5a-ranking-${{ github.run_id }}-${{ github.run_attempt }}
+          path: work/e5a/quality/
+          retention-days: 7
