@@ -588,32 +588,28 @@ def manifest_problems(gold: Path) -> list[str]:
             for name in sorted(set(listed) | set(actual)) if listed.get(name) != actual.get(name)]
 
 
-def report_problems(gold: Path, records: list[dict], pdfs: dict, results: dict) -> list[str]:
-    """Whether the files of one gold-evaluation run (verification.jsonl, pdfs.json,
-    run-1/results.json) belong to exactly these gold files, this DIP corpus and these PDFs:
-    the measurement names the current gold manifest; every labelled text original matched
-    the SHA-256 in documents.json; every official PDF was acquired with the MD5 that DIP
-    reports (``pdf_failures``); every span result is there once, for its own document, for
-    the quote it now has (``verification_input``) and from the PDF file listed in pdfs.json.
-    Missing values count as a mismatch. Empty if the run may be shown for these files."""
+def measurement_problems(gold: Path, results: dict) -> list[str]:
+    """Whether a measurement (``results.json`` of ``measure``) belongs to exactly these gold
+    files and this DIP corpus: known format, the current gold manifest and evaluation basis,
+    every labelled text original with the SHA-256 and retrieval id of documents.json, and the
+    corpus archive documents.json pins. Missing values count as a mismatch. Shared by
+    ``report_problems`` and the error analysis (scripts/gold_error_analysis.py)."""
     problems, current = [], manifest(gold)
-    if results.get("format") != FORMAT or pdfs.get("format") != FORMAT:
-        problems.append("report format unknown")
-    for name, measured in (("measurement", results.get("gold_manifest")), ("PDF check", pdfs.get("gold_manifest"))):
-        if measured != current:
-            changed = sorted(set(current) | set(measured or {}), key=str)
-            changed = [n for n in changed if (measured or {}).get(n) != current.get(n)]
-            problems.append(f"{name} made on other gold files: " + (", ".join(
-                f"{n} expected {str(current.get(n))[:12]}, found {str((measured or {}).get(n))[:12]}" for n in changed[:3])
-                if measured else "no gold manifest recorded"))
-    spans, basis, _ = evaluation_set(gold)
-    if results.get("basis") != basis or pdfs.get("basis") != basis:
-        problems.append("report of another evaluation basis")
+    if results.get("format") != FORMAT:
+        problems.append("measurement format unknown")
+    measured = results.get("gold_manifest")
+    if measured != current:
+        changed = sorted(set(current) | set(measured or {}), key=str)
+        changed = [n for n in changed if (measured or {}).get(n) != current.get(n)]
+        problems.append("measurement made on other gold files: " + (", ".join(
+            f"{n} expected {str(current.get(n))[:12]}, found {str((measured or {}).get(n))[:12]}" for n in changed[:3])
+            if measured else "no gold manifest recorded"))
+    if results.get("basis") != evaluation_set(gold)[1]:
+        problems.append("measurement of another evaluation basis")
     listed = json.loads((gold / "documents.json").read_text(encoding="utf-8"))["documents"]
-    documents = {d["doc_id"] for d in listed}
     originals = {d["doc_id"]: d["text_original"] for d in listed}
     measured = (results.get("pipeline") or {}).get("documents") or {}
-    if set(measured) != documents:
+    if set(measured) != set(originals):
         problems.append("the run measured other documents than documents.json lists")
     for doc_id, original in sorted(originals.items()):
         got = measured.get(doc_id) or {}
@@ -628,6 +624,31 @@ def report_problems(gold: Path, records: list[dict], pdfs: dict, results: dict) 
     if len(pins) != 1 or corpus not in pins:
         problems.append(f"corpus of the run differs from documents.json (expected {', '.join(p[:12] for p in pins)}, "
                         f"found {str(corpus)[:12]})")
+    return problems
+
+
+def report_problems(gold: Path, records: list[dict], pdfs: dict, results: dict) -> list[str]:
+    """Whether the files of one gold-evaluation run (verification.jsonl, pdfs.json,
+    run-1/results.json) belong to exactly these gold files, this DIP corpus and these PDFs:
+    the measurement passes ``measurement_problems``; every official PDF was acquired with the
+    MD5 that DIP reports (``pdf_failures``); every span result is there once, for its own
+    document, for the quote it now has (``verification_input``) and from the PDF file listed
+    in pdfs.json. Missing values count as a mismatch. Empty if the run may be shown for these
+    files."""
+    problems, current = measurement_problems(gold, results), manifest(gold)
+    if pdfs.get("format") != FORMAT:
+        problems.append("report format unknown")
+    measured = pdfs.get("gold_manifest")
+    if measured != current:
+        changed = sorted(set(current) | set(measured or {}), key=str)
+        changed = [n for n in changed if (measured or {}).get(n) != current.get(n)]
+        problems.append("PDF check made on other gold files: " + (", ".join(
+            f"{n} expected {str(current.get(n))[:12]}, found {str((measured or {}).get(n))[:12]}" for n in changed[:3])
+            if measured else "no gold manifest recorded"))
+    spans, basis, _ = evaluation_set(gold)
+    if pdfs.get("basis") != basis:
+        problems.append("report of another evaluation basis")
+    documents = {d["doc_id"] for d in json.loads((gold / "documents.json").read_text(encoding="utf-8"))["documents"]}
     acquired = {a.get("doc_id"): a for a in pdfs.get("documents") or []}
     if set(acquired) != documents or pdf_failures(list(acquired.values())):
         problems.append("official PDFs missing, without the MD5 that DIP reports, with contradicting MD5 values or "
@@ -1474,7 +1495,10 @@ def measure(args) -> int:
         for mode, ranked in ranks(rankings, qid).items():
             position = {cid: i + 1 for i, cid in enumerate(ranked[:SCAN])}
             for r in qrows:
+                # ``ranks`` keeps the last question's ranks (compared by the restore test); a span
+                # of several questions has its ranks for each question in ``ranks_by_question``
                 r.setdefault("ranks", {})[mode] = span_ranks(r["chunk_runs"], position)
+                r.setdefault("ranks_by_question", {}).setdefault(qid, {})[mode] = r["ranks"][mode]
             metrics[qid][mode] = {k: question_metrics(q, qrows, ranked, pairs, mode, k) for k in KS}
         by_question[qid] = [r["span_id"] for r in qrows]
 
@@ -1498,8 +1522,11 @@ def measure(args) -> int:
                "unassessed": sum(r["relevance"] is None for r in rows)}
     result = {"format": FORMAT, "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
               "basis": basis, "gold_manifest": manifest(gold),
-              "inputs": {"store": str(args.store), "rankings": [{"file": Path(p).name, "model": r.get("model")}
-                                                                for p, r in zip(args.rankings, rankings)],
+              "inputs": {"store": str(args.store),
+                         # the SHA-256 of every rankings file: two measurements are on the same rankings
+                         # only if these agree (scripts/gold_error_analysis.py checks it)
+                         "rankings": [{"file": Path(p).name, "sha256": hashlib.sha256(Path(p).read_bytes()).hexdigest(),
+                                       "model": r.get("model")} for p, r in zip(args.rankings, rankings)],
                          "verification": bool(verification), "corpus_sha256": args.corpus_sha256},
               "pipeline": {"processing_digest": digest, "chunker": CHUNKER_VERSION,
                            "documents": {k: {x: v[x] for x in ("sha256_matches", "text_sha256", "retrieval_id",
