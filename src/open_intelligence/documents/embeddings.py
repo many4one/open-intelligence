@@ -111,6 +111,43 @@ def read_manifest(directory, *, verify_hashes: bool = True) -> dict:
     return manifest
 
 
+PROFILE = ("model", "revision", "files_digest", "dimensions", "query_prefix", "document_prefix", "max_tokens")
+DOCUMENT_TEXT = "heading path, newline, text; normalized float32"     # what document_text and pack compute
+
+
+def profile_digest(info: dict) -> str:
+    """Identity of the vectors a model profile computes: the model files, revision,
+    dimensions, the prefixes put before queries and documents, the token limit and how
+    documents are turned into text. Device and library build are recorded, not part of it."""
+    data = {k: info.get(k) for k in PROFILE}
+    data["files_digest"] = info.get("files_digest", info.get("digest"))
+    data["document_text"] = info.get("document_text", DOCUMENT_TEXT)
+    return sha256(json.dumps(data, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def checked_profile(info: dict) -> str | None:
+    """A complete, consistent profile; derive legacy identities without rewriting them.
+
+    ``digest`` retains its released meaning: SHA-256 of the model-file manifest.
+    An incomplete description cannot prove that existing vectors are compatible.
+    """
+    if any(info.get(k) is None for k in PROFILE if k != "files_digest") or not info.get("digest"):
+        return None
+    if info.get("files_digest", info["digest"]) != info["digest"]:
+        return None
+    computed = profile_digest(info)
+    return computed if info.get("profile_digest", computed) == computed else None
+
+
+def model_matches(stored: dict, current: dict) -> bool:
+    """Match both the index's file identity and its full stored vector profile."""
+    profile = checked_profile(current)
+    description = stored.get("description") or {}
+    return (profile is not None and checked_profile(description) == profile
+            and all(stored.get(k) == description.get(k) == current.get(k)
+                    for k in ("model", "digest", "dimensions")))
+
+
 def _offline_environment():
     for name in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE", "HF_DATASETS_OFFLINE"):
         os.environ[name] = "1"
@@ -140,12 +177,14 @@ class Encoder:
             self.model.get_sentence_embedding_dimension
         dimensions = dimension_of()
         self.info = {"model": self.manifest["model"], "revision": self.manifest["revision"],
-                     "digest": self.manifest["digest"], "dimensions": int(dimensions),
+                     "digest": self.manifest["digest"], "files_digest": self.manifest["digest"],
+                     "dimensions": int(dimensions), "document_text": DOCUMENT_TEXT,
                      "query_prefix": self.manifest["query_prefix"],
                      "document_prefix": self.manifest["document_prefix"],
                      "max_tokens": self.model.max_seq_length, "device": device,
                      "library": "sentence-transformers " +
                      version("sentence-transformers"), "python": sys.version.split()[0]}
+        self.info["profile_digest"] = profile_digest(self.info)
 
     def _encode(self, texts: list[str]):
         return self.model.encode(texts, batch_size=self.batch_size, normalize_embeddings=True,

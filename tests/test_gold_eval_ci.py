@@ -331,6 +331,38 @@ def test_the_frozen_index_is_used_only_when_snapshot_and_full_model_profile_matc
         "corpus: anchor, gold files and downloaded corpus.tar"]
 
 
+def test_legacy_seed_accepts_separate_profile_identity_without_migration(root, tmp_path):
+    from open_intelligence.cli_common import context
+    from open_intelligence.documents import embeddings, service
+    from open_intelligence.documents.index import DocumentIndex
+
+    copy, release, anchor, encoder, spec = seeded(root, tmp_path)
+    path = release / "qwen-index.sqlite3"
+    # Build a legacy fixture before sealing its synthetic release; never edit real baselines.
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE embedding_model SET description = ?", (json.dumps(encoder.info),))
+    anchor["assets_sha256"]["qwen-index.sqlite3"] = ci.file_sha256(path)
+    before = ci.file_sha256(path)
+    encoder.info.update(files_digest=encoder.info["digest"], document_text=embeddings.DOCUMENT_TEXT)
+    encoder.info["profile_digest"] = embeddings.profile_digest(encoder.info)
+    report, failed = seed_check(copy, release, anchor, encoder, spec)
+    assert report["ok"] and not failed and len(report["checks"]) == 16
+    assert ci.file_sha256(path) == before
+
+    # Restore into a disposable store with its originals, just as the workflow does.
+    shutil.copy(path, root / ci.INDEX)
+    ctx = context(root, None)
+    result = service.search(ctx, "Kapitalertragsteuer", authority=AUTHORITY, mode="semantic", encoder=encoder)
+    assert result["results"] and not result["coverage"]["indexes_without_vectors_of_this_model"]
+    assert service.embed(ctx, authority=AUTHORITY, encoder=encoder)["embedded"] == 0
+    assert ci.file_sha256(root / ci.INDEX) == before
+    assert "profile_digest" not in DocumentIndex(root, scope="public").embedding_model()["description"]
+    encoder.info["max_tokens"] = 512
+    encoder.info["profile_digest"] = embeddings.profile_digest(encoder.info)
+    assert seed_check(copy, release, anchor, encoder, spec)[1] == [
+        "full model profile of the stored vectors equals the current model"]
+
+
 def test_a_frozen_index_of_other_chunks_or_configuration_is_refused(root, tmp_path):
     original = seeded(root, tmp_path)
     copy, release, anchor, encoder, spec = original

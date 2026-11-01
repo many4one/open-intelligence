@@ -46,9 +46,11 @@ def inputs(tmp_path):
 def embed_all(path, dimensions=4, skip=0):
     """Fake profile vectors directly in the index (what an embedding run leaves behind)."""
     index = DocumentIndex(path.parent, scope="public")
-    index.use_embedding_model({"model": "fake", "digest": "f" * 64, "dimensions": dimensions})
+    model = {"model": "fake", "digest": "f" * 64, "dimensions": dimensions, "revision": "0" * 40,
+             "query_prefix": "", "document_prefix": "", "max_tokens": 1024}
+    index.use_embedding_model(model)
     rows = index.chunks_without_vectors(10_000)[skip:]
-    index.add_vectors([(row_id, pack([1.0] + [0.5] * (dimensions - 1))) for row_id, *_ in rows], digest="f" * 64)
+    index.add_vectors([(row, pack([1.0] + [0.5] * (dimensions - 1))) for row in rows], model=model)
     return len(rows)
 
 

@@ -28,7 +28,7 @@ from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import PUBLIC, ScopeContext
 from open_intelligence.documents.chunking import CHUNKER_VERSION, ChunkConfig, chunk, digest
-from open_intelligence.documents.embeddings import document_text, pack, similarities
+from open_intelligence.documents.embeddings import document_text, model_matches, pack, similarities
 from open_intelligence.documents.extract import EXTRACTOR_VERSION, ExtractionConfig, docling_version, extract
 from open_intelligence.documents.index import DocumentIndex, fts_query
 
@@ -189,7 +189,7 @@ def _ranked_semantic(ctx, authorizer, query, encoder, provider, limit, counts) -
         model = index.embedding_model()
         if model is None:
             continue
-        if model.get("digest") != encoder.info["digest"]:
+        if not model_matches(model, encoder.info):
             counts["indexes_without_vectors"].append(scope)
             continue
         if model["vectors"] < model["chunks"]:
@@ -330,7 +330,8 @@ def embed(ctx: ScopeContext, *, authority, encoder, replace: bool = False, batch
     index = own_index(ctx)
     if not index.exists():
         return {"scope": ctx.scope, "embedded": 0, "skipped_not_permitted": 0, "model": encoder.info}
-    index.use_embedding_model(encoder.info, replace=replace)
+    model = dict(encoder.info)  # profile of this embedding run, also checked inside the write transaction
+    index.use_embedding_model(model, replace=replace)
     authorizer = _Authorizer(ctx, authority, PROCESS)
     captures = {d["sha256"]: d["captures"] for d in index.documents()}
     embedded = skipped = 0
@@ -341,16 +342,17 @@ def embed(ctx: ScopeContext, *, authority, encoder, replace: bool = False, batch
         if not rows:
             break
         allowed = []
-        for row_id, sha, heading_path, text in rows:
+        for row in rows:
+            row_id, sha, heading_path, text = row[:4]
             if authorizer.problems(sha, captures.get(sha, [])):
                 refused.add(row_id)
                 skipped += 1
             else:
-                allowed.append((row_id, document_text(heading_path, text)))
+                allowed.append((row, document_text(heading_path, text)))
         if allowed:
             vectors = encoder.encode_documents([text for _, text in allowed])
-            embedded += index.add_vectors([(row_id, pack(v)) for (row_id, _), v in zip(allowed, vectors)],
-                                          digest=encoder.info["digest"])
+            embedded += index.add_vectors([(row, pack(v)) for (row, _), v in zip(allowed, vectors)],
+                                          model=model)
             if progress:
                 progress(embedded)
     return {"scope": ctx.scope, "embedded": embedded, "skipped_not_permitted": skipped,

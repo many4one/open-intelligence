@@ -239,6 +239,12 @@ hybrid search with a local embedding model. Results are shown only
 if their originals are still stored and permitted. Details, formats and the offline
 Docling installation: [docs/documents.md](docs/documents.md).
 
+Embedding compatibility checks the model files and the full profile (including prefixes
+and token limit). The existing `digest` field keeps its file-digest meaning; `profile_digest`
+is separate. Matching legacy indexes remain usable without migration. Replacing an
+incompatible profile requires `documents embed --replace`; stale batches cannot write
+vectors after a profile change or into a different chunk under a reused SQLite row ID.
+
 ## Write a cited report
 
 ```sh
