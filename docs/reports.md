@@ -57,9 +57,11 @@ passage, no single place is claimed ("Fundstelle: nicht eindeutig bestimmbar") a
 finding gets a footnote of its own. Findings share a footnote only at the same place. The
 same wording at two places of one document (for example two speakers) gives two
 footnotes, and so does the same wording in two documents. Copies of one source in
-different files (a decision as HTML and as XML, same provider and record id) share a
-footnote only if the quotation is verified in each original and occurs exactly once in
-each; the footnote then lists both places.
+different files (a decision as HTML and as XML, same provider and record id) keep separate
+footnotes: the same wording, once in each file, does not prove the same passage of the
+source, and the representations are not aligned structurally. Quotations found in the
+passage without a single place have the status `found_no_single_location` (report:
+"ohne eindeutige Stelle im Original"); they are found, not verified.
 
 **Corroboration (check 3)** is not assessed. Every report is labelled "Vorläufiger
 Recherchebericht auf Basis einzelner Quellen — Aussagen nicht unabhängig bestätigt".

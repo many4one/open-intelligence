@@ -366,8 +366,11 @@ def test_helpers():
                            {"pid": "P2", "sha256": "2" * 64,
                             "source": {"title": "BGH 1 StR", "provider": "caselaw", "record_id": "1"}},
                            {"pid": "P3", "sha256": "3" * 64, "source": {"title": "Anderes Dokument"}}]}
-    numbers = render._numbering(record)       # F1/F2: HTML and XML of one decision, the only occurrence in each
-    assert numbers == {"F1": 1, "F2": 1, "F3": 2} and render._evidence(numbers) == [(1, "F1"), (2, "F3")]
+    numbers = render._numbering(record)       # F1/F2: HTML and XML of one decision - two files, two places
+    assert numbers == {"F1": 1, "F2": 2, "F3": 3} and render._evidence(numbers) == [(1, "F1"), (2, "F2"), (3, "F3")]
+    record["findings"][1]["passage"] = "P1"                                 # the same file and byte range: one place
+    record["findings"][1]["evidence"] = once
+    assert render._numbering(record) == {"F1": 1, "F2": 1, "F3": 2}
     assert render._safe_url("javascript:alert(1)") is None and render._safe_url("https://dip.bundestag.de/x")
 
 
@@ -570,17 +573,25 @@ def test_same_wording_in_different_documents_gets_two_footnotes(monkeypatch):
     assert _places(record)[0] == {"F1": 1, "F2": 2}
 
 
-def test_html_and_xml_of_one_source_share_a_footnote_only_at_a_provably_equivalent_place(monkeypatch):
-    html_copy = f"<html><body><p>Gründe</p><p>{SENTENCE}</p></body></html>".encode()
-    xml_copy = f"<doc><gruende><p>{SENTENCE}</p></gruende></doc>".encode()
+def test_html_and_xml_of_one_source_are_shown_as_separate_places(monkeypatch):
+    """Same source record, same wording, once in each file: not proof of the same passage.
+    In the second case the sentence is in a different passage of the decision in each copy
+    (the guiding principle in one, the reasons in the other) - merging would show the wrong
+    one. Representations are therefore never merged; each footnote names its own place."""
     decision = {"provider": "caselaw", "record_id": "1-str-1"}
-    record = _verified(monkeypatch, {"e" * 64: (html_copy, "text/html"), "f" * 64: (xml_copy, "application/xml")},
-                       [("P1", "e" * 64, None, decision), ("P2", "f" * 64, None, decision)])
-    numbers, places = _places(record)
-    assert [f["evidence"]["occurrences"] for f in record["findings"]] == [1, 1]
-    assert numbers == {"F1": 1, "F2": 1}                     # the only occurrence in each copy: the same place
-    assert places[1].startswith("Fundstellen (Kopien derselben Quelle, jeweils einziges Vorkommen): ")
-    assert "e" * 16 in places[1] and "f" * 16 in places[1]
+    for html_copy, xml_copy in (
+            (f"<html><body><p>Gründe</p><p>{SENTENCE}</p></body></html>",
+             f"<doc><gruende><p>{SENTENCE}</p></gruende></doc>"),
+            (f"<html><body><h2>Leitsatz</h2><p>{SENTENCE}</p><h2>Gründe</h2><p>Andere Ausführungen.</p></body></html>",
+             f"<doc><leitsatz><p>Kein solcher Satz.</p></leitsatz><gruende><p>{SENTENCE}</p></gruende></doc>")):
+        record = _verified(monkeypatch, {"e" * 64: (html_copy.encode(), "text/html"),
+                                         "f" * 64: (xml_copy.encode(), "application/xml")},
+                           [("P1", "e" * 64, None, decision), ("P2", "f" * 64, None, decision)])
+        assert [f["evidence"]["occurrences"] for f in record["findings"]] == [1, 1]
+        assert all(f["evidence"]["verified"] for f in record["findings"])
+        numbers, places = _places(record)
+        assert numbers == {"F1": 1, "F2": 2}
+        assert "e" * 16 in places[1] and "f" * 16 not in places[1] and "f" * 16 in places[2]
 
 
 def test_html_and_xml_of_one_source_with_places_not_provably_equivalent_keep_separate_footnotes(monkeypatch):
@@ -647,3 +658,38 @@ def test_original_quotation_twice_in_the_read_passage_claims_no_position(monkeyp
     numbers, places = _places(record)
     assert places[1].startswith("Fundstelle: nicht eindeutig bestimmbar")
     assert render.QUOTE_LABELS[e["status"]] != render.QUOTE_LABELS["not_found"]
+
+
+def test_every_quotation_status_is_shown_the_same_way_in_markdown_html_and_json(setup, capsys, tmp_path):
+    import html as html_lib
+    import subprocess
+    root, _ = setup
+    assert run(root, QUESTION) == 0, capsys.readouterr().err
+    _, record = written(root)
+    statuses = {"exact_in_original": dict(found=True, verified=True, level="original"),
+                "found_in_extracted_text": dict(found=True, verified=True, level="original"),
+                "found_in_document_extraction": dict(found=True, verified=False, level="extraction"),
+                "found_no_single_location": dict(found=True, verified=False, level="passage", byte_start=None,
+                                                 byte_end=None, method="found 2 times in the passage the model read"),
+                "not_found": dict(found=False, verified=False, level=None)}
+    findings = [f for f in record["findings"] if f["evidence"]["found"]][:len(statuses)]
+    while len(findings) < len(statuses):
+        findings.append(json.loads(json.dumps(findings[-1])) | {"id": f"F{900 + len(findings)}"})
+    for f, (status, fields) in zip(findings, statuses.items()):
+        f["evidence"].update(status=status, **fields)
+    record["findings"] = [f for f in record["findings"] if f["id"] not in {x["id"] for x in findings}] + findings
+    record["report"]["summary"] = [{"text": "Alle Status.", "cites": [f["id"] for f in findings]}]
+    md, page = render.markdown(record), render.to_html(record)
+    for status in statuses:
+        label = render.QUOTE_LABELS[status]
+        assert label in md and html_lib.escape(label) in page, status
+    unlocated = next(f for f in findings if f["evidence"]["status"] == "found_no_single_location")
+    assert "ohne eindeutige Stelle: 1" in md and "ohne eindeutige Stelle: 1" in page
+    assert "Fundstelle: nicht eindeutig bestimmbar – found 2 times" in md
+    assert not unlocated["evidence"]["verified"] and unlocated["evidence"]["found"]
+    path = tmp_path / "report.json"
+    path.write_text(json.dumps(record))
+    out = subprocess.run([sys.executable, str(Path(__file__).parents[1] / "scripts" / "report_checks.py"), str(path)],
+                         capture_output=True, text=True, check=True).stdout
+    for status in statuses:
+        assert f"quote {status};" in out, status

@@ -57,19 +57,16 @@ def _location(finding: dict, passage: dict) -> tuple | None:
 
 def _footnote_key(fid: str, finding: dict, passage: dict) -> tuple:
     """What one footnote stands for: one established place of a quotation. Findings share a
-    footnote only if they rest on the same place (same file and byte range, or same
-    extracted passage and position). Copies of one source in different files (a decision as
-    HTML and XML: same provider and record id) share it only if the quotation is verified
-    in each original and occurs exactly once in each - then both places are provably the
-    same passage of the source. A finding without a single place is never merged."""
+    footnote only if they rest on the same place: the same file and byte range, or the same
+    extracted passage and position. Different files are never merged - also not copies of one
+    source (a decision as HTML and as XML, same provider and record id): the same wording,
+    once in each file, does not prove the same passage of the source, and no structural
+    alignment between representations is available. A finding without a single place is
+    never merged."""
     place = _location(finding, passage)
     if place is None:
         return ("unlocated", fid)
-    quote = " ".join(finding["quote"].split())
-    identity = _source_identity(passage)
-    if place[0] == "original" and identity[0] == "record" and (finding.get("evidence") or {}).get("occurrences") == 1:
-        return ("only-occurrence-in-source", identity, quote)
-    return (quote, place)
+    return (" ".join(finding["quote"].split()), place)
 
 
 def _numbering(record: dict) -> dict:
@@ -116,8 +113,7 @@ def _place_line(fids: list, findings: dict, passages: dict) -> str:
                 places.append(text)
     if unlocated:
         return "Fundstelle: nicht eindeutig bestimmbar – " + unlocated[0]
-    label = "Fundstelle" if len(places) == 1 else "Fundstellen (Kopien derselben Quelle, jeweils einziges Vorkommen)"
-    return f"{label}: " + "; ".join(places)
+    return "Fundstelle: " + "; ".join(places)        # one footnote is one place (``_footnote_key``)
 
 
 def _cite_marks(cites: list, numbers: dict) -> list:
@@ -165,6 +161,7 @@ def _stats(record: dict) -> dict:
     return {"passages": len(record["passages"]), "findings": len(findings),
             "found": sum(f["evidence"]["found"] for f in findings),
             "original": sum(f["evidence"]["verified"] for f in findings),
+            "unlocated": sum(f["evidence"]["status"] == "found_no_single_location" for f in findings),
             "supported": sum(f["semantic_support"]["status"] == "supported" for f in findings),
             "uncertain": sum(f["semantic_support"]["status"] == "uncertain" for f in findings),
             "unsupported": sum(f["semantic_support"]["status"] == "unsupported" for f in findings),
@@ -180,7 +177,8 @@ def _method_lines(record: dict) -> list[str]:
     if record.get("original_only"):
         rule += ", nur im Original bestätigte Zitate"
     return [f"{stats['passages']} Fundstellen gesucht ({record['search']['mode']}), {stats['findings']} Aussagen "
-            f"extrahiert; Zitat gefunden: {stats['found']} (davon im Original bestätigt: {stats['original']}); "
+            f"extrahiert; Zitat gefunden: {stats['found']} (davon im Original bestätigt: {stats['original']}, "
+            f"ohne eindeutige Stelle: {stats['unlocated']}); "
             f"Stützung: {stats['supported']} gestützt, {stats['uncertain']} unsicher, {stats['unsupported']} nicht "
             f"gestützt, {stats['not_assessed']} ohne Urteil. Auswahlregel: {rule}. Im Bericht verwendet: "
             f"{stats['used']}. Nicht veröffentlichte Textblöcke: {stats['withheld']}.",
