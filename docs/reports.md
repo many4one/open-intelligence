@@ -49,6 +49,18 @@ Modellausgabe"). If no statement is usable or no block passes, only `report.json
 written: it records what was sent to which model, all checks, and for each failed or
 unmatched model check the start of the model's reply (`diagnostics`).
 
+**Footnotes.** A footnote stands for one established place of a quotation and names it:
+the original byte range in a file (verified quotations), or the position in the extracted
+passage (PDF/DOCX/JSON, not checked against the original bytes). The quotation must lie in
+the passage the model read; if it occurs there more than once, or only outside that
+passage, no single place is claimed ("Fundstelle: nicht eindeutig bestimmbar") and the
+finding gets a footnote of its own. Findings share a footnote only at the same place. The
+same wording at two places of one document (for example two speakers) gives two
+footnotes, and so does the same wording in two documents. Copies of one source in
+different files (a decision as HTML and as XML, same provider and record id) share a
+footnote only if the quotation is verified in each original and occurs exactly once in
+each; the footnote then lists both places.
+
 **Corroboration (check 3)** is not assessed. Every report is labelled "Vorläufiger
 Recherchebericht auf Basis einzelner Quellen — Aussagen nicht unabhängig bestätigt".
 Several passages, copies or retrievals of the same material never count as independent

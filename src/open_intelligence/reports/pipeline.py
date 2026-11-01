@@ -5,7 +5,10 @@ Output states (never promoted from one to another):
 - Quotation (check 1, deterministic): ``original`` - found in the original bytes
   (``exact_in_original`` / ``found_in_extracted_text`` of ``ai.evidence``; HTML/XML/text);
   ``extraction`` - found only in the text an extractor produced (PDF/DOCX/JSON:
-  ``found_in_document_extraction``, *not* an original-byte check); ``not_found``.
+  ``found_in_document_extraction``, *not* an original-byte check);
+  ``passage`` - ``found_no_single_location``: the quotation is in the passage but no single
+  place in the original can be named (it occurs several times there, only outside the
+  passage, or the passage's place is unknown); ``not_found``.
 - Semantic support (check 2, model judgment): ``supported`` / ``uncertain`` /
   ``unsupported`` / ``not_assessed``.
 - Independent corroboration (check 3): ``not_assessed``; reports are preliminary,
@@ -123,11 +126,17 @@ def reply_json(text: str) -> dict:
 
 def locate(quote: str, text: str) -> tuple[int, int] | None:
     """Position of ``quote`` in ``text``, tolerating whitespace and quote/dash variants."""
+    found = locate_all(quote, text)
+    return found[0] if found else None
+
+
+def locate_all(quote: str, text: str) -> list[tuple[int, int]]:
+    """Every (non-overlapping) position of ``quote`` in ``text``, same tolerance as ``locate``."""
     words = quote.translate(EQUIVALENT).split()
     if not words:
-        return None
-    match = re.search(r"\s+".join(re.escape(w) for w in words), text.translate(EQUIVALENT))
-    return (match.start(), match.end()) if match else None
+        return []
+    pattern = r"\s+".join(re.escape(w) for w in words)
+    return [(m.start(), m.end()) for m in re.finditer(pattern, text.translate(EQUIVALENT))]
 
 
 # -- passages --------------------------------------------------------------------------
@@ -251,15 +260,22 @@ def extract_findings(question: str, passages: list[Passage], model, *, language:
 def verify_quotes(findings: list[dict], passages: list[Passage], ctx, authority) -> None:
     """Check 1 (quotation), in place. Original bytes are read only through the store.
     ``found``: the quotation occurs in the source text; ``verified``: confirmed against the
-    original bytes (``level == "original"``). An extraction match is found, not verified."""
+    original bytes (``level == "original"``) at one location inside the passage the model
+    read. An extraction match is found, not verified. ``occurrences_in_passage``: how often
+    the quotation occurs in that passage - with more than one, no single location is
+    claimed (no byte range; footnotes never merge such a finding with another).
+    ``occurrences``: how often it occurs in the whole original (verified findings)."""
     by_id = {p.pid: p for p in passages}
     verifiers: dict = {}
     for finding in findings:
         passage = by_id[finding["passage"]]
-        position = locate(finding["quote"], passage.text) if len(finding["quote"]) >= 3 else None
+        positions = locate_all(finding["quote"], passage.text) if len(finding["quote"]) >= 3 else []
+        position = positions[0] if positions else None
         evidence = {"status": "not_found", "level": None, "found": False, "verified": False, "byte_start": None,
                     "byte_end": None, "method": "quotation not found in the passage the model received",
-                    "text_start": None, "text_end": None, "pages": passage.pages}
+                    "text_start": None, "text_end": None, "pages": passage.pages,
+                    "occurrences_in_passage": len(positions)}
+        repeated = len(positions) > 1
         if position is not None:
             evidence.update(text_start=position[0], text_end=position[1])
             if passage.extraction.get("byte_basis") == "mapped":
@@ -271,15 +287,23 @@ def verify_quotes(findings: list[dict], passages: list[Passage], ctx, authority)
                 check = (verifier.check(finding["quote"], near=_text_range(verifier, span))
                          if verifier else None)
                 if check is not None and check.verified and span and not span[0] <= check.byte_start < span[1]:
-                    evidence.update(found=True, method="found in the original only outside the passage the model "
-                                                       "read; not taken as its location")
+                    evidence.update(status="found_no_single_location", level="passage", found=True,
+                                    method="found in the original only outside the passage the model "
+                                           "read; not taken as its location")
                 elif check is not None and check.verified and not span and check.occurrences > 1:
-                    evidence.update(found=True, method=f"found {check.occurrences} times in the original, and the "
-                                                       "place of the passage in it is unknown: no single location "
-                                                       "is taken")
+                    evidence.update(status="found_no_single_location", level="passage", found=True,
+                                    method=f"found {check.occurrences} times in the original, and the "
+                                            "place of the passage in it is unknown: no single location "
+                                            "is taken")
+                elif check is not None and check.verified and repeated:
+                    evidence.update(status="found_no_single_location", level="passage", found=True,
+                                    method=f"found {len(positions)} times in the passage the model "
+                                            "read: which one is meant is unknown, no single location "
+                                            "is taken")
                 elif check is not None and check.verified:
                     evidence.update(status=check.status, level="original", found=True, verified=True,
-                                    byte_start=check.byte_start, byte_end=check.byte_end, method=check.method)
+                                    byte_start=check.byte_start, byte_end=check.byte_end, method=check.method,
+                                    occurrences=check.occurrences)
                 else:
                     evidence.update(method="found in the passage, but not confirmed against the original bytes")
             else:
@@ -287,7 +311,9 @@ def verify_quotes(findings: list[dict], passages: list[Passage], ctx, authority)
                 evidence.update(status="found_in_document_extraction", level="extraction", found=True,
                                 method=f"found in the text extracted by {extraction.get('engine')} "
                                        f"{extraction.get('engine_version')} ({extraction.get('format')}); "
-                                       "not checked against the original bytes")
+                                       "not checked against the original bytes"
+                                       + (f"; found {len(positions)} times in the passage, no single position"
+                                          if repeated else ""))
         if evidence["found"]:
             window = _local_context(passage.text, evidence["text_start"], evidence["text_end"])
             evidence["context"] = window

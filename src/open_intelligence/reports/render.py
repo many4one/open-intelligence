@@ -10,6 +10,7 @@ QUOTE_LABELS = {
     "exact_in_original": "Zitat wörtlich im Original",
     "found_in_extracted_text": "Zitat im Original (nach Entfernen von Markup/Leerraum)",
     "found_in_document_extraction": "Zitat nur im extrahierten Text gefunden (nicht gegen Original geprüft)",
+    "found_no_single_location": "Zitat in der gelesenen Passage gefunden, aber ohne eindeutige Stelle im Original",
     "not_found": "Zitat nicht gefunden",
 }
 SUPPORT_LABELS = {"supported": "inhaltlich gestützt", "uncertain": "Stützung unsicher",
@@ -35,21 +36,88 @@ def _source_identity(passage: dict):
     return ("file", passage.get("sha256") or source.get("sha256") or ("passage", passage.get("pid")))
 
 
+def _location(finding: dict, passage: dict) -> tuple | None:
+    """The one place a finding's quotation was established, or None if there is no single
+    place: a verified byte range in an original file, or - for text that was only found in
+    an extraction (PDF/DOCX/JSON) - the position in the extracted passage, if the quotation
+    occurs there exactly once. Never invented for a quotation found several times, outside
+    the passage the model read, or not at all."""
+    e = finding.get("evidence") or {}
+    sha = passage.get("sha256")
+    if not sha:
+        return None
+    if e.get("verified") and e.get("level") == "original" and e.get("byte_start") is not None \
+            and e.get("byte_end") is not None:
+        return ("original", sha, e["byte_start"], e["byte_end"])
+    if e.get("found") and e.get("level") == "extraction" and e.get("occurrences_in_passage") == 1 \
+            and e.get("text_start") is not None and passage.get("chunk_id"):
+        return ("extracted", sha, passage["chunk_id"], e["text_start"], e["text_end"])
+    return None
+
+
+def _footnote_key(fid: str, finding: dict, passage: dict) -> tuple:
+    """What one footnote stands for: one established place of a quotation. Findings share a
+    footnote only if they rest on the same place (same file and byte range, or same
+    extracted passage and position). Copies of one source in different files (a decision as
+    HTML and XML: same provider and record id) share it only if the quotation is verified
+    in each original and occurs exactly once in each - then both places are provably the
+    same passage of the source. A finding without a single place is never merged."""
+    place = _location(finding, passage)
+    if place is None:
+        return ("unlocated", fid)
+    quote = " ".join(finding["quote"].split())
+    identity = _source_identity(passage)
+    if place[0] == "original" and identity[0] == "record" and (finding.get("evidence") or {}).get("occurrences") == 1:
+        return ("only-occurrence-in-source", identity, quote)
+    return (quote, place)
+
+
 def _numbering(record: dict) -> dict:
-    """Footnote number per cited finding, in order of first citation. The same quotation from
-    the same document (``_source_identity``) gets one number: copies of the same material are
-    one piece of evidence, not two. Different documents keep their own numbers."""
+    """Footnote number per cited finding, in order of first citation; findings share a
+    number only if they rest on the same place in the source (``_footnote_key``)."""
     findings = {f["id"]: f for f in record.get("findings", [])}
-    titles = {p["pid"]: _source_identity(p) for p in record.get("passages", [])}
+    passages = {p["pid"]: p for p in record.get("passages", [])}
     order, keys = {}, {}
     blocks = list(record["report"]["summary"]) + [p for s in record["report"]["sections"] for p in s["paragraphs"]]
     for block in blocks:
         for cite in block["cites"]:
             f = findings.get(cite)
-            key = (" ".join(f["quote"].split()), titles.get(f["passage"])) if f else cite
+            key = _footnote_key(cite, f, passages.get(f["passage"]) or {}) if f else ("unknown", cite)
             keys.setdefault(key, len(keys) + 1)
             order.setdefault(cite, keys[key])
     return order
+
+
+def _members(numbers: dict) -> dict:
+    """Footnote number -> the finding ids it stands for, in citation order."""
+    members: dict = {}
+    for fid, number in numbers.items():
+        members.setdefault(number, []).append(fid)
+    return members
+
+
+def _place_line(fids: list, findings: dict, passages: dict) -> str:
+    """Where the quotation of a footnote is, for each distinct place (the record is only read)."""
+    places, unlocated = [], []
+    for fid in fids:
+        f = findings[fid]
+        p = passages[f["passage"]]
+        place = _location(f, p)
+        if place is None:
+            unlocated.append(f["evidence"].get("method") or "keine eindeutige Fundstelle")
+        elif place[0] == "original":
+            text = f"Original-Bytes {place[2]}–{place[3]} (Datei SHA-256 {place[1][:16]}…)"
+            if text not in places:
+                places.append(text)
+        else:
+            text = (f"Zeichen {place[3]}–{place[4]} im extrahierten Abschnitt {place[2][:12]} "
+                    f"(Datei SHA-256 {place[1][:16]}…; nicht gegen die Original-Bytes geprüft)")
+            if text not in places:
+                places.append(text)
+    if unlocated:
+        return "Fundstelle: nicht eindeutig bestimmbar – " + unlocated[0]
+    label = "Fundstelle" if len(places) == 1 else "Fundstellen (Kopien derselben Quelle, jeweils einziges Vorkommen)"
+    return f"{label}: " + "; ".join(places)
 
 
 def _cite_marks(cites: list, numbers: dict) -> list:
@@ -155,6 +223,7 @@ def markdown(record: dict) -> str:
         out += ["", "## Nicht belegte Modellausgabe (nicht verwenden)", ""]
         out += [f"- *{q['where']}* ({'; '.join(q['reasons'])}): {q['text']}" for q in record["quarantine"]]
     out += ["", "## Belege", ""]
+    members = _members(numbers)
     for number, fid in _evidence(numbers):
         f, p = findings[fid], passages[findings[fid]["passage"]]
         url = _safe_url(p["source"].get("url"))
@@ -162,6 +231,7 @@ def markdown(record: dict) -> str:
                    + (f" · <{url}>" if url else "")
                    + f"  \n   {QUOTE_LABELS[f['evidence']['status']]} · {SUPPORT_LABELS[f['semantic_support']['status']]}"
                    + " · unabhängige Bestätigung nicht geprüft"
+                   + f"  \n   {_place_line(members[number], findings, passages)}"
                    + f"  \n   Original: Abruf {p['source'].get('retrieval_id', '')[:12]}, SHA-256 {p['sha256'][:16]}…")
     out += ["", "## Methode und Grenzen", ""] + [f"- {line}" for line in _method_lines(record)]
     notes = list(record["issues"]) + list(record.get("problems") or [])
@@ -231,6 +301,7 @@ def to_html(record: dict) -> str:
                      + "".join(f"<li><em>{e(q['where'])}</em> ({e('; '.join(q['reasons']))}): {e(q['text'])}</li>"
                                for q in record["quarantine"]) + "</ul></section>")
     items = []
+    members = _members(numbers)
     for number, fid in _evidence(numbers):
         f, p = findings[fid], passages[findings[fid]["passage"]]
         url = _safe_url(p["source"].get("url"))
@@ -243,6 +314,7 @@ def to_html(record: dict) -> str:
                      + f"</span><br>{_badge(QUOTE_LABELS[f['evidence']['status']], quote_tone)}"
                      f"{_badge(SUPPORT_LABELS[f['semantic_support']['status']], support_tone)}"
                      f"{_badge('unabhängige Bestätigung nicht geprüft', 'mid')}"
+                     f'<br><span class="src">{e(_place_line(members[number], findings, passages))}</span>'
                      f'<br><span class="src">Abruf {e(p["source"].get("retrieval_id", "")[:12])} · '
                      f'SHA-256 {e(p["sha256"][:16])}…</span></li>')
     parts.append('<h2>Belege</h2><ol class="sources">' + "".join(items) + "</ol>")

@@ -355,14 +355,18 @@ def test_helpers():
                              "semantic_support": {"status": "not_assessed"}}]) == []
     record = {"report": {"summary": [{"cites": ["F2"]}], "sections": [{"paragraphs": [{"cites": ["F1", "F2"]}]}]}}
     assert render._numbering(record) == {"F2": 1, "F1": 2}
+    once = {"verified": True, "level": "original", "byte_start": 10, "byte_end": 24, "occurrences": 1}
     record = {"report": {"summary": [{"cites": ["F1", "F2", "F3"]}], "sections": []},
-              "findings": [{"id": "F1", "quote": "Gleicher  Satz.", "passage": "P1"},
-                           {"id": "F2", "quote": "Gleicher Satz.", "passage": "P2"},
-                           {"id": "F3", "quote": "Gleicher Satz.", "passage": "P3"}],
-              "passages": [{"pid": "P1", "source": {"title": "BGH 1 StR", "provider": "caselaw", "record_id": "1"}},
-                           {"pid": "P2", "source": {"title": "BGH 1 StR", "provider": "caselaw", "record_id": "1"}},
-                           {"pid": "P3", "source": {"title": "Anderes Dokument"}}]}
-    numbers = render._numbering(record)
+              "findings": [{"id": "F1", "quote": "Gleicher  Satz.", "passage": "P1", "evidence": once},
+                           {"id": "F2", "quote": "Gleicher Satz.", "passage": "P2", "evidence": {**once, "byte_start": 40,
+                                                                                               "byte_end": 54}},
+                           {"id": "F3", "quote": "Gleicher Satz.", "passage": "P3", "evidence": once}],
+              "passages": [{"pid": "P1", "sha256": "1" * 64,
+                            "source": {"title": "BGH 1 StR", "provider": "caselaw", "record_id": "1"}},
+                           {"pid": "P2", "sha256": "2" * 64,
+                            "source": {"title": "BGH 1 StR", "provider": "caselaw", "record_id": "1"}},
+                           {"pid": "P3", "sha256": "3" * 64, "source": {"title": "Anderes Dokument"}}]}
+    numbers = render._numbering(record)       # F1/F2: HTML and XML of one decision, the only occurrence in each
     assert numbers == {"F1": 1, "F2": 1, "F3": 2} and render._evidence(numbers) == [(1, "F1"), (2, "F3")]
     assert render._safe_url("javascript:alert(1)") is None and render._safe_url("https://dip.bundestag.de/x")
 
@@ -498,17 +502,148 @@ def test_a_repeated_quotation_is_bound_to_the_passage_the_model_read(monkeypatch
     assert finding["evidence"]["byte_start"] is None and "2" in finding["evidence"]["method"]
 
 
-def test_different_sources_with_the_same_quotation_keep_their_own_footnotes():
-    def record(sources):
-        return {"report": {"summary": [{"cites": [f"F{i}" for i in range(1, len(sources) + 1)]}], "sections": []},
-                "findings": [{"id": f"F{i}", "quote": "Gleicher Satz.", "passage": f"P{i}"}
-                             for i in range(1, len(sources) + 1)],
-                "passages": [{"pid": f"P{i}", "sha256": s.pop("sha256", f"{i:064x}"), "source": s}
-                             for i, s in enumerate(sources, 1)]}
-    assert render._numbering(record([{}, {}])) == {"F1": 1, "F2": 2}                       # no titles
-    assert render._numbering(record([{"title": "Antwort"}, {"title": "Antwort"}])) == {"F1": 1, "F2": 2}
-    copies = [{"title": "BGH 1 StR", "provider": "caselaw", "record_id": "1-str-1", "record_kind": "html"},
-              {"title": "BGH 1 StR", "provider": "caselaw", "record_id": "1-str-1", "record_kind": "xml"}]
-    assert render._numbering(record(copies)) == {"F1": 1, "F2": 1}                        # one decision, two copies
-    same_file = [{"sha256": "c" * 64}, {"sha256": "c" * 64}]
-    assert render._numbering(record(same_file)) == {"F1": 1, "F2": 1}
+# -- footnotes: one footnote is one established place in the source (review 01.11.) -------------
+
+SENTENCE = "Die Steuer wurde vollständig erstattet."
+
+
+def _verified(monkeypatch, contents: dict, specs: list) -> dict:
+    """Run check 1 (``verify_quotes``) on real ``Verifier`` instances and return a report
+    record citing every finding once. ``contents``: sha -> (bytes, content type);
+    ``specs``: (passage id, sha, (byte start, byte end) of the passage or None, source)."""
+    from open_intelligence.ai.document import prepare
+    from open_intelligence.ai.evidence import Verifier
+    verifiers = {sha: Verifier(data, prepare(data, kind), kind) for sha, (data, kind) in contents.items()}
+    monkeypatch.setattr(pipeline, "_verifier", lambda ctx, passage, authority: verifiers[passage.sha256])
+    passages, findings = [], []
+    for pid, sha, span, source in specs:
+        data, _ = contents[sha]
+        text = verifiers[sha].prepared.text if span is None else data[span[0]:span[1]].decode()
+        passage = _passage(pid, text, list(span) if span else None, sha=sha)
+        passage.source = source
+        passages.append(passage)
+        findings.append({"id": f"F{len(findings) + 1}", "passage": pid, "quote": SENTENCE,
+                         "content": {"statement": "Die Steuer wurde erstattet."}})
+    pipeline.verify_quotes(findings, passages, None, None)
+    for f in findings:
+        f["semantic_support"] = {"status": "supported"}
+    return {"report": {"summary": [{"cites": [f["id"] for f in findings]}], "sections": []},
+            "findings": findings, "passages": [{**p.__dict__} for p in passages]}
+
+
+def _places(record):
+    numbers = render._numbering(record)
+    findings = {f["id"]: f for f in record["findings"]}
+    passages = {p["pid"]: p for p in record["passages"]}
+    return numbers, {n: render._place_line(fids, findings, passages) for n, fids in render._members(numbers).items()}
+
+
+def test_same_wording_two_speakers_in_one_document_gets_two_footnotes(monkeypatch):
+    content = f"Ministerium A erklärt: {SENTENCE}\nVerband B erklärt: {SENTENCE}\n".encode()
+    second = content.index(b"Verband B")
+    source = {"provider": "dip", "record_id": "1"}
+    record = _verified(monkeypatch, {"a" * 64: (content, "text/plain")},
+                       [("P1", "a" * 64, (0, second), source), ("P2", "a" * 64, (second, len(content)), source)])
+    numbers, places = _places(record)
+    assert numbers == {"F1": 1, "F2": 2}
+    first, other = (f["evidence"] for f in record["findings"])
+    assert first["byte_start"] < second <= other["byte_start"]
+    assert places[1] == f"Fundstelle: Original-Bytes {first['byte_start']}–{first['byte_end']} (Datei SHA-256 {'a' * 16}…)"
+    assert f"Original-Bytes {other['byte_start']}–{other['byte_end']}" in places[2]
+    assert content[other["byte_start"]:other["byte_end"]].decode() == SENTENCE
+
+
+def test_same_wording_same_established_place_gets_one_footnote(monkeypatch):
+    content = f"Einleitung.\n{SENTENCE}\nSchluss.\n".encode()
+    end = content.index(b"Schluss")
+    record = _verified(monkeypatch, {"b" * 64: (content, "text/plain")},       # two overlapping chunks, one place
+                       [("P1", "b" * 64, (0, end), {}), ("P2", "b" * 64, (12, len(content)), {})])
+    numbers, places = _places(record)
+    assert numbers == {"F1": 1, "F2": 1} and places[1].startswith("Fundstelle: Original-Bytes 12–")
+
+
+def test_same_wording_in_different_documents_gets_two_footnotes(monkeypatch):
+    one, two = f"Antwort: {SENTENCE}\n".encode(), f"Antrag: {SENTENCE}\n".encode()
+    record = _verified(monkeypatch, {"c" * 64: (one, "text/plain"), "d" * 64: (two, "text/plain")},
+                       [("P1", "c" * 64, (0, len(one)), {"provider": "dip", "record_id": "1"}),
+                        ("P2", "d" * 64, (0, len(two)), {"provider": "dip", "record_id": "2"})])
+    assert _places(record)[0] == {"F1": 1, "F2": 2}
+
+
+def test_html_and_xml_of_one_source_share_a_footnote_only_at_a_provably_equivalent_place(monkeypatch):
+    html_copy = f"<html><body><p>Gründe</p><p>{SENTENCE}</p></body></html>".encode()
+    xml_copy = f"<doc><gruende><p>{SENTENCE}</p></gruende></doc>".encode()
+    decision = {"provider": "caselaw", "record_id": "1-str-1"}
+    record = _verified(monkeypatch, {"e" * 64: (html_copy, "text/html"), "f" * 64: (xml_copy, "application/xml")},
+                       [("P1", "e" * 64, None, decision), ("P2", "f" * 64, None, decision)])
+    numbers, places = _places(record)
+    assert [f["evidence"]["occurrences"] for f in record["findings"]] == [1, 1]
+    assert numbers == {"F1": 1, "F2": 1}                     # the only occurrence in each copy: the same place
+    assert places[1].startswith("Fundstellen (Kopien derselben Quelle, jeweils einziges Vorkommen): ")
+    assert "e" * 16 in places[1] and "f" * 16 in places[1]
+
+
+def test_html_and_xml_of_one_source_with_places_not_provably_equivalent_keep_separate_footnotes(monkeypatch):
+    decision = {"provider": "caselaw", "record_id": "1-str-1"}
+    html_copy = f"<html><body><p>{SENTENCE}</p></body></html>".encode()
+    xml_copy = f"<doc><p>Leitsatz: {SENTENCE}</p><p>Gründe: {SENTENCE}</p></doc>".encode()   # twice in this copy
+    second = xml_copy.index(b"<p>Gr")
+    record = _verified(monkeypatch, {"e" * 64: (html_copy, "text/html"), "f" * 64: (xml_copy, "application/xml")},
+                       [("P1", "e" * 64, None, decision), ("P2", "f" * 64, (second, len(xml_copy)), decision)])
+    assert record["findings"][1]["evidence"]["verified"] and record["findings"][1]["evidence"]["occurrences"] == 2
+    assert _places(record)[0] == {"F1": 1, "F2": 2}
+    # not checkable: one copy only found in an extraction (no original bytes) - never merged with the other
+    record["findings"][1]["evidence"] = {"found": True, "verified": False, "level": "extraction",
+                                         "occurrences_in_passage": 1, "text_start": 0, "text_end": len(SENTENCE)}
+    assert _places(record)[0] == {"F1": 1, "F2": 2}
+
+
+def test_extracted_text_without_a_single_place_claims_no_position():
+    text = f"{SENTENCE} Später heißt es erneut: {SENTENCE}"
+    passages = []
+    for pid in ("P1", "P2"):
+        passage = _passage(pid, text, None, sha="9" * 64)
+        passage.extraction = {"byte_basis": "none", "engine": "deterministic-json", "format": "json"}
+        passages.append(passage)
+    findings = [{"id": "F1", "passage": "P1", "quote": SENTENCE, "content": {"statement": "Die Steuer wurde erstattet."}},
+                {"id": "F2", "passage": "P2", "quote": SENTENCE, "content": {"statement": "Die Steuer wurde erstattet."}}]
+    pipeline.verify_quotes(findings, passages, None, None)
+    for f in findings:
+        e = f["evidence"]
+        assert e["found"] and not e["verified"] and e["level"] == "extraction"
+        assert e["occurrences_in_passage"] == 2 and e["byte_start"] is None and "no single position" in e["method"]
+    record = {"report": {"summary": [{"cites": ["F1", "F2"]}], "sections": []}, "findings": findings,
+              "passages": [{**p.__dict__} for p in passages]}
+    numbers, places = _places(record)
+    assert numbers == {"F1": 1, "F2": 2}
+    assert all(line.startswith("Fundstelle: nicht eindeutig bestimmbar") for line in places.values())
+    # the same text found once in an extracted passage: its position in that passage is named, not an original one
+    findings[0]["evidence"].update(occurrences_in_passage=1)
+    line = _places(record)[1][1]
+    assert "im extrahierten Abschnitt" in line and "nicht gegen die Original-Bytes geprüft" in line
+
+
+def test_rendering_names_the_place_and_leaves_the_record_unchanged(setup, capsys):
+    import copy
+    root, _ = setup
+    assert run(root, QUESTION) == 0, capsys.readouterr().err
+    folder, record = written(root)
+    before = copy.deepcopy(record)
+    md, page = render.markdown(record), render.to_html(record)
+    assert record == before                                            # byte ranges and positions untouched
+    money = next(f for f in record["findings"] if "205 Millionen" in f["quote"])
+    place = f"Original-Bytes {money['evidence']['byte_start']}–{money['evidence']['byte_end']}"
+    assert place in md and place in page and place in (folder / "report.md").read_text()
+
+
+def test_original_quotation_twice_in_the_read_passage_claims_no_position(monkeypatch):
+    content = f"Ministerium A erklärt: {SENTENCE}\nVerband B erklärt: {SENTENCE}\n".encode()
+    record = _verified(monkeypatch, {"a" * 64: (content, "text/plain")},          # one passage holds both speakers
+                       [("P1", "a" * 64, (0, len(content)), {"provider": "dip", "record_id": "1"})])
+    e = record["findings"][0]["evidence"]
+    assert (e["status"], e["level"], e["found"], e["verified"], e["byte_start"]) == \
+        ("found_no_single_location", "passage", True, False, None)
+    assert e["occurrences_in_passage"] == 2 and "2 times in the passage" in e["method"]
+    numbers, places = _places(record)
+    assert places[1].startswith("Fundstelle: nicht eindeutig bestimmbar")
+    assert render.QUOTE_LABELS[e["status"]] != render.QUOTE_LABELS["not_found"]
