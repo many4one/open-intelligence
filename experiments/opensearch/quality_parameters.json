@@ -1,0 +1,39 @@
+{
+  "format": "open-intelligence/opensearch-quality/v1",
+  "base_commit": "562a1f43fc59a2d315af92576d3ace8c1aa27788",
+  "corpus_tag": "corpus-2026-10-26",
+  "baseline_tag": "eval-baseline-qwen-2026-10-29",
+  "gold_directory": "eval/gold/v1",
+  "gold_manifest_sha256": "57c035fbe33ee38f28f199a81165c405e0c612eaf17447c9f0fe930972a3b446",
+  "questions": ["de-1", "de-3", "de-4"],
+  "limit": 50,
+  "cutoffs": [20, 50],
+  "batch_size": 32,
+  "query_device": "cpu",
+  "query_threads": 1,
+  "query_vector_encoding": "little-endian normalized float32, generated once; exact bytes verified for both consumers",
+  "sqlite": {
+    "methods": ["words-all", "words-any", "semantic", "hybrid"],
+    "implementation": "unchanged documents.service.search with frozen-query encoder; never call service.embed",
+    "channel_candidates": 50,
+    "scan_limit": 2000,
+    "rank_constant": 60
+  },
+  "opensearch": {
+    "version": "3.9.0",
+    "methods": ["bm25", "knn", "hybrid"],
+    "lexical": "multi_match best_fields on text and heading_path, standard analyzer, operator OR, no added boosts or stopwords",
+    "vector": "unchanged step-1 mapping: Lucene HNSW, cosinesimil, version defaults, k=50",
+    "hybrid_pagination_depth": 50,
+    "rank_constant": 60,
+    "weights": [0.5, 0.5],
+    "jvm_heap_bytes": 536870912,
+    "memory_limit_bytes": 2147483648,
+    "client_memory_limit_bytes": 536870912
+  },
+  "latency": "one cold request per question/method, question order from gold, fixed method order; model load and query encoding excluded; no tuning or repeated selection of best runs",
+  "evaluation": "unchanged evaluate_gold.measure per engine; call its unchanged question_metrics additionally at k=50; table cells grouped by existing rules; lenient primary and strict ranks both retained",
+  "diagnosis": "representation gap, outside top-50 channel candidates, fusion cutoff at 50, ranking beyond 20, or found; no unobserved exact rank inferred",
+  "decision": "continue only if native hybrid improves or ties every question on rel2 Recall@20 and required facts@20 and strictly improves at least one; regressions or unresolved de-3 gaps require targeted investigation; no gains across paired methods favors ending this experiment",
+  "retention": "commit compact decisive JSON, full scored chunk rankings, query vectors/digests and summary to experiment branch; large logs in Actions artifact for 7 days"
+}
