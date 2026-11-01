@@ -3,7 +3,7 @@ permissions:
   contents: read
 concurrency:
   group: opensearch-quality-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 defaults:
   run:
     shell: bash
@@ -193,9 +193,10 @@ jobs:
         uv run --locked --offline --group embeddings python experiments/opensearch/quality_report.py --store work/opensearch/corpus/store --gold eval/gold/v1 --results work/opensearch/results
     - name: Always publish PASS, BLOCKED or FAIL and durable evidence payload
       if: always()
+      timeout-minutes: 3
       run: |
         python3 - <<'PUB'
-        import base64, json, os
+        import base64, hashlib, json, os
         from pathlib import Path
         root = Path('work/opensearch/results')
         summary = root / 'quality-summary.md'
@@ -217,7 +218,12 @@ jobs:
         for name in names:
             p = root / name
             if p.is_file():
-                print('QUALITY_DURABLE:' + name + ':' + base64.b64encode(p.read_bytes()).decode())
+                raw = p.read_bytes()
+                encoded = base64.b64encode(raw).decode()
+                parts = [encoded[i:i+6000] for i in range(0, len(encoded), 6000)]
+                print('QUALITY_FILE:' + name + ':' + hashlib.sha256(raw).hexdigest() + ':' + str(len(parts)), flush=True)
+                for i, part in enumerate(parts):
+                    print('QUALITY_CHUNK:' + name + ':' + str(i) + ':' + part, flush=True)
         PUB
     - name: Stop and remove experiment containers, network and index volume
       if: always()
