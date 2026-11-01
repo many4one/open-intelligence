@@ -8,6 +8,9 @@ search to OpenSearch with identical query-vector bytes. Decisive evidence is
 retained under `experiments/opensearch/results/`; large Actions logs expire after
 seven days. It introduces no production integration.
 
+The measured [step-2 results and decision](results/RESULTS.md) retain all scored
+rankings, gold metrics, de-3 diagnosis, fixed query bytes and resource evidence.
+
 For the quality workflow, open the stacked PR or add the label
 `run-opensearch-quality` (remove/re-add it to run again). Updates that only retain
 results do not start fresh model runs. The first Actions-generated query vectors
