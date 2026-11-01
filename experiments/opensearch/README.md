@@ -1,5 +1,13 @@
 # Isolated OpenSearch proof of concept (step 1)
 
+Step 2 is the separately scoped [quality comparison](QUALITY_METHOD.md), with
+precommitted [parameters](quality_parameters.json) and workflow
+`.github/workflows/opensearch-quality.yml`. It targets the step-1 branch, imports
+the complete anchored public corpus in batches, and compares unchanged SQLite
+search to OpenSearch with identical query-vector bytes. Decisive evidence is
+retained under `experiments/opensearch/results/`; large Actions logs expire after
+seven days. It introduces no production integration.
+
 **Not production-ready.** OpenSearch 3.9.0 runs with its security plugin disabled.
 Only explicitly synthetic data and the checksum-anchored public Qwen baseline are
 admitted. There is no production integration, public API, dashboard, new embedding

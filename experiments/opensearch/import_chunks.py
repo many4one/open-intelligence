@@ -76,35 +76,42 @@ def read_chunks(path, *, data_kind, limit=100):
                           'ORDER BY c.chunk_id LIMIT ?', (limit,)).fetchall()
         documents = []
         for row in rows:
-            record = dict(row)
-            blob = record.pop('vector')
-            if len(blob) != dimensions * 4:
-                raise ValueError('stored vector has wrong dimensions')
-            vector = list(struct.unpack('<' + 'f' * dimensions, blob))
-            if not all(math.isfinite(x) for x in vector):
-                raise ValueError('non-finite vector')
-            record.pop('id')
-            if not re.fullmatch('[0-9a-f]{64}', record['sha256']):
-                raise ValueError('invalid original SHA-256')
-            for key in ('headings', 'pages', 'kinds'):
-                record[key] = json.loads(record[key])
-            captures = [dict(r) for r in db.execute(
-                'SELECT * FROM captures WHERE sha256=? ORDER BY retrieval_id', (record['sha256'],))]
-            if not captures or any(c['provider'] not in providers for c in captures):
-                raise ValueError('chunk lacks admitted source references')
-            document = db.execute('SELECT * FROM documents WHERE sha256=?', (record['sha256'],)).fetchone()
-            if document is None:
-                raise ValueError('chunk without document provenance')
-            record.update(vector=vector, scope='public', data_kind=data_kind, captures=captures,
-                          document=dict(document), embedding_profile=identity, embedding_profile_digest=profile,
-                          embedding_bytes_sha256=hashlib.sha256(blob).hexdigest())
-            documents.append(record)
+            documents.append(record_from_row(db, row, identity, data_kind, providers))
     if not documents or sha256(path) != before:
         raise ValueError('empty selection or SQLite changed while reading')
     return {'dimensions': dimensions, 'profile_digest': profile, 'source_sha256': before,
             'selection': 'first chunk_id in lexical order, limit=' + str(limit),
             'documents': len({d['sha256'] for d in documents}), 'chunks': len(documents),
             'data_kind': data_kind}, documents
+
+
+def record_from_row(db, row, identity, data_kind, providers):
+    """Shared exact row conversion for bounded smoke and anchored full-corpus batches."""
+    record = dict(row)
+    blob = record.pop('vector')
+    dimensions = identity['dimensions']
+    if len(blob) != dimensions * 4:
+        raise ValueError('stored vector has wrong dimensions')
+    vector = list(struct.unpack('<' + 'f' * dimensions, blob))
+    if not all(math.isfinite(x) for x in vector):
+        raise ValueError('non-finite vector')
+    record.pop('id')
+    if not re.fullmatch('[0-9a-f]{64}', record['sha256']):
+        raise ValueError('invalid original SHA-256')
+    for key in ('headings', 'pages', 'kinds'):
+        record[key] = json.loads(record[key])
+    captures = [dict(r) for r in db.execute(
+        'SELECT * FROM captures WHERE sha256=? ORDER BY retrieval_id', (record['sha256'],))]
+    if not captures or any(c['provider'] not in providers for c in captures):
+        raise ValueError('chunk lacks admitted source references')
+    document = db.execute('SELECT * FROM documents WHERE sha256=?', (record['sha256'],)).fetchone()
+    if document is None:
+        raise ValueError('chunk without document provenance')
+    record.update(vector=vector, scope='public', data_kind=data_kind, captures=captures,
+                  document=dict(document), embedding_profile=identity,
+                  embedding_profile_digest=identity['profile_digest'],
+                  embedding_bytes_sha256=hashlib.sha256(blob).hexdigest())
+    return record
 
 
 class Client:
