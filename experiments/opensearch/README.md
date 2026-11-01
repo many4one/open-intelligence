@@ -7,8 +7,10 @@ model, re-embedding, re-chunking or change to the gold standard.
 
 ## Reproduce in GitHub Actions
 
-Open `.github/workflows/opensearch-poc.yml` on this branch, use **Run workflow**,
-or open/update a PR changing the experiment files. All package/image/release
+Before this workflow exists on the default branch, open/update a PR changing the
+experiment files or use **Re-run all jobs** on its Actions run. The workflow also
+declares `workflow_dispatch`; GitHub's **Run workflow** entry point requires the
+workflow to exist on the default branch. All package/image/release
 downloads and Docker executions happen on the GitHub-hosted Ubuntu 24.04 runner.
 The workflow uses only `contents: read` and the built-in GitHub token; no repository
 secrets or external AI APIs are needed. PR runs use `pull_request`, never
