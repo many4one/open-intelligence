@@ -17,12 +17,13 @@ import sys
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
+REPOSITORY = Path(__file__).resolve().parent.parent.parent
+sys.path.insert(0, str(REPOSITORY / 'src'))
 from open_intelligence.documents.embeddings import checked_profile
 from open_intelligence.evaluation.comparable import coverage, scope_problems
 
 TAG = 'eval-baseline-qwen-2026-10-29'
-LOCAL_ANCHOR = Path(__file__).resolve().parents[2] / 'eval/baselines' / (TAG + '.json')
+LOCAL_ANCHOR = REPOSITORY / 'eval/baselines' / (TAG + '.json')
 ANCHOR = LOCAL_ANCHOR if LOCAL_ANCHOR.is_file() else Path('/anchors') / (TAG + '.json')
 SYNTHETIC_MODEL = 'synthetic/opensearch-poc-v1'
 
