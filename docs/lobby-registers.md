@@ -1,5 +1,13 @@
 # Official lobbying and foreign-agent registers
 
+> **Compliance note (design pending, not yet implemented):** The register office has clarified
+> recommended attribution, self-reported provenance, copyright/third-party rights,
+> independent GDPR duties, publication withdrawal, logo/official-appearance restrictions
+> and the need to reconcile removals against complete updated data. The current
+> connector's append-only acquisition does **not** satisfy complete removal/restriction
+> reconciliation. See [Lobbyregister source use and reconciliation requirements](compliance/lobbyregister-source-use-and-reconciliation.md)
+> before publishing, exporting or externally processing these records.
+>
 Three connectors acquire original records from official registers through the
 shared fetcher, collection loop and original store (`lobby` command). They only
 acquire data: no extraction, identity resolution or graph import. A register entry
