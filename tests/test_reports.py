@@ -359,7 +359,8 @@ def test_helpers():
               "findings": [{"id": "F1", "quote": "Gleicher  Satz.", "passage": "P1"},
                            {"id": "F2", "quote": "Gleicher Satz.", "passage": "P2"},
                            {"id": "F3", "quote": "Gleicher Satz.", "passage": "P3"}],
-              "passages": [{"pid": "P1", "source": {"title": "BGH 1 StR"}}, {"pid": "P2", "source": {"title": "BGH 1 StR"}},
+              "passages": [{"pid": "P1", "source": {"title": "BGH 1 StR", "provider": "caselaw", "record_id": "1"}},
+                           {"pid": "P2", "source": {"title": "BGH 1 StR", "provider": "caselaw", "record_id": "1"}},
                            {"pid": "P3", "source": {"title": "Anderes Dokument"}}]}
     numbers = render._numbering(record)
     assert numbers == {"F1": 1, "F2": 1, "F3": 2} and render._evidence(numbers) == [(1, "F1"), (2, "F3")]
@@ -465,3 +466,49 @@ def test_term_helpers():
     evidence = pipeline._term_evidence(passage)
     assert pipeline._missing_terms("Laut BGH leistete der Angeklagte S. Beihilfe.", evidence) == []
     assert pipeline._missing_terms("Laut BaFin leistete der Angeklagte Beihilfe.", evidence) == ["BaFin"]
+
+
+# -- evidence identity (review 30.10.) -------------------------------------------------------------
+
+def _passage(pid, text, byte_range, sha="a" * 64):
+    return pipeline.Passage(pid=pid, text=text, headings=[], pages=[], chunk_id=pid, sha256=sha, index_scope="public",
+                            scores={}, extraction={"byte_basis": "mapped"},
+                            location={"original_bytes": byte_range}, captures=[{"retrieval_id": "r"}])
+
+
+def test_a_repeated_quotation_is_bound_to_the_passage_the_model_read(monkeypatch):
+    """Two actors say the same sentence; the finding comes from the second passage. Its
+    verified location must be the second occurrence, not the first one in the document."""
+    from open_intelligence.ai.document import prepare
+    from open_intelligence.ai.evidence import Verifier
+    sentence = "Die Steuer wurde vollständig erstattet."
+    content = (f"Ministerium A erklärt: {sentence}\nVerband B erklärt: {sentence}\n").encode()
+    second = content.index(b"Verband B")
+    monkeypatch.setattr(pipeline, "_verifier",
+                        lambda ctx, passage, authority: Verifier(content, prepare(content, "text/plain"), "text/plain"))
+    finding = {"passage": "P2", "quote": sentence, "content": {"statement": "B sagt, die Steuer sei erstattet."}}
+    pipeline.verify_quotes([finding], [_passage("P2", content[second:].decode(), [second, len(content)])], None, None)
+    evidence = finding["evidence"]
+    assert evidence["verified"] and evidence["byte_start"] > second
+    assert content[evidence["byte_start"]:evidence["byte_end"]].decode() == sentence
+    # without a known location of the passage, a repeated quotation is found but has no single place
+    finding = {"passage": "P2", "quote": sentence, "content": {"statement": "B sagt, die Steuer sei erstattet."}}
+    pipeline.verify_quotes([finding], [_passage("P2", content[second:].decode(), None)], None, None)
+    assert finding["evidence"]["found"] and not finding["evidence"]["verified"]
+    assert finding["evidence"]["byte_start"] is None and "2" in finding["evidence"]["method"]
+
+
+def test_different_sources_with_the_same_quotation_keep_their_own_footnotes():
+    def record(sources):
+        return {"report": {"summary": [{"cites": [f"F{i}" for i in range(1, len(sources) + 1)]}], "sections": []},
+                "findings": [{"id": f"F{i}", "quote": "Gleicher Satz.", "passage": f"P{i}"}
+                             for i in range(1, len(sources) + 1)],
+                "passages": [{"pid": f"P{i}", "sha256": s.pop("sha256", f"{i:064x}"), "source": s}
+                             for i, s in enumerate(sources, 1)]}
+    assert render._numbering(record([{}, {}])) == {"F1": 1, "F2": 2}                       # no titles
+    assert render._numbering(record([{"title": "Antwort"}, {"title": "Antwort"}])) == {"F1": 1, "F2": 2}
+    copies = [{"title": "BGH 1 StR", "provider": "caselaw", "record_id": "1-str-1", "record_kind": "html"},
+              {"title": "BGH 1 StR", "provider": "caselaw", "record_id": "1-str-1", "record_kind": "xml"}]
+    assert render._numbering(record(copies)) == {"F1": 1, "F2": 1}                        # one decision, two copies
+    same_file = [{"sha256": "c" * 64}, {"sha256": "c" * 64}]
+    assert render._numbering(record(same_file)) == {"F1": 1, "F2": 1}

@@ -25,12 +25,22 @@ DRAFT_NOTE = ("ENTWURF. Enthält auch Aussagen, deren Stützung unsicher ist ode
               "markiert. Nicht als geprüfter Bericht verwenden.")
 
 
+def _source_identity(passage: dict):
+    """The document a passage comes from: the source record (provider and record id - one
+    court decision stored as HTML and as XML is one record), else the original file. A title,
+    or a missing one, is never an identity."""
+    source = passage.get("source") or {}
+    if source.get("provider") and source.get("record_id"):
+        return ("record", source["provider"], source["record_id"])
+    return ("file", passage.get("sha256") or source.get("sha256") or ("passage", passage.get("pid")))
+
+
 def _numbering(record: dict) -> dict:
     """Footnote number per cited finding, in order of first citation. The same quotation from
-    the same document (for example a court decision stored as HTML and as XML) gets one
-    number: copies of the same material are one piece of evidence, not two."""
+    the same document (``_source_identity``) gets one number: copies of the same material are
+    one piece of evidence, not two. Different documents keep their own numbers."""
     findings = {f["id"]: f for f in record.get("findings", [])}
-    titles = {p["pid"]: (p.get("source") or {}).get("title") for p in record.get("passages", [])}
+    titles = {p["pid"]: _source_identity(p) for p in record.get("passages", [])}
     order, keys = {}, {}
     blocks = list(record["report"]["summary"]) + [p for s in record["report"]["sections"] for p in s["paragraphs"]]
     for block in blocks:

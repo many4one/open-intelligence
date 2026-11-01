@@ -267,8 +267,17 @@ def verify_quotes(findings: list[dict], passages: list[Passage], ctx, authority)
                 if key not in verifiers:
                     verifiers[key] = _verifier(ctx, passage, authority)
                 verifier = verifiers[key]
-                check = verifier.check(finding["quote"]) if verifier else None
-                if check is not None and check.verified:
+                span = (passage.location or {}).get("original_bytes")
+                check = (verifier.check(finding["quote"], near=_text_range(verifier, span))
+                         if verifier else None)
+                if check is not None and check.verified and span and not span[0] <= check.byte_start < span[1]:
+                    evidence.update(found=True, method="found in the original only outside the passage the model "
+                                                       "read; not taken as its location")
+                elif check is not None and check.verified and not span and check.occurrences > 1:
+                    evidence.update(found=True, method=f"found {check.occurrences} times in the original, and the "
+                                                       "place of the passage in it is unknown: no single location "
+                                                       "is taken")
+                elif check is not None and check.verified:
                     evidence.update(status=check.status, level="original", found=True, verified=True,
                                     byte_start=check.byte_start, byte_end=check.byte_end, method=check.method)
                 else:
@@ -294,6 +303,16 @@ def verify_quotes(findings: list[dict], passages: list[Passage], ctx, authority)
             "quotation not found" if not evidence["found"] else "not assessed yet")
         finding["corroboration"] = {"status": "not_assessed",
                                     "reason": "independence of sources is not assessed"}
+
+
+def _text_range(verifier, span) -> tuple[int, int] | None:
+    """The original byte range of a passage as a range of the verifier's prepared text, so
+    that a quotation repeated in the document is checked where the model read it."""
+    if not span or span[1] <= span[0]:
+        return None
+    from bisect import bisect_left
+    starts = verifier.prepared.starts
+    return bisect_left(starts, span[0]), bisect_left(starts, span[1])
 
 
 def _verifier(ctx, passage: Passage, authority):
