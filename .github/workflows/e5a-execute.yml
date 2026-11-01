@@ -1,0 +1,51 @@
+name: E5a bounded model admission and single ranking evaluation
+on:
+  pull_request:
+    branches: [main]
+    types: [labeled]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: e5a-all-paid-inference
+  cancel-in-progress: false
+jobs:
+  snapshot_probe:
+    if: github.event.label.name == 'run-e5a-snapshot-once' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Authorization, fixed method, scope, single-probe guard and technical tests
+        run: |
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test ! -e experiments/e5a/quality/budget.json
+          git merge-base --is-ancestor d0a13c68362480c3c1cf374276ed42b9583b3139 HEAD
+          git diff --exit-code d0a13c68362480c3c1cf374276ed42b9583b3139 -- experiments/e5a/MODEL_AUTHORIZATION.json
+          git diff --exit-code 186a9853a948e36a4de3da4c9f2bff910d01e9f9 -- experiments/e5a/registration.json experiments/e5a/prompt.txt
+          git diff --exit-code 7ae36fc3e0fe274bfab45fa5ed19106dbd44aea0 -- src eval scripts pyproject.toml uv.lock
+          python3 -m unittest discover -s experiments/e5a -p 'test_*.py' -v
+      - name: At most one synthetic snapshot inference HTTP attempt
+        env:
+          OI_MODEL_BASE_URL: ${{ secrets.OI_MODEL_BASE_URL }}
+          OI_MODEL_API_KEY: ${{ secrets.OI_MODEL_API_KEY }}
+          OI_MODEL_A: ${{ secrets.OI_MODEL_A }}
+          OI_MODEL_B: ${{ secrets.OI_MODEL_B }}
+          OI_MODEL_PRICES: ${{ vars.OI_MODEL_PRICES }}
+        run: python3 experiments/e5a/probe.py --out work/e5a/quality
+      - name: Preserve probe reservation and response even on failure
+        if: always()
+        run: python3 experiments/e5a/export_results.py work/e5a/quality
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: e5a-snapshot-probe-${{ github.run_id }}-${{ github.run_attempt }}
+          path: work/e5a/quality/
+          retention-days: 7
