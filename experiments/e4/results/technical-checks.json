@@ -1,0 +1,1 @@
+{"status":"PASS","all_documents_considered":true,"no_document_count_cutoff":true,"exactly_twenty_distinct_final_chunks_per_question":true,"gold_labels_loaded_by_retrieval":false,"retrieval_sha256_before_gold_evaluation":"e6af05a97657f5d36d8022cdcbb131e69dbcaa33848358fbdeb93ca0cd993ac1"}

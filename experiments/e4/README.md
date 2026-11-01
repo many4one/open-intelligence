@@ -1,56 +1,54 @@
-# E4 status: BLOCKED before retrieval and gold evaluation
+# E4: ausgeführt, Qualitätsentscheidung NO-GO
 
-The complete frozen SQLite corpus/index is not present in this workspace. Only
-PR #73's immutable query vectors, ranked results and gold mapping are available.
-They cannot supply scores for additional passages. Restoring the release would
-require a download, which the E4 assignment explicitly excludes.
+Der einzige reguläre vollständige Lauf ist abgeschlossen:
+[Actions 41339730707](https://github.com/many4one/open-intelligence/actions/runs/41339730707),
+Codecommit `46489f0b4b8a79bfaabcd962b5ed4c8022897a6d`. Keine technische
+Wiederholung, weitere Variante oder Parameteroptimierung nach Goldsichtung.
 
-The one procedure is fixed in `parameters.json` and `METHOD.md` in separate commit
-`2f64f06c48d475f8c563a9d10d116d359f316742`, before any E4 gold evaluation. All
-distinct originals in the existing SQLite hybrid top-50 are candidates. A
-generic best-hit document score contributes 20%, passage ranking over all their
-existing chunks contributes 80%; the final output would contain 20 chunks.
-There is no document-count cutoff, gold-specific rule, alternate variant or
-post-evaluation tuning.
+Bei de-3 bleiben Relevanz-2-Recall@20 bei 0/12 und Pflichtfakten@20 bei 1/5.
+Die Primärmetriken von de-1/de-4 bleiben gleich; de-1 verliert zusätzlich eine
+Relevanz-1-Fundstelle. Damit verfehlt das registrierte Verfahren seine
+Erfolgskriterien. Die Empfehlung gilt für dieses Verfahren und diese drei Fragen.
 
-## Evidence and result
+Der [Ergebnisbericht](results/RESULTS.md) enthält Qualität, Rangdiagnose und
+Ressourcenvergleich. [results/](results/) sichert vollständige Metriken, alle
+Dokument- und Passagenränge samt Scores, finale Top-20 und Lesebudgets dauerhaft.
 
-`preflight-result.json` records the actual local input check. Existing queries,
-baseline results and gold fingerprints match PR #73; each gold file also matches
-its manifest. The required complete index is absent at the known cache paths;
-a workspace/temporary-directory filename search found no documents.sqlite3 or
-qwen-index.sqlite3. An existing path was requested before continuing. No corpus
-download or fallback using gold quotations was attempted.
+## Registrierung und nachträgliche Eingabefreigabe
 
-| Question | PR #73 SQLite hybrid R2@20 | Required facts@20 | E4 |
-| --- | --- | --- | --- |
-| de-1 | 5/26 | 2/4 | BLOCKED; not measured |
-| de-3 | 0/12 | 1/5 | BLOCKED; not measured |
-| de-4 | 3/7 | 2/3 | BLOCKED; not measured |
+`parameters.json` und `METHOD.md` bleiben bytegleich zu Methodencommit
+`2f64f06c48d475f8c563a9d10d116d359f316742`. Ihr damaliger Eingabeblocker ist
+historischer Kontext. [RESTORE_AUTHORIZATION.md](RESTORE_AUTHORIZATION.md),
+separater Commit `085b20159b04115411cc0b8ba6dfabdba5dfe4af`, dokumentiert die
+spätere ausdrückliche Freigabe: Nur GitHub Actions durfte genau den vorhandenen
+Release-Index herunterladen. Release-Asset, unabhängiger Git-Anker, Datei-SHA-256,
+Public Scope, Profil und vollständige Vektorabdeckung wurden erfolgreich geprüft.
+Die temporäre SQLite-Datei wurde im Runner gelöscht. Codex hat den Index nicht
+heruntergeladen.
 
-These are previously published reference metrics, not a fresh evaluation. E4
-rankings, target-span outcomes, chunk-read budget, runtime and memory consumption
-are **not measured**. Regular full E4 evaluations used: **0 of 1**. Retrieval and
-its implementation were stopped at the input blocker; only the fixed procedure
-and an input-only preflight are prepared.
+`preflight-result.json` bleibt als früherer lokaler BLOCKED-Nachweis erhalten.
+Der vor E4 bestandene Preflight steht in `results/preflight.json`; sein Zähler
+0 bezieht sich auf den Zeitpunkt vor Retrieval und Evaluation.
+`results/status.json` hält das Endergebnis mit einem vollständigen Lauf fest.
+Fehlende Eingaben ergeben weiterhin BLOCKED, abweichende Eingaben FAIL.
 
-Decision: **technical No-Go for execution with the currently available inputs**.
-There is no E4 quality Go/No-Go result. This is not evidence against document-first
-retrieval. Continue only when an already supplied local index matching SHA-256
-`980b652208d04a7f456559a068f37cf31edd8327a2d2661f44c23089f2130be5`
-is available; no new infrastructure is needed for the proposed small experiment.
+## Technische Prüfung
 
-## Input check, without acquisition
+Neun Standardbibliotheks-Tests bestanden lokal und in Actions. Sie prüfen die
+Eingabegrenzen, alle 50 Dokumentkandidaten ohne Cutoff, feste Scores, weitere
+Passagen innerhalb ausgewählter Dokumente, Tie-Breaks, bestehende
+Evaluatorfunktionen und das registrierte Go-Kriterium. Retrieval und
+Goldauswertung laufen getrennt; der Rankinghash blieb vor/nach Gold identisch.
+Die unveränderte Auswertung reproduziert sämtliche gespeicherten Baseline-Metriken.
 
 ```sh
-python3 experiments/e4/preflight.py --index /existing/path/qwen-index.sqlite3 --report work/e4-preflight.json
 python3 -m unittest discover -s experiments/e4 -p 'test_*.py' -v
+python3 experiments/e4/preflight.py --index /existing/path/qwen-index.sqlite3 --report work/e4-preflight.json
 ```
 
-The preflight reads an existing index only after its full digest matches the
-authorized public release, then checks read-only coverage, scope and profile.
-READY means input admission only; it is not a retrieval or evaluation result.
-Absent inputs yield BLOCKED, mismatched inputs FAIL. No packages, corpora or
-models are fetched. No workflow, container, model, production adapter or source/
-gold/Docker change is introduced. This draft is stacked on PR #73 and remains
-unmerged.
+Der Workflow sperrt einen weiteren regulären Lauf, sobald
+`results/comparison.json` im Branch vorhanden ist. Budget 1/1 verbraucht.
+Keine Downloads von Modellen, Paketen oder weiteren Quelldokumenten, keine
+Embeddingberechnung, Container oder externen KI-Aufrufe. Produktivsuche, Gold,
+Korpus und eingefrorene Query-Vektoren bleiben unverändert. PR #74 bleibt
+Draft und ungemergt, gestapelt auf PR #73.

@@ -1,0 +1,1 @@
+{"status": "PASS", "release": "eval-baseline-qwen-2026-10-29", "asset": "qwen-index.sqlite3", "sha256": "980b652208d04a7f456559a068f37cf31edd8327a2d2661f44c23089f2130be5", "independent_anchor_release_id": 427664165, "bytes": 31363072, "asset_hash_seconds": 0.02456076600000756, "downloaded_assets": 1, "models_downloaded": 0, "additional_original_sources_downloaded": 0}

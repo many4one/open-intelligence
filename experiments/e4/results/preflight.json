@@ -1,0 +1,32 @@
+{
+  "experiment": "E4",
+  "status": "READY",
+  "regular_full_evaluations": 0,
+  "e4_rankings_generated": false,
+  "e4_gold_metrics": null,
+  "quality_recommendation": "NOT_ASSESSED",
+  "checks": [
+    {
+      "input": "queries_sha256",
+      "passed": true
+    },
+    {
+      "input": "baseline_rankings_sha256",
+      "passed": true
+    },
+    {
+      "input": "baseline_comparison_sha256",
+      "passed": true
+    },
+    {
+      "input": "gold_manifest_sha256",
+      "passed": true
+    }
+  ],
+  "existing_index_paths_checked": [
+    "work/e4/input/qwen-index.sqlite3"
+  ],
+  "reason": "Existing inputs admitted; no retrieval or gold evaluation has been performed",
+  "index_sha256": "980b652208d04a7f456559a068f37cf31edd8327a2d2661f44c23089f2130be5",
+  "chunks": 4451
+}
