@@ -111,6 +111,11 @@ def main(argv: list[str]) -> int:
     args.out.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
     name = result["model"]["model"] if result["model"] else "full text"
     print(f"{name}: {result['corpus']['chunks']} chunks, timing {json.dumps(result['timing'])}")
+    failed = [f"{qid} {mode}" for qid, per in result["rankings"].items() for mode, ranked in per.items()
+              if not isinstance(ranked, list)]
+    if failed:                                    # written for inspection, but the run does not pass
+        print(f"queries failed: {', '.join(failed)}", file=sys.stderr)
+        return 1
     return 0
 
 

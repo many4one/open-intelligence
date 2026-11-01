@@ -1,0 +1,19 @@
+{
+ "format": "open-intelligence/review-claims/v1",
+ "demo": true,
+ "label": "DEMO: hand-written example statements about two fictional documents (no model output)",
+ "claims": [
+  {"id": "c1", "file": "pruefbericht-stadtwerke.html", "fact_id": "F-demo-mehrkosten", "query_id": "demo-1",
+   "statement": "In drei Vergabeverfahren entstanden Mehrkosten von zusammen 412.000 Euro (kein festgestellter Schaden).",
+   "quote": "Die Mehrkosten gegenüber dem jeweils günstigsten wertbaren Angebot betragen in diesen drei Verfahren zusammen 412.000 Euro."},
+  {"id": "c2", "file": "ratsprotokoll-auszug.html", "fact_id": "F-demo-kein-schaden", "query_id": "demo-1",
+   "statement": "Laut Rechnungsprüfungsamt ist ein Schaden nicht festgestellt.",
+   "quote": "Ein Schaden sei damit nicht festgestellt."},
+  {"id": "c3", "file": "ratsprotokoll-auszug.html", "fact_id": "C-demo-eine-million", "query_id": "demo-1",
+   "statement": "Behauptung einer Ratsfrau (nicht vom Prüfbericht gedeckt): Aufträge über mehr als eine Million Euro ohne Ausschreibung.",
+   "quote": "seien bei den Stadtwerken Aufträge im Wert von mehr als einer Million Euro ohne ordnungsgemäße Ausschreibung vergeben worden"},
+  {"id": "c4", "file": "pruefbericht-stadtwerke.html", "fact_id": "F-demo-dienstanweisung", "query_id": "demo-2",
+   "statement": "Absichtlich falsches Beispiel: Die Dienstanweisung sei bereits erlassen (das Zitat steht so nicht im Dokument).",
+   "quote": "Die Stadtwerke haben die Dienstanweisung bereits erlassen."}
+ ]
+}
