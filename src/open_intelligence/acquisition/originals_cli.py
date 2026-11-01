@@ -180,6 +180,12 @@ def originals(args) -> int:
         if derived["captures"]:
             print(f"Removed it from this scope's document index ({derived['documents']} document(s) no longer "
                   "indexed); other workspaces' indexes withhold it until 'documents rebuild-index'")
+        from open_intelligence.reports import store as reports
+        pruned = reports.prune_after_delete(ctx, args.actor)
+        if pruned["removed"]:
+            print(f"Removed {len(pruned['removed'])} stored report(s) that used it")
+        for name, reason in pruned["skipped"]:
+            print(f"Report folder {name} not checked: {reason}", file=sys.stderr)
         return OK
     raise SystemExit(f"unknown originals action {action}")
 
