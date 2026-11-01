@@ -1,0 +1,32 @@
+{
+  "settings": {"index": {"knn": true, "number_of_shards": 1, "number_of_replicas": 0}},
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "chunk_id": {"type": "keyword"},
+      "sha256": {"type": "keyword"},
+      "sequence": {"type": "integer"},
+      "text": {"type": "text"},
+      "heading_path": {"type": "text"},
+      "headings": {"type": "keyword", "index": false},
+      "pages": {"type": "integer"},
+      "kinds": {"type": "keyword"},
+      "text_start": {"type": "long"},
+      "text_end": {"type": "long"},
+      "byte_start": {"type": "long"},
+      "byte_end": {"type": "long"},
+      "scope": {"type": "keyword"},
+      "data_kind": {"type": "keyword"},
+      "captures": {"type": "object", "enabled": false},
+      "document": {"type": "object", "enabled": false},
+      "embedding_profile": {"type": "object", "enabled": false},
+      "embedding_profile_digest": {"type": "keyword"},
+      "embedding_bytes_sha256": {"type": "keyword"},
+      "vector": {
+        "type": "knn_vector",
+        "dimension": null,
+        "method": {"name": "hnsw", "engine": "lucene", "space_type": "cosinesimil"}
+      }
+    }
+  }
+}

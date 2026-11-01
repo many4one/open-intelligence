@@ -1,0 +1,222 @@
+name: OpenSearch isolated proof of concept
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - compose.opensearch.yaml
+      - experiments/opensearch/**
+      - .github/workflows/opensearch-poc.yml
+      - eval/baselines/eval-baseline-qwen-2026-10-29.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: opensearch-poc-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      COMPOSE_FILE: compose.opensearch.yaml
+      COMPOSE_PROJECT_NAME: oi-os-${{ github.run_id }}-${{ github.run_attempt }}
+      UV_PYTHON_DOWNLOADS: never
+      PYTHONDONTWRITEBYTECODE: '1'
+      TAG: eval-baseline-qwen-2026-10-29
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.14'
+      - uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
+        with:
+          version: '0.12.19'
+          enable-cache: false
+          download-from-astral-mirror: false
+
+      - name: Prepare results and install existing locked test dependencies
+        run: |
+          mkdir -p work/opensearch/{input,results}
+          date +%s > work/opensearch/start
+          echo '{"status":"BLOCKED","reason":"release restore/identity gate has not passed"}' > work/opensearch/results/baseline-status.json
+          uv sync --locked
+      - name: Offline tests (existing application and importer rejection cases)
+        run: |
+          uv run --locked --offline pytest -q
+          python3 -m unittest discover -s experiments/opensearch -p 'test_*.py' -v 2>&1 | tee work/opensearch/results/import-tests.log
+
+      - name: Validate isolation and unchanged default Compose
+        run: |
+          docker compose --profile test config --format json > work/opensearch/results/compose.json
+          docker compose -f compose.yaml config --format json > work/opensearch/default-compose.json
+          python3 - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          c = json.load(open('work/opensearch/results/compose.json'))
+          assert set(c['services']) == {'opensearch', 'test'}
+          assert set(c['networks']) == {'test'} and c['networks']['test']['internal'] is True
+          for service in c['services'].values():
+              assert not service.get('ports') and not service.get('network_mode')
+              assert set(service['networks']) == {'test'}
+          os = c['services']['opensearch']
+          assert all(v['type'] == 'volume' for v in os['volumes'])
+          assert os['environment']['DISABLE_SECURITY_PLUGIN'] == 'true'
+          default = json.load(open('work/opensearch/default-compose.json'))
+          assert set(default['services']) == {'oi'}
+          # PR base (or main for dispatch): prove both production Docker files are byte-identical.
+          base = '${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}'
+          for name in ('compose.yaml', 'Dockerfile'):
+              assert Path(name).read_bytes() == subprocess.check_output(['git', 'show', base + ':' + name])
+          Path('work/opensearch/results/isolation-config.json').write_text(json.dumps({
+              'no_host_ports': True, 'internal_network_only': True, 'no_originals_mounted': True,
+              'production_docker_files_unchanged': True}, indent=2))
+          PY
+
+      - name: Restore public Qwen baseline using existing identity gates
+        id: baseline
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          {
+            mkdir -p work/opensearch/{baseline,corpus,frozen}
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -D work/opensearch/baseline
+            PYTHONPATH=src python3 experiments/opensearch/import_chunks.py --verify-release work/opensearch/baseline
+            gh release download corpus-2026-10-26 --repo "$GITHUB_REPOSITORY" -p corpus.tar -D work/opensearch/corpus
+            python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          anchor = json.load(open('eval/baselines/eval-baseline-qwen-2026-10-29.json'))
+          assert hashlib.sha256(Path('work/opensearch/corpus/corpus.tar').read_bytes()).hexdigest() == anchor['corpus']['corpus_tar_sha256']
+          PY
+            source=$(python3 -c 'import json; print(json.load(open("eval/baselines/" + __import__("os").environ["TAG"] + ".json"))["source_commit"])')
+            git archive "$source" eval/gold/v1 | tar -x -C work/opensearch/frozen
+            uv run --locked --offline python scripts/evaluate_gold.py validate --gold work/opensearch/frozen/eval/gold/v1
+            python3 scripts/gold_eval_ci.py verify-corpus --documents work/opensearch/frozen/eval/gold/v1/documents.json --file work/opensearch/corpus/corpus.tar
+            tar -xf work/opensearch/corpus/corpus.tar -C work/opensearch/corpus
+            dimensions=$(python3 -c 'import json; print(json.load(open("eval/baselines/" + __import__("os").environ["TAG"] + ".json"))["model"]["dimensions"])')
+            uv run --locked --offline python -m open_intelligence.evaluation verify-comparable \
+              --baseline work/opensearch/corpus/store/documents.sqlite3 \
+              --candidate work/opensearch/baseline/qwen-index.sqlite3 --baseline-role snapshot \
+              --questions work/opensearch/frozen/eval/gold/v1/questions.json --gold work/opensearch/frozen/eval/gold/v1 \
+              --limit 50 --mode semantic --mode hybrid --commit "$(git rev-parse HEAD)" --dimensions "$dimensions" \
+              --expect work/opensearch/baseline/comparability.json --out work/opensearch/results/baseline-comparability.json > /dev/null
+            uv run --locked --offline python -m open_intelligence.evaluation public-scope work/opensearch/baseline/qwen-index.sqlite3
+            # Model file list identity, without downloading/loading the model or recomputing any vector.
+            PYTHONPATH=src python3 - <<'PY'
+          import json, sqlite3
+          from hashlib import sha256
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, 'experiments/opensearch')
+          from import_chunks import read_chunks
+          manifest = json.load(open('work/opensearch/baseline/oi-embedding.json'))
+          digest = sha256(json.dumps(manifest['files'], sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+          with sqlite3.connect('file:work/opensearch/baseline/qwen-index.sqlite3?mode=ro', uri=True) as db:
+              assert digest == db.execute('SELECT digest FROM embedding_model').fetchone()[0]
+          selection, _ = read_chunks('work/opensearch/baseline/qwen-index.sqlite3', data_kind='public-baseline', limit=20)
+          Path('work/opensearch/results/baseline-selection.json').write_text(json.dumps(selection, indent=2))
+          PY
+            cp work/opensearch/baseline/qwen-index.sqlite3 work/opensearch/input/
+            echo '{"status":"READY","checks":"release asset anchor, corpus digest, frozen gold, snapshot, complete vectors, public scope, full stored embedding profile and model manifest; no model execution"}' > work/opensearch/results/baseline-status.json
+          } > work/opensearch/results/baseline-restore.log 2>&1
+
+      - name: Record concrete baseline restore blocker
+        if: steps.baseline.outcome == 'failure'
+        run: |
+          rm -f work/opensearch/input/qwen-index.sqlite3
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          log = Path('work/opensearch/results/baseline-restore.log').read_text()
+          Path('work/opensearch/results/baseline-status.json').write_text(json.dumps({
+              'status': 'BLOCKED', 'reason': 'Restore/identity gate failed; no real import attempted',
+              'last_log_lines': log.splitlines()[-12:]}, indent=2))
+          PY
+
+      - name: Pull official image and test client (runner only), record resolved digests
+        run: |
+          docker compose --profile test pull 2>&1 | tee work/opensearch/results/pull.log
+          docker image inspect opensearchproject/opensearch:3.9.0 python:3.12.14-slim \
+            --format '{{json .RepoDigests}}' > work/opensearch/results/image-digests.jsonl
+          sudo sysctl -w vm.max_map_count=262144
+      - name: Start OpenSearch and wait for healthy single node
+        run: |
+          docker compose up -d --wait --wait-timeout 240 opensearch
+          docker inspect "$(docker compose ps -q opensearch)" > work/opensearch/container.json
+          python3 - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          c = json.load(open('work/opensearch/container.json'))[0]
+          assert c['State']['Health']['Status'] == 'healthy'
+          assert not c['HostConfig']['PortBindings'] and not c['HostConfig']['PublishAllPorts']
+          networks = c['NetworkSettings']['Networks']
+          assert len(networks) == 1
+          n = json.loads(subprocess.check_output(['docker', 'network', 'inspect', next(iter(networks))]))[0]
+          assert n['Internal'] is True
+          Path('work/opensearch/results/isolation-runtime.json').write_text(json.dumps({
+              'no_port_bindings': True, 'only_one_internal_network': True, 'healthy': True}, indent=2))
+          PY
+          # cgroup memory.peak includes start-up; sampled independently of JVM heap.
+          docker compose exec -T opensearch sh -c 'cat /sys/fs/cgroup/memory.peak' > work/opensearch/results/startup-memory-peak-bytes.txt
+      - name: Import unchanged vectors and call BM25, kNN and native hybrid APIs
+        run: |
+          docker compose run --rm --no-deps test 2>&1 | tee work/opensearch/results/smoke.log
+
+      - name: Collect logs, resource measurements and readable report
+        if: always()
+        run: |
+          mkdir -p work/opensearch/results
+          docker compose logs --no-color opensearch > work/opensearch/results/opensearch.log 2>&1 || true
+          docker compose exec -T opensearch sh -c 'cat /sys/fs/cgroup/memory.peak' > work/opensearch/results/memory-peak-bytes.txt || true
+          python3 - <<'PY'
+          import json, os, time
+          from pathlib import Path
+          out = Path('work/opensearch/results')
+          def read(name, fallback='unavailable'):
+              p = out / name
+              return p.read_text().strip() if p.is_file() and p.stat().st_size else fallback
+          r = json.loads(read('results.json', '{"status":"FAIL: no API results"}'))
+          start = Path('work/opensearch/start')
+          resources = {'runner_seconds_until_collection': round(time.time() - int(start.read_text())) if start.exists() else None,
+                       'opensearch_cgroup_peak_bytes': read('memory-peak-bytes.txt'),
+                       'limit_bytes': 2147483648, 'jvm_heap_bytes': 536870912}
+          (out / 'resources.json').write_text(json.dumps(resources, indent=2))
+          lines = ['# OpenSearch PoC: ' + r['status'], '',
+                   'Run: ' + os.environ['GITHUB_SERVER_URL'] + '/' + os.environ['GITHUB_REPOSITORY'] + '/actions/runs/' + os.environ['GITHUB_RUN_ID'],
+                   '', 'OpenSearch 3.9.0 resolved image digests:', '```', read('image-digests.jsonl'), '```',
+                   'Resources: ' + json.dumps(resources), '', 'Public baseline restore: ' + read('baseline-status.json')]
+          for kind in ('synthetic', 'baseline'):
+              result = r.get(kind) or {}
+              lines += ['', '## ' + kind + ': ' + result.get('status', 'not executed'),
+                        'Import: ' + json.dumps(result.get('import', {}))]
+              for mode, search in result.get('search', {}).items():
+                  lines += ['- ' + mode + ': ' + ', '.join(h['chunk_id'] + ' (' + str(h['score']) + ')' for h in search['hits'])]
+          lines += ['', 'Only technical functionality is tested. No retrieval-quality improvement is established.',
+                    'Step 2: decide whether to fund a controlled, authorized comparison on the frozen corpus with identical queries and gold; production integration requires authorization/revocation design first.',
+                    'Reproduce: experiments/opensearch/README.md; workflow: .github/workflows/opensearch-poc.yml.']
+          (out / 'summary.md').write_text('\n'.join(lines) + '\n')
+          PY
+          cat work/opensearch/results/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Stop and remove experiment containers, network and index volume
+        if: always()
+        run: docker compose --profile test down --volumes --remove-orphans
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: opensearch-poc-${{ github.run_id }}-${{ github.run_attempt }}
+          path: work/opensearch/results/
+          retention-days: 7
+          if-no-files-found: error

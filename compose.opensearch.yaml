@@ -1,0 +1,59 @@
+# EXPERIMENT ONLY: unauthenticated, synthetic/verified public data only.
+# Explicitly use -f compose.opensearch.yaml; never merge with compose.yaml.
+name: oi-opensearch-poc
+services:
+  opensearch:
+    image: opensearchproject/opensearch:3.9.0
+    environment:
+      discovery.type: single-node
+      cluster.name: oi-isolated-poc
+      bootstrap.memory_lock: 'true'
+      OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
+      DISABLE_INSTALL_DEMO_CONFIG: 'true'
+      DISABLE_SECURITY_PLUGIN: 'true'
+    mem_limit: 2g
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65536
+        hard: 65536
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - search-index:/usr/share/opensearch/data
+    networks: [test]
+    healthcheck:
+      test: [CMD-SHELL, "curl --fail --silent 'http://localhost:9200/_cluster/health?wait_for_status=green&timeout=5s' | grep -q '\"status\":\"green\"'"]
+      interval: 5s
+      timeout: 10s
+      retries: 36
+      start_period: 30s
+  test:
+    image: python:3.12.14-slim
+    profiles: [test]
+    entrypoint: [python3, /poc/smoke_test.py]
+    environment:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONPATH: /source
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    volumes:
+      - ./experiments/opensearch:/poc:ro
+      - ./src:/source:ro
+      - ./eval/baselines:/anchors:ro
+      - ./work/opensearch/input:/input:ro
+      - ./work/opensearch/results:/results
+    networks: [test]
+    depends_on:
+      opensearch:
+        condition: service_healthy
+networks:
+  test:
+    internal: true
+volumes:
+  search-index:

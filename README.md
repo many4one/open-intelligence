@@ -1,5 +1,9 @@
 # Open Intelligence
 
+Experimental: [isolated OpenSearch PoC](experiments/opensearch/README.md) tests
+BM25, stored-vector kNN and native hybrid RRF in GitHub Actions. It is explicitly
+selected, uses synthetic/verified public data, and is not production-ready.
+
 Open Intelligence is being built as an open, general-purpose, AI-assisted
 research platform. A user asks a research question; the system helps find and
 retrieve sources, understand previously unseen documents, extract claims,
