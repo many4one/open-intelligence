@@ -58,7 +58,7 @@ jobs:
           if gh api "repos/$GITHUB_REPOSITORY/releases/latest" > archive/latest-before.json 2>archive/latest-error.txt; then
             echo 'Existing Latest release recorded'
           else
-            rg -q 'HTTP 404' archive/latest-error.txt
+            grep -q 'HTTP 404' archive/latest-error.txt
             echo null > archive/latest-before.json
           fi
 
@@ -146,7 +146,7 @@ jobs:
           if gh api "repos/$GITHUB_REPOSITORY/releases/latest" > archive/latest-after.json 2>archive/latest-error-after.txt; then
             echo 'Latest release inspected'
           else
-            rg -q 'HTTP 404' archive/latest-error-after.txt
+            grep -q 'HTTP 404' archive/latest-error-after.txt
             echo null > archive/latest-after.json
           fi
           python3 - <<'PY'
