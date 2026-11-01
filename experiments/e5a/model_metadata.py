@@ -47,6 +47,16 @@ def inspect(env):
         report.update(alias_listed=alias in ids, dated_snapshots=snapshots, http_metadata_access='PASS')
         report['status'] = 'METADATA_READY' if snapshots else 'BLOCKED'
         report['reasons'] = ([] if snapshots else ['No dated snapshot of the configured mini model is listed'])
+        detail_request = urllib.request.Request(endpoint + '/models/' + urllib.parse.quote(alias, safe=''), method='GET', headers={
+            'Accept': 'application/json', 'Authorization': 'Bearer ' + env['OI_MODEL_API_KEY'],
+            'User-Agent': 'OpenIntelligence-E5a-input-preflight/1'})
+        report['metadata_get_requests'] += 1
+        with urllib.request.build_opener(NoRedirect).open(detail_request, timeout=30) as response:
+            detail_raw = response.read(1024 * 1024 + 1)
+            if len(detail_raw) > 1024 * 1024:
+                raise ValueError('oversized model detail')
+            detail = json.loads(detail_raw)
+        report['provider_model_identity'] = {k: detail[k] for k in ('id', 'object', 'created', 'owned_by', 'root', 'parent', 'version') if k in detail}
     except urllib.error.HTTPError as error:
         report['reasons'] = ['Model metadata access failed: HTTP ' + str(error.code)]
     except (OSError, ValueError, KeyError, TypeError):
