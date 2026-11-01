@@ -1,0 +1,33 @@
+{
+  "experiment": "E4",
+  "status": "BLOCKED",
+  "regular_full_evaluations": 0,
+  "e4_rankings_generated": false,
+  "e4_gold_metrics": null,
+  "quality_recommendation": "NOT_ASSESSED",
+  "checks": [
+    {
+      "input": "queries_sha256",
+      "passed": true
+    },
+    {
+      "input": "baseline_rankings_sha256",
+      "passed": true
+    },
+    {
+      "input": "baseline_comparison_sha256",
+      "passed": true
+    },
+    {
+      "input": "gold_manifest_sha256",
+      "passed": true
+    }
+  ],
+  "existing_index_paths_checked": [
+    "work/opensearch/input/qwen-index.sqlite3",
+    "work/opensearch/baseline/qwen-index.sqlite3",
+    "work/opensearch/corpus/store/documents.sqlite3"
+  ],
+  "reason": "Required complete frozen SQLite index is not present at the provided/known paths. Stored rankings and queries cannot score additional passages. Downloads are forbidden.",
+  "required_input": "Existing local qwen-index.sqlite3/documents.sqlite3 matching index_sha256 in parameters.json"
+}
