@@ -1,0 +1,74 @@
+{
+  "format": "e3-preregistration/v1",
+  "status": "fixed before implementation and first E3 result; do not edit after registration",
+  "upstream": {
+    "repository": "many4one/open-intelligence",
+    "e1_pr": 68,
+    "e1_commit": "f369a76962be61c0b270fa8b79c7df2479fda014",
+    "diagnosis_pr": 69,
+    "diagnosis_commit": "85c397f0b7bc9700c619c4d435e371b8cd619a27",
+    "e2_pr": 66,
+    "e2_commit": "7c45ce9938d400d3c94a5c5911eb682d996032c3",
+    "e2_script_sha256": "d781e597f75083ccb213c87b1f9e18c4c921e44bb08f348eb72d14b54efe53fa"
+  },
+  "data_sufficiency": {
+    "checked_before_registration": true,
+    "observations": "Every B query has two saved, contiguous, unique-identity rank lists of exactly 50 candidates, with original-first query order and source SHA256/chunk ID. All six distinct B queries are present. Existing reference maps Gold spans to chunks. These are sufficient for the method below.",
+    "not_available_or_not_used": "No new passage-text features, cross-encoder scores, calibrated intent probabilities or unseen evaluation questions. Raw BM25/cosine scores and saved vectors are not used by E3. Absence means absent within depth 50, not irrelevant.",
+    "scope": "Reordering the complete frozen B union only; no newly retrieved or inferred candidates."
+  },
+  "inputs": {
+    "e1_artifact_id": 13078017470,
+    "e1_run_id": 41293347628,
+    "e1_zip_sha256": "1621a1c737ebe144ec12e8a324467d40cf9b6d1cbd798a167c80c1c2e8acd96a",
+    "capture_sha256": "c71800586cb9ca03f7e0e415d6fa0961930f2b769922e0643412d676e587b608",
+    "plans_canonical_sha256": "1c253e9b1c62f9b9d58a7ba47001fe2e3d5518cc659c5b55c23e42bde1b8276d",
+    "reference_artifact_id": 13076413728,
+    "reference_run_id": 41289483794,
+    "reference_zip_sha256": "1ab46dffec5c7046dfb7790e0be1e36828b6a2b788f39c363093579214fb85fa",
+    "reference_results_sha256": "33008db6faa17302517a98a5b892e71c151f86eb0fafcd5a64e7895cece2c254",
+    "diagnosis_artifact_id": 13081683216,
+    "diagnosis_run_id": 41302245936,
+    "diagnosis_zip_sha256": "500426a2fb3d1e3325fc082bfb1d10a3bfbe71477b8dcde15bcf2cfdc2b45daf",
+    "gold_manifest_sha256": "57c035fbe33ee38f28f199a81165c405e0c612eaf17447c9f0fe930972a3b446",
+    "questions_sha256": "3fcc260d5ed293f4430a69a88e6f19cb562a1d9740eaf3325ca5117ee5a350c8",
+    "corpus_identity_only_sha256": "32ca0eb0417a62b362c6f0a825c5995f17d1a792545dc97f11b956602f6eadd0",
+    "index_identity_only_sha256": "980b652208d04a7f456559a068f37cf31edd8327a2d2661f44c23089f2130be5",
+    "e1_script_sha256": "cb638f6c54543b82cdeade2ff338eaba8cd482ff394812f370ae538b5b2bbfa4",
+    "diagnosis_script_sha256": "57939174c2b9f9e23c77c916a6215dfe0b441d4e3258cca9b36c57e52ed47a38",
+    "evaluator_sha256": "4d45765db66ce589e7088cf879f2c8789385bf2a90b22393ecbbf09fd89cabb3"
+  },
+  "hypothesis": "At equal fixed overall importance, retaining relevance to the original question while rewarding uncovered subquestions can reduce redundant query support and improve relevant Top-20 coverage over additive RRF. Saved per-query channel ranks act only as uncalibrated coverage proxies, not semantic evidence.",
+  "method": {
+    "name": "original-anchored xQuAD with rank proxies",
+    "source_depth": 50,
+    "rrf_k": 60,
+    "lambda": [1, 2],
+    "per_query_signal": "p_q(c) = (61/2) * sum over bm25,cosine containing c of 1/(60+rank_q_channel(c)); absent channel contributes zero. This bounds p in [0,1], using the theoretical rank-1 score in both channels; no sample normalization or calibration.",
+    "query_roles": "The saved first B query is the original q0. All remaining distinct B queries are subquestions. Each subquestion has weight 1/m. The original is the anchor, not an additional diversification intent.",
+    "greedy_objective": "For selected prefix S, choose remaining c maximizing (1-lambda)*p_q0(c) + lambda*(1/m)*sum over subquestions q of p_q(c)*product over d in S of (1-p_q(d)). Start S empty; append one candidate, update the products, and continue until the full union is ranked.",
+    "no_subquestions": "Return the unchanged complete B-union RRF ranking exactly. Do not synthesize subquestions.",
+    "arithmetic": "Exact rational arithmetic for p, products and greedy objectives. No rounding, randomness, fitting or tolerance. Baseline remains the existing E1 float RRF implementation to preserve its historical output.",
+    "tie_break": "Document SHA256 ascending, then chunk ID ascending, exactly as E1; do not use Gold, documents, known relevant spans or answer-specific rules.",
+    "candidate_identity": "(source SHA256, chunk ID), deduplicated exactly as E1. Entire B union, no global candidate cap.",
+    "baseline": "Unchanged complete B-union additive RRF k=60 over all original and B-subquery channel lists, with existing tie-break. Must reproduce PR69 ranking and metrics exactly."
+  },
+  "prior_experiments": "PR66 tried k=20, BM25/semantic weights 1.5/1.0, and two protected single-list Top-10 slots. None improved @20; protected gained a single known development unit @10 and was not independently validated. E3 does not retest these settings. It conditions novelty on the selected prefix and saved subquery identity, while holding RRF k and channel weights fixed. PR69's known development outcomes informed this hypothesis; this is not blinded validation.",
+  "evaluation": {
+    "development_questions": ["de-1", "de-3", "de-4"],
+    "cutoffs": [10, 20],
+    "metrics": ["recall_rel2", "recall_rel1", "required_facts_met"],
+    "definitions": "Reuse unchanged evaluate_gold.question_metrics, table units per document, lenient span overlap and Owner required-fact alternatives. Also report strict span ranks, full per-chunk and relevant per-span rank shifts, gained/lost pairs and units at both cutoffs, all metric regressions, and the frozen union ceiling from PR69. Unassessed candidates are not declared irrelevant.",
+    "development_success": {
+      "de3_minimum_net_rel2_unit_gain_at20": 2,
+      "de3_minimum_required_fact_gain_at20": 1,
+      "no_loss_other_questions_at20": ["recall_rel2", "recall_rel1", "required_facts_met"],
+      "baseline_for_all_checks": "unchanged full B-union RRF from PR69",
+      "all_checks_required": true
+    },
+    "reproducibility": "Two clean offline runs must yield byte-identical report, JSON and SHA256SUMS; exact orders and per-step rational objectives recorded. Compare local and CI artifacts, replay all E1 inputs and PR69 baseline before E3 metrics, and record source/spec digests and preregistration commit.",
+    "independent_evaluation": "Not present in E1. Explicitly pending; no development outcome alone authorizes production integration."
+  },
+  "stop_rules": "Exactly one method and one parameter setting. If inputs or the original baseline do not validate, stop without E3 results. After the first E3 result, do not change the method, parameters, inputs or success criteria; publish the complete positive or negative result. Implementation corrections must be disclosed and must not change this registration.",
+  "boundaries": "No model calls, re-embedding, index/corpus/Gold/query-expansion/production changes. Ranking accepts only saved query-role/order, identities and channel ranks. Gold enters evaluation only. Do not alter or merge PR62, PR66, PR68 or PR69."
+}
