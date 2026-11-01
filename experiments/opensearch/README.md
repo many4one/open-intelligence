@@ -8,6 +8,16 @@ search to OpenSearch with identical query-vector bytes. Decisive evidence is
 retained under `experiments/opensearch/results/`; large Actions logs expire after
 seven days. It introduces no production integration.
 
+For the quality workflow, open the stacked PR or add the label
+`run-opensearch-quality` (remove/re-add it to run again). Updates that only retain
+results do not start fresh model runs. The first Actions-generated query vectors
+are retained in `quality_queries_frozen.json`; subsequent runs verify the anchored
+model files/profile and reuse these exact bytes, without query re-embedding.
+The initial generator refuses to overwrite an existing frozen file. Source runs
+and the observed effect of regenerating queries on a different runner are retained
+with the decisive results. This is necessary to separate retrieval differences
+from query-generation variation.
+
 **Not production-ready.** OpenSearch 3.9.0 runs with its security plugin disabled.
 Only explicitly synthetic data and the checksum-anchored public Qwen baseline are
 admitted. There is no production integration, public API, dashboard, new embedding

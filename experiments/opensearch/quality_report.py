@@ -159,6 +159,7 @@ def main():
                   'Top-50 candidate absence does not establish absence from the full corpus.',
                   'PDF verification is not repeated; finalized owner gold is used without editing ratings.']}
     write_json(out / 'comparison.json', result)
+    write_json(out / 'status.json', {'status': 'PASS', 'reason': 'Full corpus, shared query bytes and finalized gold evaluated successfully'})
     write_json(out / 'rankings.json', {'sqlite': sqlite['rankings'], 'opensearch': opensearch['rankings']})
     lines = ['# OpenSearch quality comparison', '', result['decision'], '',
         '| Question | Engine / method | Rel2 @20 | Rel>=1 @20 | Exact rel1 @20 | Rel2 @50 | Rel>=1 @50 | Required facts @20 |',

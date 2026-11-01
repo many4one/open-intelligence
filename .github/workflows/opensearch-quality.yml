@@ -9,6 +9,7 @@ defaults:
     shell: bash
 jobs:
   quality:
+    if: github.event_name == 'workflow_dispatch' || github.event.action == 'opened' || github.event.label.name == 'run-opensearch-quality'
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     env:
@@ -209,7 +210,7 @@ jobs:
             with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as f:
                 f.write('# ' + status['status'] + '\n\n' + status['reason'] + '\nSee failed step and preserved logs.\n')
         # Only compact public evidence; no artifact/model/package/image download into Codex.
-        names = ['comparison.json', 'rankings.json', 'queries.json', 'resources.json', 'run-context.json', 'quality-summary.md']
+        names = ['comparison.json', 'rankings.json', 'queries.json', 'resources.json', 'run-context.json', 'quality-summary.md', 'query-reuse.json']
         os_data = root / 'opensearch-quality.json'
         if os_data.is_file():
             d = json.loads(os_data.read_text())
@@ -238,6 +239,7 @@ jobs:
 'on':
   workflow_dispatch: null
   pull_request:
+    types: [opened, labeled]
     branches:
     - experiment/opensearch-poc
     paths:

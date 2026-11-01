@@ -4,11 +4,12 @@ import hashlib
 import json
 from pathlib import Path
 import resource
+import shutil
 import sqlite3
 import sys
 import time
 
-from quality_common import parameters, write_json, sha256
+from quality_common import parameters, write_json, sha256, load_queries
 from open_intelligence.documents.embeddings import Encoder, model_matches, pack, checked_profile
 
 
@@ -18,6 +19,7 @@ def main():
     p.add_argument('--model-dir', required=True)
     p.add_argument('--gold', required=True, type=Path)
     p.add_argument('--out', required=True)
+    p.add_argument('--generate-once', action='store_true', help='initial generation only; refuses to replace frozen queries')
     args = p.parse_args()
     start = time.monotonic()
     params = parameters()
@@ -35,6 +37,22 @@ def main():
     stored = dict(zip(('model', 'digest', 'dimensions'), row[:3]), description=json.loads(row[3]))
     if not model_matches(stored, encoder.info):
         raise ValueError('loaded Qwen profile differs from stored vector profile')
+    frozen = Path(__file__).with_name('quality_queries_frozen.json')
+    if not args.generate_once:
+        data = load_queries(frozen, args.index)  # absent or incompatible frozen inputs are BLOCKED, never regenerated
+        if data['profile_digest'] != checked_profile(encoder.info) or any(
+                data['queries'][q['id']]['question'] != q['question'] for q in questions):
+            raise ValueError('frozen query text/profile differs from the verified model or gold')
+        shutil.copyfile(frozen, args.out)
+        write_json(Path(args.out).with_name('query-reuse.json'), {
+            'frozen_file_sha256': sha256(frozen), 'profile_digest': data['profile_digest'],
+            'model_files_verified': True, 'query_embeddings_computed_this_run': 0,
+            'document_embeddings_computed': 0, 'model_verification_seconds': time.monotonic() - start,
+            'peak_rss_bytes': resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024})
+        print('Reused exact first-generated frozen query bytes; no query or document re-embedding.')
+        return
+    if frozen.exists():
+        raise ValueError('refusing to regenerate existing frozen queries')
     result = {'format': 'open-intelligence/frozen-query-vectors/v1', 'model': encoder.info,
               'profile_digest': checked_profile(encoder.info), 'questions_sha256': sha256(args.gold / 'questions.json'),
               'gold_manifest_sha256': params['gold_manifest_sha256'], 'queries': {}, 'document_embeddings_computed': 0}
