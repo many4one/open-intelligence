@@ -1,0 +1,70 @@
+name: E1 selection and ranking diagnosis
+
+on:
+  pull_request:
+    paths:
+      - scripts/e1_selection_diagnosis.py
+      - tests/test_e1_selection_diagnosis.py
+      - .github/workflows/e1-selection-diagnosis.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  diagnose:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      UV_PYTHON_DOWNLOADS: never
+      PYTHONPATH: src
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.14'
+      - uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
+        with:
+          version: '0.12.19'
+          enable-cache: false
+          download-from-astral-mirror: false
+      - run: uv sync --locked
+      - run: uv run --locked --offline pytest -q tests/test_e1_selection_diagnosis.py tests/test_e1_candidates.py
+      - name: Download only frozen lists and their verified Gold mapping
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p work/e1-diagnosis/inputs
+          gh api repos/many4one/open-intelligence/actions/artifacts/13078017470/zip > work/e1-diagnosis/inputs/e1-candidates.zip
+          gh api repos/many4one/open-intelligence/actions/artifacts/13076413728/zip > work/e1-diagnosis/inputs/e1-reference.zip
+      - name: Offline diagnosis and deterministic repeat
+        run: |
+          set -euo pipefail
+          for destination in work/e1-diagnosis work/e1-repeat; do
+            uv run --locked --offline python scripts/e1_selection_diagnosis.py \
+              --e1-zip work/e1-diagnosis/inputs/e1-candidates.zip \
+              --reference-zip work/e1-diagnosis/inputs/e1-reference.zip --out "$destination"
+          done
+          cmp work/e1-diagnosis/results.json work/e1-repeat/results.json
+          cmp work/e1-diagnosis/report.md work/e1-repeat/report.md
+          cmp work/e1-diagnosis/SHA256SUMS work/e1-repeat/SHA256SUMS
+          git diff --exit-code
+          git rev-parse HEAD > work/e1-diagnosis/diagnosis-commit.txt
+          cat work/e1-diagnosis/report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Scan artifact
+        env:
+          SCAN_GITHUB_TOKEN: ${{ github.token }}
+        run: uv run --locked --offline python scripts/gold_eval_ci.py scan work/e1-diagnosis --secret-env SCAN_GITHUB_TOKEN
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: e1-selection-diagnosis
+          path: work/e1-diagnosis
+          retention-days: 90
