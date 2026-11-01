@@ -1,0 +1,45 @@
+{
+  "authorization_sha256": "3cd175d9c7f0d550535dd7b53a97efacc9b6c3cc91cae7572bc9c036aed723b7",
+  "attempts": [
+    {
+      "attempt": 1,
+      "purpose": "probe",
+      "evidence": "http/01.json",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "state": "RESPONSE",
+      "input_tokens_upper_bound": 8529,
+      "output_tokens_cap": 64,
+      "reservation_usd": "0.00668475",
+      "http_status": 200,
+      "evidence_sha256": "0fcdc0c73e2c80464ee0a57149b8289ec23a9589209fa79ac59f82a7613cea11",
+      "usage": {
+        "prompt_tokens": 29,
+        "completion_tokens": 11,
+        "total_tokens": 40,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "cached_input_tokens": 0,
+      "reported_cost_usd": "0.00007125",
+      "reported_model": "gpt-5.4-mini-2026-03-17"
+    }
+  ],
+  "totals": {
+    "http_attempts": 1,
+    "reported_cost_usd": "0.00007125",
+    "unresolved_reservations_usd": "0",
+    "total_cost_ceiling_usd": "0.00007125",
+    "remaining_budget_usd": "1.99992875",
+    "prompt_tokens": 29,
+    "completion_tokens": 11,
+    "cached_input_tokens": 0
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "attempt": 1,
+  "purpose": "probe",
+  "started_at_utc": "2026-11-01T21:03:50.724304+00:00",
+  "url": "https://api.openai.com/v1/chat/completions",
+  "method": "POST",
+  "request_body": {
+    "model": "gpt-5.4-mini-2026-03-17",
+    "messages": [
+      {
+        "role": "system",
+        "content": "Return only the JSON object {\"ok\":true}."
+      },
+      {
+        "role": "user",
+        "content": "Synthetic connectivity check; return the requested JSON."
+      }
+    ],
+    "max_completion_tokens": 64,
+    "temperature": 0.0,
+    "response_format": {
+      "type": "json_object"
+    },
+    "reasoning_effort": "none"
+  },
+  "request_sha256": "5f5c017f1d305481a21415950dd529b1482d8bffbfec117dcb8af816d9de2ba7",
+  "ended_at_utc": "2026-11-01T21:03:52.988436+00:00",
+  "http_status": 200,
+  "response_headers": {
+    "date": "Sun, 01 Nov 2026 21:03:52 GMT",
+    "content-type": "application/json",
+    "openai-processing-ms": "969",
+    "openai-version": "2020-10-01",
+    "x-request-id": "req_40fa93d61cb44663b01834a22c239c77"
+  },
+  "response_body": "{\n  \"id\": \"chatcmpl-EfX0SrJFus0cQAqmnVPELoxy1lM7H\",\n  \"object\": \"chat.completion\",\n  \"created\": 1793567032,\n  \"model\": \"gpt-5.4-mini-2026-03-17\",\n  \"choices\": [\n    {\n      \"index\": 0,\n      \"message\": {\n        \"role\": \"assistant\",\n        \"content\": \"{\\\"ok\\\":true}\",\n        \"refusal\": null,\n        \"annotations\": []\n      },\n      \"finish_reason\": \"stop\"\n    }\n  ],\n  \"usage\": {\n    \"prompt_tokens\": 29,\n    \"completion_tokens\": 11,\n    \"total_tokens\": 40,\n    \"prompt_tokens_details\": {\n      \"cached_tokens\": 0,\n      \"audio_tokens\": 0\n    },\n    \"completion_tokens_details\": {\n      \"reasoning_tokens\": 0,\n      \"audio_tokens\": 0,\n      \"accepted_prediction_tokens\": 0,\n      \"rejected_prediction_tokens\": 0\n    }\n  },\n  \"service_tier\": \"default\",\n  \"system_fingerprint\": null\n}\n"
+}

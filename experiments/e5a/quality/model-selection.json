@@ -1,0 +1,12 @@
+{
+  "selected_at_utc": "2026-11-01T21:03:52.990807+00:00",
+  "chosen_model": "gpt-5.4-mini-2026-03-17",
+  "reason": "Snapshot synthetic inference succeeded",
+  "immutable_snapshot": true,
+  "alias_future_inference_reproducibility_guaranteed": false,
+  "authorization_sha256": "3cd175d9c7f0d550535dd7b53a97efacc9b6c3cc91cae7572bc9c036aed723b7",
+  "probe_budget_sha256": "3306712e8bb176ec11f96b7205285344b4c5303407fa883109214809256ad143",
+  "probe_attempts": 1,
+  "regular_inference_started": false,
+  "gold_loaded": false
+}
