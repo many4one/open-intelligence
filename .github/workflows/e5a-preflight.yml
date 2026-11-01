@@ -1,0 +1,127 @@
+name: E5a frozen-input and API-configuration preflight (no inference)
+
+on:
+  pull_request:
+    branches: [main]
+    types: [labeled]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: e5a-preflight
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    if: github.event.label.name == 'run-e5a-preflight' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify scope and run synthetic technical tests
+        run: |
+          mkdir -p work/e5a/input work/e5a/results
+          git diff --exit-code 7ae36fc3e0fe274bfab45fa5ed19106dbd44aea0 -- src eval scripts pyproject.toml uv.lock Dockerfile
+          python3 -m unittest discover -s experiments/e5a -p 'test_*.py' -v
+          python3 - <<'PY'
+          import json,os,subprocess
+          from pathlib import Path
+          Path('work/e5a/results/run-context.json').write_text(json.dumps({
+              'code_commit': subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),
+              'run_url':f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
+              'run_attempt':os.environ['GITHUB_RUN_ATTEMPT'], 'purpose':'input/config preflight only',
+              'inference_requests':0, 'regular_full_evaluations':0, 'model_cost_usd':'0.00'})+'\n')
+          PY
+      - name: Restore and verify the exact E1 ZIP and sole authorized SQLite asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/13078017470" > work/e5a/results/e1-artifact.json
+          python3 - <<'PY'
+          import json
+          m=json.load(open('work/e5a/results/e1-artifact.json'))
+          s=json.load(open('experiments/e5a/registration.json'))
+          assert m['id']==s['e1_artifact_id'] and m['name']=='e1-candidates' and not m['expired']
+          assert m['digest']=='sha256:'+s['e1_zip_sha256']
+          assert m['workflow_run']['id']==s['e1_run_id']
+          assert m['workflow_run']['head_sha']==s['e1_code_commit']
+          PY
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/13078017470/zip" > work/e5a/input/e1-candidates.zip
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/eval-baseline-qwen-2026-10-29" > work/e5a/input/release.json
+          python3 - <<'PY'
+          import hashlib,json,subprocess
+          from pathlib import Path
+          s=json.load(open('experiments/e5a/registration.json'))
+          a=json.load(open('eval/baselines/eval-baseline-qwen-2026-10-29.json'))
+          r=json.load(open('work/e5a/input/release.json'))
+          assert hashlib.sha256(Path('work/e5a/input/e1-candidates.zip').read_bytes()).hexdigest()==s['e1_zip_sha256']
+          assert r['id']==a['release_id'] and r['tag_name']==a['tag']==s['index_release'] and not r['draft']
+          assert subprocess.check_output(['git','rev-parse',a['tag']+'^{commit}'],text=True).strip()==a['release_target_commit']
+          assets=[i for i in r['assets'] if i['name']=='qwen-index.sqlite3']
+          assert len(assets)==1
+          assert not assets[0].get('digest') or assets[0]['digest']=='sha256:'+s['index_sha256']
+          assert a['assets_sha256']['qwen-index.sqlite3']==s['index_sha256']
+          PY
+          gh release download eval-baseline-qwen-2026-10-29 --repo "$GITHUB_REPOSITORY" -p qwen-index.sqlite3 -D work/e5a/input
+          python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          p=Path('work/e5a/input/qwen-index.sqlite3')
+          a=json.load(open('eval/baselines/eval-baseline-qwen-2026-10-29.json'))
+          r=json.load(open('work/e5a/input/release.json'))
+          actual=hashlib.sha256(p.read_bytes()).hexdigest()
+          assert actual==a['assets_sha256'][p.name]
+          Path('work/e5a/results/restore.json').write_text(json.dumps({
+              'status':'PASS','release_id':r['id'],'release_tag':r['tag_name'],
+              'asset_id':next(x['id'] for x in r['assets'] if x['name']==p.name),
+              'sqlite_sha256':actual,'sqlite_bytes':p.stat().st_size,'sqlite_assets_downloaded':1,
+              'existing_e1_archives_downloaded':1,'model_or_tokenizer_downloads':0})+'\n')
+          PY
+      - name: Verify complete E1-B texts and inspect existing API configuration without any model call
+        env:
+          OI_MODEL_BASE_URL: ${{ secrets.OI_MODEL_BASE_URL }}
+          OI_MODEL_API_KEY: ${{ secrets.OI_MODEL_API_KEY }}
+          OI_MODEL_A: ${{ secrets.OI_MODEL_A }}
+          OI_MODEL_B: ${{ secrets.OI_MODEL_B }}
+          OI_MODEL_PRICES: ${{ vars.OI_MODEL_PRICES }}
+        run: |
+          python3 experiments/e5a/preflight.py \
+            --e1-zip work/e5a/input/e1-candidates.zip \
+            --e1-source experiments/e5a/upstream/e1_candidates.py.txt \
+            --index work/e5a/input/qwen-index.sqlite3 --out work/e5a/results
+      - name: Preserve decisive evidence, never export corpus or credentials
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import base64,gzip,hashlib,json
+          from pathlib import Path
+          root=Path('work/e5a/results'); root.mkdir(parents=True,exist_ok=True)
+          if not (root/'preflight.json').exists():
+              (root/'preflight.json').write_text(json.dumps({'status':'FAIL','reason':'Technical input check did not complete',
+                  'inference_requests':0,'model_cost_usd':'0.00','regular_full_evaluations':0})+'\n')
+          for name in ('preflight.json','frozen-e1-rrf.json','restore.json','run-context.json','e1-artifact.json'):
+              path=root/name
+              if not path.exists(): continue
+              raw=path.read_bytes(); encoded=base64.b64encode(gzip.compress(raw,mtime=0)).decode()
+              chunks=[encoded[n:n+4096] for n in range(0,len(encoded),4096)]
+              print(f'E5A_FILE:{name}:{hashlib.sha256(raw).hexdigest()}:{len(chunks)}')
+              for i,chunk in enumerate(chunks): print(f'E5A_CHUNK:{name}:{i}:{chunk}')
+          PY
+      - name: Delete temporary input archives, index and all candidate texts
+        if: always()
+        run: rm -rf -- work/e5a/input
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: e5a-preflight-${{ github.run_id }}-${{ github.run_attempt }}
+          path: work/e5a/results/
+          retention-days: 7
