@@ -127,6 +127,19 @@ class Client:
             raise
 
 
+def verify_roundtrip(original, restored, dimensions):
+    """JSON decimal formatting may differ; original float32 bytes may not."""
+    metadata = lambda d: {k: v for k, v in d.items() if k != 'vector'}
+    if metadata(restored) != metadata(original):
+        changed = sorted(k for k in original.keys() | restored.keys()
+                         if k != 'vector' and original.get(k) != restored.get(k))
+        raise ValueError('imported provenance changed: ' + ', '.join(changed))
+    if ('vector' not in restored or len(restored['vector']) != dimensions or
+            struct.pack('<' + 'f' * dimensions, *restored['vector']) !=
+            struct.pack('<' + 'f' * dimensions, *original['vector'])):
+        raise ValueError('imported float32 vector bytes changed')
+
+
 def import_chunks(client, index, path, *, data_kind, limit=100):
     if not re.fullmatch('poc-[a-z0-9-]+', index):
         raise ValueError('experiment index must start with poc-')
@@ -144,9 +157,7 @@ def import_chunks(client, index, path, *, data_kind, limit=100):
     # Verify every field, including exact float32 bytes after JSON transport and _source round-trip.
     for original in documents:
         restored = client.request('GET', '/' + index + '/_doc/' + original['chunk_id'])['_source']
-        if restored != original or struct.pack('<' + 'f' * report['dimensions'], *restored['vector']) != \
-                struct.pack('<' + 'f' * report['dimensions'], *original['vector']):
-            raise ValueError('imported provenance or stored vector changed')
+        verify_roundtrip(original, restored, report['dimensions'])
     report['roundtrip_all_fields_and_float32_bytes'] = True
     if sha256(path) != report['source_sha256']:
         raise ValueError('source file changed during import')

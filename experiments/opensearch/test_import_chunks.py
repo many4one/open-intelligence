@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from import_chunks import read_chunks, sha256
+from import_chunks import read_chunks, sha256, verify_roundtrip
 from smoke_test import synthetic_database
 
 
@@ -68,6 +68,16 @@ class ImportTests(unittest.TestCase):
             db.execute('DELETE FROM embeddings WHERE chunk=1')
         with self.assertRaisesRegex(ValueError, 'vectors'):
             self.read()
+
+    def test_roundtrip_checks_float32_bytes_and_every_metadata_field(self):
+        _, rows = self.read()
+        original = rows[1]  # stored float32 0.8/0.6, expanded by Python's JSON writer
+        restored = {**original, 'vector': [0.8, 0.6, 0., 0.]}
+        verify_roundtrip(original, restored, 4)
+        for changed in ({**restored, 'sha256': '0' * 64}, {**restored, 'pages': [2]},
+                        {**restored, 'vector': [0.8, 0.5, 0., 0.]}):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                verify_roundtrip(original, changed, 4)
 
 
 if __name__ == '__main__':
