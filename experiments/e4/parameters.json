@@ -1,0 +1,30 @@
+{
+  "experiment": "E4 document-first retrieval",
+  "base_commit": "fb9e9515631d644e94927ed23387451562f6d75c",
+  "inputs": {
+    "index_sha256": "980b652208d04a7f456559a068f37cf31edd8327a2d2661f44c23089f2130be5",
+    "queries_sha256": "addad7f245e3e7c76a36cefa0eac0f1dea2119deeb8a76ff26eaffecbcd15446",
+    "baseline_rankings_sha256": "8cc8d874e05666ef3268184a13a08b6b623e53a6b379e369e0646f56b7a97377",
+    "baseline_comparison_sha256": "33fdcca468d7d166f366afdfca56c129353e129c8eea9f15cfd35a9a4c3b2ea1",
+    "gold_manifest_sha256": "57c035fbe33ee38f28f199a81165c405e0c612eaf17447c9f0fe930972a3b446"
+  },
+  "questions": ["de-1", "de-3", "de-4"],
+  "seed": "recorded SQLite hybrid top-50 from PR #73, unchanged",
+  "document_candidates": "ALL distinct original SHA-256 values in the seed, no document-count cutoff",
+  "document_score": "61 / (60 + best seed rank of any chunk of this original)",
+  "document_order": "descending document score, then original SHA-256",
+  "passage_pool": "all existing chunks of ALL candidate documents; read each chunk text and vector once",
+  "lexical": "existing SQLite fts_query(any_term=True) and FTS5 BM25 weights text=1.0, heading_path=0.5, filtered to candidate originals",
+  "semantic": "exact existing cosine similarity with frozen query Float32 bytes and stored document vectors; no embedding calls",
+  "channel_ranks": "over the complete selected document pool, no per-document normalization and no intermediate top-50 truncation",
+  "passage_score": "(61 / 2) * (lexical contribution + semantic contribution), each contribution 1/(60+channel_rank); lexical contribution 0 for nonmatches",
+  "final_score": "0.20 * document_score + 0.80 * passage_score",
+  "tie_breaks": "lexical: BM25, original SHA-256, sequence, chunk_id; semantic: descending cosine, SQLite row id; final: descending score, original SHA-256, sequence, chunk_id",
+  "output_chunks": 20,
+  "diagnostics": ["all candidate document scores and ranks", "per-document chunk read counts", "all passage channel ranks and final ranks", "unique chunk texts, characters and vectors read", "wall time and peak RSS"],
+  "evaluation": "unchanged gold matching and question_metrics logic; compare existing SQLite hybrid at k=20",
+  "go_gate": "de-3 must strictly improve both relevance-2 recall@20 and required facts@20; de-1 and de-4 must not regress on either primary metric",
+  "maximum_regular_full_evaluations": 1,
+  "reruns": "error correction only; never change parameters after E4 gold metrics",
+  "downloads_models_containers_external_ai": "forbidden; missing input means BLOCKED"
+}
