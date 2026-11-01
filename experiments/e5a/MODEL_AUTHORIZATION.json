@@ -1,0 +1,22 @@
+{
+  "authorization": "Explicit user authorization to resume E5a in PR #75; supersedes only the original model-admission blocker",
+  "registered_method_commit": "186a9853a948e36a4de3da4c9f2bff910d01e9f9",
+  "previous_blocked_result_commit": "5a1a36ef4849d1d2391fd9ee9b399ff3b6f1bd9c",
+  "probe": {"model": "gpt-5.4-mini-2026-03-17", "maximum_actual_http_attempts": 1, "max_output_tokens": 64, "messages": [{"role": "system", "content": "Return only the JSON object {\"ok\":true}."}, {"role": "user", "content": "Synthetic connectivity check; return the requested JSON."}]},
+  "model_selection": "Successful snapshot inference selects that snapshot. Only an explicit model_not_found/model unavailable response permits selecting gpt-5.4-mini instead. No fallback for authentication, timeout, rate limit, malformed output or parameter errors. Commit selected model before regular inference.",
+  "allowed_models": ["gpt-5.4-mini-2026-03-17", "gpt-5.4-mini"],
+  "alias_disclosure": "gpt-5.4-mini is a mutable alias, not an immutable snapshot. Persist model response identity, fingerprints and all request/response metadata. Replay of saved answers is reproducible; future inference is not guaranteed identical.",
+  "endpoint": "https://api.openai.com/v1/chat/completions",
+  "prices_usd_per_million_tokens": {"input": "0.75", "cached_input": "0.075", "output": "4.50"},
+  "price_sources": ["Explicit existing repository OI_MODEL_PRICES variable, must match before inference", "https://developers.openai.com/api/docs/models/gpt-5.4-mini"],
+  "price_verified_utc_date": "2026-11-01",
+  "maximum_total_usd": "2.00",
+  "maximum_total_inference_http_attempts": 24,
+  "regular_parameters": {"temperature": 0, "max_output_tokens": 4096, "timeout_seconds": 120, "reasoning_effort": "none", "response_format": {"type": "json_object"}},
+  "protocol": "Existing OpenAI-compatible adapter; initially use max_completion_tokens. Every transport retry or adapter parameter fallback must pass the same durable per-attempt budget guard. The single snapshot probe cannot retry.",
+  "input_token_upper_bound": "For these text-only byte-BPE GPT models, UTF-8 bytes of the entire serialized JSON request + 8192 framing tokens. Only system/user string messages and the registered completion parameters are permitted. No tools, media, streaming or multiple choices. Block if input upper bound plus output cap exceeds 400000 context tokens.",
+  "reservation": "Atomically save full worst-case input/output tariff reservation and request before each actual HTTP attempt. Unknown/error/interrupted attempts retain their full reservation. Release excess only after valid bounded API token usage is saved. Never reset the ledger across probe, regular run or recovery.",
+  "attempt_evidence": "Persist secret-free request body/path, start/end UTC, status, response body, request ID and available system/usage metadata. Never persist authorization headers or keys.",
+  "technical_errors": "Stop without gold evaluation if ratings are incomplete. Reuse hash-verified saved successful batches. Never repeat an ambiguous paid attempt automatically after process interruption.",
+  "unchanged": "Original prompt, scale, candidate union, exact evidence checks, batching, RRF tie breaks, success criteria and single full gold comparison remain unchanged. No production integration, E5b, merge or parameter experiment."
+}
