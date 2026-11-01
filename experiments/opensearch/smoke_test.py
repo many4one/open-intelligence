@@ -7,6 +7,7 @@ from pathlib import Path
 import sqlite3
 import struct
 import time
+from urllib.error import HTTPError
 
 from import_chunks import Client, SYNTHETIC_MODEL, import_chunks
 from open_intelligence.documents.embeddings import DOCUMENT_TEXT, profile_digest
@@ -61,7 +62,7 @@ def search(client, index, text, vector, expected, allowed):
         response = client.request('POST', path, query)
         assert not response.get('timed_out') and response['_shards']['failed'] == 0, response
         hits = response['hits']['hits']
-        assert hits and hits[0]['_id'] == expected, (mode, [h['_id'] for h in hits])
+        assert hits and (expected is None or hits[0]['_id'] == expected), (mode, [h['_id'] for h in hits])
         assert all(h['_id'] in allowed and h['_source']['scope'] == 'public' and
                    h['_source']['data_kind'] in ('synthetic', 'public-baseline') for h in hits)
         results[mode] = {'request': query, 'pipeline': 'poc-rrf' if mode == 'hybrid' else None,
@@ -95,7 +96,15 @@ def main():
                          'synthetic-alpha', {d['chunk_id'] for d in documents})
         assert len(results['bm25']['hits']) == 1  # heading-only lexical match
         assert len(results['hybrid']['hits']) == 3  # semantic-only matches survive native fusion
-        report['synthetic'] = {'status': 'PASS', 'import': imported, 'search': results}
+        try:
+            client.request('POST', '/poc-synthetic/_search',
+                           {'query': {'knn': {'vector': {'vector': [1., 0.], 'k': 1}}}})
+        except HTTPError as error:
+            assert error.code == 400
+        else:
+            raise AssertionError('OpenSearch accepted an incompatible query dimension')
+        report['synthetic'] = {'status': 'PASS', 'import': imported, 'search': results,
+                               'wrong_query_dimension_rejected_by_api': True}
         baseline = Path('/input/qwen-index.sqlite3')
         if baseline.is_file():
             imported, documents = import_chunks(client, 'poc-qwen', baseline,
@@ -108,8 +117,10 @@ def main():
                                    {'size': 1, 'query': {'multi_match': {'query': text,
                                                                        'fields': ['text', 'heading_path']}}})
             chosen = probe['hits']['hits'][0]['_source']
-            results = search(client, 'poc-qwen', text, chosen['vector'], chosen['chunk_id'],
+            results = search(client, 'poc-qwen', text, chosen['vector'], None,
                              {d['chunk_id'] for d in documents})
+            self_hit = next(h for h in results['knn']['hits'] if h['chunk_id'] == chosen['chunk_id'])
+            assert abs(self_hit['score'] - results['knn']['hits'][0]['score']) < 1e-5
             report['baseline'] = {'status': 'PASS', 'import': imported, 'search': results,
                                   'query_kind': 'lexical excerpt + existing document vector; no model loaded'}
         else:
