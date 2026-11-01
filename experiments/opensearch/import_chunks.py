@@ -14,6 +14,7 @@ import re
 import sqlite3
 import struct
 import sys
+from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
 REPOSITORY = Path(__file__).resolve().parent.parent.parent
@@ -117,8 +118,13 @@ class Client:
         data = (body.encode() if ndjson else json.dumps(body, allow_nan=False).encode()) if body is not None else None
         request = Request('http://opensearch:9200' + path, data=data, method=method,
                           headers={'Content-Type': 'application/x-ndjson' if ndjson else 'application/json'})
-        with self.opener.open(request, timeout=60) as response:
-            return json.load(response)
+        try:
+            with self.opener.open(request, timeout=60) as response:
+                return json.load(response)
+        except HTTPError as error:
+            # Responses contain only admitted public/synthetic data, never credentials.
+            error.add_note(error.read(8192).decode('utf-8', errors='replace'))
+            raise
 
 
 def import_chunks(client, index, path, *, data_kind, limit=100):

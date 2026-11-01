@@ -49,6 +49,8 @@ jobs:
         run: |
           mkdir -p work/opensearch/{input,results}
           date +%s > work/opensearch/start
+          echo "OI_POC_UID=$(id -u)" >> "$GITHUB_ENV"
+          echo "OI_POC_GID=$(id -g)" >> "$GITHUB_ENV"
           echo '{"status":"BLOCKED","reason":"release restore/identity gate has not passed"}' > work/opensearch/results/baseline-status.json
           uv sync --locked
       - name: Offline tests (existing application and importer rejection cases)
@@ -149,7 +151,9 @@ jobs:
       - name: Pull official image and test client (runner only), record resolved digests
         run: |
           docker compose --profile test pull 2>&1 | tee work/opensearch/results/pull.log
-          docker image inspect opensearchproject/opensearch:3.9.0 python:3.12.14-slim \
+          poc_image=$(python3 -c 'import json; print(json.load(open("work/opensearch/results/compose.json"))["services"]["opensearch"]["image"])')
+          poc_client_image=$(python3 -c 'import json; print(json.load(open("work/opensearch/results/compose.json"))["services"]["test"]["image"])')
+          docker image inspect "$poc_image" "$poc_client_image" \
             --format '{{json .RepoDigests}}' | tee work/opensearch/results/image-digests.jsonl
           sudo sysctl -w vm.max_map_count=262144
       - name: Start OpenSearch and wait for healthy single node

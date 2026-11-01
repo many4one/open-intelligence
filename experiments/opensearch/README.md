@@ -44,11 +44,13 @@ Client/host memory, full-corpus indexing performance and production sizing are
 not measured. Docker administrators and the runner host remain trusted: an
 internal bridge and no published ports are not isolation from host root.
 
-The official `opensearchproject/opensearch:3.9.0` image is pulled by the runner.
-`image-digests.jsonl` records its registry-resolved RepoDigest, plus the Python
-client image digest. The verified OpenSearch digest should be pinned in Compose
-after the first successful runner pull; never invent a digest. A missing image
-or unsuccessful API run is a blocker, not a simulated pass.
+The official `opensearchproject/opensearch:3.9.0` image is pulled by the runner
+and pinned to the digest resolved there:
+`sha256:3b55f6b6249cfdb92b52ee59adc8a266203ba9ef9f5d82544fad6f1af2f3609e`.
+The Python client image is also digest-pinned. `image-digests.jsonl` records both
+registry-resolved RepoDigests for every run. A missing image or unsuccessful API
+run is a blocker, not a simulated pass. The client runs with the runner's UID/GID
+(`OI_POC_UID`/`OI_POC_GID`) so it can write the results mount without capabilities.
 
 ## Import and profile identity
 

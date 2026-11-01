@@ -3,7 +3,7 @@
 name: oi-opensearch-poc
 services:
   opensearch:
-    image: opensearchproject/opensearch:3.9.0
+    image: opensearchproject/opensearch:3.9.0@sha256:3b55f6b6249cfdb92b52ee59adc8a266203ba9ef9f5d82544fad6f1af2f3609e
     environment:
       discovery.type: single-node
       cluster.name: oi-isolated-poc
@@ -31,7 +31,8 @@ services:
       retries: 36
       start_period: 30s
   test:
-    image: python:3.12.14-slim
+    image: python:3.12.14-slim@sha256:f77ac9e44ae96ef2c90b8053ea08c31f8be030f824196b0ae4db6d462c84e51f
+    user: "${OI_POC_UID:-10001}:${OI_POC_GID:-10001}"
     profiles: [test]
     entrypoint: [python3, /poc/smoke_test.py]
     environment:

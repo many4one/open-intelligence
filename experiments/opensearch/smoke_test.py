@@ -16,7 +16,7 @@ from open_intelligence.documents.index import SCHEMA, EMBEDDING_SCHEMA
 PIPELINE = {
     'description': 'Isolated PoC: native RRF, equal channel weights, rank constant 60',
     'phase_results_processors': [{'score-ranker-processor': {
-        'combination': {'technique': 'rrf', 'parameters': {'rank_constant': 60, 'weights': [0.5, 0.5]}}
+        'combination': {'technique': 'rrf', 'rank_constant': 60, 'parameters': {'weights': [0.5, 0.5]}}
     }}]
 }
 
