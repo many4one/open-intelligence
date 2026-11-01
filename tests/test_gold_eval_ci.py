@@ -142,6 +142,43 @@ def test_determinism_ignores_only_time_and_file_names(tmp_path):
     assert ci.main(["determinism", str(tmp_path / "1.json"), str(tmp_path / "2.json")]) == 1
 
 
+def test_determinism_compares_rankings_files_without_their_timing(tmp_path):
+    """Each run writes its own full-text rankings file; its timing makes the file digest
+    differ although the rankings agree (first seen on PR #51 after the digests were added)."""
+    ranked = {"q": {"words-any": [{"rank": 1, "chunk_id": "c1", "sha256": "s", "scores": {"bm25": 1.5}}]}}
+
+    def rankings(name, ms, content=ranked):
+        path = tmp_path / name
+        path.write_text(json.dumps({"corpus": {"chunks": 3}, "model": None, "timing": {"query_ms_mean": ms},
+                                    "rankings": content}))
+        return {"file": name, "sha256": ci.file_sha256(path), "model": None}
+
+    def result(entry):
+        return {"created_at": "t", "inputs": {"rankings": [entry]}, "metrics": {"q": {"recall": [1, 2]}}}
+
+    a, b = result(rankings("rankings-words-1.json", 29.9)), result(rankings("rankings-words-2.json", 25.2))
+    assert ci.determinism(a, b) == ["inputs"]                          # digests alone: fail closed, as before
+    assert ci.determinism(a, b, rankings_dir=tmp_path) == []          # same rankings, other timing
+    for name, data in (("1.json", a), ("2.json", b)):
+        (tmp_path / name).write_text(json.dumps(data))
+    args = ["determinism", str(tmp_path / "1.json"), str(tmp_path / "2.json")]
+    assert ci.main(args) == 1 and ci.main([*args, "--rankings-dir", str(tmp_path)]) == 0
+
+    other = json.loads(json.dumps(ranked))
+    other["q"]["words-any"][0]["chunk_id"] = "c2"
+    c = result(rankings("rankings-words-3.json", 25.2, other))
+    assert ci.determinism(a, c, rankings_dir=tmp_path) == ["rankings"]     # other rankings
+    (tmp_path / "rankings-words-2.json").write_text("{}")                  # not the measured file any more
+    assert ci.determinism(a, b, rankings_dir=tmp_path) == ["rankings"]
+    (tmp_path / "rankings-words-2.json").unlink()                          # missing
+    assert ci.determinism(a, b, rankings_dir=tmp_path) == ["rankings"]
+    b["metrics"]["q"]["recall"] = [2, 2]                                   # the metrics are still compared
+    assert "metrics" in ci.determinism(a, b, rankings_dir=tmp_path)
+    escaped = result({"file": "../rankings-words-1.json", "sha256": a["inputs"]["rankings"][0]["sha256"],
+                      "model": None})
+    assert ci.determinism(a, escaped, rankings_dir=tmp_path) == ["rankings"]   # only names inside the directory
+
+
 def test_credentials_are_found_in_artifacts_without_printing_them(tmp_path, monkeypatch, capsys):
     clean = tmp_path / "clean"
     clean.mkdir()

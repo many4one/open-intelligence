@@ -263,8 +263,10 @@ jobs:
               --rankings work/eval/rankings-words-$run.json $extra --modes "$modes" \
               --verification work/eval/verification.jsonl --corpus-sha256 "$CORPUS_SHA256" --out work/eval/run-$run
           done
-          # the two measurements must agree; a difference fails the run
-          if python3 scripts/gold_eval_ci.py determinism work/eval/run-1/results.json work/eval/run-2/results.json; then
+          # the two measurements must agree, and so must the rankings they used (each the recorded
+          # file, contents apart from the run's timing); a difference fails the run
+          if python3 scripts/gold_eval_ci.py determinism work/eval/run-1/results.json work/eval/run-2/results.json \
+               --rankings-dir work/eval; then
             echo identical > work/eval/determinism.txt
           else
             echo differ > work/eval/determinism.txt

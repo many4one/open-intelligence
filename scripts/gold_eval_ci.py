@@ -7,7 +7,7 @@ whether a run may continue, reuse a previous index or publish its artifacts.
     python scripts/gold_eval_ci.py check-seed --seed-dir DIR --anchor eval/baselines/TAG.json --store DIR \
         --model-dir DIR --documents eval/gold/v1/documents.json --corpus-sha256 SHA --out REPORT.json
     python scripts/gold_eval_ci.py embed-exit --code N --elapsed SECONDS --limit SECONDS
-    python scripts/gold_eval_ci.py determinism RESULTS_1 RESULTS_2
+    python scripts/gold_eval_ci.py determinism RESULTS_1 RESULTS_2 [--rankings-dir DIR]
     python scripts/gold_eval_ci.py scan PATH... [--secret-env NAME ...]
 
 - ``verify-corpus``: the downloaded corpus must have the SHA-256 that the gold files
@@ -29,6 +29,9 @@ whether a run may continue, reuse a previous index or publish its artifacts.
 - ``embed-exit``: exit 0 of ``documents embed`` or the stage time limit are expected;
   any other exit code fails the run.
 - ``determinism``: the two measurements must be identical (apart from time and file names).
+  With ``--rankings-dir`` the rankings files they recorded are read from there; each must
+  have its recorded SHA-256, and their contents apart from the run's ``timing`` must agree
+  (each run writes its own full-text rankings file, so the file digests alone differ).
 - ``scan``: no credential may appear in an artifact or comment - the values of the given
   environment variables, credential headers, tokens, and URLs with credentials in their
   query. Findings name the file and the kind of finding, never the value.
@@ -327,18 +330,55 @@ def embed_exit(code: int, elapsed: float, limit: float) -> str:
     return "error"
 
 
-def comparable(result: dict) -> dict:
+RANKINGS_VOLATILE = ("timing",)   # what compare_search.py records about the run, not about the ranking
+
+
+def comparable(result: dict, *, rankings_checked: bool = False) -> dict:
+    """The measurement without what differs between two runs on the same inputs: the time
+    and the rankings' file names. The rankings' file digests are left out only when the
+    files themselves were compared (``rankings_checked``): each run writes its own full-text
+    rankings file, whose ``timing`` makes the digest differ even when the rankings agree."""
     result = json.loads(json.dumps(result))
     result.pop("created_at", None)
     for r in (result.get("inputs") or {}).get("rankings") or []:
         r.pop("file", None)
+        if rankings_checked:
+            r.pop("sha256", None)
     return result
 
 
-def determinism(a: dict, b: dict) -> list[str]:
-    """Top-level parts in which two measurements differ (empty: identical)."""
-    a, b = comparable(a), comparable(b)
-    return sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
+def rankings_content(result: dict, directory: Path) -> tuple[list, list[str]]:
+    """The rankings a measurement used, read from ``directory`` by the file names it recorded:
+    each file must have the SHA-256 recorded for it (it is the measured one). Returns the
+    contents without the run's ``timing`` and the problems (missing file, other digest)."""
+    contents, problems = [], []
+    for entry in (result.get("inputs") or {}).get("rankings") or []:
+        name, recorded = entry.get("file"), entry.get("sha256")
+        path = Path(directory) / name if name and Path(name).name == name else None
+        if path is None or not path.is_file():
+            problems.append(f"rankings file {name!r} not found in {directory}")
+            continue
+        if not recorded or file_sha256(path) != recorded:
+            problems.append(f"rankings file {name} is not the one the measurement recorded")
+            continue
+        data = json.loads(path.read_text(encoding="utf-8"))
+        contents.append({k: v for k, v in data.items() if k not in RANKINGS_VOLATILE})
+    return contents, problems
+
+
+def determinism(a: dict, b: dict, *, rankings_dir: Path | None = None) -> list[str]:
+    """Top-level parts in which two measurements differ (empty: identical). Without
+    ``rankings_dir`` the rankings' file digests must be equal. With it, both measurements'
+    rankings files are read from there, must be the recorded ones (SHA-256), and their
+    contents apart from ``timing`` must be equal; a difference is reported as ``rankings``."""
+    differ = set()
+    if rankings_dir is not None:
+        (ra, pa), (rb, pb) = rankings_content(a, rankings_dir), rankings_content(b, rankings_dir)
+        if pa or pb or ra != rb:
+            differ.add("rankings")
+    a = comparable(a, rankings_checked=rankings_dir is not None)
+    b = comparable(b, rankings_checked=rankings_dir is not None)
+    return sorted(differ | {k for k in set(a) | set(b) if a.get(k) != b.get(k)})
 
 
 # -- secrets ------------------------------------------------------------------------------------
@@ -406,6 +446,7 @@ def main(argv: list[str]) -> int:
     p.add_argument("--out", required=True)
     p = sub.add_parser("determinism")
     p.add_argument("results", nargs=2)
+    p.add_argument("--rankings-dir", help="directory with the rankings files both measurements recorded")
     p = sub.add_parser("scan")
     p.add_argument("paths", nargs="+")
     p.add_argument("--secret-env", action="append", default=[], help="environment variable holding a secret")
@@ -451,7 +492,7 @@ def main(argv: list[str]) -> int:
         return 0 if outcome != "error" else 1
     if args.command == "determinism":
         a, b = (json.loads(Path(p).read_text(encoding="utf-8")) for p in args.results)
-        differ = determinism(a, b)
+        differ = determinism(a, b, rankings_dir=Path(args.rankings_dir) if args.rankings_dir else None)
         print("determinism: identical results" if not differ else f"determinism: RESULTS DIFFER in {', '.join(differ)}")
         return 0 if not differ else 1
     findings = scan([Path(p) for p in args.paths], [os.environ.get(name, "") for name in args.secret_env])
