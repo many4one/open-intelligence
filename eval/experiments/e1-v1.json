@@ -1,0 +1,50 @@
+{
+  "format": "open-intelligence-e1/v1",
+  "status": "preregistered before evaluation",
+  "base_commit": "7ae36fc3e0fe274bfab45fa5ed19106dbd44aea0",
+  "gold": "eval/gold/v1",
+  "corpus_release": "corpus-2026-10-26",
+  "index_release": "eval-baseline-qwen-2026-10-29",
+  "reference_run": 41289483794,
+  "model": "Qwen/Qwen3-Embedding-0.6B",
+  "source_depth": 50,
+  "candidate_budget": 50,
+  "rrf_k": 60,
+  "decomposition": {
+    "max_extra_queries": 4,
+    "min_terms": 3,
+    "window_terms": 6,
+    "window_stride": 4,
+    "split": "sentence/clause punctuation and German/English coordinating conjunctions; content-token windows for long clauses"
+  },
+  "surface_variants": {
+    "max_extra_queries": 2,
+    "normalization": "Unicode NFC, hyphen/slash separation, existing FTS function-word removal",
+    "inflection_suffixes": {"ungen": "ung", "heiten": "heit", "keiten": "keit", "ies": "y"},
+    "minimum_stem_chars": 4,
+    "semantic_synonyms": false
+  },
+  "variants": {
+    "A_original": {"queries": "original", "budget": null, "compare_to": null},
+    "A50_control": {"queries": "original", "budget": 50, "compare_to": "A_original"},
+    "B_decomposition": {"queries": "original + decomposition", "budget": 50, "compare_to": "A50_control"},
+    "C_surface": {"queries": "original + surface_variants", "budget": 50, "compare_to": "A50_control"},
+    "D_union": {"queries": "original + decomposition + surface_variants", "budget": 50, "compare_to": "B_decomposition"}
+  },
+  "candidate_selection": "Round-robin by source rank, then query order, then BM25/semantic; deduplicate by document SHA-256 and chunk ID; stop at 50 distinct candidates. A_original retains the uncapped two-stream union to reproduce production search.",
+  "final_ranking": "Unweighted sum of 1/(60 + source rank) over distinct query/channel streams for selected candidates; ties by document SHA-256 and chunk ID. One original query exactly reproduces existing hybrid search. No parameter tuning.",
+  "primary_metric": "Micro recall rel=2 of the selected fixed-budget candidate pool @50, using existing per-question table-unit collapsing. Compare B/C/D with A50_control; show A_original separately because its union can exceed 50.",
+  "secondary_metrics": ["pool recall rel>=1 @50", "uncapped-union recall and size", "recall rel>=1 @10/@20", "recall rel=2 @10/@20", "required facts @10/@20", "gained/lost span-question pairs", "query count", "encoding/search seconds excluding model load"],
+  "success": {
+    "minimum_pool_rel2_gain_percentage_points": 10,
+    "minimum_de3_new_pool_rel2_units": 2,
+    "minimum_de3_required_fact_gain_at20_vs_A_original": 1,
+    "no_per_question_rel2_at20_loss_vs_A_original": true,
+    "no_aggregate_rel1_or_required_fact_at20_loss_vs_A_original": true,
+    "maximum_queries_including_original": 7,
+    "maximum_query_cost_ratio_vs_A_original": 8
+  },
+  "reproducibility": "Capture each unique query once on one runner with the restored index. Persist raw query vectors, packed-vector hashes, E2 candidate traces, unrounded scores, model/runtime/index identities and query plans. Replay without model inference; verify byte-identical index and identical evaluated results.",
+  "constraints": ["No gold spans, IDs, document titles or target answers in query generation", "No changes to production search, frozen gold, releases or index", "No domain-specific synonym dictionary or new model", "No tuning after seeing results", "Three gold questions are development data, not independent validation"],
+  "interpretation": "A50 vs A isolates the global budget effect; B/C vs A50 isolate the query-generation rule; D vs B adds surface variants. Uncapped-union gains alone do not meet success. Report every regression and failed success condition. This is an experiment, not an integration decision."
+}
