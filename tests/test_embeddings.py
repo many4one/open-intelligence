@@ -7,6 +7,8 @@ import math
 from pathlib import Path
 import sqlite3
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import pytest
 
@@ -35,7 +37,7 @@ CONCEPTS = {
 class FakeEncoder:
     def __init__(self, name="fake/model", digest="f" * 64, dimensions=8):
         self.info = {"model": name, "revision": "0" * 40, "digest": digest, "dimensions": dimensions,
-                     "query_prefix": "", "document_prefix": ""}
+                     "query_prefix": "", "document_prefix": "", "max_tokens": 1024}
         self.calls = []
 
     def _vector(self, text):
@@ -139,6 +141,30 @@ def test_semantic_modes_need_a_model(root):
         search(root, "Krypto", mode="semantic")
     with pytest.raises(ValueError):
         search(root, "Krypto", mode="nonsense", encoder=FakeEncoder())
+
+
+def test_diagnostics_reconstruct_the_actual_fusion_without_another_query(root):
+    corpus(root)
+    encoder = FakeEncoder()
+    embedded(root, encoder=encoder)
+    plain = search(root, "Krypto Einfluss", mode="hybrid", encoder=encoder, limit=1)
+    calls = []
+    original = encoder.encode_query
+    encoder.encode_query = lambda query: (calls.append(query), original(query))[1]
+    traced = search(root, "Krypto Einfluss", mode="hybrid", encoder=encoder, limit=1, diagnostics=True)
+    trace = traced.pop("diagnostics")
+    assert traced == plain and calls == ["Krypto Einfluss"]
+    assert len(trace["query_vector_sha256"]) == 64
+    fused, documents = {}, {}
+    for ranking in trace["candidates"].values():
+        for entry in ranking:
+            cid = entry["chunk_id"]
+            documents[cid] = entry["sha256"]
+            fused[cid] = fused.get(cid, 0.0) + 1 / (trace["parameters"]["rrf_k"] + entry["rank"])
+    order = sorted(fused, key=lambda cid: (-fused[cid], documents[cid], cid))
+    assert [r["chunk_id"] for r in traced["results"]] == order[:1]
+    assert trace["not_returned_after_fusion"] == sorted(order[1:])
+    assert trace["candidate_union_count"] == len(order) > 1
 
 
 # -- vectors follow the chunks; one model per index ---------------------------------------------------
@@ -394,6 +420,15 @@ def test_withheld_semantic_results_do_not_push_permitted_ones_out(root, monkeypa
     monkeypatch.setattr(service, "SCAN_LIMIT", 10)
     bounded = search(root, "Krypto Einfluss Gesetzgebung", limit=2, mode="semantic", encoder=FakeEncoder())
     assert bounded["results"] == [] and bounded["coverage"]["scan_limit_reached"] == ["public"]
+    traced = search(root, "Krypto Einfluss Gesetzgebung", limit=2, mode="semantic", encoder=FakeEncoder(),
+                    diagnostics=True)
+    assert traced.pop("diagnostics")["candidates"] == {"cosine": []}
+    assert traced == bounded
+    monkeypatch.setattr(service, "SCAN_LIMIT", 2000)
+    traced = search(root, "Krypto Einfluss Gesetzgebung", limit=2, mode="hybrid", encoder=FakeEncoder(),
+                    diagnostics=True)
+    allowed = {r["source_sha256"] for r in report["results"]}
+    assert all(c["sha256"] in allowed for pool in traced["diagnostics"]["candidates"].values() for c in pool)
 
 
 # -- identity of stored vectors (review 30.10.) ---------------------------------------------------
@@ -414,7 +449,7 @@ def test_a_vector_is_not_stored_for_another_chunk_under_a_reused_row_id(root):
                    "VALUES (?,?,?,?,?,?,?,?)", ("new-" + old[1], old[2], old[3], "Ganz anderer Text.", old[4], old[5],
                                                 old[6], old[7]))
         assert db.execute("SELECT id FROM chunks WHERE chunk_id = ?", ("new-" + old[1],)).fetchone()[0] == last[0]
-    added = index.add_vectors([(r, embeddings.pack([1.0] * 8)) for r in rows], digest="f" * 64)
+    added = index.add_vectors([(r, embeddings.pack([1.0] * 8)) for r in rows], model=FakeEncoder().info)
     assert added == len(rows) - 1
     with sqlite3.connect(index.path) as db:
         assert db.execute("SELECT count(*) FROM embeddings WHERE chunk = ?", (last[0],)).fetchone()[0] == 0
@@ -441,10 +476,135 @@ def test_vectors_of_an_older_index_are_kept_only_if_their_recorded_profile_match
     current = {**legacy, "files_digest": "a" * 64}
     for key, value in (("query_prefix", ""), ("max_tokens", 256)):          # the stored vectors were made otherwise
         with pytest.raises(ValueError, match="another embedding model"):
-            index.use_embedding_model({**current, key: value, "digest": embeddings.profile_digest({**current, key: value})})
+            index.use_embedding_model({**current, key: value})
     vectors = index.embedding_model()["vectors"]
     assert vectors and index.embedding_model()["digest"] == "a" * 64       # nothing deleted, nothing changed
-    upgraded = index.use_embedding_model({**current, "digest": embeddings.profile_digest(current)})
-    assert upgraded == {"identity": "profile recorded after checking files, prefixes, token limit and dimensions"}
-    assert index.embedding_model()["digest"] == embeddings.profile_digest(current)
+    before = index.path.read_bytes()
+    assert index.use_embedding_model({**current, "profile_digest": embeddings.profile_digest(current)}) == {}
+    assert index.embedding_model()["digest"] == "a" * 64
     assert index.embedding_model()["vectors"] == vectors
+    assert index.path.read_bytes() == before
+
+
+def test_encoder_keeps_the_released_file_digest(monkeypatch):
+    manifest = {"model": "fake/model", "revision": "0" * 40, "digest": "a" * 64,
+                "query_prefix": "Q: ", "document_prefix": ""}
+    monkeypatch.setattr(embeddings, "read_manifest", lambda _: manifest)
+    monkeypatch.setattr(embeddings, "_offline_environment", lambda: None)
+    monkeypatch.setitem(sys.modules, "sentence_transformers", SimpleNamespace(
+        SentenceTransformer=lambda *a, **kw: SimpleNamespace(max_seq_length=2048, get_embedding_dimension=lambda: 8)))
+    monkeypatch.setattr("importlib.metadata.version", lambda _: "test")
+    info = embeddings.Encoder("unused").info
+    assert info["digest"] == info["files_digest"] == manifest["digest"]
+    assert info["profile_digest"] == embeddings.checked_profile(info) != info["digest"]
+
+
+@pytest.mark.parametrize("key,value", [("query_prefix", "Q: "), ("document_prefix", "D: "),
+                                      ("max_tokens", 512), ("revision", "1" * 40), ("dimensions", 16)])
+def test_same_files_other_profile_is_not_searched_or_silently_reused(root, key, value):
+    corpus(root)
+    embedded(root)
+    other = FakeEncoder()
+    other.info[key] = value
+    report = search(root, "Krypto", mode="semantic", encoder=other)
+    assert report["results"] == []
+    assert report["coverage"]["indexes_without_vectors_of_this_model"] == ["public"]
+    with pytest.raises(ValueError, match="another embedding model"):
+        embedded(root, encoder=other)
+    replaced = embedded(root, encoder=other, replace=True)
+    assert replaced["embedded"] == replaced["index"]["chunks"]
+    assert replaced["index"]["digest"] == "f" * 64
+    assert search(root, "Krypto", mode="semantic", encoder=other)["results"]
+
+
+def test_incomplete_legacy_description_requires_explicit_replacement(root):
+    corpus(root)
+    embedded(root)
+    index = DocumentIndex(root, scope="public")
+    legacy = dict(FakeEncoder().info)
+    del legacy["max_tokens"]
+    with sqlite3.connect(index.path) as db:
+        db.execute("UPDATE embedding_model SET description = ?", (json.dumps(legacy),))
+    before = index.path.read_bytes()
+    assert search(root, "Krypto", mode="semantic", encoder=FakeEncoder())["results"] == []
+    with pytest.raises(ValueError, match="another embedding model"):
+        embedded(root)
+    assert index.path.read_bytes() == before
+    assert embedded(root, replace=True)["embedded"] > 0
+
+
+@pytest.mark.parametrize("change", ["text", "heading_path", "chunk_id", "remove", "identical"])
+def test_chunk_snapshot_guard_covers_reindexing(root, change):
+    corpus(root)
+    index = DocumentIndex(root, scope="public")
+    model = FakeEncoder().info
+    index.use_embedding_model(model)
+    row = index.chunks_without_vectors(1)[0]
+    with sqlite3.connect(index.path) as db:
+        if change in ("remove", "identical"):
+            saved = db.execute("SELECT * FROM chunks WHERE id = ?", (row[0],)).fetchone()
+            db.execute("DELETE FROM chunks WHERE id = ?", (row[0],))
+            if change == "identical":
+                db.execute("INSERT INTO chunks VALUES (" + ",".join("?" for _ in saved) + ")", saved)
+        else:
+            db.execute(f"UPDATE chunks SET {change} = {change} || ' changed' WHERE id = ?", (row[0],))
+    assert index.add_vectors([(row, embeddings.pack([1.0] * 8))], model=model) == (change == "identical")
+
+
+def test_inflight_batch_is_rejected_when_another_writer_changes_only_the_profile(root):
+    corpus(root)
+    index = DocumentIndex(root, scope="public")
+    model = FakeEncoder().info
+    index.use_embedding_model(model)
+    rows = index.chunks_without_vectors(100)
+    with ThreadPoolExecutor() as pool:
+        pool.submit(index.use_embedding_model, {**model, "max_tokens": 512}, replace=True).result()
+    with pytest.raises(ValueError, match="changed during the run"):
+        index.add_vectors([(row, embeddings.pack([1.0] * 8)) for row in rows], model=model)
+    assert index.embedding_model()["vectors"] == 0
+
+
+def test_two_writers_of_the_same_profile_do_not_duplicate_vectors(root):
+    corpus(root)
+    index = DocumentIndex(root, scope="public")
+    model = FakeEncoder().info
+    index.use_embedding_model(model)
+    rows = [(row, embeddings.pack([1.0] * 8)) for row in index.chunks_without_vectors(100)]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        a = pool.submit(index.add_vectors, rows, model=model)
+        b = pool.submit(index.add_vectors, rows, model=model)
+        assert a.result() == b.result() == len(rows)
+    assert index.embedding_model()["vectors"] == len(rows)
+
+
+def test_inconsistent_explicit_profile_is_rejected(root):
+    corpus(root)
+    model = FakeEncoder().info
+    index = DocumentIndex(root, scope="public")
+    for extra in ({"files_digest": "a" * 64}, {"profile_digest": "b" * 64}):
+        with pytest.raises(ValueError, match="incomplete or inconsistent"):
+            index.use_embedding_model({**model, **extra})
+
+
+def test_reindex_during_encoding_retries_the_new_chunk(root):
+    process(root, store(root, None, b"<p>Crypto lobbying legislation.</p>", name="source.html").retrieval_id)
+    index = DocumentIndex(root, scope="public")
+
+    class RacingEncoder(FakeEncoder):
+        def encode_documents(self, texts):
+            vectors = super().encode_documents(texts)
+            if len(self.calls) == 1:
+                def replace():
+                    with sqlite3.connect(index.path) as db:
+                        db.execute("UPDATE chunks SET text = 'Weather rain cold.', chunk_id = chunk_id || '-new'")
+                with ThreadPoolExecutor() as pool:
+                    pool.submit(replace).result()
+            return vectors
+
+    encoder = RacingEncoder()
+    assert embedded(root, encoder=encoder, batch=1)["embedded"] == 1
+    assert encoder.calls == [1, 1]
+    with sqlite3.connect(index.path) as db:
+        heading, text, blob = db.execute("SELECT c.heading_path, c.text, e.vector FROM chunks c "
+                                        "JOIN embeddings e ON c.id = e.chunk").fetchone()
+    assert blob == embeddings.pack(encoder._vector(embeddings.document_text(heading, text)))

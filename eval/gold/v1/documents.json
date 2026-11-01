@@ -1,0 +1,173 @@
+{
+ "documents": [
+  {
+   "doc_id": "20/12988",
+   "dip_id": "276092",
+   "type": "Antwort",
+   "date": "2024-09-12",
+   "pdf_url": "https://dserver.bundestag.de/btd/20/129/2012988.pdf",
+   "pdf_sha256": null,
+   "dip_pdf_md5": null,
+   "text_original": {
+    "corpus": {
+     "release": "corpus-2026-10-26",
+     "sha256": "32ca0eb0417a62b362c6f0a825c5995f17d1a792545dc97f11b956602f6eadd0"
+    },
+    "provider": "dip",
+    "record_kind": "drucksache-text",
+    "record_id": "276092",
+    "retrieval_id": "0c2a9a1a072e402284c1749b32c85352",
+    "sha256": "a2fc8e948d2ad7d7551a5887f916b004fb101c29506a46c1307df666e17f6c95"
+   },
+   "labelled_scope": "whole document"
+  },
+  {
+   "doc_id": "20/14011",
+   "dip_id": "277525",
+   "type": "Antwort",
+   "date": "2024-12-02",
+   "pdf_url": "https://dserver.bundestag.de/btd/20/140/2014011.pdf",
+   "pdf_sha256": null,
+   "dip_pdf_md5": null,
+   "text_original": {
+    "corpus": {
+     "release": "corpus-2026-10-26",
+     "sha256": "32ca0eb0417a62b362c6f0a825c5995f17d1a792545dc97f11b956602f6eadd0"
+    },
+    "provider": "dip",
+    "record_kind": "drucksache-text",
+    "record_id": "277525",
+    "retrieval_id": "48be8e7ab7cd490584067447627a7bf1",
+    "sha256": "6e9bf92fb443805c991073dc2d4864768a2f2ce940af5c4a4225701b90da19af"
+   },
+   "labelled_scope": "whole document"
+  },
+  {
+   "doc_id": "21/548",
+   "dip_id": "279962",
+   "type": "Antwort",
+   "date": "2025-06-19",
+   "pdf_url": "https://dserver.bundestag.de/btd/21/005/2100548.pdf",
+   "pdf_sha256": null,
+   "dip_pdf_md5": null,
+   "text_original": {
+    "corpus": {
+     "release": "corpus-2026-10-26",
+     "sha256": "32ca0eb0417a62b362c6f0a825c5995f17d1a792545dc97f11b956602f6eadd0"
+    },
+    "provider": "dip",
+    "record_kind": "drucksache-text",
+    "record_id": "279962",
+    "retrieval_id": "1011afb14ed1496e9ef2d12eb1bf2044",
+    "sha256": "11e30f8eadfd4eadc5605cb0fdaf00c6ff6cf9f968964fd651f7164a0540afa1"
+   },
+   "labelled_scope": "whole document"
+  },
+  {
+   "doc_id": "21/915",
+   "dip_id": "280521",
+   "type": "Antwort",
+   "date": "2025-07-17",
+   "pdf_url": "https://dserver.bundestag.de/btd/21/009/2100915.pdf",
+   "pdf_sha256": null,
+   "dip_pdf_md5": null,
+   "text_original": {
+    "corpus": {
+     "release": "corpus-2026-10-26",
+     "sha256": "32ca0eb0417a62b362c6f0a825c5995f17d1a792545dc97f11b956602f6eadd0"
+    },
+    "provider": "dip",
+    "record_kind": "drucksache-text",
+    "record_id": "280521",
+    "retrieval_id": "9713ad794183494ea4f31359e8cc0bc7",
+    "sha256": "97b036b6d0ddc012159b1734a2e7f1339cb4ce646d609de3e82cd613aa2f54f3"
+   },
+   "labelled_scope": "whole document"
+  },
+  {
+   "doc_id": "21/7322",
+   "dip_id": "289859",
+   "type": "Antwort",
+   "date": "2026-07-21",
+   "pdf_url": "https://dserver.bundestag.de/btd/21/073/2107322.pdf",
+   "pdf_sha256": null,
+   "dip_pdf_md5": null,
+   "text_original": {
+    "corpus": {
+     "release": "corpus-2026-10-26",
+     "sha256": "32ca0eb0417a62b362c6f0a825c5995f17d1a792545dc97f11b956602f6eadd0"
+    },
+    "provider": "dip",
+    "record_kind": "drucksache-text",
+    "record_id": "289859",
+    "retrieval_id": "ccd86fd41bdf471db8ee27eef106fd9f",
+    "sha256": "5cc1266e36dabd2443c0764b588fc5c6584ecc84c83a5323f87068d842168754"
+   },
+   "labelled_scope": "whole document"
+  },
+  {
+   "doc_id": "21/2720",
+   "dip_id": "283050",
+   "type": "Antrag",
+   "date": "2025-11-11",
+   "pdf_url": "https://dserver.bundestag.de/btd/21/027/2102720.pdf",
+   "pdf_sha256": null,
+   "dip_pdf_md5": null,
+   "text_original": {
+    "corpus": {
+     "release": "corpus-2026-10-26",
+     "sha256": "32ca0eb0417a62b362c6f0a825c5995f17d1a792545dc97f11b956602f6eadd0"
+    },
+    "provider": "dip",
+    "record_kind": "drucksache-text",
+    "record_id": "283050",
+    "retrieval_id": "39f15579380744c88a1df8d0f1930f7b",
+    "sha256": "f343a40901ab1546c2d8ba82a456af35f2dbd51b602fc4348561ada52576603b"
+   },
+   "labelled_scope": "whole document"
+  },
+  {
+   "doc_id": "21/226",
+   "dip_id": "279509",
+   "type": "Antrag",
+   "date": "2025-05-20",
+   "pdf_url": "https://dserver.bundestag.de/btd/21/002/2100226.pdf",
+   "pdf_sha256": null,
+   "dip_pdf_md5": null,
+   "text_original": {
+    "corpus": {
+     "release": "corpus-2026-10-26",
+     "sha256": "32ca0eb0417a62b362c6f0a825c5995f17d1a792545dc97f11b956602f6eadd0"
+    },
+    "provider": "dip",
+    "record_kind": "drucksache-text",
+    "record_id": "279509",
+    "retrieval_id": "0dcd031aaa0e4d65950a52111ecd9152",
+    "sha256": "5d51027ade3cf5c193281bc0ae40a1bf4ff3a07d741df0c03468d5727e133755"
+   },
+   "labelled_scope": "whole document"
+  },
+  {
+   "doc_id": "20/14669",
+   "dip_id": "278369",
+   "type": "Antwort",
+   "date": "2025-01-24",
+   "pdf_url": "https://dserver.bundestag.de/btd/20/146/2014669.pdf",
+   "pdf_sha256": null,
+   "dip_pdf_md5": null,
+   "text_original": {
+    "corpus": {
+     "release": "corpus-2026-10-26",
+     "sha256": "32ca0eb0417a62b362c6f0a825c5995f17d1a792545dc97f11b956602f6eadd0"
+    },
+    "provider": "dip",
+    "record_kind": "drucksache-text",
+    "record_id": "278369",
+    "retrieval_id": "80d0d0aebd88446c95cb67a0c3b3308b",
+    "sha256": "8efb0f5764e2532fca44c716dc57e01761fcfcf513119171287fd363d9194b2f"
+   },
+   "labelled_scope": "recovery passages only"
+  }
+ ],
+ "notes": "pdf_sha256 and dip_pdf_md5 are filled by the PDF acquisition (scripts/evaluate_gold.py verify-pdfs); null means not yet acquired."
+}

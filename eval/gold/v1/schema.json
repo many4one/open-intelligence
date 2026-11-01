@@ -1,0 +1,75 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "open-intelligence/eval/gold/v1",
+ "title": "Gold-standard records (candidates.jsonl, gold.jsonl, adjudications.jsonl)",
+ "$defs": {
+  "span": {
+   "type": "object",
+   "required": ["span_id", "status", "question_ids", "fact_id", "doc_id", "dip_id", "quote", "speaker", "stichtag",
+                "number_semantics", "supersedes", "superseded_by", "needs_context", "context_anchors"],
+   "properties": {
+    "span_id": {"type": "string", "pattern": "^G[0-9]+$"},
+    "status": {"enum": ["candidate", "confirmed", "rejected"]},
+    "proposed_by": {"enum": ["claude", "chatgpt", "owner"]},
+    "question_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+    "fact_id": {"type": "string", "description": "F-...: fact stated by the speaker; C-...: claim attributed to others"},
+    "doc_id": {"type": "string", "description": "Drucksache number, e.g. 21/915"},
+    "dip_id": {"type": "string"},
+    "quote": {"type": "string", "minLength": 3},
+    "quote_corrected_from": {"type": "string", "description": "the original quote, kept when the owner adopted a corrected wording"},
+    "pdf_pages": {"type": ["array", "null"], "items": {"type": "integer"}},
+    "speaker": {"type": "object", "required": ["role"], "properties": {
+     "role": {"enum": ["government", "questioners", "motion", "committee", "plenary_speaker", "quoted_third_party"]},
+     "quoted_from": {"type": ["string", "null"]}}},
+    "stichtag": {"type": ["string", "null"], "description": "YYYY, YYYY-MM or YYYY-MM-DD"},
+    "data_basis": {"type": ["string", "null"]},
+    "number_semantics": {"type": "array", "items": {"type": "object", "required": ["value", "kind"], "properties": {
+     "value": {"type": "string"},
+     "kind": {"enum": ["case_count_closed", "case_count_in_progress", "reclaimed", "reclaimed_or_not_credited",
+                       "reclaimed_or_refund_rejected", "payment_received", "claimed_recovered", "interest_paid",
+                       "suspected_volume_in_progress", "estimated_damage", "provision", "reported_burden",
+                       "institution_count", "other"]},
+     "approximate": {"type": "boolean", "description": "the source gives the value as approximate (ca., etwa, rund)"},
+     "flags": {"type": "array", "items": {"enum": ["includes_paid_and_potential", "not_tax_damage",
+                                                   "double_count_possible"]}}}}},
+    "supersedes": {"type": "array", "items": {"type": "string"}},
+    "superseded_by": {"type": "array", "items": {"type": "string"}},
+    "needs_context": {"type": "boolean"},
+    "context_anchors": {"type": "array", "items": {"type": "string"}},
+    "table": {"type": "object", "required": ["id"], "description": "table cell: one unit per table in the recall metrics; with a caption, the quote (row header and value as printed) must follow the caption", "properties": {
+     "id": {"type": "string"}, "caption": {"type": "string"}, "row": {"type": "string"}, "column": {"type": "string"},
+     "value": {"type": "string"}, "unit": {"type": "string"}}},
+    "flags": {"type": "array", "items": {"type": "string"}},
+    "note": {"type": "string"}
+   }
+  },
+  "adjudication": {
+   "type": "object",
+   "required": ["span_id", "assessor", "field", "value", "final"],
+   "properties": {
+    "span_id": {"type": "string"},
+    "assessor": {"enum": ["claude", "chatgpt", "owner"]},
+    "field": {"type": "string", "description": "relevance, speaker, stichtag, supersedes, status, ..."},
+    "value": {},
+    "final": {"type": "boolean", "description": "true only for owner decisions"},
+    "reason": {"type": "string"},
+    "at": {"type": "string"},
+    "source": {"type": "string", "description": "where the decision was made, e.g. the review commit and decision id"},
+    "replaces": {"type": "object", "required": ["value", "at", "source"], "description": "owner only: the exact earlier owner line on the same field that this one revises (its value, date and source)", "properties": {"value": {}, "at": {"type": "string"}, "source": {"type": ["string", "null"]}}}
+   }
+  },
+  "verification": {
+   "type": "object",
+   "required": ["span_id", "status", "method"],
+   "properties": {
+    "status": {"enum": ["verified", "unverified"]},
+    "level": {"enum": ["L0", "L1", "L2", "L3"]},
+    "text_layer": {"enum": ["layout"], "description": "present when the span was found only in pdftotext -layout"},
+    "corrections": {"type": "array", "description": "wording corrections from adjudications (field wording_correction), checked like a quote; the span's own quote is never changed", "items": {"type": "object"}},
+    "removed_headers": {"type": "array", "items": {"type": "string"}, "description": "L3 only: running headers and page numbers inside the span that were left out"},
+    "pages": {"type": "array", "items": {"type": "integer"}},
+    "pdf_wording": {"type": "string"}
+   }
+  }
+ }
+}

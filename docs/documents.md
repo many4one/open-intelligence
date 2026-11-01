@@ -46,9 +46,10 @@ uv run open-intelligence documents rebuild-index --actor NAME [--workspace W] [-
   originals that still permit READ and PROCESS are embedded. Another model is refused unless
   `--replace` (all vectors are recomputed). "Another model" means another profile: model files,
   revision, dimensions, query and document prefixes, token limit and how chunks become text
-  (`embeddings.profile_digest`). Indexes written before recorded only the file digest; their
-  vectors are kept, and the profile recorded, only if the description stored with them names
-  the same prefixes, token limit and dimensions. A vector is stored only if its row still holds
+  (`embeddings.profile_digest`). `digest` remains the file digest used by existing restore
+  checks; `profile_digest` is separate. A complete matching legacy description is accepted
+  without rewriting the index or its vectors. Missing or mismatching profiles require explicit
+  replacement. A vector is stored only if the profile still matches and its row still holds
   the same chunk (chunk id, heading path, text), so a chunk replaced during a run never gets
   the vector of the text it replaced.
 - `status`: lists processed documents with extraction status and warnings, embedding coverage, and stale entries (original deleted or no longer permitted).

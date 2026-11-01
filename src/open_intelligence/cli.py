@@ -19,7 +19,8 @@ COMMANDS = (
     ("workspace", "acquisition", "create or list private research workspaces"),
     ("analyze-original", "analysis", "AI analysis of a stored original with verified quotations"),
     ("graph", "graph", "entity and relationship store, FollowTheMoney export"),
-    ("documents", "documents", "extract stored originals (local) and search them (full text)"),
+    ("documents", "documents", "extract stored originals (local) and search them (full text, semantic)"),
+    ("report", "report", "write a cited report from stored documents with a language model"),
 )
 ACQUISITION_COMMANDS = tuple(name for name, target, _ in COMMANDS if target == "acquisition")
 
@@ -36,6 +37,9 @@ def _dispatch(command: str, argv: list[str]) -> int:
     if target == "documents":
         from open_intelligence.documents import cli as documents_cli
         return documents_cli.main(argv)
+    if target == "report":
+        from open_intelligence.reports import cli as report_cli
+        return report_cli.main(argv)
     from open_intelligence.ai import cli as ai_cli
     return ai_cli.main(argv)
 

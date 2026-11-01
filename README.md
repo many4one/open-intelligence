@@ -239,6 +239,62 @@ hybrid search with a local embedding model. Results are shown only
 if their originals are still stored and permitted. Details, formats and the offline
 Docling installation: [docs/documents.md](docs/documents.md).
 
+Embedding compatibility checks the model files and the full profile (including prefixes
+and token limit). The existing `digest` field keeps its file-digest meaning; `profile_digest`
+is separate. Matching legacy indexes remain usable without migration. Replacing an
+incompatible profile requires `documents embed --replace`; stale batches cannot write
+vectors after a profile change or into a different chunk under a reused SQLite row ID.
+
+## Write a cited report
+
+```sh
+export OI_MODEL_BASE_URL=http://localhost:11434/v1 OI_TRUSTED_MODEL_ENDPOINTS=http://localhost:11434/v1 OI_MODEL=<model>
+uv run open-intelligence report "Was sind die bisherigen wichtigsten Ergebnisse zu Cum-Cum?" --actor "your-name"
+```
+
+Finds passages in the processed documents, lets a local (or rented) model extract statements with
+verbatim quotations, checks every quotation against the source, has the model judge whether it
+supports the statement, and writes a preliminary, single-source report (Markdown/HTML/JSON).
+Only supported statements are used, and only text that cites them, adds no numbers and is judged
+supported by the cited quotations is published; the rest is withheld (`--draft` relaxes the first
+rule and marks the report). Reports are removed when their originals are deleted or no longer
+permitted. Details and model setups (Mac, rented GPU): [docs/reports.md](docs/reports.md).
+
+## Review results in the browser (optional, local)
+
+```sh
+# demo data: two fictional documents in the private workspace "review-demo"
+uv run python scripts/review_demo.py --store open-intelligence-store --review-dir open-intelligence-review
+uv run --with streamlit==1.50.0 python -m open_intelligence.review --workspace review-demo
+# your own data: the store you acquired and processed (here the public area)
+uv run --with streamlit==1.50.0 python -m open_intelligence.review --store open-intelligence-store
+```
+
+Opens http://127.0.0.1:8501 (local only; Streamlit is not a dependency of the platform).
+Path: statement or search result → chunk with its neighbours and stored locations →
+original (SHA-256 checked on read). Sources: full-text search, stored AI analyses
+(`analyze-original`) and saved runs in `open-intelligence-review/runs/` (output of
+`scripts/compare_search.py`, `documents search --json`, or a claims file). Every
+quotation is checked against the original again when shown. Ratings
+(relevant/partial/not relevant/unclear) are appended to
+`open-intelligence-review/ratings.jsonl` per reviewer; an export writes only the chosen
+fields with a SHA-256 manifest. The interface only reads the store and transmits nothing.
+
+`scripts/compare_search.py` also records the actual authorized candidate lists of each
+search, unrounded scores, the query-vector fingerprint, coverage, fusion losses and search
+parameters. Index, vector and runtime fingerprints help compare runs without changing
+their rankings. The helper embeds the supplied store when a model is given: use a copy.
+Gold evaluation reports show one row per span–question pair, with question-specific ranks
+and outcomes. Unique span counts and per-question recall units remain separate; historical
+JSON `ranks` and `classification` fields are kept for restore compatibility. Use
+`ranks_by_question` and `classification_by_question` for individual question analysis.
+
+**Gold review** (page "Gold-Standard prüfen", `--gold eval/gold/v1`, no store needed): the
+owner reviews the gold candidates and records draft decisions in the append-only file
+`eval/gold-review/decisions.jsonl`. The gold files stay unchanged. "In GitHub sichern"
+commits only that file to the branch `gold-review/owner`. In GitHub Codespaces it starts
+by itself: [docs/gold-review-codespaces.md](docs/gold-review-codespaces.md).
+
 ## Analyze a stored original with an AI model
 
 Configure an OpenAI-compatible endpoint (hosted API, or a vLLM/Ollama server):
@@ -322,6 +378,8 @@ src/open_intelligence/
   core/       source versions, byte locations, operations, source restrictions
   data/       original store, public/private scopes, safe XML processing
   analysis/   SEC Schedule 13D signature roles (used by the SEC importer)
+  documents/  extraction, chunking, full-text and semantic search
+  review/     local review interface (read-only adapters, ratings; Streamlit optional)
 fixtures/     test inputs (retrieved SEC/GLEIF originals, recorded source responses)
 tests/        automated tests
 docs/

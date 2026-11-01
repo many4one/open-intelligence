@@ -8,3 +8,6 @@ work/
 open-intelligence-store/
 .env
 data/
+
+# gold review: downloaded PDF verification and DIP texts (never committed)
+eval/gold-review/.cache/

@@ -21,6 +21,7 @@ import re
 import sqlite3
 
 from open_intelligence.data import scope as scopes
+from open_intelligence.documents.embeddings import checked_profile, model_matches
 
 FORMAT_VERSION = 2   # 2: embedding vectors (added to version-1 indexes on open)
 MAX_QUERY_CHARS = 500
@@ -134,9 +135,6 @@ def _lead(text: str, size: int = 240) -> str:
     """The start of a chunk as its snippet (semantic matches have no highlighted terms)."""
     text = " ".join(text.split())
     return text if len(text) <= size else text[:size].rsplit(" ", 1)[0] + " …"
-
-
-PROFILE_CHECKED = ("dimensions", "query_prefix", "document_prefix", "max_tokens")
 
 
 def _now() -> str:
@@ -282,6 +280,43 @@ class DocumentIndex:
                     for r in db.execute("SELECT chunk_id, sequence, text, headings, pages, kinds FROM chunks "
                                         "WHERE sha256 = ? ORDER BY sequence", (sha256_hex,))]
 
+    def chunk_locations(self, sha256_hex: str) -> list[dict]:
+        """Every chunk of one document with its stored text and byte ranges (None if absent)."""
+        if not self.exists():
+            return []
+        with self._db() as db:
+            return [{"chunk_id": r[0], "sequence": r[1], "text": r[2], "text_start": r[3], "text_end": r[4],
+                     "byte_start": r[5], "byte_end": r[6]}
+                    for r in db.execute("SELECT chunk_id, sequence, text, text_start, text_end, byte_start, byte_end "
+                                        "FROM chunks WHERE sha256 = ? ORDER BY sequence", (sha256_hex,))]
+
+    def chunk_window(self, chunk_id: str, *, around: int = 1) -> dict | None:
+        """One chunk with all stored location fields and its ``around`` neighbours in the
+        same document (``previous`` / ``next``, in sequence order); None if unknown."""
+        if not self.exists():
+            return None
+        columns = ("chunk_id", "sha256", "sequence", "text", "headings", "pages", "kinds", "text_start", "text_end",
+                   "byte_start", "byte_end")
+        select = "SELECT " + ", ".join(columns) + " FROM chunks "
+
+        def row(r):
+            item = dict(zip(columns, r))
+            for key in ("headings", "pages", "kinds"):
+                item[key] = json.loads(item[key])
+            return item
+
+        with self._db() as db:
+            found = db.execute(select + "WHERE chunk_id = ?", (chunk_id,)).fetchone()
+            if found is None:
+                return None
+            chunk = row(found)
+            near = [row(r) for r in db.execute(select + "WHERE sha256 = ? AND sequence BETWEEN ? AND ? ORDER BY sequence",
+                                               (chunk["sha256"], chunk["sequence"] - around, chunk["sequence"] + around))]
+        document = next((d for d in self.documents() if d["sha256"] == chunk["sha256"]), {})
+        return {"chunk": chunk, "document": document,
+                "previous": [c for c in near if c["sequence"] < chunk["sequence"]],
+                "next": [c for c in near if c["sequence"] > chunk["sequence"]]}
+
     def search(self, expression: str, *, limit: int, provider: str | None = None, offset: int = 0) -> list[Hit]:
         """BM25-ranked chunks for a safe ``fts_query`` expression (most relevant first);
         ``offset`` pages through the same deterministic order."""
@@ -330,39 +365,36 @@ class DocumentIndex:
                 "created_at": row[4], "vectors": vectors, "chunks": chunks}
 
     def use_embedding_model(self, info: dict, *, replace: bool = False) -> dict:
-        """Record the model of this index's vectors. Vectors of different models are never
-        mixed: another model is refused unless ``replace`` deletes all existing vectors.
-        ``info["digest"]`` is the profile identity (``embeddings.profile_digest``). An index
-        written before it recorded only the digest of the model files; its vectors are kept
-        only if the description stored with them names the same files, prefixes, token limit
-        and dimensions - then the profile identity is recorded, nothing else changes."""
-        upgraded = {}
+        """Keep file identity in ``digest`` and profile identity in the description.
+
+        A matching legacy description is read without migration. Different or incomplete
+        profiles require explicit replacement, which discards all old vectors atomically.
+        """
+        profile = checked_profile(info)
+        if profile is None:
+            raise ValueError("the embedding model profile is incomplete or inconsistent")
         with self._db(create=True) as db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT digest, description FROM embedding_model").fetchone()
-            if row is not None and row[0] != info["digest"] and info.get("files_digest"):
-                stored = json.loads(row[1])
-                if row[0] == info["files_digest"] and all(
-                        k in stored and stored[k] == info.get(k) for k in PROFILE_CHECKED):
-                    db.execute("UPDATE embedding_model SET digest = ?, description = ?",
-                               (info["digest"], json.dumps({**info, "identity_recorded_from": stored},
-                                                           sort_keys=True)))
-                    row = (info["digest"], row[1])
-                    upgraded = {"identity": "profile recorded after checking files, prefixes, token limit and "
-                                            "dimensions"}
-            if row is not None and row[0] != info["digest"]:
+            row = db.execute("SELECT model, digest, dimensions, description FROM embedding_model").fetchone()
+            matches = row is not None and model_matches(self._model_record(row), info)
+            if row is not None and not matches:
                 if not replace:
                     db.execute("ROLLBACK")
                     raise ValueError("this index holds vectors of another embedding model; use --replace to "
                                      "recompute them with the new model")
                 db.execute("DELETE FROM embeddings")
-            if row is None or row[0] != info["digest"]:
+            if not matches:
                 db.execute("DELETE FROM embedding_model")
+                description = {**info, "files_digest": info["digest"], "profile_digest": profile}
                 db.execute("INSERT INTO embedding_model VALUES (1,?,?,?,?,?)",
                            (info["model"], info["digest"], info["dimensions"],
-                            json.dumps(info, sort_keys=True), _now()))
+                            json.dumps(description, sort_keys=True), _now()))
             db.execute("COMMIT")
-        return upgraded
+        return {}
+
+    @staticmethod
+    def _model_record(row) -> dict:
+        return {"model": row[0], "digest": row[1], "dimensions": row[2], "description": json.loads(row[3])}
 
     def chunks_without_vectors(self, limit: int) -> list[tuple[int, str, str, str, str]]:
         """(row id, source sha256, heading path, text, chunk id) of chunks without a vector yet."""
@@ -371,15 +403,15 @@ class DocumentIndex:
                               "LEFT JOIN embeddings e ON e.chunk = c.id WHERE e.chunk IS NULL "
                               "ORDER BY c.sha256, c.sequence LIMIT ?", (limit,)).fetchall()
 
-    def add_vectors(self, rows: list[tuple], *, digest: str) -> int:
+    def add_vectors(self, rows: list[tuple], *, model: dict) -> int:
         """Store vectors for the rows of ``chunks_without_vectors`` - (row, vector) with row the
         tuple it returned. A vector is stored only if that row id still holds the same chunk
         (chunk id, heading path, text): a chunk replaced meanwhile, whose row id SQLite may give
         to another chunk, is skipped."""
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT digest FROM embedding_model").fetchone()
-            if row is None or row[0] != digest:
+            row = db.execute("SELECT model, digest, dimensions, description FROM embedding_model").fetchone()
+            if row is None or not model_matches(self._model_record(row), model):
                 db.execute("ROLLBACK")
                 raise ValueError("the embedding model of this index changed during the run")
             added = sum(db.execute("INSERT OR REPLACE INTO embeddings SELECT id, ? FROM chunks WHERE id = ? "
