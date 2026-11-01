@@ -30,16 +30,46 @@
       "cached_input_tokens": 0,
       "reported_cost_usd": "0.00007125",
       "reported_model": "gpt-5.4-mini-2026-03-17"
+    },
+    {
+      "attempt": 2,
+      "purpose": "regular/de-1/00",
+      "evidence": "http/02.json",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "state": "RESPONSE",
+      "input_tokens_upper_bound": 43370,
+      "output_tokens_cap": 4096,
+      "reservation_usd": "0.0509595",
+      "http_status": 200,
+      "evidence_sha256": "de7d3bdee1aedb4af5955e146d927ac755a5fc536f53d5c1214d43128f9722a5",
+      "usage": {
+        "prompt_tokens": 8725,
+        "completion_tokens": 1822,
+        "total_tokens": 10547,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "cached_input_tokens": 0,
+      "reported_cost_usd": "0.01474275",
+      "reported_model": "gpt-5.4-mini-2026-03-17"
     }
   ],
   "totals": {
-    "http_attempts": 1,
-    "reported_cost_usd": "0.00007125",
+    "http_attempts": 2,
+    "reported_cost_usd": "0.01481400",
     "unresolved_reservations_usd": "0",
-    "total_cost_ceiling_usd": "0.00007125",
-    "remaining_budget_usd": "1.99992875",
-    "prompt_tokens": 29,
-    "completion_tokens": 11,
+    "total_cost_ceiling_usd": "0.01481400",
+    "remaining_budget_usd": "1.98518600",
+    "prompt_tokens": 8754,
+    "completion_tokens": 1833,
     "cached_input_tokens": 0
   }
 }

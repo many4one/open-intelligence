@@ -1,0 +1,151 @@
+{
+  "status": "REJECTED_INCOMPLETE_BATCH",
+  "question": "de-1",
+  "requested": 20,
+  "returned": 18,
+  "missing_chunk_ids": [
+    "aebbd24ae1a56b81805521f4edeb10c75950468a",
+    "65ca4e00233fd78be3a34b8419bd4b85257d8342"
+  ],
+  "finish_reason": "stop",
+  "output_tokens": 1822,
+  "output_token_cap": 4096,
+  "ratings_received_but_batch_not_accepted": [
+    {
+      "chunk_id": "3d36297a6fed48250e59c85a3d9adb34e3f4cbba",
+      "relevance": 3,
+      "quote": "Der geschätzte Schaden durch Cum-Cum-Gestaltungen in Deutschland beläuft\nsich auf 28,5 Mrd. Euro",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    },
+    {
+      "chunk_id": "2e8a98d1f42de59fd9a708f6b8477f6da7dddde8",
+      "relevance": 3,
+      "quote": "Der geschätzte Schaden durch Cum-Cum-Gestaltungen in Deutschland beläuft\nsich auf 28,5 Mrd. Euro (C. Spengel, 2021, Estimation of the Tax Revenue\nLoss Caused by Cum/Cum Transactions, Universität Mannheim, zuletzt\naufgerufen am 19. Mai 2025, www.bwl.uni-mannheim.de/media/Lehrstuehle/bwl/Sp\nengel/Dokumente/Medien/Steuerschaden_Cum-Cum_update.pdf), von denen\nbis heute von den Behörden erst ein minimaler Anteil zurückgefordert\nwerden konnte.",
+      "evidence_valid": false,
+      "effective_relevance": 1
+    },
+    {
+      "chunk_id": "85332d90baa288dcbaceedfa495062b2ebb11f6b",
+      "relevance": 3,
+      "quote": "Der geschätzte Schaden durch Cum-Cum-Gestaltungen in Deutschland beläuft\nsich auf 28,5 Milliarden Euro (C. Spengel 2021, Estimation of the Tax Revenue\nLoss Caused by Cum/Cum Transactions, Universität Mannheim, zuletzt\naufgerufen am 19. Mai 2025. www.bwl.uni-mannheim.de/media/Lehrstuehle/bwl/Sp\nengel/Dokumente/Medien/Steuerschaden_Cum-Cum_update.pdf), von denen\nbis heute von den Behörden erst ein minimaler Anteil zurückgefordert\nwerden konnte.",
+      "evidence_valid": false,
+      "effective_relevance": 1
+    },
+    {
+      "chunk_id": "79caece99f970962d2104c068ef0a11df7eeb5fb",
+      "relevance": 3,
+      "quote": "Der geschätzte Schaden durch Cum-Cum-Gestaltungen in Deutschland beläuft\nsich auf 28,5 Mrd. Euro (C. Spengel, 2021, Estimation of the Tax Revenue\nLoss Caused by Cum/Cum Transactions, Universität Mannheim, zuletzt\naufgerufen am 19. Mai 2025, www.bwl.uni-mannheim.de/media/Lehrstuehle/bw\nl/Spengel/Dokumente/Medien/Steuerschaden_Cum-Cum_update.pdf), von\ndenen bis heute von den Behörden erst ein minimaler Anteil zurückgefordert\nwerden konnte.",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    },
+    {
+      "chunk_id": "94f3d1db159e2809f9e3dbf18f5a40bdb83b3b77",
+      "relevance": 3,
+      "quote": "Der geschätzte Schaden durch Cum-Cum-Gestaltungen in Deutschland beläuft\nsich auf 28,5 Mrd. Euro (C. Spengel 2021, Estimation of the Tax Revenue\nLoss Caused by Cum/Cum Transactions, Universität Mannheim, zuletzt\naufgerufen am 19. Mai 2025. www.bwl.uni-mannheim.de/media/Lehrstuehle/bw\nl/Spengel/Dokumente/Medien/Steuerschaden_Cum-Cum_update.pdf), von\ndenen bis heute von den Behörden erst ein minimaler Anteil zurückgefordert\nwerden konnte.",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    },
+    {
+      "chunk_id": "f7cc10bfc8cd34e84ab4667d76e00fc92a457634",
+      "relevance": 3,
+      "quote": "Bei insgesamt 81 weiteren Fällen wurden bislang die Steuerverfahren rechtskräftig abgeschlossen und Kapitalertragsteuer in Höhe von ca. 226,7 Mio. Euro zurückgefordert bzw. nicht auf die Steuerschuld angerechnet.",
+      "evidence_valid": false,
+      "effective_relevance": 1
+    },
+    {
+      "chunk_id": "62b10a193895787b0fc8c2adb8a29bd9e5240474",
+      "relevance": 2,
+      "quote": "Bundesbetriebsprüferinnen und Bundesbetriebsprüfer haben bisher an 60\nPrüfungen teilgenommen, bei denen die vorbezeichneten Themen geprüft wurden.",
+      "evidence_valid": true,
+      "effective_relevance": 2
+    },
+    {
+      "chunk_id": "964d1614180a5b59a34a06744eb1b39b06b7e195",
+      "relevance": 1,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 1
+    },
+    {
+      "chunk_id": "9db42034b2119fffe6928188709f376647bfe987",
+      "relevance": 1,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 1
+    },
+    {
+      "chunk_id": "abdfaf2334ef88a64bb17962625a1e335c031573",
+      "relevance": 3,
+      "quote": "Der geschätzte Schaden durch Cum-Cum-Gestaltungen in Deutschland beläuft\nsich auf 28,5 Milliarden Euro (C. Spengel 2021, Estimation of the Tax Revenue\nLoss Caused by Cum/Cum Transactions, Universität Mannheim, zuletzt\naufgerufen am 19. Mai 2025. www.bwl.uni-mannheim.de/media/Lehrstuehle/bwl/Sp\nengel/Dokumente/Medien/Steuerschaden_Cum-Cum_update.pdf), von denen\nbis heute von den Behörden erst ein minimaler Anteil zurückgefordert\nwerden konnte.",
+      "evidence_valid": false,
+      "effective_relevance": 1
+    },
+    {
+      "chunk_id": "5afb2e58ff49376d540cb7fc138534f6fbe6a284",
+      "relevance": 1,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 1
+    },
+    {
+      "chunk_id": "d1ecb6aedf2bb84f97f7e0f7fa59aee2fe582b81",
+      "relevance": 2,
+      "quote": "Auf Basis der Rückmeldung der BaFin besteht zum aktuellen Zeitpunkt keine\nInsolvenzgefahr bei Instituten infolge der diesbezüglichen finanziellen\nBelastungen.",
+      "evidence_valid": true,
+      "effective_relevance": 2
+    },
+    {
+      "chunk_id": "fb3e216ab5b9254e36516c969c6d59a7183abeca",
+      "relevance": 2,
+      "quote": "Nach den Ergebnissen der Bafin-Abfrage wurden für potenzielle künftige\nfinanzielle Belastungen resultierend aus Cum/Cum-Gestaltungen Rückstellungen\nin Höhe von 638 Mio. Euro gebildet.",
+      "evidence_valid": true,
+      "effective_relevance": 2
+    },
+    {
+      "chunk_id": "ba1c4529408f8139dc83d2d1771bdee10667f55a",
+      "relevance": 2,
+      "quote": "Insgesamt gaben 21 Institute an, dass auf Basis von § 153 AO\nMitteilungen gegenüber dem zuständigen Finanzamt erfolgt sind.",
+      "evidence_valid": true,
+      "effective_relevance": 2
+    },
+    {
+      "chunk_id": "0d543f91685ffad561e2c35786a42656869dcabe",
+      "relevance": 2,
+      "quote": "Zum jeweiligen Stand der in\nden Verfahren geführten Ermittlungen liegen der Bundesregierung keine\nErkenntnisse vor.",
+      "evidence_valid": true,
+      "effective_relevance": 2
+    },
+    {
+      "chunk_id": "15bde7cb2436b884d4c52972f9ef3f5351e2e434",
+      "relevance": 1,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 1
+    },
+    {
+      "chunk_id": "2c2819641920cb4d199c15de300611ee30b1fa62",
+      "relevance": 2,
+      "quote": "Eine Abfrage der BaFin im Bereich Versicherungsaufsicht hat in Bezug auf\ndurchgeführte Cum-Cum-Transaktionen ergeben, dass von 277 befragten\nUnternehmen 14 erklärt haben, Cum-Cum-Transaktionen direkt getätigt zu haben\noder indirekt über Fonds daran beteiligt gewesen zu sein.\nBei einer Abfrage der BaFin im Bereich Wertpapieraufsicht teilten fünf\nKapitalverwaltungsgesellschaften mit, dass in von ihnen verwalteten Fonds\nCum-Cum-Gestaltungen oder strukturierte Wertpapierleihen im Sinne des\nBMF‐Schreibens zur steuerlichen Behandlung von Cum-Cum‐Transaktionen\naus dem Jahr 2017 vorgenommen worden seien.",
+      "evidence_valid": true,
+      "effective_relevance": 2
+    },
+    {
+      "chunk_id": "0065e416dd848ebca65bbfd12769490d317a0a78",
+      "relevance": 3,
+      "quote": "Der geschätzte Schaden durch Cum-Cum-Geschäfte in Deutschland beläuft\nsich auf 28,5 Mrd. Euro, von denen bis heute von den Behörden erst ein\nminimaler Anteil zurückgefordert werden konnte (C. Spengel 2021, Estimation of\nthe Tax Revenue Loss Caused by Cum/Cum Transactions, Universität\nMannheim, zuletzt aufgerufen am 19. Mai 2025; www.bwl.uni-mannheim.de/media/\nLehrstuehle/bwl/Spengel/Dokumente/Medien/Steuerschaden_Cum-Cum_updat\ne.pdf).",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    }
+  ],
+  "raw_level_counts": {
+    "3": 8,
+    "2": 6,
+    "1": 4
+  },
+  "invalid_high_ratings": 4,
+  "exact_high_quotes": 10,
+  "gold_loaded": false,
+  "no_inferred_ratings_for_missing_candidates": true,
+  "request_evidence_sha256": "de7d3bdee1aedb4af5955e146d927ac755a5fc536f53d5c1214d43128f9722a5"
+}
