@@ -274,6 +274,15 @@ quotation is checked against the original again when shown. Ratings
 `open-intelligence-review/ratings.jsonl` per reviewer; an export writes only the chosen
 fields with a SHA-256 manifest. The interface only reads the store and transmits nothing.
 
+`scripts/compare_search.py` also records the actual authorized candidate lists of each
+search, unrounded scores, the query-vector fingerprint, coverage, fusion losses and search
+parameters. Index, vector and runtime fingerprints help compare runs without changing
+their rankings. The helper embeds the supplied store when a model is given: use a copy.
+Gold evaluation reports show one row per span–question pair, with question-specific ranks
+and outcomes. Unique span counts and per-question recall units remain separate; historical
+JSON `ranks` and `classification` fields are kept for restore compatibility. Use
+`ranks_by_question` and `classification_by_question` for individual question analysis.
+
 **Gold review** (page "Gold-Standard prüfen", `--gold eval/gold/v1`, no store needed): the
 owner reviews the gold candidates and records draft decisions in the append-only file
 `eval/gold-review/decisions.jsonl`. The gold files stay unchanged. "In GitHub sichern"

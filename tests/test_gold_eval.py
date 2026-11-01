@@ -150,13 +150,14 @@ def test_measure_end_to_end_on_a_small_store(root, tmp_path, capsys):
     directory = tmp_path / "gold"
     directory.mkdir()
     (directory / "questions.json").write_text(json.dumps({"questions": [
-        {"id": "q1", "question": "Cum/Cum Verdachtsfälle zurückgefordert", "required_facts": [["F-new"]]}]}))
+        {"id": "q1", "question": "Cum/Cum Verdachtsfälle zurückgefordert", "required_facts": [["F-new"]]},
+        {"id": "q2", "question": "unauffindbar", "required_facts": [["F-new"]]}]}))
     (directory / "documents.json").write_text(json.dumps({"documents": [
         {"doc_id": "21/1", "dip_id": "1", "type": "Antwort", "text_original": {"retrieval_id": original.retrieval_id,
                                                                               "sha256": original.sha256}}]}))
     span = {"status": "candidate", "question_ids": ["q1"], "doc_id": "21/1", "dip_id": "1", "stichtag": None,
             "number_semantics": [], "supersedes": [], "superseded_by": [], "needs_context": False, "context_anchors": []}
-    rows = [{**span, "span_id": "G1", "fact_id": "F-new", "quote": "Bei insgesamt 81 weiteren Fällen",
+    rows = [{**span, "question_ids": ["q1", "q2"], "span_id": "G1", "fact_id": "F-new", "quote": "Bei insgesamt 81 weiteren Fällen",
              "speaker": {"role": "government"}, "needs_context": True, "context_anchors": ["Cum/Cum", "31. Dezember 2024"]},
             {**span, "span_id": "G2", "fact_id": "C-claim", "quote": "Schaden beläuft sich auf 28,5 Mrd. Euro",
              "speaker": {"role": "questioners"}}]
@@ -177,17 +178,58 @@ def test_measure_end_to_end_on_a_small_store(root, tmp_path, capsys):
     assert result["basis"].startswith("PROVISIONAL")
     assert by_id["G1"]["rendition"] == "L0" and by_id["G1"]["chunk"] == "single" and by_id["G1"]["context"] == "in_chunk"
     assert by_id["G2"]["doc_type_misleads"] is True and by_id["G2"]["speaker_cue_in_chunk"] is True
-    assert by_id["G1"]["ranks"]["words-any"]["lenient"] == 1
-    assert by_id["G1"]["ranks_by_question"] == {"q1": by_id["G1"]["ranks"]}
+    shared = by_id["G1"]
+    assert shared["ranks"]["words-any"]["lenient"] is None  # legacy restore field stays unchanged
+    assert shared["ranks_by_question"]["q1"]["words-any"]["lenient"] == 1
+    assert shared["ranks_by_question"]["q2"] == shared["ranks"]
+    assert shared["classification_by_question"]["q1"]["words-any"]["10"]["outcome"] == "hit"
+    assert shared["classification_by_question"]["q2"]["words-any"]["10"]["outcome"] == "retrieval"
     assert result["inputs"]["rankings"][0]["sha256"] == hashlib.sha256(rankings.read_bytes()).hexdigest()
     assert by_id["G1"]["relevance"] == 2 and by_id["G1"]["relevance_by"] == "chatgpt"   # chatgpt before claude
     assert by_id["G2"]["relevance_by"] is None and by_id["G2"]["relevance"] is None     # unassessed: not counted
     assert result["summary"]["unassessed"] == 1 and result["metrics"]["q1"]["words-any"]["10"]["unassessed_spans"] == 1
     assert result["metrics"]["q1"]["words-any"]["10"]["answer_coverage"] is True
+    assert result["metrics"]["q2"]["words-any"]["10"]["answer_coverage"] is False
+    assert result["summary"]["spans"] == 2 and result["summary"]["span_question_pairs"] == 3
     assert result["pipeline"]["documents"]["21/1"]["rechunk_identical_text"] is True
     report = (out / "report.md").read_text()
     assert "PROVISIONAL" in report and "lower bound" in report and "| G1 |" in report
     assert "| 2 chatgpt (claude 1) |" in report
+    assert "| G1 | q1 |" in report and "| G1 | q2 |" in report
+    assert "| G1 | q1, q2 |" not in report
+    # A verified shared span must have separate hit/miss outcomes, independent of the
+    # legacy last-question fields. This fixture does not need a real PDF or known gold question.
+    shared["pdf"] = "verified"
+    report = gold.render(result, [{"id": "q1", "question": "one"}, {"id": "q2", "question": "two"}])
+    lines = [line for line in report.splitlines() if line.startswith("| G1 |")]
+    assert "words-any 1" in lines[0] and "words-any: hit" in lines[0]
+    assert "words-any >50" in lines[1] and "words-any: retrieval" in lines[1]
+    del shared["ranks_by_question"]
+    historical = gold.render(result, [])
+    assert all("unknown" in line for line in historical.splitlines() if line.startswith("| G1 |"))
+    diagnostics = json.loads(rankings.read_text())["diagnostics"]
+    assert diagnostics["index_before_search"] == diagnostics["index_after_search"]
+    assert diagnostics["queries"]["q1"]["words-any"]["candidate_union_count"] == 1
+    repeated = tmp_path / "rankings-repeated.json"
+    assert compare_search.main(["--store", str(root), "--questions", str(directory / "questions.json"),
+                                "--out", str(repeated), "--limit", "50"]) == 0
+    original_ranking, repeated_ranking = json.loads(rankings.read_text()), json.loads(repeated.read_text())
+    original_ranking.pop("timing")
+    repeated_ranking.pop("timing")
+    assert original_ranking == repeated_ranking
+    # Reversing the questions must change only the legacy last-question rank view.
+    questions = json.loads((directory / "questions.json").read_text())
+    questions["questions"].reverse()
+    (directory / "questions.json").write_text(json.dumps(questions))
+    sealed(directory)
+    second = tmp_path / "second"
+    assert gold.main(["measure", "--store", str(root), "--gold", str(directory), "--rankings", str(rankings),
+                      "--out", str(second)]) == 0
+    reversed_result = json.loads((second / "results.json").read_text())
+    assert reversed_result["metrics"] == result["metrics"]
+    reversed_shared = next(r for r in reversed_result["spans"] if r["span_id"] == "G1")
+    assert reversed_shared["classification_by_question"] == shared["classification_by_question"]
+    assert reversed_shared["ranks"]["words-any"]["lenient"] == 1
 
 
 

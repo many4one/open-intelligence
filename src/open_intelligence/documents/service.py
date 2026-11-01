@@ -19,6 +19,7 @@ Authorization:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import hashlib
 import json
 import time
 
@@ -182,6 +183,8 @@ def _ranked_semantic(ctx, authorizer, query, encoder, provider, limit, counts) -
     """Cosine similarity with the query; scores of indexes embedded with the same model are
     comparable, indexes embedded with another model (or not at all) are reported."""
     vector, hits, seen = encoder.encode_query(query), [], set()
+    if counts.get("diagnostics"):
+        counts["query_vector_sha256"] = hashlib.sha256(pack(vector)).hexdigest()
     for scope, index in readable_indexes(ctx):
         model = index.embedding_model()
         if model is None:
@@ -218,7 +221,8 @@ def _ranked_semantic(ctx, authorizer, query, encoder, provider, limit, counts) -
 
 
 def search(ctx: ScopeContext, query: str, *, authority, phrase: bool = False, provider: str | None = None,
-           limit: int = 10, mode: str = "words", match: str = "all", encoder=None) -> dict:
+           limit: int = 10, mode: str = "words", match: str = "all", encoder=None,
+           diagnostics: bool = False) -> dict:
     """Authorized results; raises ``QueryError`` for unusable queries.
 
     - ``words``: BM25 full-text ranking (``match`` all terms, or any term ranked by BM25).
@@ -230,20 +234,25 @@ def search(ctx: ScopeContext, query: str, *, authority, phrase: bool = False, pr
     if mode != "words" and encoder is None:
         raise ValueError(f"{mode} search needs a local embedding model")
     authorizer = _Authorizer(ctx, authority)
-    counts = {"withheld": set(), "indexes_without_vectors": [], "chunks_without_vectors": 0, "scan_limited": []}
+    counts = {"withheld": set(), "indexes_without_vectors": [], "chunks_without_vectors": 0, "scan_limited": [],
+              "diagnostics": diagnostics}
     expression = fts_query(query, phrase=phrase, any_term=(match == "any" or mode == "hybrid"))
     scores: dict = {}
+    pools = {}
     if mode == "words":
         ranked = _ranked_words(ctx, authorizer, expression, provider, limit, counts)
+        pools["bm25"] = ranked
         for _, hit in ranked:
             scores[hit.chunk_id] = {"bm25": round(-hit.score, 6)}
     elif mode == "semantic":
         ranked = _ranked_semantic(ctx, authorizer, query, encoder, provider, limit, counts)
+        pools["cosine"] = ranked
         for _, hit in ranked:
             scores[hit.chunk_id] = {"cosine": round(hit.score, 6)}
     else:
         words = _ranked_words(ctx, authorizer, expression, provider, CANDIDATES, counts)
         semantic = _ranked_semantic(ctx, authorizer, query, encoder, provider, CANDIDATES, counts)
+        pools = {"bm25": words, "cosine": semantic}
         fused: dict = {}
         for name, ranking in (("bm25", words), ("cosine", semantic)):
             for rank, (scope, hit) in enumerate(ranking, 1):
@@ -291,6 +300,26 @@ def search(ctx: ScopeContext, query: str, *, authority, phrase: bool = False, pr
         report["embedding_model"] = {k: encoder.info.get(k) for k in ("model", "revision", "digest", "dimensions")}
         report["coverage"]["indexes_without_vectors_of_this_model"] = sorted(set(counts["indexes_without_vectors"]))
         report["coverage"]["chunks_without_vectors"] = counts["chunks_without_vectors"]
+    if diagnostics:
+        # Only authorized candidates from this very search; never rerun the encoder or
+        # expose withheld identities. Raw scores retain differences hidden by display rounding.
+        candidates = {name: [{"rank": i, "chunk_id": hit.chunk_id, "sha256": hit.sha256,
+                              "index_scope": scope, "score": -hit.score if name == "bm25" else hit.score}
+                             for i, (scope, hit) in enumerate(pool, 1)] for name, pool in pools.items()}
+        returned = {hit.chunk_id for _, hit in ranked}
+        union = {hit.chunk_id for pool in pools.values() for _, hit in pool}
+        report["diagnostics"] = {
+            "parameters": {"limit": limit, "mode": mode, "match": "any" if mode == "hybrid" else match,
+                           "phrase": phrase, "provider": provider, "candidates_per_ranking":
+                           CANDIDATES if mode == "hybrid" else limit, "scan_limit_per_index": SCAN_LIMIT,
+                           "rrf_k": RRF_K if mode == "hybrid" else None},
+            "candidates": candidates, "candidate_union_count": len(union),
+            "query_vector_sha256": counts.get("query_vector_sha256"),
+            "not_returned_after_fusion": sorted(union - returned) if mode == "hybrid" else [],
+            "tie_breaks": {"words_index": "score, source_sha256, chunk sequence",
+                           "semantic_index": "descending cosine, SQLite row id",
+                           "merged_rankings": "score, source_sha256, chunk_id",
+                           "fusion": "descending RRF, source_sha256, chunk_id"}}
     return report
 
 

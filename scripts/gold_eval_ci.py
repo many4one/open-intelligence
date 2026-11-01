@@ -216,6 +216,30 @@ def _rows_digest(rows) -> str:
     return hashlib.sha256(json.dumps(rows, separators=(",", ":"), default=str).encode()).hexdigest()
 
 
+def search_index_diagnostics(path: Path) -> dict:
+    """Read-only fingerprints for comparing searches, separate from release identity contracts.
+
+    Include SQLite row ids (semantic ties), processing/capture rows, and exact vector bytes.
+    No source contents or capture metadata are exported by these fingerprints.
+    """
+    if not path.is_file():
+        return {"exists": False}
+    with _connect(path) as db:
+        db.execute("BEGIN")
+        snapshots = {table: _rows_digest(db.execute(sql).fetchall()) for table, sql in SNAPSHOT_TABLES.items()}
+        row_ids = _rows_digest(db.execute("SELECT id, chunk_id FROM chunks ORDER BY id").fetchall())
+        tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        vectors = db.execute("SELECT e.chunk, c.chunk_id, e.vector FROM embeddings e LEFT JOIN chunks c "
+                             "ON c.id = e.chunk ORDER BY e.chunk").fetchall() if "embeddings" in tables else []
+        model = db.execute("SELECT model, digest, dimensions, description FROM embedding_model").fetchall() \
+            if "embedding_model" in tables else []
+    return {"exists": True, "snapshot_tables": snapshots, "chunk_row_ids": row_ids,
+            "vectors": {"count": len(vectors), "sha256": _rows_digest(
+                [(row, cid, hashlib.sha256(blob).hexdigest()) for row, cid, blob in vectors])},
+            "model": [{"model": m, "digest": d, "dimensions": n, "description": json.loads(desc)}
+                      for m, d, n, desc in model]}
+
+
 def check_seed(seed_dir: Path, store: Path, encoder, *, anchor: dict, corpus_sha256: str, pinned_corpus_sha256: str,
                known_model=None, sample: int = SAMPLE, min_cosine: float = MIN_COSINE) -> dict:
     """Whether the frozen baseline index in ``seed_dir`` (release assets) may be used as the

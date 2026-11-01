@@ -141,6 +141,30 @@ def test_semantic_modes_need_a_model(root):
         search(root, "Krypto", mode="nonsense", encoder=FakeEncoder())
 
 
+def test_diagnostics_reconstruct_the_actual_fusion_without_another_query(root):
+    corpus(root)
+    encoder = FakeEncoder()
+    embedded(root, encoder=encoder)
+    plain = search(root, "Krypto Einfluss", mode="hybrid", encoder=encoder, limit=1)
+    calls = []
+    original = encoder.encode_query
+    encoder.encode_query = lambda query: (calls.append(query), original(query))[1]
+    traced = search(root, "Krypto Einfluss", mode="hybrid", encoder=encoder, limit=1, diagnostics=True)
+    trace = traced.pop("diagnostics")
+    assert traced == plain and calls == ["Krypto Einfluss"]
+    assert len(trace["query_vector_sha256"]) == 64
+    fused, documents = {}, {}
+    for ranking in trace["candidates"].values():
+        for entry in ranking:
+            cid = entry["chunk_id"]
+            documents[cid] = entry["sha256"]
+            fused[cid] = fused.get(cid, 0.0) + 1 / (trace["parameters"]["rrf_k"] + entry["rank"])
+    order = sorted(fused, key=lambda cid: (-fused[cid], documents[cid], cid))
+    assert [r["chunk_id"] for r in traced["results"]] == order[:1]
+    assert trace["not_returned_after_fusion"] == sorted(order[1:])
+    assert trace["candidate_union_count"] == len(order) > 1
+
+
 # -- vectors follow the chunks; one model per index ---------------------------------------------------
 
 def test_embedding_is_incremental_and_follows_reprocessing(root):
@@ -394,3 +418,12 @@ def test_withheld_semantic_results_do_not_push_permitted_ones_out(root, monkeypa
     monkeypatch.setattr(service, "SCAN_LIMIT", 10)
     bounded = search(root, "Krypto Einfluss Gesetzgebung", limit=2, mode="semantic", encoder=FakeEncoder())
     assert bounded["results"] == [] and bounded["coverage"]["scan_limit_reached"] == ["public"]
+    traced = search(root, "Krypto Einfluss Gesetzgebung", limit=2, mode="semantic", encoder=FakeEncoder(),
+                    diagnostics=True)
+    assert traced.pop("diagnostics")["candidates"] == {"cosine": []}
+    assert traced == bounded
+    monkeypatch.setattr(service, "SCAN_LIMIT", 2000)
+    traced = search(root, "Krypto Einfluss Gesetzgebung", limit=2, mode="hybrid", encoder=FakeEncoder(),
+                    diagnostics=True)
+    allowed = {r["source_sha256"] for r in report["results"]}
+    assert all(c["sha256"] in allowed for pool in traced["diagnostics"]["candidates"].values() for c in pool)

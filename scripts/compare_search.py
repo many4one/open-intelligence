@@ -12,9 +12,14 @@ This is an evaluation helper; it reads and writes only the given store.
 from __future__ import annotations
 
 import argparse
+import hashlib
+from importlib.metadata import PackageNotFoundError, version
 import json
+import os
 from pathlib import Path
+import platform
 import resource
+import sqlite3
 import sys
 import time
 
@@ -26,12 +31,37 @@ from open_intelligence.documents.device import resolve
 from open_intelligence.documents.embeddings import Encoder, read_manifest
 from open_intelligence.documents.index import DocumentIndex, QueryError
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from diagnose_query_embedding import cpu  # noqa: E402
+from gold_eval_ci import search_index_diagnostics  # noqa: E402
+
 AUTHORITY = OperatorAuthority("search-comparison", "open-source-research",
                               frozenset({Operation.READ, Operation.PROCESS, Operation.REFERENCE}), "evaluation")
 
 
 def peak_mib() -> float:
     return round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1)
+
+
+def runtime_diagnostics() -> dict:
+    libraries = {}
+    for package in ("torch", "sentence-transformers", "transformers", "numpy", "docling", "lxml"):
+        try:
+            libraries[package] = version(package)
+        except PackageNotFoundError:
+            libraries[package] = None
+    runtime = {"python": platform.python_version(), "system": platform.system(), "release": platform.release(),
+               "cpu": cpu(), "cpu_count": os.cpu_count(),
+               "sqlite": sqlite3.sqlite_version, "libraries": libraries,
+               "thread_environment": {key: os.environ.get(key) for key in
+                                      ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS")}}
+    torch = sys.modules.get("torch")
+    if torch is not None:
+        runtime["torch"] = {"num_threads": torch.get_num_threads(),
+                            "num_interop_threads": torch.get_num_interop_threads(),
+                            "mkldnn": bool(torch.backends.mkldnn.is_available()),
+                            "deterministic_algorithms": torch.are_deterministic_algorithms_enabled()}
+    return runtime
 
 
 def describe_source(ctx, retrieval_id: str, cache: dict) -> dict:
@@ -76,6 +106,10 @@ def main(argv: list[str]) -> int:
     result = {"corpus": {"documents": len(documents), "chunks": sum(d["chunk_count"] for d in documents),
                          "providers": sorted({c["provider"] for d in documents for c in d["captures"]})},
               "model": None, "timing": {}, "rankings": {}}
+    before = search_index_diagnostics(index.path)
+    result["diagnostics"] = {"format": "search-diagnostics/v1", "queries": {},
+                             "questions_sha256": hashlib.sha256(args.questions.read_bytes()).hexdigest(),
+                             "index_before_embedding": before}
     modes = [("words-all", {"mode": "words"}), ("words-any", {"mode": "words", "match": "any"})]
     encoder = None
     if args.model_dir:
@@ -92,20 +126,28 @@ def main(argv: list[str]) -> int:
         result["timing"].update({"embed_seconds": round(seconds, 1), "embedded_chunks": embedded["embedded"],
                                  "chunks_per_second": round(embedded["embedded"] / seconds, 2) if seconds else None,
                                  "embed_peak_mib": peak_mib()})
+        result["diagnostics"]["embedding"] = {"replace": True, "embedded": embedded["embedded"],
+                                               "skipped_not_permitted": embedded["skipped_not_permitted"]}
         modes = [("semantic", {"mode": "semantic"}), ("hybrid", {"mode": "hybrid"})]
+    result["diagnostics"]["index_before_search"] = search_index_diagnostics(index.path)
+    result["diagnostics"]["runtime"] = runtime_diagnostics()
     latencies, cache = [], {}
     for q in questions:
         result["rankings"][q["id"]] = {}
+        result["diagnostics"]["queries"][q["id"]] = {}
         for name, options in modes:
             started = time.monotonic()
             try:
                 report = service.search(ctx, q["question"], authority=AUTHORITY, limit=args.limit, encoder=encoder,
-                                        **options)
+                                        diagnostics=True, **options)
             except QueryError as error:
                 result["rankings"][q["id"]][name] = {"error": str(error)}
                 continue
             latencies.append(time.monotonic() - started)
             result["rankings"][q["id"]][name] = ranking(ctx, report, cache)
+            result["diagnostics"]["queries"][q["id"]][name] = {
+                **report["diagnostics"], "coverage": report["coverage"], "fts_expression": report["fts_expression"]}
+    result["diagnostics"]["index_after_search"] = search_index_diagnostics(index.path)
     result["timing"]["query_ms_mean"] = round(1000 * sum(latencies) / len(latencies), 1) if latencies else None
     result["timing"]["peak_mib"] = peak_mib()
     args.out.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
