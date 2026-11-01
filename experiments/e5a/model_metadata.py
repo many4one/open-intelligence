@@ -44,10 +44,15 @@ def inspect(env):
             payload = json.loads(raw)
         ids = {r['id'] for r in payload['data'] if isinstance(r, dict) and isinstance(r.get('id'), str)}
         snapshots = sorted(i for i in ids if re.fullmatch(re.escape(alias) + r'-20\d{2}-\d{2}-\d{2}', i))
-        report.update(alias_listed=alias in ids, dated_snapshots=snapshots, http_metadata_access='PASS')
+        report.update(alias_listed=alias in ids, dated_snapshots=snapshots, related_model_ids=sorted(i for i in ids if i.startswith(alias)), http_metadata_access='PASS')
         report['status'] = 'METADATA_READY' if snapshots else 'BLOCKED'
         report['reasons'] = ([] if snapshots else ['No dated snapshot of the configured mini model is listed'])
-        detail_request = urllib.request.Request(endpoint + '/models/' + urllib.parse.quote(alias, safe=''), method='GET', headers={
+        # Official OpenAI SDK lists this exact snapshot even when an account's
+        # model collection only exposes the alias. GET metadata is not inference.
+        snapshot = 'gpt-5.4-mini-2026-03-17'
+        report['requested_snapshot'] = snapshot
+        report['snapshot_identity_source'] = 'https://github.com/openai/openai-python/blob/main/src/openai/types/shared_params/chat_model.py'
+        detail_request = urllib.request.Request(endpoint + '/models/' + urllib.parse.quote(snapshot, safe=''), method='GET', headers={
             'Accept': 'application/json', 'Authorization': 'Bearer ' + env['OI_MODEL_API_KEY'],
             'User-Agent': 'OpenIntelligence-E5a-input-preflight/1'})
         report['metadata_get_requests'] += 1
@@ -57,6 +62,10 @@ def inspect(env):
                 raise ValueError('oversized model detail')
             detail = json.loads(detail_raw)
         report['provider_model_identity'] = {k: detail[k] for k in ('id', 'object', 'created', 'owned_by', 'root', 'parent', 'version') if k in detail}
+        if detail.get('id') == snapshot:
+            report.update(status='METADATA_READY', reasons=[])
+        else:
+            report.update(status='BLOCKED', reasons=['Provider did not confirm the requested immutable snapshot identity'])
     except urllib.error.HTTPError as error:
         report['reasons'] = ['Model metadata access failed: HTTP ' + str(error.code)]
     except (OSError, ValueError, KeyError, TypeError):
