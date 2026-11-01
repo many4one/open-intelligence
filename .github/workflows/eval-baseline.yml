@@ -1,0 +1,275 @@
+name: Evaluation baseline (Qwen) - restore
+
+# Step M0 of docs/plans/model-evaluation.md (#55). The Qwen3 embedding baseline of the
+# gold evaluation is the release TAG (published by eval-baseline-freeze.yml, manually on
+# the default branch with owner approval - never from a pull request). This workflow only
+# reads. Label "restore-qwen-baseline" runs the restore test: download the release, check every asset against the digests committed in
+# eval/baselines/, check comparability (snapshot, recorded inputs), coverage, scope and model
+# files, recompute the rankings with the same local model and measure them again. Result per
+# check, overall PASS, PASS-NOT-BIT-IDENTICAL (owner decision 2026-10-29: the order may
+# differ between runners if every ranking is complete and as long as the frozen one, the
+# top-10 sets are the same, cosine scores stay within 0.005 (RRF scores of hybrid within
+# 0.001), items drop out only at the cut-off and all metrics are identical; always
+# reported) or FAIL. The frozen measurement was produced by the code of SOURCE_RUN; a
+# restore with other code is reported as a comparison across code versions. No hosted or paid model is called; the gold files are read only.
+# The restore test measures against the gold files of the frozen run (eval/gold/v1 at the
+# anchor's source_commit, provisional candidates), not the current ones: it checks that the
+# baseline can be restored, not how it scores on later labels. The comparison on the final
+# gold standard is the semantic gold evaluation (gold-eval.yml, label run-gold-eval-semantic),
+# which uses the same frozen index after its own identity checks.
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  UV_PYTHON_DOWNLOADS: never
+  SOURCE_RUN: '40800739979'           # gold-eval run that completed the Qwen embedding (2026-10-29)
+  INDEX_ARTIFACT: gold-semantic-index-32ca0eb0417a62b3-Qwen_Qwen3-Embedding-0.6B
+  RESULTS_ARTIFACT: gold-evaluation
+  CORPUS_TAG: corpus-2026-10-26
+  TAG: eval-baseline-qwen-2026-10-29
+  MODEL: Qwen/Qwen3-Embedding-0.6B
+  MODEL_REVISION: 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
+  DIMENSIONS: '1024'
+
+jobs:
+  restore:
+    if: github.event.label.name == 'restore-qwen-baseline' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}     # the commit that was labelled, not the moving branch
+          persist-credentials: false
+          fetch-depth: 0     # the gold files of the frozen run (source_commit of the anchor)
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.14'
+      - uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
+        with:
+          version: '0.12.19'
+          enable-cache: false
+          download-from-astral-mirror: false
+      - run: uv sync --locked --no-dev --group embeddings
+
+      - name: Download the release and the corpus, check against the committed anchor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          check() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> checks.tsv; echo "$1: $2 - $3"; }
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -D baseline
+          # independent anchor: digests committed in Git, not only the SHA256SUMS of the release itself
+          if python3 - "eval/baselines/$TAG.json" <<'PY'
+          import hashlib, json, pathlib, sys
+          anchor = json.load(open(sys.argv[1]))
+          files = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in pathlib.Path("baseline").iterdir()}
+          expected = {**anchor["assets_sha256"], "SHA256SUMS": anchor["sha256sums_sha256"]}
+          bad = sorted(n for n in set(files) | set(expected) if files.get(n) != expected.get(n))
+          print("assets differing from the committed anchor:", bad or "none")
+          sys.exit(1 if bad else 0)
+          PY
+          then check "release assets" PASS "all $(ls baseline | wc -l) files match eval/baselines/$TAG.json and SHA256SUMS"
+          else check "release assets" FAIL "differ from the committed anchor"; exit 1; fi
+          (cd baseline && sha256sum -c --quiet SHA256SUMS)
+          gh release download "$CORPUS_TAG" --repo "$GITHUB_REPOSITORY" -p corpus.tar -p SHA256SUMS -D corpus
+          (cd corpus && sha256sum -c SHA256SUMS)
+          # the corpus digest of the committed anchor and of the gold files, not only the release's own list
+          anchored=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["corpus"]["corpus_tar_sha256"])' "eval/baselines/$TAG.json")
+          if [ "$(sha256sum corpus/corpus.tar | cut -d' ' -f1)" = "$anchored" ] && \
+             python3 scripts/gold_eval_ci.py verify-corpus --documents eval/gold/v1/documents.json --file corpus/corpus.tar
+          then check "corpus" PASS "corpus.tar has the digest of the anchor and of the gold files (${anchored:0:16})"
+          else check "corpus" FAIL "corpus.tar differs from the anchored digest"; exit 1; fi
+          (cd corpus && tar -xf corpus.tar)
+          # the gold files the frozen measurement was made on: eval/gold/v1 at the source commit of the
+          # anchor, which the release manifest must name too; valid and matching their own manifest
+          source=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source_commit"])' "eval/baselines/$TAG.json")
+          released=$(python3 -c 'import json; print(json.load(open("baseline/manifest.json"))["source_commit"])')
+          mkdir -p frozen
+          if [ "$source" = "$released" ] && git archive "$source" eval/gold/v1 | tar -x -C frozen && \
+             uv run --locked --no-dev python scripts/evaluate_gold.py validate --gold frozen/eval/gold/v1 > /dev/null
+          then check "gold files of the frozen run" PASS "eval/gold/v1 at ${source:0:7} (provisional); the current gold files are not used here"
+          else check "gold files of the frozen run" FAIL "not available or invalid at ${source:0:7}"; exit 1; fi
+          echo "FROZEN_GOLD=frozen/eval/gold/v1" >> "$GITHUB_ENV"
+
+      - name: Snapshot, coverage, scope and model identity
+        run: |
+          set -euo pipefail
+          check() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> checks.tsv; echo "$1: $2 - $3"; }
+          commit=$(git rev-parse HEAD)
+          if uv run --locked --no-dev python -m open_intelligence.evaluation verify-comparable \
+               --baseline corpus/store/documents.sqlite3 --candidate baseline/qwen-index.sqlite3 --baseline-role snapshot \
+               --questions "$FROZEN_GOLD/questions.json" --gold "$FROZEN_GOLD" --limit 50 --mode semantic --mode hybrid \
+               --commit "$commit" --dimensions "$DIMENSIONS" --expect baseline/comparability.json --out comparability.json > /dev/null
+          then check "snapshot, inputs, coverage" PASS "chunks, documents, captures identical; questions, gold and retrieval parameters as recorded; $(python3 -c 'import json; c=[x for x in json.load(open("comparability.json"))["checks"] if x["check"]=="candidate_vectors_complete"][0]["candidate"]; print(c["vectors"], "of", c["chunks"], "chunks with one", c["dimensions"], "-dim vector")')"
+          else check "snapshot, inputs, coverage" FAIL "see comparability.json"; exit 1; fi
+          scope=$(python3 -c 'import json; c=json.load(open("comparability.json"))["candidate"]; print("scope", c["scope"] + ", providers", ", ".join(c["providers"]))')
+          if uv run --locked --no-dev python -m open_intelligence.evaluation public-scope baseline/qwen-index.sqlite3 > /dev/null
+          then check "scope of the release" PASS "$scope (public sources only)"
+          else check "scope of the release" FAIL "$scope"; exit 1; fi
+          python3 - <<'PY' | tee -a provenance.txt
+          import json
+          c = json.load(open("comparability.json"))["implementation_compared"]
+          print("implementation:", c["note"])
+          PY
+          uv run --locked --no-dev --group embeddings python scripts/fetch_embedding_model.py "$MODEL" model \
+            --revision "$MODEL_REVISION" > /dev/null
+          if python3 -c 'import json,sys; a=json.load(open("model/oi-embedding.json"))["files"]; b=json.load(open("baseline/oi-embedding.json"))["files"]; sys.exit(0 if a == b else 1)'
+          then check "model files" PASS "$MODEL @ ${MODEL_REVISION:0:12}, identical to the frozen manifest"
+          else check "model files" FAIL "differ from the frozen manifest"; exit 1; fi
+          cp baseline/qwen-index.sqlite3 corpus/store/documents.sqlite3              # the restored index
+
+      - name: Recompute rankings and measurement, compare with the frozen results
+        env:
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+        run: |
+          set -euo pipefail
+          check() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> checks.tsv; echo "$1: $2 - $3"; }
+          mkdir -p again
+          echo "runner: $(lscpu | sed -n 's/^Model name: *//p'), $(nproc) cores" | tee runner.txt
+          # every chunk has a vector of this model, so nothing is embedded; queries only
+          for n in 1 2; do
+            uv run --locked --no-dev --group embeddings python scripts/compare_search.py --store corpus/store \
+              --questions "$FROZEN_GOLD/questions.json" --model-dir model --out again/rankings-semantic-$n.json --limit 50 --device cpu
+          done
+          python3 -c 'import json,sys; t=json.load(open("again/rankings-semantic-1.json"))["timing"]; sys.exit(0 if t.get("embedded_chunks") == 0 else 1)' \
+            && check "re-embedding" PASS "0 chunks embedded (vectors restored, only the questions)" \
+            || { check "re-embedding" FAIL "chunks were embedded again"; exit 1; }
+          matrix="--questions $FROZEN_GOLD/questions.json"
+          if uv run --locked --no-dev python -m open_intelligence.evaluation compare-rankings again/rankings-semantic-1.json \
+               again/rankings-semantic-2.json $matrix --mode semantic --mode hybrid > /dev/null
+          then check "same runner, two computations" PASS "semantic and hybrid rankings identical (order and scores)"
+          else check "same runner, two computations" FAIL "differ on one runner"; fi
+          uv run --locked --no-dev python scripts/compare_search.py --store corpus/store \
+            --questions "$FROZEN_GOLD/questions.json" --out again/rankings-words.json --limit 50
+          if uv run --locked --no-dev python -m open_intelligence.evaluation compare-rankings baseline/rankings-words-1.json \
+               again/rankings-words.json $matrix --mode words-all --mode words-any > again/compare-words.json
+          then check "lexical rankings" PASS "identical to the frozen ones (order and scores)"
+          else check "lexical rankings" FAIL "differ (see compare-words.json)"; fi
+          # gate (owner decision 2026-10-29), in comparable.gate: exact, or - if the query embedding
+          # differs between runners - complete rankings of equal length, the same top-10 sets, score
+          # differences within the bounds and items dropping out only at the cut-off
+          set +e
+          uv run --locked --no-dev python -m open_intelligence.evaluation compare-rankings baseline/rankings-semantic.json \
+            again/rankings-semantic-1.json $matrix --mode semantic --mode hybrid \
+            --tolerance semantic=0.005 --tolerance hybrid=0.001 --gate > again/compare-semantic.json
+          set -e
+          python3 - <<'PY'
+          import json
+          d = json.load(open("again/compare-semantic.json"))
+          open("checks.tsv", "a").write(f"semantic and hybrid rankings\t{d['gate']}\t{d['gate_detail']}\n")
+          print(d["gate"], d["gate_detail"]); raise SystemExit(1 if d["gate"] == "FAIL" else 0)
+          PY
+          uv run --locked --no-dev python scripts/evaluate_gold.py measure --store corpus/store --gold "$FROZEN_GOLD" \
+            --rankings again/rankings-words.json --rankings again/rankings-semantic-1.json \
+            --modes words-all,words-any,semantic,hybrid --verification baseline/verification.jsonl --out again/run > /dev/null
+          python3 - <<'PY' | tee spans.txt
+          import json
+          a, b = json.load(open("baseline/results.json")), json.load(open("again/run/results.json"))
+          diffs = []
+          for qid, modes in a["metrics"].items():
+              for mode, per in modes.items():
+                  for k, m in per.items():
+                      n = b["metrics"].get(qid, {}).get(mode, {}).get(k, {})
+                      diffs += [f"{qid} {mode} k={k} {key}: {m.get(key)} -> {n.get(key)}"
+                                for key in ("recall_rel2", "recall_rel1", "fact_recall", "required_facts_met",
+                                            "precision_lower_bound", "answer_coverage") if m.get(key) != n.get(key)]
+          same = not diffs and a["metrics"].keys() == b["metrics"].keys()
+          ranks = lambda r: {s["span_id"]: s.get("ranks") for s in r["spans"]}
+          moved = [(sid, x, ranks(b).get(sid)) for sid, x in ranks(a).items() if x != ranks(b).get(sid)]
+          with open("checks.tsv", "a") as f:
+              f.write(f"headline metrics (Recall@5/10/20, facts, required facts, precision)\t{'PASS' if same else 'FAIL'}\t"
+                      f"{'identical for all questions and modes' if same else '; '.join(diffs[:5])}\n")
+              f.write(f"per-span ranks\t{'PASS' if not moved else 'REPORTED'}\t"
+                      f"{'identical' if not moved else f'{len(moved)} spans moved, listed below'}\n")
+          for sid, x, y in moved:
+              changed = {m: (x[m]["lenient"], y[m]["lenient"]) for m in x if x[m] != y.get(m)}
+              print(sid, ", ".join(f"{m}: {u or '>50'} -> {v or '>50'}" for m, (u, v) in changed.items()))
+          raise SystemExit(0 if same else 1)
+          PY
+
+      - name: Publish
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set +e
+          overall=PASS
+          grep -q $'\tFAIL\t' checks.tsv 2>/dev/null && overall=FAIL
+          [ -f checks.tsv ] || overall=FAIL
+          [ "$overall" = PASS ] && grep -q $'\tPASS-NOT-BIT-IDENTICAL\t' checks.tsv && overall=PASS-NOT-BIT-IDENTICAL
+          {
+            echo "## Qwen baseline: restore test (\`$TAG\`) - **$overall**"
+            echo
+            echo "Head \`$(git rev-parse --short HEAD)\` · $(cat runner.txt 2>/dev/null)"
+            echo
+            echo "Frozen measurement: code of run $SOURCE_RUN (commit \`$(python3 -c 'import json; print(json.load(open("baseline/manifest.json"))["source_commit"][:7])' 2>/dev/null)\`); restored measurement: this head. $(cat provenance.txt 2>/dev/null)"
+            echo
+            echo "| check | result | detail |"; echo "| --- | --- | --- |"
+            awk -F'\t' '{printf "| %s | %s | %s |\n", $1, $2, $3}' checks.tsv 2>/dev/null
+            if [ -s spans.txt ]; then echo; echo "Spans whose rank changed (lenient rank, frozen -> restored):"; echo '```'; cat spans.txt; echo '```'; fi
+            [ -f again/compare-semantic.json ] && { echo; echo "Semantic/hybrid per question:"; echo '```'; python3 -c 'import json; d=json.load(open("again/compare-semantic.json")); [print(k, "order", "same" if v["order_identical"] else "differs@" + str(v["first_difference"]), "| top10 set", "same" if v["top10_same_set"] else "differs", "| max score diff", v["max_score_difference"]) for k, v in d["rankings"].items()]'; echo '```'; }
+            printf '\nRun: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+          } > comment.md
+          cat comment.md >> "$GITHUB_STEP_SUMMARY"
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file comment.md
+          [ "$overall" != FAIL ]
+
+  diagnose:
+    # label "diagnose-qwen-queries": the same query embedding on several runners (which may have
+    # different CPUs), compared with the frozen scores - evidence for the cause of rank changes
+    if: github.event.label.name == 'diagnose-qwen-queries' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2, 3, 4, 5, 6]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}     # the commit that was labelled, not the moving branch
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.14'
+      - uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
+        with:
+          version: '0.12.19'
+          enable-cache: false
+          download-from-astral-mirror: false
+      - run: uv sync --locked --no-dev --group embeddings
+      - name: Query embedding against the frozen scores
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HF_HUB_OFFLINE: '0'
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -p qwen-index.sqlite3 -p rankings-semantic.json \
+            -p oi-embedding.json -p SHA256SUMS -D baseline
+          (cd baseline && grep -E "qwen-index|rankings-semantic|oi-embedding" SHA256SUMS | sha256sum -c -)
+          uv run --locked --no-dev --group embeddings python scripts/fetch_embedding_model.py "$MODEL" model \
+            --revision "$MODEL_REVISION" > /dev/null
+          python3 -c 'import json,sys; sys.exit(0 if json.load(open("model/oi-embedding.json"))["files"] == json.load(open("baseline/oi-embedding.json"))["files"] else "model differs")'
+          for threads in default 1; do
+            extra=$([ "$threads" = 1 ] && echo "--threads 1" || true)
+            HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 uv run --locked --no-dev --group embeddings python \
+              scripts/diagnose_query_embedding.py --index baseline/qwen-index.sqlite3 --rankings baseline/rankings-semantic.json \
+              --questions eval/gold/v1/questions.json --model-dir model $extra --out diag-$threads.json | tail -1
+          done

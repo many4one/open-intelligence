@@ -254,6 +254,32 @@ supported by the cited quotations is published; the rest is withheld (`--draft` 
 rule and marks the report). Reports are removed when their originals are deleted or no longer
 permitted. Details and model setups (Mac, rented GPU): [docs/reports.md](docs/reports.md).
 
+## Review results in the browser (optional, local)
+
+```sh
+# demo data: two fictional documents in the private workspace "review-demo"
+uv run python scripts/review_demo.py --store open-intelligence-store --review-dir open-intelligence-review
+uv run --with streamlit==1.50.0 python -m open_intelligence.review --workspace review-demo
+# your own data: the store you acquired and processed (here the public area)
+uv run --with streamlit==1.50.0 python -m open_intelligence.review --store open-intelligence-store
+```
+
+Opens http://127.0.0.1:8501 (local only; Streamlit is not a dependency of the platform).
+Path: statement or search result → chunk with its neighbours and stored locations →
+original (SHA-256 checked on read). Sources: full-text search, stored AI analyses
+(`analyze-original`) and saved runs in `open-intelligence-review/runs/` (output of
+`scripts/compare_search.py`, `documents search --json`, or a claims file). Every
+quotation is checked against the original again when shown. Ratings
+(relevant/partial/not relevant/unclear) are appended to
+`open-intelligence-review/ratings.jsonl` per reviewer; an export writes only the chosen
+fields with a SHA-256 manifest. The interface only reads the store and transmits nothing.
+
+**Gold review** (page "Gold-Standard prüfen", `--gold eval/gold/v1`, no store needed): the
+owner reviews the gold candidates and records draft decisions in the append-only file
+`eval/gold-review/decisions.jsonl`. The gold files stay unchanged. "In GitHub sichern"
+commits only that file to the branch `gold-review/owner`. In GitHub Codespaces it starts
+by itself: [docs/gold-review-codespaces.md](docs/gold-review-codespaces.md).
+
 ## Analyze a stored original with an AI model
 
 Configure an OpenAI-compatible endpoint (hosted API, or a vLLM/Ollama server):
@@ -337,6 +363,8 @@ src/open_intelligence/
   core/       source versions, byte locations, operations, source restrictions
   data/       original store, public/private scopes, safe XML processing
   analysis/   SEC Schedule 13D signature roles (used by the SEC importer)
+  documents/  extraction, chunking, full-text and semantic search
+  review/     local review interface (read-only adapters, ratings; Streamlit optional)
 fixtures/     test inputs (retrieved SEC/GLEIF originals, recorded source responses)
 tests/        automated tests
 docs/
