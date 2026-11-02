@@ -1,0 +1,604 @@
+﻿2026-11-02T02:52:52.2150879Z Current runner version: '2.338.2'
+2026-11-02T02:52:52.2188030Z ##[group]Runner Image Provisioner
+2026-11-02T02:52:52.2189541Z Hosted Compute Agent
+2026-11-02T02:52:52.2190795Z Version: 20261021.618
+2026-11-02T02:52:52.2191993Z Commit: 21505ad2541d5be6135ed84fc33697146cf75b8e
+2026-11-02T02:52:52.2193859Z Build Date: 2026-10-21T00:45:21Z
+2026-11-02T02:52:52.2195496Z Worker ID: {607f6a77-760a-456e-b608-994c5c572704}
+2026-11-02T02:52:52.2196824Z Region: eastus
+2026-11-02T02:52:52.2198011Z Cloud: Azure
+2026-11-02T02:52:52.2199012Z ##[endgroup]
+2026-11-02T02:52:52.2201794Z ##[group]Operating System
+2026-11-02T02:52:52.2202911Z Ubuntu
+2026-11-02T02:52:52.2204007Z 24.04.5
+2026-11-02T02:52:52.2205251Z LTS
+2026-11-02T02:52:52.2206211Z ##[endgroup]
+2026-11-02T02:52:52.2207432Z ##[group]Runner Image
+2026-11-02T02:52:52.2208556Z Image: ubuntu-24.04
+2026-11-02T02:52:52.2209732Z Version: 20261025.353.1
+2026-11-02T02:52:52.2212059Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20261025.353/images/ubuntu/Ubuntu2404-Readme.md
+2026-11-02T02:52:52.2215496Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20261025.353
+2026-11-02T02:52:52.2217384Z ##[endgroup]
+2026-11-02T02:52:52.2219562Z ##[group]GITHUB_TOKEN Permissions
+2026-11-02T02:52:52.2222594Z Actions: read
+2026-11-02T02:52:52.2223640Z Contents: write
+2026-11-02T02:52:52.2224756Z Metadata: read
+2026-11-02T02:52:52.2226125Z ##[endgroup]
+2026-11-02T02:52:52.2229220Z Secret source: Actions
+2026-11-02T02:52:52.2230996Z Cache mode: write
+2026-11-02T02:52:52.2232312Z Prepare workflow directory
+2026-11-02T02:52:52.3017811Z Prepare all required actions
+2026-11-02T02:52:52.3090599Z Getting action download info
+2026-11-02T02:52:52.5033996Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+2026-11-02T02:52:52.6028301Z Download action repository 'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+2026-11-02T02:52:52.8265730Z Complete job name: quality
+2026-11-02T02:52:52.9174549Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2026-11-02T02:52:52.9176028Z with:
+2026-11-02T02:52:52.9176579Z   ref: f07af2e178758831c63f1886d2ef8d703cab3a61
+2026-11-02T02:52:52.9177259Z   fetch-depth: 0
+2026-11-02T02:52:52.9177775Z   persist-credentials: false
+2026-11-02T02:52:52.9178378Z   repository: many4one/open-intelligence
+2026-11-02T02:52:52.9182102Z   token: ***
+2026-11-02T02:52:52.9182604Z   ssh-strict: true
+2026-11-02T02:52:52.9183093Z   ssh-user: git
+2026-11-02T02:52:52.9183564Z   clean: true
+2026-11-02T02:52:52.9184066Z   sparse-checkout-cone-mode: true
+2026-11-02T02:52:52.9184645Z   fetch-tags: false
+2026-11-02T02:52:52.9185314Z   show-progress: true
+2026-11-02T02:52:52.9185815Z   lfs: false
+2026-11-02T02:52:52.9186275Z   submodules: false
+2026-11-02T02:52:52.9186776Z   set-safe-directory: true
+2026-11-02T02:52:52.9187330Z   allow-unsafe-pr-checkout: false
+2026-11-02T02:52:52.9188503Z env:
+2026-11-02T02:52:52.9189186Z   EXPERIMENT_BRANCH: experiment/e5a-v2-llm-passage-ranking
+2026-11-02T02:52:52.9189908Z ##[endgroup]
+2026-11-02T02:52:53.3873413Z Syncing repository: many4one/open-intelligence
+2026-11-02T02:52:53.3901853Z ##[group]Getting Git version info
+2026-11-02T02:52:53.3904287Z Working directory is '/home/runner/work/open-intelligence/open-intelligence'
+2026-11-02T02:52:53.3908059Z [command]/usr/bin/git version
+2026-11-02T02:52:53.3909924Z git version 2.56.0
+2026-11-02T02:52:53.3916429Z ##[endgroup]
+2026-11-02T02:52:53.3924786Z Temporarily overriding HOME='/home/runner/work/_temp/b4efdb0a-ee6f-4d1d-a7f6-412f4c469735' before making global git config changes
+2026-11-02T02:52:53.3928127Z Adding repository directory to the temporary git global config as a safe directory
+2026-11-02T02:52:53.3931130Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/open-intelligence/open-intelligence
+2026-11-02T02:52:53.3937489Z Deleting the contents of '/home/runner/work/open-intelligence/open-intelligence'
+2026-11-02T02:52:53.3941227Z ##[group]Determining repository object format
+2026-11-02T02:52:53.3956854Z ##[endgroup]
+2026-11-02T02:52:53.3963244Z ##[group]Initializing the repository
+2026-11-02T02:52:53.3965493Z [command]/usr/bin/git init /home/runner/work/open-intelligence/open-intelligence
+2026-11-02T02:52:53.3968087Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-11-02T02:52:53.3970402Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-11-02T02:52:53.4164452Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-11-02T02:52:53.4166502Z hint: call:
+2026-11-02T02:52:53.4167532Z hint:
+2026-11-02T02:52:53.4168619Z hint: 	git config --global init.defaultBranch <name>
+2026-11-02T02:52:53.4169895Z hint:
+2026-11-02T02:52:53.4171109Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-11-02T02:52:53.4173208Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-11-02T02:52:53.4185274Z hint:
+2026-11-02T02:52:53.4186285Z hint: 	git branch -m <name>
+2026-11-02T02:52:53.4187263Z hint:
+2026-11-02T02:52:53.4188491Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-11-02T02:52:53.4190566Z Initialized empty Git repository in /home/runner/work/open-intelligence/open-intelligence/.git/
+2026-11-02T02:52:53.4193877Z [command]/usr/bin/git remote add origin https://github.com/many4one/open-intelligence
+2026-11-02T02:52:53.4197353Z ##[endgroup]
+2026-11-02T02:52:53.4198865Z ##[group]Disabling automatic garbage collection
+2026-11-02T02:52:53.4200127Z [command]/usr/bin/git config --local gc.auto 0
+2026-11-02T02:52:53.4202773Z ##[endgroup]
+2026-11-02T02:52:53.4204507Z ##[group]Setting up auth
+2026-11-02T02:52:53.4208607Z Removing SSH command configuration
+2026-11-02T02:52:53.4210242Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-11-02T02:52:53.4215813Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-11-02T02:52:53.4506179Z Removing HTTP extra header
+2026-11-02T02:52:53.4509024Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-11-02T02:52:53.4516722Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-11-02T02:52:53.4691819Z Removing includeIf entries pointing to credentials config files
+2026-11-02T02:52:53.4700307Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-11-02T02:52:53.4899004Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-11-02T02:52:53.5078105Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-555c8eb5-6508-42df-9899-9c9bf7ff5f76.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-11-02T02:52:53.5161677Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/open-intelligence/open-intelligence/.git.path /home/runner/work/_temp/git-credentials-555c8eb5-6508-42df-9899-9c9bf7ff5f76.config
+2026-11-02T02:52:53.5215444Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/open-intelligence/open-intelligence/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-555c8eb5-6508-42df-9899-9c9bf7ff5f76.config
+2026-11-02T02:52:53.5262783Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-555c8eb5-6508-42df-9899-9c9bf7ff5f76.config
+2026-11-02T02:52:53.5312388Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-555c8eb5-6508-42df-9899-9c9bf7ff5f76.config
+2026-11-02T02:52:53.5366907Z ##[endgroup]
+2026-11-02T02:52:53.5369367Z ##[group]Fetching the repository
+2026-11-02T02:52:53.5374089Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules origin +refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/*
+2026-11-02T02:52:54.1161189Z From https://github.com/many4one/open-intelligence
+2026-11-02T02:52:54.1163563Z  * [new branch]      claude/epic-mayer-2f1nth -> origin/claude/epic-mayer-2f1nth
+2026-11-02T02:52:54.1166837Z  * [new branch]      claude/vigilant-lovelace-ckf2m1 -> origin/claude/vigilant-lovelace-ckf2m1
+2026-11-02T02:52:54.1172546Z  * [new branch]      codex/e1-selection-ranking-diagnosis -> origin/codex/e1-selection-ranking-diagnosis
+2026-11-02T02:52:54.1175454Z  * [new branch]      codex/e3-subquestion-ranking -> origin/codex/e3-subquestion-ranking
+2026-11-02T02:52:54.1178503Z  * [new branch]      compliance/lobbyregister-attribution-rights-lifecycle -> origin/compliance/lobbyregister-attribution-rights-lifecycle
+2026-11-02T02:52:54.1181960Z  * [new branch]      discussion/retrieval-quality-architecture -> origin/discussion/retrieval-quality-architecture
+2026-11-02T02:52:54.1184633Z  * [new branch]      eval/gold-standard       -> origin/eval/gold-standard
+2026-11-02T02:52:54.1189272Z  * [new branch]      eval/m0-baseline         -> origin/eval/m0-baseline
+2026-11-02T02:52:54.1191332Z  * [new branch]      exp/e1-candidate-pool    -> origin/exp/e1-candidate-pool
+2026-11-02T02:52:54.1193553Z  * [new branch]      exp/retrieval-diagnostics -> origin/exp/retrieval-diagnostics
+2026-11-02T02:52:54.1196059Z  * [new branch]      experiment/e4-document-first -> origin/experiment/e4-document-first
+2026-11-02T02:52:54.1197663Z  * [new branch]      experiment/e5a-llm-passage-ranking -> origin/experiment/e5a-llm-passage-ranking
+2026-11-02T02:52:54.1199965Z  * [new branch]      experiment/e5a-v2-llm-passage-ranking -> origin/experiment/e5a-v2-llm-passage-ranking
+2026-11-02T02:52:54.1201566Z  * [new branch]      experiment/opensearch-poc -> origin/experiment/opensearch-poc
+2026-11-02T02:52:54.1203655Z  * [new branch]      experiment/opensearch-quality -> origin/experiment/opensearch-quality
+2026-11-02T02:52:54.1206191Z  * [new branch]      feat/streamlit-review-ui -> origin/feat/streamlit-review-ui
+2026-11-02T02:52:54.1209232Z  * [new branch]      fix/report-evidence-binding -> origin/fix/report-evidence-binding
+2026-11-02T02:52:54.1211787Z  * [new branch]      gold-review/owner        -> origin/gold-review/owner
+2026-11-02T02:52:54.1214637Z  * [new branch]      gold/finalize-v1-preview -> origin/gold/finalize-v1-preview
+2026-11-02T02:52:54.1217698Z  * [new branch]      integ/gold-final-check   -> origin/integ/gold-final-check
+2026-11-02T02:52:54.1220427Z  * [new branch]      main                     -> origin/main
+2026-11-02T02:52:54.1222125Z  * [new branch]      ops/archive-e3-release-2026-11-01 -> origin/ops/archive-e3-release-2026-11-01
+2026-11-02T02:52:54.1224179Z  * [new branch]      plan/mac-local-embeddings-experiment-exchange -> origin/plan/mac-local-embeddings-experiment-exchange
+2026-11-02T02:52:54.1227519Z  * [new branch]      plan/model-evaluation    -> origin/plan/model-evaluation
+2026-11-02T02:52:54.1230415Z  * [new branch]      review-ui-screenshots    -> origin/review-ui-screenshots
+2026-11-02T02:52:54.1233027Z  * [new tag]         corpus-2026-10-26        -> corpus-2026-10-26
+2026-11-02T02:52:54.1235928Z  * [new tag]         eval-baseline-qwen-2026-10-29 -> eval-baseline-qwen-2026-10-29
+2026-11-02T02:52:54.1238923Z  * [new tag]         experiment/e3-2026-11-01 -> experiment/e3-2026-11-01
+2026-11-02T02:52:54.1241504Z  * [new tag]         gold-v1-decisions-2026-10-31 -> gold-v1-decisions-2026-10-31
+2026-11-02T02:52:54.1246679Z [command]/usr/bin/git rev-parse --verify --quiet f07af2e178758831c63f1886d2ef8d703cab3a61^{object}
+2026-11-02T02:52:54.1249112Z f07af2e178758831c63f1886d2ef8d703cab3a61
+2026-11-02T02:52:54.1253599Z ##[endgroup]
+2026-11-02T02:52:54.1256727Z ##[group]Determining the checkout info
+2026-11-02T02:52:54.1259578Z ##[endgroup]
+2026-11-02T02:52:54.1261164Z [command]/usr/bin/git sparse-checkout disable
+2026-11-02T02:52:54.1269310Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-11-02T02:52:54.1314054Z ##[group]Checking out the ref
+2026-11-02T02:52:54.1316849Z [command]/usr/bin/git checkout --progress --force f07af2e178758831c63f1886d2ef8d703cab3a61
+2026-11-02T02:52:54.1805886Z Note: switching to 'f07af2e178758831c63f1886d2ef8d703cab3a61'.
+2026-11-02T02:52:54.1808157Z 
+2026-11-02T02:52:54.1809587Z You are in 'detached HEAD' state. You can look around, make experimental
+2026-11-02T02:52:54.1812928Z changes and commit them, and you can discard any commits you make in this
+2026-11-02T02:52:54.1815872Z state without impacting any branches by switching back to a branch.
+2026-11-02T02:52:54.1817895Z 
+2026-11-02T02:52:54.1827780Z If you want to create a new branch to retain commits you create, you may
+2026-11-02T02:52:54.1843147Z do so (now or later) by using -c with the switch command. Example:
+2026-11-02T02:52:54.1846956Z 
+2026-11-02T02:52:54.1848106Z   git switch -c <new-branch-name>
+2026-11-02T02:52:54.1849707Z 
+2026-11-02T02:52:54.1850723Z Or undo this operation with:
+2026-11-02T02:52:54.1852230Z 
+2026-11-02T02:52:54.1853222Z   git switch -
+2026-11-02T02:52:54.1854556Z 
+2026-11-02T02:52:54.1858069Z Turn off this advice by setting config variable advice.detachedHead to false
+2026-11-02T02:52:54.1859656Z 
+2026-11-02T02:52:54.1861246Z HEAD is now at f07af2e Register E5a-V2 five-passage batches, one missing-ID repair and bounded single quality run
+2026-11-02T02:52:54.1869171Z ##[endgroup]
+2026-11-02T02:52:54.1891042Z [command]/usr/bin/git log -1 --format=%H
+2026-11-02T02:52:54.1933377Z f07af2e178758831c63f1886d2ef8d703cab3a61
+2026-11-02T02:52:54.1943114Z ##[group]Removing auth
+2026-11-02T02:52:54.1945553Z Removing SSH command configuration
+2026-11-02T02:52:54.1962519Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-11-02T02:52:54.2002351Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-11-02T02:52:54.2269710Z Removing HTTP extra header
+2026-11-02T02:52:54.2275319Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-11-02T02:52:54.2325934Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-11-02T02:52:54.2585621Z Removing includeIf entries pointing to credentials config files
+2026-11-02T02:52:54.2589310Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-11-02T02:52:54.2632318Z includeif.gitdir:/home/runner/work/open-intelligence/open-intelligence/.git.path
+2026-11-02T02:52:54.2636007Z includeif.gitdir:/home/runner/work/open-intelligence/open-intelligence/.git/worktrees/*.path
+2026-11-02T02:52:54.2641513Z includeif.gitdir:/github/workspace/.git.path
+2026-11-02T02:52:54.2643819Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-11-02T02:52:54.2672171Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/open-intelligence/open-intelligence/.git.path
+2026-11-02T02:52:54.2707079Z /home/runner/work/_temp/git-credentials-555c8eb5-6508-42df-9899-9c9bf7ff5f76.config
+2026-11-02T02:52:54.2716570Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/open-intelligence/open-intelligence/.git.path \/home\/runner\/work\/_temp\/git\-credentials\-555c8eb5\-6508\-42df\-9899\-9c9bf7ff5f76\.config
+2026-11-02T02:52:54.2763335Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/open-intelligence/open-intelligence/.git/worktrees/*.path
+2026-11-02T02:52:54.2812384Z /home/runner/work/_temp/git-credentials-555c8eb5-6508-42df-9899-9c9bf7ff5f76.config
+2026-11-02T02:52:54.2825915Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/open-intelligence/open-intelligence/.git/worktrees/*.path \/home\/runner\/work\/_temp\/git\-credentials\-555c8eb5\-6508\-42df\-9899\-9c9bf7ff5f76\.config
+2026-11-02T02:52:54.2889919Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+2026-11-02T02:52:54.2929958Z /github/runner_temp/git-credentials-555c8eb5-6508-42df-9899-9c9bf7ff5f76.config
+2026-11-02T02:52:54.2947800Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-555c8eb5\-6508\-42df\-9899\-9c9bf7ff5f76\.config
+2026-11-02T02:52:54.2999711Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-11-02T02:52:54.3037035Z /github/runner_temp/git-credentials-555c8eb5-6508-42df-9899-9c9bf7ff5f76.config
+2026-11-02T02:52:54.3045064Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-555c8eb5\-6508\-42df\-9899\-9c9bf7ff5f76\.config
+2026-11-02T02:52:54.3097934Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-11-02T02:52:54.3443994Z Removing credentials config '/home/runner/work/_temp/git-credentials-555c8eb5-6508-42df-9899-9c9bf7ff5f76.config'
+2026-11-02T02:52:54.3470345Z ##[endgroup]
+2026-11-02T02:52:54.3728339Z ##[group]Run test "$GITHUB_RUN_ATTEMPT" = 1
+2026-11-02T02:52:54.3729498Z [36;1mtest "$GITHUB_RUN_ATTEMPT" = 1[0m
+2026-11-02T02:52:54.3730719Z [36;1mtest "$EXPERIMENT_BRANCH" = experiment/e5a-v2-llm-passage-ranking[0m
+2026-11-02T02:52:54.3732026Z [36;1mtest ! -e experiments/e5a_v2/execution-lease.json[0m
+2026-11-02T02:52:54.3733238Z [36;1mtest ! -e experiments/e5a_v2/quality/terminal-status.json[0m
+2026-11-02T02:52:54.3734618Z [36;1mgit merge-base --is-ancestor 6c152bc57325276452f6aee9808e90edd9aed81d HEAD[0m
+2026-11-02T02:52:54.3736796Z [36;1mgit diff --exit-code 6c152bc57325276452f6aee9808e90edd9aed81d -- experiments/e5a src eval scripts pyproject.toml uv.lock[0m
+2026-11-02T02:52:54.3738435Z [36;1msha256sum -c experiments/e5a_v2/METHOD.sha256[0m
+2026-11-02T02:52:54.3739688Z [36;1mmkdir -p work/e5a_v2/input work/e5a_v2/quality work/e5a_v2/preflight[0m
+2026-11-02T02:52:54.3741350Z [36;1mpython3 -m unittest discover -s experiments/e5a -p 'test_*.py' -v 2>&1 | tee work/e5a_v2/quality/technical-e5a.log[0m
+2026-11-02T02:52:54.3743198Z [36;1mpython3 -m unittest discover -s experiments/e5a_v2 -p 'test_*.py' -v 2>&1 | tee work/e5a_v2/quality/technical-v2.log[0m
+2026-11-02T02:52:54.3769846Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-02T02:52:54.3770922Z env:
+2026-11-02T02:52:54.3771861Z   EXPERIMENT_BRANCH: experiment/e5a-v2-llm-passage-ranking
+2026-11-02T02:52:54.3772925Z ##[endgroup]
+2026-11-02T02:52:54.3977022Z .github/workflows/e5a-v2-execute.yml: OK
+2026-11-02T02:52:54.3979756Z experiments/e5a_v2/MODEL_AUTHORIZATION.json: OK
+2026-11-02T02:52:54.3984592Z experiments/e5a_v2/README.md: OK
+2026-11-02T02:52:54.3988780Z experiments/e5a_v2/finish.py: OK
+2026-11-02T02:52:54.3990934Z experiments/e5a_v2/prompt.txt: OK
+2026-11-02T02:52:54.3993420Z experiments/e5a_v2/registration.json: OK
+2026-11-02T02:52:54.3995829Z experiments/e5a_v2/test_v2.py: OK
+2026-11-02T02:52:54.3998271Z experiments/e5a_v2/v2_budget.py: OK
+2026-11-02T02:52:54.4000217Z experiments/e5a_v2/v2_contract.py: OK
+2026-11-02T02:52:54.4017771Z experiments/e5a_v2/v2_evaluate.py: OK
+2026-11-02T02:52:54.4019933Z experiments/e5a_v2/v2_rank.py: OK
+2026-11-02T02:52:54.6226112Z test_24_attempt_limit_and_model_switch_are_blocked_before_post (test_budget.BudgetTests.test_24_attempt_limit_and_model_switch_are_blocked_before_post) ... ok
+2026-11-02T02:52:54.6307842Z test_http_429_and_500_retries_are_individually_reserved (test_budget.BudgetTests.test_http_429_and_500_retries_are_individually_reserved) ... ok
+2026-11-02T02:52:54.6346192Z test_insufficient_budget_stops_before_network (test_budget.BudgetTests.test_insufficient_budget_stops_before_network) ... ok
+2026-11-02T02:52:54.6372279Z test_interrupted_attempt_is_not_repeated_on_reload (test_budget.BudgetTests.test_interrupted_attempt_is_not_repeated_on_reload) ... ok
+2026-11-02T02:52:54.6454388Z test_missing_or_oversized_usage_retains_reservation_and_stops (test_budget.BudgetTests.test_missing_or_oversized_usage_retains_reservation_and_stops) ... ok
+2026-11-02T02:52:54.6541767Z test_parameter_fallback_passes_the_guard_again (test_budget.BudgetTests.test_parameter_fallback_passes_the_guard_again) ... ok
+2026-11-02T02:52:54.6615608Z test_probe_404_selects_only_authorized_alias_without_inference_retry (test_budget.BudgetTests.test_probe_404_selects_only_authorized_alias_without_inference_retry) ... ok
+2026-11-02T02:52:59.6680042Z test_probe_server_error_cannot_retry_or_fall_back (test_budget.BudgetTests.test_probe_server_error_cannot_retry_or_fall_back) ... ok
+2026-11-02T02:52:59.6737118Z test_real_adapter_post_records_bounded_usage_and_safe_evidence (test_budget.BudgetTests.test_real_adapter_post_records_bounded_usage_and_safe_evidence) ... ok
+2026-11-02T02:52:59.6817381Z test_timeout_retry_preserves_first_reservation_and_reserves_second (test_budget.BudgetTests.test_timeout_retry_preserves_first_reservation_and_reserves_second) ... ok
+2026-11-02T02:52:59.7081026Z test_chunk_texts_must_match_full_frozen_candidate_identity (test_contract.ContractTests.test_chunk_texts_must_match_full_frozen_candidate_identity) ... ok
+2026-11-02T02:52:59.7084115Z test_default_workflow_prices_do_not_create_configuration (test_contract.ContractTests.test_default_workflow_prices_do_not_create_configuration) ... ok
+2026-11-02T02:52:59.7087263Z test_exact_negative_and_uncertain_evidence_can_rank_high (test_contract.ContractTests.test_exact_negative_and_uncertain_evidence_can_rank_high) ... ok
+2026-11-02T02:52:59.7089499Z test_explicit_finite_prices_required (test_contract.ContractTests.test_explicit_finite_prices_required) ... ok
+2026-11-02T02:52:59.7150157Z test_frozen_e1_functions_preserve_late_single_channel_candidate (test_contract.ContractTests.test_frozen_e1_functions_preserve_late_single_channel_candidate) ... ok
+2026-11-02T02:52:59.7152971Z test_invented_or_normalized_quotes_are_not_confirmed (test_contract.ContractTests.test_invented_or_normalized_quotes_are_not_confirmed) ... ok
+2026-11-02T02:52:59.7156936Z test_missing_duplicate_foreign_and_wrongly_typed_ratings_fail (test_contract.ContractTests.test_missing_duplicate_foreign_and_wrongly_typed_ratings_fail) ... ok
+2026-11-02T02:52:59.7159706Z test_missing_or_tampered_e1_archive_blocks_or_fails (test_contract.ContractTests.test_missing_or_tampered_e1_archive_blocks_or_fails) ... ok
+2026-11-02T02:52:59.7171461Z test_model_metadata_can_admit_unlisted_official_snapshot_by_free_get (test_contract.ContractTests.test_model_metadata_can_admit_unlisted_official_snapshot_by_free_get) ... ok
+2026-11-02T02:52:59.7174203Z test_model_metadata_missing_configuration_never_contacts_network (test_contract.ContractTests.test_model_metadata_missing_configuration_never_contacts_network) ... ok
+2026-11-02T02:52:59.7176970Z test_tied_model_scores_keep_frozen_rrf_order (test_contract.ContractTests.test_tied_model_scores_keep_frozen_rrf_order) ... ok
+2026-11-02T02:52:59.7179375Z test_unavailable_snapshot_blocks_without_model_substitution (test_contract.ContractTests.test_unavailable_snapshot_blocks_without_model_substitution) ... ok
+2026-11-02T02:52:59.7494270Z test_existing_evaluator_preserves_table_and_split_span_semantics (test_ranking.RankingTests.test_existing_evaluator_preserves_table_and_split_span_semantics) ... ok
+2026-11-02T02:52:59.7511512Z test_gold_freeze_rejects_changed_rating_before_evaluation (test_ranking.RankingTests.test_gold_freeze_rejects_changed_rating_before_evaluation) ... ok
+2026-11-02T02:52:59.7515611Z test_registered_gate_needs_both_de3_gains_and_protected_questions (test_ranking.RankingTests.test_registered_gate_needs_both_de3_gains_and_protected_questions) ... ok
+2026-11-02T02:52:59.7526145Z test_saved_successful_batch_is_reused_without_a_model_request (test_ranking.RankingTests.test_saved_successful_batch_is_reused_without_a_model_request) ... ok
+2026-11-02T02:52:59.7543517Z 
+2026-11-02T02:52:59.7544213Z ----------------------------------------------------------------------
+2026-11-02T02:52:59.7545386Z Ran 26 tests in 5.143s
+2026-11-02T02:52:59.7552033Z 
+2026-11-02T02:52:59.7552433Z OK
+2026-11-02T02:52:59.8728083Z test_batch_limit (test_v2.Tests.test_batch_limit) ... ok
+2026-11-02T02:52:59.8801510Z test_changed_evidence_and_cached_scores_rejected (test_v2.Tests.test_changed_evidence_and_cached_scores_rejected) ... ok
+2026-11-02T02:52:59.8891783Z test_changed_prompt_and_inputs_rejected (test_v2.Tests.test_changed_prompt_and_inputs_rejected) ... ok
+2026-11-02T02:52:59.8947265Z test_duplicate_unknown_malformed_no_repair (test_v2.Tests.test_duplicate_unknown_malformed_no_repair) ... ok
+2026-11-02T02:52:59.8959456Z test_exact_quotes_and_negative_evidence (test_v2.Tests.test_exact_quotes_and_negative_evidence) ... ok
+2026-11-02T02:52:59.9042925Z test_five_complete_and_safe_cached_reuse (test_v2.Tests.test_five_complete_and_safe_cached_reuse) ... ok
+2026-11-02T02:53:00.4780603Z test_full_360_occurrences_73_batches_and_freeze (test_v2.Tests.test_full_360_occurrences_73_batches_and_freeze) ... ok
+2026-11-02T02:53:00.4806353Z test_global_attempt_limit_and_historical_budget (test_v2.Tests.test_global_attempt_limit_and_historical_budget) ... ok
+2026-11-02T02:53:00.4846256Z test_hash_freeze_and_method_integrity (test_v2.Tests.test_hash_freeze_and_method_integrity) ... ok
+2026-11-02T02:53:00.4875794Z test_interrupted_reservation_blocks_reload (test_v2.Tests.test_interrupted_reservation_blocks_reload) ... ok
+2026-11-02T02:53:00.4924492Z test_invalid_usage_retains_full_reservation (test_v2.Tests.test_invalid_usage_retains_full_reservation) ... ok
+2026-11-02T02:53:00.4937772Z test_json_duplicate_keys_bad_json_and_invalid_scores (test_v2.Tests.test_json_duplicate_keys_bad_json_and_invalid_scores) ... ok
+2026-11-02T02:53:00.4949532Z test_json_temperature_and_caps_fail_before_post (test_v2.Tests.test_json_temperature_and_caps_fail_before_post) ... ok
+2026-11-02T02:53:00.5071803Z test_missing_only_once_and_recovery_no_new_call (test_v2.Tests.test_missing_only_once_and_recovery_no_new_call) ... ok
+2026-11-02T02:53:00.5124299Z test_preinference_stop_report_has_zero_new_spend (test_v2.Tests.test_preinference_stop_report_has_zero_new_spend) ... ok
+2026-11-02T02:53:00.5136305Z test_prices_changed_before_call (test_v2.Tests.test_prices_changed_before_call) ... ok
+2026-11-02T02:53:00.5229106Z test_repair_one_http_attempt_even_on_transport_retry (test_v2.Tests.test_repair_one_http_attempt_even_on_transport_retry) ... ok
+2026-11-02T02:53:00.5269801Z test_snapshot_alias_and_reply_identity (test_v2.Tests.test_snapshot_alias_and_reply_identity) ... ok
+2026-11-02T02:53:00.5378943Z test_still_missing_stops_after_one_repair (test_v2.Tests.test_still_missing_stops_after_one_repair) ... ok
+2026-11-02T02:53:00.5380236Z 
+2026-11-02T02:53:00.5380748Z ----------------------------------------------------------------------
+2026-11-02T02:53:00.5381553Z Ran 19 tests in 0.669s
+2026-11-02T02:53:00.5381978Z 
+2026-11-02T02:53:00.5382277Z OK
+2026-11-02T02:53:00.5593840Z ##[group]Run python3 - <<'PY'
+2026-11-02T02:53:00.5594205Z [36;1mpython3 - <<'PY'[0m
+2026-11-02T02:53:00.5594498Z [36;1mimport hashlib,json,os,subprocess[0m
+2026-11-02T02:53:00.5594828Z [36;1mfrom pathlib import Path[0m
+2026-11-02T02:53:00.5595763Z [36;1mcontext={'method':'E5a-V2','code_commit':subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),[0m
+2026-11-02T02:53:00.5596606Z [36;1m    'registration_sha256':hashlib.sha256(Path('experiments/e5a_v2/registration.json').read_bytes()).hexdigest(),[0m
+2026-11-02T02:53:00.5597571Z [36;1m    'run_url':f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",[0m
+2026-11-02T02:53:00.5598274Z [36;1m    'run_id':os.environ['GITHUB_RUN_ID'],'run_attempt':os.environ['GITHUB_RUN_ATTEMPT'],[0m
+2026-11-02T02:53:00.5599166Z [36;1m    'purpose':'one registered V2 quality comparison; no new probe; prior E5a cost 0.014814 USD'}[0m
+2026-11-02T02:53:00.5599939Z [36;1mfor path in ['experiments/e5a_v2/execution-lease.json','work/e5a_v2/quality/run-context.json']:[0m
+2026-11-02T02:53:00.5600538Z [36;1m    Path(path).write_text(json.dumps(context,indent=2)+'\n')[0m
+2026-11-02T02:53:00.5600907Z [36;1mPY[0m
+2026-11-02T02:53:00.5601159Z [36;1mgit config user.name github-actions[bot][0m
+2026-11-02T02:53:00.5601623Z [36;1mgit config user.email 41898282+github-actions[bot]@users.noreply.github.com[0m
+2026-11-02T02:53:00.5602139Z [36;1mgit add -- experiments/e5a_v2/execution-lease.json[0m
+2026-11-02T02:53:00.5602638Z [36;1mgit commit -m 'Reserve the single E5a-V2 execution before paid HTTP attempts'[0m
+2026-11-02T02:53:00.5603318Z [36;1mgit -c credential.helper='!gh auth git-credential' push origin "HEAD:refs/heads/$EXPERIMENT_BRANCH"[0m
+2026-11-02T02:53:00.5624351Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-02T02:53:00.5624739Z env:
+2026-11-02T02:53:00.5625319Z   EXPERIMENT_BRANCH: experiment/e5a-v2-llm-passage-ranking
+2026-11-02T02:53:00.5628363Z   GH_TOKEN: ***
+2026-11-02T02:53:00.5628617Z ##[endgroup]
+2026-11-02T02:53:00.6367971Z [detached HEAD 742be16] Reserve the single E5a-V2 execution before paid HTTP attempts
+2026-11-02T02:53:00.6369075Z  1 file changed, 9 insertions(+)
+2026-11-02T02:53:00.6369888Z  create mode 100644 experiments/e5a_v2/execution-lease.json
+2026-11-02T02:53:01.8684516Z To https://github.com/many4one/open-intelligence
+2026-11-02T02:53:01.8685929Z    f07af2e..742be16  HEAD -> experiment/e5a-v2-llm-passage-ranking
+2026-11-02T02:53:01.8763354Z ##[group]Run gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/13078017470" > work/e5a_v2/quality/e1-artifact.json
+2026-11-02T02:53:01.8764244Z [36;1mgh api "repos/$GITHUB_REPOSITORY/actions/artifacts/13078017470" > work/e5a_v2/quality/e1-artifact.json[0m
+2026-11-02T02:53:01.8764782Z [36;1mpython3 - <<'PY'[0m
+2026-11-02T02:53:01.8765426Z [36;1mimport json[0m
+2026-11-02T02:53:01.8765773Z [36;1mm=json.load(open('work/e5a_v2/quality/e1-artifact.json'))[0m
+2026-11-02T02:53:01.8766432Z [36;1massert not m['expired'] and m['digest']=='sha256:1621a1c737ebe144ec12e8a324467d40cf9b6d1cbd798a167c80c1c2e8acd96a'[0m
+2026-11-02T02:53:01.8767269Z [36;1massert m['workflow_run']['id']==41293347628 and m['workflow_run']['head_sha']=='f369a76962be61c0b270fa8b79c7df2479fda014'[0m
+2026-11-02T02:53:01.8767812Z [36;1mPY[0m
+2026-11-02T02:53:01.8768310Z [36;1mgh api "repos/$GITHUB_REPOSITORY/actions/artifacts/13078017470/zip" > work/e5a_v2/input/e1-candidates.zip[0m
+2026-11-02T02:53:01.8769148Z [36;1mgh api "repos/$GITHUB_REPOSITORY/releases/tags/eval-baseline-qwen-2026-10-29" > work/e5a_v2/quality/release.json[0m
+2026-11-02T02:53:01.8769730Z [36;1mpython3 - <<'PY'[0m
+2026-11-02T02:53:01.8769992Z [36;1mimport json,subprocess[0m
+2026-11-02T02:53:01.8770400Z [36;1ma=json.load(open('eval/baselines/eval-baseline-qwen-2026-10-29.json'))[0m
+2026-11-02T02:53:01.8770888Z [36;1mr=json.load(open('work/e5a_v2/quality/release.json'))[0m
+2026-11-02T02:53:01.8771369Z [36;1massert r['id']==a['release_id'] and r['tag_name']==a['tag'] and not r['draft'][0m
+2026-11-02T02:53:01.8772059Z [36;1massert subprocess.check_output(['git','rev-parse',a['tag']+'^{commit}'],text=True).strip()==a['release_target_commit'][0m
+2026-11-02T02:53:01.8772711Z [36;1masset=[i for i in r['assets'] if i['name']=='qwen-index.sqlite3'][0m
+2026-11-02T02:53:01.8773373Z [36;1massert len(asset)==1 and (not asset[0].get('digest') or asset[0]['digest']=='sha256:'+a['assets_sha256']['qwen-index.sqlite3'])[0m
+2026-11-02T02:53:01.8773927Z [36;1mPY[0m
+2026-11-02T02:53:01.8774471Z [36;1mgh release download eval-baseline-qwen-2026-10-29 --repo "$GITHUB_REPOSITORY" -p qwen-index.sqlite3 -D work/e5a_v2/input[0m
+2026-11-02T02:53:01.8794396Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-02T02:53:01.8794751Z env:
+2026-11-02T02:53:01.8795341Z   EXPERIMENT_BRANCH: experiment/e5a-v2-llm-passage-ranking
+2026-11-02T02:53:01.8798059Z   GH_TOKEN: ***
+2026-11-02T02:53:01.8798288Z ##[endgroup]
+2026-11-02T02:53:03.5768636Z ##[group]Run python3 experiments/e5a/preflight.py --e1-zip work/e5a_v2/input/e1-candidates.zip \
+2026-11-02T02:53:03.5769426Z [36;1mpython3 experiments/e5a/preflight.py --e1-zip work/e5a_v2/input/e1-candidates.zip \[0m
+2026-11-02T02:53:03.5770019Z [36;1m  --e1-source experiments/e5a/upstream/e1_candidates.py.txt \[0m
+2026-11-02T02:53:03.5770552Z [36;1m  --index work/e5a_v2/input/qwen-index.sqlite3 --out work/e5a_v2/preflight[0m
+2026-11-02T02:53:03.5770985Z [36;1mpython3 - <<'PY'[0m
+2026-11-02T02:53:03.5771252Z [36;1mimport json,shutil[0m
+2026-11-02T02:53:03.5771529Z [36;1mfrom pathlib import Path[0m
+2026-11-02T02:53:03.5771895Z [36;1mp=json.load(open('work/e5a_v2/preflight/preflight.json'))[0m
+2026-11-02T02:53:03.5772407Z [36;1mold=json.load(open('experiments/e5a/results/preflight.json'))[0m
+2026-11-02T02:53:03.5772824Z [36;1massert p['inputs']['status']=='PASS'[0m
+2026-11-02T02:53:03.5773387Z [36;1massert p['inputs']['candidates_with_text_sha256']==old['inputs']['candidates_with_text_sha256'][0m
+2026-11-02T02:53:03.5774236Z [36;1massert Path('work/e5a_v2/preflight/frozen-e1-rrf.json').read_bytes()==Path('experiments/e5a/results/frozen-e1-rrf.json').read_bytes()[0m
+2026-11-02T02:53:03.5775441Z [36;1mshutil.copyfile('work/e5a_v2/preflight/frozen-e1-rrf.json','work/e5a_v2/quality/frozen-e1-rrf.json')[0m
+2026-11-02T02:53:03.5776307Z [36;1mPath('work/e5a_v2/quality/input-admission.json').write_text(json.dumps({'method':'E5a-V2','status':'READY','inputs':p['inputs']})+'\n')[0m
+2026-11-02T02:53:03.5776917Z [36;1mPY[0m
+2026-11-02T02:53:03.5796485Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-02T02:53:03.5796846Z env:
+2026-11-02T02:53:03.5797136Z   EXPERIMENT_BRANCH: experiment/e5a-v2-llm-passage-ranking
+2026-11-02T02:53:03.5797487Z ##[endgroup]
+2026-11-02T02:53:04.3129960Z {"status": "BLOCKED", "inputs": "PASS", "model_cost_usd": "0.00", "regular_full_evaluations": 0}
+2026-11-02T02:53:04.3589066Z ##[group]Run python3 experiments/e5a_v2/v2_rank.py --inputs work/e5a_v2/input/candidates-with-text.json --out work/e5a_v2/quality 2>&1 | tee work/e5a_v2/quality/ranking.log
+2026-11-02T02:53:04.3590305Z [36;1mpython3 experiments/e5a_v2/v2_rank.py --inputs work/e5a_v2/input/candidates-with-text.json --out work/e5a_v2/quality 2>&1 | tee work/e5a_v2/quality/ranking.log[0m
+2026-11-02T02:53:04.3610519Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-02T02:53:04.3610901Z env:
+2026-11-02T02:53:04.3611192Z   EXPERIMENT_BRANCH: experiment/e5a-v2-llm-passage-ranking
+2026-11-02T02:53:04.3611687Z   OI_MODEL_BASE_URL: ***
+2026-11-02T02:53:04.3612702Z   OI_MODEL_API_KEY: ***
+2026-11-02T02:53:04.3612983Z   OI_MODEL_A: ***
+2026-11-02T02:53:04.3613229Z   OI_MODEL_B: ***
+2026-11-02T02:53:04.3613519Z   OI_MODEL_PRICES: ***=0.75/4.5,***=2.5/15
+2026-11-02T02:53:04.3613815Z ##[endgroup]
+2026-11-02T02:53:07.6144651Z {"question": "de-1", "batch": 1, "completed_candidates": 5, "budget": {"http_attempts": 1, "reported_cost_usd": "0.00338175", "historical_reported_cost_usd": "0.014814", "total_e5a_reported_cost_usd": "0.01819575", "unresolved_reservations_usd": "0", "total_cost_ceiling_usd": "0.01819575", "remaining_budget_usd": "1.98180425", "prompt_tokens": 2493, "completion_tokens": 336, "cached_input_tokens": 0}}
+2026-11-02T02:53:09.4908251Z {"question": "de-1", "batch": 2, "completed_candidates": 10, "budget": {"http_attempts": 2, "reported_cost_usd": "0.00686475", "historical_reported_cost_usd": "0.014814", "total_e5a_reported_cost_usd": "0.02167875", "unresolved_reservations_usd": "0", "total_cost_ceiling_usd": "0.02167875", "remaining_budget_usd": "1.97832125", "prompt_tokens": 4851, "completion_tokens": 717, "cached_input_tokens": 0}}
+2026-11-02T02:53:11.5619971Z {"question": "de-1", "batch": 3, "completed_candidates": 15, "budget": {"http_attempts": 3, "reported_cost_usd": "0.01011300", "historical_reported_cost_usd": "0.014814", "total_e5a_reported_cost_usd": "0.02492700", "unresolved_reservations_usd": "0", "total_cost_ceiling_usd": "0.02492700", "remaining_budget_usd": "1.97507300", "prompt_tokens": 7388, "completion_tokens": 1016, "cached_input_tokens": 0}}
+2026-11-02T02:53:13.1967525Z {"question": "de-1", "batch": 4, "completed_candidates": 20, "budget": {"http_attempts": 4, "reported_cost_usd": "0.01312275", "historical_reported_cost_usd": "0.014814", "total_e5a_reported_cost_usd": "0.02793675", "unresolved_reservations_usd": "0", "total_cost_ceiling_usd": "0.02793675", "remaining_budget_usd": "1.97206325", "prompt_tokens": 9781, "completion_tokens": 1286, "cached_input_tokens": 0}}
+2026-11-02T02:53:15.0364702Z {"question": "de-1", "batch": 5, "completed_candidates": 25, "budget": {"http_attempts": 5, "reported_cost_usd": "0.01592850", "historical_reported_cost_usd": "0.014814", "total_e5a_reported_cost_usd": "0.03074250", "unresolved_reservations_usd": "0", "total_cost_ceiling_usd": "0.03074250", "remaining_budget_usd": "1.96925750", "prompt_tokens": 11908, "completion_tokens": 1555, "cached_input_tokens": 0}}
+2026-11-02T02:53:16.8634642Z {"question": "de-1", "batch": 6, "completed_candidates": 30, "budget": {"http_attempts": 6, "reported_cost_usd": "0.01861650", "historical_reported_cost_usd": "0.014814", "total_e5a_reported_cost_usd": "0.03343050", "unresolved_reservations_usd": "0", "total_cost_ceiling_usd": "0.03343050", "remaining_budget_usd": "1.96656950", "prompt_tokens": 13968, "completion_tokens": 1809, "cached_input_tokens": 0}}
+2026-11-02T02:53:18.3545797Z {"question": "de-1", "batch": 7, "completed_candidates": 35, "budget": {"http_attempts": 7, "reported_cost_usd": "0.02157750", "historical_reported_cost_usd": "0.014814", "total_e5a_reported_cost_usd": "0.03639150", "unresolved_reservations_usd": "0", "total_cost_ceiling_usd": "0.03639150", "remaining_budget_usd": "1.96360850", "prompt_tokens": 16386, "completion_tokens": 2064, "cached_input_tokens": 0}}
+2026-11-02T02:53:20.1022165Z {"question": "de-1", "batch": 8, "completed_candidates": 40, "budget": {"http_attempts": 8, "reported_cost_usd": "0.02441025", "historical_reported_cost_usd": "0.014814", "total_e5a_reported_cost_usd": "0.03922425", "unresolved_reservations_usd": "0", "total_cost_ceiling_usd": "0.03922425", "remaining_budget_usd": "1.96077575", "prompt_tokens": 18783, "completion_tokens": 2294, "cached_input_tokens": 0}}
+2026-11-02T02:53:21.5919582Z {"question": "de-1", "batch": 9, "completed_candidates": 45, "budget": {"http_attempts": 9, "reported_cost_usd": "0.02736150", "historical_reported_cost_usd": "0.014814", "total_e5a_reported_cost_usd": "0.04217550", "unresolved_reservations_usd": "0", "total_cost_ceiling_usd": "0.04217550", "remaining_budget_usd": "1.95782450", "prompt_tokens": 21272, "completion_tokens": 2535, "cached_input_tokens": 0}}
+2026-11-02T02:53:23.0524841Z {"question": "de-1", "batch": 10, "completed_candidates": 50, "budget": {"http_attempts": 10, "reported_cost_usd": "0.03052125", "historical_reported_cost_usd": "0.014814", "total_e5a_reported_cost_usd": "0.04533525", "unresolved_reservations_usd": "0", "total_cost_ceiling_usd": "0.04533525", "remaining_budget_usd": "1.95466475", "prompt_tokens": 24069, "completion_tokens": 2771, "cached_input_tokens": 0}}
+2026-11-02T02:53:24.8905908Z {"question": "de-1", "batch": 11, "completed_candidates": 55, "budget": {"http_attempts": 11, "reported_cost_usd": "0.03347925", "historical_reported_cost_usd": "0.014814", "total_e5a_reported_cost_usd": "0.04829325", "unresolved_reservations_usd": "0", "total_cost_ceiling_usd": "0.04829325", "remaining_budget_usd": "1.95170675", "prompt_tokens": 26297, "completion_tokens": 3057, "cached_input_tokens": 0}}
+2026-11-02T02:53:26.7249793Z {"question": "de-1", "batch": 12, "completed_candidates": 60, "budget": {"http_attempts": 12, "reported_cost_usd": "0.03683025", "historical_reported_cost_usd": "0.014814", "total_e5a_reported_cost_usd": "0.05164425", "unresolved_reservations_usd": "0", "total_cost_ceiling_usd": "0.05164425", "remaining_budget_usd": "1.94835575", "prompt_tokens": 28989, "completion_tokens": 3353, "cached_input_tokens": 0}}
+2026-11-02T02:53:28.5925413Z {"question": "de-1", "batch": 13, "completed_candidates": 65, "budget": {"http_attempts": 13, "reported_cost_usd": "0.03992475", "historical_reported_cost_usd": "0.014814", "total_e5a_reported_cost_usd": "0.05473875", "unresolved_reservations_usd": "0", "total_cost_ceiling_usd": "0.05473875", "remaining_budget_usd": "1.94526125", "prompt_tokens": 31633, "completion_tokens": 3600, "cached_input_tokens": 0}}
+2026-11-02T02:53:30.4499232Z {"question": "de-1", "batch": 14, "completed_candidates": 70, "budget": {"http_attempts": 14, "reported_cost_usd": "0.04325550", "historical_reported_cost_usd": "0.014814", "total_e5a_reported_cost_usd": "0.05806950", "unresolved_reservations_usd": "0", "total_cost_ceiling_usd": "0.05806950", "remaining_budget_usd": "1.94193050", "prompt_tokens": 34244, "completion_tokens": 3905, "cached_input_tokens": 0}}
+2026-11-02T02:53:32.2187083Z {"question": "de-1", "batch": 15, "completed_candidates": 75, "budget": {"http_attempts": 15, "reported_cost_usd": "0.04617300", "historical_reported_cost_usd": "0.014814", "total_e5a_reported_cost_usd": "0.06098700", "unresolved_reservations_usd": "0", "total_cost_ceiling_usd": "0.06098700", "remaining_budget_usd": "1.93901300", "prompt_tokens": 36820, "completion_tokens": 4124, "cached_input_tokens": 0}}
+2026-11-02T02:53:33.8501540Z {"question": "de-1", "batch": 16, "completed_candidates": 80, "budget": {"http_attempts": 16, "reported_cost_usd": "0.04935150", "historical_reported_cost_usd": "0.014814", "total_e5a_reported_cost_usd": "0.06416550", "unresolved_reservations_usd": "0", "total_cost_ceiling_usd": "0.06416550", "remaining_budget_usd": "1.93583450", "prompt_tokens": 39342, "completion_tokens": 4410, "cached_input_tokens": 0}}
+2026-11-02T02:53:35.3118235Z {"question": "de-1", "batch": 17, "completed_candidates": 85, "budget": {"http_attempts": 17, "reported_cost_usd": "0.05221350", "historical_reported_cost_usd": "0.014814", "total_e5a_reported_cost_usd": "0.06702750", "unresolved_reservations_usd": "0", "total_cost_ceiling_usd": "0.06702750", "remaining_budget_usd": "1.93297250", "prompt_tokens": 41790, "completion_tokens": 4638, "cached_input_tokens": 0}}
+2026-11-02T02:53:37.3350495Z Traceback (most recent call last):
+2026-11-02T02:53:37.3352356Z   File "/home/runner/work/open-intelligence/open-intelligence/experiments/e5a_v2/v2_rank.py", line 178, in <module>
+2026-11-02T02:53:37.3353770Z     main(args)
+2026-11-02T02:53:37.3354879Z   File "/home/runner/work/open-intelligence/open-intelligence/experiments/e5a_v2/v2_rank.py", line 169, in main
+2026-11-02T02:53:37.3356645Z     run(json.loads(raw), guard, model, prompt, spec)
+2026-11-02T02:53:37.3357950Z   File "/home/runner/work/open-intelligence/open-intelligence/experiments/e5a_v2/v2_rank.py", line 108, in run
+2026-11-02T02:53:37.3359331Z     saved = complete_batch(guard, model, f'regular/{qid}/{n:02d}', data['question'],
+2026-11-02T02:53:37.3360263Z             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-11-02T02:53:37.3361514Z   File "/home/runner/work/open-intelligence/open-intelligence/experiments/e5a_v2/v2_rank.py", line 69, in complete_batch
+2026-11-02T02:53:37.3362867Z     rows, original_sha = response_rows(guard, model, purpose, question, chunks, prompt)
+2026-11-02T02:53:37.3363902Z                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-11-02T02:53:37.3365357Z   File "/home/runner/work/open-intelligence/open-intelligence/experiments/e5a_v2/v2_rank.py", line 53, in response_rows
+2026-11-02T02:53:37.3366766Z     rows = validate_ratings(strict_json(choice['message']['content']), chunks, allow_missing=True)
+2026-11-02T02:53:37.3367784Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-11-02T02:53:37.3369016Z   File "/home/runner/work/open-intelligence/open-intelligence/experiments/e5a_v2/v2_contract.py", line 27, in validate_ratings
+2026-11-02T02:53:37.3370534Z     raise ValueError('invalid or duplicated rating')
+2026-11-02T02:53:37.3371276Z ValueError: invalid or duplicated rating
+2026-11-02T02:53:37.3531710Z ##[error]Process completed with exit code 1.
+2026-11-02T02:53:37.3600338Z ##[group]Run rm -rf -- work/e5a_v2/input
+2026-11-02T02:53:37.3600734Z [36;1mrm -rf -- work/e5a_v2/input[0m
+2026-11-02T02:53:37.3601035Z [36;1mmkdir -p work/e5a_v2/quality[0m
+2026-11-02T02:53:37.3601332Z [36;1mpython3 - <<'PY'[0m
+2026-11-02T02:53:37.3601591Z [36;1mimport json,os[0m
+2026-11-02T02:53:37.3601850Z [36;1mfrom pathlib import Path[0m
+2026-11-02T02:53:37.3602517Z [36;1mPath('work/e5a_v2/quality/stage-status.json').write_text(json.dumps({k:v for k,v in os.environ.items() if k.startswith('STAGE_')},indent=2)+'\n')[0m
+2026-11-02T02:53:37.3603193Z [36;1mPY[0m
+2026-11-02T02:53:37.3603590Z [36;1mpython3 experiments/e5a_v2/finish.py work/e5a_v2/quality | tee work/e5a_v2/report.log[0m
+2026-11-02T02:53:37.3604153Z [36;1mcat work/e5a_v2/quality/RESULTS.md >> "$GITHUB_STEP_SUMMARY"[0m
+2026-11-02T02:53:37.3623811Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-02T02:53:37.3624182Z env:
+2026-11-02T02:53:37.3624510Z   EXPERIMENT_BRANCH: experiment/e5a-v2-llm-passage-ranking
+2026-11-02T02:53:37.3624879Z   STAGE_TECHNICAL: success
+2026-11-02T02:53:37.3625409Z   STAGE_LEASE: success
+2026-11-02T02:53:37.3625650Z   STAGE_RESTORE: success
+2026-11-02T02:53:37.3625889Z   STAGE_PREFLIGHT: success
+2026-11-02T02:53:37.3626125Z   STAGE_RANKING: failure
+2026-11-02T02:53:37.3626370Z   STAGE_GOLD_RESTORE: skipped
+2026-11-02T02:53:37.3626643Z   STAGE_EVALUATION: skipped
+2026-11-02T02:53:37.3626898Z ##[endgroup]
+2026-11-02T02:53:37.4697984Z # E5a-V2 Ergebnis
+2026-11-02T02:53:37.4698494Z 
+2026-11-02T02:53:37.4699668Z Status: **STOP**. Entscheidung: **technischer No-Go; Qualität nicht gemessen**.
+2026-11-02T02:53:37.4700477Z 
+2026-11-02T02:53:37.4702407Z Eigene Methode auf PR #75; fünf Kandidaten je Batch, unveränderte E1-B-Union, Skala und RRF-Tie-Breaks. Ausschließlich `***-2026-03-17`, Temperatur 0, JSON, maximal 4096 Outputtokens. Keine neue Modellprobe.
+2026-11-02T02:53:37.4704033Z 
+2026-11-02T02:53:37.4704390Z ## Technischer Abbruch
+2026-11-02T02:53:37.4704843Z 
+2026-11-02T02:53:37.4705478Z invalid or duplicated rating
+2026-11-02T02:53:37.4705994Z 
+2026-11-02T02:53:37.4707944Z Keine Qualitätsaussage aus Teilranglisten, keine fehlenden Scores ergänzt. Neue/verlorene Goldfundstellen und Baseline-vs.-V2-Metriken nicht vollständig gemessen. Kein Go für das Verfahren und kein begründetes E5b aus diesem Abbruch.
+2026-11-02T02:53:37.4709801Z 
+2026-11-02T02:53:37.4710141Z ## Kosten und Laufzeit
+2026-11-02T02:53:37.4710600Z 
+2026-11-02T02:53:37.4711149Z - V2: 0.05402175 USD; historisches E5a: 0,014814 USD; zusammen: 0.06883575 USD.
+2026-11-02T02:53:37.4712396Z - Ungeklärte konservative Reserven: 0 USD; Restbudget: 1.93116425 USD.
+2026-11-02T02:53:37.4713664Z - V2-Inferenz-HTTP-Versuche: 18/90; Nachforderungen: 0; Modell-HTTP-Latenz gesamt: 32.753 Sekunden.
+2026-11-02T02:53:37.4714891Z - V2-Inputtokens: 42929, darin Cache: 0; Outputtokens: 4850; Summe: 47779.
+2026-11-02T02:53:37.4716573Z - Ranking-Wallzeit: nicht vollständig abgeschlossen Sekunden; Zeitpunkte jedes HTTP-Versuchs in `http/`.
+2026-11-02T02:53:37.4718096Z - Kosten aus API-Usage zum geprüften Tarif 0,75 / 0,075 Cache / 4,50 USD pro Million Tokens; keine Providerrechnung.
+2026-11-02T02:53:37.4719025Z 
+2026-11-02T02:53:37.4721631Z Alle automatisierten Tests mocken Modell/HTTP. Drei bekannte Entwicklungsfragen sind kein unabhängiger allgemeiner Qualitätsnachweis. Original-SHA-256 und Chunk-IDs bleiben in Baseline/Rankings erhalten. Keine Produktionsintegration, kein Merge und keine OpenAleph-Analyse. Temporäre Eingaben werden im Actions-Cleanup gelöscht.
+2026-11-02T02:53:37.4724136Z 
+2026-11-02T02:53:37.4926809Z ##[group]Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+2026-11-02T02:53:37.4927277Z with:
+2026-11-02T02:53:37.4927504Z   name: e5a-v2-41380039169-1
+2026-11-02T02:53:37.4927775Z   path: work/e5a_v2/quality/
+2026-11-02T02:53:37.4928215Z   retention-days: 7
+2026-11-02T02:53:37.4928447Z   if-no-files-found: warn
+2026-11-02T02:53:37.4928729Z   compression-level: 6
+2026-11-02T02:53:37.4928965Z   overwrite: false
+2026-11-02T02:53:37.4929200Z   include-hidden-files: false
+2026-11-02T02:53:37.4929451Z env:
+2026-11-02T02:53:37.4929724Z   EXPERIMENT_BRANCH: experiment/e5a-v2-llm-passage-ranking
+2026-11-02T02:53:37.4930080Z ##[endgroup]
+2026-11-02T02:53:37.6866159Z (node:2257) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-11-02T02:53:37.6867411Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-11-02T02:53:37.7290365Z With the provided path, there will be 54 files uploaded
+2026-11-02T02:53:37.7291658Z Artifact name is valid!
+2026-11-02T02:53:37.7292207Z Root directory input is valid!
+2026-11-02T02:53:37.9361957Z Beginning upload of artifact content to blob storage
+2026-11-02T02:53:38.0380676Z (node:2257) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-11-02T02:53:38.1028796Z Uploaded bytes 147005
+2026-11-02T02:53:38.1224272Z Finished uploading artifact content to blob storage!
+2026-11-02T02:53:38.1225896Z SHA256 digest of uploaded artifact zip is 7711a33e2d8185bf4cac8774736bfa4b120867406a2adb52362b43ece29e8116
+2026-11-02T02:53:38.1227314Z Finalizing artifact upload
+2026-11-02T02:53:38.5407432Z Artifact e5a-v2-41380039169-1.zip successfully finalized. Artifact ID 13112736609
+2026-11-02T02:53:38.5408719Z Artifact e5a-v2-41380039169-1 has been successfully uploaded! Final size is 147005 bytes. Artifact ID is 13112736609
+2026-11-02T02:53:38.5410065Z Artifact download URL: https://github.com/many4one/open-intelligence/actions/runs/41380039169/artifacts/13112736609
+2026-11-02T02:53:38.5587046Z ##[group]Run test -f work/e5a_v2/quality/SHA256SUMS
+2026-11-02T02:53:38.5587530Z [36;1mtest -f work/e5a_v2/quality/SHA256SUMS[0m
+2026-11-02T02:53:38.5587934Z [36;1m(cd work/e5a_v2/quality && sha256sum -c SHA256SUMS)[0m
+2026-11-02T02:53:38.5588340Z [36;1mmkdir -p experiments/e5a_v2/quality[0m
+2026-11-02T02:53:38.5588747Z [36;1mcp -R work/e5a_v2/quality/. experiments/e5a_v2/quality/[0m
+2026-11-02T02:53:38.5589152Z [36;1mgit add -- experiments/e5a_v2/quality[0m
+2026-11-02T02:53:38.5589718Z [36;1mgit commit -m 'Preserve E5a-V2 results, every HTTP response, costs, logs and pre-gold ranking hashes'[0m
+2026-11-02T02:53:38.5590493Z [36;1mgit -c credential.helper='!gh auth git-credential' push origin "HEAD:refs/heads/$EXPERIMENT_BRANCH"[0m
+2026-11-02T02:53:38.5610638Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-02T02:53:38.5611046Z env:
+2026-11-02T02:53:38.5611355Z   EXPERIMENT_BRANCH: experiment/e5a-v2-llm-passage-ranking
+2026-11-02T02:53:38.5613945Z   GH_TOKEN: ***
+2026-11-02T02:53:38.5614183Z ##[endgroup]
+2026-11-02T02:53:38.5735734Z MODEL_AUTHORIZATION.json: OK
+2026-11-02T02:53:38.5740453Z RESULTS.md: OK
+2026-11-02T02:53:38.5741119Z accounting-summary.json: OK
+2026-11-02T02:53:38.5741805Z batches/de-1-00.json: OK
+2026-11-02T02:53:38.5742430Z batches/de-1-01.json: OK
+2026-11-02T02:53:38.5745459Z batches/de-1-02.json: OK
+2026-11-02T02:53:38.5746140Z batches/de-1-03.json: OK
+2026-11-02T02:53:38.5746849Z batches/de-1-04.json: OK
+2026-11-02T02:53:38.5747477Z batches/de-1-05.json: OK
+2026-11-02T02:53:38.5748111Z batches/de-1-06.json: OK
+2026-11-02T02:53:38.5748720Z batches/de-1-07.json: OK
+2026-11-02T02:53:38.5749334Z batches/de-1-08.json: OK
+2026-11-02T02:53:38.5749924Z batches/de-1-09.json: OK
+2026-11-02T02:53:38.5750510Z batches/de-1-10.json: OK
+2026-11-02T02:53:38.5751113Z batches/de-1-11.json: OK
+2026-11-02T02:53:38.5751685Z batches/de-1-12.json: OK
+2026-11-02T02:53:38.5752350Z batches/de-1-13.json: OK
+2026-11-02T02:53:38.5752974Z batches/de-1-14.json: OK
+2026-11-02T02:53:38.5753588Z batches/de-1-15.json: OK
+2026-11-02T02:53:38.5754192Z batches/de-1-16.json: OK
+2026-11-02T02:53:38.5755295Z budget.json: OK
+2026-11-02T02:53:38.5755900Z configuration-check.json: OK
+2026-11-02T02:53:38.5756563Z e1-artifact.json: OK
+2026-11-02T02:53:38.5757120Z frozen-e1-rrf.json: OK
+2026-11-02T02:53:38.5757681Z http/01.json: OK
+2026-11-02T02:53:38.5758225Z http/02.json: OK
+2026-11-02T02:53:38.5758802Z http/03.json: OK
+2026-11-02T02:53:38.5759325Z http/04.json: OK
+2026-11-02T02:53:38.5759889Z http/05.json: OK
+2026-11-02T02:53:38.5760423Z http/06.json: OK
+2026-11-02T02:53:38.5760973Z http/07.json: OK
+2026-11-02T02:53:38.5761503Z http/08.json: OK
+2026-11-02T02:53:38.5762032Z http/09.json: OK
+2026-11-02T02:53:38.5762555Z http/10.json: OK
+2026-11-02T02:53:38.5763096Z http/11.json: OK
+2026-11-02T02:53:38.5763480Z http/12.json: OK
+2026-11-02T02:53:38.5763841Z http/13.json: OK
+2026-11-02T02:53:38.5764208Z http/14.json: OK
+2026-11-02T02:53:38.5764567Z http/15.json: OK
+2026-11-02T02:53:38.5765212Z http/16.json: OK
+2026-11-02T02:53:38.5765597Z http/17.json: OK
+2026-11-02T02:53:38.5765973Z http/18.json: OK
+2026-11-02T02:53:38.5766360Z input-admission.json: OK
+2026-11-02T02:53:38.5766820Z model-admission.json: OK
+2026-11-02T02:53:38.5767111Z prompt.txt: OK
+2026-11-02T02:53:38.5767741Z ranking.log: OK
+2026-11-02T02:53:38.5768148Z registration.json: OK
+2026-11-02T02:53:38.5768630Z release.json: OK
+2026-11-02T02:53:38.5769051Z run-context.json: OK
+2026-11-02T02:53:38.5769486Z stage-status.json: OK
+2026-11-02T02:53:38.5769757Z technical-e5a.log: OK
+2026-11-02T02:53:38.5769999Z technical-v2.log: OK
+2026-11-02T02:53:38.5770243Z terminal-status.json: OK
+2026-11-02T02:53:38.6049045Z [detached HEAD 52ff7e9] Preserve E5a-V2 results, every HTTP response, costs, logs and pre-gold ranking hashes
+2026-11-02T02:53:38.6050346Z  54 files changed, 2359 insertions(+)
+2026-11-02T02:53:38.6051238Z  create mode 100644 experiments/e5a_v2/quality/MODEL_AUTHORIZATION.json
+2026-11-02T02:53:38.6054649Z  create mode 100644 experiments/e5a_v2/quality/RESULTS.md
+2026-11-02T02:53:38.6055992Z  create mode 100644 experiments/e5a_v2/quality/SHA256SUMS
+2026-11-02T02:53:38.6057125Z  create mode 100644 experiments/e5a_v2/quality/accounting-summary.json
+2026-11-02T02:53:38.6058349Z  create mode 100644 experiments/e5a_v2/quality/batches/de-1-00.json
+2026-11-02T02:53:38.6059453Z  create mode 100644 experiments/e5a_v2/quality/batches/de-1-01.json
+2026-11-02T02:53:38.6060518Z  create mode 100644 experiments/e5a_v2/quality/batches/de-1-02.json
+2026-11-02T02:53:38.6061560Z  create mode 100644 experiments/e5a_v2/quality/batches/de-1-03.json
+2026-11-02T02:53:38.6062670Z  create mode 100644 experiments/e5a_v2/quality/batches/de-1-04.json
+2026-11-02T02:53:38.6063834Z  create mode 100644 experiments/e5a_v2/quality/batches/de-1-05.json
+2026-11-02T02:53:38.6064885Z  create mode 100644 experiments/e5a_v2/quality/batches/de-1-06.json
+2026-11-02T02:53:38.6066234Z  create mode 100644 experiments/e5a_v2/quality/batches/de-1-07.json
+2026-11-02T02:53:38.6067297Z  create mode 100644 experiments/e5a_v2/quality/batches/de-1-08.json
+2026-11-02T02:53:38.6068332Z  create mode 100644 experiments/e5a_v2/quality/batches/de-1-09.json
+2026-11-02T02:53:38.6069370Z  create mode 100644 experiments/e5a_v2/quality/batches/de-1-10.json
+2026-11-02T02:53:38.6070542Z  create mode 100644 experiments/e5a_v2/quality/batches/de-1-11.json
+2026-11-02T02:53:38.6071568Z  create mode 100644 experiments/e5a_v2/quality/batches/de-1-12.json
+2026-11-02T02:53:38.6072599Z  create mode 100644 experiments/e5a_v2/quality/batches/de-1-13.json
+2026-11-02T02:53:38.6073663Z  create mode 100644 experiments/e5a_v2/quality/batches/de-1-14.json
+2026-11-02T02:53:38.6074708Z  create mode 100644 experiments/e5a_v2/quality/batches/de-1-15.json
+2026-11-02T02:53:38.6076183Z  create mode 100644 experiments/e5a_v2/quality/batches/de-1-16.json
+2026-11-02T02:53:38.6077234Z  create mode 100644 experiments/e5a_v2/quality/budget.json
+2026-11-02T02:53:38.6078289Z  create mode 100644 experiments/e5a_v2/quality/configuration-check.json
+2026-11-02T02:53:38.6079355Z  create mode 100644 experiments/e5a_v2/quality/e1-artifact.json
+2026-11-02T02:53:38.6080600Z  create mode 100644 experiments/e5a_v2/quality/frozen-e1-rrf.json
+2026-11-02T02:53:38.6081610Z  create mode 100644 experiments/e5a_v2/quality/http/01.json
+2026-11-02T02:53:38.6082581Z  create mode 100644 experiments/e5a_v2/quality/http/02.json
+2026-11-02T02:53:38.6083501Z  create mode 100644 experiments/e5a_v2/quality/http/03.json
+2026-11-02T02:53:38.6084416Z  create mode 100644 experiments/e5a_v2/quality/http/04.json
+2026-11-02T02:53:38.6085610Z  create mode 100644 experiments/e5a_v2/quality/http/05.json
+2026-11-02T02:53:38.6086582Z  create mode 100644 experiments/e5a_v2/quality/http/06.json
+2026-11-02T02:53:38.6087496Z  create mode 100644 experiments/e5a_v2/quality/http/07.json
+2026-11-02T02:53:38.6088398Z  create mode 100644 experiments/e5a_v2/quality/http/08.json
+2026-11-02T02:53:38.6089319Z  create mode 100644 experiments/e5a_v2/quality/http/09.json
+2026-11-02T02:53:38.6090302Z  create mode 100644 experiments/e5a_v2/quality/http/10.json
+2026-11-02T02:53:38.6091344Z  create mode 100644 experiments/e5a_v2/quality/http/11.json
+2026-11-02T02:53:38.6092319Z  create mode 100644 experiments/e5a_v2/quality/http/12.json
+2026-11-02T02:53:38.6093267Z  create mode 100644 experiments/e5a_v2/quality/http/13.json
+2026-11-02T02:53:38.6094226Z  create mode 100644 experiments/e5a_v2/quality/http/14.json
+2026-11-02T02:53:38.6095400Z  create mode 100644 experiments/e5a_v2/quality/http/15.json
+2026-11-02T02:53:38.6096443Z  create mode 100644 experiments/e5a_v2/quality/http/16.json
+2026-11-02T02:53:38.6097385Z  create mode 100644 experiments/e5a_v2/quality/http/17.json
+2026-11-02T02:53:38.6098327Z  create mode 100644 experiments/e5a_v2/quality/http/18.json
+2026-11-02T02:53:38.6099331Z  create mode 100644 experiments/e5a_v2/quality/input-admission.json
+2026-11-02T02:53:38.6100390Z  create mode 100644 experiments/e5a_v2/quality/model-admission.json
+2026-11-02T02:53:38.6101650Z  create mode 100644 experiments/e5a_v2/quality/prompt.txt
+2026-11-02T02:53:38.6102640Z  create mode 100644 experiments/e5a_v2/quality/ranking.log
+2026-11-02T02:53:38.6103648Z  create mode 100644 experiments/e5a_v2/quality/registration.json
+2026-11-02T02:53:38.6104651Z  create mode 100644 experiments/e5a_v2/quality/release.json
+2026-11-02T02:53:38.6105916Z  create mode 100644 experiments/e5a_v2/quality/run-context.json
+2026-11-02T02:53:38.6106963Z  create mode 100644 experiments/e5a_v2/quality/stage-status.json
+2026-11-02T02:53:38.6108003Z  create mode 100644 experiments/e5a_v2/quality/technical-e5a.log
+2026-11-02T02:53:38.6109051Z  create mode 100644 experiments/e5a_v2/quality/technical-v2.log
+2026-11-02T02:53:38.6110093Z  create mode 100644 experiments/e5a_v2/quality/terminal-status.json
+2026-11-02T02:53:39.7901892Z To https://github.com/many4one/open-intelligence
+2026-11-02T02:53:39.7902961Z    742be16..52ff7e9  HEAD -> experiment/e5a-v2-llm-passage-ranking
+2026-11-02T02:53:39.8073670Z Post job cleanup.
+2026-11-02T02:53:39.9095538Z [command]/usr/bin/git version
+2026-11-02T02:53:39.9156065Z git version 2.56.0
+2026-11-02T02:53:39.9216389Z Temporarily overriding HOME='/home/runner/work/_temp/f5088c5d-b6bd-4175-be1b-ecf34cdf97c6' before making global git config changes
+2026-11-02T02:53:39.9225901Z Adding repository directory to the temporary git global config as a safe directory
+2026-11-02T02:53:39.9246081Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/open-intelligence/open-intelligence
+2026-11-02T02:53:39.9300548Z Removing SSH command configuration
+2026-11-02T02:53:39.9301610Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-11-02T02:53:39.9357358Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-11-02T02:53:39.9785953Z Removing HTTP extra header
+2026-11-02T02:53:39.9793005Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-11-02T02:53:39.9852094Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-11-02T02:53:40.0476369Z Removing includeIf entries pointing to credentials config files
+2026-11-02T02:53:40.0483044Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-11-02T02:53:40.0597900Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-11-02T02:53:40.1212145Z Cleaning up orphan processes
+2026-11-02T02:53:40.1559960Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
+

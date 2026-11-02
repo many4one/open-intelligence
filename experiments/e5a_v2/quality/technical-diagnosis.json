@@ -1,0 +1,502 @@
+{
+  "method": "E5a-V2",
+  "purpose": "Offline technical diagnosis only; no model, ranking or gold evaluation",
+  "successful_batches": 17,
+  "fully_accepted_occurrences": {
+    "de-1": 85,
+    "de-3": 0,
+    "de-4": 0
+  },
+  "rejected_batches": [
+    {
+      "attempt": 18,
+      "purpose": "regular/de-1/17",
+      "requested_ids": [
+        "5042c72a7e961737cf74476cd9f5a292cff7e5b7",
+        "ad85e401bbe724ef2c19b79ff1973d3189eb27ea"
+      ],
+      "received_rating_rows": 4,
+      "missing_ids": [],
+      "unknown_ids": [],
+      "duplicate_ids_counts": {
+        "ad85e401bbe724ef2c19b79ff1973d3189eb27ea": 3
+      },
+      "finish_reason": "stop",
+      "http_status": 200,
+      "response_evidence_sha256": "749395fcdd604d7e7976d0fe98105d410404d4379f0ec169de381882b27add01",
+      "contract_error": "invalid or duplicated rating",
+      "row_quote_checks_diagnostic_only": [
+        {
+          "chunk_id": "5042c72a7e961737cf74476cd9f5a292cff7e5b7",
+          "relevance": 2,
+          "quote": "Cum-Cum-Geschäften",
+          "evidence_valid": false,
+          "effective_relevance": 1
+        },
+        {
+          "chunk_id": "ad85e401bbe724ef2c19b79ff1973d3189eb27ea",
+          "relevance": 3,
+          "quote": "54 Institute eine Beteiligung an Cum/Cum-Gestaltungen bejaht",
+          "evidence_valid": true,
+          "effective_relevance": 3
+        },
+        {
+          "chunk_id": "ad85e401bbe724ef2c19b79ff1973d3189eb27ea",
+          "relevance": 3,
+          "quote": "18 Versicherer in der aktuellen Cum/Cum-Abfrage eine\nBeteiligung an Cum/Cum-Gestaltungen angegeben.",
+          "evidence_valid": true,
+          "effective_relevance": 3
+        },
+        {
+          "chunk_id": "ad85e401bbe724ef2c19b79ff1973d3189eb27ea",
+          "relevance": 2,
+          "quote": "„Schadensumme“ keine fiskalische\nBewertung der Bafin oder der Bundesregierung.",
+          "evidence_valid": true,
+          "effective_relevance": 2
+        }
+      ]
+    }
+  ],
+  "all_attempt_contract_checks": [
+    {
+      "attempt": 1,
+      "purpose": "regular/de-1/00",
+      "requested_ids": [
+        "3d36297a6fed48250e59c85a3d9adb34e3f4cbba",
+        "2e8a98d1f42de59fd9a708f6b8477f6da7dddde8",
+        "85332d90baa288dcbaceedfa495062b2ebb11f6b",
+        "79caece99f970962d2104c068ef0a11df7eeb5fb",
+        "94f3d1db159e2809f9e3dbf18f5a40bdb83b3b77"
+      ],
+      "received_rating_rows": 5,
+      "missing_ids": [],
+      "unknown_ids": [],
+      "duplicate_ids_counts": {},
+      "finish_reason": "stop",
+      "http_status": 200,
+      "response_evidence_sha256": "df50fbf47e938ce4250c5a1f6d86684d23aa990679a2a6e9ddcd20216b6ea0a5"
+    },
+    {
+      "attempt": 2,
+      "purpose": "regular/de-1/01",
+      "requested_ids": [
+        "f7cc10bfc8cd34e84ab4667d76e00fc92a457634",
+        "62b10a193895787b0fc8c2adb8a29bd9e5240474",
+        "964d1614180a5b59a34a06744eb1b39b06b7e195",
+        "9db42034b2119fffe6928188709f376647bfe987",
+        "abdfaf2334ef88a64bb17962625a1e335c031573"
+      ],
+      "received_rating_rows": 5,
+      "missing_ids": [],
+      "unknown_ids": [],
+      "duplicate_ids_counts": {},
+      "finish_reason": "stop",
+      "http_status": 200,
+      "response_evidence_sha256": "20ba49e050745c0480fe1ba6e6aedbeb509d344a3a400b99757db3122b130533"
+    },
+    {
+      "attempt": 3,
+      "purpose": "regular/de-1/02",
+      "requested_ids": [
+        "2c2819641920cb4d199c15de300611ee30b1fa62",
+        "0065e416dd848ebca65bbfd12769490d317a0a78",
+        "aebbd24ae1a56b81805521f4edeb10c75950468a",
+        "65ca4e00233fd78be3a34b8419bd4b85257d8342",
+        "5afb2e58ff49376d540cb7fc138534f6fbe6a284"
+      ],
+      "received_rating_rows": 5,
+      "missing_ids": [],
+      "unknown_ids": [],
+      "duplicate_ids_counts": {},
+      "finish_reason": "stop",
+      "http_status": 200,
+      "response_evidence_sha256": "e72e9d1ee6f3ff49446e47a27104c6eb0777619bddd5a111e58a3d30bc8ed25e"
+    },
+    {
+      "attempt": 4,
+      "purpose": "regular/de-1/03",
+      "requested_ids": [
+        "d1ecb6aedf2bb84f97f7e0f7fa59aee2fe582b81",
+        "fb3e216ab5b9254e36516c969c6d59a7183abeca",
+        "ba1c4529408f8139dc83d2d1771bdee10667f55a",
+        "0d543f91685ffad561e2c35786a42656869dcabe",
+        "15bde7cb2436b884d4c52972f9ef3f5351e2e434"
+      ],
+      "received_rating_rows": 5,
+      "missing_ids": [],
+      "unknown_ids": [],
+      "duplicate_ids_counts": {},
+      "finish_reason": "stop",
+      "http_status": 200,
+      "response_evidence_sha256": "99feb86b3c798127498d90a1aebc94342ece391566ccaa89f07520d17122c850"
+    },
+    {
+      "attempt": 5,
+      "purpose": "regular/de-1/04",
+      "requested_ids": [
+        "b9c6d06eafd57e3cb580efabb60f717e7c2f4937",
+        "d81d5b6d607f493e7f4f1be3df855e1ee75ad27f",
+        "a6bd144c7d50c1128bd8db91f559d9e04ba70dd9",
+        "d91db3f90d5c7be66cf5871211a7633552d32ff0",
+        "40eb037a10da4bc3c284912e7ebed1716f4bfbc0"
+      ],
+      "received_rating_rows": 5,
+      "missing_ids": [],
+      "unknown_ids": [],
+      "duplicate_ids_counts": {},
+      "finish_reason": "stop",
+      "http_status": 200,
+      "response_evidence_sha256": "ed3c2d79204ab5cc9d23cf5426b58dae7965457c0ebd791a4e940a65b4ca0b68"
+    },
+    {
+      "attempt": 6,
+      "purpose": "regular/de-1/05",
+      "requested_ids": [
+        "aa230469a5bbe20e183821179659625a2707fe31",
+        "071d67b71cd134721bde01fa277161eebac22175",
+        "bedf28dc800c28a7ffd3f8bfeefd64449bb0498a",
+        "202d62e534da6c471c8f75cbe0936bf276ce2b70",
+        "3817ba57409bc606d6e69d7771d3e39f006f4309"
+      ],
+      "received_rating_rows": 5,
+      "missing_ids": [],
+      "unknown_ids": [],
+      "duplicate_ids_counts": {},
+      "finish_reason": "stop",
+      "http_status": 200,
+      "response_evidence_sha256": "52b0a99b82ffec4984d1cb43c5c5a16ff0c4417f958d626fa0241194b81564ae"
+    },
+    {
+      "attempt": 7,
+      "purpose": "regular/de-1/06",
+      "requested_ids": [
+        "51db3e3238ab4a4e293a70dc6a5ee5952d835c74",
+        "6637a55f4bbbdf177faf9a0c304b0a46bda5474a",
+        "83ced2c2b689963acd9c5be09f6798f31a02f9a3",
+        "9942018a4ffe932e9a3d820f37718753f1e534ce",
+        "64d42716e363c09005d4877ca8718bd819869641"
+      ],
+      "received_rating_rows": 5,
+      "missing_ids": [],
+      "unknown_ids": [],
+      "duplicate_ids_counts": {},
+      "finish_reason": "stop",
+      "http_status": 200,
+      "response_evidence_sha256": "8744535f6dcb96a299b0936f8eca11b2719d8b9669959ac632397c2976c51d8f"
+    },
+    {
+      "attempt": 8,
+      "purpose": "regular/de-1/07",
+      "requested_ids": [
+        "651969c524dd724cc3793f3fdd84ffb0f3771062",
+        "46bf7e5bd9167747ed16627802c1c07e7ffc4e3f",
+        "99be193f797aed97141983127dc89f8df17d4e76",
+        "8031436f8b2f8ec5831e921807a449985e62c6ac",
+        "0f4739ec23c51bd38d0196d618e94f770ac8754f"
+      ],
+      "received_rating_rows": 5,
+      "missing_ids": [],
+      "unknown_ids": [],
+      "duplicate_ids_counts": {},
+      "finish_reason": "stop",
+      "http_status": 200,
+      "response_evidence_sha256": "700dd4f1356af7d5b8bfb65bb3ae0a7b94956c55e0ff162cf537119811bb9b00"
+    },
+    {
+      "attempt": 9,
+      "purpose": "regular/de-1/08",
+      "requested_ids": [
+        "7028eaa8dc271199eaf7b5dabcc92a1d86975c61",
+        "97e66661a4a62ffa4ac7791cab2290dfe2f577b4",
+        "54193f175856e877a4c1bee1407a85e92c5ac4e1",
+        "0754bfb3534047fb13396945025f9e55f20aeec0",
+        "012e58d0b760842c01d3a2c936eeb864215de884"
+      ],
+      "received_rating_rows": 5,
+      "missing_ids": [],
+      "unknown_ids": [],
+      "duplicate_ids_counts": {},
+      "finish_reason": "stop",
+      "http_status": 200,
+      "response_evidence_sha256": "f7505fb2a8fd4497ac369863de66083cf9f7e1d0b9416829019603ade6c52f3e"
+    },
+    {
+      "attempt": 10,
+      "purpose": "regular/de-1/09",
+      "requested_ids": [
+        "7595ff66ba7578426b62b3ae9654917637d5f69a",
+        "27114066e40a7f621feb5b87b7bf993ee3a1cdf8",
+        "394367bb1329a4a1109916e7901a7ba2977fb5e6",
+        "ae05212c4985de85535e11c4fbb586f581f93870",
+        "d43c0a17a32d269e7938a23a35f5e81382176b8c"
+      ],
+      "received_rating_rows": 5,
+      "missing_ids": [],
+      "unknown_ids": [],
+      "duplicate_ids_counts": {},
+      "finish_reason": "stop",
+      "http_status": 200,
+      "response_evidence_sha256": "ff2e578db1f0aca3fbdcb893e87f4bd97d850c48fe4a53875f63bd6a87871c48"
+    },
+    {
+      "attempt": 11,
+      "purpose": "regular/de-1/10",
+      "requested_ids": [
+        "8d7f67ca6ffdce250afd4a8e268f3785da7ea221",
+        "873ef726f541579c6f659e7f0ef76f76b4027108",
+        "ac3df563c5e43221b56630a5c2807fd87c9658e9",
+        "029952ede2a47f1ae68e9c3b0d0dfe166d6fab4a",
+        "47b1b3090529296dafab3e12960eda80d917cae1"
+      ],
+      "received_rating_rows": 5,
+      "missing_ids": [],
+      "unknown_ids": [],
+      "duplicate_ids_counts": {},
+      "finish_reason": "stop",
+      "http_status": 200,
+      "response_evidence_sha256": "5cc056887890a0b01ecf7578057ebe21a415ef38b29ddb9ea3832db66a0deade"
+    },
+    {
+      "attempt": 12,
+      "purpose": "regular/de-1/11",
+      "requested_ids": [
+        "cc9cc051ea080187718fdc82f426b080c729918b",
+        "2a680eda580251675deb51a53d5f1219daf6fca8",
+        "d2d147971178418b7ab2010c5e15a99e7517127f",
+        "8aa88b2f600f8dc727202d2866cb799fb44391b5",
+        "c5cda9739e70fc2fa62f0973ebab98d490f95b3b"
+      ],
+      "received_rating_rows": 5,
+      "missing_ids": [],
+      "unknown_ids": [],
+      "duplicate_ids_counts": {},
+      "finish_reason": "stop",
+      "http_status": 200,
+      "response_evidence_sha256": "f254282c88322f75d6f7a1ea319089c789aa795f3f1016f8d172ad559aea6a2a"
+    },
+    {
+      "attempt": 13,
+      "purpose": "regular/de-1/12",
+      "requested_ids": [
+        "d09fb4261faa47493ce2af9b5e3da4e5c1c00343",
+        "212fab9d68160d0f1e9fccd37b6fb4d9ac9a0f97",
+        "77773e01cfcc34a6610f933274848d7d0788f1c8",
+        "d9c51c0613e50eac30239b57c0f20b92e9e2969c",
+        "2113b4c526b742aa883263c36bf199ef22aea384"
+      ],
+      "received_rating_rows": 5,
+      "missing_ids": [],
+      "unknown_ids": [],
+      "duplicate_ids_counts": {},
+      "finish_reason": "stop",
+      "http_status": 200,
+      "response_evidence_sha256": "ce9377c049e3c9bef93f5f9141c13e37bb03ac9dfe0dc24709e7619a6ac8fdba"
+    },
+    {
+      "attempt": 14,
+      "purpose": "regular/de-1/13",
+      "requested_ids": [
+        "41e3ececdb2d13cdc0dd075975f81de4689e8c6f",
+        "10336ac056844563cb94e78b0531258ce4872681",
+        "79471221b8b78d8836c0f4b9b5f1de0506c6fee3",
+        "38ccf61b6e408abd5f083ea1345c4d207a5705f9",
+        "edff60167acea493ddf2e810f5093034da7aa19c"
+      ],
+      "received_rating_rows": 5,
+      "missing_ids": [],
+      "unknown_ids": [],
+      "duplicate_ids_counts": {},
+      "finish_reason": "stop",
+      "http_status": 200,
+      "response_evidence_sha256": "0b29ecfdc907465b2cbe37581ba0657292c816566d97a4ce6bf9958c5c2633d7"
+    },
+    {
+      "attempt": 15,
+      "purpose": "regular/de-1/14",
+      "requested_ids": [
+        "8fdbad303a7591d8c41401b6cac92aedafbee132",
+        "67d99018c83f63a5feb813e707cd22033f1f0e33",
+        "17759062f3ffbff1bdba36487b47c84384608127",
+        "d67359d332b96c029750b1c8c6110e5f2ca0d152",
+        "06f4739b36b969d5b76309464edc64d69bc775da"
+      ],
+      "received_rating_rows": 5,
+      "missing_ids": [],
+      "unknown_ids": [],
+      "duplicate_ids_counts": {},
+      "finish_reason": "stop",
+      "http_status": 200,
+      "response_evidence_sha256": "e46d2722af26b3bb716d35161431eb0ffa1e09066b7682b04f2db09e749c96fa"
+    },
+    {
+      "attempt": 16,
+      "purpose": "regular/de-1/15",
+      "requested_ids": [
+        "4f205927e9b3699cc744cfb06579dd9a004bf40c",
+        "7317cb19304527d69fa110f8511c3c879cc4da5e",
+        "6bbc94de742700bf49b410b547fc72ac61829bdd",
+        "7b04ed30c0d85ca239685bc4237c2a3be1ee29a5",
+        "c3319f10dfb23940571c40c0c91eddbc183a886e"
+      ],
+      "received_rating_rows": 5,
+      "missing_ids": [],
+      "unknown_ids": [],
+      "duplicate_ids_counts": {},
+      "finish_reason": "stop",
+      "http_status": 200,
+      "response_evidence_sha256": "384b7f7890b3f7272c3f12b6f8bad1b2a321e7fbe14cf6bc95fe475e0be1a67e"
+    },
+    {
+      "attempt": 17,
+      "purpose": "regular/de-1/16",
+      "requested_ids": [
+        "c867fcdd59554f449bf3e2e61454adf7ff80b4b9",
+        "d32d5281e34ebe1b005384d6bfdb6254b0548cd6",
+        "f41edf68be61d20a514b0867c6b98d90f4c8a7ac",
+        "2b225d1fac326ffc3931e3df534fa7153d0ac9eb",
+        "ef4d18a9313a584d317253adf71516e5d5567bad"
+      ],
+      "received_rating_rows": 5,
+      "missing_ids": [],
+      "unknown_ids": [],
+      "duplicate_ids_counts": {},
+      "finish_reason": "stop",
+      "http_status": 200,
+      "response_evidence_sha256": "a3710afd3fd3cb81e7393b8d32ae616ce46e3ec800741df6a67fa6b479e61eef"
+    },
+    {
+      "attempt": 18,
+      "purpose": "regular/de-1/17",
+      "requested_ids": [
+        "5042c72a7e961737cf74476cd9f5a292cff7e5b7",
+        "ad85e401bbe724ef2c19b79ff1973d3189eb27ea"
+      ],
+      "received_rating_rows": 4,
+      "missing_ids": [],
+      "unknown_ids": [],
+      "duplicate_ids_counts": {
+        "ad85e401bbe724ef2c19b79ff1973d3189eb27ea": 3
+      },
+      "finish_reason": "stop",
+      "http_status": 200,
+      "response_evidence_sha256": "749395fcdd604d7e7976d0fe98105d410404d4379f0ec169de381882b27add01",
+      "contract_error": "invalid or duplicated rating",
+      "row_quote_checks_diagnostic_only": [
+        {
+          "chunk_id": "5042c72a7e961737cf74476cd9f5a292cff7e5b7",
+          "relevance": 2,
+          "quote": "Cum-Cum-Geschäften",
+          "evidence_valid": false,
+          "effective_relevance": 1
+        },
+        {
+          "chunk_id": "ad85e401bbe724ef2c19b79ff1973d3189eb27ea",
+          "relevance": 3,
+          "quote": "54 Institute eine Beteiligung an Cum/Cum-Gestaltungen bejaht",
+          "evidence_valid": true,
+          "effective_relevance": 3
+        },
+        {
+          "chunk_id": "ad85e401bbe724ef2c19b79ff1973d3189eb27ea",
+          "relevance": 3,
+          "quote": "18 Versicherer in der aktuellen Cum/Cum-Abfrage eine\nBeteiligung an Cum/Cum-Gestaltungen angegeben.",
+          "evidence_valid": true,
+          "effective_relevance": 3
+        },
+        {
+          "chunk_id": "ad85e401bbe724ef2c19b79ff1973d3189eb27ea",
+          "relevance": 2,
+          "quote": "„Schadensumme“ keine fiskalische\nBewertung der Bafin oder der Bundesregierung.",
+          "evidence_valid": true,
+          "effective_relevance": 2
+        }
+      ]
+    }
+  ],
+  "completed_rating_quote_summary": {
+    "assessed": 85,
+    "raw_high": 51,
+    "invalid_quotes": 6,
+    "invalid_share_of_high": 0.11764705882352941,
+    "invalid_share_of_all": 0.07058823529411765,
+    "invalid_rows": [
+      {
+        "chunk_id": "abdfaf2334ef88a64bb17962625a1e335c031573",
+        "relevance": 3,
+        "quote": "von denen bis heute von den Behörden erst ein minimaler Anteil zurückgefordert\nwerden konnte.",
+        "evidence_valid": false,
+        "effective_relevance": 1
+      },
+      {
+        "chunk_id": "bedf28dc800c28a7ffd3f8bfeefd64449bb0498a",
+        "relevance": 3,
+        "quote": "In vergleichbaren Cum-Cum-\nVerdachtsfällen seien 76 Verfahren rechtskräftig\nabgeschlossen worden, wobei Rückforderungen in Höhe von 205\nMio. Euro erfolgt seien.",
+        "evidence_valid": false,
+        "effective_relevance": 1
+      },
+      {
+        "chunk_id": "202d62e534da6c471c8f75cbe0936bf276ce2b70",
+        "relevance": 3,
+        "quote": "ein massiver Rückgang der Aktienübertragungen im Zeitraum um den\nDividendenstichtag.",
+        "evidence_valid": false,
+        "effective_relevance": 1
+      },
+      {
+        "chunk_id": "d2d147971178418b7ab2010c5e15a99e7517127f",
+        "relevance": 3,
+        "quote": "Wie hoch sind nach Kenntnis\nder Bundesregierung die mittlerweile\nbekannte Anzahl der Cum-Cum-Verdachtsfälle in Deutschland sowie die mit\ndiesen Fällen verbundenen Volumina an möglichen Betrugsschäden",
+        "evidence_valid": false,
+        "effective_relevance": 1
+      },
+      {
+        "chunk_id": "c5cda9739e70fc2fa62f0973ebab98d490f95b3b",
+        "relevance": 3,
+        "quote": "Seitdem hat Cum-Cum an medialer Aufmerksamkeit\ngenommen, viele Bürgerinnen und Bürger bewegt und interessiert die Frage, ob\nder Staat sich ausreichend um die Rückforderung der illegal erlangten\nSteuermilliarden kümmert.",
+        "evidence_valid": false,
+        "effective_relevance": 1
+      },
+      {
+        "chunk_id": "8fdbad303a7591d8c41401b6cac92aedafbee132",
+        "relevance": 3,
+        "quote": "Auf Grundlage dieser konkreten Fälle ergibt sich ein Aufgriffsvolumen von\n7,3 Mrd. Euro.",
+        "evidence_valid": false,
+        "effective_relevance": 1
+      }
+    ],
+    "effective_score_distribution": {
+      "3": 28,
+      "2": 17,
+      "1": 24,
+      "0": 16
+    }
+  },
+  "rejected_batch_quote_summary_diagnostic_only": {
+    "rating_rows": 4,
+    "raw_high_rows": 4,
+    "invalid_quotes": 1,
+    "not_accepted_as_scores": true
+  },
+  "all_requested_ids_present_in_rejected_batch": true,
+  "repair_not_applicable": "No missing IDs. A known ID occurs three times; registration forbids duplicate-ID repairs, selection, averaging or merging.",
+  "inference_request_span_seconds": 32.845805,
+  "actions_job_log_span_seconds": 47.940909,
+  "inference_http_attempts": 18,
+  "transient_retries": 0,
+  "parameter_fallbacks": 0,
+  "missing_id_repairs": 0,
+  "budget_totals_independently_recomputed": {
+    "http_attempts": 18,
+    "reported_cost_usd": "0.05402175",
+    "historical_reported_cost_usd": "0.014814",
+    "total_e5a_reported_cost_usd": "0.06883575",
+    "unresolved_reservations_usd": "0",
+    "total_cost_ceiling_usd": "0.06883575",
+    "remaining_budget_usd": "1.93116425",
+    "prompt_tokens": 42929,
+    "completion_tokens": 4850,
+    "cached_input_tokens": 0
+  },
+  "gold_loaded": false,
+  "complete_gold_comparisons": 0,
+  "method_changed_after_inference": false
+}
