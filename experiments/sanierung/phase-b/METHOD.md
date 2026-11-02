@@ -36,7 +36,7 @@ PDF-Digests (aus dem Release-Archiv nachgerechnet):
 | 21/7322 | 4 | `e1c3539f29c0010d…` |
 | 21/915 | 19 | `57f057d92b6493a0…` |
 
-Volltext aller acht Dokumente (Layout-Text): **187.166 Zeichen**, geschätzt 50.000–60.000
+Volltext aller acht Dokumente (Layout-Text): **187.105 Zeichen (Seitentexte ohne Seitenumbruchzeichen)**, geschätzt 50.000–60.000
 Tokens. Die E8a-A0-Top-20-Ausgaben umfassen 36.986 (de-1), 34.259 (de-3) und 40.721 (de-4)
 Zeichen. **Der Volltext ist also das 4,6- bis 5,5-fache Budget der Retrievalausgabe.** Beide
 werden nie als gleiches Budget ausgegeben; Bedingung B2c stellt den budgetgleichen Vergleich her.
@@ -62,10 +62,10 @@ werden nie als gleiches Budget ausgegeben; Bedingung B2c stellt den budgetgleich
 
 | Bedingung | Eingabe an das Modell | Prompt | Budget je Frage |
 | --- | --- | --- | --- |
-| **B1 direkt** | alle acht Dokumente, alle Seiten, mit Seitenmarkern `=== 21/915 Seite 3 ===`, plus alle drei Fragen in einem Aufruf | `prompts/b1_direct.txt` | 187.166 Zeichen für drei Fragen |
-| **B2a zweistufig** | Stufe 1: je Dokument ein Aufruf mit allen Seiten → Aussagenliste mit Zitaten; Stufe 2: alle acht Listen plus Fragen → Synthese | `prompts/b2_document_summary.txt`, `prompts/b2_synthesis.txt` | Stufe 1 187.166 Zeichen gesamt; Stufe 2 die Listen |
+| **B1 direkt** | alle acht Dokumente, alle Seiten, mit Seitenmarkern `=== 21/915 Seite 3 ===`, plus alle drei Fragen in einem Aufruf | `prompts/b1_direct.txt` | 187.105 Zeichen (Seitentexte ohne Seitenumbruchzeichen) für drei Fragen |
+| **B2a zweistufig** | Stufe 1: je Dokument ein Aufruf mit allen Seiten → Aussagenliste mit Zitaten; Stufe 2: alle acht Listen plus Fragen → Synthese | `prompts/b2_document_summary.txt`, `prompts/b2_synthesis.txt` | Stufe 1 187.105 Zeichen (Seitentexte ohne Seitenumbruchzeichen) gesamt; Stufe 2 die Listen |
 | **B2b Retrieval (E8a A0)** | je Frage die 20 archivierten E8a-A0-Passagen unverändert, mit Dokument und Seiten | `prompts/b2b_retrieval_passages.txt` | 34.259–40.721 Zeichen |
-| **B2c dokumentzentriert, budgetgleich** | je Frage ganze PDF-Seiten, ausgewählt durch ein eingefrorenes Seiten-BM25 (Rang nach Frage-Wortlaut, Implementierung im Runner, keine Goldkenntnis), in Rangfolge aufgefüllt, bis das Zeichenbudget der B2b-Ausgabe derselben Frage erreicht ist | `prompts/b2b_retrieval_passages.txt` (Seiten als Passagen) | identisch mit B2b |
+| **B2c dokumentzentriert, budgetgleich** | je Frage ganze PDF-Seiten, ausgewählt durch ein eingefrorenes Seiten-BM25 (Rang nach Frage-Wortlaut, k1 = 1,2, b = 0,75, Wörter ab zwei Zeichen, keine Stoppliste, keine Goldkenntnis; `research/reading.py`), in Rangfolge aufgenommen, solange die Seite in das verbleibende Zeichenbudget der B2b-Ausgabe derselben Frage passt; eine zu grosse Seite wird übersprungen, die nächste geprüft | `prompts/b2b_retrieval_passages.txt` (Seiten als Passagen) | höchstens das B2b-Budget |
 
 B2b ist die bisherige Pipeline-Ausgabe (Poppler-Chunks, BM25, Top 20). B2c prüft, ob bei
 gleichem Budget die Seite als Einheit der 3.000-Zeichen-Passage überlegen ist. B1 und B2a
@@ -110,6 +110,14 @@ Ein Modell bewertet nie seine eigene Antwort als alleinige Instanz. Automatisch 
 nur Zitat-, Zahlen-, Budget- und Modellprüfung; alles andere ist eine fachliche Bewertung, die
 im Bericht als solche gekennzeichnet wird. Gold v1 wird **nicht** zur Bewertung herangezogen;
 ein Vergleich mit v1-Kennzahlen wäre ein Kategorienfehler (Passagenrecall vs. Antwortqualität).
+
+## 6a. Runner
+
+Der Befehl `open-intelligence answer` (Paket `research/`, Draft-PR F1) führt jede Bedingung
+aus, prüft Eingaben (Manifest-Digests), Budget und gemeldeten Modellnamen, verweigert
+Kürzungen, protokolliert jeden Aufruf (`run-context.json`) und schreibt je Wiederholung
+`result.json` mit der Zitat- und Zahlenprüfung sowie `answers.md`. Der Workflow
+`.github/workflows/research-phase-b.yml` startet ihn nur mit `confirm=RUN`.
 
 ## 7. Kosten, Freigabe, Protokoll
 

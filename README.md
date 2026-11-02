@@ -88,6 +88,27 @@ python scripts/lobby_pilot.py examples/pilot-lobby-registers.json STORE OUT
   version markers; equal names across registers are never merged. A register
   entry is not a finding about a person or organisation.
 
+## Read original PDFs with a model and check every quotation (experimental)
+
+```sh
+export OI_MODEL_BASE_URL=... OI_MODEL_API_KEY=... OI_MODEL_PRICES='gpt-5.1=1.25/10.0'
+uv run open-intelligence answer --actor NAME --pdf-dir PDFS --manifest experiments/sanierung/phase-b/inputs/pdf-manifest.json \
+  --questions eval/gold/v1/questions.json --prompts experiments/sanierung/phase-b/prompts \
+  --condition b1 --out OUT --model gpt-5.1 --allow-external --budget-usd 10   # --dry-run: sizes only, no model
+```
+
+- Reads the PDFs page by page (poppler), refuses any PDF whose SHA-256 differs from the
+  manifest, sends whole documents (`b1`, `b2a`), archived retrieval passages (`b2b`) or whole
+  pages under the same budget (`b2c`) to the model, and checks every returned quotation
+  against the page text (`exact`, `normalized`, `wrong_page`, `not_found`). Numbers in the
+  answer must occur in verified quotations. The run context records inputs, prompt digests,
+  the reported model name, tokens and cost; a reported model that does not begin with the
+  requested one, a cut output or an input over the size limit stops the run.
+- This is the runner of the architecture review's phase B
+  ([docs/sanierung-2026-11/](docs/sanierung-2026-11/README.md)); it does not change the
+  stored data or the `documents`/`report` commands. A found quotation shows that the page
+  contains the text, not that the statement follows from it or is true.
+
 ## Current status (October 2026)
 
 **Early prototype.**

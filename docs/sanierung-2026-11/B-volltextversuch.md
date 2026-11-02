@@ -11,7 +11,7 @@ Dokument fasst zusammen, was vorbereitet ist, was fehlt und was die Ergebnisse b
 | Eingaben | acht amtliche PDFs aus Release `e7a-pdf-extraction-41468708703`, Archiv und Einzel-Digests geprüft (`inputs/pdf-manifest.json`); E8a-A0-Top-20-Ausgaben aus Release `e8a-doc-search-dc8ccd004587`, Archiv geprüft |
 | Fragen | de-1, de-3, de-4 im Originalwortlaut |
 | Bedingungen | B1 direkt (alle 61 Seiten, ein Aufruf), B2a zweistufig (acht Einzelanalysen, dann Synthese), B2b Retrieval (E8a-A0-Passagen), B2c dokumentzentriert bei gleichem Zeichenbudget wie B2b (ganze Seiten) |
-| Budgets | Volltext 187.166 Zeichen (≈ 55.000 Tokens) gegen 34.259–40.721 Zeichen je Frage in B2b: Faktor 4,6–5,5, ausgewiesen, nicht gleichgesetzt; B2c stellt den budgetgleichen Vergleich her |
+| Budgets | Volltext 187.105 Zeichen (Seitentexte ohne Seitenumbruchzeichen) (≈ 55.000 Tokens) gegen 34.259–40.721 Zeichen je Frage in B2b: Faktor 4,6–5,5, ausgewiesen, nicht gleichgesetzt; B2c stellt den budgetgleichen Vergleich her |
 | Prompts | vier feste Prompts (`prompts/`), SHA-256 in `SHA256SUMS`; Ausgabeschema JSON mit Antwort, Belegliste (Dokument, Seite, wörtliches Zitat, Sprecher), Widersprüchen/Zeitständen, Nichtbeantwortbarem |
 | Modell | `gpt-5.1`, gemeldeter Modellname wird protokolliert; kein stiller Ersatz; Kontext 400k, Ausgabe bis 128k, Preise 1,25 / 10,00 USD je Mio. Tokens (vor dem Lauf gegen die Anbieterseite zu prüfen) |
 | Unabhängige Referenz (B3) | Aussagenkatalog v2 mit 62 Aussagen und 105 im PDF geprüften Zitaten, geschrieben vor jedem Modellaufruf ([`eval/gold/v2-draft/`](../../eval/gold/v2-draft/README.md)) |

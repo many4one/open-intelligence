@@ -1700,6 +1700,233 @@
    "type": null
   }
  },
+ "answer": {
+  "--actor": {
+   "action": "_StoreAction",
+   "choices": null,
+   "const": null,
+   "default": null,
+   "dest": "actor",
+   "metavar": null,
+   "nargs": null,
+   "required": true,
+   "type": null
+  },
+  "--allow-external": {
+   "action": "_StoreTrueAction",
+   "choices": null,
+   "const": true,
+   "default": false,
+   "dest": "allow_external",
+   "metavar": null,
+   "nargs": 0,
+   "required": false,
+   "type": null
+  },
+  "--base-url": {
+   "action": "_StoreAction",
+   "choices": null,
+   "const": null,
+   "default": null,
+   "dest": "base_url",
+   "metavar": null,
+   "nargs": null,
+   "required": false,
+   "type": null
+  },
+  "--budget-chars": {
+   "action": "_StoreAction",
+   "choices": null,
+   "const": null,
+   "default": null,
+   "dest": "budget_chars",
+   "metavar": null,
+   "nargs": null,
+   "required": false,
+   "type": null
+  },
+  "--budget-usd": {
+   "action": "_StoreAction",
+   "choices": null,
+   "const": null,
+   "default": null,
+   "dest": "budget_usd",
+   "metavar": null,
+   "nargs": null,
+   "required": false,
+   "type": "float"
+  },
+  "--condition": {
+   "action": "_StoreAction",
+   "choices": [
+    "b1",
+    "b2a",
+    "b2b",
+    "b2c"
+   ],
+   "const": null,
+   "default": null,
+   "dest": "condition",
+   "metavar": null,
+   "nargs": null,
+   "required": true,
+   "type": null
+  },
+  "--dry-run": {
+   "action": "_StoreTrueAction",
+   "choices": null,
+   "const": true,
+   "default": false,
+   "dest": "dry_run",
+   "metavar": null,
+   "nargs": 0,
+   "required": false,
+   "type": null
+  },
+  "--manifest": {
+   "action": "_StoreAction",
+   "choices": null,
+   "const": null,
+   "default": null,
+   "dest": "manifest",
+   "metavar": null,
+   "nargs": null,
+   "required": true,
+   "type": null
+  },
+  "--max-input-chars": {
+   "action": "_StoreAction",
+   "choices": null,
+   "const": null,
+   "default": 1200000,
+   "dest": "max_input_chars",
+   "metavar": null,
+   "nargs": null,
+   "required": false,
+   "type": "int"
+  },
+  "--max-output-tokens": {
+   "action": "_StoreAction",
+   "choices": null,
+   "const": null,
+   "default": null,
+   "dest": "max_output_tokens",
+   "metavar": null,
+   "nargs": null,
+   "required": false,
+   "type": "int"
+  },
+  "--model": {
+   "action": "_StoreAction",
+   "choices": null,
+   "const": null,
+   "default": null,
+   "dest": "model",
+   "metavar": null,
+   "nargs": null,
+   "required": false,
+   "type": null
+  },
+  "--no-strict-model": {
+   "action": "_StoreFalseAction",
+   "choices": null,
+   "const": false,
+   "default": true,
+   "dest": "strict_model",
+   "metavar": null,
+   "nargs": 0,
+   "required": false,
+   "type": null
+  },
+  "--out": {
+   "action": "_StoreAction",
+   "choices": null,
+   "const": null,
+   "default": null,
+   "dest": "out",
+   "metavar": null,
+   "nargs": null,
+   "required": true,
+   "type": null
+  },
+  "--passages-dir": {
+   "action": "_StoreAction",
+   "choices": null,
+   "const": null,
+   "default": null,
+   "dest": "passages_dir",
+   "metavar": null,
+   "nargs": null,
+   "required": false,
+   "type": null
+  },
+  "--pdf-dir": {
+   "action": "_StoreAction",
+   "choices": null,
+   "const": null,
+   "default": null,
+   "dest": "pdf_dir",
+   "metavar": null,
+   "nargs": null,
+   "required": true,
+   "type": null
+  },
+  "--prompts": {
+   "action": "_StoreAction",
+   "choices": null,
+   "const": null,
+   "default": null,
+   "dest": "prompts",
+   "metavar": null,
+   "nargs": null,
+   "required": true,
+   "type": null
+  },
+  "--question-ids": {
+   "action": "_StoreAction",
+   "choices": null,
+   "const": null,
+   "default": null,
+   "dest": "question_ids",
+   "metavar": null,
+   "nargs": null,
+   "required": false,
+   "type": null
+  },
+  "--questions": {
+   "action": "_StoreAction",
+   "choices": null,
+   "const": null,
+   "default": null,
+   "dest": "questions",
+   "metavar": null,
+   "nargs": null,
+   "required": true,
+   "type": null
+  },
+  "--repeat": {
+   "action": "_StoreAction",
+   "choices": "range(1, 6)",
+   "const": null,
+   "default": 1,
+   "dest": "repeat",
+   "metavar": "N",
+   "nargs": null,
+   "required": false,
+   "type": "int"
+  },
+  "--timeout": {
+   "action": "_StoreAction",
+   "choices": null,
+   "const": null,
+   "default": null,
+   "dest": "timeout",
+   "metavar": null,
+   "nargs": null,
+   "required": false,
+   "type": "float"
+  }
+ },
  "documents": {
   "<commands-required>": true,
   "<commands>": {

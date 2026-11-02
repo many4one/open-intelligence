@@ -13,6 +13,7 @@ bezogen und geprüft; keine Modellaufrufe, keine Produktivänderung, keine Gold�
 | [C – Architektur-Audit](C-architektur-audit.md) | Weg Original → Antwort, Varianten A–E, OpenAleph |
 | [D – Qualitätsmodell v2](D-qualitaetsmodell-v2.md) | vier Ebenen, Belegeinheit, Holdout, Migration ([Daten](../../eval/gold/v2-draft/README.md)) |
 | [E – Sanierungsoptionen](E-sanierungsoptionen.md) | Optionen 1–3, Entscheidung, Abnahmekriterien, Abbruchbedingungen |
+| [F1 – Umsetzung](F1-umsetzung.md) | kleinster Recherchepfad als isoliertes Paket `research/`, Befehl `answer`, Runner für Phase B (zweiter Draft-PR) |
 
 ## Antworten auf die zehn Fragen des Auftrags
 
