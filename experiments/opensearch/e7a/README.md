@@ -1,5 +1,12 @@
 # E7a: Original-PDF-Extraktion, Issue #80
 
+**Abgeschlossen:** [Ergebnisbericht](results/RESULTS.md),
+[96 Gold-Einzelzeilen](results/gold-spans.json),
+[Code-/Seitenaudit](results/location-audit.json) und
+[vollständige Release-Outputs](https://github.com/many4one/open-intelligence/releases/tag/e7a-pdf-extraction-41468708703).
+Begrenzte E7b-Empfehlung: Poppler mit beiden gespeicherten Lesarten als Referenz.
+Doclings unveränderte Standardprojektion ist dafür als primäre Eingabe ungeeignet.
+
 Umfang: Inventar und Extraktion der acht gelabelten amtlichen Bundestags-PDFs
 mit Poppler, OpenSearch ingest-attachment/Apache Tika und bestehendem Docling.
 Keine Suche, kein Retrieval-Tuning, kein E7b, keine Produktiv-/Goldänderung.
@@ -52,6 +59,8 @@ Es gibt 96 eindeutige bestätigte Stellen und 101 Span-Frage-Paare. Die primäre
 Extraktionsabdeckung zählt jede span_id einmal; Wiederverwendung über Fragen
 vergrößert den Nenner nicht. Fehlende Methoden/Originale sind nicht_measured,
 werden aber niemals aus der Grundgesamtheit 96 entfernt.
+G4/G14 teilen dasselbe Dokument/Zitat; zusätzlich sind die 95 unterschiedlichen
+Dokument/Zitat-Paare im Abschlussbericht getrennt ausgewiesen.
 
 ## Dauerhafte Belege
 
@@ -61,6 +70,12 @@ Manifeste und `SHA256SUMS` dauerhaft im Branch. `release.json` bindet die
 vollständigen Extrakt- und PDF-Archive an Run, Commit, Asset-URLs und SHA-256.
 Modelldateien und Zugangsdaten sind keine Releaseassets. Ein zusätzliches
 Actions-Artefakt dient der Fehlerbehebung, nicht als einzige Aufbewahrung.
+
+`python3 experiments/opensearch/e7a/verify_evidence.py` prüft die gespeicherten
+Hash- und Goldidentitäten ohne Download oder PDF-/Modellverarbeitung. Die
+temporären Diagnose-/Wiederaufnahme-Workflows sind nach Abschluss entfernt.
+Die echte Tika-Kompatibilitätskorrektur ist in TRANSPORT_REPAIR.md und den
+Producer-Dateien dokumentiert; sie ändert keine Extraktionsparameter.
 
 Attribution: Deutscher Bundestag/Bundesrat – DIP, jeweilige BT-Drucksache.
 Die Extrakte sind maschinelle Ableitungen und kein amtlich bestätigter Wortlaut.

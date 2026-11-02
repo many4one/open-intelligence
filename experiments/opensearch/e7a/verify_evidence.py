@@ -27,6 +27,9 @@ def main():
     release=json.loads((RESULTS/'release.json').read_text())
     assert set(release['files_sha256'])=={'full-outputs.tar.gz','pdf-originals.tar.gz'}
     assert all(len(s)==64 for s in release['files_sha256'].values())
+    for asset in release['asset_metadata']:
+        if asset['name'] in release['files_sha256']:
+            assert asset['digest']=='sha256:'+release['files_sha256'][asset['name']],asset['name']
     print('PASS: compact file hashes, unchanged final Gold, 96 unique spans/101 pairs, eight document identities and durable asset digests')
 
 if __name__=='__main__':main()
