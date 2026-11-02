@@ -48,12 +48,22 @@ def searches(client,index,count):
         ranked[q['id']],full[q['id']],latency[q['id']]=hits,allhits,{'top50':t,'full_diagnostic':diag}
     return {'rankings':ranked,'full_rankings':full,'latency':latency}
 
+def node_resources(client):
+    nodes=client.request('GET','/_nodes/stats/process,jvm')['nodes']
+    assert len(nodes)==1
+    n=next(iter(nodes.values()))
+    return {'cpu_total_ms':n['process']['cpu']['total_in_millis'],
+            'jvm_heap_used_bytes':n['jvm']['mem']['heap_used_in_bytes'],
+            'timestamp':n['jvm']['timestamp']}
+
 def main():
     phase=sys.argv[1];client=Client();path=INPUT/'qwen-index.sqlite3'
     assert sha(path.read_bytes())==DB_SHA and client.request('GET','/')['version']['number']=='3.9.0'
     data,identity=records(path)
     assert len(data)==4451 and len({d['sha256'] for d in data})==201
+    snapshots={'before_A_import':node_resources(client)}
     start=time.monotonic();report=previous.import_all(client,str(path))
+    snapshots['after_A_import']=node_resources(client)
     baseline={**searches(client,previous.INDEX,len(data)),'import':report,'configuration':fingerprint(client,previous.INDEX,data)}
     expected6=load(reference()/'e6-results/rankings.json')['output_top50']['B']
     expected73=load(reference()/'experiments/opensearch/results/rankings.json')['opensearch']
@@ -64,6 +74,7 @@ def main():
     baseline['baseline_top50_exact']=not differences;baseline['baseline_differences']=differences
     baseline['seconds_including_import_and_diagnostics']=time.monotonic()-start
     write(OUT/'baseline.json',baseline)
+    snapshots['after_A_searches']=node_resources(client)
     if phase=='B':
         assert baseline['baseline_top50_exact'],'BLOCKED: baseline cannot be reproduced exactly'
         replacements=[json.loads(l) for l in (INPUT/'new-records.jsonl').read_text().splitlines()]
@@ -78,6 +89,7 @@ def main():
         mapping['mappings']['properties']['vector']['dimension']=identity['dimensions']
         mapping['mappings']['_meta']={'baseline_source_sha256':DB_SHA,'new_representation':'E7b fixed Poppler windows and bridges'}
         client.request('PUT','/'+index,mapping);start=time.monotonic()
+        snapshots['before_B_import']=node_resources(client)
         for offset in range(0,len(candidate),32):
             batch=candidate[offset:offset+32]
             payload=''.join(json.dumps({'index':{'_index':index,'_id':d['chunk_id']}})+'\n'+json.dumps(d,allow_nan=False)+'\n' for d in batch)
@@ -90,6 +102,7 @@ def main():
         client.request('POST','/'+index+'/_refresh')
         assert client.request('GET','/'+index+'/_count')['count']==len(candidate)
         import_seconds=time.monotonic()-start
+        snapshots['after_B_import']=node_resources(client)
         experiment={**searches(client,index,len(candidate)),'configuration':fingerprint(client,index,candidate),
            'import_seconds':import_seconds,'chunks':len(candidate),'unchanged_records':len(keep),
            'unchanged_documents':len({d['sha256'] for d in keep}),'replaced_documents':len(old_shas),
@@ -97,6 +110,8 @@ def main():
            'unchanged_records_sha256':sha(json.dumps(keep,sort_keys=True,separators=(',',':')).encode())}
         assert experiment['unchanged_documents']==193
         write(OUT/'experiment.json',experiment)
+        snapshots['after_B_searches']=node_resources(client)
+    write(OUT/'node-resources.json',snapshots)
     assert sha(path.read_bytes())==DB_SHA
     write(OUT/'client-resources.json',{'peak_rss_bytes':resource.getrusage(resource.RUSAGE_SELF).ru_maxrss*1024,
          'cgroup_peak_bytes':int(Path('/sys/fs/cgroup/memory.peak').read_text()),

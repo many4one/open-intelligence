@@ -21,3 +21,32 @@ class E7bTests(unittest.TestCase):
         self.assertFalse(result['single_chunk_ids'])
 
 if __name__=='__main__':unittest.main()
+
+class RepresentationTests(unittest.TestCase):
+    def test_windows_preserve_all_characters_and_registered_overlap(self):
+        from build_chunks import windows,MAXIMUM,OVERLAP
+        text=('alpha beta gamma\n'*210)+'last'
+        intervals=list(windows(text,0,len(text)))
+        self.assertEqual(intervals[0][0],0)
+        self.assertEqual(intervals[-1][1],len(text))
+        self.assertTrue(all(0<b-a<=MAXIMUM for a,b in intervals))
+        self.assertTrue(all(intervals[i-1][1]-a==OVERLAP for i,(a,b) in enumerate(intervals) if i))
+        self.assertEqual(set(range(len(text))),{i for a,b in intervals for i in range(a,b)})
+
+    def test_only_proven_artifacts_removed_and_raw_mapping_roundtrips(self):
+        from build_chunks import clean_reading,raw_spans
+        text='body HEADER\ffootnote body'
+        edges=[{'identified':True,'ranges':[[5,11]],'evidence':{'pdf':'proof'}},
+               {'identified':False,'ranges':[[12,20]],'evidence':{}}]
+        cleaned,mapping,proof=clean_reading(text,edges)
+        self.assertEqual(cleaned,'body \ffootnote body')
+        self.assertEqual(len(proof),1)
+        self.assertEqual(''.join(text[a:b] for a,b in raw_spans(mapping,0,len(cleaned))),cleaned)
+
+    def test_overlapping_export_cover_never_joins_missing_words(self):
+        from compare import cover_interval
+        text='alpha beta gamma delta'
+        records=[{'chunk_id':'a','text_start':0,'text_end':10},{'chunk_id':'b','text_start':6,'text_end':len(text)}]
+        self.assertEqual(cover_interval(text,0,len(text),records),['a','b'])
+        records[1]['text_start']=17
+        self.assertEqual(cover_interval(text,0,len(text),records),[])
