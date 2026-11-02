@@ -4,7 +4,9 @@ import hashlib
 import json
 from pathlib import Path
 import sys
-from common import ROOT, OLD, write
+from common import write
+ROOT = Path(__file__).resolve().parents[3]
+OLD = ROOT / 'experiments/opensearch/results'
 sys.path.insert(0, str(ROOT/'scripts'))
 import evaluate_gold as gold
 
