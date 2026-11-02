@@ -24,6 +24,9 @@ def main():
     assert os.environ['E7A_BRANCH']=='experiment/e7a-pdf-extraction'
     manifest=json.load(open(ROOT/'input/input-manifest.json'))
     metrics=json.load(open(COMPACT/'metrics.json'))
+    if (ROOT/'recovery.json').is_file():
+        shutil.copy2(ROOT/'recovery.json',COMPACT/'recovery.json')
+        NAMES.extend(['recovery.json','B-compatibility.json'])
     assert len(manifest['documents'])==8 and metrics['gold_unique_spans']==96
     assert all(r.get('scope')=='public' and r.get('md5_matches_dip') is True for r in manifest['documents'] if r['status']=='ready')
     shutil.copy2(ROOT/'input/input-manifest.json',COMPACT/'input-manifest.json')

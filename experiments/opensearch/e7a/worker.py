@@ -13,16 +13,20 @@ import subprocess
 import sys
 import time
 from urllib.request import Request,build_opener,ProxyHandler
+from urllib.error import HTTPError
 from common import write,sha,check_attachment
 
 def request(method,path,body=None):
     data=None if body is None else json.dumps(body,ensure_ascii=False).encode()
     req=Request('http://tika:9200'+path,data=data,method=method,headers={'Content-Type':'application/json'})
-    with build_opener(ProxyHandler({})).open(req,timeout=240) as r:return json.load(r)
+    try:
+        with build_opener(ProxyHandler({})).open(req,timeout=240) as r:return json.load(r)
+    except HTTPError as error:
+        raise ValueError('OpenSearch HTTP '+str(error.code)+': '+error.read(8192).decode(errors='replace')) from None
 
 def attachment(raw):
     pipeline={'description':'E7a extraction only, entire bounded PDF',
-              'processors':[{'attachment':{'field':'data','indexed_chars':-1,'remove_binary':True}}]}
+              'processors':[{'attachment':{'field':'data','indexed_chars':-1}}, {'remove':{'field':'data'}}]}
     request('PUT','/_ingest/pipeline/e7a-pdf',pipeline)
     config=request('GET','/_ingest/pipeline/e7a-pdf')
     assert config['e7a-pdf']['processors'][0]['attachment']['indexed_chars']==-1
