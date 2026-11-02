@@ -56,7 +56,10 @@ jobs:
         uv run --locked --offline pytest -q
         PYTHONPATH=src:experiments/opensearch/e7b uv run --locked --offline python -m unittest discover -s experiments/opensearch/e7b -v
     - name: Restore immutable reference code and evidence from prior branches without merging
+      env:
+        GH_TOKEN: ${{ github.token }}
       run: |
+        gh auth setup-git
         git fetch origin fb9e9515631d644e94927ed23387451562f6d75c 930111967d0fe8f1e01ca37b0fa7068bb08b2b87 5a3ebc39d9b105bc6282dc5077ac3233b78b0215
         git archive fb9e9515631d644e94927ed23387451562f6d75c experiments/opensearch eval/baselines | tar -x -C work/e7b/reference
         git show 930111967d0fe8f1e01ca37b0fa7068bb08b2b87:experiments/opensearch/e6/results/rankings.json > work/e7b/reference/e6-results/rankings.json
