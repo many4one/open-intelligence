@@ -1,0 +1,147 @@
+name: E8a single registered document-internal search
+'on':
+  pull_request:
+    types: [opened]
+    branches: [main]
+    paths:
+    - experiments/opensearch/e8a/**
+    - .github/workflows/e8a-run.yml
+permissions:
+  contents: read
+concurrency:
+  group: e8a-single-registered-search
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+jobs:
+  comparison:
+    if: github.head_ref == 'experiment/e8a-document-search'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      UV_PYTHON_DOWNLOADS: never
+      E8A_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      E8A_BRANCH: ${{ github.head_ref }}
+      COMPOSE_PROJECT_NAME: e8a-${{ github.run_id }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+        fetch-depth: 0
+        ref: ${{ github.event.pull_request.head.sha }}
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      with:
+        python-version: 3.12.14
+    - uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa
+      with:
+        version: 0.12.19
+        enable-cache: false
+        download-from-astral-mirror: false
+    - name: Verify separate methods freeze and unchanged production and gold
+      run: |
+        python3 - <<'PY'
+        import hashlib,json,subprocess,os
+        from pathlib import Path
+        r=json.loads(Path('experiments/opensearch/e8a/REGISTRATION.json').read_text())
+        assert r['synthetic_tests_passed']==9 and r['quality_evaluation_before_freeze'] is False
+        subprocess.run(['git','merge-base','--is-ancestor',r['method_commit'],'HEAD'],check=True)
+        for name,digest in r['files_sha256'].items():
+          assert hashlib.sha256(Path(name).read_bytes()).hexdigest()==digest,name
+          subprocess.run(['git','diff','--exit-code',r['method_commit'],'--',name],check=True)
+        changed=subprocess.check_output(['git','diff','--name-only','7ae36fc3e0fe274bfab45fa5ed19106dbd44aea0','HEAD'],text=True).splitlines()
+        assert all(p.startswith('experiments/opensearch/e8a/') or p=='.github/workflows/e8a-run.yml' for p in changed),changed
+        with open(os.environ['GITHUB_ENV'],'a') as f:
+          f.write('METHOD_COMMIT='+r['method_commit']+'\nE8A_LOCK_TAG=e8a-doc-search-'+r['method_commit'][:12]+'\n')
+        PY
+        mkdir -p work/e8a/{reference,assets/e7a,assets/e7b,input,output,runtime}
+        echo "E8A_UID=$(id -u)" >> "$GITHUB_ENV"
+        echo "E8A_GID=$(id -g)" >> "$GITHUB_ENV"
+        uv sync --locked
+        uv run --locked --offline pytest -q
+        PYTHONPATH=src:experiments/opensearch/e8a uv run --locked --offline python -m unittest discover -s experiments/opensearch/e8a -v
+    - name: Restore immutable reference code and release metadata
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        gh auth setup-git
+        git fetch origin fb9e9515631d644e94927ed23387451562f6d75c 5a3ebc39d9b105bc6282dc5077ac3233b78b0215 0afb5e46cfd5020c3babb839a3a5958fde65483e
+        git show fb9e9515631d644e94927ed23387451562f6d75c:experiments/opensearch/index_mapping.json > work/e8a/reference/index_mapping.json
+        git show 5a3ebc39d9b105bc6282dc5077ac3233b78b0215:experiments/opensearch/e7a/results/release.json > work/e8a/reference/e7a-release.json
+        git show 0afb5e46cfd5020c3babb839a3a5958fde65483e:experiments/opensearch/e7b/results/comparison.json > work/e8a/reference/historical-e7b.json
+    - name: Download and SHA-256 check only the saved eight-PDF assets
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        gh release download e7a-pdf-extraction-41468708703 --repo "$GITHUB_REPOSITORY" -p pdf-originals.tar.gz -p full-outputs.tar.gz -p release-manifest.json -D work/e8a/assets/e7a
+        gh release download e7b-retrieval-provenance-41488226839 --repo "$GITHUB_REPOSITORY" -p poppler-representation.tar.gz -p release-manifest.json -D work/e8a/assets/e7b
+        python3 experiments/opensearch/e8a/prepare.py
+        cp experiments/opensearch/e8a/{common.py,hierarchy.py,search.py} work/e8a/runtime/
+        python3 - <<'PY'
+        import json,os
+        from pathlib import Path
+        r={'commit':os.environ['E8A_HEAD_SHA'],'method_commit':os.environ['METHOD_COMMIT'],
+           'run_url':os.environ['GITHUB_SERVER_URL']+'/'+os.environ['GITHUB_REPOSITORY']+'/actions/runs/'+os.environ['GITHUB_RUN_ID']}
+        Path('work/e8a/output/run-context.json').write_text(json.dumps(r)+'\n')
+        PY
+    - name: Reserve immutable single-run lock before any real search
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        python3 - <<'PY'
+        import json,os
+        from pathlib import Path
+        Path('work/e8a/run-lock.json').write_text(json.dumps({'method_commit':os.environ['METHOD_COMMIT'],
+          'search_commit':os.environ['E8A_HEAD_SHA'],'run_id':os.environ['GITHUB_RUN_ID'],'registered_A1_runs':1})+'\n')
+        PY
+        gh release create "$E8A_LOCK_TAG" --repo "$GITHUB_REPOSITORY" --prerelease --target "$E8A_HEAD_SHA" --title "E8a single registered A0/A1 comparison $GITHUB_RUN_ID" --notes "Single registered E8a run. Known eight-PDF corpus only. No production approval. Evidence assets are uploaded after source-only retrieval and after evaluation." -- work/e8a/run-lock.json
+    - name: One real source-only A0/A1 retrieval
+      run: |
+        sudo sysctl -w vm.max_map_count=262144
+        docker compose -f experiments/opensearch/e8a/compose.yaml up -d --wait opensearch
+        docker compose -f experiments/opensearch/e8a/compose.yaml run --rm --no-deps client /experiment/search.py
+    - name: Persist source-only outputs before first gold evaluation
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        tar -czf work/e8a/pre-evaluation-search.tar.gz -C work/e8a output input runtime
+        sha256sum work/e8a/pre-evaluation-search.tar.gz > work/e8a/PRE-EVALUATION-SHA256SUMS
+        gh release upload "$E8A_LOCK_TAG" --repo "$GITHUB_REPOSITORY" work/e8a/pre-evaluation-search.tar.gz work/e8a/PRE-EVALUATION-SHA256SUMS
+        cid=$(docker compose -f experiments/opensearch/e8a/compose.yaml ps -q opensearch)
+        docker exec "$cid" sh -c 'cat /sys/fs/cgroup/memory.peak 2>/dev/null || true' > work/e8a/server-memory.txt
+        docker exec "$cid" sh -c 'cat /sys/fs/cgroup/cpu.stat 2>/dev/null || true' > work/e8a/server-cpu.txt
+        python3 - <<'PY'
+        import json
+        from pathlib import Path
+        p=Path('work/e8a')
+        ram=(p/'server-memory.txt').read_text().strip()
+        cpu=dict(line.split() for line in (p/'server-cpu.txt').read_text().splitlines() if len(line.split())==2)
+        (p/'output/resources-server.json').write_text(json.dumps({'memory_peak_bytes':int(ram) if ram.isdigit() else None,
+          'cpu_usage_usec':int(cpu['usage_usec']) if cpu.get('usage_usec','').isdigit() else None,
+          'scope':'cumulative OpenSearch container, including startup and all indices; unknown values null'})+'\n')
+        PY
+    - name: One separate gold evaluation of saved outputs
+      run: |
+        cp work/e8a/reference/historical-e7b.json work/e8a/output/
+        PYTHONPATH=src:experiments/opensearch/e8a uv run --locked --offline python experiments/opensearch/e8a/evaluate.py
+        python3 experiments/opensearch/e8a/measure.py
+        python3 experiments/opensearch/e8a/report.py
+    - name: Preserve full comparison and checksums in draft branch and durable release
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        python3 experiments/opensearch/e8a/publish.py
+        cat work/e8a/output/RESULTS.md >> "$GITHUB_STEP_SUMMARY"
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: always()
+      with:
+        name: e8a-single-run-${{ github.run_id }}
+        path: work/e8a/output/
+        retention-days: 30
+        if-no-files-found: error
+    - name: Stop isolated containers
+      if: always()
+      run: docker compose -f experiments/opensearch/e8a/compose.yaml down -v
