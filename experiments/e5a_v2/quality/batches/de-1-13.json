@@ -1,0 +1,45 @@
+{
+  "purpose": "regular/de-1/13",
+  "input_sha256": "9905d12e52f0fc0bf50d2b0309f2548359ddbc574eaec810141d9b5200ff9821",
+  "response_evidence_sha256": [
+    "0b29ecfdc907465b2cbe37581ba0657292c816566d97a4ce6bf9958c5c2633d7"
+  ],
+  "ratings": [
+    {
+      "chunk_id": "41e3ececdb2d13cdc0dd075975f81de4689e8c6f",
+      "relevance": 0,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 0
+    },
+    {
+      "chunk_id": "10336ac056844563cb94e78b0531258ce4872681",
+      "relevance": 3,
+      "quote": "Steuerschäden Cum-Ex und Cum-Cum",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    },
+    {
+      "chunk_id": "79471221b8b78d8836c0f4b9b5f1de0506c6fee3",
+      "relevance": 3,
+      "quote": "Aktueller Stand der Aufarbeitung und Rückforderungen von Cum-Cum-\nGeschäften",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    },
+    {
+      "chunk_id": "38ccf61b6e408abd5f083ea1345c4d207a5705f9",
+      "relevance": 3,
+      "quote": "Durch die Steuergestaltungen „Cum-Ex“ und „Cum-Cum“ sind erhebliche\nSummen an Steuergeldern erstattet worden, die vorher nicht gezahlt worden\nwaren, oder Steueranrechnungen gewährt worden, obwohl kein Anrecht darauf\nbestand.",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    },
+    {
+      "chunk_id": "edff60167acea493ddf2e810f5093034da7aa19c",
+      "relevance": 3,
+      "quote": "Auf wie viele Banken beziehen sich nach Kenntnis der Bundesregierung\noder einer ihrer nachgelagerten Behörden die Fälle von Cum-Cum-\nGestaltungen",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    }
+  ],
+  "saved_at_utc": "2026-11-02T02:53:30.448943+00:00"
+}

@@ -1,0 +1,45 @@
+{
+  "purpose": "regular/de-1/12",
+  "input_sha256": "a4ac1b82863e21f430db79576a0a8ef56a9c9e6320e315708f4f3786d85e1712",
+  "response_evidence_sha256": [
+    "ce9377c049e3c9bef93f5f9141c13e37bb03ac9dfe0dc24709e7619a6ac8fdba"
+  ],
+  "ratings": [
+    {
+      "chunk_id": "d09fb4261faa47493ce2af9b5e3da4e5c1c00343",
+      "relevance": 1,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 1
+    },
+    {
+      "chunk_id": "212fab9d68160d0f1e9fccd37b6fb4d9ac9a0f97",
+      "relevance": 1,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 1
+    },
+    {
+      "chunk_id": "77773e01cfcc34a6610f933274848d7d0788f1c8",
+      "relevance": 3,
+      "quote": "Aktueller Stand der Aufarbeitung und Rückforderungen von Cum-Cum-Geschäften",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    },
+    {
+      "chunk_id": "d9c51c0613e50eac30239b57c0f20b92e9e2969c",
+      "relevance": 2,
+      "quote": "Welche Kenntnisse besitzt die Bundesregierung oder eine ihrer\nnachgelagerten Behörden darüber, wie hoch der steuerliche Gesamtschaden\naus Cum-Cum-Gestaltungen",
+      "evidence_valid": true,
+      "effective_relevance": 2
+    },
+    {
+      "chunk_id": "2113b4c526b742aa883263c36bf199ef22aea384",
+      "relevance": 1,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 1
+    }
+  ],
+  "saved_at_utc": "2026-11-02T02:53:28.590897+00:00"
+}

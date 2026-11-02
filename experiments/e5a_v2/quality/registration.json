@@ -1,0 +1,65 @@
+{
+  "experiment": "E5a-V2 LLM passage ranking",
+  "status": "REGISTERED_BEFORE_INFERENCE",
+  "base_main_commit": "7ae36fc3e0fe274bfab45fa5ed19106dbd44aea0",
+  "e1_code_commit": "f369a76962be61c0b270fa8b79c7df2479fda014",
+  "e1_artifact_id": 13078017470,
+  "e1_run_id": 41293347628,
+  "e1_zip_sha256": "1621a1c737ebe144ec12e8a324467d40cf9b6d1cbd798a167c80c1c2e8acd96a",
+  "index_release": "eval-baseline-qwen-2026-10-29",
+  "index_sha256": "980b652208d04a7f456559a068f37cf31edd8327a2d2661f44c23089f2130be5",
+  "expected_candidates": {
+    "de-1": 87,
+    "de-3": 160,
+    "de-4": 113
+  },
+  "candidate_selection": "Unchanged E1 candidates(B_decomposition queries, frozen records, budget=None, rrf_k=60); load only digest/key/candidates AST functions from pinned upstream source. No search, encoding, query generation or gold use.",
+  "question": "Unchanged original string from capture.plans[qid].A_original[0]",
+  "prompt": "prompt.txt, one identical system instruction for every batch",
+  "prompt_sha256": "9722147a80d46efd025aa5303cc86d8ef0f725c3f48b6b0f577a2060147f5687",
+  "upstream_e1_source_sha256": "cb638f6c54543b82cdeade2ff338eaba8cd482ff394812f370ae538b5b2bbfa4",
+  "schema": {
+    "ratings": [
+      {
+        "chunk_id": "exact input ID",
+        "relevance": "integer 0..3, not boolean",
+        "quote": "string; exact nonempty chunk substring required for relevance >=2"
+      }
+    ]
+  },
+  "invalid_quote": "Retain raw requested level and failed evidence check; effective relevance is 1 for an invalid level-2/3 quotation. Never count as confirmed answer-bearing information; no paid repair calls.",
+  "invalid_batch": "Malformed JSON/schema, unknown or duplicate IDs => immediate STOP. Valid subset => at most one additional HTTP request for exactly the missing IDs. Still incomplete => STOP. No zero filling.",
+  "batching": "de-1,de-3,de-4; frozen RRF order; contiguous batches of at most 5; no truncation",
+  "regular_calls_expected": 73,
+  "regular_calls_maximum": 90,
+  "budget_usd_maximum": "2.00",
+  "ranking": "descending effective relevance; ascending frozen full-union E1-RRF rank; ascending source SHA-256; ascending chunk ID",
+  "output_chunks": 20,
+  "model": "gpt-5.4-mini-2026-03-17",
+  "model_gate": "Reuse committed E5a admission and successful snapshot response; no probe, metadata lookup, alias or alternate model.",
+  "parameters_if_admitted": {
+    "temperature": 0,
+    "max_output_tokens": 4096,
+    "timeout_seconds": 120,
+    "reasoning_effort": "none",
+    "response_format": {
+      "type": "json_object"
+    }
+  },
+  "adapter": "Existing open_intelligence.ai.model.OpenAICompatibleModel; transport retries must also be reserved and charged against the hard budget before every HTTP attempt",
+  "gold_boundary": "All 360 ratings, evidence checks and final rankings must be persisted and hashed before reading gold labels or comparing quality",
+  "baseline": "Unchanged full-union B E1-RRF ranking of exactly the same candidates, not A_original and not B_round_robin50",
+  "success": "de-3 >=1 additional relevance-2 unit@20 AND strictly greater owner required-facts@20; no decrease of either primary metric for de-1 or de-4",
+  "maximum_regular_full_evaluations": 1,
+  "quality_scope": "Three already known development questions, not independent validation",
+  "reruns_or_changes": "One quality comparison; no parameter changes after gold. Hash-verified successful batches/responses may be resumed offline without another paid call. Unknown/interrupted attempts stop. Runner lease prevents a fresh uncontrolled job.",
+  "parent_e5a_head": "6c152bc57325276452f6aee9808e90edd9aed81d",
+  "missing_id_repair": "One HTTP attempt at most per regular batch, same prompt and original question, only missing candidate texts. No gold, previous ratings or ranking changes. No repair of invalid quotes.",
+  "historical_spend_usd": "0.014814",
+  "v2_budget_usd_maximum": "1.985186",
+  "copied_infrastructure": {
+    "budget.py": "4315b0daa0675570e0ba540a5e9fe07ca98a102e7519b100d6c17861380b1ecd",
+    "contract.py": "f072eabe2272a6ecfe4478c83b7f33415374b76e3f0370944735856969290fb6",
+    "evaluate.py": "3237cf527a6f991b19e978e44d1c154a320ea32e734fd69022130e44d2664350"
+  }
+}

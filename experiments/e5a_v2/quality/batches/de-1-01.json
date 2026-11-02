@@ -1,0 +1,45 @@
+{
+  "purpose": "regular/de-1/01",
+  "input_sha256": "3704c9b16d92fca87d746b39e90b375f941c9a40fbc185528e813b404d63ca66",
+  "response_evidence_sha256": [
+    "20ba49e050745c0480fe1ba6e6aedbeb509d344a3a400b99757db3122b130533"
+  ],
+  "ratings": [
+    {
+      "chunk_id": "f7cc10bfc8cd34e84ab4667d76e00fc92a457634",
+      "relevance": 3,
+      "quote": "insgesamt 253 Cum/Cum-Verdachtsfälle mit einem\nVolumen an geprüften Anrechnungs- bzw. Erstattungssummen in Höhe von\nca. 7,3 Mrd. Euro in Bearbeitung. Bei insgesamt 81 weiteren Fällen wurden\nbislang die Steuerverfahren rechtskräftig abgeschlossen und Kapitalertragsteuer\nin Höhe von ca. 226,7 Mio. Euro zurückgefordert bzw. nicht auf die\nSteuerschuld angerechnet.",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    },
+    {
+      "chunk_id": "62b10a193895787b0fc8c2adb8a29bd9e5240474",
+      "relevance": 2,
+      "quote": "Bundesbetriebsprüferinnen und Bundesbetriebsprüfer haben bisher an 60\nPrüfungen teilgenommen, bei denen die vorbezeichneten Themen geprüft wurden.",
+      "evidence_valid": true,
+      "effective_relevance": 2
+    },
+    {
+      "chunk_id": "964d1614180a5b59a34a06744eb1b39b06b7e195",
+      "relevance": 1,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 1
+    },
+    {
+      "chunk_id": "9db42034b2119fffe6928188709f376647bfe987",
+      "relevance": 2,
+      "quote": "An wie vielen Betriebsprüfungen der Länder, bei denen Cum-Cum- oder\nverwandte Gestaltungen geprüft wurden, haben bisher\nBundesbetriebsprüferinnen und Bundesbetriebsprüfer teilgenommen?",
+      "evidence_valid": true,
+      "effective_relevance": 2
+    },
+    {
+      "chunk_id": "abdfaf2334ef88a64bb17962625a1e335c031573",
+      "relevance": 3,
+      "quote": "von denen bis heute von den Behörden erst ein minimaler Anteil zurückgefordert\nwerden konnte.",
+      "evidence_valid": false,
+      "effective_relevance": 1
+    }
+  ],
+  "saved_at_utc": "2026-11-02T02:53:09.489693+00:00"
+}

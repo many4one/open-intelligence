@@ -1,0 +1,45 @@
+{
+  "purpose": "regular/de-1/16",
+  "input_sha256": "1bae07e4b17cf044fa20ff9c01d24fc70a27068080010f2cf43b4d82197cf85f",
+  "response_evidence_sha256": [
+    "a3710afd3fd3cb81e7393b8d32ae616ce46e3ec800741df6a67fa6b479e61eef"
+  ],
+  "ratings": [
+    {
+      "chunk_id": "c867fcdd59554f449bf3e2e61454adf7ff80b4b9",
+      "relevance": 2,
+      "quote": "Cum-Cum-Geschäfte\nallerdings umgangen.",
+      "evidence_valid": true,
+      "effective_relevance": 2
+    },
+    {
+      "chunk_id": "d32d5281e34ebe1b005384d6bfdb6254b0548cd6",
+      "relevance": 1,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 1
+    },
+    {
+      "chunk_id": "f41edf68be61d20a514b0867c6b98d90f4c8a7ac",
+      "relevance": 2,
+      "quote": "Cum/Cum-Gestaltungen erörtert.",
+      "evidence_valid": true,
+      "effective_relevance": 2
+    },
+    {
+      "chunk_id": "2b225d1fac326ffc3931e3df534fa7153d0ac9eb",
+      "relevance": 0,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 0
+    },
+    {
+      "chunk_id": "ef4d18a9313a584d317253adf71516e5d5567bad",
+      "relevance": 2,
+      "quote": "Verwaltungsauffassung zur steuerlichen Behandlung von Cum/Cum-Gestaltungen",
+      "evidence_valid": true,
+      "effective_relevance": 2
+    }
+  ],
+  "saved_at_utc": "2026-11-02T02:53:35.310792+00:00"
+}

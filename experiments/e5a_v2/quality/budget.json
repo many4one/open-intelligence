@@ -1,0 +1,557 @@
+{
+  "authorization_sha256": "9e94f882444417f55bb6903b0c3d79790328a2aaa5a3d891b14c7b9c95e984c7",
+  "attempts": [
+    {
+      "attempt": 1,
+      "purpose": "regular/de-1/00",
+      "evidence": "http/01.json",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "state": "RESPONSE",
+      "input_tokens_upper_bound": 18513,
+      "output_tokens_cap": 4096,
+      "reservation_usd": "0.03231675",
+      "http_status": 200,
+      "evidence_sha256": "df50fbf47e938ce4250c5a1f6d86684d23aa990679a2a6e9ddcd20216b6ea0a5",
+      "usage": {
+        "prompt_tokens": 2493,
+        "completion_tokens": 336,
+        "total_tokens": 2829,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "cached_input_tokens": 0,
+      "reported_cost_usd": "0.00338175",
+      "reported_model": "gpt-5.4-mini-2026-03-17"
+    },
+    {
+      "attempt": 2,
+      "purpose": "regular/de-1/01",
+      "evidence": "http/02.json",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "state": "RESPONSE",
+      "input_tokens_upper_bound": 18561,
+      "output_tokens_cap": 4096,
+      "reservation_usd": "0.03235275",
+      "http_status": 200,
+      "evidence_sha256": "20ba49e050745c0480fe1ba6e6aedbeb509d344a3a400b99757db3122b130533",
+      "usage": {
+        "prompt_tokens": 2358,
+        "completion_tokens": 381,
+        "total_tokens": 2739,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "cached_input_tokens": 0,
+      "reported_cost_usd": "0.003483",
+      "reported_model": "gpt-5.4-mini-2026-03-17"
+    },
+    {
+      "attempt": 3,
+      "purpose": "regular/de-1/02",
+      "evidence": "http/03.json",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "state": "RESPONSE",
+      "input_tokens_upper_bound": 18446,
+      "output_tokens_cap": 4096,
+      "reservation_usd": "0.0322665",
+      "http_status": 200,
+      "evidence_sha256": "e72e9d1ee6f3ff49446e47a27104c6eb0777619bddd5a111e58a3d30bc8ed25e",
+      "usage": {
+        "prompt_tokens": 2537,
+        "completion_tokens": 299,
+        "total_tokens": 2836,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "cached_input_tokens": 0,
+      "reported_cost_usd": "0.00324825",
+      "reported_model": "gpt-5.4-mini-2026-03-17"
+    },
+    {
+      "attempt": 4,
+      "purpose": "regular/de-1/03",
+      "evidence": "http/04.json",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "state": "RESPONSE",
+      "input_tokens_upper_bound": 18293,
+      "output_tokens_cap": 4096,
+      "reservation_usd": "0.03215175",
+      "http_status": 200,
+      "evidence_sha256": "99feb86b3c798127498d90a1aebc94342ece391566ccaa89f07520d17122c850",
+      "usage": {
+        "prompt_tokens": 2393,
+        "completion_tokens": 270,
+        "total_tokens": 2663,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "cached_input_tokens": 0,
+      "reported_cost_usd": "0.00300975",
+      "reported_model": "gpt-5.4-mini-2026-03-17"
+    },
+    {
+      "attempt": 5,
+      "purpose": "regular/de-1/04",
+      "evidence": "http/05.json",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "state": "RESPONSE",
+      "input_tokens_upper_bound": 17011,
+      "output_tokens_cap": 4096,
+      "reservation_usd": "0.03119025",
+      "http_status": 200,
+      "evidence_sha256": "ed3c2d79204ab5cc9d23cf5426b58dae7965457c0ebd791a4e940a65b4ca0b68",
+      "usage": {
+        "prompt_tokens": 2127,
+        "completion_tokens": 269,
+        "total_tokens": 2396,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "cached_input_tokens": 0,
+      "reported_cost_usd": "0.00280575",
+      "reported_model": "gpt-5.4-mini-2026-03-17"
+    },
+    {
+      "attempt": 6,
+      "purpose": "regular/de-1/05",
+      "evidence": "http/06.json",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "state": "RESPONSE",
+      "input_tokens_upper_bound": 17161,
+      "output_tokens_cap": 4096,
+      "reservation_usd": "0.03130275",
+      "http_status": 200,
+      "evidence_sha256": "52b0a99b82ffec4984d1cb43c5c5a16ff0c4417f958d626fa0241194b81564ae",
+      "usage": {
+        "prompt_tokens": 2060,
+        "completion_tokens": 254,
+        "total_tokens": 2314,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "cached_input_tokens": 0,
+      "reported_cost_usd": "0.002688",
+      "reported_model": "gpt-5.4-mini-2026-03-17"
+    },
+    {
+      "attempt": 7,
+      "purpose": "regular/de-1/06",
+      "evidence": "http/07.json",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "state": "RESPONSE",
+      "input_tokens_upper_bound": 18245,
+      "output_tokens_cap": 4096,
+      "reservation_usd": "0.03211575",
+      "http_status": 200,
+      "evidence_sha256": "8744535f6dcb96a299b0936f8eca11b2719d8b9669959ac632397c2976c51d8f",
+      "usage": {
+        "prompt_tokens": 2418,
+        "completion_tokens": 255,
+        "total_tokens": 2673,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "cached_input_tokens": 0,
+      "reported_cost_usd": "0.002961",
+      "reported_model": "gpt-5.4-mini-2026-03-17"
+    },
+    {
+      "attempt": 8,
+      "purpose": "regular/de-1/07",
+      "evidence": "http/08.json",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "state": "RESPONSE",
+      "input_tokens_upper_bound": 17697,
+      "output_tokens_cap": 4096,
+      "reservation_usd": "0.03170475",
+      "http_status": 200,
+      "evidence_sha256": "700dd4f1356af7d5b8bfb65bb3ae0a7b94956c55e0ff162cf537119811bb9b00",
+      "usage": {
+        "prompt_tokens": 2397,
+        "completion_tokens": 230,
+        "total_tokens": 2627,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "cached_input_tokens": 0,
+      "reported_cost_usd": "0.00283275",
+      "reported_model": "gpt-5.4-mini-2026-03-17"
+    },
+    {
+      "attempt": 9,
+      "purpose": "regular/de-1/08",
+      "evidence": "http/09.json",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "state": "RESPONSE",
+      "input_tokens_upper_bound": 18369,
+      "output_tokens_cap": 4096,
+      "reservation_usd": "0.03220875",
+      "http_status": 200,
+      "evidence_sha256": "f7505fb2a8fd4497ac369863de66083cf9f7e1d0b9416829019603ade6c52f3e",
+      "usage": {
+        "prompt_tokens": 2489,
+        "completion_tokens": 241,
+        "total_tokens": 2730,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "cached_input_tokens": 0,
+      "reported_cost_usd": "0.00295125",
+      "reported_model": "gpt-5.4-mini-2026-03-17"
+    },
+    {
+      "attempt": 10,
+      "purpose": "regular/de-1/09",
+      "evidence": "http/10.json",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "state": "RESPONSE",
+      "input_tokens_upper_bound": 18598,
+      "output_tokens_cap": 4096,
+      "reservation_usd": "0.0323805",
+      "http_status": 200,
+      "evidence_sha256": "ff2e578db1f0aca3fbdcb893e87f4bd97d850c48fe4a53875f63bd6a87871c48",
+      "usage": {
+        "prompt_tokens": 2797,
+        "completion_tokens": 236,
+        "total_tokens": 3033,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "cached_input_tokens": 0,
+      "reported_cost_usd": "0.00315975",
+      "reported_model": "gpt-5.4-mini-2026-03-17"
+    },
+    {
+      "attempt": 11,
+      "purpose": "regular/de-1/10",
+      "evidence": "http/11.json",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "state": "RESPONSE",
+      "input_tokens_upper_bound": 17225,
+      "output_tokens_cap": 4096,
+      "reservation_usd": "0.03135075",
+      "http_status": 200,
+      "evidence_sha256": "5cc056887890a0b01ecf7578057ebe21a415ef38b29ddb9ea3832db66a0deade",
+      "usage": {
+        "prompt_tokens": 2228,
+        "completion_tokens": 286,
+        "total_tokens": 2514,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "cached_input_tokens": 0,
+      "reported_cost_usd": "0.002958",
+      "reported_model": "gpt-5.4-mini-2026-03-17"
+    },
+    {
+      "attempt": 12,
+      "purpose": "regular/de-1/11",
+      "evidence": "http/12.json",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "state": "RESPONSE",
+      "input_tokens_upper_bound": 18285,
+      "output_tokens_cap": 4096,
+      "reservation_usd": "0.03214575",
+      "http_status": 200,
+      "evidence_sha256": "f254282c88322f75d6f7a1ea319089c789aa795f3f1016f8d172ad559aea6a2a",
+      "usage": {
+        "prompt_tokens": 2692,
+        "completion_tokens": 296,
+        "total_tokens": 2988,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "cached_input_tokens": 0,
+      "reported_cost_usd": "0.003351",
+      "reported_model": "gpt-5.4-mini-2026-03-17"
+    },
+    {
+      "attempt": 13,
+      "purpose": "regular/de-1/12",
+      "evidence": "http/13.json",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "state": "RESPONSE",
+      "input_tokens_upper_bound": 18003,
+      "output_tokens_cap": 4096,
+      "reservation_usd": "0.03193425",
+      "http_status": 200,
+      "evidence_sha256": "ce9377c049e3c9bef93f5f9141c13e37bb03ac9dfe0dc24709e7619a6ac8fdba",
+      "usage": {
+        "prompt_tokens": 2644,
+        "completion_tokens": 247,
+        "total_tokens": 2891,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "cached_input_tokens": 0,
+      "reported_cost_usd": "0.0030945",
+      "reported_model": "gpt-5.4-mini-2026-03-17"
+    },
+    {
+      "attempt": 14,
+      "purpose": "regular/de-1/13",
+      "evidence": "http/14.json",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "state": "RESPONSE",
+      "input_tokens_upper_bound": 17850,
+      "output_tokens_cap": 4096,
+      "reservation_usd": "0.0318195",
+      "http_status": 200,
+      "evidence_sha256": "0b29ecfdc907465b2cbe37581ba0657292c816566d97a4ce6bf9958c5c2633d7",
+      "usage": {
+        "prompt_tokens": 2611,
+        "completion_tokens": 305,
+        "total_tokens": 2916,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "cached_input_tokens": 0,
+      "reported_cost_usd": "0.00333075",
+      "reported_model": "gpt-5.4-mini-2026-03-17"
+    },
+    {
+      "attempt": 15,
+      "purpose": "regular/de-1/14",
+      "evidence": "http/15.json",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "state": "RESPONSE",
+      "input_tokens_upper_bound": 17083,
+      "output_tokens_cap": 4096,
+      "reservation_usd": "0.03124425",
+      "http_status": 200,
+      "evidence_sha256": "e46d2722af26b3bb716d35161431eb0ffa1e09066b7682b04f2db09e749c96fa",
+      "usage": {
+        "prompt_tokens": 2576,
+        "completion_tokens": 219,
+        "total_tokens": 2795,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "cached_input_tokens": 0,
+      "reported_cost_usd": "0.0029175",
+      "reported_model": "gpt-5.4-mini-2026-03-17"
+    },
+    {
+      "attempt": 16,
+      "purpose": "regular/de-1/15",
+      "evidence": "http/16.json",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "state": "RESPONSE",
+      "input_tokens_upper_bound": 17863,
+      "output_tokens_cap": 4096,
+      "reservation_usd": "0.03182925",
+      "http_status": 200,
+      "evidence_sha256": "384b7f7890b3f7272c3f12b6f8bad1b2a321e7fbe14cf6bc95fe475e0be1a67e",
+      "usage": {
+        "prompt_tokens": 2522,
+        "completion_tokens": 286,
+        "total_tokens": 2808,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "cached_input_tokens": 0,
+      "reported_cost_usd": "0.0031785",
+      "reported_model": "gpt-5.4-mini-2026-03-17"
+    },
+    {
+      "attempt": 17,
+      "purpose": "regular/de-1/16",
+      "evidence": "http/17.json",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "state": "RESPONSE",
+      "input_tokens_upper_bound": 18253,
+      "output_tokens_cap": 4096,
+      "reservation_usd": "0.03212175",
+      "http_status": 200,
+      "evidence_sha256": "a3710afd3fd3cb81e7393b8d32ae616ce46e3ec800741df6a67fa6b479e61eef",
+      "usage": {
+        "prompt_tokens": 2448,
+        "completion_tokens": 228,
+        "total_tokens": 2676,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "cached_input_tokens": 0,
+      "reported_cost_usd": "0.002862",
+      "reported_model": "gpt-5.4-mini-2026-03-17"
+    },
+    {
+      "attempt": 18,
+      "purpose": "regular/de-1/17",
+      "evidence": "http/18.json",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "state": "RESPONSE",
+      "input_tokens_upper_bound": 13456,
+      "output_tokens_cap": 4096,
+      "reservation_usd": "0.028524",
+      "http_status": 200,
+      "evidence_sha256": "749395fcdd604d7e7976d0fe98105d410404d4379f0ec169de381882b27add01",
+      "usage": {
+        "prompt_tokens": 1139,
+        "completion_tokens": 212,
+        "total_tokens": 1351,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "cached_input_tokens": 0,
+      "reported_cost_usd": "0.00180825",
+      "reported_model": "gpt-5.4-mini-2026-03-17"
+    }
+  ],
+  "totals": {
+    "http_attempts": 18,
+    "reported_cost_usd": "0.05402175",
+    "historical_reported_cost_usd": "0.014814",
+    "total_e5a_reported_cost_usd": "0.06883575",
+    "unresolved_reservations_usd": "0",
+    "total_cost_ceiling_usd": "0.06883575",
+    "remaining_budget_usd": "1.93116425",
+    "prompt_tokens": 42929,
+    "completion_tokens": 4850,
+    "cached_input_tokens": 0
+  }
+}

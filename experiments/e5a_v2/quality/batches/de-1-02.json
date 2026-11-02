@@ -1,0 +1,45 @@
+{
+  "purpose": "regular/de-1/02",
+  "input_sha256": "bb2f218e2d88f8c2db9f16d6136901f786b070334140e0b2b95e65b2b1cd7ee9",
+  "response_evidence_sha256": [
+    "e72e9d1ee6f3ff49446e47a27104c6eb0777619bddd5a111e58a3d30bc8ed25e"
+  ],
+  "ratings": [
+    {
+      "chunk_id": "2c2819641920cb4d199c15de300611ee30b1fa62",
+      "relevance": 2,
+      "quote": "dass von 277 befragten\nUnternehmen 14 erklärt haben, Cum-Cum-Transaktionen direkt getätigt zu haben",
+      "evidence_valid": true,
+      "effective_relevance": 2
+    },
+    {
+      "chunk_id": "0065e416dd848ebca65bbfd12769490d317a0a78",
+      "relevance": 3,
+      "quote": "Aktueller Stand der Aufarbeitung und Rückforderungen von Cum-Cum-\nGeschäften",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    },
+    {
+      "chunk_id": "aebbd24ae1a56b81805521f4edeb10c75950468a",
+      "relevance": 3,
+      "quote": "Darin heißt es, dass mit steuerlichen Belastungen von über 4 Mrd. Euro\ngerechnet wird, bisher aber nur Rückstellungen von 0,74 Mrd. Euro gebildet wurden.",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    },
+    {
+      "chunk_id": "65ca4e00233fd78be3a34b8419bd4b85257d8342",
+      "relevance": 0,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 0
+    },
+    {
+      "chunk_id": "5afb2e58ff49376d540cb7fc138534f6fbe6a284",
+      "relevance": 2,
+      "quote": "Aktuelle Abfrage der Bundesanstalt für Finanzdienstleistungsaufsicht zu Schadensmeldungen aus Cum-Cum-Geschäften in Deutschland",
+      "evidence_valid": true,
+      "effective_relevance": 2
+    }
+  ],
+  "saved_at_utc": "2026-11-02T02:53:11.560953+00:00"
+}

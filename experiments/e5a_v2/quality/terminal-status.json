@@ -1,0 +1,9 @@
+{
+  "status": "STOP",
+  "method": "E5a-V2",
+  "error_type": "ValueError",
+  "reason": "invalid or duplicated rating",
+  "stopped_at_utc": "2026-11-02T02:53:37.291821+00:00",
+  "gold_comparisons": 0,
+  "no_fabricated_scores": true
+}

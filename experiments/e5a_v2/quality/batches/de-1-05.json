@@ -1,0 +1,45 @@
+{
+  "purpose": "regular/de-1/05",
+  "input_sha256": "434aa61dd2b9d4a9dac74b8487dd273fc6194e49d010b17e3515edaa949a8cf5",
+  "response_evidence_sha256": [
+    "52b0a99b82ffec4984d1cb43c5c5a16ff0c4417f958d626fa0241194b81564ae"
+  ],
+  "ratings": [
+    {
+      "chunk_id": "aa230469a5bbe20e183821179659625a2707fe31",
+      "relevance": 2,
+      "quote": "Belastbare Ergebnisse werden voraussichtlich erst Mitte des Jahres vorliegen.",
+      "evidence_valid": true,
+      "effective_relevance": 2
+    },
+    {
+      "chunk_id": "071d67b71cd134721bde01fa277161eebac22175",
+      "relevance": 1,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 1
+    },
+    {
+      "chunk_id": "bedf28dc800c28a7ffd3f8bfeefd64449bb0498a",
+      "relevance": 3,
+      "quote": "In vergleichbaren Cum-Cum-\nVerdachtsfällen seien 76 Verfahren rechtskräftig\nabgeschlossen worden, wobei Rückforderungen in Höhe von 205\nMio. Euro erfolgt seien.",
+      "evidence_valid": false,
+      "effective_relevance": 1
+    },
+    {
+      "chunk_id": "202d62e534da6c471c8f75cbe0936bf276ce2b70",
+      "relevance": 3,
+      "quote": "ein massiver Rückgang der Aktienübertragungen im Zeitraum um den\nDividendenstichtag.",
+      "evidence_valid": false,
+      "effective_relevance": 1
+    },
+    {
+      "chunk_id": "3817ba57409bc606d6e69d7771d3e39f006f4309",
+      "relevance": 1,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 1
+    }
+  ],
+  "saved_at_utc": "2026-11-02T02:53:16.862552+00:00"
+}

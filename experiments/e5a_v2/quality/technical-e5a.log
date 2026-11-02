@@ -1,0 +1,31 @@
+test_24_attempt_limit_and_model_switch_are_blocked_before_post (test_budget.BudgetTests.test_24_attempt_limit_and_model_switch_are_blocked_before_post) ... ok
+test_http_429_and_500_retries_are_individually_reserved (test_budget.BudgetTests.test_http_429_and_500_retries_are_individually_reserved) ... ok
+test_insufficient_budget_stops_before_network (test_budget.BudgetTests.test_insufficient_budget_stops_before_network) ... ok
+test_interrupted_attempt_is_not_repeated_on_reload (test_budget.BudgetTests.test_interrupted_attempt_is_not_repeated_on_reload) ... ok
+test_missing_or_oversized_usage_retains_reservation_and_stops (test_budget.BudgetTests.test_missing_or_oversized_usage_retains_reservation_and_stops) ... ok
+test_parameter_fallback_passes_the_guard_again (test_budget.BudgetTests.test_parameter_fallback_passes_the_guard_again) ... ok
+test_probe_404_selects_only_authorized_alias_without_inference_retry (test_budget.BudgetTests.test_probe_404_selects_only_authorized_alias_without_inference_retry) ... ok
+test_probe_server_error_cannot_retry_or_fall_back (test_budget.BudgetTests.test_probe_server_error_cannot_retry_or_fall_back) ... ok
+test_real_adapter_post_records_bounded_usage_and_safe_evidence (test_budget.BudgetTests.test_real_adapter_post_records_bounded_usage_and_safe_evidence) ... ok
+test_timeout_retry_preserves_first_reservation_and_reserves_second (test_budget.BudgetTests.test_timeout_retry_preserves_first_reservation_and_reserves_second) ... ok
+test_chunk_texts_must_match_full_frozen_candidate_identity (test_contract.ContractTests.test_chunk_texts_must_match_full_frozen_candidate_identity) ... ok
+test_default_workflow_prices_do_not_create_configuration (test_contract.ContractTests.test_default_workflow_prices_do_not_create_configuration) ... ok
+test_exact_negative_and_uncertain_evidence_can_rank_high (test_contract.ContractTests.test_exact_negative_and_uncertain_evidence_can_rank_high) ... ok
+test_explicit_finite_prices_required (test_contract.ContractTests.test_explicit_finite_prices_required) ... ok
+test_frozen_e1_functions_preserve_late_single_channel_candidate (test_contract.ContractTests.test_frozen_e1_functions_preserve_late_single_channel_candidate) ... ok
+test_invented_or_normalized_quotes_are_not_confirmed (test_contract.ContractTests.test_invented_or_normalized_quotes_are_not_confirmed) ... ok
+test_missing_duplicate_foreign_and_wrongly_typed_ratings_fail (test_contract.ContractTests.test_missing_duplicate_foreign_and_wrongly_typed_ratings_fail) ... ok
+test_missing_or_tampered_e1_archive_blocks_or_fails (test_contract.ContractTests.test_missing_or_tampered_e1_archive_blocks_or_fails) ... ok
+test_model_metadata_can_admit_unlisted_official_snapshot_by_free_get (test_contract.ContractTests.test_model_metadata_can_admit_unlisted_official_snapshot_by_free_get) ... ok
+test_model_metadata_missing_configuration_never_contacts_network (test_contract.ContractTests.test_model_metadata_missing_configuration_never_contacts_network) ... ok
+test_tied_model_scores_keep_frozen_rrf_order (test_contract.ContractTests.test_tied_model_scores_keep_frozen_rrf_order) ... ok
+test_unavailable_snapshot_blocks_without_model_substitution (test_contract.ContractTests.test_unavailable_snapshot_blocks_without_model_substitution) ... ok
+test_existing_evaluator_preserves_table_and_split_span_semantics (test_ranking.RankingTests.test_existing_evaluator_preserves_table_and_split_span_semantics) ... ok
+test_gold_freeze_rejects_changed_rating_before_evaluation (test_ranking.RankingTests.test_gold_freeze_rejects_changed_rating_before_evaluation) ... ok
+test_registered_gate_needs_both_de3_gains_and_protected_questions (test_ranking.RankingTests.test_registered_gate_needs_both_de3_gains_and_protected_questions) ... ok
+test_saved_successful_batch_is_reused_without_a_model_request (test_ranking.RankingTests.test_saved_successful_batch_is_reused_without_a_model_request) ... ok
+
+----------------------------------------------------------------------
+Ran 26 tests in 5.143s
+
+OK

@@ -1,0 +1,45 @@
+{
+  "purpose": "regular/de-1/10",
+  "input_sha256": "9d2077305b27f3201a63bc0ef28ecc040f7c0c452c3238ce212e26bd2ae0bc04",
+  "response_evidence_sha256": [
+    "5cc056887890a0b01ecf7578057ebe21a415ef38b29ddb9ea3832db66a0deade"
+  ],
+  "ratings": [
+    {
+      "chunk_id": "8d7f67ca6ffdce250afd4a8e268f3785da7ea221",
+      "relevance": 0,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 0
+    },
+    {
+      "chunk_id": "873ef726f541579c6f659e7f0ef76f76b4027108",
+      "relevance": 2,
+      "quote": "Welche Erkenntnisse liegen der Bundesregierung zum Volumen von Cum-\nCum-Gestaltungen am Kapitalmarkt vor",
+      "evidence_valid": true,
+      "effective_relevance": 2
+    },
+    {
+      "chunk_id": "ac3df563c5e43221b56630a5c2807fd87c9658e9",
+      "relevance": 1,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 1
+    },
+    {
+      "chunk_id": "029952ede2a47f1ae68e9c3b0d0dfe166d6fab4a",
+      "relevance": 2,
+      "quote": "Mit diesem\nrechtskräftigen Urteil hat es festgestellt, dass es sich bei Cum-Cum-Geschäften\num einen Missbrauch von Gestaltungsmöglichkeiten (§ 42 der\nAbgabenordnung – AO) handelt.",
+      "evidence_valid": true,
+      "effective_relevance": 2
+    },
+    {
+      "chunk_id": "47b1b3090529296dafab3e12960eda80d917cae1",
+      "relevance": 2,
+      "quote": "Welche Maßnahmen hat die Bundesregierung oder eine ihr nachgelagerte\nBehörde seit Einführung von § 36a des Einkommensteuergesetzes (EStG)",
+      "evidence_valid": true,
+      "effective_relevance": 2
+    }
+  ],
+  "saved_at_utc": "2026-11-02T02:53:24.889579+00:00"
+}

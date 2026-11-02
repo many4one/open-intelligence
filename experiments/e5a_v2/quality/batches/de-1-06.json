@@ -1,0 +1,45 @@
+{
+  "purpose": "regular/de-1/06",
+  "input_sha256": "e8bdfe301d5c1e8e68c0bc0eb34bb5eeaea4911ef72db594db65d359b1231dd1",
+  "response_evidence_sha256": [
+    "8744535f6dcb96a299b0936f8eca11b2719d8b9669959ac632397c2976c51d8f"
+  ],
+  "ratings": [
+    {
+      "chunk_id": "51db3e3238ab4a4e293a70dc6a5ee5952d835c74",
+      "relevance": 3,
+      "quote": "Laut Finanzwende.de liegt der Schaden im Bereich Cum-Cum bei mindestens bei\n28,5 Milliarden Euro, wovon „bundesweit bis Ende 2020 gerade mal 135 Millionen Euro zurückgeholt wurden.“",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    },
+    {
+      "chunk_id": "6637a55f4bbbdf177faf9a0c304b0a46bda5474a",
+      "relevance": 0,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 0
+    },
+    {
+      "chunk_id": "83ced2c2b689963acd9c5be09f6798f31a02f9a3",
+      "relevance": 0,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 0
+    },
+    {
+      "chunk_id": "9942018a4ffe932e9a3d820f37718753f1e534ce",
+      "relevance": 3,
+      "quote": "Anstrengungen der Bundesregierung bei der Aufarbeitung und Prävention von Cum-Cum-Gestaltungen",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    },
+    {
+      "chunk_id": "64d42716e363c09005d4877ca8718bd819869641",
+      "relevance": 0,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 0
+    }
+  ],
+  "saved_at_utc": "2026-11-02T02:53:18.353605+00:00"
+}

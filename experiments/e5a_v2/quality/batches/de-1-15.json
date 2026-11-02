@@ -1,0 +1,45 @@
+{
+  "purpose": "regular/de-1/15",
+  "input_sha256": "827b9af1d172f39fa3ac69e1e915a58510ad70c5a5d5addea0389990d390c202",
+  "response_evidence_sha256": [
+    "384b7f7890b3f7272c3f12b6f8bad1b2a321e7fbe14cf6bc95fe475e0be1a67e"
+  ],
+  "ratings": [
+    {
+      "chunk_id": "4f205927e9b3699cc744cfb06579dd9a004bf40c",
+      "relevance": 2,
+      "quote": "Aktuelle Abfrage der Bundesanstalt für Finanzdienstleistungsaufsicht zu Schadensmeldungen aus Cum-Cum-Geschäften in Deutschland",
+      "evidence_valid": true,
+      "effective_relevance": 2
+    },
+    {
+      "chunk_id": "7317cb19304527d69fa110f8511c3c879cc4da5e",
+      "relevance": 0,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 0
+    },
+    {
+      "chunk_id": "6bbc94de742700bf49b410b547fc72ac61829bdd",
+      "relevance": 1,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 1
+    },
+    {
+      "chunk_id": "7b04ed30c0d85ca239685bc4237c2a3be1ee29a5",
+      "relevance": 3,
+      "quote": "Die von der Versicherungsaufsicht beaufsichtigten Unternehmen (alle mit Sitz\nin Nordrhein-Westfalen) haben Rückstellungen in Höhe von insgesamt ca.\n71 Mio. Euro gebildet.",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    },
+    {
+      "chunk_id": "c3319f10dfb23940571c40c0c91eddbc183a886e",
+      "relevance": 3,
+      "quote": "Außerdem koordiniert das BZSt einen Erfahrungsaustausch zu Cum/Ex-\nGestaltungen und einen Erfahrungsaustausch zu Cum/Cum-Gestaltungen.",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    }
+  ],
+  "saved_at_utc": "2026-11-02T02:53:33.849215+00:00"
+}

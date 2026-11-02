@@ -1,0 +1,45 @@
+{
+  "purpose": "regular/de-1/08",
+  "input_sha256": "400c18ffa08150d9d29a083128a4a09750c864583c53bd4bc17f349dae29a608",
+  "response_evidence_sha256": [
+    "f7505fb2a8fd4497ac369863de66083cf9f7e1d0b9416829019603ade6c52f3e"
+  ],
+  "ratings": [
+    {
+      "chunk_id": "7028eaa8dc271199eaf7b5dabcc92a1d86975c61",
+      "relevance": 0,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 0
+    },
+    {
+      "chunk_id": "97e66661a4a62ffa4ac7791cab2290dfe2f577b4",
+      "relevance": 0,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 0
+    },
+    {
+      "chunk_id": "54193f175856e877a4c1bee1407a85e92c5ac4e1",
+      "relevance": 3,
+      "quote": "Bei Cum/Cum-Gestaltungen beträgt das Volumen\nan geprüften Anrechnungs- bzw. Erstattungssummen 1,5 Mrd. Euro.",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    },
+    {
+      "chunk_id": "0754bfb3534047fb13396945025f9e55f20aeec0",
+      "relevance": 0,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 0
+    },
+    {
+      "chunk_id": "012e58d0b760842c01d3a2c936eeb864215de884",
+      "relevance": 2,
+      "quote": "Anstrengungen der Bundesregierung bei der Aufarbeitung und Prävention von Cum-Cum-Gestaltungen",
+      "evidence_valid": true,
+      "effective_relevance": 2
+    }
+  ],
+  "saved_at_utc": "2026-11-02T02:53:21.590986+00:00"
+}

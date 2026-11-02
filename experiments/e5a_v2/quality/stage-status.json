@@ -1,0 +1,9 @@
+{
+  "STAGE_TECHNICAL": "success",
+  "STAGE_PREFLIGHT": "success",
+  "STAGE_LEASE": "success",
+  "STAGE_EVALUATION": "skipped",
+  "STAGE_RESTORE": "success",
+  "STAGE_RANKING": "failure",
+  "STAGE_GOLD_RESTORE": "skipped"
+}

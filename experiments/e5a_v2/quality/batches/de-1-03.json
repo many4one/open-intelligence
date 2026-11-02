@@ -1,0 +1,45 @@
+{
+  "purpose": "regular/de-1/03",
+  "input_sha256": "944787e99a9e7c454acc1be517402ec00aebac14306101a98246047a1afc2fd8",
+  "response_evidence_sha256": [
+    "99feb86b3c798127498d90a1aebc94342ece391566ccaa89f07520d17122c850"
+  ],
+  "ratings": [
+    {
+      "chunk_id": "d1ecb6aedf2bb84f97f7e0f7fa59aee2fe582b81",
+      "relevance": 2,
+      "quote": "Die Ergebnisse der oben\ngenannten Cum/Cum-Umfrage hat die BaFin im Rahmen ihrer gesetzlichen\nMitwirkungspflichten auf Anfrage einer anderen Behörde mit dieser geteilt.",
+      "evidence_valid": true,
+      "effective_relevance": 2
+    },
+    {
+      "chunk_id": "fb3e216ab5b9254e36516c969c6d59a7183abeca",
+      "relevance": 3,
+      "quote": "Rückstellungen\nin Höhe von 638 Mio. Euro",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    },
+    {
+      "chunk_id": "ba1c4529408f8139dc83d2d1771bdee10667f55a",
+      "relevance": 2,
+      "quote": "Insgesamt gaben 21 Institute an, dass auf Basis von § 153 AO\nMitteilungen gegenüber dem zuständigen Finanzamt erfolgt sind.",
+      "evidence_valid": true,
+      "effective_relevance": 2
+    },
+    {
+      "chunk_id": "0d543f91685ffad561e2c35786a42656869dcabe",
+      "relevance": 1,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 1
+    },
+    {
+      "chunk_id": "15bde7cb2436b884d4c52972f9ef3f5351e2e434",
+      "relevance": 1,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 1
+    }
+  ],
+  "saved_at_utc": "2026-11-02T02:53:13.195125+00:00"
+}

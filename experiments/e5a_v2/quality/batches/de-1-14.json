@@ -1,0 +1,45 @@
+{
+  "purpose": "regular/de-1/14",
+  "input_sha256": "aa99654f2a183f33c855d62b3fa07490c8e394ec05875a3ede2838b5cbf460d9",
+  "response_evidence_sha256": [
+    "e46d2722af26b3bb716d35161431eb0ffa1e09066b7682b04f2db09e749c96fa"
+  ],
+  "ratings": [
+    {
+      "chunk_id": "8fdbad303a7591d8c41401b6cac92aedafbee132",
+      "relevance": 3,
+      "quote": "Auf Grundlage dieser konkreten Fälle ergibt sich ein Aufgriffsvolumen von\n7,3 Mrd. Euro.",
+      "evidence_valid": false,
+      "effective_relevance": 1
+    },
+    {
+      "chunk_id": "67d99018c83f63a5feb813e707cd22033f1f0e33",
+      "relevance": 1,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 1
+    },
+    {
+      "chunk_id": "17759062f3ffbff1bdba36487b47c84384608127",
+      "relevance": 0,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 0
+    },
+    {
+      "chunk_id": "d67359d332b96c029750b1c8c6110e5f2ca0d152",
+      "relevance": 3,
+      "quote": "titel: Aufarbeitung Cum-Cum-Steuerfälle",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    },
+    {
+      "chunk_id": "06f4739b36b969d5b76309464edc64d69bc775da",
+      "relevance": 1,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 1
+    }
+  ],
+  "saved_at_utc": "2026-11-02T02:53:32.217673+00:00"
+}

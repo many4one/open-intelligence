@@ -1,0 +1,45 @@
+{
+  "purpose": "regular/de-1/11",
+  "input_sha256": "6e14e17452f60643642ee43fd090eb2ea1250847a4093b4b09141526d2b37fea",
+  "response_evidence_sha256": [
+    "f254282c88322f75d6f7a1ea319089c789aa795f3f1016f8d172ad559aea6a2a"
+  ],
+  "ratings": [
+    {
+      "chunk_id": "cc9cc051ea080187718fdc82f426b080c729918b",
+      "relevance": 1,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 1
+    },
+    {
+      "chunk_id": "2a680eda580251675deb51a53d5f1219daf6fca8",
+      "relevance": 3,
+      "quote": "Aufarbeitung Cum-Cum-Steuerfälle",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    },
+    {
+      "chunk_id": "d2d147971178418b7ab2010c5e15a99e7517127f",
+      "relevance": 3,
+      "quote": "Wie hoch sind nach Kenntnis\nder Bundesregierung die mittlerweile\nbekannte Anzahl der Cum-Cum-Verdachtsfälle in Deutschland sowie die mit\ndiesen Fällen verbundenen Volumina an möglichen Betrugsschäden",
+      "evidence_valid": false,
+      "effective_relevance": 1
+    },
+    {
+      "chunk_id": "8aa88b2f600f8dc727202d2866cb799fb44391b5",
+      "relevance": 3,
+      "quote": "Rückforderungslücken bei Cum-Ex und Cum-Cum schließen",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    },
+    {
+      "chunk_id": "c5cda9739e70fc2fa62f0973ebab98d490f95b3b",
+      "relevance": 3,
+      "quote": "Seitdem hat Cum-Cum an medialer Aufmerksamkeit\ngenommen, viele Bürgerinnen und Bürger bewegt und interessiert die Frage, ob\nder Staat sich ausreichend um die Rückforderung der illegal erlangten\nSteuermilliarden kümmert.",
+      "evidence_valid": false,
+      "effective_relevance": 1
+    }
+  ],
+  "saved_at_utc": "2026-11-02T02:53:26.723924+00:00"
+}

@@ -1,0 +1,45 @@
+{
+  "purpose": "regular/de-1/09",
+  "input_sha256": "24c43378c7b8bb412d87103a48d687d1051647dd8dc67cc45180b447602b2f9b",
+  "response_evidence_sha256": [
+    "ff2e578db1f0aca3fbdcb893e87f4bd97d850c48fe4a53875f63bd6a87871c48"
+  ],
+  "ratings": [
+    {
+      "chunk_id": "7595ff66ba7578426b62b3ae9654917637d5f69a",
+      "relevance": 0,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 0
+    },
+    {
+      "chunk_id": "27114066e40a7f621feb5b87b7bf993ee3a1cdf8",
+      "relevance": 3,
+      "quote": "Steuerschäden Cum-Ex und Cum-Cum",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    },
+    {
+      "chunk_id": "394367bb1329a4a1109916e7901a7ba2977fb5e6",
+      "relevance": 3,
+      "quote": "Anstrengungen der Bundesregierung bei der Aufarbeitung und Prävention von Cum-Cum-Gestaltungen",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    },
+    {
+      "chunk_id": "ae05212c4985de85535e11c4fbb586f581f93870",
+      "relevance": 0,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 0
+    },
+    {
+      "chunk_id": "d43c0a17a32d269e7938a23a35f5e81382176b8c",
+      "relevance": 3,
+      "quote": "Cum-Cum-Ermittlungen und Cum-\nEx- und Cum-Cum-Verfahren",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    }
+  ],
+  "saved_at_utc": "2026-11-02T02:53:23.051547+00:00"
+}

@@ -1,0 +1,45 @@
+{
+  "purpose": "regular/de-1/00",
+  "input_sha256": "35681a461b66cb559d7dc13ec015d780212c35cbdd8cd31a4b12d9d0351d532a",
+  "response_evidence_sha256": [
+    "df50fbf47e938ce4250c5a1f6d86684d23aa990679a2a6e9ddcd20216b6ea0a5"
+  ],
+  "ratings": [
+    {
+      "chunk_id": "3d36297a6fed48250e59c85a3d9adb34e3f4cbba",
+      "relevance": 3,
+      "quote": "Der geschätzte Schaden durch Cum-Cum-Gestaltungen in Deutschland beläuft\nsich auf 28,5 Mrd. Euro",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    },
+    {
+      "chunk_id": "2e8a98d1f42de59fd9a708f6b8477f6da7dddde8",
+      "relevance": 3,
+      "quote": "Der geschätzte Schaden durch Cum-Cum-Gestaltungen in Deutschland beläuft\nsich auf 28,5 Mrd. Euro",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    },
+    {
+      "chunk_id": "85332d90baa288dcbaceedfa495062b2ebb11f6b",
+      "relevance": 3,
+      "quote": "Der geschätzte Schaden durch Cum-Cum-Gestaltungen in Deutschland beläuft\nsich auf 28,5 Milliarden Euro",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    },
+    {
+      "chunk_id": "79caece99f970962d2104c068ef0a11df7eeb5fb",
+      "relevance": 3,
+      "quote": "Der geschätzte Schaden durch Cum-Cum-Gestaltungen in Deutschland beläuft\nsich auf 28,5 Mrd. Euro",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    },
+    {
+      "chunk_id": "94f3d1db159e2809f9e3dbf18f5a40bdb83b3b77",
+      "relevance": 3,
+      "quote": "Der geschätzte Schaden durch Cum-Cum-Gestaltungen in Deutschland beläuft\nsich auf 28,5 Mrd. Euro",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    }
+  ],
+  "saved_at_utc": "2026-11-02T02:53:07.613434+00:00"
+}

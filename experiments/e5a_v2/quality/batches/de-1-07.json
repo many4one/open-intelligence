@@ -1,0 +1,45 @@
+{
+  "purpose": "regular/de-1/07",
+  "input_sha256": "17e7a47d4c901ba2ac9c0990c47aae75610f2e40ad8d194ef07398da2dc26318",
+  "response_evidence_sha256": [
+    "700dd4f1356af7d5b8bfb65bb3ae0a7b94956c55e0ff162cf537119811bb9b00"
+  ],
+  "ratings": [
+    {
+      "chunk_id": "651969c524dd724cc3793f3fdd84ffb0f3771062",
+      "relevance": 3,
+      "quote": "Anstrengungen der Bundesregierung bei der Aufarbeitung und Prävention von Cum-Cum-Gestaltungen",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    },
+    {
+      "chunk_id": "46bf7e5bd9167747ed16627802c1c07e7ffc4e3f",
+      "relevance": 0,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 0
+    },
+    {
+      "chunk_id": "99be193f797aed97141983127dc89f8df17d4e76",
+      "relevance": 1,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 1
+    },
+    {
+      "chunk_id": "8031436f8b2f8ec5831e921807a449985e62c6ac",
+      "relevance": 1,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 1
+    },
+    {
+      "chunk_id": "0f4739ec23c51bd38d0196d618e94f770ac8754f",
+      "relevance": 3,
+      "quote": "5. In welchen Fällen und wie oft hat das IAZ den aktuellen Erkenntnisstand\nzu Cum-Ex oder Cum-Cum",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    }
+  ],
+  "saved_at_utc": "2026-11-02T02:53:20.098959+00:00"
+}

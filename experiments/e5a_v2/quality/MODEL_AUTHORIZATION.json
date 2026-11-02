@@ -1,0 +1,37 @@
+{
+  "authorization": "Explicit user request E5a-V2; separate method, old E5a terminal status preserved",
+  "registered_method_commit": "V2 registration.json must be committed before inference",
+  "allowed_models": [
+    "gpt-5.4-mini-2026-03-17"
+  ],
+  "endpoint": "https://api.openai.com/v1/chat/completions",
+  "prices_usd_per_million_tokens": {
+    "input": "0.75",
+    "cached_input": "0.075",
+    "output": "4.50"
+  },
+  "price_sources": [
+    "Explicit existing repository OI_MODEL_PRICES variable, must match before inference",
+    "https://developers.openai.com/api/docs/models/gpt-5.4-mini"
+  ],
+  "price_verified_utc_date": "Recheck repository OI_MODEL_PRICES immediately before run",
+  "maximum_total_usd": "2.00",
+  "maximum_total_inference_http_attempts": 90,
+  "regular_parameters": {
+    "temperature": 0,
+    "max_output_tokens": 4096,
+    "timeout_seconds": 120,
+    "reasoning_effort": "none",
+    "response_format": {
+      "type": "json_object"
+    }
+  },
+  "protocol": "Existing adapter; strict temperature 0 and JSON mode on every HTTP attempt. No alias fallback. Every retry is reserved; missing-ID repair permits at most one HTTP attempt.",
+  "input_token_upper_bound": "For these text-only byte-BPE GPT models, UTF-8 bytes of the entire serialized JSON request + 8192 framing tokens. Only system/user string messages and the registered completion parameters are permitted. No tools, media, streaming or multiple choices. Block if input upper bound plus output cap exceeds 400000 context tokens.",
+  "reservation": "Atomically save full worst-case input/output tariff reservation and request before each actual HTTP attempt. Unknown/error/interrupted attempts retain their full reservation. Release excess only after valid bounded API token usage is saved. Never reset the ledger across probe, regular run or recovery.",
+  "attempt_evidence": "Persist secret-free request body/path, start/end UTC, status, response body, request ID and available system/usage metadata. Never persist authorization headers or keys.",
+  "technical_errors": "Terminal stop without gold for contract failures after at most one missing-ID repair; hash-check saved request/response evidence before reuse.",
+  "historical_reported_cost_usd": "0.014814",
+  "maximum_v2_usd": "1.985186",
+  "model_admission": "Reuse experiments/e5a/MODEL_ADMISSION.json and quality/http/01.json; no new probe"
+}

@@ -1,0 +1,17 @@
+{
+  "http_latency_seconds": 32.753060999999995,
+  "ranking_wall_seconds": null,
+  "repairs": 0,
+  "totals": {
+    "http_attempts": 18,
+    "reported_cost_usd": "0.05402175",
+    "historical_reported_cost_usd": "0.014814",
+    "total_e5a_reported_cost_usd": "0.06883575",
+    "unresolved_reservations_usd": "0",
+    "total_cost_ceiling_usd": "0.06883575",
+    "remaining_budget_usd": "1.93116425",
+    "prompt_tokens": 42929,
+    "completion_tokens": 4850,
+    "cached_input_tokens": 0
+  }
+}

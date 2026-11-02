@@ -1,0 +1,45 @@
+{
+  "purpose": "regular/de-1/04",
+  "input_sha256": "4a909db365ce332ee5ed38a5d0a8861f15f02a78151a9303eb9c94dfea6ef7c5",
+  "response_evidence_sha256": [
+    "ed3c2d79204ab5cc9d23cf5426b58dae7965457c0ebd791a4e940a65b4ca0b68"
+  ],
+  "ratings": [
+    {
+      "chunk_id": "b9c6d06eafd57e3cb580efabb60f717e7c2f4937",
+      "relevance": 3,
+      "quote": "240 Cum/Cum-Verdachtsfälle mit einem Volumen an geprüften\nAnrechnungsbzw. Erstattungssummen in Höhe von ca. 6,7 Mrd. Euro in Bearbeitung.",
+      "evidence_valid": true,
+      "effective_relevance": 3
+    },
+    {
+      "chunk_id": "d81d5b6d607f493e7f4f1be3df855e1ee75ad27f",
+      "relevance": 1,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 1
+    },
+    {
+      "chunk_id": "a6bd144c7d50c1128bd8db91f559d9e04ba70dd9",
+      "relevance": 2,
+      "quote": "Cum-\nCum-Gestaltungen im Sinne des BMF-Schreibens vom 9. Juli 2021\ngemeldet",
+      "evidence_valid": true,
+      "effective_relevance": 2
+    },
+    {
+      "chunk_id": "d91db3f90d5c7be66cf5871211a7633552d32ff0",
+      "relevance": 0,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 0
+    },
+    {
+      "chunk_id": "40eb037a10da4bc3c284912e7ebed1716f4bfbc0",
+      "relevance": 1,
+      "quote": "",
+      "evidence_valid": null,
+      "effective_relevance": 1
+    }
+  ],
+  "saved_at_utc": "2026-11-02T02:53:15.035425+00:00"
+}

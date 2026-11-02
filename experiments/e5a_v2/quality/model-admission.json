@@ -1,0 +1,26 @@
+{
+  "chosen_model": "gpt-5.4-mini-2026-03-17",
+  "immutable_snapshot": true,
+  "authorization_commit": "d0a13c68362480c3c1cf374276ed42b9583b3139",
+  "method_commit": "186a9853a948e36a4de3da4c9f2bff910d01e9f9",
+  "selection_sha256": "2614d1633cd0916f5155557c132de37d390546ecef20bb5cd36de8a68874da76",
+  "probe_budget_sha256": "3306712e8bb176ec11f96b7205285344b4c5303407fa883109214809256ad143",
+  "probe_run_url": "https://github.com/many4one/open-intelligence/actions/runs/41350010250",
+  "probe_actual_http_attempts": 1,
+  "probe_reported_cost_usd": "0.00007125",
+  "regular_evaluation_has_not_started": true,
+  "parameters": {
+    "temperature": 0,
+    "max_output_tokens": 4096,
+    "timeout_seconds": 120,
+    "reasoning_effort": "none",
+    "response_format": {
+      "type": "json_object"
+    }
+  },
+  "prices_usd_per_million_tokens": {
+    "input": "0.75",
+    "cached_input": "0.075",
+    "output": "4.50"
+  }
+}

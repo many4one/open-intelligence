@@ -1,0 +1,24 @@
+test_batch_limit (test_v2.Tests.test_batch_limit) ... ok
+test_changed_evidence_and_cached_scores_rejected (test_v2.Tests.test_changed_evidence_and_cached_scores_rejected) ... ok
+test_changed_prompt_and_inputs_rejected (test_v2.Tests.test_changed_prompt_and_inputs_rejected) ... ok
+test_duplicate_unknown_malformed_no_repair (test_v2.Tests.test_duplicate_unknown_malformed_no_repair) ... ok
+test_exact_quotes_and_negative_evidence (test_v2.Tests.test_exact_quotes_and_negative_evidence) ... ok
+test_five_complete_and_safe_cached_reuse (test_v2.Tests.test_five_complete_and_safe_cached_reuse) ... ok
+test_full_360_occurrences_73_batches_and_freeze (test_v2.Tests.test_full_360_occurrences_73_batches_and_freeze) ... ok
+test_global_attempt_limit_and_historical_budget (test_v2.Tests.test_global_attempt_limit_and_historical_budget) ... ok
+test_hash_freeze_and_method_integrity (test_v2.Tests.test_hash_freeze_and_method_integrity) ... ok
+test_interrupted_reservation_blocks_reload (test_v2.Tests.test_interrupted_reservation_blocks_reload) ... ok
+test_invalid_usage_retains_full_reservation (test_v2.Tests.test_invalid_usage_retains_full_reservation) ... ok
+test_json_duplicate_keys_bad_json_and_invalid_scores (test_v2.Tests.test_json_duplicate_keys_bad_json_and_invalid_scores) ... ok
+test_json_temperature_and_caps_fail_before_post (test_v2.Tests.test_json_temperature_and_caps_fail_before_post) ... ok
+test_missing_only_once_and_recovery_no_new_call (test_v2.Tests.test_missing_only_once_and_recovery_no_new_call) ... ok
+test_preinference_stop_report_has_zero_new_spend (test_v2.Tests.test_preinference_stop_report_has_zero_new_spend) ... ok
+test_prices_changed_before_call (test_v2.Tests.test_prices_changed_before_call) ... ok
+test_repair_one_http_attempt_even_on_transport_retry (test_v2.Tests.test_repair_one_http_attempt_even_on_transport_retry) ... ok
+test_snapshot_alias_and_reply_identity (test_v2.Tests.test_snapshot_alias_and_reply_identity) ... ok
+test_still_missing_stops_after_one_repair (test_v2.Tests.test_still_missing_stops_after_one_repair) ... ok
+
+----------------------------------------------------------------------
+Ran 19 tests in 0.669s
+
+OK
