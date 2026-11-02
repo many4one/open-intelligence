@@ -18,7 +18,9 @@ from datetime import datetime, timezone
 
 REPOS = ['openaleph/openaleph', 'openaleph/openaleph-search',
          'openaleph/ingest-file', 'alephdata/followthemoney',
-         'openaleph/openaleph.org']
+         'openaleph/openaleph.org', 'opensanctions/followthemoney',
+         'dataresearchcenter/ftmq', 'dataresearchcenter/ftm-lakehouse',
+         'opensanctions/rigour']
 OUT = Path('work/openaleph-evidence')
 
 
@@ -54,11 +56,11 @@ def main():
                 symbols = []
                 for path in sorted(dest.rglob('*')):
                     rel = path.relative_to(dest)
-                    if not path.is_file() or path.is_symlink() or '.git' in rel.parts:
+                    if not path.is_file() or path.is_symlink() or any(p.startswith('.') for p in rel.parts):
                         continue
                     if path.stat().st_size > 500_000 or any(p in {'node_modules', 'fixtures', 'testdata'} for p in rel.parts):
                         continue
-                    if path.suffix not in {'.py', '.yml', '.yaml', '.toml', '.txt', '.md', '.json', '.cfg', '.in'} and not path.name.startswith(('LICENSE', 'COPYING', 'Dockerfile', 'Makefile')):
+                    if path.suffix not in {'.py', '.yml', '.yaml', '.toml', '.txt', '.md', '.json', '.cfg', '.in', '.lock'} and not path.name.startswith(('LICENSE', 'COPYING', 'Dockerfile', 'Makefile')):
                         continue
                     raw = path.read_bytes()
                     try:
@@ -88,6 +90,16 @@ def main():
                 manifest['documentation'] = {'url': response.url, 'sha256': hashlib.sha256(raw).hexdigest(), 'bytes': len(raw)}
         except Exception as exc:
             manifest['errors'].append({'url': 'https://openaleph.org/docs/', 'error': str(exc)})
+    metadata = []
+    for package, version in [('followthemoney','4.11.2'), ('ftmq','5.3.1'), ('ftm-lakehouse','0.10.0'), ('rigour','2.6.1'), ('elasticsearch','9.5.0'), ('pymupdf','1.26.5'), ('tesserocr','2.11.0'), ('tika','3.3.2'), ('openaleph-servicelayer','1.26.0')]:
+        url = f'https://pypi.org/pypi/{package}/{version}/json'
+        try:
+            with urllib.request.urlopen(url, timeout=30) as response:
+                info = json.load(response)['info']
+            metadata.append({'url': url, **{k: info.get(k) for k in ('name','version','license','license_expression','classifiers','project_urls','requires_dist')}})
+        except Exception as exc:
+            metadata.append({'url': url, 'error': str(exc)})
+    (OUT / 'package-metadata.json').write_text(json.dumps(metadata, indent=2) + '\n')
     (OUT / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
     checksums = []
     for path in sorted(OUT.rglob('*')):

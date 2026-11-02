@@ -1,6 +1,9 @@
 name: OpenAleph one-shot architecture evidence
 on:
   workflow_dispatch:
+  push:
+    branches: [research/openaleph-architecture-2026-11-02]
+    paths: [docs/research/openaleph/sources.lock.json]
   pull_request:
     types: [opened]
     branches: [main]
@@ -9,7 +12,7 @@ permissions:
   contents: read
 jobs:
   evidence:
-    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'research/openaleph-architecture-2026-11-02')
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'research/openaleph-architecture-2026-11-02')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
