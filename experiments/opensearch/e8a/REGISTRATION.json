@@ -1,0 +1,21 @@
+{
+  "method_commit": "dc8ccd004587f1302a42f0391401d788b0566e5d",
+  "files_sha256": {
+    "experiments/opensearch/e8a/METHOD.md": "f4016ecd3cf87e173be9e4658b43d4a715de7b458695cc427a43e5f89380ead4",
+    "experiments/opensearch/e8a/common.py": "27630e05fb4ce9116afe02cb0d28b3f8194538c20846f20cef6fb3bdf93e2d0b",
+    "experiments/opensearch/e8a/compose.yaml": "0238871c360109da623d5206d5561ea11f8d815bc31db841ad593c1d9bc9922d",
+    "experiments/opensearch/e8a/evaluate.py": "d0dc44c4756a7d2866adff4161e6aa95d57edfe6a0bea4be980d1b349781e6a4",
+    "experiments/opensearch/e8a/hierarchy.py": "5ec6dae0cc90aa205ee841b721397f96ab0f51cb30ec0cb0652401b8037afe8d",
+    "experiments/opensearch/e8a/measure.py": "6eba0fad9f266fea315f8db536be7b5f45ad6e9527a01bd35b07498600d86142",
+    "experiments/opensearch/e8a/prepare.py": "1d61ecaa1b0aa0862e1510765ffbb2eb033805039e79d1d59ee83ce1e9f5501e",
+    "experiments/opensearch/e8a/publish.py": "4ab891381349884ff1d7692edd4dc56c727bc1ffa59fdf4e32ae7e8ebc1b1c89",
+    "experiments/opensearch/e8a/report.py": "ecc5253cf5d206ad0c4354fe8ff8983d12decc14714b9e7afc70da7a937122f6",
+    "experiments/opensearch/e8a/search.py": "2ae580055d4d2f2b1aa891245881e6337ee57373574475d9feb8952c9919c50e",
+    "experiments/opensearch/e8a/test_e8a.py": "4ba6d181fbab3fac436ecc4c7498e625afa2850acde8a4382927eb3bd276972d",
+    ".github/workflows/e8a-run.yml": "0d6dc65a857c427abe1f44591b9ff1b2a8dd097d161b8a3afc214e406ba104f5"
+  },
+  "synthetic_tests_passed": 9,
+  "quality_evaluation_before_freeze": false,
+  "real_execution": "GitHub Actions only",
+  "A1_registered_runs": 1
+}
