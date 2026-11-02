@@ -61,7 +61,7 @@ def main():
     expected={archive.name:archive.stat().st_size,pdfarchive.name:pdfarchive.stat().st_size,
               'release-manifest.json':(ROOT/'release-manifest.json').stat().st_size,checks.name:checks.stat().st_size}
     assert {a['name']:a['size'] for a in actual['assets']}==expected
-    release['github_release_id']=actual['id'];release['asset_metadata']=[{k:a[k] for k in ('id','name','size','digest','browser_download_url')} for a in actual['assets']]
+    release['github_release_id']=actual['id'];release['asset_metadata']=[{k:a.get(k) for k in ('id','name','size','digest','browser_download_url')} for a in actual['assets']]
     write(COMPACT/'release.json',release)
     (COMPACT/'SHA256SUMS').write_text(''.join(sha((COMPACT/n).read_bytes())+'  '+n+'\n' for n in NAMES if n!='SHA256SUMS'))
     # Atomic bounded Git commit, exact branch lease, experimental result paths only.

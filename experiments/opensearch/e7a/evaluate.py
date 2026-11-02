@@ -54,9 +54,11 @@ def audit_docling(result,reference):
         if match:
             intervals=[(a,b) for e in edges if e['identified'] for a,b in e.get('ranges') or []]
             strict=all(any(lo<=a and b<=hi for lo,hi in intervals) for a,b in match[1])
-        items.append({**item,'pdf_textlayer_found':match is not None,'pdf_ladder_level':match[0] if match else None,
+        excluded=item['skipped_by_label'] or not item['in_default_iterator']
+        items.append({**item,'excluded_by_default_projection':excluded,
+                      'pdf_textlayer_found':match is not None,'pdf_ladder_level':match[0] if match else None,
                       'strict_page_artifact_proof':strict,
-                      'content_loss_warning':bool(item['text']) and not item['occurs_in_default_text'] and not strict,
+                      'content_loss_warning':bool(item['text']) and excluded and not strict,
                       'note':'No footer is declared irrelevant by its label; unique content requires review'})
     return {'items':items,'multi_page_emitted_items':result.get('audit',{}).get('multi_page_emitted_items',[]),
             'default_blocks':result.get('audit',{}).get('default_blocks'),
@@ -87,7 +89,15 @@ def main():
                'tables':sum(b['kind']=='table' for b in blocks) if m=='C' else 'not_provided',
                'lists':sum(b['kind']=='list_item' for b in blocks) if m=='C' else 'not_provided',
                'warnings':result.get('warnings',[])+result.get('extraction',{}).get('warnings',[]),
-               'resources':result.get('resources'), 'error':result.get('error')}
+               'resources':result.get('resources'), 'error':result.get('error'),
+               'engine_version':result.get('engine_version'),'library_versions':result.get('library_versions')}
+            dispatcher=OUT/'full'/slug(did)/(m+'-dispatcher.json')
+            if dispatcher.is_file():record['methods'][m]['dispatcher_resources']=json.loads(dispatcher.read_text())
+            if m=='C':
+                record['methods'][m]['recognized_heading_reference_checks']=[
+                    {'text':b['text'],'default_page':b.get('page'),
+                     'poppler_reference':locate(b['text'],reference.get('layout',''),segments=data['A'].get('segments',[]))}
+                    for b in blocks if b['kind']=='heading']
         for span in [s for s in spans if s['doc_id']==did]:
             quote=span['quote'];caption=gold.caption_of(span)
             baseline=gold.locate_in_pdf(quote,reference,caption) if reference else {'status':'not_measured','reason':'Poppler reference unavailable'}

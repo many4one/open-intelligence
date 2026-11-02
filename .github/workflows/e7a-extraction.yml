@@ -117,7 +117,7 @@ jobs:
         c=json.load(open('work/e7a/output/setup/compose.json'))
         assert set(c['networks'])=={'internal'} and c['networks']['internal']['internal'] is True
         for s in c['services'].values():
-            assert not s.get('ports') and not s.get('network_mode') and s['mem_limit']<=4294967296
+            assert not s.get('ports') and not s.get('network_mode') and int(s['mem_limit'])<=4294967296
         PY
     - name: Freeze model files and setup observations before real PDF tests
       run: |
@@ -167,5 +167,6 @@ jobs:
         path: |
           work/e7a/output/
           work/e7a/setup.json
+          work/e7a/input/
         retention-days: 30
         if-no-files-found: error
