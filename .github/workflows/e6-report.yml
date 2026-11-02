@@ -1,0 +1,72 @@
+name: E6 finish existing full-text evidence without repeating searches
+'on':
+  pull_request:
+    types: [labeled]
+    branches: [experiment/opensearch-quality]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  report:
+    if: github.event.label.name == 'finish-e6-report' && github.event.pull_request.number == 79
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      UV_PYTHON_DOWNLOADS: never
+      PYTHONDONTWRITEBYTECODE: '1'
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+        fetch-depth: 0
+        ref: ${{ github.event.pull_request.head.sha }}
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      with:
+        python-version: 3.12.14
+    - uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa
+      with:
+        version: 0.12.19
+        enable-cache: false
+        download-from-astral-mirror: false
+    - name: Verify registration and unchanged final Gold identity
+      run: |
+        git merge-base --is-ancestor 25d7d9f HEAD
+        git diff --exit-code 25d7d9f -- experiments/opensearch/e6/METHOD.md
+        git diff --exit-code fb9e9515631d644e94927ed23387451562f6d75c -- src/ eval/ scripts/ experiments/opensearch/results
+        uv sync --locked
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: e6-fulltext-41456994526-1
+        run-id: 41456994526
+        github-token: ${{ github.token }}
+        path: work/opensearch/results
+    - name: Validate producer hashes and evaluate existing rankings against final Gold from PR 73
+      run: |
+        cd work/opensearch/results
+        sha256sum -c SHA256SUMS
+        cd ../../..
+        uv run --locked --offline python experiments/opensearch/e6/report.py --gold eval/gold/v1 --results work/opensearch/results
+        cat work/opensearch/results/RESULTS.md >> "$GITHUB_STEP_SUMMARY"
+        python3 - <<'PY'
+        import hashlib,json,os
+        from pathlib import Path
+        root=Path('work/opensearch/results')
+        (root/'SHA256SUMS').rename(root/'search-producer-SHA256SUMS')
+        data={'search_run':'https://github.com/many4one/open-intelligence/actions/runs/41456994526',
+              'report_run':'https://github.com/'+os.environ['GITHUB_REPOSITORY']+'/actions/runs/'+os.environ['GITHUB_RUN_ID'],
+              'report_commit':'${{ github.event.pull_request.head.sha }}',
+              'reason':'Use final Gold identity from PR73; release-era Gold was correctly rejected before comparison.',
+              'searches_repeated':False}
+        (root/'report-recovery.json').write_text(json.dumps(data)+'\n')
+        names=[p for p in root.iterdir() if p.is_file() and p.name!='SHA256SUMS']
+        (root/'SHA256SUMS').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in sorted(names)))
+        PY
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: always()
+      with:
+        name: e6-final-evidence-${{ github.run_id }}
+        path: work/opensearch/results/
+        retention-days: 7
+        if-no-files-found: error

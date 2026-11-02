@@ -1,0 +1,57 @@
+name: E6 public evidence transfer only
+'on':
+  pull_request:
+    types: [labeled]
+    branches: [experiment/opensearch-quality]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  export:
+    if: github.event.label.name == 'export-e6-evidence' && github.event.pull_request.number == 79
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+    - name: Transfer only validated public E6 result files from fixed run
+      run: |
+        mkdir -p work/e6
+        gh api "repos/$GITHUB_REPOSITORY/actions/runs/41456994526/artifacts" > work/e6/metadata.json
+        artifact=$(python3 -c 'import json; a=[a for a in json.load(open("work/e6/metadata.json"))["artifacts"] if a["name"]=="e6-fulltext-41456994526-1"]; assert len(a)==1; print(a[0]["id"])')
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > work/e6/input.zip
+        python3 - <<'PY'
+        import base64, gzip, hashlib, io, json, zipfile
+        from pathlib import Path
+        raw = Path('work/e6/input.zip').read_bytes()
+        metadata = json.load(open('work/e6/metadata.json'))
+        a = next(a for a in metadata['artifacts'] if a['name']=='e6-fulltext-41456994526-1')
+        assert len(raw) < 25_000_000 and a['digest']=='sha256:'+hashlib.sha256(raw).hexdigest()
+        z = zipfile.ZipFile(io.BytesIO(raw))
+        names = ['comparison.json','rankings.json','e6-opensearch.json','e6-sqlite.json','structure.json',
+                 'RESULTS.md','resources.json','run-context.json','baseline-comparability.json',
+                 'baseline-status.json','image-digests.jsonl','isolation-config.json','isolation-runtime.json',
+                 'startup-memory-peak-bytes.txt','server-cpu-stat.txt','timings.json','runner-sampled.json','status.json']
+        checksums = dict((line.split('  ',1)[1],line.split('  ',1)[0]) for line in z.read('SHA256SUMS').decode().splitlines())
+        files = {n:z.read(n) for n in names}
+        assert all(hashlib.sha256(v).hexdigest()==checksums[n] for n,v in files.items())
+        ctx=json.loads(files['run-context.json'])
+        assert ctx['head_commit']=='d3e3efdb40f1a2958a26fc3243904fcc69f98547'
+        assert ctx['run_url'].endswith('/actions/runs/41456994526')
+        assert json.loads(files['baseline-status.json'])['status']=='READY'
+        assert json.loads(files['comparison.json'])['status']=='PASS'
+        d=json.loads(files['e6-opensearch.json'])
+        assert d['status']=='PASS' and d['input']['source_sha256']=='980b652208d04a7f456559a068f37cf31edd8327a2d2661f44c23089f2130be5'
+        assert d['input']['data_kind']=='public-baseline' and d['input']['documents']==201 and d['input']['chunks']==4451
+        structure=json.loads(files['structure.json'])
+        assert len(structure)==4451
+        assert all(c['provider'] in ('dip','lda','neuris') for r in structure for c in r['captures'])
+        # No logs, corpus/database archives, model files or arbitrary artifact members.
+        files['producer-SHA256SUMS']=z.read('SHA256SUMS')
+        files['artifact-metadata.json']=(json.dumps(a)+'\n').encode()
+        payload=gzip.compress(json.dumps({n:base64.b64encode(v).decode() for n,v in files.items()}).encode(),mtime=0)
+        encoded=base64.b64encode(payload).decode()
+        print('E6_EVIDENCE:'+hashlib.sha256(payload).hexdigest(),flush=True)
+        for i in range(0,len(encoded),6000):
+            print('E6_PART:'+str(i//6000)+':'+encoded[i:i+6000],flush=True)
+        PY
