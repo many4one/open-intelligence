@@ -1,0 +1,9 @@
+{
+  "method": "E5a-V2",
+  "code_commit": "f07af2e178758831c63f1886d2ef8d703cab3a61",
+  "registration_sha256": "8b7fe21c0e7d1e54d6b71e1bc4195e62cdce9e97a87c761e2883ecdc1372bcd9",
+  "run_url": "https://github.com/many4one/open-intelligence/actions/runs/41380039169",
+  "run_id": "41380039169",
+  "run_attempt": "1",
+  "purpose": "one registered V2 quality comparison; no new probe; prior E5a cost 0.014814 USD"
+}
