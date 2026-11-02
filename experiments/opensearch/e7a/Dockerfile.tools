@@ -1,0 +1,8 @@
+FROM python:3.12.14-slim@sha256:f77ac9e44ae96ef2c90b8053ea08c31f8be030f824196b0ae4db6d462c84e51f
+RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils time && rm -rf /var/lib/apt/lists/*
+RUN pip install --no-cache-dir uv==0.12.19
+WORKDIR /app
+COPY pyproject.toml uv.lock README.md /app/
+RUN uv sync --locked --no-install-project
+ENV PYTHONPATH=/source:/scripts:/experiment PYTHONDONTWRITEBYTECODE=1
+ENTRYPOINT ["/app/.venv/bin/python"]

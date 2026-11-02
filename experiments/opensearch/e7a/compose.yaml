@@ -1,0 +1,57 @@
+services:
+  tika:
+    image: ${E7A_TIKA_IMAGE:-oi-e7a-tika}
+    environment:
+      discovery.type: single-node
+      cluster.name: e7a-extraction-only
+      OPENSEARCH_JAVA_OPTS: -Xms768m -Xmx768m
+      DISABLE_INSTALL_DEMO_CONFIG: 'true'
+      DISABLE_SECURITY_PLUGIN: 'true'
+    mem_limit: 2g
+    cpus: 2
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes: [tika-data:/usr/share/opensearch/data]
+    networks: [internal]
+    healthcheck:
+      test: [CMD-SHELL, "curl --fail --silent 'http://localhost:9200/_cluster/health' | grep -q '\"status\":\"green\"'"]
+      interval: 5s
+      timeout: 10s
+      retries: 36
+      start_period: 30s
+  tools:
+    image: ${E7A_TOOLS_IMAGE:-oi-e7a-tools}
+    user: "${E7A_UID:-1001}:${E7A_GID:-1001}"
+    mem_limit: 512m
+    cpus: 2
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      HOME: /tmp
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+    volumes:
+    - ../../../src:/source:ro
+    - ../../../scripts:/scripts:ro
+    - .:/experiment:ro
+    - ../../../work/e7a/input:/input:ro
+    - ../../../work/e7a/output:/output
+    networks: [internal]
+  docling:
+    extends: tools
+    image: ${E7A_DOCLING_IMAGE:-oi-e7a-docling}
+    mem_limit: 4g
+    environment:
+      OI_DOCLING_ARTIFACTS: /models
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+      HF_DATASETS_OFFLINE: '1'
+    volumes:
+    - ../../../work/e7a/models:/models:ro
+networks:
+  internal:
+    internal: true
+volumes:
+  tika-data:

@@ -1,0 +1,5 @@
+ARG TOOLS_IMAGE
+FROM ${TOOLS_IMAGE}
+RUN apt-get update && apt-get install -y --no-install-recommends libglib2.0-0 libgl1 libgomp1 && rm -rf /var/lib/apt/lists/*
+RUN uv sync --locked --group documents --no-install-project
+ENV OI_DOCLING_ARTIFACTS=/models HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_DATASETS_OFFLINE=1
