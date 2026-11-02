@@ -1,0 +1,77 @@
+name: E7a original PDF inventory before extractor implementation
+'on':
+  workflow_dispatch:
+  pull_request:
+    types: [opened, labeled]
+    branches: [main]
+    paths:
+    - experiments/opensearch/e7a/**
+    - .github/workflows/e7a-inventory.yml
+permissions:
+  contents: read
+jobs:
+  inventory:
+    if: github.event_name == 'workflow_dispatch' || github.event.action == 'opened' || github.event.label.name == 'run-e7a-inventory'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      UV_PYTHON_DOWNLOADS: never
+      E7A_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      E7A_BRANCH: ${{ github.head_ref || github.ref_name }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        ref: ${{ github.event.pull_request.head.sha || github.sha }}
+        persist-credentials: false
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      with:
+        python-version: 3.12.14
+    - uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa
+      with:
+        version: 0.12.19
+        enable-cache: false
+        download-from-astral-mirror: false
+    - run: uv sync --locked
+    - name: Install page-count tool on Actions runner
+      run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils > /dev/null
+    - name: Restore anchored public corpus without new document acquisition
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        mkdir -p work/e7a/download work/e7a/restored
+        gh release download corpus-2026-10-26 --repo "$GITHUB_REPOSITORY" -p corpus.tar -p SHA256SUMS -D work/e7a/download
+        (cd work/e7a/download && sha256sum -c SHA256SUMS)
+        python3 scripts/gold_eval_ci.py verify-corpus --documents eval/gold/v1/documents.json --file work/e7a/download/corpus.tar
+        tar -xf work/e7a/download/corpus.tar -C work/e7a/restored
+        uv run --locked --offline python scripts/evaluate_gold.py validate --gold eval/gold/v1
+    - name: Inventory real bytes and their integrity; no extractor comparison yet
+      run: |
+        uv run --locked --offline python experiments/opensearch/e7a/inventory.py --store work/e7a/restored/store --out work/e7a/inventory-before.json
+    - name: Preserve the bounded inventory in the experiment branch
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        python3 scripts/gold_eval_ci.py scan work/e7a/inventory-before.json --secret-env GH_TOKEN
+        python3 - <<'PY'
+        import base64,json,os,urllib.request
+        from pathlib import Path
+        assert os.environ['E7A_BRANCH']=='experiment/e7a-pdf-extraction'
+        raw=Path('work/e7a/inventory-before.json').read_bytes()
+        d=json.loads(raw);assert len(raw)<100000 and len(d['documents'])==8 and d['scope']=='public'
+        path='experiments/opensearch/e7a/results/inventory-before.json'
+        url='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/contents/'+path
+        headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'}
+        body={'message':'E7a: preserve actual original-store inventory before extraction implementation',
+              'branch':os.environ['E7A_BRANCH'],'content':base64.b64encode(raw).decode()}
+        request=urllib.request.Request(url,data=json.dumps(body).encode(),headers=headers,method='PUT')
+        with urllib.request.urlopen(request) as r: print('Inventory commit:',json.load(r)['commit']['sha'])
+        PY
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: always()
+      with:
+        name: e7a-inventory-${{ github.run_id }}
+        path: work/e7a/inventory-before.json
+        retention-days: 30
+        if-no-files-found: error
