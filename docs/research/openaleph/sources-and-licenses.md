@@ -42,7 +42,8 @@ Die tatsächliche Auflösung sämtlicher transitiver Abhängigkeiten, nativen Ko
 | --- | --- | --- | --- |
 | [41393796225](https://github.com/many4one/open-intelligence/actions/runs/41393796225) | ef14f364c9091b02fd59f69fc26eddfe127cf5ae | 13118840207; 1.687.958 B | Erstsammlung; ZIP verifiziert. 28 versteckte Dateien aus dem Manifest wurden vom Uploader nicht mitgeliefert; deshalb kein vollständiger Dateihash-Nachweis dieses Runs |
 | [41394152093](https://github.com/many4one/open-intelligence/actions/runs/41394152093) | ab78a9b912ecc127367f35fd456c0930bc6bd860 | 13118552418; 3.742.892 B | 2.018 Dateihashes verifiziert. Falscher zusätzlicher Lakehouse-Repository-Pfad im Manifest als Fehler erhalten; korrigiert im Folgelauf |
-| [41394312796](https://github.com/many4one/open-intelligence/actions/runs/41394312796) | bbc08dc35727a9d3857c5f2994f7beca574cf8f3 | 13117939391; 4.150.216 B | Vollständige finale Quellensammlung, 9 Repositories, 2.183 Dateihashes verifiziert; keine gemeldeten Quellenfehler |
+| [41394312796](https://github.com/many4one/open-intelligence/actions/runs/41394312796) | bbc08dc35727a9d3857c5f2994f7beca574cf8f3 | 13117939391; 4.150.216 B | Maßgebliche Quellensammlung, 9 Repositories, 2.183 Dateihashes verifiziert; keine gemeldeten Quellenfehler |
+| [41411186654](https://github.com/many4one/open-intelligence/actions/runs/41411186654) | 637c4936893ea3a7bca745e41fd417cc503f4057 | 13125383027; 4.150.217 B | Replay mit verpflichtenden SHA-Pins auch für Engine-Lizenzen; 2.183/2.183 Hashes verifiziert, alle Repository-Dateien und Dokumentationsbytes identisch zur maßgeblichen Sammlung |
 
 ZIP-SHA-256 in derselben Reihenfolge:
 
@@ -50,11 +51,14 @@ ZIP-SHA-256 in derselben Reihenfolge:
 88364a9dfc0d2981b99ffcc126d7d9470660033cc48c76fe523c1d2cb5f2691b
 00dffc629cc91a2ffe51bea41da610f62c0981e6eefa2bf480485cee80567563
 e6cb6eb1b2745c562095a6a2e9845c7e7cdb9d84234e126df4bdca0f3f8089b3
+2472ad77f6480aedacd44b4c8e43c8200d4684334ec668fe1da288e3a9753d68
 ~~~
 
-Finaler Abrufbeginn: 2026-11-02T05:29:32.522255+00:00. Finale Artefakterstellung 05:29:50 UTC, Ablauf laut Actions-Metadaten **2026-12-02T05:29:47Z**. Die ersten beiden Artefakte laufen ebenfalls am 2. Dezember aus. Sämtliche fachlichen Codebelege verwenden die finale Sammlung oder unveränderte darin enthaltene Stände.
+Finaler Abrufbeginn: 2026-11-02T05:29:32.522255+00:00. Finale Artefakterstellung 05:29:50 UTC, Ablauf laut Actions-Metadaten **2026-12-02T05:29:47Z**. Der vollständig gepinnte Replay begann 08:11:13 UTC, sein Artefakt läuft am **2026-12-02T08:11:26Z** ab. Die ersten beiden Artefakte laufen ebenfalls am 2. Dezember aus. Sämtliche fachlichen Codebelege verwenden die finale Sammlung oder unveränderte darin enthaltene Stände.
 
-Der Workflow wurde einmal bei Eröffnung dieses Draft-PRs gebootstrapped und zweimal gezielt um fehlende Quellen ergänzt. Im endgültigen PR-Stand verbleibt ausschließlich **workflow_dispatch**, kein regelmäßiger oder produktiver Trigger. Die bekannten Runs können bis zur Verfügbarkeit manuell erneut gestartet werden; ein neuer workflow_dispatch setzt voraus, dass GitHub den Workflow auf dem Default-Branch registriert hat. Dieser Auftrag merged ihn ausdrücklich nicht. Die endgültige Lockdatei pinnt auch die beiden nur lizenzseitig untersuchten Engine-Repositories. Ein Replay benötigt weiterhin erreichbare GitHub-/PyPI-/Dokumentationsendpunkte; Website und PyPI-Metadaten können sich ändern und werden erneut gehasht.
+Der Workflow wurde einmal bei Eröffnung dieses Draft-PRs gebootstrapped zweimal gezielt um fehlende Quellen ergänzt und einmal mit verpflichtender vollständiger Lockdatei wiederholt. Im endgültigen PR-Stand verbleibt ausschließlich **workflow_dispatch**, kein regelmäßiger oder produktiver Trigger. Die bekannten Runs können bis zur Verfügbarkeit manuell erneut gestartet werden; ein neuer workflow_dispatch setzt voraus, dass GitHub den Workflow auf dem Default-Branch registriert hat. Dieser Auftrag merged ihn ausdrücklich nicht. Die endgültige Lockdatei pinnt auch die beiden nur lizenzseitig untersuchten Engine-Repositories. Ein Replay benötigt weiterhin erreichbare GitHub-/PyPI-/Dokumentationsendpunkte; Website und PyPI-Metadaten können sich ändern und werden erneut gehasht.
+
+Die bestehende Repository-CI [41411193644](https://github.com/many4one/open-intelligence/actions/runs/41411193644) am Dokumentations-/Collector-Commit 637c4936893ea3a7bca745e41fd417cc503f4057 bestand: 688 Tests, 16 übersprungen, Smoke-Tests, Paketbau und installierte Wheel-/Source-Distribution-Prüfung erfolgreich. Lokal wurden JSON/Skript-Syntax sowie 149 commitfeste Codeverweise auf vorhandene Pfade und gültige Zeilen geprüft. Der Abschlussstand entfernt lediglich die automatischen Collector-Trigger und ergänzt Nachweise; seine CI wird zusätzlich im PR verlinkt.
 
 ## 4. Eigene Experimentquellen und Beweiskraft
 

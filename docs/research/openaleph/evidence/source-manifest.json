@@ -382,6 +382,18 @@
           "lines": 103
         },
         {
+          "path": "followthemoney/schema/Document.yaml",
+          "sha256": "271a1897fda8f9e6d55e1e4ccd120a1077d5deafc4fbec1718ed871bbcc16998",
+          "bytes": 2646,
+          "lines": 117
+        },
+        {
+          "path": "followthemoney/schema/LegalEntity.yaml",
+          "sha256": "6e447e174d4b27aa61500c075ece0334fe1a2d7a08a2b4e7d1f1a767e4c99349",
+          "bytes": 6861,
+          "lines": 219
+        },
+        {
           "path": "followthemoney/schema/Ownership.yaml",
           "sha256": "27585a8eb2c03b707aba55ca95bb5c4803af512f643520fa199121df7844fbaf",
           "bytes": 1115,
@@ -500,6 +512,15 @@
     "bytes": 4150216,
     "verified_file_hash_count": 2183,
     "expires_at": "2026-12-02T05:29:47Z"
+  },
+  "locked_replay": {
+    "run_id": 41411186654,
+    "study_commit": "637c4936893ea3a7bca745e41fd417cc503f4057",
+    "artifact_id": 13125383027,
+    "zip_sha256": "2472ad77f6480aedacd44b4c8e43c8200d4684334ec668fe1da288e3a9753d68",
+    "verified_file_hashes": 2183,
+    "repository_files_identical": true,
+    "expires_at": "2026-12-02T08:11:26Z"
   },
   "original_manifest_sha256": "677e17623fcc4d29835a67e577aa79e2cf1d5486b81e92581cfc93e71885babf",
   "original_sha256sums_sha256": "bfc30b65f1ad77899690df2218dd922e8d41b195e7fa54c0cb2f96d90032c268",

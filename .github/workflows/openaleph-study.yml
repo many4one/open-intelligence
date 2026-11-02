@@ -1,25 +1,16 @@
 name: OpenAleph one-shot architecture evidence
 on:
   workflow_dispatch:
-  push:
-    branches: [research/openaleph-architecture-2026-11-02]
-    paths: [docs/research/openaleph/sources.lock.json]
-  pull_request:
-    types: [opened]
-    branches: [main]
-    paths: ['.github/workflows/openaleph-study.yml', 'scripts/openaleph_study.py']
 permissions:
   contents: read
 jobs:
   evidence:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'research/openaleph-architecture-2026-11-02')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Collect static evidence without executing external code
         run: python3 scripts/openaleph_study.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
