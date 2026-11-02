@@ -1,0 +1,294 @@
+{
+ "files": [
+  {
+   "path": "docling-project--docling-layout-heron/.cache/huggingface/.gitignore",
+   "bytes": 1,
+   "sha256": "684888c0ebb17f374298b65ee2807526c066094c701bcc7ebbe1c1095f494fc1",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-layout-heron/.cache/huggingface/CACHEDIR.TAG",
+   "bytes": 191,
+   "sha256": "f6572428f6d5e1575e73a1502895a8731f10757dfbb634909c6e154b849af91d",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-layout-heron/.cache/huggingface/download/.gitattributes.lock",
+   "bytes": 0,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-layout-heron/.cache/huggingface/download/.gitattributes.metadata",
+   "bytes": 101,
+   "sha256": "9c7eeca5a3cfb17d4f8bdeb0d5e9797b781ef6e3fead3cc0e4fae7a3b9f9e83d",
+   "download_metadata": "8f39ad3c0b4c58e9c2d2c84a38465abf757272d8\na6344aac8c09253b3b630fb776ae94478aa0275b\n1793631124.9156306\n"
+  },
+  {
+   "path": "docling-project--docling-layout-heron/.cache/huggingface/download/README.md.lock",
+   "bytes": 0,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-layout-heron/.cache/huggingface/download/README.md.metadata",
+   "bytes": 101,
+   "sha256": "98749a195165386661ffeb4a3708b2a88bf2a47e83152c14a4ebe721c15bb043",
+   "download_metadata": "8f39ad3c0b4c58e9c2d2c84a38465abf757272d8\n2c5b32c47fb9789ed49606988f58bc4741a731ab\n1793631124.9457395\n"
+  },
+  {
+   "path": "docling-project--docling-layout-heron/.cache/huggingface/download/config.json.lock",
+   "bytes": 0,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-layout-heron/.cache/huggingface/download/config.json.metadata",
+   "bytes": 101,
+   "sha256": "0924704d8c9f8ef838cb38471dc8e89f509693762a0f4fc19d934b33f5422654",
+   "download_metadata": "8f39ad3c0b4c58e9c2d2c84a38465abf757272d8\n98434d37ace2399b824d685b0795ab7a68e53dd2\n1793631124.8436418\n"
+  },
+  {
+   "path": "docling-project--docling-layout-heron/.cache/huggingface/download/docling_heron_400.png.lock",
+   "bytes": 0,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-layout-heron/.cache/huggingface/download/docling_heron_400.png.metadata",
+   "bytes": 101,
+   "sha256": "b8ab1209caeee8870bb6e0745f86254965c6468a2df56baba3617dddc01e4976",
+   "download_metadata": "8f39ad3c0b4c58e9c2d2c84a38465abf757272d8\nd7a3a823e847c4b091ef0094bf9840129f167a62\n1793631124.8749402\n"
+  },
+  {
+   "path": "docling-project--docling-layout-heron/.cache/huggingface/download/model.safetensors.lock",
+   "bytes": 0,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-layout-heron/.cache/huggingface/download/model.safetensors.metadata",
+   "bytes": 125,
+   "sha256": "006d679a902fc39e1029b91f60a5b0e269b18c0d88f89c7dfdeb7a269da6148b",
+   "download_metadata": "8f39ad3c0b4c58e9c2d2c84a38465abf757272d8\n00333a43451945aaf89db8ca9c0a17e75d1537c17db60fdb91aa95f4c7929e0c\n1793631126.2955992\n"
+  },
+  {
+   "path": "docling-project--docling-layout-heron/.cache/huggingface/download/preprocessor_config.json.lock",
+   "bytes": 0,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-layout-heron/.cache/huggingface/download/preprocessor_config.json.metadata",
+   "bytes": 100,
+   "sha256": "d5912241829fdba67d7a9155839cfcafc3cd897bcfc479730310c44dc31e1f5a",
+   "download_metadata": "8f39ad3c0b4c58e9c2d2c84a38465abf757272d8\nfcdff16b42e5ebc51d28f59184490c6eff91a88b\n1793631124.877054\n"
+  },
+  {
+   "path": "docling-project--docling-layout-heron/.cache/huggingface/trees/8f39ad3c0b4c58e9c2d2c84a38465abf757272d8.json",
+   "bytes": 856,
+   "sha256": "bc7fa4e3aab7315b44d7897eca8056d69388ccb80d33db5f9ba7d6fa2a8fe9f2",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-layout-heron/.gitattributes",
+   "bytes": 1519,
+   "sha256": "11ad7efa24975ee4b0c3c3a38ed18737f0658a5f75a0a96787b576a78a023361",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-layout-heron/README.md",
+   "bytes": 3219,
+   "sha256": "175700839bc7808eac6af1d0c23e4f483606ab2276fe01122f4093e61a1a65b6",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-layout-heron/config.json",
+   "bytes": 3268,
+   "sha256": "fdea30805ce2f5666b147fca941dcdd27ad468e27d6ed21902207d3da056a97d",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-layout-heron/docling_heron_400.png",
+   "bytes": 96925,
+   "sha256": "e7f78610372b32a7938e480d2c7fa1c3037ee170bd82282a5bd026232f6e6f9e",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-layout-heron/model.safetensors",
+   "bytes": 171658996,
+   "sha256": "00333a43451945aaf89db8ca9c0a17e75d1537c17db60fdb91aa95f4c7929e0c",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-layout-heron/preprocessor_config.json",
+   "bytes": 444,
+   "sha256": "cd38cd59999e7a95d68e487fbe5132df3d4e5c32a0836add57e6126ba0c4eaf1",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-models/.cache/huggingface/.gitignore",
+   "bytes": 1,
+   "sha256": "684888c0ebb17f374298b65ee2807526c066094c701bcc7ebbe1c1095f494fc1",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-models/.cache/huggingface/CACHEDIR.TAG",
+   "bytes": 191,
+   "sha256": "f6572428f6d5e1575e73a1502895a8731f10757dfbb634909c6e154b849af91d",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-models/.cache/huggingface/download/.gitattributes.lock",
+   "bytes": 0,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-models/.cache/huggingface/download/.gitattributes.metadata",
+   "bytes": 101,
+   "sha256": "6603b2c5e9d77560215a58c40dfe31aeb355b16a97f8999bb7f9b0896058fbc4",
+   "download_metadata": "fc0f2d45e2218ea24bce5045f58a389aed16dc23\n575b058b45230d48a06df9b1944f4bd40949db1d\n1793631126.5928297\n"
+  },
+  {
+   "path": "docling-project--docling-models/.cache/huggingface/download/.gitignore.lock",
+   "bytes": 0,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-models/.cache/huggingface/download/.gitignore.metadata",
+   "bytes": 101,
+   "sha256": "f4b06328223983f7d3302ebea0bdd4e99b1ea0891226eaaa833531eb57f5755a",
+   "download_metadata": "fc0f2d45e2218ea24bce5045f58a389aed16dc23\n9430eb3c89847aa8f80af5c96df3c348fca6da63\n1793631126.6276314\n"
+  },
+  {
+   "path": "docling-project--docling-models/.cache/huggingface/download/README.md.lock",
+   "bytes": 0,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-models/.cache/huggingface/download/README.md.metadata",
+   "bytes": 101,
+   "sha256": "16a6f9771f62d6388eb586c334da0a22c4e8f94a7c578a00c196e61928aa4c5a",
+   "download_metadata": "fc0f2d45e2218ea24bce5045f58a389aed16dc23\n887b06ffad8cc669c554c6bebd703ba7bd11a417\n1793631126.5910008\n"
+  },
+  {
+   "path": "docling-project--docling-models/.cache/huggingface/download/config.json.lock",
+   "bytes": 0,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-models/.cache/huggingface/download/config.json.metadata",
+   "bytes": 100,
+   "sha256": "50db229e245817f4dfa2c7d340c3ff4fccfca5fdfa5b16056f0af5bbab099733",
+   "download_metadata": "fc0f2d45e2218ea24bce5045f58a389aed16dc23\n4dc84c9101238bb955158144660155da99438490\n1793631126.583336\n"
+  },
+  {
+   "path": "docling-project--docling-models/.cache/huggingface/download/model_artifacts/tableformer/accurate/tableformer_accurate.safetensors.lock",
+   "bytes": 0,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-models/.cache/huggingface/download/model_artifacts/tableformer/accurate/tableformer_accurate.safetensors.metadata",
+   "bytes": 125,
+   "sha256": "cd828a7ca1d197e284dc6f7d1e89bd63983d0d849e33247b62e914bfa02e9e5d",
+   "download_metadata": "fc0f2d45e2218ea24bce5045f58a389aed16dc23\n2a7d6c924b3cd12fb99a09280ca9c33a89c5d60b93253617d2e088c1a40374d9\n1793631128.5273461\n"
+  },
+  {
+   "path": "docling-project--docling-models/.cache/huggingface/download/model_artifacts/tableformer/accurate/tm_config.json.lock",
+   "bytes": 0,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-models/.cache/huggingface/download/model_artifacts/tableformer/accurate/tm_config.json.metadata",
+   "bytes": 101,
+   "sha256": "cea44b073168e9f0018e63b87d7d8284cb75374d25afbfe720352a22174e9d15",
+   "download_metadata": "fc0f2d45e2218ea24bce5045f58a389aed16dc23\n5036aa114b9393f607440cb0f6cc54229b5b30e1\n1793631126.5912154\n"
+  },
+  {
+   "path": "docling-project--docling-models/.cache/huggingface/download/model_artifacts/tableformer/fast/tableformer_fast.safetensors.lock",
+   "bytes": 0,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-models/.cache/huggingface/download/model_artifacts/tableformer/fast/tableformer_fast.safetensors.metadata",
+   "bytes": 125,
+   "sha256": "7d5c2882dda22c02fb120cd932a14c9fb8556e55567cf538868baf08ebb7f21d",
+   "download_metadata": "fc0f2d45e2218ea24bce5045f58a389aed16dc23\n3119563aab5a7c96fda4d621119b63fd8806272b86c30936d15507616422f718\n1793631128.1313913\n"
+  },
+  {
+   "path": "docling-project--docling-models/.cache/huggingface/download/model_artifacts/tableformer/fast/tm_config.json.lock",
+   "bytes": 0,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-models/.cache/huggingface/download/model_artifacts/tableformer/fast/tm_config.json.metadata",
+   "bytes": 101,
+   "sha256": "6d99f03cbb647ea66c21b49e3cfb9510ed0d004ff3a7baf9503f2948a42837c2",
+   "download_metadata": "fc0f2d45e2218ea24bce5045f58a389aed16dc23\nd02c5889d288b8baefd42e9e4da094f0cea07bbe\n1793631126.5863478\n"
+  },
+  {
+   "path": "docling-project--docling-models/.cache/huggingface/trees/fc0f2d45e2218ea24bce5045f58a389aed16dc23.json",
+   "bytes": 1403,
+   "sha256": "8f74cb05610126508c4afcae60003fb238e7845e53655de6f3140c979e826df0",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-models/.gitattributes",
+   "bytes": 1905,
+   "sha256": "360aba3ff7ce75396f13f0a77925fe9e79997e8d4bac064595ebb00c82700386",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-models/.gitignore",
+   "bytes": 5180,
+   "sha256": "b44b404189eaff3631c470946e7350c2e88cead304d332a8ad50325e6f56e95d",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-models/README.md",
+   "bytes": 3413,
+   "sha256": "d17f233378eff1240b623b36da76ee8b40afcca05d505949713bf03f7e00822a",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-models/config.json",
+   "bytes": 41,
+   "sha256": "9c34024dc28ff47b75818f415e769809798c29bf9bde6f2ccc63a4acb62396d9",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-models/model_artifacts/tableformer/accurate/tableformer_accurate.safetensors",
+   "bytes": 212758388,
+   "sha256": "2a7d6c924b3cd12fb99a09280ca9c33a89c5d60b93253617d2e088c1a40374d9",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-models/model_artifacts/tableformer/accurate/tm_config.json",
+   "bytes": 7060,
+   "sha256": "984e122ceb8ccf84d84c9d2882f6f2302a44b4f1e577babd6289892c36f3cffd",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-models/model_artifacts/tableformer/fast/tableformer_fast.safetensors",
+   "bytes": 145453276,
+   "sha256": "3119563aab5a7c96fda4d621119b63fd8806272b86c30936d15507616422f718",
+   "download_metadata": null
+  },
+  {
+   "path": "docling-project--docling-models/model_artifacts/tableformer/fast/tm_config.json",
+   "bytes": 7060,
+   "sha256": "dca6762508dddfae6d57d6cb4ef822c6000119dff0f3b6489db7413118c2622a",
+   "download_metadata": null
+  }
+ ],
+ "models_available": true,
+ "policy": "download step only; extraction offline"
+}
