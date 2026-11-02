@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 from urllib.request import Request,urlopen
-from common import load,write,sha
+from common import load,write,sha,integrity_manifest
 
 ROOT=Path('work/e7b');OUT=ROOT/'output'
 
@@ -23,12 +23,18 @@ def main():
     assert load(OUT/'identity-checks.json')['status']=='PASS'
     for name in names:assert (OUT/name).is_file() and (OUT/name).stat().st_size<5_000_000,name
     (OUT/'SHA256SUMS').write_text(''.join(sha((OUT/name).read_bytes())+'  '+name+'\n' for name in names));names+=['SHA256SUMS']
+    saved=Path('experiments/opensearch/e7b/results')
+    combined={p.name:p for p in saved.iterdir() if p.is_file()} if saved.exists() else {}
+    combined.update({name:OUT/name for name in names})
+    implementation=integrity_manifest(combined).encode()
     subprocess.run(['python3','scripts/gold_eval_ci.py','scan',*[str(OUT/name) for name in names],'--secret-env','GH_TOKEN'],check=True)
     head=api('GET','/git/ref/heads/'+branch)['object']['sha'];assert head==os.environ['E7B_HEAD_SHA'],'Branch changed; preserve evidence without overwrite'
     tree=api('GET','/git/commits/'+head)['tree']['sha'];entries=[]
     for name in names:
         raw=(OUT/name).read_bytes();blob=api('POST','/git/blobs',{'encoding':'base64','content':base64.b64encode(raw).decode()})['sha']
         entries.append({'path':'experiments/opensearch/e7b/results/'+name,'mode':'100644','type':'blob','sha':blob})
+    blob=api('POST','/git/blobs',{'encoding':'base64','content':base64.b64encode(implementation).decode()})['sha']
+    entries.append({'path':'experiments/opensearch/e7b/SHA256SUMS','mode':'100644','type':'blob','sha':blob})
     tree=api('POST','/git/trees',{'base_tree':tree,'tree':entries})['sha']
     commit=api('POST','/git/commits',{'message':'E7b phase '+phase+': preserve full loss diagnosis, exact rankings and identity gate','parents':[head],'tree':tree})['sha']
     api('PATCH','/git/refs/heads/'+branch,{'sha':commit,'force':False})

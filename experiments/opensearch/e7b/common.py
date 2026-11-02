@@ -24,3 +24,12 @@ def logical_ids(documents):
         ids[d['sha256']]=key;ids[d['text_original']['sha256']]=key
     return ids
 def document_id(source_sha,ids):return ids.get(source_sha,'sha256:'+source_sha)
+
+def integrity_manifest(results):
+    """Hash experiment implementation/workflows and the selected result files."""
+    here=Path(__file__).resolve().parent
+    files={p.name:p for p in here.iterdir() if p.is_file() and p.suffix in ('.py','.md','.yaml')}
+    files.update({'results/'+name:p for name,p in results.items()})
+    workflows=here.parents[2]/'.github/workflows'
+    files.update({'../../../.github/workflows/'+p.name:p for p in workflows.glob('e7b-*.yml')})
+    return ''.join(sha(p.read_bytes())+'  '+name+'\n' for name,p in sorted(files.items()))

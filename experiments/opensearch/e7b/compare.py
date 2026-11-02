@@ -106,7 +106,11 @@ def main():
             ra=ranks_for(ma[sid],a,qid);rb=ranks_for(m,b,qid)
             key='dip:drucksache:'+s['dip_id']
             dr=next((h['rank'] for h in docb[qid]['ranking'] if h['document_id']==key),None)
-            row['questions'][qid]={'A':ra,'B':rb,'document_rank_B':dr,
+            da=next((h['rank'] for h in doca[qid]['ranking'] if h['document_id']==key),None)
+            row['questions'][qid]={'A':ra,'B':rb,'document_rank_A':da,'document_rank_B':dr,
+                'theoretical_in_document_A':{str(k):da is not None and da<=k for k in (10,20,50)},
+                'actual_complete_passage_set_A':{str(k):ra['strict'] is not None and ra['strict']<=k for k in (10,20,50)},
+                'actual_single_passage_A':{str(k):ra['single_complete'] is not None and ra['single_complete']<=k for k in (10,20,50)},
                 'theoretical_in_document_B':{str(k):dr is not None and dr<=k and bool(m['source_occurrences']) for k in (10,20,50)},
                 'actual_complete_passage_set_B':{str(k):rb['strict'] is not None and rb['strict']<=k for k in (10,20,50)},
                 'actual_single_passage_B':{str(k):rb['single_complete'] is not None and rb['single_complete']<=k for k in (10,20,50)},

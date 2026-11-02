@@ -20,7 +20,7 @@ E6-DSL aus ihren Commits lesen, 96/101-Verlustdiagnose dauerhaft committen.
 `.github/workflows/e7b-phase-b.yml`: Workflow-Dispatch oder PR-Label
 `run-e7b-phase-b`, erst nach committed Phase-A-READY-Gate. Exakte A-Reproduktion
 und genau ein B-Import/Suchvergleich. 193 Originalbestände bytegleich; alle acht
-alten Chunkbestände ersetzen; beide201 logischen Dokumente ohne Alt/Neu-Duplikate.
+alten Chunkbestände ersetzen; beide 201 logischen Dokumente ohne Alt/Neu-Duplikate.
 Vollständige neue Chunks/Exportabbildungen als digestgebundenes Prerelease,
 kompakte Messungen/volle Ranglisten atomar im Branch. Nicht parallel Branch ändern.
 Eine absichtliche Neuausführung ist ein neuer Messlauf, nicht zur Optimierung nutzen.
@@ -38,3 +38,36 @@ Vollständige Belegsätze, Einzelchunks, historische leniente Fragmentzählung u
 Dokumentverfügbarkeit bleiben getrennt. R2/R≥1 zählen unverändert aggregierte
 Gold-Einheiten (Tabellenzellen pro Tabelle eine Einheit). Drei bekannte
 Entwicklungsfragen erlauben keine allgemeine Qualitäts- oder Produktionsaussage.
+
+## Abgeschlossenes Ergebnis
+
+[Vergleich](results/comparison.json): R2@20 für vollständige Belege de-1
+4/26→7/26, de-3 1/12→2/12, de-4 3/7→2/7. Pflichtfakten de-4@20 3/3→2/3:
+**registriertes Erfolgskriterium nicht erfüllt, keine Produktivänderung empfohlen**.
+91→96 vollständige Einzelchunkbelege; fünf alte Grenzsplits behoben. Alle 243 neuen
+Chunks mit echten Seiten/Exportspannen; insgesamt 4.451→4573 Chunks bei 201 Dokumenten.
+Mehr Text-/Seitenqualität allein bedeutet keinen verlässlichen Suchgewinn.
+
+[Release](https://github.com/many4one/open-intelligence/releases/tag/e7b-retrieval-provenance-41488226839)
+mit vollständigen neuen Chunks/Exportabbildungen; [neue Goldmatrix](results/poppler-gold-matrix.json),
+[alle Ranglisten](results/experiment.json), [Ressourcen](results/resources-b.json).
+Keine allgemeine Qualitätsaussage aus den drei bekannten Entwicklungsfragen.
+
+Technische Fortsetzung: Die Messung 41486774682 lieferte A/B-Ranglisten. Eine
+zusätzliche vollständige Reihenfolgenprüfung stoppte vor Goldauswertung:
+scoregleiche Treffer hinter Rang 50 permutieren, Top50/Scores/Metriken sind exakt.
+[Diagnose](results/baseline-replay-inspection.json), einzig betroffener Goldrang:
+G22/de-1 465→466. Gespeicherte producer-Dateien wurden unverändert wiederverwendet;
+keine erneute Suche. `.github/workflows/e7b-finish.yml` reproduziert die Auswertung
+mit hashidentisch rekonstruierten Eingaben aus dauerhaften Releases und den
+committed Messdateien; Label `finish-e7b-evidence`. Die einmalige Artefaktinspektion
+ist in Commit d304ded archiviert. Ihr temporärer Workflow ist anschließend entfernt.
+
+Server-cgroup-Peak des B-Messlaufs fehlt wegen des frühen Auswertungsstopps;
+Clientpeak und Prozess-/Heap-Snapshots sind gesichert. CPU-Zähler sind gerastert,
+keine belastbare Geschwindigkeitsaussage aus einzelnen A→B-Latenzmessungen.
+
+`python3 experiments/opensearch/e7b/verify_evidence.py` prüft offline ausschließlich
+die gesicherten Hashes/Identitäten und Ergebnisstruktur, ohne Downloads, PDF- oder
+Retrievalverarbeitung. [SHA256SUMS](SHA256SUMS) sichert Code, Workflows und Resultate;
+[results/SHA256SUMS](results/SHA256SUMS) die kompakten Messergebnisse.

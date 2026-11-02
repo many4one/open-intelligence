@@ -5,7 +5,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tarfile
-from common import load,write,sha
+from common import load,write,sha,integrity_manifest
 from publish import api
 
 ROOT=Path('work/e7b');OUT=ROOT/'output';INPUT=ROOT/'input';SAVED=Path('experiments/opensearch/e7b/results')
@@ -43,7 +43,7 @@ def main():
     for old,new in [('baseline.json','baseline-replay.json'),('identity-checks.json','identity-checks-b.json'),
         ('reference-sha256.json','reference-sha256-b.json'),('client-resources.json','client-resources-b.json'),('run-context.json','run-context-b.json')]:
         shutil.copy2(OUT/old,OUT/new)
-    shutil.copy2(SAVED/'RESULTS.md',OUT/'phase-a-RESULTS.md')
+    shutil.copy2(SAVED/('phase-a-RESULTS.md' if (SAVED/'phase-a-RESULTS.md').is_file() else 'RESULTS.md'),OUT/'phase-a-RESULTS.md')
     names=['comparison.json','experiment.json','baseline-replay.json','poppler-gold-matrix.json','representation.json',
            'identity-checks-b.json','reference-sha256-b.json','client-resources-b.json','node-resources.json',
            'resources-b.json','run-context-b.json','release.json','phase-a-RESULTS.md','RESULTS.md']
@@ -53,12 +53,16 @@ def main():
     combined.update({name:OUT/name for name in names})
     (OUT/'SHA256SUMS').write_text(''.join(sha(p.read_bytes())+'  '+name+'\n' for name,p in sorted(combined.items())))
     names.append('SHA256SUMS')
+    combined['SHA256SUMS']=OUT/'SHA256SUMS'
+    implementation=integrity_manifest(combined).encode()
     head=api('GET','/git/ref/heads/'+branch)['object']['sha'];assert head==os.environ['E7B_HEAD_SHA']
     tree=api('GET','/git/commits/'+head)['tree']['sha'];entries=[]
     for name in names:
         raw=(OUT/name).read_bytes();assert len(raw)<5_000_000,name
         blob=api('POST','/git/blobs',{'encoding':'base64','content':base64.b64encode(raw).decode()})['sha']
         entries.append({'path':'experiments/opensearch/e7b/results/'+name,'mode':'100644','type':'blob','sha':blob})
+    blob=api('POST','/git/blobs',{'encoding':'base64','content':base64.b64encode(implementation).decode()})['sha']
+    entries.append({'path':'experiments/opensearch/e7b/SHA256SUMS','mode':'100644','type':'blob','sha':blob})
     tree=api('POST','/git/trees',{'base_tree':tree,'tree':entries})['sha']
     commit=api('POST','/git/commits',{'message':'E7b: preserve single controlled Poppler comparison, full rankings and durable source mappings','parents':[head],'tree':tree})['sha']
     api('PATCH','/git/refs/heads/'+branch,{'sha':commit,'force':False})
