@@ -139,7 +139,9 @@ jobs:
           echo '{"status":"READY","checks":"release asset anchor, corpus digest, frozen gold, snapshot, complete vectors, public scope, full stored embedding profile and model manifest; no model execution"}' > work/opensearch/results/baseline-status.json
         } > work/opensearch/results/baseline-restore.log 2>&1
     - name: Freeze original question text for full-text clients
-      run: cp work/opensearch/frozen/eval/gold/v1/questions.json work/opensearch/input/questions.json
+      run: |
+        cmp work/opensearch/frozen/eval/gold/v1/questions.json eval/gold/v1/questions.json
+        cp eval/gold/v1/questions.json work/opensearch/input/questions.json
     - name: Pull official image and test client (runner only), record resolved digests
       run: |
         docker compose --profile test pull 2>&1 | tee work/opensearch/results/pull.log
@@ -181,7 +183,7 @@ jobs:
         if [ -f work/opensearch/monitor.pid ]; then kill "$(cat work/opensearch/monitor.pid)" 2>/dev/null || true; fi
     - name: Existing gold functions on persisted associations; no extraction
       run: |
-        uv run --locked --offline python experiments/opensearch/e6/report.py --gold work/opensearch/frozen/eval/gold/v1 --results work/opensearch/results
+        uv run --locked --offline python experiments/opensearch/e6/report.py --gold eval/gold/v1 --results work/opensearch/results
     - name: Preserve producer hashes and measured resource evidence
       if: always()
       run: |
