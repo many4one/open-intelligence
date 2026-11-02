@@ -1,0 +1,536 @@
+{
+  "retrieved_at": "2026-11-02T05:29:32.522255+00:00",
+  "run_id": "41394312796",
+  "run_attempt": "1",
+  "study_commit": "bbc08dc35727a9d3857c5f2994f7beca574cf8f3",
+  "python": "3.12.3",
+  "git": "git version 2.56.0",
+  "platform": "Linux-7.0.0-1017-azure-x86_64-with-glibc2.39",
+  "errors": [],
+  "documentation": {
+    "url": "https://openaleph.org/docs/",
+    "sha256": "1c3f2d2e4a62d026715c35b58cf20076a47eb8747372db657d5506ff0d1fddba",
+    "bytes": 41726
+  },
+  "format": "openaleph-study-source-evidence/v1",
+  "repositories": [
+    {
+      "repository": "openaleph/openaleph",
+      "sha": "d54c593a4a74cde7976c9475db8e40bf350787f2",
+      "commit_date": "2026-10-30T18:21:13+01:00",
+      "describe": "d54c593",
+      "declared_project": {
+        "name": "aleph",
+        "version": "5.3.3-rc4",
+        "license": "MIT",
+        "requires-python": ">=3.12,<3.15"
+      },
+      "cited_and_metadata_files": [
+        {
+          "path": "Dockerfile",
+          "sha256": "bc1e8c61b05b0b28524fb03e44e78fde9fa679e49d7024363a513c8c4eac67f3",
+          "bytes": 7311,
+          "lines": 179
+        },
+        {
+          "path": "LICENSE.txt",
+          "sha256": "dbedcaa72fa2f5dea4fbaaddd9bf506c31b1142cd24b19aef811e075e536b4a7",
+          "bytes": 1143,
+          "lines": 22
+        },
+        {
+          "path": "aleph/logic/aggregator.py",
+          "sha256": "26e9edb556f8896495153aa11f48002be76791859f5062fb839fff6ba9aa97d9",
+          "bytes": 547,
+          "lines": 16
+        },
+        {
+          "path": "aleph/logic/collections.py",
+          "sha256": "752e77e8d9579ee6996a6bcaa3c70ca7a30b70f1f35a02cb242d0ab5dc0a9dba",
+          "bytes": 16899,
+          "lines": 464
+        },
+        {
+          "path": "aleph/logic/xref.py",
+          "sha256": "bfea64eade274209c18901004bcd09f4dbd29d8d05827fb31544ffc3a7f88a72",
+          "bytes": 14117,
+          "lines": 411
+        },
+        {
+          "path": "aleph/procrastinate/tasks.py",
+          "sha256": "d393028ff666c2dbe9ea0556ef5da4ee53600c939307b3b4b6798dada1bce7ed",
+          "bytes": 8219,
+          "lines": 234
+        },
+        {
+          "path": "aleph/views/archive_api.py",
+          "sha256": "0900aed260d389bbf3124eab520d80e0c8dd4369ec6616b7819701a6d6edc782",
+          "bytes": 6869,
+          "lines": 191
+        },
+        {
+          "path": "aleph/views/serializers.py",
+          "sha256": "58c15f0c3743a563226eb21d3232c2b204958bafd0aee25bff124df1f8ea640c",
+          "bytes": 18395,
+          "lines": 493
+        },
+        {
+          "path": "docs/dev-admin-guide/102/services.md",
+          "sha256": "5f637ceb720f103bc1697237b0fed140c714c445195362bf015ca3bedadfe84e",
+          "bytes": 6384,
+          "lines": 143
+        },
+        {
+          "path": "docs/user-guide/103/map-data.md",
+          "sha256": "b4cc1e4411826f313744691e942c6c7815ca956314902daa0dc31d231e96d31c",
+          "bytes": 3358,
+          "lines": 56
+        },
+        {
+          "path": "pyproject.toml",
+          "sha256": "0bcf61f365e5cdb2fde2f0cae360735ef915e407a26ed2352064db4e602ee859",
+          "bytes": 3441,
+          "lines": 109
+        }
+      ]
+    },
+    {
+      "repository": "openaleph/openaleph-search",
+      "sha": "69d621d466d05cbe136a41be815f768b7775ea70",
+      "commit_date": "2026-10-31T13:34:41+01:00",
+      "describe": "69d621d",
+      "declared_project": {
+        "name": "openaleph-search",
+        "version": "5.3.3",
+        "license": "AGPLv3+",
+        "requires-python": ">=3.12,<3.15"
+      },
+      "cited_and_metadata_files": [
+        {
+          "path": "Dockerfile",
+          "sha256": "472a82092cf7afce1908f4953504d97ff19aeb7a582c2c39c4fedda4a3e0a90d",
+          "bytes": 478,
+          "lines": 12
+        },
+        {
+          "path": "LICENSE",
+          "sha256": "8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef",
+          "bytes": 34523,
+          "lines": 661
+        },
+        {
+          "path": "docs/index.md",
+          "sha256": "0b4002e4ca921b55e834a02eb841cf239fc8f47e30418b404ddba9d5c6fa9bd6",
+          "bytes": 2819,
+          "lines": 60
+        },
+        {
+          "path": "openaleph_search/index/configure.py",
+          "sha256": "5f0d1d5bd96a093afdfd99b0e8ae930a656c9cbc88e92356025cf03c2b26d9c7",
+          "bytes": 5474,
+          "lines": 130
+        },
+        {
+          "path": "openaleph_search/index/indexes.py",
+          "sha256": "6e89cfd486f47fd7a1017f4c376aaa1e1748e454515b9a1457dbcd79462cc934",
+          "bytes": 5787,
+          "lines": 166
+        },
+        {
+          "path": "openaleph_search/index/mapping.py",
+          "sha256": "4cb218c18966b5dd21c0968e2f29f2d76f52c456baab3577a8c2853cad5bfea0",
+          "bytes": 18187,
+          "lines": 512
+        },
+        {
+          "path": "openaleph_search/index/util.py",
+          "sha256": "f803841f28b85ba72548baa4e6610c921f5f77314766836463110121d42590fc",
+          "bytes": 3308,
+          "lines": 100
+        },
+        {
+          "path": "openaleph_search/parse/parser.py",
+          "sha256": "25e5e90a75db1038d96409610e46841befbbca9aa23fee8e063c3ac345060e34",
+          "bytes": 14328,
+          "lines": 353
+        },
+        {
+          "path": "openaleph_search/query/base.py",
+          "sha256": "6f9aa62cb2e9c9ed36e8d86dbb00c555db93fc49c09cd0a080c517ca832cd01f",
+          "bytes": 23256,
+          "lines": 563
+        },
+        {
+          "path": "openaleph_search/query/highlight.py",
+          "sha256": "1d1885d308bd5990c06e4ff4879e4d07f18cb09a1921b553441d7d1f85c02652",
+          "bytes": 4617,
+          "lines": 114
+        },
+        {
+          "path": "openaleph_search/query/matching.py",
+          "sha256": "a181cd0cd43e1310feda627bbc5e0654b6cba60d64928881c668ceb9c32b844d",
+          "bytes": 12462,
+          "lines": 338
+        },
+        {
+          "path": "openaleph_search/query/mentions.py",
+          "sha256": "313242328ca4a779bfca7bcc4991808854ab0628d89f77d398bb09d56a303423",
+          "bytes": 17954,
+          "lines": 401
+        },
+        {
+          "path": "openaleph_search/query/more_like_this.py",
+          "sha256": "7ca36179619321c009c24edc8a5a8c640013f1893868d535e1a44d775fdd1b99",
+          "bytes": 2745,
+          "lines": 79
+        },
+        {
+          "path": "openaleph_search/query/queries.py",
+          "sha256": "5ff823df47529a66cf774677a36954fffd0798aa6e89cc8a0f50e55f8e1f6782",
+          "bytes": 25445,
+          "lines": 662
+        },
+        {
+          "path": "openaleph_search/settings.py",
+          "sha256": "453bde6dde12c7f4a1e2540f8151ce1d1104326e582d5c54af422b0996fd5012",
+          "bytes": 6066,
+          "lines": 188
+        },
+        {
+          "path": "openaleph_search/transform/entity.py",
+          "sha256": "92116071c8046c86b1e66dacd359bcf81323e3b1e9844f2dfdfaeb9e69f23e66",
+          "bytes": 17363,
+          "lines": 474
+        },
+        {
+          "path": "pyproject.toml",
+          "sha256": "b470db03b40152f2e8d7feb8e4317718025194467eb66f69b2f42d9f5b43c282",
+          "bytes": 2355,
+          "lines": 77
+        },
+        {
+          "path": "tests/test_pages.py",
+          "sha256": "2775904b1320dbfdaf97dc93f62ae7ee99632840a277085a80dbc3d02e7b29c4",
+          "bytes": 3095,
+          "lines": 87
+        }
+      ]
+    },
+    {
+      "repository": "openaleph/ingest-file",
+      "sha": "a185c345f7be8dd3f56677ccb2d21479d1dcaf05",
+      "commit_date": "2026-10-30T21:04:21+01:00",
+      "describe": "a185c34",
+      "declared_project": {
+        "name": "ingestors",
+        "version": "5.4.0-rc3",
+        "license": "AGPL-3.0",
+        "requires-python": ">=3.12,<3.15"
+      },
+      "cited_and_metadata_files": [
+        {
+          "path": "Dockerfile",
+          "sha256": "ad668c197280433b98111c81824ee99d0c1e445a9696e00ad54e91f74b0a84c7",
+          "bytes": 2101,
+          "lines": 67
+        },
+        {
+          "path": "LICENSE",
+          "sha256": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
+          "bytes": 34523,
+          "lines": 661
+        },
+        {
+          "path": "ingestors/documents/html.py",
+          "sha256": "72b7892d07582602fb39aaac60d1e83a293449921e8127fb608648e4875d30b0",
+          "bytes": 669,
+          "lines": 23
+        },
+        {
+          "path": "ingestors/documents/office.py",
+          "sha256": "3436f6a026634e46cc06a3b52182efb853e43799ad84b4849930e7f3ca36f6ed",
+          "bytes": 7245,
+          "lines": 177
+        },
+        {
+          "path": "ingestors/documents/ooxml.py",
+          "sha256": "2b04e1e937e5601491c84815e016f243cff015d7826bcf867d594356acc5cd1e",
+          "bytes": 1956,
+          "lines": 60
+        },
+        {
+          "path": "ingestors/documents/pdf.py",
+          "sha256": "748e5b2428ee112f1260b099a8a82713aee1283ea6f2d22ba167a96199bf6a0e",
+          "bytes": 1193,
+          "lines": 38
+        },
+        {
+          "path": "ingestors/manager.py",
+          "sha256": "77d0ca180a181017001d6b7d7c9491d0f33bc091df2c1bd0dcc15ccd23b5591b",
+          "bytes": 12060,
+          "lines": 316
+        },
+        {
+          "path": "ingestors/support/html.py",
+          "sha256": "ad2a4988ac0f4c2c339badc9ba26a8f64fb91fbdae77eb582b807e9bdf65ef6b",
+          "bytes": 3567,
+          "lines": 92
+        },
+        {
+          "path": "ingestors/support/pdf.py",
+          "sha256": "23944fa71fa6b9b492ad46acc3c4d18e1ecdc17c6d020aea8b5436e97e818b1e",
+          "bytes": 7773,
+          "lines": 195
+        },
+        {
+          "path": "ingestors/support/table.py",
+          "sha256": "b92862ab9682e9dbe985bb027a5fac0efee573854244632e87806d7dd4b8d329",
+          "bytes": 7257,
+          "lines": 170
+        },
+        {
+          "path": "ingestors/tabular/csv.py",
+          "sha256": "eef0ea6924cc84dd792f47b032c69d5a4bb5a2757afb9e70ffe34bbf7c1956e1",
+          "bytes": 1911,
+          "lines": 50
+        },
+        {
+          "path": "ingestors/tabular/xlsx.py",
+          "sha256": "78aba0147d3344b0ffca175c63b36cc6cc5e90f960845602c7fe9a7204e29c5f",
+          "bytes": 4003,
+          "lines": 88
+        },
+        {
+          "path": "pyproject.toml",
+          "sha256": "9a3d02d93dd6f8ecbc2044dc818790c26658a8e28a7c728425af48334f9d723d",
+          "bytes": 4227,
+          "lines": 120
+        }
+      ]
+    },
+    {
+      "repository": "alephdata/followthemoney",
+      "sha": "c70a89ffa59ea785956f6095643310da3735b7fb",
+      "commit_date": "2025-06-27T09:54:26+02:00",
+      "describe": "c70a89f",
+      "declared_project": {
+        "name": "followthemoney",
+        "version": "3.8.4",
+        "license": {
+          "file": "LICENSE"
+        },
+        "requires-python": ">= 3.10"
+      },
+      "cited_and_metadata_files": [
+        {
+          "path": "Dockerfile",
+          "sha256": "0e2e1bc6d705c68cdb2c326cbdb902bcf121b982f67e934e60c5bf4cbb2ecc5d",
+          "bytes": 1173,
+          "lines": 35
+        },
+        {
+          "path": "LICENSE",
+          "sha256": "ded7e69a4f51b53d5e87aedaf8d0d1c1c98e2f3ced6c2b6a9475ba3b553dd990",
+          "bytes": 1098,
+          "lines": 21
+        },
+        {
+          "path": "pyproject.toml",
+          "sha256": "e202284c7b5ea0f82e353dd860ad6c90e2cfaf3c48a5ab5675b09d6f283040f8",
+          "bytes": 2891,
+          "lines": 101
+        }
+      ]
+    },
+    {
+      "repository": "openaleph/openaleph.org",
+      "sha": "88bf2ec3cf4a2254b912deef26362c9e617a8a28",
+      "commit_date": "2026-10-05T16:14:34+02:00",
+      "describe": "88bf2ec",
+      "cited_and_metadata_files": []
+    },
+    {
+      "repository": "opensanctions/followthemoney",
+      "sha": "995b809965cf50377e072bce9972e561f1963bb4",
+      "commit_date": "2026-10-26T14:22:31+01:00",
+      "describe": "995b809",
+      "declared_project": {
+        "name": "followthemoney",
+        "version": "4.11.1",
+        "license": {
+          "file": "LICENSE"
+        },
+        "requires-python": ">= 3.11"
+      },
+      "cited_and_metadata_files": [
+        {
+          "path": "Dockerfile",
+          "sha256": "9734eb1b6230142ce601ba053b271e524125976f558e4a7715627a017a8c4cf8",
+          "bytes": 1155,
+          "lines": 39
+        },
+        {
+          "path": "LICENSE",
+          "sha256": "1fafc45578ac9c90b4fb5f028d721aaab05216afd51f73a74bbbb775c70ebfa8",
+          "bytes": 1148,
+          "lines": 22
+        },
+        {
+          "path": "followthemoney/schema/Company.yaml",
+          "sha256": "56dd65ba2580dc26c025143fc266c66ddec7984568aa94aceee58538b072d588",
+          "bytes": 3246,
+          "lines": 103
+        },
+        {
+          "path": "followthemoney/schema/Ownership.yaml",
+          "sha256": "27585a8eb2c03b707aba55ca95bb5c4803af512f643520fa199121df7844fbaf",
+          "bytes": 1115,
+          "lines": 57
+        },
+        {
+          "path": "pyproject.toml",
+          "sha256": "574c012087714a9b4cb8140e428857a270b2662b388382abd23a999e9faef128",
+          "bytes": 5266,
+          "lines": 157
+        }
+      ]
+    },
+    {
+      "repository": "dataresearchcenter/ftmq",
+      "sha": "768a1e10e11cb235b961a0bb2595ae7871303172",
+      "commit_date": "2026-10-31T13:34:19+01:00",
+      "describe": "768a1e1",
+      "declared_project": {
+        "name": "ftmq",
+        "version": "5.3.1",
+        "license": "AGPLv3+",
+        "requires-python": ">=3.11,<3.15"
+      },
+      "cited_and_metadata_files": [
+        {
+          "path": "Dockerfile",
+          "sha256": "59ef424f3191b3699ccaa2c7728a08d498fc0cf1904e46416f3a9b29a9f2c2c3",
+          "bytes": 1465,
+          "lines": 47
+        },
+        {
+          "path": "LICENSE",
+          "sha256": "8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef",
+          "bytes": 34523,
+          "lines": 661
+        },
+        {
+          "path": "pyproject.toml",
+          "sha256": "1fdc812f97830231825ce8bba2be1b5686a82cee7bda6ff9506e26eabb2e5c2d",
+          "bytes": 3124,
+          "lines": 97
+        }
+      ]
+    },
+    {
+      "repository": "openaleph/ftm-lakehouse",
+      "sha": "78e89a231ead8c6c8c94112279d0a0c4c3ef8d3e",
+      "commit_date": "2026-11-01T18:44:28+01:00",
+      "describe": "78e89a2",
+      "declared_project": {
+        "name": "ftm-lakehouse",
+        "version": "0.10.0",
+        "license": "AGPLv3+",
+        "requires-python": ">=3.12,<3.15"
+      },
+      "cited_and_metadata_files": [
+        {
+          "path": "Dockerfile",
+          "sha256": "9ede8cbfaeb9c2f29ec557388d599e385525fa4397c7a8b2b078a39a93d16b5a",
+          "bytes": 1531,
+          "lines": 40
+        },
+        {
+          "path": "LICENSE",
+          "sha256": "8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef",
+          "bytes": 34523,
+          "lines": 661
+        },
+        {
+          "path": "ftm_lakehouse/core/settings.py",
+          "sha256": "98ff93d82d3ca8f8ec7b0172fd045216463c016ed4948c1d0aced935bd7a0ac1",
+          "bytes": 4689,
+          "lines": 143
+        },
+        {
+          "path": "pyproject.toml",
+          "sha256": "ae00cb6cae79481887b3db87078ae11de70884d5a15d4f8d197dcd3015698528",
+          "bytes": 3878,
+          "lines": 110
+        }
+      ]
+    },
+    {
+      "repository": "opensanctions/rigour",
+      "sha": "e1f44690e7204aa3b221707d92cbc5763db6b889",
+      "commit_date": "2026-10-29T14:19:43-04:00",
+      "describe": "e1f4469",
+      "declared_project": {
+        "name": "rigour",
+        "version": "2.6.1",
+        "license": {
+          "file": "LICENSE"
+        },
+        "requires-python": ">= 3.10"
+      },
+      "cited_and_metadata_files": [
+        {
+          "path": "LICENSE",
+          "sha256": "099eeaff53a618bbd4420fa4746311ff72e418816bb21133781af0493d63c6d1",
+          "bytes": 1093,
+          "lines": 21
+        },
+        {
+          "path": "pyproject.toml",
+          "sha256": "0afe0fa74fa5807c618d4fba4477cc3676789951f7dbdbd32c24272b754fcc8d",
+          "bytes": 2962,
+          "lines": 92
+        }
+      ]
+    }
+  ],
+  "artifact": {
+    "id": 13117939391,
+    "zip_sha256": "e6cb6eb1b2745c562095a6a2e9845c7e7cdb9d84234e126df4bdca0f3f8089b3",
+    "bytes": 4150216,
+    "verified_file_hash_count": 2183,
+    "expires_at": "2026-12-02T05:29:47Z"
+  },
+  "original_manifest_sha256": "677e17623fcc4d29835a67e577aa79e2cf1d5486b81e92581cfc93e71885babf",
+  "original_sha256sums_sha256": "bfc30b65f1ad77899690df2218dd922e8d41b195e7fa54c0cb2f96d90032c268",
+  "engine_license_files": [
+    {
+      "repository": "opensearch-project/OpenSearch",
+      "tag": "3.9.0",
+      "sha": "4ee42a94e87f66fbf1e62a9871b1b87f91e02472",
+      "path": "LICENSE.txt",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    {
+      "repository": "opensearch-project/OpenSearch",
+      "tag": "3.9.0",
+      "sha": "4ee42a94e87f66fbf1e62a9871b1b87f91e02472",
+      "path": "NOTICE.txt",
+      "sha256": "ea94a4f192008c9a2cee4492c16bb13752725bf3a265e0b4f2e7497919f50a44"
+    },
+    {
+      "repository": "elastic/elasticsearch",
+      "tag": "v9.5.5",
+      "sha": "48acba663b09e70b115dd879329141506c377890",
+      "path": "LICENSE.txt",
+      "sha256": "09979a6b0701e166ea7bfa4bdf524a431c7ca4a94b16ac2c645bbed9fb7ec2e1"
+    },
+    {
+      "repository": "elastic/elasticsearch",
+      "tag": "v9.5.5",
+      "sha": "48acba663b09e70b115dd879329141506c377890",
+      "path": "NOTICE.txt",
+      "sha256": "f42bfca581f818102d0eaa4478989f05705416765473d2211942d6cbc2cf4f63"
+    }
+  ]
+}

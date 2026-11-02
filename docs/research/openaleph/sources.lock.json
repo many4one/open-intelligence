@@ -6,5 +6,8 @@
   "openaleph/openaleph.org": "88bf2ec3cf4a2254b912deef26362c9e617a8a28",
   "opensanctions/followthemoney": "995b809965cf50377e072bce9972e561f1963bb4",
   "dataresearchcenter/ftmq": "768a1e10e11cb235b961a0bb2595ae7871303172",
-  "opensanctions/rigour": "e1f44690e7204aa3b221707d92cbc5763db6b889"
+  "openaleph/ftm-lakehouse": "78e89a231ead8c6c8c94112279d0a0c4c3ef8d3e",
+  "opensanctions/rigour": "e1f44690e7204aa3b221707d92cbc5763db6b889",
+  "opensearch-project/OpenSearch": "4ee42a94e87f66fbf1e62a9871b1b87f91e02472",
+  "elastic/elasticsearch": "48acba663b09e70b115dd879329141506c377890"
 }

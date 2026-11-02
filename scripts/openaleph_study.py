@@ -1,7 +1,7 @@
 """One-shot static research collector; no external imports/builds/services.
 
 External checkouts live only in a temporary Actions runner directory. Artifacts
-contain selected text evidence, not Git databases. Optional sources.lock.json
+contain selected text evidence, not Git databases. Required sources.lock.json
 replays the recorded full SHAs instead of resolving remote HEAD again.
 """
 import ast
@@ -29,9 +29,11 @@ def git(*args, cwd=None):
 
 
 def main():
+    if os.getenv('GITHUB_ACTIONS') != 'true':
+        raise SystemExit('External downloads are restricted to GitHub Actions')
     OUT.mkdir(parents=True, exist_ok=True)
     lockpath = Path('docs/research/openaleph/sources.lock.json')
-    lock = json.loads(lockpath.read_text()) if lockpath.exists() else {}
+    lock = json.loads(lockpath.read_text())
     manifest = {'retrieved_at': datetime.now(timezone.utc).isoformat(),
                 'run_id': os.getenv('GITHUB_RUN_ID'), 'run_attempt': os.getenv('GITHUB_RUN_ATTEMPT'),
                 'study_commit': git('rev-parse', 'HEAD'), 'python': platform.python_version(),
@@ -39,7 +41,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='openaleph-study-') as temp:
         for repo in REPOS:
             try:
-                sha = lock.get(repo) or git('ls-remote', 'https://github.com/' + repo + '.git', 'HEAD').split()[0]
+                sha = lock[repo]
                 if not re.fullmatch('[0-9a-f]{40}', sha):
                     raise ValueError('not a full commit SHA')
                 dest = Path(temp) / repo.replace('/', '--')
@@ -93,8 +95,7 @@ def main():
     engine_licenses = []
     for repo, tag in [('opensearch-project/OpenSearch', '3.9.0'), ('elastic/elasticsearch', 'v9.5.5')]:
         try:
-            refs = git('ls-remote', 'https://github.com/' + repo + '.git', 'refs/tags/' + tag, 'refs/tags/' + tag + '^{}').splitlines()
-            commit = refs[-1].split()[0]
+            commit = lock[repo]
             if not re.fullmatch('[0-9a-f]{40}', commit):
                 raise ValueError('unresolved engine release')
             for filename in ['LICENSE.txt', 'LICENSE', 'NOTICE.txt']:
@@ -127,8 +128,10 @@ def main():
             checksums.append(hashlib.sha256(path.read_bytes()).hexdigest() + '  ' + str(path.relative_to(OUT)))
     (OUT / 'SHA256SUMS').write_text('\n'.join(checksums) + '\n')
     print(json.dumps({'errors': manifest['errors'], 'files': len(checksums)}), flush=True)
-    if len(manifest['repositories']) < 4:
-        raise SystemExit('required repository evidence incomplete')
+    if (manifest['errors'] or len(manifest['repositories']) != len(REPOS)
+            or any('error' in row for row in metadata + engine_licenses)
+            or len(engine_licenses) != 4):
+        raise SystemExit('required evidence incomplete; inspect artifact errors')
 
 
 if __name__ == '__main__':
