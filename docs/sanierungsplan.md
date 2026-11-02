@@ -3,6 +3,13 @@
 Stand: 25.10.2026. Gilt ab sofort als Arbeitsgrundlage und ersetzt die
 Prioritäten der beendeten Phase „Investigation-Driven Development“ (IDD).
 
+> **Nachtrag 02.11.2026:** Die Neubewertung der Recherchearchitektur
+> ([docs/sanierung-2026-11/](sanierung-2026-11/README.md)) stellt fest, dass die
+> Schritte 6.7 (Rückfragen über Volltextsuche) und die anschliessende Retrieval-Optimierung
+> (E1–E9a) die falsche Einheit optimiert haben. Die dortigen Etappen F1–F7 haben Vorrang vor
+> den Punkten „Embeddings“ und „PDF/OCR“ am Ende von Abschnitt 7. Gold v1 bleibt archiviert;
+> die Qualitätsmessung wechselt auf das Aussagen- und Antwortmodell v2.
+
 ## 1. Befund
 
 - **Code:** ca. 5.000 Zeilen in `src/`, ca. 5.000 Zeilen Tests, CI grün.

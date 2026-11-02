@@ -1,0 +1,493 @@
+{
+ "note": "v1 fact ids -> v2 statement ids. Metrics of v1 (span recall at k) and v2 (statement coverage of answers) are not comparable and must never be mixed.",
+ "v1_fact_count": 51,
+ "mapped": 51,
+ "unmapped_v1_facts": [],
+ "v2_statements_without_v1_fact": [
+  "S05",
+  "S06",
+  "S13",
+  "S17",
+  "S18",
+  "S19",
+  "S20",
+  "S21",
+  "S22",
+  "S34",
+  "S35",
+  "S36",
+  "S37",
+  "S38",
+  "S39",
+  "S40",
+  "S43",
+  "S46",
+  "S47",
+  "S50",
+  "S52",
+  "S53",
+  "S57",
+  "S58",
+  "S59",
+  "S60"
+ ],
+ "mapping": {
+  "C-38.5-40": {
+   "v2_statements": [
+    "S15"
+   ],
+   "v1_spans": [
+    "G29"
+   ]
+  },
+  "C-afd-36": {
+   "v2_statements": [
+    "S51"
+   ],
+   "v1_spans": [
+    "G31"
+   ]
+  },
+  "C-afd-cumcum-reclaimed-2025": {
+   "v2_statements": [
+    "S51"
+   ],
+   "v1_spans": [
+    "G10"
+   ]
+  },
+  "C-afd-cumex-recovered": {
+   "v2_statements": [
+    "S51"
+   ],
+   "v1_spans": [
+    "G9"
+   ]
+  },
+  "C-linke-200m": {
+   "v2_statements": [
+    "S07b"
+   ],
+   "v1_spans": [
+    "G12"
+   ]
+  },
+  "C-linke-bmf-report-2023": {
+   "v2_statements": [
+    "S15b"
+   ],
+   "v1_spans": [
+    "G11"
+   ]
+  },
+  "C-pua-cumex-10-12": {
+   "v2_statements": [
+    "S16"
+   ],
+   "v1_spans": [
+    "G30"
+   ]
+  },
+  "C-spengel-28.5": {
+   "v2_statements": [
+    "S16",
+    "S48",
+    "S49"
+   ],
+   "v1_spans": [
+    "G28",
+    "G33"
+   ]
+  },
+  "F-36a-decline": {
+   "v2_statements": [
+    "S32"
+   ],
+   "v1_spans": [
+    "G23"
+   ]
+  },
+  "F-36a-effective": {
+   "v2_statements": [
+    "S31"
+   ],
+   "v1_spans": [
+    "G44"
+   ]
+  },
+  "F-bafin-insurers-14-of-277": {
+   "v2_statements": [
+    "S25"
+   ],
+   "v1_spans": [
+    "G36"
+   ]
+  },
+  "F-bafin-kvg-5": {
+   "v2_statements": [
+    "S25"
+   ],
+   "v1_spans": [
+    "G37"
+   ]
+  },
+  "F-bafin-provisions-2025": {
+   "v2_statements": [
+    "S45"
+   ],
+   "v1_spans": [
+    "G20"
+   ]
+  },
+  "F-bafin-survey-2021-banks": {
+   "v2_statements": [
+    "S07"
+   ],
+   "v1_spans": [
+    "G17"
+   ]
+  },
+  "F-bafin-survey-2021-burden": {
+   "v2_statements": [
+    "S08"
+   ],
+   "v1_spans": [
+    "G18"
+   ]
+  },
+  "F-bafin-survey-2025-banks": {
+   "v2_statements": [
+    "S33"
+   ],
+   "v1_spans": [
+    "G46"
+   ]
+  },
+  "F-bafin-survey-2025-burden": {
+   "v2_statements": [
+    "S41"
+   ],
+   "v1_spans": [
+    "G19"
+   ]
+  },
+  "F-bafin-survey-2025-burden-by-area": {
+   "v2_statements": [
+    "S42"
+   ],
+   "v1_spans": [
+    "G49",
+    "G50"
+   ]
+  },
+  "F-bafin-survey-2025-securities": {
+   "v2_statements": [
+    "S33"
+   ],
+   "v1_spans": [
+    "G48"
+   ]
+  },
+  "F-bafin-survey-comparability": {
+   "v2_statements": [
+    "S33"
+   ],
+   "v1_spans": [
+    "G47"
+   ]
+  },
+  "F-bafin-survey-method-paid-vs-future": {
+   "v2_statements": [
+    "S44"
+   ],
+   "v1_spans": [
+    "G61"
+   ]
+  },
+  "F-banks-by-sector-21-915": {
+   "v2_statements": [
+    "S24"
+   ],
+   "v1_spans": [
+    "G63",
+    "G64",
+    "G65"
+   ]
+  },
+  "F-banks-count-decreased": {
+   "v2_statements": [
+    "S24"
+   ],
+   "v1_spans": [
+    "G35"
+   ]
+  },
+  "F-banks-involved": {
+   "v2_statements": [
+    "S24"
+   ],
+   "v1_spans": [
+    "G16"
+   ]
+  },
+  "F-burden-double-counting": {
+   "v2_statements": [
+    "S41"
+   ],
+   "v1_spans": [
+    "G56"
+   ]
+  },
+  "F-burden-includes-paid-and-future": {
+   "v2_statements": [
+    "S41"
+   ],
+   "v1_spans": [
+    "G57"
+   ]
+  },
+  "F-burden-not-fiscal-assessment": {
+   "v2_statements": [
+    "S41"
+   ],
+   "v1_spans": [
+    "G55"
+   ]
+  },
+  "F-burden-not-only-tax": {
+   "v2_statements": [
+    "S41"
+   ],
+   "v1_spans": [
+    "G58"
+   ]
+  },
+  "F-cumcum-case-by-case": {
+   "v2_statements": [
+    "S30"
+   ],
+   "v1_spans": [
+    "G54"
+   ]
+  },
+  "F-cumcum-closed-2023": {
+   "v2_statements": [
+    "S04"
+   ],
+   "v1_spans": [
+    "G2"
+   ]
+  },
+  "F-cumcum-closed-2024": {
+   "v2_statements": [
+    "S11"
+   ],
+   "v1_spans": [
+    "G4",
+    "G14"
+   ]
+  },
+  "F-cumcum-definition": {
+   "v2_statements": [
+    "S30"
+   ],
+   "v1_spans": [
+    "G52",
+    "G53"
+   ]
+  },
+  "F-cumcum-in-progress-2023": {
+   "v2_statements": [
+    "S03"
+   ],
+   "v1_spans": [
+    "G15"
+   ]
+  },
+  "F-cumcum-in-progress-2024": {
+   "v2_statements": [
+    "S10"
+   ],
+   "v1_spans": [
+    "G13",
+    "G43"
+   ]
+  },
+  "F-cumcum-in-progress-by-year": {
+   "v2_statements": [
+    "S23"
+   ],
+   "v1_spans": [
+    "G69",
+    "G70",
+    "G71",
+    "G72",
+    "G73",
+    "G74",
+    "G75",
+    "G76",
+    "G77",
+    "G78",
+    "G79",
+    "G80",
+    "G81",
+    "G82",
+    "G83",
+    "G84"
+   ]
+  },
+  "F-cumex-closed-2023": {
+   "v2_statements": [
+    "S02"
+   ],
+   "v1_spans": [
+    "G1",
+    "G3"
+   ]
+  },
+  "F-cumex-in-progress-2023": {
+   "v2_statements": [
+    "S01"
+   ],
+   "v1_spans": [
+    "G32"
+   ]
+  },
+  "F-govt-no-evidence-of-damage": {
+   "v2_statements": [
+    "S14"
+   ],
+   "v1_spans": [
+    "G27"
+   ]
+  },
+  "F-govt-not-estimable": {
+   "v2_statements": [
+    "S30"
+   ],
+   "v1_spans": [
+    "G25",
+    "G26"
+   ]
+  },
+  "F-insurers-2025": {
+   "v2_statements": [
+    "S33"
+   ],
+   "v1_spans": [
+    "G21"
+   ]
+  },
+  "F-kvg-repayment-guarantee": {
+   "v2_statements": [
+    "S27"
+   ],
+   "v1_spans": [
+    "G41"
+   ]
+  },
+  "F-no-cases-after-36a": {
+   "v2_statements": [
+    "S12"
+   ],
+   "v1_spans": [
+    "G22",
+    "G45"
+   ]
+  },
+  "F-no-insolvency-risk": {
+   "v2_statements": [
+    "S09",
+    "S28"
+   ],
+   "v1_spans": [
+    "G24",
+    "G42"
+   ]
+  },
+  "F-payments-not-recorded": {
+   "v2_statements": [
+    "S29"
+   ],
+   "v1_spans": [
+    "G5"
+   ]
+  },
+  "F-payments-scope-final-cases": {
+   "v2_statements": [
+    "S29"
+   ],
+   "v1_spans": [
+    "G59",
+    "G60"
+   ]
+  },
+  "F-provisions-18-institutes": {
+   "v2_statements": [
+    "S26"
+   ],
+   "v1_spans": [
+    "G38"
+   ]
+  },
+  "F-provisions-by-institute": {
+   "v2_statements": [
+    "S26"
+   ],
+   "v1_spans": [
+    "G85",
+    "G86",
+    "G87",
+    "G88",
+    "G89",
+    "G90",
+    "G91",
+    "G92",
+    "G93",
+    "G94",
+    "G95",
+    "G96",
+    "G97",
+    "G98",
+    "G99",
+    "G100",
+    "G101",
+    "G102"
+   ]
+  },
+  "F-provisions-insurers-71m": {
+   "v2_statements": [
+    "S27"
+   ],
+   "v1_spans": [
+    "G39"
+   ]
+  },
+  "F-provisions-kvg-none": {
+   "v2_statements": [
+    "S27"
+   ],
+   "v1_spans": [
+    "G40"
+   ]
+  },
+  "F-warburg-paid-2020": {
+   "v2_statements": [
+    "S55",
+    "S56"
+   ],
+   "v1_spans": [
+    "G7",
+    "G8"
+   ]
+  },
+  "F-warburg-reclaimed-2020": {
+   "v2_statements": [
+    "S54"
+   ],
+   "v1_spans": [
+    "G6"
+   ]
+  }
+ }
+}
