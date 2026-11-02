@@ -1,0 +1,13 @@
+# Isolated experiment environment; product dependency lock is untouched.
+ortools==9.14.6206
+absl-py==2.3.1
+numpy==2.3.4
+pandas==2.3.3
+protobuf==6.31.1
+typing_extensions==4.15.0
+immutabledict==4.2.2
+python-dateutil==2.9.0.post0
+pytz==2025.2
+tzdata==2025.2
+six==1.17.0
+lxml==6.1.1

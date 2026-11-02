@@ -1,0 +1,88 @@
+name: E9a exact post-hoc evidence oracle
+'on':
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [main]
+    paths:
+      - experiments/opensearch/e9a/**
+      - .github/workflows/e9a-oracle.yml
+permissions:
+  contents: read
+concurrency:
+  group: e9a-oracle-coverage
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+jobs:
+  oracle:
+    if: github.head_ref == 'experiment/e9a-oracle-coverage'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      UV_PYTHON_DOWNLOADS: never
+      E9A_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      E9A_BRANCH: ${{ github.head_ref }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: 3.12.14
+      - uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa
+        with:
+          version: 0.12.19
+          enable-cache: false
+          download-from-astral-mirror: false
+      - name: Verify pre-documented method and unchanged product, E8a and gold
+        run: |
+          git merge-base --is-ancestor 4285dd8d160fcd0224d1d3690a63557a685e5b39 HEAD
+          git diff --exit-code 4285dd8d160fcd0224d1d3690a63557a685e5b39 -- experiments/opensearch/e9a/METHOD.md
+          python3 - <<'PY'
+          import subprocess
+          changed = subprocess.check_output(['git','diff','--name-only','7ae36fc3e0fe274bfab45fa5ed19106dbd44aea0','HEAD'],text=True).splitlines()
+          assert all(p.startswith('experiments/opensearch/e9a/') or p == '.github/workflows/e9a-oracle.yml' for p in changed), changed
+          PY
+      - name: Repository tests with locked product dependencies
+        run: |
+          uv sync --locked
+          sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils > /dev/null
+          uv run --locked --offline pytest -q
+      - name: Install isolated pinned oracle dependencies and run synthetic contracts
+        run: |
+          uv venv work/e9a/venv --python 3.12
+          uv pip install --python work/e9a/venv/bin/python -r experiments/opensearch/e9a/requirements.txt
+          work/e9a/venv/bin/python -m unittest discover -s experiments/opensearch/e9a -p 'test_*.py' -v
+      - name: Restore pinned evaluation implementation and archived E8a inputs only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p work/e9a/{assets,reference,output}
+          gh auth setup-git
+          git fetch origin fa27ab05be47c1b2669d1a8c73bee1935fc209a4
+          git archive fa27ab05be47c1b2669d1a8c73bee1935fc209a4 src scripts eval/gold/v1 experiments/opensearch/e8a/common.py experiments/opensearch/e8a/hierarchy.py experiments/opensearch/e8a/evaluate.py | tar -x -C work/e9a/reference
+          gh release download e8a-doc-search-dc8ccd004587 --repo "$GITHUB_REPOSITORY" -p e8a-evidence.tar.gz -p pre-evaluation-search.tar.gz -p release-manifest.json -D work/e9a/assets
+          work/e9a/venv/bin/python experiments/opensearch/e9a/prepare.py
+      - name: Reproduce E8a first, then solve and independently score all oracle witnesses
+        env:
+          PYTHONPATH: src:experiments/opensearch/e9a
+        run: work/e9a/venv/bin/python experiments/opensearch/e9a/oracle.py
+      - name: Publish new SHA-256 checked release and E9a result commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          work/e9a/venv/bin/python experiments/opensearch/e9a/publish.py
+          cat work/e9a/output/RESULTS.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: e9a-oracle-${{ github.run_id }}-${{ github.run_attempt }}
+          path: work/e9a/output/
+          retention-days: 30
+          if-no-files-found: warn
