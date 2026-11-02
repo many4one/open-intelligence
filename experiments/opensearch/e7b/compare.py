@@ -75,7 +75,17 @@ def main():
     gate=load(SAVED/'phase-a-gate.json');assert gate['status']=='READY' and a['baseline_top50_exact']
     assert sha((SAVED/'loss-matrix.json').read_bytes())==gate['loss_matrix_sha256']
     previous=load(SAVED/'baseline.json')
-    assert a['rankings']==previous['rankings'] and a['full_rankings']==previous['full_rankings'],'A replay differs from committed Phase A'
+    assert a['rankings']==previous['rankings'],'A Top50 replay differs from committed Phase A'
+    replay={}
+    for qid,oldhits in previous['full_rankings'].items():
+        newhits=a['full_rankings'][qid]
+        oldby={h['chunk_id']:h for h in oldhits};newby={h['chunk_id']:h for h in newhits}
+        changed=[i+1 for i,(x,y) in enumerate(zip(oldhits,newhits)) if x!=y]
+        assert set(oldby)==set(newby) and all(oldby[c]['score']==newby[c]['score'] for c in oldby)
+        assert [h['score'] for h in oldhits]==[h['score'] for h in newhits]
+        assert all(rank>50 for rank in changed),'A full-list difference affects evaluated cutoffs'
+        replay[qid]={'full_exact':oldhits==newhits,'same_per_chunk_scores':True,
+                     'tail_tie_permutations_only':True,'changed_positions':changed}
     originals=load(INPUT/'originals.json')['documents'];views=load(INPUT/'views.json')
     old,fts=chunks_from_db();new=[json.loads(l) for l in (INPUT/'new-records.jsonl').read_text().splitlines()]
     old_groups={};new_groups={}
@@ -122,7 +132,7 @@ def main():
                 elif k<=20 and (delta['recall_rel2']>0 or delta['required_facts_met']>0):single_gains.append({'question':qid,'k':k,'delta':delta})
     old8=[c for c in old if c['sha256'] in set(old_doc.values())]
     keep=[c for c in old if c['sha256'] not in set(old_doc.values())]
-    result={'status':'COMPLETE','baseline_exact':True,'unchanged_documents':193,'logical_documents':201,
+    result={'status':'COMPLETE','baseline_exact':True,'baseline_replay':replay,'unchanged_documents':193,'logical_documents':201,
        'metrics':{'A':metrics_a,'B':metrics_b},'documents':{'A':doca,'B':docb},'changes':deltas,
        'representation':{'A_single_complete':sum(bool(m['single_chunk_ids']) for m in ma.values()),
                          'B_single_complete':sum(bool(m['single_chunk_ids']) for m in mb.values()),

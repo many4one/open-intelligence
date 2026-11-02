@@ -123,6 +123,7 @@ jobs:
         echo "E7B_SEARCH_SECONDS=$(( $(date +%s) - started ))" >> "$GITHUB_ENV"
     - name: One full gold comparison and complete source-interval diagnosis
       run: |
+        docker compose -f experiments/opensearch/e7b/compose.yaml exec -T opensearch sh -c 'cat /sys/fs/cgroup/memory.peak /sys/fs/cgroup/cpu.stat' > work/e7b/output/server-cgroup.txt
         PYTHONPATH=src:experiments/opensearch/e7b uv run --locked --offline python - <<'PYCOMPARE'
         import resource,runpy,time,json
         from pathlib import Path

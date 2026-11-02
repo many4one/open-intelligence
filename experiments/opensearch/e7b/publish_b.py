@@ -21,7 +21,7 @@ def main():
     assert archive.stat().st_size<32*1024*1024
     tag='e7b-retrieval-provenance-'+os.environ['GITHUB_RUN_ID']
     release={'tag':tag,'url':'https://github.com/'+os.environ['GITHUB_REPOSITORY']+'/releases/tag/'+tag,
-        'source_commit':os.environ['E7B_HEAD_SHA'],'method_commit':os.environ['METHOD_COMMIT'],
+        'source_commit':load(OUT/'run-context.json')['commit'],'analysis_commit':os.environ['E7B_HEAD_SHA'],'method_commit':os.environ['METHOD_COMMIT'],
         'run_url':load(OUT/'run-context.json')['run_url'],'files_sha256':{archive.name:sha(archive.read_bytes())},
         'original_PDFs':'e7a-pdf-extraction-41468708703; SHA anchors in identity-checks-b.json',
         'notice':'Experimental machine-produced Poppler text derivatives, not official PDF originals. No models or vectors.',
@@ -47,6 +47,8 @@ def main():
     names=['comparison.json','experiment.json','baseline-replay.json','poppler-gold-matrix.json','representation.json',
            'identity-checks-b.json','reference-sha256-b.json','client-resources-b.json','node-resources.json',
            'resources-b.json','run-context-b.json','release.json','phase-a-RESULTS.md','RESULTS.md']
+    for optional in ('recovery.json','rebuild-resources.json'):
+        if (OUT/optional).is_file():names.append(optional)
     combined={p.name:p for p in SAVED.iterdir() if p.is_file() and p.name!='SHA256SUMS'}
     combined.update({name:OUT/name for name in names})
     (OUT/'SHA256SUMS').write_text(''.join(sha(p.read_bytes())+'  '+name+'\n' for name,p in sorted(combined.items())))

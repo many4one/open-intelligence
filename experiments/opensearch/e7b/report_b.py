@@ -4,12 +4,13 @@ from common import load
 
 OUT=Path('work/e7b/output');SAVED=Path('experiments/opensearch/e7b/results')
 def ratio(x):return str(x[0])+'/'+str(x[1])
-def mb(x):return f'{x/1024/1024:.2f}'
+def mb(x):return "unbekannt" if x is None else f'{x/1024/1024:.2f}'
 def main():
     c=load(OUT/'comparison.json');a=load(OUT/'baseline.json');b=load(OUT/'experiment.json')
     phase=load(SAVED/'phase-a-metrics.json');matrix=load(SAVED/'loss-matrix.json')['spans']
     bm=load(OUT/'poppler-gold-matrix.json')['spans'];resources=load(OUT/'resources-b.json');rep=c['representation']
     context=load(OUT/'run-context.json');decision=c['decision'];nodes=resources['node_phase_snapshots']
+    recovery=load(OUT/'recovery.json') if (OUT/'recovery.json').is_file() else None
     lines=['# E7b: Verlustdiagnose und kontrollierter Poppler-Retrievalvergleich','',
        '**Ergebnis:** '+('Das vorab registrierte Verbesserungskriterium ist erfüllt.' if decision['convincing_registered_improvement'] else 'Das vorab registrierte Verbesserungskriterium ist nicht erfüllt.'), '',
        'Unveränderte Suche; 201 logische Dokumente in beiden Indizes. Acht Dokumente durch die einzige registrierte Poppler-Repräsentation ersetzt, 193 Bestände unverändert rückgeprüft. Kein Produktivcode/Gold geändert, kein Merge.', '',
@@ -17,8 +18,10 @@ def main():
        'Methode vor erstem Goldlauf committed: `9248cb2f17b518cc00a959feef8f4342207b1f6e`. Phase-A-Ergebnisse vor Phase B committed: `cc91f3c` (Gate READY).',
        'Phase A: https://github.com/many4one/open-intelligence/actions/runs/41485593956',
        'Phase B: '+context['run_url'],
-       'E6/#73-Top50-IDs und Scores sowie bisherige Metriken exakt reproduziert; A im selben Phase-B-Lauf erneut mit allen lexikalischen Rängen und Goldmetriken gegen die committed Phase A identisch.',
+       'Fortsetzung ausschließlich gespeicherter Ergebnisse: '+(recovery['analysis_run_url'] if recovery else 'nicht nötig'),
+       'E6/#73-Top50-IDs und Scores sowie bisherige Metriken exakt reproduziert; A im selben Phase-B-Lauf mit identischen Top50 und Goldmetriken @10/@20/@50 gegen die committed Phase A rückgeprüft. Vollständige Scores/Trefferbestände identisch; scoregleiche Trefferränge hinter Top50 variieren (baseline-replay-inspection.json).',
        'Downloads/Verarbeitung ausschließlich Actions. Unveränderte Release-, Hash-, Scope-, Original- und Modellprofil-Identitätsprüfungen; kein Modell geladen oder aufgerufen. Mapping/Analyzer/Query/Boosts unverändert. Vollständige DSL und effektive Indexkonfiguration in baseline-replay.json und experiment.json.', '',
+       'Technische Fortsetzung ohne erneute Suche: Der erste B-Lauf stoppte vor Goldauswertung an einer zu strengen Zusatzprüfung auf identische vollständige Ranglisten. Diagnose: nur Tie-Permutationen nach Rang50 (erste Abweichung de-1:65, de-3:221, de-4:110); G22/de-1 Rang465 →466, keine betroffene Cutoff-Metrik. Die registrierte Top50-/Score-Bedingung bleibt unverändert. Ursprüngliche Messdateien unter producer-*.json; die Fortsetzung verwendet dieselben gemessenen Ranglisten und hashidentisch rekonstruierte neue Chunks. Keine Änderung von Suche, Rankingregeln, Gold oder Parametern.', '',
        '## 1. An welcher Stufe gehen Goldstellen verloren?','',
        '96/96 im DIP-Original gefunden; Wortlautstufen: '+str(dict(__import__('collections').Counter(r['source']['level'] for r in matrix)))+'. L0 exakt; L1/L2/L3 ausdrücklich normalisierte vollständige Matches, keine Fragmentzählung.',
        '91/96 vollständig in einem alten Chunk, fünf über Chunkgrenzen: G23, G42, G46, G52, G60. Kein fehlender Originalwortlaut und kein fehlender OpenSearch-/FTS-Eintrag für die betroffenen Chunks nachgewiesen.',
@@ -77,8 +80,10 @@ def main():
     for q in a['latency']:
         x=a['latency'][q]['top50'];y=b['latency'][q]['top50']
         lines.append(f'| {q} | {x["wall_ms"]:.2f} / {x["took_ms"]} | {y["wall_ms"]:.2f} / {y["took_ms"]} | {x["total_hits"]["value"]} → {y["total_hits"]["value"]} |')
-    lines += ['', f'Server-Gesamtpeak {mb(resources["server_memory_peak_bytes"])} MiB; Client-cgroup-Peak {mb(resources["client"]["cgroup_peak_bytes"])} MiB. Serverlimits 2 GiB / Heap512 MiB / 2 CPUs; Client512 MiB / 2 CPUs; ubuntu-24.04. RAM-Peaks kumulieren Start und beide Indizes, keine unabhängige Variante-B-Zurechnung.',
-       'Neue Repräsentation: '+str(round(resources['representation']['wall_seconds'],3))+' s Wall, '+str(round(resources['representation']['cpu_seconds'],3))+' s CPU. Wiederverwendete E7a-Extraktion hat hier keine erneute PDF-Extraktionszeit.',
+    lines += ['', f'Server-Gesamtpeak {mb(resources["server_memory_peak_bytes"])} MiB (wegen früherem Auswertungsstopp nicht gesichert); Client-cgroup-Peak {mb(resources["client"]["cgroup_peak_bytes"])} MiB. Serverlimits 2 GiB / Heap512 MiB / 2 CPUs; Client512 MiB / 2 CPUs; ubuntu-24.04. RAM-Peaks kumulieren Start und beide Indizes, keine unabhängige Variante-B-Zurechnung.',
+       'Neue Repräsentation im ursprünglichen Messlauf: '+str(round(resources['representation']['wall_seconds'],3))+' s Wall, '+str(round(resources['representation']['cpu_seconds'],3))+' s CPU. Wiederverwendete E7a-Extraktion hat hier keine erneute PDF-Extraktionszeit.',
+       'OpenSearch-Heap-Snapshots (MiB, keine Peaks): '+str({key:round(value['jvm_heap_used_bytes']/1024/1024,2) for key,value in nodes.items()})+'.',
+       'OpenSearch-Heap-Snapshots vor/nach beiden Importen/Suchen stehen in node-resources.json; keine behaupteten Server-RSS-Peaks. Phase A separat: Server-cgroup-Peak 1103.20 MiB in resources.json, nicht als B-Messwert übernehmen.',
        'Indexbytes sind kein reiner Textvergleich: A enthält die alten unbenutzten Vektoren für alle Dokumente, B für die acht neuen Texte keine falschen/neu erzeugten Vektoren. Neue Chunkzahl, Textansicht, Überlappung und Korpusstatistik beeinflussen BM25 gemeinsam. Seitenmetadaten allein sind kein isolierter Faktor. Latenz ist je Frage ein einzelner kalter Top50-Aufruf, keine Laststudie. Interne Lucene-Scoringkandidaten unbekannt; lexikalische Treffermenge und ausgegebene Kandidaten vollständig gemessen.', '',
        '## 6. Entscheidung zur Produktivpipeline','',
        'Registrierte Gewinne @10/@20: '+str(decision['complete_set_gains_at10_or20'])+'. Regressionen über alle Fragen/Cutoffs: '+str(decision['regressions'])+'.',
