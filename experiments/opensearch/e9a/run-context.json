@@ -1,0 +1,27 @@
+{
+  "head_sha": "93bbd1c7743a6bd52d0be51d77e366b5d2f7fac9",
+  "method_commit": "4285dd8d160fcd0224d1d3690a63557a685e5b39",
+  "run_url": "https://github.com/many4one/open-intelligence/actions/runs/41517535088",
+  "python": "3.12.14 (main, Aug 13 2026, 02:47:42) [GCC 13.3.0]",
+  "platform": "Linux-7.0.0-1017-azure-x86_64-with-glibc2.39",
+  "solver": "9.14.6206",
+  "solver_parameters": {
+    "num_search_workers": 1,
+    "random_seed": 0,
+    "max_time_in_seconds": 180
+  },
+  "installed_packages": {
+    "typing_extensions": "4.15.0",
+    "immutabledict": "4.2.2",
+    "protobuf": "6.31.1",
+    "tzdata": "2025.2",
+    "numpy": "2.3.4",
+    "python-dateutil": "2.9.0.post0",
+    "pandas": "2.3.3",
+    "six": "1.17.0",
+    "lxml": "6.1.1",
+    "ortools": "9.14.6206",
+    "absl-py": "2.3.1",
+    "pytz": "2025.2"
+  }
+}

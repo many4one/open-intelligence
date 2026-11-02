@@ -1,0 +1,1579 @@
+{
+  "status": "EXACT_MATCH",
+  "all_registered_cutoffs": [
+    10,
+    20,
+    50
+  ],
+  "comparison_equal": true,
+  "loss_matrix_equal": true,
+  "metrics": {
+    "A0": {
+      "de-1": {
+        "10": {
+          "recall_rel2": [
+            5,
+            26
+          ],
+          "recall_rel1": [
+            9,
+            35
+          ],
+          "required_facts_met": [
+            0,
+            4
+          ],
+          "full_span_ids": [
+            "G16",
+            "G17",
+            "G18",
+            "G20",
+            "G23",
+            "G24",
+            "G35",
+            "G45",
+            "G63",
+            "G64",
+            "G65"
+          ],
+          "required_groups": [
+            {
+              "group": 0,
+              "alternatives": [
+                "F-cumcum-in-progress-2024"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            },
+            {
+              "group": 1,
+              "alternatives": [
+                "F-cumcum-closed-2024"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            },
+            {
+              "group": 2,
+              "alternatives": [
+                "F-bafin-survey-2025-burden"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            },
+            {
+              "group": 3,
+              "alternatives": [
+                "F-burden-not-fiscal-assessment",
+                "F-burden-double-counting",
+                "F-burden-includes-paid-and-future",
+                "F-burden-not-only-tax"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            }
+          ]
+        },
+        "20": {
+          "recall_rel2": [
+            10,
+            26
+          ],
+          "recall_rel1": [
+            14,
+            35
+          ],
+          "required_facts_met": [
+            2,
+            4
+          ],
+          "full_span_ids": [
+            "G13",
+            "G14",
+            "G16",
+            "G17",
+            "G18",
+            "G20",
+            "G23",
+            "G24",
+            "G35",
+            "G36",
+            "G37",
+            "G44",
+            "G45",
+            "G63",
+            "G64",
+            "G65"
+          ],
+          "required_groups": [
+            {
+              "group": 0,
+              "alternatives": [
+                "F-cumcum-in-progress-2024"
+              ],
+              "met": true,
+              "supporting_fact_ids": [
+                "F-cumcum-in-progress-2024"
+              ]
+            },
+            {
+              "group": 1,
+              "alternatives": [
+                "F-cumcum-closed-2024"
+              ],
+              "met": true,
+              "supporting_fact_ids": [
+                "F-cumcum-closed-2024"
+              ]
+            },
+            {
+              "group": 2,
+              "alternatives": [
+                "F-bafin-survey-2025-burden"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            },
+            {
+              "group": 3,
+              "alternatives": [
+                "F-burden-not-fiscal-assessment",
+                "F-burden-double-counting",
+                "F-burden-includes-paid-and-future",
+                "F-burden-not-only-tax"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            }
+          ],
+          "complete_tables": [
+            1,
+            3
+          ],
+          "table_details": [
+            {
+              "doc_id": "21/915",
+              "table_id": "T-21/915-institutsgruppen",
+              "complete": true,
+              "missing_span_ids": []
+            },
+            {
+              "doc_id": "21/915",
+              "table_id": "T-21/915-kalenderjahre",
+              "complete": false,
+              "missing_span_ids": [
+                "G69",
+                "G70",
+                "G71",
+                "G72",
+                "G73",
+                "G74",
+                "G75",
+                "G76",
+                "G77",
+                "G78",
+                "G79",
+                "G80",
+                "G81",
+                "G82",
+                "G83",
+                "G84"
+              ]
+            },
+            {
+              "doc_id": "21/915",
+              "table_id": "T-21/915-rueckstellungen-institute",
+              "complete": false,
+              "missing_span_ids": [
+                "G85",
+                "G86",
+                "G87",
+                "G88",
+                "G89",
+                "G90",
+                "G91",
+                "G92",
+                "G93",
+                "G94",
+                "G95",
+                "G96",
+                "G97",
+                "G98",
+                "G99",
+                "G100",
+                "G101",
+                "G102"
+              ]
+            }
+          ],
+          "correct_localization_passages": [
+            11,
+            11
+          ],
+          "incorrect_localization_ids": [],
+          "evidenced_source_documents": [
+            "20/14011",
+            "21/7322",
+            "21/915"
+          ],
+          "evidenced_document_count": 3,
+          "documents_present_in_output": 4
+        },
+        "50": {
+          "recall_rel2": [
+            10,
+            26
+          ],
+          "recall_rel1": [
+            14,
+            35
+          ],
+          "required_facts_met": [
+            2,
+            4
+          ],
+          "full_span_ids": [
+            "G13",
+            "G14",
+            "G16",
+            "G17",
+            "G18",
+            "G20",
+            "G23",
+            "G24",
+            "G35",
+            "G36",
+            "G37",
+            "G44",
+            "G45",
+            "G63",
+            "G64",
+            "G65"
+          ],
+          "required_groups": [
+            {
+              "group": 0,
+              "alternatives": [
+                "F-cumcum-in-progress-2024"
+              ],
+              "met": true,
+              "supporting_fact_ids": [
+                "F-cumcum-in-progress-2024"
+              ]
+            },
+            {
+              "group": 1,
+              "alternatives": [
+                "F-cumcum-closed-2024"
+              ],
+              "met": true,
+              "supporting_fact_ids": [
+                "F-cumcum-closed-2024"
+              ]
+            },
+            {
+              "group": 2,
+              "alternatives": [
+                "F-bafin-survey-2025-burden"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            },
+            {
+              "group": 3,
+              "alternatives": [
+                "F-burden-not-fiscal-assessment",
+                "F-burden-double-counting",
+                "F-burden-includes-paid-and-future",
+                "F-burden-not-only-tax"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            }
+          ],
+          "complete_tables": [
+            1,
+            3
+          ],
+          "table_details": [
+            {
+              "doc_id": "21/915",
+              "table_id": "T-21/915-institutsgruppen",
+              "complete": true,
+              "missing_span_ids": []
+            },
+            {
+              "doc_id": "21/915",
+              "table_id": "T-21/915-kalenderjahre",
+              "complete": false,
+              "missing_span_ids": [
+                "G69",
+                "G70",
+                "G71",
+                "G72",
+                "G73",
+                "G74",
+                "G75",
+                "G76",
+                "G77",
+                "G78",
+                "G79",
+                "G80",
+                "G81",
+                "G82",
+                "G83",
+                "G84"
+              ]
+            },
+            {
+              "doc_id": "21/915",
+              "table_id": "T-21/915-rueckstellungen-institute",
+              "complete": false,
+              "missing_span_ids": [
+                "G85",
+                "G86",
+                "G87",
+                "G88",
+                "G89",
+                "G90",
+                "G91",
+                "G92",
+                "G93",
+                "G94",
+                "G95",
+                "G96",
+                "G97",
+                "G98",
+                "G99",
+                "G100",
+                "G101",
+                "G102"
+              ]
+            }
+          ],
+          "correct_localization_passages": [
+            11,
+            11
+          ],
+          "incorrect_localization_ids": [],
+          "evidenced_source_documents": [
+            "20/14011",
+            "21/7322",
+            "21/915"
+          ],
+          "evidenced_document_count": 3,
+          "documents_present_in_output": 6
+        }
+      },
+      "de-3": {
+        "10": {
+          "recall_rel2": [
+            1,
+            12
+          ],
+          "recall_rel1": [
+            1,
+            17
+          ],
+          "required_facts_met": [
+            1,
+            5
+          ],
+          "full_span_ids": [
+            "G32"
+          ],
+          "required_groups": [
+            {
+              "group": 0,
+              "alternatives": [
+                "F-cumex-in-progress-2023"
+              ],
+              "met": true,
+              "supporting_fact_ids": [
+                "F-cumex-in-progress-2023"
+              ]
+            },
+            {
+              "group": 1,
+              "alternatives": [
+                "F-cumcum-in-progress-2024"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            },
+            {
+              "group": 2,
+              "alternatives": [
+                "C-spengel-28.5"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            },
+            {
+              "group": 3,
+              "alternatives": [
+                "F-govt-not-estimable",
+                "F-govt-no-evidence-of-damage"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            },
+            {
+              "group": 4,
+              "alternatives": [
+                "F-burden-not-fiscal-assessment",
+                "F-burden-double-counting",
+                "F-burden-includes-paid-and-future",
+                "F-burden-not-only-tax"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            }
+          ]
+        },
+        "20": {
+          "recall_rel2": [
+            3,
+            12
+          ],
+          "recall_rel1": [
+            5,
+            17
+          ],
+          "required_facts_met": [
+            3,
+            5
+          ],
+          "full_span_ids": [
+            "G13",
+            "G27",
+            "G30",
+            "G31",
+            "G32"
+          ],
+          "required_groups": [
+            {
+              "group": 0,
+              "alternatives": [
+                "F-cumex-in-progress-2023"
+              ],
+              "met": true,
+              "supporting_fact_ids": [
+                "F-cumex-in-progress-2023"
+              ]
+            },
+            {
+              "group": 1,
+              "alternatives": [
+                "F-cumcum-in-progress-2024"
+              ],
+              "met": true,
+              "supporting_fact_ids": [
+                "F-cumcum-in-progress-2024"
+              ]
+            },
+            {
+              "group": 2,
+              "alternatives": [
+                "C-spengel-28.5"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            },
+            {
+              "group": 3,
+              "alternatives": [
+                "F-govt-not-estimable",
+                "F-govt-no-evidence-of-damage"
+              ],
+              "met": true,
+              "supporting_fact_ids": [
+                "F-govt-no-evidence-of-damage"
+              ]
+            },
+            {
+              "group": 4,
+              "alternatives": [
+                "F-burden-not-fiscal-assessment",
+                "F-burden-double-counting",
+                "F-burden-includes-paid-and-future",
+                "F-burden-not-only-tax"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            }
+          ],
+          "complete_tables": [
+            0,
+            0
+          ],
+          "table_details": [],
+          "correct_localization_passages": [
+            4,
+            4
+          ],
+          "incorrect_localization_ids": [],
+          "evidenced_source_documents": [
+            "20/12988",
+            "21/2720",
+            "21/548",
+            "21/915"
+          ],
+          "evidenced_document_count": 4,
+          "documents_present_in_output": 6
+        },
+        "50": {
+          "recall_rel2": [
+            3,
+            12
+          ],
+          "recall_rel1": [
+            6,
+            17
+          ],
+          "required_facts_met": [
+            3,
+            5
+          ],
+          "full_span_ids": [
+            "G13",
+            "G27",
+            "G29",
+            "G30",
+            "G31",
+            "G32"
+          ],
+          "required_groups": [
+            {
+              "group": 0,
+              "alternatives": [
+                "F-cumex-in-progress-2023"
+              ],
+              "met": true,
+              "supporting_fact_ids": [
+                "F-cumex-in-progress-2023"
+              ]
+            },
+            {
+              "group": 1,
+              "alternatives": [
+                "F-cumcum-in-progress-2024"
+              ],
+              "met": true,
+              "supporting_fact_ids": [
+                "F-cumcum-in-progress-2024"
+              ]
+            },
+            {
+              "group": 2,
+              "alternatives": [
+                "C-spengel-28.5"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            },
+            {
+              "group": 3,
+              "alternatives": [
+                "F-govt-not-estimable",
+                "F-govt-no-evidence-of-damage"
+              ],
+              "met": true,
+              "supporting_fact_ids": [
+                "F-govt-no-evidence-of-damage"
+              ]
+            },
+            {
+              "group": 4,
+              "alternatives": [
+                "F-burden-not-fiscal-assessment",
+                "F-burden-double-counting",
+                "F-burden-includes-paid-and-future",
+                "F-burden-not-only-tax"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            }
+          ],
+          "complete_tables": [
+            0,
+            0
+          ],
+          "table_details": [],
+          "correct_localization_passages": [
+            7,
+            7
+          ],
+          "incorrect_localization_ids": [],
+          "evidenced_source_documents": [
+            "20/12988",
+            "21/2720",
+            "21/548",
+            "21/915"
+          ],
+          "evidenced_document_count": 4,
+          "documents_present_in_output": 6
+        }
+      },
+      "de-4": {
+        "10": {
+          "recall_rel2": [
+            2,
+            7
+          ],
+          "recall_rel1": [
+            2,
+            15
+          ],
+          "required_facts_met": [
+            2,
+            3
+          ],
+          "full_span_ids": [
+            "G3",
+            "G4"
+          ],
+          "required_groups": [
+            {
+              "group": 0,
+              "alternatives": [
+                "F-cumex-closed-2023"
+              ],
+              "met": true,
+              "supporting_fact_ids": [
+                "F-cumex-closed-2023"
+              ]
+            },
+            {
+              "group": 1,
+              "alternatives": [
+                "F-cumcum-closed-2024"
+              ],
+              "met": true,
+              "supporting_fact_ids": [
+                "F-cumcum-closed-2024"
+              ]
+            },
+            {
+              "group": 2,
+              "alternatives": [
+                "F-payments-not-recorded",
+                "F-payments-scope-final-cases"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            }
+          ]
+        },
+        "20": {
+          "recall_rel2": [
+            2,
+            7
+          ],
+          "recall_rel1": [
+            3,
+            15
+          ],
+          "required_facts_met": [
+            2,
+            3
+          ],
+          "full_span_ids": [
+            "G3",
+            "G4",
+            "G12"
+          ],
+          "required_groups": [
+            {
+              "group": 0,
+              "alternatives": [
+                "F-cumex-closed-2023"
+              ],
+              "met": true,
+              "supporting_fact_ids": [
+                "F-cumex-closed-2023"
+              ]
+            },
+            {
+              "group": 1,
+              "alternatives": [
+                "F-cumcum-closed-2024"
+              ],
+              "met": true,
+              "supporting_fact_ids": [
+                "F-cumcum-closed-2024"
+              ]
+            },
+            {
+              "group": 2,
+              "alternatives": [
+                "F-payments-not-recorded",
+                "F-payments-scope-final-cases"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            }
+          ],
+          "complete_tables": [
+            0,
+            0
+          ],
+          "table_details": [],
+          "correct_localization_passages": [
+            3,
+            3
+          ],
+          "incorrect_localization_ids": [],
+          "evidenced_source_documents": [
+            "20/14011",
+            "21/548",
+            "21/915"
+          ],
+          "evidenced_document_count": 3,
+          "documents_present_in_output": 5
+        },
+        "50": {
+          "recall_rel2": [
+            2,
+            7
+          ],
+          "recall_rel1": [
+            7,
+            15
+          ],
+          "required_facts_met": [
+            2,
+            3
+          ],
+          "full_span_ids": [
+            "G3",
+            "G4",
+            "G6",
+            "G9",
+            "G10",
+            "G11",
+            "G12"
+          ],
+          "required_groups": [
+            {
+              "group": 0,
+              "alternatives": [
+                "F-cumex-closed-2023"
+              ],
+              "met": true,
+              "supporting_fact_ids": [
+                "F-cumex-closed-2023"
+              ]
+            },
+            {
+              "group": 1,
+              "alternatives": [
+                "F-cumcum-closed-2024"
+              ],
+              "met": true,
+              "supporting_fact_ids": [
+                "F-cumcum-closed-2024"
+              ]
+            },
+            {
+              "group": 2,
+              "alternatives": [
+                "F-payments-not-recorded",
+                "F-payments-scope-final-cases"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            }
+          ],
+          "complete_tables": [
+            0,
+            0
+          ],
+          "table_details": [],
+          "correct_localization_passages": [
+            9,
+            9
+          ],
+          "incorrect_localization_ids": [],
+          "evidenced_source_documents": [
+            "20/14011",
+            "20/14669",
+            "21/2720",
+            "21/548",
+            "21/915"
+          ],
+          "evidenced_document_count": 5,
+          "documents_present_in_output": 6
+        }
+      }
+    },
+    "A1": {
+      "de-1": {
+        "10": {
+          "recall_rel2": [
+            1,
+            26
+          ],
+          "recall_rel1": [
+            4,
+            35
+          ],
+          "required_facts_met": [
+            0,
+            4
+          ],
+          "full_span_ids": [
+            "G18",
+            "G20",
+            "G23",
+            "G24"
+          ],
+          "required_groups": [
+            {
+              "group": 0,
+              "alternatives": [
+                "F-cumcum-in-progress-2024"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            },
+            {
+              "group": 1,
+              "alternatives": [
+                "F-cumcum-closed-2024"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            },
+            {
+              "group": 2,
+              "alternatives": [
+                "F-bafin-survey-2025-burden"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            },
+            {
+              "group": 3,
+              "alternatives": [
+                "F-burden-not-fiscal-assessment",
+                "F-burden-double-counting",
+                "F-burden-includes-paid-and-future",
+                "F-burden-not-only-tax"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            }
+          ]
+        },
+        "20": {
+          "recall_rel2": [
+            4,
+            26
+          ],
+          "recall_rel1": [
+            8,
+            35
+          ],
+          "required_facts_met": [
+            0,
+            4
+          ],
+          "full_span_ids": [
+            "G16",
+            "G17",
+            "G18",
+            "G20",
+            "G23",
+            "G24",
+            "G35",
+            "G63",
+            "G64",
+            "G65"
+          ],
+          "required_groups": [
+            {
+              "group": 0,
+              "alternatives": [
+                "F-cumcum-in-progress-2024"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            },
+            {
+              "group": 1,
+              "alternatives": [
+                "F-cumcum-closed-2024"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            },
+            {
+              "group": 2,
+              "alternatives": [
+                "F-bafin-survey-2025-burden"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            },
+            {
+              "group": 3,
+              "alternatives": [
+                "F-burden-not-fiscal-assessment",
+                "F-burden-double-counting",
+                "F-burden-includes-paid-and-future",
+                "F-burden-not-only-tax"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            }
+          ],
+          "complete_tables": [
+            1,
+            3
+          ],
+          "table_details": [
+            {
+              "doc_id": "21/915",
+              "table_id": "T-21/915-institutsgruppen",
+              "complete": true,
+              "missing_span_ids": []
+            },
+            {
+              "doc_id": "21/915",
+              "table_id": "T-21/915-kalenderjahre",
+              "complete": false,
+              "missing_span_ids": [
+                "G69",
+                "G70",
+                "G71",
+                "G72",
+                "G73",
+                "G74",
+                "G75",
+                "G76",
+                "G77",
+                "G78",
+                "G79",
+                "G80",
+                "G81",
+                "G82",
+                "G83",
+                "G84"
+              ]
+            },
+            {
+              "doc_id": "21/915",
+              "table_id": "T-21/915-rueckstellungen-institute",
+              "complete": false,
+              "missing_span_ids": [
+                "G85",
+                "G86",
+                "G87",
+                "G88",
+                "G89",
+                "G90",
+                "G91",
+                "G92",
+                "G93",
+                "G94",
+                "G95",
+                "G96",
+                "G97",
+                "G98",
+                "G99",
+                "G100",
+                "G101",
+                "G102"
+              ]
+            }
+          ],
+          "correct_localization_passages": [
+            10,
+            10
+          ],
+          "incorrect_localization_ids": [],
+          "evidenced_source_documents": [
+            "20/14011",
+            "21/7322",
+            "21/915"
+          ],
+          "evidenced_document_count": 3,
+          "documents_present_in_output": 4
+        },
+        "50": {
+          "recall_rel2": [
+            6,
+            26
+          ],
+          "recall_rel1": [
+            11,
+            35
+          ],
+          "required_facts_met": [
+            0,
+            4
+          ],
+          "full_span_ids": [
+            "G16",
+            "G17",
+            "G18",
+            "G20",
+            "G23",
+            "G24",
+            "G35",
+            "G44",
+            "G45",
+            "G63",
+            "G64",
+            "G65",
+            "G69",
+            "G70",
+            "G71",
+            "G72",
+            "G73",
+            "G74",
+            "G75",
+            "G76",
+            "G77",
+            "G78",
+            "G79",
+            "G80",
+            "G81",
+            "G82",
+            "G83",
+            "G84"
+          ],
+          "required_groups": [
+            {
+              "group": 0,
+              "alternatives": [
+                "F-cumcum-in-progress-2024"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            },
+            {
+              "group": 1,
+              "alternatives": [
+                "F-cumcum-closed-2024"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            },
+            {
+              "group": 2,
+              "alternatives": [
+                "F-bafin-survey-2025-burden"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            },
+            {
+              "group": 3,
+              "alternatives": [
+                "F-burden-not-fiscal-assessment",
+                "F-burden-double-counting",
+                "F-burden-includes-paid-and-future",
+                "F-burden-not-only-tax"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            }
+          ],
+          "complete_tables": [
+            2,
+            3
+          ],
+          "table_details": [
+            {
+              "doc_id": "21/915",
+              "table_id": "T-21/915-institutsgruppen",
+              "complete": true,
+              "missing_span_ids": []
+            },
+            {
+              "doc_id": "21/915",
+              "table_id": "T-21/915-kalenderjahre",
+              "complete": true,
+              "missing_span_ids": []
+            },
+            {
+              "doc_id": "21/915",
+              "table_id": "T-21/915-rueckstellungen-institute",
+              "complete": false,
+              "missing_span_ids": [
+                "G85",
+                "G86",
+                "G87",
+                "G88",
+                "G89",
+                "G90",
+                "G91",
+                "G92",
+                "G93",
+                "G94",
+                "G95",
+                "G96",
+                "G97",
+                "G98",
+                "G99",
+                "G100",
+                "G101",
+                "G102"
+              ]
+            }
+          ],
+          "correct_localization_passages": [
+            16,
+            16
+          ],
+          "incorrect_localization_ids": [],
+          "evidenced_source_documents": [
+            "20/14011",
+            "21/7322",
+            "21/915"
+          ],
+          "evidenced_document_count": 3,
+          "documents_present_in_output": 5
+        }
+      },
+      "de-3": {
+        "10": {
+          "recall_rel2": [
+            0,
+            12
+          ],
+          "recall_rel1": [
+            1,
+            17
+          ],
+          "required_facts_met": [
+            1,
+            5
+          ],
+          "full_span_ids": [
+            "G33"
+          ],
+          "required_groups": [
+            {
+              "group": 0,
+              "alternatives": [
+                "F-cumex-in-progress-2023"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            },
+            {
+              "group": 1,
+              "alternatives": [
+                "F-cumcum-in-progress-2024"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            },
+            {
+              "group": 2,
+              "alternatives": [
+                "C-spengel-28.5"
+              ],
+              "met": true,
+              "supporting_fact_ids": [
+                "C-spengel-28.5"
+              ]
+            },
+            {
+              "group": 3,
+              "alternatives": [
+                "F-govt-not-estimable",
+                "F-govt-no-evidence-of-damage"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            },
+            {
+              "group": 4,
+              "alternatives": [
+                "F-burden-not-fiscal-assessment",
+                "F-burden-double-counting",
+                "F-burden-includes-paid-and-future",
+                "F-burden-not-only-tax"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            }
+          ]
+        },
+        "20": {
+          "recall_rel2": [
+            0,
+            12
+          ],
+          "recall_rel1": [
+            1,
+            17
+          ],
+          "required_facts_met": [
+            1,
+            5
+          ],
+          "full_span_ids": [
+            "G33"
+          ],
+          "required_groups": [
+            {
+              "group": 0,
+              "alternatives": [
+                "F-cumex-in-progress-2023"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            },
+            {
+              "group": 1,
+              "alternatives": [
+                "F-cumcum-in-progress-2024"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            },
+            {
+              "group": 2,
+              "alternatives": [
+                "C-spengel-28.5"
+              ],
+              "met": true,
+              "supporting_fact_ids": [
+                "C-spengel-28.5"
+              ]
+            },
+            {
+              "group": 3,
+              "alternatives": [
+                "F-govt-not-estimable",
+                "F-govt-no-evidence-of-damage"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            },
+            {
+              "group": 4,
+              "alternatives": [
+                "F-burden-not-fiscal-assessment",
+                "F-burden-double-counting",
+                "F-burden-includes-paid-and-future",
+                "F-burden-not-only-tax"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            }
+          ],
+          "complete_tables": [
+            0,
+            0
+          ],
+          "table_details": [],
+          "correct_localization_passages": [
+            1,
+            1
+          ],
+          "incorrect_localization_ids": [],
+          "evidenced_source_documents": [
+            "21/7322"
+          ],
+          "evidenced_document_count": 1,
+          "documents_present_in_output": 4
+        },
+        "50": {
+          "recall_rel2": [
+            1,
+            12
+          ],
+          "recall_rel1": [
+            3,
+            17
+          ],
+          "required_facts_met": [
+            2,
+            5
+          ],
+          "full_span_ids": [
+            "G31",
+            "G32",
+            "G33"
+          ],
+          "required_groups": [
+            {
+              "group": 0,
+              "alternatives": [
+                "F-cumex-in-progress-2023"
+              ],
+              "met": true,
+              "supporting_fact_ids": [
+                "F-cumex-in-progress-2023"
+              ]
+            },
+            {
+              "group": 1,
+              "alternatives": [
+                "F-cumcum-in-progress-2024"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            },
+            {
+              "group": 2,
+              "alternatives": [
+                "C-spengel-28.5"
+              ],
+              "met": true,
+              "supporting_fact_ids": [
+                "C-spengel-28.5"
+              ]
+            },
+            {
+              "group": 3,
+              "alternatives": [
+                "F-govt-not-estimable",
+                "F-govt-no-evidence-of-damage"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            },
+            {
+              "group": 4,
+              "alternatives": [
+                "F-burden-not-fiscal-assessment",
+                "F-burden-double-counting",
+                "F-burden-includes-paid-and-future",
+                "F-burden-not-only-tax"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            }
+          ],
+          "complete_tables": [
+            0,
+            0
+          ],
+          "table_details": [],
+          "correct_localization_passages": [
+            7,
+            7
+          ],
+          "incorrect_localization_ids": [],
+          "evidenced_source_documents": [
+            "20/12988",
+            "21/2720",
+            "21/7322"
+          ],
+          "evidenced_document_count": 3,
+          "documents_present_in_output": 6
+        }
+      },
+      "de-4": {
+        "10": {
+          "recall_rel2": [
+            3,
+            7
+          ],
+          "recall_rel1": [
+            4,
+            15
+          ],
+          "required_facts_met": [
+            2,
+            3
+          ],
+          "full_span_ids": [
+            "G4",
+            "G5",
+            "G59",
+            "G60"
+          ],
+          "required_groups": [
+            {
+              "group": 0,
+              "alternatives": [
+                "F-cumex-closed-2023"
+              ],
+              "met": false,
+              "supporting_fact_ids": []
+            },
+            {
+              "group": 1,
+              "alternatives": [
+                "F-cumcum-closed-2024"
+              ],
+              "met": true,
+              "supporting_fact_ids": [
+                "F-cumcum-closed-2024"
+              ]
+            },
+            {
+              "group": 2,
+              "alternatives": [
+                "F-payments-not-recorded",
+                "F-payments-scope-final-cases"
+              ],
+              "met": true,
+              "supporting_fact_ids": [
+                "F-payments-not-recorded",
+                "F-payments-scope-final-cases"
+              ]
+            }
+          ]
+        },
+        "20": {
+          "recall_rel2": [
+            4,
+            7
+          ],
+          "recall_rel1": [
+            5,
+            15
+          ],
+          "required_facts_met": [
+            3,
+            3
+          ],
+          "full_span_ids": [
+            "G3",
+            "G4",
+            "G5",
+            "G59",
+            "G60"
+          ],
+          "required_groups": [
+            {
+              "group": 0,
+              "alternatives": [
+                "F-cumex-closed-2023"
+              ],
+              "met": true,
+              "supporting_fact_ids": [
+                "F-cumex-closed-2023"
+              ]
+            },
+            {
+              "group": 1,
+              "alternatives": [
+                "F-cumcum-closed-2024"
+              ],
+              "met": true,
+              "supporting_fact_ids": [
+                "F-cumcum-closed-2024"
+              ]
+            },
+            {
+              "group": 2,
+              "alternatives": [
+                "F-payments-not-recorded",
+                "F-payments-scope-final-cases"
+              ],
+              "met": true,
+              "supporting_fact_ids": [
+                "F-payments-not-recorded",
+                "F-payments-scope-final-cases"
+              ]
+            }
+          ],
+          "complete_tables": [
+            0,
+            0
+          ],
+          "table_details": [],
+          "correct_localization_passages": [
+            5,
+            5
+          ],
+          "incorrect_localization_ids": [],
+          "evidenced_source_documents": [
+            "21/548",
+            "21/915"
+          ],
+          "evidenced_document_count": 2,
+          "documents_present_in_output": 2
+        },
+        "50": {
+          "recall_rel2": [
+            4,
+            7
+          ],
+          "recall_rel1": [
+            8,
+            15
+          ],
+          "required_facts_met": [
+            3,
+            3
+          ],
+          "full_span_ids": [
+            "G3",
+            "G4",
+            "G5",
+            "G9",
+            "G10",
+            "G12",
+            "G59",
+            "G60"
+          ],
+          "required_groups": [
+            {
+              "group": 0,
+              "alternatives": [
+                "F-cumex-closed-2023"
+              ],
+              "met": true,
+              "supporting_fact_ids": [
+                "F-cumex-closed-2023"
+              ]
+            },
+            {
+              "group": 1,
+              "alternatives": [
+                "F-cumcum-closed-2024"
+              ],
+              "met": true,
+              "supporting_fact_ids": [
+                "F-cumcum-closed-2024"
+              ]
+            },
+            {
+              "group": 2,
+              "alternatives": [
+                "F-payments-not-recorded",
+                "F-payments-scope-final-cases"
+              ],
+              "met": true,
+              "supporting_fact_ids": [
+                "F-payments-not-recorded",
+                "F-payments-scope-final-cases"
+              ]
+            }
+          ],
+          "complete_tables": [
+            0,
+            0
+          ],
+          "table_details": [],
+          "correct_localization_passages": [
+            11,
+            11
+          ],
+          "incorrect_localization_ids": [],
+          "evidenced_source_documents": [
+            "20/14011",
+            "21/2720",
+            "21/548",
+            "21/915"
+          ],
+          "evidenced_document_count": 4,
+          "documents_present_in_output": 6
+        }
+      }
+    }
+  },
+  "comparison_archive_sha256": "6659d35d513ec6cd2b4d77d175b28925a6b1be3999d94ef25bfab9b84d8fe2ab",
+  "loss_matrix_archive_sha256": "7d66ddc1343941d26331c5ce7d23194cbd2a37236727d3ffb6a8cbcdcb688498"
+}
