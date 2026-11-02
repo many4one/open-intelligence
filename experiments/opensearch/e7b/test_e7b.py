@@ -20,7 +20,6 @@ class E7bTests(unittest.TestCase):
         self.assertEqual(result['chunk_runs'],[])
         self.assertFalse(result['single_chunk_ids'])
 
-if __name__=='__main__':unittest.main()
 
 class RepresentationTests(unittest.TestCase):
     def test_windows_preserve_all_characters_and_registered_overlap(self):
@@ -50,3 +49,21 @@ class RepresentationTests(unittest.TestCase):
         self.assertEqual(cover_interval(text,0,len(text),records),['a','b'])
         records[1]['text_start']=17
         self.assertEqual(cover_interval(text,0,len(text),records),[])
+
+    def test_best_complete_overlap_cover_is_separate_from_single_passage(self):
+        from compare import match_new
+        from analysis import gold
+        text='alpha beta gamma delta'
+        records=[{'chunk_id':cid,'text_start':a,'text_end':b,'text':text[a:b],
+                  'document':{'locator':{'view':'layout'}}}
+                 for cid,a,b in [('a',0,10),('b',6,len(text)),('c',0,len(text))]]
+        ranking={'full_rankings':{'q':[{'chunk_id':'a','rank':1},{'chunk_id':'b','rank':2},{'chunk_id':'c','rank':60}]}}
+        match=match_new({'quote':text,'question_ids':['q']},records,{'layout':{'text':text}},ranking)
+        self.assertEqual(match['single_chunk_ids'],['c'])
+        self.assertFalse(match['ambiguous'])
+        self.assertEqual(gold.span_ranks(match['chunk_runs'],{'a':1,'b':2,'c':60})['strict'],2)
+        gap=match_new({'quote':text,'question_ids':['q']},[records[0],{**records[1],'text_start':17,'text':text[17:]}],{'layout':{'text':text}},ranking)
+        self.assertEqual(gap['chunk_runs'],[])
+        self.assertFalse(gap['single_chunk_ids'])
+
+if __name__=='__main__':unittest.main()
