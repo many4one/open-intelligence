@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 REPOS = ['openaleph/openaleph', 'openaleph/openaleph-search',
          'openaleph/ingest-file', 'alephdata/followthemoney',
          'openaleph/openaleph.org', 'opensanctions/followthemoney',
-         'dataresearchcenter/ftmq', 'dataresearchcenter/ftm-lakehouse',
+         'dataresearchcenter/ftmq', 'openaleph/ftm-lakehouse',
          'opensanctions/rigour']
 OUT = Path('work/openaleph-evidence')
 
@@ -90,6 +90,26 @@ def main():
                 manifest['documentation'] = {'url': response.url, 'sha256': hashlib.sha256(raw).hexdigest(), 'bytes': len(raw)}
         except Exception as exc:
             manifest['errors'].append({'url': 'https://openaleph.org/docs/', 'error': str(exc)})
+    engine_licenses = []
+    for repo, tag in [('opensearch-project/OpenSearch', '3.9.0'), ('elastic/elasticsearch', 'v9.5.5')]:
+        try:
+            refs = git('ls-remote', 'https://github.com/' + repo + '.git', 'refs/tags/' + tag, 'refs/tags/' + tag + '^{}').splitlines()
+            commit = refs[-1].split()[0]
+            if not re.fullmatch('[0-9a-f]{40}', commit):
+                raise ValueError('unresolved engine release')
+            for filename in ['LICENSE.txt', 'LICENSE', 'NOTICE.txt']:
+                url = f'https://raw.githubusercontent.com/{repo}/{commit}/{filename}'
+                try:
+                    with urllib.request.urlopen(url, timeout=30) as response:
+                        raw = response.read(500_000)
+                    name = repo.replace('/', '--') + '--' + filename
+                    (OUT / name).write_bytes(raw)
+                    engine_licenses.append({'repository': repo, 'tag': tag, 'sha': commit, 'path': filename, 'sha256': hashlib.sha256(raw).hexdigest()})
+                except Exception:
+                    pass
+        except Exception as exc:
+            engine_licenses.append({'repository': repo, 'tag': tag, 'error': str(exc)})
+    (OUT / 'engine-licenses.json').write_text(json.dumps(engine_licenses, indent=2) + '\n')
     metadata = []
     for package, version in [('followthemoney','4.11.2'), ('ftmq','5.3.1'), ('ftm-lakehouse','0.10.0'), ('rigour','2.6.1'), ('elasticsearch','9.5.0'), ('pymupdf','1.26.5'), ('tesserocr','2.11.0'), ('tika','3.3.2'), ('openaleph-servicelayer','1.26.0')]:
         url = f'https://pypi.org/pypi/{package}/{version}/json'

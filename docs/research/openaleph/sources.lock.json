@@ -3,5 +3,8 @@
   "openaleph/openaleph-search": "69d621d466d05cbe136a41be815f768b7775ea70",
   "openaleph/ingest-file": "a185c345f7be8dd3f56677ccb2d21479d1dcaf05",
   "alephdata/followthemoney": "c70a89ffa59ea785956f6095643310da3735b7fb",
-  "openaleph/openaleph.org": "88bf2ec3cf4a2254b912deef26362c9e617a8a28"
+  "openaleph/openaleph.org": "88bf2ec3cf4a2254b912deef26362c9e617a8a28",
+  "opensanctions/followthemoney": "995b809965cf50377e072bce9972e561f1963bb4",
+  "dataresearchcenter/ftmq": "768a1e10e11cb235b961a0bb2595ae7871303172",
+  "opensanctions/rigour": "e1f44690e7204aa3b221707d92cbc5763db6b889"
 }
