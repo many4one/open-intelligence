@@ -1,0 +1,6 @@
+{
+  "no_host_ports": true,
+  "internal_network_only": true,
+  "no_originals_mounted": true,
+  "production_docker_files_unchanged": true
+}

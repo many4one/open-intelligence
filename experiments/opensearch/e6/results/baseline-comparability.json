@@ -1,0 +1,206 @@
+{
+ "format": "open-intelligence/evaluation-comparability/v1",
+ "baseline_role": "snapshot",
+ "baseline": {
+  "path": "documents.sqlite3",
+  "chunks": 4451,
+  "documents": 201,
+  "captures": 201,
+  "scope": "public",
+  "providers": [
+   "dip",
+   "lda",
+   "neuris"
+  ],
+  "chunks_digest": "3391df22516a61cc2b09051f5386673421edde6e5467c513dd9c8b7f8dcdc2af",
+  "documents_digest": "6cd45c50b7646d6dc7319c8ff511a1b3a362f0f6363e2ef01d78645e464bbac0",
+  "captures_digest": "9f61e7f1a7812f811529573455e043edfb99233cbdd7fa4e054acc7ab1462208"
+ },
+ "candidate": {
+  "path": "qwen-index.sqlite3",
+  "chunks": 4451,
+  "documents": 201,
+  "captures": 201,
+  "scope": "public",
+  "providers": [
+   "dip",
+   "lda",
+   "neuris"
+  ],
+  "chunks_digest": "3391df22516a61cc2b09051f5386673421edde6e5467c513dd9c8b7f8dcdc2af",
+  "documents_digest": "6cd45c50b7646d6dc7319c8ff511a1b3a362f0f6363e2ef01d78645e464bbac0",
+  "captures_digest": "9f61e7f1a7812f811529573455e043edfb99233cbdd7fa4e054acc7ab1462208"
+ },
+ "baseline_vectors": null,
+ "shared_inputs": {
+  "questions_sha256": "3fcc260d5ed293f4430a69a88e6f19cb562a1d9740eaf3325ca5117ee5a350c8",
+  "gold_manifest_sha256": "ad7aca9b18ef236e870be177e51a69d6aa65505d66c6537b89f0874698d38cd5"
+ },
+ "retrieval": {
+  "modes": [
+   "hybrid",
+   "semantic"
+  ],
+  "limit": 50,
+  "rrf_k": 60,
+  "candidates": 50,
+  "scan_limit": 2000,
+  "stopwords_sha256": "a8fed8867cb77a4223297701c59a627db23f4fc49056372d426b30084fbe6b31",
+  "digest": "f3e565859fa1374998d86bebaf51b9d7ddb14eff5295ed658d3a1963c3697363"
+ },
+ "code_commit": "d3e3efdb40f1a2958a26fc3243904fcc69f98547",
+ "implementation": {
+  "files": {
+   "src/open_intelligence/documents/service.py": "76fc57283cfe1a846ba96f990325600b40f0703c97cbb1455f3b23e3904cde55",
+   "src/open_intelligence/documents/index.py": "32231a753fadfbd49cca4d731857aab6f8e90d335a88d94e53654966994106fc",
+   "src/open_intelligence/documents/embeddings.py": "332916c4e49d0e11ab9bf6650f581db50af7f4e302365bb7bad9644e8b00aab7",
+   "src/open_intelligence/documents/chunking.py": "0890f2a29980f79166057b945338b2809ec022c8ac203e1e6d95202ddbfe9743",
+   "src/open_intelligence/documents/extract.py": "ca6a30b1239bb7aea2f5ec227cbaa02ffc8fc5c20e4b423f6b27ba49cfd7dd7e",
+   "src/open_intelligence/evaluation/comparable.py": "47a8cdccf7301e8ec654b28378dd8ad210b2a96f8d77cef63462749953917248",
+   "scripts/compare_search.py": "e10be17d58d85d33f76f5888baa0d8daf879b61212204a40455e2ee3ab0ac670",
+   "scripts/evaluate_gold.py": "4d45765db66ce589e7088cf879f2c8789385bf2a90b22393ecbbf09fd89cabb3",
+   "uv.lock": "e95c185f2ba36c9108a44b6bb5586634559220b1caef68ef0eaa83f1f199ae41"
+  },
+  "digest": "a48a7856b6cc064e4aa01e0e25fcb8e7cfaa3a4b16a4b99190b4b92652649fc2"
+ },
+ "checks": [
+  {
+   "check": "scope",
+   "baseline": "public",
+   "candidate": "public",
+   "equal": true
+  },
+  {
+   "check": "providers",
+   "baseline": [
+    "dip",
+    "lda",
+    "neuris"
+   ],
+   "candidate": [
+    "dip",
+    "lda",
+    "neuris"
+   ],
+   "equal": true
+  },
+  {
+   "check": "documents",
+   "baseline": 201,
+   "candidate": 201,
+   "equal": true
+  },
+  {
+   "check": "captures",
+   "baseline": 201,
+   "candidate": 201,
+   "equal": true
+  },
+  {
+   "check": "chunks",
+   "baseline": 4451,
+   "candidate": 4451,
+   "equal": true
+  },
+  {
+   "check": "documents_digest",
+   "baseline": "6cd45c50b7646d6dc7319c8ff511a1b3a362f0f6363e2ef01d78645e464bbac0",
+   "candidate": "6cd45c50b7646d6dc7319c8ff511a1b3a362f0f6363e2ef01d78645e464bbac0",
+   "equal": true
+  },
+  {
+   "check": "captures_digest",
+   "baseline": "9f61e7f1a7812f811529573455e043edfb99233cbdd7fa4e054acc7ab1462208",
+   "candidate": "9f61e7f1a7812f811529573455e043edfb99233cbdd7fa4e054acc7ab1462208",
+   "equal": true
+  },
+  {
+   "check": "chunks_digest",
+   "baseline": "3391df22516a61cc2b09051f5386673421edde6e5467c513dd9c8b7f8dcdc2af",
+   "candidate": "3391df22516a61cc2b09051f5386673421edde6e5467c513dd9c8b7f8dcdc2af",
+   "equal": true
+  },
+  {
+   "check": "candidate_vectors_complete",
+   "candidate": {
+    "model": "Qwen/Qwen3-Embedding-0.6B",
+    "model_digest": "1e896cf8daeac3215da4f532e8db8c11a07ab1327f0633e8a466d93296b49f19",
+    "model_description": {
+     "device": "cpu",
+     "digest": "1e896cf8daeac3215da4f532e8db8c11a07ab1327f0633e8a466d93296b49f19",
+     "dimensions": 1024,
+     "document_prefix": "",
+     "library": "sentence-transformers 6.2.0",
+     "max_tokens": 1024,
+     "model": "Qwen/Qwen3-Embedding-0.6B",
+     "python": "3.12.14",
+     "query_prefix": "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:",
+     "revision": "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3"
+    },
+    "dimensions": 1024,
+    "chunks": 4451,
+    "vectors": 4451,
+    "missing": 0,
+    "orphans": 0,
+    "duplicates": 0,
+    "wrong_dimensions": 0,
+    "non_finite": 0,
+    "not_normalized": 0,
+    "vectors_digest": "fb481da6c9ea229aa7e0c9a4ba934e2a47b6fc83759d17af38e760d1582ef465",
+    "problems": [],
+    "complete": true
+   },
+   "equal": true
+  },
+  {
+   "check": "recorded_report_format",
+   "baseline": "open-intelligence/evaluation-comparability/v1",
+   "candidate": "open-intelligence/evaluation-comparability/v1",
+   "equal": true
+  },
+  {
+   "check": "recorded_baseline_chunks_digest",
+   "baseline": "3391df22516a61cc2b09051f5386673421edde6e5467c513dd9c8b7f8dcdc2af",
+   "candidate": "3391df22516a61cc2b09051f5386673421edde6e5467c513dd9c8b7f8dcdc2af",
+   "equal": true
+  },
+  {
+   "check": "recorded_baseline_documents_digest",
+   "baseline": "6cd45c50b7646d6dc7319c8ff511a1b3a362f0f6363e2ef01d78645e464bbac0",
+   "candidate": "6cd45c50b7646d6dc7319c8ff511a1b3a362f0f6363e2ef01d78645e464bbac0",
+   "equal": true
+  },
+  {
+   "check": "recorded_baseline_captures_digest",
+   "baseline": "9f61e7f1a7812f811529573455e043edfb99233cbdd7fa4e054acc7ab1462208",
+   "candidate": "9f61e7f1a7812f811529573455e043edfb99233cbdd7fa4e054acc7ab1462208",
+   "equal": true
+  },
+  {
+   "check": "recorded_questions_sha256",
+   "baseline": "3fcc260d5ed293f4430a69a88e6f19cb562a1d9740eaf3325ca5117ee5a350c8",
+   "candidate": "3fcc260d5ed293f4430a69a88e6f19cb562a1d9740eaf3325ca5117ee5a350c8",
+   "equal": true
+  },
+  {
+   "check": "recorded_gold_manifest_sha256",
+   "baseline": "ad7aca9b18ef236e870be177e51a69d6aa65505d66c6537b89f0874698d38cd5",
+   "candidate": "ad7aca9b18ef236e870be177e51a69d6aa65505d66c6537b89f0874698d38cd5",
+   "equal": true
+  },
+  {
+   "check": "recorded_retrieval_parameters",
+   "baseline": "f3e565859fa1374998d86bebaf51b9d7ddb14eff5295ed658d3a1963c3697363",
+   "candidate": "f3e565859fa1374998d86bebaf51b9d7ddb14eff5295ed658d3a1963c3697363",
+   "equal": true
+  }
+ ],
+ "implementation_compared": {
+  "recorded": null,
+  "recorded_commit": "31621da79c5b0f09ba95553a35d0c5e8329bda5b",
+  "same": null,
+  "note": "the recorded report has no implementation fingerprint: compared across code versions (recorded with commit 31621da79c5b0f09ba95553a35d0c5e8329bda5b)"
+ },
+ "kind": "comparability gate against the recorded baseline",
+ "ok": true
+}

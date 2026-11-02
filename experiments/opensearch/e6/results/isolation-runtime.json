@@ -1,0 +1,5 @@
+{
+  "no_port_bindings": true,
+  "only_one_internal_network": true,
+  "healthy": true
+}
