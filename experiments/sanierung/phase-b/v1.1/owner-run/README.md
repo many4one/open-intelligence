@@ -39,7 +39,11 @@ Deshalb gilt: **Der Phase-B-Schlüssel existiert nur ausserhalb von GitHub**, be
    nicht geändert.
 3. **Rechner:** `git`, `gh` (angemeldet mit `gh auth login`), `python3`, Docker Desktop. Ohne
    Docker geht `--engine host`, aber nur, wenn dein `pdftotext` exakt die Referenztexte liefert
-   (Poppler 24.02); sonst bricht das Skript vor jeder Anfrage ab.
+   (Poppler 24.02); sonst bricht das Skript vor jeder Anfrage ab. Ist Docker Hub gedrosselt,
+   kann `OI_PHASE_B_BASE=public.ecr.aws/ubuntu/ubuntu:24.04` dasselbe Basisabbild aus einem
+   Spiegel holen. Der Docker-Weg ist in der Analyse-Sitzung nicht getestet (deren Proxy sperrt
+   die Registry-Hosts); getestet ist `--engine host`. Falls der Docker-Bau bei dir scheitert,
+   bricht das Skript vor jeder Anfrage ab, und der Seitentext-Abgleich schützt auch den Host-Weg.
 
 ## Probe (eine Anfrage, Worst Case 0,002 USD)
 

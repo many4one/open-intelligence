@@ -110,7 +110,8 @@ fi
 # the CLI, in the reference environment
 cli() {
   if [ "$engine" = docker ]; then
-    docker build -q -t oi-phase-b-runner -f "$WORK/src/$V/owner-run/Dockerfile" "$WORK/src/$V/owner-run" >/dev/null
+    docker build -q -t oi-phase-b-runner --build-arg "BASE=${OI_PHASE_B_BASE:-ubuntu:24.04}" \
+      -f "$WORK/src/$V/owner-run/Dockerfile" "$WORK/src/$V/owner-run" >/dev/null
     docker run --rm -e OI_MODEL_API_KEY -e OI_MODEL_BASE_URL -v "$WORK:/work" -w /work/src oi-phase-b-runner \
       bash -c 'uv sync --locked --no-dev -q && uv run --locked --no-dev open-intelligence answer "$@"' -- \
       --actor owner --run-config "$V/run-config.json" --pdf-dir /work/e7a --passages-dir /work/e8a/output \
