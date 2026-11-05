@@ -1,0 +1,45 @@
+{
+ "format": "open-intelligence-research-config/v1",
+ "method": "METHOD.md",
+ "method_version": "phase-b/v1.1-local-EXAMPLE (copy, set the model name, freeze it with its own checksum before the run)",
+ "model": {
+  "name": "qwen3:32b",
+  "accept_reported": "exact",
+  "token_parameter": "max_tokens",
+  "json_mode": true,
+  "reasoning_effort": null,
+  "temperature": 0.0,
+  "timeout_seconds": 3600,
+  "min_tokens_per_char": 0.0833
+ },
+ "prices_usd_per_mtok": null,
+ "budget": {"total_usd": null, "scope": "local model: no money budget; the ledger records tokens and time"},
+ "external_processing": {"required_operation": "external-process"},
+ "manifest": "inputs/pdf-manifest.json",
+ "questions": "inputs/questions.json",
+ "prompts": {
+  "core": "prompts/core.txt",
+  "b1": "prompts/b1.txt",
+  "b1q": "prompts/b1q.txt",
+  "passages": "prompts/passages.txt",
+  "b2a_extract": "prompts/b2a_extract.txt",
+  "b2a_synthesis": "prompts/b2a_synthesis.txt",
+  "b2a_synthesis_q": "prompts/b2a_synthesis_q.txt",
+  "probe": "prompts/probe.txt"
+ },
+ "conditions": ["b2b", "b2c", "b1q", "b2a_q", "b2a_qv", "b2a", "b1"],
+ "repetitions": 3,
+ "max_output_tokens": {
+  "probe": 64,
+  "b1": 16000,
+  "b1q": 8000,
+  "b2a_extract": 8000,
+  "b2a": 16000,
+  "b2a_q": 8000,
+  "b2a_qv": 8000,
+  "b2b": 8000,
+  "b2c": 8000
+ },
+ "max_input_chars": 1200000,
+ "b2c": {"k1": 1.2, "b": 0.75, "budget": "characters of the b2b passages of the same question"}
+}

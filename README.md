@@ -91,23 +91,30 @@ python scripts/lobby_pilot.py examples/pilot-lobby-registers.json STORE OUT
 ## Read original PDFs with a model and check every quotation (experimental)
 
 ```sh
-export OI_MODEL_BASE_URL=... OI_MODEL_API_KEY=... OI_MODEL_PRICES='gpt-5.1=1.25/10.0'
-uv run open-intelligence answer --actor NAME --pdf-dir PDFS --manifest experiments/sanierung/phase-b/inputs/pdf-manifest.json \
-  --questions eval/gold/v1/questions.json --prompts experiments/sanierung/phase-b/prompts \
-  --condition b1 --out OUT --model gpt-5.1 --allow-external --budget-usd 10   # --dry-run: sizes only, no model
+export OI_MODEL_BASE_URL=... OI_MODEL_API_KEY=...       # or a local server listed in OI_TRUSTED_MODEL_ENDPOINTS
+uv run open-intelligence answer --actor NAME --run-config experiments/sanierung/phase-b/v1.1/run-config.json \
+  --pdf-dir PDFS --passages-dir E8A_OUTPUT --out OUT --mode dry-run      # plan and costs, no model call
+uv run open-intelligence answer ... --mode probe --allow-external        # one minimal request
+uv run open-intelligence answer ... --mode run --allow-external          # all conditions under one cost ledger
 ```
 
-- Reads the PDFs page by page (poppler), refuses any PDF whose SHA-256 differs from the
-  manifest, sends whole documents (`b1`, `b2a`), archived retrieval passages (`b2b`) or whole
-  pages under the same budget (`b2c`) to the model, and checks every returned quotation
-  against the page text (`exact`, `normalized`, `wrong_page`, `not_found`). Numbers in the
-  answer must occur in verified quotations. The run context records inputs, prompt digests,
-  the reported model name, tokens and cost; a reported model that does not begin with the
-  requested one, a cut output or an input over the size limit stops the run.
+- Model, request parameters, prices, total budget, conditions, repetitions, prompts and
+  questions come from the run configuration (recorded with its SHA-256); only endpoint and key
+  come from the environment. The PDFs must match the SHA-256 of the manifest, and an external
+  endpoint is used only if every document's stored restrictions permit external processing.
+- Every request is checked against one cost ledger before it is sent (worst case) and charged
+  after it returns; earlier runs are carried over. The reported model must be exactly the
+  configured one or its dated snapshot; a changed request parameter, a cut output or a
+  server-side cut of the input stops the run.
+- Every quotation of an answer is checked on its stated PDF page (`exact`, `normalized`,
+  `loose`, `wrong_page`, `not_found`); numbers of the answer must occur in verified quotations.
+  A found quotation shows that the page contains the text, not that the statement follows from
+  it or is true.
 - This is the runner of the architecture review's phase B
-  ([docs/sanierung-2026-11/](docs/sanierung-2026-11/README.md)); it does not change the
-  stored data or the `documents`/`report` commands. A found quotation shows that the page
-  contains the text, not that the statement follows from it or is true.
+  ([docs/sanierung-2026-11/](docs/sanierung-2026-11/README.md),
+  [method v1.1](experiments/sanierung/phase-b/v1.1/METHOD.md)); it does not change stored data
+  or the `documents`/`report` commands. In GitHub Actions it starts by pull-request label
+  (`run-phase-b-dry`, `run-phase-b-probe`, `run-phase-b`).
 
 ## Current status (October 2026)
 

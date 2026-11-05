@@ -1,0 +1,119 @@
+{
+ "de-1": {
+  "groups": [
+   {
+    "group": "de1-cases-2024",
+    "b2b": false,
+    "b2c": false,
+    "full text": true
+   },
+   {
+    "group": "de1-closed-2024",
+    "b2b": true,
+    "b2c": false,
+    "full text": true
+   },
+   {
+    "group": "de1-banks",
+    "b2b": true,
+    "b2c": true,
+    "full text": true
+   },
+   {
+    "group": "de1-bafin-burden",
+    "b2b": false,
+    "b2c": false,
+    "full text": true
+   },
+   {
+    "group": "de1-provisions",
+    "b2b": true,
+    "b2c": true,
+    "full text": true
+   },
+   {
+    "group": "de1-not-estimable",
+    "b2b": false,
+    "b2c": false,
+    "full text": true
+   },
+   {
+    "group": "de1-after-36a",
+    "b2b": true,
+    "b2c": true,
+    "full text": true
+   }
+  ],
+  "b2b": "4/7",
+  "b2c": "3/7",
+  "full text": "7/7"
+ },
+ "de-3": {
+  "groups": [
+   {
+    "group": "de3-cumex-official",
+    "b2b": true,
+    "b2c": false,
+    "full text": true
+   },
+   {
+    "group": "de3-cumcum-official",
+    "b2b": true,
+    "b2c": false,
+    "full text": true
+   },
+   {
+    "group": "de3-govt-position",
+    "b2b": true,
+    "b2c": false,
+    "full text": true
+   },
+   {
+    "group": "de3-bafin-sum",
+    "b2b": false,
+    "b2c": false,
+    "full text": true
+   },
+   {
+    "group": "de3-estimates-as-claims",
+    "b2b": true,
+    "b2c": true,
+    "full text": true
+   }
+  ],
+  "b2b": "4/5",
+  "b2c": "1/5",
+  "full text": "5/5"
+ },
+ "de-4": {
+  "groups": [
+   {
+    "group": "de4-cumex-reclaimed",
+    "b2b": true,
+    "b2c": true,
+    "full text": true
+   },
+   {
+    "group": "de4-cumcum-reclaimed",
+    "b2b": true,
+    "b2c": true,
+    "full text": true
+   },
+   {
+    "group": "de4-receipts-limit",
+    "b2b": false,
+    "b2c": true,
+    "full text": true
+   },
+   {
+    "group": "de4-warburg",
+    "b2b": false,
+    "b2c": false,
+    "full text": true
+   }
+  ],
+  "b2b": "2/4",
+  "b2c": "3/4",
+  "full text": "4/4"
+ }
+}

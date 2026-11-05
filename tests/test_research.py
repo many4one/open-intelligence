@@ -529,3 +529,22 @@ def test_cli_external_endpoint_needs_permission_and_budget_for_one_repetition(se
     small_base = [a if a != str(tmp_path / "config.json") else str(tmp_path / "small.json") for a in base]
     assert research_cli.main(small_base + ["--out", str(tmp_path / "e3"), "--mode", "run", "--allow-external"]) == 2
     assert service.requests == []
+
+
+@needs_poppler
+def test_local_model_without_prices_needs_no_budget(setup, monkeypatch):
+    tmp_path, base, service, config = setup
+    local = {**config, "prices_usd_per_mtok": None, "budget": {"total_usd": None},
+             "model": {**config["model"], "accept_reported": "exact", "token_parameter": "max_tokens",
+                       "reasoning_effort": None, "temperature": 0.0}}
+    (tmp_path / "local.json").write_text(json.dumps(local))
+    local_base = [a if a != str(tmp_path / "config.json") else str(tmp_path / "local.json") for a in base]
+    monkeypatch.setattr(research_cli, "MODEL_TRANSPORT", FakeService(model="fake-model"))
+    assert research_cli.main(local_base + ["--out", str(tmp_path / "local"), "--mode", "probe"]) == 0
+    call = json.loads((tmp_path / "local/probe.json").read_text())["call"]
+    assert call["reported_model"] == "fake-model"
+    ledger = json.loads((tmp_path / "local/budget-ledger.json").read_text())
+    assert ledger["total_limit_usd"] is None and ledger["spent_usd"] == 0
+    attempt = json.loads(next((tmp_path / "local/calls").glob("0001-*.json")).read_text())["attempts"][0]
+    assert attempt["parameters"]["max_tokens"] == 64 and attempt["parameters"]["temperature"] == 0.0
+    assert "reasoning_effort" not in attempt["parameters"]

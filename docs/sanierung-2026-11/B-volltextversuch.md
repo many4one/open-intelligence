@@ -1,5 +1,8 @@
 # Phase B – Direkter Volltextversuch mit GPT-5.1: Stand und Blocker
 
+> **Stand 5.11.2026:** Methode ersetzt durch v1.1, Status, Kosten und Startanweisung in
+> [B-vorbereitung-v1.1.md](B-vorbereitung-v1.1.md). Der folgende Text beschreibt v1.
+
 Vollständig registrierte Methode, Prompts, Eingabemanifest und Prüfsummen:
 [`experiments/sanierung/phase-b/`](../../experiments/sanierung/phase-b/METHOD.md). Dieses
 Dokument fasst zusammen, was vorbereitet ist, was fehlt und was die Ergebnisse bedeuten werden.
