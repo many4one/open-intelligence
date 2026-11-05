@@ -31,7 +31,7 @@ geht nur von deinem Rechner mit einem Schlüssel, den kein Agent und kein Workfl
 | Versuchsdesign | B1 mit drei Fragen in einem Aufruf gegen B2b/B2c je Frage; Frage mal vor, mal nach dem Material; Prompts mit Fachhinweisen nur für B1/B2a | b1q und b2a_q je Frage als Hauptvergleich, b1/b2a als Nebenbedingung; Frage immer nach dem Material; gemeinsamer neutraler Prompt-Kern (Test prüft das) |
 | Zitatprüfung | 7 von 105 korrekten Zitaten verworfen | 124/124 erkannt, 316/316 Fälschungen verworfen |
 | Fehlerbehandlung | erster Fehler beendete alles; leeres Material wurde bezahlt gesendet | nicht fatale Fehler je Bedingung; fatale stoppen; leeres Material wird nicht gesendet |
-| Start | `workflow_dispatch` nur vom Default-Branch möglich, also ohne Merge nicht startbar | PR-Labels; bezahlte Modi nur für den Owner und in der Umgebung `phase-b-paid` |
+| Start | `workflow_dispatch` nur vom Default-Branch möglich, also ohne Merge nicht startbar | Trockenlauf per PR-Label; bezahlte Anfragen nur über `owner_run.sh` auf dem Rechner des Owners mit einem Schlüssel ausserhalb von GitHub (Abschnitte 7 und 8 der Methode gelten für den Ausführungsweg nicht mehr, alles andere an v1.1 bleibt) |
 | Leckschutz | Fragen kamen aus der Gold-v1-Datei (mit Pflichtfaktkennungen) | eigene Fragedatei mit id und Wortlaut; Holdout-Sperre; Tests gegen Verweise auf den Katalog im Runner und im bezahlten Job |
 | Katalog v2 | Selbstbezüge, Zahlen ohne Zitat, Schlussfolgerungen im Aussagetext, Widerspruch 54/55 für dieselbe Umfrage nicht benannt, ein falscher Eintrag in einer Pflichtgruppe, 16 inkonsistente Labels | 45 Korrekturen ([Review](../../eval/gold/v2-draft/REVIEW-2026-11-05.md)) |
 
