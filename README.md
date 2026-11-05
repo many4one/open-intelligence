@@ -113,8 +113,10 @@ uv run open-intelligence answer ... --mode run --allow-external          # all c
 - This is the runner of the architecture review's phase B
   ([docs/sanierung-2026-11/](docs/sanierung-2026-11/README.md),
   [method v1.1](experiments/sanierung/phase-b/v1.1/METHOD.md)); it does not change stored data
-  or the `documents`/`report` commands. In GitHub Actions it starts by pull-request label
-  (`run-phase-b-dry`, `run-phase-b-probe`, `run-phase-b`).
+  or the `documents`/`report` commands. In GitHub Actions only the free dry run exists (label
+  `run-phase-b-dry`); paid requests start only from
+  [owner_run.sh](experiments/sanierung/phase-b/v1.1/owner-run/README.md), run by the owner with a
+  key that is not stored in GitHub. A paid run needs `--source-commit` and `--expected-page-hashes`.
 
 ## Current status (October 2026)
 

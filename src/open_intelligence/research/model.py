@@ -9,9 +9,11 @@
   requested name nor that name with a date suffix (``gpt-5.1-2025-11-13``), stops the run:
   ``model_mismatch``. Prefix variants such as ``gpt-5.1-chat-latest`` are rejected. All
   requests of a run must report the same name.
-- Every HTTP attempt is recorded: parameters (never the key, never message texts, only their
-  SHA-256 and length), status, timing, the response body, usage details. A network failure or
-  timeout ends the request without a retry (``UnknownOutcome``) because it may have been billed.
+- Every request is sent exactly once. A network failure or timeout ends it (``UnknownOutcome``:
+  it may have been billed); any HTTP error ends it too (``HTTPFailure``), so the adapter never
+  retries a 429 or 5xx and never adjusts a parameter after a 400. Every attempt is recorded:
+  parameters (never the key, never message texts, only their SHA-256 and length), status,
+  error code, timing, the response body, usage details.
 - Server-side truncation of the input (a local server with a small context window) is detected
   from the reported prompt tokens: fewer than ``min_tokens_per_char`` tokens per character stops
   the run (``input_truncated_by_server``).
@@ -53,6 +55,27 @@ class ResearchError(Exception):
 
 class UnknownOutcome(Exception):
     """A network failure or timeout: the request may have been processed and billed."""
+
+
+class HTTPFailure(Exception):
+    """A non-200 answer. Raised inside the transport so that the adapter neither retries (429, 5xx)
+    nor adjusts parameters (400): every request of the experiment is sent exactly once."""
+
+    def __init__(self, status: int, message: str, code: str | None):
+        self.status, self.message, self.code = status, message, code
+        super().__init__(f"HTTP {status}" + (f" ({code})" if code else "") + (f": {message}" if message else ""))
+
+    @property
+    def kind(self) -> str:
+        if self.status in (401, 403):
+            return "auth"
+        if self.status == 404:
+            return "not_found"
+        if self.status == 429:
+            return "rate_limited"       # includes project_spend_limit_exceeded / insufficient_quota
+        if self.status >= 500:
+            return "unavailable"
+        return "bad_request"
 
 
 @dataclass(frozen=True)
@@ -163,10 +186,18 @@ class ExperimentModel:
         except ValueError:
             parsed = None
         attempt["response"] = parsed if status == 200 else None
-        attempt["error_message"] = None if status == 200 else ai_model._provider_message(data, self.config.api_key)
-        attempt["outcome"] = "completed" if status == 200 else "failed_http"
+        if status == 200:
+            attempt["outcome"] = "completed"
+            self._attempts.append(attempt)
+            return status, response_headers, data
+        code = None
+        if isinstance(parsed, dict) and isinstance(parsed.get("error"), dict):
+            code = parsed["error"].get("code") or parsed["error"].get("type")
+        attempt.update(error_message=ai_model._provider_message(data, self.config.api_key), error_code=code,
+                       # a server error may come after the request was processed: counted as possibly billed
+                       outcome="unknown" if status >= 500 else "failed_http")
         self._attempts.append(attempt)
-        return status, response_headers, data
+        raise HTTPFailure(status, attempt["error_message"], code)
 
     def complete(self, messages: list[dict], *, max_output_tokens: int) -> Reply:
         self.client.config = replace(self.config, max_output_tokens=max_output_tokens)
@@ -174,6 +205,8 @@ class ExperimentModel:
         started = time.monotonic()
         try:
             reply = self.client.complete(messages)
+        except HTTPFailure as error:
+            raise ResearchError(error.kind, str(error)) from None
         except ModelError as error:
             raise ResearchError(error.kind, str(error)) from None
         finally:

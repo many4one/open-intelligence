@@ -1,5 +1,7 @@
 """One cost ledger for everything a run (and earlier runs) spent on a paid model.
 
+- Before every request, its worst case is booked as a reservation, so an interrupted run leaves
+  an upper bound, never a gap; the reservation is replaced by the actual charge afterwards.
 - Before every request, the worst case of that request is checked against what is left of the
   total limit: input characters divided by ``worst_chars_per_token`` (2.0: far fewer characters
   per token than German text has) at the full input price, plus the maximum output tokens at the
@@ -106,6 +108,25 @@ class Ledger:
             raise BudgetError(f"{label}: the worst case of {worst:.4f} USD exceeds the remaining "
                               f"{self.remaining_usd:.4f} USD of the {self.total_usd:.2f} USD limit; nothing was sent")
         return worst
+
+    def reserve(self, label: str, worst_case: float) -> int:
+        """Book the worst case before the request is sent. If the process dies before
+        ``release``, the ledger keeps this upper bound (and stays open, which blocks later runs
+        until the owner settles it)."""
+        self.spent_usd += worst_case
+        self.entries.append({"at": _now(), "label": label, "event": "reserved", "reservation": len(self.entries),
+                             "worst_case_usd": round(worst_case, 6)})
+        self.save()
+        return len(self.entries) - 1
+
+    def release(self, reservation: int):
+        """Remove a reservation; the request's actual charges are booked right after."""
+        entry = self.entries[reservation]
+        if entry.get("event") != "reserved":
+            raise BudgetError("not a reservation", "config")
+        entry["event"] = "reservation_released"
+        self.spent_usd -= entry["worst_case_usd"]
+        self.save()
 
     def charge(self, label: str, *, worst_case: float, prompt_tokens: int | None = None,
                completion_tokens: int | None = None, cached_tokens: int | None = None,

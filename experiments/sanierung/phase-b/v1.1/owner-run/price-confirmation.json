@@ -1,0 +1,13 @@
+{
+ "format": "open-intelligence-price-confirmation/v1",
+ "model": "gpt-5.1",
+ "prices_usd_per_mtok": {"input": 1.25, "cached_input": 0.125, "output": 10.0},
+ "equal_to_run_config": true,
+ "confirmed_by": "repository owner (many4one), instruction of 2026-11-05",
+ "official_source": "https://developers.openai.com/api/docs/models/gpt-5.1",
+ "confirmed_at": "2026-11-05",
+ "not_seen_by_the_agent": "developers.openai.com and openai.com are blocked in the analysis session; the agent read neither page. The dry-run workflow fetches the official page from the GitHub runner and records which price strings it contains (work/dry-run/model-page-check.txt).",
+ "endpoint": "api.openai.com (dry run 2026-11-05: GET /models/gpt-5.1 returned 200, id gpt-5.1, owned_by system)",
+ "capabilities_to_be_shown_by_the_probe": ["chat completions accept gpt-5.1", "response_format json_object", "reasoning_effort none (reasoning_tokens 0 or not reported)", "reported model gpt-5.1 or a dated snapshot", "usage reported"],
+ "effect_on_method": "none: the prices in v1.1/run-config.json are unchanged; its field verified_against_official_page=false records the state at freeze time and is superseded by this confirmation"
+}

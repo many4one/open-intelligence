@@ -1745,6 +1745,17 @@
    "required": false,
    "type": null
   },
+  "--expected-page-hashes": {
+   "action": "_StoreAction",
+   "choices": null,
+   "const": null,
+   "default": null,
+   "dest": "expected_page_hashes",
+   "metavar": null,
+   "nargs": null,
+   "required": false,
+   "type": null
+  },
   "--ledger-adjustments": {
    "action": "_StoreAction",
    "choices": null,
@@ -1835,6 +1846,28 @@
    "metavar": null,
    "nargs": null,
    "required": true,
+   "type": null
+  },
+  "--source-commit": {
+   "action": "_StoreAction",
+   "choices": null,
+   "const": null,
+   "default": null,
+   "dest": "source_commit",
+   "metavar": null,
+   "nargs": null,
+   "required": false,
+   "type": null
+  },
+  "--write-page-hashes": {
+   "action": "_StoreAction",
+   "choices": null,
+   "const": null,
+   "default": null,
+   "dest": "write_page_hashes",
+   "metavar": null,
+   "nargs": null,
+   "required": false,
    "type": null
   }
  },

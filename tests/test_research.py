@@ -264,8 +264,9 @@ def test_adapter_parameter_change_is_refused_and_network_failure_is_not_retried(
     model = experiment_model(json_refused)
     with pytest.raises(research_model.ResearchError) as error:
         model.complete([{"role": "user", "content": "x"}], max_output_tokens=10)
-    assert error.value.kind == "parameters_changed" and [a["outcome"] for a in model.last_attempts] == \
-        ["failed_http", "completed"]
+    # no adjustment and no second request: a 400 ends the request (the adapter would have dropped JSON mode)
+    assert error.value.kind == "bad_request" and len(calls) == 1 and \
+        [a["outcome"] for a in model.last_attempts] == ["failed_http"]
 
     timeouts = []
 
@@ -394,9 +395,8 @@ def test_inputs_contain_no_reference_knowledge_and_no_holdout():
         source = path.read_text(encoding="utf-8")
         for forbidden in ("v2-draft", "aussagenkatalog", "eval/gold"):
             assert forbidden not in source, (path.name, forbidden)
-    workflow = (ROOT / ".github/workflows/research-phase-b.yml").read_text()
-    paid = workflow.split("  probe-and-run:")[1]
-    assert "v2-draft" not in paid and "aussagenkatalog" not in paid
+    owner = (V11 / "owner-run/owner_run.sh").read_text()
+    assert "v2-draft" not in owner and "aussagenkatalog" not in owner
 
 
 def test_holdout_questions_are_refused(tmp_path):
@@ -524,11 +524,19 @@ def test_cli_external_endpoint_needs_permission_and_budget_for_one_repetition(se
     assert service.requests == []
     manifest["documents"][0]["permitted_operations"].append("external-process")
     (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+    assert research_cli.main(base + ["--out", str(tmp_path / "e3"), "--mode", "probe", "--allow-external"]) == 2
+    hashes = tmp_path / "hashes.json"
+    assert research_cli.main(base + ["--out", str(tmp_path / "h"), "--write-page-hashes", str(hashes)]) == 0
+    paid = ["--allow-external", "--source-commit", "a" * 40, "--expected-page-hashes", str(hashes)]
     small = {**config, "budget": {**config["budget"], "total_usd": 0.5}}
     (tmp_path / "small.json").write_text(json.dumps(small))
     small_base = [a if a != str(tmp_path / "config.json") else str(tmp_path / "small.json") for a in base]
-    assert research_cli.main(small_base + ["--out", str(tmp_path / "e3"), "--mode", "run", "--allow-external"]) == 2
-    assert service.requests == []
+    assert research_cli.main(small_base + ["--out", str(tmp_path / "e4"), "--mode", "run"] + paid) == 2
+    assert service.requests == []                                    # one repetition does not fit 0.5 USD
+    assert research_cli.main(base + ["--out", str(tmp_path / "e5"), "--mode", "probe"] + paid) == 0
+    assert len(service.requests) == 1
+    context = json.loads((tmp_path / "e5/run-context.json").read_text())
+    assert context["source_commit"] == "a" * 40 and context["disclosure"]["external_transmission"] is True
 
 
 @needs_poppler
@@ -548,3 +556,101 @@ def test_local_model_without_prices_needs_no_budget(setup, monkeypatch):
     attempt = json.loads(next((tmp_path / "local/calls").glob("0001-*.json")).read_text())["attempts"][0]
     assert attempt["parameters"]["max_tokens"] == 64 and attempt["parameters"]["temperature"] == 0.0
     assert "reasoning_effort" not in attempt["parameters"]
+
+
+
+# -- hardening of 2026-11-05: no retry on HTTP errors, reservations, inputs, workflow, owner script -----
+
+@pytest.mark.parametrize("status, body, kind, outcome", [
+    (500, b'{"error": {"message": "server error"}}', "unavailable", "unknown"),
+    (429, b'{"error": {"message": "limit", "code": "project_spend_limit_exceeded"}}', "rate_limited", "failed_http"),
+    (400, b'{"error": {"message": "response_format json is not supported"}}', "bad_request", "failed_http"),
+    (401, b'{"error": {"message": "bad key"}}', "auth", "failed_http")])
+def test_every_http_error_ends_the_request_without_retry(status, body, kind, outcome):
+    calls = []
+
+    def transport(url, data, headers, timeout):
+        calls.append(1)
+        return status, {}, body
+    model = experiment_model(transport)
+    with pytest.raises(research_model.ResearchError) as error:
+        model.complete([{"role": "user", "content": "x"}], max_output_tokens=10)
+    assert error.value.kind == kind and len(calls) == 1
+    assert model.last_attempts[0]["outcome"] == outcome
+    if status == 429:
+        assert model.last_attempts[0]["error_code"] == "project_spend_limit_exceeded" and error.value.fatal
+
+
+def test_worst_case_is_reserved_in_the_ledger_file_while_the_request_runs(tmp_path):
+    seen = {}
+
+    def transport(url, data, headers, timeout):
+        ledger = json.loads((tmp_path / "ledger.json").read_text())
+        seen["during"] = (ledger["spent_usd"], ledger["entries"][-1]["event"])
+        return 200, {}, envelope(json.dumps({"question_id": "q1", "answer_markdown": "", "evidence": []}))
+    runner = make_runner(tmp_path, transport)
+    reading.run_passages(runner, "b2b", [{"pid": "P1", "doc_id": "D/1", "pages": [1], "text": "Text " * 20}],
+                         {"id": "q1", "question": "?"}, "r")
+    after = json.loads((tmp_path / "ledger.json").read_text())
+    worst = after["entries"][0]["worst_case_usd"]
+    assert seen["during"] == (pytest.approx(worst, abs=1e-6), "reserved")       # a killed run leaves this bound
+    assert after["spent_usd"] < worst and [e["event"] for e in after["entries"]] == ["reservation_released", "charge"]
+
+
+def test_server_error_is_charged_at_worst_case_and_stops(tmp_path):
+    runner = make_runner(tmp_path, lambda *a: (503, {}, b"{}"))
+    with pytest.raises(research_model.ResearchError) as error:
+        reading.run_passages(runner, "b2b", [{"pid": "P1", "doc_id": "D/1", "pages": [1], "text": "Text " * 20}],
+                             {"id": "q1", "question": "?"}, "r")
+    assert error.value.fatal
+    ledger = json.loads((tmp_path / "ledger.json").read_text())
+    assert ledger["spent_usd"] == pytest.approx(ledger["entries"][-1]["worst_case_usd"], abs=1e-6)
+
+
+@needs_poppler
+def test_page_text_reference_mismatch_stops_before_anything(setup):
+    tmp_path, base, service, _ = setup
+    hashes = tmp_path / "hashes.json"
+    assert research_cli.main(base + ["--out", str(tmp_path / "h"), "--write-page-hashes", str(hashes)]) == 0
+    data = json.loads(hashes.read_text())
+    data["page_text_sha256"]["D/1"][0] = "0" * 64
+    hashes.write_text(json.dumps(data))
+    assert research_cli.main(base + ["--out", str(tmp_path / "x"), "--mode", "probe",
+                                     "--expected-page-hashes", str(hashes)]) == 2
+    assert service.requests == [] and not (tmp_path / "x").exists()
+
+
+def test_reference_page_hashes_cover_the_manifest():
+    reference = json.loads((V11 / "owner-run/page-text-sha256.json").read_text())
+    manifest = json.loads((V11 / "inputs/pdf-manifest.json").read_text())
+    assert {d["doc_id"]: d["pages"] for d in manifest["documents"]} == \
+        {k: len(v) for k, v in reference["page_text_sha256"].items()}
+    assert reference["extraction"] == "pdftotext 24.02.0 -layout"
+
+
+def test_workflow_has_no_paid_path():
+    workflow = (ROOT / ".github/workflows/research-phase-b.yml").read_text()
+    for forbidden in ("--mode probe", "--mode run", "--mode \"$MODE\"", "probe-and-run", "run-phase-b-probe",
+                      "--allow-external", "contents: write"):
+        assert forbidden not in workflow, forbidden
+    assert workflow.count("--mode dry-run") == 1
+
+
+def test_owner_run_files_match_their_checksums():
+    for line in (V11 / "owner-run/SHA256SUMS").read_text().splitlines():
+        digest, name = line.split(maxsplit=1)
+        assert sha256((V11 / "owner-run" / name.strip()).read_bytes()).hexdigest() == digest, name
+
+
+@pytest.mark.parametrize("args, message", [
+    (["probe", "abc"], "full 40-character SHA"),
+    (["probe", "0" * 40], "not the reviewed"),
+    (["run", "0" * 40], "usage"),
+    (["run", "0" * 40, "phase-b-run-x"], "passed probe"),
+    (["probe", "0" * 40, "--engine", "vm"], "usage")])
+def test_owner_script_refuses_before_any_network(args, message):
+    import subprocess
+    script = V11 / "owner-run/owner_run.sh"
+    env = {"PATH": "/usr/bin:/bin", "HOME": "/nonexistent"}       # no gh, no docker: guards come first
+    run = subprocess.run(["bash", str(script), *args], cwd=ROOT, capture_output=True, text=True, env=env)
+    assert run.returncode == 2 and message in run.stderr, run.stderr

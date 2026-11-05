@@ -29,6 +29,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import uuid
 
@@ -65,6 +66,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--allow-external", action="store_true",
                    help="authorize sending the documents to an endpoint not listed in $OI_TRUSTED_MODEL_ENDPOINTS")
     p.add_argument("--allow-holdout", action="store_true", help="accept questions marked as holdout")
+    p.add_argument("--expected-page-hashes", help="JSON {doc_id: [page text SHA-256, ...]}; stop if the extracted "
+                                                  "page texts differ (other poppler version, other PDF)")
+    p.add_argument("--source-commit", help="the reviewed commit this run executes (recorded; required for paid "
+                                           "external runs)")
+    p.add_argument("--write-page-hashes", help="dry-run: write the page text SHA-256 of this extraction to FILE")
     return p
 
 
@@ -280,6 +286,20 @@ def main(argv) -> int:
     except (PageExtractionError, ResearchError, BudgetError, ValueError, KeyError, OSError, json.JSONDecodeError) as error:
         return _fail(f"Inputs: {error}", USAGE)
     by_id = {d.doc_id: d for d in documents}
+    page_hashes = {d.doc_id: [p.sha256 for p in d.pages] for d in documents}
+    if args.expected_page_hashes:
+        try:
+            expected = json.loads(Path(args.expected_page_hashes).read_text(encoding="utf-8"))["page_text_sha256"]
+        except (OSError, ValueError, KeyError) as error:
+            return _fail(f"--expected-page-hashes: {error}", USAGE)
+        differing = sorted(d for d in set(expected) | set(page_hashes) if expected.get(d) != page_hashes.get(d))
+        if differing:
+            return _fail("Inputs: the extracted page texts differ from the reference for "
+                         + ", ".join(differing) + f" ({documents[0].tool}); use the reference extraction environment "
+                         "(Ubuntu 24.04, poppler-utils 24.02) and nothing is sent", USAGE)
+    if args.write_page_hashes:
+        if args.mode != "dry-run":
+            return _fail("--write-page-hashes only in dry-run mode", USAGE)
     base_url = os.environ.get("OI_MODEL_BASE_URL", "")
     api_key = os.environ.get("OI_MODEL_API_KEY") or None
     try:
@@ -302,6 +322,8 @@ def main(argv) -> int:
                "documents": {d.doc_id: {"pages": len(d.pages), "characters": d.characters, "pdf_sha256": d.sha256,
                                         "page_sha256": [p.sha256 for p in d.pages]} for d in documents},
                "pdftotext": documents[0].tool, "manifest_source_release": manifest.get("source_release"),
+               "source_commit": args.source_commit,
+               "page_hashes_checked_against": args.expected_page_hashes,
                "b2c_selection": {q: [{k: v for k, v in p.items() if k != "text"} for p in pages]
                                  for q, pages in selection.items()},
                "prior_ledgers": prior, "plan": {k: v for k, v in the_plan.items() if k != "calls"}}
@@ -317,6 +339,9 @@ def main(argv) -> int:
                 return _fail("--check-endpoint needs OI_MODEL_BASE_URL", USAGE)
             endpoint = endpoint_check(base_url, api_key, spec.name, opener=ENDPOINT_OPENER)
             context["endpoint_check"] = endpoint
+        if args.write_page_hashes:
+            _write(Path(args.write_page_hashes), {"format": "open-intelligence-page-hashes/v1",
+                                                  "extraction": documents[0].tool, "page_text_sha256": page_hashes})
         _write(out / "plan.json", the_plan)
         _write(out / "plan.md", plan_markdown(the_plan, ledger, selection, endpoint))
         ledger.close("closed")
@@ -344,6 +369,9 @@ def main(argv) -> int:
                          USAGE)
         if prices is None:
             return _fail("Not sent: an external endpoint needs prices and a total budget in the run configuration", USAGE)
+        if not (args.source_commit and re.fullmatch(r"[0-9a-f]{40}", args.source_commit)) or not args.expected_page_hashes:
+            return _fail("Not sent: a paid run needs --source-commit (the full SHA of the reviewed commit) and "
+                         "--expected-page-hashes", USAGE)
     context.update(model=model.describe(), disclosure={
         "external_transmission": external,
         "basis": "endpoint listed in OI_TRUSTED_MODEL_ENDPOINTS" if not external else

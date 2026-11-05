@@ -185,6 +185,7 @@ class Runner:
             self._archive(record)
             raise ResearchError("budget", str(error)) from None
         record["worst_case_usd"] = round(worst, 6)
+        reservation = self.ledger.reserve(label, worst)
         reply, failure = None, None
         try:
             reply = self.model.complete([{"role": "system", "content": system}, {"role": "user", "content": user}],
@@ -197,7 +198,12 @@ class Runner:
         finally:
             attempts = list(self.model.last_attempts)
             record["attempts"] = attempts
-            for attempt in attempts:
+            self.ledger.release(reservation)
+            if not attempts:      # nothing reached the transport; still charged as unknown
+                attempts_to_charge = [{"outcome": "unknown"}]
+            else:
+                attempts_to_charge = attempts
+            for attempt in attempts_to_charge:
                 usage = ((attempt.get("response") or {}).get("usage") or {})
                 self.ledger.charge(label, worst_case=worst, outcome=attempt.get("outcome", "unknown"),
                                    prompt_tokens=usage.get("prompt_tokens"),
