@@ -2,24 +2,205 @@
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "title": "Statement catalogue record (quality model v2, draft)",
  "type": "object",
- "required": ["id", "doc_id", "pdf_sha256", "pdf_pages", "statement", "quotes", "speaker", "kind", "questions"],
+ "required": [
+  "id",
+  "doc_id",
+  "pdf_sha256",
+  "pdf_pages",
+  "statement",
+  "quotes",
+  "speaker",
+  "kind",
+  "questions"
+ ],
  "properties": {
-  "id": {"type": "string", "pattern": "^S[0-9]+[a-z]?$"},
-  "doc_id": {"type": "string", "description": "Bundestag Drucksache number"},
-  "pdf_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "SHA-256 of the official PDF the quotes were verified in"},
-  "pdf_pages": {"type": "array", "items": {"type": ["integer", "string"]}, "description": "1-based PDF pages; 'a-b' for a quote crossing a page break"},
-  "statement": {"type": "string", "description": "self-contained statement in German: subject, value, unit, time, speaker status; nothing a reader needs is left to context"},
-  "quotes": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["page", "text"], "properties": {"page": {"type": ["integer", "string"]}, "text": {"type": "string"}, "occurrences": {"type": "integer"}}},
-             "description": "verbatim passages that together carry the statement; each was found in the PDF text layer. Several quotes form one evidence unit (e.g. table caption + row, or figure + its qualifiers)"},
-  "speaker": {"enum": ["government", "questioners", "motion", "quoted_third_party"]},
-  "kind": {"enum": ["reported_figure", "reported_finding", "assessment", "limitation", "claim", "quoted_finding", "legal_measure", "procedure", "position"]},
-  "stichtag_or_period": {"type": ["string", "null"]},
-  "data_basis": {"type": ["string", "null"]},
-  "numbers": {"type": "array", "items": {"type": "object", "required": ["value", "unit", "meaning"]}},
-  "context_elements": {"type": "array", "items": {"type": "string"}, "description": "structural elements a reader needs to interpret the quotes (Stichtag sentence, caption, column header)"},
-  "questions": {"type": "object", "additionalProperties": {"enum": ["must", "should", "context", "none"]}},
-  "v1_facts": {"type": "array", "items": {"type": "string"}, "description": "fact ids of gold standard v1 this statement corresponds to (migration)"},
-  "relations": {"type": "array", "items": {"type": "object", "required": ["type", "target"], "properties": {"type": {"enum": ["supersedes", "superseded_by", "same_fact_other_doc", "same_fact_other_speaker", "same_position", "differs_from", "deviates_from", "compare_with", "consistent_with", "supports", "supported_by"]}}}},
-  "notes": {"type": ["string", "null"]}
+  "id": {
+   "type": "string",
+   "pattern": "^S[0-9]+[a-z]?$"
+  },
+  "doc_id": {
+   "type": "string",
+   "description": "Bundestag Drucksache number"
+  },
+  "pdf_sha256": {
+   "type": "string",
+   "pattern": "^[0-9a-f]{64}$",
+   "description": "SHA-256 of the official PDF the quotes were verified in"
+  },
+  "pdf_pages": {
+   "type": "array",
+   "items": {
+    "type": [
+     "integer",
+     "string"
+    ]
+   },
+   "description": "1-based PDF pages; 'a-b' for a quote crossing a page break"
+  },
+  "statement": {
+   "type": "string",
+   "description": "self-contained statement in German: subject, value, unit, time, speaker status; nothing a reader needs is left to context"
+  },
+  "quotes": {
+   "type": "array",
+   "minItems": 1,
+   "items": {
+    "type": "object",
+    "required": [
+     "page",
+     "text"
+    ],
+    "properties": {
+     "page": {
+      "type": [
+       "integer",
+       "string"
+      ]
+     },
+     "text": {
+      "type": "string"
+     },
+     "occurrences": {
+      "type": "integer"
+     }
+    }
+   },
+   "description": "verbatim passages that together carry the statement; each was found in the PDF text layer. Several quotes form one evidence unit (e.g. table caption + row, or figure + its qualifiers)"
+  },
+  "speaker": {
+   "enum": [
+    "government",
+    "questioners",
+    "motion",
+    "quoted_third_party"
+   ]
+  },
+  "kind": {
+   "enum": [
+    "reported_figure",
+    "reported_finding",
+    "assessment",
+    "limitation",
+    "claim",
+    "quoted_finding",
+    "legal_measure",
+    "procedure",
+    "position"
+   ]
+  },
+  "stichtag_or_period": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "data_basis": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "numbers": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": [
+     "value",
+     "unit",
+     "meaning"
+    ]
+   }
+  },
+  "context_elements": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "description": "structural elements a reader needs to interpret the quotes (Stichtag sentence, caption, column header)"
+  },
+  "questions": {
+   "type": "object",
+   "additionalProperties": {
+    "enum": [
+     "must",
+     "should",
+     "context",
+     "none"
+    ]
+   },
+   "description": "per question: must = alternative of one of the question's must groups in questions.json (derived); should/context/none = reviewer's proposal"
+  },
+  "v1_facts": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "description": "fact ids of gold standard v1 this statement corresponds to (migration)"
+  },
+  "relations": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": [
+     "type",
+     "target"
+    ],
+    "properties": {
+     "type": {
+      "enum": [
+       "supersedes",
+       "superseded_by",
+       "same_fact_other_doc",
+       "same_fact_other_speaker",
+       "same_position",
+       "differs_from",
+       "deviates_from",
+       "compare_with",
+       "consistent_with",
+       "supports",
+       "supported_by"
+      ]
+     }
+    }
+   }
+  },
+  "notes": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "alternative_evidence": {
+   "type": "array",
+   "description": "the same statement in another document (same data basis: a repetition, not an independent corroboration); an answer may cite either location",
+   "items": {
+    "type": "object",
+    "required": [
+     "doc_id",
+     "pdf_sha256",
+     "page",
+     "quotes"
+    ],
+    "properties": {
+     "doc_id": {
+      "type": "string"
+     },
+     "pdf_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+     },
+     "page": {
+      "type": [
+       "integer",
+       "string"
+      ]
+     },
+     "quotes": {
+      "type": "array",
+      "minItems": 1
+     }
+    }
+   }
+  }
  }
 }

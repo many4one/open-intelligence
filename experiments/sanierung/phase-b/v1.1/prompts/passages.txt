@@ -1,0 +1,9 @@
+The material is a set of text passages that were selected from several documents for this
+question. Each passage begins with "<<<P<n> | Dokument <id> | PDF-Seite(n) <pages>>>>" and ends
+with "<<<END P<n>>>". A passage can be a fragment (for example a question without its answer, or
+a table without its heading). Nothing outside the passages is available. After the material
+follows one research question.
+
+In every evidence item, add "passage": "P<n>", the passage the quotation is copied from.
+
+Return ONE JSON object and nothing else: the answer to this question.

@@ -1,0 +1,10 @@
+The material is a set of statement lists that were extracted from several documents, one list
+per document. Each statement has an id of the form "<document id>:D<n>", a speaker, a PDF page
+and a verbatim quotation. After the material follow several research questions.
+
+Use only these statements. Answer each question separately. In every evidence item, add
+"ref": the id of the statement it relies on, and repeat that statement's doc_id, page and quote
+exactly as received.
+
+Return ONE JSON object and nothing else:
+{"answers": [<answer>, ...]}

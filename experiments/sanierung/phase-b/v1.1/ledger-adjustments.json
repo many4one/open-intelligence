@@ -1,0 +1,5 @@
+{
+ "format": "open-intelligence-ledger-adjustments/v1",
+ "note": "Only the repository owner adds entries: the spend of a paid run whose ledger was not closed, read from the provider's usage page. Each entry: {\"ledger_id\": \"phase-b-run-...\", \"spent_usd\": 0.0, \"source\": \"...\", \"entered_at\": \"YYYY-MM-DD\"}.",
+ "adjustments": []
+}

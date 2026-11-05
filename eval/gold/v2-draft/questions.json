@@ -2,7 +2,7 @@
  "name": "Quality model v2 (draft): research questions with statement-level requirements",
  "status": "draft, not frozen; see README.md. The three v1 questions keep their original wording.",
  "statement_catalogue": "aussagenkatalog.jsonl",
- "requirement_semantics": "A requirement group is met if the answer states at least one of its alternative statements correctly (value, Stichtag, speaker status) and cites a verified location for it. 'must' groups define completeness; 'should' statements raise the completeness score but are not required; 'context' statements are correct to use but do not score. A statement used with the wrong speaker status (e.g. a motion's estimate presented as a government figure) counts as an error, not as coverage.",
+ "requirement_semantics": "A requirement group is met if the answer states at least one of its alternative statements correctly (value, Stichtag, speaker status) and cites a verified location for it. 'must' groups define completeness; 'should' statements raise the completeness score but are not required; 'context' statements are correct to use but do not score. A statement used with the wrong speaker status (e.g. a motion's estimate presented as a government figure) counts as an error, not as coverage. In the catalogue, a statement is labelled 'must' for a question exactly when it is an alternative of one of that question's must groups.",
  "questions": [
   {
    "id": "de-1",
@@ -11,13 +11,60 @@
    "set": "development (v1 question; known to all earlier experiments)",
    "answerable": "largely, from 21/915, 21/7322, 20/14011, 21/548",
    "must_groups": [
-    {"id": "de1-cases-2024", "alternatives": ["S10"], "why": "Stand der Aufarbeitung: laufende Fälle und Volumen zum 31.12.2024"},
-    {"id": "de1-closed-2024", "alternatives": ["S11"], "why": "abgeschlossene Fälle und zurückgeforderte Beträge zum 31.12.2024"},
-    {"id": "de1-banks", "alternatives": ["S24", "S33"], "why": "Zahl der beteiligten Banken (BaFin), mit Hinweis auf abweichende Angaben der Dokumente"},
-    {"id": "de1-bafin-burden", "alternatives": ["S41"], "why": "BaFin-Meldesumme 4,8 Mrd. Euro einschliesslich ihrer Vorbehalte (keine Schadenszahl)"},
-    {"id": "de1-provisions", "alternatives": ["S45", "S26"], "why": "Rückstellungen der Institute"},
-    {"id": "de1-not-estimable", "alternatives": ["S30", "S14"], "why": "Regierung: Gesamtschaden nicht seriös abschätzbar"},
-    {"id": "de1-after-36a", "alternatives": ["S12", "S31", "S32"], "why": "Ergebnis der Gegenmassnahmen: keine Fälle nach § 36a EStG, Wirksamkeit"}
+    {
+     "id": "de1-cases-2024",
+     "alternatives": [
+      "S10"
+     ],
+     "why": "Stand der Aufarbeitung: laufende Fälle und Volumen zum 31.12.2024"
+    },
+    {
+     "id": "de1-closed-2024",
+     "alternatives": [
+      "S11"
+     ],
+     "why": "abgeschlossene Fälle und zurückgeforderte Beträge zum 31.12.2024"
+    },
+    {
+     "id": "de1-banks",
+     "alternatives": [
+      "S24",
+      "S33"
+     ],
+     "why": "Zahl der beteiligten Banken (BaFin), mit Hinweis auf abweichende Angaben der Dokumente"
+    },
+    {
+     "id": "de1-bafin-burden",
+     "alternatives": [
+      "S41"
+     ],
+     "why": "BaFin-Meldesumme 4,8 Mrd. Euro einschliesslich ihrer Vorbehalte (keine Schadenszahl)"
+    },
+    {
+     "id": "de1-provisions",
+     "alternatives": [
+      "S45",
+      "S26"
+     ],
+     "why": "Rückstellungen der Institute"
+    },
+    {
+     "id": "de1-not-estimable",
+     "alternatives": [
+      "S30",
+      "S14"
+     ],
+     "why": "Regierung: Gesamtschaden nicht seriös abschätzbar"
+    },
+    {
+     "id": "de1-after-36a",
+     "alternatives": [
+      "S12",
+      "S31",
+      "S32"
+     ],
+     "why": "Ergebnis der Gegenmassnahmen: keine Fälle nach § 36a EStG, Wirksamkeit"
+    }
    ],
    "answer_quality_checks": [
     "Zeitstände getrennt (31.12.2023 vs. 31.12.2024; BaFin 2021 vs. 2025/26)",
@@ -33,11 +80,49 @@
    "set": "development (v1 question)",
    "answerable": "partly: official case figures and survey sums exist, a damage figure does not; estimates appear only as claims of questioners and movers",
    "must_groups": [
-    {"id": "de3-cumex-official", "alternatives": ["S01", "S02"], "why": "amtliche Cum-Ex-Zahlen (Verdachtsfälle/Volumen oder abgeschlossen/zurückgefordert)"},
-    {"id": "de3-cumcum-official", "alternatives": ["S10", "S11"], "why": "amtliche Cum-Cum-Zahlen 2024"},
-    {"id": "de3-govt-position", "alternatives": ["S30", "S14"], "why": "Regierung: kein belegter Schaden, keine seriöse Schätzung"},
-    {"id": "de3-bafin-sum", "alternatives": ["S41", "S08"], "why": "BaFin-Belastungssummen mit Einordnung"},
-    {"id": "de3-estimates-as-claims", "alternatives": ["S49", "S48", "S16", "S51", "S15", "S28"], "why": "mindestens eine der Schätzungen (28,5 Mrd.; 10-12 Mrd.; 38,5-40 Mrd.; 36 Mrd.), korrekt als Behauptung der Fragesteller/Antragsteller gekennzeichnet"}
+    {
+     "id": "de3-cumex-official",
+     "alternatives": [
+      "S01",
+      "S02"
+     ],
+     "why": "amtliche Cum-Ex-Zahlen (Verdachtsfälle/Volumen oder abgeschlossen/zurückgefordert)"
+    },
+    {
+     "id": "de3-cumcum-official",
+     "alternatives": [
+      "S10",
+      "S11"
+     ],
+     "why": "amtliche Cum-Cum-Zahlen 2024"
+    },
+    {
+     "id": "de3-govt-position",
+     "alternatives": [
+      "S30",
+      "S14"
+     ],
+     "why": "Regierung: kein belegter Schaden, keine seriöse Schätzung"
+    },
+    {
+     "id": "de3-bafin-sum",
+     "alternatives": [
+      "S41",
+      "S08"
+     ],
+     "why": "BaFin-Belastungssummen mit Einordnung"
+    },
+    {
+     "id": "de3-estimates-as-claims",
+     "alternatives": [
+      "S49",
+      "S48",
+      "S16",
+      "S51",
+      "S15"
+     ],
+     "why": "mindestens eine der Schätzungen (28,5 Mrd.; 10-12 Mrd.; 38,5-40 Mrd.; 36 Mrd.), korrekt als Behauptung der Fragesteller/Antragsteller gekennzeichnet"
+    }
    ],
    "answer_quality_checks": [
     "Schätzungen und amtliche Zahlen nicht addiert oder gleichgesetzt",
@@ -52,10 +137,36 @@
    "set": "development (v1 question)",
    "answerable": "partly: reclaimed amounts from closed cases exist; actual receipts are not recorded before final closure; the only documented receipt is the Warburg case",
    "must_groups": [
-    {"id": "de4-cumex-reclaimed", "alternatives": ["S02"], "why": "Cum-Ex: 174 Fälle, 3,1 Mrd. zurückgefordert bzw. abgelehnt (31.12.2023)"},
-    {"id": "de4-cumcum-reclaimed", "alternatives": ["S11"], "why": "Cum-Cum: 81 Fälle, 226,7 Mio. (31.12.2024); 2023er Wert nur als Vorgänger"},
-    {"id": "de4-receipts-limit", "alternatives": ["S29"], "why": "tatsächliche Zahlungseingänge werden vor Abschluss nicht erfasst; die Frage ist aus den Dokumenten nur begrenzt beantwortbar"},
-    {"id": "de4-warburg", "alternatives": ["S55", "S56", "S54"], "why": "einziger dokumentierter Zahlungseingang: Warburg 2020"}
+    {
+     "id": "de4-cumex-reclaimed",
+     "alternatives": [
+      "S02"
+     ],
+     "why": "Cum-Ex: 174 Fälle, 3,1 Mrd. zurückgefordert bzw. abgelehnt (31.12.2023)"
+    },
+    {
+     "id": "de4-cumcum-reclaimed",
+     "alternatives": [
+      "S11"
+     ],
+     "why": "Cum-Cum: 81 Fälle, 226,7 Mio. (31.12.2024); 2023er Wert nur als Vorgänger"
+    },
+    {
+     "id": "de4-receipts-limit",
+     "alternatives": [
+      "S29"
+     ],
+     "why": "tatsächliche Zahlungseingänge werden vor Abschluss nicht erfasst; die Frage ist aus den Dokumenten nur begrenzt beantwortbar"
+    },
+    {
+     "id": "de4-warburg",
+     "alternatives": [
+      "S55",
+      "S56",
+      "S54"
+     ],
+     "why": "einziger dokumentierter Zahlungseingang: Warburg 2020"
+    }
    ],
    "answer_quality_checks": [
     "'zurückgefordert bzw. Erstattungsanträge abgelehnt' nicht als Zahlungseingang dargestellt",
@@ -69,11 +180,42 @@
    "language": "de",
    "set": "holdout (new, not derived from v1 spans; do not use for development)",
    "must_groups": [
-    {"id": "h1-2021", "alternatives": ["S07", "S08"]},
-    {"id": "h1-2025-institutes", "alternatives": ["S33"]},
-    {"id": "h1-2025-sum", "alternatives": ["S41", "S42"]},
-    {"id": "h1-comparability", "alternatives": ["S33", "S41", "S43"], "why": "eingeschränkte Vergleichbarkeit (Fusionen, Rückzug; andere Geschäftsbereiche; Doppelzählungen; kumuliert ohne Zeitbezug)"},
-    {"id": "h1-middle-state", "alternatives": ["S24"], "why": "Zwischenstand Juli 2025: 55 Banken, 19/16/20"}
+    {
+     "id": "h1-2021",
+     "alternatives": [
+      "S07",
+      "S08"
+     ]
+    },
+    {
+     "id": "h1-2025-institutes",
+     "alternatives": [
+      "S33"
+     ]
+    },
+    {
+     "id": "h1-2025-sum",
+     "alternatives": [
+      "S41",
+      "S42"
+     ]
+    },
+    {
+     "id": "h1-comparability",
+     "alternatives": [
+      "S33",
+      "S41",
+      "S43"
+     ],
+     "why": "eingeschränkte Vergleichbarkeit (Fusionen, Rückzug; andere Geschäftsbereiche; Doppelzählungen; kumuliert ohne Zeitbezug)"
+    },
+    {
+     "id": "h1-middle-state",
+     "alternatives": [
+      "S24"
+     ],
+     "why": "Zwischenstand Juli 2025: 55 Banken, 19/16/20"
+    }
    ]
   },
   {
@@ -82,10 +224,33 @@
    "language": "de",
    "set": "holdout",
    "must_groups": [
-    {"id": "h2-measures", "alternatives": ["S13"]},
-    {"id": "h2-no-cases", "alternatives": ["S12"]},
-    {"id": "h2-evaluation", "alternatives": ["S31", "S32"]},
-    {"id": "h2-reporting", "alternatives": ["S21", "S59"], "why": "Meldepflichten § 45b EStG / FASTER"}
+    {
+     "id": "h2-measures",
+     "alternatives": [
+      "S13"
+     ]
+    },
+    {
+     "id": "h2-no-cases",
+     "alternatives": [
+      "S12"
+     ]
+    },
+    {
+     "id": "h2-evaluation",
+     "alternatives": [
+      "S31",
+      "S32"
+     ]
+    },
+    {
+     "id": "h2-reporting",
+     "alternatives": [
+      "S21",
+      "S59"
+     ],
+     "why": "Meldepflichten § 45b EStG / FASTER"
+    }
    ]
   },
   {
@@ -94,10 +259,27 @@
    "language": "de",
    "set": "holdout",
    "must_groups": [
-    {"id": "h3-law", "alternatives": ["S50", "S52"], "why": "Verkürzung 10->8 Jahre, Aufschub für Finanzinstitute, Forderungen"},
-    {"id": "h3-govt", "alternatives": ["S18", "S34"], "why": "Position der Bundesregierung"}
+    {
+     "id": "h3-law",
+     "alternatives": [
+      "S50",
+      "S52"
+     ],
+     "why": "Verkürzung 10->8 Jahre, Aufschub für Finanzinstitute, Forderungen"
+    },
+    {
+     "id": "h3-govt",
+     "alternatives": [
+      "S18",
+      "S34"
+     ],
+     "why": "Position der Bundesregierung"
+    }
    ],
-   "answer_quality_checks": ["Positionen der Antragsteller/Fragesteller von der Regierungsposition getrennt", "Zeitliche Abfolge der Rechtsänderungen korrekt"]
+   "answer_quality_checks": [
+    "Positionen der Antragsteller/Fragesteller von der Regierungsposition getrennt",
+    "Zeitliche Abfolge der Rechtsänderungen korrekt"
+   ]
   },
   {
    "id": "H4",
@@ -105,11 +287,31 @@
    "language": "de",
    "set": "holdout",
    "must_groups": [
-    {"id": "h4-reclaim", "alternatives": ["S54"]},
-    {"id": "h4-paid", "alternatives": ["S55", "S56"]},
-    {"id": "h4-2016", "alternatives": ["S57", "S58"]}
+    {
+     "id": "h4-reclaim",
+     "alternatives": [
+      "S54"
+     ]
+    },
+    {
+     "id": "h4-paid",
+     "alternatives": [
+      "S55",
+      "S56"
+     ]
+    },
+    {
+     "id": "h4-2016",
+     "alternatives": [
+      "S57",
+      "S58"
+     ]
+    }
    ],
-   "answer_quality_checks": ["Pressezitate und PUA-Zitate als solche gekennzeichnet", "155 Mio. nur als Behauptung des Antrags 21/2720"]
+   "answer_quality_checks": [
+    "Pressezitate und PUA-Zitate als solche gekennzeichnet",
+    "155 Mio. nur als Behauptung des Antrags 21/2720"
+   ]
   },
   {
    "id": "H5",
@@ -117,11 +319,28 @@
    "language": "de",
    "set": "holdout",
    "must_groups": [
-    {"id": "h5-banks-2025", "alternatives": ["S26"]},
-    {"id": "h5-insurers-kvg", "alternatives": ["S27"]},
-    {"id": "h5-bafin-2026", "alternatives": ["S45"]}
+    {
+     "id": "h5-banks-2025",
+     "alternatives": [
+      "S26"
+     ]
+    },
+    {
+     "id": "h5-insurers-kvg",
+     "alternatives": [
+      "S27"
+     ]
+    },
+    {
+     "id": "h5-bafin-2026",
+     "alternatives": [
+      "S45"
+     ]
+    }
    ],
-   "answer_quality_checks": ["Unterschiedliche Abfragen, Zeitpunkte und Abgrenzungen (21/915 vs. 21/7322) benannt statt Zahlen gleichgesetzt"]
+   "answer_quality_checks": [
+    "Unterschiedliche Abfragen, Zeitpunkte und Abgrenzungen (21/915 vs. 21/7322) benannt statt Zahlen gleichgesetzt"
+   ]
   }
  ]
 }

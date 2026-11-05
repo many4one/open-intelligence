@@ -1,20 +1,26 @@
 """``answer``: read original PDFs with a language model and answer research questions with
-checked quotations (experimental, phase F1 of the 2026-11 review).
+checked quotations (experimental; the runner of phase B, method v1.1).
 
-    open-intelligence answer --pdf-dir DIR --manifest FILE --questions FILE --prompts DIR
-                             --condition b1|b2a|b2b|b2c --out NEW_DIR --actor NAME
-                             [--model M] [--base-url URL] [--allow-external] [--passages-dir DIR]
-                             [--repeat N] [--budget-usd X] [--max-input-chars N] [--no-strict-model]
-                             [--dry-run]
+    open-intelligence answer --run-config FILE --pdf-dir DIR --out NEW_DIR --actor NAME
+                             [--mode dry-run|probe|run] [--passages-dir DIR]
+                             [--ledger-id ID] [--prior-ledgers DIR] [--ledger-adjustments FILE]
+                             [--check-endpoint] [--allow-external] [--allow-holdout]
 
-Inputs are a directory of PDFs with a manifest of their SHA-256 (fail closed on mismatch), a
-questions file (``questions[].id``, ``question``), the registered prompt files, and for the
-retrieval condition b2b the archived E8a passage files ``A0-<question>-top20.json``. Output per
-repetition: ``<out>/<condition>-r<k>/result.json`` and ``answers.md``; ``run-context.json``
-records inputs, prompt digests, model configuration and the model-call journal (no key).
-External endpoints need ``--allow-external`` and a manifest that states
-``"external_processing_permitted": true`` for its sources (ADR-039). Exit codes as in
-``cli_common``.
+Everything that defines the experiment comes from the run configuration (model, request
+parameters, prices, total budget, conditions, repetitions, prompt files, questions, manifest);
+it is recorded with its SHA-256. Only the endpoint and the key come from the environment
+(``OI_MODEL_BASE_URL``, ``OI_MODEL_API_KEY``; ``OI_TRUSTED_MODEL_ENDPOINTS`` for a local server).
+
+- ``dry-run``: loads and checks every input, plans every request with its size and worst-case
+  cost, writes ``plan.json``/``plan.md``; contacts no model. ``--check-endpoint`` adds the free
+  ``GET /models/<name>`` metadata request (no model invocation).
+- ``probe``: exactly one minimal chat request with the registered parameters; checks the
+  reported model name, the parameters, the usage report and the JSON reply.
+- ``run``: the probe request, then every condition, repetition by repetition, under one cost
+  ledger. A fatal error (budget, model mismatch, changed parameters, authentication, server-side
+  truncation) stops before the next request; other errors are recorded for that condition.
+
+Exit codes as in ``cli_common``.
 """
 
 from __future__ import annotations
@@ -24,14 +30,20 @@ import json
 import os
 from pathlib import Path
 import sys
+import uuid
 
-from open_intelligence.ai.analyze import Budget
-from open_intelligence.ai.model import ModelConfig, ModelError, OpenAICompatibleModel
-from open_intelligence.cli_common import FAILED, OK, USAGE
-from open_intelligence.research import reading
+from open_intelligence.ai.model import ModelError, parse_trusted_endpoints
+from open_intelligence.cli_common import FAILED, OK, PARTIAL, USAGE
+from open_intelligence.research import reading, verify
+from open_intelligence.research.budget import BudgetError, Ledger, Prices, prior_spent
+from open_intelligence.research.model import ExperimentModel, ModelSpec, ResearchError, endpoint_check
 from open_intelligence.research.pages import PageExtractionError, load_documents, read_manifest
 
-MODEL_FACTORY = None   # tests: callable(config) -> model with .complete(messages)
+MODEL_TRANSPORT = None   # tests: replaces the HTTP transport of the model adapter
+ENDPOINT_OPENER = None   # tests: replaces urlopen for --check-endpoint
+MODES = ("dry-run", "probe", "run")
+REALISTIC = {"chars_per_token": 3.3, "answer_tokens": 2500, "multi_answer_tokens": 7000, "extract_tokens": 2500,
+             "probe_tokens": 10}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -39,31 +51,20 @@ def build_parser() -> argparse.ArgumentParser:
                                 description="Answer research questions by reading original PDFs with a language "
                                             "model; every quotation is checked against the page text (experimental)")
     p.add_argument("--actor", required=True, help="name of the local operator, recorded in the run context")
+    p.add_argument("--run-config", required=True, help="JSON run configuration (model, prices, budget, conditions)")
     p.add_argument("--pdf-dir", required=True, help="directory with the original PDFs named in the manifest")
-    p.add_argument("--manifest", required=True, help="JSON manifest: documents[] with doc_id, file, sha256")
-    p.add_argument("--questions", required=True, help="JSON file with questions[] (id, question)")
-    p.add_argument("--prompts", required=True, help="directory with the registered prompt files")
-    p.add_argument("--condition", required=True, choices=reading.CONDITIONS, help="comparison condition")
     p.add_argument("--out", required=True, help="new output directory (must not exist)")
-    p.add_argument("--question-ids", help="comma-separated subset of question ids (default: all)")
-    p.add_argument("--passages-dir", help="b2b: directory with A0-<question>-top20.json (E8a output)")
-    p.add_argument("--budget-chars", help="b2c: JSON file {question_id: characters}; default: size of the b2b "
-                                          "passages of the same question from --passages-dir")
-    p.add_argument("--repeat", type=int, default=1, choices=range(1, 6), metavar="N", help="repetitions (1-5)")
-    p.add_argument("--model", default=os.environ.get("OI_MODEL"), help="model name (default: $OI_MODEL)")
-    p.add_argument("--base-url", default=os.environ.get("OI_MODEL_BASE_URL"),
-                   help="OpenAI-compatible API base URL (default: $OI_MODEL_BASE_URL)")
+    p.add_argument("--mode", choices=MODES, default="dry-run", help="dry-run (default), probe or run")
+    p.add_argument("--passages-dir", help="directory with A0-<question>-top20.json (E8a output), for b2b and b2c")
+    p.add_argument("--ledger-id", default=os.environ.get("OI_LEDGER_ID") or None,
+                   help="identifier of this run's cost ledger (default: a new UUID)")
+    p.add_argument("--prior-ledgers", help="directory with the cost ledgers of earlier runs (carried over)")
+    p.add_argument("--ledger-adjustments", help="owner's spend entries for ledgers that were not closed")
+    p.add_argument("--check-endpoint", action="store_true",
+                   help="dry-run: also send the free GET /models/<name> request to the endpoint (no model call)")
     p.add_argument("--allow-external", action="store_true",
-                   default=os.environ.get("OI_ALLOW_EXTERNAL_MODEL") == "1",
                    help="authorize sending the documents to an endpoint not listed in $OI_TRUSTED_MODEL_ENDPOINTS")
-    p.add_argument("--max-output-tokens", type=int, help="output-token limit per request ($OI_MODEL_MAX_OUTPUT_TOKENS)")
-    p.add_argument("--timeout", type=float, help="seconds per model request ($OI_MODEL_TIMEOUT)")
-    p.add_argument("--budget-usd", type=float, help="hard cost limit for this run (needs prices, $OI_MODEL_PRICES)")
-    p.add_argument("--max-input-chars", type=int, default=reading.DEFAULT_MAX_INPUT_CHARS,
-                   help="refuse (never cut) a model call with more characters than this")
-    p.add_argument("--no-strict-model", dest="strict_model", action="store_false",
-                   help="accept a reported model name that differs from the requested one (recorded, not hidden)")
-    p.add_argument("--dry-run", action="store_true", help="load and check inputs, report sizes; contact no model")
+    p.add_argument("--allow-holdout", action="store_true", help="accept questions marked as holdout")
     return p
 
 
@@ -72,51 +73,186 @@ def _fail(message: str, code: int) -> int:
     return code
 
 
-def _questions(path: str, subset: str | None) -> list[dict]:
+def _write(path: Path, data) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = data if isinstance(data, str) else json.dumps(data, indent=1, ensure_ascii=False) + "\n"
+    path.write_text(text, encoding="utf-8")
+
+
+def load_config(path: Path) -> tuple[dict, str]:
+    raw = Path(path).read_bytes()
+    config = json.loads(raw)
+    if config.get("format") != "open-intelligence-research-config/v1":
+        raise ResearchError("config", "unknown run-configuration format")
+    unknown = [c for c in config.get("conditions", []) if c not in reading.CONDITIONS]
+    if not config.get("conditions") or unknown:
+        raise ResearchError("config", f"conditions must be a non-empty subset of {', '.join(reading.CONDITIONS)}"
+                                      + (f"; unknown: {', '.join(unknown)}" if unknown else ""))
+    reps = config.get("repetitions")
+    if not isinstance(reps, int) or not 1 <= reps <= 5:
+        raise ResearchError("config", "repetitions must be 1 to 5")
+    limits = config.get("max_output_tokens") or {}
+    needed = {"probe"} | set(config["conditions"]) | ({"b2a_extract"} if set(config["conditions"]) & set(reading.B2A) else set())
+    missing = sorted(k for k in needed if not isinstance(limits.get(k), int) or limits[k] < 1)
+    if missing:
+        raise ResearchError("config", f"max_output_tokens missing for {', '.join(missing)}")
+    from hashlib import sha256
+    return config, sha256(raw).hexdigest()
+
+
+def load_questions(path: Path, allow_holdout: bool) -> list[dict]:
     data = json.loads(Path(path).read_text(encoding="utf-8"))
-    questions = [{"id": q["id"], "question": q["question"]} for q in data.get("questions", [])
-                 if isinstance(q, dict) and q.get("id") and q.get("question")]
-    if subset:
-        wanted = [s.strip() for s in subset.split(",") if s.strip()]
-        questions = [q for q in questions if q["id"] in wanted]
-        missing = set(wanted) - {q["id"] for q in questions}
-        if missing:
-            raise ValueError(f"unknown question ids: {', '.join(sorted(missing))}")
+    questions = []
+    for q in data.get("questions", []):
+        if not isinstance(q, dict) or not q.get("id") or not q.get("question"):
+            continue
+        if "holdout" in str(q.get("set", "")).lower() and not allow_holdout:
+            raise ResearchError("config", f"question {q['id']} is a holdout question; holdout questions are measured "
+                                          "once per frozen variant and need --allow-holdout")
+        questions.append({"id": q["id"], "question": q["question"]})   # nothing else reaches the model
     if not questions:
-        raise ValueError("no questions")
+        raise ResearchError("config", "no questions")
     return questions
 
 
-def _passages(directory: str | None, question_id: str) -> list[dict]:
+def load_passages(directory: str | None, question_id: str) -> list[dict]:
     if not directory:
-        raise ValueError("--passages-dir is required for b2b (and for the b2c budget unless --budget-chars is given)")
+        raise ResearchError("config", "--passages-dir is required for b2b and b2c")
     path = Path(directory) / f"A0-{question_id}-top20.json"
     if not path.is_file():
-        raise ValueError(f"{path} is missing")
+        raise ResearchError("config", f"{path} is missing")
     records = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(records, list):
-        raise ValueError(f"{path}: expected a list of passages")
+        raise ResearchError("config", f"{path}: expected a list of passages")
     return reading.passages_from_e8a(records)
 
 
+# -- planning ------------------------------------------------------------------------------
+
+def plan(config: dict, prompts: reading.Prompts, documents, questions, passages: dict, selection: dict,
+         ledger: Ledger) -> dict:
+    """Every request of the run with its size, its worst case and a rough realistic estimate."""
+    limits, calls = config["max_output_tokens"], []
+    corpus_chars = len(reading.corpus(documents))
+
+    def add(label, key, chars, *, realistic_out, synthesis_tokens=None):
+        if synthesis_tokens is not None:     # a synthesis input is only known after stage 1
+            worst = ledger.cost(synthesis_tokens + ledger.overhead_tokens, limits[key])
+            realistic_in = synthesis_tokens / 3
+        else:
+            worst = ledger.worst_case(chars, limits[key])
+            realistic_in = chars / REALISTIC["chars_per_token"]
+        calls.append({"label": label, "budget_key": key, "input_chars": chars, "max_output_tokens": limits[key],
+                      "worst_case_usd": round(worst, 6), "realistic_usd": round(ledger.cost(realistic_in, realistic_out), 6)})
+
+    add("probe", "probe", len(prompts.system("probe")) + 40, realistic_out=REALISTIC["probe_tokens"])
+    for rep in range(1, config["repetitions"] + 1):
+        stage1 = False
+        for condition in config["conditions"]:
+            if condition == "b1":
+                add(f"b1-r{rep}", "b1", corpus_chars + len(prompts.system("b1")) + 600,
+                    realistic_out=REALISTIC["multi_answer_tokens"])
+            elif condition == "b1q":
+                for q in questions:
+                    add(f"b1q-r{rep}-{q['id']}", "b1q", corpus_chars + len(prompts.system("b1q")) + 300,
+                        realistic_out=REALISTIC["answer_tokens"])
+            elif condition in ("b2b", "b2c"):
+                for q in questions:
+                    chosen = passages[q["id"]] if condition == "b2b" else selection[q["id"]]
+                    add(f"{condition}-r{rep}-{q['id']}", condition,
+                        len(reading.render_passages(chosen)) + len(prompts.system("passages")) + 300,
+                        realistic_out=REALISTIC["answer_tokens"])
+            else:
+                if not stage1:
+                    stage1 = True
+                    for d in documents:
+                        add(f"b2a_extract-r{rep}-{d.doc_id}", "b2a_extract",
+                            len(reading.render_document(d)) + len(prompts.system("b2a_extract")) + 600,
+                            realistic_out=REALISTIC["extract_tokens"])
+                bound = limits["b2a_extract"] * len(documents)
+                if condition == "b2a":
+                    add(f"b2a-r{rep}", "b2a", 0, synthesis_tokens=bound, realistic_out=REALISTIC["multi_answer_tokens"])
+                else:
+                    for q in questions:
+                        add(f"{condition}-r{rep}-{q['id']}", condition, 0, synthesis_tokens=bound,
+                            realistic_out=REALISTIC["answer_tokens"])
+    return {"calls": calls, "requests": len(calls),
+            "worst_case_usd": round(sum(c["worst_case_usd"] for c in calls), 4),
+            "realistic_usd": round(sum(c["realistic_usd"] for c in calls), 4),
+            "largest_request_chars": max(c["input_chars"] for c in calls),
+            "assumptions": {"worst_case": f"input characters / {ledger.worst_chars_per_token} tokens + "
+                                          f"{ledger.overhead_tokens}, full max_output_tokens, no cache discount; a "
+                                          "synthesis input is bounded by the stage-1 output limits",
+                            "realistic": REALISTIC}}
+
+
+def b2c_selection(config, documents, questions, passages) -> dict:
+    params = config.get("b2c") or {}
+    out = {}
+    for q in questions:
+        budget = sum(len(p["text"]) for p in passages[q["id"]])
+        out[q["id"]] = reading.select_pages_bm25(q["question"], documents, budget, k1=float(params.get("k1", 1.2)),
+                                                 b=float(params.get("b", 0.75)))
+    return out
+
+
+def plan_markdown(p: dict, ledger: Ledger, selection: dict, endpoint: dict | None) -> str:
+    lines = ["# Phase B plan (no model contacted)", "",
+             f"Requests: {p['requests']}; worst case {p['worst_case_usd']:.4f} USD; rough realistic estimate "
+             f"{p['realistic_usd']:.4f} USD; limit {ledger.total_usd} USD, carried over {ledger.prior_spent_usd:.4f} USD.",
+             f"Largest request: {p['largest_request_chars']:,} characters.", "",
+             "| request | max output tokens | input characters | worst case USD |", "| --- | ---: | ---: | ---: |"]
+    lines += [f"| {c['label']} | {c['max_output_tokens']} | {c['input_chars']:,} | {c['worst_case_usd']:.4f} |"
+              for c in p["calls"]]
+    lines += ["", "B2c page selection (frozen page BM25, budget = b2b characters):", ""]
+    for qid, pages in selection.items():
+        lines.append(f"- {qid}: " + ", ".join(f"{x['doc_id']} p{x['pages'][0]}" for x in pages)
+                     + f" ({sum(len(x['text']) for x in pages):,} characters)")
+    if endpoint is not None:
+        lines += ["", "Endpoint metadata check (GET /models/<name>, free, no model call): "
+                      + json.dumps({k: endpoint.get(k) for k in ('status', 'id', 'owned_by', 'known',
+                                                                  'endpoint_is_openai', 'error')})]
+    return "\n".join(lines) + "\n"
+
+
+# -- results ---------------------------------------------------------------------------------
+
 def _markdown(result: dict) -> str:
-    lines = [f"# Bedingung {result['condition']}, Wiederholung {result['repetition']}", ""]
-    for a in result["answers"]:
+    lines = [f"# {result['condition']}, Wiederholung {result['repetition']}", ""]
+    if result.get("error"):
+        lines += [f"Fehler: {result['error']['kind']}: {result['error']['message']}", ""]
+    for a in result.get("answers", []):
         lines += [f"## {a['question_id']}", "", a["answer_markdown"], "", "Belege:", ""]
         for e in a["evidence"]:
-            check = e.get("check", {})
-            lines.append(f"- {e['id']} {e['doc_id']} S. {e['page']} [{e.get('speaker')}] – Zitat {check.get('status')}"
-                         + (f" (gefunden S. {check.get('found_page')})" if check.get("status") == "wrong_page" else "")
-                         + f": \"{e['quote'][:300]}\"")
+            c = e.get("check", {})
+            lines.append(f"- {e['id']} {e['doc_id']} S. {e['page']} ({e.get('speaker')}) – Zitat {c.get('status')}"
+                         + (f" (gefunden S. {c.get('found_page')})" if c.get("status") == "wrong_page" else "")
+                         + (f", Referenz {c.get('ref')}" if c.get("ref") else "") + f": \"{e['quote'][:300]}\"")
         c = a.get("checks", {})
-        lines += ["", f"Prüfung: {c.get('verified')}/{c.get('evidence')} Zitate gefunden; Zahlen ohne Beleg: "
-                      f"{', '.join(c.get('unsupported_numbers') or []) or 'keine'}", ""]
-        if a.get("not_answerable"):
-            lines += ["Nicht beantwortbar laut Modell:"] + [f"- {x}" for x in a["not_answerable"]] + [""]
-    lines += ["Hinweis: Eine gefundene Zitatstelle zeigt, dass die Seite diesen Text enthält. Sie zeigt nicht, dass "
-              "die Aussage daraus folgt oder wahr ist. Semantische Stützung und unabhängige Bestätigung sind nicht "
-              "bewertet."]
-    return "\n".join(lines)
+        lines += ["", f"Prüfung: {c.get('verified')}/{c.get('evidence')} Zitate auf der angegebenen Seite gefunden; "
+                      f"Zahlen ohne geprüftes Zitat: {', '.join(c.get('unsupported_numbers') or []) or 'keine'}", ""]
+    lines += ["Eine gefundene Zitatstelle zeigt nur, dass die Seite diesen Text enthält, nicht, dass die Aussage "
+              "daraus folgt oder wahr ist. Semantische Stützung und Bestätigung sind nicht bewertet."]
+    return "\n".join(lines) + "\n"
+
+
+def summary_markdown(results: list[dict], ledger: Ledger, model: ExperimentModel) -> str:
+    lines = ["# Phase B run summary (automatic checks only)", "",
+             f"Reported model: {model.pinned_model}; spent {ledger.spent_usd:.4f} USD (full input price; carried over "
+             f"{ledger.prior_spent_usd:.4f} USD; limit {ledger.total_usd} USD).", "",
+             "| condition | rep | question | evidence | verified | wrong page | not found | numbers w/o quote | note |",
+             "| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | --- |"]
+    for r in results:
+        if r.get("error") and not r.get("answers"):
+            lines.append(f"| {r['condition']} | {r['repetition']} | – | – | – | – | – | – | {r['error']['kind']} |")
+        for a in r.get("answers", []):
+            c = a["checks"]
+            note = ""
+            if "evidence_on_unverified_statements" in c:
+                note = f"evidence on unverified statements: {c['evidence_on_unverified_statements']}"
+            lines.append(f"| {r['condition']} | {r['repetition']} | {a['question_id']} | {c['evidence']} | {c['verified']} | "
+                         f"{c['wrong_page']} | {c['by_status'].get('not_found', 0)} | {len(c['unsupported_numbers'])} | {note} |")
+    return "\n".join(lines) + "\n"
 
 
 def main(argv) -> int:
@@ -126,105 +262,208 @@ def main(argv) -> int:
     out = Path(args.out)
     if out.exists():
         return _fail(f"--out {out} already exists; give a new directory", USAGE)
+    config_path = Path(args.run_config)
     try:
-        manifest = read_manifest(Path(args.manifest))
-        questions = _questions(args.questions, args.question_ids)
-        prompts = reading.Prompts.load(args.prompts)
+        config, config_sha = load_config(config_path)
+        base = config_path.parent
+        manifest = read_manifest(base / config["manifest"])
+        questions = load_questions(base / config["questions"], args.allow_holdout)
+        prompts = reading.Prompts.load(base, config["prompts"])
+        spec = ModelSpec.from_config(config["model"])
+        prices = Prices.from_config(config.get("prices_usd_per_mtok"))
         documents = load_documents(Path(args.pdf_dir), manifest)
-    except (PageExtractionError, reading.ResearchError, ValueError, OSError, json.JSONDecodeError) as error:
+        needs_passages = {"b2b", "b2c"} & set(config["conditions"])
+        passages = {q["id"]: load_passages(args.passages_dir, q["id"]) for q in questions} if needs_passages else {}
+        selection = b2c_selection(config, documents, questions, passages) if "b2c" in config["conditions"] else {}
+        prior = prior_spent(Path(args.prior_ledgers) if args.prior_ledgers else None,
+                            Path(args.ledger_adjustments) if args.ledger_adjustments else None)
+    except (PageExtractionError, ResearchError, BudgetError, ValueError, KeyError, OSError, json.JSONDecodeError) as error:
         return _fail(f"Inputs: {error}", USAGE)
     by_id = {d.doc_id: d for d in documents}
-    sizes = {d.doc_id: {"pages": len(d.pages), "characters": d.characters, "sha256": d.sha256} for d in documents}
-    total = sum(s["characters"] for s in sizes.values())
-    config = None
-    if not args.dry_run:
-        try:
-            config = ModelConfig.from_env(model=args.model, base_url=args.base_url,
-                                          max_output_tokens=args.max_output_tokens, timeout=args.timeout)
-        except ModelError as error:
-            return _fail(f"Model configuration: {error}", USAGE)
-        if not config.is_trusted:
-            if not args.allow_external:
-                return _fail(f"Not sent: {config.base_url} is not listed in OI_TRUSTED_MODEL_ENDPOINTS; re-run with "
-                             "--allow-external if the sources permit external processing", USAGE)
-            if manifest.get("external_processing_permitted") is not True:
-                return _fail("Not sent: the manifest does not state external_processing_permitted: true for its "
-                             "sources (ADR-039)", USAGE)
-        if args.budget_usd is not None and config.price_input_per_mtok is None:
-            return _fail("--budget-usd needs prices (OI_MODEL_PRICES or OI_MODEL_PRICE_*_PER_MTOK)", USAGE)
-    print(f"{len(documents)} document(s), {sum(s['pages'] for s in sizes.values())} pages, {total:,} characters; "
-          f"condition {args.condition}, {len(questions)} question(s), {args.repeat} repetition(s)", file=sys.stderr)
-    if args.dry_run:
-        for doc_id, s in sizes.items():
-            print(f"  {doc_id}: {s['pages']} pages, {s['characters']:,} characters, {s['sha256'][:16]}...")
-        print("No model was contacted.", file=sys.stderr)
+    base_url = os.environ.get("OI_MODEL_BASE_URL", "")
+    api_key = os.environ.get("OI_MODEL_API_KEY") or None
+    try:
+        trusted = parse_trusted_endpoints(os.environ.get("OI_TRUSTED_MODEL_ENDPOINTS"))
+    except ModelError as error:
+        return _fail(f"OI_TRUSTED_MODEL_ENDPOINTS: {error}", USAGE)
+    out.mkdir(parents=True, mode=0o700)
+    ledger_id = args.ledger_id or str(uuid.uuid4())
+    budget = config.get("budget") or {}
+    try:
+        ledger = Ledger(out / "budget-ledger.json", ledger_id=ledger_id, prices=prices, total_usd=budget.get("total_usd"),
+                        prior_spent_usd=prior["spent_usd"], worst_chars_per_token=float(budget.get("worst_chars_per_token", 2.0)))
+    except BudgetError as error:
+        return _fail(f"Budget: {error}", USAGE)
+    the_plan = plan(config, prompts, documents, questions, passages, selection, ledger)
+    context = {"format": "open-intelligence-research-run/v2", "created_at": reading.now(), "actor": args.actor,
+               "mode": args.mode, "ledger_id": ledger_id, "github_run": os.environ.get("GITHUB_RUN_ID"),
+               "run_config": {"path": str(config_path), "sha256": config_sha, "content": config},
+               "questions": questions, "prompts": prompts.digests,
+               "documents": {d.doc_id: {"pages": len(d.pages), "characters": d.characters, "pdf_sha256": d.sha256,
+                                        "page_sha256": [p.sha256 for p in d.pages]} for d in documents},
+               "pdftotext": documents[0].tool, "manifest_source_release": manifest.get("source_release"),
+               "b2c_selection": {q: [{k: v for k, v in p.items() if k != "text"} for p in pages]
+                                 for q, pages in selection.items()},
+               "prior_ledgers": prior, "plan": {k: v for k, v in the_plan.items() if k != "calls"}}
+    print(f"{len(documents)} document(s), {sum(len(d.pages) for d in documents)} pages, "
+          f"{sum(d.characters for d in documents):,} characters; {the_plan['requests']} request(s) planned, worst case "
+          f"{the_plan['worst_case_usd']:.4f} USD, realistic about {the_plan['realistic_usd']:.4f} USD; "
+          f"limit {ledger.total_usd} USD, earlier runs {ledger.prior_spent_usd:.4f} USD", file=sys.stderr)
+
+    if args.mode == "dry-run":
+        endpoint = None
+        if args.check_endpoint:
+            if not base_url:
+                return _fail("--check-endpoint needs OI_MODEL_BASE_URL", USAGE)
+            endpoint = endpoint_check(base_url, api_key, spec.name, opener=ENDPOINT_OPENER)
+            context["endpoint_check"] = endpoint
+        _write(out / "plan.json", the_plan)
+        _write(out / "plan.md", plan_markdown(the_plan, ledger, selection, endpoint))
+        ledger.close("closed")
+        _write(out / "run-context.json", context)
+        print(f"Written: {out}. No model was contacted"
+              + ("; endpoint metadata checked (free)." if endpoint else "."), file=sys.stderr)
         return OK
 
-    out.mkdir(parents=True, mode=0o700)
-    context = {"format": "open-intelligence-research-run/v1", "created_at": reading.now(), "actor": args.actor,
-               "condition": args.condition, "repetitions": args.repeat, "questions": questions,
-               "documents": sizes, "total_characters": total, "pdftotext": documents[0].tool,
-               "manifest": {"path": str(args.manifest), "source_release": manifest.get("source_release"),
-                            "external_processing_permitted": manifest.get("external_processing_permitted")},
-               "prompts": prompts.digests, "model": config.describe(),
-               "disclosure": {"external_transmission": not config.is_trusted,
-                              "basis": "endpoint listed in OI_TRUSTED_MODEL_ENDPOINTS" if config.is_trusted
-                              else "external service; authorized by the operator (--allow-external); sources are "
-                                   "official works whose terms permit processing (manifest)"},
-               "budget_usd": args.budget_usd, "max_input_chars": args.max_input_chars,
-               "strict_model": args.strict_model, "runs": []}
-    model = (MODEL_FACTORY or OpenAICompatibleModel)(config)
-    journal = reading.Journal(config, Budget(args.budget_usd), args.max_input_chars, args.strict_model)
-    failure = None
-    for repetition in range(1, args.repeat + 1):
-        before = len(journal.calls)
-        result = {"format": "open-intelligence-research-result/v1", "condition": args.condition,
-                  "repetition": repetition, "started_at": reading.now(), "answers": [], "details": {}}
-        try:
-            if args.condition == "b1":
-                data = reading.condition_b1(documents, questions, model, prompts, journal)
-                result["answers"] = [reading.verify_answer(a, by_id) for a in data["answers"]]
-                result["details"] = {"central_statements": data["central_statements"], "input_chars": data["input_chars"]}
-            elif args.condition == "b2a":
-                data = reading.condition_b2a(documents, questions, model, prompts, journal)
-                result["answers"] = [reading.verify_answer(a, by_id) for a in data["answers"]]
-                result["details"] = {"document_summaries": data["document_summaries"],
-                                     "synthesis_input_chars": data["input_chars"]}
-            else:
-                budgets = json.loads(Path(args.budget_chars).read_text(encoding="utf-8")) if args.budget_chars else {}
-                for question in questions:
-                    if args.condition == "b2b":
-                        passages = _passages(args.passages_dir, question["id"])
+    if not base_url:
+        return _fail("OI_MODEL_BASE_URL is not set", USAGE)
+    try:
+        model = ExperimentModel(spec, base_url=base_url, api_key=api_key, trusted_endpoints=trusted,
+                                **({"transport": MODEL_TRANSPORT} if MODEL_TRANSPORT else {}))
+    except ModelError as error:
+        return _fail(f"Model configuration: {error}", USAGE)
+    external = not model.config.is_trusted
+    if external:
+        if not args.allow_external:
+            return _fail(f"Not sent: the endpoint is not listed in OI_TRUSTED_MODEL_ENDPOINTS; re-run with "
+                         "--allow-external if the sources permit external processing", USAGE)
+        required = (config.get("external_processing") or {}).get("required_operation", "external-process")
+        refused = [d["doc_id"] for d in manifest["documents"] if required not in (d.get("permitted_operations") or [])]
+        if refused:
+            return _fail(f"Not sent: the stored restrictions of {', '.join(refused)} do not permit {required} (ADR-039)",
+                         USAGE)
+        if prices is None:
+            return _fail("Not sent: an external endpoint needs prices and a total budget in the run configuration", USAGE)
+    context.update(model=model.describe(), disclosure={
+        "external_transmission": external,
+        "basis": "endpoint listed in OI_TRUSTED_MODEL_ENDPOINTS" if not external else
+        "external service; authorized by the operator (--allow-external); every document's stored restrictions "
+        "permit external processing (manifest permitted_operations)",
+        "sent": "page texts of the manifest documents, archived passages of E8a, prompts and questions of the run "
+                "configuration"})
+    if args.mode == "run" and ledger.remaining_usd is not None:
+        first = sum(c["worst_case_usd"] for c in the_plan["calls"] if c["label"] == "probe" or "-r1" in c["label"])
+        if first > ledger.remaining_usd:
+            return _fail(f"Not started: the worst case of the probe and one full repetition ({first:.4f} USD) exceeds "
+                         f"the remaining budget ({ledger.remaining_usd:.4f} USD)", USAGE)
+        context["worst_case_first_repetition_usd"] = round(first, 4)
+    runner = reading.Runner(model, ledger, prompts, max_output_tokens=config["max_output_tokens"],
+                            max_input_chars=int(config.get("max_input_chars", 1_200_000)), calls_dir=out / "calls")
+    status, fatal, results = "completed", None, []
+
+    # probe: the first request of every paid mode
+    probe = {"started_at": reading.now()}
+    try:
+        data = runner.request("probe", "probe", prompts.system("probe"), "Gib jetzt das JSON-Objekt aus.")
+        probe.update(ok=data.get("ok") is True, reply=data, reported_model=model.pinned_model,
+                     call=runner.calls[-1])
+        if not probe["ok"]:
+            raise ResearchError("invalid_response", "the probe did not return {\"ok\": true}")
+    except ResearchError as error:
+        probe.update(ok=False, error={"kind": error.kind, "message": str(error)},
+                     call=runner.calls[-1] if runner.calls else None)
+        fatal = error
+    _write(out / "probe.json", probe)
+
+    if args.mode == "run" and fatal is None:
+        disabled: set = set()
+        for rep in range(1, config["repetitions"] + 1):
+            summaries, stage1_error = None, None
+            for condition in config["conditions"]:
+                if fatal is not None:
+                    break
+                result = {"format": "open-intelligence-research-result/v2", "condition": condition,
+                          "repetition": rep, "started_at": reading.now(), "answers": [], "details": {}}
+                try:
+                    if condition in disabled:
+                        raise ResearchError("disabled", f"{condition} failed deterministically in an earlier repetition")
+                    if condition == "b1":
+                        data = reading.run_b1(runner, documents, questions, f"b1-r{rep}")
+                        result["answers"] = [reading.verify_answer(a, by_id) for a in data["answers"]]
+                        central = data["central_statements"]
+                        for c in central:
+                            doc = by_id.get(str(c.get("doc_id")))
+                            c["check"] = (verify.locate(str(c.get("quote") or ""), doc, verify.page_number(c.get("page")))
+                                          .as_dict() if doc else {"status": "unknown_document", "verified": False})
+                        result["details"]["central_statements"] = central
+                    elif condition == "b1q":
+                        for q in questions:
+                            result["answers"].append(reading.verify_answer(
+                                reading.run_b1q(runner, documents, q, f"b1q-r{rep}-{q['id']}"), by_id))
+                    elif condition in ("b2b", "b2c"):
+                        for q in questions:
+                            chosen = passages[q["id"]] if condition == "b2b" else selection[q["id"]]
+                            answer = reading.run_passages(runner, condition, chosen, q, f"{condition}-r{rep}-{q['id']}")
+                            result["answers"].append(reading.verify_answer(answer, by_id, passages=chosen))
+                            result["details"][q["id"]] = {"passage_characters": sum(len(p["text"]) for p in chosen),
+                                                          "passages": [{k: v for k, v in p.items() if k != "text"}
+                                                                       for p in chosen]}
                     else:
-                        budget = budgets.get(question["id"]) if budgets else \
-                            sum(len(p["text"]) for p in _passages(args.passages_dir, question["id"]))
-                        passages = reading.select_pages_bm25(question["question"], documents, int(budget))
-                    data = reading.condition_passages(args.condition, question, passages, model, prompts, journal)
-                    result["answers"].append(reading.verify_answer(data["answer"], by_id, passages))
-                    result["details"][question["id"]] = {
-                        "passages": [{k: v for k, v in p.items() if k != "text"} for p in passages],
-                        "passage_characters": sum(len(p["text"]) for p in passages), "input_chars": data["input_chars"]}
-        except (reading.ResearchError, ModelError, ValueError, OSError) as error:
-            kind = getattr(error, "kind", type(error).__name__)
-            result["error"] = {"kind": kind, "message": str(error)}
-            failure = f"{args.condition} r{repetition}: {kind}: {error}"
-        result["calls"] = [c.__dict__ for c in journal.calls[before:]]
-        result["finished_at"] = reading.now()
-        directory = out / f"{args.condition}-r{repetition}"
-        directory.mkdir(mode=0o700)
-        (directory / "result.json").write_text(json.dumps(result, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-        (directory / "answers.md").write_text(_markdown(result), encoding="utf-8")
-        context["runs"].append({"repetition": repetition, "directory": str(directory), "error": result.get("error")})
-        summary = ", ".join(f"{a['question_id']}: {a['checks']['verified']}/{a['checks']['evidence']} Zitate"
-                            for a in result["answers"])
-        print(f"  r{repetition}: {summary or 'no answers'}" + (f"; error: {failure}" if result.get("error") else ""),
-              file=sys.stderr)
-        if failure:
-            break
-    context["usage"] = journal.summary()
-    (out / "run-context.json").write_text(json.dumps(context, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    usage = context["usage"]
-    print(f"Written: {out}. {usage['requests']} model request(s), {usage['prompt_tokens']:,} input and "
-          f"{usage['completion_tokens']:,} output tokens"
-          + (f", about {usage['cost_usd']:.4f} USD" if usage["cost_usd"] is not None else "") + ".", file=sys.stderr)
-    return FAILED if failure else OK
+                        if summaries is None and stage1_error is None:
+                            try:
+                                summaries = reading.run_b2a_stage1(runner, documents, questions, f"b2a_extract-r{rep}")
+                                _write(out / "results" / f"b2a-stage1-r{rep}" / "summaries.json",
+                                       {"repetition": rep, "checks": reading.stage1_checks(summaries),
+                                        "summaries": summaries})
+                            except ResearchError as error:
+                                stage1_error = error
+                        if stage1_error is not None:
+                            raise ResearchError(stage1_error.kind, f"stage 1 failed: {stage1_error}")
+                        index = reading.statement_index(summaries)
+                        result["details"]["stage1"] = reading.stage1_checks(summaries)
+                        if condition == "b2a":
+                            answers, used = reading.run_b2a_synthesis(runner, summaries, questions, condition="b2a",
+                                                                      label=f"b2a-r{rep}")
+                            result["answers"] = [reading.verify_answer(a, by_id, statements=index) for a in answers]
+                            result["details"]["statements_given"] = used
+                        else:
+                            for q in questions:
+                                answer, used = reading.run_b2a_synthesis(runner, summaries, [q], condition=condition,
+                                                                         label=f"{condition}-r{rep}-{q['id']}")
+                                result["answers"].append(reading.verify_answer(answer, by_id, statements=index))
+                                result["details"]["statements_given"] = used
+                except ResearchError as error:
+                    result["error"] = {"kind": error.kind, "message": str(error)}
+                    if error.fatal:
+                        fatal = error
+                    elif error.kind in ("too_large", "bad_request"):
+                        disabled.add(condition)
+                result["finished_at"] = reading.now()
+                results.append(result)
+                directory = out / "results" / f"{condition}-r{rep}"
+                _write(directory / "result.json", result)
+                _write(directory / "answers.md", _markdown(result))
+                print(f"  {condition} r{rep}: " + (", ".join(f"{a['question_id']} {a['checks']['verified']}/"
+                                                             f"{a['checks']['evidence']}" for a in result["answers"])
+                                                  or "no answers")
+                      + (f"; {result['error']['kind']}" if result.get("error") else "")
+                      + f"; spent {ledger.spent_usd:.4f} USD", file=sys.stderr)
+            if fatal is not None:
+                break
+    if fatal is not None:
+        status = f"stopped: {fatal.kind}"
+    elif any(r.get("error") for r in results):
+        status = "completed with errors"
+    ledger.close("closed")
+    context.update(status=status, fatal=None if fatal is None else {"kind": fatal.kind, "message": str(fatal)},
+                   pinned_reported_model=model.pinned_model, calls=runner.calls,
+                   ledger={k: v for k, v in ledger.as_dict().items() if k != "entries"},
+                   finished_at=reading.now())
+    _write(out / "run-context.json", context)
+    if args.mode == "run":
+        _write(out / "summary.md", summary_markdown(results, ledger, model))
+    print(f"Written: {out}. Status: {status}. {len(runner.calls)} request(s), spent {ledger.spent_usd:.4f} USD "
+          f"(limit {ledger.total_usd}, earlier runs {ledger.prior_spent_usd:.4f}).", file=sys.stderr)
+    if fatal is not None:
+        return FAILED
+    return PARTIAL if status != "completed" else OK

@@ -1,0 +1,10 @@
+The material is the complete text of several documents, page by page. Each page begins with a
+line "=== Dokument <id> | PDF-Seite <n> | SHA-256 <prefix> ===". After the material follow
+several research questions.
+
+Answer each question separately. Also list the central statements and figures of the
+documents that matter for the questions, each with a verbatim quotation.
+
+Return ONE JSON object and nothing else:
+{"answers": [<answer>, ...],
+ "central_statements": [{"doc_id": str, "page": int, "statement": str, "quote": str, "speaker": str}]}

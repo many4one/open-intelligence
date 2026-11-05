@@ -15,7 +15,9 @@ It is the independent reference for phase B3 and the seed of a statement-level q
 
 | file | content |
 | --- | --- |
-| `aussagenkatalog.jsonl` | 62 statements, 105 verbatim quotes. Every quote was found in the text layer of the SHA-256-verified PDFs of release `e7a-pdf-extraction-41468708703`; the PDF digest and page are recorded per statement. |
+| `aussagenkatalog.jsonl` | 62 statements with 115 verbatim quotes, plus 9 quotes of the same statements in another document (`alternative_evidence`). Every quote verifies on its stated page of the SHA-256-verified PDFs of release `e7a-pdf-extraction-41468708703` with the runner's quotation checker; `verify_catalogue.py` repeats the check, with a falsification control. |
+| `REVIEW-2026-11-05.md`, `review-2026-11-05-changes.json` | second review before the phase-B run: sample of 16 statements, whole-catalogue checks, 45 corrections |
+| `verify_catalogue.py` | re-checks every quote in the PDFs (`--negative`: falsified variants must fail) |
 | `questions.json` | the three v1 questions (original wording) and five holdout questions, each with requirement groups that reference statement ids, and answer-quality checks |
 | `migration-v1-v2.json` | mapping of every v1 `fact_id` to v2 statement ids, and v1 spans without a v2 counterpart |
 | `schema.json` | record schema |

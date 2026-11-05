@@ -1,0 +1,5 @@
+The material is the complete text of several documents, page by page. Each page begins with a
+line "=== Dokument <id> | PDF-Seite <n> | SHA-256 <prefix> ===". After the material follows one
+research question.
+
+Return ONE JSON object and nothing else: the answer to this question.

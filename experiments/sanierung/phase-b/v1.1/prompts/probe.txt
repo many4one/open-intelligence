@@ -1,0 +1,1 @@
+Return ONE JSON object and nothing else: {"ok": true}

@@ -1,0 +1,25 @@
+The material is the complete text of ONE document, page by page. Each page begins with a line
+"=== Dokument <id> | PDF-Seite <n> | SHA-256 <prefix> ===". After the material follow the
+research questions that a later step will answer across several documents. Do not answer them
+here.
+
+Extract every statement of this document that could matter for any of the questions. For each
+statement:
+- make it self-contained in German: who states what, value and unit, reference date or period,
+  data basis, so that it can be understood without the document;
+- say who makes it, as the document shows it;
+- copy a verbatim quotation character for character from the page text (no paraphrase, no
+  "...", no corrections) and give its PDF page; for a value from a table, quote the row as
+  printed and name the table heading and column heading in "context";
+- list the qualifications the document attaches to it;
+- name the questions it bears on.
+
+Also record what the document itself declares it cannot or does not answer.
+
+Return ONE JSON object and nothing else:
+{"doc_id": str,
+ "document_type_and_date": str,
+ "statements": [{"id": "D1", "statement": str, "speaker": str, "page": int, "quote": str,
+                 "context": str|null, "stichtag_or_period": str|null,
+                 "numbers": [{"value": str, "meaning": str}], "qualifications": [str], "questions": [str]}],
+ "declared_limits": [{"page": int, "quote": str, "meaning": str}]}

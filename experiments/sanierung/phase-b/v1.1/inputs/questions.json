@@ -1,0 +1,18 @@
+{
+ "format": "open-intelligence-questions/v1",
+ "source": "eval/gold/v1/questions.json (original wording; id and question only, no required facts, no holdout questions)",
+ "questions": [
+  {
+   "id": "de-1",
+   "question": "Was sind die bisherigen wichtigsten Ergebnisse zu Cum-Cum?"
+  },
+  {
+   "id": "de-3",
+   "question": "Was sagen die Bundestagsdokumente zum Ausmaß der Cum-Ex- und Cum-Cum-Skandale?"
+  },
+  {
+   "id": "de-4",
+   "question": "Wie viel Steuern haben die Finanzbehörden von Banken zurückgefordert und tatsächlich zurückerhalten?"
+  }
+ ]
+}

@@ -1,0 +1,143 @@
+{
+ "format": "open-intelligence-pdf-manifest/v1",
+ "source_release": "e7a-pdf-extraction-41468708703",
+ "asset": "pdf-originals.tar.gz",
+ "asset_sha256": "53e9ae2a25be097553194b7ca74f0248d3fee3d94129577a168dae13cd4c5c24",
+ "release_manifest_asset_sha256": "1b487b8cfd5db6642511617f380b7b5dd15929fe667bd4b0133907fbb32f1ddd",
+ "permitted_operations_source": "originals[].restrictions of the E7a release-manifest.json (stored source restrictions of the DIP connector)",
+ "source_terms": "Deutscher Bundestag/Bundesrat – DIP; amtliche Werke (§ 5 UrhG); PDFs unverändert; Zitieren als BT-Drs. mit Nummer",
+ "e8a_release": "e8a-doc-search-dc8ccd004587",
+ "e8a_asset": "e8a-evidence.tar.gz",
+ "e8a_asset_sha256": "61f951909c44f3e9c26725c7b7cf4efbabf59e7f3319127680d8a4b5793c4d12",
+ "documents": [
+  {
+   "doc_id": "20/12988",
+   "file": "20-12988.pdf",
+   "sha256": "f4091f67f13979b862383c516d406cafa1b886ec14ea09b35c35197ebbad94e8",
+   "bytes": 192729,
+   "pages": 2,
+   "pdf_url": "https://dserver.bundestag.de/btd/20/129/2012988.pdf",
+   "permitted_operations": [
+    "delete",
+    "external-process",
+    "persist",
+    "process",
+    "read",
+    "reference"
+   ]
+  },
+  {
+   "doc_id": "20/14011",
+   "file": "20-14011.pdf",
+   "sha256": "331f97d132ba34ed40fb99c8f189964a41c0019b781c4a98489c253d2ac86d1f",
+   "bytes": 193480,
+   "pages": 2,
+   "pdf_url": "https://dserver.bundestag.de/btd/20/140/2014011.pdf",
+   "permitted_operations": [
+    "delete",
+    "external-process",
+    "persist",
+    "process",
+    "read",
+    "reference"
+   ]
+  },
+  {
+   "doc_id": "20/14669",
+   "file": "20-14669.pdf",
+   "sha256": "a29e90978bb9f0a8149e9f29cfb57552fded090a0fcf6a1bcb7b372b5207bde8",
+   "bytes": 305525,
+   "pages": 20,
+   "pdf_url": "https://dserver.bundestag.de/btd/20/146/2014669.pdf",
+   "permitted_operations": [
+    "delete",
+    "external-process",
+    "persist",
+    "process",
+    "read",
+    "reference"
+   ]
+  },
+  {
+   "doc_id": "21/226",
+   "file": "21-226.pdf",
+   "sha256": "af4beef8f35f4053be763114b83ec082e66239aa7e359dfbcdd66a676de4850b",
+   "bytes": 173729,
+   "pages": 2,
+   "pdf_url": "https://dserver.bundestag.de/btd/21/002/2100226.pdf",
+   "permitted_operations": [
+    "delete",
+    "external-process",
+    "persist",
+    "process",
+    "read",
+    "reference"
+   ]
+  },
+  {
+   "doc_id": "21/2720",
+   "file": "21-2720.pdf",
+   "sha256": "e2b84d39a57c6305e3edbaa1b489b2db078f9a605d6385cdcc71f5f6698f25ad",
+   "bytes": 176560,
+   "pages": 4,
+   "pdf_url": "https://dserver.bundestag.de/btd/21/027/2102720.pdf",
+   "permitted_operations": [
+    "delete",
+    "external-process",
+    "persist",
+    "process",
+    "read",
+    "reference"
+   ]
+  },
+  {
+   "doc_id": "21/548",
+   "file": "21-548.pdf",
+   "sha256": "444a02641b6368e0b472b7599479bb620785954df9727781d72a1dce0b50b4a4",
+   "bytes": 232406,
+   "pages": 8,
+   "pdf_url": "https://dserver.bundestag.de/btd/21/005/2100548.pdf",
+   "permitted_operations": [
+    "delete",
+    "external-process",
+    "persist",
+    "process",
+    "read",
+    "reference"
+   ]
+  },
+  {
+   "doc_id": "21/7322",
+   "file": "21-7322.pdf",
+   "sha256": "e1c3539f29c0010d0252ee9eeedf71347d97d6d8d364ea674e79e9253019f04f",
+   "bytes": 212246,
+   "pages": 4,
+   "pdf_url": "https://dserver.bundestag.de/btd/21/073/2107322.pdf",
+   "permitted_operations": [
+    "delete",
+    "external-process",
+    "persist",
+    "process",
+    "read",
+    "reference"
+   ]
+  },
+  {
+   "doc_id": "21/915",
+   "file": "21-915.pdf",
+   "sha256": "57f057d92b6493a07d1147e59ba9e04843c0aaba9325a654307cdc855630de0b",
+   "bytes": 340364,
+   "pages": 19,
+   "pdf_url": "https://dserver.bundestag.de/btd/21/009/2100915.pdf",
+   "permitted_operations": [
+    "delete",
+    "external-process",
+    "persist",
+    "process",
+    "read",
+    "reference"
+   ]
+  }
+ ],
+ "total_pages": 61
+}

@@ -1,66 +1,162 @@
-name: Research phase B (full-text reading vs. retrieval, external model)
+name: Research phase B (registered comparison, external model)
 
-# Runs the registered phase-B comparison (experiments/sanierung/phase-b/METHOD.md) with the
-# model configured as repository secrets (OI_MODEL_BASE_URL, OI_MODEL_API_KEY). Inputs are the
-# SHA-256-verified release assets of E7a (eight official PDFs) and E8a (retrieval passages).
-# The run starts only by hand, with the input `confirm` set to RUN, after the owner approved
-# endpoint, model and budget. The runner refuses a reported model name that does not begin
-# with the requested one, refuses to cut any input, and stops at the cost limit. The key is
-# passed as an environment variable only and never written to results or logs.
+# Phase-B comparison, method experiments/sanierung/phase-b/v1.1 (run-config.json fixes model,
+# request parameters, prices, budget, conditions and repetitions; SHA256SUMS freezes them).
+#
+# Start (on the pull request of this branch; workflow_dispatch works only once the file is on
+# the default branch):
+#   label run-phase-b-dry    dry run: tests, input checks, plan with worst-case costs, free
+#                            GET /models/<name> metadata check. No model call, no cost.
+#   label run-phase-b-probe  ONE minimal paid chat request (< 0.01 USD) with the registered
+#                            parameters: reported model name, parameters, usage, JSON reply.
+#   label run-phase-b        probe request, then the full comparison under the shared budget.
+# Paid modes run only when the repository owner adds the label, in the environment
+# phase-b-paid (the owner can require a reviewer there). One cost ledger per run is published
+# as a release asset before the first request and replaced after the last; every later paid run
+# carries the spend of all earlier ones over (total limit in run-config.json, 10 USD), and an
+# earlier ledger that was not closed blocks every new paid run until its spend is entered in
+# ledger-adjustments.json. The key is passed as an environment variable only.
 
 on:
+  pull_request:
+    types: [labeled]
   workflow_dispatch:
     inputs:
+      mode:
+        description: "dry-run, probe or run"
+        required: true
+        default: "dry-run"
       confirm:
-        description: "Type RUN to confirm endpoint, model and budget approval"
-        required: true
+        description: "Type PAID to allow the paid modes probe and run"
+        required: false
         default: ""
-      model:
-        description: "Requested model name (reported name must begin with it)"
-        required: true
-        default: "gpt-5.1"
-      conditions:
-        description: "Comma-separated conditions: b1,b2a,b2b,b2c"
-        required: true
-        default: "b1,b2a,b2b,b2c"
-      repeats:
-        description: "Repetitions per condition (1-5)"
-        required: true
-        default: "3"
-      budget_usd:
-        description: "Hard cost limit for the whole run"
-        required: true
-        default: "10"
-      prices:
-        description: "OI_MODEL_PRICES entry for the model (USD per million input/output tokens)"
-        required: true
-        default: "gpt-5.1=1.25/10.0"
 
 permissions:
   contents: read
+
+concurrency:
+  group: research-phase-b
+  cancel-in-progress: false
 
 defaults:
   run:
     shell: bash
 
+env:
+  UV_PYTHON_DOWNLOADS: never
+  CONFIG: experiments/sanierung/phase-b/v1.1/run-config.json
+  E7A_TAG: e7a-pdf-extraction-41468708703
+  E7A_SHA: 53e9ae2a25be097553194b7ca74f0248d3fee3d94129577a168dae13cd4c5c24
+  E8A_TAG: e8a-doc-search-dc8ccd004587
+  E8A_SHA: 61f951909c44f3e9c26725c7b7cf4efbabf59e7f3319127680d8a4b5793c4d12
+
 jobs:
-  phase-b:
-    name: Phase B comparison
-    if: github.event.inputs.confirm == 'RUN'
+  dry-run:
+    name: Phase B dry run (no model call)
+    if: >-
+      (github.event_name == 'pull_request' && github.event.label.name == 'run-phase-b-dry'
+       && github.event.pull_request.head.repo.full_name == github.repository)
+      || (github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'dry-run')
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.14'
+      - uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
+        with:
+          version: '0.12.19'
+          enable-cache: false
+          download-from-astral-mirror: false
+      - name: Install poppler
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils > /dev/null
+      - run: uv sync --locked
+
+      - name: Tests of the runner
+        run: uv run --locked pytest -q tests/test_research.py tests/test_cli_contract.py
+
+      - name: Registered method v1.1 is unchanged
+        run: (cd experiments/sanierung/phase-b/v1.1 && sha256sum -c SHA256SUMS)
+
+      - name: Verified inputs from the archived releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p work/e7a work/e8a
+          gh release download "$E7A_TAG" --repo "$GITHUB_REPOSITORY" -p pdf-originals.tar.gz -D work/e7a
+          echo "$E7A_SHA  work/e7a/pdf-originals.tar.gz" | sha256sum -c
+          tar -xzf work/e7a/pdf-originals.tar.gz -C work/e7a
+          gh release download "$E8A_TAG" --repo "$GITHUB_REPOSITORY" -p e8a-evidence.tar.gz -D work/e8a
+          echo "$E8A_SHA  work/e8a/e8a-evidence.tar.gz" | sha256sum -c
+          tar -xzf work/e8a/e8a-evidence.tar.gz -C work/e8a
+          ls work/e7a/*.pdf work/e8a/output/A0-*-top20.json
+
+      - name: Reference catalogue still verifies in the PDFs (evaluation data; never a model input)
+        run: |
+          uv run --locked python eval/gold/v2-draft/verify_catalogue.py --pdf-dir work/e7a \
+            --manifest experiments/sanierung/phase-b/v1.1/inputs/pdf-manifest.json | tee work/catalogue-check.txt
+
+      - name: Earlier paid runs (ledgers)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash experiments/sanierung/phase-b/v1.1/fetch_ledgers.sh work/prior-ledgers
+
+      - name: Plan and free endpoint metadata check
+        env:
+          OI_MODEL_BASE_URL: ${{ secrets.OI_MODEL_BASE_URL }}
+          OI_MODEL_API_KEY: ${{ secrets.OI_MODEL_API_KEY }}
+        run: |
+          set -euo pipefail
+          check=""
+          if [ -n "${OI_MODEL_BASE_URL:-}" ]; then check="--check-endpoint"; else echo "OI_MODEL_BASE_URL is not set"; fi
+          echo "secret OI_MODEL_BASE_URL set: $([ -n "${OI_MODEL_BASE_URL:-}" ] && echo yes || echo no)"
+          echo "secret OI_MODEL_API_KEY set: $([ -n "${OI_MODEL_API_KEY:-}" ] && echo yes || echo no)"
+          uv run --locked open-intelligence answer --actor phase-b-dry-run --run-config "$CONFIG" \
+            --pdf-dir work/e7a --passages-dir work/e8a/output --out work/dry-run --mode dry-run $check \
+            --prior-ledgers work/prior-ledgers \
+            --ledger-adjustments experiments/sanierung/phase-b/v1.1/ledger-adjustments.json
+          cp work/catalogue-check.txt work/dry-run/
+          cat work/dry-run/plan.md >> "$GITHUB_STEP_SUMMARY"
+          python3 -c 'import json; c=json.load(open("work/dry-run/run-context.json")); print(json.dumps(c.get("endpoint_check"), indent=1)); print(json.dumps(c["prior_ledgers"], indent=1))'
+
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        if: always()
+        with:
+          name: phase-b-dry-run-${{ github.run_id }}
+          path: work/dry-run
+          retention-days: 30
+
+  probe-and-run:
+    name: Phase B paid mode (probe or run)
+    if: >-
+      (github.event_name == 'pull_request'
+       && (github.event.label.name == 'run-phase-b-probe' || github.event.label.name == 'run-phase-b')
+       && github.event.pull_request.head.repo.full_name == github.repository
+       && github.event.sender.login == github.repository_owner)
+      || (github.event_name == 'workflow_dispatch' && github.event.inputs.confirm == 'PAID'
+          && (github.event.inputs.mode == 'probe' || github.event.inputs.mode == 'run')
+          && github.actor == github.repository_owner)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    environment: phase-b-paid
     permissions:
       contents: write
-    env:
-      UV_PYTHON_DOWNLOADS: never
-      OI_MODEL_TIMEOUT: '600'
-      OI_MODEL_MAX_OUTPUT_TOKENS: '16000'
-      OI_MODEL_PRICES: ${{ github.event.inputs.prices }}
-      E7A_TAG: e7a-pdf-extraction-41468708703
-      E7A_SHA: 53e9ae2a25be097553194b7ca74f0248d3fee3d94129577a168dae13cd4c5c24
-      E8A_TAG: e8a-doc-search-dc8ccd004587
-      E8A_SHA: 61f951909c44f3e9c26725c7b7cf4efbabf59e7f3319127680d8a4b5793c4d12
     steps:
+      - name: Mode
+        id: mode
+        env:
+          LABEL: ${{ github.event.label.name }}
+          INPUT_MODE: ${{ github.event.inputs.mode }}
+        run: |
+          case "${LABEL:-}" in run-phase-b-probe) mode=probe ;; run-phase-b) mode=run ;; *) mode="$INPUT_MODE" ;; esac
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "tag=phase-b-$mode-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -76,85 +172,87 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils > /dev/null
       - run: uv sync --locked --no-dev
 
-      - name: Registered method is unchanged
-        run: (cd experiments/sanierung/phase-b && sha256sum -c SHA256SUMS)
+      - name: Registered method v1.1 is unchanged
+        run: (cd experiments/sanierung/phase-b/v1.1 && sha256sum -c SHA256SUMS)
 
       - name: Verified inputs from the archived releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir -p work/e7a work/e8a work/results
+          mkdir -p work/e7a work/e8a
           gh release download "$E7A_TAG" --repo "$GITHUB_REPOSITORY" -p pdf-originals.tar.gz -D work/e7a
           echo "$E7A_SHA  work/e7a/pdf-originals.tar.gz" | sha256sum -c
           tar -xzf work/e7a/pdf-originals.tar.gz -C work/e7a
           gh release download "$E8A_TAG" --repo "$GITHUB_REPOSITORY" -p e8a-evidence.tar.gz -D work/e8a
           echo "$E8A_SHA  work/e8a/e8a-evidence.tar.gz" | sha256sum -c
           tar -xzf work/e8a/e8a-evidence.tar.gz -C work/e8a
-          ls work/e7a/*.pdf work/e8a/output/A0-*-top20.json
-          uv run --locked --no-dev open-intelligence answer --actor phase-b --pdf-dir work/e7a \
-            --manifest experiments/sanierung/phase-b/inputs/pdf-manifest.json \
-            --questions eval/gold/v1/questions.json --prompts experiments/sanierung/phase-b/prompts \
-            --condition b1 --out work/dry --dry-run
 
-      - name: Run the conditions
+      - name: Earlier paid runs (ledgers; an unclosed one blocks this run)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash experiments/sanierung/phase-b/v1.1/fetch_ledgers.sh work/prior-ledgers
+
+      - name: Lock and placeholder ledger before the first paid request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.mode.outputs.tag }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p work/results
+          python3 -c 'import json,sys; json.dump({"format":"open-intelligence-cost-ledger/v1","ledger_id":sys.argv[1],"status":"open","spent_usd":None,"note":"placeholder written before the first paid request; replaced when the run closes"}, open("work/results/budget-ledger.json","w"))' "$TAG"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+            --title "Phase B ${{ steps.mode.outputs.mode }} ${GITHUB_RUN_ID}" \
+            --notes "Method experiments/sanierung/phase-b/v1.1 (run-config.json), head ${HEAD_SHA}. Ledger and results are uploaded when the run ends. A placeholder ledger with status open means the run did not close; its spend must be entered in ledger-adjustments.json before any later paid run." \
+            work/results/budget-ledger.json
+
+      - name: Paid requests
         env:
           OI_MODEL_BASE_URL: ${{ secrets.OI_MODEL_BASE_URL }}
           OI_MODEL_API_KEY: ${{ secrets.OI_MODEL_API_KEY }}
-          MODEL: ${{ github.event.inputs.model }}
-          CONDITIONS: ${{ github.event.inputs.conditions }}
-          REPEATS: ${{ github.event.inputs.repeats }}
-          BUDGET: ${{ github.event.inputs.budget_usd }}
+          TAG: ${{ steps.mode.outputs.tag }}
+          MODE: ${{ steps.mode.outputs.mode }}
         run: |
-          set +e
-          status=0
-          for condition in ${CONDITIONS//,/ }; do
-            uv run --locked --no-dev open-intelligence answer --actor phase-b --pdf-dir work/e7a \
-              --manifest experiments/sanierung/phase-b/inputs/pdf-manifest.json \
-              --questions eval/gold/v1/questions.json --prompts experiments/sanierung/phase-b/prompts \
-              --passages-dir work/e8a/output --condition "$condition" --repeat "$REPEATS" \
-              --model "$MODEL" --allow-external --budget-usd "$BUDGET" --out "work/results/$condition" \
-              2> "work/results/$condition.log"
-            code=$?
-            echo "$condition: exit $code" | tee -a work/results/exit-codes.txt
-            grep -v -i "authorization\|api_key" "work/results/$condition.log" | tail -5
-            [ "$code" -eq 0 ] || status=1
-          done
-          exit $status
+          set -o pipefail
+          rm -rf work/results
+          uv run --locked --no-dev open-intelligence answer --actor phase-b --run-config "$CONFIG" \
+            --pdf-dir work/e7a --passages-dir work/e8a/output --out work/results --mode "$MODE" \
+            --allow-external --ledger-id "$TAG" --prior-ledgers work/prior-ledgers \
+            --ledger-adjustments experiments/sanierung/phase-b/v1.1/ledger-adjustments.json 2>&1 | tee work/answer.log
 
-      - name: Checksums and summary
+      - name: Publish ledger, results and checksums
         if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.mode.outputs.tag }}
+          KEY: ${{ secrets.OI_MODEL_API_KEY }}
         run: |
-          set +e
+          set -euo pipefail
+          [ -d work/results ] || mkdir -p work/results
+          cp work/answer.log work/results/ 2>/dev/null || true
+          if [ -n "${KEY:-}" ] && grep -rIlF -- "$KEY" work >/dev/null 2>&1; then
+            echo "the API key was found in the run directory; nothing is published"; exit 1
+          fi
           (cd work/results && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          tar -C work -czf phase-b-results.tar.gz results
+          sha256sum phase-b-results.tar.gz > PHASE-B-SHA256SUMS
+          files="phase-b-results.tar.gz PHASE-B-SHA256SUMS"
+          [ -f work/results/budget-ledger.json ] && files="$files work/results/budget-ledger.json"
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber $files
           {
-            echo "## Phase B run $GITHUB_RUN_ID"
+            echo "## Phase B $TAG"
             echo
+            [ -f work/results/summary.md ] && cat work/results/summary.md
             echo '```'
-            cat work/results/exit-codes.txt 2>/dev/null
-            for ctx in work/results/*/run-context.json; do
-              python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); u=c["usage"]; print(sys.argv[1], c["condition"], u["requests"], "requests", u["prompt_tokens"], "in", u["completion_tokens"], "out", "cost", u["cost_usd"], "models", u["reported_models"])' "$ctx"
-            done
+            python3 -c 'import json; l=json.load(open("work/results/budget-ledger.json")); print("ledger", l.get("status"), "spent", l.get("spent_usd"), "earlier", l.get("prior_spent_usd"), "limit", l.get("total_limit_usd"))' || true
+            python3 -c 'import json; p=json.load(open("work/results/probe.json")); print("probe ok", p.get("ok"), "model", p.get("reported_model"), "error", p.get("error"))' || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         if: always()
         with:
-          name: phase-b-results-${{ github.run_id }}
+          name: phase-b-${{ steps.mode.outputs.mode }}-${{ github.run_id }}
           path: work/results
-          retention-days: 30
-
-      - name: Durable prerelease with the results
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          tar -C work -czf phase-b-results.tar.gz results
-          sha256sum phase-b-results.tar.gz > PHASE-B-SHA256SUMS
-          tag="phase-b-${GITHUB_RUN_ID}"
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
-            --title "Phase B comparison run $GITHUB_RUN_ID" \
-            --notes "Registered method experiments/sanierung/phase-b/METHOD.md at $GITHUB_SHA. Model requested: ${{ github.event.inputs.model }}. Results of all conditions and repetitions, with model-call journal. No approval of any architecture; evaluation (B3) follows separately." \
-            phase-b-results.tar.gz PHASE-B-SHA256SUMS
+          retention-days: 90
