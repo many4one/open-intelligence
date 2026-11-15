@@ -1,6 +1,6 @@
 # Modellvergleich: lokale KI und API-KI auf denselben Dokumenten
 
-Stand: 15.11.2026. Paket `src/open_intelligence/bench/`, Befehl `open-intelligence bench`.
+Stand: 15.11.2026 (ergänzt um den ersten lokalen Test mit `gpt-oss:20b`). Paket `src/open_intelligence/bench/`, Befehl `open-intelligence bench`.
 Isoliert: kein Produktivcode, kein Index, keine Golddaten werden geändert. Bisher lief **kein
 Sprachmodell**: weder lokal (kein Modell geladen) noch über eine API (kein bezahlter Aufruf).
 
@@ -115,7 +115,7 @@ Memory minus 2 GB. Speicherbedarf = Download × 1,05 + Cache für das Kontextfen
 | --- | ---: | --- | --- | --- |
 | 16 GB | 9,2 GB | `qwen3:4b` (32k) | – | – |
 | 24 GB | 14,8 GB | `qwen3:8b` (32k) | `qwen3:14b` (16k, nur strukturiert) | – |
-| 32 GB | 20,4 GB | `qwen3:8b` (32k) | `qwen3:14b` (32k) | `mistral-small3.2:24b` (16k, nur strukturiert) |
+| 32 GB | 20,4 GB | `qwen3:8b` (32k) | `gpt-oss:20b` (49k), `qwen3:14b` (32k) | `mistral-small3.2:24b` (16k, nur strukturiert) |
 
 Größere Kandidaten für 32 GB mit knappem Speicher: `qwen3:30b` (Mixture of Experts, kleiner
 Cache), `gemma3:27b`, neuere Generationen (`qwen3.6:27b`, `gemma4:26b`). Deren Tag-Namen und
@@ -179,7 +179,7 @@ Gold v1 wird nicht verwendet. Der Referenzsatz ist das Urteil eines Prüfers und
 
 ### Tests
 
-`tests/test_bench.py`: 36 Tests ohne Netzwerk und ohne Modell. Geprüft werden unter anderem:
+`tests/test_bench.py`: 40 Tests ohne Netzwerk und ohne Modell. Geprüft werden unter anderem:
 Korpus-Integrität, Byte-genaue Offsets, erfundene Zitate, Ollama-Anfrage und -Sperren
 (fremder Host, Cloud-Modell), API-Freigabe, Kostengrenze, Gesamtgrenze, Schlüssel in keiner
 Datei, Zuordnung Retrieval/Modell, Wiederholbarkeit, CLI und Oberfläche.
@@ -312,6 +312,98 @@ gh release download e7a-pdf-extraction-41468708703 -R many4one/open-intelligence
 uv run open-intelligence bench corpus --pdf-dir PDF_VERZEICHNIS
 ```
 
+## Erster lokaler Test: `gpt-oss:20b` auf dem MacBook Pro M6 mit 32 GB
+
+Angaben des Owners: M6, 12 CPU-Kerne, 32 GB Unified Memory, macOS 27.2, Ollama. Nicht von
+hier gemessen; `bench hardware` bestätigt sie lokal.
+
+### Einstellungen im Katalog (`gpt-oss-20b`)
+
+| Einstellung | Wert | Grund |
+| --- | --- | --- |
+| Kontextfenster | 49.152 Tokens | längstes Dokument (21/915) etwa 24.300 Tokens + 12.000 Ausgabe passt mit Reserve |
+| Ausgabegrenze | 12.000 Tokens | verstecktes Reasoning zählt bei diesem Modell zur Ausgabe |
+| Reasoning | `low` | lässt sich nicht abschalten, nur in drei Stufen wählen; `low` spart Zeit und Ausgabe-Tokens |
+| Ausgabezwang | `schema` | JSON-Schema; ob die installierte Ollama-Version das für dieses Modell einhält, zeigt `bench check-model` |
+| Temperatur, Seed | 0 und 7 | Wiederholbarkeit |
+
+### Speicher **[Schätzung; Download 14 GB und Cache-Wert unbestätigt]**
+
+| Kontextfenster | geschätzter Speicher | bei 20,4 GB nutzbar |
+| ---: | ---: | --- |
+| 32.768 | 16,7 GB | passt |
+| 49.152 | 17,5 GB | passt (Voreinstellung) |
+| 65.536 | 18,3 GB | passt, wenig Reserve |
+| 131.072 | 21,3 GB | zu groß: Teile laufen dann auf der CPU |
+
+`gpt-oss:20b` ist ein Mixture-of-Experts-Modell mit kleinem Cache je Token; deshalb kostet
+ein großes Fenster hier wenig. Alle acht Dokumente auf einmal (etwa 70.000 Tokens plus
+Ausgabe) passen trotzdem nicht in ein sinnvolles Fenster.
+
+### Mögliche Engpässe
+
+- **Andere Programme:** Browser und Docker teilen sich die 32 GB. Meldet `check-model`, dass
+  das Modell nicht ganz auf der GPU liegt, Programme schließen oder `--context-window 32768`.
+- **Stilles Abschneiden:** Ollama kürzt zu lange Eingaben ohne Fehler. Der Adapter setzt das
+  Fenster selbst und bricht ab, wenn es voll ist.
+- **Reasoning frisst die Ausgabe:** Endet ein Lauf mit `truncated_output`, die Ausgabegrenze
+  erhöhen (`--max-output-tokens 16000`) oder Reasoning auf `low` lassen.
+- **Ausgabezwang:** Liefert `schema` leere Antworten, `--format-mode json` oder `none`
+  verwenden; `check-model` nennt den funktionierenden Modus.
+- **Mehrere Modelle gleichzeitig:** Vor dem Test `ollama ps` prüfen und andere Modelle mit
+  `ollama stop NAME` entladen. Parallele Anfragen vervielfachen den Cache.
+
+Empfohlene Ollama-Umgebung **[aus Erfahrung; an der Dokumentation Ihrer Version prüfen]**:
+`OLLAMA_NUM_PARALLEL=1`, `OLLAMA_MAX_LOADED_MODELS=1`, `OLLAMA_KEEP_ALIVE=30m`. Das
+Kontextfenster muss nicht global gesetzt werden; die Testumgebung setzt es je Anfrage.
+
+### Ablauf
+
+Erstes Dokument: **21/7322** (4 Seiten, 12.389 Zeichen, 9 Referenzaussagen, enthält die
+BaFin-Zahlen mit Vorbehalten und Sektortabellen). Danach 21/915 (19 Seiten, zwei Tabellen)
+als Belastungstest.
+
+```bash
+uv run open-intelligence bench check-model --model gpt-oss-20b
+```
+
+```bash
+uv run open-intelligence bench run --model gpt-oss-20b --method analysis-full --doc 21/7322
+```
+
+```bash
+uv run open-intelligence bench report RUN --to work/bench/bericht-gpt-oss-21-7322.md
+```
+
+Der Bericht enthält Quellenprüfung, Abdeckung je Referenzaussage, die Aussagen außerhalb des
+Referenzsatzes, Geschwindigkeit und Speicher. Aussagen außerhalb der Referenz einzeln
+bewerten:
+
+```bash
+uv run open-intelligence bench additions RUN
+```
+
+```bash
+uv run open-intelligence bench rate RUN A7 correct --important-addition
+```
+
+### Vergleich mit GPT-5.1 (Freigabepunkt 2)
+
+Dasselbe Dokument, derselbe Prompt, dasselbe Schema. Geschätzt 0,04 USD, maximal 0,09 USD;
+der Text von 21/7322 geht dabei an OpenAI.
+
+```bash
+uv run open-intelligence bench run --model gpt-5.1 --method analysis-full --doc 21/7322 --allow-external --max-cost-usd 0.10 --confirm SEND
+```
+
+```bash
+uv run open-intelligence bench compare RUN_LOKAL RUN_API
+```
+
+Für ein Urteil „ausreichend gut“ reicht ein Dokument nicht. Vorschlag für die Entscheidung:
+alle acht Dokumente mit beiden Modellen, je Modell eine Stichprobe von 20 Aussagen von Hand
+bewertet, dazu die drei Entwicklungsfragen.
+
 ## D. Kosten und Ressourcen
 
 ### Lokale Modelle **[Größen unbestätigt, Speicher geschätzt]**
@@ -322,6 +414,7 @@ uv run open-intelligence bench corpus --pdf-dir PDF_VERZEICHNIS
 | `qwen3:8b` | klein | 5,2 GB | 8,3 GB | 10,6 GB |
 | `gemma3:12b` | mittel | 8,1 GB | 12,0 GB | 15,1 GB |
 | `qwen3:14b` | mittel | 9,3 GB | 12,9 GB | 15,5 GB |
+| `gpt-oss:20b` | mittel | 14 GB | 16,0 GB | 16,7 GB |
 | `mistral-small3.2:24b` | groß | 15 GB | 18,9 GB | 21,5 GB |
 | `qwen3:30b` | groß | 19 GB | 22,1 GB | 23,6 GB |
 | `gemma3:27b` | groß | 17 GB | 26,4 GB | 34,4 GB |

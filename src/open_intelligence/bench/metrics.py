@@ -212,6 +212,10 @@ def score(record: dict, reference: list[dict], *, ratings: dict[str, dict] | Non
         "coverage": {**_rate(scope_rows), "basis": "reference statements of the run's documents"
                      if "question" not in record else "reference statements this question needs (must/should)",
                      "outside_reference": sum(s["evidence"]["valid"] and s["id"] not in cited_reference for s in statements),
+                     "outside_reference_ids": [s["id"] for s in statements
+                                               if s["evidence"]["valid"] and s["id"] not in cited_reference],
+                     "important_additions": sorted(i for i, r in (ratings or {}).items() if r.get("important_addition")
+                                                   and i not in cited_reference),
                      "rows": scope_rows},
         "factual_quality": factual_quality(statements, ratings or {}),
         "analytical": {
@@ -231,6 +235,9 @@ def score(record: dict, reference: list[dict], *, ratings: dict[str, dict] | Non
         "operation": {"seconds": usage.get("seconds"), "requests": usage.get("requests"),
                       "prompt_tokens": usage.get("prompt_tokens"), "completion_tokens": usage.get("completion_tokens"),
                       "output_tokens_per_second": usage.get("output_tokens_per_second"),
+                      "input_tokens_per_second": usage.get("input_tokens_per_second"),
+                      "model_load_seconds": usage.get("model_load_seconds"),
+                      "hidden_reasoning_chars": usage.get("hidden_reasoning_chars"),
                       "memory": usage.get("memory"), "cost_usd": usage.get("cost_usd"),
                       "schema_problems": len(output.get("schema_problems") or []),
                       "error": record.get("error")}}

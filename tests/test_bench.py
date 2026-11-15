@@ -466,7 +466,7 @@ def test_catalogue_and_recommendation_by_memory():
     assert all(e.location == "local" for e in entries.values() if e.adapter == "ollama")
     small, large = catalog.recommend(entries, 16), catalog.recommend(entries, 32)
     assert small["tiers"]["small"]["model"] == "qwen3:4b" and small["tiers"]["large"] is None
-    assert large["tiers"]["medium"]["model"] == "qwen3:14b" and large["tiers"]["medium"]["context_window"] == 32768
+    assert large["tiers"]["medium"]["model"] == "gpt-oss:20b" and large["tiers"]["medium"]["context_window"] == 32768
     for tier in large["tiers"].values():
         assert tier is None or tier["estimated_memory_gb"] <= large["usable_for_model_gb"]
     assert catalog.memory_estimate_gb(entries["qwen3-14b"], 32768) > catalog.memory_estimate_gb(entries["qwen3-14b"], 16384)
@@ -541,3 +541,63 @@ def test_web_page_renders_and_runs_a_mock_test(tmp_path, monkeypatch):
     assert not app.exception and any("NICHT im Dokument" in d.value.to_string() for d in app.dataframe)
     app.sidebar.radio(key="view").set_value("Referenzsatz").run()
     assert not app.exception
+
+
+# -- reasoning models (gpt-oss) and reports --------------------------------------------------
+class FakeReasoner(FakeOllama):
+    """Honours the JSON constraint only without a schema; puts reasoning into ``thinking``."""
+
+    def __call__(self, method, url, body, timeout):
+        if url.endswith("/api/chat"):
+            self.calls.append((method, url, json.loads(body)))
+            sent = json.loads(body)
+            content = "" if isinstance(sent.get("format"), dict) else '{"antwort": "Drei Seiten.", "zahl": 3}'
+            return 200, json.dumps({"model": "gpt-oss:20b", "message": {"content": content, "thinking": "Count pages."},
+                                    "done_reason": "stop", "prompt_eval_count": 60, "eval_count": 40,
+                                    "eval_duration": 1_000_000_000, "prompt_eval_duration": 500_000_000}).encode()
+        return super().__call__(method, url, body, timeout)
+
+
+def test_catalogue_has_gpt_oss_within_32_gb():
+    entry = catalog.load()["gpt-oss-20b"]
+    assert (entry.model, entry.think, entry.context_window) == ("gpt-oss:20b", "low", 49152)
+    assert catalog.memory_estimate_gb(entry) <= catalog.usable_memory_gb(32)
+    assert entry.context_window >= 24500 + entry.max_output_tokens       # the longest document plus reasoning and output
+
+
+def test_ollama_think_level_and_format_modes():
+    fake = FakeReasoner()
+    adapter = adapters.OllamaAdapter(ollama_entry(model="gpt-oss:20b", think="low", format_mode="none"), transport=fake)
+    adapter.response_schema = schema.ANALYSIS_SCHEMA
+    adapter.complete([{"role": "user", "content": "x"}], max_output_tokens=100)
+    assert fake.calls[-1][2]["think"] == "low" and "format" not in fake.calls[-1][2]
+    assert adapter.last_attempts[0]["response"]["thinking"] == "Count pages."
+    strict = adapters.OllamaAdapter(ollama_entry(model="gpt-oss:20b", think="low"), transport=fake)
+    strict.response_schema = schema.ANALYSIS_SCHEMA
+    with pytest.raises(ResearchError, match="no answer text"):
+        strict.complete([{"role": "user", "content": "x"}], max_output_tokens=100)
+
+
+def test_check_model_finds_the_working_output_constraint(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "TRANSPORT", FakeReasoner())
+    assert bench("check-model", "--model", "gpt-oss-20b", "--json") == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["recommended_format_mode"] == "json" and not result["modes"]["schema"]["ok"]
+    assert result["modes"]["json"]["output_tokens_per_second"] == 40.0 and result["memory"] is None
+    assert bench("check-model", "--model", "gpt-5.1") == 2
+
+
+def test_additions_and_report_name_what_the_reference_lacks(tmp_path, capsys, corpus):
+    extra = statement(id="A2", text="Die Antwort wurde mit Schreiben vom 12. September 2024 übermittelt.", numbers=[],
+                      quote="Die Antwort wurde namens der Bundesregierung mit Schreiben des Bundesministeriums der "
+                            "Finanzen vom 12. September 2024 übermittelt.")
+    session, _ = session_for(tmp_path, lambda m: analysis_reply(statement(), extra))
+    record = pipeline.run_analysis(session, corpus, "20/12988")
+    assert bench("additions", record["run_id"], "--out", tmp_path, "--json") == 0
+    assert [s["id"] for s in json.loads(capsys.readouterr().out)] == ["A2"]
+    assert bench("rate", record["run_id"], "A2", "correct", "--important-addition", "--out", tmp_path) == 0
+    capsys.readouterr()
+    assert bench("report", record["run_id"], "--out", tmp_path, "--to", tmp_path / "r.md") == 0
+    report = (tmp_path / "r.md").read_text()
+    assert "| S01 | covered | A1 |" in report and "**A2**" in report and "als wichtige Ergänzung markiert: A2" in report
+    assert "2 von 2 Zitaten" in report and "Externe Übertragung: nein" in report

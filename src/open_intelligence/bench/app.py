@@ -196,7 +196,13 @@ def page_result():
     statements = output.get("statements") or []
     if not statements:
         return
-    st.dataframe([{"ID": s["id"], "Aussage": s["text"], "Kategorie": s["category"], "Sprecher": s["speaker"],
+    by_statement = {}
+    for row in c["rows"]:
+        for sid in row["model_statements"]:
+            by_statement.setdefault(sid, []).append(row["reference_id"])
+    outside = set(c["outside_reference_ids"])
+    st.dataframe([{"ID": s["id"], "Referenz": ", ".join(by_statement.get(s["id"], [])) or
+                   ("außerhalb" if s["id"] in outside else "–"), "Aussage": s["text"], "Kategorie": s["category"], "Sprecher": s["speaker"],
                    "Unsicherheit": s["uncertainty"], "Dokument": s["evidence"]["doc_id"],
                    "Seite": s["evidence"]["found_page"] or s["page"], "Beleg": STATUS_LABELS.get(s["evidence"]["status"]),
                    "Bytes": None if s["evidence"]["byte_start"] is None
@@ -224,8 +230,11 @@ def page_result():
         rating = st.radio("Manuelle Bewertung", list(metrics.RATINGS), horizontal=True, format_func=RATING_LABELS.get,
                           index=list(metrics.RATINGS).index(current["rating"]) if current else None, key=f"rating_{picked}")
         note = st.text_input("Notiz", value=current.get("note", ""), key=f"note_{picked}")
+        addition = st.checkbox("Wichtige Aussage, die im Referenzsatz fehlt", key=f"addition_{picked}",
+                               value=bool(current.get("important_addition")), disabled=picked not in outside)
         if st.button("Bewertung speichern", key="save_rating", disabled=rating is None):
-            cli.add_rating(OUT, record["run_id"], picked, rating, note, os.environ.get("USER", "reviewer"))
+            cli.add_rating(OUT, record["run_id"], picked, rating, note, os.environ.get("USER", "reviewer"),
+                           important_addition=addition)
             st.success("Gespeichert.")
     with right:
         doc = corpus.get(evidence.get("doc_id") or "")

@@ -140,6 +140,7 @@ class Session:
         self.chars_sent = 0
         self.raw: list[str] = []
         self.generation_seconds, self.load_seconds, self.memory = 0.0, 0.0, None
+        self.prompt_seconds, self.thinking_chars = 0.0, 0
 
     def request(self, label: str, system: str, user: str, response_schema: dict) -> dict:
         plan = catalog.context_plan(self.entry, len(system) + len(user), self.max_output_tokens)
@@ -158,6 +159,8 @@ class Session:
                 timings = (attempt.get("response") or {}).get("timings") or {}
                 self.generation_seconds += timings.get("eval_duration") or 0.0
                 self.load_seconds += timings.get("load_duration") or 0.0
+                self.prompt_seconds += timings.get("prompt_eval_duration") or 0.0
+                self.thinking_chars += len((attempt.get("response") or {}).get("thinking") or "")
             measured = self.adapter.memory()
             if measured and (self.memory is None or (measured.get("loaded_bytes") or 0) >= (self.memory.get("loaded_bytes") or 0)):
                 self.memory = measured
@@ -174,6 +177,10 @@ class Session:
                 "tokens_per_second_basis": "generation time reported by the runtime" if self.generation_seconds
                 else "wall time of the requests (includes prompt processing and network)",
                 "model_load_seconds": round(self.load_seconds, 2) or None,
+                "prompt_processing_seconds": round(self.prompt_seconds, 2) or None,
+                "input_tokens_per_second": round(prompt_tokens / self.prompt_seconds, 1) if self.prompt_seconds else None,
+                "generation_seconds": round(self.generation_seconds, 2) or None,
+                "hidden_reasoning_chars": self.thinking_chars or None,
                 "cost_usd": round(self.ledger.spent_usd, 6) if self.ledger.prices else 0.0,
                 "cost_basis": "reported usage at full input price" if self.ledger.prices else "local model: no charge",
                 "memory": self.memory}

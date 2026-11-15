@@ -8,6 +8,11 @@
   {"key": "mock-faulty", "adapter": "mock", "model": "mock-faulty", "location": "local", "context_window": 200000,
    "tier": "test", "notes": "like mock, plus one invented quotation and one wrong page"},
 
+  {"key": "gpt-oss-20b", "adapter": "ollama", "model": "gpt-oss:20b", "location": "local", "context_window": 49152,
+   "max_output_tokens": 12000, "think": "low", "format_mode": "schema", "tier": "medium", "download_gb": 14,
+   "quantization": "MXFP4", "native_context": 131072, "kv_mb_per_1k_tokens": 48, "basis": "unverified",
+   "notes": "OpenAI open-weight reasoning model (mixture of experts). Hidden reasoning cannot be switched off, only set to low/medium/high; it counts against the output limit. Run 'bench check-model' first: it shows which output constraint this Ollama version honours for the model"},
+
   {"key": "qwen3-4b", "adapter": "ollama", "model": "qwen3:4b", "location": "local", "context_window": 32768,
    "think": false, "tier": "small", "download_gb": 2.5, "quantization": "Q4_K_M", "native_context": 262144,
    "kv_mb_per_1k_tokens": 90, "basis": "unverified",

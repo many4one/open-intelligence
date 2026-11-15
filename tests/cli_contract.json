@@ -1874,6 +1874,63 @@
  "bench": {
   "<commands-required>": true,
   "<commands>": {
+   "additions": {
+    "--json": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "json",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--out": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "work/bench",
+     "dest": "out",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--questions": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "eval/gold/v2-draft/questions.json",
+     "dest": "questions",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--reference": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "eval/bench/reference-v1/reference.jsonl",
+     "dest": "reference",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "<run>": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "run",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    }
+   },
    "build-corpus": {
     "--id": {
      "action": "_StoreAction",
@@ -1963,6 +2020,63 @@
      "metavar": null,
      "nargs": null,
      "required": true,
+     "type": null
+    }
+   },
+   "check-model": {
+    "--context-window": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "context_window",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": "int"
+    },
+    "--json": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "json",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--model": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "model",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    "--models": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "models",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--think": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "think",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
      "type": null
     }
    },
@@ -2136,6 +2250,21 @@
      "required": false,
      "type": null
     },
+    "--format-mode": {
+     "action": "_StoreAction",
+     "choices": [
+      "schema",
+      "json",
+      "none"
+     ],
+     "const": null,
+     "default": null,
+     "dest": "format_mode",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
     "--json": {
      "action": "_StoreTrueAction",
      "choices": null,
@@ -2215,6 +2344,17 @@
      "const": null,
      "default": "eval/gold/v2-draft/questions.json",
      "dest": "questions",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--think": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "think",
      "metavar": null,
      "nargs": null,
      "required": false,
@@ -2303,6 +2443,17 @@
      "required": false,
      "type": null
     },
+    "--important-addition": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "important_addition",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
     "--note": {
      "action": "_StoreAction",
      "choices": null,
@@ -2358,6 +2509,63 @@
      "const": null,
      "default": null,
      "dest": "statement",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    }
+   },
+   "report": {
+    "--out": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "work/bench",
+     "dest": "out",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--questions": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "eval/gold/v2-draft/questions.json",
+     "dest": "questions",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--reference": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "eval/bench/reference-v1/reference.jsonl",
+     "dest": "reference",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--to": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "to",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "<run>": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "run",
      "metavar": null,
      "nargs": null,
      "required": true,
@@ -2448,6 +2656,21 @@
      "const": null,
      "default": null,
      "dest": "doc",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--format-mode": {
+     "action": "_StoreAction",
+     "choices": [
+      "schema",
+      "json",
+      "none"
+     ],
+     "const": null,
+     "default": null,
+     "dest": "format_mode",
      "metavar": null,
      "nargs": null,
      "required": false,
@@ -2602,6 +2825,17 @@
      "nargs": null,
      "required": false,
      "type": "int"
+    },
+    "--think": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "think",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
     },
     "--total-limit-usd": {
      "action": "_StoreAction",

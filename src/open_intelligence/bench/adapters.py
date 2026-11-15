@@ -55,7 +55,8 @@ class ModelEntry:
     max_output_tokens: int = 8000
     temperature: float | None = 0.0
     seed: int | None = 7
-    think: bool | None = None             # Ollama: False switches hidden reasoning off where supported
+    think: bool | str | None = None       # Ollama: False = no hidden reasoning; "low"/"medium"/"high" for gpt-oss
+    format_mode: str = "schema"           # Ollama output constraint: schema | json | none (prompt only)
     reasoning_effort: str | None = None   # OpenAI-compatible: sent as reasoning_effort
     token_parameter: str = "max_completion_tokens"
     accept_reported: str = "exact_or_dated_snapshot"
@@ -80,6 +81,7 @@ class ModelEntry:
                 "endpoint_host": urllib.parse.urlsplit(self.base_url).hostname if self.base_url else None,
                 "context_window": self.context_window, "max_output_tokens": self.max_output_tokens,
                 "temperature": self.temperature, "seed": self.seed, "think": self.think,
+                "format_mode": self.format_mode,
                 "reasoning_effort": self.reasoning_effort, "prices_usd_per_mtok": self.prices,
                 "prices_verified": self.prices_verified, "authenticated": bool(self.api_key_env
                                                                                and os.environ.get(self.api_key_env))}
@@ -185,13 +187,19 @@ class OllamaAdapter(_Base):
                             ("seed", self.entry.seed)):
             if value is not None:
                 options[name] = value
-        body = {"model": self.entry.model, "messages": messages, "stream": False, "options": options,
-                "format": self.response_schema or "json"}
+        mode = self.entry.format_mode
+        if mode not in ("schema", "json", "none"):
+            raise ResearchError("config", f"{self.entry.key}: format_mode must be schema, json or none")
+        body = {"model": self.entry.model, "messages": messages, "stream": False, "options": options}
+        if mode == "schema" and self.response_schema:
+            body["format"] = self.response_schema
+        elif mode != "none":
+            body["format"] = "json"
         if self.entry.think is not None:
             body["think"] = self.entry.think
         attempt = {"started_at": _now(), "path": "/api/chat",
                    "parameters": {k: v for k, v in body.items() if k not in ("messages", "format")}
-                   | {"format": "json_schema" if self.response_schema else "json"}}
+                   | {"format": "json_schema" if isinstance(body.get("format"), dict) else body.get("format")}}
         self.last_attempts = [attempt]
         started = time.monotonic()
         try:
@@ -216,13 +224,17 @@ class OllamaAdapter(_Base):
         # The same shape as an OpenAI answer, so one ledger and one archive serve both.
         attempt.update(outcome="completed", response={
             "model": parsed.get("model"), "usage": {"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens},
-            "content": parsed["message"].get("content"), "done_reason": parsed.get("done_reason"), "timings": timings})
+            "content": parsed["message"].get("content"), "thinking": parsed["message"].get("thinking"),
+            "done_reason": parsed.get("done_reason"), "timings": timings})
         window = self.entry.context_window
         if window and isinstance(prompt_tokens, int) and prompt_tokens >= window - 8:
             raise ResearchError("input_truncated_by_server",
                                 f"the prompt filled the whole context window of {window} tokens; Ollama cuts longer "
                                 "input silently. Use a larger context window or the structured method")
         finish = {"stop": "stop", "length": "length"}.get(parsed.get("done_reason"), parsed.get("done_reason"))
+        if not (parsed["message"].get("content") or "").strip() and finish != "length":
+            raise ResearchError("invalid_response", "the model returned no answer text (only hidden reasoning or "
+                                                    "nothing); try another --format-mode or a higher output limit")
         return Reply(parsed["message"].get("content") or "", prompt_tokens, completion_tokens, None, None,
                      parsed.get("model"), finish, None, seconds, list(self.last_attempts))
 

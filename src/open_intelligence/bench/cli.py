@@ -3,11 +3,14 @@
   bench hardware                       facts about this machine and the model sizes that fit
   bench models [--check]               the model catalogue; --check asks the installed runtimes
   bench corpus [--pdf-dir DIR]         the test corpus, verified; with PDFs: digests compared
+  bench check-model --model KEY        local model: version, output constraint, speed, memory (tiny request)
   bench estimate ...                   what a run would send and cost; contacts no model
   bench run ...                        run a test and store the result
   bench show RUN                       statements with their quotation checks
   bench score RUN [RUN ...]            quality metrics against the reference set
   bench compare RUN_A RUN_B            two runs side by side
+  bench additions RUN                  verified statements the reference set does not contain
+  bench report RUN [--to FILE]         one Markdown report of a run: checks, coverage, additions, operation
   bench rate RUN STATEMENT RATING      record a manual rating (correct, partly, incorrect, unsupported)
   bench ui                             local web interface (Streamlit, 127.0.0.1 only)
 
@@ -89,6 +92,9 @@ def build_parser() -> argparse.ArgumentParser:
         s.add_argument("--budget-chars", type=int, default=30000, help="qa-pages: characters of page text (default 30000)")
         s.add_argument("--max-output-tokens", type=int, help="output limit per request (default: the model entry)")
         s.add_argument("--context-window", type=int, help="override the context window of the model entry")
+        s.add_argument("--think", help="Ollama: hidden reasoning off/on or low/medium/high (default: the model entry)")
+        s.add_argument("--format-mode", choices=("schema", "json", "none"),
+                       help="Ollama output constraint (default: the model entry)")
         if name == "run":
             s.add_argument("--passages", help="qa-passages: JSON file with retrieval passages")
             s.add_argument("--from-run", action="append", help="qa-structured: stored analysis run to reuse, repeatable")
@@ -101,6 +107,25 @@ def build_parser() -> argparse.ArgumentParser:
             s.add_argument("--prices-confirmed", action="store_true",
                            help="you checked the catalogue prices of this model on the provider's page")
             s.add_argument("--confirm", help="API models: the word SEND")
+
+    s = sub.add_parser("check-model", help="probe a local model with a tiny request")
+    s.add_argument("--model", required=True)
+    s.add_argument("--models")
+    s.add_argument("--context-window", type=int)
+    s.add_argument("--think")
+    s.add_argument("--json", action="store_true")
+
+    for name, text in (("additions", "verified statements outside the reference set"),
+                       ("report", "Markdown report of one run")):
+        s = sub.add_parser(name, help=text)
+        s.add_argument("run")
+        s.add_argument("--out", default=DEFAULT_OUT)
+        s.add_argument("--reference", default=DEFAULT_REFERENCE)
+        s.add_argument("--questions", default=DEFAULT_QUESTIONS)
+        if name == "report":
+            s.add_argument("--to", help="write the report to this file instead of printing it")
+        else:
+            s.add_argument("--json", action="store_true")
 
     s = sub.add_parser("show", help="show a stored run")
     s.add_argument("run")
@@ -127,6 +152,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("statement")
     s.add_argument("rating", choices=metrics.RATINGS)
     s.add_argument("--note", default="")
+    s.add_argument("--important-addition", action="store_true",
+                   help="the statement is important and missing from the reference set")
     s.add_argument("--by", default=os.environ.get("USER", "reviewer"))
     s.add_argument("--out", default=DEFAULT_OUT)
 
@@ -192,9 +219,15 @@ def pick_entry(args) -> adapters.ModelEntry:
     if args.model not in entries:
         raise ResearchError("config", f"model {args.model} is not in the catalogue; see 'bench models'")
     entry = entries[args.model]
+    changes = {}
     if getattr(args, "context_window", None):
-        entry = adapters.ModelEntry(**{**entry.__dict__, "context_window": args.context_window})
-    return entry
+        changes["context_window"] = args.context_window
+    if getattr(args, "format_mode", None):
+        changes["format_mode"] = args.format_mode
+    think = getattr(args, "think", None)
+    if think is not None:
+        changes["think"] = {"off": False, "false": False, "on": True, "true": True}.get(think.lower(), think.lower())
+    return adapters.ModelEntry(**{**entry.__dict__, **changes}) if changes else entry
 
 
 def pick_docs(args, corpus) -> list[str]:
@@ -467,8 +500,8 @@ def print_score(s: dict):
               f"provided but not used (model), {t['not_provided']} not provided (retrieval); must groups "
               f"{t['must_groups']['used']}/{t['must_groups']['total']}")
     memory = (o["memory"] or {}).get("loaded_bytes")
-    print(f"  Operation: {o['seconds']} s, {o['prompt_tokens']} in / {o['completion_tokens']} out tokens, "
-          f"{o['output_tokens_per_second']} tokens/s, memory {'–' if not memory else f'{memory / 1024 ** 3:.1f} GB'}, "
+    print(f"  Operation: {o['seconds']} s, {o['prompt_tokens']} in ({o['input_tokens_per_second']} tokens/s) / "
+          f"{o['completion_tokens']} out tokens, {o['output_tokens_per_second']} tokens/s, memory {'–' if not memory else f'{memory / 1024 ** 3:.1f} GB'}, "
           f"{(o['cost_usd'] or 0):.4f} USD")
 
 
@@ -511,18 +544,168 @@ def cmd_rate(args) -> int:
     known = {s["id"] for s in (record.get("output") or {}).get("statements") or []}
     if args.statement not in known:
         raise ResearchError("input", f"statement {args.statement} is not in run {record['run_id']}")
-    add_rating(Path(args.out), record["run_id"], args.statement, args.rating, args.note, args.by)
+    add_rating(Path(args.out), record["run_id"], args.statement, args.rating, args.note, args.by,
+               important_addition=args.important_addition)
     print(f"Recorded: {record['run_id']} {args.statement} = {args.rating}")
     return OK
 
 
-def add_rating(out: Path, run_id: str, statement_id: str, rating: str, note: str, by: str):
+def add_rating(out: Path, run_id: str, statement_id: str, rating: str, note: str, by: str, *,
+               important_addition: bool = False):
     from datetime import datetime, timezone
     path = Path(out) / "ratings.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps({"run_id": run_id, "statement_id": statement_id, "rating": rating, "note": note,
-                                 "by": by, "at": datetime.now(timezone.utc).isoformat()}, ensure_ascii=False) + "\n")
+                                 "important_addition": important_addition, "by": by, "at": datetime.now(timezone.utc).isoformat()}, ensure_ascii=False) + "\n")
+
+
+PROBE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["antwort", "zahl"],
+                "properties": {"antwort": {"type": "string"}, "zahl": {"type": "integer"}}}
+PROBE_SYSTEM = ('Gib genau ein JSON-Objekt zurück und sonst nichts: {"antwort": "ein kurzer Satz", "zahl": 3}. '
+                '"zahl" ist die gefragte Zahl als Ganzzahl.')
+PROBE_USER = "Ein Dokument hat die PDF-Seiten 1, 2 und 3. Wie viele Seiten hat es?"
+
+
+def cmd_check_model(args) -> int:
+    """Three tiny requests (one per output constraint) to a local model. Shows what the installed
+    runtime reports and which constraint yields the JSON object; never used for API models."""
+    entry = pick_entry(args)
+    if entry.location != "local":
+        raise ResearchError("config", "check-model is for local models; an API model is checked by a released run")
+    result = {"model": entry.key, "context_window": entry.context_window, "think": entry.think, "modes": {}}
+    first = adapters.create(entry, transport=TRANSPORT)
+    result["identity"] = first.identify()
+    for mode in ("schema", "json", "none"):
+        adapter = adapters.create(adapters.ModelEntry(**{**entry.__dict__, "format_mode": mode}), transport=TRANSPORT)
+        adapter.response_schema = PROBE_SCHEMA
+        item = {"ok": False}
+        try:
+            reply = adapter.complete([{"role": "system", "content": PROBE_SYSTEM}, {"role": "user", "content": PROBE_USER}],
+                                     max_output_tokens=800)
+            timings = (adapter.last_attempts[-1].get("response") or {}).get("timings") or {}
+            item.update(seconds=reply.seconds, prompt_tokens=reply.prompt_tokens, completion_tokens=reply.completion_tokens,
+                        finish_reason=reply.finish_reason, load_seconds=timings.get("load_duration"),
+                        output_tokens_per_second=round(reply.completion_tokens / timings["eval_duration"], 1)
+                        if timings.get("eval_duration") and reply.completion_tokens else None,
+                        hidden_reasoning_chars=len((adapter.last_attempts[-1]["response"] or {}).get("thinking") or ""))
+            try:
+                data = json.loads(reply.text.strip().removeprefix("```json").removesuffix("```").strip())
+                item["ok"] = isinstance(data, dict) and set(data) == {"antwort", "zahl"} and data["zahl"] == 3
+                item["reply"] = reply.text[:200]
+            except ValueError:
+                item["reply"] = reply.text[:200]
+        except ResearchError as error:
+            item["error"] = f"{error.kind}: {error}"
+        except Exception as error:      # UnknownOutcome: the runtime did not answer
+            item["error"] = f"{type(error).__name__}: {error}"
+        result["modes"][mode] = item
+    result["memory"] = first.memory()
+    result["recommended_format_mode"] = next((m for m in ("schema", "json", "none") if result["modes"][m]["ok"]), None)
+    if args.json:
+        print(json.dumps(result, indent=1, ensure_ascii=False))
+        return OK if result["recommended_format_mode"] else FAILED
+    identity = result["identity"]
+    print(f"{entry.model} on Ollama {identity.get('runtime_version')}: {identity.get('parameter_size')}, "
+          f"{identity.get('quantization')}, {(identity.get('size_bytes') or 0) / 1024 ** 3:.1f} GB on disk, native context "
+          f"{identity.get('native_context_length')}, digest {str(identity.get('digest'))[:12]}")
+    print(_table([[m, "yes" if i["ok"] else "NO", i.get("seconds"), i.get("completion_tokens"), i.get("output_tokens_per_second"),
+                   i.get("hidden_reasoning_chars"), (i.get("error") or i.get("reply") or "")[:70]]
+                  for m, i in result["modes"].items()],
+                 ["format mode", "valid JSON", "seconds", "output tokens", "tokens/s", "reasoning chars", "reply or error"]))
+    memory = result["memory"] or {}
+    if memory.get("loaded_bytes"):
+        share = (memory.get("gpu_bytes") or 0) / memory["loaded_bytes"]
+        print(f"Loaded with a context window of {entry.context_window}: {memory['loaded_bytes'] / 1024 ** 3:.1f} GB, "
+              f"{share:.0%} on the GPU" + ("" if share > 0.99 else "  <- partly on the CPU: reduce --context-window"))
+    if result["recommended_format_mode"] is None:
+        print("No mode returned the JSON object. Check 'ollama --version' and the model, then try --think low.")
+        return FAILED
+    print(f"Use: --format-mode {result['recommended_format_mode']}"
+          + ("  (this is the catalogue default)" if result["recommended_format_mode"] == entry.format_mode else ""))
+    return OK
+
+
+def _additions(args) -> tuple[dict, dict, list[dict]]:
+    record = load_run(Path(args.out), args.run)
+    score = _score(args, args.run)
+    outside = set(score["coverage"]["outside_reference_ids"])
+    return record, score, [s for s in (record.get("output") or {}).get("statements") or [] if s["id"] in outside]
+
+
+def cmd_additions(args) -> int:
+    record, score, items = _additions(args)
+    if args.json:
+        print(json.dumps([{k: s[k] for k in ("id", "text", "category", "speaker", "numbers", "quote")}
+                          | {"page": s["evidence"]["found_page"], "doc_id": s["evidence"]["doc_id"]} for s in items],
+                         indent=1, ensure_ascii=False))
+        return OK
+    print(f"{record['run_id']}: {len(items)} statement(s) with a verified quotation that no reference statement covers.\n"
+          "They may be important additions, minor details or errors. Decide each one:\n"
+          f"  bench rate {record['run_id'][:24]} ID correct --important-addition")
+    for s in items:
+        print(f"\n[{s['id']}] {s['text']}\n    {s['evidence']['doc_id']} p. {s['evidence']['found_page']} | {s['category']} | "
+              f"{s['speaker']}\n    \"{s['quote'][:300]}\"")
+    return OK
+
+
+def cmd_report(args) -> int:
+    record, score, additions = _additions(args)
+    q, c, f, a, o = (score[k] for k in ("source_quality", "coverage", "factual_quality", "analytical", "operation"))
+    identity, memory = record.get("model_identity") or {}, (o.get("memory") or {})
+    reference = {r["id"]: r for r in metrics.load_reference(Path(args.reference))}
+    lines = [f"# Lauf {record['run_id']}", "",
+             f"- Modell: `{record['model']['model']}` ({record['model']['location']}), {identity.get('parameter_size') or ''} "
+             f"{identity.get('quantization') or ''}, Laufzeit {identity.get('runtime') or ''} {identity.get('runtime_version') or ''}",
+             f"- Einstellungen: Kontextfenster {record['model']['context_window']}, Reasoning `{record['model'].get('think')}`, "
+             f"Ausgabezwang `{record['model'].get('format_mode')}`, Temperatur {record['model']['temperature']}",
+             f"- Verfahren: {record['method']}; Dokumente: {', '.join(score['documents'])}; Status: **{record['status']}**"
+             + (f" ({record['error']['kind']}: {record['error']['message']})" if record.get("error") else ""),
+             f"- Externe Übertragung: {'JA' if record['disclosure']['external_transmission'] else 'nein'}", "",
+             "## Quellen (deterministisch geprüft)", "",
+             f"- {q['quotation_verified']} von {q['statements']} Zitaten im Dokument auf der genannten Seite gefunden",
+             f"- {q['invented_or_not_found']} nicht gefunden (erfunden oder umformuliert), {q['wrong_page']} falsche Seite, "
+             f"{q['wrong_document']} falsches Dokument, {q['no_or_too_short_quote']} ohne brauchbares Zitat",
+             f"- {q['byte_offsets_resolved']} mit Byte-Bereich; {len(q['numbers_not_in_own_quote'])} Aussagen mit Zahlen, die "
+             "nicht im eigenen Zitat stehen (Hinweis zur Durchsicht)", "",
+             "## Vollständigkeit gegen den Referenzsatz (Näherung)", "",
+             f"- {c['covered']} von {c['reference_statements']} Referenzaussagen abgedeckt, {c['evidence_only']} Fundstelle "
+             f"zitiert aber Zahl fehlt, {c['missed']} verfehlt",
+             f"- Tabellen {a['tables']['covered']}/{a['tables']['reference_statements']}, Sprecher richtig "
+             f"{a['speaker']['matching']}/{a['speaker']['compared']}, Vorbehalte markiert "
+             f"{a['uncertainty']['marked_uncertain_by_model']}/{a['uncertainty']['reference_statements_with_caveat_found']}", ""]
+    lines += ["| Referenz | Status | Modellaussagen | Referenzaussage |", "| --- | --- | --- | --- |"]
+    for row in c["rows"]:
+        text = reference.get(row["reference_id"], {}).get("statement", "").replace("|", "/")
+        lines.append(f"| {row['reference_id']} | {row['status']} | {', '.join(row['model_statements']) or '–'} | {text[:160]} |")
+    lines += ["", f"## Aussagen außerhalb des Referenzsatzes ({len(additions)})", "",
+              "Verifiziertes Zitat, aber keine Referenzaussage dazu. Mögliche wichtige Ergänzung, Nebensache oder Fehler: "
+              "bitte einzeln bewerten.", ""]
+    for s in additions:
+        lines.append(f"- **{s['id']}** (S. {s['evidence']['found_page']}, {s['category']}, {s['speaker']}): {s['text']}  \n"
+                     f"  Zitat: „{s['quote'][:300]}“")
+    lines += ["", "## Manuelle Bewertung", "", f"- {f['status']}"
+              + (f": {f['correct']} korrekt, {f['partly']} teilweise, {f['incorrect']} falsch, {f['unsupported']} nicht belegt"
+                 if f["rated"] else ""),
+              f"- als wichtige Ergänzung markiert: {', '.join(c['important_additions']) or '–'}", "",
+              "## Betrieb", "",
+              f"- {o['seconds']} s gesamt; Laden {o['model_load_seconds'] or '–'} s; Eingabe {o['prompt_tokens']} Tokens "
+              f"({o['input_tokens_per_second'] or '–'} Tokens/s); Ausgabe {o['completion_tokens']} Tokens "
+              f"({o['output_tokens_per_second'] or '–'} Tokens/s, einschließlich verstecktem Reasoning)",
+              f"- verstecktes Reasoning: {o['hidden_reasoning_chars'] or 0} Zeichen",
+              f"- Speicher des geladenen Modells: "
+              + ("nicht gemeldet" if not memory.get("loaded_bytes") else
+                 f"{memory['loaded_bytes'] / 1024 ** 3:.1f} GB, davon {(memory.get('gpu_bytes') or 0) / 1024 ** 3:.1f} GB auf der GPU"),
+              f"- Kosten: {(o['cost_usd'] or 0):.4f} USD; Schemaprobleme: {o['schema_problems']}", "",
+              "Ein gefundenes Zitat zeigt nur, dass der Text im Dokument steht. Ob die Aussage daraus folgt und stimmt, "
+              "zeigt erst die manuelle Bewertung.", ""]
+    text = "\n".join(lines)
+    if args.to:
+        Path(args.to).write_text(text, encoding="utf-8")
+        print(f"Wrote {args.to}")
+    else:
+        print(text)
+    return OK
 
 
 def cmd_ui(args) -> int:
@@ -540,7 +723,8 @@ def cmd_ui(args) -> int:
 
 COMMANDS = {"hardware": cmd_hardware, "models": cmd_models, "corpus": cmd_corpus, "build-corpus": cmd_build_corpus,
             "build-reference": cmd_build_reference, "estimate": cmd_estimate, "run": cmd_run, "show": cmd_show,
-            "score": cmd_score, "compare": cmd_compare, "rate": cmd_rate, "ui": cmd_ui}
+            "score": cmd_score, "compare": cmd_compare, "rate": cmd_rate, "ui": cmd_ui,
+            "check-model": cmd_check_model, "additions": cmd_additions, "report": cmd_report}
 
 
 def main(argv) -> int:
