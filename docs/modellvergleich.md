@@ -154,13 +154,20 @@ folgt und ob sie wahr ist, bleibt `not_assessed`, bis ein Mensch bewertet (AGENT
 
 ### Qualitätsbewertung
 
+Vier Prüfungen, getrennt ausgewiesen (`score()["dimensions"]`, Bericht Abschnitte 1–4); keine
+ersetzt eine andere:
+
 | Ebene | Kennzahlen | Art |
 | --- | --- | --- |
-| Quellen | Anteil verifizierter Zitate, erfundene Zitate, falsche Seite, falsches Dokument, aufgelöste Byte-Offsets, mehrdeutige Fundstellen | deterministisch |
-| Abdeckung | Referenzaussage `covered` (Fundstelle zitiert und Zahlen genannt), `evidence_only` (Fundstelle zitiert, Zahl fehlt), `missed`; Aussagen außerhalb der Referenz | deterministisch, Näherung |
-| Fakten | korrekt, teilweise, falsch, nicht belegt je Modellaussage | manuell (`bench rate`, Oberfläche) |
-| Analyse | Tabellen-Abdeckung, Zahlen, Sprecherstatus, markierte Vorbehalte, gemeldete Widersprüche, Entitäten und Beziehungen mit Beleg | deterministisch |
+| 1. Zitatverifikation | für Aussagen, Entitäten und Relationen nach einer Regel gezählt und je Art ausgewiesen (`all` = was `bench show` meldet): verifiziert, erfunden, falsche Seite, falsches Dokument, Byte-Offsets; Zahlen **und Daten** einer Aussage, die nicht in ihrem eigenen Zitat stehen; Zahlen der Zusammenfassung ohne verifiziertes Zitat | deterministisch |
+| 2. Inhaltliche Erkennung | nur Referenzaussagen, deren Fundstelle das Modell zitiert hat: alle Zahlen genannt (durch eine oder gemeinsam durch mehrere atomare Aussagen), zitierte Belegstellen, Sprecher, markierte Vorbehalte | deterministisch, gegen Referenz |
+| 3. Vollständigkeit | `covered` (eine Aussage zitiert die Fundstelle und nennt alle Zahlen), `covered_jointly` (mehrere atomare Aussagen zusammen), `evidence_only`, `missed`; Aussagen außerhalb der Referenz | deterministisch, Näherung, gegen eingefrorene Referenz |
+| 4. Faktische Korrektheit | korrekt, teilweise, falsch, nicht belegt je Modellaussage; semantische Stützung bleibt `not_assessed` | manuell (`bench rate`, Oberfläche) |
 | Betrieb | Sekunden, Tokens, Tokens/s, Speicher (Ollama), Kosten, Übereinstimmung von Wiederholungen | gemessen |
+
+Die Daten im Feld `dates` gelten nicht als Beleg für Zahlen im Aussagetext; belegt ist nur,
+was im eigenen Zitat steht. Referenzzahlen werden vollständig verlangt, auch einstellige
+(„3 Meldungen“).
 
 Grenze der Abdeckung: Sie zeigt, dass das Modell die Stelle gefunden und ihre Zahlen
 wiedergegeben hat. Eine falsch formulierte Aussage mit richtigem Zitat erkennt nur die
@@ -168,7 +175,8 @@ manuelle Bewertung.
 
 ### Referenzsatz
 
-`eval/bench/reference-v1/reference.jsonl`: 62 Aussagen aus dem Katalog v2, jede mit allen
+`eval/bench/reference-v1/reference.jsonl` (eingefroren, SHA-256 im Test festgehalten; bekannte Schwächen in
+`eval/bench/reference-v1/LIMITATIONS.md`): 62 Aussagen aus dem Katalog v2, jede mit allen
 Zitaten als Byte-Bereich und 350 Zeichen Umgebungstext. **[Messwert]** Alle 124 Zitate sind
 im Korpus verifiziert; 121 haben einen zusammenhängenden Byte-Bereich, drei laufen über
 einen Seitenumbruch mit Kopfzeile. Sechs Aussagen sind Tabellen (mit Überschrift und

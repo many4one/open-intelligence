@@ -176,6 +176,12 @@ def page_result():
     cols[3].metric("Referenz abgedeckt", f"{c['covered']}/{c['reference_statements']}")
     cols[4].metric("Laufzeit", f"{o['seconds']} s")
     cols[5].metric("Kosten (USD)", f"{(o['cost_usd'] or 0):.3f}")
+    qv = score["dimensions"]["quotation_verification"]
+    st.caption("Zitate aller Arten: " + " · ".join(
+        f"{label} {qv['by_kind'][kind]['verified']}/{qv['by_kind'][kind]['items']} verifiziert"
+        for kind, label in (("statements", "Aussagen"), ("entities", "Entitäten"), ("relations", "Relationen")))
+        + f" · gemeinsam abgedeckt {c['covered_jointly']} · Zahlen der Zusammenfassung ohne verifiziertes Zitat: "
+        + (", ".join(qv["summary"]["numbers_without_verified_quote"]) or "–"))
     st.caption("Externe Übertragung: " + ("JA, an " + str(record["disclosure"]["endpoint_host"])
                                           if record["disclosure"]["external_transmission"] else "nein (lokal)")
                + f" · Modell {record['model']['model']} · {o['prompt_tokens']} Eingabe-/{o['completion_tokens']} "

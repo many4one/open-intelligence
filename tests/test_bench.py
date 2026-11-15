@@ -421,6 +421,93 @@ def test_an_invented_quote_never_counts_as_coverage(tmp_path, corpus, reference)
     assert score["coverage"]["covered"] == 0 and score["source_quality"]["unbelegt"] == 1
 
 
+
+# -- scoring dimensions (phase 1) --------------------------------------------------------------
+Q54 = ("Nach Angaben der Bundesanstalt für Finanzdienstleistungsaufsicht (Bafin) haben 54 Institute eine Beteiligung "
+       "an Cum/Cum-Gestaltungen bejaht bzw. wurden als solche gewertet.")
+Q_SECTORS = "Anzahl 21 16 17"
+Q_INSURERS = ("Zudem haben 18 Versicherer in der aktuellen Cum/Cum-Abfrage eine Beteiligung an Cum/Cum-Gestaltungen "
+              "angegeben. Auf den Geschäftsbereich Wertpapieraufsicht entfallen insgesamt 3 Meldungen.")
+
+
+def full_reply(statements=(), entities=(), relations=(), summary="Kurzfassung."):
+    return json.dumps({"summary": summary, "statements": list(statements), "entities": list(entities),
+                       "relations": list(relations), "contradictions": []}, ensure_ascii=False)
+
+
+def atomic(sid, text, quote, page=2, numbers=()):
+    return statement(id=sid, text=text, quote=quote, page=page, dates=[], uncertainty="hedged",
+                     numbers=[{"value": n, "unit": "", "meaning": ""} for n in numbers])
+
+
+def test_quotation_counts_use_one_rule_for_every_kind(tmp_path, corpus, reference, capsys):
+    entities = [{"name": "BMF", "type": "authority", "role": "", "page": 2,
+                 "quote": "Die Bekämpfung von Cum/Ex- und Cum/Cum-Gestaltungen hat für das Bundesministerium der Finanzen "
+                          "höchste Priorität."},
+                {"name": "BaFin", "type": "authority", "role": "", "page": 2,
+                 "quote": "Die BaFin hat am 15. Dezember 2025 eine erneute Abfrage zu Cum-Cum-Geschäften gestartet."}]
+    relations = [{"subject": "BaFin", "predicate": "startet", "object": "Abfrage", "page": 2,
+                  "quote": "Die BaFin hat am 15. Dezember 2025 eine erneute Abfrage gestartet."}]
+    session, _ = session_for(tmp_path, lambda m: full_reply([atomic("A1", "54 Institute bejahten.", Q54)], entities, relations))
+    record = pipeline.run_analysis(session, corpus, "21/7322")
+    qv = metrics.score(record, reference)["dimensions"]["quotation_verification"]
+    assert (qv["all"]["items"], qv["all"]["verified"]) == (record["checks"]["items"], record["checks"]["valid"]) == (4, 2)
+    assert {k: (v["items"], v["verified"], v["not_found"]) for k, v in qv["by_kind"].items()} == \
+        {"statements": (1, 1, 0), "entities": (2, 1, 1), "relations": (1, 0, 1)}
+    assert bench("show", record["run_id"], "--out", tmp_path) == 0
+    shown = capsys.readouterr().out
+    assert "statements 1/1, entities 1/2, relations 0/1" in shown and "[relation] BaFin – startet" in shown
+    assert bench("report", record["run_id"], "--out", tmp_path, "--to", tmp_path / "r.md") == 0
+    report = (tmp_path / "r.md").read_text()
+    assert "| Entitäten | 2 | 1 | 1 |" in report and "| **alle** | 4 | 2 | 2 |" in report
+
+
+def test_dates_field_never_supports_a_number_and_dates_are_checked(tmp_path, corpus, reference):
+    a1 = atomic("A1", "In der BaFin-Abfrage 2025 haben 54 Institute (Drucksache 21/7322) eine Beteiligung bejaht.", Q54)
+    a1["dates"] = ["15. Dezember 2025", "März 2026"]
+    session, _ = session_for(tmp_path, lambda m: full_reply([a1]))
+    score = metrics.score(pipeline.run_analysis(session, corpus, "21/7322"), reference)
+    flagged = score["source_quality"]["numbers_not_in_own_quote"]
+    assert flagged == [{"id": "A1", "numbers_not_in_quote": ["2025"], "dates_not_in_quote": ["15", "2025", "2026"]}]
+    assert score["dimensions"]["quotation_verification"]["statement_anchors_not_in_quote"] == flagged
+
+
+def test_atomic_statements_cover_a_reference_statement_jointly(tmp_path, corpus, reference):
+    parts = [atomic("A1", "54 Institute bejahten eine Beteiligung.", Q54, numbers=["54"]),
+             atomic("A2", "Davon 21 öffentlich-rechtlich, 16 genossenschaftlich, 17 privat-rechtlich.", Q_SECTORS),
+             atomic("A3", "Zudem 18 Versicherer und 3 Meldungen der Wertpapieraufsicht.", Q_INSURERS)]
+    session, _ = session_for(tmp_path, lambda m: full_reply(parts))
+    score = metrics.score(pipeline.run_analysis(session, corpus, "21/7322"), reference)
+    row = next(r for r in score["coverage"]["rows"] if r["reference_id"] == "S33")
+    assert row["status"] == "covered_jointly" and row["model_statements"] == ["A1", "A2", "A3"]
+    assert row["passages_cited"] == 3 and row["passages_total"] == 4 and row["numbers_missing"] == []
+    assert score["coverage"]["covered_jointly"] == 1 and score["coverage"]["covered"] == 0
+    cr = score["dimensions"]["content_recognition"]
+    assert cr["figures_complete_jointly"] == 1 and cr["caveat_marked"] == cr["caveat_needed"] == 1
+    assert score["dimensions"]["factual_correctness"]["status"].startswith("not_rated")
+    assert score["dimensions"]["factual_correctness"]["semantic_support"] == {"not_assessed": 3}
+    session, _ = session_for(tmp_path, lambda m: full_reply(parts[:1]))
+    alone = metrics.score(pipeline.run_analysis(session, corpus, "21/7322"), reference)
+    row = next(r for r in alone["coverage"]["rows"] if r["reference_id"] == "S33")
+    assert row["status"] == "evidence_only" and row["numbers_missing"] == ["16", "17", "18", "21", "3"]
+    assert metrics.compare(score, alone)["only_a"] == ["S33"]
+
+
+def test_summary_figures_need_a_verified_quotation(tmp_path, corpus, reference):
+    reply = full_reply([statement()], summary="380 Verdachtsfälle mit ca. 3,8 Mrd. Euro; dazu 999 Mio. Euro.")
+    session, _ = session_for(tmp_path, lambda m: reply)
+    summary = metrics.score(pipeline.run_analysis(session, corpus, "20/12988"), reference)["dimensions"][
+        "quotation_verification"]["summary"]
+    assert summary["numbers"] == 3 and summary["numbers_without_verified_quote"] == ["999"]
+
+
+def test_reference_v1_is_frozen():
+    from hashlib import sha256
+    assert sha256(REFERENCE.read_bytes()).hexdigest() == \
+        "2f31110952b718882f9d024502c7ff0a6957be09fe210a20fd624958352ff114", \
+        "reference-v1 is the frozen comparison basis; build a new version instead of editing it"
+    assert (REFERENCE.parent / "LIMITATIONS.md").is_file()
+
 def test_attribution_tells_retrieval_loss_from_model_loss(tmp_path, corpus, reference):
     questions = cli.load_questions(ROOT / "eval/gold/v2-draft/questions.json")
     reply = lambda m: answer_reply(statement(doc_id="20/12988"))   # noqa: E731

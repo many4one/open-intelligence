@@ -441,8 +441,10 @@ def cmd_run(args) -> int:
 
 def summary_line(record: dict) -> str:
     checks, usage = record.get("checks") or {}, record.get("usage") or {}
+    kinds = metrics.quotation_checks(record.get("output") or {})["by_kind"]
+    split = ", ".join(f"{kind} {c['verified']}/{c['items']}" for kind, c in kinds.items())
     text = (f"{record['run_id']}: {record['status']}; {checks.get('items', 0)} items, {checks.get('valid', 0)} verified "
-            f"quotations, {checks.get('not_found', 0)} not found, {checks.get('wrong_page', 0)} wrong page; "
+            f"quotations ({split}), {checks.get('not_found', 0)} not found, {checks.get('wrong_page', 0)} wrong page; "
             f"{usage.get('seconds')} s, {usage.get('prompt_tokens')}/{usage.get('completion_tokens')} tokens, "
             f"{usage.get('cost_usd', 0):.4f} USD")
     if record.get("error"):
@@ -468,6 +470,12 @@ def cmd_show(args) -> int:
         place = f"{e['doc_id']} p. {e['found_page']}, bytes {e['byte_start']}–{e['byte_end']}" if e["valid"] else "NO VALID SOURCE"
         print(f"\n[{s['id']}] {s['text']}\n    {s['category']} | {s['speaker']} | uncertainty: {s['uncertainty']}"
               f"\n    quotation {e['status'].upper()} ({place}): \"{s['quote'][:300]}\"")
+    for kind, label in (("entities", "entity"), ("relations", "relation")):
+        for item in output.get(kind) or []:
+            e = item["evidence"]
+            name = item["name"] if kind == "entities" else f"{item['subject']} – {item['predicate']} – {item['object']}"
+            place = f"p. {e['found_page']}, bytes {e['byte_start']}–{e['byte_end']}" if e["valid"] else "NO VALID SOURCE"
+            print(f"\n[{label}] {name}\n    quotation {e['status'].upper()} ({place}): \"{item['quote'][:300]}\"")
     print("\nA verified quotation shows that the document contains the text. It does not show that the statement "
           "follows from it or is true.")
     return OK
@@ -483,10 +491,16 @@ def _score(args, name: str) -> dict:
 def print_score(s: dict):
     q, c, f, a, o = s["source_quality"], s["coverage"], s["factual_quality"], s["analytical"], s["operation"]
     print(f"\n{s['run_id']}  [{s['model']}, {s['location']}, {s['method']}]  status {s['status']}")
-    print(f"  Sources:   {q['quotation_verified']}/{q['statements']} quotations verified ({q['verbatim_exact']} character-identical incl. line breaks), "
+    d = s["dimensions"]
+    kinds = ", ".join(f"{k} {v['verified']}/{v['items']}" for k, v in d["quotation_verification"]["by_kind"].items())
+    print(f"  Quotes:    all kinds {d['quotation_verification']['all']['verified']}/{d['quotation_verification']['all']['items']} "
+          f"verified ({kinds}); summary numbers without verified quote: "
+          f"{', '.join(d['quotation_verification']['summary']['numbers_without_verified_quote']) or '–'}")
+    print(f"  Sources:   {q['quotation_verified']}/{q['statements']} statement quotations verified ({q['verbatim_exact']} character-identical incl. line breaks), "
           f"{q['invented_or_not_found']} not found, {q['wrong_page']} wrong page, {q['wrong_document']} wrong document, "
           f"{q['byte_offsets_resolved']} with byte offsets")
-    print(f"  Reference: {c['covered']}/{c['reference_statements']} covered, {c['evidence_only']} passage found but "
+    print(f"  Reference: {c['covered']}/{c['reference_statements']} covered, {c['covered_jointly']} covered jointly by "
+          f"atomic statements, {c['evidence_only']} passage found but "
           f"number missing, {c['missed']} missed; {c['outside_reference']} verified statements outside the reference")
     print(f"  Facts:     {f['status']}" + (f" ({f['correct']} correct, {f['partly']} partly, {f['incorrect']} incorrect, "
                                            f"{f['unsupported']} unsupported)" if f["rated"] else ""))
@@ -652,6 +666,7 @@ def cmd_additions(args) -> int:
 def cmd_report(args) -> int:
     record, score, additions = _additions(args)
     q, c, f, a, o = (score[k] for k in ("source_quality", "coverage", "factual_quality", "analytical", "operation"))
+    qv, cr = score["dimensions"]["quotation_verification"], score["dimensions"]["content_recognition"]
     identity, memory = record.get("model_identity") or {}, (o.get("memory") or {})
     reference = {r["id"]: r for r in metrics.load_reference(Path(args.reference))}
     lines = [f"# Lauf {record['run_id']}", "",
@@ -662,32 +677,50 @@ def cmd_report(args) -> int:
              f"- Verfahren: {record['method']}; Dokumente: {', '.join(score['documents'])}; Status: **{record['status']}**"
              + (f" ({record['error']['kind']}: {record['error']['message']})" if record.get("error") else ""),
              f"- Externe Übertragung: {'JA' if record['disclosure']['external_transmission'] else 'nein'}", "",
-             "## Quellen (deterministisch geprüft)", "",
-             f"- {q['quotation_verified']} von {q['statements']} Zitaten im Dokument auf der genannten Seite gefunden",
-             f"- {q['invented_or_not_found']} nicht gefunden (erfunden oder umformuliert), {q['wrong_page']} falsche Seite, "
-             f"{q['wrong_document']} falsches Dokument, {q['no_or_too_short_quote']} ohne brauchbares Zitat",
-             f"- {q['byte_offsets_resolved']} mit Byte-Bereich; {len(q['numbers_not_in_own_quote'])} Aussagen mit Zahlen, die "
-             "nicht im eigenen Zitat stehen (Hinweis zur Durchsicht)", "",
-             "## Vollständigkeit gegen den Referenzsatz (Näherung)", "",
-             f"- {c['covered']} von {c['reference_statements']} Referenzaussagen abgedeckt, {c['evidence_only']} Fundstelle "
-             f"zitiert aber Zahl fehlt, {c['missed']} verfehlt",
-             f"- Tabellen {a['tables']['covered']}/{a['tables']['reference_statements']}, Sprecher richtig "
-             f"{a['speaker']['matching']}/{a['speaker']['compared']}, Vorbehalte markiert "
-             f"{a['uncertainty']['marked_uncertain_by_model']}/{a['uncertainty']['reference_statements_with_caveat_found']}", ""]
-    lines += ["| Referenz | Status | Modellaussagen | Referenzaussage |", "| --- | --- | --- | --- |"]
+             "Vier Prüfungen, getrennt ausgewiesen; keine ersetzt eine andere.", "",
+             "## 1. Zitatverifikation (Quelle, deterministisch)", "",
+             "| Art | geprüft | verifiziert | nicht gefunden | falsche Seite | falsches Dokument | ohne Zitat | mit Byte-Bereich |",
+             "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+    labels = {"statements": "Aussagen", "entities": "Entitäten", "relations": "Relationen", "all": "**alle**"}
+    for kind, counts in [*qv["by_kind"].items(), ("all", qv["all"])]:
+        lines.append(f"| {labels[kind]} | {counts['items']} | {counts['verified']} | {counts['not_found']} | {counts['wrong_page']} "
+                     f"| {counts['wrong_document']} | {counts['no_or_too_short_quote']} | {counts['byte_offsets_resolved']} |")
+    lines += ["", f"- {q['quotation_verified']} von {q['statements']} Zitaten von Aussagen im Dokument auf der genannten Seite gefunden",
+              "- Zahlen oder Daten einer Aussage, die nicht im eigenen Zitat stehen (Hinweis zur Durchsicht): "
+              + ("; ".join(f"{x['id']}: Zahlen {', '.join(x['numbers_not_in_quote']) or '–'}, Daten "
+                           f"{', '.join(x['dates_not_in_quote']) or '–'}" for x in q["numbers_not_in_own_quote"]) or "keine"),
+              f"- Zahlen der Zusammenfassung ohne verifiziertes Zitat: "
+              f"{len(qv['summary']['numbers_without_verified_quote'])} von {qv['summary']['numbers']} "
+              f"({', '.join(qv['summary']['numbers_without_verified_quote']) or '–'}); die Zusammenfassung ist freier Modelltext", "",
+              "## 2. Inhaltliche Erkennung (gegen den Referenzsatz, nur berührte Referenzaussagen)", "",
+              f"- Fundstelle zitiert bei {cr['passage_found']} Referenzaussagen ({cr['passages_cited']} von {cr['passages_total']} "
+              f"ihrer Belegstellen); alle Zahlen genannt bei {cr['figures_complete']} (davon {cr['figures_complete_jointly']} "
+              f"gemeinsam durch atomare Aussagen), unvollständig bei {cr['figures_incomplete']}",
+              f"- Sprecher richtig {cr['speaker_matching']}/{cr['speaker_compared']}, Vorbehalte markiert "
+              f"{cr['caveat_marked']}/{cr['caveat_needed']}", "",
+              "## 3. Vollständigkeit gegen den eingefrorenen Referenzsatz (Näherung)", "",
+              f"- {c['covered']} von {c['reference_statements']} Referenzaussagen abgedeckt, {c['covered_jointly']} gemeinsam "
+              f"abgedeckt, {c['evidence_only']} Fundstelle zitiert aber Zahl fehlt, {c['missed']} verfehlt",
+              f"- Tabellen {a['tables']['covered'] + a['tables']['covered_jointly']}/{a['tables']['reference_statements']}",
+              "- Der Referenzsatz ist selbst unvollständig: eval/bench/reference-v1/LIMITATIONS.md", ""]
+    lines += ["| Referenz | Status | Modellaussagen | Belegstellen | fehlende Zahlen | Referenzaussage |",
+              "| --- | --- | --- | --- | --- | --- |"]
     for row in c["rows"]:
         text = reference.get(row["reference_id"], {}).get("statement", "").replace("|", "/")
-        lines.append(f"| {row['reference_id']} | {row['status']} | {', '.join(row['model_statements']) or '–'} | {text[:160]} |")
+        lines.append(f"| {row['reference_id']} | {row['status']} | {', '.join(row['model_statements']) or '–'} | "
+                     f"{row['passages_cited']}/{row['passages_total']} | {', '.join(row['numbers_missing']) or '–'} | {text[:160]} |")
     lines += ["", f"## Aussagen außerhalb des Referenzsatzes ({len(additions)})", "",
               "Verifiziertes Zitat, aber keine Referenzaussage dazu. Mögliche wichtige Ergänzung, Nebensache oder Fehler: "
               "bitte einzeln bewerten.", ""]
     for s in additions:
         lines.append(f"- **{s['id']}** (S. {s['evidence']['found_page']}, {s['category']}, {s['speaker']}): {s['text']}  \n"
                      f"  Zitat: „{s['quote'][:300]}“")
-    lines += ["", "## Manuelle Bewertung", "", f"- {f['status']}"
+    lines += ["", "## 4. Faktische Korrektheit (nur manuelle Bewertung)", "", f"- {f['status']}"
               + (f": {f['correct']} korrekt, {f['partly']} teilweise, {f['incorrect']} falsch, {f['unsupported']} nicht belegt"
                  if f["rated"] else ""),
-              f"- als wichtige Ergänzung markiert: {', '.join(c['important_additions']) or '–'}", "",
+              f"- als wichtige Ergänzung markiert: {', '.join(c['important_additions']) or '–'}",
+              "- semantische Stützung: " + ", ".join(f"{k} {v}" for k, v in
+                                                    score["dimensions"]["factual_correctness"]["semantic_support"].items()), "",
               "## Betrieb", "",
               f"- {o['seconds']} s gesamt; Laden {o['model_load_seconds'] or '–'} s; Eingabe {o['prompt_tokens']} Tokens "
               f"({o['input_tokens_per_second'] or '–'} Tokens/s); Ausgabe {o['completion_tokens']} Tokens "

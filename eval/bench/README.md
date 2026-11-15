@@ -7,6 +7,7 @@ Used by `open-intelligence bench` ([docs/modellvergleich.md](../../docs/modellve
 | `corpus/bt-cum-8-v1/corpus.json` | the eight Bundestag documents of E7a: SHA-256 of each PDF and text file, byte and character range and SHA-256 of each of the 61 pages |
 | `corpus/bt-cum-8-v1/text/*.txt` | text representation `poppler-layout-pages/v1` (`pdftotext 24.02.0 -layout`, pages joined with U+000C, UTF-8). Byte offsets of quotations refer to these files |
 | `reference-v1/reference.jsonl` | 62 reference statements from `eval/gold/v2-draft/aussagenkatalog.jsonl`, every quotation resolved to a byte range with surrounding text; status `unreviewed` |
+| `reference-v1/LIMITATIONS.md` | why v1 is frozen and what it lacks (bundled statements, gaps, interpretations); corrections go into a new version |
 | `reference-v1/reference.json` | counts and the digests of corpus and catalogue the set was built from |
 
 Rebuild and check:
