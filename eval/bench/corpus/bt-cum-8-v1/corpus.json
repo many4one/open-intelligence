@@ -1,0 +1,681 @@
+{
+ "format": "open-intelligence/bench-corpus/v1",
+ "corpus_id": "bt-cum-8-v1",
+ "representation": "poppler-layout-pages/v1",
+ "representation_rule": "pdftotext -layout -enc UTF-8 per PDF page, form feeds removed, pages joined with one U+000C, UTF-8; byte offsets refer to the text file",
+ "tool": "pdftotext 24.02.0 -layout",
+ "page_separator": "U+000C",
+ "encoding": "utf-8",
+ "source": {
+  "source_release": "e7a-pdf-extraction-41468708703",
+  "asset": "pdf-originals.tar.gz",
+  "asset_sha256": "53e9ae2a25be097553194b7ca74f0248d3fee3d94129577a168dae13cd4c5c24",
+  "source_terms": "Deutscher Bundestag/Bundesrat – DIP; amtliche Werke (§ 5 UrhG); PDFs unverändert; Zitieren als BT-Drs. mit Nummer"
+ },
+ "pdf_manifest_sha256": "9d8da34c3388970aff9c4cff011b5611b26d30563002461fe9edcab2c58b8951",
+ "page_hash_registration": "2c0336b31d043432710298d282ce451f399452f11b92f85c82a2e81bf45054c6",
+ "totals": {
+  "documents": 8,
+  "pages": 61,
+  "text_chars": 187158,
+  "text_bytes": 190102
+ },
+ "documents": [
+  {
+   "doc_id": "20/12988",
+   "text_file": "text/20-12988.txt",
+   "text_sha256": "31dd99174f29aeb01ad8601a4bef238ee42df1c8095a3378dc6005b42832c96b",
+   "text_bytes": 4800,
+   "text_chars": 4708,
+   "pdf_file": "20-12988.pdf",
+   "pdf_sha256": "f4091f67f13979b862383c516d406cafa1b886ec14ea09b35c35197ebbad94e8",
+   "pdf_bytes": 192729,
+   "pdf_url": "https://dserver.bundestag.de/btd/20/129/2012988.pdf",
+   "permitted_operations": [
+    "delete",
+    "external-process",
+    "persist",
+    "process",
+    "read",
+    "reference"
+   ],
+   "pages": [
+    {
+     "number": 1,
+     "char_start": 0,
+     "char_end": 2109,
+     "byte_start": 0,
+     "byte_end": 2151,
+     "sha256": "1fda9d6b0a6ec5a862f858fe86d60dfd15e843984f36f082adc2f361d35574ee"
+    },
+    {
+     "number": 2,
+     "char_start": 2110,
+     "char_end": 4708,
+     "byte_start": 2152,
+     "byte_end": 4800,
+     "sha256": "74793df717d1cab39bc163436471ec6c0fdd3d00055f4c6ad87fa4affcffa805"
+    }
+   ]
+  },
+  {
+   "doc_id": "20/14011",
+   "text_file": "text/20-14011.txt",
+   "text_sha256": "a81eef4a796d28bb4a1f94378f619b3eff4e39285c76eaedc9b71632f7ac80a9",
+   "text_bytes": 5568,
+   "text_chars": 5502,
+   "pdf_file": "20-14011.pdf",
+   "pdf_sha256": "331f97d132ba34ed40fb99c8f189964a41c0019b781c4a98489c253d2ac86d1f",
+   "pdf_bytes": 193480,
+   "pdf_url": "https://dserver.bundestag.de/btd/20/140/2014011.pdf",
+   "permitted_operations": [
+    "delete",
+    "external-process",
+    "persist",
+    "process",
+    "read",
+    "reference"
+   ],
+   "pages": [
+    {
+     "number": 1,
+     "char_start": 0,
+     "char_end": 3176,
+     "byte_start": 0,
+     "byte_end": 3215,
+     "sha256": "99226b6ce9a31dffd6e89f31488181e329bb38adac32ebbf4271967c1fda8fbf"
+    },
+    {
+     "number": 2,
+     "char_start": 3177,
+     "char_end": 5502,
+     "byte_start": 3216,
+     "byte_end": 5568,
+     "sha256": "b3f4d8880ed1585d855d0c398511361a091a5a75574ce48d3a2f59f2a4003411"
+    }
+   ]
+  },
+  {
+   "doc_id": "20/14669",
+   "text_file": "text/20-14669.txt",
+   "text_sha256": "98ea9b0df319c9eff16be8d0270c388066ef6d03987b0dd08f0e94c41db2dbcf",
+   "text_bytes": 64073,
+   "text_chars": 63185,
+   "pdf_file": "20-14669.pdf",
+   "pdf_sha256": "a29e90978bb9f0a8149e9f29cfb57552fded090a0fcf6a1bcb7b372b5207bde8",
+   "pdf_bytes": 305525,
+   "pdf_url": "https://dserver.bundestag.de/btd/20/146/2014669.pdf",
+   "permitted_operations": [
+    "delete",
+    "external-process",
+    "persist",
+    "process",
+    "read",
+    "reference"
+   ],
+   "pages": [
+    {
+     "number": 1,
+     "char_start": 0,
+     "char_end": 3283,
+     "byte_start": 0,
+     "byte_end": 3320,
+     "sha256": "91747c9fdbd498c467a8ee064d0e45a50518b6fc6e99d985f7bd9f18fc5bcac0"
+    },
+    {
+     "number": 2,
+     "char_start": 3284,
+     "char_end": 7734,
+     "byte_start": 3321,
+     "byte_end": 7849,
+     "sha256": "636b5652d49d684c392db2069d536adc24d972b0270f87a98816edc686f0d1fc"
+    },
+    {
+     "number": 3,
+     "char_start": 7735,
+     "char_end": 11852,
+     "byte_start": 7850,
+     "byte_end": 12023,
+     "sha256": "b72e06e7575894108a020140e748b126464630b085115d37e0d800698ad670b4"
+    },
+    {
+     "number": 4,
+     "char_start": 11853,
+     "char_end": 15638,
+     "byte_start": 12024,
+     "byte_end": 15897,
+     "sha256": "d5ac5188da01273a38941eb9027d35da27ac66d3c52e1edcb2660bb1b8fbf082"
+    },
+    {
+     "number": 5,
+     "char_start": 15639,
+     "char_end": 19556,
+     "byte_start": 15898,
+     "byte_end": 19887,
+     "sha256": "0deee70ffecf960e40b27dbc71be7970025fc0b7f4d825de2ba1cb312f933e4f"
+    },
+    {
+     "number": 6,
+     "char_start": 19557,
+     "char_end": 22818,
+     "byte_start": 19888,
+     "byte_end": 23191,
+     "sha256": "022cbb7374928ffc4e84d3ddff7b1840195c139577d2cb4e5ad1a608d8680e64"
+    },
+    {
+     "number": 7,
+     "char_start": 22819,
+     "char_end": 26355,
+     "byte_start": 23192,
+     "byte_end": 26774,
+     "sha256": "415b297d558e7cd6d396a1a36ac7b1b178c40d0237518209943af8ce62bd7a53"
+    },
+    {
+     "number": 8,
+     "char_start": 26356,
+     "char_end": 29810,
+     "byte_start": 26775,
+     "byte_end": 30286,
+     "sha256": "a8c4c3cfbb2427208203c16cc8574af9f7f681c4e29a4139e045f14316287962"
+    },
+    {
+     "number": 9,
+     "char_start": 29811,
+     "char_end": 33809,
+     "byte_start": 30287,
+     "byte_end": 34349,
+     "sha256": "cf9d071d4d1d137b10fe55f20d86a8c0a99109443a038a91fba33f92ea61276d"
+    },
+    {
+     "number": 10,
+     "char_start": 33810,
+     "char_end": 37353,
+     "byte_start": 34350,
+     "byte_end": 37940,
+     "sha256": "e2c3684b2f269b31e2c0ed783ecd3ca81b37f62f7f2d8a12aa15128c6a0610da"
+    },
+    {
+     "number": 11,
+     "char_start": 37354,
+     "char_end": 41150,
+     "byte_start": 37941,
+     "byte_end": 41774,
+     "sha256": "8d5ec8c76c1d4ea31e336b739b04bcff005356137a7096f5caddc09766843c39"
+    },
+    {
+     "number": 12,
+     "char_start": 41151,
+     "char_end": 45217,
+     "byte_start": 41775,
+     "byte_end": 45911,
+     "sha256": "38801734b0c6247f04c72e0badf78ef94b6a36b84e00a686e0ba0b4e2b042c34"
+    },
+    {
+     "number": 13,
+     "char_start": 45218,
+     "char_end": 48965,
+     "byte_start": 45912,
+     "byte_end": 49699,
+     "sha256": "09af3329568e877cf874edb3a6abb822bcdf3f7c03fe0d964f35e7503e9fc0b9"
+    },
+    {
+     "number": 14,
+     "char_start": 48966,
+     "char_end": 51724,
+     "byte_start": 49700,
+     "byte_end": 52484,
+     "sha256": "a86205880423046ed72b24e00318eaafb1b2106be85fb2347a630f737a6cc8bc"
+    },
+    {
+     "number": 15,
+     "char_start": 51725,
+     "char_end": 55210,
+     "byte_start": 52485,
+     "byte_end": 55994,
+     "sha256": "6f2a0713f4278c2ea58ab31254b35950baf9549940228fc04ff860f26fb2df5f"
+    },
+    {
+     "number": 16,
+     "char_start": 55211,
+     "char_end": 58804,
+     "byte_start": 55995,
+     "byte_end": 59634,
+     "sha256": "f4c4ac497d5675076b45594e8dee32cff2626729527a626e8a2b6d43787efa30"
+    },
+    {
+     "number": 17,
+     "char_start": 58805,
+     "char_end": 61707,
+     "byte_start": 59635,
+     "byte_end": 62571,
+     "sha256": "97455e38365fb9cfe756450758c2998a0049015fd132f2965a4644428273a2f2"
+    },
+    {
+     "number": 18,
+     "char_start": 61708,
+     "char_end": 62810,
+     "byte_start": 62572,
+     "byte_end": 63694,
+     "sha256": "df003cfed4f5f93a16f7d7b4ebd844c32e7d7e525282b0ec6b0b6b8203673bf2"
+    },
+    {
+     "number": 19,
+     "char_start": 62811,
+     "char_end": 62811,
+     "byte_start": 63695,
+     "byte_end": 63695,
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+     "number": 20,
+     "char_start": 62812,
+     "char_end": 63185,
+     "byte_start": 63696,
+     "byte_end": 64073,
+     "sha256": "fd5401b879ee8306a9f2781fb095387ef7118f553c16f8bc4ab38bd1d2b65cbd"
+    }
+   ]
+  },
+  {
+   "doc_id": "21/226",
+   "text_file": "text/21-226.txt",
+   "text_sha256": "7b0ba6480bc41999e5a3abd77d72cc6464af664bafed139f01051e80446a8271",
+   "text_bytes": 6107,
+   "text_chars": 5981,
+   "pdf_file": "21-226.pdf",
+   "pdf_sha256": "af4beef8f35f4053be763114b83ec082e66239aa7e359dfbcdd66a676de4850b",
+   "pdf_bytes": 173729,
+   "pdf_url": "https://dserver.bundestag.de/btd/21/002/2100226.pdf",
+   "permitted_operations": [
+    "delete",
+    "external-process",
+    "persist",
+    "process",
+    "read",
+    "reference"
+   ],
+   "pages": [
+    {
+     "number": 1,
+     "char_start": 0,
+     "char_end": 2781,
+     "byte_start": 0,
+     "byte_end": 2830,
+     "sha256": "37b267712cd438d6f89c9929c5e6fedd6d73c912840f742505d5ccc18acefb04"
+    },
+    {
+     "number": 2,
+     "char_start": 2782,
+     "char_end": 5981,
+     "byte_start": 2831,
+     "byte_end": 6107,
+     "sha256": "529fb5869ede01d83167d70e47113ebab3ad81ffd50207032ab71dbd0c066dab"
+    }
+   ]
+  },
+  {
+   "doc_id": "21/2720",
+   "text_file": "text/21-2720.txt",
+   "text_sha256": "eb472c557a8640ebef6a8481e3568b07c956494da1361a63550ce846e40cfe11",
+   "text_bytes": 9748,
+   "text_chars": 9607,
+   "pdf_file": "21-2720.pdf",
+   "pdf_sha256": "e2b84d39a57c6305e3edbaa1b489b2db078f9a605d6385cdcc71f5f6698f25ad",
+   "pdf_bytes": 176560,
+   "pdf_url": "https://dserver.bundestag.de/btd/21/027/2102720.pdf",
+   "permitted_operations": [
+    "delete",
+    "external-process",
+    "persist",
+    "process",
+    "read",
+    "reference"
+   ],
+   "pages": [
+    {
+     "number": 1,
+     "char_start": 0,
+     "char_end": 1688,
+     "byte_start": 0,
+     "byte_end": 1713,
+     "sha256": "1b08b8149c35ff154d4035476b6a0c0d4c006247672999f45e38962cb124723b"
+    },
+    {
+     "number": 2,
+     "char_start": 1689,
+     "char_end": 6844,
+     "byte_start": 1714,
+     "byte_end": 6953,
+     "sha256": "c33e7489ef27cc2b01a9cb2e9ec170505760ef6914280e2344f83bfbdad6da2e"
+    },
+    {
+     "number": 3,
+     "char_start": 6845,
+     "char_end": 9233,
+     "byte_start": 6954,
+     "byte_end": 9370,
+     "sha256": "a43db409781dcd76b5460a8b60b2c0b360ef2a2e120686897fa88e3cc925a1a8"
+    },
+    {
+     "number": 4,
+     "char_start": 9234,
+     "char_end": 9607,
+     "byte_start": 9371,
+     "byte_end": 9748,
+     "sha256": "fd5401b879ee8306a9f2781fb095387ef7118f553c16f8bc4ab38bd1d2b65cbd"
+    }
+   ]
+  },
+  {
+   "doc_id": "21/548",
+   "text_file": "text/21-548.txt",
+   "text_sha256": "28b28f06840270f314503da04a4b622c26287a5723e3c0e2ea5959934d2f5e48",
+   "text_bytes": 23769,
+   "text_chars": 23396,
+   "pdf_file": "21-548.pdf",
+   "pdf_sha256": "444a02641b6368e0b472b7599479bb620785954df9727781d72a1dce0b50b4a4",
+   "pdf_bytes": 232406,
+   "pdf_url": "https://dserver.bundestag.de/btd/21/005/2100548.pdf",
+   "permitted_operations": [
+    "delete",
+    "external-process",
+    "persist",
+    "process",
+    "read",
+    "reference"
+   ],
+   "pages": [
+    {
+     "number": 1,
+     "char_start": 0,
+     "char_end": 2930,
+     "byte_start": 0,
+     "byte_end": 2973,
+     "sha256": "19de3b69525f9b4874f4fdf8dcb7430a87bdede3130486edfedf6d83cc21ec48"
+    },
+    {
+     "number": 2,
+     "char_start": 2931,
+     "char_end": 6496,
+     "byte_start": 2974,
+     "byte_end": 6595,
+     "sha256": "f8ae412975782e1c2cbb6255fb74b34e0152f4dc8c52e22f4113b51f5b152974"
+    },
+    {
+     "number": 3,
+     "char_start": 6497,
+     "char_end": 9811,
+     "byte_start": 6596,
+     "byte_end": 9956,
+     "sha256": "c92c595993c27187c488bd9c395e249cb9e0db0f06b8dbba733240c50a3e3240"
+    },
+    {
+     "number": 4,
+     "char_start": 9812,
+     "char_end": 13213,
+     "byte_start": 9957,
+     "byte_end": 13413,
+     "sha256": "ee51c492fb6499fdc83b28eda00f900abcdd507c72ade2646d60b6eacbf6a3f1"
+    },
+    {
+     "number": 5,
+     "char_start": 13214,
+     "char_end": 16301,
+     "byte_start": 13414,
+     "byte_end": 16559,
+     "sha256": "4bcd9e8dda2716327a4ba274f82dbcdc5615c2107191cf1cbba7b030bf0da067"
+    },
+    {
+     "number": 6,
+     "char_start": 16302,
+     "char_end": 19163,
+     "byte_start": 16560,
+     "byte_end": 19481,
+     "sha256": "6d90cafe992b36365c80e0aaf2194d699eb5653d23214339ca49c630b485a1b3"
+    },
+    {
+     "number": 7,
+     "char_start": 19164,
+     "char_end": 22553,
+     "byte_start": 19482,
+     "byte_end": 22911,
+     "sha256": "a73326e9597ed9fd90994035f46cd9fcdee624b1bd9edbadeed726b4a0faac03"
+    },
+    {
+     "number": 8,
+     "char_start": 22554,
+     "char_end": 23396,
+     "byte_start": 22912,
+     "byte_end": 23769,
+     "sha256": "b75823f9387d4586ff9c37ab02ae0a2b597ae16ad3bb0ba1d0802c3bb9ef80f1"
+    }
+   ]
+  },
+  {
+   "doc_id": "21/7322",
+   "text_file": "text/21-7322.txt",
+   "text_sha256": "d7d7e800843afe0e15ae7550490fbcfde4131460b02e72ff532f0935df03f7b2",
+   "text_bytes": 12560,
+   "text_chars": 12389,
+   "pdf_file": "21-7322.pdf",
+   "pdf_sha256": "e1c3539f29c0010d0252ee9eeedf71347d97d6d8d364ea674e79e9253019f04f",
+   "pdf_bytes": 212246,
+   "pdf_url": "https://dserver.bundestag.de/btd/21/073/2107322.pdf",
+   "permitted_operations": [
+    "delete",
+    "external-process",
+    "persist",
+    "process",
+    "read",
+    "reference"
+   ],
+   "pages": [
+    {
+     "number": 1,
+     "char_start": 0,
+     "char_end": 2849,
+     "byte_start": 0,
+     "byte_end": 2895,
+     "sha256": "35b0bf431c0ba7942e7a9f687997164d68c618fa9e5f2b69ee4699ff9ec8a512"
+    },
+    {
+     "number": 2,
+     "char_start": 2850,
+     "char_end": 6075,
+     "byte_start": 2896,
+     "byte_end": 6160,
+     "sha256": "743e0262cbad98928aa60b680e61f4776414b003d6908d68a74a1d44fb609f83"
+    },
+    {
+     "number": 3,
+     "char_start": 6076,
+     "char_end": 8902,
+     "byte_start": 6161,
+     "byte_end": 9018,
+     "sha256": "4fee7c234a7831c7af96ab6ad16dd60f5c1e0b51247819ca5839edb2c5999997"
+    },
+    {
+     "number": 4,
+     "char_start": 8903,
+     "char_end": 12389,
+     "byte_start": 9019,
+     "byte_end": 12560,
+     "sha256": "74f0bc717908a167747a7bf2f7dd9ad14a1cc7728f0ea714d5c269a0b305eefc"
+    }
+   ]
+  },
+  {
+   "doc_id": "21/915",
+   "text_file": "text/21-915.txt",
+   "text_sha256": "1c139197492b0e9fe7b01f973466a6c85a1e3791a116866f3a90aef8744095c9",
+   "text_bytes": 63477,
+   "text_chars": 62390,
+   "pdf_file": "21-915.pdf",
+   "pdf_sha256": "57f057d92b6493a07d1147e59ba9e04843c0aaba9325a654307cdc855630de0b",
+   "pdf_bytes": 340364,
+   "pdf_url": "https://dserver.bundestag.de/btd/21/009/2100915.pdf",
+   "permitted_operations": [
+    "delete",
+    "external-process",
+    "persist",
+    "process",
+    "read",
+    "reference"
+   ],
+   "pages": [
+    {
+     "number": 1,
+     "char_start": 0,
+     "char_end": 3064,
+     "byte_start": 0,
+     "byte_end": 3116,
+     "sha256": "af323e70bd5dc32082bc652973227e989fdeeb25f7100f5ebec84e12b287a768"
+    },
+    {
+     "number": 2,
+     "char_start": 3065,
+     "char_end": 6711,
+     "byte_start": 3117,
+     "byte_end": 6821,
+     "sha256": "634e780f1a791240ccf4763ffc3c61cd644ad5bbdc116124bb041f089915bcd8"
+    },
+    {
+     "number": 3,
+     "char_start": 6712,
+     "char_end": 9298,
+     "byte_start": 6822,
+     "byte_end": 9431,
+     "sha256": "fc9d906636e3f2cfb5d66299cc3206295b42d9aa210e9f89b6c3fd3d73c3fba9"
+    },
+    {
+     "number": 4,
+     "char_start": 9299,
+     "char_end": 12760,
+     "byte_start": 9432,
+     "byte_end": 12943,
+     "sha256": "503cfe50e2ba6d55954f6da43a51ba2f04f99ffb3f999e5de8b2b1054d92e9cf"
+    },
+    {
+     "number": 5,
+     "char_start": 12761,
+     "char_end": 15322,
+     "byte_start": 12944,
+     "byte_end": 15522,
+     "sha256": "5d3537617881b648ed2f6a4acf2c91927ed1f0260a1b9fd65dbfd4f1de219b68"
+    },
+    {
+     "number": 6,
+     "char_start": 15323,
+     "char_end": 19017,
+     "byte_start": 15523,
+     "byte_end": 19278,
+     "sha256": "893d9fe0e8663b9e835e504b6892c5fb4b06c1eb6e317ddd6a7dc6f48c4e392e"
+    },
+    {
+     "number": 7,
+     "char_start": 19018,
+     "char_end": 22518,
+     "byte_start": 19279,
+     "byte_end": 22862,
+     "sha256": "7ac97fee17d2172dab65f8bd72e591cbc3322226e563554347f0656cf4f4a227"
+    },
+    {
+     "number": 8,
+     "char_start": 22519,
+     "char_end": 26191,
+     "byte_start": 22863,
+     "byte_end": 26619,
+     "sha256": "242f78c8443cdb1d8b7a7be69592ad18d8505f598f54d9e06879fc03f3f5f458"
+    },
+    {
+     "number": 9,
+     "char_start": 26192,
+     "char_end": 29426,
+     "byte_start": 26620,
+     "byte_end": 29926,
+     "sha256": "9418b063c75cfad043003bae81127f0c7b4c955c23743797f8168e3e69d54a7f"
+    },
+    {
+     "number": 10,
+     "char_start": 29427,
+     "char_end": 33302,
+     "byte_start": 29927,
+     "byte_end": 33876,
+     "sha256": "82b83bed378747434793ab735beba25b815da097edab83a1e3dd64b393469313"
+    },
+    {
+     "number": 11,
+     "char_start": 33303,
+     "char_end": 36819,
+     "byte_start": 33877,
+     "byte_end": 37431,
+     "sha256": "d516d550f49ef1f6c5ec864a2589b1d064aacda692e31385b9f3965e83af3116"
+    },
+    {
+     "number": 12,
+     "char_start": 36820,
+     "char_end": 39658,
+     "byte_start": 37432,
+     "byte_end": 40316,
+     "sha256": "d490448e6c7005daa685ecba53f48b328d77c861b8239f9d0e969d88ce7369ee"
+    },
+    {
+     "number": 13,
+     "char_start": 39659,
+     "char_end": 43319,
+     "byte_start": 40317,
+     "byte_end": 44038,
+     "sha256": "93f78bc7b5eabe4f28c21367205ca5a235edf3f00d95f3b20e43404300fda6ff"
+    },
+    {
+     "number": 14,
+     "char_start": 43320,
+     "char_end": 47034,
+     "byte_start": 44039,
+     "byte_end": 47830,
+     "sha256": "620318643bbed4cfeab8b004c0062b8ceeb215d9b797d304276d8edde8c05bed"
+    },
+    {
+     "number": 15,
+     "char_start": 47035,
+     "char_end": 50239,
+     "byte_start": 47831,
+     "byte_end": 51102,
+     "sha256": "5cb1aa9414b7d04494455c1ef5047e2fbc327f54e30d781f6390b9f0e7167545"
+    },
+    {
+     "number": 16,
+     "char_start": 50240,
+     "char_end": 54143,
+     "byte_start": 51103,
+     "byte_end": 55078,
+     "sha256": "d43be97f36e9e47dbd7e9a6d97f00e499b349614472c94e9bcd7da1e4c3f1273"
+    },
+    {
+     "number": 17,
+     "char_start": 54144,
+     "char_end": 58073,
+     "byte_start": 55079,
+     "byte_end": 59064,
+     "sha256": "eb9ba27658453c8e7f92a57ab00fc8a99bbf66a58babb7d1787b30915923f5a8"
+    },
+    {
+     "number": 18,
+     "char_start": 58074,
+     "char_end": 62016,
+     "byte_start": 59065,
+     "byte_end": 63099,
+     "sha256": "9e6466f1e3d22fa288efd65f743d731e6f462dfecd303cd0d1ff3902c823bdec"
+    },
+    {
+     "number": 19,
+     "char_start": 62017,
+     "char_end": 62390,
+     "byte_start": 63100,
+     "byte_end": 63477,
+     "sha256": "fd5401b879ee8306a9f2781fb095387ef7118f553c16f8bc4ab38bd1d2b65cbd"
+    }
+   ]
+  }
+ ]
+}

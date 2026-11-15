@@ -23,6 +23,7 @@ COMMANDS = (
     ("report", "report", "write a cited report from stored documents with a language model"),
     ("answer", "research", "read original PDFs with a language model and answer questions with checked quotations "
                            "(experimental)"),
+    ("bench", "bench", "compare local and API models on the same documents: analysis, checked quotations, metrics"),
 )
 ACQUISITION_COMMANDS = tuple(name for name, target, _ in COMMANDS if target == "acquisition")
 
@@ -42,6 +43,9 @@ def _dispatch(command: str, argv: list[str]) -> int:
     if target == "report":
         from open_intelligence.reports import cli as report_cli
         return report_cli.main(argv)
+    if target == "bench":
+        from open_intelligence.bench import cli as bench_cli
+        return bench_cli.main(argv)
     if target == "research":
         from open_intelligence.research import cli as research_cli
         return research_cli.main(argv)

@@ -64,6 +64,7 @@ def contract() -> dict:
         from open_intelligence import cli as top
         from open_intelligence.acquisition import cli as acquisition
         from open_intelligence.ai import cli as ai
+        from open_intelligence.bench import cli as bench
         from open_intelligence.documents import cli as documents
         from open_intelligence.graph import cli as graph
         from open_intelligence.reports import cli as report
@@ -75,7 +76,8 @@ def contract() -> dict:
                 "analyze-original": describe(_capture(lambda: ai.main(["--help"]))),
                 "documents": describe(_capture(lambda: documents.main(["--help"]))),
                 "report": describe(_capture(lambda: report.main(["--help"]))),
-                "answer": describe(_capture(lambda: research.main(["--help"])))}
+                "answer": describe(_capture(lambda: research.main(["--help"]))),
+                "bench": describe(_capture(lambda: bench.main(["--help"])))}
     finally:
         sys.argv = argv
         os.environ.update(saved)

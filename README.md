@@ -118,6 +118,27 @@ uv run open-intelligence answer ... --mode run --allow-external          # all c
   [owner_run.sh](experiments/sanierung/phase-b/v1.1/owner-run/README.md), run by the owner with a
   key that is not stored in GitHub. A paid run needs `--source-commit` and `--expected-page-hashes`.
 
+## Compare local and API models on the same documents (experimental)
+
+`open-intelligence bench` runs the same documents, prompts, output schema, quotation checks
+and metrics against a local model (Ollama, llama.cpp, MLX) or an API model. A local run sends
+nothing off the machine. An API run needs `--allow-external`, `--max-cost-usd` and
+`--confirm SEND`, and names the documents before anything is sent.
+
+```sh
+uv run open-intelligence bench hardware        # chip, memory, disk, fitting model sizes
+uv run open-intelligence bench run --model mock-faulty --method analysis-full --doc 20/12988
+uv run open-intelligence bench score RUN       # sources, coverage, operation
+uv run --with streamlit==1.50.0 open-intelligence bench ui
+```
+
+Every quotation is resolved to byte offsets of a versioned text corpus
+(`eval/bench/corpus/bt-cum-8-v1`, bound to the SHA-256 of the eight original PDFs); an
+invented quotation is never accepted as a source. For questions, the result tells apart
+evidence that was not given to the model from evidence the model did not use. No language
+model has been run yet. Guide, model sizes, costs and release points:
+[docs/modellvergleich.md](docs/modellvergleich.md).
+
 ## Current status (October 2026)
 
 **Early prototype.**

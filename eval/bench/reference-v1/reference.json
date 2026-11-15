@@ -1,0 +1,26 @@
+{
+ "format": "open-intelligence/bench-reference/v1",
+ "statements": 62,
+ "quotations": 124,
+ "quotations_with_byte_range": 121,
+ "tables": 6,
+ "with_caveat": 28,
+ "by_document": {
+  "20/12988": 6,
+  "20/14011": 4,
+  "20/14669": 7,
+  "21/226": 2,
+  "21/2720": 3,
+  "21/548": 11,
+  "21/7322": 9,
+  "21/915": 20
+ },
+ "corpus": {
+  "corpus_id": "bt-cum-8-v1",
+  "representation": "poppler-layout-pages/v1",
+  "tool": "pdftotext 24.02.0 -layout",
+  "manifest_sha256": "97be139e895d5f5bad3674ea97934e7ad0b89de964e7083cea15a63c8f173b9e"
+ },
+ "catalogue_sha256": "aed994d2cadf62b71608fc4ffc0d0e76f62fb6b028f0080c04750807e1d388e3",
+ "review": "unreviewed"
+}

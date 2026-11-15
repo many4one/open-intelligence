@@ -1871,6 +1871,879 @@
    "type": null
   }
  },
+ "bench": {
+  "<commands-required>": true,
+  "<commands>": {
+   "build-corpus": {
+    "--id": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "id",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    "--page-hashes": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "page_hashes",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--pdf-dir": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "pdf_dir",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    "--pdf-manifest": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "pdf_manifest",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    "--to": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "to",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    }
+   },
+   "build-reference": {
+    "--catalogue": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "eval/gold/v2-draft/aussagenkatalog.jsonl",
+     "dest": "catalogue",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--corpus": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "eval/bench/corpus/bt-cum-8-v1",
+     "dest": "corpus",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--to": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "to",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    }
+   },
+   "compare": {
+    "--json": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "json",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--out": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "work/bench",
+     "dest": "out",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--questions": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "eval/gold/v2-draft/questions.json",
+     "dest": "questions",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--reference": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "eval/bench/reference-v1/reference.jsonl",
+     "dest": "reference",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "<run_a>": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "run_a",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    "<run_b>": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "run_b",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    }
+   },
+   "corpus": {
+    "--corpus": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "eval/bench/corpus/bt-cum-8-v1",
+     "dest": "corpus",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--json": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "json",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--pdf-dir": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "pdf_dir",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    }
+   },
+   "estimate": {
+    "--allow-holdout": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "allow_holdout",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--ask": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "ask",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--budget-chars": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": 30000,
+     "dest": "budget_chars",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": "int"
+    },
+    "--context-window": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "context_window",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": "int"
+    },
+    "--corpus": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "eval/bench/corpus/bt-cum-8-v1",
+     "dest": "corpus",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--doc": {
+     "action": "_AppendAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "doc",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--json": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "json",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--max-output-tokens": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "max_output_tokens",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": "int"
+    },
+    "--method": {
+     "action": "_StoreAction",
+     "choices": [
+      "analysis-full",
+      "analysis-structured",
+      "qa-full",
+      "qa-pages",
+      "qa-passages",
+      "qa-structured"
+     ],
+     "const": null,
+     "default": null,
+     "dest": "method",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    "--model": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "model",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    "--models": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "models",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--question": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "question",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--questions": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "eval/gold/v2-draft/questions.json",
+     "dest": "questions",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    }
+   },
+   "hardware": {
+    "--json": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "json",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--models": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "models",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    }
+   },
+   "models": {
+    "--check": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "check",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--json": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "json",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--memory-gb": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "memory_gb",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": "float"
+    },
+    "--models": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "models",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    }
+   },
+   "rate": {
+    "--by": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "reviewer",
+     "dest": "by",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--note": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "",
+     "dest": "note",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--out": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "work/bench",
+     "dest": "out",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "<rating>": {
+     "action": "_StoreAction",
+     "choices": [
+      "correct",
+      "partly",
+      "incorrect",
+      "unsupported"
+     ],
+     "const": null,
+     "default": null,
+     "dest": "rating",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    "<run>": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "run",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    "<statement>": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "statement",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    }
+   },
+   "run": {
+    "--allow-external": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "allow_external",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--allow-holdout": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "allow_holdout",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--ask": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "ask",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--budget-chars": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": 30000,
+     "dest": "budget_chars",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": "int"
+    },
+    "--confirm": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "confirm",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--context-window": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "context_window",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": "int"
+    },
+    "--corpus": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "eval/bench/corpus/bt-cum-8-v1",
+     "dest": "corpus",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--doc": {
+     "action": "_AppendAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "doc",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--from-run": {
+     "action": "_AppendAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "from_run",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--json": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "json",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--max-cost-usd": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "max_cost_usd",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": "float"
+    },
+    "--max-output-tokens": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "max_output_tokens",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": "int"
+    },
+    "--method": {
+     "action": "_StoreAction",
+     "choices": [
+      "analysis-full",
+      "analysis-structured",
+      "qa-full",
+      "qa-pages",
+      "qa-passages",
+      "qa-structured"
+     ],
+     "const": null,
+     "default": null,
+     "dest": "method",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    "--model": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "model",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    "--models": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "models",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--out": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "work/bench",
+     "dest": "out",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--passages": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "passages",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--prices-confirmed": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "prices_confirmed",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--question": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "question",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--questions": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "eval/gold/v2-draft/questions.json",
+     "dest": "questions",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--repeat": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": 1,
+     "dest": "repeat",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": "int"
+    },
+    "--total-limit-usd": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": 5.0,
+     "dest": "total_limit_usd",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": "float"
+    }
+   },
+   "score": {
+    "--json": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "json",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--out": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "work/bench",
+     "dest": "out",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--questions": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "eval/gold/v2-draft/questions.json",
+     "dest": "questions",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--reference": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "eval/bench/reference-v1/reference.jsonl",
+     "dest": "reference",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "<runs>": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "runs",
+     "metavar": null,
+     "nargs": "+",
+     "required": true,
+     "type": null
+    }
+   },
+   "show": {
+    "--json": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "json",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--out": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "work/bench",
+     "dest": "out",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "<run>": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "run",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    }
+   },
+   "ui": {
+    "--corpus": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "eval/bench/corpus/bt-cum-8-v1",
+     "dest": "corpus",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--out": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "work/bench",
+     "dest": "out",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--port": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": 8502,
+     "dest": "port",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": "int"
+    }
+   }
+  }
+ },
  "documents": {
   "<commands-required>": true,
   "<commands>": {
