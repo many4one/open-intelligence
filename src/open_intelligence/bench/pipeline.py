@@ -6,6 +6,7 @@ Methods (each recorded with exactly what text the model was given):
   does not fit the model's context window.
 - ``analysis-structured``: the document in consecutive page groups that fit the window; the
   statements of all parts are merged. For long documents and small windows.
+- ``analysis-segments``: layout segments with explicit context references and separate supporting quotations.
 - ``qa-full``: the question with the complete text of the chosen documents.
 - ``qa-pages``: whole pages chosen by BM25 over the question's words up to a character budget
   (``research.reading.select_pages_bm25``), a retrieval stand-in that needs no index.
@@ -29,7 +30,7 @@ from pathlib import Path
 import re
 import secrets
 
-from open_intelligence.bench import catalog, schema, validate
+from open_intelligence.bench import catalog, schema, segments, validate
 from open_intelligence.bench.adapters import ModelEntry
 from open_intelligence.bench.corpus import Corpus, CorpusDocument
 from open_intelligence.research import reading
@@ -39,7 +40,7 @@ from open_intelligence.research.verify import unsupported_numbers
 
 RUN_FORMAT = "open-intelligence/bench-run/v1"
 PROMPT_VERSION = "bench-prompts/v1"
-ANALYSIS_METHODS = ("analysis-full", "analysis-structured")
+ANALYSIS_METHODS = ("analysis-full", "analysis-structured", "analysis-segments")
 QA_METHODS = ("qa-full", "qa-pages", "qa-passages", "qa-structured")
 METHODS = ANALYSIS_METHODS + QA_METHODS
 DEFAULT_TOTAL_LIMIT_USD = 5.0
@@ -239,6 +240,8 @@ def run_analysis(session: Session, corpus: Corpus, doc_id: str, *, method: str =
     doc = corpus.get(doc_id)
     if doc is None:
         raise ResearchError("input", f"document {doc_id} is not in the corpus")
+    if method == "analysis-segments":
+        return run_segment_analysis(session, corpus, doc)
     system = prompt("analysis")
     _check_permission(session, [doc])
     record = _base_record(session, corpus, method, [doc], system)
@@ -272,6 +275,40 @@ def run_analysis(session: Session, corpus: Corpus, doc_id: str, *, method: str =
     for statement in output["statements"]:
         statement["doc_id"] = doc.doc_id
     checks = validate.validate_output(output, corpus, default_doc=doc.doc_id, context=record["context"]["ranges"])
+    return _finish(session, record, output, checks, error)
+
+
+def run_segment_analysis(session, corpus, doc):
+    system = prompt("analysis") + segments.INSTRUCTIONS
+    _check_permission(session, [doc])
+    record = _base_record(session, corpus, "analysis-segments", [doc], system)
+    items = segments.segment(doc)
+    record["segmentation"] = {"version": segments.VERSION, "segments": items,
+                              "source_restrictions": doc.entry.get("permitted_operations", [])}
+    record["context"] = {"kind": "segments", "ranges": [], "parts": []}
+    merged = {"summary": [], "statements": [], "entities": [], "relations": [], "contradictions": [], "schema_problems": []}
+    error, supplied = None, {}
+    try:
+        groups = segments.batches(items, min(12000, part_budget_chars(session.entry, session.max_output_tokens, len(system))))
+        for index, (material, targets) in enumerate(groups, 1):
+            supplied[index] = {s["id"] for s in material}
+            record["context"]["parts"].append({"target_ids": [s["id"] for s in targets],
+                                                 "supplied_ids": [s["id"] for s in material]})
+            record["context"]["ranges"].extend({k: s[k] for k in ("doc_id", "char_start", "char_end")} for s in material)
+            part = segments.normalize(session.request(f"{doc.doc_id} segments {index}", system,
+                                                       segments.render(material, targets), segments.response_schema()))
+            for statement in part["statements"]:
+                statement.update(id=f"T{index}-" + statement["id"], part=index, doc_id=doc.doc_id)
+            for contradiction in part["contradictions"]:
+                contradiction["statement_ids"] = [f"T{index}-" + i for i in contradiction["statement_ids"]]
+            merged["summary"].append(part["summary"])
+            for key in ("statements", "entities", "relations", "contradictions", "schema_problems"):
+                merged[key].extend(part[key])
+    except ResearchError as failure:
+        error = failure
+    output = {"format": schema.ANALYSIS_FORMAT, **merged, "summary": "\n\n".join(merged["summary"])}
+    checks = validate.validate_output(output, corpus, default_doc=doc.doc_id, context=record["context"]["ranges"])
+    segments.attach_evidence(output, corpus, doc, items, supplied)
     return _finish(session, record, output, checks, error)
 
 
@@ -410,6 +447,11 @@ def estimate(entry: ModelEntry, corpus: Corpus, method: str, doc_ids: list[str],
     chars = sum(len(d.text) + 80 * len(d.entry["pages"]) for d in docs)
     if method == "analysis-full":
         requests = [(system + len(d.text) + 80 * len(d.entry["pages"])) for d in docs]
+    elif method == "analysis-segments":
+        system += len(segments.INSTRUCTIONS)
+        budget = min(12000, part_budget_chars(entry, max_out, system))
+        requests = [system + len(segments.render(material, targets)) for d in docs
+                    for material, targets in segments.batches(segments.segment(d), budget)]
     elif method == "analysis-structured":
         budget = part_budget_chars(entry, max_out, system)
         requests = [system + sum(len(d.pages.page(n).text) + 80 for n in group) for d in docs for group in page_groups(d, budget)]

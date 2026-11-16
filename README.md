@@ -139,6 +139,9 @@ evidence that was not given to the model from evidence the model did not use. No
 model has been run yet. Guide, model sizes, costs and release points:
 [docs/modellvergleich.md](docs/modellvergleich.md).
 
+Lokaler Browserstart mit Ollama, Bedienungsweg und bekannte Grenzen:
+[Praktischer App-Test auf dem Mac](docs/local-test/README.md).
+
 ## Current status (October 2026)
 
 **Early prototype.**
@@ -458,3 +461,27 @@ docs/
 ## License
 
 [Apache License 2.0](LICENSE).
+
+### Dokumentorientierte Segmentanalyse (experimentell)
+
+Der neue Modus verarbeitet den vorhandenen Benchmark-Korpus:
+
+```sh
+uv run open-intelligence bench run --model gpt-oss-20b --method analysis-segments --doc 21/7322 --out work/phase2-final
+```
+ `analysis-full` und
+`analysis-structured` behalten ihre bisherigen Prompts und ihr Verhalten.
+
+Segmente enthalten unveränderten Text, stabile IDs, Seiten und exakte UTF-8-
+Positionen im geprüften Extraktionstext; dies sind **keine PDF-Bytepositionen**.
+Überschriften, vorherige Absätze, Sprecherhinweise und Tabellen werden als
+heuristische Kontextreferenzen mitgegeben. Zusätzliche Zitate einer Aussage
+werden separat geprüft und durch `bench show` angezeigt. `bench show --json`
+zeigt alle Segmente, Kontextreferenzen, Prüfsummen und Belege. `bench estimate`
+berücksichtigt den tatsächlich serialisierten Segmentkontext.
+
+Die vier bisherigen Bewertungsdimensionen bleiben unverändert: Zusatzbelege
+verbessern nicht nachträglich die Phase-1-Abdeckungsmetrik. Semantische Stützung
+und unabhängige Bestätigung bleiben unbewertet. Große unteilbare Segmente werden
+mit Fehlermeldung abgelehnt, niemals still gekürzt. Ergebnis und Grenzen:
+[Phase-2-Auswertung](docs/phase2-segment-pipeline.md).

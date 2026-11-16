@@ -2292,6 +2292,7 @@
      "choices": [
       "analysis-full",
       "analysis-structured",
+      "analysis-segments",
       "qa-full",
       "qa-pages",
       "qa-passages",
@@ -2725,6 +2726,7 @@
      "choices": [
       "analysis-full",
       "analysis-structured",
+      "analysis-segments",
       "qa-full",
       "qa-pages",
       "qa-passages",

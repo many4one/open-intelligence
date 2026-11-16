@@ -470,6 +470,11 @@ def cmd_show(args) -> int:
         place = f"{e['doc_id']} p. {e['found_page']}, bytes {e['byte_start']}–{e['byte_end']}" if e["valid"] else "NO VALID SOURCE"
         print(f"\n[{s['id']}] {s['text']}\n    {s['category']} | {s['speaker']} | uncertainty: {s['uncertainty']}"
               f"\n    quotation {e['status'].upper()} ({place}): \"{s['quote'][:300]}\"")
+        for extra in s.get("supporting_quotes", []):
+            evidence = extra["evidence"]
+            print(f"    supporting segment {extra['segment_id']}: valid={evidence['valid']}, "
+                  f"{evidence['status']}, page {evidence['found_page']}, "
+                  f"bytes {evidence['byte_start']}–{evidence['byte_end']}: {extra['quote'][:300]}")
     for kind, label in (("entities", "entity"), ("relations", "relation")):
         for item in output.get(kind) or []:
             e = item["evidence"]
@@ -732,6 +737,12 @@ def cmd_report(args) -> int:
               f"- Kosten: {(o['cost_usd'] or 0):.4f} USD; Schemaprobleme: {o['schema_problems']}", "",
               "Ein gefundenes Zitat zeigt nur, dass der Text im Dokument steht. Ob die Aussage daraus folgt und stimmt, "
               "zeigt erst die manuelle Bewertung.", ""]
+    if record.get("segmentation"):
+        extras = [q for s in record["output"]["statements"] for q in s.get("supporting_quotes", [])]
+        lines += ["## Segmentierung", "", f"- {len(record['segmentation']['segments'])} Segmente; "
+                  f"{record['usage']['requests']} Modellaufrufe; {record['segmentation']['version']}",
+                  f"- Zusätzliche Belege: {sum(q['evidence']['valid'] for q in extras)}/{len(extras)} zugeordnet.",
+                  "- Zusatzbelege verändern die Phase-1-Metriken nicht; Details in bench show --json.", ""]
     text = "\n".join(lines)
     if args.to:
         Path(args.to).write_text(text, encoding="utf-8")

@@ -19,7 +19,8 @@ import cli_contract  # noqa: E402
 RECORDED = json.loads((Path(__file__).parent / "cli_contract.json").read_text())
 
 
-def test_cli_contract_is_unchanged():
+def test_cli_contract_is_unchanged(monkeypatch):
+    monkeypatch.setenv("USER", "reviewer")  # recorded default, independent of the local account
     assert cli_contract.contract() == RECORDED
 
 
