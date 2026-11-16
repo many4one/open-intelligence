@@ -1,0 +1,63 @@
+name: Source-grounded API analysis review
+
+# Adding run-bench-api-review to PR 88 authorizes one request with a USD 1.00 cap.
+# Independent of the phase-B workflow and registered experiment.
+on:
+  pull_request:
+    types: [labeled]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: bench-api-review
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+env:
+  UV_PYTHON_DOWNLOADS: never
+jobs:
+  api-single:
+    name: Analysis review (USD 1.00 limit)
+    if: >-
+      github.event.label.name == 'run-bench-api-review'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.head.ref == 'eval/local-vs-api-document-analysis'
+      && github.event.pull_request.number == 88 && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.14'
+      - uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
+        with:
+          version: '0.12.19'
+          enable-cache: false
+          download-from-astral-mirror: false
+      - run: uv sync --locked --no-dev
+      - name: Download the successful analysis (no regeneration)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 43884131587 --repo "$GITHUB_REPOSITORY" \
+            --name bench-api-single-43884131587 --dir work/review-input
+      - name: One authorized source-grounded review
+        env:
+          OI_MODEL_API_KEY: ${{ secrets.OI_MODEL_API_KEY }}
+        run: |
+          test -n "$OI_MODEL_API_KEY" || { echo 'OI_MODEL_API_KEY is missing'; exit 1; }
+          uv run --locked --no-dev python scripts/review_bench_analysis.py \
+            --input work/review-input/runs/20261116T141735Z_analysis-full-gpt-5.1-21-7322_37b1.json \
+            --input-sha256 2b87a7a8018f42c3ed93a0893976928b62d566dfe3b149bfcb4e82efad84f271 \
+            --out work/api-review --allow-external --confirm SEND
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        if: always()
+        with:
+          name: bench-api-review-${{ github.run_id }}
+          path: work/api-review
+          retention-days: 30

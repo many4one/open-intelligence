@@ -500,3 +500,16 @@ are kept in Actions artifact `bench-api-single-RUN_ID` for 30 days. Download it
 before expiry. The existing phase-B workflow remains dry-run only. The known
 page-transition verification bug still requires manual evidence inspection;
 a successful job is not a semantic quality or truth assessment.
+
+### Experimental source-grounded analysis review
+
+Label `run-bench-api-review` on PR #88 starts one separate review of the successful
+API analysis from Actions run 43884131587, with the input JSON pinned by SHA-256.
+The existing adapter and cost ledger enforce a USD 1 limit with 32,000 maximum
+output tokens. The reviewer receives the complete permitted original text and
+proposed statements/summary, without the reference answers or prior review notes.
+Its semantic assessments and revisions are model proposals, never independent
+corroboration. Proposed evidence receives separate historical text-match and
+strict verbatim/page/length checks. Input and previous ratings remain unchanged.
+Artifact `bench-api-review-RUN_ID` retains the request, raw answer, checks and ledger
+for 30 days. No automatic retry; each new label event can incur another USD 1.
