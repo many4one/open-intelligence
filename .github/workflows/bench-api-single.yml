@@ -1,0 +1,63 @@
+name: Single API document benchmark
+
+# Adding run-bench-api-single to PR 88 authorizes one request with a USD 0.10 cap.
+# Independent of the phase-B workflow and registered experiment.
+on:
+  pull_request:
+    types: [labeled]
+permissions:
+  contents: read
+concurrency:
+  group: bench-api-single
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+env:
+  UV_PYTHON_DOWNLOADS: never
+jobs:
+  api-single:
+    name: Single document API benchmark (USD 0.10 limit)
+    if: >-
+      github.event.label.name == 'run-bench-api-single'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.head.ref == 'eval/local-vs-api-document-analysis'
+      && github.event.pull_request.number == 88 && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.14'
+      - uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
+        with:
+          version: '0.12.19'
+          enable-cache: false
+          download-from-astral-mirror: false
+      - run: uv sync --locked --no-dev
+      - name: Plan without model contact
+        run: |
+          mkdir -p work/api-single
+          uv run --locked --no-dev open-intelligence bench estimate \
+            --model gpt-5.1 --method analysis-full --doc 21/7322 \
+            | tee work/api-single/plan.txt
+          cat work/api-single/plan.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: One authorized request
+        env:
+          OI_MODEL_API_KEY: ${{ secrets.OI_MODEL_API_KEY }}
+        run: |
+          test -n "$OI_MODEL_API_KEY" || { echo 'OI_MODEL_API_KEY is missing'; exit 1; }
+          uv run --locked --no-dev open-intelligence bench run \
+            --model gpt-5.1 --method analysis-full --doc 21/7322 \
+            --allow-external --confirm SEND --max-cost-usd 0.10 --total-limit-usd 0.10 \
+            --out work/api-single
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        if: always()
+        with:
+          name: bench-api-single-${{ github.run_id }}
+          path: work/api-single
+          retention-days: 30

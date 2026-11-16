@@ -485,3 +485,18 @@ verbessern nicht nachträglich die Phase-1-Abdeckungsmetrik. Semantische Stützu
 und unabhängige Bestätigung bleiben unbewertet. Große unteilbare Segmente werden
 mit Fehlermeldung abgelehnt, niemals still gekürzt. Ergebnis und Grenzen:
 [Phase-2-Auswertung](docs/phase2-segment-pipeline.md).
+
+### Single API benchmark through GitHub Actions
+
+Add the label `run-bench-api-single` to PR #88 on branch
+`eval/local-vs-api-document-analysis` to authorize the `bench-api-single.yml`
+workflow to send public corpus document 21/7322 to OpenAI (`gpt-5.1`,
+`analysis-full`). It uses repository secret `OI_MODEL_API_KEY`, the catalogue's
+fixed OpenAI endpoint, and a USD 0.10 limit per run. It makes one generation
+request without retries; rerunning an existing Actions run skips the paid job.
+Removing and re-adding the label can incur another USD 0.10; this is not a
+persistent account-wide budget. Inputs, outputs, provenance and the cost ledger
+are kept in Actions artifact `bench-api-single-RUN_ID` for 30 days. Download it
+before expiry. The existing phase-B workflow remains dry-run only. The known
+page-transition verification bug still requires manual evidence inspection;
+a successful job is not a semantic quality or truth assessment.
