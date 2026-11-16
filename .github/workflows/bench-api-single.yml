@@ -1,6 +1,6 @@
 name: Single API document benchmark
 
-# Adding run-bench-api-single to PR 88 authorizes one request with a USD 0.10 cap.
+# Adding run-bench-api-single to PR 88 authorizes one request with a USD 1.00 cap.
 # Independent of the phase-B workflow and registered experiment.
 on:
   pull_request:
@@ -17,7 +17,7 @@ env:
   UV_PYTHON_DOWNLOADS: never
 jobs:
   api-single:
-    name: Single document API benchmark (USD 0.10 limit)
+    name: Single document API benchmark (USD 1.00 limit)
     if: >-
       github.event.label.name == 'run-bench-api-single'
       && github.event.pull_request.head.repo.full_name == github.repository
@@ -43,7 +43,7 @@ jobs:
         run: |
           mkdir -p work/api-single
           uv run --locked --no-dev open-intelligence bench estimate \
-            --model gpt-5.1 --method analysis-full --doc 21/7322 \
+            --model gpt-5.1 --method analysis-full --doc 21/7322 --max-output-tokens 32000 \
             | tee work/api-single/plan.txt
           cat work/api-single/plan.txt >> "$GITHUB_STEP_SUMMARY"
       - name: One authorized request
@@ -52,8 +52,8 @@ jobs:
         run: |
           test -n "$OI_MODEL_API_KEY" || { echo 'OI_MODEL_API_KEY is missing'; exit 1; }
           uv run --locked --no-dev open-intelligence bench run \
-            --model gpt-5.1 --method analysis-full --doc 21/7322 \
-            --allow-external --confirm SEND --max-cost-usd 0.10 --total-limit-usd 0.10 \
+            --model gpt-5.1 --method analysis-full --doc 21/7322 --max-output-tokens 32000 \
+            --allow-external --confirm SEND --max-cost-usd 1.00 --total-limit-usd 1.00 \
             --out work/api-single
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         if: always()

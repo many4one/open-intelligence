@@ -492,9 +492,9 @@ Add the label `run-bench-api-single` to PR #88 on branch
 `eval/local-vs-api-document-analysis` to authorize the `bench-api-single.yml`
 workflow to send public corpus document 21/7322 to OpenAI (`gpt-5.1`,
 `analysis-full`). It uses repository secret `OI_MODEL_API_KEY`, the catalogue's
-fixed OpenAI endpoint, and a USD 0.10 limit per run. It makes one generation
+fixed OpenAI endpoint, 32,000 maximum output tokens, and a USD 1.00 limit per run. It makes one generation
 request without retries; rerunning an existing Actions run skips the paid job.
-Removing and re-adding the label can incur another USD 0.10; this is not a
+Removing and re-adding the label can incur another USD 1.00; this is not a
 persistent account-wide budget. Inputs, outputs, provenance and the cost ledger
 are kept in Actions artifact `bench-api-single-RUN_ID` for 30 days. Download it
 before expiry. The existing phase-B workflow remains dry-run only. The known
