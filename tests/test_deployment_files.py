@@ -28,3 +28,12 @@ def test_no_secrets_in_committed_configuration():
     for path in ("Dockerfile", "compose.yaml", ".github/workflows/docker-live.yml"):
         text = (ROOT / path).read_text()
         assert not re.search(r"sk-[A-Za-z0-9]{10,}|Bearer [A-Za-z0-9]", text)
+
+
+def test_workflows_with_external_requests_start_only_manually():
+    """Paid model calls and requests to real sources (SEC, GLEIF, registers, DIP, ICIJ) only
+    on purpose, never on a pull request or push."""
+    for name in ("docker-live", "live-acquisition", "lobby-pilot", "source-pilot", "ftm-compat"):
+        workflow = (ROOT / f".github/workflows/{name}.yml").read_text()
+        triggers = workflow.split("\non:\n", 1)[1].split("\n\n", 1)[0]
+        assert triggers.strip() == "workflow_dispatch:", name

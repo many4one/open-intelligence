@@ -15,6 +15,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from open_intelligence import tls
+
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 
 
@@ -151,7 +153,7 @@ def _post(url: str, body: bytes, headers: dict, timeout: float):
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *args, **kwargs):
             return None
-    opener = urllib.request.build_opener(NoRedirect)
+    opener = urllib.request.build_opener(NoRedirect, tls.https_handler())
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
         response = opener.open(request, timeout=timeout)

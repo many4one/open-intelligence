@@ -6,20 +6,10 @@ name: Lobby registers live pilot
 # Persistence: the store exists only on the ephemeral runner during the run; the
 # artifact keeps the inventory and the SQLite index for seven days, not originals.
 
+# Manual start only (since 2026-11-17): it sends real requests to external sources,
+# which should happen only for a reason, not on every pull request.
 on:
   workflow_dispatch:
-  pull_request:
-    branches: [main]
-    paths:
-      - 'src/open_intelligence/acquisition/lobby.py'
-      - 'src/open_intelligence/acquisition/lobbyregister.py'
-      - 'src/open_intelligence/acquisition/lda.py'
-      - 'src/open_intelligence/acquisition/fara.py'
-      - 'src/open_intelligence/acquisition/collect.py'
-      - 'src/open_intelligence/acquisition/http.py'
-      - 'scripts/lobby_pilot.py'
-      - 'examples/pilot-lobby-registers.json'
-      - '.github/workflows/lobby-pilot.yml'
 
 permissions:
   contents: read
