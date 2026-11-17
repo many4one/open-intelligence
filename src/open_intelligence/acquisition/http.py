@@ -25,6 +25,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from open_intelligence import tls
+
 CHUNK = 65536
 RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504})
 REDIRECT_STATUS = frozenset({301, 302, 303, 307, 308})
@@ -118,8 +120,9 @@ class _UrllibResponse:
 
 
 def urllib_transport(url: str, headers: dict, timeout: float) -> RawResponse:
-    """Default transport. Honors standard proxy environment variables."""
-    opener = urllib.request.build_opener(_NoRedirect)
+    """Default transport. Honors standard proxy environment variables; certificates are
+    verified against the operating system's trust store (``tls``)."""
+    opener = urllib.request.build_opener(_NoRedirect, tls.https_handler())
     request = urllib.request.Request(url, headers=headers, method="GET")
     try:
         raw = opener.open(request, timeout=timeout)

@@ -17,6 +17,11 @@ uv build                  # wheel and sdist into dist/
 If uv must not download Python, set `UV_PYTHON_DOWNLOADS=never`. With a
 read-only home directory, set `UV_CACHE_DIR` to a writable path.
 
+HTTPS certificates are verified against the operating system's trust store
+(`src/open_intelligence/tls.py`, package `truststore`): the macOS keychain, the
+Windows store, or the distribution's CA bundle on Linux and in the Docker image.
+No `SSL_CERT_FILE` setting is needed; verification is never switched off.
+
 Dependency changes: edit `pyproject.toml`, run `uv lock`, then
 `uv sync --locked` and the tests. Commit `pyproject.toml` and `uv.lock`
 together.

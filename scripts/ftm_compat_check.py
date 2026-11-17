@@ -27,6 +27,7 @@ from open_intelligence.graph import cli as graph_cli  # noqa: E402
 from open_intelligence.graph import ftm  # noqa: E402
 from open_intelligence.graph.offshore_leaks import NODE_FILES, RELATIONSHIP_FILE, import_csv  # noqa: E402
 from open_intelligence.graph.store import EntityStore, Source  # noqa: E402
+from open_intelligence import tls  # noqa: E402
 
 ICIJ_URL = "https://offshoreleaks-data.icij.org/offshoreleaks/csv/full-oldb.LATEST.zip"
 NEEDLES = ("tether", "devasini")
@@ -69,7 +70,8 @@ def offshore_leaks(work: Path, graph: EntityStore) -> list[str]:
     hasher = sha256()
     try:
         request = urllib.request.Request(ICIJ_URL, headers={"User-Agent": "open-intelligence-compat-check"})
-        with urllib.request.urlopen(request, timeout=300) as response, archive.open("wb") as out:
+        with urllib.request.urlopen(request, timeout=300, context=tls.context()) as response, \
+                archive.open("wb") as out:
             while chunk := response.read(1 << 20):
                 hasher.update(chunk)
                 out.write(chunk)
