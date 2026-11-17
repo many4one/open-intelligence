@@ -33,5 +33,5 @@ general research capabilities.
 [2026-11-dokumentanalyse/](2026-11-dokumentanalyse/): the remediation plan of 25.10.2026. The
 phase ended on 2026-11-17 with the change of goal described in [docs/plan.md](../plan.md).
 Its experiments (architecture review, model comparison, segment pipeline, Tests 1 and 2,
-retrieval experiments) were never merged into `main`; they are kept on `archive/*` branches
+retrieval experiments) were never merged into `main`; they are kept as `archive/*` tags
 listed in [docs/eingefroren.md](../eingefroren.md).

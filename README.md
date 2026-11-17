@@ -15,7 +15,7 @@ is true.
 Goal, building blocks and order: [docs/plan.md](docs/plan.md) (German). Frozen components
 (gold standard, report pipeline, `analyze-original`, review
 interface) stay usable but are no longer developed; the experiments of the document-analysis
-phase are kept on `archive/*` branches, not on `main`: [docs/eingefroren.md](docs/eingefroren.md).
+phase are kept as `archive/*` tags, not on `main`: [docs/eingefroren.md](docs/eingefroren.md).
 First use case: research on financial-sector lobbying with the existing connectors.
 
 ## Parliamentary documents and court decisions
@@ -228,8 +228,8 @@ vectors after a profile change or into a different chunk under a reused SQLite r
 `open-intelligence report`, `analyze-original`, the review interface
 (`python -m open_intelligence.review`) and the gold-standard tools still work and are
 tested, but are not developed further. The model comparison (`bench`), the phase-B runner
-(`answer`) and the retrieval experiments are not on `main`; they are kept on `archive/*`
-branches. Commands, archive branches, raw data and removed GitHub workflows:
+(`answer`) and the retrieval experiments are not on `main`; they are kept as `archive/*`
+tags. Commands, archive tags, raw data and removed GitHub workflows:
 [docs/eingefroren.md](docs/eingefroren.md).
 
 
@@ -278,7 +278,7 @@ eval/          frozen gold standard and evaluation baseline
 tests/         automated tests
 docs/
   plan.md        current goal and order
-  eingefroren.md frozen components and archive branches
+  eingefroren.md frozen components and archive tags
   architecture/  architecture descriptions and ADRs
   compliance/    source-use requirements (Lobbyregister)
   mvp1/          MVP1 decision records (historical)
@@ -288,7 +288,7 @@ docs/
 ## Documentation
 
 - [Plan](docs/plan.md): current goal, building blocks and order.
-- [Frozen components and archive branches](docs/eingefroren.md).
+- [Frozen components and archive tags](docs/eingefroren.md).
 - [Lobbying registers](docs/lobby-registers.md) and the
   [Lobbyregister source-use requirements](docs/compliance/lobbyregister-source-use-and-reconciliation.md).
 - [Documents and search](docs/documents.md), [entity store and FtM mapping](docs/ftm-mapping.md).
@@ -299,7 +299,7 @@ docs/
   AI processing, provenance, storage) remain binding; ADRs for capabilities not
   yet enabled are deferred, not weakened. See [AGENTS.md](AGENTS.md).
 - [Archive](docs/archive/README.md): earlier phases (documents; experiments are on
-  `archive/*` branches).
+  `archive/*` tags).
 - [AGENTS.md](AGENTS.md): working rules for coding agents.
 
 ## License

@@ -29,11 +29,13 @@ uv run --with streamlit==1.50.0 python -m open_intelligence.review --gold eval/g
 ## Archiviert: nicht in `main`
 
 Die Experimente der Dokumentanalyse-Phase waren nie in `main` und kommen dort auch nicht
-hinein. Ihre Branches wurden am 17.11.2026 unter `archive/` umbenannt und die zugehörigen
-Pull Requests geschlossen. Ein archivierter Branch wird nicht weiterentwickelt; einzelne Teile
+hinein. Ihre Branches wurden am 17.11.2026 unter `archive/` umbenannt, die zugehörigen Pull
+Requests geschlossen und anschließend jeder Branch in ein gleichnamiges Tag auf denselben
+Commit umgewandelt; auf GitHub gibt es danach nur noch den Branch `main`. Ein archivierter Stand
+wird nicht weiterentwickelt; einzelne Teile
 werden bei Bedarf in einem eigenen PR nach `main` übernommen.
 
-| Archiv-Branch | Inhalt | früherer PR |
+| Archiv-Tag | Inhalt | früherer PR |
 | --- | --- | --- |
 | `archive/eval/local-vs-api-document-analysis` | vollständiger Stand der Phase: Modellvergleich `bench` (Volltext, Segmente, **Zeilenbelege** `bench/lines.py`, **Abschnittsanalyse** `bench/sections.py`), Phase-B-Läufer `answer`, Architekturprüfung, Aussagenkatalog v2, Phase-3A-Diagnose, Berichte zu Modellvergleich, Test 1 und Test 2 | #85, #86, #87, #88 |
 | `archive/claude/optimistic-albattani-7g1x5b`, `…-f1`, `…-phase-b` | Zwischenstände von #85–#87 (im Stand oben enthalten) | #85, #86, #87 |
@@ -48,15 +50,18 @@ werden bei Bedarf in einem eigenen PR nach `main` übernommen.
 | `archive/compliance/lobbyregister-attribution-rights-lifecycle` | Vorstufe der Lobbyregister-Anforderungen (der Inhalt liegt in `main` unter `docs/compliance/`) | – |
 | `archive/eval/gold-standard`, `archive/claude/vigilant-lovelace-ckf2m1`, `archive/eval/m0-baseline`, `archive/fix/report-evidence-binding` | bereits in `main` enthalten | – |
 
-Zurückholen, Beispiel:
+Zurückholen, Beispiel (auf einem Tag wird nicht gearbeitet; Weiterarbeit nur auf einem neuen Branch):
 
 ```bash
-git fetch origin archive/eval/local-vs-api-document-analysis
+git fetch origin tag archive/eval/local-vs-api-document-analysis
 ```
 
 ```bash
-git switch -c rueckgriff origin/archive/eval/local-vs-api-document-analysis
+git switch -c rueckgriff archive/eval/local-vs-api-document-analysis
 ```
+
+Ältere Archiv-Tags aus früheren Phasen (`archive/e5a-2026-11-02`, `archive/e5a-v2-2026-11-02`,
+`gold-v1-decisions-2026-10-31`, `experiment/e3-2026-11-01` und weitere) bleiben unverändert.
 
 ### Rohdaten
 

@@ -22,7 +22,7 @@ Current goal, building blocks and order: [docs/plan.md](docs/plan.md).
 are not developed further (gold standard and review cockpit, `evaluation`, report pipeline,
 `analyze-original`, review interface). Experiments of the document-analysis phase (model
 comparison, phase-B runner, line references, section analysis, retrieval experiments E1–E9a)
-are not on `main`; they are kept on `archive/*` branches, listed in the same file. Do not
+are not on `main`; they are kept as `archive/*` tags, listed in the same file. Do not
 extend frozen components or bring archived experiments back wholesale; take over a single
 piece (for example the line-reference evidence) only when an active building block needs it. Change them only to keep tests
 and security intact, or when an active building block needs them; then first move them back
