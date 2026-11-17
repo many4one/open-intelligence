@@ -1,0 +1,166 @@
+"""Cases: members in the case database, generated comparison orders and the case command."""
+
+import json
+import socket
+
+import pytest
+
+from open_intelligence.acquisition.common import LOCAL_FILE, private_file_restrictions, public_restrictions
+from open_intelligence.cases import cli as case_cli
+from open_intelligence.cases.store import CaseError, CaseStore
+from open_intelligence.cli_common import context
+from open_intelligence.comparison import run as comparison
+from open_intelligence.core.foundation import Operation
+from open_intelligence.data.original_store import OperatorAuthority, OriginalRecord
+from open_intelligence.data.scope import WorkspaceRegistry
+
+AUTHORITY = OperatorAuthority("tester", "open-source-research",
+                              frozenset({Operation.READ, Operation.PERSIST, Operation.PROCESS}), "test")
+SHARED = ("in der Praxis ergeben sich einzelne Fragen im Zusammenhang mit der Abwicklung von Aktiengeschäften "
+          "die vor dem Ausschüttungstermin abgeschlossen aber erst danach erfüllt werden")
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    def refuse(*args, **kwargs):
+        pytest.fail("cases tried to reach the network")
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.setattr(socket, "create_connection", refuse)
+    monkeypatch.setattr(socket, "getaddrinfo", refuse)
+
+
+def put(root, text, name, workspace=None):
+    record = OriginalRecord(text.encode(), "sec" if workspace is None else LOCAL_FILE, "document", name,
+                            f"https://example.test/{name}", f"https://example.test/{name}",
+                            "2026-11-17T10:00:00+00:00", "text/plain", 200, {})
+    restrictions = public_restrictions() if workspace is None else private_file_restrictions()
+    return context(root, workspace).originals().put(record, restrictions=restrictions,
+                                                    authority=AUTHORITY).retrieval
+
+
+@pytest.fixture
+def root(tmp_path):
+    root = tmp_path / "store"
+    WorkspaceRegistry(root).create("fall", actor="tester", purpose="test")
+    WorkspaceRegistry(root).create("anderer", actor="tester", purpose="test")
+    return root
+
+
+def cli(root, *argv, workspace="fall"):
+    return case_cli.main([*argv, "--actor", "tester", "--store", str(root)]
+                         + (["--workspace", workspace] if workspace else []))
+
+
+def test_members_are_resolved_by_hash_prefix_and_record_how_they_were_found(root):
+    letter = put(root, "Brief: " + SHARED, "brief.txt", "fall")
+    law = put(root, "Gesetz: " + SHARED, "gesetz.txt")  # public original, readable from the workspace
+    store = CaseStore(context(root, "fall"))
+    store.create("fall-1", title="Testfall", question="Wer hat mitgewirkt?", anchor="dip-vorgang:1", actor="tester")
+    member = store.add("fall-1", letter.sha256[:12], role="source", label="Brief", authority=AUTHORITY,
+                       actor="tester", found_by={"method": "manual", "detail": "aus Akten"})
+    assert member.sha256 == letter.sha256 and member.retrieval_id == letter.retrieval_id
+    store.add("fall-1", law.sha256, role="target", label="Gesetz", authority=AUTHORITY, actor="tester",
+              found_by={"method": "manual"})
+    assert [m.role for m in store.members("fall-1")] == ["source", "target"]
+    assert store.members("fall-1")[0].found_by == {"method": "manual", "detail": "aus Akten"}
+    with pytest.raises(CaseError, match="already"):
+        store.add("fall-1", law.sha256, role="target", label="nochmal", authority=AUTHORITY, actor="tester",
+                  found_by={"method": "manual"})
+
+
+def test_originals_of_another_workspace_cannot_join_a_case(root):
+    hidden = put(root, "Geheim: " + SHARED, "geheim.txt", "anderer")
+    store = CaseStore(context(root, "fall"))
+    store.create("fall-1", title="T", actor="tester")
+    with pytest.raises(comparison.OrderError, match="no stored original"):
+        store.add("fall-1", hidden.sha256, role="source", label="x", authority=AUTHORITY, actor="tester",
+                  found_by={"method": "manual"})
+
+
+def test_cases_are_separate_per_area(root):
+    CaseStore(context(root, "fall")).create("fall-1", title="T", actor="tester")
+    assert CaseStore(context(root, "anderer")).list() == []
+    assert CaseStore(context(root, None)).list() == []
+
+
+@pytest.mark.parametrize("name", ["", "Großbuchstaben", "mit leer", "-start", "x" * 65])
+def test_case_names_are_restricted(root, name):
+    with pytest.raises(CaseError):
+        CaseStore(context(root, "fall")).create(name, title="T", actor="tester")
+
+
+def test_order_uses_confirmed_members_in_the_order_they_were_added(root):
+    docs = [put(root, f"Dokument {n}: " + SHARED, f"d{n}.txt", "fall") for n in range(4)]
+    store = CaseStore(context(root, "fall"))
+    store.create("f", title="T", question="Q", actor="tester", min_tokens=9)
+    for doc, role, status in zip(docs, ("target", "source", "target", "hint"),
+                                 ("confirmed", "confirmed", "proposed", "confirmed")):
+        store.add("f", doc.sha256, role=role, label=doc.record_id, authority=AUTHORITY, actor="tester",
+                  found_by={"method": "manual"}, status=status, link="https://example.test/x.pdf")
+    order = store.order("f", workspace="fall")
+    assert [s["label"] for s in order["sources"]] == ["d1.txt"]
+    assert [t["label"] for t in order["targets"]] == ["d0.txt"]  # proposed target and hint left out
+    assert order["case"] == "f" and order["workspace"] == "fall" and order["settings"] == {"min_tokens": 9}
+    proposed = next(m for m in store.members("f") if m.status == "proposed")
+    store.set_status("f", proposed.id, "confirmed")
+    assert [t["label"] for t in store.order("f", workspace="fall")["targets"]] == ["d0.txt", "d2.txt"]
+
+
+def test_order_needs_both_roles(root):
+    doc = put(root, SHARED, "d.txt", "fall")
+    store = CaseStore(context(root, "fall"))
+    store.create("f", title="T", actor="tester")
+    store.add("f", doc.sha256, role="source", label="S", authority=AUTHORITY, actor="tester",
+              found_by={"method": "manual"})
+    with pytest.raises(CaseError, match="no confirmed target"):
+        store.order("f", workspace="fall")
+
+
+def test_link_must_be_http(root):
+    doc = put(root, SHARED, "d.txt", "fall")
+    store = CaseStore(context(root, "fall"))
+    store.create("f", title="T", actor="tester")
+    with pytest.raises(CaseError, match="http"):
+        store.add("f", doc.sha256, role="source", label="S", authority=AUTHORITY, actor="tester",
+                  found_by={"method": "manual"}, link="javascript:alert(1)")
+
+
+def test_cli_from_import_to_pages(root, tmp_path, capsys):
+    letter = put(root, "Sehr geehrte Damen und Herren, " + SHARED + ". Mit freundlichen Grüßen", "brief.txt", "fall")
+    law = put(root, "Begründung. " + SHARED.replace("ergeben", "haben") + ". Ende.", "gesetz.txt")
+    order_path = tmp_path / "order.json"
+    order_path.write_text(json.dumps({"format": comparison.ORDER_FORMAT, "title": "Fall aus Datei",
+                                      "workspace": "fall", "settings": {"min_tokens": 8},
+                                      "sources": [{"label": "Brief", "sha256": letter.sha256}],
+                                      "targets": [{"label": "Gesetz", "sha256": law.sha256}]}))
+    assert cli(root, "import", "f", str(order_path)) == 0
+    assert cli(root, "import", "f", str(order_path)) == 0  # again: nothing duplicated
+    assert "0 member(s) imported" in capsys.readouterr().out
+    assert cli(root, "show", "f") == 0
+    shown = capsys.readouterr().out
+    assert "imported – comparison order order.json" in shown and "Fall aus Datei" in shown
+    out = tmp_path / "ansicht"
+    assert cli(root, "compare", "f", "--out", str(out)) == 0
+    assert "S1 → T1: 1 passage(s)" in capsys.readouterr().out
+    assert json.loads((out / "auftrag.json").read_text())["case"] == "f"
+    record = json.loads((out / "ergebnis.json").read_text())
+    assert record["case"] == "f" and record["pairs"][0]["summary"]["passages"] == 1
+    assert 'href="auftrag.json"' in (out / "index.html").read_text()
+    assert cli(root, "compare", "f", "--out", str(out)) != 0  # not empty, no --replace
+
+
+def test_cli_add_list_confirm_remove(root, capsys):
+    doc = put(root, SHARED, "d.txt", "fall")
+    assert cli(root, "create", "f", "--title", "Titel", "--anchor", "dip-vorgang:7") == 0
+    assert cli(root, "add", "f", doc.sha256[:12], "--role", "source", "--label", "Brief", "--proposed",
+               "--found-by", "Hinweis aus Recherche") == 0
+    assert cli(root, "list") == 0
+    assert "f: Titel (1 source)" in capsys.readouterr().out
+    assert cli(root, "show", "f", "--json") == 0
+    shown = json.loads(capsys.readouterr().out)
+    member = shown["members"][0]
+    assert member["status"] == "proposed" and member["found_by"]["detail"] == "Hinweis aus Recherche"
+    assert cli(root, "confirm", "f", str(member["id"])) == 0
+    assert cli(root, "remove", "f", str(member["id"])) == 0
+    assert cli(root, "remove", "f", str(member["id"])) != 0
+    assert cli(root, "show", "nicht-da") != 0

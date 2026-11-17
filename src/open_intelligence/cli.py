@@ -22,6 +22,7 @@ COMMANDS = (
     ("documents", "documents", "extract stored originals (local) and search them (full text, semantic)"),
     ("report", "report", "write a cited report from stored documents with a language model"),
     ("compare", "compare", "find shared wording between stored documents; HTML pages per pair"),
+    ("case", "case", "collect stored originals under a research question and compare them"),
 )
 ACQUISITION_COMMANDS = tuple(name for name, target, _ in COMMANDS if target == "acquisition")
 
@@ -41,6 +42,9 @@ def _dispatch(command: str, argv: list[str]) -> int:
     if target == "compare":
         from open_intelligence.comparison import cli as compare_cli
         return compare_cli.main(argv)
+    if target == "case":
+        from open_intelligence.cases import cli as case_cli
+        return case_cli.main(argv)
     if target == "report":
         from open_intelligence.reports import cli as report_cli
         return report_cli.main(argv)

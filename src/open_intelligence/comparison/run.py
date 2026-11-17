@@ -147,7 +147,7 @@ def run(order: dict, *, store: str, actor: str, workspace: str | None = None) ->
                               "pages": text.count("\f") + 1 if "\f" in text else None, "text": text})
     min_tokens = int((order.get("settings") or {}).get("min_tokens", reuse.MIN_TOKENS))
     record = {"format": RESULT_FORMAT, "title": order["title"].strip(), "description": (order.get("description") or "").strip(),
-              "order_sha256": order["_sha256"], "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
+              "order_sha256": order["_sha256"], "case": order.get("case"), "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
               "context": ctx.label, "actor": actor, "method": reuse.VERSION,
               "parameters": {"seed": reuse.SEED, "min_tokens": min_tokens, "max_gap": reuse.MAX_GAP,
                              "reference_only_below_content_tokens": MIN_CONTENT_TOKENS},

@@ -243,6 +243,27 @@ open `index.html` in a browser. Passages made only of statute references (`§ 43
 Satz 1 Nr. 1 …`) are counted separately and folded away. A non-empty `--out` is only
 overwritten with `--replace`.
 
+### Cases: collect documents under a question, generate the order
+
+Instead of writing the order by hand, collect the documents in a case. A case lives in
+the area it was created in (`cases.sqlite3` of the public area or of a private
+workspace), so it can only contain originals that area may read.
+
+```sh
+uv run open-intelligence case create jstg2007 --title "…" --question "Wer hat mitgewirkt?" --workspace fall-1 --actor NAME
+uv run open-intelligence case add jstg2007 SHA256 --role source --label "Brief, 20.12.2002" --found-by "UA-Akten" --workspace fall-1 --actor NAME
+uv run open-intelligence case import jstg2007 examples/vergleich-jstg2007.json --workspace fall-1 --actor NAME
+uv run open-intelligence case show jstg2007 --workspace fall-1 --actor NAME
+uv run open-intelligence case compare jstg2007 --out ANSICHT_DIR --workspace fall-1 --actor NAME
+```
+
+Each member records its role (`source`, `target`, or `hint`, which is not compared), how
+it was found and by whom, and whether it is `proposed` or `confirmed` (`case confirm`).
+`case compare` compares confirmed sources against confirmed targets in the order they were
+added, and writes the generated order (`auftrag.json`) next to the pages. Membership in a
+case only says that a document was collected for the question; it does not say the author
+took part in the law.
+
 For a single pair as text output:
 
 ```sh

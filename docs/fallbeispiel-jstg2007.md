@@ -106,6 +106,14 @@ Alle Paare auf einmal, mit Übersicht und Nebeneinander-Ansicht je Paar als HTML
 uv run open-intelligence compare examples/vergleich-jstg2007.json --out ~/open-intelligence-data/cases/fall-jstg2007/ansicht --actor NAME
 ```
 
+Oder als Fall in der Datenbank des Arbeitsbereichs, aus dem der Auftrag erzeugt wird
+(liefert dieselben Paarseiten):
+
+```bash
+uv run open-intelligence case import jstg2007 examples/vergleich-jstg2007.json --workspace fall-jstg2007 --actor NAME
+uv run open-intelligence case compare jstg2007 --out ~/open-intelligence-data/cases/fall-jstg2007/ansicht-fall --workspace fall-jstg2007 --actor NAME
+```
+
 Einzelne Paare als Textausgabe:
 
 ```bash

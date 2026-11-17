@@ -24,20 +24,24 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv=None) -> int:
-    args = build_parser().parse_args(argv)
-    out = Path(args.out)
-    if out.exists() and any(out.iterdir()) and not args.replace:
+def out_is_free(out: Path, replace: bool) -> bool:
+    if out.exists() and any(out.iterdir()) and not replace:
         print(f"{out} is not empty; use --replace to overwrite its pages", file=sys.stderr)
-        return cli_common.USAGE
+        return False
+    return True
+
+
+def execute(order_path: Path, out: Path, *, store: str, actor: str, workspace: str | None,
+            as_json: bool) -> int:
+    """Run the order at ``order_path`` and write its pages to ``out``."""
     try:
-        order = run.load_order(Path(args.order))
-        record, documents = run.run(order, store=args.store, actor=args.actor, workspace=args.workspace)
+        order = run.load_order(order_path)
+        record, documents = run.run(order, store=store, actor=actor, workspace=workspace)
     except (run.OrderError, StoreError, ScopeError, OSError) as error:
         print(f"Comparison not possible: {error}", file=sys.stderr)
         return cli_common.USAGE if isinstance(error, (run.OrderError, ScopeError)) else cli_common.FAILED
     written = pages.render(record, documents, out)
-    if args.json:
+    if as_json:
         print(json.dumps({"out": str(out), "files": [str(p) for p in written],
                           "pairs": [{k: p[k] for k in ("source", "target", "summary")} for p in record["pairs"]]},
                          indent=1, ensure_ascii=False))
@@ -49,3 +53,12 @@ def main(argv=None) -> int:
               + (f", {s['reference_only']} reference-only" if s["reference_only"] else ""))
     print(f"Open {out / 'index.html'}")
     return cli_common.OK
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
+    out = Path(args.out)
+    if not out_is_free(out, args.replace):
+        return cli_common.USAGE
+    return execute(Path(args.order), out, store=args.store, actor=args.actor, workspace=args.workspace,
+                   as_json=args.json)

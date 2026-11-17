@@ -163,8 +163,10 @@ def overview(record: dict) -> str:
             + "<h2>Gemeinsamer Wortlaut je Paar</h2><table>" + "".join(matrix) + "</table>"
             + "<h2>Dokumente</h2><table><tr><th></th><th>Rolle</th><th>Dokument</th><th>Textfassung</th>"
             + "<th>SHA-256</th></tr>" + "".join(rows) + "</table>"
-            + '<p class="muted">Ergebnisdaten: <a href="ergebnis.json">ergebnis.json</a> · Auftrag SHA-256 '
-            + f'<code>{_e(record["order_sha256"][:16])}…</code> · Bereich: {_e(record["context"])}</p>')
+            + '<p class="muted">Ergebnisdaten: <a href="ergebnis.json">ergebnis.json</a> · '
+            + (f'Fall <code>{_e(record["case"])}</code>, erzeugter <a href="auftrag.json">Auftrag</a> '
+               if record.get("case") else "Auftrag ")
+            + f'SHA-256 <code>{_e(record["order_sha256"][:16])}…</code> · Bereich: {_e(record["context"])}</p>')
     return _page(record["title"], body)
 
 
@@ -192,7 +194,9 @@ def render(record: dict, documents: list[dict], out_dir: Path) -> list[Path]:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     by_key = {d["key"]: d for d in documents}
-    written = [out_dir / "index.html", out_dir / "ergebnis.json"]
+    for stale in out_dir.glob("paar-*.html"):  # pages of an earlier run with other pairs
+        stale.unlink()
+    written =[out_dir / "index.html", out_dir / "ergebnis.json"]
     written[0].write_text(overview(record), encoding="utf-8")
     written[1].write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     for pair in record["pairs"]:
