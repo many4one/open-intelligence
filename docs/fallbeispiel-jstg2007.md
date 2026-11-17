@@ -99,6 +99,15 @@ Vergleich Entwurf ↔ Gesetzesbeschluss zu prüfen: Satz 4 ist dort unverändert
 
 ## Nachvollziehen
 
+Alle Paare auf einmal, mit Übersicht und Nebeneinander-Ansicht je Paar als HTML
+(Vergleichsauftrag: [examples/vergleich-jstg2007.json](../examples/vergleich-jstg2007.json)):
+
+```bash
+uv run open-intelligence compare examples/vergleich-jstg2007.json --out ~/open-intelligence-data/cases/fall-jstg2007/ansicht --actor NAME
+```
+
+Einzelne Paare als Textausgabe:
+
 ```bash
 uv run python scripts/text_reuse.py 3ff7f8f0d293 43c9157195a8 --workspace fall-jstg2007 --actor NAME
 ```

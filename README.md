@@ -228,6 +228,24 @@ vectors after a profile change or into a different chunk under a reused SQLite r
 ## Find shared wording between documents
 
 ```sh
+uv run open-intelligence compare examples/vergleich-jstg2007.json --out ANSICHT_DIR --actor "your-name" [--replace]
+```
+
+A comparison order (JSON, format `open-intelligence/comparison-order/v1`) names source
+documents (for example lobby letters) and target documents (draft, committee report,
+enacted law) by the SHA-256 of their stored originals, plus the workspace to read from.
+`compare` checks every source against every target and writes static pages to `--out`:
+`index.html` (a matrix of passages and shared words per pair), one side-by-side page per
+pair with matches (`paar-S1-T2.html`; differing words marked, page and character range
+on both sides, link to the original at that page) and `ergebnis.json` (all locations,
+parameters and the hash of the order). The pages need no server, network or JavaScript;
+open `index.html` in a browser. Passages made only of statute references (`§ 43 Abs. 1
+Satz 1 Nr. 1 …`) are counted separately and folded away. A non-empty `--out` is only
+overwritten with `--replace`.
+
+For a single pair as text output:
+
+```sh
 uv run python scripts/text_reuse.py SOURCE_ID TARGET_ID --actor "your-name" [--workspace case-1] [--source-range START:END]
 ```
 
