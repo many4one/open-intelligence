@@ -82,9 +82,13 @@ def render(items, targets):
         {k: s[k] for k in ("id", "doc_id", "type", "page", "context_ids", "text")} for s in items]}, ensure_ascii=False)
 
 
-def batches(items, budget):
-    """Bound actual serialized input, including explicitly supplied context; never truncate."""
+def batches(items, budget, *, allow_oversized=False, size=None):
+    """Bound actual serialized input, including explicitly supplied context; never truncate.
+    ``allow_oversized``: a single unit (with its context) larger than ``budget`` becomes a group
+    of its own instead of an error (still nothing is cut). ``size(material, targets)`` replaces
+    the default measure (length of ``render``)."""
     groups, pending = [], []
+    measure = size or (lambda material, targets: len(render(material, targets)))
 
     def material(targets):
         ids = {s["id"] for s in targets}
@@ -101,11 +105,15 @@ def batches(items, budget):
             units.append([item])
     for unit in units:
         candidate = pending + unit
-        if pending and len(render(material(candidate), candidate)) > budget:
+        if pending and measure(material(candidate), candidate) > budget:
             groups.append((material(pending), pending))
             pending = []
         pending.extend(unit)
-        if len(render(material(pending), pending)) > budget:
+        if measure(material(pending), pending) > budget:
+            if allow_oversized:
+                groups.append((material(pending), pending))
+                pending = []
+                continue
             raise ResearchError("too_large", f"segment group {unit[0]['id']} plus context exceeds {budget} characters; nothing cut")
     if pending:
         groups.append((material(pending), pending))

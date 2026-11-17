@@ -7,6 +7,10 @@ Methods (each recorded with exactly what text the model was given):
 - ``analysis-structured``: the document in consecutive page groups that fit the window; the
   statements of all parts are merged. For long documents and small windows.
 - ``analysis-segments``: layout segments with explicit context references and separate supporting quotations.
+- ``analysis-lines`` (experimental): the complete document with numbered lines; the model names line
+  ranges as evidence, the code cuts the quotations and pages (``bench.lines``).
+- ``analysis-sections`` (experimental): one request per content section (``bench.sections``) with
+  context lines; evidence by line ids as in ``analysis-lines``; merged statements, no summary.
 - ``qa-full``: the question with the complete text of the chosen documents.
 - ``qa-pages``: whole pages chosen by BM25 over the question's words up to a character budget
   (``research.reading.select_pages_bm25``), a retrieval stand-in that needs no index.
@@ -30,7 +34,7 @@ from pathlib import Path
 import re
 import secrets
 
-from open_intelligence.bench import catalog, schema, segments, validate
+from open_intelligence.bench import catalog, lines, schema, sections, segments, validate
 from open_intelligence.bench.adapters import ModelEntry
 from open_intelligence.bench.corpus import Corpus, CorpusDocument
 from open_intelligence.research import reading
@@ -40,7 +44,7 @@ from open_intelligence.research.verify import unsupported_numbers
 
 RUN_FORMAT = "open-intelligence/bench-run/v1"
 PROMPT_VERSION = "bench-prompts/v1"
-ANALYSIS_METHODS = ("analysis-full", "analysis-structured", "analysis-segments")
+ANALYSIS_METHODS = ("analysis-full", "analysis-structured", "analysis-segments", "analysis-lines", "analysis-sections")
 QA_METHODS = ("qa-full", "qa-pages", "qa-passages", "qa-structured")
 METHODS = ANALYSIS_METHODS + QA_METHODS
 DEFAULT_TOTAL_LIMIT_USD = 5.0
@@ -242,6 +246,10 @@ def run_analysis(session: Session, corpus: Corpus, doc_id: str, *, method: str =
         raise ResearchError("input", f"document {doc_id} is not in the corpus")
     if method == "analysis-segments":
         return run_segment_analysis(session, corpus, doc)
+    if method == "analysis-lines":
+        return run_line_analysis(session, corpus, doc)
+    if method == "analysis-sections":
+        return run_section_analysis(session, corpus, doc)
     system = prompt("analysis")
     _check_permission(session, [doc])
     record = _base_record(session, corpus, method, [doc], system)
@@ -309,6 +317,70 @@ def run_segment_analysis(session, corpus, doc):
     output = {"format": schema.ANALYSIS_FORMAT, **merged, "summary": "\n\n".join(merged["summary"])}
     checks = validate.validate_output(output, corpus, default_doc=doc.doc_id, context=record["context"]["ranges"])
     segments.attach_evidence(output, corpus, doc, items, supplied)
+    return _finish(session, record, output, checks, error)
+
+
+def run_line_analysis(session, corpus, doc):
+    """One request with the complete document as numbered lines; never split or shortened."""
+    system = prompt("analysis_lines")
+    _check_permission(session, [doc])
+    record = _base_record(session, corpus, "analysis-lines", [doc], system)
+    items = lines.lines(doc)
+    record["lines"] = lines.describe(doc, items)
+    record["context"] = {"kind": "document as numbered lines", "parts": [[p["number"] for p in doc.entry["pages"]]],
+                         "ranges": [{"doc_id": doc.doc_id, "char_start": 0, "char_end": len(doc.text)}]}
+    output, error = None, None
+    try:
+        user = (f"<<<DOKUMENT ANFANG>>>\n{lines.render(doc, items)}<<<DOKUMENT ENDE>>>\n"
+                "Gib jetzt das JSON-Objekt zurück.")
+        output = lines.normalize(session.request(f"{doc.doc_id} lines", system, user, lines.response_schema()))
+    except ResearchError as failure:
+        error = failure
+    if output is None:
+        output = lines.normalize({})
+        output["schema_problems"] = ["no reply"]
+    output["format"] = schema.ANALYSIS_FORMAT
+    for statement in output["statements"]:
+        statement["doc_id"] = doc.doc_id
+    checks = lines.validate_output(output, corpus, doc, items)
+    return _finish(session, record, output, checks, error)
+
+
+def run_section_analysis(session, corpus, doc):
+    """One request per content section; statements merged with their section, no summary."""
+    from collections import Counter
+    system = prompt("analysis_sections")
+    _check_permission(session, [doc])
+    record = _base_record(session, corpus, "analysis-sections", [doc], system)
+    line_items = lines.lines(doc)
+    plan = sections.sections(doc, segments.segment(doc), line_items)
+    record["lines"] = lines.describe(doc, line_items)
+    record["sections"] = {"version": sections.VERSION, "budget": sections.SECTION_BUDGET,
+                          "head_lines": sections.HEAD_LINES, "segmentation": segments.VERSION, "plan": plan}
+    record["context"] = {"kind": "content sections with context lines",
+                         "parts": [s["index"] for s in plan if not s["skipped"]],
+                         "ranges": [{"doc_id": doc.doc_id, "char_start": 0, "char_end": len(doc.text)}]}
+    output = {"format": schema.ANALYSIS_FORMAT, "summary": "", "summary_status": "none: this method writes no summary",
+              "statements": [], "entities": [], "relations": [], "contradictions": [], "schema_problems": []}
+    counts, error = Counter(), None
+    try:
+        for section in plan:
+            if section["skipped"]:
+                continue
+            user = sections.render(doc, line_items, section) + "Gib jetzt das JSON-Objekt zurück."
+            part = sections.normalize(session.request(f"{doc.doc_id} section {section['index']}", system, user,
+                                                      sections.response_schema()))
+            section["request"] = len(session.runner.calls)
+            for statement in part["statements"]:
+                statement.update(id=sections.statement_id(section["index"], statement["id"]), doc_id=doc.doc_id,
+                                 part=section["index"])
+            sections.attach(part, corpus, doc, line_items, section, counts)
+            output["schema_problems"] += [f"section {section['index']}: {p}" for p in part["schema_problems"]]
+            for key in ("statements", "entities", "relations"):
+                output[key].extend(part[key])
+    except ResearchError as failure:
+        error = failure
+    checks = sections.summarize(counts, plan)
     return _finish(session, record, output, checks, error)
 
 
@@ -447,6 +519,16 @@ def estimate(entry: ModelEntry, corpus: Corpus, method: str, doc_ids: list[str],
     chars = sum(len(d.text) + 80 * len(d.entry["pages"]) for d in docs)
     if method == "analysis-full":
         requests = [(system + len(d.text) + 80 * len(d.entry["pages"])) for d in docs]
+    elif method == "analysis-sections":
+        system = len(prompt("analysis_sections"))
+        requests = []
+        for d in docs:
+            items = lines.lines(d)
+            requests += [system + len(sections.render(d, items, s)) + 40
+                         for s in sections.sections(d, segments.segment(d), items) if not s["skipped"]]
+    elif method == "analysis-lines":
+        system = len(prompt("analysis_lines"))
+        requests = [system + len(lines.render(d, lines.lines(d))) + 60 for d in docs]
     elif method == "analysis-segments":
         system += len(segments.INSTRUCTIONS)
         budget = min(12000, part_budget_chars(entry, max_out, system))

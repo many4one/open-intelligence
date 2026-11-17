@@ -513,3 +513,30 @@ corroboration. Proposed evidence receives separate historical text-match and
 strict verbatim/page/length checks. Input and previous ratings remain unchanged.
 Artifact `bench-api-review-RUN_ID` retains the request, raw answer, checks and ledger
 for 30 days. No automatic retry; each new label event can incur another USD 1.
+
+### Zeilenverweise statt abgeschriebener Zitate (experimentell)
+
+```sh
+uv run open-intelligence bench run --model gpt-oss-20b --method analysis-lines --doc 21/7322
+```
+
+Das Modell sieht das Dokument mit Zeilennummern (`L17| …`) und nennt als Beleg nur
+Zeilenbereiche. Zitat, Seite und Byte-Positionen schneidet der Code aus dem geprüften
+Extraktionstext; ungültige Verweise werden abgelehnt und nach Grund gezählt. Exakte Belege
+zeigen nur, dass die Zeilen in der Quelle stehen; semantische Stützung bleibt `not_assessed`,
+die Zusammenfassung bleibt ungeprüfter Freitext. Ergebnis des ersten Vergleichs (exakte Belege,
+aber weniger und weniger eigenständige Aussagen, kein Standard):
+[docs/test1-zeilenverweise.md](docs/test1-zeilenverweise.md).
+
+### Abschnittsweise belegte Aussagen (experimentell)
+
+```sh
+uv run open-intelligence bench run --model gpt-oss-20b --method analysis-sections --doc 21/7322
+```
+
+Ein Aufruf je inhaltlichem Abschnitt (aus der vorhandenen Segmentierung) mit getrennt gezeigtem
+Kontext. Belege nur über Zeilenverweise im eigenen Abschnitt, vom Code geschnitten; Kontextstellen
+werden getrennt gespeichert und nie zu Belegen. Aussagen werden mit Abschnitt zusammengeführt,
+ohne Zusammenfassung; Aussagetexte sind KI-Vorschläge. Erster Vergleich: mehr wesentliche Inhalte
+und wieder erfasste Forderungen, aber neue Sprecher- und Bedeutungsfehler und etwa vierfache
+Laufzeit; kein Standard. Bericht: [docs/test2-abschnitte.md](docs/test2-abschnitte.md).

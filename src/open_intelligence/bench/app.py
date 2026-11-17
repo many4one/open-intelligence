@@ -26,6 +26,8 @@ METHOD_LABELS = {
     "analysis-full": "A · Vollständige Dokumentenanalyse (ein Aufruf)",
     "analysis-structured": "A · Strukturierte Analyse langer Dokumente (Seitengruppen)",
     "analysis-segments": "A · Segmentanalyse (experimentell, kein Standard)",
+    "analysis-lines": "A · Zeilenverweise, Belege vom Code (experimentell, kein Standard)",
+    "analysis-sections": "A · Abschnittsweise Aussagen mit Zeilenbelegen (experimentell, kein Standard)",
     "qa-full": "B · Frage mit vollständigen Dokumenten",
     "qa-structured": "B · Frage zweistufig (erst Aussagen je Dokument, dann Antwort)",
     "qa-pages": "B · Frage mit ausgewählten Seiten (BM25, Retrieval-Ersatz)",
