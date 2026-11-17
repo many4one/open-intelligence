@@ -1,5 +1,13 @@
 # PDF-Prüfung der Gold-Stellen: Seitenkopf und Seitenfuß
 
+> **Eingefroren seit 17.11.2026** ([docs/eingefroren.md](eingefroren.md)). Diese Anleitung beschreibt
+> den früheren Ablauf. Nicht mehr verfügbar: der Codespaces-Branch, die Workflows
+> `gold-review.yml` und `gold-eval.yml` (neue PDF-Prüfläufe) und der Sicherungsbranch
+> `gold-review/owner`, der als `archive/gold-review/owner` erhalten bleibt (Stand auch im Tag
+> `gold-v1-decisions-2026-10-31`). Lokal startet die Prüfseite weiterhin mit
+> `uv run --with streamlit==1.50.0 python -m open_intelligence.review --gold eval/gold/v1`.
+> „In GitHub sichern“ nicht verwenden: Es würde einen neuen Branch `gold-review/owner` anlegen.
+
 Gilt für `scripts/evaluate_gold.py verify-pdfs` (Workflow `gold-eval.yml`). Owner-Entscheidung vom 30.10.2026 als Ergänzung zur Festlegung vom 28.10.2026.
 
 ## Was unverändert bleibt

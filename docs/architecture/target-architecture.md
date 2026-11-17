@@ -2,7 +2,7 @@
 
 Status: Accepted target architecture (documentation only). Project-owner approval of **N1=A, N2=A, N3=A, N4=A, F1=A, F2=A, F3=A** on 26 October 2026 (Europe/Berlin), after two architecture review rounds.
 
-This overview consolidates how Open Intelligence relates research workspaces, public data, a shared public knowledge base and Intelligence Packs. It builds on Architecture v0.10 and the accepted [ADR-001 through ADR-061](decisions/README.md); the new decisions are [ADR-062 through ADR-065](decisions/README.md#accepted-target-architecture-extension). It authorizes no implementation, infrastructure or network service. Current implementation priorities remain in the [remediation plan](../sanierungsplan.md).
+This overview consolidates how Open Intelligence relates research workspaces, public data, a shared public knowledge base and Intelligence Packs. It builds on Architecture v0.10 and the accepted [ADR-001 through ADR-061](decisions/README.md); the new decisions are [ADR-062 through ADR-065](decisions/README.md#accepted-target-architecture-extension). It authorizes no implementation, infrastructure or network service. Current implementation priorities remain in the [remediation plan](../archive/2026-11-dokumentanalyse/sanierungsplan.md).
 
 ## Summary
 

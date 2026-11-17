@@ -153,7 +153,8 @@ uv run --group embeddings open-intelligence documents search 'Wer ist verantwort
 - A similarity score ranks passages for reading. It is not evidence that a passage supports
   a statement.
 
-The workflow [embeddings-compare.yml](../.github/workflows/embeddings-compare.yml) compares
+The former workflow `embeddings-compare.yml` (removed on 2026-11-17 with the other experiment
+workflows, see [eingefroren.md](eingefroren.md)) compared
 candidate models with full-text search on a real corpus (DIP texts and court decisions on
 Cum-Cum/Cum-Ex, LDA filings of crypto companies) for the questions in
 [semantic-questions.json](../examples/semantic-questions.json), and posts CPU cost and the

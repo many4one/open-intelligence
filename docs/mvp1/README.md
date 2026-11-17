@@ -13,7 +13,7 @@ replaces it. These records remain as design history.
 
 This area preserves the earlier MVP1 decision and first-fixture basis. MVP1-01–08
 are merged. The Investigation-Driven Development phase has ended (October 2026);
-current priorities are in the [remediation plan](../sanierungsplan.md). Historical
+current priorities are in the [plan](../plan.md). Historical
 reports are in the [archive](../archive/README.md).
 
 ## Reading Guide

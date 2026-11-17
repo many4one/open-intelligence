@@ -115,10 +115,11 @@ The report needs one OpenAI-compatible chat endpoint. Typical setups:
   processing (private files imported into a workspace do not, unless allowed at import).
 
 Reasoning blocks (`<think>...</think>`) are removed before the model's JSON is read.
-The workflow [report-check.yml](../.github/workflows/report-check.yml) (pull-request
+The former workflows `report-check.yml` and `report-api-check.yml` were removed on 2026-11-17
+(see [eingefroren.md](eingefroren.md)). `report-check.yml` (pull-request
 label `run-report-check`) runs the whole pipeline with a small model under Ollama on a
 2-core GitHub runner; that checks the pipeline, not the quality of a mid-size model.
-[report-api-check.yml](../.github/workflows/report-api-check.yml) (label `run-report-api`)
+`report-api-check.yml` (label `run-report-api`)
 runs three questions with the two models configured as repository secrets (`OI_MODEL_A`,
 `OI_MODEL_B` at `OI_MODEL_BASE_URL`); that endpoint is external, so only public sources
 are sent, with `--allow-external`.

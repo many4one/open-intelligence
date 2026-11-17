@@ -2,19 +2,33 @@
 
 ## Goal
 
-Open Intelligence is an open, general-purpose, AI-assisted research platform.
-A user asks a research question; the system finds and retrieves sources,
-understands previously unseen documents, extracts claims, people,
-organizations, events and relationships, links them across sources, and
-presents results that can be checked against the original sources.
+Open Intelligence watches public sources through their official interfaces and tells a
+person what is new or has changed on their topics and names (Bundestag documents, lobbying
+registers, court decisions, company and identifier registers; later tenders and funding
+calls). Every hit leads to the exact place in the stored original. A person reviews and
+decides; the system finds, sorts and cites. First use case: financial-sector lobbying.
 
-It is **not** a company database, a SEC parser or a set of hand-written
-extractors for specific documents.
+It is **not** a company database, a SEC parser, a set of hand-written extractors for
+specific documents, or an automatic judge of what documents mean or whether they are true.
 
-**Success is measured by research capabilities a user can actually use,**
-not by the number of ADRs, documents or passing tests.
+**Success is measured by monitoring and research a person can actually use** (relevant hits,
+review time per hit, exact sources), not by the number of ADRs, documents or passing tests.
 
-Current priorities and their order: [docs/sanierungsplan.md](docs/sanierungsplan.md).
+Current goal, building blocks and order: [docs/plan.md](docs/plan.md).
+
+## Frozen components
+
+[docs/eingefroren.md](docs/eingefroren.md) lists components that stay in the repository but
+are not developed further (gold standard and review cockpit, `evaluation`, report pipeline,
+`analyze-original`, review interface). Experiments of the document-analysis phase (model
+comparison, phase-B runner, line references, section analysis, retrieval experiments E1–E9a)
+are not on `main`; they are kept on `archive/*` branches, listed in the same file. Do not
+extend frozen components or bring archived experiments back wholesale; take over a single
+piece (for example the line-reference evidence) only when an active building block needs it. Change them only to keep tests
+and security intact, or when an active building block needs them; then first move them back
+to active in `docs/plan.md`. Do not resume the abandoned goals listed in `docs/plan.md`
+(sentence-level meaning-faithful claim extraction as product core, automatic speaker and
+semantic-support verification, gold-standard coverage as progress measure).
 
 ## Rules for changes
 

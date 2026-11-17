@@ -1,21 +1,22 @@
 # Open Intelligence
 
-Open Intelligence is being built as an open, general-purpose, AI-assisted
-research platform. A user asks a research question; the system helps find and
-retrieve sources, understand previously unseen documents, extract claims,
-people, organizations, events and relationships, link them across sources,
-reveal contradictions and gaps, and present results that can be checked against
-the original sources.
+Open Intelligence watches public sources through their official interfaces and tells a
+person what is new or has changed on their topics and names: Bundestag documents, lobbying
+registers, court decisions, company and identifier registers, later tenders and funding
+calls. Every hit leads to the exact place in the stored original. A person decides what
+matters; the system finds, sorts and cites, it does not judge.
 
-Throughout, it must stay clear what a structured source reports, what a
-document claims, what an AI interpreted and what is still an unverified
-hypothesis. A quote found in the original shows what the source says, not
-that it is true.
+Throughout, it must stay clear what a structured source reports, what a document claims,
+what an AI interpreted and what is still an unverified hypothesis. A register entry is a
+self-declaration; a quotation found in the original shows what the source says, not that it
+is true.
 
-Typical uses: investigative journalism, research and civil-society
-investigations, for example into financial networks, subsidies, political
-influence or housing markets. Domain-specific capabilities are meant to come
-from modular Intelligence Packs; the platform itself stays general.
+**Status (17.11.2026):** change of goal from automatic document analysis to monitoring.
+Goal, building blocks and order: [docs/plan.md](docs/plan.md) (German). Frozen components
+(gold standard, report pipeline, `analyze-original`, review
+interface) stay usable but are no longer developed; the experiments of the document-analysis
+phase are kept on `archive/*` branches, not on `main`: [docs/eingefroren.md](docs/eingefroren.md).
+First use case: research on financial-sector lobbying with the existing connectors.
 
 ## Parliamentary documents and court decisions
 
@@ -88,46 +89,23 @@ python scripts/lobby_pilot.py examples/pilot-lobby-registers.json STORE OUT
   version markers; equal names across registers are never merged. A register
   entry is not a finding about a person or organisation.
 
-## Current status (October 2026)
+## What exists
 
-**Early prototype.**
+- **Source acquisition** with change detection by the source's own version markers: Bundestag
+  DIP, federal court decisions (NeuRIS, rechtsprechung-im-internet.de), Lobbyregister des
+  Bundestages, U.S. LDA and FARA, GLEIF, SEC EDGAR. Originals are stored with SHA-256, source
+  URL, retrieval time and source restrictions, in a public area or private workspaces.
+- **Search** over stored documents: local extraction, structure-aware chunks, SQLite full-text
+  index, optional semantic search with a local embedding model.
+- **Exact evidence:** quotations are checked against the stored original and resolved to
+  byte offsets; source integrity only, not meaning or truth.
+- **Entity store** (SQLite) with FollowTheMoney export; equal names are never merged.
+- **Docker** setup with a mounted data directory: [docs/deployment.md](docs/deployment.md).
+- Safe XML processing, provenance records, cost ledger and replaceable model adapters.
 
-What exists and works (Python, tested, CI green):
+Not yet built: monitoring orders, incremental runs per order, digests, Lobbyregister
+compliance layer (citation object, removal reconciliation). See [docs/plan.md](docs/plan.md).
 
-- **Source acquisition from SEC EDGAR and GLEIF:** search by company name,
-  look up by CIK or LEI, download original records and filing documents, and
-  store them durably with SHA-256, source URL, retrieval time and source
-  restrictions. See [Search and download sources](#search-and-download-sources).
-- **Parliamentary documents (Bundestag DIP) and federal court decisions**
-  (Rechtsinformationsportal des Bundes, rechtsprechung-im-internet.de): search
-  by keyword, date, court or file number and store the originals without
-  duplicates. See [Parliamentary documents and court decisions](#parliamentary-documents-and-court-decisions).
-- **Lobbying registers** (Lobbyregister des Bundestages, U.S. LDA, U.S. FARA):
-  search and store official register records. See
-  [Lobbying and foreign-agent registers](#lobbying-and-foreign-agent-registers).
-- **AI analysis of a stored original** with any OpenAI-compatible model:
-  entities, relationships and claims, each with a quotation that is checked
-  independently against the stored original. See
-  [Analyze a stored original](#analyze-a-stored-original-with-an-ai-model).
-- **Entity and relationship store** (SQLite) with FollowTheMoney export:
-  every entity and relationship keeps the separate source assertions behind
-  it; repeated imports add nothing; equal names are never merged. See
-  [Entity store](#entity-store).
-- **Docker** setup with a mounted data directory. See
-  [docs/deployment.md](docs/deployment.md).
-- Storage of source originals with SHA-256 integrity checks (SQLite), separated
-  into a public area and private workspaces.
-- Exact byte-offset references from every assertion to its original source.
-- Quotation checks: an AI finding is imported into the entity store only if its
-  quotation is confirmed again at the stated bytes of the stored original. This
-  checks source integrity only; it does not establish that the evidence
-  semantically supports the finding or that the finding is true.
-- Safe XML processing (no external entities/DTDs, size and time limits).
-- Each analysis file records the model, configuration and what was sent.
-
-What does not exist yet: entity resolution beyond shared identifiers,
-follow-up questions. See the
-[remediation plan](docs/sanierungsplan.md) (German).
 
 ## Quick start
 
@@ -245,102 +223,15 @@ is separate. Matching legacy indexes remain usable without migration. Replacing 
 incompatible profile requires `documents embed --replace`; stale batches cannot write
 vectors after a profile change or into a different chunk under a reused SQLite row ID.
 
-## Write a cited report
+## Frozen components
 
-```sh
-export OI_MODEL_BASE_URL=http://localhost:11434/v1 OI_TRUSTED_MODEL_ENDPOINTS=http://localhost:11434/v1 OI_MODEL=<model>
-uv run open-intelligence report "Was sind die bisherigen wichtigsten Ergebnisse zu Cum-Cum?" --actor "your-name"
-```
+`open-intelligence report`, `analyze-original`, the review interface
+(`python -m open_intelligence.review`) and the gold-standard tools still work and are
+tested, but are not developed further. The model comparison (`bench`), the phase-B runner
+(`answer`) and the retrieval experiments are not on `main`; they are kept on `archive/*`
+branches. Commands, archive branches, raw data and removed GitHub workflows:
+[docs/eingefroren.md](docs/eingefroren.md).
 
-Finds passages in the processed documents, lets a local (or rented) model extract statements with
-verbatim quotations, checks every quotation against the source, has the model judge whether it
-supports the statement, and writes a preliminary, single-source report (Markdown/HTML/JSON).
-Only supported statements are used, and only text that cites them, adds no numbers and is judged
-supported by the cited quotations is published; the rest is withheld (`--draft` relaxes the first
-rule and marks the report). Reports are removed when their originals are deleted or no longer
-permitted. Details and model setups (Mac, rented GPU): [docs/reports.md](docs/reports.md).
-
-## Review results in the browser (optional, local)
-
-```sh
-# demo data: two fictional documents in the private workspace "review-demo"
-uv run python scripts/review_demo.py --store open-intelligence-store --review-dir open-intelligence-review
-uv run --with streamlit==1.50.0 python -m open_intelligence.review --workspace review-demo
-# your own data: the store you acquired and processed (here the public area)
-uv run --with streamlit==1.50.0 python -m open_intelligence.review --store open-intelligence-store
-```
-
-Opens http://127.0.0.1:8501 (local only; Streamlit is not a dependency of the platform).
-Path: statement or search result → chunk with its neighbours and stored locations →
-original (SHA-256 checked on read). Sources: full-text search, stored AI analyses
-(`analyze-original`) and saved runs in `open-intelligence-review/runs/` (output of
-`scripts/compare_search.py`, `documents search --json`, or a claims file). Every
-quotation is checked against the original again when shown. Ratings
-(relevant/partial/not relevant/unclear) are appended to
-`open-intelligence-review/ratings.jsonl` per reviewer; an export writes only the chosen
-fields with a SHA-256 manifest. The interface only reads the store and transmits nothing.
-
-`scripts/compare_search.py` also records the actual authorized candidate lists of each
-search, unrounded scores, the query-vector fingerprint, coverage, fusion losses and search
-parameters. Index, vector and runtime fingerprints help compare runs without changing
-their rankings. The helper embeds the supplied store when a model is given: use a copy.
-Gold evaluation reports show one row per span–question pair, with question-specific ranks
-and outcomes. Unique span counts and per-question recall units remain separate; historical
-JSON `ranks` and `classification` fields are kept for restore compatibility. Use
-`ranks_by_question` and `classification_by_question` for individual question analysis.
-
-**Gold review** (page "Gold-Standard prüfen", `--gold eval/gold/v1`, no store needed): the
-owner reviews the gold candidates and records draft decisions in the append-only file
-`eval/gold-review/decisions.jsonl`. The gold files stay unchanged. "In GitHub sichern"
-commits only that file to the branch `gold-review/owner`. In GitHub Codespaces it starts
-by itself: [docs/gold-review-codespaces.md](docs/gold-review-codespaces.md).
-
-## Analyze a stored original with an AI model
-
-Configure an OpenAI-compatible endpoint (hosted API, or a vLLM/Ollama server):
-
-```sh
-export OI_MODEL_BASE_URL=https://api.example.com/v1
-export OI_MODEL_API_KEY=...
-uv run open-intelligence originals list --actor "your-name"
-uv run open-intelligence analyze-original <ID> --model <model> --allow-external --assess-support --actor "your-name"
-# long documents: continue the same analysis in bounded runs until coverage is complete
-uv run open-intelligence analyze-original <ID> --model <model> --allow-external --max-chunks 8 --resume --actor "your-name"
-```
-
-- The original's SHA-256 is verified before every run; nothing is downloaded again.
-- **Trust boundary:** only endpoints you list in `OI_TRUSTED_MODEL_ENDPOINTS`
-  (comma-separated base URLs, matched by scheme, host, port and path) count as
-  your own infrastructure, e.g. `http://localhost:11434/v1` or
-  `http://gpu-box.<tailnet>.ts.net:8000/v1`. Every other endpoint is external,
-  whatever its address: document text is sent only with `--allow-external`
-  (or `OI_ALLOW_EXTERNAL_MODEL=1`) and only if the source restrictions permit
-  external processing. Plain HTTP is allowed only for listed endpoints.
-- Each finding has two separate statuses:
-  - **Quotation:** `exact_in_original`, `found_in_extracted_text` (after markup
-    removal and whitespace/quote normalization, re-checked on the original
-    bytes) or `not_found`. Deterministic; shows only that the source contains
-    the text.
-  - **Semantic support** (`--assess-support`): `supported`, `unsupported`,
-    `uncertain` or `not_assessed`. A second request with its own prompt shows a
-    model the cited passage with context and the finding split into components
-    (the principal statement and each attribute, such as a role, date, address
-    or identifier). Each component gets its own verdict; the finding is
-    `supported` only if all are, `unsupported` if any is, otherwise `uncertain`. This is a model judgment, not proof; the judging model
-    is recorded (`--support-model`, default: the extraction model). Findings
-    without a verified quotation are never assessed. `--max-support-checks`
-    (default 40, 5 per request) bounds the extra calls.
-- Long documents are split into excerpts. `--max-chunks` bounds one run,
-  `--resume` continues the latest analysis with the same model and settings
-  (missing and failed excerpts first). Progress is saved after every excerpt,
-  so a later failure loses nothing. The report states coverage and missing
-  excerpts.
-- Costs: set `OI_MODEL_PRICES="gpt-5.4-mini=0.75/4.5,gpt-5.4=2.5/15"` (USD per
-  million input/output tokens). Tokens and estimated costs are reported per model
-  and separately for extraction and the support check, summed over all resumed
-  runs; `--budget-usd` stops a run before the estimate would be exceeded.
-- Results are saved as JSON under `<store>/analyses/`; `--json` prints them.
-- `--actor` records who ran the command; it is not authentication.
 
 ## Entity store
 
@@ -372,36 +263,43 @@ uv run open-intelligence graph revoke-source <sha256> --actor "your-name"
 
 ```text
 src/open_intelligence/
-  acquisition/ HTTPS fetcher, GLEIF, SEC, DIP and case-law connectors, CLI commands
-  ai/         model adapter, document preparation, extraction, quotation checks
-  graph/      entity/relationship store, importers, FollowTheMoney export
-  core/       source versions, byte locations, operations, source restrictions
-  data/       original store, public/private scopes, safe XML processing
-  analysis/   SEC Schedule 13D signature roles (used by the SEC importer)
-  documents/  extraction, chunking, full-text and semantic search
-  review/     local review interface (read-only adapters, ratings; Streamlit optional)
-fixtures/     test inputs (retrieved SEC/GLEIF originals, recorded source responses)
-tests/        automated tests
+  acquisition/ HTTPS fetcher, collection, connectors (DIP, case law, lobbying registers, GLEIF, SEC), CLI
+  data/        original store, public/private scopes, safe XML processing
+  documents/   extraction, chunking, full-text and semantic search
+  graph/       entity/relationship store, importers, FollowTheMoney export
+  ai/          model adapter, document preparation, quotation checks (analyze/support: frozen)
+  core/        source versions, byte locations, operations, source restrictions
+  reports/     rendering and revocation (pipeline: frozen)
+  evaluation/  frozen evaluation checks
+  review/      frozen local review interface and gold review
+  analysis/    SEC Schedule 13D signature roles (used by the SEC importer)
+fixtures/      test inputs (retrieved originals, recorded source responses)
+eval/          frozen gold standard and evaluation baseline
+tests/         automated tests
 docs/
-  sanierungsplan.md   current plan and priorities
-  architecture/       architecture descriptions and ADRs
-  mvp1/               MVP1 decision records (historical; implementation removed)
-  archive/            history of earlier phases (not current instructions)
+  plan.md        current goal and order
+  eingefroren.md frozen components and archive branches
+  architecture/  architecture descriptions and ADRs
+  compliance/    source-use requirements (Lobbyregister)
+  mvp1/          MVP1 decision records (historical)
+  archive/       history of earlier phases (not current instructions)
 ```
 
 ## Documentation
 
-- [Remediation plan](docs/sanierungsplan.md): current priorities and order.
-- [Entity store and FtM mapping](docs/ftm-mapping.md).
-- [Datashare integration assessment](docs/datashare-integration-assessment.md) (German): build-versus-integrate decision for ICIJ Datashare and FollowTheMoney.
+- [Plan](docs/plan.md): current goal, building blocks and order.
+- [Frozen components and archive branches](docs/eingefroren.md).
+- [Lobbying registers](docs/lobby-registers.md) and the
+  [Lobbyregister source-use requirements](docs/compliance/lobbyregister-source-use-and-reconciliation.md).
+- [Documents and search](docs/documents.md), [entity store and FtM mapping](docs/ftm-mapping.md).
+- [Datashare integration assessment](docs/datashare-integration-assessment.md) (German).
 - [Architecture overview](docs/architecture/README.md) and
   [architecture decisions (ADRs)](docs/architecture/decisions/README.md).
   ADRs for enabled capabilities (authorization, source restrictions, external
   AI processing, provenance, storage) remain binding; ADRs for capabilities not
   yet enabled are deferred, not weakened. See [AGENTS.md](AGENTS.md).
-- [Archive](docs/archive/README.md): implementation reports, the
-  Investigation-Driven Development phase, INV-001 research material and the
-  previous README.
+- [Archive](docs/archive/README.md): earlier phases (documents; experiments are on
+  `archive/*` branches).
 - [AGENTS.md](AGENTS.md): working rules for coding agents.
 
 ## License
