@@ -1,0 +1,29 @@
+{
+ "format": "open-intelligence/comparison-order/v1",
+ "title": "Bankenverband-Schreiben 2002/2003 und Jahressteuergesetz 2007",
+ "description": "Formulierungen aus zwei Schreiben des Bundesverbands deutscher Banken an das BMF gegen die Fassungen des Jahressteuergesetzes 2007 (Fallbeispiel, docs/fallbeispiel-jstg2007.md). Dokumente werden über die SHA-256 ihres gespeicherten Originals benannt.",
+ "workspace": "fall-jstg2007",
+ "sources": [
+  {"label": "Bankenverband an BMF, 20.12.2002",
+   "sha256": "d38aecda8f376897000b46c33cf51cc555ee6e279da778464b9461766888e52e",
+   "note": "OCR (Apple Vision) des Scans; Kopie aus den Akten des Cum/Ex-Untersuchungsausschusses, veröffentlicht von abgeordnetenwatch.de",
+   "link": "https://www.abgeordnetenwatch.de/sites/default/files/media/documents/various/bv_2002.pdf"},
+  {"label": "Bankenverband an BMF, 9.1.2003, mit Formulierungsvorschlag",
+   "sha256": "217775c5594ba1944ea5993f133cce080322cd37774a18d32894dc8149f39729",
+   "note": "OCR (Apple Vision) des Scans; Kopie aus den Akten des Cum/Ex-Untersuchungsausschusses, veröffentlicht von abgeordnetenwatch.de",
+   "link": "https://www.abgeordnetenwatch.de/sites/default/files/media/documents/various/schreiben_bankenverband.pdf"}
+ ],
+ "targets": [
+  {"label": "Gesetzentwurf, BR-Drs. 622/06 (1.9.2006)",
+   "sha256": "27dd79eeff720c0e863428a0d56296bc9064b15fef1387b6b165ad352d92e853"},
+  {"label": "Gesetzentwurf, BT-Drs. 16/2712 (25.9.2006)",
+   "sha256": "6b49a697c339100ac684a8e9b3d4c72bfa0d7730ffa95cacc210de11f3ecc514"},
+  {"label": "Beschlussempfehlung Finanzausschuss, BT-Drs. 16/3325",
+   "sha256": "e7ccd35230b001f157de43d3746c9c0a2009dc12b0805b5455ce5474f0db3a50"},
+  {"label": "Gesetzesbeschluss, BR-Drs. 835/06 (16.11.2006)",
+   "sha256": "3977eca31bf15e1c45b7e43a73a1ab791eb42c5855cf8830b2bdadd8f4752342",
+   "note": "OCR (Apple Vision) des Scans aus DIP",
+   "link": "https://dserver.bundestag.de/brd/2006/0835-06.pdf"}
+ ],
+ "settings": {"min_tokens": 12}
+}

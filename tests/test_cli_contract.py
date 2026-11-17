@@ -120,10 +120,13 @@ def test_every_advertised_command_is_dispatched_to_its_module(monkeypatch):
     from open_intelligence import cli
     from open_intelligence.acquisition import cli as acquisition
     from open_intelligence.ai import cli as ai
+    from open_intelligence.cases import cli as case
+    from open_intelligence.comparison import cli as compare
     from open_intelligence.documents import cli as documents
     from open_intelligence.graph import cli as graph
     from open_intelligence.reports import cli as report
-    targets = {"acquisition": acquisition, "graph": graph, "analysis": ai, "documents": documents, "report": report}
+    targets = {"acquisition": acquisition, "graph": graph, "analysis": ai, "documents": documents, "report": report,
+               "compare": compare, "case": case}
     for name, target, _ in cli.COMMANDS:
         calls = []
         for key, module in targets.items():

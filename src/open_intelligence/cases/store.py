@@ -1,0 +1,190 @@
+"""Case database of one partition."""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import json
+import re
+import sqlite3
+
+from open_intelligence.comparison import run as comparison
+
+ROLES = ("source", "target", "hint")
+STATUSES = ("proposed", "confirmed")
+_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS cases (
+    name TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    question TEXT NOT NULL DEFAULT '',
+    anchor TEXT NOT NULL DEFAULT '',
+    min_tokens INTEGER,
+    created_at TEXT NOT NULL,
+    created_by TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS members (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    case_name TEXT NOT NULL REFERENCES cases(name) ON DELETE CASCADE,
+    sha256 TEXT NOT NULL,
+    retrieval_id TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('source', 'target', 'hint')),
+    label TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    link TEXT NOT NULL DEFAULT '',
+    found_by TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('proposed', 'confirmed')),
+    added_at TEXT NOT NULL,
+    added_by TEXT NOT NULL,
+    UNIQUE (case_name, sha256, role)
+);
+PRAGMA user_version = 1;
+"""
+
+
+class CaseError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Member:
+    id: int
+    sha256: str
+    retrieval_id: str
+    role: str
+    label: str
+    note: str
+    link: str
+    found_by: dict
+    status: str
+    added_at: str
+    added_by: str
+
+    def as_dict(self) -> dict:
+        return dict(self.__dict__)
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+class CaseStore:
+    """Cases of one scope context; members must be originals that context may read."""
+
+    def __init__(self, ctx):
+        self.ctx = ctx
+        self.path = ctx.directory / "cases.sqlite3"
+
+    @contextmanager
+    def _db(self, *, create: bool = False):
+        if not self.path.exists() and not create:
+            raise CaseError(f"no cases in {self.ctx.label}")
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        db = sqlite3.connect(self.path, timeout=5, isolation_level=None)
+        try:
+            db.row_factory = sqlite3.Row
+            db.execute("PRAGMA foreign_keys=ON")
+            if db.execute("PRAGMA user_version").fetchone()[0] == 0:
+                db.executescript(SCHEMA)
+            yield db
+        finally:
+            db.close()
+
+    def create(self, name: str, *, title: str, actor: str, question: str = "", anchor: str = "",
+               min_tokens: int | None = None) -> dict:
+        if not _NAME.fullmatch(name or ""):
+            raise CaseError("case name: lowercase letters, digits and hyphens, at most 64 characters")
+        if not title.strip():
+            raise CaseError("a case needs a title")
+        with self._db(create=True) as db:
+            try:
+                db.execute("INSERT INTO cases VALUES (?, ?, ?, ?, ?, ?, ?)",
+                           (name, title.strip(), question.strip(), anchor.strip(), min_tokens, _now(), actor))
+            except sqlite3.IntegrityError:
+                raise CaseError(f"case {name} already exists in {self.ctx.label}") from None
+        return self.get(name)
+
+    def get(self, name: str) -> dict:
+        with self._db() as db:
+            row = db.execute("SELECT * FROM cases WHERE name = ?", (name,)).fetchone()
+        if row is None:
+            raise CaseError(f"no case {name} in {self.ctx.label}")
+        return dict(row)
+
+    def list(self) -> list[dict]:
+        if not self.path.exists():
+            return []
+        with self._db() as db:
+            cases = [dict(row) for row in db.execute("SELECT * FROM cases ORDER BY created_at, name")]
+            for case in cases:
+                case["members"] = {role: count for role, count in db.execute(
+                    "SELECT role, COUNT(*) FROM members WHERE case_name = ? GROUP BY role", (case["name"],))}
+        return cases
+
+    def members(self, name: str) -> list[Member]:
+        self.get(name)
+        with self._db() as db:
+            rows = db.execute("SELECT * FROM members WHERE case_name = ? ORDER BY id", (name,)).fetchall()
+        return [Member(r["id"], r["sha256"], r["retrieval_id"], r["role"], r["label"], r["note"], r["link"],
+                       json.loads(r["found_by"]), r["status"], r["added_at"], r["added_by"]) for r in rows]
+
+    def add(self, name: str, digest: str, *, role: str, label: str, authority, actor: str,
+            found_by: dict, status: str = "confirmed", note: str = "", link: str = "") -> Member:
+        """Add a stored original; ``digest`` may be a prefix of its SHA-256 (at least 12 characters)."""
+        if role not in ROLES:
+            raise CaseError(f"role must be one of {', '.join(ROLES)}")
+        if status not in STATUSES:
+            raise CaseError(f"status must be one of {', '.join(STATUSES)}")
+        if not label.strip():
+            raise CaseError("a member needs a label")
+        if link and not link.startswith(("https://", "http://")):
+            raise CaseError("link must be an http(s) URL")
+        if not isinstance(found_by, dict) or not found_by.get("method"):
+            raise CaseError("found_by needs a method")
+        self.get(name)
+        _, retrieval = comparison.find_by_sha(self.ctx, authority, digest.lower())
+        with self._db() as db:
+            try:
+                db.execute("INSERT INTO members (case_name, sha256, retrieval_id, role, label, note, link, found_by, "
+                           "status, added_at, added_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                           (name, retrieval.sha256, retrieval.retrieval_id, role, label.strip(), note.strip(),
+                            link.strip(), json.dumps(found_by, ensure_ascii=False, sort_keys=True), status,
+                            _now(), actor))
+            except sqlite3.IntegrityError:
+                raise CaseError(f"{retrieval.sha256[:12]} is already a {role} of case {name}") from None
+        return next(m for m in reversed(self.members(name)) if m.sha256 == retrieval.sha256 and m.role == role)
+
+    def set_status(self, name: str, member_id: int, status: str) -> None:
+        if status not in STATUSES:
+            raise CaseError(f"status must be one of {', '.join(STATUSES)}")
+        with self._db() as db:
+            if db.execute("UPDATE members SET status = ? WHERE case_name = ? AND id = ?",
+                          (status, name, member_id)).rowcount == 0:
+                raise CaseError(f"case {name} has no member {member_id}")
+
+    def remove(self, name: str, member_id: int) -> None:
+        with self._db() as db:
+            if db.execute("DELETE FROM members WHERE case_name = ? AND id = ?", (name, member_id)).rowcount == 0:
+                raise CaseError(f"case {name} has no member {member_id}")
+
+    def order(self, name: str, *, workspace: str | None) -> dict:
+        """The comparison order of a case: confirmed sources against confirmed targets, in the
+        order they were added (so S1, T1 … stay stable when members are added later)."""
+        case = self.get(name)
+        confirmed = [m for m in self.members(name) if m.status == "confirmed"]
+        entries = {role: [{k: v for k, v in (("label", m.label), ("sha256", m.sha256), ("note", m.note),
+                                              ("link", m.link)) if v} for m in confirmed if m.role == role]
+                   for role in ("source", "target")}
+        for role, items in entries.items():
+            if not items:
+                raise CaseError(f"case {name} has no confirmed {role}")
+        order = {"format": comparison.ORDER_FORMAT, "title": case["title"],
+                 "description": case["question"], "case": name, "sources": entries["source"],
+                 "targets": entries["target"]}
+        if workspace is not None:
+            order["workspace"] = workspace
+        if case["min_tokens"]:
+            order["settings"] = {"min_tokens": case["min_tokens"]}
+        return order

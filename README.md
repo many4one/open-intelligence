@@ -228,6 +228,45 @@ vectors after a profile change or into a different chunk under a reused SQLite r
 ## Find shared wording between documents
 
 ```sh
+uv run open-intelligence compare examples/vergleich-jstg2007.json --out ANSICHT_DIR --actor "your-name" [--replace]
+```
+
+A comparison order (JSON, format `open-intelligence/comparison-order/v1`) names source
+documents (for example lobby letters) and target documents (draft, committee report,
+enacted law) by the SHA-256 of their stored originals, plus the workspace to read from.
+`compare` checks every source against every target and writes static pages to `--out`:
+`index.html` (a matrix of passages and shared words per pair), one side-by-side page per
+pair with matches (`paar-S1-T2.html`; differing words marked, page and character range
+on both sides, link to the original at that page) and `ergebnis.json` (all locations,
+parameters and the hash of the order). The pages need no server, network or JavaScript;
+open `index.html` in a browser. Passages made only of statute references (`§ 43 Abs. 1
+Satz 1 Nr. 1 …`) are counted separately and folded away. A non-empty `--out` is only
+overwritten with `--replace`.
+
+### Cases: collect documents under a question, generate the order
+
+Instead of writing the order by hand, collect the documents in a case. A case lives in
+the area it was created in (`cases.sqlite3` of the public area or of a private
+workspace), so it can only contain originals that area may read.
+
+```sh
+uv run open-intelligence case create jstg2007 --title "…" --question "Wer hat mitgewirkt?" --workspace fall-1 --actor NAME
+uv run open-intelligence case add jstg2007 SHA256 --role source --label "Brief, 20.12.2002" --found-by "UA-Akten" --workspace fall-1 --actor NAME
+uv run open-intelligence case import jstg2007 examples/vergleich-jstg2007.json --workspace fall-1 --actor NAME
+uv run open-intelligence case show jstg2007 --workspace fall-1 --actor NAME
+uv run open-intelligence case compare jstg2007 --out ANSICHT_DIR --workspace fall-1 --actor NAME
+```
+
+Each member records its role (`source`, `target`, or `hint`, which is not compared), how
+it was found and by whom, and whether it is `proposed` or `confirmed` (`case confirm`).
+`case compare` compares confirmed sources against confirmed targets in the order they were
+added, and writes the generated order (`auftrag.json`) next to the pages. Membership in a
+case only says that a document was collected for the question; it does not say the author
+took part in the law.
+
+For a single pair as text output:
+
+```sh
 uv run python scripts/text_reuse.py SOURCE_ID TARGET_ID --actor "your-name" [--workspace case-1] [--source-range START:END]
 ```
 
