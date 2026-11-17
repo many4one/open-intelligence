@@ -10,18 +10,10 @@ name: Official document sources pilot
 # of the run only; the artifact keeps the inventory and the SQLite index for seven
 # days, not the original bodies. This is not a durable archive.
 
+# Manual start only (since 2026-11-17): it sends real requests to external sources,
+# which should happen only for a reason, not on every pull request.
 on:
   workflow_dispatch:
-  pull_request:
-    branches: [main]
-    paths:
-      - 'src/open_intelligence/acquisition/dip.py'
-      - 'src/open_intelligence/acquisition/caselaw.py'
-      - 'src/open_intelligence/acquisition/collect.py'
-      - 'src/open_intelligence/acquisition/documents.py'
-      - 'scripts/source_pilot.py'
-      - 'examples/pilot-cum-cum.json'
-      - '.github/workflows/source-pilot.yml'
 
 permissions:
   contents: read

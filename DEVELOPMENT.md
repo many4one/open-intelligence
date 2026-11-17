@@ -117,7 +117,11 @@ Core does not import `data` or `analysis`. Keep that direction.
   acquisition manifests, `fixtures/sources/` recorded source responses. Do not
   edit these bytes; tests check their hashes.
 - `.github/workflows/ci.yml` runs smoke tests and the full suite on every pull
-  request to `main`.
+  request to `main`; it sends no requests to external sources.
+- Workflows that send requests to real external sources or models start **only
+  manually** (Actions → workflow → Run workflow), never on pull requests:
+  `docker-live`, `live-acquisition`, `lobby-pilot`, `source-pilot`, `ftm-compat`.
+  A test (`tests/test_deployment_files.py`) keeps it that way.
 - `scripts/check_installed_package.sh` checks a built wheel/sdist offline.
 - `.github/workflows/ftm-compat.yml` validates the FtM export with the real
   `followthemoney` package (installed only for the check) and checks the ICIJ
@@ -125,17 +129,16 @@ Core does not import `data` or `analysis`. Keep that direction.
 - `.github/workflows/docker-live.yml` builds the image, acquires real SEC filings,
   removes/recreates containers, moves the store to another directory, verifies it
   and runs `analyze-original` with two models (`OI_MODEL_BASE_URL`,
-  `OI_MODEL_API_KEY`, `OI_MODEL_A`, `OI_MODEL_B` repository secrets). Manual start
-  only, because the analysis calls paid external models.
+  `OI_MODEL_API_KEY`, `OI_MODEL_A`, `OI_MODEL_B` repository secrets; deleted on
+  2026-11-17, so the analysis step currently has no model and fails).
 - `.github/workflows/lobby-pilot.yml` runs `scripts/lobby_pilot.py` with
   `examples/pilot-lobby-registers.json` (secrets `LOBBYREGISTER_API_KEY`,
-  optional `LDA_API_KEY`), twice, and posts the inventory to the PR.
+  optional `LDA_API_KEY`), twice.
 - `.github/workflows/source-pilot.yml` runs `scripts/source_pilot.py` with
   `examples/pilot-cum-cum.json` against DIP (secret `DIP_API_KEY`) and the
-  court sources, twice, and posts the inventory to the PR.
+  court sources, twice.
 - `.github/workflows/live-acquisition.yml` runs `scripts/live_acquisition_check.py`
-  against the real GLEIF and SEC endpoints (manual dispatch, or on PRs that
-  change acquisition code) and posts the result to the PR. It uses the
+  against the real GLEIF and SEC endpoints. It uses the
   `SEC_USER_AGENT` repository secret. To run it yourself:
   `OI_SEC_USER_AGENT="Org you@example.org" uv run python scripts/live_acquisition_check.py work/live/store work/live/summary.md`
 
