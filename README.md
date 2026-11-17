@@ -99,6 +99,8 @@ python scripts/lobby_pilot.py examples/pilot-lobby-registers.json STORE OUT
   index, optional semantic search with a local embedding model.
 - **Exact evidence:** quotations are checked against the stored original and resolved to
   byte offsets; source integrity only, not meaning or truth.
+- **Shared-wording detection** between two stored documents, without a language model
+  (see [Find shared wording](#find-shared-wording-between-documents)).
 - **Entity store** (SQLite) with FollowTheMoney export; equal names are never merged.
 - **Docker** setup with a mounted data directory: [docs/deployment.md](docs/deployment.md).
 - Safe XML processing, provenance records, cost ledger and replaceable model adapters.
@@ -222,6 +224,21 @@ and token limit). The existing `digest` field keeps its file-digest meaning; `pr
 is separate. Matching legacy indexes remain usable without migration. Replacing an
 incompatible profile requires `documents embed --replace`; stale batches cannot write
 vectors after a profile change or into a different chunk under a reused SQLite row ID.
+
+## Find shared wording between documents
+
+```sh
+uv run python scripts/text_reuse.py SOURCE_ID TARGET_ID --actor "your-name" [--workspace case-1] [--source-range START:END]
+```
+
+Compares two stored originals (for example a lobby submission and a draft law) and lists
+every passage of the source that reappears exactly or nearly in the target, with retrieval
+id, SHA-256, character and byte ranges and PDF page on both sides, plus every changed,
+dropped or inserted word. No language model; deterministic (`documents/reuse.py`). Reads
+DIP full text, PDFs with a text layer and plain text; scanned PDFs need OCR first. The store
+defaults to `$OI_STORE`. Shared wording shows that text is shared, not who wrote it first,
+why, or what effect it had. Worked example:
+[docs/fallbeispiel-jstg2007.md](docs/fallbeispiel-jstg2007.md).
 
 ## Frozen components
 
