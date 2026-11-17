@@ -28,3 +28,9 @@ def test_no_secrets_in_committed_configuration():
     for path in ("Dockerfile", "compose.yaml", ".github/workflows/docker-live.yml"):
         text = (ROOT / path).read_text()
         assert not re.search(r"sk-[A-Za-z0-9]{10,}|Bearer [A-Za-z0-9]", text)
+
+
+def test_paid_model_check_never_starts_by_itself():
+    workflow = (ROOT / ".github/workflows/docker-live.yml").read_text()
+    triggers = workflow.split("\non:\n", 1)[1].split("\n\n", 1)[0]
+    assert triggers.strip() == "workflow_dispatch:"

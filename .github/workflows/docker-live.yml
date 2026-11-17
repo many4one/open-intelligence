@@ -4,18 +4,13 @@ name: Docker persistence and AI analysis check
 # recreates containers, migrates the store to another directory, verifies
 # SHA-256 and runs the AI analysis with two configured models. Results are
 # posted to the PR. Model access comes only from repository secrets.
+#
+# Manual start only (Actions -> "Docker persistence and AI analysis check" -> Run
+# workflow): the analysis calls paid external models. Until 2026-11-17 it also ran on
+# every pull request touching the image or src/open_intelligence/ai/.
 
 on:
   workflow_dispatch:
-  pull_request:
-    branches: [main]
-    paths:
-      - 'Dockerfile'
-      - '.dockerignore'
-      - 'compose.yaml'
-      - 'src/open_intelligence/ai/**'
-      - 'scripts/docker_live_check.py'
-      - '.github/workflows/docker-live.yml'
 
 permissions:
   contents: read

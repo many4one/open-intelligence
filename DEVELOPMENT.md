@@ -125,7 +125,8 @@ Core does not import `data` or `analysis`. Keep that direction.
 - `.github/workflows/docker-live.yml` builds the image, acquires real SEC filings,
   removes/recreates containers, moves the store to another directory, verifies it
   and runs `analyze-original` with two models (`OI_MODEL_BASE_URL`,
-  `OI_MODEL_API_KEY`, `OI_MODEL_A`, `OI_MODEL_B` repository secrets).
+  `OI_MODEL_API_KEY`, `OI_MODEL_A`, `OI_MODEL_B` repository secrets). Manual start
+  only, because the analysis calls paid external models.
 - `.github/workflows/lobby-pilot.yml` runs `scripts/lobby_pilot.py` with
   `examples/pilot-lobby-registers.json` (secrets `LOBBYREGISTER_API_KEY`,
   optional `LDA_API_KEY`), twice, and posts the inventory to the PR.
