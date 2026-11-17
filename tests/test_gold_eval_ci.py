@@ -6,7 +6,6 @@ model is a small fake encoder; no network."""
 import importlib.util
 import json
 from pathlib import Path
-import re
 import shutil
 import sqlite3
 import sys
@@ -19,7 +18,6 @@ from test_embeddings import FakeEncoder  # noqa: E402
 spec = importlib.util.spec_from_file_location("gold_eval_ci", ROOT / "scripts/gold_eval_ci.py")
 ci = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ci)
-WORKFLOW = (ROOT / ".github/workflows/gold-eval.yml").read_text(encoding="utf-8")
 CORPUS = "c" * 64
 ENV = {"GITHUB_REPOSITORY": "owner/repo", "GITHUB_RUN_ID": "41", "GITHUB_RUN_ATTEMPT": "1"}
 
@@ -130,8 +128,6 @@ def test_parallel_embedding_runs_cannot_pass_off_each_others_stage(root, tmp_pat
     with sqlite3.connect(previous / ci.INDEX) as db:                # a second writer added rows meanwhile
         db.execute("DELETE FROM embeddings WHERE chunk = (SELECT max(chunk) FROM embeddings)")
     assert any("provenance records" in p for p in check(copy, previous, run_id="41"))
-    group = re.search(r"concurrency:.*?\n\s+group: (.*)\n\s+cancel-in-progress: false", WORKFLOW, re.S)
-    assert group and "'semantic-index'" in group.group(1) and "pull_request.number" not in group.group(1).split("||")[0]
 
 
 def test_embedding_exit_codes():
@@ -226,30 +222,6 @@ def test_credentials_are_found_in_artifacts_without_printing_them(tmp_path, monk
     assert ci.main(["scan", str(clean), "--secret-env", "DIP_API_KEY"]) == 0
 
 
-def test_workflow_pins_the_commit_and_fails_and_hides_what_it_must():
-    steps = WORKFLOW.split("\n      - ")
-    checkout = next(s for s in steps if s.startswith("uses: actions/checkout@"))
-    assert re.match(r"uses: actions/checkout@[0-9a-f]{40} ", checkout)
-    assert "ref: ${{ github.event.pull_request.head.sha }}" in checkout and "head_ref" not in WORKFLOW
-    acquire = next(s for s in steps if s.startswith("name: Official PDFs"))
-    assert "exit 0" not in acquire and "set +e" not in acquire and "exit 1" in acquire
-    embed = next(s for s in steps if s.startswith("name: Embed the corpus copy"))
-    assert "gold_eval_ci.py check-reuse" in embed and "gold_eval_ci.py embed-exit" in embed
-    assert "gold_eval_ci.py provenance" in embed and ".workflow_run.repository_id == .workflow_run.head_repository_id" in embed
-    assert "actions/runs/$run_id" in embed and ".github/workflows/gold-eval.yml pull_request" in embed
-    measure = next(s for s in steps if s.startswith("name: Rankings and measurement"))
-    assert "gold_eval_ci.py determinism" in measure and "exit 1" in measure
-    uploads = [s for s in steps if s.startswith("uses: actions/upload-artifact@")]
-    assert len(uploads) == 2 and all("_CLEAN == 'true'" in s for s in uploads)
-    assert "work/store/documents.sqlite3" not in "".join(uploads)      # only the checked copy with provenance
-    publish = next(s for s in steps if s.startswith("name: Publish"))
-    assert publish.index("gold_eval_ci.py scan work/comment.md") < publish.index("gh pr comment")
-    for secret in re.findall(r"\$\{\{ secrets\.(\w+) \}\}", WORKFLOW):
-        assert secret == "DIP_API_KEY"
-    assert not re.search(r"echo[^\n]*\$(DIP_API_KEY|GH_TOKEN|SCAN_GITHUB_TOKEN)", WORKFLOW)
-    assert "set -x" not in WORKFLOW
-
-
 def test_a_replaced_corpus_with_its_own_checksum_list_is_refused(tmp_path):
     documents = ROOT / "eval/gold/v1/documents.json"
     assert ci.pinned_corpus(documents) == "32ca0eb0417a62b362c6f0a825c5995f17d1a792545dc97f11b956602f6eadd0"
@@ -267,10 +239,6 @@ def test_a_replaced_corpus_with_its_own_checksum_list_is_refused(tmp_path):
         raise AssertionError("two corpus digests must be refused")
     except ValueError:
         pass
-    corpus = next(s for s in WORKFLOW.split("\n      - ") if s.startswith("name: Frozen corpus"))
-    assert "gold_eval_ci.py verify-corpus --documents eval/gold/v1/documents.json" in corpus
-    measure = next(s for s in WORKFLOW.split("\n      - ") if s.startswith("name: Rankings and measurement"))
-    assert '--modes "$modes"' in measure and "modes=words-all,words-any,semantic,hybrid" in measure
 
 
 # -- seed: the frozen baseline index (M0 release) as the semantic index ----------------------
@@ -399,12 +367,8 @@ def test_a_frozen_index_with_missing_vectors_or_other_assets_is_refused(root, tm
     assert not report["ok"] and failed == ["release assets against the committed anchor"]
 
 
-def test_the_workflow_seeds_from_the_anchored_release_and_stops_on_a_mismatch():
-    embed = next(s for s in WORKFLOW.split("\n      - ") if s.startswith("name: Embed the corpus copy"))
-    assert "SEED_RELEASE: eval-baseline-qwen-2026-10-29" in WORKFLOW
-    assert "gold_eval_ci.py check-seed" in embed and 'eval/baselines/$SEED_RELEASE.json' in embed
-    assert embed.index("check-seed") < embed.index("cp work/seed/qwen-index.sqlite3 work/store/documents.sqlite3")
-    assert "exit 1" in embed[embed.index("check-seed"):embed.index("# otherwise")]       # no silent fallback
+def test_the_seed_anchor_pins_the_gold_corpus():
+    # the gold-eval workflow that used this anchor was removed on 2026-11-17 (docs/eingefroren.md)
     anchor = json.loads((ROOT / "eval/baselines/eval-baseline-qwen-2026-10-29.json").read_text())
     assert anchor["corpus"]["corpus_tar_sha256"] == ci.pinned_corpus(ROOT / "eval/gold/v1/documents.json")
     assert set(ci.SEED_ASSETS) <= set(anchor["assets_sha256"])

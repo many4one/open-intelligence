@@ -1,6 +1,6 @@
 # Developing Open Intelligence
 
-Current priorities: [docs/sanierungsplan.md](docs/sanierungsplan.md).
+Current goal and priorities: [docs/plan.md](docs/plan.md). Frozen components: [docs/eingefroren.md](docs/eingefroren.md).
 Working rules for coding agents: [AGENTS.md](AGENTS.md).
 
 ## Environment

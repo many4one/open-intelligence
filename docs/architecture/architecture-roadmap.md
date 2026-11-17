@@ -5,7 +5,7 @@
 The earlier architecture-first phase established the conceptual foundations
 recorded below. The subsequent Investigation-Driven Development phase has ended
 (October 2026; see the [archive](../archive/README.md)). Current implementation
-priorities are in the [remediation plan](../sanierungsplan.md). The working order
+priorities are in the [plan](../plan.md). The working order
 below is historical; it is not a prerequisite to complete the platform before
 building usable research capabilities.
 
@@ -156,4 +156,4 @@ Priority for later operating modes (F3, [ADR-063](decisions/0063-configurable-pu
 4. Composable Packs and Evaluation.
 5. Further operating modes, packages and services only as actually needed.
 
-The shared online service is optional and not a prerequisite. No multi-tenant cloud platform, public API service or synchronization infrastructure is built now. This order is consistent with the [remediation plan](../sanierungsplan.md) and does not replace it.
+The shared online service is optional and not a prerequisite. No multi-tenant cloud platform, public API service or synchronization infrastructure is built now. This order is consistent with the [remediation plan](../archive/2026-11-dokumentanalyse/sanierungsplan.md) and does not replace it.

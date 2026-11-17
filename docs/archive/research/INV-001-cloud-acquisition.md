@@ -42,7 +42,7 @@ unchanged; its index-reported SEC size of 14,450 is not a measured capture size.
 
 ## Implementation and supported checks
 
-The [manual workflow](../../../.github/workflows/inv001-acquisition.yml) selects
+The manual workflow `inv001-acquisition.yml` (removed on 2026-11-17; in the Git history) selects
 `ubuntu-24.04`, uses `contents: read`, disables persisted checkout credentials,
 pins actions by commit, serializes experiment jobs and has a five-minute limit.
 It installs the existing lockfile and runs the

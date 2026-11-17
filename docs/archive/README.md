@@ -3,7 +3,7 @@
 Historical material from earlier development phases. It is kept for
 background, decisions and technical findings. **It does not define current
 tasks, processes or documentation duties.** Current priorities are in the
-[remediation plan](../sanierungsplan.md); current working rules are in
+[plan](../plan.md); current working rules are in
 [AGENTS.md](../../AGENTS.md).
 
 Accepted architecture decisions were **not** moved; they remain in
@@ -27,3 +27,11 @@ manifests.
 The Investigation-Driven Development phase ended on 2026-10-25. Reason: it
 produced extensive documentation for narrowly hard-coded extractors instead of
 general research capabilities.
+
+## 2026-11: document analysis phase
+
+[2026-11-dokumentanalyse/](2026-11-dokumentanalyse/): the remediation plan of 25.10.2026. The
+phase ended on 2026-11-17 with the change of goal described in [docs/plan.md](../plan.md).
+Its experiments (architecture review, model comparison, segment pipeline, Tests 1 and 2,
+retrieval experiments) were never merged into `main`; they are kept on `archive/*` branches
+listed in [docs/eingefroren.md](../eingefroren.md).

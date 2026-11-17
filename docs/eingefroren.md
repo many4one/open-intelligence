@@ -1,0 +1,74 @@
+# Eingefrorene und archivierte Bausteine
+
+Stand: 17.11.2026. Begründung: [plan.md](plan.md).
+
+## Eingefroren: bleibt in `main`, wird nicht weiterentwickelt
+
+Die Teile funktionieren und ihre Tests laufen weiter. Änderungen nur für Tests, Sicherheit
+oder wenn ein aktiver Baustein sie braucht; dann zuerst in `plan.md` wieder als aktiv
+einstufen.
+
+| Baustein | Befehl / Ort | Hinweis |
+| --- | --- | --- |
+| Berichtspipeline | `open-intelligence report`, `reports/pipeline.py` ([reports.md](reports.md)) | `reports/render.py` und `store.py` bleiben aktiv |
+| Analyse gespeicherter Originale | `open-intelligence analyze-original`, `ai/analyze.py`, `ai/support.py`, `ai/cli.py` | Import in den Entitätenspeicher (`graph import-analysis`) bleibt nutzbar |
+| Prüfoberfläche | `python -m open_intelligence.review`, `review/app.py`, `review/sources.py`, `review/ratings.py` | Vorlage für eine spätere Rückmeldeansicht |
+| Goldstandard und Prüfcockpit | `eval/gold/`, `review/gold.py`, `review/gold_page.py`, `review/gitsync.py`, `scripts/evaluate_gold.py`, `finalize_gold.py`, `gold_*.py`, [gold-review-codespaces.md](gold-review-codespaces.md), [gold-finalization.md](gold-finalization.md), [gold-pdf-verification.md](gold-pdf-verification.md) | Gold v1 abgeschlossen. Neue PDF-Prüfläufe gibt es nicht mehr (Workflow entfernt); die Prüfseite lädt nur ältere Läufe. „In GitHub sichern“ nicht verwenden |
+| Evaluationsvergleich | `src/open_intelligence/evaluation/`, `eval/baselines/` | Schritt M0 |
+| SEC-13D-Rollen | `analysis/sec_role.py` | nur vom SEC-Importer genutzt |
+
+Kurzbefehle:
+
+```sh
+uv run open-intelligence report "Frage" --actor "your-name"
+uv run open-intelligence analyze-original <ID> --model <model> --allow-external --assess-support --actor "your-name"
+uv run --with streamlit==1.50.0 python -m open_intelligence.review --store open-intelligence-store
+uv run --with streamlit==1.50.0 python -m open_intelligence.review --gold eval/gold/v1
+```
+
+## Archiviert: nicht in `main`
+
+Die Experimente der Dokumentanalyse-Phase waren nie in `main` und kommen dort auch nicht
+hinein. Ihre Branches wurden am 17.11.2026 unter `archive/` umbenannt und die zugehörigen
+Pull Requests geschlossen. Ein archivierter Branch wird nicht weiterentwickelt; einzelne Teile
+werden bei Bedarf in einem eigenen PR nach `main` übernommen.
+
+| Archiv-Branch | Inhalt | früherer PR |
+| --- | --- | --- |
+| `archive/eval/local-vs-api-document-analysis` | vollständiger Stand der Phase: Modellvergleich `bench` (Volltext, Segmente, **Zeilenbelege** `bench/lines.py`, **Abschnittsanalyse** `bench/sections.py`), Phase-B-Läufer `answer`, Architekturprüfung, Aussagenkatalog v2, Phase-3A-Diagnose, Berichte zu Modellvergleich, Test 1 und Test 2 | #85, #86, #87, #88 |
+| `archive/claude/optimistic-albattani-7g1x5b`, `…-f1`, `…-phase-b` | Zwischenstände von #85–#87 (im Stand oben enthalten) | #85, #86, #87 |
+| `archive/experiment/e9a-oracle-coverage`, `…/e8a-document-search`, `…/e7b-retrieval-provenance`, `…/e7a-pdf-extraction`, `…/e6-fulltext`, `…/e4-document-first`, `…/e5a-llm-passage-ranking`, `…/e5a-v2-llm-passage-ranking` | Retrieval-Experimente E4–E9a | #84, #83, #82, #81, #79, #74 |
+| `archive/experiment/opensearch-poc`, `archive/experiment/opensearch-quality` | OpenSearch-Versuche | #72, #73 |
+| `archive/exp/e1-candidate-pool`, `archive/codex/e1-selection-ranking-diagnosis`, `archive/claude/epic-mayer-2f1nth`, `archive/codex/e3-subquestion-ranking`, `archive/ops/archive-e3-release-2026-11-01`, `archive/exp/retrieval-diagnostics` | Experimente E1–E3, Retrieval-Diagnosen | #68, #69, #66, #62 |
+| `archive/research/openaleph-architecture-2026-11-02` | Analyse der OpenAleph-Sucharchitektur | #78 |
+| `archive/docs/archive-e5a-results-2026-11-02` | Verweise auf die E5a-Ergebnisarchive | #77 |
+| `archive/integ/gold-final-check`, `archive/gold/finalize-v1-preview`, `archive/gold-review/owner` | Gold-Integration, Vorschau, Entscheidungen der Ownerin (auch im Tag `gold-v1-decisions-2026-10-31`) | #64 |
+| `archive/plan/model-evaluation`, `archive/plan/mac-local-embeddings-experiment-exchange`, `archive/discussion/retrieval-quality-architecture` | Pläne und Diskussionen | #55, #53, #49 |
+| `archive/feat/streamlit-review-ui`, `archive/review-ui-screenshots` | frühe Prüfoberfläche, Bildschirmfotos | #52 |
+| `archive/compliance/lobbyregister-attribution-rights-lifecycle` | Vorstufe der Lobbyregister-Anforderungen (der Inhalt liegt in `main` unter `docs/compliance/`) | – |
+| `archive/eval/gold-standard`, `archive/claude/vigilant-lovelace-ckf2m1`, `archive/eval/m0-baseline`, `archive/fix/report-evidence-binding` | bereits in `main` enthalten | – |
+
+Zurückholen, Beispiel:
+
+```bash
+git fetch origin archive/eval/local-vs-api-document-analysis
+```
+
+```bash
+git switch -c rueckgriff origin/archive/eval/local-vs-api-document-analysis
+```
+
+### Rohdaten
+
+Laufergebnisse wurden nie eingecheckt. Die drei GitHub-Artefakte der API-Läufe (Läufe
+43882915634, 43884131587, 43886901148; Ablauf dort am 16.12.2026) und die lokalen
+Vergleichsläufe von `gpt-oss:20b` (Test 1 und 2, Phase 2) liegen als Anhang am privaten
+Release `archive-dokumentanalyse-2026-11` dieses Repositorys.
+
+## Entfernte GitHub-Workflows
+
+Am 17.11.2026 entfernt, weil sie nur eingefrorene oder archivierte Experimente ausführten (im
+Git-Verlauf erhalten): `embeddings-compare`, `eval-baseline`, `eval-baseline-freeze`,
+`freeze-corpus`, `gold-eval`, `gold-review`, `inv001-acquisition`, `report-check`,
+`report-api-check`, `review-ui`. Verblieben: `ci`, `live-acquisition`, `source-pilot`,
+`lobby-pilot`, `docker-live`, `documents-docling`, `ftm-compat`, `mac-check`.

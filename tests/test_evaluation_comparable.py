@@ -327,17 +327,3 @@ def test_ranking_gate_on_the_command_line(tmp_path):
     args[2] = str(tmp_path / "b.json")
     assert cli.main(args) == 1
     assert cli.main(args[:-3] + ["--tolerance", "semantic", "--gate"]) == 2
-
-
-def test_release_publication_is_protected_and_restore_is_read_only():
-    freeze = (ROOT / ".github/workflows/eval-baseline-freeze.yml").read_text()
-    restore = (ROOT / ".github/workflows/eval-baseline.yml").read_text()
-    assert "pull_request" not in freeze and "workflow_dispatch:" in freeze
-    assert "environment: evaluation-release" in freeze and "github.event.repository.default_branch" in freeze
-    assert freeze.index("public-scope") < freeze.index("gh release create")
-    assert freeze.index("verify-corpus") < freeze.index("gh release create")
-    assert "contents: write" not in restore and "gh release create" not in restore
-    assert "freeze-qwen-baseline" not in restore
-    assert "--gate" in restore and "--tolerance hybrid=0.001" in restore and "--mode words-all" in restore
-    assert "corpus_tar_sha256" in restore and "verify-corpus" in restore
-    assert "--modes words-all,words-any,semantic,hybrid" in restore
