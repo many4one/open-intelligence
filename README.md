@@ -259,10 +259,48 @@ uv run open-intelligence case compare jstg2007 --out ANSICHT_DIR --workspace fal
 
 Each member records its role (`source`, `target`, or `hint`, which is not compared), how
 it was found and by whom, and whether it is `proposed` or `confirmed` (`case confirm`).
-`case compare` compares confirmed sources against confirmed targets in the order they were
-added, and writes the generated order (`auftrag.json`) next to the pages. Membership in a
-case only says that a document was collected for the question; it does not say the author
-took part in the law.
+`case compare` compares confirmed sources against confirmed targets (targets with a date in
+date order, so the earliest version comes first) and writes the generated order
+(`auftrag.json`) next to the pages. Membership in a case only says that a document was
+collected for the question; it does not say the author took part in the law. `case delete`
+removes a case and its member list; the stored originals stay.
+
+#### Collect a law and the statements on it
+
+```sh
+uv run open-intelligence case create stromvkg --title "…" --anchor dip-vorgang:334922 --workspace fall-2 --actor NAME
+uv run open-intelligence case collect stromvkg --dip-vorgang 334922 --workspace fall-2 --actor NAME [--draft-bill]
+uv run open-intelligence case show stromvkg --workspace fall-2 --actor NAME
+uv run open-intelligence case confirm stromvkg --role target --workspace fall-2 --actor NAME
+uv run open-intelligence case confirm stromvkg --role source [--match printed-matter] --workspace fall-2 --actor NAME
+uv run open-intelligence case compare stromvkg --out ANSICHT_DIR --workspace fall-2 --actor NAME
+```
+
+`case collect` needs `DIP_API_KEY` and `LOBBYREGISTER_API_KEY` and calls the official
+interfaces (one request per second). Everything it finds is added as `proposed`:
+
+- **DIP:** every document the procedure cites. Bill versions (Gesetzentwurf,
+  Beschlussempfehlung und Bericht, Gesetzesbeschluss) become targets, compared as the
+  official PDF; everything else (Bundesrat recommendations, plenary protocols, …) is a hint.
+- **Lobbyregister:** entries found by searching the bill's printed-matter numbers and the
+  short title and abbreviation from DIP's abstract (`--lobby-term` adds more), kept only if
+  one of their regulatory projects names the printed matter (`match: printed-matter`) or
+  the law in its title (`match: title`, weaker). Each statement with text becomes a source,
+  read from the stored register entry by JSON pointer; each entry is a hint. Entries and
+  statements are self-declarations; the register notes that statements may be protected by
+  copyright and may only be used within its limits.
+- **Draft bill:** the register names the ministry's Referentenentwurf. With `--draft-bill`
+  it is downloaded as the earliest target, but only if the PDF lies on the ministry website
+  the register gives for it; without the option the links are listed.
+
+The pages mark each passage: **new compared to earlier versions** (its wording in this
+version is not found in any earlier one), **in N sources** (several statements share the
+same place, e.g. the law's title), and per source the **share of its text found in the
+target** (a statement that is mostly bill text is a synopsis or quotation). The overview
+lists wording that first appears in a later version, with whether the statement is older
+than that version. This shows when wording appears, not who caused it; changes made in
+committee via amendments (Ausschussdrucksachen) and hearing statements on bundestag.de are
+not collected.
 
 For a single pair as text output:
 

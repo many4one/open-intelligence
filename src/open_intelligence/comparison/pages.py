@@ -100,7 +100,22 @@ def _where(doc: dict, location: dict) -> str:
             f"Original {_e(doc['sha256'][:16])}…")
 
 
-def _match_html(number: int, row: dict, source: dict, target: dict) -> str:
+def _dated(doc: dict) -> str:
+    return f" ({_e(doc['date'])})" if doc.get("date") and doc["date"] not in doc["label"] else ""
+
+
+def _badges(row: dict) -> str:
+    badges = []
+    if row["reference_only"]:
+        badges.append("nur Verweise")
+    if row.get("new_vs_earlier"):
+        badges.append("neu gegenüber früheren Fassungen")
+    if (row.get("sources_sharing") or 0) > 1:
+        badges.append(f"in {row['sources_sharing']} Vorlagen")
+    return "".join(f'<span class="badge">{_e(b)}</span>' for b in badges)
+
+
+def _match_html(number: int, anchor: int, row: dict, source: dict, target: dict) -> str:
     s0, s1 = row["source"]["chars"]
     t0, t1 = row["target"]["chars"]
     marked_a, marked_b = _sides(source["text"][s0:s1], target["text"][t0:t1])
@@ -109,13 +124,12 @@ def _match_html(number: int, row: dict, source: dict, target: dict) -> str:
     total = max(row["source_tokens"], row["target_tokens"])
     page_t = (row["target"].get("pages") or [None])[0]
     page_s = (row["source"].get("pages") or [None])[0]
-    badge = '<span class="badge">nur Verweise</span>' if row["reference_only"] else ""
-    return (f'<section class="match" id="p{number}"><h3>Passage {number}: {row["equal_tokens"]} von {total} Wörtern '
-            f'gleich ({round(100 * row["equal_tokens"] / total)} %){badge}</h3><div class="cols">'
-            f'<div><h4>{_e(source["key"])} · {_link(source.get("link"), source["label"], page_s)}</h4>'
+    return (f'<section class="match" id="m{anchor}"><h3>Passage {number}: {row["equal_tokens"]} von {total} Wörtern '
+            f'gleich ({round(100 * row["equal_tokens"] / total)} %){_badges(row)}</h3><div class="cols">'
+            f'<div><h4>{_e(source["key"])} · {_link(source.get("link"), source["label"], page_s)}{_dated(source)}</h4>'
             f'<div class="text"><span class="ctx">{_e(before_a)}</span> <span class="same">{marked_a}</span> '
             f'<span class="ctx">{_e(after_a)}</span></div><div class="loc">{_where(source, row["source"])}</div></div>'
-            f'<div><h4>{_e(target["key"])} · {_link(target.get("link"), target["label"], page_t)}</h4>'
+            f'<div><h4>{_e(target["key"])} · {_link(target.get("link"), target["label"], page_t)}{_dated(target)}</h4>'
             f'<div class="text"><span class="ctx">{_e(before_b)}</span> <span class="same">{marked_b}</span> '
             f'<span class="ctx">{_e(after_b)}</span></div><div class="loc">{_where(target, row["target"])}</div></div>'
             f"</div></section>")
@@ -132,21 +146,67 @@ def _header(record: dict) -> str:
             f'unterscheiden; OCR-Fehler erscheinen ebenfalls als Unterschiede.</div>')
 
 
-def overview(record: dict) -> str:
+LATER_ROWS = 150
+SYNOPSIS_SHARE = 0.5
+
+
+def _order_note(source: dict, target: dict) -> str:
+    if not source.get("date") or not target.get("date"):
+        return "Datum unbekannt"
+    return "Vorlage älter" if source["date"] < target["date"] else "Vorlage jünger oder gleich alt"
+
+
+def _later_table(record: dict, docs: dict, texts: dict) -> str:
+    """Passages that appear in a later version of the target but in no earlier one."""
+    rows = [(row, pair) for pair in record["pairs"] for row in pair["matches"]
+            if row.get("new_vs_earlier") and not row["reference_only"]]
+    if not rows:
+        return ""
+    rows.sort(key=lambda item: -item[0]["equal_tokens"])
+    lines = []
+    for row, pair in rows[:LATER_ROWS]:
+        source, target = docs[pair["source"]], docs[pair["target"]]
+        anchor = pair["matches"].index(row) + 1
+        t0, t1 = row["target"]["chars"]
+        words = " ".join(texts.get(target["key"], "")[t0:t1].split()[:24])
+        lines.append(f"<tr><td>{row['equal_tokens']}</td><td>{_e(source['key'])}: {_e(source['label'])}{_dated(source)}</td>"
+                     f"<td>{_e(target['key'])}: {_e(target['label'])}{_dated(target)}</td>"
+                     f"<td>{_e(_order_note(source, target))}</td><td>{row.get('sources_sharing') or 1}</td>"
+                     f'<td><a href="{_pair_name(pair)}#m{anchor}">{_e(words)} …</a></td></tr>')
+    more = (f'<p class="muted">{len(rows) - LATER_ROWS} weitere in ergebnis.json.</p>' if len(rows) > LATER_ROWS else "")
+    return ("<h2>Wortlaut, der erst in einer späteren Fassung erscheint</h2>"
+            '<p class="muted">Passagen einer Vorlage, die in einer späteren Fassung des Zieltexts stehen, aber in keiner '
+            "früheren (Reihenfolge der Zieltexte wie im Auftrag). Das zeigt, wann der Wortlaut auftaucht, nicht wer ihn "
+            "veranlasst hat. „Vorlagen“ zählt, wie viele Vorlagen dieselbe Stelle teilen.</p>"
+            "<table><tr><th>Wörter</th><th>Vorlage</th><th>Fassung</th><th>Reihenfolge</th><th>Vorlagen</th>"
+            "<th>Wortlaut in der Fassung</th></tr>" + "".join(lines) + "</table>" + more)
+
+
+def overview(record: dict, documents: list[dict] | None = None) -> str:
+    texts = {d["key"]: d.get("text", "") for d in documents or []}
+    docs = {d["key"]: d for d in record["documents"]}
     sources = [d for d in record["documents"] if d["role"] == "source"]
     targets = [d for d in record["documents"] if d["role"] == "target"]
     by_pair = {(p["source"], p["target"]): p for p in record["pairs"]}
     rows = []
     for d in record["documents"]:
         rows.append(f"<tr><td>{_e(d['key'])}</td><td>{'Vorlage' if d['role'] == 'source' else 'Zieltext'}</td>"
+                    f"<td>{_e(d.get('date') or '')}</td>"
                     f"<td>{_link(d.get('link'), d['label'])}{'<br><span class=muted>' + _e(d['note']) + '</span>' if d.get('note') else ''}</td>"
                     f"<td>{_e(d['representation'])}{', ' + str(d['pages']) + ' S.' if d.get('pages') else ''}</td>"
                     f"<td><code>{_e(d['sha256'][:16])}…</code></td></tr>")
     matrix = ["<tr><th>Vorlage \\ Zieltext</th>" + "".join(f"<th>{_e(t['key'])}: {_e(t['label'])}</th>" for t in targets) + "</tr>"]
+    without = []
     for s in sources:
+        pairs = [by_pair[(s["key"], t["key"])] for t in targets]
+        if not any(p["matches"] for p in pairs):
+            without.append(s)
+            continue
+        share = max((p["summary"].get("source_share") or 0) for p in pairs)
+        warn = (f"<br><span class=badge>{round(100 * share)} % der Vorlage stehen im Zieltext (Synopse oder Zitat?)</span>"
+                if share >= SYNOPSIS_SHARE else "")
         cells = []
-        for t in targets:
-            pair = by_pair[(s["key"], t["key"])]
+        for pair in pairs:
             summary = pair["summary"]
             if not pair["matches"]:
                 cells.append('<td class="empty">–</td>')
@@ -154,14 +214,22 @@ def overview(record: dict) -> str:
             text = (f"<strong>{summary['passages']} Passage{'n' if summary['passages'] != 1 else ''}</strong><br>"
                     f"{summary['equal_tokens']} gleiche Wörter, längste {summary['longest']}"
                     if summary["passages"] else "keine Passage")
+            new = (f"<br>davon neu ggü. früheren Fassungen: {summary['new_passages']}"
+                   if summary.get("new_passages") else "")
             extra = f"<br><span class=muted>+ {summary['reference_only']} nur Verweise</span>" if summary["reference_only"] else ""
-            cells.append(f'<td class="cell"><a href="{_pair_name(pair)}">{text}{extra}</a></td>')
-        matrix.append(f"<tr><th>{_e(s['key'])}: {_e(s['label'])}</th>{''.join(cells)}</tr>")
+            cells.append(f'<td class="cell"><a href="{_pair_name(pair)}">{text}{new}{extra}</a></td>')
+        matrix.append(f"<tr><th>{_e(s['key'])}: {_e(s['label'])}{_dated(s)}{warn}</th>{''.join(cells)}</tr>")
+    quiet = ""
+    if without:
+        quiet = (f"<details><summary>{len(without)} Vorlage{'n' if len(without) != 1 else ''} ohne gemeinsamen Wortlaut"
+                 "</summary><ul>" + "".join(f"<li>{_e(s['key'])}: {_link(s.get('link'), s['label'])}{_dated(s)}</li>"
+                                            for s in without) + "</ul></details>")
     body = (f"<h1>{_e(record['title'])}</h1>"
             + (f"<p>{_e(record['description'])}</p>" if record.get("description") else "")
             + _header(record)
-            + "<h2>Gemeinsamer Wortlaut je Paar</h2><table>" + "".join(matrix) + "</table>"
-            + "<h2>Dokumente</h2><table><tr><th></th><th>Rolle</th><th>Dokument</th><th>Textfassung</th>"
+            + _later_table(record, docs, texts)
+            + "<h2>Gemeinsamer Wortlaut je Paar</h2><table>" + "".join(matrix) + "</table>" + quiet
+            + "<h2>Dokumente</h2><table><tr><th></th><th>Rolle</th><th>Datum</th><th>Dokument</th><th>Textfassung</th>"
             + "<th>SHA-256</th></tr>" + "".join(rows) + "</table>"
             + '<p class="muted">Ergebnisdaten: <a href="ergebnis.json">ergebnis.json</a> · '
             + (f'Fall <code>{_e(record["case"])}</code>, erzeugter <a href="auftrag.json">Auftrag</a> '
@@ -174,12 +242,14 @@ def pair_page(record: dict, pair: dict, documents: dict) -> str:
     source, target = documents[pair["source"]], documents[pair["target"]]
     substantive = [r for r in pair["matches"] if not r["reference_only"]]
     references = [r for r in pair["matches"] if r["reference_only"]]
-    sections = [_match_html(n, r, source, target) for n, r in enumerate(substantive, 1)]
+    anchor = {id(r): i for i, r in enumerate(pair["matches"], 1)}
+    sections = [_match_html(n, anchor[id(r)], r, source, target) for n, r in enumerate(substantive, 1)]
     folded = ""
     if references:
         folded = (f"<details><summary>{len(references)} Treffer, die nur aus Verweisen auf Vorschriften bestehen "
                   "(z. B. „im Sinne des § 43 Abs. 1 Satz 1 Nr. 1“)</summary>"
-                  + "".join(_match_html(len(substantive) + n, r, source, target) for n, r in enumerate(references, 1))
+                  + "".join(_match_html(len(substantive) + n, anchor[id(r)], r, source, target)
+                            for n, r in enumerate(references, 1))
                   + "</details>")
     body = (f'<p><a href="index.html">← Übersicht</a></p><h1>{_e(source["label"])} → {_e(target["label"])}</h1>'
             + _header(record)
@@ -196,8 +266,8 @@ def render(record: dict, documents: list[dict], out_dir: Path) -> list[Path]:
     by_key = {d["key"]: d for d in documents}
     for stale in out_dir.glob("paar-*.html"):  # pages of an earlier run with other pairs
         stale.unlink()
-    written =[out_dir / "index.html", out_dir / "ergebnis.json"]
-    written[0].write_text(overview(record), encoding="utf-8")
+    written = [out_dir / "index.html", out_dir / "ergebnis.json"]
+    written[0].write_text(overview(record, documents), encoding="utf-8")
     written[1].write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     for pair in record["pairs"]:
         if pair["matches"]:

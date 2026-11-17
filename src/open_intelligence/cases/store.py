@@ -15,8 +15,7 @@ ROLES = ("source", "target", "hint")
 STATUSES = ("proposed", "confirmed")
 _NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS cases (
+CASES_TABLE = """CREATE TABLE IF NOT EXISTS cases (
     name TEXT PRIMARY KEY,
     title TEXT NOT NULL,
     question TEXT NOT NULL DEFAULT '',
@@ -24,8 +23,8 @@ CREATE TABLE IF NOT EXISTS cases (
     min_tokens INTEGER,
     created_at TEXT NOT NULL,
     created_by TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS members (
+)"""
+MEMBERS_TABLE = """CREATE TABLE IF NOT EXISTS members (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     case_name TEXT NOT NULL REFERENCES cases(name) ON DELETE CASCADE,
     sha256 TEXT NOT NULL,
@@ -38,10 +37,28 @@ CREATE TABLE IF NOT EXISTS members (
     status TEXT NOT NULL CHECK (status IN ('proposed', 'confirmed')),
     added_at TEXT NOT NULL,
     added_by TEXT NOT NULL,
-    UNIQUE (case_name, sha256, role)
-);
-PRAGMA user_version = 1;
-"""
+    pointer TEXT NOT NULL DEFAULT '',
+    UNIQUE (case_name, sha256, pointer, role)
+)"""
+SCHEMA = f"{CASES_TABLE};\n{MEMBERS_TABLE};\nPRAGMA user_version = 2;\n"
+_V1_COLUMNS = ("id, case_name, sha256, retrieval_id, role, label, note, link, found_by, status, "
+               "added_at, added_by")
+
+
+def _migrate_1_to_2(db: sqlite3.Connection) -> None:
+    """Version 1 had no ``pointer`` and allowed one member per original and role. The
+    members table is rebuilt in one transaction; ids and every value are kept."""
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        db.execute("ALTER TABLE members RENAME TO members_v1")
+        db.execute(MEMBERS_TABLE)
+        db.execute(f"INSERT INTO members ({_V1_COLUMNS}) SELECT {_V1_COLUMNS} FROM members_v1")
+        db.execute("DROP TABLE members_v1")
+        db.execute("PRAGMA user_version = 2")
+        db.execute("COMMIT")
+    except BaseException:
+        db.execute("ROLLBACK")
+        raise
 
 
 class CaseError(ValueError):
@@ -61,6 +78,7 @@ class Member:
     status: str
     added_at: str
     added_by: str
+    pointer: str = ""
 
     def as_dict(self) -> dict:
         return dict(self.__dict__)
@@ -86,8 +104,13 @@ class CaseStore:
         try:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA foreign_keys=ON")
-            if db.execute("PRAGMA user_version").fetchone()[0] == 0:
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version == 0:
                 db.executescript(SCHEMA)
+            elif version == 1:
+                _migrate_1_to_2(db)
+            elif version != 2:
+                raise CaseError(f"{self.path} has an unknown schema version {version}")
             yield db
         finally:
             db.close()
@@ -128,11 +151,18 @@ class CaseStore:
         with self._db() as db:
             rows = db.execute("SELECT * FROM members WHERE case_name = ? ORDER BY id", (name,)).fetchall()
         return [Member(r["id"], r["sha256"], r["retrieval_id"], r["role"], r["label"], r["note"], r["link"],
-                       json.loads(r["found_by"]), r["status"], r["added_at"], r["added_by"]) for r in rows]
+                       json.loads(r["found_by"]), r["status"], r["added_at"], r["added_by"], r["pointer"])
+                for r in rows]
+
+    def has(self, name: str, key: str) -> bool:
+        """Whether a member was already added under this ``found_by["key"]`` (e.g. a
+        register statement number), so a repeated collection does not add it again."""
+        return any(m.found_by.get("key") == key for m in self.members(name))
 
     def add(self, name: str, digest: str, *, role: str, label: str, authority, actor: str,
-            found_by: dict, status: str = "confirmed", note: str = "", link: str = "") -> Member:
-        """Add a stored original; ``digest`` may be a prefix of its SHA-256 (at least 12 characters)."""
+            found_by: dict, status: str = "confirmed", note: str = "", link: str = "", pointer: str = "") -> Member:
+        """Add a stored original; ``digest`` may be a prefix of its SHA-256 (at least 12 characters).
+        ``pointer`` names a text field inside a JSON original (e.g. one statement of a register entry)."""
         if role not in ROLES:
             raise CaseError(f"role must be one of {', '.join(ROLES)}")
         if status not in STATUSES:
@@ -143,18 +173,21 @@ class CaseStore:
             raise CaseError("link must be an http(s) URL")
         if not isinstance(found_by, dict) or not found_by.get("method"):
             raise CaseError("found_by needs a method")
+        if pointer and (not pointer.startswith("/") or len(pointer) > 300):
+            raise CaseError("pointer must be a JSON pointer such as /statements/statements/0/text/text")
         self.get(name)
         _, retrieval = comparison.find_by_sha(self.ctx, authority, digest.lower())
         with self._db() as db:
             try:
-                db.execute("INSERT INTO members (case_name, sha256, retrieval_id, role, label, note, link, found_by, "
-                           "status, added_at, added_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                           (name, retrieval.sha256, retrieval.retrieval_id, role, label.strip(), note.strip(),
-                            link.strip(), json.dumps(found_by, ensure_ascii=False, sort_keys=True), status,
-                            _now(), actor))
+                cursor = db.execute(
+                    "INSERT INTO members (case_name, sha256, retrieval_id, role, label, note, link, found_by, "
+                    "status, added_at, added_by, pointer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (name, retrieval.sha256, retrieval.retrieval_id, role, label.strip(), note.strip(),
+                     link.strip(), json.dumps(found_by, ensure_ascii=False, sort_keys=True), status,
+                     _now(), actor, pointer))
             except sqlite3.IntegrityError:
-                raise CaseError(f"{retrieval.sha256[:12]} is already a {role} of case {name}") from None
-        return next(m for m in reversed(self.members(name)) if m.sha256 == retrieval.sha256 and m.role == role)
+                raise CaseError(f"{retrieval.sha256[:12]}{pointer} is already a {role} of case {name}") from None
+        return next(m for m in self.members(name) if m.id == cursor.lastrowid)
 
     def set_status(self, name: str, member_id: int, status: str) -> None:
         if status not in STATUSES:
@@ -169,14 +202,29 @@ class CaseStore:
             if db.execute("DELETE FROM members WHERE case_name = ? AND id = ?", (name, member_id)).rowcount == 0:
                 raise CaseError(f"case {name} has no member {member_id}")
 
+    def delete(self, name: str) -> int:
+        """Delete a case and its member list; the stored originals are not touched.
+        Returns the number of members removed."""
+        self.get(name)
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            count = db.execute("DELETE FROM members WHERE case_name = ?", (name,)).rowcount
+            db.execute("DELETE FROM cases WHERE name = ?", (name,))
+            db.execute("COMMIT")
+        return count
+
     def order(self, name: str, *, workspace: str | None) -> dict:
         """The comparison order of a case: confirmed sources against confirmed targets, in the
         order they were added (so S1, T1 … stay stable when members are added later)."""
         case = self.get(name)
         confirmed = [m for m in self.members(name) if m.status == "confirmed"]
-        entries = {role: [{k: v for k, v in (("label", m.label), ("sha256", m.sha256), ("note", m.note),
-                                              ("link", m.link)) if v} for m in confirmed if m.role == role]
+        entries = {role: [{k: v for k, v in (("label", m.label), ("sha256", m.sha256), ("json_pointer", m.pointer),
+                                              ("date", m.found_by.get("date")), ("note", m.note), ("link", m.link))
+                           if v}
+                          for m in confirmed if m.role == role]
                    for role in ("source", "target")}
+        # Targets in procedural order: dated ones by date (stable), undated ones after them.
+        entries["target"].sort(key=lambda item: (item.get("date") is None, item.get("date") or ""))
         for role, items in entries.items():
             if not items:
                 raise CaseError(f"case {name} has no confirmed {role}")

@@ -3,7 +3,9 @@
     open-intelligence case create NAME --title TEXT [--question TEXT] [--anchor dip-vorgang:ID]
     open-intelligence case add NAME SHA256 --role source|target|hint --label TEXT [--found-by TEXT] [--proposed]
     open-intelligence case import NAME ORDER.json
-    open-intelligence case list | show NAME | confirm NAME ID | remove NAME ID
+    open-intelligence case collect NAME --dip-vorgang ID [--lobby-term TEXT ...] [--no-lobbyregister]
+    open-intelligence case list | show NAME | remove NAME ID | delete NAME
+    open-intelligence case confirm NAME (ID ... | --role ROLE [--match printed-matter|title])
     open-intelligence case order NAME [--output FILE]
     open-intelligence case compare NAME --out DIR [--replace]
 
@@ -27,10 +29,12 @@ ACTIONS = (
     ("create", "create a case"),
     ("add", "add a stored original to a case"),
     ("import", "create or fill a case from an existing comparison order"),
+    ("collect", "propose documents from a DIP procedure and the Lobbyregister (network; API keys from the environment)"),
     ("list", "list the cases of this area"),
     ("show", "show a case and its members"),
     ("confirm", "mark a proposed member as confirmed"),
     ("remove", "remove a member from a case"),
+    ("delete", "delete a case and its member list (stored originals are kept)"),
     ("order", "print or write the comparison order generated from a case"),
     ("compare", "generate the order, compare and write the HTML pages"),
 )
@@ -61,8 +65,22 @@ def build_parser() -> argparse.ArgumentParser:
     add.add_argument("--found-by", default="", help="how the document was found (free text, recorded)")
     add.add_argument("--proposed", action="store_true", help="add as proposed; only confirmed members are compared")
     commands["import"].add_argument("order", help=f"comparison order (JSON, format {comparison.ORDER_FORMAT})")
-    for action in ("confirm", "remove"):
-        commands[action].add_argument("member", type=int, help="member id (see 'case show')")
+    commands["remove"].add_argument("member", type=int, help="member id (see 'case show')")
+    confirm = commands["confirm"]
+    confirm.add_argument("members", type=int, nargs="*", help="member ids (see 'case show')")
+    confirm.add_argument("--role", choices=ROLES, help="confirm every proposed member with this role")
+    confirm.add_argument("--match", choices=("printed-matter", "title"),
+                         help="with --role: only Lobbyregister members found by this kind of match")
+    collect = commands["collect"]
+    collect.add_argument("--dip-vorgang", required=True, help="DIP procedure id of the law, e.g. 334922")
+    collect.add_argument("--lobby-term", action="append", default=[],
+                         help="further term for the Lobbyregister search, e.g. the law's abbreviation (repeatable); "
+                              "the short title and abbreviation in DIP's abstract are used anyway")
+    collect.add_argument("--no-lobbyregister", action="store_true", help="only collect from DIP")
+    collect.add_argument("--draft-bill", action="store_true",
+                         help="also download the draft bills (Referentenentwürfe) that matching register entries "
+                              "name, if they lie on the ministry website the register gives")
+    collect.add_argument("--max-entries", type=int, default=100, help="at most this many register entries (default 100)")
     commands["order"].add_argument("--output", help="write the order to this file instead of printing it")
     commands["compare"].add_argument("--out", required=True, help="directory for the pages")
     commands["compare"].add_argument("--replace", action="store_true", help="overwrite the pages in a non-empty --out")
@@ -108,6 +126,61 @@ def _import(store: CaseStore, args, authority) -> int:
     return cli_common.OK
 
 
+# Fetchers are built here so tests can substitute a transport.
+TRANSPORT = None
+
+
+def _fetcher(policy):
+    from open_intelligence.acquisition.http import Fetcher
+    return Fetcher(policy) if TRANSPORT is None else Fetcher(policy, transport=TRANSPORT, sleep=lambda s: None)
+
+
+def _collect(store: CaseStore, args, authority) -> int:
+    from open_intelligence.acquisition import dip, lobbyregister
+    from open_intelligence.cases import collect
+    from open_intelligence.core.foundation import Operation
+    store.get(args.name)
+    keeper = cli_common.operator_authority(args.actor, {Operation.READ, Operation.PERSIST, Operation.PROCESS})
+    originals = store.ctx.originals()
+    report = collect.Report()
+    try:
+        dip_connector = dip.DIPConnector(_fetcher(dip.policy()), dip.api_key())
+        lobby = None if args.no_lobbyregister else lobbyregister.LobbyregisterConnector(
+            _fetcher(lobbyregister.policy()), lobbyregister.api_key())
+    except ValueError as error:
+        raise CaseError(str(error)) from None
+    from open_intelligence.acquisition.common import InvalidResponse
+    from open_intelligence.acquisition.http import FetchError
+    try:
+        procedure = collect.collect_dip(store, args.name, dip_connector, originals, procedure_id=args.dip_vorgang,
+                                        authority=keeper, actor=args.actor, report=report)
+        print(f"DIP-Vorgang {args.dip_vorgang}: {' '.join(str(procedure.get('titel') or '').split())}")
+        if lobby is not None:
+            numbers = collect.printed_matters_of(store, args.name)
+            terms = tuple(dict.fromkeys([*collect.law_terms(procedure), *args.lobby_term]))
+            drafts = collect.collect_lobbyregister(store, args.name, lobby, originals, printed_matters=numbers,
+                                                   terms=terms, authority=keeper, actor=args.actor, report=report,
+                                                   max_entries=args.max_entries)
+            if args.draft_bill:
+                collect.collect_draft_bills(store, args.name, drafts, _fetcher, originals, authority=keeper,
+                                            actor=args.actor, report=report)
+            elif drafts:
+                urls = sorted({d["url"] for d in drafts})
+                report.notes.append(f"{len(urls)} draft bill(s) named in the register, not downloaded "
+                                    f"(use --draft-bill): " + " ".join(urls))
+    except (FetchError, InvalidResponse) as error:
+        print(f"case collect: source not reachable or invalid: {error}", file=sys.stderr)
+        print(collect.describe(report))
+        return cli_common.PARTIAL if report.added else cli_common.FAILED
+    for note in report.notes:
+        print(note)
+    for problem in report.problems:
+        print(f"  problem: {problem}", file=sys.stderr)
+    print(collect.describe(report))
+    print(f"Review with: open-intelligence case show {args.name}; confirm with: case confirm {args.name} …")
+    return cli_common.PARTIAL if report.problems else cli_common.OK
+
+
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     try:
@@ -138,13 +211,26 @@ def main(argv=None) -> int:
                 print(f"no cases in {ctx.label}")
         elif args.action == "show":
             _show(store, args.name, args.json)
-        elif args.action in ("confirm", "remove"):
-            if args.action == "confirm":
-                store.set_status(args.name, args.member, "confirmed")
-            else:
-                store.remove(args.name, args.member)
-            done = {"confirm": "confirmed", "remove": "removed"}[args.action]
-            print(f"member {args.member} of {args.name}: {done}")
+        elif args.action == "confirm":
+            ids = list(args.members)
+            if args.role:
+                ids += [m.id for m in store.members(args.name) if m.status == "proposed" and m.role == args.role
+                        and (not args.match or m.found_by.get("match") == args.match)]
+            elif args.match:
+                raise CaseError("--match needs --role")
+            if not ids:
+                raise CaseError("name member ids or --role")
+            for member in ids:
+                store.set_status(args.name, member, "confirmed")
+            print(f"{args.name}: {len(ids)} member(s) confirmed")
+        elif args.action == "remove":
+            store.remove(args.name, args.member)
+            print(f"member {args.member} of {args.name}: removed")
+        elif args.action == "delete":
+            count = store.delete(args.name)
+            print(f"case {args.name} deleted ({count} member(s)); the stored originals are kept")
+        elif args.action == "collect":
+            return _collect(store, args, authority)
         elif args.action == "order":
             text = json.dumps(store.order(args.name, workspace=args.workspace), indent=1, ensure_ascii=False) + "\n"
             if args.output:

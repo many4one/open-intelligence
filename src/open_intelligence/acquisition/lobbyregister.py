@@ -37,7 +37,8 @@ API = "https://api.lobbyregister.bundestag.de/rest/v2"
 HOSTS = frozenset({"api.lobbyregister.bundestag.de", "www.lobbyregister.bundestag.de"})
 TERMS = ("Lobbyregister des Deutschen Bundestages, API V2 (api.lobbyregister.bundestag.de), © Deutscher "
          "Bundestag. Entries are self-declarations of the registered interest representatives; no licence "
-         "is published on the open-data page.")
+         "is published on the open-data page. Statements and expert opinions (statements.text) may contain "
+         "copyrighted works; the register permits use only within the limits of copyright law.")
 _NUMBER = re.compile(r"^R\d{6}$")
 MAX_PAGES = 20
 
@@ -77,6 +78,62 @@ def _documents(entry: dict) -> list[dict]:
             found.append({"kind": "statement", "url": s["pdfUrl"], "id": s.get("statementNumber"),
                           "regulatory_project": s.get("regulatoryProjectNumber")})
     return [d for d in found if isinstance(d["url"], str)]
+
+
+def _norm_number(value) -> str:
+    return re.sub(r"\s+", "", str(value or ""))
+
+
+def regulatory_matches(entry: dict, *, printed_matters: set[str], titles: tuple[str, ...] = ()) -> list[dict]:
+    """Regulatory projects (Regelungsvorhaben) of an entry that refer to a law.
+
+    Structured fields only (format-specific parsing of this register): a project matches
+    ``"printed-matter"`` when one of its ``printedMatters[].printingNumber`` is in
+    ``printed_matters`` (e.g. ``21/6279``), else ``"title"`` when its own title or the
+    title of the referenced draft bill (Referentenentwurf) contains one of ``titles``.
+    The project is the interest representative's own statement of what it lobbies on."""
+    wanted = {_norm_number(n) for n in printed_matters}
+    lowered = [t.lower() for t in titles if t.strip()]
+    found = []
+    projects = (entry.get("regulatoryProjects") or {}).get("regulatoryProjects") or []
+    for project in projects if isinstance(projects, list) else []:
+        if not isinstance(project, dict) or not project.get("regulatoryProjectNumber"):
+            continue
+        numbers = [_norm_number(m.get("printingNumber")) for m in project.get("printedMatters") or []
+                   if isinstance(m, dict)]
+        hit = sorted(n for n in numbers if n in wanted)
+        draft = project.get("draftBill") if isinstance(project.get("draftBill"), dict) else {}
+        migrated = [m.get("migratedDraftBill") for m in project.get("printedMatters") or []
+                    if isinstance(m, dict) and isinstance(m.get("migratedDraftBill"), dict)]
+        names = [project.get("title"), draft.get("title"), draft.get("customTitle"), *[m.get("title") for m in migrated]]
+        text = " ".join(str(n) for n in names if n).lower()
+        term = next((t for t in lowered if t in text), None)
+        if hit or term:
+            found.append({"number": project["regulatoryProjectNumber"], "title": project.get("title") or "",
+                          "match": "printed-matter" if hit else "title",
+                          "evidence": f"printedMatters {', '.join(hit)}" if hit else f"title contains '{term}'"})
+    return found
+
+
+def statements_for(entry: dict, project_numbers: set[str]) -> list[tuple[int, dict]]:
+    """(index in statements.statements, statement) for the statements of these projects."""
+    statements = (entry.get("statements") or {}).get("statements") or []
+    found = []
+    for index, statement in enumerate(statements if isinstance(statements, list) else []):
+        if not isinstance(statement, dict):
+            continue
+        own = {statement.get("regulatoryProjectNumber")} | {
+            p.get("regulatoryProjectNumber") for p in statement.get("regulatoryProjects") or [] if isinstance(p, dict)}
+        if own & project_numbers:
+            found.append((index, statement))
+    return found
+
+
+def entry_name(entry: dict) -> str:
+    identity = entry.get("lobbyistIdentity") if isinstance(entry.get("lobbyistIdentity"), dict) else {}
+    return " ".join(str(identity.get("name") or identity.get("companyName") or " ".join(
+        x for x in (identity.get("firstName") or identity.get("commonFirstName"), identity.get("lastName")) if x)
+        or entry.get("registerNumber") or "").split())
 
 
 class LobbyregisterConnector:
