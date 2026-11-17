@@ -23,7 +23,8 @@ einer menschlichen Prüferin.
 | Gesetzesbeschluss, BR-Drs. 835/06 (16.11.2006, Scan) | DIP | PDF `a7a5fc8a87e2` (80e3847b5c0fdb71), OCR-Text `afa6770cf570` (3977eca31bf15e1c) |
 | Abschlussbericht 4. Untersuchungsausschuss, BT-Drs. 18/12700 | DIP | Text `4ed5bd9a12fc` (0039dce366d0e0ca) |
 
-DIP-Dokumente liegen im öffentlichen Bereich des lokalen Speichers, die Briefe und alle
+Alle Originale liegen im lokalen Speicher `$OI_STORE` (bei der Ownerin
+`~/open-intelligence-data/store`, nicht im Repository): DIP-Dokumente im öffentlichen Bereich, die Briefe und alle
 OCR-Texte im privaten Arbeitsbereich `fall-jstg2007` (externe Modellverarbeitung gesperrt).
 OCR: Apple Vision (auf dem Rechner, Deutsch, 300 dpi), ohne Sprachkorrektur. OCR-Texte sind
 abgeleitete Fassungen; Positionen beziehen sich auf sie, nicht auf die Bilder.
@@ -99,9 +100,9 @@ Vergleich Entwurf ↔ Gesetzesbeschluss zu prüfen: Satz 4 ist dort unverändert
 ## Nachvollziehen
 
 ```bash
-uv run python scripts/text_reuse.py 3ff7f8f0d293 43c9157195a8 --workspace fall-jstg2007 --store work/oi-store --actor NAME
+uv run python scripts/text_reuse.py 3ff7f8f0d293 43c9157195a8 --workspace fall-jstg2007 --actor NAME
 ```
 
 ```bash
-uv run python scripts/text_reuse.py 85729939dd57 afa6770cf570 --workspace fall-jstg2007 --store work/oi-store --actor NAME
+uv run python scripts/text_reuse.py 85729939dd57 afa6770cf570 --workspace fall-jstg2007 --actor NAME
 ```

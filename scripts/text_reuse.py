@@ -1,6 +1,8 @@
 """Compare two stored originals for shared wording (documents.reuse); no model, nothing is stored.
 
-    uv run python scripts/text_reuse.py SOURCE TARGET --store STORE --actor NAME [--source-range START:END] [--json]
+    uv run python scripts/text_reuse.py SOURCE TARGET --actor NAME [--store STORE] [--source-range START:END] [--json]
+
+The store defaults to $OI_STORE, as for the other commands.
 
 SOURCE and TARGET are retrieval ids (prefixes) of stored originals. Text is taken from:
 - a JSON original with a top-level ``text`` field (e.g. DIP ``drucksache-text``): that field,
@@ -16,6 +18,7 @@ A match shows shared wording. It does not show who wrote it first, why, or that 
 """
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -67,13 +70,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("source")
     parser.add_argument("target")
-    parser.add_argument("--store", required=True)
+    parser.add_argument("--store", default=os.environ.get("OI_STORE"),
+                        help="store directory (default: $OI_STORE)")
     parser.add_argument("--workspace")
     parser.add_argument("--actor", required=True)
     parser.add_argument("--source-range", help="START:END character range of the source text")
     parser.add_argument("--min-tokens", type=int, default=reuse.MIN_TOKENS)
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
+    if not args.store:
+        parser.error("set --store or OI_STORE")
     authority = cli_common.operator_authority(args.actor, {Operation.READ, Operation.PROCESS})
     ctx = cli_common.context(args.store, args.workspace)
     source, target = load(ctx, authority, args.source), load(ctx, authority, args.target)
