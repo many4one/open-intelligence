@@ -290,6 +290,21 @@ one word differs; page headers, page numbers and hyphenation do not count), `unv
 or `gestrichen`, a word diff, and splits (`split_from`) and merges (`merged_into`) are
 named rather than assigned to one side (`comparison/history.py`, without a model).
 
+```sh
+uv run open-intelligence case matches stromvkg --workspace fall-2 --actor NAME
+uv run open-intelligence case match stromvkg T1 "§ 42" T2 "§ 40" --same --workspace fall-2 --actor NAME
+uv run open-intelligence case match stromvkg T1 "§ 25" T2 "§ 70" --different --workspace fall-2 --actor NAME
+```
+
+`case matches` lists what a person should decide: uncertain matches, splits and merges,
+step by step through the versions, and the decisions already taken. `case match` records
+that two Vorschriften (or annexes, `"Anlage 2"`; `"Artikel 1 § 40"` where a number occurs in
+several Artikel) of consecutive versions are the same or not; a new decision on the same pair
+replaces the old one. Decisions are kept in the case (schema v3; older case databases are
+upgraded on first use), named by the version's SHA-256, carried in the generated order
+(`assignments`) and applied by `case compare`: a confirmed match is certain, a rejected one is
+never made.
+
 #### Collect a law and the statements on it
 
 ```sh

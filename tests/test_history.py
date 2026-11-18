@@ -139,6 +139,41 @@ def test_annexes_have_a_history_of_their_own():
     assert chain_of(result, "T1", "5")["steps"][1]["kind"] == "vorschrift"
 
 
+def decided(earlier, later, decision):
+    (ev, eu), (lv, lu) = earlier, later
+    return {"earlier": {"sha256": ev, "unit": eu}, "later": {"sha256": lv, "unit": lu}, "decision": decision,
+            "by": "tester", "at": "2026-11-18T10:00:00+00:00"}
+
+
+def run_decided(decisions, *texts):
+    versions = [history.Version(f"T{n}", "gesetzentwurf", None, text, f"sha{n}") for n, text in enumerate(texts, 1)]
+    return history.build(versions, decisions)
+
+
+def test_a_person_confirms_an_uncertain_match():
+    step = chain_of(run_decided([decided(("sha1", "1/4"), ("sha2", "1/4"), "same")], V1, V2), "T1", "4")["steps"][1]
+    assert step["number"] == "4" and step["link"]["certain"] is True
+    assert step["link"]["decided"] == {"decision": "same", "by": "tester", "at": "2026-11-18T10:00:00+00:00"}
+
+
+def test_a_person_rejects_a_match_and_one_the_system_did_not_propose():
+    result = run_decided([decided(("sha1", "1/4"), ("sha2", "1/4"), "different"),
+                          decided(("sha1", "1/3"), ("sha2", "1/5"), "same")], V1, V2)
+    four = chain_of(result, "T1", "4")
+    assert four["steps"][1]["number"] == "3"  # the next best wording, as a proposal
+    assert four["steps"][1]["link"]["certain"] is False
+    assert chain_of(result, "T2", "4")["steps"][1]["state"] == "neu"
+    forced = chain_of(result, "T1", "3")["steps"][1]
+    assert forced["number"] == "5" and forced["state"] == "geändert" and forced["link"]["certain"] is True
+
+
+def test_proposals_list_what_a_person_should_decide():
+    result = run(V1, V2)
+    proposals = history.proposals(result)
+    assert [(p["kind"], p["earlier"]["number"], p["later"]["number"]) for p in proposals] == [
+        ("match", "4", "4"), ("split", "4", "3")]
+
+
 def test_page_headers_are_dropped_even_after_a_page_number_merged_into_a_list_item():
     segment = "Angaben zum Netz,\n\n\f- 23 9.\n\nDrucksache 293/26\n\ndie Nummer der Messlokation\n"
     assert history.clean(segment) == "Angaben zum Netz,\n\n9.\ndie Nummer der Messlokation\n"

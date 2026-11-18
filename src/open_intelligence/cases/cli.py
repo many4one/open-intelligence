@@ -8,6 +8,8 @@
     open-intelligence case confirm NAME (ID ... | --role ROLE [--match printed-matter|title])
     open-intelligence case order NAME [--output FILE]
     open-intelligence case compare NAME --out DIR [--replace]
+    open-intelligence case matches NAME
+    open-intelligence case match NAME T1 "§ 40" T2 "§ 38" (--same | --different)
 
 Every command takes --actor and --store; --workspace selects the private workspace the
 case lives in (default: public area). Members must be originals that this workspace may read.
@@ -16,11 +18,12 @@ case lives in (default: public area). Members must be originals that this worksp
 import argparse
 import json
 from pathlib import Path
+import re
 import sys
 
 from open_intelligence import cli_common
 from open_intelligence.cases.store import ROLES, CaseError, CaseStore, version_kind
-from open_intelligence.comparison import cli as compare_cli, run as comparison
+from open_intelligence.comparison import cli as compare_cli, history, run as comparison, structure
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeError
@@ -37,7 +40,10 @@ ACTIONS = (
     ("delete", "delete a case and its member list (stored originals are kept)"),
     ("order", "print or write the comparison order generated from a case"),
     ("compare", "generate the order, compare and write the HTML pages"),
+    ("matches", "list the matches of Vorschriften between versions that a person should decide"),
+    ("match", "record that two Vorschriften (or annexes) of consecutive versions are the same or not"),
 )
+_UNIT = re.compile(r"(?:Artikel\s+(\S+)\s+)?(?:§\s*(\d+[a-z]?)|(Anlage(?:\s+\d+[a-z]?)?))")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -88,7 +94,89 @@ def build_parser() -> argparse.ArgumentParser:
     commands["order"].add_argument("--output", help="write the order to this file instead of printing it")
     commands["compare"].add_argument("--out", required=True, help="directory for the pages")
     commands["compare"].add_argument("--replace", action="store_true", help="overwrite the pages in a non-empty --out")
+    match = commands["match"]
+    match.add_argument("earlier_version", help="the earlier version, e.g. T1 (as in 'case matches')")
+    match.add_argument("earlier_unit", help='e.g. "§ 40", "Artikel 1 § 40" or "Anlage 2"')
+    match.add_argument("later_version", help="the next version, e.g. T2")
+    match.add_argument("later_unit")
+    decision = match.add_mutually_exclusive_group(required=True)
+    decision.add_argument("--same", action="store_const", const="same", dest="decision",
+                          help="the two are the same Vorschrift")
+    decision.add_argument("--different", action="store_const", const="different", dest="decision",
+                          help="the two are not the same Vorschrift")
     return parser
+
+
+def _versions(store: CaseStore, args) -> tuple[dict, list]:
+    """The case's order and its versions (Fassungen) with text, sources not needed."""
+    order = store.order(args.name, workspace=args.workspace, need=("target",))
+    _, documents = comparison.load(order, store=args.store, actor=args.actor, workspace=args.workspace,
+                                   roles=("target",))
+    versions = comparison.versions_of(documents)
+    if len(versions) < 2:
+        raise CaseError(f"case {args.name} needs at least two confirmed targets with a kind of version "
+                        "(Referentenentwurf, Gesetzentwurf, Gesetzesbeschluss)")
+    return order, versions
+
+
+def _unit(ref: dict, article: bool = False) -> str:
+    number = ref["number"]
+    shown = number if number.startswith("Anlage") else f"§ {number}"
+    return (f"Artikel {ref['article'] or '–'} " if article else "") + shown
+
+
+def _matches(store: CaseStore, args) -> int:
+    order, versions = _versions(store, args)
+    result = history.build(versions, order.get("assignments") or ())
+    found = history.proposals(result)
+    for p in found:
+        e, l = p["earlier"], p["later"]
+        if p["kind"] == "match":
+            print(f"{e['version']} {_unit(e, True)} {e['title']} → {l['version']} {_unit(l, True)} {l['title']}"
+                  f"  (similarity {p['similarity']:.2f}, to decide)")
+        elif p["kind"] == "split":
+            print(f"split: {l['version']} {_unit(l)} {l['title']} from {e['version']} {_unit(e)}")
+        else:
+            print(f"merge: {e['version']} {_unit(e)} {e['title']} into {l['version']} {_unit(l)}")
+    keys = {v.sha256: v.key for v in versions}
+    decided = store.assignments(args.name)
+    for d in decided:
+        print(f"decided: {d['decision']}  {keys.get(d['earlier']['sha256'], '?')} {d['earlier']['unit']} → "
+              f"{keys.get(d['later']['sha256'], '?')} {d['later']['unit']} ({d['by']}, {d['at'][:10]})")
+    if not found and not decided:
+        print("nothing to decide: every match is certain")
+    return cli_common.OK
+
+
+def _resolve(version: history.Version, spec: str) -> str:
+    """The unit key of a Vorschrift or annex named like "§ 40" or "Artikel 1 Anlage 2"."""
+    match = _UNIT.fullmatch(spec.strip())
+    if not match:
+        raise CaseError(f'name a Vorschrift like "§ 40" or "Artikel 1 § 40", or an annex like "Anlage 2": {spec}')
+    article, number = match.group(1), match.group(2) or " ".join(match.group(3).split())
+    units = [u for u in structure.parse(version.text).units()
+             if u.number == number and (article is None or u.article == article)]
+    if not units:
+        raise CaseError(f"{version.key} has no {spec}")
+    if len(units) > 1:
+        raise CaseError(f"{version.key} has {spec} in several Artikel; name the Artikel, e.g. Artikel 1 {spec}")
+    return history.unit_key(units[0].article, units[0].number)
+
+
+def _match(store: CaseStore, args) -> int:
+    _, versions = _versions(store, args)
+    keys = [v.key for v in versions]
+    for key in (args.earlier_version, args.later_version):
+        if key not in keys:
+            raise CaseError(f"{key} is not a version of case {args.name} (versions: {', '.join(keys)})")
+    earlier, later = keys.index(args.earlier_version), keys.index(args.later_version)
+    if later != earlier + 1:
+        raise CaseError("a decision is between consecutive versions, e.g. T1 and T2")
+    first, second = versions[earlier], versions[later]
+    store.decide(args.name, earlier=(first.sha256, _resolve(first, args.earlier_unit)),
+                 later=(second.sha256, _resolve(second, args.later_unit)), decision=args.decision, actor=args.actor)
+    print(f"{args.name}: {first.key} {args.earlier_unit} and {second.key} {args.later_unit} recorded as {args.decision}")
+    return cli_common.OK
 
 
 def _show(store: CaseStore, name: str, as_json: bool) -> None:
@@ -257,6 +345,10 @@ def main(argv=None) -> int:
             order_path.write_text(json.dumps(order, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
             return compare_cli.execute(order_path, out, store=args.store, actor=args.actor,
                                        workspace=args.workspace, as_json=args.json)
+        elif args.action == "matches":
+            return _matches(store, args)
+        elif args.action == "match":
+            return _match(store, args)
     except (CaseError, comparison.OrderError, ScopeError) as error:
         print(f"case {args.action}: {error}", file=sys.stderr)
         return cli_common.USAGE

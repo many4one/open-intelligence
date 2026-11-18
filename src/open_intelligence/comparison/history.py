@@ -48,6 +48,7 @@ class Version:
     kind: str
     date: str | None
     text: str
+    sha256: str = ""
 
 
 def clean(segment: str) -> str:
@@ -114,8 +115,17 @@ def _diff(a: _Provision, b: _Provision) -> list[dict]:
             for op, i1, i2, j1, j2 in ops if op != "equal"]
 
 
-def _match(earlier: list[_Provision], later: list[_Provision]):
-    """One-to-one links (index a, index b, similarity, same title) and the comparisons."""
+def _similarity(a: _Provision, b: _Provision) -> float:
+    if not a.norms or not b.norms:
+        return 0.0
+    matcher = SequenceMatcher(None, a.norms, b.norms, autojunk=False)
+    return 2 * sum(block.size for block in matcher.get_matching_blocks()) / (len(a.norms) + len(b.norms))
+
+
+def _match(earlier: list[_Provision], later: list[_Provision], same: set = frozenset(),
+           different: set = frozenset()):
+    """One-to-one links (index a, index b, similarity, same title) and the comparisons.
+    Pairs a person declared the same are linked first; pairs declared different never are."""
     compared, ranked = {}, []
     for i, a in enumerate(earlier):
         for j, b in enumerate(later):
@@ -124,10 +134,18 @@ def _match(earlier: list[_Provision], later: list[_Provision]):
                 continue
             compared[i, j] = values
             same_title = _norm_title(a.title) == _norm_title(b.title)
-            if values[0] >= MIN_SIMILARITY or (same_title and values[0] >= MIN_SIMILARITY / 3):
+            if (i, j) not in different and (values[0] >= MIN_SIMILARITY
+                                            or (same_title and values[0] >= MIN_SIMILARITY / 3)):
                 score = values[0] + (0.2 if same_title else 0) + (0.05 if a.number == b.number else 0)
                 ranked.append((score, i, j, values[0], same_title))
     links, used_a, used_b = [], set(), set()
+    for i, j in sorted(same):
+        if i not in used_a and j not in used_b:
+            a, b = earlier[i], later[j]
+            similarity = compared[i, j][0] if (i, j) in compared else _similarity(a, b)
+            links.append((i, j, similarity, _norm_title(a.title) == _norm_title(b.title)))
+            used_a.add(i)
+            used_b.add(j)
     for _, i, j, similarity, same_title in sorted(ranked, key=lambda r: (-r[0], r[1], r[2])):
         if i not in used_a and j not in used_b:
             links.append((i, j, similarity, same_title))
@@ -149,8 +167,33 @@ def _step(p: _Provision, state: str, offsets: dict[int, int], **extra) -> dict:
             "byte_start": offsets[p.start], "byte_end": offsets[p.end], "state": state, **extra}
 
 
-def build(versions: list[Version]) -> dict:
-    """Chains of Vorschriften across the versions, in the order given (earliest first)."""
+def unit_key(article: str | None, number: str) -> str:
+    """How a decision names a Vorschrift or annex: ``1/12``, ``1/Anlage 2``, ``/3`` without Artikel."""
+    return f"{article or ''}/{number}"
+
+
+def _decided(decisions, earlier: Version, later: Version, a_units: list[_Provision], b_units: list[_Provision]):
+    """(pairs declared the same -> decision record, pairs declared different) between two versions."""
+    a_index = {unit_key(p.article, p.number): i for i, p in enumerate(a_units)}
+    b_index = {unit_key(p.article, p.number): j for j, p in enumerate(b_units)}
+    same, different = {}, set()
+    for d in decisions or ():
+        if d["earlier"]["sha256"] != earlier.sha256 or d["later"]["sha256"] != later.sha256:
+            continue
+        pair = (a_index.get(d["earlier"]["unit"]), b_index.get(d["later"]["unit"]))
+        if None in pair:
+            continue  # the text no longer has this unit: the decision does not apply
+        if d["decision"] == "same":
+            same[pair] = d
+        else:
+            different.add(pair)
+    return same, different
+
+
+def build(versions: list[Version], decisions=()) -> dict:
+    """Chains of Vorschriften across the versions, in the order given (earliest first).
+    ``decisions`` are a person's confirmations ("same") and rejections ("different") of
+    matches, naming each side by the version's SHA-256 and ``unit_key``."""
     parsed = [_provisions(v.text) for v in versions]
     offsets = [_byte_offsets(v.text, {x for p in ps for x in (p.start, p.end)}) for v, ps in zip(versions, parsed)]
     count = len(versions)
@@ -162,15 +205,19 @@ def build(versions: list[Version]) -> dict:
         current[j] = chain
     for v in range(1, count):
         earlier, later = parsed[v - 1], parsed[v]
-        links, compared = _match(earlier, later)
+        same, different = _decided(decisions, versions[v - 1], versions[v], earlier, later)
+        links, compared = _match(earlier, later, set(same), different)
         linked_a = {i: (j, s, t) for i, j, s, t in links}
         linked_b = {j: i for i, j, _, _ in links}
         following: dict[int, dict] = {}
         for i, (j, similarity, same_title) in sorted(linked_a.items()):
             a, b = earlier[i], later[j]
-            certain = (same_title and similarity >= CERTAIN_WITH_TITLE) or similarity >= CERTAIN_WITHOUT_TITLE
+            certain = ((i, j) in same or (same_title and similarity >= CERTAIN_WITH_TITLE)
+                       or similarity >= CERTAIN_WITHOUT_TITLE)
             extra = {"link": {"from": a.ref(versions[v - 1].key), "similarity": round(similarity, 3),
                               "same_title": same_title, "certain": certain}}
+            if (i, j) in same:
+                extra["link"]["decided"] = {k: same[i, j][k] for k in ("decision", "by", "at")}
             if (a.article, a.number) != (b.article, b.number):
                 extra["renumbered_from"] = a.number if a.article == b.article else f"Artikel {a.article} § {a.number}"
             diff = _diff(a, b)
@@ -203,3 +250,34 @@ def build(versions: list[Version]) -> dict:
             "parameters": {"min_similarity": MIN_SIMILARITY, "certain_with_title": CERTAIN_WITH_TITLE,
                            "certain_without_title": CERTAIN_WITHOUT_TITLE, "part_of": PART_OF},
             "chains": chains}
+
+
+def proposals(result: dict) -> list[dict]:
+    """What a person should decide: uncertain matches, splits and merges, in chain order.
+    Each names both sides as {version, article, number, title}."""
+    titles = {(result["versions"][v], s.get("article"), s["number"]): s.get("title")
+              for chain in result["chains"] for v, s in enumerate(chain["steps"]) if s and "number" in s}
+
+    def side(ref: dict) -> dict:
+        return {**ref, "title": titles.get((ref["version"], ref["article"], ref["number"]), "")}
+
+    found = []
+    for chain in result["chains"]:
+        for v, step in enumerate(chain["steps"]):
+            if not step:
+                continue
+            here = {"version": result["versions"][v], "article": step.get("article"), "number": step.get("number")}
+            link = step.get("link")
+            if link and not link["certain"]:
+                found.append({"kind": "match", "earlier": side(link["from"]), "later": side(here),
+                              "similarity": link["similarity"]})
+            if "split_from" in step:
+                found.append({"kind": "split", "earlier": side(step["split_from"]), "later": side(here)})
+            if "merged_into" in step:
+                previous = chain["steps"][v - 1]
+                found.append({"kind": "merge", "earlier": side({"version": result["versions"][v - 1],
+                                                                "article": previous.get("article"),
+                                                                "number": previous.get("number")}),
+                              "later": side(step["merged_into"])})
+    # step by step through the versions (T1 → T2 first), chain order within a step
+    return sorted(found, key=lambda p: result["versions"].index(p["later"]["version"]))

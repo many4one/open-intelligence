@@ -207,6 +207,56 @@ def test_result_holds_the_history_across_versions_not_the_synopsis(root, tmp_pat
     assert states == {"1": ["erste Fassung", "unverändert"], "2": ["erste Fassung", "geändert"]}
 
 
+LAW_V1 = ("§ 1\nZiel\nZiel ist die Versorgungssicherheit mit Strom in Deutschland.\n"
+          "§ 2\nVerfahren\nGebote werden elektronisch über die Plattform der Bundesnetzagentur abgegeben. Die Frist "
+          "für jedes Gebot beträgt vier Wochen nach der Bekanntmachung des Gebotstermins.\n")
+LAW_V2 = ("§ 1\nZiel\nZiel ist die Versorgungssicherheit mit Strom in Deutschland.\n"
+          "§ 2\nElektronische Gebote\nGebote werden elektronisch über die Plattform der Bundesnetzagentur abgegeben.\n"
+          "§ 3\nFrist\nDie Frist für jedes Gebot beträgt vier Wochen nach der Bekanntmachung des Gebotstermins.\n")
+
+
+def test_cli_matches_lists_proposals_and_match_records_a_decision(root, tmp_path, capsys):
+    letter = put(root, "Brief: " + SHARED, "brief.txt", "fall")
+    v1, v2 = put(root, LAW_V1, "v1.txt"), put(root, LAW_V2, "v2.txt")
+    assert cli(root, "create", "f", "--title", "T", "--min-tokens", "8") == 0
+    assert cli(root, "add", "f", letter.sha256, "--role", "source", "--label", "Brief") == 0
+    assert cli(root, "add", "f", v1.sha256, "--role", "target", "--label", "Entwurf", "--kind", "gesetzentwurf") == 0
+    assert cli(root, "add", "f", v2.sha256, "--role", "target", "--label", "Beschluss", "--kind",
+               "gesetzesbeschluss") == 0
+    capsys.readouterr()
+    assert cli(root, "matches", "f") == 0
+    shown = capsys.readouterr().out
+    assert "T1 Artikel – § 2 Verfahren → T2 Artikel – § 3 Frist" in shown and "to decide" in shown
+    assert "split: T2 § 2 Elektronische Gebote from T1 § 2" in shown
+    assert cli(root, "match", "f", "T1", "§ 2", "T2", "§ 3", "--same") == 0
+    assert cli(root, "match", "f", "T1", "§ 9", "T2", "§ 3", "--same") != 0  # no such Vorschrift
+    capsys.readouterr()
+    assert cli(root, "matches", "f") == 0
+    assert "decided: same" in capsys.readouterr().out
+    order = CaseStore(context(root, "fall")).order("f", workspace="fall")
+    assert order["assignments"] == [{"earlier": {"sha256": v1.sha256, "unit": "/2"},
+                                     "later": {"sha256": v2.sha256, "unit": "/3"}, "decision": "same",
+                                     "by": "tester", "at": order["assignments"][0]["at"]}]
+    assert cli(root, "match", "f", "T1", "§ 2", "T2", "§ 3", "--different") == 0  # a new decision replaces it
+    assert CaseStore(context(root, "fall")).order("f", workspace="fall")["assignments"][0]["decision"] == "different"
+    out = tmp_path / "ansicht"
+    assert cli(root, "compare", "f", "--out", str(out)) == 0
+    record = json.loads((out / "ergebnis.json").read_text())
+    chain = next(c for c in record["history"]["chains"] if c["steps"][0] and c["steps"][0]["number"] == "2")
+    assert chain["steps"][1]["number"] == "2"  # § 3 was rejected; the other part is proposed
+
+
+def test_version_2_database_gains_the_decisions_table(root):
+    import sqlite3
+    store = CaseStore(context(root, "fall"))
+    store.create("alt", title="Alt", actor="tester")
+    with sqlite3.connect(store.path) as db:
+        db.execute("DROP TABLE assignments")
+        db.execute("PRAGMA user_version = 2")
+    assert store.get("alt")["title"] == "Alt"
+    assert store.assignments("alt") == []
+
+
 def test_cli_add_kind_for_a_target(root, capsys):
     doc = put(root, SHARED, "d.txt", "fall")
     assert cli(root, "create", "f", "--title", "Titel") == 0

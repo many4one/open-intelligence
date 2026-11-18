@@ -64,6 +64,13 @@ def load_order(path: Path) -> dict:
                 raise OrderError(f"{path}: {item.get('label')}: json_pointer must look like /a/0/b")
     if not isinstance(order.get("title"), str) or not order["title"].strip():
         raise OrderError(f"{path}: title is required")
+    for decision in order.get("assignments") or []:
+        sides = [decision.get(k) if isinstance(decision, dict) else None for k in ("earlier", "later")]
+        if not all(isinstance(s, dict) and isinstance(s.get("sha256"), str) and _SHA.fullmatch(s["sha256"])
+                   and isinstance(s.get("unit"), str) for s in sides) or decision.get("decision") not in (
+                "same", "different"):
+            raise OrderError(f"{path}: every assignment needs earlier/later sha256 and unit and a decision "
+                             "of same or different")
     order["_sha256"] = sha256(raw).hexdigest()
     return order
 
@@ -223,11 +230,39 @@ def compare(documents: list[dict], *, min_tokens: int = reuse.MIN_TOKENS) -> lis
 
 def run(order: dict, *, store: str, actor: str, workspace: str | None = None) -> tuple[dict, list[dict]]:
     """Resolve the order's documents and compare them. Returns (result record, documents with text)."""
+    ctx, documents = load(order, store=store, actor=actor, workspace=workspace)
+    min_tokens = int((order.get("settings") or {}).get("min_tokens", reuse.MIN_TOKENS))
+    record = {"format": RESULT_FORMAT, "title": order["title"].strip(), "description": (order.get("description") or "").strip(),
+              "order_sha256": order["_sha256"], "case": order.get("case"), "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
+              "context": ctx.label, "actor": actor, "method": reuse.VERSION,
+              "parameters": {"seed": reuse.SEED, "min_tokens": min_tokens, "max_gap": reuse.MAX_GAP,
+                             "reference_only_below_content_tokens": MIN_CONTENT_TOKENS, "overlap": OVERLAP,
+                             "not_new_share": NOT_NEW_SHARE},
+              "documents": [{k: v for k, v in d.items() if k != "text"} for d in documents],
+              "pairs": compare(documents, min_tokens=min_tokens), "note": NOTE}
+    versions = versions_of(documents)
+    if versions:
+        record["history"] = history.build(versions, order.get("assignments") or ())
+    return record, documents
+
+
+def versions_of(documents: list[dict]) -> list[history.Version]:
+    """The versions (Fassungen) of the law in procedural order; a Beschlussempfehlung is a
+    synopsis, not a version."""
+    return [history.Version(d["key"], d["kind"], d["date"], d["text"], d["sha256"]) for d in documents
+            if d["role"] == "target" and d["kind"] in FASSUNG_KINDS]
+
+
+def load(order: dict, *, store: str, actor: str, workspace: str | None = None,
+         roles: tuple[str, ...] = ("source", "target")) -> tuple:
+    """(context, documents with text and, for targets with a kind, their structure)."""
     from open_intelligence.core.foundation import Operation
     authority = cli_common.operator_authority(actor, {Operation.READ, Operation.PROCESS})
     ctx = cli_common.context(store, workspace if workspace is not None else order.get("workspace"))
     documents = []
     for role, prefix in (("source", "S"), ("target", "T")):
+        if role not in roles:
+            continue
         for number, item in enumerate(order[role + "s"], 1):
             holder, retrieval = find_by_sha(ctx, authority, item["sha256"])
             retrieval, content = holder.read(retrieval.retrieval_id, authority=authority,
@@ -247,19 +282,4 @@ def run(order: dict, *, store: str, actor: str, workspace: str | None = None) ->
         if document["kind"]:
             parsed = structure.parse(document["text"], law_text=document["kind"] != "beschlussempfehlung")
             document["structure"] = parsed.as_dict(document["text"])
-    min_tokens = int((order.get("settings") or {}).get("min_tokens", reuse.MIN_TOKENS))
-    record = {"format": RESULT_FORMAT, "title": order["title"].strip(), "description": (order.get("description") or "").strip(),
-              "order_sha256": order["_sha256"], "case": order.get("case"), "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
-              "context": ctx.label, "actor": actor, "method": reuse.VERSION,
-              "parameters": {"seed": reuse.SEED, "min_tokens": min_tokens, "max_gap": reuse.MAX_GAP,
-                             "reference_only_below_content_tokens": MIN_CONTENT_TOKENS, "overlap": OVERLAP,
-                             "not_new_share": NOT_NEW_SHARE},
-              "documents": [{k: v for k, v in d.items() if k != "text"} for d in documents],
-              "pairs": compare(documents, min_tokens=min_tokens), "note": NOTE}
-    # The versions (Fassungen) of the law in procedural order; a Beschlussempfehlung is a
-    # synopsis, not a version.
-    versions = [history.Version(d["key"], d["kind"], d["date"], d["text"]) for d in documents
-                if d["role"] == "target" and d["kind"] in FASSUNG_KINDS]
-    if versions:
-        record["history"] = history.build(versions)
-    return record, documents
+    return ctx, documents

@@ -371,4 +371,4 @@ def test_version_1_database_is_migrated_with_ids_and_values(root):
     cases = CaseStore(context(root, "fall"))
     [member] = cases.members("alt")
     assert (member.id, member.label, member.pointer, member.status) == (7, "Brief", "", "confirmed")
-    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == 2
+    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == 3
