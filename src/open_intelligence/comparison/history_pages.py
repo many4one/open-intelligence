@@ -1,0 +1,199 @@
+"""Pages for the history of each Vorschrift: ``verlauf.html`` (one row per Vorschrift or
+annex, its state in every version and the statements referring to it) and one page per
+Vorschrift (its text in each version with a word diff to the version before, the Begründung,
+and the statements in date order between the versions).
+
+Same rules as ``pages``: self-contained, no script, all text escaped, links http(s) only.
+"""
+
+from __future__ import annotations
+
+from difflib import SequenceMatcher
+import re
+
+from open_intelligence.comparison import history
+from open_intelligence.comparison.pages import _context, _dated, _e, _local, _page, _pair_name, _source_link
+from open_intelligence.documents import reuse
+
+STATE_CLASS = {"neu": "st-new", "geändert": "st-changed", "unverändert": "st-same", "gestrichen": "st-gone",
+               "erste Fassung": "st-same"}
+NOTE = ("Zustand, Zitat und geteilter Wortlaut zeigen, wie sich eine Vorschrift entwickelt hat und welche "
+        "Stellungnahmen sich vorher auf sie bezogen. Sie zeigen nicht, wer eine Änderung veranlasst hat.")
+
+
+def page_name(chain: dict) -> str:
+    return f"vorschrift-{chain['id']}.html"
+
+
+def _unit(step: dict) -> str:
+    number = step["number"]
+    return number if number.startswith("Anlage") else f"§ {number}"
+
+
+def _latest(chain: dict) -> dict:
+    return next(s for s in reversed(chain["steps"]) if s and "number" in s)
+
+
+def _order_key(chain: dict) -> tuple:
+    step = _latest(chain)
+    digits = re.match(r"(?:Anlage )?(\d+)([a-z]?)", step["number"])
+    return (step.get("article") or "", step.get("kind") == "anlage", int(digits.group(1)) if digits else 0,
+            digits.group(2) if digits else step["number"])
+
+
+def _sources_of(chain: dict, relation: str) -> set[str]:
+    return {s["source"] for s in chain.get("statements", []) if s["relation"] == relation}
+
+
+def _cell(step: dict | None) -> str:
+    if not step:
+        return '<td class="empty">–</td>'
+    state = step["state"]
+    label = _unit(step) if "number" in step else ""
+    extra = ""
+    if step.get("renumbered_from"):
+        extra += f"<br><span class=muted>vorher {_e(step['renumbered_from'])}</span>"
+    if step.get("link") and not step["link"]["certain"]:
+        extra += "<br><span class=badge>Zuordnung zu entscheiden</span>"
+    if step.get("split_from"):
+        extra += f"<br><span class=muted>geteilt aus {_e(_unit(step['split_from']))}</span>"
+    if step.get("merged_into"):
+        extra += f"<br><span class=muted>aufgegangen in {_e(_unit(step['merged_into']))}</span>"
+    return f'<td class="{STATE_CLASS.get(state, "")}">{_e(label)} {_e(state)}{extra}</td>'
+
+
+def overview(record: dict) -> str:
+    result = record["history"]
+    docs = {d["key"]: d for d in record["documents"]}
+    head = "".join(f"<th>{_e(key)}: {_e(docs[key]['label'])}</th>" for key in result["versions"])
+    rows = []
+    for chain in sorted(result["chains"], key=_order_key):
+        latest = _latest(chain)
+        cited, shared = _sources_of(chain, "zitiert"), _sources_of(chain, "Wortlaut geteilt")
+        named = {s["source"] for s in chain.get("statements", []) if s.get("named")}
+        rows.append(f'<tr><td><a href="{page_name(chain)}">{_e(_unit(latest))} {_e(latest["title"])}</a></td>'
+                    + "".join(_cell(step) for step in chain["steps"])
+                    + f"<td>{len(cited) or ''}{' (' + str(len(named)) + ' mit Gesetzesangabe)' if named else ''}</td>"
+                    f"<td>{len(shared) or ''}</td></tr>")
+    unclear = result.get("unclear") or []
+    unclear_html = ""
+    if unclear:
+        items = "".join(f"<li>{_e(u['source'])}: „{_e(u['citation'])}“ – {_e(u['reason'])}</li>" for u in unclear)
+        unclear_html = (f"<details><summary>{len(unclear)} Zitat{'e' if len(unclear) != 1 else ''} mit unklarem Bezug"
+                        f"</summary><ul>{items}</ul></details>")
+    body = (f'<p><a href="index.html">← Übersicht</a></p><h1>{_e(record["title"])}: Verlauf je Vorschrift</h1>'
+            f'<p class="muted">Verfahren {_e(result["method"])} · ohne Sprachmodell · Fassungen in zeitlicher Reihenfolge; '
+            f"die Beschlussempfehlung ist eine Synopse, keine Fassung.</p><div class=note>{_e(NOTE)}</div>"
+            "<div class=scroll><table><tr><th>Vorschrift / Anlage (neueste Fassung)</th>" + head
+            + "<th>zitiert von</th><th>Wortlaut geteilt mit</th></tr>" + "".join(rows) + "</table></div>" + unclear_html
+            + '<p class="muted">„Zuordnung zu entscheiden“: siehe <code>case matches</code> und <code>case match</code>.</p>')
+    return _page(f"{record['title']}: Verlauf", body)
+
+
+def _body(text: str, step: dict) -> str:
+    """The unit's text without its heading line and without page headers."""
+    segment = text[step["start"]:step["end"]]
+    newline = segment.find("\n")
+    return history.clean(segment[newline + 1:] if newline >= 0 else "").strip()
+
+
+def _diff_html(earlier: str, later: str) -> str:
+    """``later`` with words added or changed since ``earlier`` marked and removed words struck."""
+    a, b = reuse.tokens(earlier), reuse.tokens(later)
+    shown_a = [reuse._BREAK.sub("", earlier[t.start:t.end]) for t in a]
+    out, position = [], 0
+    for tag, i1, i2, j1, j2 in SequenceMatcher(None, [t.norm for t in a], [t.norm for t in b],
+                                               autojunk=False).get_opcodes():
+        if j2 > j1:
+            out.append(_e(later[position:b[j1].start]))
+        if tag in ("delete", "replace"):
+            out.append(f"<del>{_e(' '.join(shown_a[i1:i2]))}</del> ")
+        if j2 > j1:
+            span = _e(later[b[j1].start:b[j2 - 1].end])
+            out.append(span if tag == "equal" else f"<mark>{span}</mark>")
+            position = b[j2 - 1].end
+    out.append(_e(later[position:]))
+    return "".join(out)
+
+
+def _explanation(doc: dict, text: str, step: dict) -> str:
+    for e in (doc.get("structure") or {}).get("explanations", []):
+        if e["number"] == step["number"] and (e["article"] is None or e["article"] == step.get("article")):
+            return text[e["start"]:e["end"]].strip()
+    return ""
+
+
+def _version_section(record: dict, chain: dict, index: int, docs: dict, texts: dict) -> str:
+    key = record["history"]["versions"][index]
+    doc, step = docs[key], chain["steps"][index]
+    title = f'<h2 id="{_e(key)}">{_e(key)}: {_e(doc["label"])}{_dated(doc) if doc.get("date") else " (ohne Datum)"}</h2>'
+    if step is None:
+        return ""
+    if "number" not in step:  # gestrichen
+        into = f" – aufgegangen in {_e(_unit(step['merged_into']))}" if step.get("merged_into") else ""
+        return title + f'<p class="st-gone">gestrichen{into}</p>'
+    lines = [f"<p><strong>{_e(_unit(step))} {_e(step['title'])}</strong> · {_e(step['state'])}"]
+    if step.get("renumbered_from"):
+        lines.append(f" · vorher {_e(step['renumbered_from'])}")
+    if step.get("split_from"):
+        lines.append(f" · geteilt aus {_e(_unit(step['split_from']))} ({_e(step['split_from']['version'])})")
+    link = step.get("link")
+    if link and link.get("decided"):
+        lines.append(f" · Zuordnung bestätigt von {_e(link['decided']['by'])} ({_e(link['decided']['at'][:10])})")
+    elif link and not link["certain"]:
+        previous = chain["steps"][index - 1]
+        lines.append(f' · <span class=badge>Zuordnung zu entscheiden</span> (Ähnlichkeit {link["similarity"]:.2f}): '
+                     f'<code>case match {_e(record.get("case") or "NAME")} {_e(link["from"]["version"])} '
+                     f'"{_e(_unit(previous))}" {_e(key)} "{_e(_unit(step))}" --same</code> oder <code>--different</code>')
+    lines.append(f' · <a href="{_e("text-" + key + ".html")}">Volltext</a>{_source_link(doc)}</p>')
+    text = texts.get(key, "")
+    previous = chain["steps"][index - 1] if index and link else None
+    body = (_diff_html(_body(texts.get(record["history"]["versions"][index - 1], ""), previous), _body(text, step))
+            if previous else _e(_body(text, step)))
+    legend = ('<p class="muted"><mark>markiert</mark>: neu oder geändert gegenüber der vorherigen Fassung; '
+              "<del>durchgestrichen</del>: entfallen.</p>" if previous and step["state"] == "geändert" else "")
+    explanation = _explanation(doc, text, step)
+    explained = (f"<details><summary>Begründung in {_e(key)}</summary><div class=fulltext>{_e(explanation)}</div></details>"
+                 if explanation else "")
+    return title + "".join(lines) + legend + f"<div class=fulltext>{body}</div>" + explained
+
+
+def _statement_section(record: dict, source_key: str, entries: list[dict], docs: dict, texts: dict) -> str:
+    doc = docs[source_key]
+    items = []
+    for s in entries:
+        if s["relation"] == "zitiert":
+            start, end = s["source_chars"]
+            text = texts.get(source_key, "").translate(str.maketrans({" ": " ", "\r": " "}))
+            before, after = _context(text, start, end)
+            items.append(f"<li>zitiert in {_e(s['version'])} als „{_e(s['citation'])}“ "
+                         f"({'mit' if s['named'] else 'ohne'} Gesetzesangabe): <span class=ctx>{_e(before)}</span> "
+                         f"<mark>{_e(text[start:end])}</mark> <span class=ctx>{_e(after)}</span></li>")
+        else:
+            new = " · neu gegenüber früheren Fassungen" if s.get("new_vs_earlier") else ""
+            items.append(f"<li>Wortlaut geteilt mit {_e(s['version'])}: {s['equal_tokens']} gleiche Wörter{new} · "
+                         f'<a href="{_e(_pair_name({"source": source_key, "target": s["version"]}))}">Gegenüberstellung</a></li>')
+    return (f'<div class="match"><h3>{_local(doc)}{_dated(doc) if doc.get("date") else " (ohne Datum)"}'
+            f"{_source_link(doc)}</h3><ul>{''.join(items)}</ul></div>")
+
+
+def unit_page(record: dict, chain: dict, docs: dict, texts: dict) -> str:
+    result = record["history"]
+    latest = _latest(chain)
+    events = []  # (date, order, html)
+    for index, key in enumerate(result["versions"]):
+        section = _version_section(record, chain, index, docs, texts)
+        if section:
+            events.append((docs[key].get("date") or "9999", 0, index, section))
+    by_source: dict[str, list[dict]] = {}
+    for s in chain.get("statements", []):
+        by_source.setdefault(s["source"], []).append(s)
+    for number, (source_key, entries) in enumerate(by_source.items()):
+        events.append((docs[source_key].get("date") or "9999", 1, number,
+                       _statement_section(record, source_key, entries, docs, texts)))
+    states = " → ".join(f"{key} {_e(step['state']) if step else '–'}" for key, step in zip(result["versions"], chain["steps"]))
+    body = (f'<p><a href="verlauf.html">← Verlauf</a> · <a href="index.html">Übersicht</a></p>'
+            f"<h1>{_e(_unit(latest))} {_e(latest['title'])}</h1><p class=muted>{states}</p>"
+            f"<div class=note>{_e(NOTE)} Stellungnahmen stehen in zeitlicher Reihenfolge zwischen den Fassungen.</div>"
+            + "".join(html for *_, html in sorted(events, key=lambda e: e[:3])))
+    return _page(f"{_unit(latest)} {latest['title']}", body)
