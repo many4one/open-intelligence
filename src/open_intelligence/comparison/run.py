@@ -11,7 +11,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from open_intelligence import cli_common
-from open_intelligence.comparison import history, structure
+from open_intelligence.comparison import history, references, structure
 from open_intelligence.documents import reuse
 
 ORDER_FORMAT = "open-intelligence/comparison-order/v1"
@@ -243,6 +243,8 @@ def run(order: dict, *, store: str, actor: str, workspace: str | None = None) ->
     versions = versions_of(documents)
     if versions:
         record["history"] = history.build(versions, order.get("assignments") or ())
+        references.attach(record["history"], versions, [d for d in documents if d["role"] == "source"],
+                          record["pairs"])
     return record, documents
 
 

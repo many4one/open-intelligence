@@ -246,6 +246,40 @@ def test_cli_matches_lists_proposals_and_match_records_a_decision(root, tmp_path
     assert chain["steps"][1]["number"] == "2"  # § 3 was rejected; the other part is proposed
 
 
+def test_result_attaches_statements_to_the_vorschriften_they_cite_or_share_wording_with(root, tmp_path):
+    letter = put(root, "Zu § 2: Die Frist für jedes Gebot beträgt vier Wochen nach der Bekanntmachung des "
+                 "Gebotstermins, so unser Vorschlag. Nach § 13 EnWG gilt anderes.", "brief.txt", "fall")
+    v1, v2 = put(root, LAW_V1, "v1.txt"), put(root, LAW_V2, "v2.txt")
+    path = tmp_path / "order.json"
+    path.write_text(json.dumps({
+        "format": comparison.ORDER_FORMAT, "title": "F", "workspace": "fall", "settings": {"min_tokens": 8},
+        "sources": [{"label": "Brief", "sha256": letter.sha256, "date": "2026-02-01"}],
+        "targets": [{"label": "Entwurf", "sha256": v1.sha256, "kind": "gesetzentwurf", "date": "2026-01-01"},
+                    {"label": "Beschluss", "sha256": v2.sha256, "kind": "gesetzesbeschluss", "date": "2026-03-01"}]}))
+    assert cli(root, "import", "f", str(path)) == 0
+    out = tmp_path / "ansicht"
+    assert cli(root, "compare", "f", "--out", str(out)) == 0
+    record = json.loads((out / "ergebnis.json").read_text())
+    by_first = {c["steps"][0]["number"]: c for c in record["history"]["chains"] if c["steps"][0]}
+    cited = by_first["2"]["statements"]
+    assert [(s["relation"], s["version"], s["number"]) for s in cited] == [
+        ("zitiert", "T1", "2"), ("Wortlaut geteilt", "T1", "2"), ("Wortlaut geteilt", "T2", "3")]
+    assert record["history"]["unclear"] == []
+
+
+def test_import_keeps_date_and_json_pointer(root, tmp_path):
+    entry = put(root, json.dumps({"statements": [{"text": "Stellungnahme " + SHARED}]}), "eintrag.json", "fall")
+    law = put(root, "Gesetz: " + SHARED, "gesetz.txt")
+    path = tmp_path / "order.json"
+    path.write_text(json.dumps({"format": comparison.ORDER_FORMAT, "title": "F",
+                                "sources": [{"label": "S", "sha256": entry.sha256, "date": "2026-02-01",
+                                             "json_pointer": "/statements/0/text"}],
+                                "targets": [{"label": "G", "sha256": law.sha256, "date": "2026-03-01"}]}))
+    assert cli(root, "import", "f", str(path)) == 0
+    source = next(m for m in CaseStore(context(root, "fall")).members("f") if m.role == "source")
+    assert source.pointer == "/statements/0/text" and source.found_by["date"] == "2026-02-01"
+
+
 def test_version_2_database_gains_the_decisions_table(root):
     import sqlite3
     store = CaseStore(context(root, "fall"))

@@ -290,6 +290,21 @@ one word differs; page headers, page numbers and hyphenation do not count), `unv
 or `gestrichen`, a word diff, and splits (`split_from`) and merges (`merged_into`) are
 named rather than assigned to one side (`comparison/history.py`, without a model).
 
+Each step of a Vorschrift's history also lists the statements that refer to it
+(`statements`, `comparison/references.py`, without a model):
+
+- **zitiert:** the statement cites it (`§ 12 Abs. 3`, `§§ 12–15 StromVKG`, `Artikel 1 § 12`,
+  `Anlage 2`). The number is read in the version that was the latest on the statement's date
+  and follows the Vorschrift through renumbering. A citation naming this law is `named`; one
+  naming no law counts too (the statement belongs to the law's procedure) but is marked; one
+  naming another law (`§ 13 EnWG`, `CEEAG § 341`, `§ 771 des Bürgerlichen Gesetzbuchs`) does
+  not count. Citations without a date, from before the first version, or with a number the
+  version lacks are listed under `unclear`, never guessed.
+- **Wortlaut geteilt:** passages the text comparison found between the statement and the
+  version, attached to the Vorschrift or annex that holds them.
+
+Neither shows that a statement caused a change.
+
 ```sh
 uv run open-intelligence case matches stromvkg --workspace fall-2 --actor NAME
 uv run open-intelligence case match stromvkg T1 "§ 42" T2 "§ 40" --same --workspace fall-2 --actor NAME
