@@ -106,6 +106,75 @@ def test_order_uses_confirmed_members_in_the_order_they_were_added(root):
     assert [t["label"] for t in store.order("f", workspace="fall")["targets"]] == ["d0.txt", "d2.txt"]
 
 
+def test_target_kind_comes_from_how_the_version_was_found(root):
+    docs = [put(root, f"Fassung {n}: " + SHARED, f"v{n}.txt", "fall") for n in range(7)]
+    store = CaseStore(context(root, "fall"))
+    store.create("f", title="T", actor="tester")
+    found = [{"method": "lobbyregister-draft-bill", "date": "2026-04-27"},
+             {"method": "dip-procedure", "position": "Gesetzentwurf", "date": "2026-05-15"},
+             {"method": "dip-procedure", "position": "Beschlussempfehlung und Bericht", "date": "2026-07-08"},
+             {"method": "dip-procedure", "position": "Unterrichtung über Gesetzesbeschluss des BT", "date": "2026-07-10"},
+             {"method": "manual", "kind": "gesetzentwurf", "date": "2026-06-08"},
+             {"method": "manual", "date": "2026-08-01"},  # no kind: stays a whole text as before
+             {"method": "dip-procedure", "position": "Unterrichtung über Stellungnahme des BR", "date": "2026-06-18"}]
+    for doc, found_by in zip(docs, found):
+        store.add("f", doc.sha256, role="target", label=doc.record_id, authority=AUTHORITY, actor="tester",
+                  found_by=found_by)
+    source = put(root, "Brief: " + SHARED, "brief.txt", "fall")
+    store.add("f", source.sha256, role="source", label="Brief", authority=AUTHORITY, actor="tester",
+              found_by={"method": "manual"})
+    targets = store.order("f", workspace="fall")["targets"]
+    assert [(t["label"], t.get("kind")) for t in targets] == [
+        ("v0.txt", "referentenentwurf"), ("v1.txt", "gesetzentwurf"), ("v4.txt", "gesetzentwurf"),
+        ("v6.txt", None), ("v2.txt", "beschlussempfehlung"), ("v3.txt", "gesetzesbeschluss"), ("v5.txt", None)]
+    assert "kind" not in store.order("f", workspace="fall")["sources"][0]
+
+
+def test_kind_is_only_for_targets_and_only_known_kinds(root):
+    doc = put(root, SHARED, "d.txt", "fall")
+    store = CaseStore(context(root, "fall"))
+    store.create("f", title="T", actor="tester")
+    with pytest.raises(CaseError, match="only for a target"):
+        store.add("f", doc.sha256, role="source", label="S", authority=AUTHORITY, actor="tester",
+                  found_by={"method": "manual", "kind": "gesetzentwurf"})
+    with pytest.raises(CaseError, match="kind must be one of"):
+        store.add("f", doc.sha256, role="target", label="T", authority=AUTHORITY, actor="tester",
+                  found_by={"method": "manual", "kind": "synopse"})
+
+
+def test_order_kind_is_checked_and_carried_into_the_result(root, tmp_path, capsys):
+    letter = put(root, "Brief: " + SHARED, "brief.txt", "fall")
+    law = put(root, "Gesetz: " + SHARED, "gesetz.txt")
+    order = {"format": comparison.ORDER_FORMAT, "title": "F", "workspace": "fall", "settings": {"min_tokens": 8},
+             "sources": [{"label": "Brief", "sha256": letter.sha256}],
+             "targets": [{"label": "Gesetz", "sha256": law.sha256, "kind": "gesetzesbeschluss"}]}
+    path = tmp_path / "order.json"
+    path.write_text(json.dumps(order))
+    assert cli(root, "import", "f", str(path)) == 0
+    assert cli(root, "show", "f") == 0
+    assert "Gesetz  [gesetzesbeschluss]" in capsys.readouterr().out
+    out = tmp_path / "ansicht"
+    assert cli(root, "compare", "f", "--out", str(out)) == 0
+    record = json.loads((out / "ergebnis.json").read_text())
+    assert [d.get("kind") for d in record["documents"]] == [None, "gesetzesbeschluss"]
+    for bad in ({"targets": [{"label": "G", "sha256": law.sha256, "kind": "synopse"}]},
+                {"sources": [{"label": "B", "sha256": letter.sha256, "kind": "gesetzentwurf"}]}):
+        path.write_text(json.dumps({**order, **bad}))
+        with pytest.raises(comparison.OrderError, match="kind"):
+            comparison.load_order(path)
+
+
+def test_cli_add_kind_for_a_target(root, capsys):
+    doc = put(root, SHARED, "d.txt", "fall")
+    assert cli(root, "create", "f", "--title", "Titel") == 0
+    assert cli(root, "add", "f", doc.sha256[:12], "--role", "source", "--label", "B", "--kind", "gesetzentwurf") != 0
+    assert cli(root, "add", "f", doc.sha256[:12], "--role", "target", "--label", "Referentenentwurf BMF",
+               "--kind", "referentenentwurf") == 0
+    capsys.readouterr()
+    assert cli(root, "show", "f", "--json") == 0
+    assert json.loads(capsys.readouterr().out)["members"][0]["found_by"]["kind"] == "referentenentwurf"
+
+
 def test_order_needs_both_roles(root):
     doc = put(root, SHARED, "d.txt", "fall")
     store = CaseStore(context(root, "fall"))

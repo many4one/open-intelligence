@@ -24,11 +24,11 @@ from open_intelligence.acquisition import lobbyregister
 from open_intelligence.acquisition.collect import Discovered, Part, collect
 from open_intelligence.acquisition.common import InvalidResponse, public_restrictions
 from open_intelligence.acquisition.http import Fetched, FetchError, FetchPolicy
-from open_intelligence.cases.store import CaseError, CaseStore
+from open_intelligence.cases.store import POSITION_KINDS, CaseError, CaseStore
 from open_intelligence.comparison import run as comparison
 
 # Positions (Vorgangspositionen) whose document is a version of the bill text.
-BILL_VERSIONS = {"Gesetzentwurf", "Beschlussempfehlung und Bericht", "Unterrichtung über Gesetzesbeschluss des BT"}
+BILL_VERSIONS = set(POSITION_KINDS)
 STATEMENT_NOTE = ("Selbstangabe im Lobbyregister; Text der Stellungnahme wie vom Register bereitgestellt. "
                   "Kann urheberrechtlich geschützt sein; Nutzung nur im urheberrechtlich zulässigen Rahmen.")
 ENTRY_NOTE = "Selbstangabe im Lobbyregister (Regelungsvorhaben); kein Beleg für Mitwirkung am Gesetz."

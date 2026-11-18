@@ -19,7 +19,7 @@ from pathlib import Path
 import sys
 
 from open_intelligence import cli_common
-from open_intelligence.cases.store import ROLES, CaseError, CaseStore
+from open_intelligence.cases.store import ROLES, CaseError, CaseStore, version_kind
 from open_intelligence.comparison import cli as compare_cli, run as comparison
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
@@ -64,6 +64,8 @@ def build_parser() -> argparse.ArgumentParser:
     add.add_argument("--link", default="", help="public URL of the document, if different from the stored source URL")
     add.add_argument("--found-by", default="", help="how the document was found (free text, recorded)")
     add.add_argument("--proposed", action="store_true", help="add as proposed; only confirmed members are compared")
+    add.add_argument("--kind", choices=comparison.VERSION_KINDS,
+                     help="for a target: which version of the law it is (collected targets get it from DIP)")
     commands["import"].add_argument("order", help=f"comparison order (JSON, format {comparison.ORDER_FORMAT})")
     commands["remove"].add_argument("member", type=int, help="member id (see 'case show')")
     confirm = commands["confirm"]
@@ -100,7 +102,8 @@ def _show(store: CaseStore, name: str, as_json: bool) -> None:
             print(f"  {key}: {case[key]}")
     for m in members:
         flag = "" if m.status == "confirmed" else "  [proposed]"
-        print(f"  {m.id:>3} {m.role:<6} {m.sha256[:12]}  {m.label}{flag}")
+        kind = version_kind(m.found_by) if m.role == "target" else None
+        print(f"  {m.id:>3} {m.role:<6} {m.sha256[:12]}  {m.label}" + (f"  [{kind}]" if kind else "") + flag)
         print(f"      found by: {m.found_by.get('method')}" + (f" – {m.found_by['detail']}" if m.found_by.get("detail")
                                                                else "") + f" ({m.added_by}, {m.added_at[:10]})")
 
@@ -119,7 +122,8 @@ def _import(store: CaseStore, args, authority) -> int:
         for item in order[role + "s"]:
             try:
                 store.add(args.name, item["sha256"], role=role, label=item["label"], note=item.get("note") or "",
-                          link=item.get("link") or "", authority=authority, actor=args.actor, found_by=found_by)
+                          link=item.get("link") or "", authority=authority, actor=args.actor,
+                          found_by=found_by | ({"kind": item["kind"]} if item.get("kind") else {}))
                 added += 1
             except CaseError as error:
                 if "already" not in str(error):
@@ -196,7 +200,8 @@ def main(argv=None) -> int:
                                 actor=args.actor, min_tokens=args.min_tokens)
             print(json.dumps(case, ensure_ascii=False) if args.json else f"case {case['name']} created in {ctx.label}")
         elif args.action == "add":
-            found_by = {"method": "manual"} | ({"detail": args.found_by} if args.found_by else {})
+            found_by = ({"method": "manual"} | ({"detail": args.found_by} if args.found_by else {})
+                        | ({"kind": args.kind} if args.kind else {}))
             member = store.add(args.name, args.sha256, role=args.role, label=args.label, note=args.note,
                                link=args.link, authority=authority, actor=args.actor, found_by=found_by,
                                status="proposed" if args.proposed else "confirmed")
