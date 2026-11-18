@@ -47,22 +47,46 @@ def load_order(path: Path) -> dict:
                 raise OrderError(f"{path}: every entry in '{role}' needs a label")
             if not isinstance(item.get("sha256"), str) or not _SHA.fullmatch(item["sha256"]):
                 raise OrderError(f"{path}: {item.get('label')}: sha256 must be 12 to 64 lowercase hex characters")
+            date = item.get("date")
+            if date is not None and (not isinstance(date, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date)):
+                raise OrderError(f"{path}: {item.get('label')}: date must be YYYY-MM-DD")
+            pointer = item.get("json_pointer")
+            if pointer is not None and (not isinstance(pointer, str) or not pointer.startswith("/") or len(pointer) > 300):
+                raise OrderError(f"{path}: {item.get('label')}: json_pointer must look like /a/0/b")
     if not isinstance(order.get("title"), str) or not order["title"].strip():
         raise OrderError(f"{path}: title is required")
     order["_sha256"] = sha256(raw).hexdigest()
     return order
 
 
-def text_of(retrieval, content: bytes) -> tuple[str, str]:
-    """(text, representation) of a stored original. DIP full text: the JSON field ``text``;
-    PDF: ``pdftotext`` in reading order (``-layout`` interleaves two-column pages), pages
-    separated by form feeds; anything else: UTF-8."""
+def resolve_pointer(data, pointer: str):
+    """RFC 6901 JSON pointer; ``None`` when the path does not exist."""
+    for raw in pointer.split("/")[1:]:
+        part = raw.replace("~1", "/").replace("~0", "~")
+        if isinstance(data, dict) and part in data:
+            data = data[part]
+        elif isinstance(data, list) and part.isdigit() and int(part) < len(data):
+            data = data[int(part)]
+        else:
+            return None
+    return data
+
+
+def text_of(retrieval, content: bytes, pointer: str | None = None) -> tuple[str, str]:
+    """(text, representation) of a stored original. JSON: the string at ``pointer``
+    (default ``/text``, the DIP full-text field); PDF: ``pdftotext`` in reading order
+    (``-layout`` interleaves two-column pages), pages separated by form feeds; anything
+    else: UTF-8."""
     kind = (retrieval.content_type or "").lower()
-    if "json" in kind:
-        data = json.loads(content)
-        if not isinstance(data, dict) or not isinstance(data.get("text"), str):
-            raise OrderError(f"{retrieval.retrieval_id[:12]}: JSON original without a text field")
-        return data["text"], "JSON field /text"
+    if "json" in kind or pointer:
+        pointer = pointer or "/text"
+        try:
+            value = resolve_pointer(json.loads(content), pointer)
+        except ValueError:
+            value = None
+        if not isinstance(value, str) or not value.strip():
+            raise OrderError(f"{retrieval.retrieval_id[:12]}: no text at JSON pointer {pointer}")
+        return value, f"JSON field {pointer}"
     if "pdf" in kind or content[:5] == b"%PDF-":
         with tempfile.TemporaryDirectory() as tmp:
             pdf = Path(tmp) / "original.pdf"
@@ -106,24 +130,86 @@ def reference_only(text: str) -> bool:
     return len(content) < MIN_CONTENT_TOKENS
 
 
+OVERLAP = 0.5  # share of a passage that must overlap another to count as the same place
+
+
+def _overlaps(a: tuple[int, int], b: tuple[int, int]) -> bool:
+    shared = min(a[1], b[1]) - max(a[0], b[0])
+    return shared > 0 and shared >= OVERLAP * (a[1] - a[0])
+
+
+NOT_NEW_SHARE = 0.8  # share of a later passage's words found in an earlier version: not new
+
+
+def _in_earlier(passage: str, earlier: list[dict], min_tokens: int) -> bool:
+    words = len(reuse.tokens(passage)) or 1
+    for target in earlier:
+        found = sum(m.equal_tokens for m in reuse.find(passage, target["text"], min_tokens=min_tokens))
+        if found >= NOT_NEW_SHARE * words:
+            return True
+    return False
+
+
+def _annotate(sources: list[dict], targets: list[dict], pairs: dict, min_tokens: int) -> None:
+    """General markers on every passage, computed from the texts alone:
+
+    - ``new_vs_earlier``: the wording of this passage in the target does not occur in any
+      earlier target (targets in the order given, e.g. draft → committee report → law);
+      ``None`` for the first target. A cheap test on the source spans selects candidates;
+      each candidate's target wording is then searched in the earlier targets (at least
+      ``NOT_NEW_SHARE`` of its words found there: not new). Shows where wording appears
+      later, not who caused it.
+    - ``sources_sharing``: how many sources match the same place in this target; a law's
+      title or a widely quoted provision is shared by many.
+    """
+    probe = max(6, min_tokens // 2)
+    for t_index, target in enumerate(targets):
+        places = [(s["key"], tuple(r["target"]["chars"])) for s in sources
+                  for r in pairs[(s["key"], target["key"])]["matches"]]
+        for source in sources:
+            earlier = [tuple(r["source"]["chars"]) for other in targets[:t_index]
+                       for r in pairs[(source["key"], other["key"])]["matches"]]
+            for row in pairs[(source["key"], target["key"])]["matches"]:
+                span = tuple(row["source"]["chars"])
+                if t_index == 0:
+                    row["new_vs_earlier"] = None
+                elif any(_overlaps(span, e) for e in earlier):
+                    row["new_vs_earlier"] = False
+                else:
+                    t0, t1 = row["target"]["chars"]
+                    row["new_vs_earlier"] = not _in_earlier(target["text"][t0:t1], targets[:t_index], probe)
+                place = tuple(row["target"]["chars"])
+                row["sources_sharing"] = len({key for key, other in places if _overlaps(place, other)})
+
+
 def compare(documents: list[dict], *, min_tokens: int = reuse.MIN_TOKENS) -> list[dict]:
-    """Every source against every target. ``documents`` carry ``key``, ``role`` and ``text``."""
+    """Every source against every target. ``documents`` carry ``key``, ``role`` and ``text``;
+    targets are expected in procedural order (earlier versions first)."""
     sources = [d for d in documents if d["role"] == "source"]
     targets = [d for d in documents if d["role"] == "target"]
-    pairs = []
+    pairs = {}
     for source in sources:
+        source_tokens = len(reuse.tokens(source["text"])) or 1
         for target in targets:
             rows = []
             for m in reuse.find(source["text"], target["text"], min_tokens=min_tokens):
                 rows.append({**m.as_dict(), "source": _location(source, m.source_start, m.source_end),
                              "target": _location(target, m.target_start, m.target_end),
                              "reference_only": reference_only(source["text"][m.source_start:m.source_end])})
-            substantive = [r for r in rows if not r["reference_only"]]
-            pairs.append({"source": source["key"], "target": target["key"], "matches": rows,
-                          "summary": {"passages": len(substantive), "reference_only": len(rows) - len(substantive),
-                                      "equal_tokens": sum(r["equal_tokens"] for r in substantive),
-                                      "longest": max((r["equal_tokens"] for r in substantive), default=0)}})
-    return pairs
+            pairs[(source["key"], target["key"])] = {"source": source["key"], "target": target["key"],
+                                                     "matches": rows, "_source_tokens": source_tokens}
+    _annotate(sources, targets, pairs, min_tokens)
+    for pair in pairs.values():
+        rows = pair["matches"]
+        substantive = [r for r in rows if not r["reference_only"]]
+        new = [r for r in substantive if r["new_vs_earlier"]]
+        pair["summary"] = {"passages": len(substantive), "reference_only": len(rows) - len(substantive),
+                           "equal_tokens": sum(r["equal_tokens"] for r in substantive),
+                           "longest": max((r["equal_tokens"] for r in substantive), default=0),
+                           "new_passages": len(new), "new_equal_tokens": sum(r["equal_tokens"] for r in new),
+                           "source_share": round(min(1.0, sum(r["source_tokens"] for r in rows)
+                                                     / pair.pop("_source_tokens")), 3)}
+    return list(pairs.values())
 
 
 def run(order: dict, *, store: str, actor: str, workspace: str | None = None) -> tuple[dict, list[dict]]:
@@ -137,12 +223,13 @@ def run(order: dict, *, store: str, actor: str, workspace: str | None = None) ->
             holder, retrieval = find_by_sha(ctx, authority, item["sha256"])
             retrieval, content = holder.read(retrieval.retrieval_id, authority=authority,
                                              current=cli_common.current_restrictions(retrieval))
-            text, representation = text_of(retrieval, content)
+            text, representation = text_of(retrieval, content, item.get("json_pointer"))
             documents.append({"key": f"{prefix}{number}", "role": role, "label": item["label"].strip(),
                               "note": (item.get("note") or "").strip(), "link": item.get("link") or retrieval.source_url,
                               "sha256": retrieval.sha256, "retrieval_id": retrieval.retrieval_id,
                               "provider": retrieval.provider, "record_kind": retrieval.record_kind,
                               "record_id": retrieval.record_id, "scope": retrieval.scope,
+                              "date": item.get("date") or None,
                               "representation": representation, "chars": len(text),
                               "pages": text.count("\f") + 1 if "\f" in text else None, "text": text})
     min_tokens = int((order.get("settings") or {}).get("min_tokens", reuse.MIN_TOKENS))
@@ -150,7 +237,8 @@ def run(order: dict, *, store: str, actor: str, workspace: str | None = None) ->
               "order_sha256": order["_sha256"], "case": order.get("case"), "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
               "context": ctx.label, "actor": actor, "method": reuse.VERSION,
               "parameters": {"seed": reuse.SEED, "min_tokens": min_tokens, "max_gap": reuse.MAX_GAP,
-                             "reference_only_below_content_tokens": MIN_CONTENT_TOKENS},
+                             "reference_only_below_content_tokens": MIN_CONTENT_TOKENS, "overlap": OVERLAP,
+                             "not_new_share": NOT_NEW_SHARE},
               "documents": [{k: v for k, v in d.items() if k != "text"} for d in documents],
               "pairs": compare(documents, min_tokens=min_tokens), "note": NOTE}
     return record, documents

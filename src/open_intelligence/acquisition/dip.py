@@ -161,6 +161,40 @@ class DIPConnector:
         return [self.discovered(kind, d, [], pdf=pdf, found_by="document number lookup")
                 for d in self._list(kind, [("f.dokumentnummer", number.strip())], 10)]
 
+    def procedure(self, procedure_id: str, *, pdf_kinds: tuple[str, ...] = ("drucksache",)
+                  ) -> tuple[dict, list[tuple[dict, Discovered]]]:
+        """A procedure (Vorgang) and every document its positions (Vorgangspositionen) cite,
+        in the order of the positions. Returns (procedure, [(position, discovered)]);
+        a document cited by several positions appears once, with its first position."""
+        procedure_id = str(procedure_id).strip()
+        if not procedure_id.isdigit() or len(procedure_id) > 12:
+            raise ValueError("a DIP procedure id is a number such as 334922")
+        procedure = json_body(self._get(f"{API}vorgang/{procedure_id}"), "DIP vorgang")
+        if not isinstance(procedure, dict) or str(procedure.get("id")) != procedure_id:
+            raise InvalidResponse(f"DIP vorgang: response does not describe procedure {procedure_id}")
+        positions = sorted(self._list("vorgangsposition", [("f.vorgang", procedure_id)], 500),
+                           key=lambda p: (str(p.get("datum") or ""), str(p.get("id"))))
+        wanted: dict[tuple[str, str], dict] = {}
+        for position in positions:
+            fundstelle = position.get("fundstelle") or {}
+            kind = {"Drucksache": "drucksache", "Plenarprotokoll": "plenarprotokoll"}.get(fundstelle.get("dokumentart"))
+            key = (kind, str(fundstelle.get("id", "")))
+            if kind and key[1].isdigit():
+                wanted.setdefault(key, position)
+        documents: dict[tuple[str, str], dict] = {}
+        for kind in ("drucksache", "plenarprotokoll"):
+            ids = [doc_id for k, doc_id in wanted if k == kind]
+            for chunk in range(0, len(ids), 50):
+                batch = [("f.id", i) for i in ids[chunk:chunk + 50]]
+                documents.update({(kind, str(d["id"])): d for d in self._list(kind, batch, len(batch))})
+        found = []
+        for key, position in wanted.items():
+            if key in documents:
+                item = self.discovered(key[0], documents[key], [], pdf=key[0] in pdf_kinds,
+                                       found_by=f"procedure {procedure_id}: {position.get('vorgangsposition')}")
+                found.append((position, item))
+        return procedure, found
+
     def discovered(self, kind: str, d: dict, terms: list[str], *, pdf: bool, found_by: str) -> Discovered:
         doc_id = str(d["id"])
         fundstelle = d.get("fundstelle") if isinstance(d.get("fundstelle"), dict) else {}
