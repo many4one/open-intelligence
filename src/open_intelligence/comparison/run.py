@@ -14,6 +14,9 @@ from open_intelligence import cli_common
 from open_intelligence.documents import reuse
 
 ORDER_FORMAT = "open-intelligence/comparison-order/v1"
+# What a target is in a law's procedure (optional; see CONTEXT.md). A Beschlussempfehlung is
+# a committee synopsis, not a complete version (Fassung) of the law.
+VERSION_KINDS = ("referentenentwurf", "gesetzentwurf", "beschlussempfehlung", "gesetzesbeschluss")
 RESULT_FORMAT = "open-intelligence/comparison/v1"
 NOTE = ("Gemeinsamer Wortlaut zeigt, dass Text übereinstimmt. Er zeigt nicht, wer ihn zuerst geschrieben hat, "
         "warum er übernommen wurde oder welche Wirkung er hatte.")
@@ -50,6 +53,10 @@ def load_order(path: Path) -> dict:
             date = item.get("date")
             if date is not None and (not isinstance(date, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date)):
                 raise OrderError(f"{path}: {item.get('label')}: date must be YYYY-MM-DD")
+            kind = item.get("kind")
+            if kind is not None and (role != "targets" or kind not in VERSION_KINDS):
+                raise OrderError(f"{path}: {item.get('label')}: kind is only for targets and must be one of "
+                                 f"{', '.join(VERSION_KINDS)}")
             pointer = item.get("json_pointer")
             if pointer is not None and (not isinstance(pointer, str) or not pointer.startswith("/") or len(pointer) > 300):
                 raise OrderError(f"{path}: {item.get('label')}: json_pointer must look like /a/0/b")
@@ -229,7 +236,7 @@ def run(order: dict, *, store: str, actor: str, workspace: str | None = None) ->
                               "sha256": retrieval.sha256, "retrieval_id": retrieval.retrieval_id,
                               "provider": retrieval.provider, "record_kind": retrieval.record_kind,
                               "record_id": retrieval.record_id, "scope": retrieval.scope,
-                              "date": item.get("date") or None,
+                              "date": item.get("date") or None, "kind": item.get("kind"),
                               "representation": representation, "chars": len(text),
                               "pages": text.count("\f") + 1 if "\f" in text else None, "text": text})
     min_tokens = int((order.get("settings") or {}).get("min_tokens", reuse.MIN_TOKENS))

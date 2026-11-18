@@ -12,6 +12,22 @@ import sqlite3
 from open_intelligence.comparison import run as comparison
 
 ROLES = ("source", "target", "hint")
+# DIP procedure positions (Vorgangspositionen) whose document is a version of the bill, and
+# what kind of version each is (structured DIP field, see comparison.VERSION_KINDS).
+POSITION_KINDS = {"Gesetzentwurf": "gesetzentwurf", "Beschlussempfehlung und Bericht": "beschlussempfehlung",
+                  "Unterrichtung über Gesetzesbeschluss des BT": "gesetzesbeschluss"}
+
+
+def version_kind(found_by: dict) -> str | None:
+    """The kind of a target, from how it was found: stated by a person (``kind``), a DIP
+    procedure position, or a draft bill named in the Lobbyregister. None when unknown."""
+    if found_by.get("kind"):
+        return found_by["kind"]
+    if found_by.get("method") == "dip-procedure":
+        return POSITION_KINDS.get(found_by.get("position"))
+    if found_by.get("method") == "lobbyregister-draft-bill":
+        return "referentenentwurf"
+    return None
 STATUSES = ("proposed", "confirmed")
 _NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 
@@ -173,6 +189,11 @@ class CaseStore:
             raise CaseError("link must be an http(s) URL")
         if not isinstance(found_by, dict) or not found_by.get("method"):
             raise CaseError("found_by needs a method")
+        if found_by.get("kind") is not None:
+            if role != "target":
+                raise CaseError("a kind (Fassungsart) is only for a target")
+            if found_by["kind"] not in comparison.VERSION_KINDS:
+                raise CaseError(f"kind must be one of {', '.join(comparison.VERSION_KINDS)}")
         if pointer and (not pointer.startswith("/") or len(pointer) > 300):
             raise CaseError("pointer must be a JSON pointer such as /statements/statements/0/text/text")
         self.get(name)
@@ -219,7 +240,8 @@ class CaseStore:
         case = self.get(name)
         confirmed = [m for m in self.members(name) if m.status == "confirmed"]
         entries = {role: [{k: v for k, v in (("label", m.label), ("sha256", m.sha256), ("json_pointer", m.pointer),
-                                              ("date", m.found_by.get("date")), ("note", m.note), ("link", m.link))
+                                              ("date", m.found_by.get("date")), ("note", m.note), ("link", m.link),
+                                              ("kind", version_kind(m.found_by) if role == "target" else None))
                            if v}
                           for m in confirmed if m.role == role]
                    for role in ("source", "target")}

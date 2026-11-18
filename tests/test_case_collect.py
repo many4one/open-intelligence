@@ -261,6 +261,7 @@ def test_collect_downloads_named_draft_bill_as_first_version(root, server, capsy
     assert cli(root, "confirm", "f", "--role", "source") == 0
     order = cases.order("f", workspace="fall")
     assert [t["date"] for t in order["targets"]] == ["2026-04-27", "2026-05-15", "2026-07-08"]
+    assert [t["kind"] for t in order["targets"]] == ["referentenentwurf", "gesetzentwurf", "beschlussempfehlung"]
 
 
 def test_draft_bill_from_stored_entries_without_register_requests(root, server, capsys):

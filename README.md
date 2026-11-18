@@ -265,6 +265,13 @@ date order, so the earliest version comes first) and writes the generated order
 collected for the question; it does not say the author took part in the law. `case delete`
 removes a case and its member list; the stored originals stay.
 
+A target can carry its kind of version (`referentenentwurf`, `gesetzentwurf`,
+`beschlussempfehlung`, `gesetzesbeschluss`; `case add … --kind`, or `kind` in an order).
+Targets collected with `case collect` get it from the DIP procedure position or, for a
+draft bill, from the register; `case show` prints it, and the order and `ergebnis.json`
+carry it. A Beschlussempfehlung is the committee's synopsis, not a complete version of the
+law (see [CONTEXT.md](CONTEXT.md)).
+
 #### Collect a law and the statements on it
 
 ```sh
