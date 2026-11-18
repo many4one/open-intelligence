@@ -113,3 +113,19 @@ contradicted, and apply as soon as that capability is enabled.
   PR (documents used, share of verified quotes, and a manual check of
   semantic support on a sample). A verified quote rate alone is not a quality
   measure.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live as GitHub issues, managed with the `gh` CLI. See
+`docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Each of the five triage roles uses its default label name. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context. ADRs live in `docs/architecture/decisions/`: use that folder wherever a skill
+says `docs/adr/`. See `docs/agents/domain.md`.
