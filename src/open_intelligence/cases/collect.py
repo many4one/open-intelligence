@@ -121,13 +121,15 @@ def collect_dip(cases: CaseStore, name: str, connector, store, *, procedure_id: 
 
 
 def law_terms(procedure: dict) -> tuple[str, ...]:
-    """Short title and abbreviation of the law as stated in DIP's abstract, e.g.
-    ``(Strom-Versorgungssicherheits- und Kapazitätengesetz – StromVKG)``."""
-    abstract = re.sub(r"<[^>]+>", "", str(procedure.get("abstract") or ""))
-    abstract = abstract.replace("&ndash;", "–").replace("&nbsp;", " ")
+    """Short titles and abbreviations of the law as DIP states them in parentheses, in the
+    procedure's title (``(Standortfördergesetz - StoFöG)``, ``(Altersvorsorgereformgesetz)``)
+    or its abstract (``(Strom-Versorgungssicherheits- und Kapazitätengesetz – StromVKG)``)."""
     found = []
-    for match in re.finditer(r"\(([^()]{5,120}?gesetz)\s*[–-]\s*([A-Za-zÄÖÜäöü0-9-]{3,20})\)", abstract):
-        found += [" ".join(match.group(1).split()), match.group(2)]
+    for field in ("titel", "abstract"):
+        text = re.sub(r"<[^>]+>", "", str(procedure.get(field) or ""))
+        text = text.replace("&ndash;", "–").replace("&nbsp;", " ")
+        for match in re.finditer(r"\(([^()]{5,120}?[Gg]esetz)(?:\s*[–-]\s*([A-Za-zÄÖÜäöü0-9-]{3,20}))?\)", text):
+            found += [" ".join(match.group(1).split()), *([match.group(2)] if match.group(2) else [])]
     return tuple(dict.fromkeys(found))
 
 
