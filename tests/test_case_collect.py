@@ -183,6 +183,32 @@ def test_law_terms_come_from_the_dip_abstract():
     assert case_collect.law_terms(PROCEDURE) == ("Strom-Versorgungssicherheits- und Kapazitätengesetz", "StromVKG")
 
 
+# Titles and abstracts as DIP gives them (procedures 326693, 329543, 326804, 325529, 326699).
+@pytest.mark.parametrize("procedure, expected", [
+    ({"titel": "Gesetz zur Förderung privater Investitionen und des Finanzstandorts (Standortfördergesetz - StoFöG)",
+      "abstract": "Förderung des Wirtschaftswachstums …"},
+     ("Standortfördergesetz", "StoFöG")),
+    ({"titel": "Gesetz zur Reform der steuerlich geförderten privaten Altersvorsorge (Altersvorsorgereformgesetz)",
+      "abstract": "Schaffung eines effizienten Angebots …"},
+     ("Altersvorsorgereformgesetz",)),
+    ({"titel": "Gesetz zur Umsetzung der Richtlinie (EU) 2024/1619 … und zur Entlastung der Kreditinstitute von Bürokratie "
+               "(Bankenrichtlinienumsetzungs- und Bürokratieentlastungsgesetz - BRUBEG)", "abstract": ""},
+     ("Bankenrichtlinienumsetzungs- und Bürokratieentlastungsgesetz", "BRUBEG")),
+    ({"titel": "Gesetz zur Umsetzung der Richtlinie (EU) 2023/2225 über Verbraucherkreditverträge",
+      "abstract": "Umsetzung der EU-Verbraucherkreditrichtlinie …; Gesetz zur Aufsicht über Verbraucherkredite "
+                  "(Absatzfinanzierungsaufsichtsgesetz – AbsFinAG)"},
+     ("Absatzfinanzierungsaufsichtsgesetz", "AbsFinAG")),
+    ({"titel": "Gesetz zur Umsetzung der Richtlinien (EU) 2025/1 und (EU) 2025/2 … für Versicherungsunternehmen "
+               "(Versicherungs-Sanierungs-Abwicklungs-und-Aufsichtsänderungs-Gesetz - VSAAG)", "abstract": ""},
+     ("Versicherungs-Sanierungs-Abwicklungs-und-Aufsichtsänderungs-Gesetz", "VSAAG")),
+    ({"titel": "Gesetz zur Umsetzung der Richtlinie (EU) 2024/1174 … (EU) Nr. 806/2014 im Hinblick auf Eigenmittel",
+      "abstract": "Änderung und Einfügung versch. §§ Sanierungs- und Abwicklungsgesetz"},
+     ()),
+])
+def test_law_terms_come_from_the_dip_title_and_abstract(procedure, expected):
+    assert case_collect.law_terms(procedure) == expected
+
+
 # --- collect, confirm, compare ----------------------------------------------------------------------------------
 
 def test_collect_proposes_versions_statements_and_entries_then_compares(root, tmp_path, server, capsys):

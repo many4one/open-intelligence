@@ -283,7 +283,8 @@ interfaces (one request per second). Everything it finds is added as `proposed`:
   Beschlussempfehlung und Bericht, Gesetzesbeschluss) become targets, compared as the
   official PDF; everything else (Bundesrat recommendations, plenary protocols, …) is a hint.
 - **Lobbyregister:** entries found by searching the bill's printed-matter numbers and the
-  short title and abbreviation from DIP's abstract (`--lobby-term` adds more), kept only if
+  short titles and abbreviations DIP gives in parentheses in the procedure's title or
+  abstract (`--lobby-term` adds more), kept only if
   one of their regulatory projects names the printed matter (`match: printed-matter`) or
   the law in its title (`match: title`, weaker). Each statement with text becomes a source,
   read from the stored register entry by JSON pointer; each entry is a hint. Entries and
