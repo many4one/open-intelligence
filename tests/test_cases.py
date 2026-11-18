@@ -164,6 +164,27 @@ def test_order_kind_is_checked_and_carried_into_the_result(root, tmp_path, capsy
             comparison.load_order(path)
 
 
+def test_result_holds_the_structure_of_versions_with_a_kind(root, tmp_path):
+    letter = put(root, "Brief: " + SHARED, "brief.txt", "fall")
+    draft = put(root, "Entwurf\n§ 1\nZweck\n" + SHARED + ".\n§ 2\nInkrafttreten\nDas Gesetz tritt in Kraft.\n"
+                "Begründung\nZu § 1 (Zweck)\nErläutert den Zweck.\n", "entwurf.txt")
+    plain = put(root, "Gesetz: " + SHARED, "gesetz.txt")
+    path = tmp_path / "order.json"
+    path.write_text(json.dumps({"format": comparison.ORDER_FORMAT, "title": "F", "workspace": "fall",
+                                "settings": {"min_tokens": 8}, "sources": [{"label": "Brief", "sha256": letter.sha256}],
+                                "targets": [{"label": "Entwurf", "sha256": draft.sha256, "kind": "gesetzentwurf"},
+                                            {"label": "Gesetz", "sha256": plain.sha256}]}))
+    assert cli(root, "import", "f", str(path)) == 0
+    out = tmp_path / "ansicht"
+    assert cli(root, "compare", "f", "--out", str(out)) == 0
+    documents = json.loads((out / "ergebnis.json").read_text())["documents"]
+    structured = documents[1]["structure"]
+    assert [(p["number"], p["title"]) for p in structured["articles"][0]["provisions"]] == [
+        ("1", "Zweck"), ("2", "Inkrafttreten")]
+    assert [(e["number"], e["heading"]) for e in structured["explanations"]] == [("1", "Zu § 1 (Zweck)")]
+    assert "structure" not in documents[0] and "structure" not in documents[2]  # source; target without kind
+
+
 def test_cli_add_kind_for_a_target(root, capsys):
     doc = put(root, SHARED, "d.txt", "fall")
     assert cli(root, "create", "f", "--title", "Titel") == 0

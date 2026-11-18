@@ -11,6 +11,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from open_intelligence import cli_common
+from open_intelligence.comparison import structure
 from open_intelligence.documents import reuse
 
 ORDER_FORMAT = "open-intelligence/comparison-order/v1"
@@ -239,6 +240,12 @@ def run(order: dict, *, store: str, actor: str, workspace: str | None = None) ->
                               "date": item.get("date") or None, "kind": item.get("kind"),
                               "representation": representation, "chars": len(text),
                               "pages": text.count("\f") + 1 if "\f" in text else None, "text": text})
+    for document in documents:
+        # Versions of a law get their structure (Artikel, Vorschriften, Begründung); a
+        # Beschlussempfehlung is a synopsis, so only its report's Begründung sections are read.
+        if document["kind"]:
+            parsed = structure.parse(document["text"], law_text=document["kind"] != "beschlussempfehlung")
+            document["structure"] = parsed.as_dict(document["text"])
     min_tokens = int((order.get("settings") or {}).get("min_tokens", reuse.MIN_TOKENS))
     record = {"format": RESULT_FORMAT, "title": order["title"].strip(), "description": (order.get("description") or "").strip(),
               "order_sha256": order["_sha256"], "case": order.get("case"), "created_at": datetime.now(UTC).isoformat(timespec="seconds"),

@@ -272,6 +272,14 @@ draft bill, from the register; `case show` prints it, and the order and `ergebni
 carry it. A Beschlussempfehlung is the committee's synopsis, not a complete version of the
 law (see [CONTEXT.md](CONTEXT.md)).
 
+For each target with a kind, `ergebnis.json` also holds its structure (`structure`): the
+Artikel, the Vorschriften (§) of every Artikel that enacts a law, and the Begründung
+sections (`Zu Artikel …`, `Zu § …`), each with character and UTF-8 byte offsets into the
+text as compared. Amending Artikel stay one block; tables of contents, page numbers, division
+headings and annexes are not part of a Vorschrift. For a Beschlussempfehlung only the
+Begründung sections of its report are read. This is format-specific parsing of German
+statute texts (`comparison/structure.py`), without a model.
+
 #### Collect a law and the statements on it
 
 ```sh
