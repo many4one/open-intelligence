@@ -185,6 +185,28 @@ def test_result_holds_the_structure_of_versions_with_a_kind(root, tmp_path):
     assert "structure" not in documents[0] and "structure" not in documents[2]  # source; target without kind
 
 
+def test_result_holds_the_history_across_versions_not_the_synopsis(root, tmp_path):
+    letter = put(root, "Brief: " + SHARED, "brief.txt", "fall")
+    law = "§ 1\nZweck\n" + SHARED + ".\n§ 2\nInkrafttreten\nDas Gesetz tritt in Kraft.\n"
+    draft = put(root, law, "entwurf.txt")
+    synopsis = put(root, "Synopse\n§ 1\nZweck\nunverändert\n", "synopse.txt")
+    final = put(root, law.replace("Das Gesetz tritt", "Dieses Gesetz tritt morgen"), "beschluss.txt")
+    targets = [{"label": "Entwurf", "sha256": draft.sha256, "kind": "gesetzentwurf", "date": "2026-01-01"},
+               {"label": "Synopse", "sha256": synopsis.sha256, "kind": "beschlussempfehlung", "date": "2026-02-01"},
+               {"label": "Beschluss", "sha256": final.sha256, "kind": "gesetzesbeschluss", "date": "2026-03-01"}]
+    path = tmp_path / "order.json"
+    path.write_text(json.dumps({"format": comparison.ORDER_FORMAT, "title": "F", "workspace": "fall",
+                                "settings": {"min_tokens": 8}, "sources": [{"label": "Brief", "sha256": letter.sha256}],
+                                "targets": targets}))
+    assert cli(root, "import", "f", str(path)) == 0
+    out = tmp_path / "ansicht"
+    assert cli(root, "compare", "f", "--out", str(out)) == 0
+    record = json.loads((out / "ergebnis.json").read_text())
+    assert record["history"]["versions"] == ["T1", "T3"]  # the Beschlussempfehlung is no version
+    states = {c["steps"][0]["number"]: [s["state"] for s in c["steps"]] for c in record["history"]["chains"]}
+    assert states == {"1": ["erste Fassung", "unverändert"], "2": ["erste Fassung", "geändert"]}
+
+
 def test_cli_add_kind_for_a_target(root, capsys):
     doc = put(root, SHARED, "d.txt", "fall")
     assert cli(root, "create", "f", "--title", "Titel") == 0

@@ -159,13 +159,67 @@ def test_a_law_without_articles_has_one_implicit_article():
         (None, "1", "Zweck"), (None, "2", "Inkrafttreten")]
 
 
+ANNEXES = """Artikel 1
+Gesetz über Kapazitäten
+§ 1
+Ziel
+Ziel ist die Versorgung mit einer anderen
+Anlage
+oder mehreren.
+§ 2
+Erfüllung mit einer anderen
+Anlage
+(1) Die Erfüllung ist zulässig.
+Anlage 1
+(zu § 2 Absatz 1)
+Methodik
+1. Die Werte ergeben sich aus der Tabelle.
+Anlage
+Nein
+Anlage 2 (zu § 15)
+Produktherkunft
+Batterien aus der Union.
+Artikel 2
+Inkrafttreten
+Dieses Gesetz tritt in Kraft.
+"""
+
+
+def test_annexes_are_units_after_the_last_provision():
+    article = structure.parse(ANNEXES).articles[0]
+    assert [(p.number, p.title) for p in article.provisions] == [("1", "Ziel"),
+                                                                ("2", "Erfüllung mit einer anderen Anlage")]
+    assert [(a.article, a.number, a.title, a.kind) for a in article.annexes] == [
+        ("1", "Anlage 1", "Methodik", "anlage"), ("1", "Anlage 2", "Produktherkunft", "anlage")]
+    first, second = article.annexes
+    assert ANNEXES[first.start:first.end].startswith("Anlage 1\n(zu § 2 Absatz 1)\nMethodik")
+    assert "Anlage\nNein\n" in ANNEXES[first.start:first.end]  # a table cell, not a new annex
+    assert first.end == second.start and second.end == structure.parse(ANNEXES).articles[1].start
+    assert structure.parse(ANNEXES).units()[-1] == second
+
+
+def test_annexes_after_the_last_article_belong_to_the_law_they_refer_to():
+    text = ("Artikel 1\nGesetz über X\n§ 1\nZiel\nText.\n§ 2\nWerte\nNach Anlage 1.\n"
+            "Artikel 2\nInkrafttreten\nDieses Gesetz tritt in Kraft.\n"
+            "Anlage 1 (zu § 2)\nWerte\n1. Wert 5\nAnlage 2 (zu § 1)\nZiele\nA und B.\n")
+    first, second = structure.parse(text).articles
+    assert [(a.article, a.number, a.title) for a in first.annexes] == [("1", "Anlage 1", "Werte"),
+                                                                       ("1", "Anlage 2", "Ziele")]
+    assert first.provisions[-1].end == second.start and second.annexes == ()
+    assert text[first.annexes[1].start:first.annexes[1].end] == "Anlage 2 (zu § 1)\nZiele\nA und B.\n"
+
+
 def test_section_headings_between_provisions_belong_to_neither():
     text = ("§ 1\nZiel\nDer Zweck ist X.\nUnterabschnitt 2\nWirkung und Erlöschen\n\n§ 2\nWirkung\nText.\n"
-            "Abschnitt 3\nSchluss\n§ 3\nEnde\nText nach\nAbschnitt 3\ndes Gesetzes.\n")
-    first, second, third = structure.parse(text).provisions()
+            "Abschnitt 3\nSchluss\n§ 3\nEnde\nText nach\nAbschnitt 3\ndes Gesetzes.\n"
+            "\fDrucksache 293/26\n\n- 14 Unterabschnitt 2\n\nBesondere Voraussetzungen\n\n§ 4\nVierter\nText.\n")
+    first, second, third, fourth = structure.parse(text).provisions()
     assert text[first.start:first.end] == "§ 1\nZiel\nDer Zweck ist X.\n"
+    assert text[third.end:].startswith("\fDrucksache 293/26\n\n- 14 Unterabschnitt 2") or \
+        text[third.end:].startswith("- 14 Unterabschnitt 2")
     assert text[second.start:second.end] == "§ 2\nWirkung\nText.\n"
-    assert text[third.start:third.end] == "§ 3\nEnde\nText nach\nAbschnitt 3\ndes Gesetzes.\n"
+    assert text[third.start:third.end].startswith("§ 3\nEnde\nText nach\nAbschnitt 3\ndes Gesetzes.\n")
+    assert "Unterabschnitt" not in text[third.start:third.end]
 
 
 def test_a_wrapped_provision_title_is_joined():

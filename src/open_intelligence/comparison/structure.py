@@ -30,10 +30,15 @@ VERSION = "structure-v1"
 _ARTICLE = re.compile(r"(?m)^[ \t]*Artikel[ \t]+(\d+[a-z]?)[ \t]*$")
 # A page number can end up in front of the heading ("- 16 § 15" in extracted text).
 _PROVISION = re.compile(r"(?m)^[ \t]*(?:[-–][ \t]*\d+[ \t]*[-–]?[ \t]*)?(?P<head>§[ \t]*(\d+[a-z]?))[ \t]*$")
-# Annexes (Anlagen) follow the last § of a law; they are not part of that §.
-_ANNEX = re.compile(r"(?m)^[ \t]*Anlage(?:[ \t]+\d+[a-z]?)?(?:[ \t]+\(zu [^)\n]*\))?[ \t]*$")
+# Annexes (Anlagen) follow the last § of a law: "Anlage 3 (zu § 23 Absatz 1)", the reference
+# also on the next line, or "Anlage (zu § 5)" for a single one. A bare "Anlage" line is a
+# wrapped title or a table cell unless a "(zu …)" follows.
+_ANNEX = re.compile(r"(?m)^[ \t]*(?:[-–][ \t]*\d+[ \t]*[-–]?[ \t]*)?Anlage(?:[ \t]+(\d+[a-z]?))?"
+                    r"(?:[ \t]+(\(zu [^)\n]*\)))?[ \t]*$")
+_ANNEX_REFERENCE = re.compile(r"[ \t]*\(zu [^)\n]*\)[ \t]*")
 # Headings of the law's divisions between two §§ belong to neither.
-_DIVISION = re.compile(r"(?m)^[ \t]*(?:Teil|Kapitel|Abschnitt|Unterabschnitt|Titel)[ \t]+\d+[a-z]?[ \t]*$")
+_DIVISION = re.compile(r"(?m)^[ \t]*(?:[-–][ \t]*\d+[ \t]*[-–]?[ \t]*)?"
+                       r"(?:Teil|Kapitel|Abschnitt|Unterabschnitt|Titel)[ \t]+\d+[a-z]?[ \t]*$")
 _TOC = re.compile(r"(?m)^[ \t]*Inhaltsübersicht[ \t]*$")
 _BEGRUENDUNG = re.compile(r"(?m)^[ \t]*Begründung[ \t]*$")
 _EXPLANATION = re.compile(r"(?m)^[ \t]*Zu (?:Artikel[ \t]+(\d+[a-z]?)|§[ \t]*(\d+[a-z]?))\b[^\n]*$")
@@ -48,11 +53,14 @@ _NOT_A_TITLE = re.compile(r"^(?:Absatz|Abs\.|Satz|Nummer|Nr\.|Buchstabe|und|oder
 
 @dataclass(frozen=True)
 class Provision:
+    """A Vorschrift (``kind`` "vorschrift", number "12") or an annex of the law (``kind``
+    "anlage", number "Anlage 3"); both are units whose history is followed."""
     article: str | None
     number: str
     title: str
     start: int
     end: int
+    kind: str = "vorschrift"
 
 
 @dataclass(frozen=True)
@@ -63,6 +71,7 @@ class Article:
     end: int
     amending: bool
     provisions: tuple[Provision, ...]
+    annexes: tuple[Provision, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -84,6 +93,10 @@ class Structure:
     def provisions(self) -> list[Provision]:
         return [p for a in self.articles for p in a.provisions]
 
+    def units(self) -> list[Provision]:
+        """Vorschriften and annexes, in text order per Artikel."""
+        return [u for a in self.articles for u in (*a.provisions, *a.annexes)]
+
     def as_dict(self, text: str) -> dict:
         def span(item) -> dict:
             return {"start": item.start, "end": item.end, "byte_start": reuse.byte_offset(text, item.start),
@@ -91,7 +104,9 @@ class Structure:
         return {"method": VERSION, "law_end": self.law_end,
                 "articles": [{"number": a.number, "title": a.title, "amending": a.amending, **span(a),
                               "provisions": [{"article": p.article, "number": p.number, "title": p.title, **span(p)}
-                                             for p in a.provisions]} for a in self.articles],
+                                             for p in a.provisions],
+                              "annexes": [{"article": p.article, "number": p.number, "title": p.title, **span(p)}
+                                          for p in a.annexes]} for a in self.articles],
                 "explanations": [{"article": e.article, "number": e.number, "heading": e.heading, **span(e)}
                                  for e in self.explanations]}
 
@@ -212,15 +227,31 @@ def _articles(text: str, law_end: int) -> list[Article]:
             continue
         accepted.append({"number": number, "start": position, "title": title})
     articles = found or ([implicit] if implicit else [])
-    result = []
+    # Annexes: after the last § of an enacting Artikel, or (as in drafts) after the closing
+    # Artikel, where they still belong to the law of the last enacting Artikel before them.
     for index, article in enumerate(articles):
-        end = articles[index + 1]["start"] if index + 1 < len(articles) else law_end
-        head = text[article["start"]:min(end, article["start"] + 1500)]
-        amending = bool(_AMENDING_TITLE.search(article["title"]) or _AMENDING_TEXT.search(head))
+        article["end"] = articles[index + 1]["start"] if index + 1 < len(articles) else law_end
+        head = text[article["start"]:min(article["end"], article["start"] + 1500)]
+        article["amending"] = bool(_AMENDING_TITLE.search(article["title"]) or _AMENDING_TEXT.search(head))
+        article["annexes"] = []
+    owner = None
+    for article in articles:
+        if article["amending"]:
+            continue
         accepted = article["provisions"]
+        found_annexes = _annexes(text, accepted[-1]["start"] if accepted else article["start"], article["end"])
+        spans = [(start, number, title, found_annexes[i + 1][0] if i + 1 < len(found_annexes) else article["end"])
+                 for i, (start, number, title) in enumerate(found_annexes)]
         if accepted:
-            annex = _ANNEX.search(text, accepted[-1]["start"], end)
-            last_end = annex.start() if annex else end
+            owner = article
+            article["annex_start"] = spans[0][0] if spans else article["end"]
+        if spans and owner is not None:
+            owner["annexes"] += spans
+    result = []
+    for article in articles:
+        end, amending, accepted = article["end"], article["amending"], article["provisions"]
+        last_end = article.get("annex_start", end)
+
         def provision_end(i: int) -> int:
             stop = accepted[i + 1]["start"] if i + 1 < len(accepted) else last_end
             for division in _DIVISION.finditer(text, accepted[i]["start"], stop):
@@ -231,8 +262,31 @@ def _articles(text: str, law_end: int) -> list[Article]:
         provisions = () if amending else tuple(
             Provision(article["number"], p["number"], p["title"], p["start"], provision_end(i))
             for i, p in enumerate(accepted))
-        result.append(Article(article["number"], article["title"], article["start"], end, amending, provisions))
+        annex_units = tuple(Provision(article["number"], number, title, start, stop, "anlage")
+                            for start, number, title, stop in article["annexes"])
+        result.append(Article(article["number"], article["title"], article["start"], end, amending, provisions,
+                              annex_units))
     return result
+
+
+def _annexes(text: str, after: int, end: int) -> list[tuple[int, str, str]]:
+    """(start, "Anlage N", title) of the annexes between the last § heading and ``end``:
+    numbered ones in rising order, an unnumbered one only with its "(zu …)" reference."""
+    found, last = [], None
+    for match in _ANNEX.finditer(text, text.find("\n", after) + 1, end):
+        number, reference = match.group(1), match.group(2)
+        line_end = match.end() + 1
+        following = text[line_end:line_end + 200].lstrip(" \t\n")
+        if not reference and _ANNEX_REFERENCE.match(following):
+            reference = following[:following.find(")") + 1]
+            line_end = text.index(")", line_end) + 2
+        if number is None and (reference is None or found):
+            continue
+        if number is not None and last is not None and _key(number) <= _key(last):
+            continue
+        found.append((match.start(), f"Anlage {number}" if number else "Anlage", _title(text, line_end) or ""))
+        last = number
+    return found
 
 
 def _explanations(text: str, start: int) -> list[Explanation]:
