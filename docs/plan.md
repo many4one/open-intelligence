@@ -1,7 +1,8 @@
 # Plan: Monitoring öffentlicher Quellen
 
-Stand: 17.11.2026. Ersetzt den Sanierungsplan vom 25.10.2026
+Stand: 18.11.2026. Ersetzt den Sanierungsplan vom 25.10.2026
 ([archiviert](archive/2026-11-dokumentanalyse/sanierungsplan.md)) als Arbeitsgrundlage.
+Begriffe wie Fassung, Vorschrift, Akteur und Übereinstimmung: [CONTEXT.md](../CONTEXT.md).
 
 ## Ziel
 
@@ -17,6 +18,11 @@ Erster Anwendungsfall: **Finanzlobby** – welche Organisationen im Finanzbereic
 Lobbyregister wie viel Aufwand treiben, für wen sie arbeiten, welche dokumentierten Kontakte
 mit der Bundesregierung es gibt (Antworten auf Kleine Anfragen; Untergrenze, keine
 vollständige Zählung) und welche Registerverbindungen bestehen.
+
+Zweiter Strang: **Gesetzgebung** – wie ein Gesetz über seine Fassungen entsteht und welche
+Stellungnahmen aus dem Lobbyregister vor passenden Änderungen standen. Er baut auf den Fällen
+(`cases/`) und dem Textabgleich auf und wird vor den weiteren Monitoring-Schritten gebaut
+(siehe Reihenfolge).
 
 ## Warum der Wechsel
 
@@ -49,6 +55,20 @@ wieder als aktiv eingestuft (in dieser Datei).
 
 ## Reihenfolge
 
+Zuerst der Strang Gesetzgebung (G1–G3), danach das Monitoring ab Schritt 1. Grund: G1 baut
+direkt auf Fällen und Vergleichsansicht auf, und das StromVKG liegt vollständig gesammelt vor
+([Fallbeispiel](fallbeispiel-stromvkg.md)).
+
+### Strang Gesetzgebung
+
+| # | Schritt | Ergebnis |
+| --- | --- | --- |
+| G1 | Verlauf je Vorschrift, ohne Modell: Vorschriften (Artikel + §) je Fassung erkennen und über Fassungen zuordnen (vorgeschlagen, Unsicheres bestätigt), Zustand je Fassung, Wortvergleich, Begründung als eigene Ebene, Stellungnahmen „zitiert“ und „Wortlaut geteilt“ zeitlich einsortiert. Die Beschlussempfehlung ist keine Fassung; sie zeigt Ausschussänderungen und liefert deren Begründung. Ändernde Artikel zunächst als ein Block je Artikel | neue Seiten in der Fallansicht (`case compare`); abgenommen am StromVKG (Kostenerstattung der ÜNB, Schwarzstart-Ausnahme, Reduktionsfaktor, Kriterien für Langzeitspeicher sichtbar) und an einem ungesehenen Gesetz aus dem Finanzbereich |
+| G2 | Inhaltliche Übereinstimmung mit lokalem Modell (`gpt-oss:20b`, keine externe Verarbeitung): „Fordert die Stellungnahme diese Änderung?“ mit Zeilenbelegen, nur für geänderte Vorschriften und ältere Stellungnahmen, die sie zitieren oder Wortlaut mit ihr teilen. Ergebnis ist ein Vorschlag; Zitatprüfung automatisch, semantische Stützung erst durch Bestätigung | Anteil bestätigter Vorschläge und Prüfzeit je Vorschlag |
+| G3 | Akteursübersicht über die Fälle eines Arbeitsbereichs: je Akteur (einreichender Registereintrag, über Register-ID zusammengeführt) und Gesetz die Übereinstimmungen, getrennt nach „Wortlaut geteilt“ und „inhaltlich, bestätigt“; Auftraggeber, Mitgliedschaften, Ausgaben als Selbstangabe mit Stand; keine Personen | Übersicht, die ihre Grundmenge nennt |
+
+### Monitoring
+
 | # | Schritt | Ergebnis |
 | --- | --- | --- |
 | 0 | Bereinigung (dieser Stand): Einfrieren, Workflows reduziert, Experimente als `archive/*`-Tags | ein Hauptzweig, klarer Status |
@@ -68,6 +88,8 @@ Kein Goldstandard, sondern Nutzen für die prüfende Person:
 - Minuten Prüfzeit je relevantem Treffer.
 - Jede Zahl und jede Verbindung mit Quelle, Abrufdatum und exakter Stelle; Selbstangaben
   (Register) und Behauptungen in Dokumenten bleiben als solche gekennzeichnet.
+- Für G2: Die von der prüfenden Person bestätigten Befunde des StromVKG dienen nur als
+  Plausibilitätsprüfung, ob das Modell bekannte Fälle übersieht, nicht als Fortschrittsmaß.
 
 ## Grenzen, die bleiben
 
@@ -75,6 +97,10 @@ Kein Goldstandard, sondern Nutzen für die prüfende Person:
 - Treffen mit der Bundesregierung sind in Deutschland nicht systematisch veröffentlicht;
   Zählungen aus Kleinen Anfragen sind Untergrenzen.
 - Personenbezogene Daten: Zweck festhalten, auf Organisationen konzentrieren, nichts
-  veröffentlichen ohne eigene rechtliche Prüfung.
+  veröffentlichen ohne eigene rechtliche Prüfung. Ein Abgleich von Personen aus dem Register
+  mit dem Entitätsspeicher ist nicht Teil von G1–G3.
+- Eine Übereinstimmung zeigt, dass eine Forderung vor einer passenden Änderung stand, nicht
+  wer die Änderung veranlasst hat. Gespräche, Ressortabstimmung und Änderungsanträge sind nicht
+  gesammelt.
 - Kommerzieller Mehrkundenbetrieb (Konten, Mandantentrennung nach ADR-060, Rechteklärung je
   Quelle) ist nicht Teil dieses Plans.
