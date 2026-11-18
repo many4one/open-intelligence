@@ -305,6 +305,16 @@ Each step of a Vorschrift's history also lists the statements that refer to it
 
 Neither shows that a statement caused a change.
 
+`case compare` shows all this on two kinds of pages, linked from `index.html`:
+
+- `verlauf.html`: one row per Vorschrift and annex with its state in every version
+  (renumbering, splits, merges and matches still to decide marked) and how many statements
+  cite it or share wording with it; unclear citations listed below.
+- `vorschrift-V….html`: one page per Vorschrift or annex, its text in each version with the
+  words added or changed since the version before marked and removed words struck through,
+  its Begründung, and the statements that refer to it, in date order between the versions,
+  each citation shown in context and each shared passage linked to its side-by-side page.
+
 ```sh
 uv run open-intelligence case matches stromvkg --workspace fall-2 --actor NAME
 uv run open-intelligence case match stromvkg T1 "§ 42" T2 "§ 40" --same --workspace fall-2 --actor NAME

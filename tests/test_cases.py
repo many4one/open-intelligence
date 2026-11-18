@@ -267,6 +267,42 @@ def test_result_attaches_statements_to_the_vorschriften_they_cite_or_share_wordi
     assert record["history"]["unclear"] == []
 
 
+def test_pages_show_the_history_of_each_vorschrift_with_its_statements(root, tmp_path):
+    letter = put(root, "Zu § 2 KapG: Die Frist für jedes Gebot beträgt vier Wochen nach der Bekanntmachung des "
+                 "Gebotstermins, so unser Vorschlag.", "brief.txt", "fall")
+    law1 = "Artikel 1\nGesetz über Kapazitäten (Kapazitätengesetz – KapG)\n" + LAW_V1 + \
+        "Artikel 2\nInkrafttreten\nDas Gesetz tritt in Kraft.\nBegründung\nZu Artikel 1\nZu § 2 (Verfahren)\n" \
+        "Die Frist schützt die Bieter.\n"
+    law2 = "Artikel 1\nGesetz über Kapazitäten (Kapazitätengesetz – KapG)\n" + LAW_V2.replace(
+        "vier Wochen", "sechs Wochen") + "Artikel 2\nInkrafttreten\nDas Gesetz tritt in Kraft.\n"
+    v1, v2 = put(root, law1, "v1.txt"), put(root, law2, "v2.txt")
+    path = tmp_path / "order.json"
+    path.write_text(json.dumps({
+        "format": comparison.ORDER_FORMAT, "title": "Fall <KapG>", "workspace": "fall", "settings": {"min_tokens": 8},
+        "sources": [{"label": "Brief des Verbands", "sha256": letter.sha256, "date": "2026-02-01"}],
+        "targets": [{"label": "Entwurf", "sha256": v1.sha256, "kind": "gesetzentwurf", "date": "2026-01-01"},
+                    {"label": "Beschluss", "sha256": v2.sha256, "kind": "gesetzesbeschluss", "date": "2026-03-01"}]}))
+    assert cli(root, "import", "f", str(path)) == 0
+    out = tmp_path / "ansicht"
+    assert cli(root, "compare", "f", "--out", str(out)) == 0
+    assert 'href="verlauf.html"' in (out / "index.html").read_text()
+    overview = (out / "verlauf.html").read_text()
+    assert "Fall &lt;KapG&gt;" in overview and "<script" not in overview
+    assert "§ 3" in overview and "geändert" in overview and "neu" in overview and "unverändert" in overview
+    record = json.loads((out / "ergebnis.json").read_text())
+    frist = next(c for c in record["history"]["chains"] if c["steps"][0] and c["steps"][0]["number"] == "2")
+    name = f"vorschrift-{frist['id']}.html"
+    assert f'href="{name}"' in overview
+    page = (out / name).read_text()
+    assert "T1" in page and "T2" in page and "§ 3 Frist" in page
+    assert "<del>vier</del>" in page and "<mark>sechs</mark>" in page          # word diff to the earlier version
+    assert "zu entscheiden" in page                                            # uncertain match (title changed)
+    assert "Die Frist schützt die Bieter." in page                             # Begründung of this Vorschrift
+    assert "Brief des Verbands" in page and "zitiert" in page and "<mark>§ 2 KapG</mark>" in page
+    assert 'href="text-S1.html"' in page and "Wortlaut geteilt" in page
+    assert page.index("2026-01-01") < page.index("Brief des Verbands") < page.index("2026-03-01")  # by date
+
+
 def test_import_keeps_date_and_json_pointer(root, tmp_path):
     entry = put(root, json.dumps({"statements": [{"text": "Stellungnahme " + SHARED}]}), "eintrag.json", "fall")
     law = put(root, "Gesetz: " + SHARED, "gesetz.txt")

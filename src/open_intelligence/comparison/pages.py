@@ -39,6 +39,8 @@ border-radius:10px;padding:1px 8px;margin-left:6px;color:var(--muted)}details{ma
 .fulltext{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--card);border:1px solid var(--line);
 padding:14px;font-size:.95rem}.pagebreak{display:block;margin:14px 0;padding-top:6px;border-top:1px dashed var(--line);
 color:var(--muted);font-size:.8rem}
+.st-new{background:var(--same)}.st-changed{background:var(--diff)}.st-gone{color:var(--muted);text-decoration:line-through}
+del{background:var(--del);text-decoration:line-through}.scroll{overflow-x:auto}
 @media (max-width:760px){.cols{grid-template-columns:1fr}}
 @media print{.match{break-inside:avoid}}
 """
@@ -245,6 +247,9 @@ def overview(record: dict, documents: list[dict] | None = None) -> str:
     body = (f"<h1>{_e(record['title'])}</h1>"
             + (f"<p>{_e(record['description'])}</p>" if record.get("description") else "")
             + _header(record)
+            + ('<p><a href="verlauf.html"><strong>Verlauf je Vorschrift</strong></a> – jede Vorschrift und Anlage über '
+               "die Fassungen, mit den Stellungnahmen, die sie zitieren oder Wortlaut mit ihr teilen.</p>"
+               if record.get("history") else "")
             + _later_table(record, docs, texts)
             + "<h2>Gemeinsamer Wortlaut je Paar</h2><table>" + "".join(matrix) + "</table>" + quiet
             + "<h2>Dokumente</h2><table><tr><th></th><th>Rolle</th><th>Datum</th><th>Dokument</th><th>Textfassung</th>"
@@ -334,7 +339,8 @@ def render(record: dict, documents: list[dict], out_dir: Path) -> list[Path]:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     by_key = {d["key"]: d for d in documents}
-    for stale in [*out_dir.glob("paar-*.html"), *out_dir.glob("text-*.html")]:  # pages of an earlier run
+    for stale in [*out_dir.glob("paar-*.html"), *out_dir.glob("text-*.html"), *out_dir.glob("vorschrift-*.html"),
+                  *out_dir.glob("verlauf.html")]:  # pages of an earlier run
         stale.unlink()
     written = [out_dir / "index.html", out_dir / "ergebnis.json"]
     written[0].write_text(overview(record, documents), encoding="utf-8")
@@ -347,5 +353,16 @@ def render(record: dict, documents: list[dict], out_dir: Path) -> list[Path]:
         if pair["matches"]:
             path = out_dir / _pair_name(pair)
             path.write_text(pair_page(record, pair, by_key), encoding="utf-8")
+            written.append(path)
+    if record.get("history"):
+        from open_intelligence.comparison import history_pages
+        texts = {d["key"]: d.get("text", "") for d in documents}
+        docs = {d["key"]: d for d in record["documents"]}
+        path = out_dir / "verlauf.html"
+        path.write_text(history_pages.overview(record), encoding="utf-8")
+        written.append(path)
+        for chain in record["history"]["chains"]:
+            path = out_dir / history_pages.page_name(chain)
+            path.write_text(history_pages.unit_page(record, chain, docs, texts), encoding="utf-8")
             written.append(path)
     return written
