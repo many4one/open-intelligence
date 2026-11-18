@@ -25,13 +25,18 @@ Ein Paragraf innerhalb eines Artikels einer Fassung (Artikel + §); bei Gesetzen
 der Paragraf allein. Absätze sind Fundstellen innerhalb der Vorschrift, keine eigene Einheit.
 _Avoid_: Paragraf (ohne Artikel), Abschnitt, Norm
 
+**Anlage**:
+Ein Anhang des Gesetzes eines Artikels („Anlage 3 (zu § 23 Absatz 1)“), etwa mit Formeln,
+Tabellen oder Ausnahmen. Keine Vorschrift, wird aber wie eine über die Fassungen verfolgt.
+_Avoid_: Anhang, Annex
+
 **Begründung**:
 Der erläuternde Teil einer Fassung, gegliedert nach „Zu § …“. Gehört zu einer Vorschrift,
 ist aber nie Teil ihres Gesetzestextes.
 
 **Zuordnung**:
-Die Feststellung, dass Vorschriften in zwei Fassungen dieselbe Regelung sind, trotz anderer
-Nummer, Teilung oder Zusammenlegung. Vom System vorgeschlagen, bei Unsicherheit von der
+Die Feststellung, dass Vorschriften (oder Anlagen) in zwei Fassungen dieselbe Regelung sind,
+trotz anderer Nummer, Teilung oder Zusammenlegung. Vom System vorgeschlagen, bei Unsicherheit von der
 prüfenden Person bestätigt.
 _Avoid_: Mapping, Abgleich (das ist der Textvergleich)
 

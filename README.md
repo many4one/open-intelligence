@@ -273,14 +273,15 @@ carry it. A Beschlussempfehlung is the committee's synopsis, not a complete vers
 law (see [CONTEXT.md](CONTEXT.md)).
 
 For each target with a kind, `ergebnis.json` also holds its structure (`structure`): the
-Artikel, the Vorschriften (§) of every Artikel that enacts a law, and the Begründung
-sections (`Zu Artikel …`, `Zu § …`), each with character and UTF-8 byte offsets into the
-text as compared. Amending Artikel stay one block; tables of contents, page numbers, division
-headings and annexes are not part of a Vorschrift. For a Beschlussempfehlung only the
+Artikel, the Vorschriften (§) and annexes (Anlagen) of every Artikel that enacts a law, and
+the Begründung sections (`Zu Artikel …`, `Zu § …`), each with character and UTF-8 byte
+offsets into the text as compared. Amending Artikel stay one block; tables of contents, page
+numbers and division headings are not part of a Vorschrift. Annexes placed after the closing
+Artikel (as in ministry drafts) belong to the law before them. For a Beschlussempfehlung only the
 Begründung sections of its report are read. This is format-specific parsing of German
 statute texts (`comparison/structure.py`), without a model.
 
-`ergebnis.json` then holds the history of every Vorschrift across the versions
+`ergebnis.json` then holds the history of every Vorschrift and annex across the versions
 (`history`; Referentenentwurf, Gesetzentwürfe and Gesetzesbeschluss in date order, never the
 Beschlussempfehlung). Consecutive versions are matched Vorschrift by Vorschrift by title and
 shared wording, not by number, so a renumbered § keeps its history; each match says whether

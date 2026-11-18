@@ -75,6 +75,7 @@ class _Provision:
     end: int
     norms: list[str]
     shown: list[str]
+    kind: str = "vorschrift"
 
     def ref(self, version: str) -> dict:
         return {"version": version, "article": self.article, "number": self.number}
@@ -82,12 +83,12 @@ class _Provision:
 
 def _provisions(text: str) -> list[_Provision]:
     found = []
-    for p in structure_mod.parse(text).provisions():
+    for p in structure_mod.parse(text).units():
         newline = text.find("\n", p.start, p.end)
-        body = clean(text[newline + 1 if newline >= 0 else p.end:p.end])  # without the "§ 12" line
+        body = clean(text[newline + 1 if newline >= 0 else p.end:p.end])  # without the "§ 12" / "Anlage 3" line
         tokens = reuse.tokens(body)
         found.append(_Provision(p.article, p.number, p.title, p.start, p.end, [t.norm for t in tokens],
-                                [reuse._BREAK.sub("", body[t.start:t.end]) for t in tokens]))
+                                [reuse._BREAK.sub("", body[t.start:t.end]) for t in tokens], p.kind))
     return found
 
 
@@ -97,7 +98,7 @@ def _norm_title(title: str) -> str:
 
 def _compare(a: _Provision, b: _Provision) -> tuple[float, float, float] | None:
     """(similarity, share of a inside b, share of b inside a), or None when hardly related."""
-    if not a.norms or not b.norms:
+    if not a.norms or not b.norms or a.kind != b.kind:  # a § is never matched to an annex
         return None
     shared = set(a.norms) & set(b.norms)
     if len(shared) < MIN_SIMILARITY * min(len(set(a.norms)), len(set(b.norms))):
@@ -144,7 +145,7 @@ def _byte_offsets(text: str, positions: set[int]) -> dict[int, int]:
 
 
 def _step(p: _Provision, state: str, offsets: dict[int, int], **extra) -> dict:
-    return {"article": p.article, "number": p.number, "title": p.title, "start": p.start, "end": p.end,
+    return {"kind": p.kind, "article": p.article, "number": p.number, "title": p.title, "start": p.start, "end": p.end,
             "byte_start": offsets[p.start], "byte_end": offsets[p.end], "state": state, **extra}
 
 

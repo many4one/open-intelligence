@@ -128,6 +128,17 @@ def test_a_merge_is_shown_and_states_follow_each_version():
     assert states(chain_of(result, "T1", "1")) == ["erste Fassung", "unverändert", "unverändert"]
 
 
+def test_annexes_have_a_history_of_their_own():
+    annex = "Anlage 1 (zu § 4)\nSchwarzstart\nAusgenommen sind Maßnahmen der Netzbetreiber nach Artikel 44.\n"
+    later = annex.replace("Netzbetreiber", "Netzbetreiber sowie regulatorisch vorgeschriebene Schwarzstartversuche")
+    result = run(V1.replace("Artikel 2\n", annex + "Artikel 2\n"), V2.replace("Artikel 2\n", later + "Artikel 2\n"))
+    chain = chain_of(result, "T1", "Anlage 1")
+    assert states(chain) == ["erste Fassung", "geändert"] and chain["steps"][1]["kind"] == "anlage"
+    assert chain["steps"][1]["diff"] == [{"op": "insert", "old": "",
+                                          "new": "sowie regulatorisch vorgeschriebene Schwarzstartversuche"}]
+    assert chain_of(result, "T1", "5")["steps"][1]["kind"] == "vorschrift"
+
+
 def test_page_headers_are_dropped_even_after_a_page_number_merged_into_a_list_item():
     segment = "Angaben zum Netz,\n\n\f- 23 9.\n\nDrucksache 293/26\n\ndie Nummer der Messlokation\n"
     assert history.clean(segment) == "Angaben zum Netz,\n\n9.\ndie Nummer der Messlokation\n"
