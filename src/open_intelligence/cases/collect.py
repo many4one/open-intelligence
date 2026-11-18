@@ -15,15 +15,17 @@ not that its author took part in the law.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import json
 import re
-
 import urllib.parse
 
+from open_intelligence import cli_common
 from open_intelligence.acquisition import lobbyregister
 from open_intelligence.acquisition.collect import Discovered, Part, collect
-from open_intelligence.acquisition.http import Fetched, FetchPolicy
-from open_intelligence.acquisition.common import public_restrictions
+from open_intelligence.acquisition.common import InvalidResponse, public_restrictions
+from open_intelligence.acquisition.http import Fetched, FetchError, FetchPolicy
 from open_intelligence.cases.store import CaseError, CaseStore
+from open_intelligence.comparison import run as comparison
 
 # Positions (Vorgangspositionen) whose document is a version of the bill text.
 BILL_VERSIONS = {"Gesetzentwurf", "Beschlussempfehlung und Bericht", "Unterrichtung über Gesetzesbeschluss des BT"}
@@ -138,7 +140,12 @@ def collect_lobbyregister(cases: CaseStore, name: str, connector, store, *, prin
     candidates: dict[str, dict] = {}
     drafts: list[dict] = []
     for query in [*sorted(printed_matters), *terms]:
-        for result in connector.search(query, limit=max_entries):
+        try:
+            results = connector.search(query, limit=max_entries)
+        except (FetchError, InvalidResponse) as error:  # one slow search does not end the collection
+            report.problems.append(f"Lobbyregister search '{query}': {error}")
+            continue
+        for result in results:
             number = result.get("registerNumber")
             if number not in candidates and lobbyregister.regulatory_matches(
                     result, printed_matters=printed_matters, titles=terms):
@@ -146,7 +153,11 @@ def collect_lobbyregister(cases: CaseStore, name: str, connector, store, *, prin
     report.notes.append(f"Lobbyregister: {len(candidates)} entries refer to the law "
                         f"(searched: {', '.join([*sorted(printed_matters), *terms])})")
     for number in list(candidates)[:max_entries]:
-        entry = connector.entry(number)
+        try:
+            entry = connector.entry(number)
+        except (FetchError, InvalidResponse) as error:
+            report.problems.append(f"Lobbyregister entry {number}: {error}")
+            continue
         projects = lobbyregister.regulatory_matches(entry, printed_matters=printed_matters, titles=terms)
         if not projects:
             continue  # the current entry no longer refers to the law
@@ -196,7 +207,8 @@ DRAFT_NOTE = "Referentenentwurf des federführenden Ministeriums (Link aus dem L
 
 def draft_bills(entry: dict, project_numbers: set[str]) -> list[dict]:
     """Draft bills (Referentenentwürfe) the register names for these projects, kept only
-    when the document lies on the host of the ministry website the register gives for it."""
+    when the document lies on a host the register gives for that ministry (its website or the
+    draft's project page; ministries change names and domains, e.g. bmwk.de)."""
     found = []
     for project in (entry.get("regulatoryProjects") or {}).get("regulatoryProjects") or []:
         if not isinstance(project, dict) or project.get("regulatoryProjectNumber") not in project_numbers:
@@ -205,11 +217,14 @@ def draft_bills(entry: dict, project_numbers: set[str]) -> list[dict]:
                                                 if isinstance(m, dict)]
         for draft in [d for d in drafts if isinstance(d, dict)]:
             for ministry in draft.get("leadingMinistries") or []:
-                url, home = ministry.get("draftBillDocumentUrl"), ministry.get("url")
-                if not (isinstance(url, str) and isinstance(home, str) and url.startswith("https://")):
+                url = ministry.get("draftBillDocumentUrl")
+                if not (isinstance(url, str) and url.startswith("https://")):
                     continue
                 host = urllib.parse.urlsplit(url).hostname or ""
-                if host.removeprefix("www.") != (urllib.parse.urlsplit(home).hostname or "").removeprefix("www."):
+                # hosts the register itself gives for this ministry: its website and the project page
+                named = {(urllib.parse.urlsplit(u).hostname or "").removeprefix("www.")
+                         for u in (ministry.get("url"), ministry.get("draftBillProjectUrl")) if isinstance(u, str)}
+                if host.removeprefix("www.") not in named:
                     continue
                 found.append({"url": url, "host": host, "title": " ".join(str(draft.get("title") or "").split()),
                               "date": _date(draft.get("publicationDate")), "ministry": ministry.get("shortTitle") or "",
@@ -237,6 +252,19 @@ class DraftBillConnector:
         if not fetched.body.startswith(b"%PDF-"):
             raise ValueError("response is not a PDF document")
         return []
+
+
+def stored_draft_bills(cases: CaseStore, name: str, authority) -> list[dict]:
+    """Draft bills named by the register entries already stored for this case (no request)."""
+    drafts = []
+    for member in cases.members(name):
+        if member.found_by.get("method") != "lobbyregister" or member.pointer or member.role != "hint":
+            continue
+        holder, retrieval = comparison.find_by_sha(cases.ctx, authority, member.sha256)
+        _, content = holder.read(retrieval.retrieval_id, authority=authority,
+                                 current=cli_common.current_restrictions(retrieval))
+        drafts += draft_bills(json.loads(content), set(member.found_by.get("regulatory_projects") or []))
+    return drafts
 
 
 def collect_draft_bills(cases: CaseStore, name: str, drafts: list[dict], fetcher_factory, store, *, authority,

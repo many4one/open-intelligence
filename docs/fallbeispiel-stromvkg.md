@@ -29,40 +29,76 @@ Gesetzes wieder?
 
 ## Gesammelt
 
-`case collect stromvkg --dip-vorgang 334922` im Arbeitsbereich `fall-stromvkg`:
+`case collect stromvkg --dip-vorgang 334922` im Arbeitsbereich `fall-stromvkg`, danach
+`--no-lobbyregister --draft-bill` für den Referentenentwurf:
 
 - **DIP:** 17 Dokumente des Vorgangs, davon 4 Fassungen als Zieltexte.
 - **Lobbyregister:** 53 Einträge, deren Regelungsvorhaben das Gesetz nennen, davon 30 mit
   der Drucksachennummer, die übrigen nur über den Titel. Dazu 87 Stellungnahmen mit Text.
-- **Referentenentwurf:** 18 Einträge nennen ihn (BMWE, 27.4.2026). Er ist noch nicht geladen
-  (`--draft-bill`).
+- **Referentenentwurf** des BMWE vom 27.4.2026, verlinkt in 18 Registereinträgen, als erste
+  Fassung (T1). Die heruntergeladene Datei trägt „v=2“ und wurde zuletzt am 9.6.2026
+  geändert. Dass sie dem Stand vom 27.4. entspricht, ist nicht belegt.
 
-Auffällig: TenneT führt ein Sammel-Regelungsvorhaben („Systemstabilität und
-Versorgungssicherheit“), an dem 34 Stellungnahmen seit 2024 hängen. Die meisten haben keinen
-gemeinsamen Wortlaut mit dem Gesetz.
+Auffällig:
 
-## Abgleich (alle 87 Stellungnahmen gegen 4 Fassungen, 27 Sekunden)
+- TenneT führt ein Sammel-Regelungsvorhaben („Systemstabilität und Versorgungssicherheit“),
+  an dem 34 Stellungnahmen seit 2024 hängen. Die meisten haben keinen gemeinsamen Wortlaut
+  mit dem Gesetz.
+- **Die Beschriftung „Stellungnahme“ im Register sagt nicht, was in der Datei steht.**
+  - S48 („TenneT, Stellungnahme 7.5.2026“) ist ein Dokument mit dem Titel „Referentenentwurf
+    des Bundesministeriums für Wirtschaft und Energie“. Es enthält aber Wortlaut, der im
+    amtlichen Referentenentwurf fehlt; ob es eine bearbeitete oder eine spätere
+    Entwurfsfassung ist, zeigt das Dokument nicht.
+  - S47 (4.5.2026) ist die „4-ÜNB-Stellungnahme im Rahmen der Verbändeanhörung“, also die
+    gemeinsame Stellungnahme der vier Übertragungsnetzbetreiber, eingereicht über TenneT.
+  - S49 (9.6.2026) heißt „Technische Anpassungsvorschläge der 4ÜNB fürs StromVKG“ und stellt
+    Kabinettsentwurf, Änderungen und Begründung gegenüber.
+
+  Jede Seite `text-S…html` zeigt deshalb den vollständigen gespeicherten Text.
+
+## Abgleich (87 Stellungnahmen gegen 5 Fassungen, 41 Sekunden)
 
 - 27 Stellungnahmen teilen Wortlaut mit mindestens einer Fassung, 60 nicht.
-- 4 Stellungnahmen bestehen zu mehr als der Hälfte aus Gesetzestext (Synopse oder Zitat).
-  Bei einer TenneT-Stellungnahme vom 7.5.2026 ist es der vollständige Entwurf.
-- **Wortlaut, der erst in der Beschlussempfehlung steht** und in einer älteren Stellungnahme
-  vorkommt: 2 Passagen, beide von TenneT.
-  - TenneT, 9.6.2026: „im Fall von durch die Übertragungsnetzbetreiber veranlassten netz- und
-    systembedingten Maßnahmen sowie im Fall von regulatorisch vorgeschriebenen Schwarzstart-
-    und Betriebsversuchen“. In BT-Drs. 21/6998, S. 128, steht dies mit „Netzbetreiber“; im
-    Regierungsentwurf fehlt es.
-  - TenneT, 7.5.2026: „die Herleitung des Reduktionsfaktors des Anlagenpools nach § 24
-    Absatz 2 …“, ebenfalls nur in der Beschlussempfehlung.
+- 36 Passagen stehen erst in einer späteren Fassung. Bei 13 davon ist die Stellungnahme
+  älter als die Fassung; die übrigen zitieren eine Fassung, die es schon gab (etwa S49 den
+  Kabinettsentwurf).
 
-  Ob die Formulierungen über TenneT in den Ausschuss kamen, zeigen die Dokumente nicht.
-  Änderungsanträge der Fraktionen (Ausschussdrucksachen) sind nicht gesammelt.
+### Kandidaten für Übernahmen (zu prüfen)
+
+1. **Kostenerstattung der Übertragungsnetzbetreiber über eine Umlage.**
+   - Die 4-ÜNB-Stellungnahme vom 4.5.2026 (S47) schlägt in Anführungszeichen vor: „Die
+     Übertragungsnetzbetreiber haben einen finanziellen Anspruch auf Ausgleich der ihnen auf
+     Grund der Durchführung des Gesetzes ab dem Jahr 2026 entstehenden Kosten zuzüglich einer
+     angemessenen, mindestens kostendeckenden kapitalmarktüblichen Verzinsung. Hierzu zählen
+     alle Kosten, die aus den ihnen zugewiesenen Aufgaben und Pflichten resultieren,
+     insbesondere alle damit im Zusammenhang stehenden Dienstleistungs- und Personalkosten.“
+     Die Kosten sollen spätestens ab 2031 über eine Umlage gedeckt werden, sonst über einen
+     Anspruch gegen den Bund.
+   - Im Referentenentwurf (27.4.) fehlt eine solche Regelung.
+   - Im Regierungsentwurf (BR-Drs. 293/26 vom 15.5., S. 63) steht: „Die den
+     Übertragungsnetzbetreibern auf Grund der Durchführung des Gesetzes ab dem Jahr 2026
+     entstehenden Administrationskosten zuzüglich einer angemessenen, kapitalmarktüblichen
+     Verzinsung werden über ein Umlageverfahren ausgeglichen. Hierzu zählen alle Kosten, …“
+     Der zweite Satz ist mit 22 von 22 Wörtern gleich.
+   - Der Gesetzesbeschluss (BR-Drs. 410/26, S. 53) richtet den Anspruch gegen die Netznutzer
+     nach § 2 Nummer 8 des Energiefinanzierungsgesetzes, ausgeglichen durch ein
+     Umlageverfahren.
+2. **Schwarzstart-Ausnahme.** Die 4 ÜNB schlagen am 9.6.2026 (S49) vor: „im Fall von durch die
+   Übertragungsnetzbetreiber veranlassten netz- und systembedingten Maßnahmen sowie im Fall
+   von regulatorisch vorgeschriebenen Schwarzstart- und Betriebsversuchen“. Die
+   Beschlussempfehlung (BT-Drs. 21/6998, S. 128) übernimmt das mit „Netzbetreiber“; in keinem
+   Entwurf steht es.
+3. **Reduktionsfaktor des Anlagenpools.** Die Passage „die Herleitung des Reduktionsfaktors des
+   Anlagenpools …“ steht in S48 und in der Beschlussempfehlung, aber in keinem Entwurf.
+
+Gleicher Wortlaut und zeitliche Reihenfolge zeigen nicht, wer die Formulierung veranlasst
+hat. Andere Wege (Gespräche, Ressortabstimmung, Änderungsanträge der Fraktionen) sind nicht
+gesammelt.
 
 ## Grenzen
 
-- **Ohne Referentenentwurf** bleibt offen, ob Stellungnahmen vom April und Mai das
-  Ministerium zitieren oder das Ministerium sie übernommen hat. Das betrifft etwa VKU mit 44
-  Passagen.
+- **Referentenentwurf:** Nur eine Fassung ist geladen, und ihr Stand ist nicht belegt (siehe
+  oben). Weitere Zwischenstände (Ressortabstimmung, Kabinettsvorlage) sind nicht öffentlich.
 - **Nicht gesammelt:** Stellungnahmen zur Anhörung im Ausschuss für Wirtschaft und Energie
   (bundestag.de) sowie Ausschussdrucksachen. Beide sind nicht über DIP erreichbar.
 - **Urheberrecht:** Texte von Stellungnahmen können geschützt sein (Hinweis des
@@ -75,7 +111,7 @@ gemeinsamen Wortlaut mit dem Gesetz.
 ```bash
 uv run open-intelligence workspace create fall-stromvkg --actor NAME
 uv run open-intelligence case create stromvkg --title "…" --anchor dip-vorgang:334922 --min-tokens 12 --workspace fall-stromvkg --actor NAME
-uv run open-intelligence case collect stromvkg --dip-vorgang 334922 --workspace fall-stromvkg --actor NAME
+uv run open-intelligence case collect stromvkg --dip-vorgang 334922 --draft-bill --workspace fall-stromvkg --actor NAME
 uv run open-intelligence case confirm stromvkg --role target --workspace fall-stromvkg --actor NAME
 uv run open-intelligence case confirm stromvkg --role source --workspace fall-stromvkg --actor NAME
 uv run open-intelligence case compare stromvkg --out ~/open-intelligence-data/cases/fall-stromvkg/ansicht --workspace fall-stromvkg --actor NAME

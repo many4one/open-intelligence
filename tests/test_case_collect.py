@@ -79,7 +79,8 @@ ENTRIES = {
         {"regulatoryProjectNumber": "RV0000001", "title": "Kapazitätsmarkt",
          "printedMatters": [{"printingNumber": "293/26"}],
          "draftBill": {"title": "Entwurf eines Gesetzes zur Sicherung", "publicationDate": "2026-04-27",
-                       "leadingMinistries": [{"shortTitle": "BMWE", "url": MINISTRY + "/",
+                       "leadingMinistries": [{"shortTitle": "BMWE", "url": "https://www.bmwk.de/home.html",
+                                              "draftBillProjectUrl": MINISTRY + "/Artikel/entwurf.html",
                                               "draftBillDocumentUrl": DRAFT_URL},
                                              {"shortTitle": "XX", "url": MINISTRY + "/",
                                               "draftBillDocumentUrl": "https://elsewhere.example/entwurf.pdf"}]}},
@@ -234,6 +235,33 @@ def test_collect_downloads_named_draft_bill_as_first_version(root, server, capsy
     assert cli(root, "confirm", "f", "--role", "source") == 0
     order = cases.order("f", workspace="fall")
     assert [t["date"] for t in order["targets"]] == ["2026-04-27", "2026-05-15", "2026-07-08"]
+
+
+def test_draft_bill_from_stored_entries_without_register_requests(root, server, capsys):
+    assert cli(root, "create", "f", "--title", "StromVKG") == 0
+    assert cli(root, "collect", "f", "--dip-vorgang", "334922") == 0
+    server.urls.clear()
+    assert cli(root, "collect", "f", "--dip-vorgang", "334922", "--no-lobbyregister", "--draft-bill") == 0
+    assert DRAFT_URL in server.urls
+    assert not any("lobbyregister" in url for url in server.urls)
+    members = CaseStore(context(root, "fall")).members("f")
+    assert any(m.found_by["method"] == "lobbyregister-draft-bill" for m in members)
+
+
+def test_a_failing_register_entry_does_not_end_the_collection(root, server, monkeypatch, capsys):
+    original = Server.__call__
+
+    def flaky(self, url, headers, timeout):
+        if url.endswith("/registerentries/R000002"):
+            raise TimeoutError("simulated slow register")
+        return original(self, url, headers, timeout)
+    monkeypatch.setattr(Server, "__call__", flaky)
+    assert cli(root, "create", "f", "--title", "StromVKG") == 0
+    assert cli(root, "collect", "f", "--dip-vorgang", "334922") == 3  # partial
+    captured = capsys.readouterr()
+    assert "Lobbyregister entry R000002" in captured.err
+    labels = [m.label for m in CaseStore(context(root, "fall")).members("f")]
+    assert any("Netz GmbH" in label for label in labels) and not any("Verband" in label for label in labels)
 
 
 def test_collect_without_keys_is_a_usage_error(root, monkeypatch, capsys):

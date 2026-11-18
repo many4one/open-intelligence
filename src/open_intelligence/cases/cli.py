@@ -76,7 +76,9 @@ def build_parser() -> argparse.ArgumentParser:
     collect.add_argument("--lobby-term", action="append", default=[],
                          help="further term for the Lobbyregister search, e.g. the law's abbreviation (repeatable); "
                               "the short title and abbreviation in DIP's abstract are used anyway")
-    collect.add_argument("--no-lobbyregister", action="store_true", help="only collect from DIP")
+    collect.add_argument("--no-lobbyregister", action="store_true",
+                         help="no Lobbyregister requests; with --draft-bill the draft bills named by the register "
+                              "entries already stored for the case are downloaded")
     collect.add_argument("--draft-bill", action="store_true",
                          help="also download the draft bills (Referentenentwürfe) that matching register entries "
                               "name, if they lie on the ministry website the register gives")
@@ -161,13 +163,15 @@ def _collect(store: CaseStore, args, authority) -> int:
             drafts = collect.collect_lobbyregister(store, args.name, lobby, originals, printed_matters=numbers,
                                                    terms=terms, authority=keeper, actor=args.actor, report=report,
                                                    max_entries=args.max_entries)
-            if args.draft_bill:
-                collect.collect_draft_bills(store, args.name, drafts, _fetcher, originals, authority=keeper,
-                                            actor=args.actor, report=report)
-            elif drafts:
-                urls = sorted({d["url"] for d in drafts})
-                report.notes.append(f"{len(urls)} draft bill(s) named in the register, not downloaded "
-                                    f"(use --draft-bill): " + " ".join(urls))
+        else:
+            drafts = collect.stored_draft_bills(store, args.name, keeper) if args.draft_bill else []
+        if args.draft_bill:
+            collect.collect_draft_bills(store, args.name, drafts, _fetcher, originals, authority=keeper,
+                                        actor=args.actor, report=report)
+        elif drafts:
+            urls = sorted({d["url"] for d in drafts})
+            report.notes.append(f"{len(urls)} draft bill(s) named in the register, not downloaded "
+                                f"(use --draft-bill): " + " ".join(urls))
     except (FetchError, InvalidResponse) as error:
         print(f"case collect: source not reachable or invalid: {error}", file=sys.stderr)
         print(collect.describe(report))

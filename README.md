@@ -293,6 +293,13 @@ interfaces (one request per second). Everything it finds is added as `proposed`:
   it is downloaded as the earliest target, but only if the PDF lies on the ministry website
   the register gives for it; without the option the links are listed.
 
+Each document also gets a page with its full stored text as compared (`text-S1.html` …),
+with page breaks and every shared range highlighted; document names in the overview and on
+the pair pages link there, the outside source is a separate link. A register "statement" can
+be anything its author uploaded (in one case the ministry's draft bill), so the text page is
+what to check. If the register is slow, `--no-lobbyregister --draft-bill` downloads the draft
+bills named by the register entries already stored for the case.
+
 The pages mark each passage: **new compared to earlier versions** (its wording in this
 version is not found in any earlier one), **in N sources** (several statements share the
 same place, e.g. the law's title), and per source the **share of its text found in the

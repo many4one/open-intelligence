@@ -44,7 +44,8 @@ MAX_PAGES = 20
 
 
 def policy(max_bytes: int = 64 * 1024 * 1024) -> FetchPolicy:
-    return FetchPolicy(allowed_hosts=HOSTS, max_bytes=max_bytes, timeout=60, max_retries=3,
+    # The register answers large entries slowly (14 s per entry observed on 18.11.2026).
+    return FetchPolicy(allowed_hosts=HOSTS, max_bytes=max_bytes, timeout=120, max_retries=3,
                        min_interval=1.0, backoff=5, max_backoff=60)
 
 

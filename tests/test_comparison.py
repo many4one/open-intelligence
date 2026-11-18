@@ -151,7 +151,7 @@ def test_render_writes_escaped_overview_pair_pages_and_result(case, tmp_path):
     out = tmp_path / "ansicht"
     written = pages.render(record, documents, out)
     names = sorted(p.name for p in written)
-    assert names == ["ergebnis.json", "index.html", "paar-S1-T1.html"]
+    assert names == ["ergebnis.json", "index.html", "paar-S1-T1.html", "text-S1.html", "text-T1.html", "text-T2.html"]
     index = (out / "index.html").read_text(encoding="utf-8")
     assert "Testfall &lt;b&gt;" in index and "Testfall <b>" not in index
     assert 'href="paar-S1-T1.html"' in index and "paar-S1-T2.html" not in index
@@ -161,6 +161,21 @@ def test_render_writes_escaped_overview_pair_pages_and_result(case, tmp_path):
     assert "<details>" in pair and "nur Verweise" in pair
     assert 'href="https://example.test/e.pdf#page=1"' in pair
     assert json.loads((out / "ergebnis.json").read_text())["pairs"][0]["summary"]["passages"] == 1
+    # labels lead to the locally stored text, the outside source is a separate link
+    assert 'href="text-S1.html#c' in pair and 'href="text-T1.html"' in index
+
+
+def test_text_page_shows_full_text_pages_and_passages(case, tmp_path):
+    root, path = case
+    record, documents = run.run(run.load_order(path), store=str(root), actor="tester")
+    pages.render(record, documents, tmp_path / "ansicht")
+    draft = (tmp_path / "ansicht" / "text-T1.html").read_text(encoding="utf-8")
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in draft and "<script>" not in draft
+    assert '<span class="pagebreak">Seite 2</span>' in draft
+    assert draft.count('<a id="c') == 2 and 'class="same"' in draft
+    assert "Seite zwei" in draft  # nothing of the text is left out
+    other = (tmp_path / "ansicht" / "text-T2.html").read_text(encoding="utf-8")
+    assert "0 Bereiche" in other
 
 
 def test_link_only_allows_http_and_adds_pdf_page():
