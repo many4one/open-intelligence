@@ -1,0 +1,142 @@
+"""History of each Vorschrift across the versions (Fassungen) of a law: matching and state."""
+
+from open_intelligence.comparison import history
+
+V1 = """Artikel 1
+Gesetz über Kapazitäten
+§ 1
+Ziel
+Ziel ist die Versorgungssicherheit mit Strom in Deutschland.
+§ 2
+Begriffe
+Im Sinne dieses Gesetzes ist eine Anlage jede Einrichtung zur Erzeugung von Strom aus Gas.
+§ 3
+Altregel
+Die Bundesnetzagentur prüft jährlich die Einhaltung der Regeln für alte Anlagen.
+§ 4
+Verfahren
+Gebote werden elektronisch über die Plattform der Bundesnetzagentur abgegeben. Die Frist für jedes Gebot
+beträgt vier Wochen nach der Bekanntmachung des Gebotstermins.
+§ 5
+Pönale
+Wer die Frist versäumt, zahlt eine Pönale von zehn Prozent des Gebotswerts an den Netzbetreiber.
+Artikel 2
+Inkrafttreten
+Dieses Gesetz tritt am Tag nach der Verkündung in Kraft.
+"""
+
+# The next version: § 1 only broken across a page (header, hyphenation), § 2 changed by two
+# words, § 3 struck out, § 4 split into §§ 3 and 4, a new § 5, the old § 5 now § 6.
+V2 = """Artikel 1
+Gesetz über Kapazitäten
+§ 1
+Ziel
+Ziel ist die Versorgungs-
+\fDrucksache 293/26
+
+- 2 -
+sicherheit mit Strom in Deutschland.
+§ 2
+Begriffe
+Im Sinne dieses Gesetzes ist eine Anlage jede Einrichtung zur Erzeugung von Strom aus Gas oder Wasserstoff.
+§ 3
+Elektronische Gebote
+Gebote werden elektronisch über die Plattform der Bundesnetzagentur abgegeben.
+§ 4
+Frist
+Die Frist für jedes Gebot beträgt vier Wochen nach der Bekanntmachung des Gebotstermins.
+§ 5
+Kostenerstattung
+Die Übertragungsnetzbetreiber erhalten ihre Kosten über eine Umlage erstattet.
+§ 6
+Pönale
+Wer die Frist versäumt, zahlt eine Pönale von zehn Prozent des Gebotswerts an den Netzbetreiber.
+Artikel 2
+Inkrafttreten
+Dieses Gesetz tritt am Tag nach der Verkündung in Kraft.
+"""
+
+# The third version merges §§ 3 and 4 again into § 3.
+V3 = V2.replace("""§ 3
+Elektronische Gebote
+Gebote werden elektronisch über die Plattform der Bundesnetzagentur abgegeben.
+§ 4
+Frist
+Die Frist""", """§ 3
+Gebote und Frist
+Gebote werden elektronisch über die Plattform der Bundesnetzagentur abgegeben. Die Frist""").replace(
+    "§ 5\nKostenerstattung", "§ 4\nKostenerstattung").replace("§ 6\nPönale", "§ 5\nPönale")
+
+
+def run(*texts):
+    versions = [history.Version(f"T{n}", "gesetzentwurf", None, text) for n, text in enumerate(texts, 1)]
+    return history.build(versions)
+
+
+def chain_of(result, version, number):
+    index = result["versions"].index(version)
+    return next(c for c in result["chains"] if c["steps"][index] and c["steps"][index].get("number") == number)
+
+
+def states(chain):
+    return [step and step["state"] for step in chain["steps"]]
+
+
+def test_unchanged_across_a_page_break_and_hyphenation():
+    result = run(V1, V2)
+    ziel = chain_of(result, "T1", "1")
+    assert states(ziel) == ["erste Fassung", "unverändert"]
+    assert ziel["steps"][1]["link"]["certain"] is True and ziel["steps"][1]["diff"] == []
+
+
+def test_a_changed_word_is_a_change_with_a_word_diff():
+    step = chain_of(run(V1, V2), "T1", "2")["steps"][1]
+    assert step["state"] == "geändert" and step["link"]["certain"] is True
+    assert step["diff"] == [{"op": "insert", "old": "", "new": "oder Wasserstoff"}]
+
+
+def test_renumbering_alone_is_no_change_but_is_shown():
+    step = chain_of(run(V1, V2), "T1", "5")["steps"][1]
+    assert step["number"] == "6" and step["state"] == "unverändert" and step["renumbered_from"] == "5"
+
+
+def test_struck_out_and_new_provisions():
+    result = run(V1, V2)
+    assert states(chain_of(result, "T1", "3")) == ["erste Fassung", "gestrichen"]
+    new = chain_of(result, "T2", "5")
+    assert states(new) == [None, "neu"] and new["steps"][1]["title"] == "Kostenerstattung"
+
+
+def test_a_split_is_shown_not_silently_assigned():
+    result = run(V1, V2)
+    kept = chain_of(result, "T1", "4")
+    assert kept["steps"][1]["number"] == "4" and kept["steps"][1]["state"] == "geändert"
+    assert kept["steps"][1]["link"]["certain"] is False  # other title, part of the text: to be confirmed
+    split = chain_of(result, "T2", "3")
+    assert split["steps"][1]["state"] == "neu"
+    assert split["steps"][1]["split_from"] == {"version": "T1", "article": "1", "number": "4"}
+
+
+def test_a_merge_is_shown_and_states_follow_each_version():
+    result = run(V1, V2, V3)
+    merged_away = chain_of(result, "T2", "3")
+    assert states(merged_away) == [None, "neu", "gestrichen"]
+    assert merged_away["steps"][2]["merged_into"] == {"version": "T3", "article": "1", "number": "3"}
+    kept = chain_of(result, "T1", "4")
+    assert [s and s.get("number") for s in kept["steps"]] == ["4", "4", "3"]
+    assert states(chain_of(result, "T1", "3")) == ["erste Fassung", "gestrichen", None]
+    assert states(chain_of(result, "T1", "1")) == ["erste Fassung", "unverändert", "unverändert"]
+
+
+def test_page_headers_are_dropped_even_after_a_page_number_merged_into_a_list_item():
+    segment = "Angaben zum Netz,\n\n\f- 23 9.\n\nDrucksache 293/26\n\ndie Nummer der Messlokation\n"
+    assert history.clean(segment) == "Angaben zum Netz,\n\n9.\ndie Nummer der Messlokation\n"
+    page = "anzuwenden.\n\n\fDrucksache 293/26\n\n- 34 -\n\nWenn die Gebote gleich sind"
+    assert history.clean(page) == "anzuwenden.\n\nWenn die Gebote gleich sind"
+
+
+def test_spans_point_into_each_version():
+    result = run(V1, V2)
+    step = chain_of(result, "T1", "2")["steps"][1]
+    assert V2[step["start"]:step["end"]].startswith("§ 2\nBegriffe\n")
+    assert result["method"] == history.VERSION

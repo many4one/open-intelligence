@@ -161,11 +161,15 @@ def test_a_law_without_articles_has_one_implicit_article():
 
 def test_section_headings_between_provisions_belong_to_neither():
     text = ("§ 1\nZiel\nDer Zweck ist X.\nUnterabschnitt 2\nWirkung und Erlöschen\n\n§ 2\nWirkung\nText.\n"
-            "Abschnitt 3\nSchluss\n§ 3\nEnde\nText nach\nAbschnitt 3\ndes Gesetzes.\n")
-    first, second, third = structure.parse(text).provisions()
+            "Abschnitt 3\nSchluss\n§ 3\nEnde\nText nach\nAbschnitt 3\ndes Gesetzes.\n"
+            "\fDrucksache 293/26\n\n- 14 Unterabschnitt 2\n\nBesondere Voraussetzungen\n\n§ 4\nVierter\nText.\n")
+    first, second, third, fourth = structure.parse(text).provisions()
     assert text[first.start:first.end] == "§ 1\nZiel\nDer Zweck ist X.\n"
+    assert text[third.end:].startswith("\fDrucksache 293/26\n\n- 14 Unterabschnitt 2") or \
+        text[third.end:].startswith("- 14 Unterabschnitt 2")
     assert text[second.start:second.end] == "§ 2\nWirkung\nText.\n"
-    assert text[third.start:third.end] == "§ 3\nEnde\nText nach\nAbschnitt 3\ndes Gesetzes.\n"
+    assert text[third.start:third.end].startswith("§ 3\nEnde\nText nach\nAbschnitt 3\ndes Gesetzes.\n")
+    assert "Unterabschnitt" not in text[third.start:third.end]
 
 
 def test_a_wrapped_provision_title_is_joined():

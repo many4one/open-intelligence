@@ -280,6 +280,15 @@ headings and annexes are not part of a Vorschrift. For a Beschlussempfehlung onl
 Begründung sections of its report are read. This is format-specific parsing of German
 statute texts (`comparison/structure.py`), without a model.
 
+`ergebnis.json` then holds the history of every Vorschrift across the versions
+(`history`; Referentenentwurf, Gesetzentwürfe and Gesetzesbeschluss in date order, never the
+Beschlussempfehlung). Consecutive versions are matched Vorschrift by Vorschrift by title and
+shared wording, not by number, so a renumbered § keeps its history; each match says whether
+it is certain or a proposal to confirm. Each step has a state: `neu`, `geändert` (at least
+one word differs; page headers, page numbers and hyphenation do not count), `unverändert`
+or `gestrichen`, a word diff, and splits (`split_from`) and merges (`merged_into`) are
+named rather than assigned to one side (`comparison/history.py`, without a model).
+
 #### Collect a law and the statements on it
 
 ```sh

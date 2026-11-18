@@ -33,7 +33,8 @@ _PROVISION = re.compile(r"(?m)^[ \t]*(?:[-–][ \t]*\d+[ \t]*[-–]?[ \t]*)?(?P<
 # Annexes (Anlagen) follow the last § of a law; they are not part of that §.
 _ANNEX = re.compile(r"(?m)^[ \t]*Anlage(?:[ \t]+\d+[a-z]?)?(?:[ \t]+\(zu [^)\n]*\))?[ \t]*$")
 # Headings of the law's divisions between two §§ belong to neither.
-_DIVISION = re.compile(r"(?m)^[ \t]*(?:Teil|Kapitel|Abschnitt|Unterabschnitt|Titel)[ \t]+\d+[a-z]?[ \t]*$")
+_DIVISION = re.compile(r"(?m)^[ \t]*(?:[-–][ \t]*\d+[ \t]*[-–]?[ \t]*)?"
+                       r"(?:Teil|Kapitel|Abschnitt|Unterabschnitt|Titel)[ \t]+\d+[a-z]?[ \t]*$")
 _TOC = re.compile(r"(?m)^[ \t]*Inhaltsübersicht[ \t]*$")
 _BEGRUENDUNG = re.compile(r"(?m)^[ \t]*Begründung[ \t]*$")
 _EXPLANATION = re.compile(r"(?m)^[ \t]*Zu (?:Artikel[ \t]+(\d+[a-z]?)|§[ \t]*(\d+[a-z]?))\b[^\n]*$")

@@ -11,13 +11,14 @@ from hashlib import sha256
 from pathlib import Path
 
 from open_intelligence import cli_common
-from open_intelligence.comparison import structure
+from open_intelligence.comparison import history, structure
 from open_intelligence.documents import reuse
 
 ORDER_FORMAT = "open-intelligence/comparison-order/v1"
 # What a target is in a law's procedure (optional; see CONTEXT.md). A Beschlussempfehlung is
 # a committee synopsis, not a complete version (Fassung) of the law.
 VERSION_KINDS = ("referentenentwurf", "gesetzentwurf", "beschlussempfehlung", "gesetzesbeschluss")
+FASSUNG_KINDS = ("referentenentwurf", "gesetzentwurf", "gesetzesbeschluss")
 RESULT_FORMAT = "open-intelligence/comparison/v1"
 NOTE = ("Gemeinsamer Wortlaut zeigt, dass Text übereinstimmt. Er zeigt nicht, wer ihn zuerst geschrieben hat, "
         "warum er übernommen wurde oder welche Wirkung er hatte.")
@@ -255,4 +256,10 @@ def run(order: dict, *, store: str, actor: str, workspace: str | None = None) ->
                              "not_new_share": NOT_NEW_SHARE},
               "documents": [{k: v for k, v in d.items() if k != "text"} for d in documents],
               "pairs": compare(documents, min_tokens=min_tokens), "note": NOTE}
+    # The versions (Fassungen) of the law in procedural order; a Beschlussempfehlung is a
+    # synopsis, not a version.
+    versions = [history.Version(d["key"], d["kind"], d["date"], d["text"]) for d in documents
+                if d["role"] == "target" and d["kind"] in FASSUNG_KINDS]
+    if versions:
+        record["history"] = history.build(versions)
     return record, documents
