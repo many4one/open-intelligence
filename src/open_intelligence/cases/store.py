@@ -56,7 +56,21 @@ MEMBERS_TABLE = """CREATE TABLE IF NOT EXISTS members (
     pointer TEXT NOT NULL DEFAULT '',
     UNIQUE (case_name, sha256, pointer, role)
 )"""
-SCHEMA = f"{CASES_TABLE};\n{MEMBERS_TABLE};\nPRAGMA user_version = 2;\n"
+# A person's decisions on matches between versions (Zuordnung): two units of two versions,
+# named by the version's SHA-256 and history.unit_key, are the same Vorschrift or not.
+ASSIGNMENTS_TABLE = """CREATE TABLE IF NOT EXISTS assignments (
+    case_name TEXT NOT NULL REFERENCES cases(name) ON DELETE CASCADE,
+    earlier_sha256 TEXT NOT NULL,
+    earlier_unit TEXT NOT NULL,
+    later_sha256 TEXT NOT NULL,
+    later_unit TEXT NOT NULL,
+    decision TEXT NOT NULL CHECK (decision IN ('same', 'different')),
+    decided_at TEXT NOT NULL,
+    decided_by TEXT NOT NULL,
+    PRIMARY KEY (case_name, earlier_sha256, earlier_unit, later_sha256, later_unit)
+)"""
+SCHEMA = f"{CASES_TABLE};\n{MEMBERS_TABLE};\n{ASSIGNMENTS_TABLE};\nPRAGMA user_version = 3;\n"
+DECISIONS = ("same", "different")
 _V1_COLUMNS = ("id, case_name, sha256, retrieval_id, role, label, note, link, found_by, status, "
                "added_at, added_by")
 
@@ -71,6 +85,18 @@ def _migrate_1_to_2(db: sqlite3.Connection) -> None:
         db.execute(f"INSERT INTO members ({_V1_COLUMNS}) SELECT {_V1_COLUMNS} FROM members_v1")
         db.execute("DROP TABLE members_v1")
         db.execute("PRAGMA user_version = 2")
+        db.execute("COMMIT")
+    except BaseException:
+        db.execute("ROLLBACK")
+        raise
+
+
+def _migrate_2_to_3(db: sqlite3.Connection) -> None:
+    """Version 3 adds the table of decisions on matches; nothing else changes."""
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        db.execute(ASSIGNMENTS_TABLE)
+        db.execute("PRAGMA user_version = 3")
         db.execute("COMMIT")
     except BaseException:
         db.execute("ROLLBACK")
@@ -123,9 +149,11 @@ class CaseStore:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version == 0:
                 db.executescript(SCHEMA)
-            elif version == 1:
-                _migrate_1_to_2(db)
-            elif version != 2:
+            elif version in (1, 2):
+                if version == 1:
+                    _migrate_1_to_2(db)
+                _migrate_2_to_3(db)
+            elif version != 3:
                 raise CaseError(f"{self.path} has an unknown schema version {version}")
             yield db
         finally:
@@ -234,9 +262,30 @@ class CaseStore:
             db.execute("COMMIT")
         return count
 
-    def order(self, name: str, *, workspace: str | None) -> dict:
+    def decide(self, name: str, *, earlier: tuple[str, str], later: tuple[str, str], decision: str,
+               actor: str) -> None:
+        """Record that unit ``earlier`` (sha256, unit key) and unit ``later`` are the same
+        Vorschrift or not; a new decision on the same pair replaces the old one."""
+        if decision not in DECISIONS:
+            raise CaseError(f"decision must be one of {', '.join(DECISIONS)}")
+        self.get(name)
+        with self._db() as db:
+            db.execute("INSERT OR REPLACE INTO assignments VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                       (name, *earlier, *later, decision, _now(), actor))
+
+    def assignments(self, name: str) -> list[dict]:
+        self.get(name)
+        with self._db() as db:
+            rows = db.execute("SELECT * FROM assignments WHERE case_name = ? ORDER BY decided_at, earlier_unit",
+                              (name,)).fetchall()
+        return [{"earlier": {"sha256": r["earlier_sha256"], "unit": r["earlier_unit"]},
+                 "later": {"sha256": r["later_sha256"], "unit": r["later_unit"]}, "decision": r["decision"],
+                 "by": r["decided_by"], "at": r["decided_at"]} for r in rows]
+
+    def order(self, name: str, *, workspace: str | None, need: tuple[str, ...] = ("source", "target")) -> dict:
         """The comparison order of a case: confirmed sources against confirmed targets, in the
-        order they were added (so S1, T1 … stay stable when members are added later)."""
+        order they were added (so S1, T1 … stay stable when members are added later).
+        ``need`` names the roles that must have a confirmed member."""
         case = self.get(name)
         confirmed = [m for m in self.members(name) if m.status == "confirmed"]
         entries = {role: [{k: v for k, v in (("label", m.label), ("sha256", m.sha256), ("json_pointer", m.pointer),
@@ -248,7 +297,7 @@ class CaseStore:
         # Targets in procedural order: dated ones by date (stable), undated ones after them.
         entries["target"].sort(key=lambda item: (item.get("date") is None, item.get("date") or ""))
         for role, items in entries.items():
-            if not items:
+            if not items and role in need:
                 raise CaseError(f"case {name} has no confirmed {role}")
         order = {"format": comparison.ORDER_FORMAT, "title": case["title"],
                  "description": case["question"], "case": name, "sources": entries["source"],
@@ -257,4 +306,7 @@ class CaseStore:
             order["workspace"] = workspace
         if case["min_tokens"]:
             order["settings"] = {"min_tokens": case["min_tokens"]}
+        assignments = self.assignments(name)
+        if assignments:
+            order["assignments"] = assignments
         return order
