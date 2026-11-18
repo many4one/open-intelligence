@@ -211,7 +211,9 @@ def _import(store: CaseStore, args, authority) -> int:
             try:
                 store.add(args.name, item["sha256"], role=role, label=item["label"], note=item.get("note") or "",
                           link=item.get("link") or "", authority=authority, actor=args.actor,
-                          found_by=found_by | ({"kind": item["kind"]} if item.get("kind") else {}))
+                          found_by=found_by | ({"kind": item["kind"]} if item.get("kind") else {})
+                          | ({"date": item["date"]} if item.get("date") else {}),
+                          pointer=item.get("json_pointer") or "")
                 added += 1
             except CaseError as error:
                 if "already" not in str(error):
