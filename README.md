@@ -292,6 +292,13 @@ are not instructions; an Artikel with a single unnumbered instruction is read to
 number: `erste Fassung`, `neu geändert`, `geändert` (the words of its instructions differ,
 instruction numbers, page headers and hyphenation not counted), `unverändert` or `Änderung
 entfallen` (the version no longer amends it), with a word diff of the instructions.
+A Gesetzesbeschluss "mit beigefügten Maßgaben, im Übrigen unverändert angenommen" is read as the
+last step of both histories (`comparison/massgaben.py`, without a model): each Maßgabe is
+traced to what it changes in the previous version (an instruction "Artikel 1 Nummer 28", a
+Vorschrift "Artikel 3 § 2", a whole Artikel replaced or inserted, instructions it inserts),
+those units get `durch Maßgabe geändert` (or `neu geändert` for what a Maßgabe adds), all
+others `unverändert` (adopted unchanged); Maßgaben that name nothing traceable (the title of
+the bill, Inkrafttreten) are listed under `history.massgaben.unresolved`.
 
 `ergebnis.json` then holds the history of every Vorschrift and annex across the versions
 (`history`; Referentenentwurf, Gesetzentwürfe and Gesetzesbeschluss in date order, never the

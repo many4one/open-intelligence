@@ -172,9 +172,14 @@ def _numbers(group: str) -> list[str]:
     return numbers(group)
 
 
+def is_elsewhere(head: str) -> bool:
+    """Whether an instruction head is about the table of contents, a heading or the outline."""
+    return bool(_ELSEWHERE.match(re.sub(r"^[a-z]{1,2}\)\s*", "", _unquoted(head))))
+
+
 def _targets(head: str) -> list[tuple[str, str | None]]:
     """(kind, target) pairs an instruction head names."""
-    plain = _unquoted(head)
+    plain = re.sub(r"^[a-z]{1,2}\)\s*", "", _unquoted(head))  # "b) In der Inhaltsübersicht …"
     if _ELSEWHERE.match(plain):
         return [("sonstige", None)]
     inserted = _INSERTED.search(plain)
@@ -274,3 +279,27 @@ def units(instructions: list[Instruction]) -> list[Unit]:
             found[key] = Unit(key, label, instruction.law_key, instruction.kind, instruction.target)
         found[key].instructions.append(instruction)
     return list(found.values())
+
+
+def read_body(body: str, name: str, abbreviation: str | None, article: str | None = None) -> list[Instruction]:
+    """Instructions in a quoted passage that a Maßgabe inserts or substitutes ("3. § 31 wird
+    gestrichen. 4. Nach § 37 wird …"): numbered from wherever the passage starts, or one
+    unnumbered instruction. Offsets are relative to ``body``."""
+    quoted = _quoted(body)
+    numbers, last = [], None
+    for match in _NUMBER.finditer(body):
+        if quoted[match.start()]:
+            continue
+        value = int(match.group(1))
+        if last is None or value == last + 1 or (match.group(2) and value == last):
+            numbers.append((match.start(), match.group(1) + match.group(2), match.end()))
+            last = value
+    if not numbers:
+        numbers = [(0, "1", 0)]
+    found = []
+    for index, (start, number, body_start) in enumerate(numbers):
+        end = numbers[index + 1][0] if index + 1 < len(numbers) else len(body)
+        head = _head(body, body_start, end, quoted)
+        for kind, target in _targets(head):
+            found.append(Instruction(article, number, None, name, abbreviation, kind, target, head, start, end))
+    return found

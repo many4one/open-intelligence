@@ -161,3 +161,9 @@ def test_a_page_number_merged_into_the_first_instruction_number():
             "§ 2 Absatz 2 Nummer 14 wird ersetzt.\n\n2.\n\n§ 14 Absatz 1 wird ersetzt.\n")
     assert [(i.number, i.law_key, i.kind, i.target) for i in amendments.read(text)] == [
         ("1", "UKlaG", "§", "2"), ("2", "UKlaG", "§", "14")]
+
+
+def test_a_list_letter_before_a_table_of_contents_instruction_is_skipped():
+    body = "1.\n\nb)\n\nIn der Inhaltsübersicht wird die Angabe zu den §§ 18 und 19 durch die folgende Angabe ersetzt:\n„§ 18“."
+    assert [(i.kind, i.target) for i in amendments.read_body(body, "Preisangabenverordnung", "PAngV")] == [
+        ("sonstige", None)]
