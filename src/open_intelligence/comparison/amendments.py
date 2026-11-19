@@ -1,4 +1,4 @@
-"""Amending instructions (Änderungsbefehle) of amending Artikel, and the amended provisions
+"""Amending instructions (Änderungen) of amending Artikel, and the amended provisions
 (geänderte Vorschriften, e.g. "BGB § 356b") they target. Terms as in CONTEXT.md.
 
 Format-specific parsing of the instruction language of German Mantelgesetze, labelled as

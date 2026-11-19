@@ -1,4 +1,4 @@
-"""Amending instructions (Änderungsbefehle) of amending Artikel and the amended provisions they target."""
+"""Amending instructions (Änderungen) of amending Artikel and the amended provisions they target."""
 
 from open_intelligence.comparison import amendments
 

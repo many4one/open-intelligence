@@ -17,23 +17,24 @@ Unverändertes nur als „unverändert“. Keine Fassung; sie zeigt, welche Vors
 Ausschuss geändert hat, und ihr Bericht begründet diese Änderungen.
 
 **Ändernder Artikel**:
-Ein Artikel eines Mantelgesetzes, der ein anderes Gesetz durch Änderungsbefehle ändert. Seine
+Ein Artikel eines Mantelgesetzes, der ein anderes Gesetz durch Änderungen ändert. Seine
 Paragrafen gehören dem geänderten Gesetz, nicht dem Mantelgesetz.
 
-**Änderungsbefehl**:
+**Änderung**:
 Eine nummerierte Anweisung eines ändernden Artikels („3. § 356b wird wie folgt geändert: …“), die
-einen Paragrafen des geänderten Gesetzes ändert, einfügt oder streicht.
-_Avoid_: Änderungsanweisung, Nummer (ohne Artikel)
+einen Paragrafen des geänderten Gesetzes ändert, einfügt oder streicht. Genannt mit Artikel und
+Nummer („Änderung Nr. 3 in Artikel 1“), wo das Wort allein mehrdeutig wäre. Im Code: `Instruction`.
+_Avoid_: Befehl, Änderungsbefehl, Änderungsanweisung, Nummer (ohne Artikel)
 
 **Geänderte Vorschrift**:
 Ein Paragraf (oder eine Anlage) eines anderen Gesetzes, den ein ändernder Artikel ändert, benannt
 nach Gesetz und Nummer („BGB § 356b“). Wird wie eine Vorschrift über die Fassungen verfolgt; ihr
-Inhalt sind die Änderungsbefehle, die sie betreffen, nicht ihr geltender Wortlaut.
-_Avoid_: Paragraf (ohne Gesetz), Änderung
+Inhalt sind die Änderungen, die sie betreffen, nicht ihr geltender Wortlaut.
+_Avoid_: Paragraf (ohne Gesetz)
 
 **Maßgabe**:
-Eine Änderung, mit der der Bundestag einen Entwurf annimmt („mit beigefügten Maßgaben, im Übrigen
-unverändert angenommen“). Sie ändert Änderungsbefehle oder Vorschriften der vorherigen Fassung; ein
+Eine Vorgabe, mit der der Bundestag einen Entwurf annimmt („mit beigefügten Maßgaben, im Übrigen
+unverändert angenommen“). Sie ersetzt oder ergänzt Änderungen oder ändert Vorschriften der vorherigen Fassung; ein
 Gesetzesbeschluss, der nur aus Maßgaben besteht, ist keine vollständige Fassung.
 
 **Vorschrift**:
@@ -61,8 +62,8 @@ Wie eine Vorschrift in einer Fassung gegenüber der vorherigen dasteht: neu, ge�
 unverändert oder gestrichen. Geändert heißt: mindestens ein Wort anders, Trennung, Leerraum
 und Seitenköpfe nicht gerechnet. Eine Umnummerierung allein ist keine Änderung. Eine geänderte
 Vorschrift hat eigene Zustände: neu geändert, geändert, unverändert, Änderung entfallen (die
-Fassung ändert sie nicht mehr) und durch Maßgabe geändert; dass ein Befehl einen Paragrafen
-streicht, steht im Befehl, nicht im Zustand.
+Fassung ändert sie nicht mehr) und durch Maßgabe geändert; dass eine Änderung einen Paragrafen
+streicht, steht in der Änderung, nicht im Zustand.
 _Avoid_: gestrichen (für eine geänderte Vorschrift)
 
 ## Stellungnahmen

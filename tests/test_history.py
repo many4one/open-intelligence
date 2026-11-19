@@ -200,7 +200,7 @@ a) Die Wörter „aus Gas“ werden gestrichen.
 def test_a_version_that_is_only_amending_instructions_is_skipped_not_read_as_struck_out():
     result = run(V1, V2, MASSGABEN)
     assert result["versions"] == ["T1", "T2"]
-    assert result["skipped"] == [{"version": "T3", "reason": "nur Maßgaben (Änderungsbefehle), kein Volltext"}]
+    assert result["skipped"] == [{"version": "T3", "reason": "nur Maßgaben (Änderungen), kein Volltext"}]
     assert all(len(c["steps"]) == 2 for c in result["chains"])
     assert not any(s and s["state"] == "gestrichen" for c in result["chains"] for s in c["steps"][1:]
                    if c["steps"][0] and c["steps"][0]["number"] in ("1", "2", "5"))

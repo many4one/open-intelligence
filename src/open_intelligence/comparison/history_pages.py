@@ -260,7 +260,7 @@ def _amended_overview(record: dict, docs: dict) -> str:
                       "<div class=scroll><table><tr><th>Geänderte Vorschrift</th>" + head
                       + "<th>zitiert von</th><th>Wortlaut geteilt mit</th></tr>" + "".join(rows) + "</table></div></details>")
     return ("<h2>Geänderte Gesetze</h2><p class=muted>Je geändertem Gesetz die Vorschriften, die der Entwurf ändert; "
-            "Inhalt sind die Änderungsbefehle, nicht der geänderte Wortlaut. Gesetze mit den meisten Bezügen aus "
+            "Inhalt sind die Änderungen des Entwurfs, nicht der geänderte Wortlaut. Gesetze mit den meisten Bezügen aus "
             "Stellungnahmen zuerst.</p>" + "".join(blocks))
 
 
@@ -325,7 +325,7 @@ def _amended_version_section(record: dict, chain: dict, index: int, docs: dict, 
             if previous and step["state"] == "geändert" else _e(text))
     legend = ('<p class="muted"><mark>markiert</mark>: neu oder geändert gegenüber der vorherigen Fassung; '
               "<del>durchgestrichen</del>: entfallen.</p>" if previous and step["state"] == "geändert" else "")
-    return (title + f"<p><strong>{_e(chain['label'])}</strong> · {_e(step['state'])} · Änderungsbefehl {where} · "
+    return (title + f"<p><strong>{_e(chain['label'])}</strong> · {_e(step['state'])} · Änderung {where} · "
             f'<a href="{_e("text-" + key + ".html")}">Volltext</a>{_source_link(doc)}</p>' + legend
             + f"<div class=fulltext>{body}</div>")
 
@@ -346,7 +346,7 @@ def amended_page(record: dict, chain: dict, docs: dict, texts: dict) -> str:
     states = " → ".join(f"{key} {_e(step['state']) if step else '–'}" for key, step in zip(amended["versions"], chain["steps"]))
     body = (f'<p><a href="verlauf.html">← Verlauf</a> · <a href="index.html">Übersicht</a></p>'
             f"<h1>{_e(chain['label'])}</h1><p class=muted>Geänderte Vorschrift · {states}</p>"
-            f"<div class=note>{_e(NOTE)} Gezeigt sind die Änderungsbefehle des Entwurfs, nicht der geänderte Wortlaut. "
+            f"<div class=note>{_e(NOTE)} Gezeigt sind die Änderungen des Entwurfs, nicht der geänderte Wortlaut. "
             "Stellungnahmen stehen in zeitlicher Reihenfolge zwischen den Fassungen.</div>"
             + "".join(html for *_, html in sorted(events, key=lambda e: e[:3])))
     return _page(chain["label"], body)

@@ -34,7 +34,7 @@ bleibt fast alles gleich:
   AbsFinAG (Aufsichtsbehörde war im Referentenentwurf ein „Platzhalter“, jetzt BaFin; zwei
   Vorschriften gestrichen, drei neu), BGB § 495 (Bedenkzeit), BGB § 505b, BDSG § 30 sowie neue
   Änderungen in FinDAG, Gebührenverordnung, VVG §§ 157/213a und EU-VSchDG. Einzelheiten unten.
-- **Bundesrat → Bundestag (T2 → T3):** 15 Änderungsbefehle weichen ab, alle redaktionell
+- **Bundesrat → Bundestag (T2 → T3):** 15 Änderungen weichen ab, alle redaktionell
   (Fußnoten, Fundstellen, Grammatik wie BGB § 511 „den folgende“ → „die folgenden“,
   GewO §§ 34k/34l, UWG § 5c, AbsFinAG §§ 3, 7, 9). Inhaltlich nichts Neues.
 - **Bundestag (T3 → T5):** Der Bundestag hat den Entwurf „mit Maßgaben, im Übrigen

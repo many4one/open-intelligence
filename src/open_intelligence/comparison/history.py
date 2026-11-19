@@ -213,7 +213,7 @@ def _unreadable(version: Version, units: list, others_have_units: bool) -> str |
     version would report every Vorschrift as struck out."""
     head = version.text[:6000]
     if _INSTRUCTIONS_ONLY.search(head) and not _ENACTING.search(version.text):
-        return "nur Maßgaben (Änderungsbefehle), kein Volltext"
+        return "nur Maßgaben (Änderungen), kein Volltext"
     if not units and others_have_units:
         return "keine Vorschrift erkannt"
     return None
