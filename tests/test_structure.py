@@ -176,7 +176,7 @@ Methodik
 1. Die Werte ergeben sich aus der Tabelle.
 Anlage
 Nein
-Anlage 2 (zu § 15)
+Anlage 2 (zu § 2)
 Produktherkunft
 Batterien aus der Union.
 Artikel 2
@@ -251,3 +251,19 @@ def test_as_dict_gives_byte_offsets_into_the_utf8_text():
     raw = MANTEL.encode("utf-8")
     assert raw[provision["byte_start"]:provision["byte_end"]].decode("utf-8").startswith("§2\nBegriffsbestimmungen")
     assert data["method"] == structure.VERSION
+
+
+def test_annexes_of_an_amended_law_are_not_annexes_of_the_enacted_law():
+    text = ("Artikel 1\nGesetz über X (X-Gesetz – XG)\n§ 1\nZiel\nText.\n§ 2\nWerte\nNach Anlage 1.\n"
+            "Artikel 2\nInkrafttreten\nDieses Gesetz tritt in Kraft.\n"
+            "Anhang 1\n(zu Artikel 2 Nummer 6)\nAnlage 4\n(zu Artikel 247 § 2)\nFormular\nText des Formulars.\n"
+            "Anlage 1 (zu § 2)\nWerte\n1. Wert 5\n")
+    first = structure.parse(text).articles[0]
+    assert [a.number for a in first.annexes] == ["Anlage 1"]
+
+
+def test_an_annex_to_a_paragraph_the_law_does_not_have_is_not_its_annex():
+    text = ("Artikel 1\nGesetz über X (X-Gesetz – XG)\n§ 1\nZiel\nText.\n§ 2\nWerte\nNach Anlage 1.\n"
+            "Anlage (zu § 16)\nEffektiver Jahreszins\nFormel.\n"
+            "Artikel 2\nInkrafttreten\nDieses Gesetz tritt in Kraft.\n")
+    assert structure.parse(text).articles[0].annexes == ()

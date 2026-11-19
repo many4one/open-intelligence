@@ -75,6 +75,9 @@ def overview(record: dict) -> str:
                     + "".join(_cell(step) for step in chain["steps"])
                     + f"<td>{len(cited) or ''}{' (' + str(len(named)) + ' mit Gesetzesangabe)' if named else ''}</td>"
                     f"<td>{len(shared) or ''}</td></tr>")
+    skipped = "".join(f"<li>{_e(x['version'])}: {_e(docs[x['version']]['label'])} – {_e(x['reason'])}</li>"
+                      for x in result.get("skipped") or [])
+    skipped_html = (f"<div class=note>Nicht als Fassung verwendet:<ul>{skipped}</ul></div>" if skipped else "")
     unclear = result.get("unclear") or []
     unclear_html = ""
     if unclear:
@@ -83,7 +86,7 @@ def overview(record: dict) -> str:
                         f"</summary><ul>{items}</ul></details>")
     body = (f'<p><a href="index.html">← Übersicht</a></p><h1>{_e(record["title"])}: Verlauf je Vorschrift</h1>'
             f'<p class="muted">Verfahren {_e(result["method"])} · ohne Sprachmodell · Fassungen in zeitlicher Reihenfolge; '
-            f"die Beschlussempfehlung ist eine Synopse, keine Fassung.</p><div class=note>{_e(NOTE)}</div>"
+            f"die Beschlussempfehlung ist eine Synopse, keine Fassung.</p><div class=note>{_e(NOTE)}</div>" + skipped_html +
             "<div class=scroll><table><tr><th>Vorschrift / Anlage (neueste Fassung)</th>" + head
             + "<th>zitiert von</th><th>Wortlaut geteilt mit</th></tr>" + "".join(rows) + "</table></div>" + unclear_html
             + '<p class="muted">„Zuordnung zu entscheiden“: siehe <code>case matches</code> und <code>case match</code>.</p>')

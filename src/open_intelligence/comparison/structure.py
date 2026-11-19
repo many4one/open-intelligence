@@ -240,13 +240,16 @@ def _articles(text: str, law_end: int) -> list[Article]:
             continue
         accepted = article["provisions"]
         found_annexes = _annexes(text, accepted[-1]["start"] if accepted else article["start"], article["end"])
-        spans = [(start, number, title, found_annexes[i + 1][0] if i + 1 < len(found_annexes) else article["end"])
-                 for i, (start, number, title) in enumerate(found_annexes)]
+        spans = [(start, number, title, found_annexes[i + 1][0] if i + 1 < len(found_annexes) else article["end"],
+                  reference) for i, (start, number, title, reference) in enumerate(found_annexes)]
         if accepted:
             owner = article
             article["annex_start"] = spans[0][0] if spans else article["end"]
         if spans and owner is not None:
-            owner["annexes"] += spans
+            # "Anlage (zu § 16)" belongs to a law only if that law has a § 16
+            numbers = {p["number"] for p in owner["provisions"]}
+            owner["annexes"] += [span[:4] for span in spans if not (cited := _ANNEX_PARAGRAPH.match(span[4] or ""))
+                                 or cited.group(1) in numbers]
     result = []
     for article in articles:
         end, amending, accepted = article["end"], article["amending"], article["provisions"]
@@ -269,7 +272,10 @@ def _articles(text: str, law_end: int) -> list[Article]:
     return result
 
 
-def _annexes(text: str, after: int, end: int) -> list[tuple[int, str, str]]:
+_ANNEX_PARAGRAPH = re.compile(r"\(zu (?:den )?§§?[ \t]*(\d+[a-z]?)")
+
+
+def _annexes(text: str, after: int, end: int) -> list[tuple[int, str, str, str | None]]:
     """(start, "Anlage N", title) of the annexes between the last § heading and ``end``:
     numbered ones in rising order, an unnumbered one only with its "(zu …)" reference."""
     found, last = [], None
@@ -282,9 +288,12 @@ def _annexes(text: str, after: int, end: int) -> list[tuple[int, str, str]]:
             line_end = text.index(")", line_end) + 2
         if number is None and (reference is None or found):
             continue
+        if reference and re.match(r"\(zu (?:den )?Artikeln?\b", reference):
+            continue  # an annex of a law an Artikel amends ("Anlage 4 (zu Artikel 247 § 2)" of the EGBGB)
         if number is not None and last is not None and _key(number) <= _key(last):
             continue
-        found.append((match.start(), f"Anlage {number}" if number else "Anlage", _title(text, line_end) or ""))
+        found.append((match.start(), f"Anlage {number}" if number else "Anlage", _title(text, line_end) or "",
+                      reference))
         last = number
     return found
 

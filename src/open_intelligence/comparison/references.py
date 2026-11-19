@@ -28,9 +28,11 @@ VERSION = "references-v1"
 
 _SPACES = str.maketrans({" ": " ", " ": " ", " ": " ", "\r": " "})
 _CITE = re.compile(r"(?:\b(?:Artikel|Art\.)[ \t]*(\d+[a-z]?)[ \t]+)?(§§?|\bAnlagen?\b)[ \t]*"
-                   r"(\d+[a-z]?(?:[ \t]*(?:,|und|sowie|bis|-|–)[ \t]*\d+[a-z]?)*)")
-_QUALIFIER = re.compile(r"[ \t]*(?:(?:Abs(?:atz|\.)|Satz|S\.|Nr\.|Nummer|Buchst(?:abe|\.)|lit\.|Halbsatz|"
-                        r"Unterabs(?:atz|\.))[ \t]*\d*[a-z]?\)?|ff\.?|\(neu\))")
+                   r"(\d+(?:[ \t]?[a-z]\b)?(?:[ \t]*(?:,|und|sowie|bis|-|–)[ \t]*\d+(?:[ \t]?[a-z]\b)?)*)")
+_QUALIFIER = re.compile(r"[ \t]*,?[ \t]*(?:(?:Abs(?:atz|\.|\b)|Ab-?[ \t]*\n?[ \t]*satz|Absätze|Satz|Sätze|S\.|Nrn?\.|Nummern?|"
+                        r"Buchst(?:abe|aben|\.)|Doppelbuchstabe|lit\.|Halbsatz|Unterabs(?:atz|\.)|Ziffer|Zeile|"
+                        r"Randnummer|Rn\.|Alternative|Alt\.)[ \t]*\d*[a-z]?\)?"
+                        r"(?:[ \t]*(?:,|und|oder|sowie|bis|-|–)[ \t]*\d+[a-z]?\)?)*|ff\.?|\(neu\))")
 # Another law right after the citation, also on the next line: "EnWG", "KWKAusV", "des
 # Energiewirtschaftsgesetzes", "des Bürgerlichen Gesetzbuchs", "Kapazitätsreserveverordnung".
 _ABBREVIATION = r"[A-ZÄÖÜ][A-Za-zÄÖÜäöü]*[A-ZÄÖÜ][\w-]*"
@@ -39,12 +41,18 @@ _OTHER_LAW = re.compile(r"[ \t]*\n?[ \t]*(?:(?:des|der|im|nach dem)[ \t]+(?:[A-Z
                         r"|[Rr]ichtlinie)\b|" + _ABBREVIATION + ")")
 # ... or right before it: "CEEAG § 341".
 _OTHER_LAW_BEFORE = re.compile(r"(?:^|[\s(])(" + _ABBREVIATION + r")[ \t]*$")
+_IN_CONNECTION = re.compile(r"[ \t]*,?[ \t]*(?:i\.[ \t]?V\.[ \t]?m\.|in Verbindung mit)[ \t]*(?=§)")
+# A heading line "§ 1 Sachkundeprüfung": the citation starts the line and a short phrase,
+# not a sentence, follows. Its words are compared with the unit's title.
+_TITLE_AFTER = re.compile(r"[ \t]*([A-ZÄÖÜ][^\n.:;]{2,58})[ \t]*(?:\n|$)")
+_SENTENCE_START = re.compile(r"(?:Der|Die|Das|Den|Dem|Ein|Eine|Einer|Es|Er|Sie|Wer|Wir|Für|In|Im|Bei|Nach|Laut|Mit)\b")
 _DRAFT = re.compile(r"[ \t]*(?:des[ \t]+(?:Gesetz|Referenten)?[Ee]ntwurfs\b|-E\b)")
 _SHORT_TITLE = re.compile(r"\(([^()]{5,120}?[Gg]esetz)(?:\s*[–-]\s*([A-Za-zÄÖÜäöü0-9-]{3,20}))?\)")
 
 
 def _numbers(group: str) -> list[str]:
-    parts = re.split(r"\s*(,|und|sowie|bis|-|–)\s*", group.strip())
+    group = re.sub(r"(\d)[ \t]([a-z])\b", r"\1\2", group.strip())  # "§ 7 a" is § 7a
+    parts = re.split(r"\s*(,|und|sowie|bis|-|–)\s*", group)
     numbers, previous_range = [], False
     for part in parts:
         if part in (",", "und", "sowie"):
@@ -86,9 +94,32 @@ def citations(text: str, terms: tuple[str, ...]) -> list[dict]:
             law, end = "other", other.end()
         elif match.group(1):
             law = "this"  # "Artikel 1 § 12": a provision of this (Mantel-)law
+        title = None
+        line_start = text.rfind("\n", 0, match.start()) + 1
+        if (law == "unnamed" and not text[line_start:match.start()].strip() and len(_numbers(match.group(3))) == 1
+                and (after := _TITLE_AFTER.match(text, end)) and not _SENTENCE_START.match(after.group(1))
+                and len(after.group(1).split()) <= 8):
+            title = after.group(1).strip(" ,;")
         found.append({"start": match.start(), "end": end, "kind": "Anlage" if match.group(2).startswith("Anlage")
-                      else "§", "article": match.group(1), "numbers": _numbers(match.group(3)), "law": law})
+                      else "§", "article": match.group(1), "numbers": _numbers(match.group(3)), "law": law,
+                      "title": title, "chained": bool(_IN_CONNECTION.match(text, end))})
+    # "§§ 1, 4 i. V. m. § 1 Abs. 3 BauSparkG": a chain takes the law named at its end
+    for index in range(len(found) - 2, -1, -1):
+        if found[index]["chained"] and found[index]["law"] == "unnamed" and found[index + 1]["law"] != "unnamed":
+            found[index]["law"], found[index]["title"] = found[index + 1]["law"], None
     return found
+
+
+def _words(text: str) -> list[str]:
+    return [w.casefold() for w in re.findall(r"[\wäöüßÄÖÜ]+", text) if len(w) >= 4]
+
+
+def _title_fits(cited: str, title: str) -> bool:
+    """Whether a heading after a citation can be the unit's title: one of its longer words
+    occurs in the title (compared on the first six letters)."""
+    stems = {w[:6] for w in _words(title)}
+    cited_words = _words(cited)
+    return not cited_words or not stems or any(w[:6] in stems for w in cited_words)
 
 
 def law_terms(versions) -> tuple[str, ...]:
@@ -124,16 +155,27 @@ def _add(chain: dict, entry: dict, key: tuple) -> None:
 
 def attach(result: dict, versions: list, sources: list[dict], pairs: list[dict]) -> None:
     """Add ``statements`` to the chains of a history result and ``unclear`` citations to it.
-    ``sources`` carry key, date and text; ``pairs`` are the comparison's source-target pairs."""
+    ``sources`` carry key, date and text; ``pairs`` are the comparison's source-target pairs.
+    Only the versions the history kept are used (see history.build, ``skipped``)."""
+    versions = [v for v in versions if v.key in result["versions"]]
     units = {v.key: structure_mod.parse(v.text).units() for v in versions}
     chain_of = {(result["versions"][i], s["article"], s["number"]): chain
                 for chain in result["chains"] for i, s in enumerate(chain["steps"]) if s and "number" in s}
     terms = law_terms(versions)
     unclear = []
+    names_law = re.compile("|".join(re.escape(t) for t in terms), re.IGNORECASE) if terms else None
     for source in sources:
         text = (source.get("text") or "").translate(_SPACES)
+        # In a Mantelgesetz a bare "§ 1" can mean any amended law; it counts for the enacted
+        # law only when the statement names that law somewhere.
+        mentions_law = names_law is None or bool(names_law.search(text))  # no short title known: cannot tell
         for cite in citations(text, terms):
             if cite["law"] == "other":
+                continue
+            if cite["law"] == "unnamed" and not mentions_law:
+                unclear.append({"source": source["key"], "citation": text[cite["start"]:cite["end"]].strip(),
+                                "unit": ", ".join(cite["numbers"]), "reason": "Gesetz in der Stellungnahme nicht genannt",
+                                "source_chars": [cite["start"], cite["end"]]})
                 continue
             shown = text[cite["start"]:cite["end"]].strip()
             version, reason = _version_at(versions, source.get("date"))
@@ -149,6 +191,11 @@ def attach(result: dict, versions: list, sources: list[dict], pairs: list[dict])
                                     "source_chars": [cite["start"], cite["end"]]})
                     continue
                 found = candidates[0]
+                if cite.get("title") and not _title_fits(cite["title"], found.title):
+                    unclear.append({"source": source["key"], "citation": shown, "unit": unit,
+                                    "reason": f"anderer Titel: {cite['title'][:40]}",
+                                    "source_chars": [cite["start"], cite["end"]]})
+                    continue
                 chain = chain_of[(version.key, found.article, found.number)]
                 _add(chain, {"source": source["key"], "relation": "zitiert", "version": version.key,
                              "article": found.article, "number": found.number, "named": cite["law"] == "this",

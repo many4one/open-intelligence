@@ -245,14 +245,16 @@ class DraftBillConnector:
                                                    max_backoff=30))
 
     def fetch(self, part: Part) -> Fetched:
-        return self.fetcher.get(part.url, headers={"User-Agent": "OpenIntelligence/0.1"})
+        fetched = self.fetcher.get(part.url, headers={"User-Agent": "OpenIntelligence/0.1"})
+        # Checked before anything is stored: a landing page (HTML) is not the draft bill.
+        if not fetched.body.startswith(b"%PDF-"):
+            raise ValueError("response is not a PDF document (e.g. a web page linking to it); nothing stored")
+        return fetched
 
     def text(self, part, content, content_type):
         return None
 
     def extra_parts(self, part, fetched):
-        if not fetched.body.startswith(b"%PDF-"):
-            raise ValueError("response is not a PDF document")
         return []
 
 
