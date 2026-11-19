@@ -153,3 +153,11 @@ def test_text_on_the_number_line_and_artikel_with_one_unnumbered_instruction():
     assert [(i.article, i.number, i.law_key, i.kind, i.target) for i in amendments.read(text)] == [
         ("1", "1", "KWG", "§", "18a"), ("1", "2", "KWG", "§", "25"),
         ("2", "1", "Institutsvergütungsverordnung", "§", "5"), ("3", "1", "BörsG", "§", "3")]
+
+
+def test_a_page_number_merged_into_the_first_instruction_number():
+    text = ("Der Bundestag hat das folgende Gesetz beschlossen:\nArtikel 1\nÄnderung des Unterlassungsklagengesetzes\n"
+            "Das Gesetz wird wie folgt geändert:\n\n\f- 33 1.\n\nDrucksache 434/25\n\n"
+            "§ 2 Absatz 2 Nummer 14 wird ersetzt.\n\n2.\n\n§ 14 Absatz 1 wird ersetzt.\n")
+    assert [(i.number, i.law_key, i.kind, i.target) for i in amendments.read(text)] == [
+        ("1", "UKlaG", "§", "2"), ("2", "UKlaG", "§", "14")]

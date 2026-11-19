@@ -317,7 +317,10 @@ def test_result_holds_the_amending_instructions_of_each_version(root, tmp_path):
     assert cli(root, "import", "f", str(path)) == 0
     out = tmp_path / "ansicht"
     assert cli(root, "compare", "f", "--out", str(out)) == 0
-    (instruction,) = json.loads((out / "ergebnis.json").read_text())["documents"][1]["amendments"]
+    record = json.loads((out / "ergebnis.json").read_text())
+    (chain,) = record["history"]["amended"]["chains"]
+    assert (chain["label"], chain["steps"][0]["state"]) == ("BGB § 356b", "erste Fassung")
+    (instruction,) = record["documents"][1]["amendments"]
     assert (instruction["unit"], instruction["law"], instruction["number"]) == ("BGB|§ 356b", "Bürgerliches Gesetzbuch", "1")
     raw = bill.encode("utf-8")
     assert raw[instruction["byte_start"]:instruction["byte_end"]].decode().startswith("1.\n§ 356b wird gestrichen.")

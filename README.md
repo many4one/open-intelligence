@@ -288,6 +288,10 @@ maintained table, e.g. BGB, KWG, EStG) and the amended provision it targets: `BG
 `EGBGB|Artikel 247 § 6`, `EGBGB|Anlage 9`, or `BGB|sonstige` for the table of contents,
 headings and anything without a recognisable target. Numbered lists inside quoted new text
 are not instructions; an Artikel with a single unnumbered instruction is read too.
+`history.amended` follows these amended provisions through the versions, matched by law and
+number: `erste Fassung`, `neu geändert`, `geändert` (the words of its instructions differ,
+instruction numbers, page headers and hyphenation not counted), `unverändert` or `Änderung
+entfallen` (the version no longer amends it), with a word diff of the instructions.
 
 `ergebnis.json` then holds the history of every Vorschrift and annex across the versions
 (`history`; Referentenentwurf, Gesetzentwürfe and Gesetzesbeschluss in date order, never the

@@ -64,7 +64,8 @@ ABBREVIATIONS = [
 ]
 
 _TITLE = re.compile(r"(?:Weitere |Folge)?[Ää]nderung(?:en)? (?:des|der) (.+)$")
-_NUMBER = re.compile(r"(?m)^[ \t]*(\d+)([a-z]?)\.(?:[ \t]*$|[ \t]+(?=\S))")
+# An instruction number; a page number can end up in front of it ("- 33 1.").
+_NUMBER = re.compile(r"(?m)^[ \t\f]*(?:[-–][ \t]*\d+[ \t]*[-–]?[ \t]+)?(\d+)([a-z]?)\.(?:[ \t]*$|[ \t]+(?=\S))")
 _SUB = re.compile(r"(?m)^[ \t]*([a-z])\)[ \t]*$")
 _REFERENCE = re.compile(r"(§§?)[ \t]*(\d+[a-z]?(?:[ \t]*(?:,|und|bis)[ \t]*\d+[a-z]?)*)|\bArtikel[ \t]+(\d+[a-z]?)"
                         r"|\bAnlagen?[ \t]+(\d+[a-z]?)")

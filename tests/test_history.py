@@ -210,3 +210,17 @@ def test_a_version_without_any_vorschrift_is_skipped_when_others_have_some():
     result = run(V1, "<!doctype html><title>Referentenentwurf</title>", V2)
     assert result["versions"] == ["T1", "T3"]
     assert result["skipped"] == [{"version": "T2", "reason": "keine Vorschrift erkannt"}]
+
+
+def test_page_headers_between_list_letters_are_dropped_too():
+    segment = "informiert wurde.“\n\n\fDrucksache 21/1851\n\nc)\n\n–8–\n\nDeutscher Bundestag – 21. Wahlperiode\n\nAbsatz 3 wird ersetzt."
+    assert "Bundestag" not in history.clean(segment) and "–8–" not in history.clean(segment)
+    assert "c)" in history.clean(segment) and "Absatz 3 wird ersetzt." in history.clean(segment)
+
+
+def test_hyphenated_compounds_compare_equal_however_the_line_broke():
+    a = history.compare_text("für Allgemein-Verbraucherdarlehensverträge und Zahlungs- oder Kreditinstitute")
+    b = history.compare_text("für AllgemeinVerbraucherdarlehensverträge und Zahlungsoder Kreditinstitute")
+    c = history.compare_text("für Allgemein-\nVerbraucherdarlehensverträge und Zahlungs-\noder Kreditinstitute")
+    assert a.split() == b.split() == c.split()
+    assert history.compare_text("§§ 491-493") == "§§ 491-493"
