@@ -290,9 +290,10 @@ headings and anything without a recognisable target. Numbered lists inside quote
 are not instructions; an Artikel with a single unnumbered instruction is read too. When the
 PDF extraction moved an instruction's number into the quoted text before it, the number is
 inferred between its neighbours from the unnumbered instruction after the quote and marked
-`number_inferred`. When it put numbers ahead of their heads (before the last sub-item of the
-instruction before, or several numbers in a row), the numbers get the next heads that name a
-§ in order, marked `head_moved`. A note after the Artikel title ("[1.1.2027]") is not part of the law's name.
+`number_inferred`. When it put numbers ahead of their heads (among the sub-items of the
+instruction before, after its head ending in a colon, or several numbers in a row), the
+numbers get the next heads that name a § in order, marked `head_moved`. A title wrapped onto
+the next line ("… der Bundesanstalt" / "für Finanzdienstleistungsaufsicht") is read to its end. A note after the Artikel title ("[1.1.2027]") is not part of the law's name.
 `history.amended` follows these amended provisions through the versions, matched by law and
 number: `erste Fassung`, `neu geändert`, `geändert` (the words of its instructions differ,
 instruction numbers, page headers and hyphenation not counted), `unverändert` or `Änderung

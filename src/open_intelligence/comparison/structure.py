@@ -150,6 +150,9 @@ def _title(text: str, after: int) -> str | None:
 
 
 _CONTINUES = re.compile(r"(?:-|\b(?:und|zur|zum|der|des|für|über|von|sowie|im|in|mit|bei|auf))$")
+# An amending title ("Änderung der Verordnung über …") wraps onto lines that do not start its body.
+_AMENDING_HEAD = re.compile(r"(?:Weitere |Folge)?[Ää]nderung(?:en)? (?:des|der) ")
+_BODY_START = re.compile(r"(?:(?:Das|Die|Der|Dem|Den|In|Im|Nach|Vor|Für|Artikel|Anlage)\b|[§„(\d])")
 
 
 def _article_title(text: str, after: int, end: int) -> str:
@@ -163,7 +166,8 @@ def _article_title(text: str, after: int, end: int) -> str:
             if title:
                 break
             continue
-        if title and not (_CONTINUES.search(title[-1]) or (line.startswith("(") and line.endswith(")"))):
+        if title and not (_CONTINUES.search(title[-1]) or (line.startswith("(") and line.endswith(")"))
+                          or (_AMENDING_HEAD.match(title[0]) and not _BODY_START.match(line))):
             break
         if _TOC.fullmatch(line) or _PROVISION.fullmatch(line) or line.endswith((".", ":")):
             break
