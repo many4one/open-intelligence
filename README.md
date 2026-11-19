@@ -395,8 +395,11 @@ interfaces (one request per second). Everything it finds is added as `proposed`:
   copyright and may only be used within its limits.
 - **Draft bill:** the register names the ministry's Referentenentwurf. With `--draft-bill`
   it is downloaded as the earliest target, but only if the PDF lies on the ministry website
-  the register gives for it and the response is a PDF (a web page linking to it is not
-  stored); without the option the links are listed.
+  the register gives for it and the response is a PDF; without the option the links are
+  listed. If the register names the ministry's page for the draft instead (BMJV does), the
+  one PDF that page links on the same host is downloaded; the page is recorded with the
+  original as the way to it, and the case member links the PDF. A page with no or several
+  PDF links stores nothing and lists what it found.
 
 Each document also gets a page with its full stored text as compared (`text-S1.html` …),
 with page breaks and every shared range highlighted; document names in the overview and on

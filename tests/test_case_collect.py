@@ -41,6 +41,9 @@ STATEMENT = ("Wir schlagen vor, § 12 wie folgt zu ergänzen: Dies gilt auch " +
              "Leistung monatlich aus und veröffentlichen die Höhe auf der Internetplattform.")
 MINISTRY = "https://www.bundeswirtschaftsministerium.de"
 DRAFT_URL = MINISTRY + "/Redaktion/DE/Downloads/Gesetz/2026/entwurf.pdf?__blob=publicationFile&v=2"
+LINKED = MINISTRY + "/Redaktion/DE/Downloads/Gesetz/2026/entwurf-volltext.pdf?__blob=publicationFile&v=3"
+LINKED_PDFS = {LINKED: b"%PDF-1.4 linked draft",
+               MINISTRY + "/Redaktion/DE/Downloads/Gesetz/2026/anlage.pdf": b"%PDF-1.4 annex"}
 
 
 def drucksache(doc_id, number, publisher, date, title="Entwurf eines Gesetzes zur Sicherung der Versorgungssicherheit"):
@@ -132,8 +135,11 @@ class Server:
             return self.json(ENTRIES[path.rsplit("/", 1)[-1]])
         if url == DRAFT_URL:
             if self.draft_html:  # a landing page instead of the PDF
-                return FakeResponse(200, b"<!doctype html><title>RefE</title>", {"Content-Type": "text/html"})
+                page = self.draft_html if isinstance(self.draft_html, bytes) else b"<!doctype html><title>RefE</title>"
+                return FakeResponse(200, page, {"Content-Type": "text/html; charset=utf-8"})
             return FakeResponse(200, b"%PDF-1.4 draft", {"Content-Type": "application/pdf"})
+        if url in LINKED_PDFS:
+            return FakeResponse(200, LINKED_PDFS[url], {"Content-Type": "application/pdf"})
         raise AssertionError(f"unexpected request: {url}")
 
     @staticmethod
@@ -275,6 +281,49 @@ def test_a_draft_bill_that_is_not_a_pdf_is_not_stored_or_added(root, server, cap
     assert "not a PDF" in captured.out + captured.err
     members = CaseStore(context(root, "fall")).members("f")
     assert not any(m.found_by["method"] == "lobbyregister-draft-bill" for m in members)
+
+
+def landing_page(*links):
+    anchors = "".join(f'<a href="{href}">Download</a>' for href in links)
+    return f"<!doctype html><html><body><nav><a href='/home.html'>Start</a></nav>{anchors}</body></html>".encode()
+
+
+def draft_members(root):
+    return [m for m in CaseStore(context(root, "fall")).members("f") if m.found_by["method"] == "lobbyregister-draft-bill"]
+
+
+def test_a_landing_page_with_one_pdf_link_on_the_same_host_stores_the_pdf(root, server, capsys):
+    # the register names the ministry's page, as BMJV does; the page links the PDF relatively
+    server.draft_html = landing_page("entwurf-volltext.pdf?__blob=publicationFile&amp;v=3",
+                                     "entwurf-volltext.pdf?__blob=publicationFile&amp;v=3#seite2")
+    assert cli(root, "create", "f", "--title", "StromVKG") == 0
+    assert cli(root, "collect", "f", "--dip-vorgang", "334922", "--draft-bill") == 0
+    assert server.urls.count(LINKED) == 1
+    [draft] = draft_members(root)
+    assert draft.role == "target" and draft.link == LINKED
+    assert DRAFT_URL in draft.found_by["detail"] and "linked" in draft.found_by["detail"]
+    holder, retrieval = comparison.find_by_sha(context(root, "fall"), READER, draft.sha256)
+    record, content = holder.read(retrieval.retrieval_id, authority=READER)
+    assert content == LINKED_PDFS[LINKED] and retrieval.source_url == LINKED
+    assert DRAFT_URL in record.metadata["redirects"]
+
+
+@pytest.mark.parametrize("links, message", [
+    ((), "no PDF link"),
+    (("entwurf-volltext.pdf", "anlage.pdf"), "several PDF links"),
+    (("https://elsewhere.example/entwurf.pdf",), "no PDF link"),  # never followed to another host
+])
+def test_a_landing_page_without_exactly_one_pdf_link_stores_nothing(root, server, capsys, links, message):
+    server.draft_html = landing_page(*links)
+    assert cli(root, "create", "f", "--title", "StromVKG") == 0
+    cli(root, "collect", "f", "--dip-vorgang", "334922", "--draft-bill")
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert "not a PDF" in output and message in output
+    if len(links) > 1:
+        assert MINISTRY + "/Redaktion/DE/Downloads/Gesetz/2026/anlage.pdf" in output
+    assert not any(url in LINKED_PDFS or "elsewhere" in url for url in server.urls)
+    assert draft_members(root) == []
 
 
 def test_draft_bill_from_stored_entries_without_register_requests(root, server, capsys):
