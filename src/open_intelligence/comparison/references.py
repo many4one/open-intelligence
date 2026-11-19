@@ -157,7 +157,9 @@ def attach(result: dict, versions: list, sources: list[dict], pairs: list[dict])
     """Add ``statements`` to the chains of a history result and ``unclear`` citations to it.
     ``sources`` carry key, date and text; ``pairs`` are the comparison's source-target pairs.
     Only the versions the history kept are used (see history.build, ``skipped``)."""
-    versions = [v for v in versions if v.key in result["versions"]]
+    # A Maßgaben version has no full text: citations are read in the version before it.
+    massgaben_version = (result.get("massgaben") or {}).get("version")
+    versions = [v for v in versions if v.key in result["versions"] and v.key != massgaben_version]
     units = {v.key: structure_mod.parse(v.text).units() for v in versions}
     chain_of = {(result["versions"][i], s["article"], s["number"]): chain
                 for chain in result["chains"] for i, s in enumerate(chain["steps"]) if s and "number" in s}

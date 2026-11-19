@@ -135,6 +135,15 @@ def _version_section(record: dict, chain: dict, index: int, docs: dict, texts: d
     if "number" not in step:  # gestrichen
         into = f" – aufgegangen in {_e(_unit(step['merged_into']))}" if step.get("merged_into") else ""
         return title + f'<p class="st-gone">gestrichen{into}</p>'
+    if "start" not in step:  # a Gesetzesbeschluss with Maßgaben: no full text of its own
+        if step.get("carried"):
+            return title + "<p>unverändert angenommen (Gesetzesbeschluss mit Maßgaben, im Übrigen unverändert)</p>"
+        items = {m["number"]: m for m in (record["history"].get("massgaben") or {}).get("items", [])}
+        text = texts.get(key, "")
+        quoted = "".join(f"<div class=fulltext>{_e(text[items[n]['start']:items[n]['end']].strip())}</div>"
+                         for n in step.get("massgaben", []) if n in items)
+        return title + f"<p><strong>{_e(_unit(step))} {_e(step['title'])}</strong> · durch Maßgabe geändert " \
+                       f"(Maßgabe {', '.join(_e(n) for n in step.get('massgaben', []))})</p>" + quoted
     lines = [f"<p><strong>{_e(_unit(step))} {_e(step['title'])}</strong> · {_e(step['state'])}"]
     if step.get("renumbered_from"):
         lines.append(f" · vorher {_e(step['renumbered_from'])}")
