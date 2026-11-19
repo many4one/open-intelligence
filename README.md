@@ -320,9 +320,11 @@ Each step of a Vorschrift's history also lists the statements that refer to it
   and follows the Vorschrift through renumbering. A citation naming this law is `named`; one
   naming no law counts too (the statement belongs to the law's procedure) but is marked; one
   naming another law (`§ 13 EnWG`, `CEEAG § 341`, `§ 771 des Bürgerlichen Gesetzbuchs`, also at
-  the end of a chain with `i. V. m.`) does not count. A citation naming no law counts only if
-  the statement names the enacted law somewhere (in a Mantelgesetz a bare `§ 1` can mean any
-  amended law), and not if it starts a heading line whose title does not fit the Vorschrift
+  the end of a chain with `i. V. m.`) does not count, unless the bill amends that law (below).
+  A citation naming no law counts for a law of the bill the statement names somewhere: the
+  only one it names, or, if it names several, the only one that has this number in the
+  version (in a Mantelgesetz a bare `§ 1` can mean any amended law); not if it starts a
+  heading line whose title does not fit the Vorschrift
   (`§ 1 Sachkundeprüfung` in a statement on another regulation). Citations without a date,
   from before the first version, or with a number the version lacks are listed under
   `unclear` with the reason, never guessed.
@@ -330,6 +332,12 @@ Each step of a Vorschrift's history also lists the statements that refer to it
   version, attached to the Vorschrift or annex that holds them.
 
 Neither shows that a statement caused a change.
+
+Citations of the laws a bill amends (`§ 356b BGB`, `§ 491 BGB-E`, `§ 34l GewO-neu`,
+`Art. 247 § 6 EGBGB`, `§ 5 des Bürgerlichen Gesetzbuchs`) attach to the amended provision in
+`history.amended`, as do passages a statement shares with an amending instruction. A citation of
+a § the bill does not amend in that law is listed under `history.amended.not_amended`: the
+statement asks about something the bill leaves as it is.
 
 `case compare` shows all this on two kinds of pages, linked from `index.html`:
 
