@@ -93,6 +93,7 @@ class Instruction:
     start: int
     end: int
     number_inferred: bool = False  # the extracted text lost the number; inferred between its neighbours
+    head_moved: bool = False       # the number stood ahead of its head; the head is the next one in order
 
     @property
     def law_key(self) -> str:
@@ -242,7 +243,8 @@ def read(text: str) -> list[Instruction]:
             single = _single(text, article, quoted)
             if single:
                 numbers = [(*single, False)]
-        for index, (start, number, body_start, inferred) in enumerate(numbers):
+        numbers = _move_heads(text, numbers, quoted, article.end)
+        for index, (start, number, body_start, inferred, moved) in enumerate(numbers):
             end = numbers[index + 1][0] if index + 1 < len(numbers) else article.end
             head = _head(text, body_start, end, quoted)
             targets = _targets(head)
@@ -252,8 +254,69 @@ def read(text: str) -> list[Instruction]:
                 continue
             for kind, target in targets:
                 found.append(Instruction(article.number, number, None, name, abbreviation, kind, target, head,
-                                         start, end, inferred))
+                                         start, end, inferred, moved))
     return found
+
+
+# The first words of an instruction's own head: it names what it changes.
+_OWN_HEAD = re.compile(r"(?:§§?[ \t]*\d|Nach (?:§|der Angabe|Abschnitt|Artikel|Teil|Kapitel|Anlage)|Vor (?:§|Abschnitt)"
+                       r"|In (?:§|den §§|der Inhaltsübersicht|der Anlage|Abschnitt|Artikel|Anlage)|De[mn] §"
+                       r"|Die (?:§§|Inhaltsübersicht|Anlage|Überschrift|Gliederung)|Der Anhang"
+                       r"|(?:Anlage|Artikel|Abschnitt|Teil|Kapitel)[ \t]+\d)")
+# The first words of a sub-item's text, which names no § of its own.
+_RELATIVE = re.compile(r"(?:In (?:den )?(?:Absatz|Absätzen|Satz|Sätzen|Nummer|Nummern|Buchstabe|Buchstaben)\b"
+                       r"|(?:Absatz|Satz|Nummer|Buchstabe)[ \t]+\d|Die (?:Absätze|Sätze|Nummern|Angabe|Wörter)\b"
+                       r"|(?:Der|Die) bisherigen? |[a-z]{1,2}\)(?:\s|$))")
+
+
+def _first_line(text: str, start: int, stop: int) -> str:
+    """The first line with text between start and stop, page headers skipped."""
+    for line in text[start:stop].split("\n"):
+        stripped = line.replace("\f", "").strip()
+        if stripped and not _HEADER.fullmatch(stripped):
+            return stripped
+    return ""
+
+
+def _own_heads(text: str, start: int, stop: int, quoted: list[bool]) -> list[int]:
+    """Starts of paragraphs outside quotes that begin an instruction's own head."""
+    found = []
+    for match in re.finditer(r"\n[ \t\f]*\n[ \t]*(?=\S)", text[start:stop]):
+        position = start + match.end()
+        if quoted[position] or not _OWN_HEAD.match(text, position):
+            continue
+        if re.search(r"\b(?:wird|werden)\b", " ".join(text[position:position + 400].split())):
+            found.append(position)
+    return found
+
+
+def _move_heads(text: str, numbers: list, quoted: list[bool], end: int) -> list:
+    """Numbers that the extraction put ahead of their heads: before the last sub-item of the
+    instruction before ("c) 2. In Absatz 3 … § 22 …") or in a row ("4. 5. § 246 … § 261 …").
+    Such numbers get the next own heads in order; the sub-item text before them stays with the
+    instruction before. Where there are not enough own heads, nothing is moved."""
+    def stop(index):
+        return numbers[index + 1][0] if index + 1 < len(numbers) else end
+
+    result = [(*n, False) for n in numbers]
+    if len(numbers) < 2:  # one unnumbered instruction: its sub-items are not out of place
+        return result
+    index = 0
+    while index < len(numbers):
+        first = _first_line(text, numbers[index][2], stop(index))
+        if first and not _RELATIVE.match(first):
+            index += 1
+            continue
+        run = [index]
+        while not _first_line(text, numbers[run[-1]][2], stop(run[-1])) and run[-1] + 1 < len(numbers):
+            run.append(run[-1] + 1)
+        heads = _own_heads(text, numbers[run[-1]][2], stop(run[-1]), quoted)
+        if len(heads) >= len(run):
+            for position, member in zip(heads, run):
+                _, number, _, inferred = numbers[member]
+                result[member] = (position, number, position, inferred, True)
+        index = run[-1] + 1
+    return result
 
 
 def _is_head(text: str, start: int) -> bool:

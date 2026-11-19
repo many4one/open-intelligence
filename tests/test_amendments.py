@@ -214,3 +214,37 @@ def test_an_unclosed_quote_before_the_artikel_does_not_hide_their_instructions()
     # BT-Drs. 21/2507: a „ in the preamble is never closed
     text = MISPLACED.replace("Der Bundestag hat", "Zum Begriff „Standort siehe unten.\nDer Bundestag hat")
     assert [i.target for i in amendments.read(text)] == ["5", "6", "7", "8", "9"]
+
+
+# Patterns from BR-Drs. 768/25 and BT-Drs. 21/2507: the extraction puts an instruction's number
+# before the last sub-item of the instruction before it, or several numbers before their heads.
+AHEAD = ("Der Bundestag hat das folgende Gesetz beschlossen:\nArtikel 1\nÄnderung des Einkommensteuergesetzes\n"
+         "Das Gesetz wird wie folgt geändert:\n1.\n\n§ 10a wird wie folgt geändert:\na)\n\nAbsatz 1 wird gestrichen.\n"
+         "b)\n\nNach Absatz 2 Satz 3 wird der folgende Satz eingefügt:\n„Absatz 1 Satz 5 ist anzuwenden.“\n\n"
+         "c)\n2.\n\nIn Absatz 3 Satz 3 und 4 wird jeweils die Angabe „60 Euro“ durch die Angabe\n„120 Euro“ ersetzt.\n\n"
+         "§ 22 Nummer 5 Satz 7 wird durch den folgenden Satz ersetzt:\n„Bei erstmaligem Bezug.“\n\n"
+         "3.\n\n§ 52 wird wie folgt geändert:\na)\n\nAbsatz 1 wird gestrichen.\n\n"
+         "\f-5e)\n4.\n\nDrucksache 768/25\n\nDer bisherige Absatz 51a wird zu Absatz 51b.\n\n"
+         "§ 79 wird wie folgt geändert:\na)\n\nIn Satz 2 wird die Angabe „60“ ersetzt.\n\n"
+         "5.\n\n6.\n\n§ 82 wird gestrichen.\n\n§ 84 wird wie folgt geändert:\na)\n\nSatz 1 wird gestrichen.\n\n"
+         "7.\n\n§ 86 wird gestrichen.\n")
+
+
+def test_numbers_ahead_of_their_heads_get_the_heads_in_order():
+    found = amendments.read(AHEAD)
+    assert [(i.number, i.target) for i in found] == [
+        ("1", "10a"), ("2", "22"), ("3", "52"), ("4", "79"), ("5", "82"), ("6", "84"), ("7", "86")]
+    first, second, fourth = found[0], found[1], found[3]
+    # the sub-item text stays with the instruction it belongs to
+    assert "„120 Euro“ ersetzt." in AHEAD[first.start:first.end]
+    assert AHEAD[second.start:second.end].startswith("§ 22 Nummer 5")
+    assert AHEAD[fourth.start:fourth.end].startswith("§ 79 wird")
+    assert [i.head_moved for i in found] == [False, True, False, True, True, True, False]
+
+
+def test_a_numbered_list_of_relative_instructions_is_left_alone():
+    # an Artikel whose only target is named before the list: no § heads to move to
+    text = ("Der Bundestag hat das folgende Gesetz beschlossen:\nArtikel 1\nÄnderung des Kreditwesengesetzes\n"
+            "§ 5 des Gesetzes wird wie folgt geändert:\n1.\n\nIn Absatz 1 wird die Angabe „a“ ersetzt.\n\n"
+            "2.\n\nAbsatz 2 wird gestrichen.\n")
+    assert [(i.number, i.head_moved) for i in amendments.read(text)] == [("1", False), ("2", False)]
