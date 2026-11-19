@@ -14,7 +14,8 @@ not that its author took part in the law.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from html.parser import HTMLParser
 import json
 import re
 import urllib.parse
@@ -234,8 +235,39 @@ def draft_bills(entry: dict, project_numbers: set[str]) -> list[dict]:
     return found
 
 
+class _Links(HTMLParser):
+    """The href of every <a> in a page (stdlib parser: no scripts, no external entities)."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.hrefs: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            self.hrefs += [value for name, value in attrs if name == "href" and value]
+
+
+def pdf_links(page: bytes, page_url: str) -> list[str]:
+    """Distinct links to a PDF (path ends in .pdf) on the page's own host, absolute, without fragment."""
+    parser = _Links()
+    parser.feed(page.decode("utf-8", errors="replace"))
+    host = (urllib.parse.urlsplit(page_url).hostname or "").removeprefix("www.")
+    found = []
+    for href in parser.hrefs:
+        url = urllib.parse.urldefrag(urllib.parse.urljoin(page_url, href.strip()))[0]
+        parts = urllib.parse.urlsplit(url)
+        if (parts.scheme == "https" and (parts.hostname or "").removeprefix("www.") == host
+                and parts.path.lower().endswith(".pdf") and url not in found):
+            found.append(url)
+    return found
+
+
 class DraftBillConnector:
-    """Downloads one ministry draft-bill PDF per discovered item (hosts fixed per instance)."""
+    """Downloads one ministry draft-bill PDF per discovered item (hosts fixed per instance).
+
+    The register sometimes names the ministry's page for the draft instead of the PDF (BMJV). Then
+    the one PDF that page links on its own host is downloaded; the page itself is never stored.
+    ``linked_from`` maps each PDF fetched this way to the page that linked it."""
     provider = DRAFT_PROVIDER
     terms = DRAFT_TERMS
 
@@ -243,13 +275,28 @@ class DraftBillConnector:
         self.fetcher = fetcher_factory(FetchPolicy(allowed_hosts=frozenset(hosts), max_bytes=64 * 1024 * 1024,
                                                    timeout=60, max_retries=2, min_interval=1.0, backoff=5,
                                                    max_backoff=30))
+        self.linked_from: dict[str, str] = {}
+
+    def _get(self, url: str) -> Fetched:
+        return self.fetcher.get(url, headers={"User-Agent": "OpenIntelligence/0.1"})
 
     def fetch(self, part: Part) -> Fetched:
-        fetched = self.fetcher.get(part.url, headers={"User-Agent": "OpenIntelligence/0.1"})
+        fetched = self._get(part.url)
         # Checked before anything is stored: a landing page (HTML) is not the draft bill.
-        if not fetched.body.startswith(b"%PDF-"):
-            raise ValueError("response is not a PDF document (e.g. a web page linking to it); nothing stored")
-        return fetched
+        if fetched.body.startswith(b"%PDF-"):
+            return fetched
+        if "html" not in (fetched.content_type or "").lower():
+            raise ValueError("response is not a PDF document; nothing stored")
+        links = pdf_links(fetched.body, fetched.final_url)
+        if len(links) != 1:
+            found = f"several PDF links ({' '.join(links[:5])})" if links else "no PDF link on the same host"
+            raise ValueError(f"response is not a PDF document but a web page with {found}; nothing stored")
+        pdf = self._get(links[0])
+        if not pdf.body.startswith(b"%PDF-"):
+            raise ValueError(f"the PDF linked from the page is not a PDF document ({links[0]}); nothing stored")
+        self.linked_from[pdf.requested_url] = fetched.final_url
+        # The original comes from the PDF's URL; the page the register names is recorded on the way.
+        return replace(pdf, redirects=(*fetched.redirects, fetched.final_url, *pdf.redirects))
 
     def text(self, part, content, content_type):
         return None
@@ -292,10 +339,14 @@ def collect_draft_bills(cases: CaseStore, name: str, drafts: list[dict], fetcher
                 f"draft bill {record_id}: not stored"]
             continue
         label = f"Referentenentwurf {draft['ministry']}".strip() + f" ({draft['date'] or 'Datum unbekannt'})"
+        detail = f"{draft['title'][:140]} – named in Lobbyregister entries as draftBill"
+        page = connector.linked_from.get(stored["source_url"])
+        if page:
+            detail += f"; the register names the page {draft['url']}, this is the PDF linked there"
         _add(cases, name, report, key=f"draft-bill:{draft['url']}", digest=stored["sha256"], role="target",
-             label=label, note=DRAFT_NOTE, link=draft["url"], authority=authority, actor=actor,
-             found_by={"method": "lobbyregister-draft-bill", "date": draft["date"],
-                       "detail": f"{draft['title'][:140]} – named in Lobbyregister entries as draftBill"})
+             label=label, note=DRAFT_NOTE, link=stored["source_url"] if page else draft["url"],
+             authority=authority, actor=actor,
+             found_by={"method": "lobbyregister-draft-bill", "date": draft["date"], "detail": detail})
 
 
 def printed_matters_of(cases: CaseStore, name: str) -> set[str]:
