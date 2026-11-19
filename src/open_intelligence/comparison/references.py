@@ -29,19 +29,26 @@ VERSION = "references-v1"
 _SPACES = str.maketrans({" ": " ", " ": " ", " ": " ", "\r": " "})
 _CITE = re.compile(r"(?:\b(?:Artikel|Art\.)[ \t]*(\d+[a-z]?)[ \t]+)?(§§?|\bAnlagen?\b)[ \t]*"
                    r"(\d+(?:[ \t]?[a-z]\b)?(?:[ \t]*(?:,|und|sowie|bis|-|–)[ \t]*\d+(?:[ \t]?[a-z]\b)?)*)")
-_QUALIFIER = re.compile(r"[ \t]*,?[ \t]*(?:(?:Abs(?:atz|\.|\b)|Ab-?[ \t]*\n?[ \t]*satz|Absätze|Satz|Sätze|S\.|Nrn?\.|Nummern?|"
+# A citation may wrap onto the next line and continue with "und Absatz 5a" or "1. Alt".
+_QUALIFIER = re.compile(r"[ \t]*\n?[ \t]*,?[ \t]*(?:(?:und|oder|sowie)[ \t]+)?(?:\d+\.[ \t]*Alt(?:ernative|\.)?\b|"
+                        r"(?:letzter|erster)[ \t]+Satz\b|"
+                        r"(?:Abs(?:atz|\.|\b)|Ab-?[ \t]*\n?[ \t]*satz|Absätze|Satz|Sätze|S\.|Nrn?\.|Nummern?|"
                         r"Buchst(?:abe|aben|\.)|Doppelbuchstabe|lit\.|Halbsatz|Unterabs(?:atz|\.)|Ziffer|Zeile|"
-                        r"Randnummer|Rn\.|Alternative|Alt\.)[ \t]*\d*[a-z]?\)?"
+                        r"Randnummer|Rn\.|Alternative|Alt\.)[ \t]*\n?[ \t]*\d*[a-z]?\)?"
                         r"(?:[ \t]*(?:,|und|oder|sowie|bis|-|–)[ \t]*\d+[a-z]?\)?)*|ff\.?|\(neu\))")
 # Another law right after the citation, also on the next line: "EnWG", "KWKAusV", "des
 # Energiewirtschaftsgesetzes", "des Bürgerlichen Gesetzbuchs", "Kapazitätsreserveverordnung".
-_ABBREVIATION = r"[A-ZÄÖÜ][A-Za-zÄÖÜäöü]*[A-ZÄÖÜ][\w-]*"
-_OTHER_LAW = re.compile(r"[ \t]*\n?[ \t]*(?:(?:des|der|im|nach dem)[ \t]+(?:[A-ZÄÖÜ]\w+[ \t]+)?)?"
+# "EnWG", also "eWpG"; a numbered law keeps its ordinal ("5. VermBG").
+_ABBREVIATION = r"(?:[a-zäöü](?=[A-ZÄÖÜ]))?[A-ZÄÖÜ][A-Za-zÄÖÜäöü]*[A-ZÄÖÜ][\w-]*"
+_OTHER_LAW = re.compile(r"[ \t]*\n?[ \t]*(?:(?:des|der|im|nach dem)[ \t]+(?:[A-ZÄÖÜ]\w+[ \t]+)?)?(?:\d+\.[ \t]*)?"
                         r"(?:(?:[A-ZÄÖÜ][\wäöüß-]*?)?(?:[Gg]esetz(?:es|buch(?:e?s)?)?|[Vv]erordnung|[Oo]rdnung"
                         r"|[Rr]ichtlinie)\b|" + _ABBREVIATION + ")")
 # ... or right before it: "CEEAG § 341".
 _OTHER_LAW_BEFORE = re.compile(r"(?:^|[\s(])(" + _ABBREVIATION + r")[ \t]*$")
-_IN_CONNECTION = re.compile(r"[ \t]*,?[ \t]*(?:i\.[ \t]?V\.[ \t]?m\.|in Verbindung mit)[ \t]*(?=§)")
+# "§ 1 i. V. m. § 3 BauSparkG", "§ 6 und § 61 VVG": the law named at the end counts for the chain.
+_IN_CONNECTION = re.compile(r"[ \t]*,?[ \t]*(?:i\.[ \t]?V\.[ \t]?m\.|in Verbindung mit|und|sowie|oder|,)[ \t]*(?=§)")
+# A marginal number ("§ 22, Rn. 3") cites a commentary, not a law.
+_COMMENTARY = re.compile(r"\b(?:Rn\.|Randnummer)")
 # A heading line "§ 1 Sachkundeprüfung": the citation starts the line and a short phrase,
 # not a sentence, follows. Its words are compared with the unit's title.
 _TITLE_AFTER = re.compile(r"[ \t]*([A-ZÄÖÜ][^\n.:;]{2,58})[ \t]*(?:\n|$)")
@@ -89,7 +96,12 @@ def citations(text: str, terms: tuple[str, ...], amended: list = ()) -> list[dic
     """Citations of §§ and annexes in ``text``: start, end, kind ("§" or "Anlage"), article,
     numbers and law: "this" (the enacted law), "amended" (a law the bill amends, named in
     ``amended_law``), "other" or "unnamed"."""
-    text = (text or "").translate(_SPACES)
+    original = (text or "").translate(_SPACES)
+    # a word split at a line end ("Bürger-lichen") is read joined; offsets stay those of the text
+    keep = [i for i in range(len(original))
+            if not (original[i] == "-" and 0 < i < len(original) - 1
+                    and original[i - 1].islower() and original[i + 1].islower())]
+    text = "".join(original[i] for i in keep)
     named = re.compile(r"[ \t]*(?:(?:des|der|im)[ \t]+)?(?:" + "|".join(re.escape(t) for t in terms if t) + r")",
                        re.IGNORECASE) if any(terms) else None
     found = []
@@ -98,6 +110,11 @@ def citations(text: str, terms: tuple[str, ...], amended: list = ()) -> list[dic
         while (qualifier := _QUALIFIER.match(text, position)) and qualifier.end() > position:
             position = qualifier.end()
         law, end, amended_law = "unnamed", position, None
+        if _COMMENTARY.search(text, match.end(), position):
+            found.append({"start": match.start(), "end": position, "kind": "§", "article": match.group(1),
+                          "numbers": _numbers(match.group(3)), "law": "other", "title": None, "chained": False,
+                          "amended_law": None})
+            continue
         before = _OTHER_LAW_BEFORE.search(text, max(0, match.start() - 25), match.start())
         after_amended = next(((key, m) for key, rx, _ in amended if (m := rx.match(text, position))), None)
         if before and not (named and named.fullmatch(before.group(1))):
@@ -129,6 +146,10 @@ def citations(text: str, terms: tuple[str, ...], amended: list = ()) -> list[dic
         if found[index]["chained"] and found[index]["law"] == "unnamed" and found[index + 1]["law"] != "unnamed":
             found[index]["law"], found[index]["title"] = found[index + 1]["law"], None
             found[index]["amended_law"] = found[index + 1]["amended_law"]
+    if len(keep) != len(original):
+        for citation in found:
+            citation["start"] = keep[citation["start"]]
+            citation["end"] = keep[citation["end"] - 1] + 1
     return found
 
 

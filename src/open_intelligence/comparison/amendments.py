@@ -61,6 +61,20 @@ ABBREVIATIONS = [
     (r"zivilprozessordnung", "Zivilprozessordnung", "ZPO"),
     (r"insolvenzordnung", "Insolvenzordnung", "InsO"),
     (r"aktiengesetz(?:es)?", "Aktiengesetz", "AktG"),
+    (r"spruchverfahrensgesetz(?:es)?", "Spruchverfahrensgesetz", "SpruchG"),
+    (r"börsenzulassungs-verordnung", "Börsenzulassungs-Verordnung", "BörsZulV"),
+    (r"gesetz(?:es)? über elektronische wertpapiere", "Gesetz über elektronische Wertpapiere", "eWpG"),
+    (r"vermögensanlagengesetz(?:es)?", "Vermögensanlagengesetz", "VermAnlG"),
+    (r"wertpapierprospektgesetz(?:es)?", "Wertpapierprospektgesetz", "WpPG"),
+    (r"wertpapiererwerbs- und übernahmegesetz(?:es)?", "Wertpapiererwerbs- und Übernahmegesetz", "WpÜG"),
+    (r"kryptomärkteaufsichtsgesetz(?:es)?", "Kryptomärkteaufsichtsgesetz", "KMAG"),
+    (r"pfandbriefgesetz(?:es)?", "Pfandbriefgesetz", "PfandBG"),
+    (r"sanierungs- und abwicklungsgesetz(?:es)?", "Sanierungs- und Abwicklungsgesetz", "SAG"),
+    (r"wirtschaftsprüferordnung", "Wirtschaftsprüferordnung", "WPO"),
+    (r"finanzverwaltungsgesetz(?:es)?", "Finanzverwaltungsgesetz", "FVG"),
+    (r"wertpapierdienstleistungs-verhaltens- und organisationsverordnung",
+     "Wertpapierdienstleistungs-Verhaltens- und -Organisationsverordnung", "WpDVerOV"),
+    (r"(?:fünften? )?vermögensbildungsgesetz(?:es)?", "Fünftes Vermögensbildungsgesetz", "5. VermBG"),
 ]
 
 _TITLE = re.compile(r"(?:Weitere |Folge)?[Ää]nderung(?:en)? (?:des|der) (.+)$")

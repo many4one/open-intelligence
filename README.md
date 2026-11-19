@@ -326,7 +326,10 @@ Each step of a Vorschrift's history also lists the statements that refer to it
   and follows the Vorschrift through renumbering. A citation naming this law is `named`; one
   naming no law counts too (the statement belongs to the law's procedure) but is marked; one
   naming another law (`§ 13 EnWG`, `CEEAG § 341`, `§ 771 des Bürgerlichen Gesetzbuchs`, also at
-  the end of a chain with `i. V. m.`) does not count, unless the bill amends that law (below).
+  the end of a chain with `i. V. m.` or `und`: `§ 6 und § 61 VVG`) does not count, unless the bill
+  amends that law (below). The law is read also after a line break, after `und Absatz 5a`, with an
+  ordinal (`5. VermBG`) or split at a line end (`Bürger-lichen Gesetzbuche`). A marginal number
+  (`§ 22, Rn. 3`) cites a commentary and does not count.
   A citation naming no law counts for a law of the bill the statement names somewhere: the
   only one it names, or, if it names several, the only one that has this number in the
   version (in a Mantelgesetz a bare `§ 1` can mean any amended law); not if it starts a
