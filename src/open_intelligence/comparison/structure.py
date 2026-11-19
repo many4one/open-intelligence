@@ -8,7 +8,9 @@ rules. Terms as in CONTEXT.md.
   a line holding only ``§ 12`` (also ``§12``, ``§ 5a``), followed by its title. A line that
   starts with ``§ 28 Absatz 4 …`` is a reference in running text, not a heading.
 - **Tables of contents** (``Inhaltsübersicht``) repeat the headings. A table ends where the
-  numbering starts again (``§ 87`` then ``§ 1``); its entries are skipped.
+  numbering starts again (``§ 87`` then ``§ 1``); its entries are skipped. A run of Artikel
+  headings with nothing but their titles, after which the numbering starts again, is a table
+  too, also when the extraction lost the ``Inhaltsübersicht`` line.
 - An **amending Artikel** (title ``Änderung …`` or "wird wie folgt geändert" at its start)
   changes another law; it stays one block. Its §§ belong to the amended law.
 - The **law text** ends at a line holding only ``Begründung``. The Begründung is split at
@@ -40,6 +42,8 @@ _ANNEX_REFERENCE = re.compile(r"[ \t]*\(zu [^)\n]*\)[ \t]*")
 _DIVISION = re.compile(r"(?m)^[ \t]*(?:[-–][ \t]*\d+[ \t]*[-–]?[ \t]*)?"
                        r"(?:Teil|Kapitel|Abschnitt|Unterabschnitt|Titel)[ \t]+\d+[a-z]?[ \t]*$")
 _TOC = re.compile(r"(?m)^[ \t]*Inhaltsübersicht[ \t]*$")
+# Longest distance between two entries of a table of Artikel (heading and title only).
+_TOC_ENTRY = 300
 _BEGRUENDUNG = re.compile(r"(?m)^[ \t]*Begründung[ \t]*$")
 _EXPLANATION = re.compile(r"(?m)^[ \t]*Zu (?:Artikel[ \t]+(\d+[a-z]?)|§[ \t]*(\d+[a-z]?))\b[^\n]*$")
 _ATTACHMENT = re.compile(r"(?m)^[ \t]*(?:Stellungnahme des Nationalen Normenkontrollrates|Stellungnahme des "
@@ -167,7 +171,8 @@ def _article_title(text: str, after: int, end: int) -> str:
         if len(title) == 4:
             break
     joined = " ".join(title)
-    return re.sub(r"(\w)- (\w)", r"\1\2", joined) if joined else ""
+    # a word split at the line end is joined, a hyphen before "und"/"oder" ("Wertpapiererwerbs- und") is kept
+    return re.sub(r"(\w)- (?!(?:und|oder|sowie|bzw\.)\b)(\w)", r"\1\2", joined) if joined else ""
 
 
 def _headings(text: str, end: int) -> list[tuple[int, str, str | None]]:
@@ -202,6 +207,11 @@ def _articles(text: str, law_end: int) -> list[Article]:
                     article_toc_last = number
                     continue
                 article_toc = False  # the numbering starts again: the body begins
+            if (len(found) > 1 and number == found[0]["number"]
+                    and all(b["start"] - a["start"] < _TOC_ENTRY for a, b in zip(found, found[1:]))):
+                # A table of Artikel whose "Inhaltsübersicht" line was not recognised (the extraction
+                # glued it to another line): headings only, then the numbering starts again.
+                found = []
             if found and _key(number) <= _key(found[-1]["number"]):
                 continue
             next_heading = min([m.start() for m in (_ARTICLE.search(text, line_end, law_end),) if m] or [law_end])

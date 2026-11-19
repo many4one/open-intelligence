@@ -337,7 +337,8 @@ def _amended_units(version: Version) -> dict[str, dict]:
             norms += [t.norm for t in tokens]
             shown += [reuse._BREAK.sub("", segment[t.start:t.end]) for t in tokens]
             spans.append({"article": instruction.article, "number": instruction.number, "sub": instruction.sub,
-                          "start": instruction.start, "end": instruction.end})
+                          "start": instruction.start, "end": instruction.end,
+                          **({"number_inferred": True} if instruction.number_inferred else {})})
         found[unit.key] = {"label": unit.label, "law_key": unit.law_key, "kind": unit.kind, "target": unit.target,
                            "instructions": spans, "norms": norms, "shown": shown}
     return found

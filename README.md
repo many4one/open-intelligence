@@ -287,7 +287,10 @@ amending Artikel with the amended law (name from the Artikel title, abbreviation
 maintained table, e.g. BGB, KWG, EStG) and the amended provision it targets: `BGB|§ 356b`,
 `EGBGB|Artikel 247 § 6`, `EGBGB|Anlage 9`, or `BGB|sonstige` for the table of contents,
 headings and anything without a recognisable target. Numbered lists inside quoted new text
-are not instructions; an Artikel with a single unnumbered instruction is read too.
+are not instructions; an Artikel with a single unnumbered instruction is read too. When the
+PDF extraction moved an instruction's number into the quoted text before it, the number is
+inferred between its neighbours from the unnumbered instruction after the quote and marked
+`number_inferred`. A note after the Artikel title ("[1.1.2027]") is not part of the law's name.
 `history.amended` follows these amended provisions through the versions, matched by law and
 number: `erste Fassung`, `neu geändert`, `geändert` (the words of its instructions differ,
 instruction numbers, page headers and hyphenation not counted), `unverändert` or `Änderung

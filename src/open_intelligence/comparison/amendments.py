@@ -66,6 +66,10 @@ ABBREVIATIONS = [
 _TITLE = re.compile(r"(?:Weitere |Folge)?[Ää]nderung(?:en)? (?:des|der) (.+)$")
 # An instruction number; a page number can end up in front of it ("- 33 1.").
 _NUMBER = re.compile(r"(?m)^[ \t\f]*(?:[-–][ \t]*\d+[ \t]*[-–]?[ \t]+)?(\d+)([a-z]?)\.(?:[ \t]*$|[ \t]+(?=\S))")
+_NOTE = re.compile(r"\s*\[[^\]]*\]\s*$")
+# The head of an instruction whose number the extraction lost: a paragraph after a closed quote.
+_UNNUMBERED = re.compile(r"(?:“\.?|”\.?)[ \t]*\n[ \t]*\n[ \t]*(?=(?:§§?[ \t]*\d|Nach §|Vor §|In §|In den §§|Dem §|Die §§)[^\n]*"
+                         r"\b(?:wird|werden)\b)")
 _SUB = re.compile(r"(?m)^[ \t]*([a-z])\)[ \t]*$")
 _REFERENCE = re.compile(r"(§§?)[ \t]*(\d+[a-z]?(?:[ \t]*(?:,|und|bis)[ \t]*\d+[a-z]?)*)|\bArtikel[ \t]+(\d+[a-z]?)"
                         r"|\bAnlagen?[ \t]+(\d+[a-z]?)")
@@ -88,6 +92,7 @@ class Instruction:
     head: str
     start: int
     end: int
+    number_inferred: bool = False  # the extracted text lost the number; inferred between its neighbours
 
     @property
     def law_key(self) -> str:
@@ -115,15 +120,22 @@ def _target_label(kind: str, target: str | None) -> str:
 
 def law_of(title: str) -> tuple[str, str | None] | None:
     """(nominative name, abbreviation or None) of the law an amending Artikel title names."""
-    match = _TITLE.match(" ".join(title.split()))
+    # A note after the title ("[1.1.2027]", "[TnV]": planned entry into force) is not part of the name.
+    match = _TITLE.match(_NOTE.sub("", " ".join(title.split())))
     if not match:
         return None
     named = match.group(1)
     for pattern, nominative, abbreviation in ABBREVIATIONS:
         if re.fullmatch(pattern, named, re.IGNORECASE):
             return nominative, abbreviation
+    # the genitive is on the word that names the kind of law: the first one, or the last of
+    # coordinated words ("des Gesetzes für …", "des Sanierungs- und Abwicklungsgesetzes")
     words = named.split(" ")
-    words[0] = re.sub(r"(gesetz|Gesetz)es$", r"\1", re.sub(r"(gesetzbuch)e?s$", r"\1", words[0]))
+    for index, word in enumerate(words):
+        if word.endswith("-") or (index and words[index - 1].endswith("-") and word in ("und", "oder", "sowie")):
+            continue
+        words[index] = re.sub(r"(gesetz|Gesetz)es$", r"\1", re.sub(r"(gesetzbuch)e?s$", r"\1", word))
+        break
     return " ".join(words), None
 
 
@@ -206,7 +218,8 @@ def read(text: str) -> list[Instruction]:
         if law is None:
             continue
         name, abbreviation = law
-        quoted = _quoted(text[:article.end])
+        # quotes never run across an Artikel: counted from its start (a „ left open before it is ignored)
+        quoted = [False] * article.start + _quoted(text[article.start:article.end])
         numbers, last = [], 0
         for match in _NUMBER.finditer(text, article.start, article.end):
             if quoted[match.start()]:
@@ -214,13 +227,22 @@ def read(text: str) -> list[Instruction]:
             value = int(match.group(1))
             # 1, 2, 3 … and inserted numbers such as "9a." after "9."
             if value == last + 1 or (match.group(2) and numbers and value == last):
-                numbers.append((match.start(), match.group(1) + match.group(2), match.end()))
+                numbers.append((match.start(), match.group(1) + match.group(2), match.end(), False))
+                last = value
+            elif value == last + 2 and numbers and not match.group(2) and _is_head(text, match.end()):
+                # The extraction lost number last + 1 (e.g. moved it into a quoted list). Its instruction is
+                # the unnumbered head after a closed quote in between, if there is exactly one.
+                lost = [m.end() for m in _UNNUMBERED.finditer(text, numbers[-1][2], match.start())
+                        if not quoted[m.end()]]
+                if len(lost) == 1:
+                    numbers.append((lost[0], str(last + 1), lost[0], True))
+                numbers.append((match.start(), match.group(1), match.end(), False))
                 last = value
         if not numbers:  # one unnumbered instruction, after "… wird wie folgt geändert:" or in the first sentence
             single = _single(text, article, quoted)
             if single:
-                numbers = [single]
-        for index, (start, number, body_start) in enumerate(numbers):
+                numbers = [(*single, False)]
+        for index, (start, number, body_start, inferred) in enumerate(numbers):
             end = numbers[index + 1][0] if index + 1 < len(numbers) else article.end
             head = _head(text, body_start, end, quoted)
             targets = _targets(head)
@@ -230,8 +252,13 @@ def read(text: str) -> list[Instruction]:
                 continue
             for kind, target in targets:
                 found.append(Instruction(article.number, number, None, name, abbreviation, kind, target, head,
-                                         start, end))
+                                         start, end, inferred))
     return found
+
+
+def _is_head(text: str, start: int) -> bool:
+    """Whether the text after a number reads like an instruction ("§ 8 wird gestrichen.")."""
+    return bool(re.search(r"\b(?:wird|werden)\b", " ".join(text[start:start + 400].split())))
 
 
 _AS_FOLLOWS = re.compile(r"wird\s+wie\s+folgt\s+geändert:")
