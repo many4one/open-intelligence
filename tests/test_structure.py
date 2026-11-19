@@ -288,3 +288,13 @@ def test_a_wrapped_artikel_title_keeps_the_hyphen_before_und():
             "und Übernahmegesetzes\nIn § 1 wird die Angabe „a“ ersetzt.\nArtikel 2\nInkrafttreten\n"
             "Dieses Gesetz tritt in Kraft.\n")
     assert structure.parse(text).articles[0].title == "Änderung des Wertpapiererwerbs- und Übernahmegesetzes"
+
+
+def test_a_wrapped_amending_title_is_read_to_its_end():
+    # Referentenentwurf and BR-Drs. 550/25 (Standortfördergesetz) wrap these titles
+    for title, rest in (("Änderung der Verordnung über die Satzung der Bundesanstalt", "für Finanzdienstleistungsaufsicht"),
+                        ("Änderung der Verordnung über Anforderungen an elektronische", "Wertpapierregister")):
+        text = (f"Der Bundestag hat das folgende Gesetz beschlossen:\nArtikel 1\n{title}\n{rest}\n"
+                "Die Verordnung vom 29. April 2002 wird wie folgt geändert:\n1.\n§ 8 wird gestrichen.\n"
+                "Artikel 2\nInkrafttreten\nDieses Gesetz tritt in Kraft.\n")
+        assert structure.parse(text).articles[0].title == f"{title} {rest}"

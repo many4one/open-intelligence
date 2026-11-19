@@ -248,3 +248,38 @@ def test_a_numbered_list_of_relative_instructions_is_left_alone():
             "§ 5 des Gesetzes wird wie folgt geändert:\n1.\n\nIn Absatz 1 wird die Angabe „a“ ersetzt.\n\n"
             "2.\n\nAbsatz 2 wird gestrichen.\n")
     assert [(i.number, i.head_moved) for i in amendments.read(text)] == [("1", False), ("2", False)]
+
+
+def test_a_hyphen_after_und_does_not_make_another_law():
+    assert amendments.law_of("Änderung der Wertpapierdienstleistungs-Verhaltens- und -Organisationsverordnung") == \
+        amendments.law_of("Änderung der Wertpapierdienstleistungs-Verhaltens- und Organisationsverordnung")
+
+
+def test_a_number_whose_head_the_extraction_lost_is_not_given_a_later_head():
+    # BT-Drs. 21/2507, Spruchverfahrensgesetz: "2." is followed by its sub-items, its head is missing
+    text = ("Der Bundestag hat das folgende Gesetz beschlossen:\nArtikel 1\nÄnderung des Kreditwesengesetzes\n"
+            "Das Gesetz wird wie folgt geändert:\n1.\n\n§ 1 wird gestrichen.\n\n2.\n\na)\n\n"
+            "In Nummer 6 wird die Angabe „a“ ersetzt.\n\nb)\n\nNummer 7 wird gestrichen.\n\n"
+            "§ 5 Satz 1 wird wie folgt geändert:\na)\n\nNummer 7 wird gestrichen.\n")
+    assert [(i.number, i.target, i.head_moved) for i in amendments.read(text)] == [
+        ("1", "1", False), ("2", None, False)]
+
+
+def test_a_number_between_a_head_and_its_sub_items_gets_the_next_head():
+    # Standortfördergesetz, Artikel 42: "4. § 11 … geändert: [page] 5. a) … b) … § 15 …"
+    text = ("Der Bundestag hat das folgende Gesetz beschlossen:\nArtikel 1\nÄnderung des Kreditwesengesetzes\n"
+            "Das Gesetz wird wie folgt geändert:\n1.\n\n§ 11 Absatz 9 Satz 1 wird wie folgt geändert:\n\n\f- 62 -\n\n"
+            "2.\n\na) In den Nummern 1 und 4 wird die Angabe „a“ ersetzt.\n\nb) Nummer 5 wird gestrichen.\n\n"
+            "Nach § 15 Absatz 5 wird der folgende Absatz 5a eingefügt:\n„(5a) Text.“\n\n3.\n\n§ 16 wird gestrichen.\n")
+    found = amendments.read(text)
+    assert [(i.number, i.target, i.head_moved) for i in found] == [("1", "11", False), ("2", "15", True), ("3", "16", False)]
+    assert "b) Nummer 5 wird gestrichen." in text[found[0].start:found[0].end]
+
+
+def test_a_number_between_two_sub_items_gets_the_next_head():
+    # BT-Drs. 21/2507, Börsengesetz: "7. § 12 …: a) … ersetzt. 8. b) Absatz 2 wird gestrichen. § 16 …"
+    text = ("Der Bundestag hat das folgende Gesetz beschlossen:\nArtikel 1\nÄnderung des Börsengesetzes\n"
+            "Das Gesetz wird wie folgt geändert:\n1.\n\n§ 12 wird wie folgt geändert:\na)\n\n"
+            "In Absatz 1 wird die Angabe „Abs. 4“ durch die Angabe „Absatz 10“ ersetzt.\n\n2.\n\n"
+            "b) Absatz 2 wird gestrichen.\n\n§ 16 Absatz 2 wird wie folgt geändert:\na)\n\nSatz 1 wird gestrichen.\n")
+    assert [(i.number, i.target, i.head_moved) for i in amendments.read(text)] == [("1", "12", False), ("2", "16", True)]

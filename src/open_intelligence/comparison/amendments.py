@@ -125,7 +125,7 @@ def law_of(title: str) -> tuple[str, str | None] | None:
     match = _TITLE.match(_NOTE.sub("", " ".join(title.split())))
     if not match:
         return None
-    named = match.group(1)
+    named = re.sub(r"\b(und|oder) -(?=\w)", r"\1 ", match.group(1))  # "Verhaltens- und -Organisations…"
     for pattern, nominative, abbreviation in ABBREVIATIONS:
         if re.fullmatch(pattern, named, re.IGNORECASE):
             return nominative, abbreviation
@@ -263,6 +263,10 @@ _OWN_HEAD = re.compile(r"(?:§§?[ \t]*\d|Nach (?:§|der Angabe|Abschnitt|Artike
                        r"|In (?:§|den §§|der Inhaltsübersicht|der Anlage|Abschnitt|Artikel|Anlage)|De[mn] §"
                        r"|Die (?:§§|Inhaltsübersicht|Anlage|Überschrift|Gliederung)|Der Anhang"
                        r"|(?:Anlage|Artikel|Abschnitt|Teil|Kapitel)[ \t]+\d)")
+# A sub-item letter alone on the last line before a number (a page number can be glued to it).
+_DANGLING = re.compile(r"(?m)^[ \t\f]*(?:[-–][ \t]*\d+[ \t]*[-–]?[ \t]*)?[a-z]{1,2}\)[ \t]*\n\s*\Z")
+# A sub-item after the first ("b)", "c)", "bb)"): an instruction's own sub-items start with "a)".
+_LATER_SUB_ITEM = re.compile(r"(?:[b-z]|([b-z])\1)\)")
 # The first words of a sub-item's text, which names no § of its own.
 _RELATIVE = re.compile(r"(?:In (?:den )?(?:Absatz|Absätzen|Satz|Sätzen|Nummer|Nummern|Buchstabe|Buchstaben)\b"
                        r"|(?:Absatz|Satz|Nummer|Buchstabe)[ \t]+\d|Die (?:Absätze|Sätze|Nummern|Angabe|Wörter)\b"
@@ -290,6 +294,17 @@ def _own_heads(text: str, start: int, stop: int, quoted: list[bool]) -> list[int
     return found
 
 
+def _ahead_of_sub_items(text: str, position: int) -> bool:
+    """Whether the last line before a number (page headers skipped) is a lone sub-item letter or
+    a head ending with a colon: the sub-items after the number belong to the instruction before."""
+    for line in reversed(text[max(0, position - 400):position].split("\n")):
+        stripped = line.replace("\f", "").strip()
+        if not stripped or _HEADER.fullmatch(stripped):
+            continue
+        return bool(_DANGLING.fullmatch(stripped + "\n") or stripped.endswith(":"))
+    return False
+
+
 def _move_heads(text: str, numbers: list, quoted: list[bool], end: int) -> list:
     """Numbers that the extraction put ahead of their heads: before the last sub-item of the
     instruction before ("c) 2. In Absatz 3 … § 22 …") or in a row ("4. 5. § 246 … § 261 …").
@@ -304,7 +319,10 @@ def _move_heads(text: str, numbers: list, quoted: list[bool], end: int) -> list:
     index = 0
     while index < len(numbers):
         first = _first_line(text, numbers[index][2], stop(index))
-        if first and not _RELATIVE.match(first):
+        # out of place: nothing before the next number, or a sub-item's text after a lone sub-item
+        # letter ("c)", "-5e)") or after a head that announces sub-items ("… wird wie folgt geändert:")
+        if first and not (_RELATIVE.match(first) and (_ahead_of_sub_items(text, numbers[index][0])
+                                                       or _LATER_SUB_ITEM.match(first))):
             index += 1
             continue
         run = [index]
