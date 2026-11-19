@@ -213,7 +213,7 @@ def _unreadable(version: Version, units: list, others_have_units: bool) -> str |
     version would report every Vorschrift as struck out."""
     head = version.text[:6000]
     if _INSTRUCTIONS_ONLY.search(head) and not _ENACTING.search(version.text):
-        return "nur Maßgaben (Änderungsbefehle), kein Volltext"
+        return "nur Maßgaben (Änderungen), kein Volltext"
     if not units and others_have_units:
         return "keine Vorschrift erkannt"
     return None
@@ -337,7 +337,8 @@ def _amended_units(version: Version) -> dict[str, dict]:
             norms += [t.norm for t in tokens]
             shown += [reuse._BREAK.sub("", segment[t.start:t.end]) for t in tokens]
             spans.append({"article": instruction.article, "number": instruction.number, "sub": instruction.sub,
-                          "start": instruction.start, "end": instruction.end})
+                          "start": instruction.start, "end": instruction.end,
+                          **({"number_inferred": True} if instruction.number_inferred else {})})
         found[unit.key] = {"label": unit.label, "law_key": unit.law_key, "kind": unit.kind, "target": unit.target,
                            "instructions": spans, "norms": norms, "shown": shown}
     return found

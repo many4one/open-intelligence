@@ -300,6 +300,7 @@ def load(order: dict, *, store: str, actor: str, workspace: str | None = None,
                 {"article": i.article, "number": i.number, "sub": i.sub, "law": i.law, "abbreviation": i.abbreviation,
                  "kind": i.kind, "target": i.target, "unit": i.unit_key, "head": i.head, "start": i.start,
                  "end": i.end, "byte_start": reuse.byte_offset(document["text"], i.start),
-                 "byte_end": reuse.byte_offset(document["text"], i.end)}
+                 "byte_end": reuse.byte_offset(document["text"], i.end),
+                 **({"number_inferred": True} if i.number_inferred else {})}
                 for i in amendments.read(document["text"])]
     return ctx, documents

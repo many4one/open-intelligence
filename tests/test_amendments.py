@@ -1,4 +1,4 @@
-"""Amending instructions (Änderungsbefehle) of amending Artikel and the amended provisions they target."""
+"""Amending instructions (Änderungen) of amending Artikel and the amended provisions they target."""
 
 from open_intelligence.comparison import amendments
 
@@ -167,3 +167,50 @@ def test_a_list_letter_before_a_table_of_contents_instruction_is_skipped():
     body = "1.\n\nb)\n\nIn der Inhaltsübersicht wird die Angabe zu den §§ 18 und 19 durch die folgende Angabe ersetzt:\n„§ 18“."
     assert [(i.kind, i.target) for i in amendments.read_body(body, "Preisangabenverordnung", "PAngV")] == [
         ("sonstige", None)]
+
+
+def test_a_bracketed_note_after_the_artikel_title_is_not_part_of_the_law_name():
+    # Referentenentwürfe note the planned entry into force after the title (BMF, Altersvorsorgereformgesetz)
+    assert amendments.law_of("Weitere Änderung des Einkommensteuergesetzes [1.1.2027]") == (
+        "Einkommensteuergesetz", "EStG")
+    assert amendments.law_of("Änderung der Altersvorsorge-Durchführungsverordnung [TnV]") == (
+        "Altersvorsorge-Durchführungsverordnung", None)
+
+
+MISPLACED = ("Der Bundestag hat das folgende Gesetz beschlossen:\nArtikel 1\nÄnderung des Kreditwesengesetzes\n"
+             "Das Gesetz wird wie folgt geändert:\n1.\n\n§ 5 wird gestrichen.\n\n2.\n\n"
+             "§ 6 wird durch den folgenden § 6 ersetzt:\n\n„§ 6\nVerordnung\n\n"
+             # the extraction put the number of the next instruction into the quoted list
+             "3.\n\n1.\n\nzu den Informationspflichten,\n\n2.\n\nzu den Mustern.“\n\n"
+             "§ 7 wird wie folgt geändert:\na)\n\nAbsatz 1 wird gestrichen.\n\n4.\n\n§ 8 wird gestrichen.\n\n"
+             "5.\n\n§ 9 wird gestrichen.\n")
+
+
+def test_a_lost_instruction_number_does_not_swallow_the_following_instructions():
+    found = amendments.read(MISPLACED)
+    assert [(i.number, i.target, i.number_inferred) for i in found] == [
+        ("1", "5", False), ("2", "6", False), ("3", "7", True), ("4", "8", False), ("5", "9", False)]
+    six, seven = found[1], found[2]
+    assert "„§ 6" in MISPLACED[six.start:six.end] and "§ 7 wird" not in MISPLACED[six.start:six.end]
+    assert MISPLACED[seven.start:seven.end].startswith("§ 7 wird wie folgt geändert:")
+
+
+def test_a_skipped_number_without_an_unnumbered_head_is_still_followed():
+    text = MISPLACED.replace("§ 7 wird wie folgt geändert:\na)\n\nAbsatz 1 wird gestrichen.\n\n", "")
+    found = amendments.read(text)
+    assert [(i.number, i.target) for i in found] == [("1", "5"), ("2", "6"), ("4", "8"), ("5", "9")]
+
+
+def test_coordinated_law_names_keep_their_hyphen_and_lose_the_genitive():
+    assert amendments.law_of("Änderung des Wertpapiererwerbs- und Übernahmegesetzes") == (
+        "Wertpapiererwerbs- und Übernahmegesetz", None)
+    assert amendments.law_of("Änderung des Sanierungs- und Abwicklungsgesetzes") == (
+        "Sanierungs- und Abwicklungsgesetz", None)
+    assert amendments.law_of("Änderung des Gesetzes für dringliche Änderungen im Finanzmarkt- und Steuerbereich") == (
+        "Gesetz für dringliche Änderungen im Finanzmarkt- und Steuerbereich", None)
+
+
+def test_an_unclosed_quote_before_the_artikel_does_not_hide_their_instructions():
+    # BT-Drs. 21/2507: a „ in the preamble is never closed
+    text = MISPLACED.replace("Der Bundestag hat", "Zum Begriff „Standort siehe unten.\nDer Bundestag hat")
+    assert [i.target for i in amendments.read(text)] == ["5", "6", "7", "8", "9"]

@@ -267,3 +267,24 @@ def test_an_annex_to_a_paragraph_the_law_does_not_have_is_not_its_annex():
             "Anlage (zu § 16)\nEffektiver Jahreszins\nFormel.\n"
             "Artikel 2\nInkrafttreten\nDieses Gesetz tritt in Kraft.\n")
     assert structure.parse(text).articles[0].annexes == ()
+
+
+def test_a_table_of_articles_is_skipped_even_when_its_heading_is_glued_to_another_line():
+    # BR-Drs. 550/25: the extraction appended "Inhaltsübersicht" to the line before it
+    text = MANTEL.replace("beschlossen:\nInhaltsübersicht\n", "beschlosInhaltsübersicht\n\nsen:\n")
+    assert [(a.number, a.title) for a in structure.parse(text).articles] == [
+        (a.number, a.title) for a in structure.parse(MANTEL).articles]
+    assert structure.parse(text).articles[0].end - structure.parse(text).articles[0].start > 200
+
+
+def test_headings_only_articles_are_kept_when_the_numbering_does_not_start_again():
+    text = ("Der Bundestag hat das folgende Gesetz beschlossen:\nArtikel 1\nÄnderung des Kreditwesengesetzes\n"
+            "In § 1 wird die Angabe „a“ ersetzt.\nArtikel 2\nInkrafttreten\nDieses Gesetz tritt in Kraft.\n")
+    assert [a.number for a in structure.parse(text).articles] == ["1", "2"]
+
+
+def test_a_wrapped_artikel_title_keeps_the_hyphen_before_und():
+    text = ("Der Bundestag hat das folgende Gesetz beschlossen:\nArtikel 1\nÄnderung des Wertpapiererwerbs-\n"
+            "und Übernahmegesetzes\nIn § 1 wird die Angabe „a“ ersetzt.\nArtikel 2\nInkrafttreten\n"
+            "Dieses Gesetz tritt in Kraft.\n")
+    assert structure.parse(text).articles[0].title == "Änderung des Wertpapiererwerbs- und Übernahmegesetzes"
