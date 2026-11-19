@@ -132,3 +132,90 @@ def test_unnamed_citations_count_only_when_the_statement_names_the_law_somewhere
                     {"key": "S2", "date": "2026-04-15", "text": "Zum KapG: § 1 sollte bleiben."}])
     assert [(u["source"], u["reason"]) for u in result["unclear"]] == [("S1", "Gesetz in der Stellungnahme nicht genannt")]
     assert [s["source"] for c in result["chains"] for s in c.get("statements", [])] == ["S2"]
+
+
+# --- G1b: citations of amended laws ------------------------------------------------------------
+
+MANTEL = """Der Bundestag hat das folgende Gesetz beschlossen:
+Artikel 1
+Änderung des Bürgerlichen Gesetzbuchs
+Das Bürgerliche Gesetzbuch wird wie folgt geändert:
+1.
+In § 356b Absatz 1 wird das Wort „schriftlich“ durch das Wort „in Textform“ ersetzt.
+2.
+§ 79a wird gestrichen.
+Artikel 2
+Änderung des Einführungsgesetzes zum Bürgerlichen Gesetzbuche
+Das Einführungsgesetz wird wie folgt geändert:
+1.
+Artikel 247 wird wie folgt geändert:
+a)
+§ 6 wird gestrichen.
+Artikel 3
+Gesetz über Kapazitäten (Kapazitätengesetz – KapG)
+§ 1
+Ziel
+Ziel ist die Versorgung.
+Artikel 4
+Inkrafttreten
+Dieses Gesetz tritt in Kraft.
+"""
+
+
+def mantel_result(sources, pairs=()):
+    vs = [history.Version("T1", "gesetzentwurf", "2026-01-01", MANTEL, "a" * 64)]
+    result = history.build(vs)
+    result["amended"] = history.build_amended(vs)
+    references.attach(result, vs, sources, list(pairs))
+    return result
+
+
+def amended_chain(result, label):
+    return next(c for c in result["amended"]["chains"] if c["label"] == label)
+
+
+def test_citations_name_amended_laws_by_abbreviation_suffix_or_full_name():
+    laws = references.amended_laws([("Bürgerliches Gesetzbuch", "BGB"),
+                                    ("Einführungsgesetz zum Bürgerlichen Gesetzbuche", "EGBGB")])
+    text = ("§ 356b BGB, § 491 BGB-E, § 79a des Bürgerlichen Gesetzbuchs, Art. 247 § 6 EGBGB-neu, "
+            "§ 13 EnWG und § 1 KapG.")
+    found = [(c["numbers"], c["article"], c["law"], c.get("amended_law")) for c in
+             references.citations(text, ("KapG",), laws)]
+    assert found == [(["356b"], None, "amended", "BGB"), (["491"], None, "amended", "BGB"),
+                     (["79a"], None, "amended", "BGB"), (["6"], "247", "amended", "EGBGB"),
+                     (["13"], None, "other", None), (["1"], None, "this", None)]
+
+
+def test_amended_citations_attach_to_the_amended_provision_or_are_listed_as_not_amended():
+    result = mantel_result([{"key": "S1", "date": "2026-02-01",
+                             "text": "Zu § 356b BGB: gut. Art. 247 § 6 EGBGB bitte erhalten. Auch § 999 BGB ändern!"}])
+    assert [(s["source"], s["relation"], s["citation"]) for s in amended_chain(result, "BGB § 356b")["statements"]] == [
+        ("S1", "zitiert", "§ 356b BGB")]
+    assert [s["citation"] for s in amended_chain(result, "EGBGB Artikel 247 § 6")["statements"]] == ["Art. 247 § 6 EGBGB"]
+    assert [(n["source"], n["law"], n["unit"]) for n in result["amended"]["not_amended"]] == [("S1", "BGB", "§ 999")]
+
+
+def test_an_unnamed_citation_counts_for_the_one_law_the_statement_names():
+    result = mantel_result([{"key": "S1", "date": "2026-02-01", "text": "Zur Änderung des BGB: § 79a bitte nicht streichen."},
+                            {"key": "S2", "date": "2026-02-01", "text": "Zu BGB und EGBGB: § 79a bleibt."}])
+    # S2 names two laws of the bill, but only the BGB has a § 79a
+    assert [s["source"] for s in amended_chain(result, "BGB § 79a")["statements"]] == ["S1", "S2"]
+    assert result["unclear"] == []
+
+
+def test_shared_wording_with_an_instruction_attaches_to_its_amended_provision():
+    start = MANTEL.index("In § 356b Absatz 1")
+    pairs = [{"source": "S1", "target": "T1", "matches": [
+        {"target": {"chars": [start, start + 40]}, "equal_tokens": 9, "reference_only": False, "new_vs_earlier": False}]}]
+    result = mantel_result([{"key": "S1", "date": "2026-02-01", "text": "…"}], pairs)
+    assert [(s["relation"], s["equal_tokens"]) for s in amended_chain(result, "BGB § 356b")["statements"]] == [
+        ("Wortlaut geteilt", 9)]
+
+
+def test_with_several_laws_named_a_bare_number_counts_for_the_only_one_that_has_it():
+    result = mantel_result([{"key": "S1", "date": "2026-02-01",
+                             "text": "Zum KapG und zum BGB: § 1 ist gut, § 356b nicht. § 2 fehlt."}])
+    ziel = next(c for c in result["chains"] if c["steps"][0]["number"] == "1")
+    assert [(s["source"], s["named"]) for s in ziel["statements"]] == [("S1", False)]      # only KapG has a § 1
+    assert [s["citation"] for s in amended_chain(result, "BGB § 356b")["statements"]] == ["§ 356b"]
+    assert [(u["unit"], u["reason"]) for u in result["unclear"]] == [("2", "in keinem genannten Gesetz des Entwurfs")]
