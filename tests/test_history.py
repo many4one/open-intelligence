@@ -186,3 +186,27 @@ def test_spans_point_into_each_version():
     step = chain_of(result, "T1", "2")["steps"][1]
     assert V2[step["start"]:step["end"]].startswith("§ 2\nBegriffe\n")
     assert result["method"] == history.VERSION
+
+
+MASSGABEN = """Gesetzesbeschluss des Deutschen Bundestages
+Der Deutsche Bundestag hat aufgrund der Beschlussempfehlung den Entwurf eines Gesetzes über Kapazitäten
+mit beigefügten Maßgaben, im Übrigen unverändert angenommen.
+1. § 2 wird wie folgt geändert:
+a) Die Wörter „aus Gas“ werden gestrichen.
+§ 7
+"""
+
+
+def test_a_version_that_is_only_amending_instructions_is_skipped_not_read_as_struck_out():
+    result = run(V1, V2, MASSGABEN)
+    assert result["versions"] == ["T1", "T2"]
+    assert result["skipped"] == [{"version": "T3", "reason": "nur Maßgaben (Änderungsbefehle), kein Volltext"}]
+    assert all(len(c["steps"]) == 2 for c in result["chains"])
+    assert not any(s and s["state"] == "gestrichen" for c in result["chains"] for s in c["steps"][1:]
+                   if c["steps"][0] and c["steps"][0]["number"] in ("1", "2", "5"))
+
+
+def test_a_version_without_any_vorschrift_is_skipped_when_others_have_some():
+    result = run(V1, "<!doctype html><title>Referentenentwurf</title>", V2)
+    assert result["versions"] == ["T1", "T3"]
+    assert result["skipped"] == [{"version": "T2", "reason": "keine Vorschrift erkannt"}]

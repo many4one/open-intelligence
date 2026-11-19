@@ -190,11 +190,32 @@ def _decided(decisions, earlier: Version, later: Version, a_units: list[_Provisi
     return same, different
 
 
+_ENACTING = re.compile(r"das\s+folgende\s+Gesetz\s+beschlossen")
+_INSTRUCTIONS_ONLY = re.compile(r"mit\s+(?:den\s+)?(?:beigefügten|folgenden)\s+Maßgaben")
+
+
+def _unreadable(version: Version, units: list, others_have_units: bool) -> str | None:
+    """Why a version cannot be read as a complete text of the law, or None. A Gesetzesbeschluss
+    "mit beigefügten Maßgaben" holds only amending instructions to the bill; reading it as a
+    version would report every Vorschrift as struck out."""
+    head = version.text[:6000]
+    if _INSTRUCTIONS_ONLY.search(head) and not _ENACTING.search(version.text):
+        return "nur Maßgaben (Änderungsbefehle), kein Volltext"
+    if not units and others_have_units:
+        return "keine Vorschrift erkannt"
+    return None
+
+
 def build(versions: list[Version], decisions=()) -> dict:
     """Chains of Vorschriften across the versions, in the order given (earliest first).
     ``decisions`` are a person's confirmations ("same") and rejections ("different") of
-    matches, naming each side by the version's SHA-256 and ``unit_key``."""
-    parsed = [_provisions(v.text) for v in versions]
+    matches, naming each side by the version's SHA-256 and ``unit_key``. Versions that are
+    not a readable complete text are left out and listed under ``skipped`` with the reason."""
+    all_parsed = [_provisions(v.text) for v in versions]
+    reasons = [_unreadable(v, units, any(all_parsed)) for v, units in zip(versions, all_parsed)]
+    skipped = [{"version": v.key, "reason": r} for v, r in zip(versions, reasons) if r]
+    versions = [v for v, r in zip(versions, reasons) if not r]
+    parsed = [units for units, r in zip(all_parsed, reasons) if not r]
     offsets = [_byte_offsets(v.text, {x for p in ps for x in (p.start, p.end)}) for v, ps in zip(versions, parsed)]
     count = len(versions)
     chains: list[dict] = []
@@ -246,7 +267,7 @@ def build(versions: list[Version], decisions=()) -> dict:
         current = following
     for number, chain in enumerate(chains, 1):
         chain["id"] = f"V{number}"
-    return {"method": VERSION, "versions": [v.key for v in versions],
+    return {"method": VERSION, "versions": [v.key for v in versions], "skipped": skipped,
             "parameters": {"min_similarity": MIN_SIMILARITY, "certain_with_title": CERTAIN_WITH_TITLE,
                            "certain_without_title": CERTAIN_WITHOUT_TITLE, "part_of": PART_OF},
             "chains": chains}

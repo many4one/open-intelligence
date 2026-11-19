@@ -103,6 +103,7 @@ class Server:
 
     def __init__(self):
         self.urls = []
+        self.draft_html = False
 
     def __call__(self, url, headers, timeout):
         self.urls.append(url)
@@ -130,6 +131,8 @@ class Server:
                 return self.json({"results": results, "totalResultCount": len(results)})
             return self.json(ENTRIES[path.rsplit("/", 1)[-1]])
         if url == DRAFT_URL:
+            if self.draft_html:  # a landing page instead of the PDF
+                return FakeResponse(200, b"<!doctype html><title>RefE</title>", {"Content-Type": "text/html"})
             return FakeResponse(200, b"%PDF-1.4 draft", {"Content-Type": "application/pdf"})
         raise AssertionError(f"unexpected request: {url}")
 
@@ -262,6 +265,16 @@ def test_collect_downloads_named_draft_bill_as_first_version(root, server, capsy
     order = cases.order("f", workspace="fall")
     assert [t["date"] for t in order["targets"]] == ["2026-04-27", "2026-05-15", "2026-07-08"]
     assert [t["kind"] for t in order["targets"]] == ["referentenentwurf", "gesetzentwurf", "beschlussempfehlung"]
+
+
+def test_a_draft_bill_that_is_not_a_pdf_is_not_stored_or_added(root, server, capsys):
+    server.draft_html = True
+    assert cli(root, "create", "f", "--title", "StromVKG") == 0
+    cli(root, "collect", "f", "--dip-vorgang", "334922", "--draft-bill")
+    captured = capsys.readouterr()
+    assert "not a PDF" in captured.out + captured.err
+    members = CaseStore(context(root, "fall")).members("f")
+    assert not any(m.found_by["method"] == "lobbyregister-draft-bill" for m in members)
 
 
 def test_draft_bill_from_stored_entries_without_register_requests(root, server, capsys):

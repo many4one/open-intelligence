@@ -203,6 +203,7 @@ def test_result_holds_the_history_across_versions_not_the_synopsis(root, tmp_pat
     assert cli(root, "compare", "f", "--out", str(out)) == 0
     record = json.loads((out / "ergebnis.json").read_text())
     assert record["history"]["versions"] == ["T1", "T3"]  # the Beschlussempfehlung is no version
+    assert record["history"]["skipped"] == []
     states = {c["steps"][0]["number"]: [s["state"] for s in c["steps"]] for c in record["history"]["chains"]}
     assert states == {"1": ["erste Fassung", "unverändert"], "2": ["erste Fassung", "geändert"]}
 

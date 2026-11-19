@@ -93,3 +93,42 @@ def test_shared_wording_is_attached_to_the_unit_that_holds_it():
     gebote = chain(result, "T2", "2")
     assert [(s["relation"], s["version"], s["equal_tokens"], s["new_vs_earlier"]) for s in gebote["statements"]] == [
         ("Wortlaut geteilt", "T2", 9, True)]
+
+
+def test_numbers_with_oder_and_a_spaced_letter_still_reach_the_law_name():
+    text = ("ein Bankgeschäft im Sinne des § 1 Absatz 1 Satz 2 Nummern 4 oder 10 des Kreditwesengesetzes und "
+            "§ 7 a Abs. 5 VVG sowie § 2 Nrn. 1 bis 3 KapG.")
+    assert [(c["numbers"], c["law"]) for c in references.citations(text, ("KapG",))] == [
+        (["1"], "other"), (["7a"], "other"), (["2"], "this")]
+
+
+def test_a_chain_with_i_v_m_takes_the_law_named_at_its_end():
+    text = "Darlehen (vgl. §§ 1 Abs. 1, 4 Abs. 1 Nr. 1, Nr. 2 i. V. m. § 1 Abs. 3 BauSparkG). Und § 2 KapG."
+    assert [(c["numbers"], c["law"]) for c in references.citations(text, ("KapG",))] == [
+        (["1"], "other"), (["1"], "other"), (["2"], "this")]
+
+
+def test_an_unnamed_citation_whose_title_does_not_fit_is_unclear():
+    sources = [{"key": "S1", "date": "2026-04-15",
+                "text": "Zu Artikel 1: Verordnung zum KapG\n§ 1 Sachkundeprüfung\nWir begrüßen das.\n§ 2 Frist\nGut so.\n"
+                        "§ 1 sollte bleiben."}]
+    result = build(sources)
+    assert [(u["unit"], u["reason"]) for u in result["unclear"]] == [("1", "anderer Titel: Sachkundeprüfung")]
+    assert [s["number"] for c in result["chains"] for s in c.get("statements", [])] == ["1", "2"]
+
+
+def test_only_a_short_heading_line_counts_as_a_title_and_one_shared_word_fits():
+    sources = [{"key": "S1", "date": "2026-04-15", "text": (
+        "Zum KapG:\n§ 1 Abs 1 bleibt.\n§ 2 Ab-satz 3 ist gut.\n§ 1 Ziffer 4a erlischt.\n"
+        "§ 2 Die Frist für jedes Gebot ist zu kurz und sollte verlängert werden, meinen wir.\n"
+        "§ 2\nFrist verlängern\n§ 1 Ziel des Gesetzes\n")}]
+    result = build(sources)
+    assert result["unclear"] == []
+    assert sorted(s["number"] for c in result["chains"] for s in c.get("statements", [])) == ["1", "2"]
+
+
+def test_unnamed_citations_count_only_when_the_statement_names_the_law_somewhere():
+    result = build([{"key": "S1", "date": "2026-04-15", "text": "Bausparkassen dürfen nach § 1 nur Wohnzwecke finanzieren."},
+                    {"key": "S2", "date": "2026-04-15", "text": "Zum KapG: § 1 sollte bleiben."}])
+    assert [(u["source"], u["reason"]) for u in result["unclear"]] == [("S1", "Gesetz in der Stellungnahme nicht genannt")]
+    assert [s["source"] for c in result["chains"] for s in c.get("statements", [])] == ["S2"]

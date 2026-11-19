@@ -283,7 +283,10 @@ statute texts (`comparison/structure.py`), without a model.
 
 `ergebnis.json` then holds the history of every Vorschrift and annex across the versions
 (`history`; Referentenentwurf, Gesetzentwürfe and Gesetzesbeschluss in date order, never the
-Beschlussempfehlung). Consecutive versions are matched Vorschrift by Vorschrift by title and
+Beschlussempfehlung). A version that is not a complete text is left out and listed under
+`skipped` with the reason, e.g. a Gesetzesbeschluss "mit beigefügten Maßgaben" that holds only
+amending instructions, or a document in which no Vorschrift is found while the others have
+some. Consecutive versions are matched Vorschrift by Vorschrift by title and
 shared wording, not by number, so a renumbered § keeps its history; each match says whether
 it is certain or a proposal to confirm. Each step has a state: `neu`, `geändert` (at least
 one word differs; page headers, page numbers and hyphenation do not count), `unverändert`
@@ -297,9 +300,13 @@ Each step of a Vorschrift's history also lists the statements that refer to it
   `Anlage 2`). The number is read in the version that was the latest on the statement's date
   and follows the Vorschrift through renumbering. A citation naming this law is `named`; one
   naming no law counts too (the statement belongs to the law's procedure) but is marked; one
-  naming another law (`§ 13 EnWG`, `CEEAG § 341`, `§ 771 des Bürgerlichen Gesetzbuchs`) does
-  not count. Citations without a date, from before the first version, or with a number the
-  version lacks are listed under `unclear`, never guessed.
+  naming another law (`§ 13 EnWG`, `CEEAG § 341`, `§ 771 des Bürgerlichen Gesetzbuchs`, also at
+  the end of a chain with `i. V. m.`) does not count. A citation naming no law counts only if
+  the statement names the enacted law somewhere (in a Mantelgesetz a bare `§ 1` can mean any
+  amended law), and not if it starts a heading line whose title does not fit the Vorschrift
+  (`§ 1 Sachkundeprüfung` in a statement on another regulation). Citations without a date,
+  from before the first version, or with a number the version lacks are listed under
+  `unclear` with the reason, never guessed.
 - **Wortlaut geteilt:** passages the text comparison found between the statement and the
   version, attached to the Vorschrift or annex that holds them.
 
@@ -357,7 +364,8 @@ interfaces (one request per second). Everything it finds is added as `proposed`:
   copyright and may only be used within its limits.
 - **Draft bill:** the register names the ministry's Referentenentwurf. With `--draft-bill`
   it is downloaded as the earliest target, but only if the PDF lies on the ministry website
-  the register gives for it; without the option the links are listed.
+  the register gives for it and the response is a PDF (a web page linking to it is not
+  stored); without the option the links are listed.
 
 Each document also gets a page with its full stored text as compared (`text-S1.html` …),
 with page breaks and every shared range highlighted; document names in the overview and on
