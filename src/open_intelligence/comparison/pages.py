@@ -339,7 +339,7 @@ def render(record: dict, documents: list[dict], out_dir: Path) -> list[Path]:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     by_key = {d["key"]: d for d in documents}
-    for stale in [*out_dir.glob("paar-*.html"), *out_dir.glob("text-*.html"), *out_dir.glob("vorschrift-*.html"),
+    for stale in [*out_dir.glob("paar-*.html"), *out_dir.glob("text-*.html"), *out_dir.glob("vorschrift-*.html"), *out_dir.glob("geaendert-*.html"),
                   *out_dir.glob("verlauf.html")]:  # pages of an earlier run
         stale.unlink()
     written = [out_dir / "index.html", out_dir / "ergebnis.json"]
@@ -364,5 +364,9 @@ def render(record: dict, documents: list[dict], out_dir: Path) -> list[Path]:
         for chain in record["history"]["chains"]:
             path = out_dir / history_pages.page_name(chain)
             path.write_text(history_pages.unit_page(record, chain, docs, texts), encoding="utf-8")
+            written.append(path)
+        for chain in (record["history"].get("amended") or {}).get("chains", []):
+            path = out_dir / history_pages.amended_page_name(chain)
+            path.write_text(history_pages.amended_page(record, chain, docs, texts), encoding="utf-8")
             written.append(path)
     return written

@@ -341,9 +341,13 @@ statement asks about something the bill leaves as it is.
 
 `case compare` shows all this on two kinds of pages, linked from `index.html`:
 
-- `verlauf.html`: one row per Vorschrift and annex with its state in every version
-  (renumbering, splits, merges and matches still to decide marked) and how many statements
-  cite it or share wording with it; unclear citations listed below.
+- `verlauf.html`: one row per Vorschrift and annex of the enacted law with its state in every
+  version (renumbering, splits, merges and matches still to decide marked) and how many
+  statements cite it or share wording with it; below it one collapsible block per amended law
+  (laws with most references from statements first) with its amended provisions, the list
+  "Im Entwurf nicht geändert", Maßgaben without a traceable target, and unclear citations.
+- `geaendert-A….html`: one page per amended provision, its amending instructions in each
+  version with a word diff, Maßgaben, and the statements in date order.
 - `vorschrift-V….html`: one page per Vorschrift or annex, its text in each version with the
   words added or changed since the version before marked and removed words struck through,
   its Begründung, and the statements that refer to it, in date order between the versions,
