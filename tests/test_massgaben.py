@@ -172,3 +172,43 @@ def test_nested_and_inserted_instructions_inside_massgaben():
     assert found[1]["units"] == ["BGB|§ 79a"] and sorted(found[1]["new_units"]) == ["BGB|§ 18", "BGB|§ 79b"]
     assert found[2]["resolved"] is True and found[2]["inserted_articles"] == [
         {"number": "3a", "title": "Gesetz zur Förderung klimaneutraler Mobilität (KliNeMFöG)"}]
+
+
+def test_pages_group_amended_provisions_by_law_and_list_what_is_not_amended(tmp_path):
+    import json
+    from open_intelligence.cases import cli as case_cli
+    from open_intelligence.data.scope import WorkspaceRegistry
+    from tests.test_cases import put
+    root = tmp_path / "store"
+    WorkspaceRegistry(root).create("fall", actor="tester", purpose="test")
+    letter = put(root, "Zu § 356b BGB: das Wort sollte bleiben. Bitte auch § 999 BGB ändern.", "brief.txt", "fall")
+    bill, beschluss = put(root, BILL, "entwurf.txt"), put(root, BESCHLUSS, "beschluss.txt")
+    path = tmp_path / "order.json"
+    path.write_text(json.dumps({"format": "open-intelligence/comparison-order/v1", "title": "Kredite", "workspace": "fall",
+                                "settings": {"min_tokens": 8},
+                                "sources": [{"label": "Brief des Verbands", "sha256": letter.sha256, "date": "2026-02-01"}],
+                                "targets": [{"label": "Entwurf", "sha256": bill.sha256, "kind": "gesetzentwurf",
+                                             "date": "2026-01-01"},
+                                            {"label": "Beschluss", "sha256": beschluss.sha256,
+                                             "kind": "gesetzesbeschluss", "date": "2026-03-01"}]}))
+    run = lambda *argv: case_cli.main([*argv, "--actor", "tester", "--store", str(root), "--workspace", "fall"])
+    assert run("import", "f", str(path)) == 0
+    out = tmp_path / "ansicht"
+    assert run("compare", "f", "--out", str(out)) == 0
+    record = json.loads((out / "ergebnis.json").read_text())
+    overview = (out / "verlauf.html").read_text()
+    assert "<script" not in overview
+    assert overview.index("Kapazitätengesetz") < overview.index("<details")          # enacted law first
+    assert "<summary>BGB" in overview and "<summary>BörsG" in overview and "<summary>KWG" in overview
+    assert overview.index("<summary>BGB") < overview.index("<summary>KWG")            # more references first
+    chain = next(c for c in record["history"]["amended"]["chains"] if c["label"] == "BGB § 356b")
+    name = f"geaendert-{chain['id']}.html"
+    assert f'href="{name}"' in overview
+    assert "Im Entwurf nicht geändert" in overview and "BGB § 999" in overview and "Brief des Verbands" in overview
+    page = (out / name).read_text()
+    assert "In § 356b Absatz 1 wird das Wort" in page                                  # the instruction text
+    assert "durch Maßgabe geändert" in page and "Artikel 1 Nummer 2 wird durch die folgende Nummer 2 ersetzt" in page
+    assert "Brief des Verbands" in page and "<mark>§ 356b BGB</mark>" in page
+    assert page.index("2026-01-01") < page.index("Brief des Verbands") < page.index("2026-03-01")
+    kept = next(c for c in record["history"]["amended"]["chains"] if c["label"] == "BGB § 79a")
+    assert "unverändert angenommen" in (out / f"geaendert-{kept['id']}.html").read_text()

@@ -84,12 +84,17 @@ def overview(record: dict) -> str:
         items = "".join(f"<li>{_e(u['source'])}: „{_e(u['citation'])}“ – {_e(u['reason'])}</li>" for u in unclear)
         unclear_html = (f"<details><summary>{len(unclear)} Zitat{'e' if len(unclear) != 1 else ''} mit unklarem Bezug"
                         f"</summary><ul>{items}</ul></details>")
+    terms = (result.get("references") or {}).get("law_terms") or []
+    enacted = ("<h2>Eingeführt" + (f": {_e(' / '.join(terms))}" if terms else "") + "</h2>"
+               "<div class=scroll><table><tr><th>Vorschrift / Anlage (neueste Fassung)</th>" + head
+               + "<th>zitiert von</th><th>Wortlaut geteilt mit</th></tr>" + "".join(rows) + "</table></div>"
+               + '<p class="muted">„Zuordnung zu entscheiden“: siehe <code>case matches</code> und <code>case match</code>.</p>'
+               if rows else "")
     body = (f'<p><a href="index.html">← Übersicht</a></p><h1>{_e(record["title"])}: Verlauf je Vorschrift</h1>'
             f'<p class="muted">Verfahren {_e(result["method"])} · ohne Sprachmodell · Fassungen in zeitlicher Reihenfolge; '
-            f"die Beschlussempfehlung ist eine Synopse, keine Fassung.</p><div class=note>{_e(NOTE)}</div>" + skipped_html +
-            "<div class=scroll><table><tr><th>Vorschrift / Anlage (neueste Fassung)</th>" + head
-            + "<th>zitiert von</th><th>Wortlaut geteilt mit</th></tr>" + "".join(rows) + "</table></div>" + unclear_html
-            + '<p class="muted">„Zuordnung zu entscheiden“: siehe <code>case matches</code> und <code>case match</code>.</p>')
+            f"die Beschlussempfehlung ist eine Synopse, keine Fassung.</p><div class=note>{_e(NOTE)}</div>" + skipped_html
+            + enacted + _amended_overview(record, docs) + _not_amended(record, docs) + _massgaben_notes(record)
+            + unclear_html)
     return _page(f"{record['title']}: Verlauf", body)
 
 
@@ -209,3 +214,139 @@ def unit_page(record: dict, chain: dict, docs: dict, texts: dict) -> str:
             f"<div class=note>{_e(NOTE)} Stellungnahmen stehen in zeitlicher Reihenfolge zwischen den Fassungen.</div>"
             + "".join(html for *_, html in sorted(events, key=lambda e: e[:3])))
     return _page(f"{_unit(latest)} {latest['title']}", body)
+
+
+# --- G1b: amended provisions ("BGB § 356b") ---------------------------------------------------------
+
+def amended_page_name(chain: dict) -> str:
+    return f"geaendert-{chain['id']}.html"
+
+
+def _acell(step: dict | None) -> str:
+    if not step:
+        return '<td class="empty">–</td>'
+    state = step["state"]
+    extra = " (übernommen)" if step.get("carried") else ""
+    if step.get("massgaben"):
+        extra = f" (Maßgabe {', '.join(_e(n) for n in step['massgaben'])})"
+    css = {"neu geändert": "st-new", "durch Maßgabe geändert": "st-changed", "Änderung entfallen": "st-gone"}.get(
+        state, STATE_CLASS.get(state, ""))
+    return f'<td class="{css}">{_e(state)}{extra}</td>'
+
+
+def _amended_overview(record: dict, docs: dict) -> str:
+    """One collapsible block per amended law, the laws with most references from statements first."""
+    amended = record["history"].get("amended") or {}
+    chains = amended.get("chains") or []
+    if not chains:
+        return ""
+    head = "".join(f"<th>{_e(key)}: {_e(docs[key]['label'])}</th>" for key in amended["versions"])
+    laws: dict[str, list[dict]] = {}
+    for chain in chains:
+        laws.setdefault(chain["law_key"], []).append(chain)
+    referring = {law: {s["source"] for c in group for s in c.get("statements", [])} for law, group in laws.items()}
+    order = sorted(laws, key=lambda law: (-len(referring[law]), list(laws).index(law)))
+    blocks = []
+    for law in order:
+        rows = []
+        for chain in laws[law]:
+            cited, shared = _sources_of(chain, "zitiert"), _sources_of(chain, "Wortlaut geteilt")
+            rows.append(f'<tr><td><a href="{amended_page_name(chain)}">{_e(chain["label"])}</a></td>'
+                        + "".join(_acell(step) for step in chain["steps"])
+                        + f"<td>{len(cited) or ''}</td><td>{len(shared) or ''}</td></tr>")
+        blocks.append(f"<details><summary>{_e(law)} – {len(laws[law])} geänderte Vorschrift"
+                      f"{'en' if len(laws[law]) != 1 else ''} · {len(referring[law])} Stellungnahme"
+                      f"{'n' if len(referring[law]) != 1 else ''} mit Bezug</summary>"
+                      "<div class=scroll><table><tr><th>Geänderte Vorschrift</th>" + head
+                      + "<th>zitiert von</th><th>Wortlaut geteilt mit</th></tr>" + "".join(rows) + "</table></div></details>")
+    return ("<h2>Geänderte Gesetze</h2><p class=muted>Je geändertem Gesetz die Vorschriften, die der Entwurf ändert; "
+            "Inhalt sind die Änderungsbefehle, nicht der geänderte Wortlaut. Gesetze mit den meisten Bezügen aus "
+            "Stellungnahmen zuerst.</p>" + "".join(blocks))
+
+
+def _not_amended(record: dict, docs: dict) -> str:
+    entries = ((record["history"].get("amended") or {}).get("not_amended")) or []
+    if not entries:
+        return ""
+    grouped: dict[tuple, list[dict]] = {}
+    for entry in entries:
+        grouped.setdefault((entry["law"], entry["unit"]), []).append(entry)
+    rows = []
+    for (law, unit), items in sorted(grouped.items(), key=lambda kv: (-len({i["source"] for i in kv[1]}), kv[0])):
+        sources = list(dict.fromkeys(i["source"] for i in items))
+        rows.append(f"<tr><td>{_e(law)} {_e(unit)}</td><td>{len(sources)}</td><td>"
+                    + ", ".join(_local(docs[s]) for s in sources if s in docs) + f"</td><td>„{_e(items[0]['citation'])}“</td></tr>")
+    return ("<h2>Im Entwurf nicht geändert</h2><p class=muted>Paragrafen geänderter Gesetze, die Stellungnahmen zitieren, "
+            "die der Entwurf in der Fassung zum Datum der Stellungnahme aber nicht ändert.</p>"
+            "<div class=scroll><table><tr><th>Vorschrift</th><th>Stellungnahmen</th><th></th><th>Beispiel</th></tr>"
+            + "".join(rows) + "</table></div>")
+
+
+def _massgaben_notes(record: dict) -> str:
+    massgaben = record["history"].get("massgaben")
+    if not massgaben:
+        return ""
+    notes = [f"<li>Maßgabe {_e(m['number'])}: {_e(m['head'][:160])}</li>" for m in massgaben.get("unresolved", [])]
+    notes += [f"<li>Maßgabe {_e(m['number'])} fügt Artikel {_e(a['number'])} ein: {_e(a['title'])}</li>"
+              for m in massgaben.get("items", []) for a in m.get("inserted_articles", [])]
+    return (f"<details><summary>Maßgaben ohne zuordenbare Vorschrift ({len(notes)})</summary><ul>{''.join(notes)}"
+            "</ul></details>" if notes else "")
+
+
+def _instructions_text(text: str, step: dict) -> str:
+    return "\n\n".join(history.clean(text[i["start"]:i["end"]]).strip() for i in step["instructions"])
+
+
+def _amended_version_section(record: dict, chain: dict, index: int, docs: dict, texts: dict) -> str:
+    amended = record["history"]["amended"]
+    key = amended["versions"][index]
+    doc, step = docs[key], chain["steps"][index]
+    if step is None:
+        return ""
+    title = f'<h2 id="{_e(key)}">{_e(key)}: {_e(doc["label"])}{_dated(doc) if doc.get("date") else " (ohne Datum)"}</h2>'
+    if step["state"] == "Änderung entfallen":
+        return title + '<p class="st-gone">Änderung entfallen – diese Fassung ändert die Vorschrift nicht mehr</p>'
+    if step.get("carried"):
+        return title + "<p>unverändert angenommen (Gesetzesbeschluss mit Maßgaben, im Übrigen unverändert)</p>"
+    if "instructions" not in step:  # by Maßgabe
+        items = {m["number"]: m for m in (record["history"].get("massgaben") or {}).get("items", [])}
+        text = texts.get(key, "")
+        quoted = "".join(f"<div class=fulltext>{_e(text[items[n]['start']:items[n]['end']].strip())}</div>"
+                         for n in step.get("massgaben", []) if n in items)
+        return title + f"<p><strong>{_e(chain['label'])}</strong> · {_e(step['state'])} " \
+                       f"(Maßgabe {', '.join(_e(n) for n in step.get('massgaben', []))})</p>" + quoted
+    where = ", ".join(f"Artikel {_e(i['article'])} Nr. {_e(i['number'])}{_e(i['sub'] + ')') if i['sub'] else ''}"
+                      for i in step["instructions"])
+    text = _instructions_text(texts.get(key, ""), step)
+    before = next((j for j in range(index - 1, -1, -1)
+                   if chain["steps"][j] and "instructions" in chain["steps"][j]), None)
+    previous = chain["steps"][before] if before is not None else None
+    body = (_diff_html(_instructions_text(texts.get(amended["versions"][before], ""), previous), text)
+            if previous and step["state"] == "geändert" else _e(text))
+    legend = ('<p class="muted"><mark>markiert</mark>: neu oder geändert gegenüber der vorherigen Fassung; '
+              "<del>durchgestrichen</del>: entfallen.</p>" if previous and step["state"] == "geändert" else "")
+    return (title + f"<p><strong>{_e(chain['label'])}</strong> · {_e(step['state'])} · Änderungsbefehl {where} · "
+            f'<a href="{_e("text-" + key + ".html")}">Volltext</a>{_source_link(doc)}</p>' + legend
+            + f"<div class=fulltext>{body}</div>")
+
+
+def amended_page(record: dict, chain: dict, docs: dict, texts: dict) -> str:
+    amended = record["history"]["amended"]
+    events = []
+    for index, key in enumerate(amended["versions"]):
+        section = _amended_version_section(record, chain, index, docs, texts)
+        if section:
+            events.append((docs[key].get("date") or "9999", 0, index, section))
+    by_source: dict[str, list[dict]] = {}
+    for s in chain.get("statements", []):
+        by_source.setdefault(s["source"], []).append(s)
+    for number, (source_key, entries) in enumerate(by_source.items()):
+        events.append((docs[source_key].get("date") or "9999", 1, number,
+                       _statement_section(record, source_key, entries, docs, texts)))
+    states = " → ".join(f"{key} {_e(step['state']) if step else '–'}" for key, step in zip(amended["versions"], chain["steps"]))
+    body = (f'<p><a href="verlauf.html">← Verlauf</a> · <a href="index.html">Übersicht</a></p>'
+            f"<h1>{_e(chain['label'])}</h1><p class=muted>Geänderte Vorschrift · {states}</p>"
+            f"<div class=note>{_e(NOTE)} Gezeigt sind die Änderungsbefehle des Entwurfs, nicht der geänderte Wortlaut. "
+            "Stellungnahmen stehen in zeitlicher Reihenfolge zwischen den Fassungen.</div>"
+            + "".join(html for *_, html in sorted(events, key=lambda e: e[:3])))
+    return _page(chain["label"], body)
