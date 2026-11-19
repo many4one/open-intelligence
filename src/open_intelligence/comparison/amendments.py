@@ -1,0 +1,275 @@
+"""Amending instructions (Änderungsbefehle) of amending Artikel, and the amended provisions
+(geänderte Vorschriften, e.g. "BGB § 356b") they target. Terms as in CONTEXT.md.
+
+Format-specific parsing of the instruction language of German Mantelgesetze, labelled as
+such; no model:
+
+- An instruction is a top-level number ("3.") outside quotation marks („…“), counted 1, 2, 3 …
+  within its Artikel; numbered lists inside quoted new text are not instructions. Page headers
+  between the number and its text are skipped.
+- Its target is read from its head (the text up to the first colon or full stop outside
+  quotes): the inserted § for "Nach § 356b wird der folgende § 356c eingefügt", every § of
+  "In den §§ 491 und 492 …", an Artikel of a law that is itself divided into Artikel (EGBGB),
+  split by the §§ its lettered sub-items name, or an Anlage. Instructions on the table of
+  contents, headings or without a recognisable target go to "Sonstige Änderungen" of their
+  law: nothing is dropped or guessed.
+- The amended law is named by the Artikel title ("Änderung des Bürgerlichen Gesetzbuchs");
+  ``ABBREVIATIONS`` is a maintained table of common German law abbreviations (knowledge
+  about law names, not about any document), extended as needed.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import re
+
+from open_intelligence.comparison import structure as structure_mod
+
+VERSION = "amendments-v1"
+
+# (pattern on the law's name, as in an Artikel title or a citation, nominative name, abbreviation)
+ABBREVIATIONS = [
+    (r"einführungsgesetz(?:es)? zum bürgerlichen gesetzbuche?s?", "Einführungsgesetz zum Bürgerlichen Gesetzbuche", "EGBGB"),
+    (r"bürgerlichen? gesetzbuch(?:e?s)?", "Bürgerliches Gesetzbuch", "BGB"),
+    (r"handelsgesetzbuch(?:e?s)?", "Handelsgesetzbuch", "HGB"),
+    (r"kapitalanlagegesetzbuch(?:e?s)?", "Kapitalanlagegesetzbuch", "KAGB"),
+    (r"kreditwesengesetz(?:es)?", "Kreditwesengesetz", "KWG"),
+    (r"versicherungsvertragsgesetz(?:es)?", "Versicherungsvertragsgesetz", "VVG"),
+    (r"versicherungsaufsichtsgesetz(?:es)?", "Versicherungsaufsichtsgesetz", "VAG"),
+    (r"zahlungsdiensteaufsichtsgesetz(?:es)?", "Zahlungsdiensteaufsichtsgesetz", "ZAG"),
+    (r"wertpapierhandelsgesetz(?:es)?", "Wertpapierhandelsgesetz", "WpHG"),
+    (r"wertpapierinstitutsgesetz(?:es)?", "Wertpapierinstitutsgesetz", "WpIG"),
+    (r"börsengesetz(?:es)?", "Börsengesetz", "BörsG"),
+    (r"geldwäschegesetz(?:es)?", "Geldwäschegesetz", "GwG"),
+    (r"finanzdienstleistungsaufsichtsgesetz(?:es)?", "Finanzdienstleistungsaufsichtsgesetz", "FinDAG"),
+    (r"einkommensteuergesetz(?:es)?", "Einkommensteuergesetz", "EStG"),
+    (r"körperschaftsteuergesetz(?:es)?", "Körperschaftsteuergesetz", "KStG"),
+    (r"gewerbesteuergesetz(?:es)?", "Gewerbesteuergesetz", "GewStG"),
+    (r"umsatzsteuergesetz(?:es)?", "Umsatzsteuergesetz", "UStG"),
+    (r"investmentsteuergesetz(?:es)?", "Investmentsteuergesetz", "InvStG"),
+    (r"abgabenordnung", "Abgabenordnung", "AO"),
+    (r"altersvorsorgeverträge-zertifizierungsgesetz(?:es)?", "Altersvorsorgeverträge-Zertifizierungsgesetz", "AltZertG"),
+    (r"betriebsrentengesetz(?:es)?", "Betriebsrentengesetz", "BetrAVG"),
+    (r"energiewirtschaftsgesetz(?:es)?", "Energiewirtschaftsgesetz", "EnWG"),
+    (r"erneuerbare-energien-gesetz(?:es)?", "Erneuerbare-Energien-Gesetz", "EEG"),
+    (r"gewerbeordnung", "Gewerbeordnung", "GewO"),
+    (r"preisangabenverordnung", "Preisangabenverordnung", "PAngV"),
+    (r"unterlassungsklagengesetz(?:es)?", "Unterlassungsklagengesetz", "UKlaG"),
+    (r"gesetz(?:es)? gegen den unlauteren wettbewerb", "Gesetz gegen den unlauteren Wettbewerb", "UWG"),
+    (r"bundesdatenschutzgesetz(?:es)?", "Bundesdatenschutzgesetz", "BDSG"),
+    (r"gesetz(?:es)? gegen wettbewerbsbeschränkungen", "Gesetz gegen Wettbewerbsbeschränkungen", "GWB"),
+    (r"zivilprozessordnung", "Zivilprozessordnung", "ZPO"),
+    (r"insolvenzordnung", "Insolvenzordnung", "InsO"),
+    (r"aktiengesetz(?:es)?", "Aktiengesetz", "AktG"),
+]
+
+_TITLE = re.compile(r"(?:Weitere |Folge)?[Ää]nderung(?:en)? (?:des|der) (.+)$")
+_NUMBER = re.compile(r"(?m)^[ \t]*(\d+)([a-z]?)\.(?:[ \t]*$|[ \t]+(?=\S))")
+_SUB = re.compile(r"(?m)^[ \t]*([a-z])\)[ \t]*$")
+_REFERENCE = re.compile(r"(§§?)[ \t]*(\d+[a-z]?(?:[ \t]*(?:,|und|bis)[ \t]*\d+[a-z]?)*)|\bArtikel[ \t]+(\d+[a-z]?)"
+                        r"|\bAnlagen?[ \t]+(\d+[a-z]?)")
+_INSERTED = re.compile(r"(?:wird|werden)\s+(?:der|die)\s+folgenden?\s+(?:(§§?)|Artikel|Anlagen?)\s*"
+                       r"(\d+[a-z]?(?:\s*(?:,|und)\s*\d+[a-z]?)*)\s+eingefügt")
+_ELSEWHERE = re.compile(r"(?:Die|In der) (?:Inhaltsübersicht|Überschrift)|Die Angabe zu|Die Gliederung")
+_HEADER = re.compile(r"[ \t]*(?:Drucksache \d+/\d+|Deutscher Bundestag[^\n]*|[-–][ \t]*\d+[ \t]*[-–]?|Seite \d+"
+                     r"|Bearbeitungsstand:[^\n]*|Vorabfassung[^\n]*)[ \t]*")
+
+
+@dataclass(frozen=True)
+class Instruction:
+    article: str | None   # Artikel of the bill
+    number: str           # instruction number within the Artikel
+    sub: str | None       # lettered sub-item, where an Artikel of the amended law is split by its §§
+    law: str              # amended law, nominative
+    abbreviation: str | None
+    kind: str             # "§", "Artikel §", "Artikel", "Anlage" or "sonstige"
+    target: str | None    # "356b", "247 § 6", "247", "4"; None for "sonstige"
+    head: str
+    start: int
+    end: int
+
+    @property
+    def law_key(self) -> str:
+        return self.abbreviation or self.law
+
+    @property
+    def unit_key(self) -> str:
+        return f"{self.law_key}|{_target_label(self.kind, self.target)}"
+
+
+@dataclass
+class Unit:
+    key: str
+    label: str
+    law_key: str
+    kind: str
+    target: str | None
+    instructions: list[Instruction] = field(default_factory=list)
+
+
+def _target_label(kind: str, target: str | None) -> str:
+    return {"§": f"§ {target}", "Artikel §": f"Artikel {target}", "Artikel": f"Artikel {target}",
+            "Anlage": f"Anlage {target}"}.get(kind, "sonstige")
+
+
+def law_of(title: str) -> tuple[str, str | None] | None:
+    """(nominative name, abbreviation or None) of the law an amending Artikel title names."""
+    match = _TITLE.match(" ".join(title.split()))
+    if not match:
+        return None
+    named = match.group(1)
+    for pattern, nominative, abbreviation in ABBREVIATIONS:
+        if re.fullmatch(pattern, named, re.IGNORECASE):
+            return nominative, abbreviation
+    words = named.split(" ")
+    words[0] = re.sub(r"(gesetz|Gesetz)es$", r"\1", re.sub(r"(gesetzbuch)e?s$", r"\1", words[0]))
+    return " ".join(words), None
+
+
+def _quoted(text: str) -> list[bool]:
+    """Per character: inside German quotation marks („…“, ‚…‘)."""
+    inside, depth = [], 0
+    for char in text:
+        if char in "„‚":
+            depth += 1
+        inside.append(depth > 0)
+        if char in "“‘" and depth:
+            depth -= 1
+    return inside
+
+
+def _head(text: str, start: int, end: int, quoted: list[bool]) -> str:
+    """The instruction's head: after the number (and page headers), up to the first colon or
+    full stop at a line end, outside quotes."""
+    lines, position = [], start
+    for line in text[start:end].split("\n"):
+        stripped = line.replace("\f", "").strip()
+        if not lines and (not stripped or _HEADER.fullmatch(stripped)):
+            position += len(line) + 1
+            continue
+        lines.append(line)
+        if len(" ".join(lines)) > 700:
+            break
+    head = "\n".join(lines)
+    for index, char in enumerate(head):
+        absolute = position + index
+        if absolute < len(quoted) and quoted[absolute]:
+            continue
+        if char == ":" or (char == "." and head[index + 1:index + 2] in ("\n", "")):
+            return " ".join(head[:index + 1].split())
+    return " ".join(head.split())[:300]
+
+
+def _unquoted(head: str) -> str:
+    """The head without quoted text, and without the amended law's date and last amendment
+    ("vom 16. Juli 2007 (BGBl. …), das zuletzt durch Artikel 2 … geändert worden ist,")."""
+    return _LAST_AMENDED.sub(" ", re.sub(r"„[^“]*“", "„…“", head))
+
+
+def _numbers(group: str) -> list[str]:
+    from open_intelligence.comparison.references import _numbers as numbers
+    return numbers(group)
+
+
+def _targets(head: str) -> list[tuple[str, str | None]]:
+    """(kind, target) pairs an instruction head names."""
+    plain = _unquoted(head)
+    if _ELSEWHERE.match(plain):
+        return [("sonstige", None)]
+    inserted = _INSERTED.search(plain)
+    if inserted:
+        kind = "§" if inserted.group(1) else ("Anlage" if "Anlage" in inserted.group(0) else "Artikel")
+        return [(kind, n) for n in _numbers(inserted.group(2))]
+    reference = _REFERENCE.search(plain)
+    if not reference:
+        return [("sonstige", None)]
+    if reference.group(1):
+        return [("§", n) for n in _numbers(reference.group(2))]
+    if reference.group(3):
+        return [("Artikel", reference.group(3))]
+    return [("Anlage", reference.group(4))]
+
+
+def read(text: str) -> list[Instruction]:
+    """The amending instructions of every amending Artikel of a version."""
+    found = []
+    for article in structure_mod.parse(text).articles:
+        if not article.amending:
+            continue
+        law = law_of(article.title)
+        if law is None:
+            continue
+        name, abbreviation = law
+        quoted = _quoted(text[:article.end])
+        numbers, last = [], 0
+        for match in _NUMBER.finditer(text, article.start, article.end):
+            if quoted[match.start()]:
+                continue
+            value = int(match.group(1))
+            # 1, 2, 3 … and inserted numbers such as "9a." after "9."
+            if value == last + 1 or (match.group(2) and numbers and value == last):
+                numbers.append((match.start(), match.group(1) + match.group(2), match.end()))
+                last = value
+        if not numbers:  # one unnumbered instruction, after "… wird wie folgt geändert:" or in the first sentence
+            single = _single(text, article, quoted)
+            if single:
+                numbers = [single]
+        for index, (start, number, body_start) in enumerate(numbers):
+            end = numbers[index + 1][0] if index + 1 < len(numbers) else article.end
+            head = _head(text, body_start, end, quoted)
+            targets = _targets(head)
+            if targets == [("Artikel", targets[0][1])]:
+                found += _split_artikel(text, article.number, number, name, abbreviation, targets[0][1], head,
+                                        start, end, quoted)
+                continue
+            for kind, target in targets:
+                found.append(Instruction(article.number, number, None, name, abbreviation, kind, target, head,
+                                         start, end))
+    return found
+
+
+_AS_FOLLOWS = re.compile(r"wird\s+wie\s+folgt\s+geändert:")
+_LAST_AMENDED = re.compile(r"\([^()]*\)|,\s*(?:das|die|der)\s+zuletzt\s+durch\s.*?geändert\s+worden\s+ist,|"
+                           r"\s+vom\s+\d{1,2}\.\s+\w+\s+\d{4}", re.S)
+
+
+def _single(text: str, article, quoted: list[bool]):
+    """(start, "1", body start) of the single unnumbered instruction of an amending Artikel."""
+    title_end = text.find("\n", text.find("\n", article.start) + 1) + 1  # after "Artikel N" and its title
+    follows = next((m for m in _AS_FOLLOWS.finditer(text, title_end, article.end) if not quoted[m.start()]), None)
+    if follows:
+        return (follows.end(), "1", follows.end())
+    return (title_end, "1", title_end) if title_end < article.end else None
+
+
+def _split_artikel(text, bill_article, number, name, abbreviation, artikel, head, start, end, quoted):
+    """An instruction on an Artikel of a law divided into Artikel (EGBGB): one entry per
+    lettered sub-item, as "Artikel 247 § 6" when the sub-item names a §, else "Artikel 247"."""
+    subs = [m for m in _SUB.finditer(text, start, end) if not quoted[m.start()]]
+    if not subs:
+        return [Instruction(bill_article, number, None, name, abbreviation, "Artikel", artikel, head, start, end)]
+    entries = []
+    for index, sub in enumerate(subs):
+        sub_end = subs[index + 1].start() if index + 1 < len(subs) else end
+        sub_head = _head(text, sub.end() + 1, sub_end, quoted)
+        reference = re.match(r"(?:In\s+)?§[ \t]*(\d+[a-z]?)", _unquoted(sub_head))
+        if reference:
+            entries.append(Instruction(bill_article, number, sub.group(1), name, abbreviation, "Artikel §",
+                                       f"{artikel} § {reference.group(1)}", sub_head, sub.start(), sub_end))
+        else:
+            entries.append(Instruction(bill_article, number, sub.group(1), name, abbreviation, "Artikel", artikel,
+                                       sub_head, sub.start(), sub_end))
+    return entries
+
+
+def units(instructions: list[Instruction]) -> list[Unit]:
+    """Amended provisions in order of first appearance, each with its instructions."""
+    found: dict[str, Unit] = {}
+    for instruction in instructions:
+        key = instruction.unit_key
+        if key not in found:
+            label = (f"{instruction.law_key}: Sonstige Änderungen" if instruction.kind == "sonstige"
+                     else f"{instruction.law_key} {_target_label(instruction.kind, instruction.target)}")
+            found[key] = Unit(key, label, instruction.law_key, instruction.kind, instruction.target)
+        found[key].instructions.append(instruction)
+    return list(found.values())

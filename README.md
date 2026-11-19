@@ -281,6 +281,14 @@ Artikel (as in ministry drafts) belong to the law before them. For a Beschlussem
 Begründung sections of its report are read. This is format-specific parsing of German
 statute texts (`comparison/structure.py`), without a model.
 
+For each version of the law, `ergebnis.json` also lists its amending instructions
+(`amendments`, `comparison/amendments.py`, without a model): each numbered instruction of an
+amending Artikel with the amended law (name from the Artikel title, abbreviation from a
+maintained table, e.g. BGB, KWG, EStG) and the amended provision it targets: `BGB|§ 356b`,
+`EGBGB|Artikel 247 § 6`, `EGBGB|Anlage 9`, or `BGB|sonstige` for the table of contents,
+headings and anything without a recognisable target. Numbered lists inside quoted new text
+are not instructions; an Artikel with a single unnumbered instruction is read too.
+
 `ergebnis.json` then holds the history of every Vorschrift and annex across the versions
 (`history`; Referentenentwurf, Gesetzentwürfe and Gesetzesbeschluss in date order, never the
 Beschlussempfehlung). A version that is not a complete text is left out and listed under

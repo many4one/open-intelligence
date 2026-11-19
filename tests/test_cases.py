@@ -304,6 +304,25 @@ def test_pages_show_the_history_of_each_vorschrift_with_its_statements(root, tmp
     assert page.index("2026-01-01") < page.index("Brief des Verbands") < page.index("2026-03-01")  # by date
 
 
+def test_result_holds_the_amending_instructions_of_each_version(root, tmp_path):
+    letter = put(root, "Brief: " + SHARED, "brief.txt", "fall")
+    bill = ("Der Bundestag hat das folgende Gesetz beschlossen:\nArtikel 1\nÄnderung des Bürgerlichen Gesetzbuchs\n"
+            "Das Bürgerliche Gesetzbuch wird wie folgt geändert:\n1.\n§ 356b wird gestrichen.\n"
+            "Artikel 2\nInkrafttreten\nDieses Gesetz tritt in Kraft.\n" + SHARED + "\n")
+    version = put(root, bill, "entwurf.txt")
+    path = tmp_path / "order.json"
+    path.write_text(json.dumps({"format": comparison.ORDER_FORMAT, "title": "F", "workspace": "fall",
+                                "settings": {"min_tokens": 8}, "sources": [{"label": "Brief", "sha256": letter.sha256}],
+                                "targets": [{"label": "Entwurf", "sha256": version.sha256, "kind": "gesetzentwurf"}]}))
+    assert cli(root, "import", "f", str(path)) == 0
+    out = tmp_path / "ansicht"
+    assert cli(root, "compare", "f", "--out", str(out)) == 0
+    (instruction,) = json.loads((out / "ergebnis.json").read_text())["documents"][1]["amendments"]
+    assert (instruction["unit"], instruction["law"], instruction["number"]) == ("BGB|§ 356b", "Bürgerliches Gesetzbuch", "1")
+    raw = bill.encode("utf-8")
+    assert raw[instruction["byte_start"]:instruction["byte_end"]].decode().startswith("1.\n§ 356b wird gestrichen.")
+
+
 def test_import_keeps_date_and_json_pointer(root, tmp_path):
     entry = put(root, json.dumps({"statements": [{"text": "Stellungnahme " + SHARED}]}), "eintrag.json", "fall")
     law = put(root, "Gesetz: " + SHARED, "gesetz.txt")

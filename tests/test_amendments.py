@@ -1,0 +1,155 @@
+"""Amending instructions (Änderungsbefehle) of amending Artikel and the amended provisions they target."""
+
+from open_intelligence.comparison import amendments
+
+BILL = """Der Bundestag hat das folgende Gesetz beschlossen:
+Artikel 1
+Änderung des Bürgerlichen Gesetzbuchs
+Das Bürgerliche Gesetzbuch in der Fassung der Bekanntmachung vom 2. Januar 2002 wird wie folgt geändert:
+1.
+
+Die Inhaltsübersicht wird wie folgt geändert:
+a)
+
+Die Angabe zu Untertitel 4 wird ersetzt.
+2.
+
+In § 79a Absatz 1 Satz 1 wird die Angabe „alt“ durch die Angabe „neu“ ersetzt.
+3.
+
+§ 356b wird wie folgt geändert:
+a)
+
+Nach Absatz 1 wird der folgende Absatz 1a eingefügt:
+„(1a) Der Widerruf ist zu erklären bei Verträgen,
+1.
+
+die durch ein Grundpfandrecht besichert sind,
+2.
+
+die zinsfrei sind.“
+\fDrucksache 21/1851
+
+– 8 –
+
+b)
+
+Absatz 3 wird gestrichen.
+4.
+
+\fDrucksache 21/1851
+
+– 9 –
+
+§ 356f wird gestrichen.
+5.
+
+Nach § 356b wird der folgende § 356c eingefügt:
+„§ 356c
+Neue Vorschrift
+Text.“
+6.
+
+In den §§ 491 und 492 wird jeweils das Wort „Darlehen“ ersetzt.
+7.
+
+Anlage 4 wird gestrichen.
+Artikel 2
+Änderung des Einführungsgesetzes zum Bürgerlichen Gesetzbuche
+Das Einführungsgesetz wird wie folgt geändert:
+1.
+
+Artikel 247 wird wie folgt geändert:
+a)
+
+§ 6 wird wie folgt geändert:
+aa)
+
+Absatz 1 wird ersetzt.
+b)
+
+Die Überschrift wird ersetzt.
+Artikel 3
+Änderung des Gesetzes über die Musterfeststellung
+Das Gesetz wird wie folgt geändert:
+1.
+
+§ 2 wird gestrichen.
+Artikel 4
+Inkrafttreten
+Dieses Gesetz tritt am Tag nach der Verkündung in Kraft.
+"""
+
+
+def found(text=BILL):
+    return [(i.article, i.number, i.sub, i.law_key, i.kind, i.target) for i in amendments.read(text)]
+
+
+def test_instructions_are_numbered_outside_quotes_and_name_their_target():
+    assert found()[:9] == [
+        ("1", "1", None, "BGB", "sonstige", None),
+        ("1", "2", None, "BGB", "§", "79a"),
+        ("1", "3", None, "BGB", "§", "356b"),
+        ("1", "4", None, "BGB", "§", "356f"),
+        ("1", "5", None, "BGB", "§", "356c"),          # the inserted §, not the one it follows
+        ("1", "6", None, "BGB", "§", "491"),
+        ("1", "6", None, "BGB", "§", "492"),            # one instruction, two targets
+        ("1", "7", None, "BGB", "Anlage", "4"),
+        ("2", "1", "a", "EGBGB", "Artikel §", "247 § 6")]
+
+
+def test_an_artikel_of_an_amended_law_is_split_by_its_paragraphs_and_the_rest_stays_with_the_artikel():
+    assert found()[9:11] == [("2", "1", "b", "EGBGB", "Artikel", "247"),
+                             ("3", "1", None, "Gesetz über die Musterfeststellung", "§", "2")]
+
+
+def test_spans_cover_the_whole_instruction_including_its_quoted_text():
+    instructions = amendments.read(BILL)
+    three = next(i for i in instructions if i.number == "3")
+    text = BILL[three.start:three.end]
+    assert text.startswith("3.\n") and "„(1a) Der Widerruf" in text and "Absatz 3 wird gestrichen." in text
+    assert "§ 356f" not in text
+    assert three.head == "§ 356b wird wie folgt geändert:"
+
+
+def test_units_group_instructions_by_amended_provision():
+    units = amendments.units(amendments.read(BILL))
+    assert [u.key for u in units][:4] == ["BGB|sonstige", "BGB|§ 79a", "BGB|§ 356b", "BGB|§ 356f"]
+    assert next(u for u in units if u.key == "BGB|§ 491").label == "BGB § 491"
+    assert next(u for u in units if u.key == "EGBGB|Artikel 247 § 6").label == "EGBGB Artikel 247 § 6"
+    assert next(u for u in units if u.key == "BGB|sonstige").label == "BGB: Sonstige Änderungen"
+
+
+def test_law_names_and_their_abbreviations():
+    assert amendments.law_of("Änderung des Bürgerlichen Gesetzbuchs") == ("Bürgerliches Gesetzbuch", "BGB")
+    assert amendments.law_of("Änderung des Kreditwesengesetzes") == ("Kreditwesengesetz", "KWG")
+    assert amendments.law_of("Weitere Änderung des Einkommensteuergesetzes") == ("Einkommensteuergesetz", "EStG")
+    assert amendments.law_of("Änderung der Preisangabenverordnung") == ("Preisangabenverordnung", "PAngV")
+    assert amendments.law_of("Änderung des Gesetzes über die Musterfeststellung") == (
+        "Gesetz über die Musterfeststellung", None)
+    assert amendments.law_of("Inkrafttreten") is None
+
+
+def test_an_inserted_instruction_number_with_a_letter_follows_its_number():
+    text = ("Der Bundestag hat das folgende Gesetz beschlossen:\nArtikel 1\nÄnderung des Kreditwesengesetzes\n"
+            "Das Gesetz wird wie folgt geändert:\n1.\n§ 1 wird gestrichen.\n9.\n§ 9 wird gestrichen.\n"
+            "2.\n§ 2 wird gestrichen.\n2a.\n§ 2a wird gestrichen.\n3.\n§ 3 wird gestrichen.\n")
+    assert [(i.number, i.target) for i in amendments.read(text)] == [
+        ("1", "1"), ("2", "2"), ("2a", "2a"), ("3", "3")]   # "9." in between is out of sequence
+
+
+def test_text_on_the_number_line_and_artikel_with_one_unnumbered_instruction():
+    text = ("Der Bundestag hat das folgende Gesetz beschlossen:\nArtikel 1\nÄnderung des Kreditwesengesetzes\n"
+            "Das Gesetz wird wie folgt geändert:\n1. § 18a wird wie folgt geändert:\na)\nAbsatz 1 wird ersetzt.\n"
+            "2. In § 25 Absatz 2 wird das Wort „alt“ ersetzt.\n"
+            "Artikel 2\nÄnderung der Institutsvergütungsverordnung\n"
+            "Die Institutsvergütungsverordnung vom 16. Dezember 2013 (BGBl. I S. 4270), die zuletzt durch Artikel 1\n"
+            "der Verordnung vom 14. Februar 2023 geändert worden ist, wird wie folgt geändert:\n"
+            "§ 5 Absatz 1 Nummer 4 und 5 wird durch die folgenden Nummern 4 bis 5a ersetzt:\n„4.\nsie nicht …;\n5.\n…“.\n"
+            "Artikel 3\nÄnderung des Börsengesetzes\n"
+            "In § 3 Absatz 1 des Börsengesetzes vom 16. Juli 2007 (BGBl. I S. 1330), das zuletzt durch Artikel 2 des "
+            "Gesetzes vom 1. Mai 2024 geändert worden ist, wird die Angabe „alt“ durch die Angabe „neu“ ersetzt.\n"
+            "Artikel 4\nInkrafttreten\nDieses Gesetz tritt in Kraft.\n")
+    assert [(i.article, i.number, i.law_key, i.kind, i.target) for i in amendments.read(text)] == [
+        ("1", "1", "KWG", "§", "18a"), ("1", "2", "KWG", "§", "25"),
+        ("2", "1", "Institutsvergütungsverordnung", "§", "5"), ("3", "1", "BörsG", "§", "3")]
