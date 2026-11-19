@@ -337,10 +337,14 @@ def bulk_zip(dataset, *, rows_text=None, member=None, extra=None, compress=zipfi
     name = fara.DATASETS[dataset]
     data = rows_text if rows_text is not None else (FIX / f"fara/{name}.csv.excerpt").read_bytes()
     buffer = io.BytesIO()
+    # A fixed timestamp: the archive is built twice in a test and compared by SHA-256; with the
+    # current time it differs when the two builds fall on two sides of a 2-second boundary.
     with zipfile.ZipFile(buffer, "w", compress) as archive:
-        archive.writestr(member or f"{name}.csv", data)
+        archive.writestr(zipfile.ZipInfo(member or f"{name}.csv", date_time=(2026, 10, 25, 9, 15, 8)), data,
+                         compress_type=compress)
         for extra_name, extra_data in (extra or {}).items():
-            archive.writestr(extra_name, extra_data)
+            archive.writestr(zipfile.ZipInfo(extra_name, date_time=(2026, 10, 25, 9, 15, 8)), extra_data,
+                             compress_type=compress)
     return buffer.getvalue()
 
 

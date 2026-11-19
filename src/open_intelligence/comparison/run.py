@@ -11,7 +11,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from open_intelligence import cli_common
-from open_intelligence.comparison import history, references, structure
+from open_intelligence.comparison import amendments, history, references, structure
 from open_intelligence.documents import reuse
 
 ORDER_FORMAT = "open-intelligence/comparison-order/v1"
@@ -284,4 +284,13 @@ def load(order: dict, *, store: str, actor: str, workspace: str | None = None,
         if document["kind"]:
             parsed = structure.parse(document["text"], law_text=document["kind"] != "beschlussempfehlung")
             document["structure"] = parsed.as_dict(document["text"])
+        # Versions of a law also get their amending instructions and the amended provisions
+        # they target ("BGB § 356b"); a Beschlussempfehlung is not read (G1b).
+        if document["kind"] in FASSUNG_KINDS:
+            document["amendments"] = [
+                {"article": i.article, "number": i.number, "sub": i.sub, "law": i.law, "abbreviation": i.abbreviation,
+                 "kind": i.kind, "target": i.target, "unit": i.unit_key, "head": i.head, "start": i.start,
+                 "end": i.end, "byte_start": reuse.byte_offset(document["text"], i.start),
+                 "byte_end": reuse.byte_offset(document["text"], i.end)}
+                for i in amendments.read(document["text"])]
     return ctx, documents
