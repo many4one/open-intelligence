@@ -20,6 +20,22 @@ Ausschuss geändert hat, und ihr Bericht begründet diese Änderungen.
 Ein Artikel eines Mantelgesetzes, der ein anderes Gesetz durch Änderungsbefehle ändert. Seine
 Paragrafen gehören dem geänderten Gesetz, nicht dem Mantelgesetz.
 
+**Änderungsbefehl**:
+Eine nummerierte Anweisung eines ändernden Artikels („3. § 356b wird wie folgt geändert: …“), die
+einen Paragrafen des geänderten Gesetzes ändert, einfügt oder streicht.
+_Avoid_: Änderungsanweisung, Nummer (ohne Artikel)
+
+**Geänderte Vorschrift**:
+Ein Paragraf (oder eine Anlage) eines anderen Gesetzes, den ein ändernder Artikel ändert, benannt
+nach Gesetz und Nummer („BGB § 356b“). Wird wie eine Vorschrift über die Fassungen verfolgt; ihr
+Inhalt sind die Änderungsbefehle, die sie betreffen, nicht ihr geltender Wortlaut.
+_Avoid_: Paragraf (ohne Gesetz), Änderung
+
+**Maßgabe**:
+Eine Änderung, mit der der Bundestag einen Entwurf annimmt („mit beigefügten Maßgaben, im Übrigen
+unverändert angenommen“). Sie ändert Änderungsbefehle oder Vorschriften der vorherigen Fassung; ein
+Gesetzesbeschluss, der nur aus Maßgaben besteht, ist keine vollständige Fassung.
+
 **Vorschrift**:
 Ein Paragraf innerhalb eines Artikels einer Fassung (Artikel + §); bei Gesetzen ohne Artikel
 der Paragraf allein. Absätze sind Fundstellen innerhalb der Vorschrift, keine eigene Einheit.
@@ -43,7 +59,11 @@ _Avoid_: Mapping, Abgleich (das ist der Textvergleich)
 **Zustand**:
 Wie eine Vorschrift in einer Fassung gegenüber der vorherigen dasteht: neu, geändert,
 unverändert oder gestrichen. Geändert heißt: mindestens ein Wort anders, Trennung, Leerraum
-und Seitenköpfe nicht gerechnet. Eine Umnummerierung allein ist keine Änderung.
+und Seitenköpfe nicht gerechnet. Eine Umnummerierung allein ist keine Änderung. Eine geänderte
+Vorschrift hat eigene Zustände: neu geändert, geändert, unverändert, Änderung entfallen (die
+Fassung ändert sie nicht mehr) und durch Maßgabe geändert; dass ein Befehl einen Paragrafen
+streicht, steht im Befehl, nicht im Zustand.
+_Avoid_: gestrichen (für eine geänderte Vorschrift)
 
 ## Stellungnahmen
 
