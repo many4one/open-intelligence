@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 import re
 
-from open_intelligence.comparison import structure as structure_mod
+from open_intelligence.comparison import amendments, structure as structure_mod
 from open_intelligence.documents import reuse
 
 VERSION = "history-v1"
@@ -52,19 +52,32 @@ class Version:
 
 
 def clean(segment: str) -> str:
-    """The segment without the lines a page break inserts (header, page number)."""
+    """The segment without the lines a page break inserts: header lines (also when a list
+    letter such as "c)" stands between them), page numbers, and a page number merged into the
+    first line ("- 23 9.")."""
     kept, in_header = [], False
     for line in segment.split("\n"):
         if "\f" in line:
             in_header, line = True, line.replace("\f", "")
+        if _HEADER.fullmatch(line):
+            continue
         if in_header:
-            if not line.strip() or _HEADER.fullmatch(line):
+            if not line.strip():
                 continue
             stripped = _PAGE_PREFIX.sub("", line)
-            # a page number merged into the first line ("- 23 9."): the header may go on
             in_header, line = stripped != line, stripped
         kept.append(line)
     return "\n".join(kept)
+
+
+_COMPOUND = re.compile(r"(?<=[A-Za-zÄÖÜäöüß])-[ \t]*\n?[ \t]*(?=[A-Za-zÄÖÜäöüß])")
+
+
+def compare_text(text: str) -> str:
+    """Text as compared between versions: hyphens between letters left out, so a compound
+    reads the same whether written with a hyphen, broken at a line end, or glued by the
+    text extraction ("Allgemein-Verbraucher…", "AllgemeinVerbraucher…")."""
+    return _COMPOUND.sub("", text)
 
 
 @dataclass
@@ -86,7 +99,7 @@ def _provisions(text: str) -> list[_Provision]:
     found = []
     for p in structure_mod.parse(text).units():
         newline = text.find("\n", p.start, p.end)
-        body = clean(text[newline + 1 if newline >= 0 else p.end:p.end])  # without the "§ 12" / "Anlage 3" line
+        body = compare_text(clean(text[newline + 1 if newline >= 0 else p.end:p.end]))  # without the heading line
         tokens = reuse.tokens(body)
         found.append(_Provision(p.article, p.number, p.title, p.start, p.end, [t.norm for t in tokens],
                                 [reuse._BREAK.sub("", body[t.start:t.end]) for t in tokens], p.kind))
@@ -212,7 +225,9 @@ def build(versions: list[Version], decisions=()) -> dict:
     matches, naming each side by the version's SHA-256 and ``unit_key``. Versions that are
     not a readable complete text are left out and listed under ``skipped`` with the reason."""
     all_parsed = [_provisions(v.text) for v in versions]
-    reasons = [_unreadable(v, units, any(all_parsed)) for v, units in zip(versions, all_parsed)]
+    # A version is readable when it has Vorschriften or amending instructions (G1b) like the others.
+    has_units = [bool(units) or bool(amendments.read(v.text)) for v, units in zip(versions, all_parsed)]
+    reasons = [_unreadable(v, [True] if has else [], any(has_units)) for v, has in zip(versions, has_units)]
     skipped = [{"version": v.key, "reason": r} for v, r in zip(versions, reasons) if r]
     versions = [v for v, r in zip(versions, reasons) if not r]
     parsed = [units for units, r in zip(all_parsed, reasons) if not r]
@@ -302,3 +317,60 @@ def proposals(result: dict) -> list[dict]:
                               "later": side(step["merged_into"])})
     # step by step through the versions (T1 → T2 first), chain order within a step
     return sorted(found, key=lambda p: result["versions"].index(p["later"]["version"]))
+
+
+_INSTRUCTION_NUMBER = re.compile(r"^[ \t]*\d+[a-z]?\.[ \t]*")
+
+
+def _amended_units(version: Version) -> dict[str, dict]:
+    """unit key -> {label, law_key, kind, target, instructions, norms, shown} for one version.
+    The words compared are those of the unit's instructions without their numbers, so a
+    renumbered instruction is no change."""
+    found: dict[str, dict] = {}
+    for unit in amendments.units(amendments.read(version.text)):
+        norms, shown, spans = [], [], []
+        for instruction in unit.instructions:
+            segment = compare_text(clean(version.text[instruction.start:instruction.end]))
+            if instruction.sub is None:
+                segment = _INSTRUCTION_NUMBER.sub("", segment, count=1)
+            tokens = reuse.tokens(segment)
+            norms += [t.norm for t in tokens]
+            shown += [reuse._BREAK.sub("", segment[t.start:t.end]) for t in tokens]
+            spans.append({"article": instruction.article, "number": instruction.number, "sub": instruction.sub,
+                          "start": instruction.start, "end": instruction.end})
+        found[unit.key] = {"label": unit.label, "law_key": unit.law_key, "kind": unit.kind, "target": unit.target,
+                           "instructions": spans, "norms": norms, "shown": shown}
+    return found
+
+
+def build_amended(versions: list[Version]) -> dict:
+    """Chains of amended provisions (geänderte Vorschriften, "BGB § 356b") across the versions,
+    matched by law and number (stable in the amended law). States: erste Fassung, neu geändert,
+    geändert, unverändert, Änderung entfallen (the version no longer amends it)."""
+    per_version = [_amended_units(v) for v in versions]
+    keys = list(dict.fromkeys(key for units in per_version for key in units))
+    chains = []
+    for number, key in enumerate(keys, 1):
+        first = next(units[key] for units in per_version if key in units)
+        steps, previous = [], None
+        for index, (version, units) in enumerate(zip(versions, per_version)):
+            unit = units.get(key)
+            if unit is None:
+                steps.append({"state": "Änderung entfallen"} if previous is not None else None)
+                previous = None
+                continue
+            offsets = _byte_offsets(version.text, {x for i in unit["instructions"] for x in (i["start"], i["end"])})
+            instructions = [{**i, "byte_start": offsets[i["start"]], "byte_end": offsets[i["end"]]}
+                            for i in unit["instructions"]]
+            if previous is None:
+                state, diff = ("erste Fassung" if index == 0 else "neu geändert"), []
+            else:
+                ops = SequenceMatcher(None, previous["norms"], unit["norms"], autojunk=False).get_opcodes()
+                diff = [{"op": op, "old": " ".join(previous["shown"][i1:i2]), "new": " ".join(unit["shown"][j1:j2])}
+                        for op, i1, i2, j1, j2 in ops if op != "equal"]
+                state = "geändert" if diff else "unverändert"
+            steps.append({"state": state, "instructions": instructions, "diff": diff})
+            previous = unit
+        chains.append({"id": f"A{number}", "unit": key, "label": first["label"], "law_key": first["law_key"],
+                       "kind": first["kind"], "target": first["target"], "steps": steps})
+    return {"method": VERSION, "versions": [v.key for v in versions], "chains": chains}

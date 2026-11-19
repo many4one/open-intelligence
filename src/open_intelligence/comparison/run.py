@@ -243,6 +243,8 @@ def run(order: dict, *, store: str, actor: str, workspace: str | None = None) ->
     versions = versions_of(documents)
     if versions:
         record["history"] = history.build(versions, order.get("assignments") or ())
+        kept = [v for v in versions if v.key in record["history"]["versions"]]
+        record["history"]["amended"] = history.build_amended(kept)
         references.attach(record["history"], versions, [d for d in documents if d["role"] == "source"],
                           record["pairs"])
     return record, documents
