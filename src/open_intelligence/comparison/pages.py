@@ -357,6 +357,66 @@ def text_page(record: dict, doc: dict) -> str:
     return _page(f"{doc['key']}: {doc['label']}", head + f'<div class="fulltext">{"".join(out)}</div>')
 
 
+EXCERPT_CONTEXT = 300  # characters shown before and after each passage on an excerpt page
+
+
+def _windows(text: str, merged: list[list[int]], context: int) -> list[tuple[int, int]]:
+    """Ranges around the passages, widened by ``context`` characters to the next blank, joined
+    where they touch."""
+    windows: list[list[int]] = []
+    for start, end in merged:
+        a = max(0, start - context)
+        while a > 0 and not text[a - 1].isspace() and start - a < context + 40:
+            a -= 1
+        b = min(len(text), end + context)
+        while b < len(text) and not text[b].isspace() and b - end < context + 40:
+            b += 1
+        if windows and a <= windows[-1][1]:
+            windows[-1][1] = max(windows[-1][1], b)
+        else:
+            windows.append([a, b])
+    return [(a, b) for a, b in windows]
+
+
+def excerpt_page(record: dict, doc: dict, context: int = EXCERPT_CONTEXT) -> str:
+    """Only the passages of one document that take part in a match, each with some text before
+    and after, plus where the whole document can be read. For shared packages of documents that
+    may be protected by copyright (statements in the Lobbyregister); anchors ``c<offset>`` are the
+    same as on the full text page, so every jump from a pair page still lands."""
+    text = doc["text"]
+    spans = _spans(record, doc["key"])
+    starts = {start for start, _ in spans}
+    merged: list[list[int]] = []
+    for start, end in spans:
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    blocks = []
+    for a, b in _windows(text, merged, context):
+        cuts = sorted({a, b, *(s for s in starts if a <= s < b),
+                       *(p for span in merged for p in span if a < p < b)})
+        out = []
+        for x, y in zip(cuts, cuts[1:]):
+            if x in starts:
+                out.append(f'<a id="c{x}"></a>')
+            chunk = _e(text[x:y].replace("\f", " "))
+            inside = any(m[0] <= x < m[1] for m in merged)
+            out.append(f'<span class="same">{chunk}</span>' if inside else chunk)
+        blocks.append(f'<div class="fulltext">{"… " if a > 0 else ""}{"".join(out)}{" …" if b < len(text) else ""}</div>')
+    register = _link(doc.get("link"), "Dokument in der Quelle öffnen")
+    head = (f'<p><a href="index.html">← Übersicht</a></p><h1>{_e(doc["key"])}: {_e(doc["label"])}</h1>'
+            f'<p class="muted">{"Vorlage" if doc["role"] == "source" else "Zieltext"}'
+            f'{" · " + _e(doc["date"]) if doc.get("date") else ""}'
+            f' · Original SHA-256 <code>{_e(doc["sha256"])}</code></p>'
+            + (f'<div class="note">{_e(doc["note"])}</div>' if doc.get("note") else "")
+            + f'<p><strong>Ausschnitte.</strong> Diese Seite zeigt nur die {len(merged)} Bereich'
+            f'{"e" if len(merged) != 1 else ""} mit gemeinsamem Wortlaut (hinterlegt) und etwas Text davor und '
+            f'danach, nicht das ganze Dokument. Das Dokument kann urheberrechtlich geschützt sein; vollständig '
+            f'steht es in der Quelle: {register}. Die Prüfsumme oben gehört zum gespeicherten Original.</p>')
+    return _page(f"{doc['key']}: {doc['label']} (Ausschnitte)", head + "".join(blocks))
+
+
 def write_assets(out_dir: Path) -> None:
     """Copy the KERN stylesheet and fonts into ``out_dir/kern`` (the pages link them relatively)."""
     for name in KERN_FILES:
@@ -365,9 +425,10 @@ def write_assets(out_dir: Path) -> None:
         target.write_bytes((KERN_DIR / name).read_bytes())
 
 
-def render(record: dict, documents: list[dict], out_dir: Path) -> list[Path]:
+def render(record: dict, documents: list[dict], out_dir: Path, excerpts: frozenset[str] = frozenset()) -> list[Path]:
     """Write ``index.html``, ``ergebnis.json``, one page per pair with matches, one page
-    per document with its full stored text (``text-S1.html`` …) and the ``kern/`` assets."""
+    per document with its full stored text (``text-S1.html`` …) and the ``kern/`` assets.
+    Documents whose key is in ``excerpts`` get an excerpt page instead of the full text."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     by_key = {d["key"]: d for d in documents}
@@ -380,7 +441,8 @@ def render(record: dict, documents: list[dict], out_dir: Path) -> list[Path]:
     written[1].write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     for doc in documents:
         path = out_dir / _text_name(doc["key"])
-        path.write_text(text_page(record, doc), encoding="utf-8")
+        page = excerpt_page(record, doc) if doc["key"] in excerpts else text_page(record, doc)
+        path.write_text(page, encoding="utf-8")
         written.append(path)
     for pair in record["pairs"]:
         if pair["matches"]:
