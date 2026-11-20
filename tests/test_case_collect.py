@@ -434,3 +434,26 @@ def test_version_1_database_is_migrated_with_ids_and_values(root):
     [member] = cases.members("alt")
     assert (member.id, member.label, member.pointer, member.status) == (7, "Brief", "", "confirmed")
     assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == 3
+
+
+def test_a_draft_bill_of_another_law_is_a_hint_not_a_version(root, server, monkeypatch, capsys):
+    # A register entry named the Rentenpaket II draft for the Altersvorsorgereform (pilot BdB)
+    project = ENTRIES["R000001"]["regulatoryProjects"]["regulatoryProjects"][0]
+    monkeypatch.setitem(project, "draftBill", {**project["draftBill"],
+                        "title": "Entwurf eines Gesetzes zur Stabilisierung des Rentenniveaus und zum Aufbau eines "
+                                 "Generationenkapitals für die gesetzliche Rentenversicherung"})
+    assert cli(root, "create", "f", "--title", "StromVKG") == 0
+    assert cli(root, "collect", "f", "--dip-vorgang", "334922", "--draft-bill") == 0
+    [draft] = draft_members(root)
+    assert draft.role == "hint" and "Titel" in draft.found_by["detail"]
+    assert cli(root, "confirm", "f", "--role", "target") == 0
+    assert all(m.found_by["method"] != "lobbyregister-draft-bill"
+               for m in CaseStore(context(root, "fall")).members("f") if m.role == "target")
+
+
+def test_draft_titles_fit_the_procedure_by_a_shared_word():
+    assert case_collect.title_fits("Entwurf eines Gesetzes zur Sicherung", PROCEDURE["titel"])
+    assert not case_collect.title_fits(
+        "Gesetz zur Stabilisierung des Rentenniveaus und zum Aufbau eines Generationenkapitals",
+        "Gesetz zur Reform der steuerlich geförderten privaten Altersvorsorge (Altersvorsorgereformgesetz)")
+    assert case_collect.title_fits("", PROCEDURE["titel"])  # no title: no evidence against it
