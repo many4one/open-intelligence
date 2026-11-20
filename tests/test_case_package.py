@@ -257,6 +257,8 @@ def test_quotes_tolerate_line_breaks_and_hyphenation_of_pdf_text():
     from open_intelligence.cases.report import _quote_pattern
     assert _quote_pattern("erforderliche Anpassungen unterblieben").search("erforderliche Anpas-\nsungen\n unterblieben")
     assert not _quote_pattern("Anpassungen erfolgt").search("Anpassungen unterblieben")
+    assert _quote_pattern("untere Einkommensgruppen").search("untere Einkommens\x02gruppen")
+    assert _quote_pattern("sollte erhalten bleiben").search("sollte erhal\u00adten bleiben")
 
 
 def test_marks_name_amended_provisions_and_link_their_page():

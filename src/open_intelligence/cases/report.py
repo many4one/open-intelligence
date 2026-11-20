@@ -206,9 +206,10 @@ def _blocks(lines: list[str], first: int) -> list:
 
 def _quote_pattern(quote: str) -> re.Pattern:
     """The quote as it may appear in text extracted from a PDF: any run of white space between
-    words, and a word may be split by a hyphen at a line end."""
+    words, and a word may be split at a line end by a hyphen, a soft hyphen (U+00AD) or the control
+    character U+0002 that some register texts carry in its place."""
     words = quote.split()
-    parts = ["(?:-\\s*)?".join(re.escape(ch) for ch in word) for word in words]
+    parts = ["(?:[-\\u00ad\\x02]\\s*)?".join(re.escape(ch) for ch in word) for word in words]
     return re.compile(r"\s+".join(parts))
 
 
