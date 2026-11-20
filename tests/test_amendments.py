@@ -283,3 +283,19 @@ def test_a_number_between_two_sub_items_gets_the_next_head():
             "In Absatz 1 wird die Angabe „Abs. 4“ durch die Angabe „Absatz 10“ ersetzt.\n\n2.\n\n"
             "b) Absatz 2 wird gestrichen.\n\n§ 16 Absatz 2 wird wie folgt geändert:\na)\n\nSatz 1 wird gestrichen.\n")
     assert [(i.number, i.target, i.head_moved) for i in amendments.read(text)] == [("1", "12", False), ("2", "16", True)]
+
+
+def test_tax_company_and_identity_laws_of_the_pilot_have_their_abbreviations():
+    # Mindeststeuer, CSRD and eIDAS bills (pilot BdB): citations use these abbreviations
+    for title, abbreviation in (("Änderung des Mindeststeuergesetzes", "MinStG"),
+                                ("Änderung des Außensteuergesetzes", "AStG"),
+                                ("Änderung des Einführungsgesetzes zum Handelsgesetzbuch", "EGHGB"),
+                                ("Änderung des Einführungsgesetzes zum Aktiengesetz", "EGAktG"),
+                                ("Änderung des Gesetzes betreffend die Gesellschaften mit beschränkter Haftung", "GmbHG"),
+                                ("Änderung des Genossenschaftsgesetzes", "GenG"),
+                                ("Änderung des Publizitätsgesetzes", "PublG"),
+                                ("Änderung des Lieferkettensorgfaltspflichtengesetzes", "LkSG"),
+                                ("Änderung des Vertrauensdienstegesetzes", "VDG"),
+                                ("Änderung des Onlinezugangsgesetzes", "OZG"),
+                                ("Änderung des Personalausweisgesetzes", "PAuswG")):
+        assert amendments.law_of(title)[1] == abbreviation, title

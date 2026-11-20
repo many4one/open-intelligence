@@ -318,8 +318,30 @@ def stored_draft_bills(cases: CaseStore, name: str, authority) -> list[dict]:
     return drafts
 
 
+# Words of a bill title that say nothing about its subject.
+_GENERIC = {"gesetz", "gesetzes", "gesetzen", "entwurf", "entwurfs", "änderung", "änderungen", "umsetzung", "richtlinie",
+            "richtlinien", "verordnung", "verordnungen", "anpassung", "stärkung", "modernisierung", "weiterer",
+            "maßnahmen", "vorschriften", "regelung", "regelungen", "einführung", "verbesserung", "rahmens", "sowie",
+            "durch", "hinsichtlich", "bestimmter", "anderer", "gesetzlichen", "gesetzliche", "europäischen", "parlaments",
+            "rates", "deutschen", "bundes"}
+
+
+def _subject_words(title: str) -> set[str]:
+    words = {w.casefold() for w in re.findall(r"[\wäöüßÄÖÜ/-]{5,}", title or "")}
+    return {w[:9] for w in words if w not in _GENERIC}
+
+
+def title_fits(draft_title: str, procedure_title: str) -> bool:
+    """Whether a draft bill's title shares a word on its subject with the procedure's title (word
+    stems; generic words such as "Gesetz", "Änderung", "Umsetzung" do not count). Without a title
+    there is no evidence against it."""
+    if not (draft_title or "").strip() or not (procedure_title or "").strip():
+        return True
+    return bool(_subject_words(draft_title) & _subject_words(procedure_title))
+
+
 def collect_draft_bills(cases: CaseStore, name: str, drafts: list[dict], fetcher_factory, store, *, authority,
-                        actor: str, report: Report) -> None:
+                        actor: str, report: Report, procedure_title: str = "") -> None:
     unique = list({d["url"]: d for d in drafts}.values())
     if not unique:
         return
@@ -343,7 +365,11 @@ def collect_draft_bills(cases: CaseStore, name: str, drafts: list[dict], fetcher
         page = connector.linked_from.get(stored["source_url"])
         if page:
             detail += f"; the register names the page {draft['url']}, this is the PDF linked there"
-        _add(cases, name, report, key=f"draft-bill:{draft['url']}", digest=stored["sha256"], role="target",
+        fits = title_fits(draft["title"], procedure_title)
+        if not fits:  # a register entry may name the draft of another law for its project
+            detail += "; Titel passt nicht zum Vorgang: nur als Hinweis aufgenommen, nicht als Fassung"
+        _add(cases, name, report, key=f"draft-bill:{draft['url']}", digest=stored["sha256"],
+             role="target" if fits else "hint",
              label=label, note=DRAFT_NOTE, link=stored["source_url"] if page else draft["url"],
              authority=authority, actor=actor,
              found_by={"method": "lobbyregister-draft-bill", "date": draft["date"], "detail": detail})

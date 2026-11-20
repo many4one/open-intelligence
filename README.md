@@ -408,7 +408,9 @@ interfaces (one request per second). Everything it finds is added as `proposed`:
   listed. If the register names the ministry's page for the draft instead (BMJV does), the
   one PDF that page links on the same host is downloaded; the page is recorded with the
   original as the way to it, and the case member links the PDF. A page with no or several
-  PDF links stores nothing and lists what it found.
+  PDF links stores nothing and lists what it found. A draft bill whose title shares no word on
+  its subject with the procedure's title (a register entry may name the draft of another law) is
+  added as a hint, not as a version.
 
 Each document also gets a page with its full stored text as compared (`text-S1.html` …),
 with page breaks and every shared range highlighted; document names in the overview and on

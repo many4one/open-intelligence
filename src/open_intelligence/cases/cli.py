@@ -261,7 +261,8 @@ def _collect(store: CaseStore, args, authority) -> int:
             drafts = collect.stored_draft_bills(store, args.name, keeper) if args.draft_bill else []
         if args.draft_bill:
             collect.collect_draft_bills(store, args.name, drafts, _fetcher, originals, authority=keeper,
-                                        actor=args.actor, report=report)
+                                        actor=args.actor, report=report,
+                                        procedure_title=str(procedure.get("titel") or ""))
         elif drafts:
             urls = sorted({d["url"] for d in drafts})
             report.notes.append(f"{len(urls)} draft bill(s) named in the register, not downloaded "
