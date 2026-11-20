@@ -265,6 +265,12 @@ date order, so the earliest version comes first) and writes the generated order
 collected for the question; it does not say the author took part in the law. `case delete`
 removes a case and its member list; the stored originals stay.
 
+The pages follow the German UX standard KERN (<https://www.designsystem.gov.de>): Fira Sans,
+KERN colours in light and dark mode, and a visible keyboard focus. `case compare` copies the
+KERN stylesheet and fonts into `kern/` next to the pages (about 900 KB); nothing is loaded
+from the network and the pages still need no script. Licences: KERN EUPL-1.2, Fira Sans
+SIL OFL 1.1 (see `src/open_intelligence/comparison/kern/README.md`).
+
 A target can carry its kind of version (`referentenentwurf`, `gesetzentwurf`,
 `beschlussempfehlung`, `gesetzesbeschluss`; `case add … --kind`, or `kind` in an order).
 Targets collected with `case collect` get it from the DIP procedure position or, for a

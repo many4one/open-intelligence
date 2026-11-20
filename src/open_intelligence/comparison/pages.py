@@ -1,9 +1,11 @@
 """Self-contained HTML for a comparison result: an overview and one side-by-side page per pair.
 
-No external resources, no script: the pages work offline from the file system and print
-well. All source text is escaped; links are http(s) only. Inside a shared passage the words
-that differ between the two texts are marked; passages that consist only of references
-between legal provisions are folded away (they are listed, not hidden from view).
+No script and nothing loaded from the network: the pages work offline from the file system
+and print well. They follow the KERN UX standard; its stylesheet and the Fira Sans font are
+copied into ``kern/`` next to the pages. All source text is escaped; links are http(s)
+only. Inside a shared passage the words that differ between the two texts are marked;
+passages that consist only of references between legal provisions are folded away (they
+are listed, not hidden from view).
 """
 
 from __future__ import annotations
@@ -16,33 +18,54 @@ from pathlib import Path
 from open_intelligence.documents import reuse
 
 CONTEXT_CHARS = 180
+KERN_DIR = Path(__file__).parent / "kern"
+KERN_FILES = ("kern.min.css", "fira-sans.css", "LICENSE-KERN-EUPL-1.2.md", "README.md",
+              "fonts/FiraSans-Regular.woff2", "fonts/FiraSans-Italic.woff2", "fonts/FiraSans-Medium.woff2",
+              "fonts/FiraSans-SemiBold.woff2", "fonts/LICENSE-FiraSans-OFL-1.1.txt")
+# Colours, type and focus come from the KERN UX standard (kern/kern.min.css, light and dark);
+# the fallbacks keep a page readable when the kern/ folder next to it is missing.
 STYLE = """
-:root{--bg:#fbfaf7;--fg:#1f2328;--muted:#5f6670;--line:#d8d4cc;--card:#fff;--same:#e8f1e6;--diff:#f9d9a8;
---del:#f3c1c1;--accent:#2d5f8b}
-@media (prefers-color-scheme:dark){:root{--bg:#16181b;--fg:#e6e3dc;--muted:#a0a6ad;--line:#33373c;
---card:#1e2125;--same:#203424;--diff:#5a4220;--del:#5a2626;--accent:#8fb8de}}
+:root{--bg:var(--kern-color-layout-background-default,#fff);--fg:var(--kern-color-layout-text-default,#171a2b);
+--muted:var(--kern-color-layout-text-muted,#4b4e61);--line:var(--kern-color-layout-border,#b7b9c6);
+--card:var(--kern-color-layout-background-default,#fff);--head:var(--kern-color-layout-background-level-1,#f2f3f6);
+--same:var(--kern-color-feedback-success-background,#e6f4ea);--diff:var(--kern-color-feedback-warning-background,#fdf0c4);
+--diff-line:var(--kern-color-feedback-warning,#8a6100);--del:var(--kern-color-feedback-danger-background,#fbe3e3);
+--info:var(--kern-color-feedback-info,#1d5aa5);--info-bg:var(--kern-color-feedback-info-background,#e5effa);
+--accent:var(--kern-color-action-default,#1d3d8f);--visited:var(--kern-color-action-visited,#5b3a8f);
+--focus:var(--kern-color-action-focus-default,#454b6b)}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);
-font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
-main{max-width:1200px;margin:0 auto;padding:24px 16px 64px}h1{font-size:1.6rem;margin:.2em 0}
-h2{font-size:1.15rem;margin:2em 0 .6em}a{color:var(--accent)}.muted{color:var(--muted)}
-.note{border-left:4px solid var(--accent);background:var(--card);padding:10px 14px;margin:16px 0}
-table{border-collapse:collapse;width:100%;background:var(--card)}th,td{border:1px solid var(--line);
-padding:6px 8px;text-align:left;vertical-align:top}th{font-weight:600}
-td.cell a{display:block;text-decoration:none}td.empty{color:var(--muted);text-align:center}
-.match{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:12px 14px;margin:16px 0}
-.match h3{font-size:1rem;margin:0 0 6px}.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}
-.cols>div{min-width:0}.cols h4{font-size:.85rem;margin:0 0 4px;color:var(--muted);font-weight:600}
+font:400 1.125rem/1.5 var(--kern-typography-font-family-default,"Fira Sans"),system-ui,sans-serif}
+main{max-width:1200px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:2rem;line-height:2.5rem;font-weight:600;margin:.4em 0 .5em}
+h2{font-size:1.5rem;line-height:2rem;font-weight:600;margin:2em 0 .6em}
+h3{font-weight:600}a{color:var(--accent);text-underline-offset:.15em}a:visited{color:var(--visited)}
+a:focus-visible,summary:focus-visible{outline:4px solid var(--focus);outline-offset:2px;border-radius:2px}
+.muted{color:var(--muted)}code{font-size:.95em;overflow-wrap:anywhere}
+.note{border:2px solid var(--info);border-left-width:8px;background:var(--info-bg);border-radius:4px;
+padding:12px 16px;margin:16px 0}
+table{border-collapse:collapse;width:100%;background:var(--card);font-size:1rem;line-height:1.5}
+th,td{border:1px solid var(--line);padding:8px 12px;text-align:left;vertical-align:top}
+th{font-weight:600;background:var(--head)}
+td.cell a{display:block;text-decoration:none}td.cell a:hover{text-decoration:underline}
+td.empty{color:var(--muted);text-align:center}
+.match{background:var(--card);border:1px solid var(--line);border-radius:4px;padding:16px;margin:16px 0}
+.match h3{font-size:1.125rem;line-height:1.5rem;margin:0 0 8px}.cols{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.cols>div{min-width:0}.cols h4{font-size:1rem;line-height:1.5rem;margin:0 0 4px;color:var(--muted);font-weight:500}
 .text{overflow-wrap:anywhere}.ctx{color:var(--muted)}.same{background:var(--same)}
-mark{background:var(--diff);color:inherit;padding:0 1px}.text .same mark{background:var(--diff)}
-.loc{font-size:.85rem;color:var(--muted);margin-top:6px}.badge{font-size:.8rem;border:1px solid var(--line);
-border-radius:10px;padding:1px 8px;margin-left:6px;color:var(--muted)}details{margin:24px 0}
+mark{background:var(--diff);color:inherit;padding:0 2px;box-shadow:inset 0 -2px 0 var(--diff-line)}
+.text .same mark{background:var(--diff)}
+.loc{font-size:1rem;color:var(--muted);margin-top:8px}.badge{display:inline-block;font-size:.875rem;line-height:1.5rem;
+font-weight:500;border:1px solid var(--info);background:var(--info-bg);color:var(--fg);border-radius:4px;
+padding:0 8px;margin-left:8px}
+details{margin:24px 0}summary{cursor:pointer;color:var(--accent);font-weight:500}
 .fulltext{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--card);border:1px solid var(--line);
-padding:14px;font-size:.95rem}.pagebreak{display:block;margin:14px 0;padding-top:6px;border-top:1px dashed var(--line);
-color:var(--muted);font-size:.8rem}
+border-radius:4px;padding:16px;font-size:1rem}.pagebreak{display:block;margin:16px 0;padding-top:8px;
+border-top:1px dashed var(--line);color:var(--muted);font-size:.875rem}
 .st-new{background:var(--same)}.st-changed{background:var(--diff)}.st-gone{color:var(--muted);text-decoration:line-through}
 del{background:var(--del);text-decoration:line-through}.scroll{overflow-x:auto}
-@media (max-width:760px){.cols{grid-template-columns:1fr}}
-@media print{.match{break-inside:avoid}}
+@media (max-width:760px){.cols{grid-template-columns:1fr}h1{font-size:1.625rem;line-height:2rem}
+h2{font-size:1.3125rem;line-height:1.5rem}}
+@media print{.match{break-inside:avoid}a{color:inherit}}
 """
 
 
@@ -76,6 +99,7 @@ def _source_link(doc: dict, page: int | None = None) -> str:
 def _page(title: str, body: str) -> str:
     return (f'<!doctype html><html lang="de"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width,initial-scale=1"><title>{_e(title)}</title>'
+            f'<link rel="stylesheet" href="kern/fira-sans.css"><link rel="stylesheet" href="kern/kern.min.css">'
             f"<style>{STYLE}</style></head><body><main>{body}</main></body></html>\n")
 
 
@@ -198,8 +222,8 @@ def _later_table(record: dict, docs: dict, texts: dict) -> str:
             '<p class="muted">Passagen einer Vorlage, die in einer späteren Fassung des Zieltexts stehen, aber in keiner '
             "früheren (Reihenfolge der Zieltexte wie im Auftrag). Das zeigt, wann der Wortlaut auftaucht, nicht wer ihn "
             "veranlasst hat. „Vorlagen“ zählt, wie viele Vorlagen dieselbe Stelle teilen.</p>"
-            "<table><tr><th>Wörter</th><th>Vorlage</th><th>Fassung</th><th>Reihenfolge</th><th>Vorlagen</th>"
-            "<th>Wortlaut in der Fassung</th></tr>" + "".join(lines) + "</table>" + more)
+            "<div class=scroll><table><tr><th>Wörter</th><th>Vorlage</th><th>Fassung</th><th>Reihenfolge</th><th>Vorlagen</th>"
+            "<th>Wortlaut in der Fassung</th></tr>" + "".join(lines) + "</table></div>" + more)
 
 
 def overview(record: dict, documents: list[dict] | None = None) -> str:
@@ -251,9 +275,9 @@ def overview(record: dict, documents: list[dict] | None = None) -> str:
                "die Fassungen, mit den Stellungnahmen, die sie zitieren oder Wortlaut mit ihr teilen.</p>"
                if record.get("history") else "")
             + _later_table(record, docs, texts)
-            + "<h2>Gemeinsamer Wortlaut je Paar</h2><table>" + "".join(matrix) + "</table>" + quiet
-            + "<h2>Dokumente</h2><table><tr><th></th><th>Rolle</th><th>Datum</th><th>Dokument</th><th>Textfassung</th>"
-            + "<th>SHA-256</th></tr>" + "".join(rows) + "</table>"
+            + "<h2>Gemeinsamer Wortlaut je Paar</h2><div class=scroll><table>" + "".join(matrix) + "</table></div>" + quiet
+            + "<h2>Dokumente</h2><div class=scroll><table><tr><th></th><th>Rolle</th><th>Datum</th><th>Dokument</th><th>Textfassung</th>"
+            + "<th>SHA-256</th></tr>" + "".join(rows) + "</table></div>"
             + '<p class="muted">Ergebnisdaten: <a href="ergebnis.json">ergebnis.json</a> · '
             + (f'Fall <code>{_e(record["case"])}</code>, erzeugter <a href="auftrag.json">Auftrag</a> '
                if record.get("case") else "Auftrag ")
@@ -333,15 +357,24 @@ def text_page(record: dict, doc: dict) -> str:
     return _page(f"{doc['key']}: {doc['label']}", head + f'<div class="fulltext">{"".join(out)}</div>')
 
 
+def write_assets(out_dir: Path) -> None:
+    """Copy the KERN stylesheet and fonts into ``out_dir/kern`` (the pages link them relatively)."""
+    for name in KERN_FILES:
+        target = Path(out_dir) / "kern" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((KERN_DIR / name).read_bytes())
+
+
 def render(record: dict, documents: list[dict], out_dir: Path) -> list[Path]:
-    """Write ``index.html``, ``ergebnis.json``, one page per pair with matches and one page
-    per document with its full stored text (``text-S1.html`` …)."""
+    """Write ``index.html``, ``ergebnis.json``, one page per pair with matches, one page
+    per document with its full stored text (``text-S1.html`` …) and the ``kern/`` assets."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     by_key = {d["key"]: d for d in documents}
     for stale in [*out_dir.glob("paar-*.html"), *out_dir.glob("text-*.html"), *out_dir.glob("vorschrift-*.html"), *out_dir.glob("geaendert-*.html"),
                   *out_dir.glob("verlauf.html")]:  # pages of an earlier run
         stale.unlink()
+    write_assets(out_dir)
     written = [out_dir / "index.html", out_dir / "ergebnis.json"]
     written[0].write_text(overview(record, documents), encoding="utf-8")
     written[1].write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
