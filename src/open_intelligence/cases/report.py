@@ -1,0 +1,419 @@
+"""Reports of an Auswertungspaket (#120, slices 2 and 3): a small Markdown reader, marks that
+point into the case, and the PDF printed by an installed Chrome.
+
+A report is a Markdown file written by a person (with or without help). It starts with a
+block of required facts::
+
+    ---
+    Autorin: …            (also "Autor" or "Erstellt von")
+    Stand: 20.11.2026
+    Hilfsmittel: Claude (Anthropic) bei Recherche und Formulierung
+    Geprüft durch: …
+    Kurzname: langfassung (optional; name of the page and the PDF)
+    ---
+
+Marks connect the text to the case and are checked strictly; an unknown mark or a quote that
+is not in the stored text stops the build and names the line:
+
+- ``[[S16]]`` a document of the case (``[[S16|Stellungnahme vom 24.10.2025]]`` with own text);
+- ``[[S16 > "wörtliches Zitat"]]`` a passage, found verbatim (line breaks and hyphenation at
+  line ends of the PDF text are tolerated) in the text as compared; it is highlighted and
+  anchored on the document's page, also on an excerpt page;
+- ``[[MinStG § 87]]`` an amended or compared Vorschrift (as named on the case pages).
+
+In the web version marks link to the case pages; in the print version (PDF) to the official
+source (V3). Supported Markdown: headings, paragraphs, lists (one nesting level), tables,
+block quotes, ``**bold**``, ``*italic*``, ``code`` and links (http(s) only, or a page of the
+package). Everything else is shown as text; all text is escaped.
+"""
+
+from dataclasses import dataclass, field
+import html
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+from open_intelligence.comparison import history_pages, pages
+from open_intelligence.documents import reuse
+
+AUTHOR_KEYS = ("autorin", "autor", "erstellt von")
+REQUIRED = (("Autorin", AUTHOR_KEYS), ("Stand", ("stand",)), ("Hilfsmittel", ("hilfsmittel",)),
+            ("Geprüft durch", ("geprüft durch",)))
+RESERVED = {"index", "uebersicht", "quellen", "freigabe", "verlauf", "auftrag", "ergebnis"}
+_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,40}")
+_MARK = re.compile(r"\[\[(.+?)\]\]")
+_TOKEN = re.compile(r"\[\[.+?\]\]|\[[^\]\n]+\]\([^)\s]+\)|`[^`\n]+`")
+_QUOTE = re.compile(r'^(\w+)\s*>\s*["„“](.+?)["“”]$', re.S)
+_ITEM = re.compile(r"^(\s*)(?:[-*]|(\d+)\.)\s+(.*)$")
+_LOCAL_PAGE = re.compile(r"^[\w.-]+\.html(#[\w-]+)?$")
+REPORT_STYLE = """
+.report{max-width:48rem}.report p,.report li{hyphens:auto}.report blockquote{margin:16px 0;padding:4px 16px;
+border-left:4px solid var(--line);color:var(--muted)}.report table{margin:16px 0}.toc ol{padding-left:1.4em}
+.toc a{text-decoration:none}.toc a:hover{text-decoration:underline}.report h2{scroll-margin-top:16px}
+@media print{@page{size:A4;margin:18mm 18mm 20mm}body{font-size:11pt;background:#fff;color:#000}
+main{padding:0;max-width:none}.report{max-width:none}h2{break-after:avoid}h3{break-after:avoid}
+.note{break-inside:avoid}a{color:#1d3d8f}}
+"""
+
+
+class ReportError(ValueError):
+    pass
+
+
+@dataclass
+class Report:
+    source: str
+    meta: dict
+    title: str
+    blocks: list
+    name: str = ""
+    raw: bytes = b""
+    quotes: list = field(default_factory=list)
+
+
+def _key(name: str) -> str:
+    return " ".join(name.lower().split())
+
+
+def parse(raw: bytes, source: str) -> Report:
+    """Read the facts block and the Markdown blocks (each with its line number)."""
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ReportError(f"{source}: not UTF-8 text") from None
+    lines = text.replace("\r\n", "\n").split("\n")
+    meta, start = {}, 0
+    if lines and lines[0].strip() == "---":
+        for number, line in enumerate(lines[1:], 2):
+            if line.strip() == "---":
+                start = number
+                break
+            name, sep, value = line.partition(":")
+            if sep and value.strip():
+                meta[_key(name)] = value.strip()
+        else:
+            raise ReportError(f"{source}: the facts block at the top is not closed with ---")
+    facts = {}
+    for label, keys in REQUIRED:
+        value = next((meta[k] for k in keys if meta.get(k)), "")
+        if not value:
+            raise ReportError(f"{source}: required fact missing at the top: {label}")
+        facts[label] = value
+    blocks = _blocks(lines[start:], start + 1)
+    heading = next((b for b in blocks if b[0] == "h" and b[1] == 1), None)
+    if heading is None:
+        raise ReportError(f"{source}: the report needs a title (a line starting with '# ')")
+    blocks.remove(heading)
+    report = Report(source, facts, heading[2], blocks, raw=raw)
+    report.name = meta.get("kurzname", "")
+    if report.name and (not _NAME.fullmatch(report.name) or report.name in RESERVED
+                        or report.name.startswith(("text-", "paar-", "vorschrift-", "geaendert-"))):
+        raise ReportError(f"{source}: Kurzname {report.name!r} is not allowed (lowercase letters, digits, hyphens; "
+                          "not the name of a case page)")
+    return report
+
+
+def _cells(line: str) -> list[str]:
+    """Table cells; a | inside a [[mark]] does not split."""
+    cells, depth, current, i = [], 0, "", 0
+    line = line.strip()
+    line = line[1:] if line.startswith("|") else line
+    line = line[:-1] if line.endswith("|") else line
+    while i < len(line):
+        if line.startswith("[[", i):
+            depth += 1
+            current += "[["
+            i += 2
+            continue
+        if line.startswith("]]", i) and depth:
+            depth -= 1
+            current += "]]"
+            i += 2
+            continue
+        if line[i] == "|" and not depth:
+            cells.append(current.strip())
+            current = ""
+        else:
+            current += line[i]
+        i += 1
+    cells.append(current.strip())
+    return cells
+
+
+def _interrupts(line: str) -> bool:
+    """Whether a list item ends a running paragraph: a bullet does, a numbered item only when it
+    starts at 1 (as in CommonMark), so a wrapped line like "2026. Die …" stays in the paragraph."""
+    m = _ITEM.match(line)
+    return bool(m) and not line.startswith(" ") and (m.group(2) is None or m.group(2) == "1")
+
+
+def _blocks(lines: list[str], first: int) -> list:
+    blocks, i = [], 0
+    while i < len(lines):
+        line, number = lines[i], first + i
+        stripped = line.strip()
+        if not stripped:
+            i += 1
+        elif m := re.match(r"^(#{1,4})\s+(.+?)\s*#*\s*$", stripped):
+            blocks.append(("h", len(m.group(1)), m.group(2), number))
+            i += 1
+        elif re.fullmatch(r"(-{3,}|\*{3,}|_{3,})", stripped):
+            blocks.append(("hr", number))
+            i += 1
+        elif stripped.startswith("|") and i + 1 < len(lines) and re.fullmatch(r"\|?[\s:|-]+\|?", lines[i + 1].strip()) \
+                and "-" in lines[i + 1]:
+            header = _cells(stripped)
+            rows, i = [], i + 2
+            while i < len(lines) and lines[i].strip().startswith("|"):
+                rows.append((_cells(lines[i]), first + i))
+                i += 1
+            blocks.append(("table", header, rows, number))
+        elif stripped.startswith(">"):
+            quoted = []
+            while i < len(lines) and lines[i].strip().startswith(">"):
+                quoted.append(lines[i].strip()[1:].strip())
+                i += 1
+            blocks.append(("quote", " ".join(quoted), number))
+        elif _ITEM.match(line) and not line.startswith("    "):
+            ordered = bool(_ITEM.match(line).group(2))
+            items = []
+            while i < len(lines):
+                m = _ITEM.match(lines[i])
+                if m and len(m.group(1)) < 2:
+                    items.append([m.group(3), first + i, []])
+                elif m and items:
+                    items[-1][2].append([m.group(3), first + i])
+                elif lines[i].strip() and items and (lines[i].startswith(" ") or lines[i].startswith("\t")):
+                    target = items[-1][2][-1] if items[-1][2] and len(lines[i]) - len(lines[i].lstrip()) >= 4 \
+                        else items[-1]
+                    target[0] += " " + lines[i].strip()
+                else:
+                    break
+                i += 1
+            blocks.append(("ol" if ordered else "ul", items, number))
+        else:
+            paragraph = [stripped]
+            i += 1
+            while i < len(lines) and lines[i].strip() and not re.match(r"^(#{1,4}\s|>|\|)", lines[i].strip()) \
+                    and not _interrupts(lines[i]):
+                paragraph.append(lines[i].strip())
+                i += 1
+            blocks.append(("p", " ".join(paragraph), number))
+    return blocks
+
+
+def _quote_pattern(quote: str) -> re.Pattern:
+    """The quote as it may appear in text extracted from a PDF: any run of white space between
+    words, and a word may be split by a hyphen at a line end."""
+    words = quote.split()
+    parts = ["(?:-\\s*)?".join(re.escape(ch) for ch in word) for word in words]
+    return re.compile(r"\s+".join(parts))
+
+
+@dataclass
+class Target:
+    kind: str  # "document", "quote", "provision"
+    label: str
+    web: str
+    print: str | None
+    key: str = ""
+    start: int = 0
+    end: int = 0
+
+
+class Marks:
+    """Resolves marks against the compared documents and the Vorschrift histories of a case."""
+
+    def __init__(self, record: dict, documents: list[dict]):
+        self.docs = {d["key"]: d for d in documents}
+        self.provisions = {}
+        history = record.get("history") or {}
+        for chain in history.get("chains", []):
+            self._provision(chain, history_pages.page_name(chain), history.get("versions", []))
+        for chain in (history.get("amended") or {}).get("chains", []):
+            self._provision(chain, history_pages.amended_page_name(chain), history["amended"].get("versions", []))
+        self.cited: dict[str, list[tuple[int, int]]] = {}
+        self.quotes: list[dict] = []
+        self.count = 0
+
+    def _provision(self, chain: dict, page: str, versions: list) -> None:
+        label = chain.get("label") or history_pages._unit(history_pages._latest(chain))
+        last = next((versions[i] for i in range(len(chain["steps"]) - 1, -1, -1)
+                     if chain["steps"][i] and i < len(versions)), None)
+        doc = self.docs.get(last if isinstance(last, str) else (last or {}).get("key", ""))
+        self.provisions.setdefault(_key(label.replace("§", " § ")), (label, page, doc))
+
+    def resolve(self, spec: str, where: str) -> Target:
+        spec = spec.strip()
+        if m := _QUOTE.match(spec):
+            key, quote = m.group(1), " ".join(m.group(2).split())
+            doc = self.docs.get(key)
+            if doc is None:
+                raise ReportError(f"{where}: unknown document {key} in [[{spec}]]")
+            found = _quote_pattern(quote).search(doc["text"])
+            if found is None:
+                raise ReportError(f"{where}: quote not found verbatim in {key}: „{quote[:80]}“")
+            start, end = found.span()
+            page = doc["text"].count("\f", 0, start) + 1 if "\f" in doc["text"] else None
+            if (key, start, end) not in {(q["key"], q["chars"][0], q["chars"][1]) for q in self.quotes}:
+                self.cited.setdefault(key, []).append((start, end))
+                self.quotes.append({"key": key, "sha256": doc["sha256"], "chars": [start, end],
+                                    "byte_start": reuse.byte_offset(doc["text"], start),
+                                    "byte_end": reuse.byte_offset(doc["text"], end),
+                                    "representation": doc.get("representation"), "page": page, "text": quote})
+            return Target("quote", f"„{quote}“", f"{pages._text_name(key)}#c{start}", _official(doc, page), key, start, end)
+        if spec in self.docs:
+            doc = self.docs[spec]
+            return Target("document", spec, pages._text_name(spec), _official(doc), spec)
+        found = self.provisions.get(_key(spec.replace("§", " § ")))
+        if found:
+            label, page, doc = found
+            return Target("provision", label, page, _official(doc) if doc else None)
+        known = ", ".join(sorted(self.docs)[:6]) + " …"
+        raise ReportError(f"{where}: unknown mark [[{spec}]] (documents like {known}, Vorschriften like "
+                          f"{next(iter(self.provisions.values()), ('MinStG § 87',))[0]})")
+
+
+def _official(doc: dict | None, page: int | None = None) -> str | None:
+    url = (doc or {}).get("link")
+    if not url or not url.startswith(("https://", "http://")):
+        return None
+    if page and url.lower().split("?")[0].endswith(".pdf"):
+        url = f"{url}#page={page}"
+    return url
+
+
+class Renderer:
+    def __init__(self, report: Report, marks: Marks, mode: str, count: bool = False):
+        self.report, self.marks, self.mode, self.count = report, marks, mode, count
+
+    def inline(self, text: str, line: int) -> str:
+        stash = []
+
+        def keep(m):
+            stash.append(self._token(m.group(0), line))
+            return f"\x00{len(stash) - 1}\x00"
+
+        escaped = html.escape(_TOKEN.sub(keep, text), quote=False)
+        escaped = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", escaped)
+        escaped = re.sub(r"(?<![*\w])\*(?![\s*])(.+?)(?<![\s*])\*(?![*\w])", r"<em>\1</em>", escaped)
+        return re.sub(r"\x00(\d+)\x00", lambda m: stash[int(m.group(1))], escaped)
+
+    def _token(self, token: str, line: int) -> str:
+        where = f"{self.report.source}, line {line}"
+        if token.startswith("[["):
+            spec, _, shown = token[2:-2].partition("|")
+            target = self.marks.resolve(spec, where)
+            self.marks.count += self.count
+            label = shown.strip() or target.label
+            href = target.web if self.mode == "web" else target.print
+            return f'<a href="{html.escape(href)}">{html.escape(label)}</a>' if href else html.escape(label)
+        if token.startswith("`"):
+            return f"<code>{html.escape(token[1:-1])}</code>"
+        label, url = re.match(r"\[([^\]]+)\]\(([^)]+)\)", token).groups()
+        if url.startswith(("https://", "http://")) or (self.mode == "web" and _LOCAL_PAGE.match(url)):
+            return f'<a href="{html.escape(url)}">{self.inline(label, line)}</a>'
+        if _LOCAL_PAGE.match(url):
+            return self.inline(label, line)
+        raise ReportError(f"{where}: link target not allowed: {url} (http(s) or a page of the package)")
+
+    def body(self) -> tuple[str, list]:
+        out, toc, ids = [], [], set()
+        for block in self.report.blocks:
+            kind = block[0]
+            if kind == "h":
+                level, text, line = block[1], block[2], block[3]
+                content = self.inline(text, line)
+                plain = re.sub(r"<[^>]+>", "", content)
+                anchor = re.sub(r"[^\w]+", "-", html.unescape(plain).lower()).strip("-") or "abschnitt"
+                while anchor in ids:
+                    anchor += "-1"
+                ids.add(anchor)
+                if level in (2, 3):
+                    toc.append((level, anchor, plain))
+                out.append(f'<h{max(level, 2)} id="{anchor}">{content}</h{max(level, 2)}>')
+            elif kind == "p":
+                out.append(f"<p>{self.inline(block[1], block[2])}</p>")
+            elif kind == "hr":
+                out.append("<hr>")
+            elif kind == "quote":
+                out.append(f"<blockquote><p>{self.inline(block[1], block[2])}</p></blockquote>")
+            elif kind in ("ul", "ol"):
+                items = []
+                for text, line, children in block[1]:
+                    sub = "".join(f"<li>{self.inline(t, n)}</li>" for t, n in children)
+                    items.append(f"<li>{self.inline(text, line)}{f'<ul>{sub}</ul>' if sub else ''}</li>")
+                out.append(f"<{kind}>{''.join(items)}</{kind}>")
+            elif kind == "table":
+                header, rows, line = block[1], block[2], block[3]
+                head = "".join(f"<th>{self.inline(c, line)}</th>" for c in header)
+                body = "".join("<tr>" + "".join(f"<td>{self.inline(c, n)}</td>" for c in cells) + "</tr>"
+                               for cells, n in rows)
+                out.append(f'<div class="scroll"><table><tr>{head}</tr>{body}</table></div>')
+        return "".join(out), toc
+
+
+def check(report: Report, marks: Marks) -> None:
+    """Resolve every mark once (strict); collects the quoted ranges in ``marks``."""
+    marks.count = 0
+    Renderer(report, marks, "web", count=True).body()
+
+
+def page(report: Report, marks: Marks, *, mode: str, nav: str, closing: str, appendix: str = "") -> str:
+    """The report as one HTML page: title, the box on how it was made, contents, the text, the
+    generated section on how it was made, and (print) sources and release."""
+    e = pages._e
+    body, toc = Renderer(report, marks, mode).body()
+    facts = report.meta
+    box = (f'<div class="note"><p><strong>Erstellt von</strong> {e(facts["Autorin"])} · <strong>Stand</strong> '
+           f'{e(facts["Stand"])}<br><strong>Hilfsmittel:</strong> {e(facts["Hilfsmittel"])}<br>'
+           f'<strong>Geprüft durch:</strong> {e(facts["Geprüft durch"])}</p><p>Jedes Zitat aus einem Dokument ist '
+           "maschinell gegen das gespeicherte Original geprüft: Es steht dort wörtlich. Ob es die Aussage des "
+           "Berichts trägt und was aus einer Forderung wurde, ist eine Einschätzung der Person, die den Bericht "
+           f'verantwortet ({e(facts["Autorin"])}), kein Beleg für eine Ursache.</p></div>')
+    items, open_sub = [], False
+    for level, anchor, text in toc + [(2, "wie-dieser-bericht-entstanden-ist", "Wie dieser Bericht entstanden ist")] \
+            + ([(2, "quellen", "Quellen"), (2, "freigabe", "Freigabe")] if appendix else []):
+        if level == 3 and not open_sub:
+            items.append("<ol>")
+            open_sub = True
+        elif level == 2 and open_sub:
+            items.append("</ol>")
+            open_sub = False
+        items.append(f'<li><a href="#{anchor}">{e(text)}</a></li>')
+    if open_sub:
+        items.append("</ol>")
+    contents = f'<nav class="toc"><h2>Inhalt</h2><ol>{"".join(items)}</ol></nav>'
+    html_body = (nav + f'<div class="report"><h1>{e(report.title)}</h1>{box}{contents}{body}'
+                 f'<h2 id="wie-dieser-bericht-entstanden-ist">Wie dieser Bericht entstanden ist</h2>{closing}'
+                 f"{appendix}</div>")
+    return pages._page(report.title, html_body).replace("</style>", REPORT_STYLE + "</style>", 1)
+
+
+def find_chrome() -> str | None:
+    for candidate in ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+                      "/Applications/Chromium.app/Contents/MacOS/Chromium"):
+        if Path(candidate).exists():
+            return candidate
+    return next((found for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser")
+                 if (found := shutil.which(name))), None)
+
+
+def print_pdf(page_path: Path, pdf_path: Path, chrome: str | None = None, timeout: int = 180) -> bool:
+    """Print ``page_path`` to ``pdf_path`` with Chrome in headless mode (V1). False if no
+    Chrome is installed or it did not produce a PDF."""
+    chrome = chrome or find_chrome()
+    if not chrome:
+        return False
+    with tempfile.TemporaryDirectory(prefix="oi-chrome-") as profile:
+        try:
+            subprocess.run([chrome, "--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+                            "--disable-background-networking", "--disable-extensions", f"--user-data-dir={profile}",
+                            "--no-pdf-header-footer", "--generate-pdf-document-outline",
+                            f"--print-to-pdf={pdf_path}", Path(page_path).resolve().as_uri()],
+                           capture_output=True, timeout=timeout, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+    return pdf_path.exists() and pdf_path.read_bytes()[:4] == b"%PDF"

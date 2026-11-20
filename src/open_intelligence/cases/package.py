@@ -23,8 +23,10 @@ import hashlib
 from importlib import metadata
 import json
 from pathlib import Path
+import shutil
 
 from open_intelligence import cli_common
+from open_intelligence.cases import report as report_mod
 from open_intelligence.comparison import pages, run as comparison
 from open_intelligence.core.foundation import Operation
 
@@ -104,12 +106,82 @@ def _release_page(note: dict) -> str:
             "Suchmaschinen, sie nicht aufzunehmen (noindex).</p>"
             f"<p class=muted>Fall {e(note['case'])} · {e(note['software'])} · Auftrag SHA-256 "
             f"<code>{e(note['order_sha256'])}</code></p>"
-            f"<h2>Enthaltene Dokumente</h2><ul>{docs}</ul>"
+            + ("<h2>Berichte</h2><ul>" + "".join(
+                f'<li><a href="{e(r["page"])}">{e(r["title"])}</a> – {e(r["facts"]["Autorin"])}, Stand '
+                f'{e(r["facts"]["Stand"])}; {len(r["quotes"])} geprüfte Zitate'
+                + (f' · <a href="{e(r["pdf"])}">PDF</a>' if r["pdf"] else "") + "</li>"
+                for r in note["reports"]) + "</ul>" if note.get("reports") else "")
+            + f"<h2>Enthaltene Dokumente</h2><ul>{docs}</ul>"
             "<p>Die vollständige Liste aller Dateien mit Prüfsummen steht in <a href=\"freigabe.json\">freigabe.json</a>.</p>"
             "<h2>Grenzen</h2><p>Die Seiten zeigen gemeinsamen Wortlaut und die Reihenfolge der Dokumente, nicht "
             "die Ursache einer Änderung. Angaben aus dem Lobbyregister sind Selbstangaben der Eintragenden. "
             "Ob eine Passage eine Aussage inhaltlich trägt, hat ein Mensch zu beurteilen.</p>")
     return pages._page("Freigabevermerk", body)
+
+
+def _closing(note: dict, entries: list[dict], marks, facts: dict) -> str:
+    e = pages._e
+    full = sum(1 for x in entries if x["included"] == "vollständig")
+    return ("<ul>"
+            f"<li><strong>Grundlage:</strong> der Fall „{e(note['title'])}“ mit {len(entries)} Dokumenten, gespeichert "
+            "über die amtlichen Schnittstellen (DIP, Lobbyregister) und von den Seiten der Ministerien; "
+            f"{full} davon liegen der Webfassung vollständig bei, die übrigen als Ausschnitte.</li>"
+            f"<li><strong>Werkzeug:</strong> {e(note['software'])}, Textvergleich {e(note['method'])}, ohne "
+            "Sprachmodell. Er findet gemeinsamen Wortlaut und liest die Änderungen der Fassungen.</li>"
+            f"<li><strong>Hilfsmittel beim Schreiben:</strong> {e(facts['Hilfsmittel'])}.</li>"
+            f"<li><strong>Prüfschritte:</strong> {len(marks.quotes)} wörtliche Zitate und {marks.count} Verweise "
+            "wurden beim Bau des Pakets maschinell gegen die gespeicherten Texte geprüft; ein Zitat, das nicht "
+            "wörtlich im Text steht, oder ein unbekannter Verweis hätte den Bau abgebrochen. Jedes Original ist "
+            "mit seiner Prüfsumme (SHA-256) verzeichnet. Ob ein Zitat die Aussage trägt, hat "
+            f"{e(facts['Geprüft durch'])} geprüft.</li>"
+            "<li><strong>Grenzen:</strong> Die Auswertung zeigt Reihenfolge und Übereinstimmung, nicht Ursache. "
+            "Gespräche, Anhörungen und Abstimmungen zwischen Ministerien sind nicht erfasst. Angaben aus dem "
+            "Lobbyregister sind Selbstangaben. Texte aus PDF-Dateien wurden maschinell ausgelesen.</li></ul>")
+
+
+def _appendix(note: dict, entries: list[dict]) -> str:
+    """Sources and release for the print version: links only to the official sources (V3)."""
+    e = pages._e
+    rows = "".join(f"<li>{e(x['doc']['label'])}{', ' + e(x['doc']['date']) if x['doc'].get('date') else ''}: "
+                   f"{pages._link(x['doc'].get('link'), 'Quelle')} <span class=muted>(SHA-256 "
+                   f"{e(x['doc']['sha256'][:16])}…)</span></li>" for x in entries)
+    return (f'<h2 id="quellen">Quellen</h2><ol>{rows}</ol>'
+            f'<h2 id="freigabe">Freigabe</h2><p>Erstellt von {e(note["actor"])} am {e(note["created_at"][:10])} für '
+            f'{e(note["recipient"])}. Zweck: {e(note["purpose"])}. Weitergabe an Dritte oder Nutzung für andere '
+            "Zwecke bitte nur nach Rücksprache.</p>")
+
+
+def _write_reports(out: Path, reports, marks: dict, record: dict, entries: list[dict], note: dict, pdf: bool) -> list:
+    """The reports as pages (the first one is the start page; the case overview moves to
+    ``uebersicht.html``), their print versions and PDFs."""
+    (out / "index.html").rename(out / "uebersicht.html")
+    for page in out.glob("*.html"):
+        text = page.read_text(encoding="utf-8")
+        if 'href="index.html"' in text:
+            page.write_text(text.replace('href="index.html"', 'href="uebersicht.html"'), encoding="utf-8")
+    done = []
+    for number, item in enumerate(reports):
+        closing = _closing(note, entries, marks[item.name], item.meta)
+        printed = out / f"{item.name}-druck.html"
+        printed.write_text(report_mod.page(item, marks[item.name], mode="print", nav="", closing=closing,
+                                           appendix=_appendix(note, entries)), encoding="utf-8")
+        made = pdf and report_mod.print_pdf(printed, out / f"{item.name}.pdf")
+        done.append({"name": item.name, "title": item.title, "source": item.source, "source_sha256": _sha(item.raw),
+                     "facts": item.meta, "page": "index.html" if number == 0 else f"{item.name}.html",
+                     "print_page": printed.name, "pdf": f"{item.name}.pdf" if made else None,
+                     "marks": marks[item.name].count, "quotes": marks[item.name].quotes})
+    for item, entry in zip(reports, done):
+        others = " · ".join(f'<a href="{pages._e(x["page"])}">{pages._e(x["title"])}</a>'
+                            for x in done if x is not entry)
+        nav = ('<p class="muted"><a href="uebersicht.html">Alle Seiten der Auswertung</a> · '
+               '<a href="quellen.html">Quellen und Originale</a> · <a href="freigabe.html">Freigabevermerk</a>'
+               + (f' · <a href="{pages._e(entry["pdf"])}">als PDF</a>' if entry["pdf"]
+                  else f' · <a href="{pages._e(entry["print_page"])}">Druckfassung</a>')
+               + (f" · {others}" if others else "") + "</p>")
+        (out / entry["page"]).write_text(
+            report_mod.page(item, marks[item.name], mode="web", nav=nav,
+                            closing=_closing(note, entries, marks[item.name], item.meta)), encoding="utf-8")
+    return done
 
 
 def _noindex(path: Path) -> None:
@@ -120,9 +192,12 @@ def _noindex(path: Path) -> None:
 
 
 def build(store, name: str, out: Path, *, recipient: str, purpose: str, actor: str, store_root: str,
-          workspace: str | None, full_text: dict[str, str] | None = None, hosting: str = "") -> dict:
+          workspace: str | None, full_text: dict[str, str] | None = None, hosting: str = "",
+          reports: list[Path] = (), pdf: bool = True) -> dict:
     """Write the package for case ``name`` into the empty or missing folder ``out``, record the
-    release in the case and return the release note."""
+    release in the case and return the release note. With ``reports`` (Markdown files) the first
+    report becomes the start page and every report is also printed as a PDF (unless ``pdf`` is
+    false or no Chrome is installed). Nothing is left in ``out`` when a step fails."""
     recipient, purpose, full_text = recipient.strip(), purpose.strip(), dict(full_text or {})
     if not recipient or not purpose:
         raise PackageError("a package needs --recipient and --purpose")
@@ -131,15 +206,32 @@ def build(store, name: str, out: Path, *, recipient: str, purpose: str, actor: s
     out = Path(out)
     if out.exists() and any(out.iterdir()):
         raise PackageError(f"{out} is not empty; a package is always written into a new folder")
+    parsed = []
+    for number, path in enumerate(reports):
+        item = report_mod.parse(Path(path).read_bytes(), Path(path).name)
+        item.name = item.name or ("auswertung" if number == 0 else f"auswertung-{number + 1}")
+        parsed.append(item)
+    if len({r.name for r in parsed}) != len(parsed):
+        raise PackageError("two reports have the same Kurzname")
     order_bytes = (json.dumps(store.order(name, workspace=workspace), indent=1, ensure_ascii=False) + "\n").encode()
+    created = not out.exists()
     out.mkdir(parents=True, exist_ok=True)
-    (out / "auftrag.json").write_bytes(order_bytes)
     try:
-        order = comparison.load_order(out / "auftrag.json")
-        record, documents = comparison.run(order, store=store_root, actor=actor, workspace=workspace)
+        return _build(store, name, out, order_bytes, recipient=recipient, purpose=purpose, actor=actor,
+                      store_root=store_root, workspace=workspace, full_text=full_text, hosting=hosting,
+                      reports=parsed, pdf=pdf)
     except BaseException:
-        (out / "auftrag.json").unlink()
+        shutil.rmtree(out, ignore_errors=True)
+        if not created:
+            out.mkdir()
         raise
+
+
+def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_root, workspace, full_text,
+           hosting, reports, pdf) -> dict:
+    (out / "auftrag.json").write_bytes(order_bytes)
+    order = comparison.load_order(out / "auftrag.json")
+    record, documents = comparison.run(order, store=store_root, actor=actor, workspace=workspace)
     keys = {d["key"] for d in documents}
     unknown = sorted(set(full_text) - keys)
     if unknown:
@@ -150,7 +242,13 @@ def build(store, name: str, out: Path, *, recipient: str, purpose: str, actor: s
         if entry["key"] in excerpts:
             entry["excerpt_only"] = True
 
-    pages.render(record, documents, out, excerpts=excerpts)
+    marks, cited = {}, {}
+    for item in reports:
+        marks[item.name] = report_mod.Marks(record, documents)
+        report_mod.check(item, marks[item.name])
+        for key, ranges in marks[item.name].cited.items():
+            cited.setdefault(key, []).extend(ranges)
+    pages.render(record, documents, out, excerpts=excerpts, cited=cited)
 
     authority = cli_common.operator_authority(actor, {Operation.READ, Operation.PROCESS})
     ctx = cli_common.context(store_root, workspace)
@@ -182,12 +280,14 @@ def build(store, name: str, out: Path, *, recipient: str, purpose: str, actor: s
                            **({"file": e["file"]} if e.get("file") else {}),
                            **({"permission": e["permission"]} if e.get("permission") else {})}
                           for e in entries]}
-    (out / "freigabe.html").write_text(_release_page(note), encoding="utf-8")
     index = out / "index.html"
     index.write_text(index.read_text(encoding="utf-8").replace(
         "<main>", f'<main><p class="note">Auswertungspaket für {pages._e(recipient)} · '
                   '<a href="quellen.html">Quellen und Originale</a> · <a href="freigabe.html">Freigabevermerk</a></p>', 1),
         encoding="utf-8")
+    if reports:
+        note["reports"] = _write_reports(out, reports, marks, record, entries, note, pdf)
+    (out / "freigabe.html").write_text(_release_page(note), encoding="utf-8")
     for page in out.glob("*.html"):
         _noindex(page)
     files = sorted(p for p in out.rglob("*") if p.is_file())

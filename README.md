@@ -454,8 +454,21 @@ jump from a pair or Vorschrift page still lands on its passage. `--full-text KEY
 includes one such document in full (as its compared text, never the stored register entry)
 and records the permission. Every page carries `noindex`. The release is recorded in the
 case. `--out` must be new or empty; recipient and purpose are required. Uploading or sending
-the folder is up to you. The local `case compare` view is unchanged. The report in front and
-the PDF follow (#120).
+the folder is up to you. The local `case compare` view is unchanged.
+
+With `--report BERICHT.md` (repeatable) the package gets reports written in Markdown. The
+first one becomes the start page (the case overview moves to `uebersicht.html`), each one is
+also printed as a PDF with the installed Google Chrome (`auswertung.pdf`, or the report's
+`Kurzname`; `--no-pdf` skips it, and without Chrome a print page is written instead). A report
+starts with the facts `Autorin`, `Stand`, `Hilfsmittel` and `Geprüft durch`; they appear in a
+box on top, and a section "Wie dieser Bericht entstanden ist" is added at the end. Marks tie
+the text to the case and are checked strictly: `[[S16]]` (a document), `[[S16 > "wörtliches
+Zitat"]]` (a passage, found verbatim in the stored text; it becomes visible and linked on the
+excerpt page) and `[[MinStG § 87]]` (a Vorschrift page); `[[…|eigener Text]]` sets the link
+text. An unknown mark, a quote that is not verbatim in the text or a missing fact stops the
+build and names the line. In the web version marks link to the case pages, in the PDF only to
+the official sources; the PDF contains no originals and no text comparisons. The release note
+lists every checked quote with its byte offsets in the compared text.
 
 For a single pair as text output:
 
