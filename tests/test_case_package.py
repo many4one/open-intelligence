@@ -266,3 +266,12 @@ def test_marks_name_amended_provisions_and_link_their_page():
     docs = [{"key": "T2", "link": "https://dserver.bundestag.de/btd/21/2.pdf", "text": "x", "sha256": "0" * 64}]
     target = Marks(record, docs).resolve("MinStG  §87", "test")
     assert target.web == "geaendert-A7.html" and target.print == "https://dserver.bundestag.de/btd/21/2.pdf"
+
+
+def test_a_wrapped_line_starting_with_a_year_stays_in_its_paragraph():
+    from open_intelligence.cases.report import parse
+    report = parse(("---\nAutorin: A\nStand: 1\nHilfsmittel: keine\nGeprüft durch: A\n---\n# T\n\n"
+                    "Papiere von September 2024 bis März\n2026. Die Kurzfassung folgt.\n\n- a\n- b\n\n"
+                    "Text\n1. erster Punkt\n").encode(), "r.md")
+    kinds = [b[0] for b in report.blocks]
+    assert kinds == ["p", "ul", "p", "ol"] and "2026. Die Kurzfassung" in report.blocks[0][1]

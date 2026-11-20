@@ -142,6 +142,13 @@ def _cells(line: str) -> list[str]:
     return cells
 
 
+def _interrupts(line: str) -> bool:
+    """Whether a list item ends a running paragraph: a bullet does, a numbered item only when it
+    starts at 1 (as in CommonMark), so a wrapped line like "2026. Die …" stays in the paragraph."""
+    m = _ITEM.match(line)
+    return bool(m) and not line.startswith(" ") and (m.group(2) is None or m.group(2) == "1")
+
+
 def _blocks(lines: list[str], first: int) -> list:
     blocks, i = [], 0
     while i < len(lines):
@@ -190,7 +197,7 @@ def _blocks(lines: list[str], first: int) -> list:
             paragraph = [stripped]
             i += 1
             while i < len(lines) and lines[i].strip() and not re.match(r"^(#{1,4}\s|>|\|)", lines[i].strip()) \
-                    and not (_ITEM.match(lines[i]) and not lines[i].startswith(" ")):
+                    and not _interrupts(lines[i]):
                 paragraph.append(lines[i].strip())
                 i += 1
             blocks.append(("p", " ".join(paragraph), number))
