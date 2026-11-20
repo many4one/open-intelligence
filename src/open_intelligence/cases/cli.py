@@ -9,6 +9,7 @@
     open-intelligence case order NAME [--output FILE]
     open-intelligence case compare NAME --out DIR [--replace]
     open-intelligence case package NAME --out DIR --recipient TEXT --purpose TEXT [--full-text KEY=REASON ...]
+                                      [--report BERICHT.md ...] [--no-pdf]
     open-intelligence case matches NAME
     open-intelligence case match NAME T1 "§ 40" T2 "§ 38" (--same | --different)
 
@@ -23,7 +24,7 @@ import re
 import sys
 
 from open_intelligence import cli_common
-from open_intelligence.cases import package
+from open_intelligence.cases import package, report
 from open_intelligence.cases.store import ROLES, CaseError, CaseStore, version_kind
 from open_intelligence.comparison import cli as compare_cli, history, run as comparison, structure
 from open_intelligence.core.foundation import Operation
@@ -103,6 +104,9 @@ def build_parser() -> argparse.ArgumentParser:
     pack.add_argument("--purpose", required=True, help="what the package is given for (recorded)")
     pack.add_argument("--full-text", action="append", default=[], metavar="KEY=REASON",
                       help="include document KEY (e.g. S3) in full; REASON names the permission")
+    pack.add_argument("--report", action="append", default=[], metavar="BERICHT.md",
+                      help="report in Markdown; the first one becomes the start page; each is also printed as PDF")
+    pack.add_argument("--no-pdf", action="store_true", help="do not print the reports as PDF")
     pack.add_argument("--hosting", default="", help="where the web version will be made available (recorded)")
     match = commands["match"]
     match.add_argument("earlier_version", help="the earlier version, e.g. T1 (as in 'case matches')")
@@ -367,7 +371,8 @@ def main(argv=None) -> int:
                 full_text[key.strip()] = reason
             note = package.build(store, args.name, Path(args.out), recipient=args.recipient, purpose=args.purpose,
                                  actor=args.actor, store_root=args.store, workspace=args.workspace,
-                                 full_text=full_text, hosting=args.hosting)
+                                 full_text=full_text, hosting=args.hosting, reports=args.report,
+                                 pdf=not args.no_pdf)
             if args.json:
                 print(json.dumps(note, indent=1, ensure_ascii=False))
             else:
@@ -377,11 +382,15 @@ def main(argv=None) -> int:
                 print(f"package for {note['recipient']} written to {args.out}: "
                       + ", ".join(f"{n} {kind}" for kind, n in counts.items())
                       + f"; release recorded in case {args.name}")
+                for item in note.get("reports", []):
+                    print(f"  {item['title']}: {len(item['quotes'])} quotes and {item['marks']} marks checked; "
+                          + (f"PDF {item['pdf']}" if item["pdf"] else
+                             f"no PDF (no Chrome or --no-pdf): open {item['print_page']} and save it as PDF"))
         elif args.action == "matches":
             return _matches(store, args)
         elif args.action == "match":
             return _match(store, args)
-    except (CaseError, comparison.OrderError, ScopeError, package.PackageError) as error:
+    except (CaseError, comparison.OrderError, ScopeError, package.PackageError, report.ReportError) as error:
         print(f"case {args.action}: {error}", file=sys.stderr)
         return cli_common.USAGE
     except (StoreError, OSError) as error:

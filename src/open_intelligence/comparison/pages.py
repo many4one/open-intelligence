@@ -318,11 +318,12 @@ def _spans(record: dict, key: str) -> list[tuple[int, int]]:
     return sorted(spans)
 
 
-def text_page(record: dict, doc: dict) -> str:
+def text_page(record: dict, doc: dict, cited: tuple = ()) -> str:
     """The full stored text of one document, as compared: page breaks shown, every range
-    that takes part in a passage highlighted, an anchor ``c<offset>`` at each passage start."""
+    that takes part in a passage highlighted, an anchor ``c<offset>`` at each passage start.
+    ``cited`` adds ranges quoted in a report (highlighted and anchored the same way)."""
     text = doc["text"]
-    spans = _spans(record, doc["key"])
+    spans = sorted(_spans(record, doc["key"]) + [tuple(c) for c in cited])
     starts = {start for start, _ in spans}
     merged: list[list[int]] = []
     for start, end in spans:
@@ -378,13 +379,14 @@ def _windows(text: str, merged: list[list[int]], context: int) -> list[tuple[int
     return [(a, b) for a, b in windows]
 
 
-def excerpt_page(record: dict, doc: dict, context: int = EXCERPT_CONTEXT) -> str:
+def excerpt_page(record: dict, doc: dict, context: int = EXCERPT_CONTEXT, cited: tuple = ()) -> str:
     """Only the passages of one document that take part in a match, each with some text before
     and after, plus where the whole document can be read. For shared packages of documents that
     may be protected by copyright (statements in the Lobbyregister); anchors ``c<offset>`` are the
-    same as on the full text page, so every jump from a pair page still lands."""
+    same as on the full text page, so every jump from a pair page still lands. ``cited`` adds
+    ranges quoted in a report, so a quoted demand is visible even without shared wording."""
     text = doc["text"]
-    spans = _spans(record, doc["key"])
+    spans = sorted(_spans(record, doc["key"]) + [tuple(c) for c in cited])
     starts = {start for start, _ in spans}
     merged: list[list[int]] = []
     for start, end in spans:
@@ -410,9 +412,9 @@ def excerpt_page(record: dict, doc: dict, context: int = EXCERPT_CONTEXT) -> str
             f'{" · " + _e(doc["date"]) if doc.get("date") else ""}'
             f' · Original SHA-256 <code>{_e(doc["sha256"])}</code></p>'
             + (f'<div class="note">{_e(doc["note"])}</div>' if doc.get("note") else "")
-            + f'<p><strong>Ausschnitte.</strong> Diese Seite zeigt nur die {len(merged)} Bereich'
-            f'{"e" if len(merged) != 1 else ""} mit gemeinsamem Wortlaut (hinterlegt) und etwas Text davor und '
-            f'danach, nicht das ganze Dokument. Das Dokument kann urheberrechtlich geschützt sein; vollständig '
+            + f'<p><strong>Ausschnitte.</strong> Diese Seite zeigt nur die {len(merged)} hinterlegten Bereich'
+            f'{"e" if len(merged) != 1 else ""} ({"gemeinsamer Wortlaut oder im Bericht zitiert" if cited else "gemeinsamer Wortlaut"})'
+            f' und etwas Text davor und danach, nicht das ganze Dokument. Das Dokument kann urheberrechtlich geschützt sein; vollständig '
             f'steht es in der Quelle: {register}. Die Prüfsumme oben gehört zum gespeicherten Original.</p>')
     return _page(f"{doc['key']}: {doc['label']} (Ausschnitte)", head + "".join(blocks))
 
@@ -425,7 +427,8 @@ def write_assets(out_dir: Path) -> None:
         target.write_bytes((KERN_DIR / name).read_bytes())
 
 
-def render(record: dict, documents: list[dict], out_dir: Path, excerpts: frozenset[str] = frozenset()) -> list[Path]:
+def render(record: dict, documents: list[dict], out_dir: Path, excerpts: frozenset[str] = frozenset(),
+           cited: dict | None = None) -> list[Path]:
     """Write ``index.html``, ``ergebnis.json``, one page per pair with matches, one page
     per document with its full stored text (``text-S1.html`` …) and the ``kern/`` assets.
     Documents whose key is in ``excerpts`` get an excerpt page instead of the full text."""
@@ -441,7 +444,9 @@ def render(record: dict, documents: list[dict], out_dir: Path, excerpts: frozens
     written[1].write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     for doc in documents:
         path = out_dir / _text_name(doc["key"])
-        page = excerpt_page(record, doc) if doc["key"] in excerpts else text_page(record, doc)
+        quoted = tuple((cited or {}).get(doc["key"], ()))
+        page = (excerpt_page(record, doc, cited=quoted) if doc["key"] in excerpts
+                else text_page(record, doc, cited=quoted))
         path.write_text(page, encoding="utf-8")
         written.append(path)
     for pair in record["pairs"]:

@@ -148,3 +148,121 @@ def test_version_3_database_gains_the_releases_table(root, case):
     assert CaseStore(context(root, "fall")).releases("f") == []
     with sqlite3.connect(path) as db:
         assert db.execute("PRAGMA user_version").fetchone()[0] == 4
+
+
+# --- reports (slices 2 and 3) ---------------------------------------------------------------
+
+REPORT = """---
+Autorin: Test Person
+Stand: 20.11.2026
+Hilfsmittel: Claude (Anthropic) bei Recherche und Formulierung
+Geprüft durch: Test Person
+---
+
+# Was der Verband wollte
+
+## Worum es geht
+
+Der Verband schrieb [[S1 > "Wir schlagen vor: in der Praxis ergeben sich"]], und der
+[[T1|Gesetzentwurf]] übernahm **fast** alles. Am Anfang stand [[S1 > "Anfangsmarke des Dokuments"]].
+
+### Einzelheiten
+
+- erste Forderung, siehe [[S1]]
+- zweite Forderung mit [Link](https://example.org/x)
+
+| Forderung | Ergebnis |
+|---|---|
+| [[S1 > "Wir schlagen vor"|Vorschlag]] | übernommen |
+"""
+
+
+def write_report(tmp_path, text=REPORT, name="bericht.md"):
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
+    return str(path)
+
+
+@pytest.fixture
+def fake_pdf(monkeypatch):
+    from open_intelligence.cases import report
+    printed = []
+
+    def fake(page, pdf, chrome=None, timeout=180):
+        printed.append(page.read_text())
+        pdf.write_bytes(b"%PDF-1.7 fake")
+        return True
+    monkeypatch.setattr(report, "print_pdf", fake)
+    return printed
+
+
+def test_the_report_is_the_start_page_and_its_marks_lead_into_the_case(root, case, tmp_path, fake_pdf):
+    out = tmp_path / "paket"
+    assert package(root, out, "--report", write_report(tmp_path)) == 0
+    start = (out / "index.html").read_text()
+    assert "Was der Verband wollte" in start and "Test Person" in start and "Claude (Anthropic)" in start
+    assert 'href="#worum-es-geht"' in start and "<strong>fast</strong>" in start
+    assert "Wie dieser Bericht entstanden ist" in start and 'href="auswertung.pdf"' in start
+    # a quoted passage links to its anchor on the excerpt page, also where no wording is shared
+    anchors = re.findall(r'href="text-S1\.html#(c\d+)"', start)
+    excerpt = (out / "text-S1.html").read_text()
+    assert len(set(anchors)) == 2 and all(f'id="{a}"' in excerpt for a in anchors)
+    assert "Anfangsmarke" in excerpt and "Endmarke" not in excerpt
+    assert 'href="text-T1.html"' in start and ">Vorschlag</a>" in start
+    # the case overview moved; every page leads back to it
+    assert (out / "uebersicht.html").exists() and 'href="uebersicht.html"' in excerpt
+    # the PDF: printed from the print version, which links only to the official sources
+    [printed] = fake_pdf
+    assert "https://www.lobbyregister.bundestag.de/sg1.pdf" in printed and "text-S1.html" not in printed
+    assert "Finanzwende" in printed and (out / "auswertung.pdf").read_bytes().startswith(b"%PDF")
+    note = json.loads((out / "freigabe.json").read_text())
+    [item] = note["reports"]
+    assert item["pdf"] == "auswertung.pdf" and item["marks"] == 5 and len(item["quotes"]) == 3
+    quote = item["quotes"][0]
+    assert case["statement"].encode()[quote["byte_start"]:quote["byte_end"]].decode().startswith("Wir schlagen vor")
+    assert "auswertung.pdf" in {f["path"] for f in note["files"]}
+
+
+def test_a_second_report_gets_its_own_page_and_pdf(root, case, tmp_path, fake_pdf):
+    long = REPORT.replace("---\n\n#", "Kurzname: langfassung\n---\n\n#").replace("Was der Verband wollte", "Langfassung")
+    out = tmp_path / "paket"
+    assert package(root, out, "--report", write_report(tmp_path),
+                   "--report", write_report(tmp_path, long, "lang.md")) == 0
+    assert "Langfassung" in (out / "langfassung.html").read_text() and (out / "langfassung.pdf").exists()
+    assert 'href="langfassung.html"' in (out / "index.html").read_text()
+
+
+def test_without_chrome_the_print_version_is_offered(root, case, tmp_path, monkeypatch):
+    from open_intelligence.cases import report
+    monkeypatch.setattr(report, "find_chrome", lambda: None)
+    out = tmp_path / "paket"
+    assert package(root, out, "--report", write_report(tmp_path)) == 0
+    assert not (out / "auswertung.pdf").exists() and 'href="auswertung-druck.html"' in (out / "index.html").read_text()
+
+
+@pytest.mark.parametrize("change, message", [
+    (("[[S1]]", "[[S9]]"), "unknown mark [[S9]]"),
+    (('"Anfangsmarke des Dokuments"', '"Anfangsmarke der Urkunde"'), "quote not found verbatim in S1"),
+    (("Geprüft durch: Test Person\n", ""), "required fact missing at the top: Geprüft durch"),
+    (("https://example.org/x", "javascript:alert(1)"), "link target not allowed"),
+])
+def test_a_report_with_an_unchecked_mark_or_missing_fact_stops_the_build(root, case, tmp_path, fake_pdf,
+                                                                         capsys, change, message):
+    out = tmp_path / "paket"
+    assert package(root, out, "--report", write_report(tmp_path, REPORT.replace(*change))) != 0
+    assert message in capsys.readouterr().err and not out.exists()
+
+
+def test_quotes_tolerate_line_breaks_and_hyphenation_of_pdf_text():
+    from open_intelligence.cases.report import _quote_pattern
+    assert _quote_pattern("erforderliche Anpassungen unterblieben").search("erforderliche Anpas-\nsungen\n unterblieben")
+    assert not _quote_pattern("Anpassungen erfolgt").search("Anpassungen unterblieben")
+
+
+def test_marks_name_amended_provisions_and_link_their_page():
+    from open_intelligence.cases.report import Marks
+    record = {"history": {"chains": [], "amended": {"versions": ["T1", "T2"], "chains": [
+        {"id": "A7", "label": "MinStG § 87", "steps": [{"state": "erste Fassung"}, {"state": "geändert"}]}]}}}
+    docs = [{"key": "T2", "link": "https://dserver.bundestag.de/btd/21/2.pdf", "text": "x", "sha256": "0" * 64}]
+    target = Marks(record, docs).resolve("MinStG  §87", "test")
+    assert target.web == "geaendert-A7.html" and target.print == "https://dserver.bundestag.de/btd/21/2.pdf"
