@@ -203,9 +203,9 @@ def test_a_skipped_number_without_an_unnumbered_head_is_still_followed():
 
 def test_coordinated_law_names_keep_their_hyphen_and_lose_the_genitive():
     assert amendments.law_of("Änderung des Wertpapiererwerbs- und Übernahmegesetzes") == (
-        "Wertpapiererwerbs- und Übernahmegesetz", None)
+        "Wertpapiererwerbs- und Übernahmegesetz", "WpÜG")
     assert amendments.law_of("Änderung des Sanierungs- und Abwicklungsgesetzes") == (
-        "Sanierungs- und Abwicklungsgesetz", None)
+        "Sanierungs- und Abwicklungsgesetz", "SAG")
     assert amendments.law_of("Änderung des Gesetzes für dringliche Änderungen im Finanzmarkt- und Steuerbereich") == (
         "Gesetz für dringliche Änderungen im Finanzmarkt- und Steuerbereich", None)
 

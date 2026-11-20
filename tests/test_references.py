@@ -219,3 +219,56 @@ def test_with_several_laws_named_a_bare_number_counts_for_the_only_one_that_has_
     assert [(s["source"], s["named"]) for s in ziel["statements"]] == [("S1", False)]      # only KapG has a § 1
     assert [s["citation"] for s in amended_chain(result, "BGB § 356b")["statements"]] == ["§ 356b"]
     assert [(u["unit"], u["reason"]) for u in result["unclear"]] == [("2", "in keinem genannten Gesetz des Entwurfs")]
+
+
+# Citations from statements on the Altersvorsorgereformgesetz and the Standortfördergesetz that were
+# read wrongly (G1b acceptance, #113).
+LAWS = references.amended_laws([("Einkommensteuergesetz", "EStG"), ("Kreditwesengesetz", "KWG"),
+                                ("Wertpapierinstitutsgesetz", "WpIG"), ("Börsengesetz", "BörsG"),
+                                ("Versicherungsvertragsgesetz", "VVG"),
+                                ("Altersvorsorgeverträge-Zertifizierungsgesetz", "AltZertG"),
+                                ("Wertpapierprospektgesetz", "WpPG")])
+
+
+def cited(text):
+    return [(c["numbers"], c["law"], c["amended_law"]) for c in references.citations(text, (), LAWS)]
+
+
+def test_a_citation_wrapped_onto_the_next_line_reaches_its_law():
+    assert cited("Streichung von § 45b\r\nAbsatz 9 EStG ....... 11") == [(["45b"], "amended", "EStG")]
+
+
+def test_a_citation_with_und_absatz_reaches_the_law_named_in_the_genitive():
+    assert cited("nach § 15 Absatz 5 Nummer 4 und Absatz 5a des Wertpapierinstitutsgesetzes keiner") == [
+        (["15"], "amended", "WpIG")]
+
+
+def test_a_law_with_an_ordinal_or_a_lowercase_first_letter_is_another_law():
+    assert cited("in Anlehnung an § 2 Abs. 1 Nr. 1 lit. c\r\n5. VermBG so angepasst") == [(["2"], "other", None)]
+    assert cited("des § 21 eWpG entstehen") == [(["21"], "other", None)]
+
+
+def test_a_commentary_marginal_number_is_not_a_citation_of_a_law():
+    assert cited("Kommentar zum Zahlungsverkehrsrecht, 1. Auflage, § 22, Rn. 3; entsprechend") == [
+        (["22"], "other", None)]
+
+
+def test_coordinated_citations_take_the_law_named_at_their_end():
+    assert cited("Angemessenheitsprüfung in § 6 und § 61 VVG verzichtet") == [
+        (["6"], "amended", "VVG"), (["61"], "amended", "VVG")]
+
+
+def test_a_newline_inside_the_qualifier_does_not_lose_another_law():
+    assert cited("nach § 4 Abs. 1 Satz\r\n1 Nr. 8 SpruchG, § 39 Abs. 3 Satz 8 BörsG eine") == [
+        (["4"], "other", None), (["39"], "amended", "BörsG")]
+
+
+def test_a_law_name_split_at_a_line_end_is_still_recognised():
+    laws = references.amended_laws([("Einführungsgesetz zum Bürgerlichen Gesetzbuche", "EGBGB"),
+                                    ("Börsenzulassungs-Verordnung", "BörsZulV")])
+    text = ("gemäß Artikel 247 § 6 Abs. 1 S. 1 Nr. 17 und Abs. 2 S. 1 und S. 2 des Einführungsgesetzes zum "
+            "Bürger-lichen Gesetzbuche über sein Widerrufsrecht; § 48 Absatz 2 Satz 2 Nr. 4 und Nr. 8 BörsZulV")
+    found = references.citations(text, (), laws)
+    assert [(c["numbers"], c["law"], c["amended_law"]) for c in found] == [
+        (["6"], "amended", "EGBGB"), (["48"], "amended", "BörsZulV")]
+    assert text[found[0]["start"]:found[0]["end"]].endswith("Bürger-lichen Gesetzbuche")
