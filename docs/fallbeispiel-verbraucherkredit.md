@@ -1,7 +1,7 @@
 # Fallbeispiel: Verbraucherkreditgesetz (Umsetzung der Richtlinie (EU) 2023/2225)
 
-Stand: 19.11.2026. Grundlage: Fall `fall-verbraucherkredit`, ausgewertet mit `case compare`
-(G1/G1b) und anschließend von Hand nachgelesen. Der Bericht zeigt **Reihenfolge und
+Stand: 20.11.2026. Grundlage: Fall `fall-verbraucherkredit`, ausgewertet mit `case compare`
+(G1/G1b, mit den Korrekturen aus #113–#116) und anschließend von Hand nachgelesen. Der Bericht zeigt **Reihenfolge und
 Übereinstimmung**, nicht wer eine Änderung bewirkt hat.
 
 ## Frage
@@ -32,8 +32,10 @@ bleibt fast alles gleich:
 - **Ministerium (T1 → T2):** rund 30 geänderte Stellen, davon viele redaktionell. Inhaltlich
   vor allem: GewO §§ 34k, 34l und die Übergangsregel § 162 (Darlehensvermittler), das
   AbsFinAG (Aufsichtsbehörde war im Referentenentwurf ein „Platzhalter“, jetzt BaFin; zwei
-  Vorschriften gestrichen, drei neu), BGB § 495 (Bedenkzeit), BGB § 505b, BDSG § 30 sowie neue
-  Änderungen in FinDAG, Gebührenverordnung, VVG §§ 157/213a und EU-VSchDG. Einzelheiten unten.
+  Vorschriften gestrichen, drei neu), BGB §§ 358, 504a, 505b, BDSG § 30 sowie neue Änderungen
+  in FinDAG, Gebührenverordnung und EU-VSchDG. BGB § 495 und KWG § 18a sind nur neu gefasst
+  (§ 495 abgestimmt mit einem anderen Gesetzesvorhaben, § 18a Abs. 6 nach Darlehensart
+  getrennt); im VVG hat sich nur eine Überschrift verschoben. Einzelheiten unten.
 - **Bundesrat → Bundestag (T2 → T3):** 15 Änderungen weichen ab, alle redaktionell
   (Fußnoten, Fundstellen, Grammatik wie BGB § 511 „den folgende“ → „die folgenden“,
   GewO §§ 34k/34l, UWG § 5c, AbsFinAG §§ 3, 7, 9). Inhaltlich nichts Neues.
@@ -78,7 +80,32 @@ Bestandschutzregel“), Inkasso-Unternehmen (S45, 18.07.2025) und MediaMarktSatu
 
 **Einordnung:** Übereinstimmung in der Sache, mehrere Absender, kein geteilter Wortlaut.
 
-### GewO § 34k – wer als Darlehensvermittler gilt
+### GewO § 34k Abs. 3 und 6 – Sachkunde nur noch für den Erlaubnisinhaber
+
+**Änderung:** Im Referentenentwurf durften Vermittler nur Personen beschäftigen, „die über
+einen Sachkundenachweis verfügen“, erworben durch eine IHK-Prüfung, und diese mussten sich
+„in einem Umfang von fünf Stunden je Kalenderjahr“ weiterbilden. Im Regierungsentwurf ist die
+IHK-Prüfung eine Voraussetzung der Erlaubnis selbst (Abs. 3 Nr. 3), gilt also für den
+Erlaubnisinhaber. Von den Beschäftigten verlangt Abs. 6 nur noch „angemessene Kenntnisse und
+Fähigkeiten“. Die Weiterbildungspflicht bleibt, ihr Umfang steht aber nicht mehr im Gesetz,
+sondern soll in einer Rechtsverordnung geregelt werden.
+
+**Vorher verlangt:**
+
+- **GDV (S16, 18.07.2025):** „Eine erfolgreich abgelegte Sachkundeprüfung muss nicht für jede
+  Person erforderlich sein“, insbesondere nicht für vermittelnde Angestellte.
+- **MediaMarktSaturn (S25, 09.07.2025):** IHK-Prüfung und jährliche Weiterbildung für die
+  zuständigen Mitarbeiter seien unverhältnismäßig.
+- **Bausparkassen (S21/S37, 18.07.2025):** Art. 33 Abs. 1 der Richtlinie verlange nur
+  „angemessene Kenntnisse und Fähigkeiten“ des Personals, keine jährliche Fortbildungspflicht
+  von fünf Stunden.
+- **AfW (S3, 18.07.2025):** Verzicht auf eine praktische Prüfung oder längere Übergangsfrist.
+
+**Einordnung:** Übereinstimmung in der Sache mit mehreren Absendern. Der neue Wortlaut
+„angemessene Kenntnisse und Fähigkeiten“ stammt aus der Richtlinie, die die Bausparkassen
+zitieren – gemeinsame Quelle, kein Beleg für Urheberschaft.
+
+### GewO § 34k Abs. 1 – wer als Darlehensvermittler gilt
 
 **Änderung:** Der Regierungsentwurf erfasst nur noch Vermittlung „gegen eine Vergütung, die
 aus einer Geldzahlung oder einem sonstigen vereinbarten wirtschaftlichen Vorteil bestehen
@@ -93,10 +120,30 @@ ist.
   schon wirtschaftliche Vorteile ohne vereinbarte Vergütung genügen sollten. Der neue Gesetzestext
   verlangt einen „vereinbarten“ Vorteil. Die Formulierung stammt aber aus der Definition des
   Kreditvermittlers in der Richtlinie (Art. 3 Nr. 12) – gemeinsame Quelle.
-- **Bausparkassen (S21/S37, 18.07.2025)** verlangen die Klarstellung zum Tippgeber und zitieren
-  dazu die Begründung zu § 34i GewO von 2015 (BT-Drs. 18/5922). Derselbe Satz steht, leicht
-  angepasst, neu in der Begründung des Regierungsentwurfs. Gemeinsame Quelle ist die Begründung
-  von 2015; die Übereinstimmung mit der Forderung ist trotzdem eng.
+- **Bausparkassen (S21/S37, 18.07.2025)** verlangen die Klarstellung zum Tippgeber. Sie
+  zitieren dazu die Begründung zu § 34i GewO von 2015 (BT-Drs. 18/5922) und schlagen einen auf
+  § 34k angepassten Satz für die Begründung vor („… zwischen einem potenziellen Darlehensnehmer
+  und einem Darlehensgeber herzustellen, stellt jedoch keine Vermittlung im Sinne des Absatzes 1
+  dar“). Dieser angepasste Satz steht fast wörtlich (29 von 31 Wörtern) neu in der Begründung des
+  Regierungsentwurfs, mit „hingegen“ statt „jedoch“ und „reinen Tippgebers“. Der Kern stammt aus
+  der Begründung von 2015, die Anpassung an § 34k stimmt aber mit dem Vorschlag überein. Das ist
+  die engste Übereinstimmung im Wortlaut im ganzen Fall – sie zeigt Reihenfolge und Passung,
+  nicht, wer den Satz ins Ministerium gebracht hat.
+
+### Schuldnerberatung – Verweis auf den „Schuldnerberatungsatlas“
+
+**Änderung:** In BGB § 504a Abs. 2 heißt es nicht mehr „gegebenenfalls auf geeignete
+Beratungseinrichtungen“, sondern „auf die Schuldnerberatungsdienste nach dem Gesetz über den
+Zugang zu Schuldnerberatungsdiensten für Verbraucher“. Die Begründungen zu § 497a BGB und zu
+Artikel 247 § 6 Abs. 1 Satz 1 Nr. 24 EGBGB nennen neu den „Schuldnerberatungsatlas“ des
+Statistischen Bundesamts als „Orientierung“.
+
+**Vorher verlangt:** **Bausparkassen (S21/S37, 18.07.2025)** baten, in die Begründung zu
+§ 497a aufzunehmen, dass es genügt, auf den Schuldnerberatungsatlas oder vergleichbare
+Internetseiten zu verweisen.
+
+**Einordnung:** Übereinstimmung beim Atlas. Die erbetene Aussage „es genügt“ steht nicht in
+der Begründung; der Atlas ist nur eine Orientierung.
 
 ### Wo der Regierungsentwurf nicht der Forderung folgt
 
@@ -107,10 +154,16 @@ ist.
 - **BDSG § 30** (Abruf von Auskunfteidaten): Die Digital Lending Association (S42) wollte die
   Beschränkung auf beaufsichtigte Darlehensgeber aufheben. Geändert ist nur „darlehensrechtlich“
   → „finanzrechtlich zuständigen Behörde“; die Beschränkung bleibt.
-- **Sachkunde:** Der GDV (S16) wollte eine auf das Produkt beschränkte Sachkunde statt der
-  IHK-Prüfung. Die IHK-Sachkundeprüfung bleibt.
+- **Sachkunde des Erlaubnisinhabers:** Der GDV (S16) wollte für Vermittler mit eingeschränktem
+  Produktangebot eine auf die Produkte beschränkte Sachkunde statt der IHK-Prüfung. Für den
+  Erlaubnisinhaber bleibt die IHK-Prüfung.
 
 ### Ohne erkennbaren Bezug zu Stellungnahmen
+
+BGB § 358 Abs. 2a: Bei einem Kauf mit langem Rückgaberecht verlängert sich die Widerrufsfrist
+des verbundenen Kredits nicht mehr „auf die Dauer des Rückgaberechts“, sondern „bis zum Ablauf
+der Frist für die Rückgabe der Ware“. Der Deutsche Anwaltverein (S41) begrüßt die Regel, Amazon
+(S6) äußert sich zu § 358 allgemein; eine Forderung nach dieser Änderung findet sich nicht.
 
 Das AbsFinAG: Der Referentenentwurf ließ die Aufsichtsbehörde offen („Platzhalter wird nach
 der Länder- und Verbändeanhörung ergänzt“); der Regierungsentwurf setzt die BaFin ein und
@@ -212,12 +265,13 @@ den Entwurf gelangt ist.
 
 ## Grenzen
 
-- **Referentenentwurf:** Das Lobbyregister verlinkt nur die BMJV-Seite. Das PDF wurde am
-  19.11.2026 von derselben Seite geholt (ein Link weiter); `case collect --draft-bill` lädt es
-  bisher nicht von selbst.
-- **Nicht alle Änderungen im Ministerium sind ausgewertet.** Von Hand geprüft sind GewO §§ 34k
-  und 162, BGB § 505b, BDSG § 30 und das AbsFinAG. BGB §§ 358, 495, 504a, VVG und KWG sind
-  nur als „geändert“ erkannt, nicht mit Stellungnahmen abgeglichen.
+- **Referentenentwurf:** Das Lobbyregister verlinkt nur die BMJV-Seite. Das PDF liegt dort
+  einen Link weiter; seit #112 holt `case collect --draft-bill` es von selbst.
+- **Kleinere Änderungen im Ministerium nur am Wortvergleich geprüft.** Von Hand mit den
+  Stellungnahmen abgeglichen sind GewO §§ 34k, 162, BGB §§ 358, 495, 504a, 505b, BDSG § 30,
+  KWG § 18a, VVG und das AbsFinAG. Die übrigen Stellen (u. a. EGBGB Artikel 229, 247 §§ 5 und
+  10, GewO §§ 11a, 13b, 61a, 71b, 144–146, Institutsvergütungsverordnung § 5) sind nach dem
+  Wortvergleich redaktionell: Verweise, Nummern, Schreibweise.
 - **Formulierungshilfe zu § 37a BDSG fehlt.** Der Text, den S9 und S14 kommentieren, ist
   nicht gesammelt.
 - **Übereinstimmung ist keine Ursache.** Gleiche Forderung vor gleicher Änderung zeigt nicht,
