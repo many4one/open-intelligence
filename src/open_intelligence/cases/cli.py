@@ -8,6 +8,7 @@
     open-intelligence case confirm NAME (ID ... | --role ROLE [--match printed-matter|title])
     open-intelligence case order NAME [--output FILE]
     open-intelligence case compare NAME --out DIR [--replace]
+    open-intelligence case package NAME --out DIR --recipient TEXT --purpose TEXT [--full-text KEY=REASON ...]
     open-intelligence case matches NAME
     open-intelligence case match NAME T1 "§ 40" T2 "§ 38" (--same | --different)
 
@@ -22,6 +23,7 @@ import re
 import sys
 
 from open_intelligence import cli_common
+from open_intelligence.cases import package
 from open_intelligence.cases.store import ROLES, CaseError, CaseStore, version_kind
 from open_intelligence.comparison import cli as compare_cli, history, run as comparison, structure
 from open_intelligence.core.foundation import Operation
@@ -40,6 +42,7 @@ ACTIONS = (
     ("delete", "delete a case and its member list (stored originals are kept)"),
     ("order", "print or write the comparison order generated from a case"),
     ("compare", "generate the order, compare and write the HTML pages"),
+    ("package", "write the web version of an Auswertungspaket for a named recipient and purpose"),
     ("matches", "list the matches of Vorschriften between versions that a person should decide"),
     ("match", "record that two Vorschriften (or annexes) of consecutive versions are the same or not"),
 )
@@ -94,6 +97,13 @@ def build_parser() -> argparse.ArgumentParser:
     commands["order"].add_argument("--output", help="write the order to this file instead of printing it")
     commands["compare"].add_argument("--out", required=True, help="directory for the pages")
     commands["compare"].add_argument("--replace", action="store_true", help="overwrite the pages in a non-empty --out")
+    pack = commands["package"]
+    pack.add_argument("--out", required=True, help="new or empty directory for the package")
+    pack.add_argument("--recipient", required=True, help="who receives the package (recorded)")
+    pack.add_argument("--purpose", required=True, help="what the package is given for (recorded)")
+    pack.add_argument("--full-text", action="append", default=[], metavar="KEY=REASON",
+                      help="include document KEY (e.g. S3) in full; REASON names the permission")
+    pack.add_argument("--hosting", default="", help="where the web version will be made available (recorded)")
     match = commands["match"]
     match.add_argument("earlier_version", help="the earlier version, e.g. T1 (as in 'case matches')")
     match.add_argument("earlier_unit", help='e.g. "§ 40", "Artikel 1 § 40" or "Anlage 2"')
@@ -348,11 +358,30 @@ def main(argv=None) -> int:
             order_path.write_text(json.dumps(order, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
             return compare_cli.execute(order_path, out, store=args.store, actor=args.actor,
                                        workspace=args.workspace, as_json=args.json)
+        elif args.action == "package":
+            full_text = {}
+            for item in args.full_text:
+                key, sep, reason = item.partition("=")
+                if not sep or not key.strip():
+                    raise CaseError("--full-text needs KEY=REASON")
+                full_text[key.strip()] = reason
+            note = package.build(store, args.name, Path(args.out), recipient=args.recipient, purpose=args.purpose,
+                                 actor=args.actor, store_root=args.store, workspace=args.workspace,
+                                 full_text=full_text, hosting=args.hosting)
+            if args.json:
+                print(json.dumps(note, indent=1, ensure_ascii=False))
+            else:
+                counts = {}
+                for doc in note["documents"]:
+                    counts[doc["included"]] = counts.get(doc["included"], 0) + 1
+                print(f"package for {note['recipient']} written to {args.out}: "
+                      + ", ".join(f"{n} {kind}" for kind, n in counts.items())
+                      + f"; release recorded in case {args.name}")
         elif args.action == "matches":
             return _matches(store, args)
         elif args.action == "match":
             return _match(store, args)
-    except (CaseError, comparison.OrderError, ScopeError) as error:
+    except (CaseError, comparison.OrderError, ScopeError, package.PackageError) as error:
         print(f"case {args.action}: {error}", file=sys.stderr)
         return cli_common.USAGE
     except (StoreError, OSError) as error:

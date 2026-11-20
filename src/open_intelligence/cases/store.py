@@ -69,7 +69,20 @@ ASSIGNMENTS_TABLE = """CREATE TABLE IF NOT EXISTS assignments (
     decided_by TEXT NOT NULL,
     PRIMARY KEY (case_name, earlier_sha256, earlier_unit, later_sha256, later_unit)
 )"""
-SCHEMA = f"{CASES_TABLE};\n{MEMBERS_TABLE};\n{ASSIGNMENTS_TABLE};\nPRAGMA user_version = 3;\n"
+# Packages given to a recipient (ADR-046): who released what to whom for which purpose; the
+# release note itself (with the SHA-256 of every document and file) is kept as JSON.
+RELEASES_TABLE = """CREATE TABLE IF NOT EXISTS releases (
+    id INTEGER PRIMARY KEY,
+    case_name TEXT NOT NULL REFERENCES cases(name) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    recipient TEXT NOT NULL,
+    purpose TEXT NOT NULL,
+    manifest_sha256 TEXT NOT NULL,
+    note TEXT NOT NULL
+)"""
+SCHEMA = (f"{CASES_TABLE};\n{MEMBERS_TABLE};\n{ASSIGNMENTS_TABLE};\n{RELEASES_TABLE};\n"
+          "PRAGMA user_version = 4;\n")
 DECISIONS = ("same", "different")
 _V1_COLUMNS = ("id, case_name, sha256, retrieval_id, role, label, note, link, found_by, status, "
                "added_at, added_by")
@@ -97,6 +110,18 @@ def _migrate_2_to_3(db: sqlite3.Connection) -> None:
     try:
         db.execute(ASSIGNMENTS_TABLE)
         db.execute("PRAGMA user_version = 3")
+        db.execute("COMMIT")
+    except BaseException:
+        db.execute("ROLLBACK")
+        raise
+
+
+def _migrate_3_to_4(db: sqlite3.Connection) -> None:
+    """Version 4 adds the table of releases (packages given to a recipient); nothing else changes."""
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        db.execute(RELEASES_TABLE)
+        db.execute("PRAGMA user_version = 4")
         db.execute("COMMIT")
     except BaseException:
         db.execute("ROLLBACK")
@@ -149,11 +174,13 @@ class CaseStore:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version == 0:
                 db.executescript(SCHEMA)
-            elif version in (1, 2):
+            elif version in (1, 2, 3):
                 if version == 1:
                     _migrate_1_to_2(db)
-                _migrate_2_to_3(db)
-            elif version != 3:
+                if version <= 2:
+                    _migrate_2_to_3(db)
+                _migrate_3_to_4(db)
+            elif version != 4:
                 raise CaseError(f"{self.path} has an unknown schema version {version}")
             yield db
         finally:
@@ -261,6 +288,25 @@ class CaseStore:
             db.execute("DELETE FROM cases WHERE name = ?", (name,))
             db.execute("COMMIT")
         return count
+
+    def record_release(self, name: str, note: dict, *, actor: str) -> int:
+        """Record that a package was given to a recipient (ADR-046). ``note`` is the release
+        note of the package; it names recipient, purpose and the SHA-256 of what it contains."""
+        self.get(name)
+        with self._db() as db:
+            cursor = db.execute(
+                "INSERT INTO releases (case_name, created_at, actor, recipient, purpose, manifest_sha256, note) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (name, note["created_at"], actor, note["recipient"], note["purpose"], note["manifest_sha256"],
+                 json.dumps(note, ensure_ascii=False, sort_keys=True)))
+            return cursor.lastrowid
+
+    def releases(self, name: str) -> list[dict]:
+        self.get(name)
+        with self._db() as db:
+            rows = db.execute("SELECT id, created_at, actor, recipient, purpose, manifest_sha256 FROM releases "
+                              "WHERE case_name = ? ORDER BY id", (name,)).fetchall()
+        return [dict(row) for row in rows]
 
     def decide(self, name: str, *, earlier: tuple[str, str], later: tuple[str, str], decision: str,
                actor: str) -> None:

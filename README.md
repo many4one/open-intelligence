@@ -434,6 +434,29 @@ than that version. This shows when wording appears, not who caused it; changes m
 committee via amendments (Ausschussdrucksachen) and hearing statements on bundestag.de are
 not collected.
 
+#### Package the pages for a recipient (web version)
+
+```sh
+uv run open-intelligence case package stromvkg --out PAKET_DIR --recipient "Finanzwende" \
+    --purpose "Hilfestellung zur Recherche" [--full-text S3="Erlaubnis des Verbands vom …"] \
+    [--hosting "Cloudflare Pages mit Cloudflare Access"] --workspace fall-2 --actor NAME
+```
+
+Writes a folder that opens in any browser without the software: the same pages as
+`case compare`, the official documents (DIP, ministry draft bills) in full with their stored
+originals in `originale/`, a list of sources (`quellen.html`) and a release note
+(`freigabe.html`, `freigabe.json`) naming recipient, purpose, actor, software version, the
+SHA-256 of every document and of every file in the folder. Statements from the
+Lobbyregister and other documents that may be protected by copyright are included only as
+**excerpt pages**: the passages with shared wording, a few hundred characters around them,
+the checksum of the stored original and the link to the document in the register; every
+jump from a pair or Vorschrift page still lands on its passage. `--full-text KEY=REASON`
+includes one such document in full (as its compared text, never the stored register entry)
+and records the permission. Every page carries `noindex`. The release is recorded in the
+case. `--out` must be new or empty; recipient and purpose are required. Uploading or sending
+the folder is up to you. The local `case compare` view is unchanged. The report in front and
+the PDF follow (#120).
+
 For a single pair as text output:
 
 ```sh

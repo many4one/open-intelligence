@@ -162,7 +162,7 @@ def _version_section(record: dict, chain: dict, index: int, docs: dict, texts: d
         lines.append(f' · <span class=badge>Zuordnung zu entscheiden</span> (Ähnlichkeit {link["similarity"]:.2f}): '
                      f'<code>case match {_e(record.get("case") or "NAME")} {_e(link["from"]["version"])} '
                      f'"{_e(_unit(previous))}" {_e(key)} "{_e(_unit(step))}" --same</code> oder <code>--different</code>')
-    lines.append(f' · <a href="{_e("text-" + key + ".html")}">Volltext</a>{_source_link(doc)}</p>')
+    lines.append(f' · <a href="{_e("text-" + key + ".html")}">{"Ausschnitte" if doc.get("excerpt_only") else "Volltext"}</a>{_source_link(doc)}</p>')
     text = texts.get(key, "")
     previous = chain["steps"][index - 1] if index and link else None
     body = (_diff_html(_body(texts.get(record["history"]["versions"][index - 1], ""), previous), _body(text, step))
@@ -326,7 +326,7 @@ def _amended_version_section(record: dict, chain: dict, index: int, docs: dict, 
     legend = ('<p class="muted"><mark>markiert</mark>: neu oder geändert gegenüber der vorherigen Fassung; '
               "<del>durchgestrichen</del>: entfallen.</p>" if previous and step["state"] == "geändert" else "")
     return (title + f"<p><strong>{_e(chain['label'])}</strong> · {_e(step['state'])} · Änderung {where} · "
-            f'<a href="{_e("text-" + key + ".html")}">Volltext</a>{_source_link(doc)}</p>' + legend
+            f'<a href="{_e("text-" + key + ".html")}">{"Ausschnitte" if doc.get("excerpt_only") else "Volltext"}</a>{_source_link(doc)}</p>' + legend
             + f"<div class=fulltext>{body}</div>")
 
 
