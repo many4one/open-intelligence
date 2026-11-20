@@ -165,6 +165,22 @@ def test_render_writes_escaped_overview_pair_pages_and_result(case, tmp_path):
     assert 'href="text-S1.html#c' in pair and 'href="text-T1.html"' in index
 
 
+def test_render_copies_kern_assets_and_pages_load_nothing_from_the_network(case, tmp_path):
+    root, path = case
+    record, documents = run.run(run.load_order(path), store=str(root), actor="tester")
+    out = tmp_path / "ansicht"
+    pages.render(record, documents, out)
+    for name in pages.KERN_FILES:
+        assert (out / "kern" / name).read_bytes() == (pages.KERN_DIR / name).read_bytes()
+    for page in out.glob("*.html"):
+        head = page.read_text(encoding="utf-8").split("</head>")[0]
+        assert '<link rel="stylesheet" href="kern/kern.min.css">' in head
+        assert "http" not in head and "<script" not in head
+    font_css = (out / "kern" / "fira-sans.css").read_text(encoding="utf-8")
+    for url in ("fonts/FiraSans-Regular.woff2", "fonts/FiraSans-SemiBold.woff2"):
+        assert url in font_css and (out / "kern" / url).exists()
+
+
 def test_text_page_shows_full_text_pages_and_passages(case, tmp_path):
     root, path = case
     record, documents = run.run(run.load_order(path), store=str(root), actor="tester")
