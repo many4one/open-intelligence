@@ -26,7 +26,7 @@ from pathlib import Path
 import shutil
 
 from open_intelligence import cli_common
-from open_intelligence.cases import report as report_mod
+from open_intelligence.cases import coverage, report as report_mod
 from open_intelligence.comparison import pages, run as comparison
 from open_intelligence.core.foundation import Operation
 
@@ -367,11 +367,15 @@ def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_ro
             (out / entry["file"]).write_text(doc["text"], encoding="utf-8")
         entries.append(entry)
     (out / "quellen.html").write_text(_sources_page(record, entries), encoding="utf-8")
+    cov = coverage.build(store, name, authority)
+    (out / "abdeckung.html").write_text(coverage.page(cov), encoding="utf-8")
 
     note = {"format": FORMAT, "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
             "case": name, "title": record["title"], "recipient": recipient, "purpose": purpose, "actor": actor,
             "context": record["context"], "software": _software(), "method": record["method"],
-            "order_sha256": order["_sha256"], **({"page_names_kept": kept} if kept else {}), **({"hosting": hosting.strip()} if hosting.strip() else {}),
+            "order_sha256": order["_sha256"], "coverage": {"organisations": cov["counts"],
+                                                           "searches": len(cov["searches"]),
+                                                           "cut_off": len(cov["cut_off"])}, **({"page_names_kept": kept} if kept else {}), **({"hosting": hosting.strip()} if hosting.strip() else {}),
             "documents": [{"key": e["doc"]["key"], "label": e["doc"]["label"], "provider": e["doc"]["provider"],
                            "sha256": e["doc"]["sha256"], "link": e["doc"].get("link"), "included": e["included"],
                            **({"file": e["file"]} if e.get("file") else {}),
@@ -380,7 +384,8 @@ def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_ro
     index = out / "index.html"
     index.write_text(index.read_text(encoding="utf-8").replace(
         "<main>", f'<main><p class="note">Auswertungspaket für {pages._e(recipient)} · '
-                  '<a href="quellen.html">Quellen und Originale</a> · <a href="freigabe.html">Freigabevermerk</a></p>', 1),
+                  '<a href="quellen.html">Quellen und Originale</a> · <a href="abdeckung.html">Quellenabdeckung</a> · '
+                  '<a href="freigabe.html">Freigabevermerk</a></p>', 1),
         encoding="utf-8")
     if reports:
         note["reports"] = _write_reports(out, reports, marks, record, entries, note, pdf)

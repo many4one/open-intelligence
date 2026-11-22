@@ -115,6 +115,8 @@ def test_the_release_note_names_recipient_purpose_actor_and_every_document(root,
     assert "Finanzwende" in (out / "freigabe.html").read_text()
     index = (out / "index.html").read_text()
     assert 'href="quellen.html"' in index and 'href="freigabe.html"' in index
+    assert 'href="abdeckung.html"' in index and "Quellenabdeckung" in (out / "abdeckung.html").read_text()
+    assert set(note["coverage"]) == {"organisations", "searches", "cut_off"}
     # and the release is recorded in the case
     [release] = CaseStore(context(root, "fall")).releases("f")
     assert release["recipient"] == "Finanzwende" and release["manifest_sha256"] == note["manifest_sha256"]
@@ -147,7 +149,7 @@ def test_version_3_database_gains_the_releases_table(root, case):
         db.execute("PRAGMA user_version = 3")
     assert CaseStore(context(root, "fall")).releases("f") == []
     with sqlite3.connect(path) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 5
 
 
 # --- reports (slices 2 and 3) ---------------------------------------------------------------

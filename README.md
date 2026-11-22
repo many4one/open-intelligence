@@ -404,6 +404,7 @@ uv run open-intelligence case collect stromvkg --dip-vorgang 334922 --workspace 
 uv run open-intelligence case show stromvkg --workspace fall-2 --actor NAME
 uv run open-intelligence case confirm stromvkg --role target --workspace fall-2 --actor NAME
 uv run open-intelligence case confirm stromvkg --role source [--match printed-matter] --workspace fall-2 --actor NAME
+uv run open-intelligence case coverage stromvkg [--out abdeckung.html] --workspace fall-2 --actor NAME
 uv run open-intelligence case compare stromvkg --out ANSICHT_DIR --workspace fall-2 --actor NAME
 ```
 
@@ -417,7 +418,13 @@ interfaces (one request per second). Everything it finds is added as `proposed`:
   short titles and abbreviations DIP gives in parentheses in the procedure's title or
   abstract (`--lobby-term` adds more), kept only if
   one of their regulatory projects names the printed matter (`match: printed-matter`) or
-  the law in its title (`match: title`, weaker). Each statement with text becomes a source,
+  the law in its title (`match: title`, weaker). `--topic-term Altersvorsorge` (repeatable) also
+  searches a broader topic and proposes projects whose title or description contains it
+  (`match: topic`): entries that lobby on the law without naming it. Their statements are labelled
+  "Kandidat (Themenbegriff), zu bestätigen"; confirm them one by one or with
+  `--match topic`. Every search is recorded in the case with the number of hits the register
+  reports and the number looked at; a search cut off by `--max-entries` (default 100) is
+  reported. Each statement with text becomes a source,
   read from the stored register entry by JSON pointer; each entry is a hint. Entries and
   statements are self-declarations; the register notes that statements may be protected by
   copyright and may only be used within its limits.
@@ -430,6 +437,18 @@ interfaces (one request per second). Everything it finds is added as `proposed`:
   PDF links stores nothing and lists what it found. A draft bill whose title shares no word on
   its subject with the procedure's title (a register entry may name the draft of another law) is
   added as a hint, not as a version.
+
+`case coverage NAME [--out abdeckung.html] [--json]` shows the source coverage of a case,
+computed only from what is stored: which organisations from the register the case knows,
+grouped into compared (a confirmed statement), to confirm, statement without text in the
+register, and entry without a statement on the project; which papers are the same or nearly
+the same (5-word shingles, Jaccard ≥ 0.8) and which stand largely in a longer one (≥ 90 % of the
+shorter paper, e.g. a part of a joint paper or the paper with a cover letter) – a text match,
+not evidence of coordination; which
+searches it rests on, and which were cut off; and the sources without a connector (hearings in
+the Bundestag, ministry consultations, papers to other bodies), which stay unchecked. Cases
+collected before searches were recorded say so. Every package contains the page as
+`abdeckung.html`, linked from the start page; the release note records the counts.
 
 Each document also gets a page with its full stored text as compared (`text-S1.html` …),
 with page breaks and every shared range highlighted; document names in the overview and on

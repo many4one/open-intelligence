@@ -3,9 +3,11 @@
     open-intelligence case create NAME --title TEXT [--question TEXT] [--anchor dip-vorgang:ID]
     open-intelligence case add NAME SHA256 --role source|target|hint --label TEXT [--found-by TEXT] [--proposed]
     open-intelligence case import NAME ORDER.json
-    open-intelligence case collect NAME --dip-vorgang ID [--lobby-term TEXT ...] [--no-lobbyregister]
+    open-intelligence case collect NAME --dip-vorgang ID [--lobby-term TEXT ...] [--topic-term TEXT ...]
+                                      [--no-lobbyregister]
+    open-intelligence case coverage NAME [--out FILE.html]
     open-intelligence case list | show NAME | remove NAME ID | delete NAME
-    open-intelligence case confirm NAME (ID ... | --role ROLE [--match printed-matter|title])
+    open-intelligence case confirm NAME (ID ... | --role ROLE [--match printed-matter|title|topic])
     open-intelligence case order NAME [--output FILE]
     open-intelligence case compare NAME --out DIR [--replace]
     open-intelligence case package NAME --out DIR --recipient TEXT --purpose TEXT [--full-text KEY=REASON ...]
@@ -24,7 +26,7 @@ import re
 import sys
 
 from open_intelligence import cli_common
-from open_intelligence.cases import package, report
+from open_intelligence.cases import coverage, package, report
 from open_intelligence.cases.store import ROLES, CaseError, CaseStore, version_kind
 from open_intelligence.comparison import cli as compare_cli, history, run as comparison, structure
 from open_intelligence.core.foundation import Operation
@@ -36,6 +38,7 @@ ACTIONS = (
     ("add", "add a stored original to a case"),
     ("import", "create or fill a case from an existing comparison order"),
     ("collect", "propose documents from a DIP procedure and the Lobbyregister (network; API keys from the environment)"),
+    ("coverage", "show which organisations the case knows of and which of their papers it compares"),
     ("list", "list the cases of this area"),
     ("show", "show a case and its members"),
     ("confirm", "mark a proposed member as confirmed"),
@@ -81,13 +84,16 @@ def build_parser() -> argparse.ArgumentParser:
     confirm = commands["confirm"]
     confirm.add_argument("members", type=int, nargs="*", help="member ids (see 'case show')")
     confirm.add_argument("--role", choices=ROLES, help="confirm every proposed member with this role")
-    confirm.add_argument("--match", choices=("printed-matter", "title"),
+    confirm.add_argument("--match", choices=("printed-matter", "title", "topic"),
                          help="with --role: only Lobbyregister members found by this kind of match")
     collect = commands["collect"]
     collect.add_argument("--dip-vorgang", required=True, help="DIP procedure id of the law, e.g. 334922")
     collect.add_argument("--lobby-term", action="append", default=[],
                          help="further term for the Lobbyregister search, e.g. the law's abbreviation (repeatable); "
                               "the short title and abbreviation in DIP's abstract are used anyway")
+    collect.add_argument("--topic-term", action="append", default=[],
+                         help="broader topic for the Lobbyregister search, e.g. 'Altersvorsorge' (repeatable): register "
+                              "projects whose title or description contains it are proposed as candidates to confirm")
     collect.add_argument("--no-lobbyregister", action="store_true",
                          help="no Lobbyregister requests; with --draft-bill the draft bills named by the register "
                               "entries already stored for the case are downloaded")
@@ -95,6 +101,7 @@ def build_parser() -> argparse.ArgumentParser:
                          help="also download the draft bills (Referentenentwürfe) that matching register entries "
                               "name, if they lie on the ministry website the register gives")
     collect.add_argument("--max-entries", type=int, default=100, help="at most this many register entries (default 100)")
+    commands["coverage"].add_argument("--out", help="also write the overview as an HTML page to this file")
     commands["order"].add_argument("--output", help="write the order to this file instead of printing it")
     commands["compare"].add_argument("--out", required=True, help="directory for the pages")
     commands["compare"].add_argument("--replace", action="store_true", help="overwrite the pages in a non-empty --out")
@@ -272,7 +279,8 @@ def _collect(store: CaseStore, args, authority) -> int:
             terms = tuple(dict.fromkeys([*collect.law_terms(procedure), *args.lobby_term]))
             drafts = collect.collect_lobbyregister(store, args.name, lobby, originals, printed_matters=numbers,
                                                    terms=terms, authority=keeper, actor=args.actor, report=report,
-                                                   max_entries=args.max_entries)
+                                                   max_entries=args.max_entries,
+                                                   topics=tuple(dict.fromkeys(args.topic_term)))
         else:
             drafts = collect.stored_draft_bills(store, args.name, keeper) if args.draft_bill else []
         if args.draft_bill:
@@ -347,6 +355,16 @@ def main(argv=None) -> int:
             print(f"case {args.name} deleted ({count} member(s)); the stored originals are kept")
         elif args.action == "collect":
             return _collect(store, args, authority)
+        elif args.action == "coverage":
+            cov = coverage.build(store, args.name, authority)
+            if args.out:
+                Path(args.out).write_text(coverage.page(cov), encoding="utf-8")
+            if args.json:
+                print(json.dumps(cov, indent=1, ensure_ascii=False))
+            else:
+                print("\n".join(coverage.describe(cov)))
+                if args.out:
+                    print(f"page written to {args.out}")
         elif args.action == "order":
             text = json.dumps(store.order(args.name, workspace=args.workspace), indent=1, ensure_ascii=False) + "\n"
             if args.output:
