@@ -79,8 +79,8 @@ def test_both_printings_of_the_artikel_give_the_same_amended_provision():
 AMEND = ENACTING + "Artikel 1\nÄnderung des Einkommensteuergesetzes\nDas Einkommensteuergesetz wird wie folgt geändert:\n1.\n\n{}\n" + END
 
 
-def amended_states(earlier, later, kind="gesetzentwurf", head=("", "")):
-    versions = [history.Version("T1", kind, None, head[0] + AMEND.format(earlier), "a"),
+def amended_states(earlier, later, head=("", "")):
+    versions = [history.Version("T1", "gesetzentwurf", None, head[0] + AMEND.format(earlier), "a"),
                 history.Version("T2", "gesetzentwurf", None, head[1] + AMEND.format(later), "b")]
     return history.build_amended(versions)["chains"][0]["steps"][1]
 
@@ -93,30 +93,79 @@ def test_a_word_split_or_joined_by_the_extraction_is_no_change():
     assert step["state"] == "unverändert"
 
 
-def test_a_spelling_with_or_without_space_is_no_change_but_another_word_is():
-    # BR-Drs. 428/25 vs BT-Drs. 21/1865, §§ 82a and 87a MinStG
-    assert amended_states("In § 84 wird „zu Grunde“ ersetzt.", "In § 84 wird „zugrunde“ ersetzt.")["state"] == "unverändert"
-    step = amended_states("In § 87 wird die Angabe „Nummer 2“ ersetzt.", "In § 87 wird die Angabe „Absatz 2“ ersetzt.")
-    assert step["state"] == "geändert" and step["diff"] == [{"op": "replace", "old": "Nummer", "new": "Absatz"}]
+def test_a_spelling_correction_printed_in_both_forms_is_editorial():
+    # BR-Drs. 428/25 p. 18 prints "zu Grunde zu legen", BT-Drs. 21/1865 "zugrunde zu legen" (§ 82b Abs. 5 MinStG)
+    step = amended_states("In § 82b ist der Mindeststeuersatz zu Grunde zu legen.", "In § 82b ist der Mindeststeuersatz zugrunde zu legen.")
+    assert step["state"] == history.EDITORIAL == "redaktionell geändert"
+    assert step["diff"] == [{"op": "replace", "old": "zu Grunde", "new": "zugrunde", "kind": "Schreibweise"}]
 
 
 BR_HEAD = "Bundesrat Drucksache 428/25\nGesetzentwurf der Bundesregierung\nEntwurf eines Gesetzes zur Anpassung des Mindeststeuergesetzes\nA. Problem und Ziel\n"
 BT_HEAD = "Deutscher Bundestag Drucksache 21/1865\nGesetzentwurf der Bundesregierung\nEntwurf eines Gesetzes zur Anpassung des\nMindeststeuergesetzes\nA. Problem und Ziel\n"
 
 
-def test_word_changes_between_bundesrat_and_bundestag_printing_of_one_government_bill_are_editorial():
-    # BR-Drs. 428/25 → BT-Drs. 21/1865, § 93 MinStG: "Ergänzungsteuer" corrected to "Ergänzungssteuer"
-    step = amended_states("In § 93 wird die Ergänzungsteuer erhoben.", "In § 93 wird die Ergänzungssteuer erhoben.",
-                          head=(BR_HEAD, BT_HEAD))
-    assert step["state"] == history.EDITORIAL == "redaktionell geändert"
-    assert step["diff"] == [{"op": "replace", "old": "Ergänzungsteuer", "new": "Ergänzungssteuer"}]
+def test_a_changed_word_between_printings_with_the_same_title_is_a_change():
+    # BR-Drs. 428/25 → BT-Drs. 21/1865: same government bill, same title; § 93 "Ergänzungsteuer" →
+    # "Ergänzungssteuer" and § 87a "Nummer" → "Absatz" are other words, not a listed spelling
+    step = amended_states("In § 93 wird die Ergänzungsteuer erhoben.", "In § 93 wird die Ergänzungssteuer erhoben.", head=(BR_HEAD, BT_HEAD))
+    assert step["state"] == "geändert"
+    step = amended_states("In § 87a wird die Angabe „Nummer 2“ ersetzt.", "In § 87a wird die Angabe „Absatz 2“ ersetzt.", head=(BR_HEAD, BT_HEAD))
+    assert step["state"] == "geändert" and step["diff"] == [{"op": "replace", "old": "Nummer", "new": "Absatz"}]
 
 
-def test_a_change_after_a_referentenentwurf_or_to_another_bill_is_a_change():
-    ref = "Referentenentwurf des Bundesministeriums der Finanzen\nEntwurf eines Gesetzes zur Anpassung des Mindeststeuergesetzes\nA. Problem\n"
-    assert amended_states("In § 93 wird alt.", "In § 93 wird neu.", kind="referentenentwurf", head=(ref, BT_HEAD))["state"] == "geändert"
-    other = BT_HEAD.replace("Anpassung des\nMindeststeuergesetzes", "Reform der Altersvorsorge")
-    assert amended_states("In § 93 wird alt.", "In § 93 wird neu.", head=(BR_HEAD, other))["state"] == "geändert"
+def test_an_extraction_artefact_next_to_a_changed_word_keeps_only_the_change():
+    step = amended_states("In § 82 gilt die Abga benordnung weiterhin.", "In § 82 gilt die Abgabenordnung sofort.")
+    assert step["state"] == "geändert"
+    assert step["diff"] == [{"op": "replace", "old": "weiterhin", "new": "sofort"}]
+
+
+def test_a_spelling_next_to_a_changed_word_is_a_change_with_both_shown():
+    step = amended_states("In § 84 ist zu Grunde weiterhin zu legen.", "In § 84 ist zugrunde sofort zu legen.")
+    assert step["state"] == "geändert"
+    assert step["diff"] == [{"op": "replace", "old": "zu Grunde", "new": "zugrunde", "kind": "Schreibweise"},
+                            {"op": "replace", "old": "weiterhin", "new": "sofort"}]
+
+
+def test_the_detail_page_marks_the_same_words_as_the_result():
+    from open_intelligence.comparison import history_pages
+    earlier, later = "Es gilt die Abga benordnung weiterhin.", "Es gilt die Abgabenordnung sofort."
+    html = history_pages._diff_html(earlier, later)
+    assert "<mark>sofort</mark>" in html and "<del>weiterhin</del>" in html
+    assert "Abgabenordnung" in html and "<mark>Abgabenordnung" not in html and "benordnung</del>" not in html
+
+
+# BR-Drs. 428/25 p. 13 and BT-Drs. 21/1865 p. 17, § 66 MinStG: the printed structure really differs
+# (sub-items "aa)"/"bb)" vs one sentence "vor Nummer 1 … und wird").
+MINSTG_66_BR = ("In Absatz 5 wird in der Angabe Nummer 1:\naa) die Angabe „oder ein ähnlicher Geschäftsvorfall“ durch die Angabe "
+                "„im Rahmen eines Zusammenschlusses“ ersetzt und\nbb) die Angabe „oder dem“ gestrichen.")
+MINSTG_66_BT = ("In Absatz 5 wird in der Angabe vor Nummer 1 die Angabe „oder ein ähnlicher Geschäftsvorfall“ durch\ndie Angabe "
+                "„im Rahmen eines Zusammenschlusses“ ersetzt und wird die Angabe „oder dem“ gestrichen.")
+
+
+def test_a_differently_structured_instruction_in_the_original_is_a_change():
+    step = amended_states(MINSTG_66_BR.replace("Absatz 5", "§ 66 Absatz 5"), MINSTG_66_BT.replace("Absatz 5", "§ 66 Absatz 5"))
+    assert step["state"] == "geändert"
+    assert {"op": "insert", "old": "", "new": "vor"} in step["diff"]
+
+
+AVDV_INTRO = (ENACTING + "Artikel 9\nÄnderung der Altersvorsorge-Durchführungsverordnung\nDie Altersvorsorge-"
+              "Durchführungsverordnung wird wie folgt geändert:\n")
+AVDV_REST = ("a)\n\nIn Absatz 1 wird die Angabe „die Familienkassen“ durch die Angabe „die Familienkassen der Bundesagentur für "
+             "Arbeit“ ersetzt.\n\nb)\n\nAbsatz 2a wird gestrichen.\n\n§ 9 wird durch den folgenden § 9 ersetzt:\n\n„§ 9\n"
+             "Besondere Mitteilungspflicht“\n" + END)
+# BR-Drs. 768/25 p. 31/32: "1. § 5 wird wie folgt geändert:" ends the page; pdftotext puts the "2." of the
+# next instruction (§ 9, page 32) after the page header, before "a)".
+AVDV_BR = AVDV_INTRO + "1.\n\n§ 5 wird wie folgt geändert:\n\n\x0cDrucksache 768/25\n\n2.\n\n- 32 -\n\n" + AVDV_REST
+# BT-Drs. 21/4088 p. 34: both numbers before the heads.
+AVDV_BT = AVDV_INTRO + "1.\n\n2.\n\n§ 5 wird wie folgt geändert:\n" + AVDV_REST
+
+
+def test_an_instruction_number_the_extraction_moved_is_not_compared_as_a_word():
+    result = history.build_amended([history.Version("T3", "gesetzentwurf", None, AVDV_BR, "a"),
+                                    history.Version("T4", "gesetzentwurf", None, AVDV_BT, "b")])
+    five = next(c for c in result["chains"] if c["label"].endswith("§ 5"))
+    assert [s["state"] for s in five["steps"]] == ["erste Fassung", "unverändert"]
+    assert five["steps"][0]["instructions"][0]["blank"]  # the place of the moved "2." is kept, not deleted
 
 
 def test_a_page_header_inside_an_earlier_version_does_not_make_shared_wording_look_new():

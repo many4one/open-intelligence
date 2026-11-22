@@ -130,6 +130,7 @@ class Instruction:
     end: int
     number_inferred: bool = False  # the extracted text lost the number; inferred between its neighbours
     head_moved: bool = False       # the number stood ahead of its head; the head is the next one in order
+    moved_from: tuple[int, int] | None = None  # where the moved number stands in the extracted text
 
     @property
     def law_key(self) -> str:
@@ -293,7 +294,7 @@ def read(text: str) -> list[Instruction]:
         paragraph = next((m.group(1) for m in _PARAGRAPH_HEAD.finditer(text, article.start, numbers[0][0])
                           if not quoted[m.start()]), None) if numbers else None
         previous = None
-        for index, (start, number, body_start, inferred, moved) in enumerate(numbers):
+        for index, (start, number, body_start, inferred, moved, moved_from) in enumerate(numbers):
             end = numbers[index + 1][0] if index + 1 < len(numbers) else article.end
             head = _head(text, body_start, end, quoted)
             targets = _targets(head)
@@ -308,7 +309,7 @@ def read(text: str) -> list[Instruction]:
                 continue
             for kind, target in targets:
                 found.append(Instruction(article.number, number, None, name, abbreviation, kind, target, head,
-                                         start, end, inferred, moved))
+                                         start, end, inferred, moved, moved_from))
     return found
 
 
@@ -367,7 +368,7 @@ def _move_heads(text: str, numbers: list, quoted: list[bool], end: int) -> list:
     def stop(index):
         return numbers[index + 1][0] if index + 1 < len(numbers) else end
 
-    result = [(*n, False) for n in numbers]
+    result = [(*n, False, None) for n in numbers]
     if len(numbers) < 2:  # one unnumbered instruction: its sub-items are not out of place
         return result
     index = 0
@@ -385,8 +386,8 @@ def _move_heads(text: str, numbers: list, quoted: list[bool], end: int) -> list:
         heads = _own_heads(text, numbers[run[-1]][2], stop(run[-1]), quoted)
         if len(heads) >= len(run):
             for position, member in zip(heads, run):
-                _, number, _, inferred = numbers[member]
-                result[member] = (position, number, position, inferred, True)
+                old_start, number, old_body, inferred = numbers[member]
+                result[member] = (position, number, position, inferred, True, (old_start, old_body))
         index = run[-1] + 1
     return result
 

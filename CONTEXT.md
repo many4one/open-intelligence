@@ -59,10 +59,12 @@ _Avoid_: Mapping, Abgleich (das ist der Textvergleich)
 
 **Zustand**:
 Wie eine Vorschrift in einer Fassung gegenüber der vorherigen dasteht: neu, geändert,
-unverändert oder gestrichen. Geändert heißt: mindestens ein Wort anders, Trennung, Leerraum
-(auch innerhalb eines Worts) und Seitenköpfe nicht gerechnet. Eine Umnummerierung allein ist keine
-Änderung. Redaktionell geändert heißt: Wörter anders zwischen Bundesrats- und Bundestagsdrucksache
-desselben Regierungsentwurfs (Druckfassung, kein Verfahrensschritt). Eine geänderte
+unverändert oder gestrichen. Geändert heißt: mindestens ein Wort anders, Trennung, Leerraum und
+Seitenköpfe nicht gerechnet; ein Leerzeichen, das nur die Textextraktion zwischen dieselben Buchstaben
+setzt oder weglässt, zählt nicht. Eine Umnummerierung allein ist keine Änderung. Redaktionell geändert
+heißt: nur die Schreibweise ist anders, und zwar nach einer engen Regel (Getrennt- oder
+Zusammenschreibung, die gedruckt ist, etwa „zu Grunde“ / „zugrunde“); jede andere Abweichung, auch
+eine offene, macht die Vorschrift geändert. Eine geänderte
 Vorschrift hat eigene Zustände: neu geändert, geändert, redaktionell geändert, unverändert,
 Änderung entfallen (die Fassung ändert sie nicht mehr) und durch Maßgabe geändert; dass eine Änderung einen Paragrafen
 streicht, steht in der Änderung, nicht im Zustand.
