@@ -108,6 +108,8 @@ def build_parser() -> argparse.ArgumentParser:
                       help="report in Markdown; the first one becomes the start page; each is also printed as PDF")
     pack.add_argument("--no-pdf", action="store_true", help="do not print the reports as PDF")
     pack.add_argument("--hosting", default="", help="where the web version will be made available (recorded)")
+    pack.add_argument("--keep-page-names", metavar="ERGEBNIS.json", default=None,
+                      help="ergebnis.json of a package already handed out: every Vorschrift keeps its page name")
     match = commands["match"]
     match.add_argument("earlier_version", help="the earlier version, e.g. T1 (as in 'case matches')")
     match.add_argument("earlier_unit", help='e.g. "§ 40", "Artikel 1 § 40" or "Anlage 2"')
@@ -372,7 +374,7 @@ def main(argv=None) -> int:
             note = package.build(store, args.name, Path(args.out), recipient=args.recipient, purpose=args.purpose,
                                  actor=args.actor, store_root=args.store, workspace=args.workspace,
                                  full_text=full_text, hosting=args.hosting, reports=args.report,
-                                 pdf=not args.no_pdf)
+                                 pdf=not args.no_pdf, keep_names_from=args.keep_page_names)
             if args.json:
                 print(json.dumps(note, indent=1, ensure_ascii=False))
             else:

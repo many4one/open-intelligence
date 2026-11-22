@@ -277,3 +277,73 @@ def test_a_wrapped_line_starting_with_a_year_stays_in_its_paragraph():
                     "Text\n1. erster Punkt\n").encode(), "r.md")
     kinds = [b[0] for b in report.blocks]
     assert kinds == ["p", "ul", "p", "ol"] and "2026. Die Kurzfassung" in report.blocks[0][1]
+
+
+def test_the_review_sentences_say_what_the_machine_checked_and_whether_a_person_did():
+    from open_intelligence.cases.report import quote_check_note, reviewed
+    unchecked = {"Geprüft durch": "noch nicht geprüft (Probelauf)"}
+    assert not reviewed(unchecked) and reviewed({"Geprüft durch": "Test Person"})
+    note = quote_check_note(unchecked)
+    assert "Jedes markierte Zitat" in note and "noch nicht geprüft" in note and "geprüft geprüft" not in note
+    assert "hat Test Person beurteilt" in quote_check_note({"Geprüft durch": "Test Person"})
+
+
+def test_page_names_of_a_package_already_handed_out_are_kept():
+    from open_intelligence.cases.package import keep_page_names
+
+    def chain(cid, unit, start, end):
+        return {"id": cid, "unit": unit, "label": unit, "steps": [{"state": "erste Fassung",
+                "instructions": [{"start": start, "end": end}]}]}
+    previous = {"history": {"chains": [], "amended": {"chains": [
+        chain("A1", "MinStG|§ 18", 0, 10), chain("A2", "FVG|sonstige", 20, 30), chain("A3", "AO|§ 122", 40, 50)]}}}
+    record = {"history": {"chains": [], "amended": {"chains": [
+        chain("A1", "MinStG|§ 18", 0, 10), chain("A2", "AO|§ 122", 40, 50), chain("A3", "FVG|§ 5", 15, 32),
+        chain("A4", "EStG|§ 4j", 60, 70)]}}}
+    kept = keep_page_names(record, previous)
+    ids = {c["unit"]: c["id"] for c in record["history"]["amended"]["chains"]}
+    assert ids == {"MinStG|§ 18": "A1", "AO|§ 122": "A3", "FVG|§ 5": "A4", "EStG|§ 4j": "A5"}
+    assert kept == {"kept": 2, "new": 2, "moved": {"A2": "A4"}}  # FVG|sonstige now lives in FVG § 5
+
+
+def test_a_reused_paragraph_number_keeps_two_pages():
+    """§ 1 „Förderung“ is struck in T2 and a new § 1 „Gebühren“ comes in with T3: two
+    Vorschriften with the same number, each keeps its own page."""
+    from open_intelligence.cases.package import keep_page_names
+
+    def step(state, title=None, start=0):
+        return {"state": state} if title is None else {"state": state, "article": None, "number": "1",
+                                                       "title": title, "start": start, "end": start + 9}
+    def history(versions, foerderung, gebuehren, other):
+        return {"history": {"versions": versions, "chains": [
+            {"id": foerderung, "steps": [step("erste Fassung", "Förderung"), step("gestrichen")]
+             + [None] * (len(versions) - 2)},
+            {"id": gebuehren, "steps": [None, None, step("neu", "Gebühren", 40)] + [None] * (len(versions) - 3)},
+            {"id": other, "steps": [step("erste Fassung", "Zweck", 20) | {"number": "2"}]
+             + [step("unverändert", "Zweck", 20) | {"number": "2"}] * (len(versions) - 1)}]}}
+
+    previous = history(["T1", "T2", "T3"], "V1", "V3", "V2")
+    record = history(["T1", "T2", "T3", "T4"], "V1", "V2", "V3")  # a later version, ids numbered anew
+    record["history"]["chains"][1]["steps"][3] = step("unverändert", "Gebühren", 40)
+    kept = keep_page_names(record, previous)
+    ids = [c["id"] for c in record["history"]["chains"]]
+    assert ids == ["V1", "V3", "V2"]  # Förderung, Gebühren and § 2 each on their old page
+    assert len(set(ids)) == len(ids)
+    assert kept == {"kept": 3, "new": 0, "moved": {}}
+
+
+def test_old_page_names_are_never_given_out_twice():
+    """Even when two chains cannot be told apart by number and first version, each old page
+    name goes to at most one of them; the other gets a new name."""
+    from open_intelligence.cases.package import keep_page_names
+    same = {"steps": [{"state": "erste Fassung", "article": None, "number": "1", "start": 0, "end": 5}]}
+    previous = {"history": {"versions": ["T1"], "chains": [same | {"id": "V1"}]}}
+    record = {"history": {"versions": ["T1"], "chains": [same | {"id": "V1"}, same | {"id": "V2"}]}}
+    kept = keep_page_names(record, previous)
+    assert [c["id"] for c in record["history"]["chains"]] == ["V1", "V2"]
+    assert kept == {"kept": 1, "new": 1, "moved": {}}
+
+
+def test_wide_tables_are_not_cut_off_in_print():
+    from open_intelligence.cases.report import REPORT_STYLE
+    printed = REPORT_STYLE.split("@media print", 1)[1]
+    assert ".scroll{overflow:visible}" in printed and "font-size:9pt" in printed
