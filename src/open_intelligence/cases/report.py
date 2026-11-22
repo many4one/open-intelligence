@@ -54,7 +54,9 @@ border-left:4px solid var(--line);color:var(--muted)}.report table{margin:16px 0
 .toc a{text-decoration:none}.toc a:hover{text-decoration:underline}.report h2{scroll-margin-top:16px}
 @media print{@page{size:A4;margin:18mm 18mm 20mm}body{font-size:11pt;background:#fff;color:#000}
 main{padding:0;max-width:none}.report{max-width:none}h2{break-after:avoid}h3{break-after:avoid}
-.note{break-inside:avoid}a{color:#1d3d8f}}
+.note{break-inside:avoid}a{color:#1d3d8f}
+.scroll{overflow:visible}.report table{width:100%;table-layout:auto;font-size:9pt;line-height:1.3}
+.report th,.report td{padding:3px 5px;white-space:normal;overflow-wrap:break-word;hyphens:auto}.report tr{break-inside:avoid}}
 """
 
 

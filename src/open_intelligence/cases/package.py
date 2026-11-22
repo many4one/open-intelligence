@@ -195,11 +195,14 @@ def _noindex(path: Path) -> None:
 
 def build(store, name: str, out: Path, *, recipient: str, purpose: str, actor: str, store_root: str,
           workspace: str | None, full_text: dict[str, str] | None = None, hosting: str = "",
-          reports: list[Path] = (), pdf: bool = True) -> dict:
+          reports: list[Path] = (), pdf: bool = True, keep_names_from: Path | None = None) -> dict:
     """Write the package for case ``name`` into the empty or missing folder ``out``, record the
     release in the case and return the release note. With ``reports`` (Markdown files) the first
     report becomes the start page and every report is also printed as a PDF (unless ``pdf`` is
-    false or no Chrome is installed). Nothing is left in ``out`` when a step fails."""
+    false or no Chrome is installed). With ``keep_names_from`` (the ``ergebnis.json`` of a package
+    already handed out) every Vorschrift keeps the page name it had there, so links already sent
+    still lead to the same Vorschrift (see ``keep_page_names``). Nothing is left in ``out`` when a
+    step fails."""
     recipient, purpose, full_text = recipient.strip(), purpose.strip(), dict(full_text or {})
     if not recipient or not purpose:
         raise PackageError("a package needs --recipient and --purpose")
@@ -215,13 +218,14 @@ def build(store, name: str, out: Path, *, recipient: str, purpose: str, actor: s
         parsed.append(item)
     if len({r.name for r in parsed}) != len(parsed):
         raise PackageError("two reports have the same Kurzname")
+    previous = json.loads(Path(keep_names_from).read_bytes()) if keep_names_from else None
     order_bytes = (json.dumps(store.order(name, workspace=workspace), indent=1, ensure_ascii=False) + "\n").encode()
     created = not out.exists()
     out.mkdir(parents=True, exist_ok=True)
     try:
         return _build(store, name, out, order_bytes, recipient=recipient, purpose=purpose, actor=actor,
                       store_root=store_root, workspace=workspace, full_text=full_text, hosting=hosting,
-                      reports=parsed, pdf=pdf)
+                      reports=parsed, pdf=pdf, previous=previous)
     except BaseException:
         shutil.rmtree(out, ignore_errors=True)
         if not created:
@@ -229,8 +233,77 @@ def build(store, name: str, out: Path, *, recipient: str, purpose: str, actor: s
         raise
 
 
+def _chain_key(chain: dict) -> str:
+    """What a chain is about, stable across runs: the amended unit ("MinStG|§ 18"), or the
+    Artikel and number of a Vorschrift in its latest version."""
+    if "unit" in chain:
+        return chain["unit"]
+    last = next(s for s in reversed(chain["steps"]) if s and "number" in s)
+    return f"{last.get('article') or ''}/{last['number']}"
+
+
+def _spans(chain: dict) -> list[tuple[int, int, int]]:
+    return [(index, i["start"], i["end"]) for index, step in enumerate(chain["steps"]) if step
+            for i in step.get("instructions", [])]
+
+
+def keep_page_names(record: dict, previous: dict) -> dict:
+    """Give every chain of ``record`` the id (and so the page name) it had in ``previous``, the
+    result of an earlier package; chains that are new get the next free ids. A chain of ``previous``
+    that no longer exists is ``moved`` to the chain that now holds its instructions (the same text
+    spans in the same version), or to none. Returns {"kept", "new", "moved": {old id: new id or None}}."""
+    history, old_history = record.get("history") or {}, previous.get("history") or {}
+    summary = {"kept": 0, "new": 0, "moved": {}}
+    for part, prefix in ((None, "V"), ("amended", "A")):
+        chains = (history.get(part) or {}).get("chains", []) if part else history.get("chains", [])
+        old = (old_history.get(part) or {}).get("chains", []) if part else old_history.get("chains", [])
+        old_ids = {_chain_key(c): c["id"] for c in old}
+        used = set(old_ids.values())
+        free = max([int(i[1:]) for i in used] or [0]) + 1
+        for chain in chains:
+            if _chain_key(chain) in old_ids:
+                chain["id"] = old_ids[_chain_key(chain)]
+                summary["kept"] += 1
+            else:
+                chain["id"], free = f"{prefix}{free}", free + 1
+                summary["new"] += 1
+        present = {_chain_key(c) for c in chains}
+        for gone in (c for c in old if _chain_key(c) not in present):
+            spans = set(_spans(gone))
+            heir = next((c for c in chains if any(
+                v == w and s < f and t < e for v, s, e in spans for w, t, f in _spans(c))), None)
+            summary["moved"][gone["id"]] = heir["id"] if heir else None
+    return summary
+
+
+def _write_moved_pages(out: Path, record: dict, moved: dict) -> None:
+    """A page under each old name that no longer has a Vorschrift of its own, pointing to the
+    Vorschrift that now holds its content (or to the overview)."""
+    from open_intelligence.comparison import history_pages
+    chains = {c["id"]: c for c in (record.get("history") or {}).get("chains", [])}
+    chains |= {c["id"]: c for c in ((record.get("history") or {}).get("amended") or {}).get("chains", [])}
+    e = pages._e
+    for old_id, new_id in moved.items():
+        name = f"geaendert-{old_id}.html" if old_id.startswith("A") else f"vorschrift-{old_id}.html"
+        heir = chains.get(new_id)
+        if heir:
+            target = (history_pages.amended_page_name(heir) if "unit" in heir else history_pages.page_name(heir))
+            label = heir.get("label") or target
+            body = (f'<p><a href="verlauf.html">← Verlauf</a></p><h1>Diese Seite ist umgezogen</h1>'
+                    f'<p>Der Inhalt wird jetzt unter <a href="{e(target)}">{e(label)}</a> geführt.</p>')
+            head = f'<meta http-equiv="refresh" content="0; url={e(target)}">'
+        else:
+            body = ('<p><a href="verlauf.html">← Verlauf</a></p><h1>Diese Seite gibt es nicht mehr</h1>'
+                    '<p>Die Vorschrift wird in dieser Fassung des Pakets nicht mehr gesondert geführt; siehe '
+                    '<a href="verlauf.html">Verlauf</a>.</p>')
+            head = ""
+        page = pages._page("Seite umgezogen", body)
+        (out / name).write_text(page.replace('<meta charset="utf-8">', '<meta charset="utf-8">' + head, 1),
+                                encoding="utf-8")
+
+
 def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_root, workspace, full_text,
-           hosting, reports, pdf) -> dict:
+           hosting, reports, pdf, previous=None) -> dict:
     (out / "auftrag.json").write_bytes(order_bytes)
     order = comparison.load_order(out / "auftrag.json")
     record, documents = comparison.run(order, store=store_root, actor=actor, workspace=workspace)
@@ -244,6 +317,7 @@ def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_ro
         if entry["key"] in excerpts:
             entry["excerpt_only"] = True
 
+    kept = keep_page_names(record, previous) if previous else None
     marks, cited = {}, {}
     for item in reports:
         marks[item.name] = report_mod.Marks(record, documents)
@@ -251,6 +325,8 @@ def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_ro
         for key, ranges in marks[item.name].cited.items():
             cited.setdefault(key, []).extend(ranges)
     pages.render(record, documents, out, excerpts=excerpts, cited=cited)
+    if kept:
+        _write_moved_pages(out, record, kept["moved"])
 
     authority = cli_common.operator_authority(actor, {Operation.READ, Operation.PROCESS})
     ctx = cli_common.context(store_root, workspace)
@@ -276,7 +352,7 @@ def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_ro
     note = {"format": FORMAT, "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
             "case": name, "title": record["title"], "recipient": recipient, "purpose": purpose, "actor": actor,
             "context": record["context"], "software": _software(), "method": record["method"],
-            "order_sha256": order["_sha256"], **({"hosting": hosting.strip()} if hosting.strip() else {}),
+            "order_sha256": order["_sha256"], **({"page_names_kept": kept} if kept else {}), **({"hosting": hosting.strip()} if hosting.strip() else {}),
             "documents": [{"key": e["doc"]["key"], "label": e["doc"]["label"], "provider": e["doc"]["provider"],
                            "sha256": e["doc"]["sha256"], "link": e["doc"].get("link"), "included": e["included"],
                            **({"file": e["file"]} if e.get("file") else {}),

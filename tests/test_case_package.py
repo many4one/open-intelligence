@@ -286,3 +286,26 @@ def test_the_review_sentences_say_what_the_machine_checked_and_whether_a_person_
     note = quote_check_note(unchecked)
     assert "Jedes markierte Zitat" in note and "noch nicht geprüft" in note and "geprüft geprüft" not in note
     assert "hat Test Person beurteilt" in quote_check_note({"Geprüft durch": "Test Person"})
+
+
+def test_page_names_of_a_package_already_handed_out_are_kept():
+    from open_intelligence.cases.package import keep_page_names
+
+    def chain(cid, unit, start, end):
+        return {"id": cid, "unit": unit, "label": unit, "steps": [{"state": "erste Fassung",
+                "instructions": [{"start": start, "end": end}]}]}
+    previous = {"history": {"chains": [], "amended": {"chains": [
+        chain("A1", "MinStG|§ 18", 0, 10), chain("A2", "FVG|sonstige", 20, 30), chain("A3", "AO|§ 122", 40, 50)]}}}
+    record = {"history": {"chains": [], "amended": {"chains": [
+        chain("A1", "MinStG|§ 18", 0, 10), chain("A2", "AO|§ 122", 40, 50), chain("A3", "FVG|§ 5", 15, 32),
+        chain("A4", "EStG|§ 4j", 60, 70)]}}}
+    kept = keep_page_names(record, previous)
+    ids = {c["unit"]: c["id"] for c in record["history"]["amended"]["chains"]}
+    assert ids == {"MinStG|§ 18": "A1", "AO|§ 122": "A3", "FVG|§ 5": "A4", "EStG|§ 4j": "A5"}
+    assert kept == {"kept": 2, "new": 2, "moved": {"A2": "A4"}}  # FVG|sonstige now lives in FVG § 5
+
+
+def test_wide_tables_are_not_cut_off_in_print():
+    from open_intelligence.cases.report import REPORT_STYLE
+    printed = REPORT_STYLE.split("@media print", 1)[1]
+    assert ".scroll{overflow:visible}" in printed and "font-size:9pt" in printed

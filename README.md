@@ -456,6 +456,12 @@ and records the permission. Every page carries `noindex`. The release is recorde
 case. `--out` must be new or empty; recipient and purpose are required. Uploading or sending
 the folder is up to you. The local `case compare` view is unchanged.
 
+`--keep-page-names OLD/ergebnis.json` keeps the page names of a package already handed out:
+every Vorschrift gets the page name (`geaendert-A20.html`, `vorschrift-V3.html`) it had there,
+new ones get the next free numbers, and a page that no longer has a Vorschrift of its own points
+to the one that now holds its instructions (same text in the same version), so links already
+sent still lead to the same Vorschrift. The release note records what was kept and moved.
+
 With `--report BERICHT.md` (repeatable) the package gets reports written in Markdown. The
 first one becomes the start page (the case overview moves to `uebersicht.html`), each one is
 also printed as a PDF with the installed Google Chrome (`auswertung.pdf`, or the report's
