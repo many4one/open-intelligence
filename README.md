@@ -473,7 +473,9 @@ the folder is up to you. The local `case compare` view is unchanged.
 every Vorschrift gets the page name (`geaendert-A20.html`, `vorschrift-V3.html`) it had there,
 new ones get the next free numbers, and a page that no longer has a Vorschrift of its own points
 to the one that now holds its instructions (same text in the same version), so links already
-sent still lead to the same Vorschrift. The release note records what was kept and moved.
+sent still lead to the same Vorschrift. A number used twice (§ 1 struck, later a new § 1) stays
+two Vorschriften with two pages: they are told apart by the version each first appears in, and
+no old page name is given to two Vorschriften. The release note records what was kept and moved.
 
 With `--report BERICHT.md` (repeatable) the package gets reports written in Markdown. The
 first one becomes the start page (the case overview moves to `uebersicht.html`), each one is

@@ -233,13 +233,29 @@ def build(store, name: str, out: Path, *, recipient: str, purpose: str, actor: s
         raise
 
 
-def _chain_key(chain: dict) -> str:
+def _chain_key(chain: dict, versions: list[str]) -> str:
     """What a chain is about, stable across runs: the amended unit ("MinStG|§ 18"), or the
-    Artikel and number of a Vorschrift in its latest version."""
+    Artikel and number of a Vorschrift in its latest version together with the version it first
+    appears in. A number can be used twice (§ 1 struck, later a new § 1); the first version
+    keeps the two apart."""
     if "unit" in chain:
         return chain["unit"]
-    last = next(s for s in reversed(chain["steps"]) if s and "number" in s)
-    return f"{last.get('article') or ''}/{last['number']}"
+    numbered = [(v, s) for v, s in enumerate(chain["steps"]) if s and "number" in s]
+    (first, _), (_, last) = numbered[0], numbered[-1]
+    since = versions[first] if first < len(versions) else str(first)
+    return f"{last.get('article') or ''}/{last['number']}@{since}"
+
+
+def _keyed(chains: list[dict], versions: list[str]) -> list[tuple[str, int]]:
+    """A key per chain that no other chain of the list has: chains that still share a key are
+    told apart by their order."""
+    seen: dict[str, int] = {}
+    keys = []
+    for chain in chains:
+        key = _chain_key(chain, versions)
+        keys.append((key, seen.get(key, 0)))
+        seen[key] = seen.get(key, 0) + 1
+    return keys
 
 
 def _spans(chain: dict) -> list[tuple[int, int, int]]:
@@ -251,24 +267,27 @@ def keep_page_names(record: dict, previous: dict) -> dict:
     """Give every chain of ``record`` the id (and so the page name) it had in ``previous``, the
     result of an earlier package; chains that are new get the next free ids. A chain of ``previous``
     that no longer exists is ``moved`` to the chain that now holds its instructions (the same text
-    spans in the same version), or to none. Returns {"kept", "new", "moved": {old id: new id or None}}."""
+    spans in the same version), or to none. Every old id goes to at most one chain.
+    Returns {"kept", "new", "moved": {old id: new id or None}}."""
     history, old_history = record.get("history") or {}, previous.get("history") or {}
     summary = {"kept": 0, "new": 0, "moved": {}}
     for part, prefix in ((None, "V"), ("amended", "A")):
-        chains = (history.get(part) or {}).get("chains", []) if part else history.get("chains", [])
-        old = (old_history.get(part) or {}).get("chains", []) if part else old_history.get("chains", [])
-        old_ids = {_chain_key(c): c["id"] for c in old}
-        used = set(old_ids.values())
-        free = max([int(i[1:]) for i in used] or [0]) + 1
-        for chain in chains:
-            if _chain_key(chain) in old_ids:
-                chain["id"] = old_ids[_chain_key(chain)]
+        here, before = ((h.get(part) or {}) if part else h for h in (history, old_history))
+        chains, old = here.get("chains", []), before.get("chains", [])
+        old_ids = dict(zip(_keyed(old, before.get("versions", [])), (c["id"] for c in old)))
+        if len(set(old_ids.values())) != len(old):
+            raise PackageError("the earlier package gives one page name to two Vorschriften")
+        free = max([int(i[1:]) for i in old_ids.values()] or [0]) + 1
+        given = set()
+        for chain, key in zip(chains, _keyed(chains, here.get("versions", []))):
+            if key in old_ids:
+                chain["id"] = old_ids[key]
+                given.add(chain["id"])
                 summary["kept"] += 1
             else:
                 chain["id"], free = f"{prefix}{free}", free + 1
                 summary["new"] += 1
-        present = {_chain_key(c) for c in chains}
-        for gone in (c for c in old if _chain_key(c) not in present):
+        for gone in (c for c in old if c["id"] not in given):
             spans = set(_spans(gone))
             heir = next((c for c in chains if any(
                 v == w and s < f and t < e for v, s, e in spans for w, t, f in _spans(c))), None)
