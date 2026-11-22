@@ -277,3 +277,12 @@ def test_a_wrapped_line_starting_with_a_year_stays_in_its_paragraph():
                     "Text\n1. erster Punkt\n").encode(), "r.md")
     kinds = [b[0] for b in report.blocks]
     assert kinds == ["p", "ul", "p", "ol"] and "2026. Die Kurzfassung" in report.blocks[0][1]
+
+
+def test_the_review_sentences_say_what_the_machine_checked_and_whether_a_person_did():
+    from open_intelligence.cases.report import quote_check_note, reviewed
+    unchecked = {"Geprüft durch": "noch nicht geprüft (Probelauf)"}
+    assert not reviewed(unchecked) and reviewed({"Geprüft durch": "Test Person"})
+    note = quote_check_note(unchecked)
+    assert "Jedes markierte Zitat" in note and "noch nicht geprüft" in note and "geprüft geprüft" not in note
+    assert "hat Test Person beurteilt" in quote_check_note({"Geprüft durch": "Test Person"})

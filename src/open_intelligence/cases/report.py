@@ -362,6 +362,23 @@ def check(report: Report, marks: Marks) -> None:
     Renderer(report, marks, "web", count=True).body()
 
 
+def reviewed(facts: dict) -> bool:
+    """Whether the facts name a person who checked the report (not "noch nicht geprüft …")."""
+    value = " ".join(str(facts.get("Geprüft durch", "")).split()).lower()
+    return bool(value) and not value.startswith(("noch nicht", "nicht ", "ungeprüft", "-", "–"))
+
+
+def quote_check_note(facts: dict) -> str:
+    """What the machine check of quotes covers, and who judged the content (or that nobody has)."""
+    content = (f"Ob ein Zitat die Aussage trägt und ob die Einordnungen stimmen, hat {facts['Geprüft durch']} "
+               "beurteilt; das ist kein Beleg für eine Ursache." if reviewed(facts) else
+               "Ob ein Zitat die Aussage inhaltlich trägt und ob die Einordnungen stimmen, ist davon getrennt zu "
+               "beurteilen und noch nicht geprüft; auch dann zeigt der Bericht keine Ursache.")
+    return ("Jedes markierte Zitat ist beim Bau maschinell gegen den gespeicherten Text des Originals geprüft: "
+            "Es steht dort wörtlich. Zitate ohne Markierung und Aussagen ohne Zitat sind nicht maschinell geprüft. "
+            + content)
+
+
 def page(report: Report, marks: Marks, *, mode: str, nav: str, closing: str, appendix: str = "") -> str:
     """The report as one HTML page: title, the box on how it was made, contents, the text, the
     generated section on how it was made, and (print) sources and release."""
@@ -370,10 +387,7 @@ def page(report: Report, marks: Marks, *, mode: str, nav: str, closing: str, app
     facts = report.meta
     box = (f'<div class="note"><p><strong>Erstellt von</strong> {e(facts["Autorin"])} · <strong>Stand</strong> '
            f'{e(facts["Stand"])}<br><strong>Hilfsmittel:</strong> {e(facts["Hilfsmittel"])}<br>'
-           f'<strong>Geprüft durch:</strong> {e(facts["Geprüft durch"])}</p><p>Jedes Zitat aus einem Dokument ist '
-           "maschinell gegen das gespeicherte Original geprüft: Es steht dort wörtlich. Ob es die Aussage des "
-           "Berichts trägt und was aus einer Forderung wurde, ist eine Einschätzung der Person, die den Bericht "
-           f'verantwortet ({e(facts["Autorin"])}), kein Beleg für eine Ursache.</p></div>')
+           f'<strong>Geprüft durch:</strong> {e(facts["Geprüft durch"])}</p><p>{e(quote_check_note(facts))}</p></div>')
     items, open_sub = [], False
     for level, anchor, text in toc + [(2, "wie-dieser-bericht-entstanden-ist", "Wie dieser Bericht entstanden ist")] \
             + ([(2, "quellen", "Quellen"), (2, "freigabe", "Freigabe")] if appendix else []):

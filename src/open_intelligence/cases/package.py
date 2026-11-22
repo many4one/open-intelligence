@@ -129,12 +129,14 @@ def _closing(note: dict, entries: list[dict], marks, facts: dict) -> str:
             f"<li><strong>Werkzeug:</strong> {e(note['software'])}, Textvergleich {e(note['method'])}, ohne "
             "Sprachmodell. Er findet gemeinsamen Wortlaut und liest die Änderungen der Fassungen.</li>"
             f"<li><strong>Hilfsmittel beim Schreiben:</strong> {e(facts['Hilfsmittel'])}.</li>"
-            f"<li><strong>Prüfschritte:</strong> {len(marks.quotes)} wörtliche Zitate und {marks.count} Verweise "
-            "wurden beim Bau des Pakets maschinell gegen die gespeicherten Texte geprüft; ein Zitat, das nicht "
-            "wörtlich im Text steht, oder ein unbekannter Verweis hätte den Bau abgebrochen. Jedes Original ist "
-            "mit seiner Prüfsumme (SHA-256) verzeichnet. Ob ein Zitat die Aussage trägt, hat "
-            f"{e(facts['Geprüft durch'])} geprüft.</li>"
-            "<li><strong>Grenzen:</strong> Die Auswertung zeigt Reihenfolge und Übereinstimmung, nicht Ursache. "
+            f"<li><strong>Prüfschritte:</strong> {len(marks.quotes)} markierte wörtliche Zitate und {marks.count} Verweise "
+            "wurden beim Bau des Pakets maschinell gegen die gespeicherten Texte geprüft; ein markiertes Zitat, das "
+            "nicht wörtlich im Text steht, oder ein unbekannter Verweis hätte den Bau abgebrochen. Jedes Original ist "
+            "mit seiner Prüfsumme (SHA-256) verzeichnet. "
+            + (f"Ob die Zitate die Aussagen inhaltlich tragen, hat {e(facts['Geprüft durch'])} beurteilt.</li>"
+               if report_mod.reviewed(facts) else
+               "Ob die Zitate die Aussagen inhaltlich tragen, ist davon getrennt zu beurteilen und noch nicht geprüft.</li>")
+            + "<li><strong>Grenzen:</strong> Die Auswertung zeigt Reihenfolge und Übereinstimmung, nicht Ursache. "
             "Gespräche, Anhörungen und Abstimmungen zwischen Ministerien sind nicht erfasst. Angaben aus dem "
             "Lobbyregister sind Selbstangaben. Texte aus PDF-Dateien wurden maschinell ausgelesen.</li></ul>")
 
