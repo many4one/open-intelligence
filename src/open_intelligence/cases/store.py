@@ -94,8 +94,25 @@ SEARCHES_TABLE = """CREATE TABLE IF NOT EXISTS searches (
     note TEXT NOT NULL DEFAULT '',
     actor TEXT NOT NULL
 )"""
+# A person's review of proposed members, usually a whole Regelungsvorhaben at once: confirmed
+# (compared) or rejected (about something else). The latest row per member counts; a member
+# without a row is open.
+REVIEWS_TABLE = """CREATE TABLE IF NOT EXISTS reviews (
+    id INTEGER PRIMARY KEY,
+    case_name TEXT NOT NULL REFERENCES cases(name) ON DELETE CASCADE,
+    member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    decision TEXT NOT NULL CHECK (decision IN ('confirmed', 'rejected')),
+    project TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    decided_at TEXT NOT NULL,
+    decided_by TEXT NOT NULL
+)"""
+REVIEW_DECISIONS = ("confirmed", "rejected")
+# Collections before reviews by project marked topic candidates in their label; a compared
+# document is named without it.
+CANDIDATE_SUFFIX = " – Kandidat (Themenbegriff), zu bestätigen"
 SCHEMA = (f"{CASES_TABLE};\n{MEMBERS_TABLE};\n{ASSIGNMENTS_TABLE};\n{RELEASES_TABLE};\n{SEARCHES_TABLE};\n"
-          "PRAGMA user_version = 5;\n")
+          f"{REVIEWS_TABLE};\nPRAGMA user_version = 6;\n")
 DECISIONS = ("same", "different")
 _V1_COLUMNS = ("id, case_name, sha256, retrieval_id, role, label, note, link, found_by, status, "
                "added_at, added_by")
@@ -153,6 +170,18 @@ def _migrate_4_to_5(db: sqlite3.Connection) -> None:
         raise
 
 
+def _migrate_5_to_6(db: sqlite3.Connection) -> None:
+    """Version 6 adds the table of reviews; nothing else changes."""
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        db.execute(REVIEWS_TABLE)
+        db.execute("PRAGMA user_version = 6")
+        db.execute("COMMIT")
+    except BaseException:
+        db.execute("ROLLBACK")
+        raise
+
+
 class CaseError(ValueError):
     pass
 
@@ -199,15 +228,17 @@ class CaseStore:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version == 0:
                 db.executescript(SCHEMA)
-            elif version in (1, 2, 3, 4):
+            elif version in (1, 2, 3, 4, 5):
                 if version == 1:
                     _migrate_1_to_2(db)
                 if version <= 2:
                     _migrate_2_to_3(db)
                 if version <= 3:
                     _migrate_3_to_4(db)
-                _migrate_4_to_5(db)
-            elif version != 5:
+                if version <= 4:
+                    _migrate_4_to_5(db)
+                _migrate_5_to_6(db)
+            elif version != 6:
                 raise CaseError(f"{self.path} has an unknown schema version {version}")
             yield db
         finally:
@@ -316,6 +347,39 @@ class CaseStore:
             db.execute("COMMIT")
         return count
 
+    def review(self, name: str, member_ids: list[int], decision: str, *, actor: str, project: str = "",
+               note: str = "") -> None:
+        """Record a person's decision on these members in one transaction: ``confirmed`` also
+        marks them confirmed (compared), ``rejected`` marks them proposed again (not compared)."""
+        if decision not in REVIEW_DECISIONS:
+            raise CaseError(f"decision must be one of {', '.join(REVIEW_DECISIONS)}")
+        known = {m.id for m in self.members(name)}
+        unknown = sorted(set(member_ids) - known)
+        if unknown:
+            raise CaseError(f"case {name} has no member {', '.join(map(str, unknown))}")
+        status = "confirmed" if decision == "confirmed" else "proposed"
+        at = _now()
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                for member in member_ids:
+                    db.execute("INSERT INTO reviews (case_name, member_id, decision, project, note, decided_at, "
+                               "decided_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                               (name, member, decision, project, note.strip(), at, actor))
+                    db.execute("UPDATE members SET status = ? WHERE case_name = ? AND id = ?", (status, name, member))
+                db.execute("COMMIT")
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+
+    def reviews(self, name: str) -> dict[int, dict]:
+        """The latest review per member id (decision, project, note, decided_at, decided_by)."""
+        self.get(name)
+        with self._db() as db:
+            rows = db.execute("SELECT member_id, decision, project, note, decided_at, decided_by FROM reviews "
+                              "WHERE case_name = ? ORDER BY id", (name,)).fetchall()
+        return {r["member_id"]: dict(r) for r in rows}
+
     def record_search(self, name: str, *, source: str, query: str, found: int | None, taken: int,
                       actor: str, note: str = "") -> None:
         """Record a search run for the case: ``found`` as the source reports it (None when it
@@ -377,7 +441,8 @@ class CaseStore:
         ``need`` names the roles that must have a confirmed member."""
         case = self.get(name)
         confirmed = [m for m in self.members(name) if m.status == "confirmed"]
-        entries = {role: [{k: v for k, v in (("label", m.label), ("sha256", m.sha256), ("json_pointer", m.pointer),
+        entries = {role: [{k: v for k, v in (("label", m.label.removesuffix(CANDIDATE_SUFFIX)), ("sha256", m.sha256),
+                                              ("json_pointer", m.pointer),
                                               ("date", m.found_by.get("date")), ("note", m.note), ("link", m.link),
                                               ("kind", version_kind(m.found_by) if role == "target" else None))
                            if v}

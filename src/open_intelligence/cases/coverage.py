@@ -27,6 +27,7 @@ NOT_COVERED = ("Stellungnahmen und Geladene der Anhörungen im Bundestag",
 GROUPS = (("compared", "Ausgewertet", "mindestens eine bestätigte Stellungnahme wird verglichen"),
           ("proposed", "Zu bestätigen", "Stellungnahmen gefunden, aber noch nicht bestätigt (z. B. nur über einen "
                                         "Themenbegriff gefunden)"),
+          ("rejected", "Verworfen", "alle gefundenen Stellungnahmen bei der Prüfung verworfen (anderes Vorhaben)"),
           ("no_text", "Ohne Text im Register", "Stellungnahme genannt, aber kein Text im Register"),
           ("no_statement", "Ohne Stellungnahme zum Vorhaben", "Registereintrag nennt das Vorhaben, aber keine "
                                                               "Stellungnahme dazu"))
@@ -110,13 +111,17 @@ def build(store: CaseStore, name: str, authority) -> dict:
             continue  # a text that cannot be read is not compared for sameness
     same, contained = _same_text(texts)
     by_id = {m.id: m for m in register}
+    rejected = {i for i, r in store.reviews(name).items() if r["decision"] == "rejected"}
     rows = []
     for org in orgs.values():
         sources = [m for m in org["statements"] if m.role == "source"]
+        open_ = [m for m in sources if m.status == "proposed" and m.id not in rejected]
         if any(m.status == "confirmed" for m in sources):
             group = "compared"
-        elif sources:
+        elif open_:
             group = "proposed"
+        elif sources:
+            group = "rejected"
         elif org["statements"]:
             group = "no_text"
         else:
@@ -125,7 +130,8 @@ def build(store: CaseStore, name: str, authority) -> dict:
                      "group": group,
                      "match": next((s for s in _STRENGTH if s in org["matches"]), ""),
                      "compared": sum(1 for m in sources if m.status == "confirmed"),
-                     "proposed": sum(1 for m in sources if m.status == "proposed"),
+                     "proposed": len(open_),
+                     "rejected": sum(1 for m in sources if m.id in rejected),
                      "no_text": sum(1 for m in org["statements"] if m.role != "source")})
     rows.sort(key=lambda r: ([g for g, _, _ in GROUPS].index(r["group"]), r["name"].lower()))
     searches = store.searches(name)
@@ -133,7 +139,7 @@ def build(store: CaseStore, name: str, authority) -> dict:
             "organisations": rows,
             "counts": {g: sum(1 for r in rows if r["group"] == g) for g, _, _ in GROUPS},
             "statements": {"compared": sum(r["compared"] for r in rows), "proposed": sum(r["proposed"] for r in rows),
-                           "no_text": sum(r["no_text"] for r in rows)},
+                           "rejected": sum(r["rejected"] for r in rows), "no_text": sum(r["no_text"] for r in rows)},
             "same_text": [[{"id": i, "label": by_id[i].label, "status": by_id[i].status} for i in g] for g in same],
             "contained": [{"shorter": by_id[a].label, "longer": by_id[b].label, "share": share}
                           for a, b, share in contained],
@@ -150,7 +156,8 @@ def describe(cov: dict) -> list[str]:
         lines.append(f"  {title}: {cov['counts'][group]}")
         for r in (r for r in cov["organisations"] if r["group"] == group):
             lines.append(f"    {r['register_number'] or '–':<8} {r['name']}  ({r['match'] or 'ohne Fundweg'}; "
-                         f"{r['compared']} ausgewertet, {r['proposed']} zu bestätigen, {r['no_text']} ohne Text)")
+                         f"{r['compared']} ausgewertet, {r['proposed']} zu bestätigen, {r['rejected']} verworfen, "
+                         f"{r['no_text']} ohne Text)")
     if cov["same_text"]:
         lines.append(f"  Gleich oder fast gleich (Jaccard ≥ {cov['parameters']['same_text']}):")
         lines += ["    " + " = ".join(item["label"] for item in g) for g in cov["same_text"]]
@@ -181,9 +188,10 @@ def page(cov: dict) -> str:
             body = "".join(
                 f"<tr><td>{pages._link(r['link'], r['register_number']) if r['link'] else e(r['register_number'])}</td>"
                 f"<td>{e(r['name'])}</td><td>{e(r['match'])}</td><td>{r['compared']}</td><td>{r['proposed']}</td>"
-                f"<td>{r['no_text']}</td></tr>" for r in rows)
+                f"<td>{r['rejected']}</td><td>{r['no_text']}</td></tr>" for r in rows)
             parts.append("<div class=\"scroll\"><table><thead><tr><th>Register</th><th>Organisation</th>"
-                         "<th>Fundweg</th><th>ausgewertet</th><th>zu bestätigen</th><th>ohne Text</th></tr></thead>"
+                         "<th>Fundweg</th><th>ausgewertet</th><th>zu bestätigen</th><th>verworfen</th>"
+                         "<th>ohne Text</th></tr></thead>"
                          f"<tbody>{body}</tbody></table></div>")
     parts.append("<h2>Gleich oder fast gleich</h2>")
     if cov["same_text"]:

@@ -420,9 +420,8 @@ interfaces (one request per second). Everything it finds is added as `proposed`:
   one of their regulatory projects names the printed matter (`match: printed-matter`) or
   the law in its title (`match: title`, weaker). `--topic-term Altersvorsorge` (repeatable) also
   searches a broader topic and proposes projects whose title or description contains it
-  (`match: topic`): entries that lobby on the law without naming it. Their statements are labelled
-  "Kandidat (Themenbegriff), zu bestätigen"; confirm them one by one or with
-  `--match topic`. Every search is recorded in the case with the number of hits the register
+  (`match: topic`): entries that lobby on the law without naming it. Their statements stay
+  proposed until a person reviews them (see the review by Regelungsvorhaben below). Every search is recorded in the case with the number of hits the register
   reports and the number looked at; a search cut off by `--max-entries` (default 100) is
   reported. Each statement with text becomes a source,
   read from the stored register entry by JSON pointer; each entry is a hint. Entries and
@@ -438,9 +437,31 @@ interfaces (one request per second). Everything it finds is added as `proposed`:
   its subject with the procedure's title (a register entry may name the draft of another law) is
   added as a hint, not as a version.
 
+**Review by Regelungsvorhaben.** A broad search proposes many statements; most can be judged by
+the project they were filed under. `case projects NAME [--all]` lists the register statements
+grouped by the project's register id (`RV…`), open groups first: organisation, project title,
+how it was found, number of papers, date range and state. `case project NAME RV0008823` shows
+one group in full: organisation and register number, title and description of the project as
+the stored register entry gives them (self-declarations), the printed matters it names, and
+every statement with its date and state (open, confirmed, rejected, with who and when).
+
+```sh
+uv run open-intelligence case project altersvorsorge RV0008823 --confirm --except SG2505300003   # preview
+uv run open-intelligence case project altersvorsorge RV0008823 --confirm --except SG2505300003 --yes \
+    --note "Stellungnahmen zum Referentenentwurf und Gesetz"
+uv run open-intelligence case project altersvorsorge RV0008803 --reject --yes --note "Kleinanlegerstrategie"
+```
+
+Without `--yes` nothing changes; the group and what would happen are shown. `--confirm`
+confirms the group's papers (they are compared), `--reject` records that they are about
+something else (they are not compared, and a later collection does not propose them again);
+`--except` (statement number or member id, repeatable) leaves a paper as it is. Excepted papers
+and groups nobody decided stay open. Every decision is recorded per paper with the project,
+the person, the time and the note.
+
 `case coverage NAME [--out abdeckung.html] [--json]` shows the source coverage of a case,
 computed only from what is stored: which organisations from the register the case knows,
-grouped into compared (a confirmed statement), to confirm, statement without text in the
+grouped into compared (a confirmed statement), to confirm, rejected, statement without text in the
 register, and entry without a statement on the project; which papers are the same or nearly
 the same (5-word shingles, Jaccard ≥ 0.8) and which stand largely in a longer one (≥ 90 % of the
 shorter paper, e.g. a part of a joint paper or the paper with a cover letter) – a text match,
