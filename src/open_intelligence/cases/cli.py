@@ -6,6 +6,8 @@
     open-intelligence case collect NAME --dip-vorgang ID [--lobby-term TEXT ...] [--topic-term TEXT ...]
                                       [--no-lobbyregister]
     open-intelligence case coverage NAME [--out FILE.html]
+    open-intelligence case projects NAME [--all]
+    open-intelligence case project NAME RV… [--confirm | --reject] [--except SG… ...] [--note TEXT] [--yes]
     open-intelligence case list | show NAME | remove NAME ID | delete NAME
     open-intelligence case confirm NAME (ID ... | --role ROLE [--match printed-matter|title|topic])
     open-intelligence case order NAME [--output FILE]
@@ -26,7 +28,7 @@ import re
 import sys
 
 from open_intelligence import cli_common
-from open_intelligence.cases import coverage, package, report
+from open_intelligence.cases import coverage, package, projects, report
 from open_intelligence.cases.store import ROLES, CaseError, CaseStore, version_kind
 from open_intelligence.comparison import cli as compare_cli, history, run as comparison, structure
 from open_intelligence.core.foundation import Operation
@@ -39,6 +41,8 @@ ACTIONS = (
     ("import", "create or fill a case from an existing comparison order"),
     ("collect", "propose documents from a DIP procedure and the Lobbyregister (network; API keys from the environment)"),
     ("coverage", "show which organisations the case knows of and which of their papers it compares"),
+    ("projects", "list the register statements of a case grouped by Regelungsvorhaben, open groups first"),
+    ("project", "show one Regelungsvorhaben with its statements; confirm or reject them together"),
     ("list", "list the cases of this area"),
     ("show", "show a case and its members"),
     ("confirm", "mark a proposed member as confirmed"),
@@ -101,6 +105,16 @@ def build_parser() -> argparse.ArgumentParser:
                          help="also download the draft bills (Referentenentwürfe) that matching register entries "
                               "name, if they lie on the ministry website the register gives")
     collect.add_argument("--max-entries", type=int, default=100, help="at most this many register entries (default 100)")
+    commands["projects"].add_argument("--all", action="store_true", help="also groups already decided")
+    project = commands["project"]
+    project.add_argument("project", help="register id of the Regelungsvorhaben, e.g. RV0008823")
+    decision = project.add_mutually_exclusive_group()
+    decision.add_argument("--confirm", action="store_true", help="confirm the group's papers (they are compared)")
+    decision.add_argument("--reject", action="store_true", help="reject the group's papers (about something else)")
+    project.add_argument("--except", dest="excepted", action="append", default=[], metavar="SG…",
+                         help="leave this paper as it is (statement number or member id; repeatable)")
+    project.add_argument("--note", default="", help="why (recorded with the decision)")
+    project.add_argument("--yes", action="store_true", help="apply the decision; without it only a preview is shown")
     commands["coverage"].add_argument("--out", help="also write the overview as an HTML page to this file")
     commands["order"].add_argument("--output", help="write the order to this file instead of printing it")
     commands["compare"].add_argument("--out", required=True, help="directory for the pages")
@@ -355,6 +369,29 @@ def main(argv=None) -> int:
             print(f"case {args.name} deleted ({count} member(s)); the stored originals are kept")
         elif args.action == "collect":
             return _collect(store, args, authority)
+        elif args.action == "projects":
+            items = projects.groups(store, args.name, authority)
+            items = items if args.all else [g for g in items if g["state"] in ("open", "mixed")]
+            if args.json:
+                print(json.dumps(items, indent=1, ensure_ascii=False))
+            else:
+                print("\n".join(projects.describe_list(items)) or "no open Regelungsvorhaben")
+        elif args.action == "project":
+            group = projects.find(store, args.name, authority, args.project)
+            if args.excepted and not (args.confirm or args.reject):
+                raise CaseError("--except needs --confirm or --reject")
+            step = None
+            if args.confirm or args.reject:
+                decision = "confirmed" if args.confirm else "rejected"
+                step = (projects.decide(store, args.name, group, decision, args.excepted, actor=args.actor,
+                                        note=args.note) if args.yes else projects.plan(group, decision, args.excepted))
+            if args.json:
+                print(json.dumps({"group": group, "step": step, "applied": bool(step and args.yes)},
+                                 indent=1, ensure_ascii=False))
+            else:
+                print("\n".join(projects.describe_group(group)))
+                if step:
+                    print("\n".join(projects.describe_plan(step, done=args.yes)))
         elif args.action == "coverage":
             cov = coverage.build(store, args.name, authority)
             if args.out:

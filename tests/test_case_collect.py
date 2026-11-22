@@ -103,9 +103,15 @@ ENTRIES = {
 # names neither printed matter nor law, only the topic in its description; the same paper as SG1
 TOPICAL = entry("R000004", "Gleichverband", [
     {"regulatoryProjectNumber": "RV0000005", "title": "Strommarkt",
-     "description": "Wir setzen uns für mehr Versorgungssicherheit ein."}], [
+     "description": "Wir setzen uns für mehr Versorgungssicherheit ein."},
+    {"regulatoryProjectNumber": "RV0000006", "title": "Tabaksteuer",
+     "description": "Auch die Versorgungssicherheit mit Tabak zählt."}], [
     {"statementNumber": "SG4", "regulatoryProjectNumber": "RV0000005", "text": {"text": STATEMENT},
-     "recipientGroups": [{"sendingDate": "2026-06-02"}]}])
+     "recipientGroups": [{"sendingDate": "2026-06-02"}]},
+    {"statementNumber": "SG5", "regulatoryProjectNumber": "RV0000005", "text": {"text": "Nachtrag zum Strommarkt."},
+     "recipientGroups": [{"sendingDate": "2026-07-01"}]},
+    {"statementNumber": "SG6", "regulatoryProjectNumber": "RV0000006", "text": {"text": "Zur Tabaksteuer."},
+     "recipientGroups": [{"sendingDate": "2026-05-01"}]}])
 
 
 class Server:
@@ -188,9 +194,10 @@ def test_regulatory_matches_prefer_printed_matter_and_fall_back_to_titles():
 
 def test_a_topic_only_counts_when_nothing_stronger_matches():
     assert lobbyregister.regulatory_matches(TOPICAL, printed_matters={"293/26"}, titles=("StromVKG",)) == []
-    [found] = lobbyregister.regulatory_matches(TOPICAL, printed_matters={"293/26"}, titles=("StromVKG",),
-                                               topics=("versorgungssicherheit",))
-    assert found["match"] == "topic" and "versorgungssicherheit" in found["evidence"]
+    found = lobbyregister.regulatory_matches(TOPICAL, printed_matters={"293/26"}, titles=("StromVKG",),
+                                             topics=("versorgungssicherheit",))
+    assert [f["match"] for f in found] == ["topic", "topic"]
+    assert "versorgungssicherheit" in found[0]["evidence"]
     strong = lobbyregister.regulatory_matches(ENTRIES["R000001"], printed_matters={"293/26"},
                                               topics=("Kapazitätsmarkt",))
     assert [(m["number"], m["match"]) for m in strong] == [("RV0000001", "printed-matter")]
@@ -284,7 +291,7 @@ def test_a_topic_term_proposes_candidates_and_every_search_is_recorded(root, tmp
     cases = CaseStore(context(root, "fall"))
     candidate = next(m for m in cases.members("f") if "SG4" in m.label)
     assert candidate.role == "source" and candidate.status == "proposed" and candidate.found_by["match"] == "topic"
-    assert "Kandidat (Themenbegriff), zu bestätigen" in candidate.label
+    assert candidate.label == "Gleichverband: Stellungnahme 2026-06-02 (SG4)"  # the state is not in the name
     entry_hint = next(m for m in cases.members("f") if m.label == "Lobbyregister R000004: Gleichverband")
     assert entry_hint.found_by["match"] == "topic"
     searches = {s["query"]: s for s in cases.searches("f")}
@@ -300,7 +307,7 @@ def test_a_topic_term_proposes_candidates_and_every_search_is_recorded(root, tmp
     assert cli(root, "coverage", "f", "--out", str(page)) == 0
     out = capsys.readouterr().out
     assert "Ausgewertet: 1" in out and "Zu bestätigen: 1" in out and "Ohne Stellungnahme zum Vorhaben: 1" in out
-    assert "R000001  Netz GmbH  (printed-matter; 1 ausgewertet, 0 zu bestätigen, 1 ohne Text)" in out
+    assert "R000001  Netz GmbH  (printed-matter; 1 ausgewertet, 0 zu bestätigen, 0 verworfen, 1 ohne Text)" in out
     assert "'293/26': 3 Treffer, 3 angesehen" in out
     html = page.read_text()
     assert "Gleichverband" in html and "Netz GmbH" in html and STATEMENT[:40] not in html  # labels, no texts
@@ -504,7 +511,7 @@ def test_version_1_database_is_migrated_with_ids_and_values(root):
     cases = CaseStore(context(root, "fall"))
     [member] = cases.members("alt")
     assert (member.id, member.label, member.pointer, member.status) == (7, "Brief", "", "confirmed")
-    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == 5
+    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == 6
 
 
 def test_a_draft_bill_of_another_law_is_a_hint_not_a_version(root, server, monkeypatch, capsys):
@@ -539,3 +546,93 @@ def test_same_papers_are_grouped_and_a_part_of_a_longer_paper_is_named():
     assert groups == [[1, 2]]                       # the same paper under two entries
     [(shorter, longer, share)] = contained          # the joint paper with a long cover letter
     assert shorter in (1, 2) and longer == 3 and share >= coverage.CONTAINED
+
+
+def test_register_statements_are_reviewed_by_regulatory_project(root, tmp_path, server, capsys):
+    assert cli(root, "create", "f", "--title", "StromVKG") == 0
+    assert cli(root, "collect", "f", "--dip-vorgang", "334922", "--topic-term", "Versorgungssicherheit") == 0
+    capsys.readouterr()
+    cases = CaseStore(context(root, "fall"))
+    ids = {m.found_by["statement"]: m.id for m in cases.members("f") if m.found_by.get("statement")}
+
+    # open groups first, each with organisation, title and papers
+    assert cli(root, "projects", "f") == 0
+    listed = capsys.readouterr().out
+    assert "RV0000005" in listed and "Gleichverband" in listed and "Strommarkt" in listed
+    assert "RV0000006" in listed and "RV0000001" in listed  # the law's own group is open as well
+
+    # without --yes only a preview: the group with every paper and date, nothing changes
+    assert cli(root, "project", "f", "RV0000005", "--confirm", "--except", "SG5") == 0
+    out = capsys.readouterr().out
+    assert "Organisation: Gleichverband (R000004)" in out and "Beschreibung (Selbstangabe): Wir setzen" in out
+    assert "2026-06-02  SG4" in out and "2026-07-01  SG5" in out
+    assert "Vorschau: 1 Papier(e) würden bestätigt: SG4" in out and "ausgenommen, bleiben wie sie sind: SG5 (offen)" in out
+    assert "Nichts geändert" in out
+    assert all(m.status == "proposed" for m in cases.members("f") if m.id in (ids["SG4"], ids["SG5"]))
+
+    # confirmed with one paper excepted: SG4 is compared, SG5 stays open, the group stays open
+    assert cli(root, "project", "f", "RV0000005", "--confirm", "--except", "SG5", "--yes",
+               "--note", "betrifft das Gesetz") == 0
+    assert "1 Papier(e) bestätigt: SG4" in capsys.readouterr().out
+    status = {m.id: m.status for m in cases.members("f")}
+    assert status[ids["SG4"]] == "confirmed" and status[ids["SG5"]] == "proposed"
+    review = cases.reviews("f")[ids["SG4"]]
+    assert (review["decision"], review["project"], review["note"], review["decided_by"]) == (
+        "confirmed", "RV0000005", "betrifft das Gesetz", "tester")
+    assert ids["SG5"] not in cases.reviews("f")
+
+    # a project about another law is rejected as a whole and no longer open
+    assert cli(root, "project", "f", "RV0000006", "--reject", "--yes") == 0
+    assert "1 Papier(e) verworfen: SG6" in capsys.readouterr().out
+    assert cases.reviews("f")[ids["SG6"]]["decision"] == "rejected"
+    assert cli(root, "projects", "f") == 0
+    listed = capsys.readouterr().out
+    assert "RV0000006" not in listed and "RV0000005" in listed  # SG5 still open
+    assert cli(root, "projects", "f", "--all") == 0
+    assert "RV0000006" in capsys.readouterr().out
+
+    # a repeated collection does not bring the rejected paper back
+    assert cli(root, "collect", "f", "--dip-vorgang", "334922", "--topic-term", "Versorgungssicherheit") == 0
+    capsys.readouterr()
+    assert cases.reviews("f")[ids["SG6"]]["decision"] == "rejected"
+    assert {m.id: m.status for m in cases.members("f")}[ids["SG6"]] == "proposed"
+
+    # unknown papers and groups are errors; --except needs a decision
+    assert cli(root, "project", "f", "RV0000005", "--reject", "--except", "SG9") != 0
+    assert cli(root, "project", "f", "RV9999999") != 0
+    assert cli(root, "project", "f", "RV0000005", "--except", "SG5") != 0
+    capsys.readouterr()
+
+
+def test_coverage_counts_rejected_papers_apart(root, server, capsys):
+    assert cli(root, "create", "f", "--title", "StromVKG") == 0
+    assert cli(root, "collect", "f", "--dip-vorgang", "334922", "--topic-term", "Versorgungssicherheit") == 0
+    for project in ("RV0000005", "RV0000006"):
+        assert cli(root, "project", "f", project, "--reject", "--yes") == 0
+    capsys.readouterr()
+    assert cli(root, "coverage", "f", "--json") == 0
+    cov = json.loads(capsys.readouterr().out)
+    gleich = next(r for r in cov["organisations"] if r["name"] == "Gleichverband")
+    assert gleich["group"] == "rejected" and (gleich["proposed"], gleich["rejected"]) == (0, 3)
+    assert cov["statements"]["rejected"] == 3
+
+
+def test_a_member_without_a_project_field_is_grouped_by_its_detail():
+    from open_intelligence.cases.projects import project_of
+    assert project_of({"detail": "RV0008823 Reform der steuerlich geförderten privaten Altersvorsorge"}) == "RV0008823"
+    assert project_of({"project": "RV0000001", "detail": "RV0000002 x"}) == "RV0000001"
+    assert project_of({"detail": "frei"}) == ""
+
+
+def test_an_old_candidate_label_is_compared_without_the_candidate_note(root, server, capsys):
+    from open_intelligence.cases.store import CANDIDATE_SUFFIX
+    assert cli(root, "create", "f", "--title", "StromVKG") == 0
+    assert cli(root, "collect", "f", "--dip-vorgang", "334922", "--topic-term", "Versorgungssicherheit") == 0
+    cases = CaseStore(context(root, "fall"))
+    sg4 = next(m for m in cases.members("f") if m.found_by.get("statement") == "SG4")
+    with sqlite3.connect(cases.path) as db:  # as a collection before this version labelled it
+        db.execute("UPDATE members SET label = label || ? WHERE id = ?", (CANDIDATE_SUFFIX, sg4.id))
+    assert cli(root, "project", "f", "RV0000005", "--confirm", "--yes") == 0
+    assert cli(root, "confirm", "f", "--role", "target") == 0
+    sources = cases.order("f", workspace=None)["sources"]
+    assert [s["label"] for s in sources if "SG4" in s["label"]] == ["Gleichverband: Stellungnahme 2026-06-02 (SG4)"]

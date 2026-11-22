@@ -214,10 +214,9 @@ def collect_lobbyregister(cases: CaseStore, name: str, connector, store, *, prin
             match = next(m for m in ("printed-matter", "title", "topic")
                          if any(p["match"] == m for p in projects if p["number"] in own))
             found = {**base, "match": match, "statement": sid, "date": _date(dates[0] if dates else None),
+                     "project": statement.get("regulatoryProjectNumber") or "",
                      "detail": f"{statement.get('regulatoryProjectNumber')} "
                                f"{str(statement.get('regulatoryProjectTitle') or '')[:100]}"}
-            if match == "topic":
-                label += " – Kandidat (Themenbegriff), zu bestätigen"
             if isinstance(text, str) and text.strip():
                 _add(cases, name, report, key=f"lobbyregister-statement:{sid}", digest=stored["sha256"],
                      role="source", label=label, note=STATEMENT_NOTE, link=pdf, authority=authority, actor=actor,
