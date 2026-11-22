@@ -136,32 +136,53 @@ def law_terms(procedure: dict) -> tuple[str, ...]:
 
 def collect_lobbyregister(cases: CaseStore, name: str, connector, store, *, printed_matters: set[str],
                           terms: tuple[str, ...], authority, actor: str, report: Report,
-                          max_entries: int = 100) -> list[dict]:
-    """Search the register for the law's printed-matter numbers and terms, keep entries
-    whose regulatory projects refer to it, store them and add statements and entries.
-    Returns the draft bills (Referentenentwürfe) these entries name; nothing is fetched for them."""
+                          max_entries: int = 100, topics: tuple[str, ...] = ()) -> list[dict]:
+    """Search the register for the law's printed-matter numbers, terms and broader ``topics``,
+    keep entries whose regulatory projects refer to it, store them and add statements and
+    entries. A project found only by a topic is a candidate (``match: "topic"``): its statements
+    are proposed sources a person confirms or removes. Every search is recorded in the case with
+    the number of hits the register reports and the number looked at; a search or a candidate list
+    cut off by ``max_entries`` is reported. Returns the draft bills (Referentenentwürfe) these
+    entries name; nothing is fetched for them."""
     candidates: dict[str, dict] = {}
     drafts: list[dict] = []
-    for query in [*sorted(printed_matters), *terms]:
+    queries = list(dict.fromkeys([*sorted(printed_matters), *terms, *topics]))
+    for query in queries:
         try:
             results = connector.search(query, limit=max_entries)
         except (FetchError, InvalidResponse) as error:  # one slow search does not end the collection
             report.problems.append(f"Lobbyregister search '{query}': {error}")
+            cases.record_search(name, source="lobbyregister", query=query, found=None, taken=0, actor=actor,
+                                note=f"failed: {error}")
             continue
+        logged = (getattr(connector, "searches", None) or [{}])[-1]
+        found = logged.get("found") if logged.get("query") == query else None
+        cut = found is not None and found > len(results)
+        cases.record_search(name, source="lobbyregister", query=query, found=found, taken=len(results), actor=actor,
+                            note="cut off" if cut else "")
+        if cut:
+            report.notes.append(f"Lobbyregister search '{query}': {found} hits, only {len(results)} looked at "
+                                f"(raise --max-entries)")
         for result in results:
             number = result.get("registerNumber")
             if number not in candidates and lobbyregister.regulatory_matches(
-                    result, printed_matters=printed_matters, titles=terms):
+                    result, printed_matters=printed_matters, titles=terms, topics=topics):
                 candidates[number] = result
-    report.notes.append(f"Lobbyregister: {len(candidates)} entries refer to the law "
-                        f"(searched: {', '.join([*sorted(printed_matters), *terms])})")
+    report.notes.append(f"Lobbyregister: {len(candidates)} entries refer to the law or a topic "
+                        f"(searched: {', '.join(queries)})")
+    if len(candidates) > max_entries:
+        report.notes.append(f"Lobbyregister: only the first {max_entries} of {len(candidates)} entries collected "
+                            f"(raise --max-entries)")
+        cases.record_search(name, source="lobbyregister", query="(entries referring to the law)",
+                            found=len(candidates), taken=max_entries, actor=actor, note="cut off")
     for number in list(candidates)[:max_entries]:
         try:
             entry = connector.entry(number)
         except (FetchError, InvalidResponse) as error:
             report.problems.append(f"Lobbyregister entry {number}: {error}")
             continue
-        projects = lobbyregister.regulatory_matches(entry, printed_matters=printed_matters, titles=terms)
+        projects = lobbyregister.regulatory_matches(entry, printed_matters=printed_matters, titles=terms,
+                                                    topics=topics)
         if not projects:
             continue  # the current entry no longer refers to the law
         outcomes = collect(store, connector, connector.discovered(entry), authority=authority,
@@ -173,7 +194,7 @@ def collect_lobbyregister(cases: CaseStore, name: str, connector, store, *, prin
             continue
         drafts += draft_bills(entry, {p["number"] for p in projects})
         org = lobbyregister.entry_name(entry)
-        strongest = "printed-matter" if any(p["match"] == "printed-matter" for p in projects) else "title"
+        strongest = next(m for m in ("printed-matter", "title", "topic") if any(p["match"] == m for p in projects))
         project_text = "; ".join(f"{p['number']} {p['title'][:100]} ({p['evidence']})" for p in projects)
         base = {"method": "lobbyregister", "register_number": number, "match": strongest,
                 "regulatory_projects": [p["number"] for p in projects]}
@@ -188,8 +209,15 @@ def collect_lobbyregister(cases: CaseStore, name: str, connector, store, *, prin
             sid = statement.get("statementNumber") or f"{number}/{index}"
             pdf = statement.get("pdfUrl") if str(statement.get("pdfUrl") or "").startswith("https://") else ""
             label = f"{org}: Stellungnahme {dates[0] if dates else ''} ({sid})".replace("  ", " ")
-            found = {**base, "statement": sid, "date": _date(dates[0] if dates else None), "detail": f"{statement.get('regulatoryProjectNumber')} "
-                     f"{str(statement.get('regulatoryProjectTitle') or '')[:100]}"}
+            own = ({statement.get("regulatoryProjectNumber")} | {
+                q.get("regulatoryProjectNumber") for q in statement.get("regulatoryProjects") or [] if isinstance(q, dict)})
+            match = next(m for m in ("printed-matter", "title", "topic")
+                         if any(p["match"] == m for p in projects if p["number"] in own))
+            found = {**base, "match": match, "statement": sid, "date": _date(dates[0] if dates else None),
+                     "detail": f"{statement.get('regulatoryProjectNumber')} "
+                               f"{str(statement.get('regulatoryProjectTitle') or '')[:100]}"}
+            if match == "topic":
+                label += " – Kandidat (Themenbegriff), zu bestätigen"
             if isinstance(text, str) and text.strip():
                 _add(cases, name, report, key=f"lobbyregister-statement:{sid}", digest=stored["sha256"],
                      role="source", label=label, note=STATEMENT_NOTE, link=pdf, authority=authority, actor=actor,

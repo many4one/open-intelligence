@@ -2,6 +2,7 @@
 the markers on passages, and the case database migration."""
 
 import json
+import re
 import sqlite3
 import urllib.parse
 
@@ -99,6 +100,12 @@ ENTRIES = {
     # found by the search but about something else
     "R000003": entry("R000003", "Fremd", [{"regulatoryProjectNumber": "RV0000004", "title": "Wärmeplanung"}], []),
 }
+# names neither printed matter nor law, only the topic in its description; the same paper as SG1
+TOPICAL = entry("R000004", "Gleichverband", [
+    {"regulatoryProjectNumber": "RV0000005", "title": "Strommarkt",
+     "description": "Wir setzen uns für mehr Versorgungssicherheit ein."}], [
+    {"statementNumber": "SG4", "regulatoryProjectNumber": "RV0000005", "text": {"text": STATEMENT},
+     "recipientGroups": [{"sendingDate": "2026-06-02"}]}])
 
 
 class Server:
@@ -130,9 +137,11 @@ class Server:
         if parts.hostname == "api.lobbyregister.bundestag.de":
             assert headers.get("Authorization") == "ApiKey lobby-test"
             if path.endswith("/registerentries"):
-                results = list(ENTRIES.values()) if query["q"][0] in ("293/26", "StromVKG") else []
+                results = (list(ENTRIES.values()) if query["q"][0] in ("293/26", "StromVKG")
+                           else [TOPICAL] if query["q"][0] == "Versorgungssicherheit" else [])
                 return self.json({"results": results, "totalResultCount": len(results)})
-            return self.json(ENTRIES[path.rsplit("/", 1)[-1]])
+            number = path.rsplit("/", 1)[-1]
+            return self.json(TOPICAL if number == "R000004" else ENTRIES[number])
         if url == DRAFT_URL:
             if self.draft_html:  # a landing page instead of the PDF
                 page = self.draft_html if isinstance(self.draft_html, bytes) else b"<!doctype html><title>RefE</title>"
@@ -175,6 +184,16 @@ def test_regulatory_matches_prefer_printed_matter_and_fall_back_to_titles():
     titled = lobbyregister.regulatory_matches(ENTRIES["R000002"], printed_matters={"293/26"}, titles=("StromVKG",))
     assert [(m["number"], m["match"]) for m in titled] == [("RV0000003", "title")]
     assert lobbyregister.regulatory_matches(ENTRIES["R000003"], printed_matters={"293/26"}, titles=("StromVKG",)) == []
+
+
+def test_a_topic_only_counts_when_nothing_stronger_matches():
+    assert lobbyregister.regulatory_matches(TOPICAL, printed_matters={"293/26"}, titles=("StromVKG",)) == []
+    [found] = lobbyregister.regulatory_matches(TOPICAL, printed_matters={"293/26"}, titles=("StromVKG",),
+                                               topics=("versorgungssicherheit",))
+    assert found["match"] == "topic" and "versorgungssicherheit" in found["evidence"]
+    strong = lobbyregister.regulatory_matches(ENTRIES["R000001"], printed_matters={"293/26"},
+                                              topics=("Kapazitätsmarkt",))
+    assert [(m["number"], m["match"]) for m in strong] == [("RV0000001", "printed-matter")]
 
 
 def test_statements_belong_to_their_projects():
@@ -257,6 +276,58 @@ def test_collect_proposes_versions_statements_and_entries_then_compares(root, tm
     assert "Wortlaut, der erst in einer späteren Fassung erscheint" in index and "Vorlage älter" in index
     pair = next(path for path in out_dir.glob("paar-S1-T2.html"))
     assert "neu gegenüber früheren Fassungen" in pair.read_text()
+
+
+def test_a_topic_term_proposes_candidates_and_every_search_is_recorded(root, tmp_path, server, capsys):
+    assert cli(root, "create", "f", "--title", "StromVKG") == 0
+    assert cli(root, "collect", "f", "--dip-vorgang", "334922", "--topic-term", "Versorgungssicherheit") == 0
+    cases = CaseStore(context(root, "fall"))
+    candidate = next(m for m in cases.members("f") if "SG4" in m.label)
+    assert candidate.role == "source" and candidate.status == "proposed" and candidate.found_by["match"] == "topic"
+    assert "Kandidat (Themenbegriff), zu bestätigen" in candidate.label
+    entry_hint = next(m for m in cases.members("f") if m.label == "Lobbyregister R000004: Gleichverband")
+    assert entry_hint.found_by["match"] == "topic"
+    searches = {s["query"]: s for s in cases.searches("f")}
+    assert set(searches) == {"21/6998", "293/26", "Strom-Versorgungssicherheits- und Kapazitätengesetz", "StromVKG",
+                             "Versorgungssicherheit"}
+    assert (searches["293/26"]["found"], searches["293/26"]["taken"]) == (3, 3)
+    assert searches["Versorgungssicherheit"]["found"] == 1 and not any(s["note"] for s in searches.values())
+
+    # only what the law's printed matter found is confirmed; the topic candidate stays to confirm
+    assert cli(root, "confirm", "f", "--role", "source", "--match", "printed-matter") == 0
+    capsys.readouterr()
+    page = tmp_path / "abdeckung.html"
+    assert cli(root, "coverage", "f", "--out", str(page)) == 0
+    out = capsys.readouterr().out
+    assert "Ausgewertet: 1" in out and "Zu bestätigen: 1" in out and "Ohne Stellungnahme zum Vorhaben: 1" in out
+    assert "R000001  Netz GmbH  (printed-matter; 1 ausgewertet, 0 zu bestätigen, 1 ohne Text)" in out
+    assert "'293/26': 3 Treffer, 3 angesehen" in out
+    html = page.read_text()
+    assert "Gleichverband" in html and "Netz GmbH" in html and STATEMENT[:40] not in html  # labels, no texts
+    assert cli(root, "coverage", "f", "--json") == 0
+    cov = json.loads(capsys.readouterr().out)
+    [same] = cov["same_text"]  # SG1 and SG4 are the same paper under two register entries
+    assert sorted(re.search(r"\((SG\d)\)", s["label"]).group(1) for s in same) == ["SG1", "SG4"]
+    assert {r["name"]: r["group"] for r in cov["organisations"]} == {
+        "Netz GmbH": "compared", "Gleichverband": "proposed", "Verband": "no_statement"}
+
+
+def test_a_cut_off_search_is_reported_and_recorded(root, server, capsys):
+    assert cli(root, "create", "f", "--title", "StromVKG") == 0
+    assert cli(root, "collect", "f", "--dip-vorgang", "334922", "--max-entries", "1") == 0
+    out = capsys.readouterr().out
+    assert "Lobbyregister search '293/26': 3 hits, only 1 looked at (raise --max-entries)" in out
+    cut = [s for s in CaseStore(context(root, "fall")).searches("f") if s["note"] == "cut off"]
+    assert [(s["query"], s["found"], s["taken"]) for s in cut] == [("293/26", 3, 1), ("StromVKG", 3, 1)]
+    assert cli(root, "coverage", "f") == 0
+    assert "3 Treffer, 1 angesehen – abgeschnitten" in capsys.readouterr().out
+
+
+def test_coverage_of_a_case_collected_before_searches_were_recorded(root, server, capsys):
+    assert cli(root, "create", "f", "--title", "StromVKG") == 0
+    assert cli(root, "coverage", "f") == 0
+    out = capsys.readouterr().out
+    assert "keine protokolliert" in out and "Anhörungen im Bundestag" in out
 
 
 def test_collect_downloads_named_draft_bill_as_first_version(root, server, capsys):
@@ -433,7 +504,7 @@ def test_version_1_database_is_migrated_with_ids_and_values(root):
     cases = CaseStore(context(root, "fall"))
     [member] = cases.members("alt")
     assert (member.id, member.label, member.pointer, member.status) == (7, "Brief", "", "confirmed")
-    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == 4
+    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == 5
 
 
 def test_a_draft_bill_of_another_law_is_a_hint_not_a_version(root, server, monkeypatch, capsys):
@@ -457,3 +528,14 @@ def test_draft_titles_fit_the_procedure_by_a_shared_word():
         "Gesetz zur Stabilisierung des Rentenniveaus und zum Aufbau eines Generationenkapitals",
         "Gesetz zur Reform der steuerlich geförderten privaten Altersvorsorge (Altersvorsorgereformgesetz)")
     assert case_collect.title_fits("", PROCEDURE["titel"])  # no title: no evidence against it
+
+
+def test_same_papers_are_grouped_and_a_part_of_a_longer_paper_is_named():
+    from open_intelligence.cases import coverage
+    joint = " ".join(f"Forderung {i} betrifft die Regel {i} des Entwurfs und ihre Begründung" for i in range(40))
+    letter = " ".join(f"Anschreiben Absatz {i}: unser Verband bittet um Beachtung von Punkt {i}" for i in range(30))
+    other = " ".join(f"Ein ganz anderes Papier über Wärme {i} und Netze {i} im Jahr" for i in range(40))
+    groups, contained = coverage._same_text({1: joint, 2: joint + " Ende.", 3: letter + joint, 4: other})
+    assert groups == [[1, 2]]                       # the same paper under two entries
+    [(shorter, longer, share)] = contained          # the joint paper with a long cover letter
+    assert shorter in (1, 2) and longer == 3 and share >= coverage.CONTAINED

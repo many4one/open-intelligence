@@ -81,8 +81,21 @@ RELEASES_TABLE = """CREATE TABLE IF NOT EXISTS releases (
     manifest_sha256 TEXT NOT NULL,
     note TEXT NOT NULL
 )"""
-SCHEMA = (f"{CASES_TABLE};\n{MEMBERS_TABLE};\n{ASSIGNMENTS_TABLE};\n{RELEASES_TABLE};\n"
-          "PRAGMA user_version = 4;\n")
+# Searches run while collecting a case: what was asked of which source, how many hits the
+# source reported and how many were looked at, so a coverage overview can name its basis.
+SEARCHES_TABLE = """CREATE TABLE IF NOT EXISTS searches (
+    id INTEGER PRIMARY KEY,
+    case_name TEXT NOT NULL REFERENCES cases(name) ON DELETE CASCADE,
+    at TEXT NOT NULL,
+    source TEXT NOT NULL,
+    query TEXT NOT NULL,
+    found INTEGER,
+    taken INTEGER NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    actor TEXT NOT NULL
+)"""
+SCHEMA = (f"{CASES_TABLE};\n{MEMBERS_TABLE};\n{ASSIGNMENTS_TABLE};\n{RELEASES_TABLE};\n{SEARCHES_TABLE};\n"
+          "PRAGMA user_version = 5;\n")
 DECISIONS = ("same", "different")
 _V1_COLUMNS = ("id, case_name, sha256, retrieval_id, role, label, note, link, found_by, status, "
                "added_at, added_by")
@@ -122,6 +135,18 @@ def _migrate_3_to_4(db: sqlite3.Connection) -> None:
     try:
         db.execute(RELEASES_TABLE)
         db.execute("PRAGMA user_version = 4")
+        db.execute("COMMIT")
+    except BaseException:
+        db.execute("ROLLBACK")
+        raise
+
+
+def _migrate_4_to_5(db: sqlite3.Connection) -> None:
+    """Version 5 adds the table of searches run while collecting; nothing else changes."""
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        db.execute(SEARCHES_TABLE)
+        db.execute("PRAGMA user_version = 5")
         db.execute("COMMIT")
     except BaseException:
         db.execute("ROLLBACK")
@@ -174,13 +199,15 @@ class CaseStore:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version == 0:
                 db.executescript(SCHEMA)
-            elif version in (1, 2, 3):
+            elif version in (1, 2, 3, 4):
                 if version == 1:
                     _migrate_1_to_2(db)
                 if version <= 2:
                     _migrate_2_to_3(db)
-                _migrate_3_to_4(db)
-            elif version != 4:
+                if version <= 3:
+                    _migrate_3_to_4(db)
+                _migrate_4_to_5(db)
+            elif version != 5:
                 raise CaseError(f"{self.path} has an unknown schema version {version}")
             yield db
         finally:
@@ -288,6 +315,22 @@ class CaseStore:
             db.execute("DELETE FROM cases WHERE name = ?", (name,))
             db.execute("COMMIT")
         return count
+
+    def record_search(self, name: str, *, source: str, query: str, found: int | None, taken: int,
+                      actor: str, note: str = "") -> None:
+        """Record a search run for the case: ``found`` as the source reports it (None when it
+        reports no total), ``taken`` how many hits were looked at."""
+        self.get(name)
+        with self._db() as db:
+            db.execute("INSERT INTO searches (case_name, at, source, query, found, taken, note, actor) "
+                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (name, _now(), source, query, found, taken, note, actor))
+
+    def searches(self, name: str) -> list[dict]:
+        """The searches recorded for the case, oldest first."""
+        self.get(name)
+        with self._db() as db:
+            return [dict(r) for r in db.execute("SELECT at, source, query, found, taken, note, actor FROM searches "
+                                                 "WHERE case_name = ? ORDER BY id", (name,))]
 
     def record_release(self, name: str, note: dict, *, actor: str) -> int:
         """Record that a package was given to a recipient (ADR-046). ``note`` is the release
