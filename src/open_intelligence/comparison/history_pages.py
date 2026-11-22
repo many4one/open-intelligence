@@ -108,7 +108,8 @@ def _diff_words_html(later: str, a: list, b: list) -> str:
     as the result (``history.compare_words``): wording changes marked, spelling changes marked as
     such, extraction artefacts (spacing between the same letters) not marked."""
     out, position = [], 0
-    for kind, i1, i2, j1, j2 in history.compare_words([w.norm for w in a], [w.norm for w in b]):
+    for kind, i1, i2, j1, j2 in history.compare_words([w.norm for w in a], [w.norm for w in b],
+                                                      [w.spaced for w in a], [w.spaced for w in b]):
         if j2 > j1:
             out.append(_e(later[position:b[j1].start]))
         if kind in ("wording", "spelling") and i2 > i1:

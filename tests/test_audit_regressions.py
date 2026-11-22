@@ -182,3 +182,26 @@ def test_a_page_header_inside_an_earlier_version_does_not_make_shared_wording_lo
     pairs = {(p["source"], p["target"]): p for p in comparison.compare(documents)}
     rows = pairs[("S1", "T2")]["matches"]
     assert rows and all(row["new_vs_earlier"] is False for row in rows)
+
+
+def test_numbers_separated_by_a_comma_are_not_joined_like_an_extraction_artefact():
+    # "Nummer 1, 2 oder 3" and "Nummer 12 oder 3" have the same digits, but a comma stands between 1 and 2
+    step = amended_states("In § 10 werden die Fälle der Nummer 1, 2 oder 3 erfasst.",
+                          "In § 10 werden die Fälle der Nummer 12 oder 3 erfasst.")
+    assert step["state"] == "geändert"
+    assert step["diff"] == [{"op": "replace", "old": "1 2", "new": "12"}]
+    from open_intelligence.comparison import history_pages
+    html = history_pages._diff_html("die Fälle der Nummer 1, 2 oder 3", "die Fälle der Nummer 12 oder 3")
+    assert "<mark>12</mark>" in html and "<del>1 2</del>" in html
+
+
+def test_a_word_split_at_a_line_break_is_still_an_extraction_artefact():
+    step = amended_states("In § 82 gilt die Abgaben-\nordnung.", "In § 82 gilt die Abga\nbenordnung.")
+    assert step["state"] == "unverändert"
+
+
+def test_a_word_hyphenated_across_a_page_break_is_one_word():
+    # BT-Drs. 21/4088, § 82 EStG: "Abga-" ends the page, "benordnung" follows after the page header
+    from open_intelligence.comparison import history
+    text = history.clean("die Abga-\n\n\x0cDeutscher Bundestag – 21. Wahlperiode\n\n– 12 –\n\nDrucksache 21/4088\n\nbenordnung gilt")
+    assert [w.norm for w in history.words(text)] == ["die", "abgabenordnung", "gilt"]

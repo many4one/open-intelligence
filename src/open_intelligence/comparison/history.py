@@ -128,9 +128,10 @@ def _compare(a: _Provision, b: _Provision) -> tuple[float, float, float] | None:
 
 # A word is letters and digits; a hyphen or soft hyphen between letters (also at a line end) and a
 # hyphen at a line end before a lower-case letter join, as the text-reuse comparison reads them.
-_WORD = re.compile(r"\w+(?:(?:(?<=[^\W\d_])[-\u00ad][ \t]*\n?[ \t]*(?=[^\W\d_])|-[ \t]*\r?\n[ \t]*(?=[a-zäöüß]))\w+)*")
-_JOIN = re.compile(r"[-\u00ad][ \t]*\r?\n?[ \t]*")
-_SHOWN_BREAK = re.compile(r"\u00ad[ \t]*\r?\n?[ \t]*|-[ \t]*\r?\n[ \t]*")
+_WORD = re.compile(r"\w+(?:(?:(?<=[^\W\d_])[-\u00ad][ \t]*(?:\r?\n[ \t]*)*(?=[^\W\d_])"
+                   r"|-[ \t]*(?:\r?\n[ \t]*)+(?=[a-zäöüß]))\w+)*")
+_JOIN = re.compile(r"[-\u00ad][ \t]*(?:\r?\n[ \t]*)*")
+_SHOWN_BREAK = re.compile(r"\u00ad[ \t]*(?:\r?\n[ \t]*)*|-[ \t]*(?:\r?\n[ \t]*)+")
 # Words written apart or together, both printed in German law texts (Getrennt- und Zusammenschreibung
 # that the spelling rules allow): such a difference is a spelling change. Any other difference that is
 # only a space between the same letters ("Abga benordnung") comes from the text extraction.
@@ -145,19 +146,35 @@ class Word:
     shown: str  # as printed, without line-break and soft hyphens
     start: int  # character offsets in the text the word was read from
     end: int
+    spaced: bool = False  # only white space stands between this word and the one before
 
 
 def words(text: str, start: int = 0) -> list[Word]:
     """The words of ``text`` from ``start`` on, as compared between versions and shown in a diff."""
-    return [Word(_JOIN.sub("", m.group()).casefold(), _SHOWN_BREAK.sub("", m.group()), m.start(), m.end())
-            for m in _WORD.finditer(text, start)]
+    found, previous = [], None
+    for m in _WORD.finditer(text, start):
+        spaced = previous is not None and not text[previous:m.start()].strip()
+        found.append(Word(_JOIN.sub("", m.group()).casefold(), _SHOWN_BREAK.sub("", m.group()), m.start(), m.end(),
+                          spaced))
+        previous = m.end()
+    return found
 
 
-def _same_letters(a: list[str], b: list[str], i1, i2, j1, j2):
-    """(i, j) of the shortest prefix of both blocks with the same letters, or None."""
+def _joinable(spaced: list[bool], i1: int, i: int) -> bool:
+    """Whether words i1 … i-1 stand apart by white space only (no comma, no other sign between)."""
+    return all(spaced[k] for k in range(i1 + 1, i))
+
+
+def _same_letters(a: list[str], b: list[str], i1, i2, j1, j2, a_spaced, b_spaced):
+    """(i, j) of the shortest prefix of both blocks with the same letters, where the words of each
+    side are separated by white space only, or None."""
     for i in range(i1 + 1, min(i2, i1 + _PEEL) + 1):
+        if not _joinable(a_spaced, i1, i):
+            break
         left = "".join(a[i1:i])
         for j in range(j1 + 1, min(j2, j1 + _PEEL) + 1):
+            if not _joinable(b_spaced, j1, j):
+                break
             right = "".join(b[j1:j])
             if right == left:
                 return i, j
@@ -166,9 +183,12 @@ def _same_letters(a: list[str], b: list[str], i1, i2, j1, j2):
     return None
 
 
-def _same_suffix(a, b, i1, i2, j1, j2):
+def _same_suffix(a, b, i1, i2, j1, j2, a_spaced, b_spaced):
     """(i, j) where the shortest suffix of both blocks with the same letters starts, or None."""
-    found = _same_letters(a[::-1], b[::-1], len(a) - i2, len(a) - i1, len(b) - j2, len(b) - j1)
+    def back(spaced):  # reversed: word k is "spaced" when it and the next word stand apart by white space
+        return [False] + spaced[:0:-1]
+    found = _same_letters(a[::-1], b[::-1], len(a) - i2, len(a) - i1, len(b) - j2, len(b) - j1,
+                          back(a_spaced), back(b_spaced))
     return (len(a) - found[0], len(b) - found[1]) if found else None
 
 
@@ -177,22 +197,27 @@ def _spelling_or_extraction(a: list[str], b: list[str]) -> str:
     return "spelling" if _SPELLING.fullmatch(" ".join(longer)) else "extraction"
 
 
-def compare_words(a: list[str], b: list[str]) -> list[tuple[str, int, int, int, int]]:
+def compare_words(a: list[str], b: list[str], a_spaced: list[bool] | None = None,
+                  b_spaced: list[bool] | None = None) -> list[tuple[str, int, int, int, int]]:
     """Opcodes over two lists of normalised words, each with a kind: ``equal``; ``extraction``
     (the same letters, only spaces differ: an artefact of the text extraction, no change);
     ``spelling`` (a spelling both forms of which are printed, see ``_SPELLING``); ``wording``
     (any other difference). A differing block is split so that a spacing difference next to a
-    changed word stays apart from it ("Abga benordnung weiterhin" / "Abgabenordnung sofort")."""
+    changed word stays apart from it ("Abga benordnung weiterhin" / "Abgabenordnung sofort").
+    Words count as the same letters only where white space alone separates them (``a_spaced``,
+    ``b_spaced`` per word, see ``Word.spaced``): "1, 2" is never "12"."""
+    a_spaced = a_spaced if a_spaced is not None else [False] * len(a)
+    b_spaced = b_spaced if b_spaced is not None else [False] * len(b)
     found = []
     for op, i1, i2, j1, j2 in SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
         if op == "equal":
             found.append(("equal", i1, i2, j1, j2))
             continue
         head, tail = [], []
-        while i1 < i2 and j1 < j2 and (cut := _same_letters(a, b, i1, i2, j1, j2)):
+        while i1 < i2 and j1 < j2 and (cut := _same_letters(a, b, i1, i2, j1, j2, a_spaced, b_spaced)):
             head.append((_spelling_or_extraction(a[i1:cut[0]], b[j1:cut[1]]), i1, cut[0], j1, cut[1]))
             i1, j1 = cut
-        while i1 < i2 and j1 < j2 and (cut := _same_suffix(a, b, i1, i2, j1, j2)):
+        while i1 < i2 and j1 < j2 and (cut := _same_suffix(a, b, i1, i2, j1, j2, a_spaced, b_spaced)):
             tail.insert(0, (_spelling_or_extraction(a[cut[0]:i2], b[cut[1]:j2]), cut[0], i2, cut[1], j2))
             i2, j2 = cut
         found += head + ([("wording", i1, i2, j1, j2)] if i1 < i2 or j1 < j2 else []) + tail
@@ -205,7 +230,8 @@ def word_diff(a: list[Word], b: list[Word]) -> list[dict]:
     op_names = {(True, True): "replace", (True, False): "delete", (False, True): "insert"}
     return [{"op": op_names[(i2 > i1, j2 > j1)], "old": " ".join(w.shown for w in a[i1:i2]),
              "new": " ".join(w.shown for w in b[j1:j2]), **({"kind": "Schreibweise"} if kind == "spelling" else {})}
-            for kind, i1, i2, j1, j2 in compare_words([w.norm for w in a], [w.norm for w in b])
+            for kind, i1, i2, j1, j2 in compare_words([w.norm for w in a], [w.norm for w in b],
+                                                      [w.spaced for w in a], [w.spaced for w in b])
             if kind in ("wording", "spelling")]
 
 
@@ -235,7 +261,9 @@ def instruction_words(text: str, spans: list[dict], kind: str | None, target: st
         skip = _LEAD_NUMBER.match(part).end() if span.get("sub") is None and _LEAD_NUMBER.match(part) else 0
         if kind == "§" and target and (designation := re.compile(rf"\s*§\s*{re.escape(target)}\b").match(part, skip)):
             skip = designation.end()
-        found += [Word(w.norm, w.shown, w.start + offset, w.end + offset) for w in words(part, skip)]
+        part_words = words(part, skip)
+        found += [Word(w.norm, w.shown, w.start + offset, w.end + offset, w.spaced and n > 0)
+                  for n, w in enumerate(part_words)]
         parts.append(part)
         offset += len(part) + 2
     return "\n\n".join(parts), found
