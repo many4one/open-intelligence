@@ -160,20 +160,22 @@ def words(text: str, start: int = 0) -> list[Word]:
     return found
 
 
-def _joinable(spaced: list[bool], i1: int, i: int) -> bool:
-    """Whether words i1 … i-1 stand apart by white space only (no comma, no other sign between)."""
-    return all(spaced[k] for k in range(i1 + 1, i))
+def _joinable(words: list[str], spaced: list[bool], i1: int, i: int) -> bool:
+    """Whether words i1 … i-1 consist of letters only and stand apart by white space only (no comma,
+    no other sign between): only then can a space be an artefact of the extraction. Digits never are
+    ("1 800 3 000" is not "18003000")."""
+    return all(words[k].isalpha() for k in range(i1, i)) and all(spaced[k] for k in range(i1 + 1, i))
 
 
 def _same_letters(a: list[str], b: list[str], i1, i2, j1, j2, a_spaced, b_spaced):
     """(i, j) of the shortest prefix of both blocks with the same letters, where the words of each
     side are separated by white space only, or None."""
     for i in range(i1 + 1, min(i2, i1 + _PEEL) + 1):
-        if not _joinable(a_spaced, i1, i):
+        if not _joinable(a, a_spaced, i1, i):
             break
         left = "".join(a[i1:i])
         for j in range(j1 + 1, min(j2, j1 + _PEEL) + 1):
-            if not _joinable(b_spaced, j1, j):
+            if not _joinable(b, b_spaced, j1, j):
                 break
             right = "".join(b[j1:j])
             if right == left:

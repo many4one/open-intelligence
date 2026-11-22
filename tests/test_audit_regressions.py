@@ -205,3 +205,18 @@ def test_a_word_hyphenated_across_a_page_break_is_one_word():
     from open_intelligence.comparison import history
     text = history.clean("die Abga-\n\n\x0cDeutscher Bundestag – 21. Wahlperiode\n\n– 12 –\n\nDrucksache 21/4088\n\nbenordnung gilt")
     assert [w.norm for w in history.words(text)] == ["die", "abgabenordnung", "gilt"]
+
+
+def test_digits_separated_by_spaces_are_never_joined_like_an_extraction_artefact():
+    # a struck-out amount in a register text ("1 800 3 000 Euro") is not the number "18003000"
+    step = amended_states("In § 10a werden bis zu 1 800 3 000 Euro abgezogen.", "In § 10a werden bis zu 18003000 Euro abgezogen.")
+    assert step["state"] == "geändert"
+    assert step["diff"] == [{"op": "replace", "old": "1 800 3 000", "new": "18003000"}]
+    from open_intelligence.comparison import history_pages
+    html = history_pages._diff_html("bis zu 1 800 3 000 Euro", "bis zu 18003000 Euro")
+    assert "<mark>18003000</mark>" in html and "<del>1 800 3 000</del>" in html
+
+
+def test_letters_and_digits_mixed_are_not_joined_either():
+    step = amended_states("In § 5 gilt Nummer 5 c weiter.", "In § 5 gilt Nummer 5c weiter.")
+    assert step["state"] == "geändert"
