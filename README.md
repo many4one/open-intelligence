@@ -301,9 +301,21 @@ instruction before, after its head ending in a colon, or several numbers in a ro
 numbers get the next heads that name a § in order, marked `head_moved`. A title wrapped onto
 the next line ("… der Bundesanstalt" / "für Finanzdienstleistungsaufsicht") is read to its end. A note after the Artikel title ("[1.1.2027]") is not part of the law's name.
 `history.amended` follows these amended provisions through the versions, matched by law and
-number: `erste Fassung`, `neu geändert`, `geändert` (the words of its instructions differ,
-instruction numbers, page headers and hyphenation not counted), `unverändert` or `Änderung
-entfallen` (the version no longer amends it), with a word diff of the instructions.
+number: `erste Fassung`, `neu geändert`, `geändert` (the wording of its instructions differs),
+`redaktionell geändert` (only the spelling differs), `unverändert` or `Änderung entfallen` (the
+version no longer amends it), with a word diff of the instructions. Instruction numbers, page
+headers and hyphenation do not count. A difference that is only a space between the same letters
+("Abga benordnung" / "Abgabenordnung") comes from the PDF extraction and does not count either,
+except for words that German spelling writes apart or together and that are printed so ("zu
+Grunde" / "zugrunde", "auf Grund", "darauf folgend", "bereit zu stellen"; a short list in
+`history._SPELLING`): that is a spelling change. One other difference makes the step `geändert`;
+the diff marks spelling changes (`"kind": "Schreibweise"`) apart from changed wording, and the
+detail page marks exactly the same words. An instruction number the extraction moved elsewhere is
+left out of the comparison (`blank`); the stored text and its positions stay as they are. A page number
+the extraction glued to an instruction number at a page start ("-56." for page 5, instruction
+6) is read when it continues the counting; an Artikel that names its § once ("§ 5 wird wie
+folgt geändert: 1. Absatz 1 …") gives that § to its instructions, and an instruction naming
+only an Absatz gets the § of the one before.
 A Gesetzesbeschluss "mit beigefügten Maßgaben, im Übrigen unverändert angenommen" is read as the
 last step of both histories (`comparison/massgaben.py`, without a model): each Maßgabe is
 traced to what it changes in the previous version (an instruction "Artikel 1 Nummer 28", a
@@ -320,7 +332,8 @@ amending instructions, or a document in which no Vorschrift is found while the o
 some. Consecutive versions are matched Vorschrift by Vorschrift by title and
 shared wording, not by number, so a renumbered § keeps its history; each match says whether
 it is certain or a proposal to confirm. Each step has a state: `neu`, `geändert` (at least
-one word differs; page headers, page numbers and hyphenation do not count), `unverändert`
+one word differs; page headers, page numbers, hyphenation and spacing from the extraction do not
+count), `redaktionell geändert` (only a listed spelling differs, as above), `unverändert`
 or `gestrichen`, a word diff, and splits (`split_from`) and merges (`merged_into`) are
 named rather than assigned to one side (`comparison/history.py`, without a model).
 
