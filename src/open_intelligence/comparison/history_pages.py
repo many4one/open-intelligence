@@ -15,7 +15,7 @@ from open_intelligence.comparison import history
 from open_intelligence.comparison.pages import _context, _dated, _e, _local, _page, _pair_name, _source_link
 from open_intelligence.documents import reuse
 
-STATE_CLASS = {"neu": "st-new", "geändert": "st-changed", "unverändert": "st-same", "gestrichen": "st-gone",
+STATE_CLASS = {"neu": "st-new", "geändert": "st-changed", history.EDITORIAL: "st-same", "unverändert": "st-same", "gestrichen": "st-gone",
                "erste Fassung": "st-same"}
 NOTE = ("Zustand, Zitat und geteilter Wortlaut zeigen, wie sich eine Vorschrift entwickelt hat und welche "
         "Stellungnahmen sich vorher auf sie bezogen. Sie zeigen nicht, wer eine Änderung veranlasst hat.")
@@ -168,7 +168,7 @@ def _version_section(record: dict, chain: dict, index: int, docs: dict, texts: d
     body = (_diff_html(_body(texts.get(record["history"]["versions"][index - 1], ""), previous), _body(text, step))
             if previous else _e(_body(text, step)))
     legend = ('<p class="muted"><mark>markiert</mark>: neu oder geändert gegenüber der vorherigen Fassung; '
-              "<del>durchgestrichen</del>: entfallen.</p>" if previous and step["state"] == "geändert" else "")
+              "<del>durchgestrichen</del>: entfallen.</p>" if previous and step["state"] in ("geändert", history.EDITORIAL) else "")
     explanation = _explanation(doc, text, step)
     explained = (f"<details><summary>Begründung in {_e(key)}</summary><div class=fulltext>{_e(explanation)}</div></details>"
                  if explanation else "")
@@ -261,7 +261,8 @@ def _amended_overview(record: dict, docs: dict) -> str:
                       + "<th>zitiert von</th><th>Wortlaut geteilt mit</th></tr>" + "".join(rows) + "</table></div></details>")
     return ("<h2>Geänderte Gesetze</h2><p class=muted>Je geändertem Gesetz die Vorschriften, die der Entwurf ändert; "
             "Inhalt sind die Änderungen des Entwurfs, nicht der geänderte Wortlaut. Gesetze mit den meisten Bezügen aus "
-            "Stellungnahmen zuerst.</p>" + "".join(blocks))
+            "Stellungnahmen zuerst. „redaktionell geändert“: anderer Wortlaut in der Bundestagsdrucksache desselben "
+            "Regierungsentwurfs wie in der Bundesratsdrucksache (Druckfassung, kein Verfahrensschritt).</p>" + "".join(blocks))
 
 
 def _not_amended(record: dict, docs: dict) -> str:
@@ -322,9 +323,9 @@ def _amended_version_section(record: dict, chain: dict, index: int, docs: dict, 
                    if chain["steps"][j] and "instructions" in chain["steps"][j]), None)
     previous = chain["steps"][before] if before is not None else None
     body = (_diff_html(_instructions_text(texts.get(amended["versions"][before], ""), previous), text)
-            if previous and step["state"] == "geändert" else _e(text))
+            if previous and step["state"] in ("geändert", history.EDITORIAL) else _e(text))
     legend = ('<p class="muted"><mark>markiert</mark>: neu oder geändert gegenüber der vorherigen Fassung; '
-              "<del>durchgestrichen</del>: entfallen.</p>" if previous and step["state"] == "geändert" else "")
+              "<del>durchgestrichen</del>: entfallen.</p>" if previous and step["state"] in ("geändert", history.EDITORIAL) else "")
     return (title + f"<p><strong>{_e(chain['label'])}</strong> · {_e(step['state'])} · Änderung {where} · "
             f'<a href="{_e("text-" + key + ".html")}">{"Ausschnitte" if doc.get("excerpt_only") else "Volltext"}</a>{_source_link(doc)}</p>' + legend
             + f"<div class=fulltext>{body}</div>")

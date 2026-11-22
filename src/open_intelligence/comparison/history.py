@@ -34,6 +34,9 @@ MIN_SIMILARITY = 0.3
 CERTAIN_WITH_TITLE = 0.5
 CERTAIN_WITHOUT_TITLE = 0.8
 PART_OF = 0.6
+# Wording changed between the Bundesrat and the Bundestag printed matter of the same government bill
+# (Regierungsentwurf): the text is the same bill, edited for print (see Zustand in CONTEXT.md).
+EDITORIAL = "redaktionell geändert"
 
 # Lines a page break adds in Bundestag and Bundesrat printed matter and ministry drafts.
 _HEADER_PART = (r"(?:Drucksache \d+/\d+|Deutscher Bundestag|[-–][ \t]*\d+\.?[ \t]*(?:Wahlperiode)?[ \t]*[-–]?"
@@ -122,10 +125,17 @@ def _compare(a: _Provision, b: _Provision) -> tuple[float, float, float] | None:
     return 2 * equal / (len(a.norms) + len(b.norms)), equal / len(a.norms), equal / len(b.norms)
 
 
+def word_diff(a_norms: list[str], b_norms: list[str], a_shown: list[str], b_shown: list[str]) -> list[dict]:
+    """The differing words of two texts. A difference that is only a space inside or between the
+    same letters ("Abga benordnung" / "Abgabenordnung", "zu Grunde" / "zugrunde") is white space,
+    which does not count (see Zustand in CONTEXT.md)."""
+    ops = SequenceMatcher(None, a_norms, b_norms, autojunk=False).get_opcodes()
+    return [{"op": op, "old": " ".join(a_shown[i1:i2]), "new": " ".join(b_shown[j1:j2])}
+            for op, i1, i2, j1, j2 in ops if op != "equal" and "".join(a_norms[i1:i2]) != "".join(b_norms[j1:j2])]
+
+
 def _diff(a: _Provision, b: _Provision) -> list[dict]:
-    ops = SequenceMatcher(None, a.norms, b.norms, autojunk=False).get_opcodes()
-    return [{"op": op, "old": " ".join(a.shown[i1:i2]), "new": " ".join(b.shown[j1:j2])}
-            for op, i1, i2, j1, j2 in ops if op != "equal"]
+    return word_diff(a.norms, b.norms, a.shown, b.shown)
 
 
 def _similarity(a: _Provision, b: _Provision) -> float:
@@ -178,6 +188,28 @@ def _byte_offsets(text: str, positions: set[int]) -> dict[int, int]:
 def _step(p: _Provision, state: str, offsets: dict[int, int], **extra) -> dict:
     return {"kind": p.kind, "article": p.article, "number": p.number, "title": p.title, "start": p.start, "end": p.end,
             "byte_start": offsets[p.start], "byte_end": offsets[p.end], "state": state, **extra}
+
+
+_GOVERNMENT_BILL = re.compile(r"Gesetzentwurf\s+der\s+Bundesregierung")
+_BILL_TITLE = re.compile(r"Entwurf\s+eines\s+(.+?)\s+A\.\s+Problem", re.S)
+
+
+def _bill_title(text: str) -> str | None:
+    head = text[:4000]
+    if not _GOVERNMENT_BILL.search(head):
+        return None
+    match = _BILL_TITLE.search(head)
+    return " ".join(t.norm for t in reuse.tokens(compare_text(match.group(1)))) if match else None
+
+
+def same_government_bill(earlier: Version, later: Version) -> bool:
+    """Whether two versions are the same Regierungsentwurf printed for the Bundesrat and for the
+    Bundestag: both a Gesetzentwurf, "Gesetzentwurf der Bundesregierung" on the first page and the
+    same title. Differences between them are editorial, not a step of the procedure."""
+    if earlier.kind != "gesetzentwurf" or later.kind != "gesetzentwurf":
+        return False
+    title = _bill_title(earlier.text)
+    return title is not None and title == _bill_title(later.text)
 
 
 def unit_key(article: str | None, number: str) -> str:
@@ -240,6 +272,7 @@ def build(versions: list[Version], decisions=()) -> dict:
         chains.append(chain)
         current[j] = chain
     for v in range(1, count):
+        changed = EDITORIAL if same_government_bill(versions[v - 1], versions[v]) else "geändert"
         earlier, later = parsed[v - 1], parsed[v]
         same, different = _decided(decisions, versions[v - 1], versions[v], earlier, later)
         links, compared = _match(earlier, later, set(same), different)
@@ -258,7 +291,7 @@ def build(versions: list[Version], decisions=()) -> dict:
                 extra["renumbered_from"] = a.number if a.article == b.article else f"Artikel {a.article} § {a.number}"
             diff = _diff(a, b)
             chain = current[i]
-            chain["steps"][v] = _step(b, "geändert" if diff else "unverändert", offsets[v], diff=diff, **extra)
+            chain["steps"][v] = _step(b, changed if diff else "unverändert", offsets[v], diff=diff, **extra)
             following[j] = chain
         for i, a in enumerate(earlier):
             if i in linked_a:
@@ -333,6 +366,10 @@ def _amended_units(version: Version) -> dict[str, dict]:
             segment = compare_text(clean(version.text[instruction.start:instruction.end]))
             if instruction.sub is None:
                 segment = _INSTRUCTION_NUMBER.sub("", segment, count=1)
+            if instruction.kind == "§":
+                # the unit names the §; a head "§ 5 Absatz 1 …" or an Artikel-wide "§ 5 wird …: 1. Absatz 1 …"
+                # says the same, so the leading designation is not compared
+                segment = re.sub(rf"^\s*§\s*{re.escape(instruction.target)}\b\s*", "", segment, count=1)
             tokens = reuse.tokens(segment)
             norms += [t.norm for t in tokens]
             shown += [reuse._BREAK.sub("", segment[t.start:t.end]) for t in tokens]
@@ -347,8 +384,11 @@ def _amended_units(version: Version) -> dict[str, dict]:
 def build_amended(versions: list[Version]) -> dict:
     """Chains of amended provisions (geänderte Vorschriften, "BGB § 356b") across the versions,
     matched by law and number (stable in the amended law). States: erste Fassung, neu geändert,
-    geändert, unverändert, Änderung entfallen (the version no longer amends it)."""
+    geändert, unverändert, Änderung entfallen (the version no longer amends it); redaktionell
+    geändert where the version is the same Regierungsentwurf as the one before (Bundesrat and
+    Bundestag printed matter)."""
     per_version = [_amended_units(v) for v in versions]
+    editorial = [index > 0 and same_government_bill(versions[index - 1], versions[index]) for index in range(len(versions))]
     keys = list(dict.fromkeys(key for units in per_version for key in units))
     chains = []
     for number, key in enumerate(keys, 1):
@@ -366,10 +406,8 @@ def build_amended(versions: list[Version]) -> dict:
             if previous is None:
                 state, diff = ("erste Fassung" if index == 0 else "neu geändert"), []
             else:
-                ops = SequenceMatcher(None, previous["norms"], unit["norms"], autojunk=False).get_opcodes()
-                diff = [{"op": op, "old": " ".join(previous["shown"][i1:i2]), "new": " ".join(unit["shown"][j1:j2])}
-                        for op, i1, i2, j1, j2 in ops if op != "equal"]
-                state = "geändert" if diff else "unverändert"
+                diff = word_diff(previous["norms"], unit["norms"], previous["shown"], unit["shown"])
+                state = (EDITORIAL if editorial[index] else "geändert") if diff else "unverändert"
             steps.append({"state": state, "instructions": instructions, "diff": diff})
             previous = unit
         chains.append({"id": f"A{number}", "unit": key, "label": first["label"], "law_key": first["law_key"],

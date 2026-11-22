@@ -99,6 +99,9 @@ ABBREVIATIONS = [
 _TITLE = re.compile(r"(?:Weitere |Folge)?[Ää]nderung(?:en)? (?:des|der) (.+)$")
 # An instruction number; a page number can end up in front of it ("- 33 1.").
 _NUMBER = re.compile(r"(?m)^[ \t\f]*(?:[-–][ \t]*\d+[ \t]*[-–]?[ \t]+)?(\d+)([a-z]?)\.(?:[ \t]*$|[ \t]+(?=\S))")
+# At a page start the extraction can glue the page number to the instruction number without a
+# space ("\f-56." is page "- 5 -" and instruction 6.). Read only where it continues the counting.
+_GLUED = re.compile(r"(?m)^\f[ \t]*[-–](\d+)\.[ \t]*$")
 _NOTE = re.compile(r"\s*\[[^\]]*\]\s*$")
 # The head of an instruction whose number the extraction lost: a paragraph after a closed quote.
 _UNNUMBERED = re.compile(r"(?:“\.?|”\.?)[ \t]*\n[ \t]*\n[ \t]*(?=(?:§§?[ \t]*\d|Nach §|Vor §|In §|In den §§|Dem §|Die §§)[^\n]*"
@@ -255,32 +258,50 @@ def read(text: str) -> list[Instruction]:
         # quotes never run across an Artikel: counted from its start (a „ left open before it is ignored)
         quoted = [False] * article.start + _quoted(text[article.start:article.end])
         numbers, last = [], 0
-        for match in _NUMBER.finditer(text, article.start, article.end):
-            if quoted[match.start()]:
+        candidates = sorted([(m.start(), m.group(1), m.group(2), m.end(), False)
+                             for m in _NUMBER.finditer(text, article.start, article.end)]
+                            + [(m.start(1), m.group(1), "", m.end(), True)
+                               for m in _GLUED.finditer(text, article.start, article.end)])
+        for start, digits, letter, end, glued in candidates:
+            if quoted[start]:
                 continue
-            value = int(match.group(1))
+            if glued:
+                expected = str(last + 1)
+                if not (len(digits) > len(expected) and digits.endswith(expected) and _is_head(text, end)):
+                    continue
+                start, digits = start + len(digits) - len(expected), expected  # the page number stays outside
+            value = int(digits)
             # 1, 2, 3 … and inserted numbers such as "9a." after "9."
-            if value == last + 1 or (match.group(2) and numbers and value == last):
-                numbers.append((match.start(), match.group(1) + match.group(2), match.end(), False))
+            if value == last + 1 or (letter and numbers and value == last):
+                numbers.append((start, digits + letter, end, False))
                 last = value
-            elif value == last + 2 and numbers and not match.group(2) and _is_head(text, match.end()):
+            elif value == last + 2 and numbers and not letter and _is_head(text, end):
                 # The extraction lost number last + 1 (e.g. moved it into a quoted list). Its instruction is
                 # the unnumbered head after a closed quote in between, if there is exactly one.
-                lost = [m.end() for m in _UNNUMBERED.finditer(text, numbers[-1][2], match.start())
+                lost = [m.end() for m in _UNNUMBERED.finditer(text, numbers[-1][2], start)
                         if not quoted[m.end()]]
                 if len(lost) == 1:
                     numbers.append((lost[0], str(last + 1), lost[0], True))
-                numbers.append((match.start(), match.group(1), match.end(), False))
+                numbers.append((start, digits, end, False))
                 last = value
         if not numbers:  # one unnumbered instruction, after "… wird wie folgt geändert:" or in the first sentence
             single = _single(text, article, quoted)
             if single:
                 numbers = [(*single, False)]
         numbers = _move_heads(text, numbers, quoted, article.end)
+        # An Artikel that amends one § only names it once: "§ 5 wird wie folgt geändert: 1. Absatz 1 …".
+        paragraph = next((m.group(1) for m in _PARAGRAPH_HEAD.finditer(text, article.start, numbers[0][0])
+                          if not quoted[m.start()]), None) if numbers else None
+        previous = None
         for index, (start, number, body_start, inferred, moved) in enumerate(numbers):
             end = numbers[index + 1][0] if index + 1 < len(numbers) else article.end
             head = _head(text, body_start, end, quoted)
             targets = _targets(head)
+            if targets == [("sonstige", None)] and _RELATIVE_HEAD.match(re.sub(r"^[a-z]{1,2}\)\s*", "", _unquoted(head))):
+                # "Absatz 1a Satz 2 wird …" names no §: the § of the Artikel, else of the instruction before
+                if paragraph or previous:
+                    targets = [("§", paragraph or previous)]
+            previous = targets[0][1] if len(targets) == 1 and targets[0][0] == "§" else None
             if targets == [("Artikel", targets[0][1])]:
                 found += _split_artikel(text, article.number, number, name, abbreviation, targets[0][1], head,
                                         start, end, quoted)
@@ -376,6 +397,9 @@ def _is_head(text: str, start: int) -> bool:
 
 
 _AS_FOLLOWS = re.compile(r"wird\s+wie\s+folgt\s+geändert:")
+_PARAGRAPH_HEAD = re.compile(r"(?m)^[ \t\f]*§[ \t]*(\d+[a-z]?)[ \t]+wird[ \t]+wie[ \t]+folgt[ \t]+geändert:")
+# The head of an instruction that names no § of its own, only a part of one.
+_RELATIVE_HEAD = re.compile(r"(?:In\s+(?:den\s+)?)?(?:Absatz|Absätze|Satz|Sätze)\b")
 _LAST_AMENDED = re.compile(r"\([^()]*\)|,\s*(?:das|die|der)\s+zuletzt\s+durch\s.*?geändert\s+worden\s+ist,|"
                            r"\s+vom\s+\d{1,2}\.\s+\w+\s+\d{4}", re.S)
 

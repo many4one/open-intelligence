@@ -1,0 +1,135 @@
+"""Regressions from the quality audit of 22.11.2026 (Finanzwende cases Mindeststeuer and
+Altersvorsorge). Each test uses the passage of the stored original (text as pdftotext gives it)
+in which the error occurred; the citation names printed matter and the place."""
+
+from open_intelligence.comparison import amendments, history, run as comparison
+
+ENACTING = "Der Bundestag hat das folgende Gesetz beschlossen:\n"
+END = "\nArtikel 9\nInkrafttreten\nDieses Gesetz tritt am Tag nach der Verkündung in Kraft.\n"
+
+# BR-Drs. 428/25, page 5/6: page number "- 5 -" glued to instruction 6 ("\f-56.").
+MINSTG_PAGE_GLUE = (
+    ENACTING + "Artikel 1\nÄnderung des Mindeststeuergesetzes\nDas Mindeststeuergesetz wird wie folgt geändert:\n"
+    + "".join(f"{n}.\n\nIn § {n + 9} wird die Angabe „alt“ durch die Angabe „neu“ ersetzt.\n" for n in range(1, 5)) +
+    "\n\n5.\n\nIn § 15 Absatz 2 Nummer 3 wird die Angabe „Rechnungslegungsstandstandards“\ndurch die Angabe "
+    "„Rechnungslegungstandards“ ersetzt.\n\n\x0c-56.\n\nDrucksache 428/25\n\n§ 18 wird wie folgt geändert:\na)\n\n"
+    "Nummer 14 wird durch die folgende Nummer 14 ersetzt:\n„14. vermehrt oder vermindert um Anpassungen nach den "
+    "Teilen 6 und 7 (§§ 64\nbis 67 und 69 bis 74).“\n\nb)\n\nNummer 15 wird gestrichen.\n\n7.\n\n"
+    "In § 26 Absatz 2 Satz 1 wird die Angabe „alt“ durch die Angabe „neu“ ersetzt.\n" + END)
+
+# Referentenentwurf BMF 01.12.2025 (Altersvorsorge), Artikel 1: page "- 7 -" glued to instruction 1 ("\f-71.").
+ESTG_PAGE_GLUE = (
+    ENACTING + "Artikel 1\nÄnderung des Einkommensteuergesetzes [TnV]\nDas Einkommensteuergesetz in der Fassung der "
+    "Bekanntmachung vom 8. Oktober\n2009 (BGBl. I S. 3366, 3862), das zuletzt durch Artikel 1 des Gesetzes vom "
+    "14. Juli 2025\n(BGBl. 2025 I Nr. 161) geändert worden ist, wird wie folgt geändert:\n\n\x0c-71.\n\n"
+    "Bearbeitungsstand: 01.12.2025 11:21\n\n§ 82 wird wie folgt geändert:\na)\n\nAbsatz 1 Satz 8 wird durch den "
+    "folgenden Satz ersetzt:\n„Bei einer Wiederaufnahme der Selbstnutzung gelten\n1.\n\nim Beitragsjahr des "
+    "Wegzugs auch die nach dem Wegzug und\n\n2.\n\nim Beitragsjahr des Wiedereinzugs auch die vor dem "
+    "Wiedereinzug\n\ngeleisteten Beiträge als Altersvorsorgebeiträge nach\nSatz 1.“\nb)\n\nAbsatz 5 wird "
+    "gestrichen.\n\n2.\n\nIn § 90 Absatz 4 Satz 1 Nummer 3 wird die Angabe „von Amts wegen“ durch die Angabe "
+    "„nach Nummer 1, 2 oder 4“ ersetzt.\n\n3.\n\n§ 92 Satz 1 Nummer 2 wird durch die folgende Nummer 2 ersetzt:\n"
+    "„2.\n\ndie Ermittlungsergebnisse (§ 90) im abgelaufenen Beitragsjahr,“.\n" + END)
+
+FVG_INTRO = ("Artikel 2\nÄnderung des Finanzverwaltungsgesetzes\nDas Finanzverwaltungsgesetz in der Fassung der "
+             "Bekanntmachung vom 4. April 2006 (BGBl. I S. 846,\n1202) wird wie folgt geändert:\n")
+FVG_TAIL = ("a)\n\nIn Nummer 48 wird die Angabe „Abgabenordnung.“ durch die Angabe „Abgabenordnung;“ ersetzt.\n\n2.\n\n"
+            "Absatz 1a Satz 2 wird durch den folgenden Satz ersetzt:\n„Dies gilt nicht für Fälle des Absatzes 1 Satz 1 "
+            "Nummer 1, 5, 48 und 49.“\n")
+# BR-Drs. 428/25: the § in instruction 1, instruction 2 names only "Absatz 1a".
+FVG_BR = ENACTING + FVG_INTRO + "1.\n\n§ 5 Absatz 1 Satz 1 wird wie folgt geändert:\n" + FVG_TAIL + END
+# BT-Drs. 21/1865: the § once for the whole Artikel ("§ 5 wird wie folgt geändert: 1. Absatz 1 …").
+FVG_BT = ENACTING + FVG_INTRO + "§ 5 wird wie folgt geändert:\n1.\n\nAbsatz 1 Satz 1 wird wie folgt geändert:\n" + FVG_TAIL + END
+
+
+def targets(text):
+    return [(i.number, i.kind, i.target) for i in amendments.read(text)]
+
+
+def test_a_page_number_glued_to_the_instruction_number_does_not_lose_the_instruction():
+    found = targets(MINSTG_PAGE_GLUE)
+    assert ("6", "§", "18") in found
+    fifteen = next(i for i in amendments.read(MINSTG_PAGE_GLUE) if i.target == "15")
+    assert "§ 18" not in MINSTG_PAGE_GLUE[fifteen.start:fifteen.end]  # § 18 no longer inside § 15
+
+
+def test_a_glued_page_number_at_the_start_of_an_artikel_keeps_all_its_instructions():
+    assert targets(ESTG_PAGE_GLUE) == [("1", "§", "82"), ("2", "§", "90"), ("3", "§", "92")]
+
+
+def test_a_page_number_that_does_not_continue_the_counting_is_not_an_instruction():
+    text = MINSTG_PAGE_GLUE.replace("\x0c-56.", "\x0c-58.")  # would be instruction 8 after 5: not read
+    assert "8" not in [n for n, _, _ in targets(text)]
+
+
+def test_an_artikel_that_amends_one_paragraph_names_it_once_for_all_its_instructions():
+    assert targets(FVG_BT) == [("1", "§", "5"), ("2", "§", "5")]
+
+
+def test_an_instruction_naming_only_an_absatz_belongs_to_the_paragraph_before():
+    assert targets(FVG_BR) == [("1", "§", "5"), ("2", "§", "5")]
+
+
+def test_both_printings_of_the_artikel_give_the_same_amended_provision():
+    result = history.build_amended([history.Version("T2", "gesetzentwurf", None, FVG_BR, "a"),
+                                    history.Version("T3", "gesetzentwurf", None, FVG_BT, "b")])
+    assert [c["label"] for c in result["chains"]] == ["FVG § 5"]
+    assert [s["state"] for s in result["chains"][0]["steps"]] == ["erste Fassung", "unverändert"]
+
+
+AMEND = ENACTING + "Artikel 1\nÄnderung des Einkommensteuergesetzes\nDas Einkommensteuergesetz wird wie folgt geändert:\n1.\n\n{}\n" + END
+
+
+def amended_states(earlier, later, kind="gesetzentwurf", head=("", "")):
+    versions = [history.Version("T1", kind, None, head[0] + AMEND.format(earlier), "a"),
+                history.Version("T2", "gesetzentwurf", None, head[1] + AMEND.format(later), "b")]
+    return history.build_amended(versions)["chains"][0]["steps"][1]
+
+
+def test_a_word_split_or_joined_by_the_extraction_is_no_change():
+    # BR-Drs. 768/25 vs BT-Drs. 21/4088, § 82 EStG ("Abga benordnung") and BR-Drs. 428/25, § 7 MinStG ("Gesetzeskeine")
+    step = amended_states("In § 82 wird die Angabe „Abgabenordnung“ ersetzt.", "In § 82 wird die Angabe „Abga benordnung“ ersetzt.")
+    assert step["state"] == "unverändert" and step["diff"] == []
+    step = amended_states("In § 7 gilt für Zwecke dieses Gesetzeskeine Ausnahme.", "In § 7 gilt für Zwecke dieses Gesetzes keine Ausnahme.")
+    assert step["state"] == "unverändert"
+
+
+def test_a_spelling_with_or_without_space_is_no_change_but_another_word_is():
+    # BR-Drs. 428/25 vs BT-Drs. 21/1865, §§ 82a and 87a MinStG
+    assert amended_states("In § 84 wird „zu Grunde“ ersetzt.", "In § 84 wird „zugrunde“ ersetzt.")["state"] == "unverändert"
+    step = amended_states("In § 87 wird die Angabe „Nummer 2“ ersetzt.", "In § 87 wird die Angabe „Absatz 2“ ersetzt.")
+    assert step["state"] == "geändert" and step["diff"] == [{"op": "replace", "old": "Nummer", "new": "Absatz"}]
+
+
+BR_HEAD = "Bundesrat Drucksache 428/25\nGesetzentwurf der Bundesregierung\nEntwurf eines Gesetzes zur Anpassung des Mindeststeuergesetzes\nA. Problem und Ziel\n"
+BT_HEAD = "Deutscher Bundestag Drucksache 21/1865\nGesetzentwurf der Bundesregierung\nEntwurf eines Gesetzes zur Anpassung des\nMindeststeuergesetzes\nA. Problem und Ziel\n"
+
+
+def test_word_changes_between_bundesrat_and_bundestag_printing_of_one_government_bill_are_editorial():
+    # BR-Drs. 428/25 → BT-Drs. 21/1865, § 93 MinStG: "Ergänzungsteuer" corrected to "Ergänzungssteuer"
+    step = amended_states("In § 93 wird die Ergänzungsteuer erhoben.", "In § 93 wird die Ergänzungssteuer erhoben.",
+                          head=(BR_HEAD, BT_HEAD))
+    assert step["state"] == history.EDITORIAL == "redaktionell geändert"
+    assert step["diff"] == [{"op": "replace", "old": "Ergänzungsteuer", "new": "Ergänzungssteuer"}]
+
+
+def test_a_change_after_a_referentenentwurf_or_to_another_bill_is_a_change():
+    ref = "Referentenentwurf des Bundesministeriums der Finanzen\nEntwurf eines Gesetzes zur Anpassung des Mindeststeuergesetzes\nA. Problem\n"
+    assert amended_states("In § 93 wird alt.", "In § 93 wird neu.", kind="referentenentwurf", head=(ref, BT_HEAD))["state"] == "geändert"
+    other = BT_HEAD.replace("Anpassung des\nMindeststeuergesetzes", "Reform der Altersvorsorge")
+    assert amended_states("In § 93 wird alt.", "In § 93 wird neu.", head=(BR_HEAD, other))["state"] == "geändert"
+
+
+def test_a_page_header_inside_an_earlier_version_does_not_make_shared_wording_look_new():
+    # Referentenentwurf 08.08.2025 (page 21/22) vs BR-Drs. 428/25, § 87 Abs. 1 Satz 2 MinStG
+    t1 = ("Sofern die Anforderungen für den CbCR-Safe-Harbour für ein getestetes\n\n\x0c- 21 -\n\n"
+          "Bearbeitungsstand: 05.08.2025 07:36\n\nSteuerhoheitsgebiet nicht erfüllt sind oder nach diesem Gesetz "
+          "erforderliche Anpassungen unterblieben sind, scheidet die Anwendung des § 84 aus.")
+    t2 = ("Sofern die Anforderungen für den CbCR-Safe-Harbour für ein getestetes Steuerhoheitsgebiet nicht erfüllt "
+          "sind oder nach diesem Gesetz erforderliche Anpassungen unterblieben sind, scheidet die Anwendung des § 84 aus.")
+    statement = ("Nach § 87 Abs. 1 S. 2 MinStG-E soll, sofern die Anforderungen für den CbCR-Safe-Harbour für ein "
+                 "getestetes Steuerhoheitsgebiet nicht erfüllt sind, die Anwendung ausscheiden.")
+    documents = [{"key": "S1", "role": "source", "text": statement},
+                 {"key": "T1", "role": "target", "text": t1}, {"key": "T2", "role": "target", "text": t2}]
+    pairs = {(p["source"], p["target"]): p for p in comparison.compare(documents)}
+    rows = pairs[("S1", "T2")]["matches"]
+    assert rows and all(row["new_vs_earlier"] is False for row in rows)

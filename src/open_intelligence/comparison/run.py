@@ -157,10 +157,14 @@ def _overlaps(a: tuple[int, int], b: tuple[int, int]) -> bool:
 NOT_NEW_SHARE = 0.8  # share of a later passage's words found in an earlier version: not new
 
 
-def _in_earlier(passage: str, earlier: list[dict], min_tokens: int) -> bool:
+def _in_earlier(passage: str, earlier: list[str], min_tokens: int) -> bool:
+    """Whether at least NOT_NEW_SHARE of the passage's words occur in one of the earlier target texts.
+    Page headers and page numbers are left out on both sides (``history.clean``; ``earlier`` is
+    already cleaned): a header inside a passage of the earlier version must not make it look new."""
+    passage = history.clean(passage)
     words = len(reuse.tokens(passage)) or 1
-    for target in earlier:
-        found = sum(m.equal_tokens for m in reuse.find(passage, target["text"], min_tokens=min_tokens))
+    for text in earlier:
+        found = sum(m.equal_tokens for m in reuse.find(passage, text, min_tokens=min_tokens))
         if found >= NOT_NEW_SHARE * words:
             return True
     return False
@@ -179,6 +183,7 @@ def _annotate(sources: list[dict], targets: list[dict], pairs: dict, min_tokens:
       title or a widely quoted provision is shared by many.
     """
     probe = max(6, min_tokens // 2)
+    cleaned = [history.clean(t["text"]) for t in targets]
     for t_index, target in enumerate(targets):
         places = [(s["key"], tuple(r["target"]["chars"])) for s in sources
                   for r in pairs[(s["key"], target["key"])]["matches"]]
@@ -193,7 +198,7 @@ def _annotate(sources: list[dict], targets: list[dict], pairs: dict, min_tokens:
                     row["new_vs_earlier"] = False
                 else:
                     t0, t1 = row["target"]["chars"]
-                    row["new_vs_earlier"] = not _in_earlier(target["text"][t0:t1], targets[:t_index], probe)
+                    row["new_vs_earlier"] = not _in_earlier(target["text"][t0:t1], cleaned[:t_index], probe)
                 place = tuple(row["target"]["chars"])
                 row["sources_sharing"] = len({key for key, other in places if _overlaps(place, other)})
 
