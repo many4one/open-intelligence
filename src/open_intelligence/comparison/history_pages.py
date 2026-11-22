@@ -8,14 +8,12 @@ Same rules as ``pages``: self-contained, no script, all text escaped, links http
 
 from __future__ import annotations
 
-from difflib import SequenceMatcher
 import re
 
 from open_intelligence.comparison import history
 from open_intelligence.comparison.pages import _context, _dated, _e, _local, _page, _pair_name, _source_link
-from open_intelligence.documents import reuse
 
-STATE_CLASS = {"neu": "st-new", "geändert": "st-changed", "unverändert": "st-same", "gestrichen": "st-gone",
+STATE_CLASS = {"neu": "st-new", "geändert": "st-changed", history.EDITORIAL: "st-editorial", "unverändert": "st-same", "gestrichen": "st-gone",
                "erste Fassung": "st-same"}
 NOTE = ("Zustand, Zitat und geteilter Wortlaut zeigen, wie sich eine Vorschrift entwickelt hat und welche "
         "Stellungnahmen sich vorher auf sie bezogen. Sie zeigen nicht, wer eine Änderung veranlasst hat.")
@@ -105,23 +103,35 @@ def _body(text: str, step: dict) -> str:
     return history.clean(segment[newline + 1:] if newline >= 0 else "").strip()
 
 
-def _diff_html(earlier: str, later: str) -> str:
-    """``later`` with words added or changed since ``earlier`` marked and removed words struck."""
-    a, b = reuse.tokens(earlier), reuse.tokens(later)
-    shown_a = [reuse._BREAK.sub("", earlier[t.start:t.end]) for t in a]
+def _diff_words_html(later: str, a: list, b: list) -> str:
+    """``later`` with its changed words marked and removed words struck, by the same comparison
+    as the result (``history.compare_words``): wording changes marked, spelling changes marked as
+    such, extraction artefacts (spacing between the same letters) not marked."""
     out, position = [], 0
-    for tag, i1, i2, j1, j2 in SequenceMatcher(None, [t.norm for t in a], [t.norm for t in b],
-                                               autojunk=False).get_opcodes():
+    for kind, i1, i2, j1, j2 in history.compare_words([w.norm for w in a], [w.norm for w in b],
+                                                      [w.spaced for w in a], [w.spaced for w in b]):
         if j2 > j1:
             out.append(_e(later[position:b[j1].start]))
-        if tag in ("delete", "replace"):
-            out.append(f"<del>{_e(' '.join(shown_a[i1:i2]))}</del> ")
+        if kind in ("wording", "spelling") and i2 > i1:
+            css = ' class="spelling"' if kind == "spelling" else ""
+            out.append(f"<del{css}>{_e(' '.join(w.shown for w in a[i1:i2]))}</del> ")
         if j2 > j1:
             span = _e(later[b[j1].start:b[j2 - 1].end])
-            out.append(span if tag == "equal" else f"<mark>{span}</mark>")
+            out.append({"wording": f"<mark>{span}</mark>", "spelling": f'<mark class="spelling">{span}</mark>'}
+                       .get(kind, span))
             position = b[j2 - 1].end
     out.append(_e(later[position:]))
     return "".join(out)
+
+
+def _diff_html(earlier: str, later: str) -> str:
+    """``later`` marked against ``earlier`` (texts of a Vorschrift, read with ``history.words``)."""
+    return _diff_words_html(later, history.words(earlier), history.words(later))
+
+
+LEGEND = ('<p class="muted"><mark>markiert</mark>: Wortlaut neu oder geändert gegenüber der vorherigen Fassung; '
+          '<mark class="spelling">gestrichelt</mark>: nur die Schreibweise; <del>durchgestrichen</del>: entfallen. '
+          "Leerzeichen, die nur die Textextraktion aus dem PDF einfügt oder weglässt, sind nicht markiert.</p>")
 
 
 def _explanation(doc: dict, text: str, step: dict) -> str:
@@ -168,7 +178,7 @@ def _version_section(record: dict, chain: dict, index: int, docs: dict, texts: d
     body = (_diff_html(_body(texts.get(record["history"]["versions"][index - 1], ""), previous), _body(text, step))
             if previous else _e(_body(text, step)))
     legend = ('<p class="muted"><mark>markiert</mark>: neu oder geändert gegenüber der vorherigen Fassung; '
-              "<del>durchgestrichen</del>: entfallen.</p>" if previous and step["state"] == "geändert" else "")
+              "<del>durchgestrichen</del>: entfallen.</p>" if previous and step["state"] in ("geändert", history.EDITORIAL) else "")
     explanation = _explanation(doc, text, step)
     explained = (f"<details><summary>Begründung in {_e(key)}</summary><div class=fulltext>{_e(explanation)}</div></details>"
                  if explanation else "")
@@ -261,7 +271,8 @@ def _amended_overview(record: dict, docs: dict) -> str:
                       + "<th>zitiert von</th><th>Wortlaut geteilt mit</th></tr>" + "".join(rows) + "</table></div></details>")
     return ("<h2>Geänderte Gesetze</h2><p class=muted>Je geändertem Gesetz die Vorschriften, die der Entwurf ändert; "
             "Inhalt sind die Änderungen des Entwurfs, nicht der geänderte Wortlaut. Gesetze mit den meisten Bezügen aus "
-            "Stellungnahmen zuerst.</p>" + "".join(blocks))
+            "Stellungnahmen zuerst. „redaktionell geändert“: nur die Schreibweise ist anders (etwa „zu Grunde“ / "
+            "„zugrunde“), der Wortlaut sonst gleich.</p>" + "".join(blocks))
 
 
 def _not_amended(record: dict, docs: dict) -> str:
@@ -293,8 +304,8 @@ def _massgaben_notes(record: dict) -> str:
             "</ul></details>" if notes else "")
 
 
-def _instructions_text(text: str, step: dict) -> str:
-    return "\n\n".join(history.clean(text[i["start"]:i["end"]]).strip() for i in step["instructions"])
+def _instructions_words(text: str, step: dict, chain: dict) -> tuple[str, list]:
+    return history.instruction_words(text, step["instructions"], chain.get("kind"), chain.get("target"))
 
 
 def _amended_version_section(record: dict, chain: dict, index: int, docs: dict, texts: dict) -> str:
@@ -317,14 +328,14 @@ def _amended_version_section(record: dict, chain: dict, index: int, docs: dict, 
                        f"(Maßgabe {', '.join(_e(n) for n in step.get('massgaben', []))})</p>" + quoted
     where = ", ".join(f"Artikel {_e(i['article'])} Nr. {_e(i['number'])}{_e(i['sub'] + ')') if i['sub'] else ''}"
                       for i in step["instructions"])
-    text = _instructions_text(texts.get(key, ""), step)
+    text, later_words = _instructions_words(texts.get(key, ""), step, chain)
     before = next((j for j in range(index - 1, -1, -1)
                    if chain["steps"][j] and "instructions" in chain["steps"][j]), None)
     previous = chain["steps"][before] if before is not None else None
-    body = (_diff_html(_instructions_text(texts.get(amended["versions"][before], ""), previous), text)
-            if previous and step["state"] == "geändert" else _e(text))
-    legend = ('<p class="muted"><mark>markiert</mark>: neu oder geändert gegenüber der vorherigen Fassung; '
-              "<del>durchgestrichen</del>: entfallen.</p>" if previous and step["state"] == "geändert" else "")
+    changed = previous and step["state"] in ("geändert", history.EDITORIAL)
+    body = (_diff_words_html(text, _instructions_words(texts.get(amended["versions"][before], ""), previous, chain)[1],
+                             later_words) if changed else _e(text))
+    legend = LEGEND if changed else ""
     return (title + f"<p><strong>{_e(chain['label'])}</strong> · {_e(step['state'])} · Änderung {where} · "
             f'<a href="{_e("text-" + key + ".html")}">{"Ausschnitte" if doc.get("excerpt_only") else "Volltext"}</a>{_source_link(doc)}</p>' + legend
             + f"<div class=fulltext>{body}</div>")

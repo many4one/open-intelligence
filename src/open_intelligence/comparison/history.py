@@ -16,8 +16,10 @@ renumbered Vorschrift keeps its history. Terms as in CONTEXT.md.
   (title included, number excluded); page headers, page numbers and hyphenation at line or
   page ends do not count. neu and gestrichen when there is no match.
 
-Similarity and diffs are computed on words as the text-reuse comparison reads them
-(``documents.reuse.tokens``: case-folded, hyphenation at line ends joined).
+Similarity and diffs are computed on words (``words``: case-folded, hyphens between letters and
+hyphenation at line ends joined). A difference is classed by ``compare_words``: only spacing
+between the same letters is an extraction artefact (no change), a listed spelling written apart or
+together is a spelling change (redaktionell geändert), anything else is a change of wording.
 """
 
 from __future__ import annotations
@@ -34,6 +36,8 @@ MIN_SIMILARITY = 0.3
 CERTAIN_WITH_TITLE = 0.5
 CERTAIN_WITHOUT_TITLE = 0.8
 PART_OF = 0.6
+# Only the spelling differs, by a rule below (see Zustand in CONTEXT.md).
+EDITORIAL = "redaktionell geändert"
 
 # Lines a page break adds in Bundestag and Bundesrat printed matter and ministry drafts.
 _HEADER_PART = (r"(?:Drucksache \d+/\d+|Deutscher Bundestag|[-–][ \t]*\d+\.?[ \t]*(?:Wahlperiode)?[ \t]*[-–]?"
@@ -88,7 +92,7 @@ class _Provision:
     start: int
     end: int
     norms: list[str]
-    shown: list[str]
+    words: list
     kind: str = "vorschrift"
 
     def ref(self, version: str) -> dict:
@@ -99,10 +103,10 @@ def _provisions(text: str) -> list[_Provision]:
     found = []
     for p in structure_mod.parse(text).units():
         newline = text.find("\n", p.start, p.end)
-        body = compare_text(clean(text[newline + 1 if newline >= 0 else p.end:p.end]))  # without the heading line
-        tokens = reuse.tokens(body)
-        found.append(_Provision(p.article, p.number, p.title, p.start, p.end, [t.norm for t in tokens],
-                                [reuse._BREAK.sub("", body[t.start:t.end]) for t in tokens], p.kind))
+        body = clean(text[newline + 1 if newline >= 0 else p.end:p.end]).strip()  # without the heading line
+        found_words = words(body)
+        found.append(_Provision(p.article, p.number, p.title, p.start, p.end, [w.norm for w in found_words],
+                                found_words, p.kind))
     return found
 
 
@@ -122,10 +126,153 @@ def _compare(a: _Provision, b: _Provision) -> tuple[float, float, float] | None:
     return 2 * equal / (len(a.norms) + len(b.norms)), equal / len(a.norms), equal / len(b.norms)
 
 
+# A word is letters and digits; a hyphen or soft hyphen between letters (also at a line end) and a
+# hyphen at a line end before a lower-case letter join, as the text-reuse comparison reads them.
+_WORD = re.compile(r"\w+(?:(?:(?<=[^\W\d_])[-\u00ad][ \t]*(?:\r?\n[ \t]*)*(?=[^\W\d_])"
+                   r"|-[ \t]*(?:\r?\n[ \t]*)+(?=[a-zäöüß]))\w+)*")
+_JOIN = re.compile(r"[-\u00ad][ \t]*(?:\r?\n[ \t]*)*")
+_SHOWN_BREAK = re.compile(r"\u00ad[ \t]*(?:\r?\n[ \t]*)*|-[ \t]*(?:\r?\n[ \t]*)+")
+# Words written apart or together, both printed in German law texts (Getrennt- und Zusammenschreibung
+# that the spelling rules allow): such a difference is a spelling change. Any other difference that is
+# only a space between the same letters ("Abga benordnung") comes from the text extraction.
+_SPELLING = re.compile(r"zu grunde|auf grund|darauf folgend\w*|bereit zu stellen|zu gunsten|zu lasten|mit hilfe"
+                       r"|an hand|in frage|zu folge|im stande|in stand")
+_PEEL = 8  # tokens looked at from each end of a differing block
+
+
+@dataclass(frozen=True)
+class Word:
+    norm: str   # case-folded, joined at hyphens between letters
+    shown: str  # as printed, without line-break and soft hyphens
+    start: int  # character offsets in the text the word was read from
+    end: int
+    spaced: bool = False  # only white space stands between this word and the one before
+
+
+def words(text: str, start: int = 0) -> list[Word]:
+    """The words of ``text`` from ``start`` on, as compared between versions and shown in a diff."""
+    found, previous = [], None
+    for m in _WORD.finditer(text, start):
+        spaced = previous is not None and not text[previous:m.start()].strip()
+        found.append(Word(_JOIN.sub("", m.group()).casefold(), _SHOWN_BREAK.sub("", m.group()), m.start(), m.end(),
+                          spaced))
+        previous = m.end()
+    return found
+
+
+def _joinable(words: list[str], spaced: list[bool], i1: int, i: int) -> bool:
+    """Whether words i1 … i-1 consist of letters only and stand apart by white space only (no comma,
+    no other sign between): only then can a space be an artefact of the extraction. Digits never are
+    ("1 800 3 000" is not "18003000")."""
+    return all(words[k].isalpha() for k in range(i1, i)) and all(spaced[k] for k in range(i1 + 1, i))
+
+
+def _same_letters(a: list[str], b: list[str], i1, i2, j1, j2, a_spaced, b_spaced):
+    """(i, j) of the shortest prefix of both blocks with the same letters, where the words of each
+    side are separated by white space only, or None."""
+    for i in range(i1 + 1, min(i2, i1 + _PEEL) + 1):
+        if not _joinable(a, a_spaced, i1, i):
+            break
+        left = "".join(a[i1:i])
+        for j in range(j1 + 1, min(j2, j1 + _PEEL) + 1):
+            if not _joinable(b, b_spaced, j1, j):
+                break
+            right = "".join(b[j1:j])
+            if right == left:
+                return i, j
+            if len(right) >= len(left):
+                break
+    return None
+
+
+def _same_suffix(a, b, i1, i2, j1, j2, a_spaced, b_spaced):
+    """(i, j) where the shortest suffix of both blocks with the same letters starts, or None."""
+    def back(spaced):  # reversed: word k is "spaced" when it and the next word stand apart by white space
+        return [False] + spaced[:0:-1]
+    found = _same_letters(a[::-1], b[::-1], len(a) - i2, len(a) - i1, len(b) - j2, len(b) - j1,
+                          back(a_spaced), back(b_spaced))
+    return (len(a) - found[0], len(b) - found[1]) if found else None
+
+
+def _spelling_or_extraction(a: list[str], b: list[str]) -> str:
+    longer = a if len(a) > len(b) else b
+    return "spelling" if _SPELLING.fullmatch(" ".join(longer)) else "extraction"
+
+
+def compare_words(a: list[str], b: list[str], a_spaced: list[bool] | None = None,
+                  b_spaced: list[bool] | None = None) -> list[tuple[str, int, int, int, int]]:
+    """Opcodes over two lists of normalised words, each with a kind: ``equal``; ``extraction``
+    (the same letters, only spaces differ: an artefact of the text extraction, no change);
+    ``spelling`` (a spelling both forms of which are printed, see ``_SPELLING``); ``wording``
+    (any other difference). A differing block is split so that a spacing difference next to a
+    changed word stays apart from it ("Abga benordnung weiterhin" / "Abgabenordnung sofort").
+    Words count as the same letters only where white space alone separates them (``a_spaced``,
+    ``b_spaced`` per word, see ``Word.spaced``): "1, 2" is never "12"."""
+    a_spaced = a_spaced if a_spaced is not None else [False] * len(a)
+    b_spaced = b_spaced if b_spaced is not None else [False] * len(b)
+    found = []
+    for op, i1, i2, j1, j2 in SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if op == "equal":
+            found.append(("equal", i1, i2, j1, j2))
+            continue
+        head, tail = [], []
+        while i1 < i2 and j1 < j2 and (cut := _same_letters(a, b, i1, i2, j1, j2, a_spaced, b_spaced)):
+            head.append((_spelling_or_extraction(a[i1:cut[0]], b[j1:cut[1]]), i1, cut[0], j1, cut[1]))
+            i1, j1 = cut
+        while i1 < i2 and j1 < j2 and (cut := _same_suffix(a, b, i1, i2, j1, j2, a_spaced, b_spaced)):
+            tail.insert(0, (_spelling_or_extraction(a[cut[0]:i2], b[cut[1]:j2]), cut[0], i2, cut[1], j2))
+            i2, j2 = cut
+        found += head + ([("wording", i1, i2, j1, j2)] if i1 < i2 or j1 < j2 else []) + tail
+    return found
+
+
+def word_diff(a: list[Word], b: list[Word]) -> list[dict]:
+    """The differences of two word lists that count: changed wording, and spelling changes marked
+    ``"kind": "Schreibweise"``. Extraction artefacts are left out."""
+    op_names = {(True, True): "replace", (True, False): "delete", (False, True): "insert"}
+    return [{"op": op_names[(i2 > i1, j2 > j1)], "old": " ".join(w.shown for w in a[i1:i2]),
+             "new": " ".join(w.shown for w in b[j1:j2]), **({"kind": "Schreibweise"} if kind == "spelling" else {})}
+            for kind, i1, i2, j1, j2 in compare_words([w.norm for w in a], [w.norm for w in b],
+                                                      [w.spaced for w in a], [w.spaced for w in b])
+            if kind in ("wording", "spelling")]
+
+
+def state_of(diff: list[dict]) -> str:
+    """unverändert without a difference, redaktionell geändert when only the spelling differs,
+    otherwise (or when it cannot be told) geändert."""
+    if not diff:
+        return "unverändert"
+    return EDITORIAL if all(d.get("kind") == "Schreibweise" for d in diff) else "geändert"
+
+
+_LEAD_NUMBER = re.compile(r"\s*\d+[a-z]?\.")
+
+
+def instruction_words(text: str, spans: list[dict], kind: str | None, target: str | None) -> tuple[str, list[Word]]:
+    """The text of an amended provision's instructions as shown (page headers dropped, one block
+    per instruction) and its words as compared: without the instruction number, without the
+    leading designation of the § the unit already names ("§ 18 wird …"), and without an instruction
+    number the extraction moved there from elsewhere (``blank``)."""
+    parts, found, offset = [], [], 0
+    for span in spans:
+        raw = text[span["start"]:span["end"]]
+        for blank_start, blank_end in span.get("blank", ()):
+            a, b = blank_start - span["start"], blank_end - span["start"]
+            raw = raw[:a] + " " * (b - a) + raw[b:]
+        part = clean(raw).strip()
+        skip = _LEAD_NUMBER.match(part).end() if span.get("sub") is None and _LEAD_NUMBER.match(part) else 0
+        if kind == "§" and target and (designation := re.compile(rf"\s*§\s*{re.escape(target)}\b").match(part, skip)):
+            skip = designation.end()
+        part_words = words(part, skip)
+        found += [Word(w.norm, w.shown, w.start + offset, w.end + offset, w.spaced and n > 0)
+                  for n, w in enumerate(part_words)]
+        parts.append(part)
+        offset += len(part) + 2
+    return "\n\n".join(parts), found
+
+
 def _diff(a: _Provision, b: _Provision) -> list[dict]:
-    ops = SequenceMatcher(None, a.norms, b.norms, autojunk=False).get_opcodes()
-    return [{"op": op, "old": " ".join(a.shown[i1:i2]), "new": " ".join(b.shown[j1:j2])}
-            for op, i1, i2, j1, j2 in ops if op != "equal"]
+    return word_diff(a.words, b.words)
 
 
 def _similarity(a: _Provision, b: _Provision) -> float:
@@ -258,7 +405,7 @@ def build(versions: list[Version], decisions=()) -> dict:
                 extra["renumbered_from"] = a.number if a.article == b.article else f"Artikel {a.article} § {a.number}"
             diff = _diff(a, b)
             chain = current[i]
-            chain["steps"][v] = _step(b, "geändert" if diff else "unverändert", offsets[v], diff=diff, **extra)
+            chain["steps"][v] = _step(b, state_of(diff), offsets[v], diff=diff, **extra)
             following[j] = chain
         for i, a in enumerate(earlier):
             if i in linked_a:
@@ -319,35 +466,30 @@ def proposals(result: dict) -> list[dict]:
     return sorted(found, key=lambda p: result["versions"].index(p["later"]["version"]))
 
 
-_INSTRUCTION_NUMBER = re.compile(r"^[ \t]*\d+[a-z]?\.[ \t]*")
-
-
 def _amended_units(version: Version) -> dict[str, dict]:
-    """unit key -> {label, law_key, kind, target, instructions, norms, shown} for one version.
+    """unit key -> {label, law_key, kind, target, instructions, words} for one version.
     The words compared are those of the unit's instructions without their numbers, so a
     renumbered instruction is no change."""
     found: dict[str, dict] = {}
-    for unit in amendments.units(amendments.read(version.text)):
-        norms, shown, spans = [], [], []
-        for instruction in unit.instructions:
-            segment = compare_text(clean(version.text[instruction.start:instruction.end]))
-            if instruction.sub is None:
-                segment = _INSTRUCTION_NUMBER.sub("", segment, count=1)
-            tokens = reuse.tokens(segment)
-            norms += [t.norm for t in tokens]
-            shown += [reuse._BREAK.sub("", segment[t.start:t.end]) for t in tokens]
-            spans.append({"article": instruction.article, "number": instruction.number, "sub": instruction.sub,
-                          "start": instruction.start, "end": instruction.end,
-                          **({"number_inferred": True} if instruction.number_inferred else {})})
+    instructions = amendments.read(version.text)
+    moved = [i.moved_from for i in instructions if i.moved_from]
+    for unit in amendments.units(instructions):
+        spans = [{"article": i.article, "number": i.number, "sub": i.sub, "start": i.start, "end": i.end,
+                  **({"number_inferred": True} if i.number_inferred else {}),
+                  **({"blank": [list(m) for m in moved if i.start <= m[0] < i.end]}
+                     if any(i.start <= m[0] < i.end for m in moved) else {})}
+                 for i in unit.instructions]
+        _, unit_words = instruction_words(version.text, spans, unit.kind, unit.target)
         found[unit.key] = {"label": unit.label, "law_key": unit.law_key, "kind": unit.kind, "target": unit.target,
-                           "instructions": spans, "norms": norms, "shown": shown}
+                           "instructions": spans, "words": unit_words}
     return found
 
 
 def build_amended(versions: list[Version]) -> dict:
     """Chains of amended provisions (geänderte Vorschriften, "BGB § 356b") across the versions,
     matched by law and number (stable in the amended law). States: erste Fassung, neu geändert,
-    geändert, unverändert, Änderung entfallen (the version no longer amends it)."""
+    geändert, redaktionell geändert (only the spelling differs), unverändert, Änderung entfallen (the
+    version no longer amends it)."""
     per_version = [_amended_units(v) for v in versions]
     keys = list(dict.fromkeys(key for units in per_version for key in units))
     chains = []
@@ -366,10 +508,8 @@ def build_amended(versions: list[Version]) -> dict:
             if previous is None:
                 state, diff = ("erste Fassung" if index == 0 else "neu geändert"), []
             else:
-                ops = SequenceMatcher(None, previous["norms"], unit["norms"], autojunk=False).get_opcodes()
-                diff = [{"op": op, "old": " ".join(previous["shown"][i1:i2]), "new": " ".join(unit["shown"][j1:j2])}
-                        for op, i1, i2, j1, j2 in ops if op != "equal"]
-                state = "geändert" if diff else "unverändert"
+                diff = word_diff(previous["words"], unit["words"])
+                state = state_of(diff)
             steps.append({"state": state, "instructions": instructions, "diff": diff})
             previous = unit
         chains.append({"id": f"A{number}", "unit": key, "label": first["label"], "law_key": first["law_key"],
