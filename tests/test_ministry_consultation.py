@@ -239,9 +239,11 @@ def test_stored_statements_carry_the_terms_and_are_never_passed_on_in_full(root,
     assert record.metadata["version"] == "v3" and record.metadata["full_text_disclosure"] is False
     assert record.metadata["ministry"] == "Bundesministerium der Finanzen"
     assert mc.PROVIDER in sources.NO_FULL_TEXT and mc.PROVIDER not in sources.PUBLIC_PROVIDERS
-    # the website does not forbid external AI processing: permitted at the source (ADR-066), still opt-in per run
-    assert Operation.EXTERNAL_PROCESS in mc.restrictions().allowed_operations
-    assert Operation.EXTERNAL_PROCESS in record.restrictions.allowed_operations
+    # this project's page and cover letter were never checked: no external AI processing (ADR-066)
+    assert Operation.EXTERNAL_PROCESS not in record.restrictions.allowed_operations
+    decision = record.metadata["external_ai"]
+    assert decision["permitted"] is False and decision["reason"] == "not checked: " + mc.PROJECT
+    assert decision["checks"][mc.SITE_IMPRINT]["scope"].startswith("Impressum bundesfinanzministerium.de")
     assert mc.policy().min_interval >= 180
 
 
@@ -281,12 +283,43 @@ def test_a_timeline_page_gives_each_statement_its_date():
         ("statement", "BFB", None), ("draft", "Kabinettbeschluss ist veröffentlicht", None)]
 
 
-def test_external_processing_follows_the_website():
-    """ADR-066: permitted unless the website explicitly forbids it; reading or quoting stays as it was."""
-    from open_intelligence.acquisition.common import web_source_restrictions
+def test_external_processing_only_where_the_actual_source_was_checked():
+    """ADR-066: the site's imprint and the project (page and cover letter) must be checked; no prohibition."""
+    from open_intelligence.acquisition.common import TermsCheck, external_ai_decision, web_source_restrictions
     from open_intelligence.core.foundation import Operation
-    allowed = web_source_restrictions(None).allowed_operations
-    forbidden = web_source_restrictions("„Die Verarbeitung durch KI-Dienste ist untersagt.“").allowed_operations
-    assert Operation.EXTERNAL_PROCESS in allowed and Operation.EXTERNAL_PROCESS not in forbidden
-    assert allowed - forbidden == {Operation.EXTERNAL_PROCESS}
-    assert mc.EXTERNAL_AI_PROHIBITION is None and mc.PROVIDER in sources.NO_FULL_TEXT
+    assert web_source_restrictions(True).allowed_operations - web_source_restrictions(False).allowed_operations == {
+        Operation.EXTERNAL_PROCESS}
+    ok = TermsCheck("Impressum", "2026-11-23", "keine Regel zu KI")
+    no = TermsCheck("Anschreiben", "2026-11-23", "Nutzungsvorbehalt", prohibition="„Keine Verarbeitung durch KI-Dienste.“")
+    assert external_ai_decision({"a": ok, "b": ok})["permitted"] is True
+    assert external_ai_decision({"a": ok, "b": None}) | {"checks": None} == {
+        "permitted": False, "reason": "not checked: b", "checks": None, "not_checked": "the text of the documents themselves"}
+    assert external_ai_decision({"a": ok, "b": no})["reason"].startswith("the source forbids it: Anschreiben")
+
+    avrg = (BMF + "/Content/DE/Gesetzestexte/Gesetze_Gesetzesvorhaben/Abteilungen/Abteilung_IV/21_Legislaturperiode/"
+            "2025-12-01-Altersvorsorgereformgesetz/0-Gesetz.html")
+    assert mc.external_ai(avrg)["permitted"] is True                        # the checked BMF project
+    assert mc.external_ai(avrg.replace("https://www.", "https://"))["permitted"] is True
+    other = BMF + FOLDER.replace("AVRG", "FruehStRG") + "/0-Gesetz.html"
+    assert mc.external_ai(other)["permitted"] is False                      # same ministry, another project
+    operator = TermsCheck(other + " und Anschreiben", "2026-11-24", "Anschreiben gelesen, keine KI-Regel", by="Jutta")
+    assert mc.external_ai(other, operator)["checks"][mc.PROJECT]["by"] == "Jutta"
+    assert mc.external_ai(other, operator)["permitted"] is True
+    bmas = "https://www.bmas.de/DE/Service/Gesetze-und-Gesetzesvorhaben/zweites-gesetz.html"
+    assert mc.external_ai(bmas, operator)["reason"] == "not checked: " + mc.SITE_IMPRINT   # imprint not checked
+    assert mc.PROVIDER in sources.NO_FULL_TEXT
+
+
+def test_an_operator_records_the_check_of_a_project(root, server, capsys):
+    from open_intelligence.core.foundation import Operation
+    from open_intelligence.data.original_store import OperatorAuthority
+    assert cli(root, "create", "f", "--title", "Altersvorsorge") == 0
+    cli(root, "consultation", "f", PAGE_URL, "--external-ai-checked", "Vorhabenseite und Anschreiben gelesen, keine KI-Regel")
+    assert ("external AI processing: permitted at the source (still opt-in per run) – checked, no explicit "
+            "prohibition") in capsys.readouterr().out
+    store = CaseStore(context(root, "fall")).ctx.originals()
+    reader = OperatorAuthority("tester", "open-source-research", frozenset({Operation.READ}), "test")
+    [record] = [r for r in store.list(authority=reader) if r.record_id.endswith("Stellungnahme-gdv.pdf")]
+    assert Operation.EXTERNAL_PROCESS in record.restrictions.allowed_operations
+    project = record.metadata["external_ai"]["checks"][mc.PROJECT]
+    assert project["by"] == "tester" and project["basis"] == "Vorhabenseite und Anschreiben gelesen, keine KI-Regel"

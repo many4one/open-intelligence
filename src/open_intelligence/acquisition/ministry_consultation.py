@@ -16,14 +16,20 @@ Terms (checked 23.11.2026, robots.txt and imprint of bundesfinanzministerium.de)
 general crawlers for 180 seconds between requests and does not exclude ``/Content/DE``; the connector
 waits that long. It reads each ministry's robots.txt before the first request to that site and fetches
 nothing robots.txt excludes (bmas.de, for instance, excludes every address with a query, so its
-download links are not fetched), and refuses to run when robots.txt asks for a longer delay. The imprint says texts on the site may not be reproduced, distributed or exhibited
+download links are not fetched), and refuses to run when robots.txt asks for a longer delay. The
+imprint says texts on the site may not be reproduced, distributed or exhibited
 without the ministry's consent (laws and official notices excepted). The statements are works of their
 authors, published by the ministry with their consent: they are stored for analysis in a private
 workspace (text and data mining, § 44b UrhG; no machine-readable reservation found), may be
 quoted (§ 51 UrhG) and are never passed on in full (``sources.NO_FULL_TEXT``, and every stored original
-carries ``full_text_disclosure: false``). The BMF imprint and the consultation cover letter for the
-Altersvorsorgereformgesetz do not forbid processing by external AI models, so it is permitted
-(ADR-066); the operator still switches it on per run (ADR-039).
+carries ``full_text_disclosure: false``).
+
+External AI processing (ADR-066) is permitted only for what was actually checked: the imprint of the
+ministry's website (``SITE_CHECKS``) and the project's page with the ministry's cover letter
+(``PAGE_CHECKS``, or a check the operator records with ``case consultation --external-ai-checked``).
+Checked so far: the BMF imprint and the page and cover letter of the Altersvorsorgereformgesetz
+consultation (23.11.2026), with no rule on AI. Every other ministry or project is not permitted until
+checked. The operator still switches external processing on per run (ADR-039).
 
 Each statement is identified by its path on the ministry's site; the ``v=`` parameter of its download
 link is the version marker, so a repeated collection does not download or store it again.
@@ -39,7 +45,7 @@ import urllib.parse
 
 from open_intelligence.acquisition import robots
 from open_intelligence.acquisition.collect import Discovered, Part
-from open_intelligence.acquisition.common import web_source_restrictions
+from open_intelligence.acquisition.common import TermsCheck, external_ai_decision, web_source_restrictions
 from open_intelligence.acquisition.http import Fetched, Fetcher, FetchError, FetchPolicy
 from open_intelligence.core.foundation import SourceRestrictions
 
@@ -64,15 +70,46 @@ TERMS = ("Stellungnahme aus der Verbändebeteiligung zu einem Referentenentwurf,
          "Bundesministerium mit Einverständnis der Verfasser. Werk der Verfasser; laut Impressum keine Vervielfältigung "
          "oder Verbreitung ohne Zustimmung. Auswertung im privaten "
          "Arbeitsbereich (Text- und Data-Mining, § 44b UrhG; kein maschinenlesbarer Vorbehalt gefunden), Zitate im "
-         "Rahmen von § 51 UrhG; Volltext nicht weitergeben. Externe Modellverarbeitung: weder Impressum noch "
-         "Anschreiben verbieten sie ausdrücklich, daher zulässig (ADR-066); nur wenn der Betreiber sie für den Lauf "
-         "freischaltet. Abruf mit 180 Sekunden "
+         "Rahmen von § 51 UrhG; Volltext nicht weitergeben. Externe Modellverarbeitung nur, soweit Impressum und "
+         "Vorhaben geprüft sind und kein Verbot enthalten (ADR-066; Entscheidung und Grundlage stehen am Original), "
+         "und nur, wenn der Betreiber sie für den Lauf freischaltet. Abruf mit 180 Sekunden "
          "Abstand (robots.txt).")
 STATEMENT_NOTE = ("Stellungnahme aus der Verbändebeteiligung, veröffentlicht vom Ministerium (Werk der Verfasser); "
                   "nur zitieren, Volltext nicht weitergeben.")
-# What the ministry says about processing by external AI models (None: no explicit prohibition in the
-# BMF imprint or the cover letter of the Altersvorsorgereformgesetz consultation, checked 23.11.2026).
-EXTERNAL_AI_PROHIBITION = None
+# Checks of the actual sources for a rule on external AI processing (ADR-066). Imprints by site:
+SITE_CHECKS = {
+    "bundesfinanzministerium.de": TermsCheck(
+        "Impressum bundesfinanzministerium.de (Web/DE/Meta/Impressum/impressum.html)", "2026-11-23",
+        "Urheberrechtshinweis: keine Vervielfältigung oder Verbreitung ohne Zustimmung des BMF; keine Regel zu KI "
+        "oder Modellverarbeitung"),
+}
+# Project pages with the ministry's cover letter, by site (without "www.") and path:
+PAGE_CHECKS = {
+    "bundesfinanzministerium.de/Content/DE/Gesetzestexte/Gesetze_Gesetzesvorhaben/Abteilungen/Abteilung_IV/"
+    "21_Legislaturperiode/2025-12-01-Altersvorsorgereformgesetz/0-Gesetz.html": TermsCheck(
+        "Vorhabenseite Altersvorsorgereformgesetz und Anschreiben an die Verbände und Fachkreise "
+        "(Stellungnahme-00-anschreiben.pdf, v=2)", "2026-11-23",
+        "Anschreiben gelesen (SHA-256 2a1e885f07146d47a5ce942d56347303d9702e81c8ceee4b0eeeac4f99263d32): "
+        "Bitte um Stellungnahme, Hinweis auf die Veröffentlichung im Internet, personenbezogene Daten und das "
+        "Recht, der Veröffentlichung zu widersprechen; keine Regel zu KI "
+        "oder Modellverarbeitung. Vorhabenseite: keine Nutzungsregel"),
+}
+SITE_IMPRINT = "imprint of the website"
+PROJECT = "project page and the ministry's cover letter"
+
+
+def _page_key(url: str) -> str:
+    parts = urllib.parse.urlsplit(url)
+    return (parts.hostname or "").removeprefix("www.") + parts.path
+
+
+def external_ai(url: str, operator_check: TermsCheck | None = None) -> dict:
+    """The decision on external AI processing for the statements of the consultation page ``url``:
+    the site's imprint and this project must both be checked (``operator_check`` records an
+    operator's check of the project, if the repository has none)."""
+    return external_ai_decision({SITE_IMPRINT: SITE_CHECKS.get((urllib.parse.urlsplit(url).hostname or "")
+                                                               .removeprefix("www.")),
+                                 PROJECT: PAGE_CHECKS.get(_page_key(url)) or operator_check})
 _DRAFT = re.compile(r"Referentenentwurf|Regierungsentwurf|Gesetzentwurf|Verordnungsentwurf|Formulierungshilfe|"
                     r"Diskussionsentwurf|Synopse|Gesetzesbeschluss|Beschlussempfehlung", re.I)
 _COVER = re.compile(r"^\s*Anschreiben\b", re.I)
@@ -83,8 +120,9 @@ _PREFIX = re.compile(r"^\s*(?:(?:Gemeinsame\s+)?Stellungnahme|Brief|Schreiben)\s
 _DATE = re.compile(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b")
 
 
-def restrictions() -> SourceRestrictions:
-    return web_source_restrictions(EXTERNAL_AI_PROHIBITION)
+def restrictions(decision: dict) -> SourceRestrictions:
+    """Restrictions for the statements of one consultation (``decision`` from ``external_ai``)."""
+    return web_source_restrictions(decision["permitted"])
 
 
 def policy(max_bytes: int = 64 * 1024 * 1024, min_interval: float = CRAWL_DELAY) -> FetchPolicy:
@@ -282,10 +320,13 @@ class ConsultationConnector:
             raise ValueError("response is not a PDF document")
         return fetched
 
-    def discovered(self, consultation: Consultation) -> list[Discovered]:
-        """One document per statement (only those in a section of statements)."""
-        common = {"consultation_url": consultation.url, "bill": consultation.title, "ministry": consultation.ministry,
-                  "ministry_short": consultation.ministry_short, "draft_date": consultation.draft_date, "full_text_disclosure": False}
+    def discovered(self, consultation: Consultation, decision: dict | None = None) -> list[Discovered]:
+        """One document per statement (only those in a section of statements); ``decision`` on
+        external AI processing as from ``external_ai`` (default: without an operator's check)."""
+        common = {"external_ai": decision or external_ai(consultation.url), "consultation_url": consultation.url,
+                  "bill": consultation.title, "ministry": consultation.ministry,
+                  "ministry_short": consultation.ministry_short, "draft_date": consultation.draft_date,
+                  "full_text_disclosure": False}
         return [Discovered(PROVIDER, d["path"], d["label"], d["url"],
                            {k: v for k, v in {"date": d["date"], "draft_date": consultation.draft_date}.items() if v},
                            (Part("consultation-statement", d["url"], f"v{d['version']}" if d["version"] else None,

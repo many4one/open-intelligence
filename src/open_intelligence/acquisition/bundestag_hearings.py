@@ -16,8 +16,10 @@ image database, the media library and DIP. Printed matters and plenary records a
 works (§ 5 UrhG). Written statements are works of their authors published by the committee;
 they are stored for analysis in a private workspace (text and data mining, § 44b UrhG; no
 machine-readable reservation was found), may be quoted (§ 51 UrhG) and must not be passed on
-in full. The terms do not forbid processing by external AI models, so it is permitted (ADR-066);
-the operator still switches it on per run (ADR-039).
+in full. External AI processing (ADR-066): the checked source is the imprint of bundestag.de, which
+covers every page this connector reads (only bundestag.de) and has no rule on AI, so it is permitted;
+a hearing page has no cover letter of its own. The statements' own text is not checked. The operator
+still switches external processing on per run (ADR-039).
 
 Each statement is identified by the hearing page and the document's ``resource/blob`` id, which
 is also its version marker: a repeated collection does not download or store it again.
@@ -32,7 +34,7 @@ import re
 import urllib.parse
 
 from open_intelligence.acquisition.collect import Discovered, Part
-from open_intelligence.acquisition.common import web_source_restrictions
+from open_intelligence.acquisition.common import TermsCheck, external_ai_decision, web_source_restrictions
 from open_intelligence.acquisition.http import Fetched, Fetcher, FetchPolicy
 from open_intelligence.core.foundation import SourceRestrictions
 
@@ -43,13 +45,19 @@ TERMS = ("Deutscher Bundestag, öffentliche Anhörung eines Ausschusses (www.bun
          "jede darüber hinausgehende Verwendung, insbesondere kommerzielle, bedarf der schriftlichen Zustimmung. "
          "Schriftliche Stellungnahmen sind Werke ihrer Verfasser: Auswertung im privaten Arbeitsbereich (Text- und "
          "Data-Mining, § 44b UrhG; kein maschinenlesbarer Vorbehalt gefunden), Zitate im Rahmen von § 51 UrhG; "
-         "Volltext nicht weitergeben. Externe Modellverarbeitung: von bundestag.de nicht ausdrücklich verboten, daher "
-         "zulässig (ADR-066); nur wenn der Betreiber sie für den Lauf freischaltet.")
+         "Volltext nicht weitergeben. Externe Modellverarbeitung: Impressum von bundestag.de geprüft, kein Verbot "
+         "(ADR-066; Grundlage steht am Original); nur wenn der Betreiber sie für den Lauf freischaltet.")
 STATEMENT_NOTE = ("Schriftliche Stellungnahme zu einer öffentlichen Anhörung des Bundestags (Werk der Verfasser); "
                   "nur zitieren, Volltext nicht weitergeben.")
-# What the website says about processing by external AI models (None: no explicit prohibition found
-# in the imprint, checked 23.11.2026).
-EXTERNAL_AI_PROHIBITION = None
+# The check of the actual source for a rule on external AI processing (ADR-066).
+IMPRINT_CHECK = TermsCheck(
+    "Impressum www.bundestag.de (https://www.bundestag.de/impressum)", "2026-11-23",
+    "Nutzungsbedingungen: Inhalte nur für den privaten Gebrauch herunterladen oder ausdrucken, weitere Verwendung "
+    "nur mit schriftlicher Zustimmung; keine Regel zu KI oder Modellverarbeitung")
+
+
+def external_ai() -> dict:
+    return external_ai_decision({"imprint of bundestag.de": IMPRINT_CHECK})
 SECTIONS = {"stellungnahmen": "statement", "tagesordnung": "agenda", "protokolle": "record", "protokoll": "record",
             "sachverständigenliste": "experts"}
 COMMITTEES = {"a07_finanzen": "Finanzausschuss", "a11_arbeit_soziales": "Ausschuss für Arbeit und Soziales",
@@ -61,7 +69,7 @@ _PRINTED = re.compile(r"/btd/(\d+)/\d+/(\d+)\.pdf$")
 
 
 def restrictions() -> SourceRestrictions:
-    return web_source_restrictions(EXTERNAL_AI_PROHIBITION)
+    return web_source_restrictions(external_ai()["permitted"])
 
 
 def policy(max_bytes: int = 64 * 1024 * 1024) -> FetchPolicy:
@@ -264,7 +272,7 @@ class HearingConnector:
                       metadata={"expects_text": True}),),
                 {**common, "hearing_date": date, "hearing_topic": group["topic"], "hearing_block": d["group"],
                  "hearings_on_page": len(hearing.groups), "author": d["label"], "section": d["section"],
-                 "blob": d["blob"], "full_text_disclosure": False}))
+                 "blob": d["blob"], "full_text_disclosure": False, "external_ai": external_ai()}))
         return found
 
     def text(self, part, content, content_type):

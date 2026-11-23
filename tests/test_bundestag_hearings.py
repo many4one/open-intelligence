@@ -236,3 +236,4 @@ def test_stored_statements_carry_the_terms_and_permit_external_processing(root, 
     # the website does not forbid external AI processing: permitted at the source (ADR-066), still opt-in per run
     assert Operation.EXTERNAL_PROCESS in bh.restrictions().allowed_operations
     assert Operation.EXTERNAL_PROCESS in record.restrictions.allowed_operations
+    assert record.metadata["external_ai"]["checks"]["imprint of bundestag.de"]["checked"] == "2026-11-23"

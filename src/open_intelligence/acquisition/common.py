@@ -17,17 +17,43 @@ def public_restrictions() -> SourceRestrictions:
 
 
 # Documents read from a public website (hearing statements, consultation statements). Rule
-# (ADR-066): external model processing is permitted unless the website explicitly forbids it; the
-# connector records what its terms check found. EXTERNAL_PROCESS still needs the operator's opt-in
-# per run (ADR-039), and permitting it does not permit passing the full text on to people.
+# (ADR-066): external model processing is permitted only where a recorded check of the actual source
+# found no explicit prohibition; an unchecked source is not permitted. EXTERNAL_PROCESS still needs the
+# operator's opt-in per run (ADR-039), and permitting it does not permit passing the full text on.
 WEB_SOURCE_OPERATIONS = frozenset({Operation.READ, Operation.PROCESS, Operation.REFERENCE,
                                    Operation.PERSIST, Operation.DELETE})
 
 
-def web_source_restrictions(external_ai_prohibition: str | None = None) -> SourceRestrictions:
-    """Restrictions for a document from a public website: EXTERNAL_PROCESS unless the website
-    explicitly forbids processing by external AI models (``external_ai_prohibition`` quotes it)."""
-    extra = set() if external_ai_prohibition else {Operation.EXTERNAL_PROCESS}
+@dataclass(frozen=True)
+class TermsCheck:
+    """A person's check of one source (a website's imprint, or one project's page and cover letter)
+    for a rule on processing by external AI models."""
+    scope: str                       # what was checked, e.g. "Impressum bundesfinanzministerium.de"
+    checked: str                     # date of the check (ISO)
+    basis: str                       # what was read and what it says
+    prohibition: str | None = None   # the prohibition, quoted, if the source has one
+    by: str = "repository"           # who recorded the check (the code under review, or an operator)
+
+
+def external_ai_decision(required: dict[str, "TermsCheck | None"]) -> dict:
+    """Whether external AI processing is permitted: every required check is recorded and none found
+    a prohibition. ``required`` maps what must be checked to its check (None: not checked)."""
+    missing = [what for what, check in required.items() if check is None]
+    prohibited = [c for c in required.values() if c is not None and c.prohibition]
+    if prohibited:
+        reason = "the source forbids it: " + "; ".join(f"{c.scope}: {c.prohibition}" for c in prohibited)
+    elif missing:
+        reason = "not checked: " + "; ".join(missing)
+    else:
+        reason = "checked, no explicit prohibition"
+    return {"permitted": not missing and not prohibited, "reason": reason,
+            "checks": {what: (vars(c).copy() if c else None) for what, c in required.items()},
+            "not_checked": "the text of the documents themselves"}
+
+
+def web_source_restrictions(external_ai_permitted: bool) -> SourceRestrictions:
+    """Restrictions for a document from a public website (see ``external_ai_decision``)."""
+    extra = {Operation.EXTERNAL_PROCESS} if external_ai_permitted else set()
     return SourceRestrictions(RESEARCH_PURPOSE, WEB_SOURCE_OPERATIONS | frozenset(extra))
 
 
