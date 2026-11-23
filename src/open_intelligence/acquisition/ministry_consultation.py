@@ -16,12 +16,17 @@ Terms (checked 23.11.2026, robots.txt and imprint of bundesfinanzministerium.de)
 general crawlers for 180 seconds between requests and does not exclude ``/Content/DE``; the connector
 waits that long. It reads each ministry's robots.txt before the first request to that site and fetches
 nothing robots.txt excludes (bmas.de, for instance, excludes every address with a query, so its
-download links are not fetched), and refuses to run when robots.txt asks for a longer delay. The imprint says texts on the site may not be reproduced, distributed or exhibited
+download links are not fetched), and refuses to run when robots.txt asks for a longer delay. The
+imprint says texts on the site may not be reproduced, distributed or exhibited
 without the ministry's consent (laws and official notices excepted). The statements are works of their
 authors, published by the ministry with their consent: they are stored for analysis in a private
 workspace (text and data mining, § 44b UrhG; no machine-readable reservation found), may be
 quoted (§ 51 UrhG) and are never passed on in full (``sources.NO_FULL_TEXT``, and every stored original
-carries ``full_text_disclosure: false``). No external model processing.
+carries ``full_text_disclosure: false``).
+
+External AI processing (ADR-066) is permitted for every project of a ministry whose imprint or terms
+of use were checked and say nothing that forbids AI processing (``SITE_CHECKS``); a website nobody
+checked is not permitted. The operator still switches external processing on per run (ADR-039).
 
 Each statement is identified by its path on the ministry's site; the ``v=`` parameter of its download
 link is the version marker, so a repeated collection does not download or store it again.
@@ -37,9 +42,9 @@ import urllib.parse
 
 from open_intelligence.acquisition import robots
 from open_intelligence.acquisition.collect import Discovered, Part
-from open_intelligence.acquisition.common import RESEARCH_PURPOSE
+from open_intelligence.acquisition.common import TermsCheck, external_ai_decision, web_source_restrictions
 from open_intelligence.acquisition.http import Fetched, Fetcher, FetchError, FetchPolicy
-from open_intelligence.core.foundation import Operation, SourceRestrictions
+from open_intelligence.core.foundation import SourceRestrictions
 
 PROVIDER = "ministerium-stellungnahme"
 # Websites of federal ministries (without "www."): short name, full name. Ministries change names and
@@ -62,11 +67,48 @@ TERMS = ("Stellungnahme aus der Verbändebeteiligung zu einem Referentenentwurf,
          "Bundesministerium mit Einverständnis der Verfasser. Werk der Verfasser; laut Impressum keine Vervielfältigung "
          "oder Verbreitung ohne Zustimmung. Auswertung im privaten "
          "Arbeitsbereich (Text- und Data-Mining, § 44b UrhG; kein maschinenlesbarer Vorbehalt gefunden), Zitate im "
-         "Rahmen von § 51 UrhG; Volltext nicht weitergeben. Keine externe Modellverarbeitung. Abruf mit 180 Sekunden "
+         "Rahmen von § 51 UrhG; Volltext nicht weitergeben. Externe Modellverarbeitung, wenn Impressum oder "
+         "Nutzungsbedingungen des Ministeriums geprüft sind und kein KI-Verbot enthalten (ADR-066; Entscheidung und "
+         "Grundlage stehen am Original), und nur, wenn der Betreiber sie für den Lauf freischaltet. Abruf mit 180 "
+         "Sekunden "
          "Abstand (robots.txt).")
 STATEMENT_NOTE = ("Stellungnahme aus der Verbändebeteiligung, veröffentlicht vom Ministerium (Werk der Verfasser); "
                   "nur zitieren, Volltext nicht weitergeben.")
-OPERATIONS = frozenset({Operation.READ, Operation.PROCESS, Operation.REFERENCE, Operation.PERSIST, Operation.DELETE})
+# Checks of each ministry's imprint or terms of use for a rule on external AI processing (ADR-066),
+# by site (without "www."). A check covers every project on that site.
+SITE_CHECKS = {
+    "bundesfinanzministerium.de": TermsCheck(
+        "Impressum bundesfinanzministerium.de (Web/DE/Meta/Impressum/impressum.html)", "2026-11-23",
+        "Urheberrechtshinweis: keine Vervielfältigung oder Verbreitung ohne Zustimmung des BMF; keine Regel zu KI "
+        "oder Modellverarbeitung"),
+    "bmas.de": TermsCheck(
+        "Impressum bmas.de (DE/Infos/Impressum/impressum.html)", "2026-11-23",
+        "Bildnachweise; Fotos und Texte der Seite, soweit nicht anders gekennzeichnet, unter CC BY-NC-ND 4.0; KI nur "
+        "als Hinweis auf ein mit KI erweitertes Foto; keine Regel zu KI- oder Modellverarbeitung"),
+    "bmjv.de": TermsCheck(
+        "Impressum bmjv.de (DE/service/impressum/impressum_node.html)", "2026-11-23",
+        "Anbieter, Haftungsausschluss und Zugriffsdaten; keine Nutzungsbedingungen für Inhalte, keine Regel zu KI oder "
+        "Modellverarbeitung"),
+    "bmj.de": TermsCheck(
+        "Impressum bmjv.de (bmj.de leitet dorthin weiter; DE/service/impressum/impressum_node.html)", "2026-11-23",
+        "Anbieter, Haftungsausschluss und Zugriffsdaten; keine Nutzungsbedingungen für Inhalte, keine Regel zu KI oder "
+        "Modellverarbeitung"),
+    "bundesgesundheitsministerium.de": TermsCheck(
+        "Impressum bundesgesundheitsministerium.de (/impressum)", "2026-11-23",
+        "Verlinkungs- und Veröffentlichungsregeln (Zitieren unverändert, mit Quellenangabe), Bildrechte; keine Regel "
+        "zu KI oder Modellverarbeitung"),
+}
+# Not checked (23.11.2026): bmi.bund.de and bundeswirtschaftsministerium.de answer automated requests with a
+# bot check, which is not circumvented; bmwk.de is the former domain of the economics ministry.
+SITE_TERMS = "imprint or terms of use of the website"
+
+
+def external_ai(url: str) -> dict:
+    """The decision on external AI processing for statements published on the site of ``url``."""
+    host = (urllib.parse.urlsplit(url).hostname or "").removeprefix("www.")
+    return external_ai_decision({SITE_TERMS: SITE_CHECKS.get(host)})
+
+
 _DRAFT = re.compile(r"Referentenentwurf|Regierungsentwurf|Gesetzentwurf|Verordnungsentwurf|Formulierungshilfe|"
                     r"Diskussionsentwurf|Synopse|Gesetzesbeschluss|Beschlussempfehlung", re.I)
 _COVER = re.compile(r"^\s*Anschreiben\b", re.I)
@@ -77,8 +119,9 @@ _PREFIX = re.compile(r"^\s*(?:(?:Gemeinsame\s+)?Stellungnahme|Brief|Schreiben)\s
 _DATE = re.compile(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b")
 
 
-def restrictions() -> SourceRestrictions:
-    return SourceRestrictions(RESEARCH_PURPOSE, OPERATIONS)
+def restrictions(decision: dict) -> SourceRestrictions:
+    """Restrictions for the statements of one consultation (``decision`` from ``external_ai``)."""
+    return web_source_restrictions(decision["permitted"])
 
 
 def policy(max_bytes: int = 64 * 1024 * 1024, min_interval: float = CRAWL_DELAY) -> FetchPolicy:
@@ -276,10 +319,13 @@ class ConsultationConnector:
             raise ValueError("response is not a PDF document")
         return fetched
 
-    def discovered(self, consultation: Consultation) -> list[Discovered]:
-        """One document per statement (only those in a section of statements)."""
-        common = {"consultation_url": consultation.url, "bill": consultation.title, "ministry": consultation.ministry,
-                  "ministry_short": consultation.ministry_short, "draft_date": consultation.draft_date, "full_text_disclosure": False}
+    def discovered(self, consultation: Consultation, decision: dict | None = None) -> list[Discovered]:
+        """One document per statement (only those in a section of statements); ``decision`` on
+        external AI processing as from ``external_ai``."""
+        common = {"external_ai": decision or external_ai(consultation.url), "consultation_url": consultation.url,
+                  "bill": consultation.title, "ministry": consultation.ministry,
+                  "ministry_short": consultation.ministry_short, "draft_date": consultation.draft_date,
+                  "full_text_disclosure": False}
         return [Discovered(PROVIDER, d["path"], d["label"], d["url"],
                            {k: v for k, v in {"date": d["date"], "draft_date": consultation.draft_date}.items() if v},
                            (Part("consultation-statement", d["url"], f"v{d['version']}" if d["version"] else None,

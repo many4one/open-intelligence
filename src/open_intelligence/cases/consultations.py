@@ -29,13 +29,17 @@ def collect_consultation(cases: CaseStore, name: str, connector, store, url: str
     """Store the statements listed on the ministry page ``url`` and add them to the case as
     proposed sources. Returns the member keys of the statements."""
     found, _ = connector.page(url)
-    items = connector.discovered(found)
+    decision = consultation.external_ai(found.url)
+    items = connector.discovered(found, decision)
     kinds = {}
     for d in found.documents:
         kinds[d["kind"]] = kinds.get(d["kind"], 0) + 1
     report.notes.append(f"{found.title} ({found.ministry_short or found.ministry}, draft {found.draft_date or '?'}): "
                         f"{len(found.statements)} statement(s); not collected: "
                         + (", ".join(f"{n} {k}" for k, n in sorted(kinds.items()) if k != "statement") or "nothing"))
+    report.notes.append("external AI processing: " + ("permitted at the source (still opt-in per run)"
+                                                      if decision["permitted"] else "not permitted")
+                        + f" – {decision['reason']}")
     if not items:
         report.notes.append("the page lists no statements (no section titled 'Stellungnahmen …')")
         return []
@@ -48,7 +52,7 @@ def collect_consultation(cases: CaseStore, name: str, connector, store, url: str
             return []
     keys = []
     for item, outcome in zip(items, collect(store, connector, items, authority=authority,
-                                            restrictions=consultation.restrictions(), max_documents=len(items))):
+                                            restrictions=consultation.restrictions(decision), max_documents=len(items))):
         report.stored += sum(1 for p in outcome.parts if p.get("status") == "stored")
         report.problems += [f"{item.title[:80]}: {p['error']}" for p in outcome.parts if p.get("status") == "failed"]
         stored = _stored([outcome]).get("consultation-statement")

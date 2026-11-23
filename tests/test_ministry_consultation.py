@@ -239,7 +239,11 @@ def test_stored_statements_carry_the_terms_and_are_never_passed_on_in_full(root,
     assert record.metadata["version"] == "v3" and record.metadata["full_text_disclosure"] is False
     assert record.metadata["ministry"] == "Bundesministerium der Finanzen"
     assert mc.PROVIDER in sources.NO_FULL_TEXT and mc.PROVIDER not in sources.PUBLIC_PROVIDERS
-    assert Operation.EXTERNAL_PROCESS not in mc.restrictions().allowed_operations
+    # the BMF imprint was checked and forbids no AI processing: permitted for every BMF project (ADR-066)
+    assert Operation.EXTERNAL_PROCESS in record.restrictions.allowed_operations
+    decision = record.metadata["external_ai"]
+    assert decision["permitted"] is True and decision["reason"] == "checked, no explicit prohibition"
+    assert decision["checks"][mc.SITE_TERMS]["scope"].startswith("Impressum bundesfinanzministerium.de")
     assert mc.policy().min_interval >= 180
 
 
@@ -277,3 +281,26 @@ def test_a_timeline_page_gives_each_statement_its_date():
     assert [(d["kind"], d["author"], d["date"]) for d in found.documents] == [
         ("draft", "Referentenentwurf ist veröffentlicht", None), ("statement", "AKA", "2025-06-17"),
         ("statement", "BFB", None), ("draft", "Kabinettbeschluss ist veröffentlicht", None)]
+
+
+def test_external_processing_follows_the_checked_imprint_of_the_website():
+    """ADR-066: one check of a site's imprint or terms covers all its projects; an unchecked site is not
+    permitted; an explicit prohibition takes exactly EXTERNAL_PROCESS away."""
+    from open_intelligence.acquisition.common import TermsCheck, external_ai_decision, web_source_restrictions
+    from open_intelligence.core.foundation import Operation
+    assert web_source_restrictions(True).allowed_operations - web_source_restrictions(False).allowed_operations == {
+        Operation.EXTERNAL_PROCESS}
+    ok = TermsCheck("Impressum", "2026-11-23", "keine Regel zu KI")
+    no = TermsCheck("Nutzungsbedingungen", "2026-11-23", "Vorbehalt", prohibition="„Keine Verarbeitung durch KI.“")
+    assert external_ai_decision({"a": ok})["permitted"] is True
+    assert external_ai_decision({"a": None})["reason"] == "not checked: a"
+    assert external_ai_decision({"a": no})["reason"].startswith("the source forbids it: Nutzungsbedingungen")
+
+    for project in ("2025-12-01-Altersvorsorgereformgesetz", "2026-07-21-FruehStRG", "2025-12-01-AVRG"):
+        url = BMF + FOLDER.replace("2025-12-01-AVRG", project) + "/0-Gesetz.html"
+        assert mc.external_ai(url)["permitted"] is True                    # every BMF project
+    assert mc.external_ai("https://bundesfinanzministerium.de/x.html")["permitted"] is True
+    unchecked = [h for h in mc.MINISTRIES if h not in mc.SITE_CHECKS]
+    for host in unchecked:
+        assert mc.external_ai(f"https://www.{host}/x.html")["reason"] == "not checked: " + mc.SITE_TERMS
+    assert mc.PROVIDER in sources.NO_FULL_TEXT

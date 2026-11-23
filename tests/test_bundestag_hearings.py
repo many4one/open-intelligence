@@ -223,7 +223,7 @@ def _json(root, capsys):
     return capsys.readouterr().out
 
 
-def test_stored_statements_carry_the_terms_and_no_external_processing(root, server, capsys):
+def test_stored_statements_carry_the_terms_and_permit_external_processing(root, server, capsys):
     assert cli(root, "create", "f", "--title", "Altersvorsorge") == 0
     cli(root, "hearing", "f", HEARING)
     from open_intelligence.core.foundation import Operation
@@ -233,4 +233,7 @@ def test_stored_statements_carry_the_terms_and_no_external_processing(root, serv
     [record] = [r for r in store.list(authority=reader) if r.record_id.endswith("/1155598")]
     assert record.provider == "bundestag-anhoerung" and "§ 44b UrhG" in record.metadata["terms"]
     assert record.metadata["version"] == "blob:1155598" and record.metadata["committee"] == "Finanzausschuss"
-    assert Operation.EXTERNAL_PROCESS not in bh.restrictions().allowed_operations
+    # the website does not forbid external AI processing: permitted at the source (ADR-066), still opt-in per run
+    assert Operation.EXTERNAL_PROCESS in bh.restrictions().allowed_operations
+    assert Operation.EXTERNAL_PROCESS in record.restrictions.allowed_operations
+    assert record.metadata["external_ai"]["checks"]["imprint of bundestag.de"]["checked"] == "2026-11-23"
