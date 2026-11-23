@@ -6,6 +6,7 @@
     open-intelligence case collect NAME --dip-vorgang ID [--lobby-term TEXT ...] [--topic-term TEXT ...]
                                       [--no-lobbyregister]
     open-intelligence case coverage NAME [--out FILE.html]
+    open-intelligence case hearing NAME URL [--block N] [--match-only]
     open-intelligence case projects NAME [--all]
     open-intelligence case project NAME RV… [--confirm | --reject] [--except SG… ...] [--note TEXT] [--yes]
     open-intelligence case list | show NAME | remove NAME ID | delete NAME
@@ -41,6 +42,7 @@ ACTIONS = (
     ("import", "create or fill a case from an existing comparison order"),
     ("collect", "propose documents from a DIP procedure and the Lobbyregister (network; API keys from the environment)"),
     ("coverage", "show which organisations the case knows of and which of their papers it compares"),
+    ("hearing", "propose the written statements of a public Bundestag hearing and match them with the case (network)"),
     ("projects", "list the register statements of a case grouped by Regelungsvorhaben, open groups first"),
     ("project", "show one Regelungsvorhaben with its statements; confirm or reject them together"),
     ("list", "list the cases of this area"),
@@ -105,6 +107,11 @@ def build_parser() -> argparse.ArgumentParser:
                          help="also download the draft bills (Referentenentwürfe) that matching register entries "
                               "name, if they lie on the ministry website the register gives")
     collect.add_argument("--max-entries", type=int, default=100, help="at most this many register entries (default 100)")
+    hearing = commands["hearing"]
+    hearing.add_argument("url", nargs="?", help="hearing page on bundestag.de (committee or text-archive page)")
+    hearing.add_argument("--block", type=int, help="page with several hearings: only this one (0 = first)")
+    hearing.add_argument("--match-only", action="store_true",
+                         help="no network: only match the hearing statements already in the case")
     commands["projects"].add_argument("--all", action="store_true", help="also groups already decided")
     project = commands["project"]
     project.add_argument("project", help="register id of the Regelungsvorhaben, e.g. RV0008823")
@@ -318,6 +325,37 @@ def _collect(store: CaseStore, args, authority) -> int:
     return cli_common.PARTIAL if report.problems else cli_common.OK
 
 
+def _hearing(store: CaseStore, args, authority) -> int:
+    from open_intelligence.acquisition import bundestag_hearings
+    from open_intelligence.acquisition.common import InvalidResponse
+    from open_intelligence.acquisition.http import FetchError
+    from open_intelligence.cases import collect, hearings
+    store.get(args.name)
+    report = collect.Report()
+    if not args.match_only:
+        if not args.url:
+            raise CaseError("name the hearing page (URL) or use --match-only")
+        keeper = cli_common.operator_authority(args.actor, {Operation.READ, Operation.PERSIST, Operation.PROCESS})
+        connector = bundestag_hearings.HearingConnector(_fetcher(bundestag_hearings.policy()))
+        try:
+            hearings.collect_hearing(store, args.name, connector, store.ctx.originals(), args.url, authority=keeper,
+                                     actor=args.actor, report=report, block=args.block)
+        except (FetchError, InvalidResponse, ValueError) as error:
+            print(f"case hearing: page not reachable or not a hearing page: {error}", file=sys.stderr)
+            return cli_common.FAILED
+        for note in report.notes:
+            print(note)
+        for problem in report.problems:
+            print(f"  problem: {problem}", file=sys.stderr)
+        print(collect.describe(report))
+    rows = hearings.match(store, args.name, authority)
+    if args.json:
+        print(json.dumps(rows, indent=1, ensure_ascii=False))
+    else:
+        print("\n".join(hearings.describe(rows)) or "no hearing statements in the case")
+    return cli_common.PARTIAL if report.problems else cli_common.OK
+
+
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     try:
@@ -369,6 +407,8 @@ def main(argv=None) -> int:
             print(f"case {args.name} deleted ({count} member(s)); the stored originals are kept")
         elif args.action == "collect":
             return _collect(store, args, authority)
+        elif args.action == "hearing":
+            return _hearing(store, args, authority)
         elif args.action == "projects":
             items = projects.groups(store, args.name, authority)
             items = items if args.all else [g for g in items if g["state"] in ("open", "mixed")]

@@ -437,6 +437,22 @@ interfaces (one request per second). Everything it finds is added as `proposed`:
   its subject with the procedure's title (a register entry may name the draft of another law) is
   added as a hint, not as a version.
 
+**Written statements of Bundestag hearings.** `case hearing NAME URL [--block N]` reads a public
+hearing page on bundestag.de (a committee's hearing page, or a text-archive page that may describe
+several hearings) and proposes its written statements as sources: only the documents the page lists
+under "Stellungnahmen", never its agenda, record, list of experts or other links. Each statement is
+stored as an original with the hearing's date, committee, topic and the printed matters the page
+names; with several printed matters the note says that only the statement's text shows which one it
+addresses. A page with several hearings is split into blocks (agenda, record, experts, statements);
+`--block` takes one of them. The document's `resource/blob` id is its version marker, so a repeated
+run downloads and adds nothing twice. Then every hearing statement is matched with the case's other
+sources (5-word shingles): *already in the case* (Jaccard ≥ 0.8), *another version of a paper in the
+case* (≥ 50 % of the shorter), or *new to the case*; `--match-only` repeats the match without network.
+Terms of bundestag.de (checked 23.11.2026): content may be downloaded for private use only; written
+statements are works of their authors, analysed in a private workspace (text and data mining, § 44b
+UrhG), quoted within § 51 UrhG and never passed on in full (packages show excerpts); no external model
+processing.
+
 **Review by Regelungsvorhaben.** A broad search proposes many statements; most can be judged by
 the project they were filed under. `case projects NAME [--all]` lists the register statements
 grouped by the project's register id (`RV…`), open groups first: organisation, project title,
