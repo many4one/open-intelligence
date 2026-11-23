@@ -347,13 +347,18 @@ def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_ro
         raise PackageError(f"--full-text names unknown documents: {', '.join(unknown)} (known: {', '.join(sorted(keys))})")
     ctx = cli_common.context(store_root, workspace)
     reader = cli_common.operator_authority(actor, {Operation.READ, Operation.PROCESS})
+    barred = set()
     for doc in documents:
-        barred = _no_full_text(ctx, reader, doc)
-        if barred and doc["key"] in full_text:
-            raise PackageError(f"--full-text {doc['key']}: not allowed for this source ({barred}); "
+        reason = _no_full_text(ctx, reader, doc)
+        if reason and doc["key"] in full_text:
+            raise PackageError(f"--full-text {doc['key']}: not allowed for this source ({reason}); "
                                "the package shows excerpts and quotes only")
+        if reason:
+            barred.add(doc["key"])
+    # Excerpts: every document that is not an official source, and every document whose source or
+    # stored original forbids passing it on in full, an official one included.
     excerpts = frozenset(d["key"] for d in documents
-                         if d["provider"] not in OFFICIAL_PROVIDERS and d["key"] not in full_text)
+                         if (d["provider"] not in OFFICIAL_PROVIDERS or d["key"] in barred) and d["key"] not in full_text)
     for entry in record["documents"]:
         if entry["key"] in excerpts:
             entry["excerpt_only"] = True

@@ -387,3 +387,31 @@ def test_an_original_marked_not_for_full_disclosure_is_refused_for_any_provider(
     _case_with(root, tmp_path, "lobbyregister", {"full_text_disclosure": False})
     assert package(root, tmp_path / "paket", "--full-text", "S1=Erlaubnis liegt vor") != 0
     assert "marked as not to be passed on in full" in capsys.readouterr().err
+
+
+def test_a_marked_official_original_is_exported_as_excerpts_only(root, tmp_path):
+    """An official source (DIP) whose stored original is marked full_text_disclosure: false gets no
+    original file and no full text page, even without --full-text."""
+    statement = put(root, ("Wir schlagen vor: " + SHARED + ".").encode(), "stellungnahme.txt", "lobbyregister")
+    law_text = FAR_BEFORE + "Begründung. " + SHARED.replace("ergeben", "haben") + ". " + FAR_AFTER
+    record = OriginalRecord(law_text.encode(), "dip", "document", "drucksache-markiert", "https://dserver.bundestag.de/x.pdf",
+                            "https://dserver.bundestag.de/x.pdf", "2026-11-23T10:00:00+00:00", "text/plain", 200,
+                            {"full_text_disclosure": False})
+    law = context(root, None).originals().put(record, restrictions=public_restrictions(), authority=AUTHORITY).retrieval
+    order = tmp_path / "order.json"
+    order.write_text(json.dumps({"format": comparison.ORDER_FORMAT, "title": "Fall markiert", "settings": {"min_tokens": 8},
+                                 "sources": [{"label": "Verband: Stellungnahme", "sha256": statement.sha256,
+                                              "date": "2026-01-10"}],
+                                 "targets": [{"label": "Gesetzentwurf, BT-Drs. 21/9", "sha256": law.sha256,
+                                              "date": "2026-02-01"}]}))
+    assert cli(root, "import", "f", str(order)) == 0
+    out = tmp_path / "paket"
+    assert package(root, out) == 0
+    docs = {d["key"]: d for d in json.loads((out / "freigabe.json").read_text())["documents"]}
+    assert docs["T1"]["provider"] == "dip" and docs["T1"]["included"] == "Ausschnitte" and "file" not in docs["T1"]
+    assert not (out / "originale").exists() or not any((out / "originale").iterdir())
+    everything = "".join(p.read_text(errors="ignore") for p in out.rglob("*") if p.is_file())
+    assert SHARED.replace("ergeben", "haben")[:50] in everything        # the compared passage is shown
+    assert "Anfangsmarke" not in everything and "Endmarke" not in everything   # no full text page
+    # an explicit --full-text stays refused
+    assert package(root, tmp_path / "voll", "--full-text", "T1=Erlaubnis") != 0

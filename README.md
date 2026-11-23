@@ -523,7 +523,9 @@ jump from a pair or Vorschrift page still lands on its passage. `--full-text KEY
 includes one such document in full (as its compared text, never the stored register entry)
 and records the permission. It is refused for sources whose terms do not allow passing a document
 on in full (written statements of Bundestag hearings, `sources.NO_FULL_TEXT`) and for any original
-marked `full_text_disclosure: false`, whatever permission is entered: those stay excerpts. An excerpt
+marked `full_text_disclosure: false`, whatever permission is entered: those stay excerpts. A marked
+original stays an excerpt also in the default export, even from an official source such as DIP: no
+original file, no full text page. An excerpt
 is a quotation; whether passing it on is covered by § 51 UrhG depends on the purpose the report gives
 it. Every page carries `noindex`. The release is recorded in the
 case. `--out` must be new or empty; recipient and purpose are required. Uploading or sending
