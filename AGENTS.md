@@ -85,7 +85,8 @@ ADRs that govern a capability which is enabled remain binding, in particular
 ADR-001/002 (Core is not a truth authority; Claims and Evidence), ADR-016
 (provenance), ADR-033 (uncertainty), ADR-035/036 (access, restrictions,
 purpose-bound combination), ADR-039 (external AI processing), ADR-040
-(revocation of derived information) and ADR-058/059/061 (storage, original
+(revocation of derived information), ADR-066 (external AI processing of web sources) and
+ADR-058/059/061 (storage, original
 integrity, persistence and deletion). ADRs for capabilities that are not
 enabled yet (e.g. collaborative review workflows, releases and publication,
 external actions, evaluation governance, community registry, multi-tenant

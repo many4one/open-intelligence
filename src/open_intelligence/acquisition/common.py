@@ -16,6 +16,21 @@ def public_restrictions() -> SourceRestrictions:
     return SourceRestrictions(RESEARCH_PURPOSE, PUBLIC_SOURCE_OPERATIONS)
 
 
+# Documents read from a public website (hearing statements, consultation statements). Rule
+# (ADR-066): external model processing is permitted unless the website explicitly forbids it; the
+# connector records what its terms check found. EXTERNAL_PROCESS still needs the operator's opt-in
+# per run (ADR-039), and permitting it does not permit passing the full text on to people.
+WEB_SOURCE_OPERATIONS = frozenset({Operation.READ, Operation.PROCESS, Operation.REFERENCE,
+                                   Operation.PERSIST, Operation.DELETE})
+
+
+def web_source_restrictions(external_ai_prohibition: str | None = None) -> SourceRestrictions:
+    """Restrictions for a document from a public website: EXTERNAL_PROCESS unless the website
+    explicitly forbids processing by external AI models (``external_ai_prohibition`` quotes it)."""
+    extra = set() if external_ai_prohibition else {Operation.EXTERNAL_PROCESS}
+    return SourceRestrictions(RESEARCH_PURPOSE, WEB_SOURCE_OPERATIONS | frozenset(extra))
+
+
 # A file the operator imports into a private workspace. It is never a public source.
 LOCAL_FILE = "local-file"
 PRIVATE_FILE_OPERATIONS = frozenset({Operation.READ, Operation.PROCESS, Operation.REFERENCE,

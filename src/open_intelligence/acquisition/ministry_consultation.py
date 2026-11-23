@@ -21,7 +21,9 @@ without the ministry's consent (laws and official notices excepted). The stateme
 authors, published by the ministry with their consent: they are stored for analysis in a private
 workspace (text and data mining, § 44b UrhG; no machine-readable reservation found), may be
 quoted (§ 51 UrhG) and are never passed on in full (``sources.NO_FULL_TEXT``, and every stored original
-carries ``full_text_disclosure: false``). No external model processing.
+carries ``full_text_disclosure: false``). The BMF imprint and the consultation cover letter for the
+Altersvorsorgereformgesetz do not forbid processing by external AI models, so it is permitted
+(ADR-066); the operator still switches it on per run (ADR-039).
 
 Each statement is identified by its path on the ministry's site; the ``v=`` parameter of its download
 link is the version marker, so a repeated collection does not download or store it again.
@@ -37,9 +39,9 @@ import urllib.parse
 
 from open_intelligence.acquisition import robots
 from open_intelligence.acquisition.collect import Discovered, Part
-from open_intelligence.acquisition.common import RESEARCH_PURPOSE
+from open_intelligence.acquisition.common import web_source_restrictions
 from open_intelligence.acquisition.http import Fetched, Fetcher, FetchError, FetchPolicy
-from open_intelligence.core.foundation import Operation, SourceRestrictions
+from open_intelligence.core.foundation import SourceRestrictions
 
 PROVIDER = "ministerium-stellungnahme"
 # Websites of federal ministries (without "www."): short name, full name. Ministries change names and
@@ -62,11 +64,15 @@ TERMS = ("Stellungnahme aus der Verbändebeteiligung zu einem Referentenentwurf,
          "Bundesministerium mit Einverständnis der Verfasser. Werk der Verfasser; laut Impressum keine Vervielfältigung "
          "oder Verbreitung ohne Zustimmung. Auswertung im privaten "
          "Arbeitsbereich (Text- und Data-Mining, § 44b UrhG; kein maschinenlesbarer Vorbehalt gefunden), Zitate im "
-         "Rahmen von § 51 UrhG; Volltext nicht weitergeben. Keine externe Modellverarbeitung. Abruf mit 180 Sekunden "
+         "Rahmen von § 51 UrhG; Volltext nicht weitergeben. Externe Modellverarbeitung: weder Impressum noch "
+         "Anschreiben verbieten sie ausdrücklich, daher zulässig (ADR-066); nur wenn der Betreiber sie für den Lauf "
+         "freischaltet. Abruf mit 180 Sekunden "
          "Abstand (robots.txt).")
 STATEMENT_NOTE = ("Stellungnahme aus der Verbändebeteiligung, veröffentlicht vom Ministerium (Werk der Verfasser); "
                   "nur zitieren, Volltext nicht weitergeben.")
-OPERATIONS = frozenset({Operation.READ, Operation.PROCESS, Operation.REFERENCE, Operation.PERSIST, Operation.DELETE})
+# What the ministry says about processing by external AI models (None: no explicit prohibition in the
+# BMF imprint or the cover letter of the Altersvorsorgereformgesetz consultation, checked 23.11.2026).
+EXTERNAL_AI_PROHIBITION = None
 _DRAFT = re.compile(r"Referentenentwurf|Regierungsentwurf|Gesetzentwurf|Verordnungsentwurf|Formulierungshilfe|"
                     r"Diskussionsentwurf|Synopse|Gesetzesbeschluss|Beschlussempfehlung", re.I)
 _COVER = re.compile(r"^\s*Anschreiben\b", re.I)
@@ -78,7 +84,7 @@ _DATE = re.compile(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b")
 
 
 def restrictions() -> SourceRestrictions:
-    return SourceRestrictions(RESEARCH_PURPOSE, OPERATIONS)
+    return web_source_restrictions(EXTERNAL_AI_PROHIBITION)
 
 
 def policy(max_bytes: int = 64 * 1024 * 1024, min_interval: float = CRAWL_DELAY) -> FetchPolicy:

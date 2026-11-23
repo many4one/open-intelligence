@@ -239,7 +239,9 @@ def test_stored_statements_carry_the_terms_and_are_never_passed_on_in_full(root,
     assert record.metadata["version"] == "v3" and record.metadata["full_text_disclosure"] is False
     assert record.metadata["ministry"] == "Bundesministerium der Finanzen"
     assert mc.PROVIDER in sources.NO_FULL_TEXT and mc.PROVIDER not in sources.PUBLIC_PROVIDERS
-    assert Operation.EXTERNAL_PROCESS not in mc.restrictions().allowed_operations
+    # the website does not forbid external AI processing: permitted at the source (ADR-066), still opt-in per run
+    assert Operation.EXTERNAL_PROCESS in mc.restrictions().allowed_operations
+    assert Operation.EXTERNAL_PROCESS in record.restrictions.allowed_operations
     assert mc.policy().min_interval >= 180
 
 
@@ -277,3 +279,14 @@ def test_a_timeline_page_gives_each_statement_its_date():
     assert [(d["kind"], d["author"], d["date"]) for d in found.documents] == [
         ("draft", "Referentenentwurf ist veröffentlicht", None), ("statement", "AKA", "2025-06-17"),
         ("statement", "BFB", None), ("draft", "Kabinettbeschluss ist veröffentlicht", None)]
+
+
+def test_external_processing_follows_the_website():
+    """ADR-066: permitted unless the website explicitly forbids it; reading or quoting stays as it was."""
+    from open_intelligence.acquisition.common import web_source_restrictions
+    from open_intelligence.core.foundation import Operation
+    allowed = web_source_restrictions(None).allowed_operations
+    forbidden = web_source_restrictions("„Die Verarbeitung durch KI-Dienste ist untersagt.“").allowed_operations
+    assert Operation.EXTERNAL_PROCESS in allowed and Operation.EXTERNAL_PROCESS not in forbidden
+    assert allowed - forbidden == {Operation.EXTERNAL_PROCESS}
+    assert mc.EXTERNAL_AI_PROHIBITION is None and mc.PROVIDER in sources.NO_FULL_TEXT

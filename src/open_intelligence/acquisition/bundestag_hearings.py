@@ -16,7 +16,8 @@ image database, the media library and DIP. Printed matters and plenary records a
 works (§ 5 UrhG). Written statements are works of their authors published by the committee;
 they are stored for analysis in a private workspace (text and data mining, § 44b UrhG; no
 machine-readable reservation was found), may be quoted (§ 51 UrhG) and must not be passed on
-in full. External model processing is not permitted for them.
+in full. The terms do not forbid processing by external AI models, so it is permitted (ADR-066);
+the operator still switches it on per run (ADR-039).
 
 Each statement is identified by the hearing page and the document's ``resource/blob`` id, which
 is also its version marker: a repeated collection does not download or store it again.
@@ -31,9 +32,9 @@ import re
 import urllib.parse
 
 from open_intelligence.acquisition.collect import Discovered, Part
-from open_intelligence.acquisition.common import RESEARCH_PURPOSE
+from open_intelligence.acquisition.common import web_source_restrictions
 from open_intelligence.acquisition.http import Fetched, Fetcher, FetchPolicy
-from open_intelligence.core.foundation import Operation, SourceRestrictions
+from open_intelligence.core.foundation import SourceRestrictions
 
 PROVIDER = "bundestag-anhoerung"
 HOSTS = frozenset({"www.bundestag.de", "bundestag.de"})
@@ -42,11 +43,13 @@ TERMS = ("Deutscher Bundestag, öffentliche Anhörung eines Ausschusses (www.bun
          "jede darüber hinausgehende Verwendung, insbesondere kommerzielle, bedarf der schriftlichen Zustimmung. "
          "Schriftliche Stellungnahmen sind Werke ihrer Verfasser: Auswertung im privaten Arbeitsbereich (Text- und "
          "Data-Mining, § 44b UrhG; kein maschinenlesbarer Vorbehalt gefunden), Zitate im Rahmen von § 51 UrhG; "
-         "Volltext nicht weitergeben. Keine externe Modellverarbeitung.")
+         "Volltext nicht weitergeben. Externe Modellverarbeitung: von bundestag.de nicht ausdrücklich verboten, daher "
+         "zulässig (ADR-066); nur wenn der Betreiber sie für den Lauf freischaltet.")
 STATEMENT_NOTE = ("Schriftliche Stellungnahme zu einer öffentlichen Anhörung des Bundestags (Werk der Verfasser); "
                   "nur zitieren, Volltext nicht weitergeben.")
-# What a statement may be used for: no EXTERNAL_PROCESS (see TERMS).
-OPERATIONS = frozenset({Operation.READ, Operation.PROCESS, Operation.REFERENCE, Operation.PERSIST, Operation.DELETE})
+# What the website says about processing by external AI models (None: no explicit prohibition found
+# in the imprint, checked 23.11.2026).
+EXTERNAL_AI_PROHIBITION = None
 SECTIONS = {"stellungnahmen": "statement", "tagesordnung": "agenda", "protokolle": "record", "protokoll": "record",
             "sachverständigenliste": "experts"}
 COMMITTEES = {"a07_finanzen": "Finanzausschuss", "a11_arbeit_soziales": "Ausschuss für Arbeit und Soziales",
@@ -58,7 +61,7 @@ _PRINTED = re.compile(r"/btd/(\d+)/\d+/(\d+)\.pdf$")
 
 
 def restrictions() -> SourceRestrictions:
-    return SourceRestrictions(RESEARCH_PURPOSE, OPERATIONS)
+    return web_source_restrictions(EXTERNAL_AI_PROHIBITION)
 
 
 def policy(max_bytes: int = 64 * 1024 * 1024) -> FetchPolicy:
