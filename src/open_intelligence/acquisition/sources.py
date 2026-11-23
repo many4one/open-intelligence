@@ -15,3 +15,7 @@ TERMS = {gleif.PROVIDER: gleif.TERMS, sec.PROVIDER: sec.TERMS, dip.PROVIDER: dip
 PROVIDER_NAMES = {gleif.PROVIDER: "GLEIF", sec.PROVIDER: "SEC EDGAR", **documents.LABELS}
 # The only providers that may write into the PUBLIC area.
 PUBLIC_PROVIDERS = frozenset(TRUSTED_RESTRICTIONS)
+# Providers whose terms do not allow passing a document on in full: a package shows excerpts and
+# quotes only, whatever permission is entered for it (``case package --full-text`` is refused).
+NO_FULL_TEXT = {bundestag_hearings.PROVIDER: "schriftliche Stellungnahmen aus Bundestagsanhörungen sind Werke ihrer "
+                                             "Verfasser; bundestag.de erlaubt Downloads nur zum privaten Gebrauch"}

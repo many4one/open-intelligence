@@ -521,7 +521,11 @@ Lobbyregister and other documents that may be protected by copyright are include
 the checksum of the stored original and the link to the document in the register; every
 jump from a pair or Vorschrift page still lands on its passage. `--full-text KEY=REASON`
 includes one such document in full (as its compared text, never the stored register entry)
-and records the permission. Every page carries `noindex`. The release is recorded in the
+and records the permission. It is refused for sources whose terms do not allow passing a document
+on in full (written statements of Bundestag hearings, `sources.NO_FULL_TEXT`) and for any original
+marked `full_text_disclosure: false`, whatever permission is entered: those stay excerpts. An excerpt
+is a quotation; whether passing it on is covered by § 51 UrhG depends on the purpose the report gives
+it. Every page carries `noindex`. The release is recorded in the
 case. `--out` must be new or empty; recipient and purpose are required. Uploading or sending
 the folder is up to you. The local `case compare` view is unchanged.
 

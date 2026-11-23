@@ -261,7 +261,7 @@ class HearingConnector:
                       metadata={"expects_text": True}),),
                 {**common, "hearing_date": date, "hearing_topic": group["topic"], "hearing_block": d["group"],
                  "hearings_on_page": len(hearing.groups), "author": d["label"], "section": d["section"],
-                 "blob": d["blob"]}))
+                 "blob": d["blob"], "full_text_disclosure": False}))
         return found
 
     def text(self, part, content, content_type):
