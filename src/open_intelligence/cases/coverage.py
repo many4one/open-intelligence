@@ -4,8 +4,10 @@ and which searches this rests on.
 
 Computed only from what is stored: the case's members, the searches recorded while collecting
 and the stored statement texts. Nothing is fetched. The overview names its basis; it says
-nothing about organisations no search reached (hearings, ministry consultations and other
-sources without a connector are listed as not covered).
+nothing about organisations no search reached. Hearings and ministry consultations have a
+connector, but only for the pages a person names: the overview counts what the case holds from
+them and says that other hearings or consultations stay unchecked. Sources without a connector are
+listed as not covered.
 """
 
 from __future__ import annotations
@@ -21,8 +23,11 @@ from open_intelligence.documents import reuse
 SHINGLE = 5        # words per shingle
 SAME_TEXT = 0.8    # Jaccard similarity of shingles from which two papers count as (nearly) the same
 CONTAINED = 0.9    # share of the shorter paper's shingles found in the longer: it stands largely in it
-NOT_COVERED = ("Stellungnahmen und Geladene der Anhörungen im Bundestag",
-               "Stellungnahmen an das Ministerium zum Referentenentwurf (Verbändebeteiligung)",
+# Sources with a connector that reads one page at a time: (method, source, page key in found_by, command).
+BY_PAGE = (("bundestag-hearing", "Stellungnahmen aus Anhörungen im Bundestag", "hearing_url", "case hearing"),
+           ("ministry-consultation", "Stellungnahmen an das Ministerium zum Referentenentwurf (Verbändebeteiligung)",
+            "consultation_url", "case consultation"))
+NOT_COVERED = ("Geladene der Anhörungen im Bundestag (Sachverständigenlisten)",
                "Papiere an andere Stellen (z. B. OECD, Fachgremien)")
 GROUPS = (("compared", "Ausgewertet", "mindestens eine bestätigte Stellungnahme wird verglichen"),
           ("proposed", "Zu bestätigen", "Stellungnahmen gefunden, aber noch nicht bestätigt (z. B. nur über einen "
@@ -145,6 +150,10 @@ def build(store: CaseStore, name: str, authority) -> dict:
                           for a, b, share in contained],
             "searches": searches,
             "cut_off": [s for s in searches if s["note"] == "cut off"],
+            "by_page": [{"source": source, "command": command,
+                         "statements": sum(1 for m in members if m.found_by.get("method") == method),
+                         "pages": len({m.found_by.get(page) for m in members if m.found_by.get("method") == method})}
+                        for method, source, page, command in BY_PAGE],
             "not_covered": list(NOT_COVERED),
             "parameters": {"shingle": SHINGLE, "same_text": SAME_TEXT, "contained": CONTAINED}}
 
@@ -169,6 +178,9 @@ def describe(cov: dict) -> list[str]:
               f"{s['taken']} angesehen{' – abgeschnitten' if s['note'] == 'cut off' else ''}"
               f"{' – ' + s['note'] if s['note'] not in ('', 'cut off') else ''} ({s['at'][:10]})"
               for s in cov["searches"]]
+    for b in cov["by_page"]:
+        lines.append(f"  {b['source']}: {b['statements']} Stellungnahme(n) von {b['pages']} Seite(n) im Fall "
+                     f"({b['command']}; nicht abgerufene Seiten sind ungeprüft)")
     lines.append("  Nicht abgedeckt (keine Anbindung): " + "; ".join(cov["not_covered"]))
     return lines
 
@@ -217,6 +229,10 @@ def page(cov: dict) -> str:
                          f"<td>{e(s['at'][:10])}</td></tr>" for s in cov["searches"]) + "</tbody></table></div>")
     else:
         parts.append("<p>Keine Suchen protokolliert: Der Fall wurde vor dieser Version gesammelt.</p>")
+    parts.append("<h2>Seitenweise abgerufen</h2><p>Für diese Quellen gibt es eine Anbindung, aber nur für die "
+                 "Seiten, die eine Person nennt; weitere Anhörungen oder Beteiligungen sind ungeprüft:</p><ul>"
+                 + "".join(f"<li>{e(b['source'])}: {b['statements']} Stellungnahme(n) von {b['pages']} Seite(n) "
+                           f"im Fall</li>" for b in cov["by_page"]) + "</ul>")
     parts.append("<h2>Nicht abgedeckt</h2><p>Für diese Quellen gibt es noch keine Anbindung; was dort liegt, "
                  "ist ungeprüft:</p><ul>" + "".join(f"<li>{e(x)}</li>" for x in cov["not_covered"]) + "</ul>")
     return pages._page(f"Quellenabdeckung: {cov['title']}", "".join(parts))

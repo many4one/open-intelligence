@@ -453,6 +453,23 @@ statements are works of their authors, analysed in a private workspace (text and
 UrhG), quoted within § 51 UrhG and never passed on in full (packages show excerpts); no external model
 processing.
 
+**Statements from a ministry's consultation (Verbändebeteiligung).** `case consultation NAME URL`
+reads a federal ministry's page of a bill (e.g. `…/0-Gesetz.html` on bundesfinanzministerium.de) and
+proposes the statements it publishes on the draft: only the PDFs in a section titled "Stellungnahmen …"
+(a heading or a collapsible panel), never the drafts, the ministry's cover letter to the associations
+or links to other sites. Each statement is stored with ministry, bill, date of the draft and the author
+the link names; the `v=` marker of the download link is its version, so a repeated run downloads and
+adds nothing twice and a new version on the site is downloaded again. The statements are matched with
+the case's other sources as hearing statements are (*already in the case*, *another version*, *new to
+the case*; `--match-only` without network). `case consultation NAME` without URL lists the ministry
+pages that the case's register entries name for their draft bills (no request). The connector reads
+each site's robots.txt first, fetches nothing it excludes (bmas.de excludes every address with a query,
+so its download links are not fetched) and waits 180 seconds between requests, as
+bundesfinanzministerium.de asks; a site asking for longer is not read. Terms (checked 23.11.2026): the
+imprint of bundesfinanzministerium.de forbids reproducing or distributing its texts without consent;
+the statements are works of their authors, analysed in a private workspace (text and data mining,
+§ 44b UrhG), quoted within § 51 UrhG and never passed on in full; no external model processing.
+
 **Review by Regelungsvorhaben.** A broad search proposes many statements; most can be judged by
 the project they were filed under. `case projects NAME [--all]` lists the register statements
 grouped by the project's register id (`RV…`), open groups first: organisation, project title,
@@ -482,8 +499,10 @@ register, and entry without a statement on the project; which papers are the sam
 the same (5-word shingles, Jaccard ≥ 0.8) and which stand largely in a longer one (≥ 90 % of the
 shorter paper, e.g. a part of a joint paper or the paper with a cover letter) – a text match,
 not evidence of coordination; which
-searches it rests on, and which were cut off; and the sources without a connector (hearings in
-the Bundestag, ministry consultations, papers to other bodies), which stay unchecked. Cases
+searches it rests on, and which were cut off; how many statements the case holds from hearings
+and ministry consultations and from how many pages (only the pages a person named; others stay
+unchecked); and the sources without a connector (lists of experts, papers to other bodies), which
+stay unchecked. Cases
 collected before searches were recorded say so. Every package contains the page as
 `abdeckung.html`, linked from the start page; the release note records the counts.
 
@@ -500,8 +519,8 @@ same place, e.g. the law's title), and per source the **share of its text found 
 target** (a statement that is mostly bill text is a synopsis or quotation). The overview
 lists wording that first appears in a later version, with whether the statement is older
 than that version. This shows when wording appears, not who caused it; changes made in
-committee via amendments (Ausschussdrucksachen) and hearing statements on bundestag.de are
-not collected.
+committee via amendments (Ausschussdrucksachen) are not collected; hearing statements and
+ministry consultations only from the pages named with `case hearing` and `case consultation`.
 
 #### Package the pages for a recipient (web version)
 
@@ -522,7 +541,7 @@ the checksum of the stored original and the link to the document in the register
 jump from a pair or Vorschrift page still lands on its passage. `--full-text KEY=REASON`
 includes one such document in full (as its compared text, never the stored register entry)
 and records the permission. It is refused for sources whose terms do not allow passing a document
-on in full (written statements of Bundestag hearings, `sources.NO_FULL_TEXT`) and for any original
+on in full (written statements of Bundestag hearings and ministry consultations, `sources.NO_FULL_TEXT`) and for any original
 marked `full_text_disclosure: false`, whatever permission is entered: those stay excerpts. A marked
 original stays an excerpt also in the default export, even from an official source such as DIP: no
 original file, no full text page. An excerpt
