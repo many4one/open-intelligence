@@ -1202,6 +1202,7 @@
       "rii",
       "lobbyregister",
       "bundestag-anhoerung",
+      "ministerium-stellungnahme",
       "lda",
       "fara",
       "local-file"
@@ -2118,6 +2119,7 @@
       "rii",
       "lobbyregister",
       "bundestag-anhoerung",
+      "ministerium-stellungnahme",
       "lda",
       "fara",
       "local-file"
@@ -2678,6 +2680,7 @@
     "rii",
     "lobbyregister",
     "bundestag-anhoerung",
+    "ministerium-stellungnahme",
     "lda",
     "fara",
     "local-file"

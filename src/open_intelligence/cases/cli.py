@@ -7,6 +7,7 @@
                                       [--no-lobbyregister]
     open-intelligence case coverage NAME [--out FILE.html]
     open-intelligence case hearing NAME URL [--block N] [--match-only]
+    open-intelligence case consultation NAME [URL] [--match-only]
     open-intelligence case projects NAME [--all]
     open-intelligence case project NAME RV… [--confirm | --reject] [--except SG… ...] [--note TEXT] [--yes]
     open-intelligence case list | show NAME | remove NAME ID | delete NAME
@@ -43,6 +44,9 @@ ACTIONS = (
     ("collect", "propose documents from a DIP procedure and the Lobbyregister (network; API keys from the environment)"),
     ("coverage", "show which organisations the case knows of and which of their papers it compares"),
     ("hearing", "propose the written statements of a public Bundestag hearing and match them with the case (network)"),
+    ("consultation", "propose the statements a ministry published from its consultation on a draft bill "
+                     "(Verbändebeteiligung) and match them with the case (network); without URL: list the ministry "
+                     "pages the case's register entries name"),
     ("projects", "list the register statements of a case grouped by Regelungsvorhaben, open groups first"),
     ("project", "show one Regelungsvorhaben with its statements; confirm or reject them together"),
     ("list", "list the cases of this area"),
@@ -112,6 +116,11 @@ def build_parser() -> argparse.ArgumentParser:
     hearing.add_argument("--block", type=int, help="page with several hearings: only this one (0 = first)")
     hearing.add_argument("--match-only", action="store_true",
                          help="no network: only match the hearing statements already in the case")
+    consultation = commands["consultation"]
+    consultation.add_argument("url", nargs="?", help="the ministry's page of the bill, e.g. …/0-Gesetz.html on "
+                                                     "bundesfinanzministerium.de")
+    consultation.add_argument("--match-only", action="store_true",
+                              help="no network: only match the consultation statements already in the case")
     commands["projects"].add_argument("--all", action="store_true", help="also groups already decided")
     project = commands["project"]
     project.add_argument("project", help="register id of the Regelungsvorhaben, e.g. RV0008823")
@@ -356,6 +365,46 @@ def _hearing(store: CaseStore, args, authority) -> int:
     return cli_common.PARTIAL if report.problems else cli_common.OK
 
 
+def _consultation(store: CaseStore, args, authority) -> int:
+    from open_intelligence.acquisition import ministry_consultation
+    from open_intelligence.acquisition.common import InvalidResponse
+    from open_intelligence.acquisition.http import FetchError
+    from open_intelligence.cases import collect, consultations, hearings
+    store.get(args.name)
+    report = collect.Report()
+    if not args.url and not args.match_only:
+        found = consultations.pages(store, args.name, authority)
+        if args.json:
+            print(json.dumps(found, indent=1, ensure_ascii=False))
+        else:
+            print("\n".join(f"{p['date'] or '?':10} {p['ministry']:6} {p['title'][:90]}\n           {p['url']}"
+                            + ("" if p["known"] else "  (website not read by this connector)") for p in found)
+                  or "the case's register entries name no ministry page of a draft bill")
+            if found:
+                print(f"Collect with: open-intelligence case consultation {args.name} URL")
+        return cli_common.OK
+    if args.url:
+        keeper = cli_common.operator_authority(args.actor, {Operation.READ, Operation.PERSIST, Operation.PROCESS})
+        connector = ministry_consultation.ConsultationConnector(_fetcher(ministry_consultation.policy()))
+        try:
+            consultations.collect_consultation(store, args.name, connector, store.ctx.originals(), args.url,
+                                               authority=keeper, actor=args.actor, report=report)
+        except (FetchError, InvalidResponse, ValueError) as error:
+            print(f"case consultation: page not reachable or not a ministry page of a bill: {error}", file=sys.stderr)
+            return cli_common.FAILED
+        for note in report.notes:
+            print(note)
+        for problem in report.problems:
+            print(f"  problem: {problem}", file=sys.stderr)
+        print(collect.describe(report))
+    rows = consultations.match(store, args.name, authority)
+    if args.json:
+        print(json.dumps(rows, indent=1, ensure_ascii=False))
+    else:
+        print("\n".join(hearings.describe(rows)) or "no consultation statements in the case")
+    return cli_common.PARTIAL if report.problems else cli_common.OK
+
+
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     try:
@@ -409,6 +458,8 @@ def main(argv=None) -> int:
             return _collect(store, args, authority)
         elif args.action == "hearing":
             return _hearing(store, args, authority)
+        elif args.action == "consultation":
+            return _consultation(store, args, authority)
         elif args.action == "projects":
             items = projects.groups(store, args.name, authority)
             items = items if args.all else [g for g in items if g["state"] in ("open", "mixed")]

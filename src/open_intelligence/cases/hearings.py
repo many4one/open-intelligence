@@ -81,11 +81,12 @@ def _text(store: CaseStore, authority, member) -> str | None:
     return _TEXTS[cache] or None
 
 
-def match(store: CaseStore, name: str, authority) -> list[dict]:
-    """For every hearing statement of the case: the closest other source and what it is."""
+def match(store: CaseStore, name: str, authority, method: str = METHOD) -> list[dict]:
+    """For every statement the case got by ``method`` (default: hearing statements): the closest
+    other source of the case and what it is."""
     members = store.members(name)
-    statements = [m for m in members if m.found_by.get("method") == METHOD]
-    others = [m for m in members if m.role == "source" and m.found_by.get("method") != METHOD]
+    statements = [m for m in members if m.found_by.get("method") == method]
+    others = [m for m in members if m.role == "source" and m.found_by.get("method") != method]
     shingles = {m.id: _shingles(_text(store, authority, m) or "") for m in statements + others}
     rows = []
     for s in statements:
