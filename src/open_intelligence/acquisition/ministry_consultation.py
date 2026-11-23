@@ -24,12 +24,9 @@ workspace (text and data mining, § 44b UrhG; no machine-readable reservation fo
 quoted (§ 51 UrhG) and are never passed on in full (``sources.NO_FULL_TEXT``, and every stored original
 carries ``full_text_disclosure: false``).
 
-External AI processing (ADR-066) is permitted only for what was actually checked: the imprint of the
-ministry's website (``SITE_CHECKS``) and the project's page with the ministry's cover letter
-(``PAGE_CHECKS``, or a check the operator records with ``case consultation --external-ai-checked``).
-Checked so far: the BMF imprint and the page and cover letter of the Altersvorsorgereformgesetz
-consultation (23.11.2026), with no rule on AI. Every other ministry or project is not permitted until
-checked. The operator still switches external processing on per run (ADR-039).
+External AI processing (ADR-066) is permitted for every project of a ministry whose imprint or terms
+of use were checked and say nothing that forbids AI processing (``SITE_CHECKS``); a website nobody
+checked is not permitted. The operator still switches external processing on per run (ADR-039).
 
 Each statement is identified by its path on the ministry's site; the ``v=`` parameter of its download
 link is the version marker, so a repeated collection does not download or store it again.
@@ -70,46 +67,48 @@ TERMS = ("Stellungnahme aus der Verbändebeteiligung zu einem Referentenentwurf,
          "Bundesministerium mit Einverständnis der Verfasser. Werk der Verfasser; laut Impressum keine Vervielfältigung "
          "oder Verbreitung ohne Zustimmung. Auswertung im privaten "
          "Arbeitsbereich (Text- und Data-Mining, § 44b UrhG; kein maschinenlesbarer Vorbehalt gefunden), Zitate im "
-         "Rahmen von § 51 UrhG; Volltext nicht weitergeben. Externe Modellverarbeitung nur, soweit Impressum und "
-         "Vorhaben geprüft sind und kein Verbot enthalten (ADR-066; Entscheidung und Grundlage stehen am Original), "
-         "und nur, wenn der Betreiber sie für den Lauf freischaltet. Abruf mit 180 Sekunden "
+         "Rahmen von § 51 UrhG; Volltext nicht weitergeben. Externe Modellverarbeitung, wenn Impressum oder "
+         "Nutzungsbedingungen des Ministeriums geprüft sind und kein KI-Verbot enthalten (ADR-066; Entscheidung und "
+         "Grundlage stehen am Original), und nur, wenn der Betreiber sie für den Lauf freischaltet. Abruf mit 180 "
+         "Sekunden "
          "Abstand (robots.txt).")
 STATEMENT_NOTE = ("Stellungnahme aus der Verbändebeteiligung, veröffentlicht vom Ministerium (Werk der Verfasser); "
                   "nur zitieren, Volltext nicht weitergeben.")
-# Checks of the actual sources for a rule on external AI processing (ADR-066). Imprints by site:
+# Checks of each ministry's imprint or terms of use for a rule on external AI processing (ADR-066),
+# by site (without "www."). A check covers every project on that site.
 SITE_CHECKS = {
     "bundesfinanzministerium.de": TermsCheck(
         "Impressum bundesfinanzministerium.de (Web/DE/Meta/Impressum/impressum.html)", "2026-11-23",
         "Urheberrechtshinweis: keine Vervielfältigung oder Verbreitung ohne Zustimmung des BMF; keine Regel zu KI "
         "oder Modellverarbeitung"),
+    "bmas.de": TermsCheck(
+        "Impressum bmas.de (DE/Infos/Impressum/impressum.html)", "2026-11-23",
+        "Bildnachweise; Fotos und Texte der Seite, soweit nicht anders gekennzeichnet, unter CC BY-NC-ND 4.0; KI nur "
+        "als Hinweis auf ein mit KI erweitertes Foto; keine Regel zu KI- oder Modellverarbeitung"),
+    "bmjv.de": TermsCheck(
+        "Impressum bmjv.de (DE/service/impressum/impressum_node.html)", "2026-11-23",
+        "Anbieter, Haftungsausschluss und Zugriffsdaten; keine Nutzungsbedingungen für Inhalte, keine Regel zu KI oder "
+        "Modellverarbeitung"),
+    "bmj.de": TermsCheck(
+        "Impressum bmjv.de (bmj.de leitet dorthin weiter; DE/service/impressum/impressum_node.html)", "2026-11-23",
+        "Anbieter, Haftungsausschluss und Zugriffsdaten; keine Nutzungsbedingungen für Inhalte, keine Regel zu KI oder "
+        "Modellverarbeitung"),
+    "bundesgesundheitsministerium.de": TermsCheck(
+        "Impressum bundesgesundheitsministerium.de (/impressum)", "2026-11-23",
+        "Verlinkungs- und Veröffentlichungsregeln (Zitieren unverändert, mit Quellenangabe), Bildrechte; keine Regel "
+        "zu KI oder Modellverarbeitung"),
 }
-# Project pages with the ministry's cover letter, by site (without "www.") and path:
-PAGE_CHECKS = {
-    "bundesfinanzministerium.de/Content/DE/Gesetzestexte/Gesetze_Gesetzesvorhaben/Abteilungen/Abteilung_IV/"
-    "21_Legislaturperiode/2025-12-01-Altersvorsorgereformgesetz/0-Gesetz.html": TermsCheck(
-        "Vorhabenseite Altersvorsorgereformgesetz und Anschreiben an die Verbände und Fachkreise "
-        "(Stellungnahme-00-anschreiben.pdf, v=2)", "2026-11-23",
-        "Anschreiben gelesen (SHA-256 2a1e885f07146d47a5ce942d56347303d9702e81c8ceee4b0eeeac4f99263d32): "
-        "Bitte um Stellungnahme, Hinweis auf die Veröffentlichung im Internet, personenbezogene Daten und das "
-        "Recht, der Veröffentlichung zu widersprechen; keine Regel zu KI "
-        "oder Modellverarbeitung. Vorhabenseite: keine Nutzungsregel"),
-}
-SITE_IMPRINT = "imprint of the website"
-PROJECT = "project page and the ministry's cover letter"
+# Not checked (23.11.2026): bmi.bund.de and bundeswirtschaftsministerium.de answer automated requests with a
+# bot check, which is not circumvented; bmwk.de is the former domain of the economics ministry.
+SITE_TERMS = "imprint or terms of use of the website"
 
 
-def _page_key(url: str) -> str:
-    parts = urllib.parse.urlsplit(url)
-    return (parts.hostname or "").removeprefix("www.") + parts.path
+def external_ai(url: str) -> dict:
+    """The decision on external AI processing for statements published on the site of ``url``."""
+    host = (urllib.parse.urlsplit(url).hostname or "").removeprefix("www.")
+    return external_ai_decision({SITE_TERMS: SITE_CHECKS.get(host)})
 
 
-def external_ai(url: str, operator_check: TermsCheck | None = None) -> dict:
-    """The decision on external AI processing for the statements of the consultation page ``url``:
-    the site's imprint and this project must both be checked (``operator_check`` records an
-    operator's check of the project, if the repository has none)."""
-    return external_ai_decision({SITE_IMPRINT: SITE_CHECKS.get((urllib.parse.urlsplit(url).hostname or "")
-                                                               .removeprefix("www.")),
-                                 PROJECT: PAGE_CHECKS.get(_page_key(url)) or operator_check})
 _DRAFT = re.compile(r"Referentenentwurf|Regierungsentwurf|Gesetzentwurf|Verordnungsentwurf|Formulierungshilfe|"
                     r"Diskussionsentwurf|Synopse|Gesetzesbeschluss|Beschlussempfehlung", re.I)
 _COVER = re.compile(r"^\s*Anschreiben\b", re.I)
@@ -322,7 +321,7 @@ class ConsultationConnector:
 
     def discovered(self, consultation: Consultation, decision: dict | None = None) -> list[Discovered]:
         """One document per statement (only those in a section of statements); ``decision`` on
-        external AI processing as from ``external_ai`` (default: without an operator's check)."""
+        external AI processing as from ``external_ai``."""
         common = {"external_ai": decision or external_ai(consultation.url), "consultation_url": consultation.url,
                   "bill": consultation.title, "ministry": consultation.ministry,
                   "ministry_short": consultation.ministry_short, "draft_date": consultation.draft_date,

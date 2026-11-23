@@ -17,8 +17,8 @@ def public_restrictions() -> SourceRestrictions:
 
 
 # Documents read from a public website (hearing statements, consultation statements). Rule
-# (ADR-066): external model processing is permitted only where a recorded check of the actual source
-# found no explicit prohibition; an unchecked source is not permitted. EXTERNAL_PROCESS still needs the
+# (ADR-066): external model processing is permitted where a recorded check of the website's imprint or
+# terms of use found no explicit prohibition; an unchecked website is not permitted. EXTERNAL_PROCESS still needs the
 # operator's opt-in per run (ADR-039), and permitting it does not permit passing the full text on.
 WEB_SOURCE_OPERATIONS = frozenset({Operation.READ, Operation.PROCESS, Operation.REFERENCE,
                                    Operation.PERSIST, Operation.DELETE})
@@ -26,13 +26,13 @@ WEB_SOURCE_OPERATIONS = frozenset({Operation.READ, Operation.PROCESS, Operation.
 
 @dataclass(frozen=True)
 class TermsCheck:
-    """A person's check of one source (a website's imprint, or one project's page and cover letter)
-    for a rule on processing by external AI models."""
+    """A person's check of a website's imprint or terms of use for a rule on processing by external
+    AI models (ADR-066: one check per website)."""
     scope: str                       # what was checked, e.g. "Impressum bundesfinanzministerium.de"
     checked: str                     # date of the check (ISO)
     basis: str                       # what was read and what it says
     prohibition: str | None = None   # the prohibition, quoted, if the source has one
-    by: str = "repository"           # who recorded the check (the code under review, or an operator)
+    by: str = "repository"           # who recorded the check (the code under review)
 
 
 def external_ai_decision(required: dict[str, "TermsCheck | None"]) -> dict:

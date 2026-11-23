@@ -18,7 +18,7 @@ they are stored for analysis in a private workspace (text and data mining, § 44
 machine-readable reservation was found), may be quoted (§ 51 UrhG) and must not be passed on
 in full. External AI processing (ADR-066): the checked source is the imprint of bundestag.de, which
 covers every page this connector reads (only bundestag.de) and has no rule on AI, so it is permitted;
-a hearing page has no cover letter of its own. The statements' own text is not checked. The operator
+the statements' own text is not checked. The operator
 still switches external processing on per run (ADR-039).
 
 Each statement is identified by the hearing page and the document's ``resource/blob`` id, which

@@ -15,8 +15,6 @@ match; whether two papers are the same statement remains a person's call.
 
 from __future__ import annotations
 
-import datetime as dt
-
 from open_intelligence.acquisition import ministry_consultation as consultation
 from open_intelligence.acquisition.collect import collect
 from open_intelligence.cases import hearings
@@ -27,15 +25,11 @@ METHOD = "ministry-consultation"
 
 
 def collect_consultation(cases: CaseStore, name: str, connector, store, url: str, *, authority, actor: str,
-                         report: Report, ai_check: str | None = None, today: str | None = None) -> list[str]:
+                         report: Report) -> list[str]:
     """Store the statements listed on the ministry page ``url`` and add them to the case as
-    proposed sources. ``ai_check`` is the operator's record of having checked this project's page
-    and cover letter for a rule on external AI (what was read, what it says); it counts only for a
-    project the repository has no check for. Returns the member keys of the statements."""
+    proposed sources. Returns the member keys of the statements."""
     found, _ = connector.page(url)
-    operator = consultation.TermsCheck(f"{found.url} und Anschreiben", today or dt.date.today().isoformat(), ai_check,
-                                       by=actor) if ai_check else None
-    decision = consultation.external_ai(found.url, operator)
+    decision = consultation.external_ai(found.url)
     items = connector.discovered(found, decision)
     kinds = {}
     for d in found.documents:

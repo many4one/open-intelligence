@@ -454,7 +454,7 @@ UrhG), quoted within § 51 UrhG and never passed on in full (packages show excer
 forbid processing by external AI models; the imprint covers every page the connector reads, so it is
 permitted (ADR-066) when the operator switches it on.
 
-**Statements from a ministry's consultation (Verbändebeteiligung).** `case consultation NAME URL [--external-ai-checked TEXT]`
+**Statements from a ministry's consultation (Verbändebeteiligung).** `case consultation NAME URL`
 reads a federal ministry's page of a bill (e.g. `…/0-Gesetz.html` on bundesfinanzministerium.de) and
 proposes the statements it publishes on the draft: only the PDFs in a section titled "Stellungnahmen …"
 (a heading or a collapsible panel), never the drafts, the ministry's cover letter to the associations
@@ -470,16 +470,15 @@ bundesfinanzministerium.de asks; a site asking for longer is not read. Terms (ch
 imprint of bundesfinanzministerium.de forbids reproducing or distributing its texts without consent;
 the statements are works of their authors, analysed in a private workspace (text and data mining,
 § 44b UrhG), quoted within § 51 UrhG and never passed on in full. External processing by AI models
-is permitted only where the ministry's imprint and the project's page with its cover letter were
-checked: so far the BMF imprint and the Altersvorsorgereformgesetz consultation (23.11.2026). For any
-other project, `--external-ai-checked "what you read"` records your own check of its page and cover
-letter (stored with your name and the date); a ministry whose imprint was not checked stays without
-the permission.
+is permitted for every project of a ministry whose imprint or terms of use were checked and forbid
+nothing: so far BMF, BMAS, BMJV and BMG (23.11.2026). BMI and the economics ministry are not permitted
+until their imprint is checked (bmi.bund.de and bundeswirtschaftsministerium.de answer automated requests
+with a bot check).
 
 **External AI processing of web sources (ADR-066).** A document read from a public website may be sent
-to an external model only if the sources that govern its use were checked and none forbids it
-explicitly; an unchecked source is not permitted. Every stored original records the decision, the checks
-it rests on and what was not checked (the documents' own text). The operator still switches external
+to an external model if the website's imprint or terms of use were checked and say nothing that forbids
+it; one check covers the whole website, and an unchecked website is not permitted. Every stored original
+records the decision, the check it rests on and what was not checked (the documents' own text). The operator still switches external
 processing on per run, and permitting it never permits passing the full text on to people. Originals
 stored before keep their stored, narrower restrictions.
 

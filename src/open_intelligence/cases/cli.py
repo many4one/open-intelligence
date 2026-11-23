@@ -7,7 +7,7 @@
                                       [--no-lobbyregister]
     open-intelligence case coverage NAME [--out FILE.html]
     open-intelligence case hearing NAME URL [--block N] [--match-only]
-    open-intelligence case consultation NAME [URL] [--match-only] [--external-ai-checked TEXT]
+    open-intelligence case consultation NAME [URL] [--match-only]
     open-intelligence case projects NAME [--all]
     open-intelligence case project NAME RV… [--confirm | --reject] [--except SG… ...] [--note TEXT] [--yes]
     open-intelligence case list | show NAME | remove NAME ID | delete NAME
@@ -121,10 +121,6 @@ def build_parser() -> argparse.ArgumentParser:
                                                      "bundesfinanzministerium.de")
     consultation.add_argument("--match-only", action="store_true",
                               help="no network: only match the consultation statements already in the case")
-    consultation.add_argument("--external-ai-checked", metavar="TEXT",
-                              help="record that you checked this project's page and the ministry's cover letter for a "
-                                   "rule on external AI processing and found none (TEXT: what you read); needed for a "
-                                   "project the repository has no check for (ADR-066)")
     commands["projects"].add_argument("--all", action="store_true", help="also groups already decided")
     project = commands["project"]
     project.add_argument("project", help="register id of the Regelungsvorhaben, e.g. RV0008823")
@@ -392,8 +388,7 @@ def _consultation(store: CaseStore, args, authority) -> int:
         connector = ministry_consultation.ConsultationConnector(_fetcher(ministry_consultation.policy()))
         try:
             consultations.collect_consultation(store, args.name, connector, store.ctx.originals(), args.url,
-                                               authority=keeper, actor=args.actor, report=report,
-                                               ai_check=args.external_ai_checked)
+                                               authority=keeper, actor=args.actor, report=report)
         except (FetchError, InvalidResponse, ValueError) as error:
             print(f"case consultation: page not reachable or not a ministry page of a bill: {error}", file=sys.stderr)
             return cli_common.FAILED
