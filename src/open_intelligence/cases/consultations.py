@@ -58,11 +58,14 @@ def collect_consultation(cases: CaseStore, name: str, connector, store, url: str
         key = f"{METHOD}:{item.record_id}"
         keys.append(key)
         _add(cases, name, report, key=key, digest=stored["sha256"], role="source",
-             label=f"{meta['author']}: Stellungnahme zum Referentenentwurf {meta['ministry_short']} "
-                   f"vom {meta['draft_date'] or '?'} ({found.title})",
+             label=f"{meta['author']}: Stellungnahme zum Referentenentwurf {meta['ministry_short']}"
+                   + (f" vom {meta['draft_date']}" if meta["draft_date"] else "")
+                   + (f", eingereicht {meta['statement_date']}" if meta["statement_date"] else "") + f" ({found.title})",
              note=consultation.STATEMENT_NOTE, link=item.link, authority=authority, actor=actor,
              found_by={"method": METHOD, "consultation_url": found.url, "bill": found.title,
-                       "ministry": found.ministry, "date": meta["draft_date"], "date_is": "date of the draft",
+                       "ministry": found.ministry, "date": meta["statement_date"] or meta["draft_date"],
+                       "date_is": "date the page gives the statement" if meta["statement_date"] else "date of the draft",
+                       "draft_date": meta["draft_date"],
                        "author": meta["author"], "section": meta["section"],
                        "detail": f"{meta['ministry_short']}, Verbändebeteiligung: {meta['author']}"})
     return keys

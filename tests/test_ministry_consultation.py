@@ -254,3 +254,26 @@ def test_without_url_the_ministry_pages_named_by_the_register_are_listed(root, m
     out = capsys.readouterr().out
     assert out.count(PAGE_URL) == 1 and "(website not read by this connector)" in out
     assert "Collect with: open-intelligence case consultation f URL" in out
+
+
+def test_a_timeline_page_gives_each_statement_its_date():
+    """bmas.de: sections are timeline items, each statement has its own date before the link."""
+    def item(title, body):
+        return (f'<pp-timeline-item level="3"><div data-slot="pp-text-accordion"><p class="text">{title}</p></div>'
+                f'<div data-slot="html-collection">{body}</div></pp-timeline-item>')
+    html = ('<html><body><h1>Zweites Gesetz zur Stärkung der betrieblichen Altersversorgung</h1>'
+            + item("Referentenentwurf", '<p><a href="/SharedDocs/Downloads/DE/ref.pdf?__blob=publicationFile&amp;v=2">'
+                                        'Referentenentwurf ist veröffentlicht</a></p>')
+            + item("Verbändebeteiligung (Stellungnahmen)",
+                   '<ul><li>17.06.2025: <a href="/SharedDocs/Downloads/DE/aka.pdf?__blob=publicationFile&amp;v=4">'
+                   'AKA&nbsp;[PDF,&#160;143KB]</a></li><li>Juli 2025: <a href="/SharedDocs/Downloads/DE/bfb.pdf?'
+                   '__blob=publicationFile&amp;v=5">BFB [PDF, 1MB]</a></li></ul>')
+            + item("Kabinettbeschluss (Regierungsentwurf)",
+                   '<p><a href="/SharedDocs/Downloads/DE/kab.pdf?__blob=publicationFile&amp;v=1">Kabinettbeschluss '
+                   'ist veröffentlicht</a></p>')
+            + "</body></html>").encode()
+    found = mc.parse(html, "https://www.bmas.de/DE/Service/Gesetze-und-Gesetzesvorhaben/zweites-gesetz.html")
+    assert found.ministry_short == "BMAS" and found.draft_date is None
+    assert [(d["kind"], d["author"], d["date"]) for d in found.documents] == [
+        ("draft", "Referentenentwurf ist veröffentlicht", None), ("statement", "AKA", "2025-06-17"),
+        ("statement", "BFB", None), ("draft", "Kabinettbeschluss ist veröffentlicht", None)]

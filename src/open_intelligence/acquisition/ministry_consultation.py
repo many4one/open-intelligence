@@ -93,7 +93,8 @@ class Consultation:
     ministry_short: str = ""
     title: str = ""
     draft_date: str | None = None
-    documents: list = field(default_factory=list)   # {"section", "kind", "label", "author", "url", "version", "path"}
+    # {"section", "kind", "label", "author", "url", "version", "path", "date" (the statement's, if the page gives it)}
+    documents: list = field(default_factory=list)
 
     @property
     def statements(self) -> list[dict]:
@@ -107,7 +108,8 @@ class _Page(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.title, self.subtitle, self.section = "", "", ""
         self.dates: list[str] = []
-        self.links: list[tuple[str, str, str]] = []   # (section, href, text)
+        self.links: list[tuple[str, str, str, str]] = []   # (section, href, text, text before it in the item)
+        self._item: list[str] | None = None           # text of the current list item outside links
         self._stack: list[str] = []                   # what is being read: "h1", "sub", "section", "a", "date"
         self._text: list[str] = []
         self._href = None
@@ -120,8 +122,11 @@ class _Page(HTMLParser):
             self._skip += 1
         elif tag == "h1" and "sr-only" not in classes:   # screen-reader headings ("Navigation") are not the title
             self._begin("h1")
-        elif tag in ("h1", "h2", "h3", "h4") or (tag in ("a", "button") and a.get("aria-controls")):
+        elif tag in ("h1", "h2", "h3", "h4") or (tag in ("a", "button") and a.get("aria-controls")) or (
+                tag == "div" and "accordion" in (a.get("data-slot") or "")):   # timeline items (bmas.de)
             self._begin("section")
+        elif tag == "li":
+            self._item = []
         elif tag == "p" and "heading" in classes and self.title and not self.subtitle:
             self._begin("sub")
         elif tag == "a" and a.get("href"):
@@ -135,13 +140,15 @@ class _Page(HTMLParser):
         self._text = []
 
     def handle_endtag(self, tag):
+        if tag == "li":
+            self._item = None
         if tag in ("script", "style") and self._skip:
             self._skip -= 1
             return
         if not self._stack:
             return
         what = self._stack[-1]
-        closes = {"h1": ("h1",), "section": ("h1", "h2", "h3", "h4", "a", "button"), "sub": ("p",), "a": ("a",),
+        closes = {"h1": ("h1",), "section": ("h1", "h2", "h3", "h4", "a", "button", "div"), "sub": ("p",), "a": ("a",),
                   "date": ("span",)}[what]
         if tag not in closes:
             return
@@ -154,13 +161,18 @@ class _Page(HTMLParser):
         elif what == "section" and text:
             self.section = text
         elif what == "a":
-            self.links.append((self.section, self._href, text))
+            self.links.append((self.section, self._href, text,
+                               " ".join("".join(self._item).split()) if self._item is not None else ""))
         elif what == "date" and _DATE.fullmatch(text):
             self.dates.append(text)
 
     def handle_data(self, data):
-        if not self._skip and self._stack:
+        if self._skip:
+            return
+        if self._stack:
             self._text.append(data)
+        if self._item is not None and (not self._stack or self._stack[-1] != "a"):
+            self._item.append(data)
 
 
 def _iso(value: str | None) -> str | None:
@@ -185,7 +197,7 @@ def parse(page: bytes, url: str) -> Consultation:
     found = Consultation(url=url, ministry=ministry, ministry_short=short, title=title,
                          draft_date=_iso(parser.dates[0]) if parser.dates else None)
     seen = set()
-    for section, href, label in parser.links:
+    for section, href, label, before in parser.links:
         absolute = urllib.parse.urljoin(url, href)
         target = urllib.parse.urlsplit(absolute)
         if (target.hostname or "") != parts.hostname or not target.path.lower().endswith(".pdf"):
@@ -205,8 +217,10 @@ def parse(page: bytes, url: str) -> Consultation:
         else:
             kind = "other"
         version = (urllib.parse.parse_qs(target.query).get("v") or [None])[0]
+        dated = _DATE.search(before)   # "17.06.2025: AKA" (bmas.de): the date the page gives the statement
         found.documents.append({"section": section, "kind": kind, "label": label, "author": author_of(label),
-                                "url": absolute, "path": target.path, "version": version})
+                                "url": absolute, "path": target.path, "version": version,
+                                "date": _iso(dated[0]) if dated else None})
     if not found.documents:
         raise ValueError("the page lists no documents")
     return found
@@ -267,10 +281,10 @@ class ConsultationConnector:
         common = {"consultation_url": consultation.url, "bill": consultation.title, "ministry": consultation.ministry,
                   "ministry_short": consultation.ministry_short, "draft_date": consultation.draft_date, "full_text_disclosure": False}
         return [Discovered(PROVIDER, d["path"], d["label"], d["url"],
-                           {k: v for k, v in {"draft_date": consultation.draft_date}.items() if v},
+                           {k: v for k, v in {"date": d["date"], "draft_date": consultation.draft_date}.items() if v},
                            (Part("consultation-statement", d["url"], f"v{d['version']}" if d["version"] else None,
                                  description="statement (PDF)", metadata={"expects_text": True}),),
-                           {**common, "author": d["author"], "section": d["section"]})
+                           {**common, "author": d["author"], "section": d["section"], "statement_date": d["date"]})
                 for d in consultation.statements]
 
     def text(self, part, content, content_type):
