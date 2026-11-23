@@ -112,8 +112,9 @@ _REFERENCE = re.compile(r"(§§?)[ \t]*(\d+[a-z]?(?:[ \t]*(?:,|und|bis)[ \t]*\d+
 _INSERTED = re.compile(r"(?:wird|werden)\s+(?:der|die)\s+folgenden?\s+(?:(§§?)|Artikel|Anlagen?)\s*"
                        r"(\d+[a-z]?(?:\s*(?:,|und)\s*\d+[a-z]?)*)\s+eingefügt")
 _ELSEWHERE = re.compile(r"(?:Die|In der) (?:Inhaltsübersicht|Überschrift)|Die Angabe zu|Die Gliederung")
-_HEADER = re.compile(r"[ \t]*(?:Drucksache \d+/\d+|Deutscher Bundestag[^\n]*|[-–][ \t]*\d+[ \t]*[-–]?|Seite \d+"
-                     r"|Bearbeitungsstand:[^\n]*|Vorabfassung[^\n]*)[ \t]*")
+_HEADER = re.compile(r"[ \t]*(?:Drucksache \d+/\d+|Deutscher Bundestag[^\n]*|[-–][ \t]*\d+[ \t]*[-–]?|Seite \d+(?: von \d+)?"
+                     r"|Bearbeitungsstand:[^\n]*|Vorabfassung[^\n]*"
+                     r"|Bundesgesetzblatt Jahrgang \d{4} Teil I{1,2} Nr\. \d+, ausgegeben zu Bonn am [^\n]*)[ \t]*")
 
 
 @dataclass(frozen=True)
@@ -283,6 +284,25 @@ def read(text: str) -> list[Instruction]:
                         if not quoted[m.end()]]
                 if len(lost) == 1:
                     numbers.append((lost[0], str(last + 1), lost[0], True))
+                numbers.append((start, digits, end, False))
+                last = value
+            elif last + 3 <= value <= last + 6 and numbers and not letter and _is_head(text, end):
+                # The extraction moved several numbers into the quoted new text of the instruction before
+                # (BR-Drs. 206/26: "… gleich,\n\n2.\n\n3.\n\n1.\n\n…“"). Bridged only on that evidence:
+                # every missing number stands inside a quote in between. Their instructions are the
+                # unnumbered own heads in between, if there are exactly as many.
+                missing = set(range(last + 1, value))
+                # a moved number has no text of its own: the next line is another bare number
+                moved = {int(m.group(1)) for m in _NUMBER.finditer(text, numbers[-1][2], start)
+                         if quoted[m.start()] and not m.group(2)
+                         and re.match(r"\s*\d+[a-z]?\.[ \t]*\n", text[m.end():m.end() + 40])}
+                if not missing <= moved:
+                    continue
+                # the own heads in between, not the head of the instruction before
+                heads = [h for h in _own_heads(text, numbers[-1][2], start, quoted)
+                         if text[numbers[-1][2]:h].strip()]
+                if len(heads) == len(missing):
+                    numbers += [(head, str(number), head, True) for head, number in zip(heads, sorted(missing))]
                 numbers.append((start, digits, end, False))
                 last = value
         if not numbers:  # one unnumbered instruction, after "… wird wie folgt geändert:" or in the first sentence

@@ -220,3 +220,44 @@ def test_digits_separated_by_spaces_are_never_joined_like_an_extraction_artefact
 def test_letters_and_digits_mixed_are_not_joined_either():
     step = amended_states("In § 5 gilt Nummer 5 c weiter.", "In § 5 gilt Nummer 5c weiter.")
     assert step["state"] == "geändert"
+
+
+def test_a_page_header_of_the_federal_law_gazette_is_no_change():
+    # BGBl. 2026 I Nr. 156 (verkündete Fassung des Altersvorsorgereformgesetzes), page 2/3, § 90 EStG:
+    # the running head of the gazette and "Seite 2 von 24" stand inside the instruction
+    earlier = "In § 90 Absatz 4 Satz 1 Nummer 3 wird die Angabe „von Amts wegen“ durch die Angabe ersetzt."
+    later = ("In § 90 Absatz 4 Satz 1 Nummer 3 wird die Angabe „von Amts\n\n\x0cBundesgesetzblatt Jahrgang 2026 Teil I "
+             "Nr. 156, ausgegeben zu Bonn am 29. Mai 2026\n\nSeite 2 von 24\n\nwegen“ durch die Angabe ersetzt.")
+    step = amended_states(earlier, later)
+    assert step["state"] == "unverändert" and step["diff"] == []
+    assert history.clean("a\n\x0cBundesgesetzblatt Jahrgang 2026 Teil I Nr. 156, ausgegeben zu Bonn am 29. Mai 2026\n"
+                         "Seite 3 von 24\nb") == "a\nb"
+    assert amendments._HEADER.fullmatch("Seite 12 von 24")
+    assert amendments._HEADER.fullmatch("Bundesgesetzblatt Jahrgang 2026 Teil I Nr. 156, ausgegeben zu Bonn am 29. Mai 2026")
+
+
+# BR-Drs. 206/26 (Gesetzesbeschluss Altersvorsorgereformgesetz), page 8, Artikel 3: the extraction moved the
+# instruction numbers "2." and "3." into the quoted new text of instruction 1; their heads stand unnumbered after it
+ESTG_TWO_NUMBERS_LOST = (
+    ENACTING + "Artikel 3\nWeitere Änderung des Einkommensteuergesetzes\nDas Einkommensteuergesetz, das zuletzt durch "
+    "Artikel 1 dieses Gesetzes geändert worden ist, wird wie folgt\ngeändert:\n1.\n\n§ 10a Absatz 6 wird durch den "
+    "folgenden Absatz 6 ersetzt:\n„(6) Für die Anwendung der Absätze 1 bis 5 stehen den Steuerpflichtigen nach Absatz 1 "
+    "Satz 4\ndie unbeschränkt einkommensteuerpflichtigen Personen gleich,\n\n2.\n\n3.\n\n1.\n\ndie aus einem "
+    "ausländischen gesetzlichen Alterssicherungssystem eine Leistung erhalten,\n\n2.\n\ndie unmittelbar vor dem Bezug "
+    "begünstigt waren und\n\n3.\n\ndie noch nicht das 67. Lebensjahr vollendet haben.“\n\n§ 22 Nummer 5 wird wie folgt "
+    "geändert:\na)\n\nIn Satz 2 wird die Angabe „§ 92a Absatz 2 Satz 4 Nummer 1“ durch die Angabe „§ 92a Absatz 2 "
+    "Satz 3\nNummer 1“ ersetzt.\n\nb)\n\nDie Sätze 5 und 6 werden gestrichen.\n\n§ 52 wird wie folgt geändert:\na)\n\n"
+    "Die bisherigen Absätze 30a und 30b werden zu den Absätzen 30b und 30c.\n\n4.\n\nIn § 79 Satz 3 wird jeweils die "
+    "Angabe „steuerpflichtig“ durch die Angabe „einkommensteuerpflichtig“ ersetzt.\n\n5.\n\nIn § 82 Absatz 4 Nummer 4 "
+    "wird die Angabe „§ 92a Absatz 2 Satz 4 Nummer 1“ durch die Angabe „§ 92a Absatz 2 Satz 3 Nummer 1“ ersetzt.\n" + END)
+
+
+def test_two_instruction_numbers_moved_into_a_quote_do_not_lose_the_rest_of_the_artikel():
+    assert targets(ESTG_TWO_NUMBERS_LOST) == [("1", "§", "10a"), ("2", "§", "22"), ("3", "§", "52"),
+                                               ("4", "§", "79"), ("5", "§", "82")]
+
+
+def test_a_jump_in_the_counting_without_moved_numbers_is_not_bridged():
+    # "4." after "1." with no "2." and "3." inside a quote in between: not an instruction (as before)
+    text = ESTG_TWO_NUMBERS_LOST.replace("\n\n2.\n\n3.\n\n1.\n\ndie aus", "\n\n1.\n\ndie aus")
+    assert [t[0] for t in targets(text)] == ["1"]

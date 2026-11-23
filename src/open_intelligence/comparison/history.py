@@ -39,9 +39,13 @@ PART_OF = 0.6
 # Only the spelling differs, by a rule below (see Zustand in CONTEXT.md).
 EDITORIAL = "redaktionell geändert"
 
-# Lines a page break adds in Bundestag and Bundesrat printed matter and ministry drafts.
+# Lines a page break adds in Bundestag and Bundesrat printed matter, ministry drafts and the
+# Federal Law Gazette ("Bundesgesetzblatt Jahrgang 2026 Teil I Nr. 156, ausgegeben zu Bonn am …",
+# "Seite 2 von 24").
+GAZETTE_HEAD = r"Bundesgesetzblatt Jahrgang \d{4} Teil I{1,2} Nr\. \d+, ausgegeben zu Bonn am \d{1,2}\. [A-Za-zä]+ \d{4}"
 _HEADER_PART = (r"(?:Drucksache \d+/\d+|Deutscher Bundestag|[-–][ \t]*\d+\.?[ \t]*(?:Wahlperiode)?[ \t]*[-–]?"
-                r"|Seite \d+|Bearbeitungsstand:[^\n]*|Vorabfassung – wird durch die lektorierte Fassung ersetzt\.)")
+                r"|Seite \d+(?: von \d+)?|Bearbeitungsstand:[^\n]*|Vorabfassung – wird durch die lektorierte Fassung ersetzt\."
+                rf"|{GAZETTE_HEAD})")
 _HEADER = re.compile(rf"[ \t]*(?:{_HEADER_PART}[ \t]*)+")
 _PAGE_PREFIX = re.compile(r"^[ \t]*[-–][ \t]*\d+[ \t]*[-–]?[ \t]*(?=\S)")
 
