@@ -1201,6 +1201,7 @@
       "neuris",
       "rii",
       "lobbyregister",
+      "bundestag-anhoerung",
       "lda",
       "fara",
       "local-file"
@@ -2116,6 +2117,7 @@
       "neuris",
       "rii",
       "lobbyregister",
+      "bundestag-anhoerung",
       "lda",
       "fara",
       "local-file"
@@ -2675,6 +2677,7 @@
     "neuris",
     "rii",
     "lobbyregister",
+    "bundestag-anhoerung",
     "lda",
     "fara",
     "local-file"

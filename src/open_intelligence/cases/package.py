@@ -68,6 +68,21 @@ def _original(ctx, authority, doc: dict) -> tuple[bytes, str]:
     return content, retrieval.content_type
 
 
+def _no_full_text(ctx, authority, doc: dict) -> str | None:
+    """Why the full text of ``doc`` must not be passed on, or None: the source's terms
+    (``sources.NO_FULL_TEXT``) or a mark the stored original carries (``full_text_disclosure: false``)."""
+    from open_intelligence.acquisition import sources
+    if doc["provider"] in sources.NO_FULL_TEXT:
+        return sources.NO_FULL_TEXT[doc["provider"]]
+    try:
+        _, retrieval = comparison.find_by_sha(ctx, authority, doc["sha256"])
+    except comparison.OrderError:
+        return None
+    if retrieval.metadata.get("full_text_disclosure") is False:
+        return "the stored original is marked as not to be passed on in full"
+    return None
+
+
 def _sources_page(record: dict, entries: list[dict]) -> str:
     rows = []
     for entry in entries:
@@ -330,8 +345,20 @@ def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_ro
     unknown = sorted(set(full_text) - keys)
     if unknown:
         raise PackageError(f"--full-text names unknown documents: {', '.join(unknown)} (known: {', '.join(sorted(keys))})")
+    ctx = cli_common.context(store_root, workspace)
+    reader = cli_common.operator_authority(actor, {Operation.READ, Operation.PROCESS})
+    barred = set()
+    for doc in documents:
+        reason = _no_full_text(ctx, reader, doc)
+        if reason and doc["key"] in full_text:
+            raise PackageError(f"--full-text {doc['key']}: not allowed for this source ({reason}); "
+                               "the package shows excerpts and quotes only")
+        if reason:
+            barred.add(doc["key"])
+    # Excerpts: every document that is not an official source, and every document whose source or
+    # stored original forbids passing it on in full, an official one included.
     excerpts = frozenset(d["key"] for d in documents
-                         if d["provider"] not in OFFICIAL_PROVIDERS and d["key"] not in full_text)
+                         if (d["provider"] not in OFFICIAL_PROVIDERS or d["key"] in barred) and d["key"] not in full_text)
     for entry in record["documents"]:
         if entry["key"] in excerpts:
             entry["excerpt_only"] = True

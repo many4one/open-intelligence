@@ -349,3 +349,69 @@ def test_wide_tables_are_not_cut_off_in_print():
     from open_intelligence.cases.report import REPORT_STYLE
     printed = REPORT_STYLE.split("@media print", 1)[1]
     assert ".scroll{overflow:visible}" in printed and "font-size:9pt" in printed
+
+
+def _case_with(root, tmp_path, provider, metadata=None):
+    statement = FAR_BEFORE + "Wir schlagen vor: " + SHARED + ". " + FAR_AFTER
+    record = OriginalRecord(statement.encode(), provider, "hearing-statement", "anhoerung/1",
+                            "https://www.bundestag.de/resource/blob/1/X.pdf", "https://www.bundestag.de/resource/blob/1/X.pdf",
+                            "2026-11-23T10:00:00+00:00", "text/plain", 200, metadata or {})
+    # hearing statements are not public sources: they live in the case's workspace
+    letter = context(root, "fall").originals().put(record, restrictions=public_restrictions(),
+                                                   authority=AUTHORITY).retrieval
+    law = put(root, ("Begründung. " + SHARED.replace("ergeben", "haben") + ". Ende.").encode(), "drucksache.txt", "dip")
+    order = tmp_path / "order.json"
+    order.write_text(json.dumps({"format": comparison.ORDER_FORMAT, "title": "Fall Anhörung", "settings": {"min_tokens": 8},
+                                 "sources": [{"label": "DGB: Stellungnahme zur Anhörung", "sha256": letter.sha256,
+                                              "date": "2026-03-16"}],
+                                 "targets": [{"label": "Gesetzentwurf, BT-Drs. 21/1", "sha256": law.sha256,
+                                              "date": "2026-04-01"}]}))
+    assert cli(root, "import", "f", str(order)) == 0
+
+
+def test_a_hearing_statement_is_never_exported_in_full(root, tmp_path, capsys):
+    _case_with(root, tmp_path, "bundestag-anhoerung")
+    refused = tmp_path / "mit-volltext"
+    assert package(root, refused, "--full-text", "S1=Erlaubnis liegt vor") != 0
+    assert "not allowed for this source" in capsys.readouterr().err and not refused.exists()
+    out = tmp_path / "paket"
+    assert package(root, out) == 0
+    everything = "".join(p.read_text(errors="ignore") for p in out.rglob("*") if p.is_file())
+    assert SHARED[:60] in everything                       # the compared passage is shown
+    assert "Anfangsmarke" not in everything and "Endmarke" not in everything   # the rest of the text is not
+    docs = {d["key"]: d for d in json.loads((out / "freigabe.json").read_text())["documents"]}
+    assert docs["S1"]["included"] == "Ausschnitte" and "file" not in docs["S1"]
+
+
+def test_an_original_marked_not_for_full_disclosure_is_refused_for_any_provider(root, tmp_path, capsys):
+    _case_with(root, tmp_path, "lobbyregister", {"full_text_disclosure": False})
+    assert package(root, tmp_path / "paket", "--full-text", "S1=Erlaubnis liegt vor") != 0
+    assert "marked as not to be passed on in full" in capsys.readouterr().err
+
+
+def test_a_marked_official_original_is_exported_as_excerpts_only(root, tmp_path):
+    """An official source (DIP) whose stored original is marked full_text_disclosure: false gets no
+    original file and no full text page, even without --full-text."""
+    statement = put(root, ("Wir schlagen vor: " + SHARED + ".").encode(), "stellungnahme.txt", "lobbyregister")
+    law_text = FAR_BEFORE + "Begründung. " + SHARED.replace("ergeben", "haben") + ". " + FAR_AFTER
+    record = OriginalRecord(law_text.encode(), "dip", "document", "drucksache-markiert", "https://dserver.bundestag.de/x.pdf",
+                            "https://dserver.bundestag.de/x.pdf", "2026-11-23T10:00:00+00:00", "text/plain", 200,
+                            {"full_text_disclosure": False})
+    law = context(root, None).originals().put(record, restrictions=public_restrictions(), authority=AUTHORITY).retrieval
+    order = tmp_path / "order.json"
+    order.write_text(json.dumps({"format": comparison.ORDER_FORMAT, "title": "Fall markiert", "settings": {"min_tokens": 8},
+                                 "sources": [{"label": "Verband: Stellungnahme", "sha256": statement.sha256,
+                                              "date": "2026-01-10"}],
+                                 "targets": [{"label": "Gesetzentwurf, BT-Drs. 21/9", "sha256": law.sha256,
+                                              "date": "2026-02-01"}]}))
+    assert cli(root, "import", "f", str(order)) == 0
+    out = tmp_path / "paket"
+    assert package(root, out) == 0
+    docs = {d["key"]: d for d in json.loads((out / "freigabe.json").read_text())["documents"]}
+    assert docs["T1"]["provider"] == "dip" and docs["T1"]["included"] == "Ausschnitte" and "file" not in docs["T1"]
+    assert not (out / "originale").exists() or not any((out / "originale").iterdir())
+    everything = "".join(p.read_text(errors="ignore") for p in out.rglob("*") if p.is_file())
+    assert SHARED.replace("ergeben", "haben")[:50] in everything        # the compared passage is shown
+    assert "Anfangsmarke" not in everything and "Endmarke" not in everything   # no full text page
+    # an explicit --full-text stays refused
+    assert package(root, tmp_path / "voll", "--full-text", "T1=Erlaubnis") != 0

@@ -437,6 +437,22 @@ interfaces (one request per second). Everything it finds is added as `proposed`:
   its subject with the procedure's title (a register entry may name the draft of another law) is
   added as a hint, not as a version.
 
+**Written statements of Bundestag hearings.** `case hearing NAME URL [--block N]` reads a public
+hearing page on bundestag.de (a committee's hearing page, or a text-archive page that may describe
+several hearings) and proposes its written statements as sources: only the documents the page lists
+under "Stellungnahmen", never its agenda, record, list of experts or other links. Each statement is
+stored as an original with the hearing's date, committee, topic and the printed matters the page
+names; with several printed matters the note says that only the statement's text shows which one it
+addresses. A page with several hearings is split into blocks (agenda, record, experts, statements);
+`--block` takes one of them. The document's `resource/blob` id is its version marker, so a repeated
+run downloads and adds nothing twice. Then every hearing statement is matched with the case's other
+sources (5-word shingles): *already in the case* (Jaccard ≥ 0.8), *another version of a paper in the
+case* (≥ 50 % of the shorter), or *new to the case*; `--match-only` repeats the match without network.
+Terms of bundestag.de (checked 23.11.2026): content may be downloaded for private use only; written
+statements are works of their authors, analysed in a private workspace (text and data mining, § 44b
+UrhG), quoted within § 51 UrhG and never passed on in full (packages show excerpts); no external model
+processing.
+
 **Review by Regelungsvorhaben.** A broad search proposes many statements; most can be judged by
 the project they were filed under. `case projects NAME [--all]` lists the register statements
 grouped by the project's register id (`RV…`), open groups first: organisation, project title,
@@ -505,7 +521,13 @@ Lobbyregister and other documents that may be protected by copyright are include
 the checksum of the stored original and the link to the document in the register; every
 jump from a pair or Vorschrift page still lands on its passage. `--full-text KEY=REASON`
 includes one such document in full (as its compared text, never the stored register entry)
-and records the permission. Every page carries `noindex`. The release is recorded in the
+and records the permission. It is refused for sources whose terms do not allow passing a document
+on in full (written statements of Bundestag hearings, `sources.NO_FULL_TEXT`) and for any original
+marked `full_text_disclosure: false`, whatever permission is entered: those stay excerpts. A marked
+original stays an excerpt also in the default export, even from an official source such as DIP: no
+original file, no full text page. An excerpt
+is a quotation; whether passing it on is covered by § 51 UrhG depends on the purpose the report gives
+it. Every page carries `noindex`. The release is recorded in the
 case. `--out` must be new or empty; recipient and purpose are required. Uploading or sending
 the folder is up to you. The local `case compare` view is unchanged.
 
