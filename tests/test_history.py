@@ -70,7 +70,7 @@ Gebote werden elektronisch über die Plattform der Bundesnetzagentur abgegeben. 
 
 def run(*texts):
     versions = [history.Version(f"T{n}", "gesetzentwurf", None, text) for n, text in enumerate(texts, 1)]
-    return history.build(versions)
+    return history.build(versions).as_dict()
 
 
 def chain_of(result, version, number):
@@ -147,7 +147,7 @@ def decided(earlier, later, decision):
 
 def run_decided(decisions, *texts):
     versions = [history.Version(f"T{n}", "gesetzentwurf", None, text, f"sha{n}") for n, text in enumerate(texts, 1)]
-    return history.build(versions, decisions)
+    return history.build(versions, decisions).as_dict()
 
 
 def test_a_person_confirms_an_uncertain_match():
@@ -168,8 +168,8 @@ def test_a_person_rejects_a_match_and_one_the_system_did_not_propose():
 
 
 def test_proposals_list_what_a_person_should_decide():
-    result = run(V1, V2)
-    proposals = history.proposals(result)
+    versions = [history.Version(f"T{n}", "gesetzentwurf", None, text) for n, text in enumerate((V1, V2), 1)]
+    proposals = history.build(versions).proposals()
     assert [(p["kind"], p["earlier"]["number"], p["later"]["number"]) for p in proposals] == [
         ("match", "4", "4"), ("split", "4", "3")]
 
@@ -219,8 +219,10 @@ def test_page_headers_between_list_letters_are_dropped_too():
 
 
 def test_hyphenated_compounds_compare_equal_however_the_line_broke():
-    a = history.compare_text("für Allgemein-Verbraucherdarlehensverträge und Zahlungs- oder Kreditinstitute")
-    b = history.compare_text("für AllgemeinVerbraucherdarlehensverträge und Zahlungsoder Kreditinstitute")
-    c = history.compare_text("für Allgemein-\nVerbraucherdarlehensverträge und Zahlungs-\noder Kreditinstitute")
-    assert a.split() == b.split() == c.split()
-    assert history.compare_text("§§ 491-493") == "§§ 491-493"
+    def norms(text):
+        return [w.norm for w in history.words(text)]
+    a = norms("für Allgemein-Verbraucherdarlehensverträge und Kreditinstitute")
+    b = norms("für Allgemein-\nVerbraucherdarlehensverträge und Kreditinstitute")
+    c = norms("für Allgemein\u00adVerbraucherdarlehensverträge und Kreditinstitute")
+    assert a == b == c == ["für", "allgemeinverbraucherdarlehensverträge", "und", "kreditinstitute"]
+    assert norms("§§ 491-493") == ["491", "493"]

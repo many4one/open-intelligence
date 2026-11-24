@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import re
 
-from open_intelligence.comparison import amendments, structure as structure_mod
+from open_intelligence.comparison import amendments, history, structure as structure_mod
 from open_intelligence.documents import reuse
 
 VERSION = "massgaben-v1"
@@ -41,9 +41,8 @@ def _quoted_text(text: str, start: int, end: int, quoted: list[bool]) -> str:
     return inner[:-1] if inner.endswith(("“", "‘")) else inner
 
 
-def _previous(previous_text: str):
-    instructions = amendments.read(previous_text)
-    articles = structure_mod.parse(previous_text).articles
+def _previous(reading: history.Reading):
+    instructions, articles = reading.instructions, reading.structure.articles
     by_number: dict[tuple, list[str]] = {}
     for i in instructions:
         by_number.setdefault((i.article, i.number), []).append(i.unit_key)
@@ -91,12 +90,12 @@ def _keys_in_passages(passages: list[str], law) -> list[str]:
     return keys
 
 
-def read(text: str, previous_text: str) -> list[dict]:
+def read(text: str, previous_text: str, previous_reading: history.Reading | None = None) -> list[dict]:
     """The Maßgaben of a Gesetzesbeschluss with what each changes in the previous version:
     ``units`` (amended provisions it changes), ``new_units`` (amended provisions it adds),
     ``provisions`` ([Artikel, §] of an enacted law it changes), ``inserted_articles`` (new
     Artikel that enact a law)."""
-    previous = _previous(previous_text)
+    previous = _previous(previous_reading or history.read(previous_text))
     quoted = amendments._quoted(text)
     numbers, last = [], 0
     for match in amendments._NUMBER.finditer(text):
@@ -158,7 +157,7 @@ def apply(g1: dict, amended: dict, version, previous) -> None:
     """Add ``version`` (a Gesetzesbeschluss with Maßgaben) as the last step of both histories:
     "durch Maßgabe geändert" where a Maßgabe names the unit, "neu geändert" for amended
     provisions a Maßgabe adds, otherwise "unverändert" (adopted unchanged, ``carried``)."""
-    found = read(version.text, previous.text)
+    found = read(version.text, previous.text, previous.reading)
     touched_units: dict[str, list[str]] = {}
     new_units: dict[str, list[str]] = {}
     touched_provisions: dict[tuple, list[str]] = {}
@@ -178,8 +177,8 @@ def apply(g1: dict, amended: dict, version, previous) -> None:
             continue
         identity = {k: last[k] for k in ("kind", "article", "number", "title")}
         numbers = touched_provisions.get((last["article"], last["number"]))
-        chain["steps"].append({**identity, "state": "durch Maßgabe geändert", "massgaben": numbers} if numbers
-                              else {**identity, "state": "unverändert", "carried": True})
+        chain["steps"].append({**identity, "state": history.State.BY_MASSGABE, "massgaben": numbers} if numbers
+                              else {**identity, "state": history.State.UNCHANGED, "carried": True})
     g1["massgaben"] = {"method": VERSION, "version": version.key, "items": found,
                        "unresolved": [m for m in found if not m["resolved"]]}
     amended["versions"].append(version.key)
@@ -187,19 +186,19 @@ def apply(g1: dict, amended: dict, version, previous) -> None:
     for chain in amended["chains"]:
         last = chain["steps"][-1]
         if chain["unit"] in touched_units:
-            chain["steps"].append({"state": "durch Maßgabe geändert", "massgaben": touched_units[chain["unit"]]})
-        elif last and last.get("state") != "Änderung entfallen":
-            chain["steps"].append({"state": "unverändert", "carried": True})
+            chain["steps"].append({"state": history.State.BY_MASSGABE, "massgaben": touched_units[chain["unit"]]})
+        elif last and last.get("state") != history.State.AMENDMENT_DROPPED:
+            chain["steps"].append({"state": history.State.UNCHANGED, "carried": True})
         else:
             chain["steps"].append(None)
     known = {c["unit"] for c in amended["chains"]}
     for key, numbers in new_units.items():
         if key in known:
             chain = next(c for c in amended["chains"] if c["unit"] == key)
-            chain["steps"][-1] = {"state": "durch Maßgabe geändert", "massgaben": numbers}
+            chain["steps"][-1] = {"state": history.State.BY_MASSGABE, "massgaben": numbers}
             continue
         law, target = key.split("|", 1)
         amended["chains"].append({"id": f"A{len(amended['chains']) + 1}", "unit": key, "label": _label(key),
                                   "law_key": law, "kind": target.split(" ")[0] if target != "sonstige" else "sonstige",
                                   "target": None if target == "sonstige" else target.split(" ", 1)[-1],
-                                  "steps": [None] * (count - 1) + [{"state": "neu geändert", "massgaben": numbers}]})
+                                  "steps": [None] * (count - 1) + [{"state": history.State.NEWLY_AMENDED, "massgaben": numbers}]})

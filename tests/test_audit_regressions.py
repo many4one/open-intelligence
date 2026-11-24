@@ -71,7 +71,7 @@ def test_an_instruction_naming_only_an_absatz_belongs_to_the_paragraph_before():
 
 def test_both_printings_of_the_artikel_give_the_same_amended_provision():
     result = history.build_amended([history.Version("T2", "gesetzentwurf", None, FVG_BR, "a"),
-                                    history.Version("T3", "gesetzentwurf", None, FVG_BT, "b")])
+                                    history.Version("T3", "gesetzentwurf", None, FVG_BT, "b")]).as_dict()
     assert [c["label"] for c in result["chains"]] == ["FVG § 5"]
     assert [s["state"] for s in result["chains"][0]["steps"]] == ["erste Fassung", "unverändert"]
 
@@ -82,7 +82,7 @@ AMEND = ENACTING + "Artikel 1\nÄnderung des Einkommensteuergesetzes\nDas Einkom
 def amended_states(earlier, later, head=("", "")):
     versions = [history.Version("T1", "gesetzentwurf", None, head[0] + AMEND.format(earlier), "a"),
                 history.Version("T2", "gesetzentwurf", None, head[1] + AMEND.format(later), "b")]
-    return history.build_amended(versions)["chains"][0]["steps"][1]
+    return history.build_amended(versions).as_dict()["chains"][0]["steps"][1]
 
 
 def test_a_word_split_or_joined_by_the_extraction_is_no_change():
@@ -96,7 +96,7 @@ def test_a_word_split_or_joined_by_the_extraction_is_no_change():
 def test_a_spelling_correction_printed_in_both_forms_is_editorial():
     # BR-Drs. 428/25 p. 18 prints "zu Grunde zu legen", BT-Drs. 21/1865 "zugrunde zu legen" (§ 82b Abs. 5 MinStG)
     step = amended_states("In § 82b ist der Mindeststeuersatz zu Grunde zu legen.", "In § 82b ist der Mindeststeuersatz zugrunde zu legen.")
-    assert step["state"] == history.EDITORIAL == "redaktionell geändert"
+    assert step["state"] == history.State.EDITORIAL == "redaktionell geändert"
     assert step["diff"] == [{"op": "replace", "old": "zu Grunde", "new": "zugrunde", "kind": "Schreibweise"}]
 
 
@@ -162,7 +162,7 @@ AVDV_BT = AVDV_INTRO + "1.\n\n2.\n\n§ 5 wird wie folgt geändert:\n" + AVDV_RES
 
 def test_an_instruction_number_the_extraction_moved_is_not_compared_as_a_word():
     result = history.build_amended([history.Version("T3", "gesetzentwurf", None, AVDV_BR, "a"),
-                                    history.Version("T4", "gesetzentwurf", None, AVDV_BT, "b")])
+                                    history.Version("T4", "gesetzentwurf", None, AVDV_BT, "b")]).as_dict()
     five = next(c for c in result["chains"] if c["label"].endswith("§ 5"))
     assert [s["state"] for s in five["steps"]] == ["erste Fassung", "unverändert"]
     assert five["steps"][0]["instructions"][0]["blank"]  # the place of the moved "2." is kept, not deleted

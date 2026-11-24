@@ -24,8 +24,9 @@ together is a spelling change (redaktionell geändert), anything else is a chang
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from difflib import SequenceMatcher
+from enum import StrEnum
 import re
 
 from open_intelligence.comparison import amendments, structure as structure_mod
@@ -36,8 +37,25 @@ MIN_SIMILARITY = 0.3
 CERTAIN_WITH_TITLE = 0.5
 CERTAIN_WITHOUT_TITLE = 0.8
 PART_OF = 0.6
-# Only the spelling differs, by a rule below (see Zustand in CONTEXT.md).
-EDITORIAL = "redaktionell geändert"
+
+
+class State(StrEnum):
+    """Zustand of a Vorschrift, Anlage or geänderte Vorschrift in a version (CONTEXT.md). The value
+    is the German name, as shown and as written to the result."""
+    FIRST = "erste Fassung"
+    NEW = "neu"
+    CHANGED = "geändert"
+    EDITORIAL = "redaktionell geändert"  # only the spelling differs, by a rule below
+    UNCHANGED = "unverändert"
+    REMOVED = "gestrichen"                # a Vorschrift or Anlage only
+    NEWLY_AMENDED = "neu geändert"        # a geänderte Vorschrift only
+    AMENDMENT_DROPPED = "Änderung entfallen"  # a geänderte Vorschrift only: the version no longer amends it
+    BY_MASSGABE = "durch Maßgabe geändert"
+
+
+CHANGED_STATES = frozenset({State.CHANGED, State.EDITORIAL})
+_ONLY_PROVISIONS = frozenset({State.NEW, State.REMOVED})
+_ONLY_AMENDED = frozenset({State.NEWLY_AMENDED, State.AMENDMENT_DROPPED})
 
 # Lines a page break adds in Bundestag and Bundesrat printed matter, ministry drafts and the
 # Federal Law Gazette ("Bundesgesetzblatt Jahrgang 2026 Teil I Nr. 156, ausgegeben zu Bonn am …",
@@ -51,12 +69,34 @@ _PAGE_PREFIX = re.compile(r"^[ \t]*[-–][ \t]*\d+[ \t]*[-–]?[ \t]*(?=\S)")
 
 
 @dataclass(frozen=True)
+class Reading:
+    """A version's text read once: its structure (Artikel, Vorschriften, Anlagen, Begründung) and
+    the Änderungen of its amending Artikel."""
+    structure: structure_mod.Structure
+    instructions: tuple[amendments.Instruction, ...]
+
+
+def read(text: str) -> Reading:
+    """The reading of a version's text. A version holds its reading for its lifetime (``Version``),
+    and a comparison run hands it to every step that needs it (history, Maßgaben, references, the
+    stored result), so each text is read once; nothing is cached across runs."""
+    parsed = structure_mod.parse(text)
+    return Reading(parsed, tuple(amendments.read(text, parsed)))
+
+
+@dataclass(frozen=True)
 class Version:
     key: str
     kind: str
     date: str | None
     text: str
     sha256: str = ""
+    # Read once when the version is made, unless the caller has already read its text.
+    reading: Reading | None = field(default=None, repr=False, compare=False)
+
+    def __post_init__(self):
+        if self.reading is None:
+            object.__setattr__(self, "reading", read(self.text))
 
 
 def clean(segment: str) -> str:
@@ -78,16 +118,6 @@ def clean(segment: str) -> str:
     return "\n".join(kept)
 
 
-_COMPOUND = re.compile(r"(?<=[A-Za-zÄÖÜäöüß])-[ \t]*\n?[ \t]*(?=[A-Za-zÄÖÜäöüß])")
-
-
-def compare_text(text: str) -> str:
-    """Text as compared between versions: hyphens between letters left out, so a compound
-    reads the same whether written with a hyphen, broken at a line end, or glued by the
-    text extraction ("Allgemein-Verbraucher…", "AllgemeinVerbraucher…")."""
-    return _COMPOUND.sub("", text)
-
-
 @dataclass
 class _Provision:
     article: str | None
@@ -103,9 +133,9 @@ class _Provision:
         return {"version": version, "article": self.article, "number": self.number}
 
 
-def _provisions(text: str) -> list[_Provision]:
-    found = []
-    for p in structure_mod.parse(text).units():
+def _provisions(version: Version) -> list[_Provision]:
+    found, text = [], version.text
+    for p in version.reading.structure.units():
         newline = text.find("\n", p.start, p.end)
         body = clean(text[newline + 1 if newline >= 0 else p.end:p.end]).strip()  # without the heading line
         found_words = words(body)
@@ -230,23 +260,35 @@ def compare_words(a: list[str], b: list[str], a_spaced: list[bool] | None = None
     return found
 
 
-def word_diff(a: list[Word], b: list[Word]) -> list[dict]:
-    """The differences of two word lists that count: changed wording, and spelling changes marked
-    ``"kind": "Schreibweise"``. Extraction artefacts are left out."""
+@dataclass(frozen=True)
+class Difference:
+    """A difference between two versions' words that counts: changed wording, or (``spelling``) a
+    spelling change. Extraction artefacts are never a Difference."""
+    op: str   # replace, delete or insert
+    old: str  # words as printed
+    new: str
+    spelling: bool = False
+
+    def as_dict(self) -> dict:
+        return {"op": self.op, "old": self.old, "new": self.new, **({"kind": "Schreibweise"} if self.spelling else {})}
+
+
+def word_diff(a: list[Word], b: list[Word]) -> tuple[Difference, ...]:
+    """The differences of two word lists that count (see ``compare_words``)."""
     op_names = {(True, True): "replace", (True, False): "delete", (False, True): "insert"}
-    return [{"op": op_names[(i2 > i1, j2 > j1)], "old": " ".join(w.shown for w in a[i1:i2]),
-             "new": " ".join(w.shown for w in b[j1:j2]), **({"kind": "Schreibweise"} if kind == "spelling" else {})}
-            for kind, i1, i2, j1, j2 in compare_words([w.norm for w in a], [w.norm for w in b],
-                                                      [w.spaced for w in a], [w.spaced for w in b])
-            if kind in ("wording", "spelling")]
+    return tuple(Difference(op_names[(i2 > i1, j2 > j1)], " ".join(w.shown for w in a[i1:i2]),
+                            " ".join(w.shown for w in b[j1:j2]), kind == "spelling")
+                 for kind, i1, i2, j1, j2 in compare_words([w.norm for w in a], [w.norm for w in b],
+                                                           [w.spaced for w in a], [w.spaced for w in b])
+                 if kind in ("wording", "spelling"))
 
 
-def state_of(diff: list[dict]) -> str:
+def state_of(diff: tuple[Difference, ...]) -> State:
     """unverändert without a difference, redaktionell geändert when only the spelling differs,
     otherwise (or when it cannot be told) geändert."""
     if not diff:
-        return "unverändert"
-    return EDITORIAL if all(d.get("kind") == "Schreibweise" for d in diff) else "geändert"
+        return State.UNCHANGED
+    return State.EDITORIAL if all(d.spelling for d in diff) else State.CHANGED
 
 
 _LEAD_NUMBER = re.compile(r"\s*\d+[a-z]?\.")
@@ -273,10 +315,6 @@ def instruction_words(text: str, spans: list[dict], kind: str | None, target: st
         parts.append(part)
         offset += len(part) + 2
     return "\n\n".join(parts), found
-
-
-def _diff(a: _Provision, b: _Provision) -> list[dict]:
-    return word_diff(a.words, b.words)
 
 
 def _similarity(a: _Provision, b: _Provision) -> float:
@@ -326,11 +364,6 @@ def _byte_offsets(text: str, positions: set[int]) -> dict[int, int]:
     return offsets
 
 
-def _step(p: _Provision, state: str, offsets: dict[int, int], **extra) -> dict:
-    return {"kind": p.kind, "article": p.article, "number": p.number, "title": p.title, "start": p.start, "end": p.end,
-            "byte_start": offsets[p.start], "byte_end": offsets[p.end], "state": state, **extra}
-
-
 def unit_key(article: str | None, number: str) -> str:
     """How a decision names a Vorschrift or annex: ``1/12``, ``1/Anlage 2``, ``/3`` without Artikel."""
     return f"{article or ''}/{number}"
@@ -370,24 +403,220 @@ def _unreadable(version: Version, units: list, others_have_units: bool) -> str |
     return None
 
 
-def build(versions: list[Version], decisions=()) -> dict:
-    """Chains of Vorschriften across the versions, in the order given (earliest first).
-    ``decisions`` are a person's confirmations ("same") and rejections ("different") of
-    matches, naming each side by the version's SHA-256 and ``unit_key``. Versions that are
-    not a readable complete text are left out and listed under ``skipped`` with the reason."""
-    all_parsed = [_provisions(v.text) for v in versions]
+# --- The history (Verlauf) as typed values ---------------------------------------------------
+#
+# ``History.as_dict`` writes the result format ``open-intelligence/comparison/v1`` (ergebnis.json)
+# exactly as before the types existed: keys, their order and their presence are part of that format.
+
+
+@dataclass(frozen=True)
+class Ref:
+    """A Vorschrift or Anlage named in one version."""
+    version: str
+    article: str | None
+    number: str
+
+    def as_dict(self) -> dict:
+        return {"version": self.version, "article": self.article, "number": self.number}
+
+
+@dataclass(frozen=True)
+class Link:
+    """The Zuordnung of a step to the step before it: proposed (``certain`` False) or certain,
+    possibly by a person's decision."""
+    source: Ref
+    similarity: float
+    same_title: bool
+    certain: bool
+    decided: dict | None = None  # {decision, by, at} of a person's confirmation
+
+    def as_dict(self) -> dict:
+        return {"from": self.source.as_dict(), "similarity": self.similarity, "same_title": self.same_title,
+                "certain": self.certain, **({"decided": self.decided} if self.decided else {})}
+
+
+@dataclass(frozen=True)
+class Position:
+    """Where a Vorschrift or Anlage stands in a version: character and byte offsets of the whole
+    unit, heading line included."""
+    kind: str  # "vorschrift" or "anlage"
+    article: str | None
+    number: str
+    title: str
+    start: int
+    end: int
+    byte_start: int
+    byte_end: int
+
+    def as_dict(self) -> dict:
+        return {"kind": self.kind, "article": self.article, "number": self.number, "title": self.title,
+                "start": self.start, "end": self.end, "byte_start": self.byte_start, "byte_end": self.byte_end}
+
+
+@dataclass(frozen=True)
+class Span:
+    """One Änderung (or lettered sub-item) that amends a geänderte Vorschrift, in a version."""
+    article: str | None
+    number: str
+    sub: str | None
+    start: int
+    end: int
+    byte_start: int
+    byte_end: int
+    number_inferred: bool = False
+    blank: tuple[tuple[int, int], ...] = ()  # an instruction number the extraction moved here
+
+    def as_dict(self) -> dict:
+        return {"article": self.article, "number": self.number, "sub": self.sub, "start": self.start, "end": self.end,
+                **({"number_inferred": True} if self.number_inferred else {}),
+                **({"blank": [list(b) for b in self.blank]} if self.blank else {}),
+                "byte_start": self.byte_start, "byte_end": self.byte_end}
+
+
+@dataclass(frozen=True)
+class Step:
+    """The Zustand of a chain's unit in one version, against the previous version. A Vorschrift or
+    Anlage present in the version has a ``position``; a geänderte Vorschrift the version amends has
+    its ``instructions``; a step without either is gestrichen or Änderung entfallen. ``diff`` is
+    None where nothing was compared (erste Fassung, neu)."""
+    state: State
+    position: Position | None = None
+    instructions: tuple[Span, ...] = ()
+    diff: tuple[Difference, ...] | None = None
+    link: Link | None = None
+    renumbered_from: str | None = None
+    split_from: Ref | None = None
+    merged_into: Ref | None = None
+
+    @property
+    def present(self) -> bool:
+        """Whether the unit stands in (or is amended by) this version."""
+        return self.position is not None or bool(self.instructions)
+
+    def as_dict(self) -> dict:
+        diff = {} if self.diff is None else {"diff": [d.as_dict() for d in self.diff]}
+        if self.position is not None:
+            return {**self.position.as_dict(), "state": str(self.state), **diff,
+                    **({"link": self.link.as_dict()} if self.link else {}),
+                    **({"renumbered_from": self.renumbered_from} if self.renumbered_from else {}),
+                    **({"split_from": self.split_from.as_dict()} if self.split_from else {})}
+        if self.instructions:
+            return {"state": str(self.state), "instructions": [i.as_dict() for i in self.instructions], **diff}
+        return {"state": str(self.state), **({"merged_into": self.merged_into.as_dict()} if self.merged_into else {})}
+
+
+@dataclass(frozen=True)
+class Amended:
+    """What a chain of a geänderte Vorschrift follows: the amended law and the unit in it."""
+    unit: str      # "BGB|§ 356b"
+    label: str     # "BGB § 356b"
+    law_key: str
+    kind: str      # "§", "Artikel §", "Artikel", "Anlage" or "sonstige"
+    target: str | None
+
+
+@dataclass(frozen=True)
+class Chain:
+    """The Verlauf of one Vorschrift, Anlage or geänderte Vorschrift: one step per version (None
+    where the unit does not occur, before it appears or after it ended). A split starts a chain of
+    its own (``split_from``); a merge ends one (``merged_into``); a chain never branches."""
+    id: str
+    steps: tuple[Step | None, ...]
+    amended: Amended | None = None
+
+    def __post_init__(self):
+        wrong = _ONLY_PROVISIONS if self.amended else _ONLY_AMENDED
+        for step in self.steps:
+            if step and step.state in wrong:
+                raise ValueError(f"chain {self.id}: {step.state} is no state of "
+                                 f"{'a geänderte Vorschrift' if self.amended else 'a Vorschrift or Anlage'}")
+
+    @property
+    def kind(self) -> str:
+        """"amended", or the kind of the Vorschrift or Anlage ("vorschrift", "anlage")."""
+        if self.amended:
+            return "amended"
+        return next(s.position.kind for s in self.steps if s and s.position)
+
+    def as_dict(self) -> dict:
+        steps = [s.as_dict() if s else None for s in self.steps]
+        if self.amended:
+            a = self.amended
+            return {"id": self.id, "unit": a.unit, "label": a.label, "law_key": a.law_key, "kind": a.kind,
+                    "target": a.target, "steps": steps}
+        return {"steps": steps, "id": self.id}
+
+
+@dataclass(frozen=True)
+class History:
+    """The Verläufe of a law across its versions (earliest first). ``versions`` are the keys of the
+    versions read; ``skipped`` the versions left out, with the reason."""
+    versions: tuple[str, ...]
+    chains: tuple[Chain, ...]
+    skipped: tuple[tuple[str, str], ...] = ()  # (version key, reason)
+    amended: bool = False  # chains of geänderte Vorschriften (G1b)
+
+    def as_dict(self) -> dict:
+        if self.amended:
+            return {"method": VERSION, "versions": list(self.versions), "chains": [c.as_dict() for c in self.chains]}
+        return {"method": VERSION, "versions": list(self.versions),
+                "skipped": [{"version": v, "reason": r} for v, r in self.skipped],
+                "parameters": {"min_similarity": MIN_SIMILARITY, "certain_with_title": CERTAIN_WITH_TITLE,
+                               "certain_without_title": CERTAIN_WITHOUT_TITLE, "part_of": PART_OF},
+                "chains": [c.as_dict() for c in self.chains]}
+
+    def proposals(self) -> list[dict]:
+        """What a person should decide: uncertain matches, splits and merges, step by step through
+        the versions (T1 → T2 first), in chain order within a step. Each names both sides as
+        {version, article, number, title}."""
+        titles = {(self.versions[v], s.position.article, s.position.number): s.position.title
+                  for chain in self.chains for v, s in enumerate(chain.steps) if s and s.position}
+
+        def side(ref: Ref) -> dict:
+            return {**ref.as_dict(), "title": titles.get((ref.version, ref.article, ref.number), "")}
+
+        found = []
+        for chain in self.chains:
+            for v, step in enumerate(chain.steps):
+                if not step:
+                    continue
+                here = Ref(self.versions[v], step.position.article if step.position else None,
+                           step.position.number if step.position else None)
+                if step.link and not step.link.certain:
+                    found.append({"kind": "match", "earlier": side(step.link.source), "later": side(here),
+                                  "similarity": step.link.similarity})
+                if step.split_from:
+                    found.append({"kind": "split", "earlier": side(step.split_from), "later": side(here)})
+                if step.merged_into:
+                    previous = chain.steps[v - 1].position
+                    found.append({"kind": "merge", "earlier": side(Ref(self.versions[v - 1], previous.article,
+                                                                       previous.number)),
+                                  "later": side(step.merged_into)})
+        return sorted(found, key=lambda p: self.versions.index(p["later"]["version"]))
+
+
+def _position(p: _Provision, offsets: dict[int, int]) -> Position:
+    return Position(p.kind, p.article, p.number, p.title, p.start, p.end, offsets[p.start], offsets[p.end])
+
+
+def build(versions: list[Version], decisions=()) -> History:
+    """The Verläufe of the Vorschriften and Anlagen across the versions, in the order given
+    (earliest first). ``decisions`` are a person's confirmations ("same") and rejections
+    ("different") of matches, naming each side by the version's SHA-256 and ``unit_key``. Versions
+    that are not a readable complete text are left out and listed under ``skipped``."""
+    all_parsed = [_provisions(v) for v in versions]
     # A version is readable when it has Vorschriften or amending instructions (G1b) like the others.
-    has_units = [bool(units) or bool(amendments.read(v.text)) for v, units in zip(versions, all_parsed)]
+    has_units = [bool(units) or bool(v.reading.instructions) for v, units in zip(versions, all_parsed)]
     reasons = [_unreadable(v, [True] if has else [], any(has_units)) for v, has in zip(versions, has_units)]
-    skipped = [{"version": v.key, "reason": r} for v, r in zip(versions, reasons) if r]
+    skipped = tuple((v.key, r) for v, r in zip(versions, reasons) if r)
     versions = [v for v, r in zip(versions, reasons) if not r]
     parsed = [units for units, r in zip(all_parsed, reasons) if not r]
     offsets = [_byte_offsets(v.text, {x for p in ps for x in (p.start, p.end)}) for v, ps in zip(versions, parsed)]
     count = len(versions)
-    chains: list[dict] = []
-    current: dict[int, dict] = {}  # index of a provision in the previous version -> its chain
+    chains: list[list[Step | None]] = []  # the steps of each chain, filled version by version
+    current: dict[int, list] = {}  # index of a provision in the previous version -> its chain
     for j, p in enumerate(parsed[0] if parsed else []):
-        chain = {"steps": [_step(p, "erste Fassung", offsets[0])] + [None] * (count - 1)}
+        chain = [Step(State.FIRST, _position(p, offsets[0]))] + [None] * (count - 1)
         chains.append(chain)
         current[j] = chain
     for v in range(1, count):
@@ -396,86 +625,47 @@ def build(versions: list[Version], decisions=()) -> dict:
         links, compared = _match(earlier, later, set(same), different)
         linked_a = {i: (j, s, t) for i, j, s, t in links}
         linked_b = {j: i for i, j, _, _ in links}
-        following: dict[int, dict] = {}
+        following: dict[int, list] = {}
         for i, (j, similarity, same_title) in sorted(linked_a.items()):
             a, b = earlier[i], later[j]
             certain = ((i, j) in same or (same_title and similarity >= CERTAIN_WITH_TITLE)
                        or similarity >= CERTAIN_WITHOUT_TITLE)
-            extra = {"link": {"from": a.ref(versions[v - 1].key), "similarity": round(similarity, 3),
-                              "same_title": same_title, "certain": certain}}
-            if (i, j) in same:
-                extra["link"]["decided"] = {k: same[i, j][k] for k in ("decision", "by", "at")}
+            link = Link(Ref(versions[v - 1].key, a.article, a.number), round(similarity, 3), same_title, certain,
+                        {k: same[i, j][k] for k in ("decision", "by", "at")} if (i, j) in same else None)
+            renumbered = None
             if (a.article, a.number) != (b.article, b.number):
-                extra["renumbered_from"] = a.number if a.article == b.article else f"Artikel {a.article} § {a.number}"
-            diff = _diff(a, b)
+                renumbered = a.number if a.article == b.article else f"Artikel {a.article} § {a.number}"
+            diff = word_diff(a.words, b.words)
             chain = current[i]
-            chain["steps"][v] = _step(b, state_of(diff), offsets[v], diff=diff, **extra)
+            chain[v] = Step(state_of(diff), _position(b, offsets[v]), diff=diff, link=link, renumbered_from=renumbered)
             following[j] = chain
         for i, a in enumerate(earlier):
             if i in linked_a:
                 continue
-            step = {"state": "gestrichen"}
             into = max(((compared[i, j][1], j) for j in linked_b if (i, j) in compared), default=None)
-            if into and into[0] >= PART_OF:
-                step["merged_into"] = later[into[1]].ref(versions[v].key)
-            current[i]["steps"][v] = step
+            merged = (Ref(versions[v].key, later[into[1]].article, later[into[1]].number)
+                      if into and into[0] >= PART_OF else None)
+            current[i][v] = Step(State.REMOVED, merged_into=merged)
         for j, b in enumerate(later):
             if j in linked_b:
                 continue
-            step = _step(b, "neu", offsets[v])
             source = max(((compared[i, j][2], i) for i in linked_a if (i, j) in compared), default=None)
-            if source and source[0] >= PART_OF:
-                step["split_from"] = earlier[source[1]].ref(versions[v - 1].key)
-            chain = {"steps": [None] * count}
-            chain["steps"][v] = step
+            split = (Ref(versions[v - 1].key, earlier[source[1]].article, earlier[source[1]].number)
+                     if source and source[0] >= PART_OF else None)
+            chain = [None] * count
+            chain[v] = Step(State.NEW, _position(b, offsets[v]), split_from=split)
             chains.append(chain)
             following[j] = chain
         current = following
-    for number, chain in enumerate(chains, 1):
-        chain["id"] = f"V{number}"
-    return {"method": VERSION, "versions": [v.key for v in versions], "skipped": skipped,
-            "parameters": {"min_similarity": MIN_SIMILARITY, "certain_with_title": CERTAIN_WITH_TITLE,
-                           "certain_without_title": CERTAIN_WITHOUT_TITLE, "part_of": PART_OF},
-            "chains": chains}
-
-
-def proposals(result: dict) -> list[dict]:
-    """What a person should decide: uncertain matches, splits and merges, in chain order.
-    Each names both sides as {version, article, number, title}."""
-    titles = {(result["versions"][v], s.get("article"), s["number"]): s.get("title")
-              for chain in result["chains"] for v, s in enumerate(chain["steps"]) if s and "number" in s}
-
-    def side(ref: dict) -> dict:
-        return {**ref, "title": titles.get((ref["version"], ref["article"], ref["number"]), "")}
-
-    found = []
-    for chain in result["chains"]:
-        for v, step in enumerate(chain["steps"]):
-            if not step:
-                continue
-            here = {"version": result["versions"][v], "article": step.get("article"), "number": step.get("number")}
-            link = step.get("link")
-            if link and not link["certain"]:
-                found.append({"kind": "match", "earlier": side(link["from"]), "later": side(here),
-                              "similarity": link["similarity"]})
-            if "split_from" in step:
-                found.append({"kind": "split", "earlier": side(step["split_from"]), "later": side(here)})
-            if "merged_into" in step:
-                previous = chain["steps"][v - 1]
-                found.append({"kind": "merge", "earlier": side({"version": result["versions"][v - 1],
-                                                                "article": previous.get("article"),
-                                                                "number": previous.get("number")}),
-                              "later": side(step["merged_into"])})
-    # step by step through the versions (T1 → T2 first), chain order within a step
-    return sorted(found, key=lambda p: result["versions"].index(p["later"]["version"]))
+    return History(tuple(v.key for v in versions),
+                   tuple(Chain(f"V{number}", tuple(steps)) for number, steps in enumerate(chains, 1)), skipped)
 
 
 def _amended_units(version: Version) -> dict[str, dict]:
-    """unit key -> {label, law_key, kind, target, instructions, words} for one version.
-    The words compared are those of the unit's instructions without their numbers, so a
-    renumbered instruction is no change."""
+    """unit key -> {amended, instructions, words} for one version. The words compared are those
+    of the unit's instructions without their numbers, so a renumbered instruction is no change."""
     found: dict[str, dict] = {}
-    instructions = amendments.read(version.text)
+    instructions = list(version.reading.instructions)
     moved = [i.moved_from for i in instructions if i.moved_from]
     for unit in amendments.units(instructions):
         spans = [{"article": i.article, "number": i.number, "sub": i.sub, "start": i.start, "end": i.end,
@@ -484,16 +674,16 @@ def _amended_units(version: Version) -> dict[str, dict]:
                      if any(i.start <= m[0] < i.end for m in moved) else {})}
                  for i in unit.instructions]
         _, unit_words = instruction_words(version.text, spans, unit.kind, unit.target)
-        found[unit.key] = {"label": unit.label, "law_key": unit.law_key, "kind": unit.kind, "target": unit.target,
+        found[unit.key] = {"amended": Amended(unit.key, unit.label, unit.law_key, unit.kind, unit.target),
                            "instructions": spans, "words": unit_words}
     return found
 
 
-def build_amended(versions: list[Version]) -> dict:
-    """Chains of amended provisions (geänderte Vorschriften, "BGB § 356b") across the versions,
-    matched by law and number (stable in the amended law). States: erste Fassung, neu geändert,
-    geändert, redaktionell geändert (only the spelling differs), unverändert, Änderung entfallen (the
-    version no longer amends it)."""
+def build_amended(versions: list[Version]) -> History:
+    """The Verläufe of geänderte Vorschriften ("BGB § 356b") across the versions, matched by law and
+    number (stable in the amended law). States: erste Fassung, neu geändert, geändert, redaktionell
+    geändert (only the spelling differs), unverändert, Änderung entfallen (the version no longer
+    amends it)."""
     per_version = [_amended_units(v) for v in versions]
     keys = list(dict.fromkeys(key for units in per_version for key in units))
     chains = []
@@ -503,19 +693,20 @@ def build_amended(versions: list[Version]) -> dict:
         for index, (version, units) in enumerate(zip(versions, per_version)):
             unit = units.get(key)
             if unit is None:
-                steps.append({"state": "Änderung entfallen"} if previous is not None else None)
+                steps.append(Step(State.AMENDMENT_DROPPED) if previous is not None else None)
                 previous = None
                 continue
             offsets = _byte_offsets(version.text, {x for i in unit["instructions"] for x in (i["start"], i["end"])})
-            instructions = [{**i, "byte_start": offsets[i["start"]], "byte_end": offsets[i["end"]]}
-                            for i in unit["instructions"]]
+            spans = tuple(Span(i["article"], i["number"], i["sub"], i["start"], i["end"], offsets[i["start"]],
+                               offsets[i["end"]], bool(i.get("number_inferred")),
+                               tuple(tuple(b) for b in i.get("blank", ())))
+                          for i in unit["instructions"])
             if previous is None:
-                state, diff = ("erste Fassung" if index == 0 else "neu geändert"), []
+                state, diff = (State.FIRST if index == 0 else State.NEWLY_AMENDED), ()
             else:
                 diff = word_diff(previous["words"], unit["words"])
                 state = state_of(diff)
-            steps.append({"state": state, "instructions": instructions, "diff": diff})
+            steps.append(Step(state, instructions=spans, diff=diff))
             previous = unit
-        chains.append({"id": f"A{number}", "unit": key, "label": first["label"], "law_key": first["law_key"],
-                       "kind": first["kind"], "target": first["target"], "steps": steps})
-    return {"method": VERSION, "versions": [v.key for v in versions], "chains": chains}
+        chains.append(Chain(f"A{number}", tuple(steps), first["amended"]))
+    return History(tuple(v.key for v in versions), tuple(chains), amended=True)
