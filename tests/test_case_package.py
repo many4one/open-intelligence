@@ -389,6 +389,44 @@ def test_an_original_marked_not_for_full_disclosure_is_refused_for_any_provider(
     assert "marked as not to be passed on in full" in capsys.readouterr().err
 
 
+
+@pytest.mark.parametrize("url", ["https://www.bundestag.de/resource/blob/1155598/stellungnahme-dgb.pdf",
+                                 "https://www.bundesfinanzministerium.de/Content/DE/Gesetzestexte/x/stellungnahme.pdf"])
+def test_a_protected_statement_imported_by_hand_keeps_its_full_text_ban(root, tmp_path, capsys, url):
+    """A hearing or consultation statement downloaded by hand and imported with --public-url keeps the
+    source's full-text ban: it is marked full_text_disclosure: false and --full-text is refused."""
+    from open_intelligence.acquisition import cli as acquisition_cli
+    statement = tmp_path / "stellungnahme.txt"
+    statement.write_text(FAR_BEFORE + "Wir schlagen vor: " + SHARED + ". " + FAR_AFTER)
+    assert acquisition_cli.main(["originals", "import", str(statement), "--public-url", url, "--json", "--actor",
+                                 "tester", "--store", str(root), "--workspace", "fall"]) == 0
+    stored = json.loads(capsys.readouterr().out)
+    assert stored["provider"] == "local-file" and stored["metadata"]["full_text_disclosure"] is False
+    law = put(root, ("Begründung. " + SHARED.replace("ergeben", "haben") + ". Ende.").encode(), "drucksache.txt", "dip")
+    order = tmp_path / "order.json"
+    order.write_text(json.dumps({"format": comparison.ORDER_FORMAT, "title": "Fall Handimport", "settings": {"min_tokens": 8},
+                                 "sources": [{"label": "Stellungnahme (von Hand)", "sha256": stored["sha256"],
+                                              "date": "2026-03-16"}],
+                                 "targets": [{"label": "Gesetzentwurf, BT-Drs. 21/1", "sha256": law.sha256,
+                                              "date": "2026-04-01"}]}))
+    assert cli(root, "import", "f", str(order)) == 0
+    refused = tmp_path / "mit-volltext"
+    assert package(root, refused, "--full-text", "S1=Erlaubnis liegt vor") != 0
+    assert "marked as not to be passed on in full" in capsys.readouterr().err and not refused.exists()
+    out = tmp_path / "paket"
+    assert package(root, out) == 0
+    everything = "".join(p.read_text(errors="ignore") for p in out.rglob("*") if p.is_file())
+    assert "Anfangsmarke" not in everything and "Endmarke" not in everything
+
+
+def test_an_other_public_download_has_no_full_text_ban(root, tmp_path, capsys):
+    from open_intelligence.acquisition import cli as acquisition_cli
+    paper = tmp_path / "paper.txt"
+    paper.write_text("Positionspapier")
+    assert acquisition_cli.main(["originals", "import", str(paper), "--public-url", "https://example.org/paper.pdf",
+                                 "--json", "--actor", "tester", "--store", str(root), "--workspace", "fall"]) == 0
+    assert "full_text_disclosure" not in json.loads(capsys.readouterr().out)["metadata"]
+
 def test_a_marked_official_original_is_exported_as_excerpts_only(root, tmp_path):
     """An official source (DIP) whose stored original is marked full_text_disclosure: false gets no
     original file and no full text page, even without --full-text."""

@@ -191,7 +191,10 @@ uv run open-intelligence graph import <ID> --workspace case-1 --actor "your-name
 - A file you downloaded from a public page is imported with `--public-url URL`:
   the URL is stored as its source, and it may be sent to external model services
   unless that website explicitly forbids it (ADR-067). The URL is what you state;
-  it is not fetched or verified.
+  it is not fetched or verified. A file from a website whose documents must not be
+  passed on in full (bundestag.de hearing statements, ministry consultation
+  statements) keeps that ban: it is marked `full_text_disclosure: false` and
+  `case package --full-text` is refused for it.
 - Any other imported file is internal material: it may not be sent to external
   model services unless you import it with `--allow-external-processing`. The
   output of a plain import says so.
@@ -483,7 +486,10 @@ checked (their sites answer automated requests with a bot check) and are permitt
 website — read by a connector or downloaded by hand and imported with `--public-url` — may be sent to an
 external model unless the website explicitly forbids it; no check of the website is needed. A recorded
 prohibition (a `TermsCheck` with a quoted prohibition in `acquisition/common.py`, covering the site and its
-subdomains) wins. Every stored original records the decision, the website, the check if one was made and
+subdomains; host names are compared in lower case, without "www." and a final dot) wins, also for
+originals stored before it was recorded: before external processing both the restrictions stored with
+the original and the current rule for its website are checked, so a later prohibition blocks an earlier
+import and a more generous current rule never lifts a stored prohibition. Every stored original records the decision, the website, the check if one was made and
 what was not checked (the documents' own text, and without a check the website's terms). Files imported
 without a public URL are internal and need `--allow-external-processing`. The operator still switches
 external processing on per run, and permitting it never permits passing the full text on to people.

@@ -71,8 +71,15 @@ SITE_CHECKS = {
 
 
 def site_of(url: str) -> str:
-    """The website of ``url``: its host in lower case, without "www."."""
-    return (urllib.parse.urlsplit(url).hostname or "").lower().removeprefix("www.")
+    """The website of ``url``: its host in lower case, without a final DNS dot and without "www."."""
+    return (urllib.parse.urlsplit(url).hostname or "").lower().rstrip(".").removeprefix("www.")
+
+
+def on_site(site: str, sites) -> bool:
+    """Whether ``site`` (from ``site_of``) is one of ``sites`` or a subdomain of one."""
+    names = {name.lower().rstrip(".").removeprefix("www.") for name in sites}
+    labels = site.split(".")
+    return any(".".join(labels[i:]) in names for i in range(len(labels) - 1))
 
 
 def recorded_check(site: str, checks: dict[str, TermsCheck] | None = None) -> TermsCheck | None:

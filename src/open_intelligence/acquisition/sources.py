@@ -7,7 +7,9 @@ stored with an original and these both apply, and neither grants anything on its
 
 from open_intelligence.acquisition import (bundestag_hearings, caselaw, dip, documents, fara, gleif, lda, lobbyregister,
                                           ministry_consultation, sec)
-from open_intelligence.acquisition.common import public_restrictions
+from open_intelligence.acquisition.common import (
+    external_ai_for_url, on_site, public_restrictions, site_of, web_source_restrictions,
+)
 
 TRUSTED_RESTRICTIONS = {gleif.PROVIDER: public_restrictions(), sec.PROVIDER: public_restrictions(),
                         **documents.RESTRICTIONS}
@@ -24,3 +26,22 @@ NO_FULL_TEXT = {bundestag_hearings.PROVIDER: "schriftliche Stellungnahmen aus Bu
                 ministry_consultation.PROVIDER: "Stellungnahmen aus der Verbändebeteiligung sind Werke ihrer Verfasser; "
                                                 "das Ministerium untersagt Vervielfältigung und Verbreitung ohne "
                                                 "Zustimmung"}
+# Connectors that read public websites: provider -> the hosts it reads. Their current restrictions follow
+# the current rule for the document's website (ADR-067), so a prohibition recorded later also applies to
+# originals stored before; the restrictions stored with an original apply as well.
+WEB_SOURCES = {bundestag_hearings.PROVIDER: bundestag_hearings.HOSTS, ministry_consultation.PROVIDER: ministry_consultation.HOSTS}
+
+
+def web_restrictions_for_url(url: str):
+    """Current restrictions of a document published at ``url`` on a public website."""
+    return web_source_restrictions(external_ai_for_url(url)["permitted"])
+
+
+def no_full_text_for_url(url: str) -> tuple[str, str] | None:
+    """(provider, reason) if documents from the website of ``url`` must not be passed on in full
+    (``NO_FULL_TEXT``), e.g. a hearing statement downloaded by hand from bundestag.de."""
+    site = site_of(url)
+    for provider, hosts in WEB_SOURCES.items():
+        if provider in NO_FULL_TEXT and on_site(site, hosts):
+            return provider, NO_FULL_TEXT[provider]
+    return None

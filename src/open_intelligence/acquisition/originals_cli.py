@@ -80,6 +80,10 @@ def _import_file(args, ctx: ScopeContext, authority) -> int:
         metadata.update({"public_url": url, "origin": "downloaded by the operator from a public web address "
                                                       "(stated at import, not verified)",
                          "external_ai": decision})
+        from open_intelligence.acquisition.sources import no_full_text_for_url
+        ban = no_full_text_for_url(url)
+        if ban:  # the source's terms forbid passing such documents on in full
+            metadata.update({"full_text_disclosure": False, "full_text_ban": {"source": ban[0], "reason": ban[1]}})
         permitted = decision["permitted"]
         restrictions = web_source_restrictions(permitted)
         source_url = url
@@ -101,6 +105,8 @@ def _import_file(args, ctx: ScopeContext, authority) -> int:
     if args.public_url:
         print(f"    source {source_url}\n    external model processing {'permitted' if permitted else 'not permitted'}"
               f" – {metadata['external_ai']['reason']}")
+        if metadata.get("full_text_disclosure") is False:
+            print(f"    never passed on in full: {metadata['full_text_ban']['reason']}")
     elif permitted:
         print("    external model processing permitted (explicit opt-in for this internal file)")
     else:

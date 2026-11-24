@@ -674,3 +674,81 @@ def test_private_files_are_not_analyzed_from_public_or_sent_externally_by_defaul
     assert code == 2 and "no stored retrieval" in err and endpoint.requests == []
     code, _, err = run(private.retrieval_id, endpoint, "--model", "m", "--allow-external", "--workspace", "case")
     assert code == 2 and "do not permit external model processing" in err and endpoint.requests == []
+
+
+# -- ADR-067: the current rule of the website applies to stored originals as well ------------------------
+
+FORBIDDEN = "„Keine Verarbeitung durch KI.“"
+
+
+def _import_public(tmp_path, url, capsys):
+    from open_intelligence.acquisition import cli as acquisition_cli
+    page = tmp_path / f"page-{len(list(tmp_path.glob('page-*')))}.html"
+    page.write_bytes(PRESS_RELEASE)
+    assert acquisition_cli.main(["originals", "import", str(page), "--public-url", url, "--json", "--actor", "tester",
+                                 "--store", str(tmp_path / "store"), "--workspace", "case"]) == 0
+    return json.loads(capsys.readouterr().out)
+
+
+def _forbid(monkeypatch, site):
+    from open_intelligence.acquisition import common
+    monkeypatch.setitem(common.SITE_CHECKS, site, common.TermsCheck(f"Nutzungsbedingungen {site}", "2026-11-24",
+                                                                    "Vorbehalt", prohibition=FORBIDDEN))
+
+
+def test_a_prohibition_recorded_later_blocks_an_earlier_public_import(run, tmp_path, monkeypatch, capsys):
+    _workspace(tmp_path)
+    stored_import = _import_public(tmp_path, "https://www.later.example/a.html", capsys)
+    assert Operation.EXTERNAL_PROCESS.value in stored_import["restrictions"]["allowed_operations"]
+    endpoint = FakeEndpoint(answer_press_release)
+    # the per-run opt-in is still needed
+    code, _, err = run(stored_import["retrieval_id"], endpoint, "--model", "m", "--workspace", "case")
+    assert code == 2 and "not listed in OI_TRUSTED_MODEL_ENDPOINTS" in err and endpoint.requests == []
+    _forbid(monkeypatch, "later.example")
+    code, _, err = run(stored_import["retrieval_id"], endpoint, "--model", "m", "--allow-external", "--workspace", "case")
+    assert code == 2 and "do not permit external model processing" in err and endpoint.requests == []
+    monkeypatch.undo()  # without the prohibition the same original is sent (the check above is not vacuous)
+    monkeypatch.setenv("OI_MODEL_BASE_URL", "https://models.example.net/v1")
+    monkeypatch.setenv("OI_MODEL_API_KEY", SECRET)
+    code, _, _ = run(stored_import["retrieval_id"], endpoint, "--model", "m", "--allow-external", "--workspace", "case")
+    assert code == 0 and endpoint.requests
+
+
+def test_a_more_generous_current_rule_does_not_lift_a_stored_prohibition(run, tmp_path, monkeypatch, capsys):
+    _workspace(tmp_path)
+    _forbid(monkeypatch, "verbot.example")
+    stored_import = _import_public(tmp_path, "https://verbot.example/a.html", capsys)
+    assert Operation.EXTERNAL_PROCESS.value not in stored_import["restrictions"]["allowed_operations"]
+    from open_intelligence.acquisition import common
+    monkeypatch.delitem(common.SITE_CHECKS, "verbot.example")          # the website lifts its prohibition
+    endpoint = FakeEndpoint(answer_press_release)
+    code, _, err = run(stored_import["retrieval_id"], endpoint, "--model", "m", "--allow-external", "--workspace", "case")
+    assert code == 2 and "do not permit external model processing" in err and endpoint.requests == []
+
+
+def test_a_prohibition_recorded_later_blocks_a_stored_connector_document(run, tmp_path, monkeypatch):
+    from open_intelligence.acquisition import ministry_consultation as mc
+    from open_intelligence.acquisition.common import web_source_restrictions
+    from open_intelligence.data.scope import ScopeContext
+    _workspace(tmp_path)
+    url = "https://www.bundesfinanzministerium.de/Content/DE/x/stellungnahme.pdf"
+    r = ScopeContext.workspace(tmp_path / "store", "case").originals().put(
+        OriginalRecord(PRESS_RELEASE, mc.PROVIDER, "consultation-statement", "x", url, url,
+                       "2026-11-24T00:00:00+00:00", "text/html", 200, {}),
+        restrictions=web_source_restrictions(True), authority=AUTHORITY).retrieval
+    _forbid(monkeypatch, "bundesfinanzministerium.de")
+    endpoint = FakeEndpoint(answer_press_release)
+    code, _, err = run(r.retrieval_id, endpoint, "--model", "m", "--allow-external", "--workspace", "case")
+    assert code == 2 and "do not permit external model processing" in err and endpoint.requests == []
+
+
+def test_a_subdomain_with_a_final_dns_dot_matches_its_website(tmp_path, monkeypatch, capsys):
+    from open_intelligence.acquisition.common import external_ai_for_url, site_of
+    assert site_of("https://WWW.Docs.Verbot.Example./a.pdf") == "docs.verbot.example"
+    _forbid(monkeypatch, "verbot.example")
+    assert external_ai_for_url("https://docs.verbot.example./a.pdf")["permitted"] is False
+    assert external_ai_for_url("https://verbot.example./a.pdf")["permitted"] is False
+    assert external_ai_for_url("https://notverbot.example./a.pdf")["permitted"] is True
+    _workspace(tmp_path)
+    stored_import = _import_public(tmp_path, "https://docs.verbot.example./a.html", capsys)
+    assert Operation.EXTERNAL_PROCESS.value not in stored_import["restrictions"]["allowed_operations"]
