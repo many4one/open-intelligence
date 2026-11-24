@@ -69,9 +69,24 @@ def test_each_version_is_read_once_for_both_histories(monkeypatch):
     calls = []
     parse = structure.parse
     monkeypatch.setattr(structure, "parse", lambda text, **kw: calls.append(text) or parse(text, **kw))
-    history.read.cache_clear()
-    texts = (V1 + "\n", V2 + "\n")  # texts no other test has read
+    texts = (V1 + "\n", V2 + "\n")
     versions = [history.Version(f"T{n}", "gesetzentwurf", None, t, f"sha{n}") for n, t in enumerate(texts, 1)]
     history.build(versions)
     history.build_amended(versions)
     assert sorted(calls) == sorted(texts)
+
+
+def test_seventeen_versions_are_each_read_once_across_all_steps(monkeypatch):
+    """Each version keeps its reading: the Verlauf, the amended history and the references read
+    17 different versions 17 times, not once per step (a cache of 16 entries evicted them)."""
+    from open_intelligence.comparison import references, structure
+    calls = []
+    parse = structure.parse
+    monkeypatch.setattr(structure, "parse", lambda text, **kw: calls.append(text) or parse(text, **kw))
+    texts = [(V1 if n % 2 else V2).replace("Inkrafttreten", f"Inkrafttreten der Fassung {n}") for n in range(17)]
+    assert len(set(texts)) == 17
+    versions = [history.Version(f"T{n}", "gesetzentwurf", None, t, f"sha{n}") for n, t in enumerate(texts, 1)]
+    result = history.build(versions).as_dict()
+    result["amended"] = history.build_amended([v for v in versions if v.key in result["versions"]]).as_dict()
+    references.attach(result, versions, [], [])
+    assert len(result["versions"]) == 17 and sorted(calls) == sorted(texts)

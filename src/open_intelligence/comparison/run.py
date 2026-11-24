@@ -243,7 +243,7 @@ def run(order: dict, *, store: str, actor: str, workspace: str | None = None) ->
               "parameters": {"seed": reuse.SEED, "min_tokens": min_tokens, "max_gap": reuse.MAX_GAP,
                              "reference_only_below_content_tokens": MIN_CONTENT_TOKENS, "overlap": OVERLAP,
                              "not_new_share": NOT_NEW_SHARE},
-              "documents": [{k: v for k, v in d.items() if k != "text"} for d in documents],
+              "documents": [{k: v for k, v in d.items() if k not in ("text", "reading")} for d in documents],
               "pairs": compare(documents, min_tokens=min_tokens), "note": NOTE}
     versions = versions_of(documents)
     if versions:
@@ -266,8 +266,8 @@ def run(order: dict, *, store: str, actor: str, workspace: str | None = None) ->
 def versions_of(documents: list[dict]) -> list[history.Version]:
     """The versions (Fassungen) of the law in procedural order; a Beschlussempfehlung is a
     synopsis, not a version."""
-    return [history.Version(d["key"], d["kind"], d["date"], d["text"], d["sha256"]) for d in documents
-            if d["role"] == "target" and d["kind"] in FASSUNG_KINDS]
+    return [history.Version(d["key"], d["kind"], d["date"], d["text"], d["sha256"], d.get("reading"))
+            for d in documents if d["role"] == "target" and d["kind"] in FASSUNG_KINDS]
 
 
 def load(order: dict, *, store: str, actor: str, workspace: str | None = None,
@@ -296,9 +296,13 @@ def load(order: dict, *, store: str, actor: str, workspace: str | None = None,
     for document in documents:
         # Versions of a law get their structure (Artikel, Vorschriften, Begründung); a
         # Beschlussempfehlung is a synopsis, so only its report's Begründung sections are read.
+        # A version is read once here; its reading goes with the document to ``versions_of``.
         if document["kind"]:
-            parsed = (structure.parse(document["text"], law_text=False) if document["kind"] == "beschlussempfehlung"
-                      else history.read(document["text"]).structure)
+            if document["kind"] == "beschlussempfehlung":
+                parsed = structure.parse(document["text"], law_text=False)
+            else:
+                document["reading"] = history.read(document["text"])
+                parsed = document["reading"].structure
             document["structure"] = parsed.as_dict(document["text"])
         # Versions of a law also get their amending instructions and the amended provisions
         # they target ("BGB § 356b"); a Beschlussempfehlung is not read (G1b).
@@ -310,5 +314,5 @@ def load(order: dict, *, store: str, actor: str, workspace: str | None = None,
                  "byte_end": reuse.byte_offset(document["text"], i.end),
                  **({"number_inferred": True} if i.number_inferred else {}),
                  **({"head_moved": True} if i.head_moved else {})}
-                for i in history.read(document["text"]).instructions]
+                for i in document["reading"].instructions]
     return ctx, documents

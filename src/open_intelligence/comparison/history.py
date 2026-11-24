@@ -24,10 +24,9 @@ together is a spelling change (redaktionell geändert), anything else is a chang
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from enum import StrEnum
-from functools import lru_cache
 import re
 
 from open_intelligence.comparison import amendments, structure as structure_mod
@@ -77,10 +76,10 @@ class Reading:
     instructions: tuple[amendments.Instruction, ...]
 
 
-@lru_cache(maxsize=16)
 def read(text: str) -> Reading:
-    """The reading of a version's text. Each text is read once and shared by every step that needs
-    it (history, Maßgaben, references, the stored result)."""
+    """The reading of a version's text. A version holds its reading for its lifetime (``Version``),
+    and a comparison run hands it to every step that needs it (history, Maßgaben, references, the
+    stored result), so each text is read once; nothing is cached across runs."""
     parsed = structure_mod.parse(text)
     return Reading(parsed, tuple(amendments.read(text, parsed)))
 
@@ -92,10 +91,12 @@ class Version:
     date: str | None
     text: str
     sha256: str = ""
+    # Read once when the version is made, unless the caller has already read its text.
+    reading: Reading | None = field(default=None, repr=False, compare=False)
 
-    @property
-    def reading(self) -> Reading:
-        return read(self.text)
+    def __post_init__(self):
+        if self.reading is None:
+            object.__setattr__(self, "reading", read(self.text))
 
 
 def clean(segment: str) -> str:

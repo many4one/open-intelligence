@@ -130,6 +130,34 @@ def test_compare_writes_the_massgaben_step_and_pages_show_it(tmp_path):
     assert "unverändert angenommen" in (out / f"vorschrift-{ziel['id']}.html").read_text()
 
 
+def test_a_comparison_reads_each_version_once(tmp_path, monkeypatch):
+    """One comparison run reads each version once and hands the reading to the stored structure,
+    the amendments, both histories and the Maßgaben."""
+    import json
+    from open_intelligence.comparison import run, structure
+    from open_intelligence.data.scope import WorkspaceRegistry
+    from tests.test_cases import put
+    root = tmp_path / "store"
+    WorkspaceRegistry(root).create("fall", actor="tester", purpose="test")
+    letter = put(root, "Zum KapG: § 2 ist zu kurz. Die Frist beträgt vier Wochen, das reicht nicht aus für uns.",
+                 "brief.txt", "fall")
+    bill, beschluss = put(root, BILL, "entwurf.txt", "fall"), put(root, BESCHLUSS, "beschluss.txt", "fall")
+    order = {"format": "open-intelligence/comparison-order/v1", "title": "F", "workspace": "fall",
+             "sources": [{"label": "Brief", "sha256": letter.sha256, "date": "2026-04-01"}],
+             "targets": [{"label": "Entwurf", "sha256": bill.sha256, "kind": "gesetzentwurf", "date": "2026-01-01"},
+                         {"label": "Beschluss", "sha256": beschluss.sha256, "kind": "gesetzesbeschluss",
+                          "date": "2026-03-01"}]}
+    path = tmp_path / "order.json"
+    path.write_text(json.dumps(order))
+    calls = []
+    parse = structure.parse
+    monkeypatch.setattr(structure, "parse", lambda text, **kw: calls.append(text) or parse(text, **kw))
+    record, _ = run.run(run.load_order(path), store=str(root), actor="tester")
+    assert record["history"]["massgaben"]["version"] == "T2"
+    # each version once (a Maßgabe that inserts an Artikel is read on its own, as before)
+    assert calls.count(BILL) == 1 and calls.count(BESCHLUSS) == 1
+
+
 NESTED = """Gesetzesbeschluss
 Der Bundestag hat den Entwurf mit beigefügten Maßgaben, im Übrigen unverändert angenommen.
 1.

@@ -41,8 +41,7 @@ def _quoted_text(text: str, start: int, end: int, quoted: list[bool]) -> str:
     return inner[:-1] if inner.endswith(("“", "‘")) else inner
 
 
-def _previous(previous_text: str):
-    reading = history.read(previous_text)
+def _previous(reading: history.Reading):
     instructions, articles = reading.instructions, reading.structure.articles
     by_number: dict[tuple, list[str]] = {}
     for i in instructions:
@@ -91,12 +90,12 @@ def _keys_in_passages(passages: list[str], law) -> list[str]:
     return keys
 
 
-def read(text: str, previous_text: str) -> list[dict]:
+def read(text: str, previous_text: str, previous_reading: history.Reading | None = None) -> list[dict]:
     """The Maßgaben of a Gesetzesbeschluss with what each changes in the previous version:
     ``units`` (amended provisions it changes), ``new_units`` (amended provisions it adds),
     ``provisions`` ([Artikel, §] of an enacted law it changes), ``inserted_articles`` (new
     Artikel that enact a law)."""
-    previous = _previous(previous_text)
+    previous = _previous(previous_reading or history.read(previous_text))
     quoted = amendments._quoted(text)
     numbers, last = [], 0
     for match in amendments._NUMBER.finditer(text):
@@ -158,7 +157,7 @@ def apply(g1: dict, amended: dict, version, previous) -> None:
     """Add ``version`` (a Gesetzesbeschluss with Maßgaben) as the last step of both histories:
     "durch Maßgabe geändert" where a Maßgabe names the unit, "neu geändert" for amended
     provisions a Maßgabe adds, otherwise "unverändert" (adopted unchanged, ``carried``)."""
-    found = read(version.text, previous.text)
+    found = read(version.text, previous.text, previous.reading)
     touched_units: dict[str, list[str]] = {}
     new_units: dict[str, list[str]] = {}
     touched_provisions: dict[tuple, list[str]] = {}
