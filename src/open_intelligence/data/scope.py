@@ -214,6 +214,20 @@ class ScopeContext:
             stores.append(OriginalStore(self.root, scope=PUBLIC, rules=self.rules))
         return stores
 
+    def disclosure(self, sha256: str, *, authority):
+        """Whether the original with this SHA-256 may be passed on in full (``original_store.Disclosure``),
+        over every copy of it in a readable partition: a ban on any copy holds for all; it is passed on
+        in full if any copy comes from an official source and none is barred."""
+        from open_intelligence.data.original_store import Disclosure, StoreError
+        found = [self.rules.disclosure(r) for store in self.readable() if store.index.exists()
+                 for r in store.list(authority=authority) if r.sha256 == sha256]
+        if not found:
+            raise StoreError("not_found", "no stored original with this SHA-256 in a readable partition")
+        barred = next((d for d in found if d.barred), None)
+        if barred:
+            return barred
+        return next((d for d in found if d.full), Disclosure(False, False, found[0].reason))
+
     def find_original(self, retrieval_id: str, *, authority):
         """(store, retrieval) for an id in a readable partition; never another workspace."""
         from open_intelligence.data.original_store import StoreError

@@ -123,3 +123,43 @@ def test_a_store_needs_rules(root):
     with pytest.raises(StoreError) as error:
         OriginalStore(root, scope="public", rules=CREATE_ONLY).read(retrieval.retrieval_id, authority=AUTHORITY)
     assert error.value.code == "no_rules"
+
+
+# -- Weitergabe: may an original be passed on in full? ----------------------------------------------------------
+
+def copy(ctx, provider, url, metadata=None, content=b"%PDF-1.4 dieselbe Datei"):
+    record = OriginalRecord(content, provider, "document", url, url, url, "2026-11-24T10:00:00+00:00",
+                            "application/pdf", 200, metadata or {})
+    return ctx.originals().put(record, restrictions=public_restrictions(), authority=AUTHORITY).retrieval
+
+
+@pytest.mark.parametrize("provider, url, metadata, full, barred", [
+    ("dip", "https://dip.bundestag.de/x.pdf", {}, True, False),                                # official source
+    ("dip", "https://dip.bundestag.de/x.pdf", {"full_text_disclosure": False}, False, True),   # marked copy
+    ("lobbyregister", "https://www.lobbyregister.bundestag.de/x.pdf", {}, False, False),       # excerpts
+    ("bundestag-anhoerung", HEARING, {}, False, True),                                         # the source's terms
+    (LOCAL_FILE, HEARING, {"public_url": HEARING}, False, True),                               # same, by hand
+    (LOCAL_FILE, EU, {"public_url": EU}, False, False),
+])
+def test_disclosure_of_one_copy(root, provider, url, metadata, full, barred):
+    ctx = ScopeContext.workspace(root, "alpha", rules=RULES)
+    retrieval = copy(ctx, provider, url, metadata)
+    decided = ctx.disclosure(retrieval.sha256, authority=AUTHORITY)
+    assert (decided.full, decided.barred) == (full, barred) and decided.reason
+
+
+def test_a_ban_on_any_copy_holds_for_all_copies_a_context_can_read(root):
+    public = ScopeContext.public(root, rules=RULES, public_providers=PUBLIC_PROVIDERS)
+    workspace = ScopeContext.workspace(root, "alpha", rules=RULES)
+    official = copy(public, "dip", "https://dip.bundestag.de/x.pdf")
+    copy(workspace, LOCAL_FILE, HEARING, {"public_url": HEARING})          # the same bytes, banned
+    assert public.disclosure(official.sha256, authority=AUTHORITY).full  # the public area sees one copy
+    seen = workspace.disclosure(official.sha256, authority=AUTHORITY)     # the workspace reads both
+    assert seen.barred and not seen.full and "bundestag.de" in seen.reason
+
+
+def test_disclosure_needs_a_stored_copy(root):
+    ctx = ScopeContext.public(root, rules=RULES, public_providers=PUBLIC_PROVIDERS)
+    with pytest.raises(StoreError) as error:
+        ctx.disclosure("0" * 64, authority=AUTHORITY)
+    assert error.value.code == "not_found"
