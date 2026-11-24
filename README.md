@@ -640,32 +640,44 @@ uv run open-intelligence knowledge claim add --kind quellenaussage --case alters
   --text "Der vzbv hielt den Kostendeckel von 1,5 Prozent für zu hoch." --workspace fall-altersvorsorge --actor NAME
 uv run open-intelligence knowledge evidence add 2 --doc S58 \
   --quote "Kostendeckel von 1,5 Prozent pro Jahr ist deutlich zu hoch" --workspace fall-altersvorsorge --actor NAME
-uv run open-intelligence knowledge evidence history 4 --result ANSICHT_DIR/ergebnis.json \
-  --vorschrift "AltZertG § 1" --fassung T6 --workspace fall-altersvorsorge --actor NAME
+uv run open-intelligence knowledge evidence history 4 --recompute --vorschrift "AltZertG § 1" --fassung T6 \
+  --workspace fall-altersvorsorge --actor NAME
 uv run open-intelligence knowledge assess 2 --decision confirmed --state 2 --note "Kernforderung, S. 1" \
   --workspace fall-altersvorsorge --actor NAME
 uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsorge --actor NAME
 ```
 
 - **Evidence** is a quote looked up in the document's stored **text version** (`--doc S58` names
-  the document as the case pages do), or a **history reference** to a finding of a Verlauf in a
-  `case compare` result. The text version is stored as a file (`wissen/texte/`) with tool and
-  tool version, so a quote check repeats even when `pdftotext` has changed or is gone. A history
-  reference keeps a stable key (geänderte Vorschrift or Vorschrift as the Fassung names it, plus
-  the Fassung's SHA-256), the input hashes, the method versions and a snapshot of the finding;
-  `show --verify --result NEWER.json` or `--recompute` looks it up again.
+  the document as the case pages do), or a **history reference** to a finding of a Verlauf. The
+  text version is stored as a file (`wissen/texte/`) with tool and tool version, so a quote check
+  repeats even when `pdftotext` has changed or is gone. A history reference keeps a stable key
+  (geänderte Vorschrift, or Vorschrift as the Fassung names it, plus the Fassung's SHA-256), the
+  input hashes, the method versions and a snapshot of the finding.
+- **Only a computation by the store itself checks a finding.** `--recompute` computes the claim's
+  case now; `--result ergebnis.json` takes the finding from a file and leaves it *ungeprüft* until
+  `show --verify` computes the case and finds the same finding. A different finding invalidates the
+  reference for good. `show` reports quotes (*Zitat*) and computed findings (*Verlaufsbefund*)
+  separately.
 - Each change of a claim's evidence makes a new **evidence state**; an assessment names the state
   it judged (`--state`, shown by `show`), and is only accepted for the current one. A confirmation
   of an earlier state counts as *erneut zu prüfen*; disagreeing assessments make it *strittig*,
-  never confirmed. Quote check, semantic support and corroboration are shown separately; a claim
-  is usable only with a verified quote and a confirmed support. A quote that is not found leaves
-  the claim a hypothesis.
+  never confirmed. A claim is usable only when all its supporting evidence is checked and its
+  support is confirmed. A quote that is not found, or a finding not yet checked, leaves it a
+  hypothesis. A check that cannot run (tool missing, stored text damaged) is *derzeit nicht prüfbar*:
+  the claim is not usable until a check succeeds, but nothing is invalidated.
+- **Current source rules on every read.** Each read checks the originals of every piece of evidence
+  against their stored and current restrictions. An original that is gone or no longer permitted
+  withdraws the evidence at once (no `prune` needed): its quote and snapshot are no longer shown, the
+  claim gets a new evidence state, and lifting the restriction later does not revive it.
 - **Knowledge entries** (`entry add --identity lobbyregister:R… | vorschrift:EStG § 10a | …`) and
   **links** (`link claim:3 concerns entry:…`, `contradicts` between claims) join claims across
   cases of one workspace; `entry show` lists them with their cases and contradictions.
-- `block KIND ID --reason …` blocks a claim, evidence or text version; `--delete` also removes the
-  content and keeps a tombstone. `prune` lists text versions whose original is gone or no longer
-  permitted (`--apply` deletes them). Model proposals are stored only as unconfirmed claims with
+- `block KIND ID --reason …` blocks a claim, evidence, text version, history reference or entry: it
+  is shown nowhere (text, quotes, snapshots and the review notes that judged it read as
+  `[gesperrt]`). `--delete` also removes that content from the database and the text files; the
+  block row stays as a tombstone with the reason, which must name the ground, not the content.
+  `prune` lists text versions and history references whose original is gone or no longer permitted
+  (`--apply` deletes their content). Model proposals are stored only as unconfirmed claims with
   their model run; a failed run stores none.
 
 ## Frozen components

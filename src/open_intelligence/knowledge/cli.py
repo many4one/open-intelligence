@@ -6,25 +6,27 @@
     open-intelligence knowledge claim list [--case NAME]
     open-intelligence knowledge evidence add CLAIM (--doc S16 [--case NAME] | --sha256 HASH [--pointer /p])
                                        --quote TEXT [--direction supports|contradicts|context] [--replaces ID]
-    open-intelligence knowledge evidence history CLAIM --result ergebnis.json --vorschrift "EStG § 10a" --fassung T6
+    open-intelligence knowledge evidence history CLAIM (--recompute | --result ergebnis.json) --vorschrift "EStG § 10a"
+                                       --fassung T6
     open-intelligence knowledge assess CLAIM --decision DECISION --note REASON --state N [--stage support|corroboration]
                                        [--replacement ID]
     open-intelligence knowledge link claim:3 concerns entry:lobbyregister:R000123 [--basis ID] [--note TEXT]
     open-intelligence knowledge unlink LINK --reason TEXT
-    open-intelligence knowledge show CLAIM [--verify [--result ergebnis.json | --recompute]]
+    open-intelligence knowledge show CLAIM [--verify]
     open-intelligence knowledge block claim|evidence|text_version ID --reason TEXT [--delete]
     open-intelligence knowledge prune [--apply]
 
 ``--doc`` names a document as the case pages do (S1 … sources, T1 … versions, in the order of
 ``case order``). ``--state`` is the evidence state shown by ``show``: an assessment is accepted only
-for the current one. Every command takes --actor, --store and --workspace.
+for the current one. A history reference from ``--result`` is unchecked until ``show --verify``
+computes the case again and finds the same finding; ``--recompute`` computes it at once. Every command
+takes --actor, --store and --workspace.
 """
 
 import argparse
 import json
 from pathlib import Path
 import sys
-import tempfile
 
 from open_intelligence import cli_common
 from open_intelligence.cases.store import CaseError, CaseStore
@@ -36,7 +38,9 @@ from open_intelligence.knowledge.store import (BLOCK_TARGETS, CLAIM_KINDS, DIREC
 
 LABELS = {"verified": "verifiziert", "not_found": "nicht gefunden", "none": "kein Beleg", "open": "offen",
           "confirmed": "bestätigt", "corrected": "korrigiert", "rejected": "verworfen", "uncertain": "unsicher",
-          "disputed": "strittig", "review_again": "erneut zu prüfen", "corroborated": "bestätigt durch Quellen"}
+          "disputed": "strittig", "review_again": "erneut zu prüfen", "corroborated": "bestätigt durch Quellen",
+          "unchecked": "ungeprüft", "unavailable": "derzeit nicht prüfbar"}
+HIDDEN = "[gesperrt]"
 
 
 def _common(parser):
@@ -82,9 +86,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--direction", default="supports", choices=DIRECTIONS)
     p.add_argument("--replaces", type=int, help="active evidence this one replaces")
     _common(p)
-    p = evidence.add_parser("history", help="evidence from a computed Verlauf (case compare result)")
+    p = evidence.add_parser("history", help="evidence from a computed Verlauf of the claim's case")
     p.add_argument("claim", type=int)
-    p.add_argument("--result", required=True, help="ergebnis.json written by case compare")
+    basis = p.add_mutually_exclusive_group(required=True)
+    basis.add_argument("--recompute", action="store_true", help="compute the case now (checked at once)")
+    basis.add_argument("--result", help="ergebnis.json of case compare (unchecked until show --verify)")
     p.add_argument("--vorschrift", required=True, help='e.g. "EStG § 10a" or "Artikel 1 § 5"')
     p.add_argument("--fassung", required=True, help="document key of the Fassung in that result (T1 …)")
     p.add_argument("--direction", default="supports", choices=DIRECTIONS)
@@ -115,20 +121,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("show", help="a claim with evidence, states, assessments and status")
     p.add_argument("claim", type=int)
-    p.add_argument("--verify", action="store_true", help="check the evidence again and record the outcome")
-    source = p.add_mutually_exclusive_group()
-    source.add_argument("--result", help="with --verify: a newer case compare result for history references")
-    source.add_argument("--recompute", action="store_true",
-                        help="with --verify: compare the claim's case again for its history references")
+    p.add_argument("--verify", action="store_true",
+                   help="check the evidence again (history references: the case is computed again) and record it")
     _common(p)
 
-    p = sub.add_parser("block", help="block (or with --delete delete) a claim, evidence or text version")
+    p = sub.add_parser("block", help="block (or with --delete delete) a claim, evidence, text version, history "
+                                     "reference or entry")
     p.add_argument("kind", choices=BLOCK_TARGETS)
     p.add_argument("id", type=int)
     p.add_argument("--reason", required=True)
     p.add_argument("--delete", action="store_true", help="also remove the content; a tombstone remains")
     _common(p)
-    p = sub.add_parser("prune", help="list (or --apply: delete) text versions whose original is gone or not permitted")
+    p = sub.add_parser("prune", help="list (or --apply: delete) text versions and history references whose original "
+                                     "is gone or not permitted")
     p.add_argument("--apply", action="store_true")
     _common(p)
     return parser
@@ -170,7 +175,8 @@ def _print(args, data, lines):
 
 def _status_line(status: dict) -> str:
     kind = status["kind"] if status["kind"] == status["effective_kind"] else f"{status['kind']} → hypothese"
-    return (f"{kind}; Zitat {LABELS[status['quote']]}; Stützung {LABELS[status['support']]}; "
+    return (f"{kind}; Zitat {LABELS[status['quote']]}; Verlaufsbefund {LABELS[status['finding']]}; "
+            f"Stützung {LABELS[status['support']]}; "
             f"Bestätigung {LABELS.get(status['corroboration'], status['corroboration'])}; Belegstand {status['state']}"
             + ("; verwendbar" if status["usable"] else "; nicht verwendbar")
             + (f"; ersetzt durch {', '.join(map(str, status['superseded_by']))}" if status["superseded_by"] else "")
@@ -178,45 +184,36 @@ def _status_line(status: dict) -> str:
 
 
 def _show(store, args) -> None:
+    verified = store.verify(args.claim, actor=args.actor) if args.verify else None
     claim = store.claim(args.claim)
-    verified = None
-    if args.verify:
-        result = None
-        if args.result:
-            result = _load(args.result)
-        elif args.recompute:
-            if not claim["case_name"]:
-                raise KnowledgeError("--recompute needs a claim that belongs to a case")
-            order = CaseStore(store.ctx).order(claim["case_name"], workspace=args.workspace)
-            with tempfile.TemporaryDirectory() as tmp:  # validated and hashed as case compare does
-                path = Path(tmp) / "auftrag.json"
-                path.write_text(json.dumps(order, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-                order = comparison.load_order(path)
-            result = comparison.run(order, store=args.store, actor=args.actor, workspace=args.workspace).record
-        verified = store.verify(args.claim, actor=args.actor, result=result)
     evidence = store.evidence(args.claim)
     data = {"claim": claim, "status": store.status(args.claim), "evidence": evidence, "states": store.states(args.claim),
-            "assessments": store.assessments(args.claim),
-            "links": store.links("claim", str(args.claim))}
+            "assessments": store.assessments(args.claim), "links": store.links("claim", str(args.claim))}
     if verified is not None:
         data["verified"] = verified
     lines = [f"Aussage {claim['id']} ({claim['origin']}{', Fall ' + claim['case_name'] if claim['case_name'] else ''}): "
-             f"{claim['text']}", "  " + _status_line(data["status"])]
+             f"{claim['text'] if claim['text'] is not None else HIDDEN}", "  " + _status_line(data["status"])]
     for item in evidence:
-        state = "aktiv" if item["active"] else (item["blocked"] or "ersetzt")
+        state = "aktiv" if item["active"] else (item["hidden"] or (item["invalidated"] or {}).get("cause") or "ersetzt")
+        check = item["last_check"]
+        checked = f"; zuletzt geprüft: {check['result']} ({check['method']})" if check else ""
         if item["kind"] == "quote":
             where = f"Textfassung {item['text_version']}" + (f", Seite {item['page']}" if item["page"] else "")
-            lines.append(f"  Beleg {item['id']} ({item['direction']}, {state}): „{item['quote']}“ – "
-                         f"{LABELS[item['quote_status']]}, {where}")
+            quote = HIDDEN if item["quote"] is None else f"„{item['quote']}“"
+            lines.append(f"  Beleg {item['id']} ({item['direction']}, {state}): {quote} – "
+                         f"{LABELS[item['quote_status']]}, {where}{checked}")
         else:
             ref = store.history_ref(item["history_ref"])
-            lines.append(f"  Beleg {item['id']} ({item['direction']}, {state}): Verlauf {ref['label']}, "
-                         f"{ref['snapshot']['step'].get('state', '?')} in {ref['snapshot']['version']['label']}")
+            finding = HIDDEN if ref["snapshot"] is None else (f"{ref['snapshot']['step'].get('state', '?')} in "
+                                                              f"{ref['snapshot']['version']['label']}")
+            lines.append(f"  Beleg {item['id']} ({item['direction']}, {state}): Verlauf {ref['label']}, {finding}, "
+                         f"aus {'Neuberechnung' if ref['origin'] == 'recomputed' else 'Datei'}{checked}")
     for a in data["assessments"]:
         lines.append(f"  Prüfvermerk {a['id']}: {LABELS.get(a['decision'], a['decision'])} ({a['stage']}, "
-                     f"Belegstand {a['state_number']}) von {a['actor']} am {a['at']}: {a['note']}")
+                     f"Belegstand {a['state_number']}) von {a['actor']} am {a['at']}: "
+                     f"{a['note'] if a['note'] is not None else HIDDEN}")
     for v in verified or []:
-        lines.append(f"  Prüfung Beleg {v['evidence']}: {v['result']} – {v['detail']}")
+        lines.append(f"  Prüfung Beleg {v['evidence']}: {v['result']} ({v['method']}) – {v['detail']}")
     _print(args, data, lines)
 
 
@@ -225,19 +222,22 @@ def main(argv=None) -> int:
     try:
         authority = cli_common.operator_authority(args.actor, READ_OPERATIONS)
         ctx = cli_common.context(args.store, args.workspace)
-        store = KnowledgeStore(ctx)
+        store = KnowledgeStore(ctx, authority)
         action = args.action if args.action not in ("entry", "claim", "evidence") else f"{args.action} {args.what}"
         if action == "entry add":
             entry = store.add_entry(kind=args.kind, identity=args.identity, title=args.title, actor=args.actor)
             _print(args, {"entry": entry}, [f"Wissenseintrag {entry} angelegt"])
         elif action == "entry list":
             entries = store.entries()
-            _print(args, entries, [f"{e['id']}: {e['title']} ({e['kind']}, {e['identity']})" for e in entries]
+            _print(args, entries, [f"{e['id']}: {e['title'] or HIDDEN} ({e['kind']}, {e['identity'] or HIDDEN})"
+                                   for e in entries]
                    or [f"keine Wissenseinträge in {ctx.label}"])
         elif action == "entry show":
             view = store.entry_view(args.entry)
-            lines = [f"{view['entry']['title']} ({view['entry']['identity']}); Fälle: {', '.join(view['cases']) or '–'}"]
-            lines += [f"  Aussage {c['id']}: {c['text']} – {_status_line(c['status'])}" for c in view["claims"]]
+            lines = [f"{view['entry']['title'] or HIDDEN} ({view['entry']['identity'] or HIDDEN}); "
+                     f"Fälle: {', '.join(view['cases']) or '–'}"]
+            lines += [f"  Aussage {c['id']}: {c['text'] if c['text'] is not None else HIDDEN} – "
+                      f"{_status_line(c['status'])}" for c in view["claims"]]
             lines += [f"  Widerspruch: Aussage {a} ↔ Aussage {b}" for a, b in view["contradictions"]]
             _print(args, view, lines)
         elif action == "claim add":
@@ -246,7 +246,8 @@ def main(argv=None) -> int:
             _print(args, {"claim": claim}, [f"Aussage {claim} angelegt (Belegstand 1, noch ohne Beleg)"])
         elif action == "claim list":
             claims = [{**c, "status": store.status(c["id"])} for c in store.claims(case=args.case)]
-            _print(args, claims, [f"{c['id']}: {c['text']} – {_status_line(c['status'])}" for c in claims]
+            _print(args, claims, [f"{c['id']}: {c['text'] if c['text'] is not None else HIDDEN} – "
+                                  f"{_status_line(c['status'])}" for c in claims]
                    or [f"keine Aussagen in {ctx.label}"])
         elif action == "evidence add":
             sha256, pointer = args.sha256, args.pointer
@@ -256,18 +257,19 @@ def main(argv=None) -> int:
                     raise KnowledgeError("--doc needs --case (the claim belongs to no case)")
                 item = _doc(ctx, case, args.doc)
                 sha256, pointer = item["sha256"], item.get("json_pointer", "")
-            added = store.add_quote(args.claim, sha256=sha256, pointer=pointer, quote=args.quote, authority=authority,
-                                    actor=args.actor, direction=args.direction, replaces=args.replaces)
+            added = store.add_quote(args.claim, sha256=sha256, pointer=pointer, quote=args.quote, actor=args.actor, direction=args.direction, replaces=args.replaces)
             _print(args, added, [f"Beleg {added['evidence']}: Zitat {LABELS[added['status']]}"
                                  + (f", Seite {added['page']}" if added.get("page") else "")
                                  + f" ({added['method']}); Belegstand jetzt {store.status(args.claim)['state']}"])
             return cli_common.OK if added["status"] == "verified" else cli_common.PARTIAL
         elif action == "evidence history":
-            added = store.add_history(args.claim, record=_load(args.result), designation=args.vorschrift,
-                                      version=args.fassung, authority=authority, actor=args.actor,
+            added = store.add_history(args.claim, record=_load(args.result) if args.result else None,
+                                      designation=args.vorschrift, version=args.fassung, actor=args.actor,
                                       direction=args.direction, replaces=args.replaces)
             _print(args, added, [f"Beleg {added['evidence']}: {added['finding']}; "
-                                 f"Belegstand jetzt {store.status(args.claim)['state']}"])
+                                 + ("aus Neuberechnung geprüft" if added["checked"]
+                                    else "aus Datei, ungeprüft bis show --verify")
+                                 + f"; Belegstand jetzt {store.status(args.claim)['state']}"])
         elif action == "assess":
             assessment = store.assess(args.claim, decision=args.decision, note=args.note, actor=args.actor,
                                       state=args.state, stage=args.stage, replacement=args.replacement)
@@ -275,7 +277,7 @@ def main(argv=None) -> int:
                    [f"Prüfvermerk {assessment}: " + _status_line(store.status(args.claim))])
         elif action == "link":
             link = store.link(_ref(args.source), args.relation, _ref(args.target), actor=args.actor,
-                              authority=authority, basis=args.basis, note=args.note)
+                              basis=args.basis, note=args.note)
             _print(args, {"link": link}, [f"Beziehung {link} angelegt"])
         elif action == "unlink":
             store.unlink(args.link, reason=args.reason, actor=args.actor)
@@ -287,8 +289,8 @@ def main(argv=None) -> int:
             _print(args, result, [f"{args.kind} {args.id} {'gelöscht' if args.delete else 'gesperrt'}; "
                                   f"erneut zu prüfen: Aussagen {', '.join(map(str, result['claims'])) or '–'}"])
         elif action == "prune":
-            found = store.prune(authority=authority, actor=args.actor, apply=args.apply)
-            _print(args, found, [f"Textfassung {f['text_version']}: {f['reason']}" for f in found]
+            found = store.prune(actor=args.actor, apply=args.apply)
+            _print(args, found, [f"{f['kind']} {f['id']}: {f['reason']}" for f in found]
                    + [("gelöscht" if args.apply else "nur aufgelistet; mit --apply löschen") if found
                       else "nichts zu entfernen"])
     except (KnowledgeError, CaseError, comparison.OrderError, ScopeError) as error:

@@ -4,23 +4,28 @@ links, blocking and deletion, model proposals."""
 import copy
 import json
 import socket
+import sqlite3
 
 import pytest
 
-from open_intelligence.acquisition.common import LOCAL_FILE, private_file_restrictions, public_restrictions
+from fixed_rules import FixedRules
+from open_intelligence.acquisition.common import (LOCAL_FILE, RESEARCH_PURPOSE, private_file_restrictions,
+                                                  public_restrictions)
 from open_intelligence.cases.store import CaseStore, FoundBy
 from open_intelligence.cli_common import context
 from open_intelligence.comparison import run as comparison
-from open_intelligence.core.foundation import Operation
+from open_intelligence.core.foundation import Operation, SourceRestrictions
 from open_intelligence.data.original_store import OperatorAuthority, OriginalRecord
-from open_intelligence.data.scope import WorkspaceRegistry
+from open_intelligence.data.scope import ScopeContext, WorkspaceRegistry
 from open_intelligence.knowledge import cli as knowledge_cli, history_refs, texts
-from open_intelligence.knowledge.store import KnowledgeError, KnowledgeStore
+from open_intelligence.knowledge.store import KnowledgeError, KnowledgeStore, recompute_case
+from test_cases import LAW_V1, LAW_V2
 
 AUTHORITY = OperatorAuthority("tester", "open-source-research",
                               frozenset({Operation.READ, Operation.PERSIST, Operation.PROCESS, Operation.DELETE}), "test")
 STATEMENT = ("Der Verband fordert, den Kostendeckel im Standarddepot auf einen Prozentpunkt festzulegen "
              "und die Positivliste um Aktienfonds zu erweitern.")
+QUOTE = "den Kostendeckel im Standarddepot auf einen Prozentpunkt festzulegen"
 
 
 @pytest.fixture(autouse=True)
@@ -50,14 +55,13 @@ def root(tmp_path):
 
 @pytest.fixture
 def store(root):
-    return KnowledgeStore(context(root, "fall"))
+    return KnowledgeStore(context(root, "fall"), AUTHORITY)
 
 
-def claim_with_quote(store, root, quote="den Kostendeckel im Standarddepot auf einen Prozentpunkt festzulegen"):
+def claim_with_quote(store, root, quote=QUOTE, text="Der Verband fordert einen Kostendeckel von einem Prozentpunkt."):
     original = put(root, STATEMENT, "stellungnahme.txt")
-    claim = store.add_claim("Der Verband fordert einen Kostendeckel von einem Prozentpunkt.", kind="quellenaussage",
-                            actor="tester")
-    evidence = store.add_quote(claim, sha256=original.sha256, quote=quote, authority=AUTHORITY, actor="tester")
+    claim = store.add_claim(text, kind="quellenaussage", actor="tester")
+    evidence = store.add_quote(claim, sha256=original.sha256, quote=quote, actor="tester")
     return claim, evidence, original
 
 
@@ -65,7 +69,8 @@ def test_a_confirmed_claim_with_a_verified_quote_is_usable(store, root):
     claim, evidence, original = claim_with_quote(store, root)
     assert evidence["status"] == "verified"
     status = store.status(claim)
-    assert (status["quote"], status["support"], status["usable"]) == ("verified", "open", False)
+    assert (status["quote"], status["finding"], status["support"], status["usable"]) == ("verified", "none", "open",
+                                                                                         False)
     store.assess(claim, decision="confirmed", note="steht so in der Stellungnahme", actor="tester",
                  state=status["state"])
     status = store.status(claim)
@@ -87,7 +92,7 @@ def test_new_evidence_makes_a_confirmation_lapse(store, root):
     claim, _, original = claim_with_quote(store, root)
     store.assess(claim, decision="confirmed", note="belegt", actor="tester", state=2)
     store.add_quote(claim, sha256=original.sha256, quote="die Positivliste um Aktienfonds zu erweitern",
-                    authority=AUTHORITY, actor="tester", direction="context")
+                    actor="tester", direction="context")
     status = store.status(claim)
     assert (status["state"], status["support"], status["usable"]) == (3, "review_again", False)
     store.assess(claim, decision="confirmed", note="erneut geprüft", actor="tester", state=3)
@@ -96,12 +101,11 @@ def test_new_evidence_makes_a_confirmation_lapse(store, root):
 
 def test_replaced_and_blocked_evidence_changes_the_state(store, root):
     claim, evidence, original = claim_with_quote(store, root)
-    replaced = store.add_quote(claim, sha256=original.sha256, quote="Der Verband fordert", authority=AUTHORITY,
-                               actor="tester", replaces=evidence["evidence"])
-    active = [e["id"] for e in store.evidence(claim) if e["active"]]
-    assert active == [replaced["evidence"]]
+    replaced = store.add_quote(claim, sha256=original.sha256, quote="Der Verband fordert", actor="tester",
+                               replaces=evidence["evidence"])
+    assert [e["id"] for e in store.evidence(claim) if e["active"]] == [replaced["evidence"]]
     with pytest.raises(KnowledgeError, match="no active evidence"):
-        store.add_quote(claim, sha256=original.sha256, quote="Der Verband", authority=AUTHORITY, actor="tester",
+        store.add_quote(claim, sha256=original.sha256, quote="Der Verband", actor="tester",
                         replaces=evidence["evidence"])
     store.assess(claim, decision="confirmed", note="ok", actor="tester", state=store.status(claim)["state"])
     store.block("evidence", replaced["evidence"], reason="Rechtsgrund", actor="tester")
@@ -141,14 +145,13 @@ def test_originals_of_another_workspace_cannot_be_cited(store, root):
     hidden = put(root, STATEMENT, "geheim.txt", workspace="anderer")
     claim = store.add_claim("x y z", kind="quellenaussage", actor="tester")
     with pytest.raises(comparison.OrderError, match="no stored original"):
-        store.add_quote(claim, sha256=hidden.sha256, quote="Der Verband", authority=AUTHORITY, actor="tester")
+        store.add_quote(claim, sha256=hidden.sha256, quote="Der Verband", actor="tester")
 
 
 def test_public_originals_can_be_cited_from_a_workspace(store, root):
     public = put(root, STATEMENT, "amtlich.txt", workspace=None)
     claim = store.add_claim("x y z", kind="tatsache", actor="tester")
-    assert store.add_quote(claim, sha256=public.sha256, quote="Der Verband", authority=AUTHORITY,
-                           actor="tester")["status"] == "verified"
+    assert store.add_quote(claim, sha256=public.sha256, quote="Der Verband", actor="tester")["status"] == "verified"
 
 
 def test_a_pdf_text_version_is_kept_with_tool_version_and_pages(store, root, monkeypatch):
@@ -157,49 +160,28 @@ def test_a_pdf_text_version_is_kept_with_tool_version_and_pages(store, root, mon
                                                                      "pdftotext (reading order)"))
     monkeypatch.setattr(texts, "pdftotext_version", lambda: "pdftotext version 99.1")
     claim = store.add_claim("Forderung", kind="quellenaussage", actor="tester")
-    evidence = store.add_quote(claim, sha256=original.sha256, quote="Positivliste um Aktienfonds", authority=AUTHORITY,
-                               actor="tester")
+    evidence = store.add_quote(claim, sha256=original.sha256, quote="Positivliste um Aktienfonds", actor="tester")
     assert evidence["page"] == 2
     version = store.text_version(evidence["text_version"])
     assert (version["tool"], version["tool_version"], version["pages"]) == ("pdftotext", "pdftotext version 99.1", 2)
     # The check repeats against the stored text, whatever the tool does today.
     monkeypatch.setattr(comparison, "text_of", lambda r, c, p=None: ("ganz anderer Text", "pdftotext (reading order)"))
     assert [o["result"] for o in store.verify(claim, actor="tester")] == ["ok"]
-    assert store.reextract(version["id"], authority=AUTHORITY)["same"] is False
+    assert store.reextract(version["id"])["same"] is False
 
 
-def test_a_tampered_text_version_is_reported(store, root):
+def test_a_damaged_text_file_is_unavailable_not_invalid_and_recovers(store, root):
     claim, evidence, _ = claim_with_quote(store, root)
-    version = store.text_version(evidence["text_version"])
-    (store.texts / f"{version['sha256']}.txt").write_text("verändert")
-    outcome = store.verify(claim, actor="tester")
-    assert outcome[0]["result"] == "missing" and "does not match" in outcome[0]["detail"]
     store.assess(claim, decision="confirmed", note="x", actor="tester", state=2)
-    assert store.status(claim)["support"] == "review_again"
-
-
-def test_deleting_an_original_and_pruning_deletes_its_text_and_leaves_a_tombstone(store, root):
-    claim, evidence, original = claim_with_quote(store, root)
-    store.assess(claim, decision="confirmed", note="belegt", actor="tester", state=2)
-    context(root, "fall").originals().delete(original.retrieval_id, authority=AUTHORITY)
-    assert store.prune(authority=AUTHORITY, actor="tester")[0]["text_version"] == evidence["text_version"]
-    assert store.text_version(evidence["text_version"])["blocked"] is None  # listed only
-    store.prune(authority=AUTHORITY, actor="tester", apply=True)
-    version = store.text_version(evidence["text_version"])
-    assert version["blocked"] == "deleted"
-    assert not (store.texts / f"{version['sha256']}.txt").exists()
-    assert store.evidence(claim)[0]["quote"] == ""
+    path = store.texts / f"{store.text_version(evidence['text_version'])['sha256']}.txt"
+    path.write_text("verändert")
+    outcome = store.verify(claim, actor="tester")
+    assert outcome[0]["result"] == "unavailable" and "does not match" in outcome[0]["detail"]
     status = store.status(claim)
-    assert status["quote"] == "none" and status["support"] == "review_again"
-
-
-def test_a_deleted_claim_loses_its_text_but_stays_as_a_tombstone(store, root):
-    claim, _, _ = claim_with_quote(store, root)
-    result = store.block("claim", claim, reason="Persönlichkeitsrecht", actor="tester", delete=True)
-    assert result["mode"] == "deleted" and store.claim(claim)["text"] == ""
-    assert store.status(claim)["blocked"] == "deleted" and not store.status(claim)["usable"]
-    with pytest.raises(KnowledgeError, match="blocked"):
-        store.assess(claim, decision="confirmed", note="x", actor="tester", state=store.status(claim)["state"])
+    assert status["quote"] == "unavailable" and not status["usable"] and status["state"] == 2
+    path.write_text(STATEMENT)  # restored from a backup: a technical problem, nothing changed
+    store.verify(claim, actor="tester")
+    assert store.status(claim)["usable"]
 
 
 def test_a_model_may_not_write_an_einordnung_and_a_failed_run_stores_nothing(store, root):
@@ -209,13 +191,12 @@ def test_a_model_may_not_write_an_einordnung_and_a_failed_run_stores_nothing(sto
     proposals = [{"text": "Der Verband fordert eine Ausweitung der Positivliste.", "kind": "quellenaussage",
                   "evidence": [{"sha256": original.sha256, "quote": "Positivliste um Aktienfonds"}]},
                  {"text": "Damit setzt sich die Branche durch.", "kind": "einordnung"}]
-    result = store.propose(run, proposals, authority=AUTHORITY, actor="tester")
+    result = store.propose(run, proposals, actor="tester")
     assert result["outcome"] == "failed" and store.claims() == []
     assert "Einordnung" in store.model_run(result["run"])["detail"]
-    result = store.propose({**run, "outcome": "failed", "detail": "timeout"}, proposals[:1], authority=AUTHORITY,
-                           actor="tester")
+    result = store.propose({**run, "outcome": "failed", "detail": "timeout"}, proposals[:1], actor="tester")
     assert result["outcome"] == "failed" and store.claims() == []
-    result = store.propose(run, proposals[:1], authority=AUTHORITY, actor="tester")
+    result = store.propose(run, proposals[:1], actor="tester")
     claim = store.claims()[0]
     assert result["claims"] == [claim["id"]] and claim["origin"] == "model" and claim["model_run"] == result["run"]
     assert store.status(claim["id"])["support"] == "open"  # never confirmed by the run
@@ -242,80 +223,247 @@ def test_entries_link_claims_from_several_cases_and_show_contradictions(store, r
         store.add_entry(kind="organisation", identity="BVI", title="BVI", actor="tester")
 
 
-# -- history references -----------------------------------------------------------------------------
+# -- current source rules on every read (review of #147, finding 2) -----------------------------------
 
-def result_record(t1, t2):
-    step2 = {"state": "geändert", "instructions": [{"article": "1", "number": "3", "sub": None, "start": 5, "end": 40,
-                                                     "byte_start": 5, "byte_end": 40}],
-             "diff": [{"op": "replace", "old": "2 100 Euro", "new": "3 000 Euro"}]}
-    return {"format": comparison.RESULT_FORMAT, "method": "reuse-v1", "created_at": "2026-11-24T10:00:00+00:00",
-            "documents": [{"key": "T1", "role": "target", "sha256": t1, "kind": "gesetzentwurf", "label": "Entwurf"},
-                          {"key": "T2", "role": "target", "sha256": t2, "kind": "gesetzesbeschluss", "label": "Beschluss"}],
-            "history": {"method": "history-v1", "versions": ["T1", "T2"], "chains": [
-                {"id": "V1", "steps": [{"kind": "vorschrift", "article": "1", "number": "5", "title": "Zulage",
-                                        "start": 0, "end": 9, "byte_start": 0, "byte_end": 9, "state": "erste Fassung"},
-                                       {"kind": "vorschrift", "article": "1", "number": "5", "title": "Zulage",
-                                        "start": 0, "end": 9, "byte_start": 0, "byte_end": 9, "state": "unverändert"}]}],
-                "amended": {"method": "history-v1", "versions": ["T1", "T2"], "chains": [
-                    {"id": "A1", "unit": "EStG|§ 10a", "label": "EStG § 10a", "law_key": "EStG", "kind": "§",
-                     "target": "10a", "steps": [{"state": "erste Fassung", "instructions": [], "diff": []}, step2]}]}}}
+def test_a_source_restricted_later_makes_its_text_quotes_and_claims_unusable_without_prune(root):
+    rules = FixedRules()
+    ctx = ScopeContext.workspace(root, "fall", rules=rules)
+    store = KnowledgeStore(ctx, AUTHORITY)
+    claim, evidence, _ = claim_with_quote(store, root)
+    store.assess(claim, decision="confirmed", note="belegt", actor="tester", state=2)
+    assert store.status(claim)["usable"]
+    rules.table[LOCAL_FILE] = SourceRestrictions(RESEARCH_PURPOSE, frozenset({Operation.READ}))  # no longer PERSIST
+    with pytest.raises(KnowledgeError, match="not permitted"):
+        store.read_text(evidence["text_version"])
+    status = store.status(claim)
+    assert not status["usable"] and status["quote"] == "none" and status["support"] == "review_again"
+    shown = store.evidence(claim)[0]
+    assert shown["quote"] is None and shown["invalidated"]["cause"] == "withdrawn"
+    assert store.verify(claim, actor="tester") == []  # nothing active left to check
+    # Lifting the restriction again does not revive the withdrawn evidence or the old confirmation.
+    rules.table.clear()
+    assert not store.status(claim)["usable"]
 
 
-def test_a_history_reference_keeps_a_snapshot_and_finds_the_finding_again(store, root):
-    t1, t2 = put(root, "Entwurf " + STATEMENT, "t1.txt", None), put(root, "Beschluss " + STATEMENT, "t2.txt", None)
-    record = result_record(t1.sha256, t2.sha256)
-    claim = store.add_claim("Der Beschluss erhöht den Höchstbetrag in EStG § 10a.", kind="tatsache", actor="tester")
-    added = store.add_history(claim, record=record, designation="EStG § 10a", version="T2", authority=AUTHORITY,
-                              actor="tester")
+# -- hidden content on every reading path (finding 3) -------------------------------------------------
+
+def test_a_blocked_claim_shows_no_text_quote_note_or_snapshot_anywhere(store, root, capsys):
+    CaseStore(context(root, "fall")).create("f", title="F", actor="tester")
+    claim, evidence, _ = claim_with_quote(store, root, text="Geheime Aussage über den Verband.")
+    store.assess(claim, decision="confirmed", note=f"Zitat: {QUOTE}", actor="tester", state=2)
+    entry = store.add_entry(kind="organisation", identity="lobbyregister:R1", title="Verband", actor="tester")
+    store.link(("claim", str(claim)), "concerns", ("entry", str(entry)), actor="tester", note="Notiz zum Verband")
+    store.block("claim", claim, reason="einstweilige Verfügung", actor="tester")
+    assert store.claim(claim)["text"] is None and store.claims()[0]["text"] is None
+    assert store.entry_view(entry)["claims"][0]["text"] is None
+    assert all(e["quote"] is None for e in store.evidence(claim))
+    assert all(a["note"] is None for a in store.assessments(claim))
+    assert store.links("claim", str(claim))[0]["note"] is None
+    assert not store.status(claim)["usable"]
+    assert knowledge_cli.main(["show", str(claim), "--actor", "tester", "--store", str(root), "--workspace",
+                               "fall"]) == 0
+    assert knowledge_cli.main(["entry", "show", str(entry), "--actor", "tester", "--store", str(root),
+                               "--workspace", "fall", "--json"]) == 0
+    shown = capsys.readouterr().out
+    assert "Geheime Aussage" not in shown and QUOTE not in shown and "[gesperrt]" in shown
+
+
+def test_blocked_evidence_hides_its_quote_and_the_notes_that_judged_it(store, root):
+    claim, evidence, _ = claim_with_quote(store, root)
+    store.assess(claim, decision="confirmed", note=f"Zitat: {QUOTE}", actor="tester", state=2)
+    store.block("text_version", evidence["text_version"], reason="Urheberrecht", actor="tester")
+    assert store.evidence(claim)[0]["quote"] is None
+    assert store.assessments(claim)[0]["note"] is None
+    assert store.claim(claim)["text"]  # the claim itself is the person's statement and stays
+    with pytest.raises(KnowledgeError, match="blocked"):
+        store.read_text(evidence["text_version"])
+
+
+def test_a_blocked_entry_shows_no_title(store, root):
+    entry = store.add_entry(kind="organisation", identity="lobbyregister:R7", title="Person X", actor="tester")
+    store.block("entry", entry, reason="Persönlichkeitsrecht", actor="tester", delete=True)
+    assert store.entry(entry)["title"] is None and store.entries()[0]["identity"] is None
+
+
+def _dump(store) -> str:
+    with sqlite3.connect(store.path) as db:
+        return "\n".join(db.iterdump())
+
+
+def test_a_deletion_leaves_no_protected_content_in_any_table_or_file(store, root):
+    claim, evidence, _ = claim_with_quote(store, root, text="Der Verband will einen Deckel.")
+    store.assess(claim, decision="confirmed", note=f"Zitat geprüft: „{QUOTE}“", actor="tester", state=2)
+    version = store.text_version(evidence["text_version"])
+    store.block("text_version", version["id"], reason="Löschverlangen des Rechteinhabers", actor="tester", delete=True)
+    dump = _dump(store)
+    assert QUOTE not in dump and "Kostendeckel" not in dump and "Positivliste" not in dump
+    assert not (store.texts / f"{version['sha256']}.txt").exists()
+    assert "Löschverlangen des Rechteinhabers" in dump  # the tombstone: ground, not content
+    states = store.states(claim)
+    assert states[-1]["reason"] == f"text_version {version['id']} deleted"
+
+
+def test_a_deleted_claim_loses_text_quotes_notes_and_snapshots(store, root):
+    t1, t2 = put(root, LAW_V1, "v1.txt", None), put(root, LAW_V2, "v2.txt", None)
+    case_with_versions(root, t1, t2)
+    claim = store.add_claim("Geheime Einschätzung zu § 1.", kind="tatsache", actor="tester", case="f")
+    store.add_history(claim, designation="§ 1", version="T2", actor="tester")
+    original = put(root, STATEMENT, "s.txt")
+    store.add_quote(claim, sha256=original.sha256, quote=QUOTE, actor="tester", direction="context")
+    store.assess(claim, decision="confirmed", note=f"vgl. {QUOTE}", actor="tester", state=store.status(claim)["state"])
+    store.block("claim", claim, reason="Rechtsgrund", actor="tester", delete=True)
+    dump = _dump(store)
+    assert "Geheime Einschätzung" not in dump and QUOTE not in dump and "Versorgungssicherheit" not in dump
+    assert store.history_ref(1)["snapshot"] is None
+    with pytest.raises(KnowledgeError, match="blocked"):
+        store.assess(claim, decision="confirmed", note="x", actor="tester", state=store.status(claim)["state"])
+
+
+# -- history references (findings 1, 4, 5) ------------------------------------------------------------
+
+def case_with_versions(root, t1, t2, name="f"):
+    cases = CaseStore(context(root, "fall"))
+    cases.create(name, title="F", actor="tester")
+    letter = put(root, "Brief: " + STATEMENT, f"brief-{name}.txt")
+    cases.add(name, letter.sha256, role="source", label="Brief", authority=AUTHORITY, actor="tester",
+              found_by=FoundBy.of("manual"))
+    for original, kind, date in ((t1, "gesetzentwurf", "2026-01-01"), (t2, "gesetzesbeschluss", "2026-03-01")):
+        cases.add(name, original.sha256, role="target", label=kind, authority=AUTHORITY, actor="tester",
+                  found_by=FoundBy.of("manual", kind=kind, date=date))
+    return cases
+
+
+def test_a_manipulated_result_with_valid_checksums_gives_no_usable_claim(store, root):
+    t1, t2 = put(root, LAW_V1, "v1.txt", None), put(root, LAW_V2, "v2.txt", None)
+    case_with_versions(root, t1, t2)
+    honest = recompute_case(store.ctx, "f", "tester")
+    forged = copy.deepcopy(honest)
+    step = next(c for c in forged["history"]["chains"] if c["steps"][1] and c["steps"][1]["number"] == "1")["steps"][1]
+    assert step["state"] == "unverändert"
+    step["state"], step["diff"] = "geändert", [{"op": "replace", "old": "Strom", "new": "Gas"}]
+    claim = store.add_claim("Der Beschluss ändert § 1.", kind="tatsache", actor="tester", case="f")
+    added = store.add_history(claim, record=forged, designation="§ 1", version="T2", actor="tester")
+    assert added["checked"] is False
+    store.assess(claim, decision="confirmed", note="laut Ergebnisdatei", actor="tester", state=2)
+    status = store.status(claim)
+    assert not status["usable"]
+    assert (status["finding"], status["quote"]) == ("unchecked", "none")
+    assert status["effective_kind"] == "hypothese"
+    outcome = store.verify(claim, actor="tester")  # the store computes the case itself
+    assert outcome[0]["result"] == "changed" and outcome[0]["method"] == "recomputed"
+    status = store.status(claim)
+    assert status["support"] == "review_again" and status["finding"] == "none" and not status["usable"]
+
+
+def test_a_computed_history_reference_is_checked_and_can_carry_a_claim(store, root):
+    t1, t2 = put(root, LAW_V1, "v1.txt", None), put(root, LAW_V2, "v2.txt", None)
+    case_with_versions(root, t1, t2)
+    claim = store.add_claim("§ 1 bleibt im Beschluss unverändert.", kind="tatsache", actor="tester", case="f")
+    added = store.add_history(claim, designation="§ 1", version="T2", actor="tester")
     ref = store.history_ref(added["history_ref"])
-    assert ref["key"] == "amended|EStG|§ 10a" and ref["version_sha256"] == t2.sha256
-    assert ref["processing"]["history"] == "history-v1" and ref["snapshot"]["step"]["state"] == "geändert"
+    assert added["checked"] and ref["origin"] == "recomputed" and ref["key"] == "provision|§ 1"
     assert [i["sha256"] for i in ref["inputs"]] == [t1.sha256, t2.sha256]
+    assert ref["processing"]["history"] == "history-v1" and ref["snapshot"]["step"]["state"] == "unverändert"
+    assert store.status(claim)["finding"] == "verified"
     store.assess(claim, decision="confirmed", note="Verlauf geprüft", actor="tester", state=2)
-
-    # The same finding in a newer result where chain ids and document keys moved.
-    newer = copy.deepcopy(record)
-    keys = {"T1": "T5", "T2": "T6"}
-    for document in newer["documents"]:
-        document["key"] = keys[document["key"]]
-    for part in (newer["history"], newer["history"]["amended"]):
-        part["versions"] = [keys[v] for v in part["versions"]]
-    newer["history"]["amended"]["chains"][0]["id"] = "A9"
-    assert history_refs.find_again(newer, ref) == ("ok", "unverändert")
-    gone = copy.deepcopy(record)
-    gone["history"]["amended"]["chains"] = []
-    assert history_refs.find_again(gone, ref)[0] == "missing"
-    assert store.verify(claim, actor="tester", result=record)[0]["result"] == "ok"
+    assert store.status(claim)["usable"]
+    assert store.verify(claim, actor="tester")[0]["result"] == "ok"
     assert store.status(claim)["usable"]
 
-    changed = copy.deepcopy(record)
-    changed["history"]["method"] = "history-v2"
-    changed["history"]["amended"]["chains"][0]["steps"][1]["diff"] = []
-    outcome = store.verify(claim, actor="tester", result=changed)[0]
-    assert outcome["result"] == "changed" and "history-v2" in outcome["detail"]
+
+def test_withdrawing_a_fassung_makes_a_history_only_claim_unusable_and_prune_removes_its_snapshot(store, root):
+    t1, t2 = put(root, LAW_V1, "v1.txt", None), put(root, LAW_V2, "v2.txt", None)
+    case_with_versions(root, t1, t2)
+    claim = store.add_claim("§ 1 bleibt unverändert.", kind="tatsache", actor="tester", case="f")
+    added = store.add_history(claim, designation="§ 1", version="T2", actor="tester")
+    store.assess(claim, decision="confirmed", note="geprüft", actor="tester", state=2)
+    assert store.status(claim)["usable"]
+    context(root, None).originals().delete(t1.retrieval_id, authority=AUTHORITY)
+    status = store.status(claim)  # no prune needed
+    assert not status["usable"] and status["finding"] == "none" and status["support"] == "review_again"
+    assert store.history_ref(added["history_ref"])["snapshot"] is None
+    found = store.prune(actor="tester")
+    assert [(f["kind"], f["id"]) for f in found] == [("history_ref", added["history_ref"])]
+    store.prune(actor="tester", apply=True)
+    assert "Versorgungssicherheit" not in _dump(store)
+
+
+def test_a_changed_finding_needs_a_new_human_review_even_after_a_later_successful_check(store, root):
+    t1, t2 = put(root, LAW_V1, "v1.txt", None), put(root, LAW_V2, "v2.txt", None)
+    case_with_versions(root, t1, t2)
+    honest = recompute_case(store.ctx, "f", "tester")
+    changed = copy.deepcopy(honest)
+    step = next(c for c in changed["history"]["chains"] if c["steps"][1] and c["steps"][1]["number"] == "1")["steps"][1]
+    step["state"] = "geändert"
+    results = [honest, changed, honest]
+
+    def compute(case, actor):  # what the parser computes, run after run
+        result = results.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        return result
+    store = KnowledgeStore(store.ctx, AUTHORITY, compute=compute)
+    claim = store.add_claim("§ 1 bleibt unverändert.", kind="tatsache", actor="tester", case="f")
+    store.add_history(claim, designation="§ 1", version="T2", actor="tester")
+    store.assess(claim, decision="confirmed", note="geprüft", actor="tester", state=2)
+    assert store.status(claim)["usable"]
+    assert store.verify(claim, actor="tester")[0]["result"] == "changed"
+    later = store.verify(claim, actor="tester")  # the parser computes the old finding again
     status = store.status(claim)
     assert status["support"] == "review_again" and not status["usable"]
-    assert store.history_ref(added["history_ref"])["snapshot"]["step"]["diff"]  # snapshot stays readable
+    assert later == []  # the invalidated reference is not checked back to life
+    assert store.evidence(claim)[0]["invalidated"]["cause"] == "changed"
 
 
-def test_a_vorschrift_is_referenced_by_its_designation_in_the_fassung(store, root):
-    t1, t2 = put(root, "Entwurf", "t1.txt", None), put(root, "Beschluss", "t2.txt", None)
-    record = result_record(t1.sha256, t2.sha256)
-    claim = store.add_claim("§ 5 bleibt unverändert.", kind="tatsache", actor="tester")
-    added = store.add_history(claim, record=record, designation="Artikel 1 § 5", version="T2", authority=AUTHORITY,
-                              actor="tester")
-    assert store.history_ref(added["history_ref"])["key"] == "provision|Artikel 1 § 5"
-    with pytest.raises(KnowledgeError, match="no Vorschrift"):
-        store.add_history(claim, record=record, designation="§ 99", version="T2", authority=AUTHORITY, actor="tester")
+def test_a_check_that_cannot_run_is_temporary(store, root):
+    t1, t2 = put(root, LAW_V1, "v1.txt", None), put(root, LAW_V2, "v2.txt", None)
+    case_with_versions(root, t1, t2)
+    honest = recompute_case(store.ctx, "f", "tester")
+    results = [honest, comparison.OrderError("pdftotext (Poppler) is not installed"), honest]
+
+    def compute(case, actor):
+        result = results.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        return result
+    store = KnowledgeStore(store.ctx, AUTHORITY, compute=compute)
+    claim = store.add_claim("§ 1 bleibt unverändert.", kind="tatsache", actor="tester", case="f")
+    store.add_history(claim, designation="§ 1", version="T2", actor="tester")
+    store.assess(claim, decision="confirmed", note="geprüft", actor="tester", state=2)
+    assert store.verify(claim, actor="tester")[0]["result"] == "unavailable"
+    assert store.status(claim)["finding"] == "unavailable" and not store.status(claim)["usable"]
+    assert store.verify(claim, actor="tester")[0]["result"] == "ok"
+    assert store.status(claim)["usable"]
+
+
+def test_find_again_follows_the_stable_key_when_ids_and_keys_move(store, root):
+    t1, t2 = put(root, LAW_V1, "v1.txt", None), put(root, LAW_V2, "v2.txt", None)
+    case_with_versions(root, t1, t2)
+    record = recompute_case(store.ctx, "f", "tester")
+    ref = history_refs.locate(record, "§ 1", "T2")
+    moved = copy.deepcopy(record)
+    keys = {"T1": "T5", "T2": "T6"}
+    for document in moved["documents"]:
+        document["key"] = keys.get(document["key"], document["key"])
+    moved["history"]["versions"] = [keys[v] for v in moved["history"]["versions"]]
+    for chain in moved["history"]["chains"]:
+        chain["id"] = "X" + chain["id"]
+    assert history_refs.find_again(moved, ref) == ("ok", "unverändert")
+    with pytest.raises(history_refs.HistoryRefError, match="no Vorschrift"):
+        history_refs.locate(record, "§ 99", "T2")
 
 
 def test_a_history_reference_needs_readable_fassungen(store, root):
-    t1 = put(root, "Entwurf", "t1.txt", None)
-    hidden = put(root, "Beschluss", "t2.txt", "anderer")
+    t1 = put(root, LAW_V1, "v1.txt", None)
+    hidden = put(root, LAW_V2, "v2.txt", "anderer")
+    record = {"format": comparison.RESULT_FORMAT, "documents": [
+        {"key": "T1", "sha256": t1.sha256, "kind": "gesetzentwurf"},
+        {"key": "T2", "sha256": hidden.sha256, "kind": "gesetzesbeschluss"}],
+        "history": {"method": "history-v1", "versions": ["T1", "T2"], "chains": [
+            {"id": "V1", "steps": [None, {"kind": "vorschrift", "article": None, "number": "1", "state": "neu"}]}]}}
     claim = store.add_claim("x y z", kind="tatsache", actor="tester")
     with pytest.raises(KnowledgeError, match="not readable here"):
-        store.add_history(claim, record=result_record(t1.sha256, hidden.sha256), designation="EStG § 10a",
-                          version="T2", authority=AUTHORITY, actor="tester")
+        store.add_history(claim, record=record, designation="§ 1", version="T2", actor="tester")
 
 
 # -- command line -----------------------------------------------------------------------------------
@@ -346,3 +494,19 @@ def test_the_command_line_runs_a_claim_from_case_document_to_confirmation(root, 
     assert out["evidence"][0]["quote"] == "Kostendeckel im Standarddepot"
     code, _ = cli(root, "assess", claim, "--decision", "confirmed", "--note", "x", "--state", "1")
     assert code == 2
+
+
+def test_the_command_line_marks_a_history_reference_from_a_file_as_unchecked(root, tmp_path, capsys):
+    t1, t2 = put(root, LAW_V1, "v1.txt", None), put(root, LAW_V2, "v2.txt", None)
+    case_with_versions(root, t1, t2)
+    path = tmp_path / "ergebnis.json"
+    path.write_text(json.dumps(recompute_case(context(root, "fall"), "f", "tester")))
+    code, out = cli(root, "claim", "add", "--text", "§ 1 bleibt.", "--kind", "tatsache", "--case", "f", capsys=capsys)
+    claim = str(out["claim"])
+    code, out = cli(root, "evidence", "history", claim, "--result", str(path), "--vorschrift", "§ 1", "--fassung",
+                    "T2", capsys=capsys)
+    assert code == 0 and out["checked"] is False
+    code, out = cli(root, "show", claim, capsys=capsys)
+    assert out["status"]["finding"] == "unchecked"
+    code, out = cli(root, "show", claim, "--verify", capsys=capsys)
+    assert out["verified"][0]["method"] == "recomputed" and out["status"]["finding"] == "verified"
