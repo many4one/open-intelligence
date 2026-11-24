@@ -206,7 +206,7 @@ def _blocks(lines: list[str], first: int) -> list:
     return blocks
 
 
-def _quote_pattern(quote: str) -> re.Pattern:
+def quote_pattern(quote: str) -> re.Pattern:
     """The quote as it may appear in text extracted from a PDF: any run of white space between
     words, and a word may be split at a line end by a hyphen, a soft hyphen (U+00AD) or the control
     character U+0002 that some register texts carry in its place."""
@@ -261,7 +261,7 @@ class Marks:
             doc = self.docs.get(key)
             if doc is None:
                 raise ReportError(f"{where}: unknown document {key} in [[{spec}]]")
-            found = _quote_pattern(quote).search(doc["text"])
+            found = quote_pattern(quote).search(doc["text"])
             if found is None:
                 raise ReportError(f"{where}: quote not found verbatim in {key}: „{quote[:80]}“")
             start, end = found.span()
