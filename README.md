@@ -628,6 +628,46 @@ defaults to `$OI_STORE`. Shared wording shows that text is shared, not who wrote
 why, or what effect it had. Worked example:
 [docs/fallbeispiel-jstg2007.md](docs/fallbeispiel-jstg2007.md).
 
+## Knowledge: claims, evidence and reviews
+
+A claim is one checkable statement with evidence in the stored originals and a person's review
+of it ([ADR-068](docs/architecture/decisions/0068-knowledge-layer-and-editorial-workplace.md);
+terms in [CONTEXT.md](CONTEXT.md), section „Wissen und Redaktion“). It lives in
+`wissen.sqlite3` of the workspace, next to the cases; cases and their outputs are not changed.
+
+```sh
+uv run open-intelligence knowledge claim add --kind quellenaussage --case altersvorsorge \
+  --text "Der vzbv hielt den Kostendeckel von 1,5 Prozent für zu hoch." --workspace fall-altersvorsorge --actor NAME
+uv run open-intelligence knowledge evidence add 2 --doc S58 \
+  --quote "Kostendeckel von 1,5 Prozent pro Jahr ist deutlich zu hoch" --workspace fall-altersvorsorge --actor NAME
+uv run open-intelligence knowledge evidence history 4 --result ANSICHT_DIR/ergebnis.json \
+  --vorschrift "AltZertG § 1" --fassung T6 --workspace fall-altersvorsorge --actor NAME
+uv run open-intelligence knowledge assess 2 --decision confirmed --state 2 --note "Kernforderung, S. 1" \
+  --workspace fall-altersvorsorge --actor NAME
+uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsorge --actor NAME
+```
+
+- **Evidence** is a quote looked up in the document's stored **text version** (`--doc S58` names
+  the document as the case pages do), or a **history reference** to a finding of a Verlauf in a
+  `case compare` result. The text version is stored as a file (`wissen/texte/`) with tool and
+  tool version, so a quote check repeats even when `pdftotext` has changed or is gone. A history
+  reference keeps a stable key (geänderte Vorschrift or Vorschrift as the Fassung names it, plus
+  the Fassung's SHA-256), the input hashes, the method versions and a snapshot of the finding;
+  `show --verify --result NEWER.json` or `--recompute` looks it up again.
+- Each change of a claim's evidence makes a new **evidence state**; an assessment names the state
+  it judged (`--state`, shown by `show`), and is only accepted for the current one. A confirmation
+  of an earlier state counts as *erneut zu prüfen*; disagreeing assessments make it *strittig*,
+  never confirmed. Quote check, semantic support and corroboration are shown separately; a claim
+  is usable only with a verified quote and a confirmed support. A quote that is not found leaves
+  the claim a hypothesis.
+- **Knowledge entries** (`entry add --identity lobbyregister:R… | vorschrift:EStG § 10a | …`) and
+  **links** (`link claim:3 concerns entry:…`, `contradicts` between claims) join claims across
+  cases of one workspace; `entry show` lists them with their cases and contradictions.
+- `block KIND ID --reason …` blocks a claim, evidence or text version; `--delete` also removes the
+  content and keeps a tombstone. `prune` lists text versions whose original is gone or no longer
+  permitted (`--apply` deletes them). Model proposals are stored only as unconfirmed claims with
+  their model run; a failed run stores none.
+
 ## Frozen components
 
 `open-intelligence report`, `analyze-original`, the review interface
@@ -675,6 +715,7 @@ src/open_intelligence/
   ai/          model adapter, document preparation, quotation checks (analyze/support: frozen)
   core/        source versions, byte locations, operations, source restrictions
   reports/     rendering and revocation (pipeline: frozen)
+  knowledge/   claims, evidence states, assessments, text versions, history references (ADR-068)
   evaluation/  frozen evaluation checks
   review/      frozen local review interface and gold review
   analysis/    SEC Schedule 13D signature roles (used by the SEC importer)
