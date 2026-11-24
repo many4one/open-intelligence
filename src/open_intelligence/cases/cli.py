@@ -32,7 +32,7 @@ import sys
 from open_intelligence import cli_common
 from open_intelligence.cases import coverage, package, projects, report
 from open_intelligence.cases.intake import Intake, Report, describe
-from open_intelligence.cases.store import ROLES, CaseError, CaseStore, FoundBy, Method, version_kind
+from open_intelligence.cases.store import ROLES, CaseError, CaseStore, FoundBy, Method, Unreadable, version_kind
 from open_intelligence.comparison import cli as compare_cli, history, run as comparison
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
@@ -540,6 +540,9 @@ def main(argv=None) -> int:
             return _matches(store, args)
         elif args.action == "match":
             return _match(store, args)
+    except Unreadable as error:  # a stored original of a member cannot be read
+        print(f"case {args.action}: {error}", file=sys.stderr)
+        return cli_common.FAILED
     except (CaseError, comparison.OrderError, ScopeError, package.PackageError, report.ReportError) as error:
         print(f"case {args.action}: {error}", file=sys.stderr)
         return cli_common.USAGE

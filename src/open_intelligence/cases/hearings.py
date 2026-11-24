@@ -17,14 +17,10 @@ from open_intelligence.acquisition import bundestag_hearings as hearings
 from open_intelligence.acquisition.collect import collect
 from open_intelligence.cases.coverage import SAME_TEXT, shingles
 from open_intelligence.cases.intake import Intake
-from open_intelligence.cases.store import CaseStore, FoundBy, Method
-from open_intelligence.comparison import run as comparison
-from open_intelligence.data.original_store import StoreError
+from open_intelligence.cases.store import CaseStore, FoundBy, Method, Unreadable
 
 METHOD = Method.HEARING
 VERSION_SHARE = 0.5   # share of the shorter paper found in the longer: another version of it
-
-_TEXTS: dict[tuple[str, str], str] = {}
 
 
 def collect_hearing(intake: Intake, connector, store, url: str, *, block: int | None = None) -> list[str]:
@@ -66,16 +62,12 @@ def collect_hearing(intake: Intake, connector, store, url: str, *, block: int | 
     return keys
 
 
-def _text(store: CaseStore, authority, member) -> str | None:
-    cache = (member.sha256, member.pointer)
-    if cache not in _TEXTS:
-        try:
-            holder, retrieval = comparison.find_by_sha(store.ctx, authority, member.sha256)
-            retrieval, content = holder.read(retrieval.retrieval_id, authority=authority)
-            _TEXTS[cache] = comparison.text_of(retrieval, content, member.pointer or None)[0]
-        except (comparison.OrderError, StoreError, ValueError, OSError):
-            _TEXTS[cache] = ""
-    return _TEXTS[cache] or None
+def _text(store: CaseStore, authority, member) -> str:
+    """The member's text, read (and checked) now; empty when it cannot be read."""
+    try:
+        return store.text(member, authority=authority)
+    except Unreadable:
+        return ""
 
 
 def match(store: CaseStore, name: str, authority, method: Method = METHOD) -> list[dict]:
@@ -84,7 +76,7 @@ def match(store: CaseStore, name: str, authority, method: Method = METHOD) -> li
     members = store.members(name)
     statements = [m for m in members if m.found_by.method is method]
     others = [m for m in members if m.role == "source" and m.found_by.method is not method]
-    of = {m.id: shingles(_text(store, authority, m) or "") for m in statements + others}
+    of = {m.id: shingles(_text(store, authority, m)) for m in statements + others}  # read once per call
     rows = []
     for s in statements:
         a, best = of[s.id], None

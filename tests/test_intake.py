@@ -1,7 +1,9 @@
 """Fallaufnahme: stored outcomes become proposed members of a case, each once, with its Fundweg."""
 
+import dataclasses
 import json
 import sqlite3
+import subprocess
 
 import pytest
 
@@ -116,3 +118,74 @@ def test_only_the_unique_membership_counts_as_already_a_member(cases):
         cases.add("f", part["sha256"], role="target", label="Entwurf", authority=AUTHORITY, actor="tester",
                   found_by=FoundBy.of(Method.MANUAL))
     assert cases.members("f") == []
+
+
+def test_reading_a_member_again_is_checked_again(tmp_path):
+    """A rule recorded after a member was read applies to the next read in the same process: no text
+    is kept past the store's check (the hearing match read it once and then served it from a cache)."""
+    from fixed_rules import FixedRules
+    from open_intelligence.acquisition.common import private_file_restrictions, web_source_restrictions
+    from open_intelligence.cases import hearings
+    from open_intelligence.core.foundation import SourceRestrictions
+    from open_intelligence.data.scope import ScopeContext
+    root = tmp_path / "store"
+    WorkspaceRegistry(root).create("fall", actor="tester", purpose="test")
+    rules = FixedRules({"bundestag-anhoerung": web_source_restrictions(True)})
+    cases = CaseStore(ScopeContext.workspace(root, "fall", rules=rules))
+    cases.create("f", title="Testfall", question="", actor="tester")
+    text = "Stellungnahme: " + " ".join(f"wort{n}" for n in range(60))
+    for provider, restrictions, label in (("bundestag-anhoerung", web_source_restrictions(True), "Anhörung"),
+                                          ("local-file", private_file_restrictions(), "Register")):
+        record = OriginalRecord((text + f" ({label})").encode(), provider, "document", label, "https://x.test/" + label,
+                                "https://x.test/" + label, "2026-11-24T10:00:00+00:00", "text/plain", 200, {})
+        stored = cases.ctx.originals().put(record, restrictions=restrictions, authority=AUTHORITY).retrieval
+        method = Method.HEARING if provider == "bundestag-anhoerung" else Method.MANUAL
+        cases.add("f", stored.sha256, role="source", label=label, authority=AUTHORITY, actor="tester",
+                  found_by=FoundBy.of(method))
+    assert [r["verdict"] for r in hearings.match(cases, "f", AUTHORITY)] == ["already in the case"]
+    rules.table["bundestag-anhoerung"] = SourceRestrictions("other-purpose", frozenset({Operation.READ}))
+    assert [r["verdict"] for r in hearings.match(cases, "f", AUTHORITY)] == ["no text"]
+
+
+def test_a_member_is_read_through_the_case_store(cases):
+    """content gives the stored original, text the member's text (its JSON field, if it names one);
+    anything that cannot be read is Unreadable, whatever the cause."""
+    from open_intelligence.cases.store import Unreadable
+    entry = json.dumps({"statements": [{"text": "Wir fordern eine Klarstellung."}, {"text": ""}]}).encode()
+    record = OriginalRecord(entry, "lobbyregister", "registerentry", "R1", "https://x.test/R1", "https://x.test/R1",
+                            "2026-11-24T10:00:00+00:00", "application/json", 200, {})
+    stored = context(cases.ctx.root, None).originals().put(record, restrictions=public_restrictions(),
+                                                           authority=AUTHORITY).retrieval
+    for n, role in ((0, "source"), (1, "hint")):
+        cases.add("f", stored.sha256, role=role, label=f"S{n}", authority=AUTHORITY, actor="tester",
+                  found_by=FoundBy.of(Method.MANUAL), pointer=f"/statements/{n}/text")
+    with_text, empty = cases.members("f")
+    assert cases.content(with_text, authority=AUTHORITY) == entry
+    assert cases.text(with_text, authority=AUTHORITY) == "Wir fordern eine Klarstellung."
+    with pytest.raises(Unreadable, match="no text"):
+        cases.text(empty, authority=AUTHORITY)
+    missing = dataclasses.replace(with_text, sha256="0" * 64)  # an original no readable partition holds
+    with pytest.raises(Unreadable) as error:
+        cases.content(missing, authority=AUTHORITY)
+    assert error.value.member is missing
+
+
+@pytest.mark.parametrize("failure", [subprocess.TimeoutExpired(["pdftotext"], 300), PermissionError("no access")],
+                         ids=["timeout", "oserror"])
+def test_a_text_extraction_that_fails_is_unreadable(cases, monkeypatch, failure):
+    """pdftotext running out of time, or the operating system refusing, makes the member Unreadable
+    instead of escaping as a TimeoutExpired or an OSError."""
+    from open_intelligence.cases.store import Unreadable
+    from open_intelligence.comparison import run as comparison
+    record = OriginalRecord(b"%PDF-1.4 ein Entwurf", "dip", "document", "e.pdf", "https://x.test/e.pdf",
+                            "https://x.test/e.pdf", "2026-11-24T10:00:00+00:00", "application/pdf", 200, {})
+    stored = context(cases.ctx.root, None).originals().put(record, restrictions=public_restrictions(),
+                                                           authority=AUTHORITY).retrieval
+    member = cases.add("f", stored.sha256, role="target", label="Entwurf", authority=AUTHORITY, actor="tester",
+                       found_by=FoundBy.of(Method.MANUAL))
+
+    def fail(*args, **kwargs):
+        raise failure
+    monkeypatch.setattr(comparison.subprocess, "run", fail)
+    with pytest.raises(Unreadable, match="no text"):
+        cases.text(member, authority=AUTHORITY)

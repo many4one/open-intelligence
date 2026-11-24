@@ -9,8 +9,10 @@ from enum import StrEnum
 import json
 import re
 import sqlite3
+import subprocess
 
 from open_intelligence.comparison import run as comparison
+from open_intelligence.data.original_store import StoreError
 
 ROLES = ("source", "target", "hint")
 # DIP procedure positions (Vorgangspositionen) whose document is a version of the bill, and
@@ -291,8 +293,23 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+class Unreadable(CaseError):
+    """The original (or text field) of a member cannot be read: not found in a readable partition,
+    refused by the operator or the source conditions, damaged, or without text."""
+
+    def __init__(self, member: "Member", reason: str):
+        super().__init__(f"member {member.id} ({member.label[:60]}): {reason}")
+        self.member, self.reason = member, reason
+
+
 class CaseStore:
-    """Cases of one scope context; members must be originals that context may read."""
+    """Cases of one scope context; members must be originals that context may read.
+
+    Most methods are one statement on the case database and return its rows; that thin layer is
+    deliberate (a wrapper with nothing to hide would only move the SQL). What is more than a row is
+    here: the comparison order of a case (``order``) and reading a member's original (``content``,
+    ``text``), always through the original store, so its authority and source conditions are checked
+    on every read and nothing read is kept."""
 
     def __init__(self, ctx):
         self.ctx = ctx
@@ -364,6 +381,28 @@ class CaseStore:
         return [Member(r["id"], r["sha256"], r["retrieval_id"], r["role"], r["label"], r["note"], r["link"],
                        FoundBy.from_json(json.loads(r["found_by"])), r["status"], r["added_at"], r["added_by"], r["pointer"])
                 for r in rows]
+
+    def content(self, member: Member, *, authority) -> bytes:
+        """The stored original of ``member`` (the whole file, also for a member that is a text field)."""
+        return self._read(member, authority)[1]
+
+    def text(self, member: Member, *, authority) -> str:
+        """The text of ``member``: the field its JSON pointer names, else the text of the original."""
+        retrieval, content = self._read(member, authority)
+        try:
+            return comparison.text_of(retrieval, content, member.pointer or None)[0]
+        except (comparison.OrderError, ValueError, OSError, subprocess.TimeoutExpired) as error:
+            # no text at the pointer, no text layer, or pdftotext refused by the system or out of time
+            raise Unreadable(member, f"no text: {error}") from None
+
+    def _read(self, member: Member, authority):
+        try:
+            holder, retrieval = comparison.find_by_sha(self.ctx, authority, member.sha256)
+            return holder.read(retrieval.retrieval_id, authority=authority)
+        except (comparison.OrderError, StoreError) as error:
+            raise Unreadable(member, str(error)) from None
+        except OSError as error:
+            raise Unreadable(member, f"cannot be read ({error.__class__.__name__})") from None
 
     def has(self, name: str, key: str) -> bool:
         """Whether a member was already added under this ``found_by["key"]`` (e.g. a

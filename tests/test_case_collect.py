@@ -638,3 +638,23 @@ def test_an_old_candidate_label_is_compared_without_the_candidate_note(root, ser
     assert cli(root, "confirm", "f", "--role", "target") == 0
     sources = cases.order("f", workspace=None)["sources"]
     assert [s["label"] for s in sources if "SG4" in s["label"]] == ["Gleichverband: Stellungnahme 2026-06-02 (SG4)"]
+
+
+def test_a_stored_register_entry_that_is_not_json_ends_the_draft_bill_run_as_failed(root, server, capsys):
+    """--draft-bill without the register reads the entries stored for the case; one that is not JSON
+    ends the run with FAILED (4) and says which member, instead of a traceback."""
+    from open_intelligence.acquisition.common import public_restrictions
+    from open_intelligence.data.original_store import OriginalRecord
+    keeper = OperatorAuthority("tester", "open-source-research", frozenset({Operation.READ, Operation.PERSIST}), "test")
+    assert cli(root, "create", "f", "--title", "StromVKG") == 0
+    assert cli(root, "collect", "f", "--dip-vorgang", "334922", "--no-lobbyregister") == 0
+    cases = CaseStore(context(root, "fall"))
+    record = OriginalRecord(b"<html>kein JSON</html>", "lobbyregister", "registerentry", "R9", "https://x.test/R9",
+                            "https://x.test/R9", "2026-11-24T10:00:00+00:00", "text/html", 200, {})
+    broken = context(root, None).originals().put(record, restrictions=public_restrictions(), authority=keeper)
+    cases.add("f", broken.retrieval.sha256, role="hint", label="Lobbyregister R9: kaputt", authority=keeper,
+              actor="tester", found_by=FoundBy.of("lobbyregister", register_number="R9"), status="proposed")
+    capsys.readouterr()
+    assert cli(root, "collect", "f", "--dip-vorgang", "334922", "--no-lobbyregister", "--draft-bill") == 4
+    err = capsys.readouterr().err
+    assert "Lobbyregister R9: kaputt" in err and "not valid JSON" in err and "Traceback" not in err
