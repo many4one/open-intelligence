@@ -157,3 +157,99 @@ oder Datum.
 **Prüfvermerk**:
 Die festgehaltene Entscheidung einer Person über Vorschläge: bestätigt oder abgelehnt, wer, wann,
 mit optionaler Notiz. Jede Bestätigung hinterlässt einen Prüfvermerk.
+
+## Wissen und Redaktion
+
+Entschieden in [ADR-068](docs/architecture/decisions/0068-knowledge-layer-and-editorial-workplace.md);
+Zielbild: [wissensplattform.md](docs/wissensplattform.md).
+
+**Wissenseintrag**:
+Ein dauerhafter Gegenstand, über den Wissen gesammelt wird: eine Organisation, eine geänderte
+Vorschrift, ein Regelungsvorhaben, ein Thema. Erkannt an einer Kennung aus einer vorhandenen Quelle
+(Register-ID, Gesetz und Paragraf, DIP-Vorgang); er wird nicht je Fall dupliziert.
+_Avoid_: Entität (meint den Eintrag im Entitätsspeicher), Akteur (meint den einreichenden Registereintrag)
+
+**Aussage**:
+Eine prüfbare Behauptung in einem Satz, mit Art (Registerangabe, Quellenaussage, Tatsache,
+Übereinstimmung, Einordnung, Hypothese) und Herkunft (Person oder Modelllauf). Unveränderlich; eine
+Korrektur ist eine neue Aussage, die die alte ersetzt. Ohne verifiziertes Zitat ist sie Hypothese oder
+Einordnung.
+_Avoid_: Claim, Fakt, Erkenntnis (für eine einzelne Aussage)
+
+**Beleg**:
+Eine Fundstelle in einem Original oder einer Textfassung, die eine Aussage stützt, ihr widerspricht oder
+sie einordnet, mit Zitat und Ergebnis der Zitatprüfung. Ein Beleg kann ersetzt oder gesperrt werden.
+
+**Textfassung**:
+Der aus einem Original abgeleitete und dauerhaft gespeicherte Text (vor allem bei PDFs), mit Werkzeug,
+Version und Seitenkarte. Belege in PDFs zeigen auf eine Textfassung, nicht auf Bytes des PDFs.
+
+**Verlaufsreferenz**:
+Der Verweis einer Aussage auf einen berechneten Befund eines Verlaufs (Zustand, Wortvergleich), mit
+fachlicher Kennung, Prüfsummen der Eingaben, Verfahrensversion und Momentaufnahme des Befunds.
+
+**Belegstand**:
+Der eindeutig bestimmte Satz der aktiven Belege und Verlaufsreferenzen einer Aussage zu einem Zeitpunkt.
+Jede Änderung der Belege ergibt einen neuen Belegstand.
+
+**Prüfvermerk zur Aussage**:
+Die Entscheidung einer Person über eine Aussage und genau einen Belegstand: bestätigt, korrigiert,
+verworfen oder unsicher, mit Begründung. Gilt der Belegstand nicht mehr, ist die Aussage **erneut zu
+prüfen**; widersprechen sich die jüngsten Vermerke, ist sie **strittig**. Bestätigt ist sie nur, wenn
+alle jüngsten Vermerke zum aktuellen Belegstand bestätigen.
+_Avoid_: Prüfvermerk allein, wo der Prüfvermerk zu Fallmitgliedern gemeint sein könnte
+
+**Private Bibliothek**:
+Ein eigener privater Arbeitsbereich für fallübergreifendes Wissen. Er erhält Aussagen aus Fällen nur
+durch **Teilen**: eine ausdrückliche, zweckgebundene und widerrufbare Entscheidung über eine Aussage in
+einem Belegstand. Teilen macht nichts öffentlich.
+_Avoid_: Freigabe (für das Teilen), Bibliothek allein, wo die öffentliche gemeint sein könnte
+
+**Artikel**:
+Ein redaktioneller Text beliebiger Länge (auch Kapitel eines Dossiers oder Buchs) als Folge
+unveränderlicher **Artikelversionen** in Markdown, mit Marken auf Aussagen, Originale und Vorschriften.
+_Avoid_: Bericht (meint die Markdown-Datei eines Auswertungspakets)
+
+**Passage**:
+Ein Absatz, Listenpunkt oder eine Tabellenzeile einer Artikelversion, gekennzeichnet als Tatsache,
+Quellenaussage, Hypothese, Meinung, Einordnung oder Überleitung. Die Kennzeichnung hebt keine
+Belegpflicht auf: Wer eine prüfbare Tatsache behauptet, braucht einen Beleg oder die ausdrückliche Prüfung
+„allgemein bekannt“, auch wenn die Passage anders gekennzeichnet ist.
+
+**Passagenprüfung**:
+Die Prüfung einer Passage durch eine Person. Sie gilt für den geprüften Text, die Belegstände der
+verwendeten Aussagen und den bedeutungsrelevanten Kontext (Abschnittsüberschrift und Nachbarpassagen,
+auf die sie sich stützt). Ändert sich eines davon, ist die Passage erneut zu prüfen, auch wenn ihr Text
+gleich blieb.
+
+**Textvorschlag**:
+Eine vorgeschlagene Neufassung eines Abschnitts, von einem Modell oder einer Person. Übernehmen ergibt
+eine neue Artikelversion; der bestehende Text wird nie überschrieben.
+
+**Freigabe**:
+Die Entscheidung einer Person, eine bestimmte Artikelversion (oder, wie bisher, ein Auswertungspaket)
+für einen genannten Zweck herauszugeben. Sie setzt bei Artikeln voraus, dass jede Passage geprüft und jede
+verwendete Aussage bestätigt ist. Eine Freigabe ist noch kein Export und keine Veröffentlichung.
+
+**Export**:
+Die lokal erzeugten statischen Seiten einer freigegebenen Artikelversion, mit Manifest und dem Ergebnis
+der Vorprüfung. Ein Export ist keine Veröffentlichung.
+
+**Veröffentlichung**:
+Die tatsächliche öffentliche Bereitstellung eines Exports, mit Ziel, rechtlicher Prüfung und
+Lobbyregister-Compliance. Aktualisierung und **Rückzug** sind eigene Einträge.
+_Avoid_: Freigabe (die Freigabe ist die Entscheidung über eine Version; Weitergabe die Regel eines Originals)
+
+**Vorprüfung**:
+Die erneute Prüfung vor jedem Export und jeder Veröffentlichung: heutige Quellbedingungen und Weitergabe
+jedes verwendeten Originals, Gültigkeit von Teilungen und Freigaben, Status der Aussagen und
+Passagenprüfungen. Schlägt sie fehl, entsteht nichts.
+
+**Sperrung**:
+Ein Inhalt wird aus rechtlichen Gründen nirgends mehr gezeigt, exportiert, geteilt oder verarbeitet. Bei
+einer **Löschung** wird er entfernt; ein Grabstein ohne geschützten Inhalt bleibt. Nur anhängen hindert
+beides nicht.
+
+**Redaktion**:
+Die lokale Arbeitsoberfläche zum Recherchieren, Prüfen, Schreiben und Exportieren
+(`open-intelligence redaktion`). Die Plattform heißt Open Intelligence.

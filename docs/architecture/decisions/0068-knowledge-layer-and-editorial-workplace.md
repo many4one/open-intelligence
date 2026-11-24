@@ -1,0 +1,45 @@
+# ADR-068: Knowledge Layer, Shared Private Library and Editorial Workplace
+
+Status: Accepted
+
+Decision context: Owner decisions of 24 November 2026 (Europe/Berlin) on the proposal [docs/wissensplattform.md](../../wissensplattform.md) (#145) and on B1. Terms: [CONTEXT.md](../../../CONTEXT.md), section „Wissen und Redaktion“.
+
+Historical relationship: Applies ADR-001/002/005 (no truth authority, Claims and Evidence, coexisting interpretations), ADR-016 (provenance), ADR-021 (separate assessments), ADR-040/061 (revocation, deletion), ADR-045/046 (versioned outputs, purpose-bound disclosure), ADR-062 (workspaces and purpose-bound release) and ADR-064 (public knowledge base). None is superseded. It enables, within one operator's local installation, the capabilities those records describe; multi-user operation (ADR-060) stays deferred.
+
+## Context
+
+Cases know which documents matter; reports say what follows from them. Between the two nothing can be reviewed on its own: statements exist only as prose in Markdown reports, their review is one line for the whole document, knowledge about an organisation cannot be joined across cases (each case is its own workspace), and drafts are versioned by copying files. Model tests showed that automatically extracted statements are not reliable enough to adopt unreviewed.
+
+## Decision
+
+**Objects.** Each scope gets one knowledge database (`wissen.sqlite3`, next to `cases.sqlite3`) holding knowledge entries, claims, evidence, evidence states, claim assessments, relationships, shares, articles with versions and passages, passage reviews, text proposals, comments, model runs, exports, publications and blocking records. Originals, cases, provisions and organisations are referenced by their existing identifiers, never copied. Existing tables, cases and case outputs are not changed or migrated.
+
+**Three levels.** (1) Private cases and their originals, one workspace each as today. (2) A **shared private library**: a private workspace of its own. A case shares individual confirmed claims with it by an explicit, attributable, purpose-bound and revocable share (ADR-062), read through a controlled view, never by opening the case workspace. (3) The **public** knowledge base (ADR-064) and published articles. Sharing privately and publishing are separate decisions; neither implies the other. Related new cases may be created in one common workspace.
+
+**Claims and checks.** A claim is immutable; a correction is a new claim that supersedes it. Its kind (register statement, source statement, fact, match, editorial assessment, hypothesis) is recorded. Quote verification (automatic), semantic support and independent corroboration (by people) stay separate. No AI output is stored as confirmed; a failed model run changes nothing.
+
+**Stable evidence (binding).**
+- An assessment names one claim and one **evidence state**: the identified set of its active evidence, their text versions, history references and check results. Adding, replacing or blocking evidence creates a new evidence state; assessments of the earlier state count as „to be reviewed again“.
+- Evidence in a PDF points to a stored **text version**: the extracted text itself (with SHA-256, page map, tool, version and configuration), kept as long as evidence uses it and the original may be kept. Tool version and hash alone are not enough.
+- A reference to a computed legislative history stores a stable identifier from legal designations (law, provision, version kind; no internal numbering), the SHA-256 of its inputs, the processing versions and a snapshot of the computed finding. If recomputation differs, the reference is „history changed, review again“; the snapshot stays readable.
+- A claim counts as confirmed only if every person's latest assessment of its current evidence state confirms it. Disagreement makes it „disputed“; the system never chooses.
+
+**Articles.** An article (also a dossier chapter or book chapter) is a sequence of immutable versions in Markdown with marks to claims, originals and provisions. Every **passage** is labelled (fact, source statement, hypothesis, opinion, editorial assessment, transition) and reviewed; review does not rest on marks existing. Two rules are binding:
+- **Labels do not lift the duty to give evidence.** A passage that asserts a checkable fact needs evidence or an explicit „generally known“ review, whatever its label. Labelling a factual assertion as opinion, hypothesis or assessment is a review finding („relabelled factual claim“), not a way to pass review.
+- **A passage review covers the text, its evidence state and its meaning-relevant context.** It records the passage's text hash, the evidence states of the claims it uses and a context hash (its section heading and the neighbouring passages it relies on). If any of these changes, the review lapses, even for unchanged text.
+
+Release requires every passage reviewed and every used claim usable. AI revisions of sections are stored as proposals; adopting one creates a new version, nothing is overwritten. Markdown can be imported (origin and tools recorded, all passages unreviewed) and exported.
+
+**Outputs.** Preview, approved export (local folder with manifest) and public publication (an actual upload with destination, legal review and Lobbyregister compliance evidence) are distinct records. A local export never counts as published. Before every export, publication and update, the current source rules, disclosure limits, shares and releases are re-checked; on any failure nothing is produced. A reverse index from originals to exports and publications marks affected outputs when a source is withdrawn, blocked or restricted.
+
+**Append-only and legal deletion.** Append-only records serve editorial traceability; they never prevent a legally required blocking (content hidden everywhere) or deletion (content removed, a tombstone without protected content remains, ADR-040/061). Both propagate to dependent objects through the reverse index.
+
+**Interface.** The editorial workplace „Redaktion“ (`open-intelligence redaktion`) is a local Starlette application with Jinja2 templates and the KERN design system, bound to 127.0.0.1, with session token, host and CSRF checks. It is not a secure multi-user application.
+
+## Consequences
+
+Statements, reviews and texts become individually traceable and reusable across cases without opening workspace boundaries. Reviews lapse more often (changed evidence or context), which costs review time but keeps confirmations honest. Text versions and snapshots use additional local storage. Public upload stays unavailable until compliance and legal review exist.
+
+## Non-Decisions
+
+Exact schemas and table names, the context window of a passage review, the representation of shares in the library view, Starlette and Jinja2 versions, the public upload target and the multi-user model remain open and are decided in the implementing PRs (B2–B7, step C).
