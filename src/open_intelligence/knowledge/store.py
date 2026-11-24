@@ -379,7 +379,8 @@ class KnowledgeStore:
         failed; existing knowledge is never touched. Returns {run, claims, outcome}."""
         if run.get("outcome", "ok") == "ok":
             try:
-                prepared = [(p, [self._prepare_quote(e, actor=actor) for e in p.get("evidence") or []])
+                self._external_permitted(run, proposals)
+                prepared =[(p, [self._prepare_quote(e, actor=actor) for e in p.get("evidence") or []])
                             for p in proposals]
                 with self._transaction() as db:
                     run_id = self._insert_run(db, run, actor)
@@ -399,6 +400,28 @@ class KnowledgeStore:
         with self._transaction() as db:
             run_id = self._insert_run(db, {**run, "outcome": "failed"}, actor)
         return {"run": run_id, "claims": [], "outcome": "failed"}
+
+    def _external_permitted(self, run: dict, proposals: list[dict]) -> None:
+        """A run must state whether its content left this machine. An external run is stored only if
+        the operator opted in (EXTERNAL_PROCESS in the authority) and every original it used or cites
+        permits external processing under its stored and current restrictions (ADR-039). A workspace
+        protection level that excludes external AI (docs/plan.md) will be checked here as well."""
+        if not isinstance(run.get("external"), bool):
+            raise KnowledgeError("a model run must state whether it was external (external: true or false)")
+        if not run["external"]:
+            return
+        try:
+            self.authority.require(Operation.EXTERNAL_PROCESS)
+        except StoreError as error:
+            raise KnowledgeError(f"external processing not permitted: {error}") from None
+        originals = set(run.get("inputs") or []) | {e.get("sha256", "") for p in proposals
+                                                     for e in p.get("evidence") or []}
+        for sha in sorted(originals):
+            try:
+                holder, retrieval = comparison.find_by_sha(self.ctx, self.authority, sha)
+                holder.check(retrieval, Operation.EXTERNAL_PROCESS, authority=self.authority)
+            except (comparison.OrderError, StoreError) as error:
+                raise KnowledgeError(f"external processing not permitted for {sha[:12]}: {error}") from None
 
     def _claim_row(self, db, claim_id: int) -> dict:
         row = db.execute("SELECT * FROM claims WHERE id = ?", (claim_id,)).fetchone()

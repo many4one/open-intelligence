@@ -510,3 +510,28 @@ def test_the_command_line_marks_a_history_reference_from_a_file_as_unchecked(roo
     assert out["status"]["finding"] == "unchecked"
     code, out = cli(root, "show", claim, "--verify", capsys=capsys)
     assert out["verified"][0]["method"] == "recomputed" and out["status"]["finding"] == "verified"
+
+
+# -- external model processing (ADR-039, plan: lasting goals) ----------------------------------------
+
+def test_an_external_model_run_is_stored_only_where_every_original_and_the_operator_permit_it(root):
+    private = put(root, STATEMENT, "intern.txt")  # imported without --allow-external-processing
+    public = put(root, "Amtlich: " + STATEMENT, "amtlich.txt", None)
+    proposal = lambda sha: [{"text": "Der Verband fordert eine Ausweitung der Positivliste.", "kind": "quellenaussage",  # noqa: E731
+                             "evidence": [{"sha256": sha, "quote": "Positivliste um Aktienfonds"}]}]
+    run = {"provider": "openai", "model": "gpt-5.1", "external": True}
+    external = OperatorAuthority("tester", "open-source-research", AUTHORITY.operations
+                                 | {Operation.EXTERNAL_PROCESS}, "test")
+    store = KnowledgeStore(context(root, "fall"), external)
+    result = store.propose({**run, "inputs": [private.sha256]}, proposal(private.sha256), actor="tester")
+    assert result["outcome"] == "failed" and store.claims() == []
+    assert "external" in store.model_run(result["run"])["detail"]
+    # The operator did not opt in to external processing for this run.
+    local_only = KnowledgeStore(context(root, "fall"), AUTHORITY)
+    result = local_only.propose({**run, "inputs": [public.sha256]}, proposal(public.sha256), actor="tester")
+    assert result["outcome"] == "failed" and local_only.claims() == []
+    # Whether a run left this machine must be stated, never assumed.
+    result = store.propose({"provider": "x", "model": "y", "inputs": []}, proposal(public.sha256), actor="tester")
+    assert result["outcome"] == "failed"
+    result = store.propose({**run, "inputs": [public.sha256]}, proposal(public.sha256), actor="tester")
+    assert result["outcome"] == "ok" and store.model_run(result["run"])["external"] == 1
