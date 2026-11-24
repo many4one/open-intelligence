@@ -88,3 +88,53 @@ def test_seventeen_versions_are_each_read_once_across_all_steps(monkeypatch):
     found = history.build(versions)
     result = references.find(found, versions, [], []).into(found.as_dict())
     assert len(result["versions"]) == 17 and sorted(calls) == sorted(texts)
+
+
+# § 2 is amended in T1, no longer in T2, and again in T3: a gap in its Verlauf
+BACK_CHANGED = V2.replace(TAIL, "3.\n§ 2 wird aufgehoben.\n" + TAIL)
+BACK_SAME = V2.replace(TAIL, "3.\n§ 2 wird gestrichen.\n" + TAIL)
+
+
+def gap_chain(third):
+    versions = [history.Version(f"T{n}", "gesetzentwurf", None, text, f"sha{n}")
+                for n, text in enumerate((V1, V2, third), 1)]
+    verlauf = history.build(versions)
+    return verlauf, next(c for c in verlauf.amended if c.amended.label == "BGB § 2")
+
+
+def gap_page(verlauf, chain):
+    from open_intelligence.comparison import history_pages, references, run
+    docs = {key: {"key": key, "label": f"Fassung {key}"} for key in verlauf.versions}
+    result = run.Result({"title": "F", "documents": list(docs.values())}, [], verlauf, references.References())
+    return history_pages.chain_page(result, chain, docs, {})
+
+
+def test_after_a_gap_the_state_is_against_the_version_before_and_the_marks_against_the_last_amending_one():
+    verlauf, two = gap_chain(BACK_CHANGED)
+    assert [s and s.state for s in two.steps] == [history.State.FIRST, history.State.AMENDMENT_DROPPED,
+                                                  history.State.NEWLY_AMENDED]
+    step = two.steps[2]
+    assert step.since == "T1" and not step.compared and step.diff == ()
+    assert [(s.kind, s.text) for s in step.shown if s.kind != "text"] == [("removed", "gestrichen"),
+                                                                       ("wording", "aufgehoben")]
+    # the reading aid is shown, not stored: the result format is unchanged
+    assert "since" not in str(verlauf.as_dict()) and verlauf.as_dict()["amended"]["chains"][1]["steps"][2]["diff"] == []
+    page = gap_page(verlauf, two)
+    assert "Lesehilfe: markiert gegenüber T1" in page and "<mark>aufgehoben</mark>" in page
+    assert "<del>gestrichen</del>" in page and "neu geändert" in page
+
+
+def test_after_a_gap_with_the_same_wording_the_reading_aid_says_so():
+    verlauf, two = gap_chain(BACK_SAME)
+    step = two.steps[2]
+    assert step.state == history.State.NEWLY_AMENDED and step.since == "T1"
+    assert all(s.kind == "text" for s in step.shown)
+    page = gap_page(verlauf, two)
+    assert "Lesehilfe: Die Änderungen lauten wie in T1" in page and "<mark>" not in page
+
+
+def test_without_a_gap_there_is_no_reading_aid():
+    verlauf, _ = gap_chain(BACK_SAME)
+    one = next(c for c in verlauf.amended if c.amended.label == "BGB § 1")
+    assert all(s is None or s.since is None for s in one.steps)
+    assert "Lesehilfe" not in gap_page(verlauf, one)

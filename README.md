@@ -312,7 +312,11 @@ the next line ("… der Bundesanstalt" / "für Finanzdienstleistungsaufsicht") i
 `history.amended` follows these amended provisions through the versions, matched by law and
 number: `erste Fassung`, `neu geändert`, `geändert` (the wording of its instructions differs),
 `redaktionell geändert` (only the spelling differs), `unverändert` or `Änderung entfallen` (the
-version no longer amends it), with a word diff of the instructions. Instruction numbers, page
+version no longer amends it), with a word diff of the instructions. The state is always against
+the version before: a provision amended again after a version that did not amend it is `neu
+geändert`. Its page adds a reading aid for that step, its instructions marked against the last
+version that amended it ("markiert gegenüber T1"); the reading aid is shown only, not stored in
+`ergebnis.json`. Instruction numbers, page
 headers and hyphenation do not count. A difference that is only a space between the same letters
 ("Abga benordnung" / "Abgabenordnung") comes from the PDF extraction and does not count either,
 except for words that German spelling writes apart or together and that are printed so ("zu
