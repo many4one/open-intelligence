@@ -54,7 +54,7 @@ def test_a_narrow_space_inside_a_citation_is_read():
 
 def build(sources, pairs=()):
     vs = versions()
-    result = history.build(vs)
+    result = history.build(vs).as_dict()
     references.attach(result, vs, sources, list(pairs))
     return result
 
@@ -164,8 +164,8 @@ Dieses Gesetz tritt in Kraft.
 
 def mantel_result(sources, pairs=()):
     vs = [history.Version("T1", "gesetzentwurf", "2026-01-01", MANTEL, "a" * 64)]
-    result = history.build(vs)
-    result["amended"] = history.build_amended(vs)
+    result = history.build(vs).as_dict()
+    result["amended"] = history.build_amended(vs).as_dict()
     references.attach(result, vs, sources, list(pairs))
     return result
 

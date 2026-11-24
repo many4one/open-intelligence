@@ -32,7 +32,7 @@ import sys
 from open_intelligence import cli_common
 from open_intelligence.cases import coverage, package, projects, report
 from open_intelligence.cases.store import ROLES, CaseError, CaseStore, version_kind
-from open_intelligence.comparison import cli as compare_cli, history, run as comparison, structure
+from open_intelligence.comparison import cli as compare_cli, history, run as comparison
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeError
@@ -180,8 +180,7 @@ def _unit(ref: dict, article: bool = False) -> str:
 
 def _matches(store: CaseStore, args) -> int:
     order, versions = _versions(store, args)
-    result = history.build(versions, order.get("assignments") or ())
-    found = history.proposals(result)
+    found = history.build(versions, order.get("assignments") or ()).proposals()
     for p in found:
         e, l = p["earlier"], p["later"]
         if p["kind"] == "match":
@@ -207,7 +206,7 @@ def _resolve(version: history.Version, spec: str) -> str:
     if not match:
         raise CaseError(f'name a Vorschrift like "§ 40" or "Artikel 1 § 40", or an annex like "Anlage 2": {spec}')
     article, number = match.group(1), match.group(2) or " ".join(match.group(3).split())
-    units = [u for u in structure.parse(version.text).units()
+    units = [u for u in version.reading.structure.units()
              if u.number == number and (article is None or u.article == article)]
     if not units:
         raise CaseError(f"{version.key} has no {spec}")

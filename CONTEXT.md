@@ -70,6 +70,15 @@ Vorschrift hat eigene Zustände: neu geändert, geändert, redaktionell geänder
 streicht, steht in der Änderung, nicht im Zustand.
 _Avoid_: gestrichen (für eine geänderte Vorschrift)
 
+**Verlauf**:
+Die Stände einer Vorschrift, Anlage oder geänderten Vorschrift über die Fassungen, je Fassung
+mit Zustand und Wortvergleich gegenüber der vorherigen; Maßgaben sind darin eingearbeitet.
+Eine Umnummerierung beginnt keinen neuen Verlauf; die Zuordnung verbindet die Stände. Eine
+Teilung beginnt einen eigenen Verlauf mit Herkunftsangabe, eine Zusammenlegung beendet einen
+Verlauf mit Verweis auf das Ziel; ein Verlauf verzweigt sich nie. Fehlt ein Stand in einer
+Fassung, gilt der Zustand der nächsten trotzdem gegenüber der unmittelbar vorherigen Fassung.
+_Avoid_: Historie, Kette, Entwicklung
+
 ## Stellungnahmen
 
 **Akteur**:
@@ -83,6 +92,12 @@ Ein Dokument, das ein Lobbyregister-Eintrag einem Regelungsvorhaben beifügt. Di
 im Register sagt nicht, was die Datei enthält; sie kann auch eine Fassung oder deren Kopie
 sein.
 _Avoid_: Eingabe, Positionspapier
+
+**Bezug**:
+Dass eine Stellungnahme eine Vorschrift zitiert oder Wortlaut mit ihr teilt, eingeordnet in
+deren Verlauf nach dem Datum der Stellungnahme. Oberbegriff für „zitiert“ und „Wortlaut
+geteilt“; sagt nichts über Übereinstimmung oder Ursache.
+_Avoid_: Treffer, Verknüpfung
 
 **Zitiert**:
 Eine Stellungnahme nennt eine Vorschrift mit ihrer Nummer. Die Nummer gilt in der Fassung,

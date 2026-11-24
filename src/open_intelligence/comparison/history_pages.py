@@ -13,8 +13,9 @@ import re
 from open_intelligence.comparison import history
 from open_intelligence.comparison.pages import _context, _dated, _e, _local, _page, _pair_name, _source_link
 
-STATE_CLASS = {"neu": "st-new", "geändert": "st-changed", history.EDITORIAL: "st-editorial", "unverändert": "st-same", "gestrichen": "st-gone",
-               "erste Fassung": "st-same"}
+State = history.State
+STATE_CLASS = {State.NEW: "st-new", State.CHANGED: "st-changed", State.EDITORIAL: "st-editorial", State.UNCHANGED: "st-same",
+               State.REMOVED: "st-gone", State.FIRST: "st-same"}
 NOTE = ("Zustand, Zitat und geteilter Wortlaut zeigen, wie sich eine Vorschrift entwickelt hat und welche "
         "Stellungnahmen sich vorher auf sie bezogen. Sie zeigen nicht, wer eine Änderung veranlasst hat.")
 
@@ -178,7 +179,7 @@ def _version_section(record: dict, chain: dict, index: int, docs: dict, texts: d
     body = (_diff_html(_body(texts.get(record["history"]["versions"][index - 1], ""), previous), _body(text, step))
             if previous else _e(_body(text, step)))
     legend = ('<p class="muted"><mark>markiert</mark>: neu oder geändert gegenüber der vorherigen Fassung; '
-              "<del>durchgestrichen</del>: entfallen.</p>" if previous and step["state"] in ("geändert", history.EDITORIAL) else "")
+              "<del>durchgestrichen</del>: entfallen.</p>" if previous and step["state"] in history.CHANGED_STATES else "")
     explanation = _explanation(doc, text, step)
     explained = (f"<details><summary>Begründung in {_e(key)}</summary><div class=fulltext>{_e(explanation)}</div></details>"
                  if explanation else "")
@@ -239,7 +240,7 @@ def _acell(step: dict | None) -> str:
     extra = " (übernommen)" if step.get("carried") else ""
     if step.get("massgaben"):
         extra = f" (Maßgabe {', '.join(_e(n) for n in step['massgaben'])})"
-    css = {"neu geändert": "st-new", "durch Maßgabe geändert": "st-changed", "Änderung entfallen": "st-gone"}.get(
+    css = {State.NEWLY_AMENDED: "st-new", State.BY_MASSGABE: "st-changed", State.AMENDMENT_DROPPED: "st-gone"}.get(
         state, STATE_CLASS.get(state, ""))
     return f'<td class="{css}">{_e(state)}{extra}</td>'
 
@@ -315,7 +316,7 @@ def _amended_version_section(record: dict, chain: dict, index: int, docs: dict, 
     if step is None:
         return ""
     title = f'<h2 id="{_e(key)}">{_e(key)}: {_e(doc["label"])}{_dated(doc) if doc.get("date") else " (ohne Datum)"}</h2>'
-    if step["state"] == "Änderung entfallen":
+    if step["state"] == State.AMENDMENT_DROPPED:
         return title + '<p class="st-gone">Änderung entfallen – diese Fassung ändert die Vorschrift nicht mehr</p>'
     if step.get("carried"):
         return title + "<p>unverändert angenommen (Gesetzesbeschluss mit Maßgaben, im Übrigen unverändert)</p>"
@@ -332,7 +333,7 @@ def _amended_version_section(record: dict, chain: dict, index: int, docs: dict, 
     before = next((j for j in range(index - 1, -1, -1)
                    if chain["steps"][j] and "instructions" in chain["steps"][j]), None)
     previous = chain["steps"][before] if before is not None else None
-    changed = previous and step["state"] in ("geändert", history.EDITORIAL)
+    changed = previous and step["state"] in history.CHANGED_STATES
     body = (_diff_words_html(text, _instructions_words(texts.get(amended["versions"][before], ""), previous, chain)[1],
                              later_words) if changed else _e(text))
     legend = LEGEND if changed else ""

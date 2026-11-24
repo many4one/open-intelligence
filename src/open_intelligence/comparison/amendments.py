@@ -247,10 +247,11 @@ def _targets(head: str) -> list[tuple[str, str | None]]:
     return [("Anlage", reference.group(4))]
 
 
-def read(text: str) -> list[Instruction]:
-    """The amending instructions of every amending Artikel of a version."""
+def read(text: str, parsed: structure_mod.Structure | None = None) -> list[Instruction]:
+    """The amending instructions of every amending Artikel of a version (``parsed``: its structure,
+    if already read)."""
     found = []
-    for article in structure_mod.parse(text).articles:
+    for article in (parsed or structure_mod.parse(text)).articles:
         if not article.amending:
             continue
         law = law_of(article.title)

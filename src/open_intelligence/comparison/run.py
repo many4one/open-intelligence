@@ -11,7 +11,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from open_intelligence import cli_common
-from open_intelligence.comparison import amendments, history, massgaben, references, structure
+from open_intelligence.comparison import history, massgaben, references, structure
 from open_intelligence.documents import reuse
 
 ORDER_FORMAT = "open-intelligence/comparison-order/v1"
@@ -247,9 +247,10 @@ def run(order: dict, *, store: str, actor: str, workspace: str | None = None) ->
               "pairs": compare(documents, min_tokens=min_tokens), "note": NOTE}
     versions = versions_of(documents)
     if versions:
-        record["history"] = history.build(versions, order.get("assignments") or ())
-        kept = [v for v in versions if v.key in record["history"]["versions"]]
-        amended = history.build_amended(kept)
+        result = history.build(versions, order.get("assignments") or ())
+        record["history"] = result.as_dict()
+        kept = [v for v in versions if v.key in result.versions]
+        amended = history.build_amended(kept).as_dict()
         # A Gesetzesbeschluss "mit Maßgaben" after the last full version: its Maßgaben become
         # the last step of both histories instead of a skipped version (G1b).
         skipped = {s["version"] for s in record["history"]["skipped"] if s["reason"].startswith("nur Maßgaben")}
@@ -296,7 +297,8 @@ def load(order: dict, *, store: str, actor: str, workspace: str | None = None,
         # Versions of a law get their structure (Artikel, Vorschriften, Begründung); a
         # Beschlussempfehlung is a synopsis, so only its report's Begründung sections are read.
         if document["kind"]:
-            parsed = structure.parse(document["text"], law_text=document["kind"] != "beschlussempfehlung")
+            parsed = (structure.parse(document["text"], law_text=False) if document["kind"] == "beschlussempfehlung"
+                      else history.read(document["text"]).structure)
             document["structure"] = parsed.as_dict(document["text"])
         # Versions of a law also get their amending instructions and the amended provisions
         # they target ("BGB § 356b"); a Beschlussempfehlung is not read (G1b).
@@ -308,5 +310,5 @@ def load(order: dict, *, store: str, actor: str, workspace: str | None = None,
                  "byte_end": reuse.byte_offset(document["text"], i.end),
                  **({"number_inferred": True} if i.number_inferred else {}),
                  **({"head_moved": True} if i.head_moved else {})}
-                for i in amendments.read(document["text"])]
+                for i in history.read(document["text"]).instructions]
     return ctx, documents

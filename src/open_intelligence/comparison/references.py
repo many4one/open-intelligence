@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import re
 
-from open_intelligence.comparison import amendments, structure as structure_mod
+from open_intelligence.comparison import amendments, history
 
 VERSION = "references-v1"
 
@@ -169,7 +169,7 @@ def law_terms(versions) -> tuple[str, ...]:
     """Short titles and abbreviations of the laws the versions enact, from their Artikel titles."""
     terms = []
     for version in versions:
-        for article in structure_mod.parse(version.text).articles:
+        for article in version.reading.structure.articles:
             for match in _SHORT_TITLE.finditer(article.title):
                 terms += [" ".join(match.group(1).split()), *([match.group(2)] if match.group(2) else [])]
     return tuple(dict.fromkeys(terms))
@@ -206,7 +206,7 @@ def _present(chain, amended: dict, version_key: str) -> bool:
     if not chain or version_key not in amended["versions"]:
         return False
     step = chain["steps"][amended["versions"].index(version_key)]
-    return bool(step) and step["state"] != "Änderung entfallen"
+    return bool(step) and step["state"] != history.State.AMENDMENT_DROPPED
 
 
 def _has(law: str, number: str, cite: dict, version_key: str, units: dict, amended: dict, amended_index: dict) -> bool:
@@ -229,14 +229,14 @@ def attach(result: dict, versions: list, sources: list[dict], pairs: list[dict])
     # A Maßgaben version has no full text: citations are read in the version before it.
     massgaben_version = (result.get("massgaben") or {}).get("version")
     versions = [v for v in versions if v.key in result["versions"] and v.key != massgaben_version]
-    units = {v.key: structure_mod.parse(v.text).units() for v in versions}
+    units = {v.key: v.reading.structure.units() for v in versions}
     chain_of = {(result["versions"][i], s["article"], s["number"]): chain
                 for chain in result["chains"] for i, s in enumerate(chain["steps"]) if s and "number" in s}
     terms = law_terms(versions)
     unclear = []
     amended = result.get("amended") or {"versions": [], "chains": []}
     amended_index = {c["unit"]: c for c in amended["chains"]}
-    instructions = {v.key: amendments.read(v.text) for v in versions}
+    instructions = {v.key: v.reading.instructions for v in versions}
     laws = amended_laws([(i.law, i.abbreviation) for found in instructions.values() for i in found])
     amended.setdefault("not_amended", [])
     names_law = re.compile("|".join(re.escape(t) for t in terms), re.IGNORECASE) if terms else None

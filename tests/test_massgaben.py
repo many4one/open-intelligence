@@ -79,8 +79,8 @@ def states(chain):
 
 def test_both_histories_take_the_massgaben_as_their_last_step():
     vs = versions()
-    g1 = history.build(vs)
-    amended = history.build_amended([v for v in vs if v.key in g1["versions"]])
+    g1 = history.build(vs).as_dict()
+    amended = history.build_amended([v for v in vs if v.key in g1["versions"]]).as_dict()
     massgaben.apply(g1, amended, vs[1], vs[0])
     assert g1["versions"] == amended["versions"] == ["T1", "T2"] and g1["skipped"] == []
     by_label = {c["label"]: c for c in amended["chains"]}
