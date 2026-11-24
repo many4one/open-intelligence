@@ -108,7 +108,8 @@ def test_reference_only_marks_pure_citations_but_not_content():
 
 def test_run_finds_shared_wording_with_provenance_and_locations(case):
     root, path = case
-    record, documents = run.run(run.load_order(path), store=str(root), actor="tester")
+    result = run.run(run.load_order(path), store=str(root), actor="tester")
+    record, documents = result.record, result.documents
     assert record["format"] == run.RESULT_FORMAT and record["method"] == "text-reuse/v1"
     assert [d["key"] for d in record["documents"]] == ["S1", "T1", "T2"]
     assert all("text" not in d for d in record["documents"])
@@ -147,9 +148,10 @@ def test_pdf_without_text_layer_is_refused():
 
 def test_render_writes_escaped_overview_pair_pages_and_result(case, tmp_path):
     root, path = case
-    record, documents = run.run(run.load_order(path), store=str(root), actor="tester")
+    result = run.run(run.load_order(path), store=str(root), actor="tester")
+    record, documents = result.record, result.documents
     out = tmp_path / "ansicht"
-    written = pages.render(record, documents, out)
+    written = pages.render(result, out)
     names = sorted(p.name for p in written)
     assert names == ["ergebnis.json", "index.html", "paar-S1-T1.html", "text-S1.html", "text-T1.html", "text-T2.html"]
     index = (out / "index.html").read_text(encoding="utf-8")
@@ -167,9 +169,10 @@ def test_render_writes_escaped_overview_pair_pages_and_result(case, tmp_path):
 
 def test_render_copies_kern_assets_and_pages_load_nothing_from_the_network(case, tmp_path):
     root, path = case
-    record, documents = run.run(run.load_order(path), store=str(root), actor="tester")
+    result = run.run(run.load_order(path), store=str(root), actor="tester")
+    record, documents = result.record, result.documents
     out = tmp_path / "ansicht"
-    pages.render(record, documents, out)
+    pages.render(result, out)
     for name in pages.KERN_FILES:
         assert (out / "kern" / name).read_bytes() == (pages.KERN_DIR / name).read_bytes()
     for page in out.glob("*.html"):
@@ -183,8 +186,9 @@ def test_render_copies_kern_assets_and_pages_load_nothing_from_the_network(case,
 
 def test_text_page_shows_full_text_pages_and_passages(case, tmp_path):
     root, path = case
-    record, documents = run.run(run.load_order(path), store=str(root), actor="tester")
-    pages.render(record, documents, tmp_path / "ansicht")
+    result = run.run(run.load_order(path), store=str(root), actor="tester")
+    record, documents = result.record, result.documents
+    pages.render(result, tmp_path / "ansicht")
     draft = (tmp_path / "ansicht" / "text-T1.html").read_text(encoding="utf-8")
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in draft and "<script>" not in draft
     assert '<span class="pagebreak">Seite 2</span>' in draft

@@ -36,11 +36,12 @@ def execute(order_path: Path, out: Path, *, store: str, actor: str, workspace: s
     """Run the order at ``order_path`` and write its pages to ``out``."""
     try:
         order = run.load_order(order_path)
-        record, documents = run.run(order, store=store, actor=actor, workspace=workspace)
+        result = run.run(order, store=store, actor=actor, workspace=workspace)
     except (run.OrderError, StoreError, ScopeError, OSError) as error:
         print(f"Comparison not possible: {error}", file=sys.stderr)
         return cli_common.USAGE if isinstance(error, (run.OrderError, ScopeError)) else cli_common.FAILED
-    written = pages.render(record, documents, out)
+    written = pages.render(result, out)
+    record = result.record
     if as_json:
         print(json.dumps({"out": str(out), "files": [str(p) for p in written],
                           "pairs": [{k: p[k] for k in ("source", "target", "summary")} for p in record["pairs"]]},

@@ -427,11 +427,12 @@ def write_assets(out_dir: Path) -> None:
         target.write_bytes((KERN_DIR / name).read_bytes())
 
 
-def render(record: dict, documents: list[dict], out_dir: Path, excerpts: frozenset[str] = frozenset(),
-           cited: dict | None = None) -> list[Path]:
-    """Write ``index.html``, ``ergebnis.json``, one page per pair with matches, one page
-    per document with its full stored text (``text-S1.html`` …) and the ``kern/`` assets.
-    Documents whose key is in ``excerpts`` get an excerpt page instead of the full text."""
+def render(result, out_dir: Path, excerpts: frozenset[str] = frozenset(), cited: dict | None = None) -> list[Path]:
+    """Write the pages of a comparison (``run.Result``): ``index.html``, ``ergebnis.json``, one page
+    per pair with matches, one page per document with its full stored text (``text-S1.html`` …),
+    the Verlauf pages of the versions of a law, and the ``kern/`` assets. Documents whose key is in
+    ``excerpts`` get an excerpt page instead of the full text."""
+    record, documents = result.record, result.documents
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     by_key = {d["key"]: d for d in documents}
@@ -454,19 +455,15 @@ def render(record: dict, documents: list[dict], out_dir: Path, excerpts: frozens
             path = out_dir / _pair_name(pair)
             path.write_text(pair_page(record, pair, by_key), encoding="utf-8")
             written.append(path)
-    if record.get("history"):
+    if result.history:
         from open_intelligence.comparison import history_pages
         texts = {d["key"]: d.get("text", "") for d in documents}
         docs = {d["key"]: d for d in record["documents"]}
         path = out_dir / "verlauf.html"
-        path.write_text(history_pages.overview(record), encoding="utf-8")
+        path.write_text(history_pages.overview(result), encoding="utf-8")
         written.append(path)
-        for chain in record["history"]["chains"]:
-            path = out_dir / history_pages.page_name(chain)
-            path.write_text(history_pages.unit_page(record, chain, docs, texts), encoding="utf-8")
-            written.append(path)
-        for chain in (record["history"].get("amended") or {}).get("chains", []):
-            path = out_dir / history_pages.amended_page_name(chain)
-            path.write_text(history_pages.amended_page(record, chain, docs, texts), encoding="utf-8")
+        for chain in (*result.history.chains, *result.history.amended):
+            path = out_dir / history_pages.page_name(chain.id)
+            path.write_text(history_pages.chain_page(result, chain, docs, texts), encoding="utf-8")
             written.append(path)
     return written

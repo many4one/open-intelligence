@@ -79,10 +79,19 @@ def test_both_printings_of_the_artikel_give_the_same_amended_provision():
 AMEND = ENACTING + "Artikel 1\nÄnderung des Einkommensteuergesetzes\nDas Einkommensteuergesetz wird wie folgt geändert:\n1.\n\n{}\n" + END
 
 
-def amended_states(earlier, later, head=("", "")):
+def amended_step(earlier, later, head=("", "")):
     versions = [history.Version("T1", "gesetzentwurf", None, head[0] + AMEND.format(earlier), "a"),
                 history.Version("T2", "gesetzentwurf", None, head[1] + AMEND.format(later), "b")]
-    return history.build(versions).as_dict()["amended"]["chains"][0]["steps"][1]
+    return history.build(versions).amended[0].steps[1]
+
+
+def amended_states(earlier, later, head=("", "")):
+    return amended_step(earlier, later, head).as_dict()
+
+
+def marks(step):
+    """What the page marks in a step's text: (kind, text) of every changed or removed segment."""
+    return [(s.kind, s.text) for s in step.shown if s.kind != "text"]
 
 
 def test_a_word_split_or_joined_by_the_extraction_is_no_change():
@@ -127,11 +136,10 @@ def test_a_spelling_next_to_a_changed_word_is_a_change_with_both_shown():
 
 
 def test_the_detail_page_marks_the_same_words_as_the_result():
-    from open_intelligence.comparison import history_pages
-    earlier, later = "Es gilt die Abga benordnung weiterhin.", "Es gilt die Abgabenordnung sofort."
-    html = history_pages._diff_html(earlier, later)
-    assert "<mark>sofort</mark>" in html and "<del>weiterhin</del>" in html
-    assert "Abgabenordnung" in html and "<mark>Abgabenordnung" not in html and "benordnung</del>" not in html
+    step = amended_step("In § 82 gilt die Abga benordnung weiterhin.", "In § 82 gilt die Abgabenordnung sofort.")
+    # the marks come from the comparison that gives the state: the extraction artefact is not marked
+    assert step.compared and marks(step) == [("removed", "weiterhin"), ("wording", "sofort")]
+    assert "Abgabenordnung" in "".join(s.text for s in step.shown if s.kind == "text")
 
 
 # BR-Drs. 428/25 p. 13 and BT-Drs. 21/1865 p. 17, § 66 MinStG: the printed structure really differs
@@ -190,9 +198,8 @@ def test_numbers_separated_by_a_comma_are_not_joined_like_an_extraction_artefact
                           "In § 10 werden die Fälle der Nummer 12 oder 3 erfasst.")
     assert step["state"] == "geändert"
     assert step["diff"] == [{"op": "replace", "old": "1 2", "new": "12"}]
-    from open_intelligence.comparison import history_pages
-    html = history_pages._diff_html("die Fälle der Nummer 1, 2 oder 3", "die Fälle der Nummer 12 oder 3")
-    assert "<mark>12</mark>" in html and "<del>1 2</del>" in html
+    assert marks(amended_step("In § 10 werden die Fälle der Nummer 1, 2 oder 3 erfasst.",
+                              "In § 10 werden die Fälle der Nummer 12 oder 3 erfasst.")) == [("removed", "1 2"), ("wording", "12")]
 
 
 def test_a_word_split_at_a_line_break_is_still_an_extraction_artefact():
@@ -212,9 +219,9 @@ def test_digits_separated_by_spaces_are_never_joined_like_an_extraction_artefact
     step = amended_states("In § 10a werden bis zu 1 800 3 000 Euro abgezogen.", "In § 10a werden bis zu 18003000 Euro abgezogen.")
     assert step["state"] == "geändert"
     assert step["diff"] == [{"op": "replace", "old": "1 800 3 000", "new": "18003000"}]
-    from open_intelligence.comparison import history_pages
-    html = history_pages._diff_html("bis zu 1 800 3 000 Euro", "bis zu 18003000 Euro")
-    assert "<mark>18003000</mark>" in html and "<del>1 800 3 000</del>" in html
+    assert marks(amended_step("In § 10a werden bis zu 1 800 3 000 Euro abgezogen.",
+                              "In § 10a werden bis zu 18003000 Euro abgezogen.")) == [("removed", "1 800 3 000"),
+                                                                                    ("wording", "18003000")]
 
 
 def test_letters_and_digits_mixed_are_not_joined_either():

@@ -228,6 +228,11 @@ class References:
     not_amended: list[dict] = field(default_factory=list)
     law_terms: tuple[str, ...] = ()
 
+    def renamed(self, ids: dict[str, str]) -> References:
+        """The same Bezüge for chains whose ids changed as ``ids`` says (old -> new)."""
+        return References({ids.get(k, k): v for k, v in self.by_chain.items()}, self.unclear, self.not_amended,
+                          self.law_terms)
+
     def of(self, chain_id: str) -> list[Bezug]:
         return self.by_chain.get(chain_id, [])
 

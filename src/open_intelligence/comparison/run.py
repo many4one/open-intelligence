@@ -6,6 +6,7 @@ import json
 import re
 import subprocess
 import tempfile
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
@@ -233,8 +234,25 @@ def compare(documents: list[dict], *, min_tokens: int = reuse.MIN_TOKENS) -> lis
     return list(pairs.values())
 
 
-def run(order: dict, *, store: str, actor: str, workspace: str | None = None) -> tuple[dict, list[dict]]:
-    """Resolve the order's documents and compare them. Returns (result record, documents with text)."""
+@dataclass
+class Result:
+    """A comparison: ``record`` (written as ergebnis.json), ``documents`` with their text, and for
+    the versions of a law their Verlauf and its Bezüge (shown on the pages, not stored)."""
+    record: dict
+    documents: list[dict]
+    history: history.History | None = None
+    references: references.References | None = None
+
+    def renamed(self, ids: dict[str, str]) -> Result:
+        """The same result with chain ids (and so page names) changed as ``ids`` says (old -> new),
+        as an Auswertungspaket does to keep the page names of one handed out before."""
+        if self.history is None or all(old == new for old, new in ids.items()):
+            return self
+        return Result(self.record, self.documents, self.history.renamed(ids), self.references.renamed(ids))
+
+
+def run(order: dict, *, store: str, actor: str, workspace: str | None = None) -> Result:
+    """Resolve the order's documents and compare them."""
     ctx, documents = load(order, store=store, actor=actor, workspace=workspace)
     min_tokens = int((order.get("settings") or {}).get("min_tokens", reuse.MIN_TOKENS))
     record = {"format": RESULT_FORMAT, "title": order["title"].strip(), "description": (order.get("description") or "").strip(),
@@ -246,11 +264,12 @@ def run(order: dict, *, store: str, actor: str, workspace: str | None = None) ->
               "documents": [{k: v for k, v in d.items() if k not in ("text", "reading")} for d in documents],
               "pairs": compare(documents, min_tokens=min_tokens), "note": NOTE}
     versions = versions_of(documents)
-    if versions:
-        result = history.build(versions, order.get("assignments") or ())
-        found = references.find(result, versions, [d for d in documents if d["role"] == "source"], record["pairs"])
-        record["history"] = found.into(result.as_dict())
-    return record, documents
+    if not versions:
+        return Result(record, documents)
+    verlauf = history.build(versions, order.get("assignments") or ())
+    found = references.find(verlauf, versions, [d for d in documents if d["role"] == "source"], record["pairs"])
+    record["history"] = found.into(verlauf.as_dict())
+    return Result(record, documents, verlauf, found)
 
 
 def versions_of(documents: list[dict]) -> list[history.Version]:
