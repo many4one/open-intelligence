@@ -311,6 +311,11 @@ def keep_page_names(record: dict, previous: dict) -> dict:
     return summary
 
 
+def _chain_ids(record: dict) -> list[str]:
+    history = record.get("history") or {}
+    return [c["id"] for c in [*history.get("chains", []), *(history.get("amended") or {}).get("chains", [])]]
+
+
 def _write_moved_pages(out: Path, record: dict, moved: dict) -> None:
     """A page under each old name that no longer has a Vorschrift of its own, pointing to the
     Vorschrift that now holds its content (or to the overview)."""
@@ -322,7 +327,7 @@ def _write_moved_pages(out: Path, record: dict, moved: dict) -> None:
         name = f"geaendert-{old_id}.html" if old_id.startswith("A") else f"vorschrift-{old_id}.html"
         heir = chains.get(new_id)
         if heir:
-            target = (history_pages.amended_page_name(heir) if "unit" in heir else history_pages.page_name(heir))
+            target = history_pages.page_name(heir["id"])
             label = heir.get("label") or target
             body = (f'<p><a href="verlauf.html">← Verlauf</a></p><h1>Diese Seite ist umgezogen</h1>'
                     f'<p>Der Inhalt wird jetzt unter <a href="{e(target)}">{e(label)}</a> geführt.</p>')
@@ -341,7 +346,8 @@ def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_ro
            hosting, reports, pdf, previous=None) -> dict:
     (out / "auftrag.json").write_bytes(order_bytes)
     order = comparison.load_order(out / "auftrag.json")
-    record, documents = comparison.run(order, store=store_root, actor=actor, workspace=workspace)
+    result = comparison.run(order, store=store_root, actor=actor, workspace=workspace)
+    record, documents = result.record, result.documents
     keys = {d["key"] for d in documents}
     unknown = sorted(set(full_text) - keys)
     if unknown:
@@ -364,14 +370,16 @@ def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_ro
         if entry["key"] in excerpts:
             entry["excerpt_only"] = True
 
+    ids = _chain_ids(record)
     kept = keep_page_names(record, previous) if previous else None
+    result = result.renamed(dict(zip(ids, _chain_ids(record))))
     marks, cited = {}, {}
     for item in reports:
         marks[item.name] = report_mod.Marks(record, documents)
         report_mod.check(item, marks[item.name])
         for key, ranges in marks[item.name].cited.items():
             cited.setdefault(key, []).extend(ranges)
-    pages.render(record, documents, out, excerpts=excerpts, cited=cited)
+    pages.render(result, out, excerpts=excerpts, cited=cited)
     if kept:
         _write_moved_pages(out, record, kept["moved"])
 

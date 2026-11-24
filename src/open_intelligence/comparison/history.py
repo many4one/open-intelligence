@@ -24,7 +24,7 @@ together is a spelling change (redaktionell geändert), anything else is a chang
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
 from enum import StrEnum
 import re
@@ -128,6 +128,7 @@ class _Provision:
     norms: list[str]
     words: list
     kind: str = "vorschrift"
+    body: str = ""  # the text without its heading line and page headers, as shown and compared
 
     def ref(self, version: str) -> dict:
         return {"version": version, "article": self.article, "number": self.number}
@@ -140,7 +141,7 @@ def _provisions(version: Version) -> list[_Provision]:
         body = clean(text[newline + 1 if newline >= 0 else p.end:p.end]).strip()  # without the heading line
         found_words = words(body)
         found.append(_Provision(p.article, p.number, p.title, p.start, p.end, [w.norm for w in found_words],
-                                found_words, p.kind))
+                                found_words, p.kind, body))
     return found
 
 
@@ -289,6 +290,34 @@ def state_of(diff: tuple[Difference, ...]) -> State:
     if not diff:
         return State.UNCHANGED
     return State.EDITORIAL if all(d.spelling for d in diff) else State.CHANGED
+
+
+@dataclass(frozen=True)
+class Segment:
+    """A piece of a unit's text as shown in one version: ``text`` (unchanged, or an extraction
+    artefact), ``wording`` or ``spelling`` (changed against the previous version), or
+    ``removed`` / ``removed_spelling`` (words of the previous version that are gone)."""
+    kind: str
+    text: str
+
+
+def marked(later: str, a: list[Word], b: list[Word]) -> tuple[Segment, ...]:
+    """``later`` (whose words are ``b``) in segments against the previous words ``a``, by the same
+    comparison that gives the Zustand (``compare_words``): changed wording and spelling marked,
+    removed words kept, extraction artefacts (spacing between the same letters) not marked."""
+    out, position = [], 0
+    for kind, i1, i2, j1, j2 in compare_words([w.norm for w in a], [w.norm for w in b],
+                                              [w.spaced for w in a], [w.spaced for w in b]):
+        if j2 > j1:
+            out.append(Segment("text", later[position:b[j1].start]))
+        if kind in ("wording", "spelling") and i2 > i1:
+            out.append(Segment("removed_spelling" if kind == "spelling" else "removed",
+                               " ".join(w.shown for w in a[i1:i2])))
+        if j2 > j1:
+            out.append(Segment(kind if kind in ("wording", "spelling") else "text", later[b[j1].start:b[j2 - 1].end]))
+            position = b[j2 - 1].end
+    out.append(Segment("text", later[position:]))
+    return tuple(out)
 
 
 _LEAD_NUMBER = re.compile(r"\s*\d+[a-z]?\.")
@@ -506,6 +535,11 @@ class Step:
     heading: Heading | None = None
     massgaben: tuple[str, ...] | None = None  # numbers of the Maßgaben that change the unit
     carried: bool = False
+    # The text as shown in this version (a Vorschrift without its heading line; the Änderungen of a
+    # geänderte Vorschrift), marked against the previous version where ``compared``. Not written
+    # to the result format, only shown.
+    shown: tuple[Segment, ...] = field(default=(), compare=False, repr=False)
+    compared: bool = False
 
     @property
     def present(self) -> bool:
@@ -597,6 +631,12 @@ class History:
                 "amended": {"method": VERSION, "versions": list(self.versions),
                             "chains": [c.as_dict() for c in self.amended]}}
 
+    def renamed(self, ids: dict[str, str]) -> History:
+        """The same Verläufe with chain ids changed as ``ids`` says (old -> new)."""
+        def rename(chains):
+            return tuple(replace(c, id=ids.get(c.id, c.id)) for c in chains)
+        return replace(self, chains=rename(self.chains), amended=rename(self.amended))
+
     def proposals(self) -> list[dict]:
         """What a person should decide: uncertain matches, splits and merges, step by step through
         the versions (T1 → T2 first), in chain order within a step. Each names both sides as
@@ -668,7 +708,7 @@ def _provision_chains(versions: list[Version], decisions) -> tuple[list[Version]
     chains: list[list[Step | None]] = []  # the steps of each chain, filled version by version
     current: dict[int, list] = {}  # index of a provision in the previous version -> its chain
     for j, p in enumerate(parsed[0] if parsed else []):
-        chain = [Step(State.FIRST, _position(p, offsets[0]))] + [None] * (count - 1)
+        chain = [Step(State.FIRST, _position(p, offsets[0]), shown=(Segment("text", p.body),))] + [None] * (count - 1)
         chains.append(chain)
         current[j] = chain
     for v in range(1, count):
@@ -689,7 +729,8 @@ def _provision_chains(versions: list[Version], decisions) -> tuple[list[Version]
                 renumbered = a.number if a.article == b.article else f"Artikel {a.article} § {a.number}"
             diff = word_diff(a.words, b.words)
             chain = current[i]
-            chain[v] = Step(state_of(diff), _position(b, offsets[v]), diff=diff, link=link, renumbered_from=renumbered)
+            chain[v] = Step(state_of(diff), _position(b, offsets[v]), diff=diff, link=link, renumbered_from=renumbered,
+                            shown=marked(b.body, a.words, b.words), compared=True)
             following[j] = chain
         for i, a in enumerate(earlier):
             if i in linked_a:
@@ -705,7 +746,7 @@ def _provision_chains(versions: list[Version], decisions) -> tuple[list[Version]
             split = (Ref(versions[v - 1].key, earlier[source[1]].article, earlier[source[1]].number)
                      if source and source[0] >= PART_OF else None)
             chain = [None] * count
-            chain[v] = Step(State.NEW, _position(b, offsets[v]), split_from=split)
+            chain[v] = Step(State.NEW, _position(b, offsets[v]), split_from=split, shown=(Segment("text", b.body),))
             chains.append(chain)
             following[j] = chain
         current = following
@@ -724,9 +765,9 @@ def _amended_units(version: Version) -> dict[str, dict]:
                   **({"blank": [list(m) for m in moved if i.start <= m[0] < i.end]}
                      if any(i.start <= m[0] < i.end for m in moved) else {})}
                  for i in unit.instructions]
-        _, unit_words = instruction_words(version.text, spans, unit.kind, unit.target)
+        unit_text, unit_words = instruction_words(version.text, spans, unit.kind, unit.target)
         found[unit.key] = {"amended": Amended(unit.key, unit.label, unit.law_key, unit.kind, unit.target),
-                           "instructions": spans, "words": unit_words}
+                           "instructions": spans, "words": unit_words, "text": unit_text}
     return found
 
 
@@ -757,7 +798,12 @@ def _amended_chains(versions: list[Version]) -> list[tuple[Amended, list]]:
             else:
                 diff = word_diff(previous["words"], unit["words"])
                 state = state_of(diff)
-            steps.append(Step(state, instructions=spans, diff=diff))
+            # marked only where it changed against the version before (a Zustand after a gap is
+            # neu geändert, never compared across the gap)
+            compared = previous is not None and state in CHANGED_STATES
+            shown = (marked(unit["text"], previous["words"], unit["words"]) if compared
+                     else (Segment("text", unit["text"]),))
+            steps.append(Step(state, instructions=spans, diff=diff, shown=shown, compared=compared))
             previous = unit
         chains.append((first["amended"], steps))
     return chains

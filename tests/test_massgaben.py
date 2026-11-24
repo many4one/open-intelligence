@@ -128,6 +128,38 @@ def test_compare_writes_the_massgaben_step_and_pages_show_it(tmp_path):
     assert "unverändert angenommen" in (out / f"vorschrift-{ziel['id']}.html").read_text()
 
 
+def test_renamed_chains_keep_their_pages_and_statements(tmp_path):
+    """A package that keeps the page names of an earlier one renames chains; the pages follow."""
+    import json
+    from open_intelligence.comparison import pages, run
+    from open_intelligence.data.scope import WorkspaceRegistry
+    from tests.test_cases import put
+    root = tmp_path / "store"
+    WorkspaceRegistry(root).create("fall", actor="tester", purpose="test")
+    # a narrow no-break space inside the citation, as register texts have it ("§\u202f2")
+    letter = put(root, "Zum KapG: §\u202f2 ist zu kurz. Die Frist beträgt vier Wochen, das reicht nicht aus für uns.",
+                 "brief.txt", "fall")
+    bill, beschluss = put(root, BILL, "entwurf.txt"), put(root, BESCHLUSS, "beschluss.txt")
+    order = {"format": "open-intelligence/comparison-order/v1", "title": "F", "workspace": "fall", "_sha256": "x",
+             "settings": {"min_tokens": 8},
+             "sources": [{"label": "Brief", "sha256": letter.sha256, "date": "2026-04-01"}],
+             "targets": [{"label": "Entwurf", "sha256": bill.sha256, "kind": "gesetzentwurf", "date": "2026-01-01"},
+                         {"label": "Beschluss", "sha256": beschluss.sha256, "kind": "gesetzesbeschluss",
+                          "date": "2026-03-01"}]}
+    result = run.run(order, store=str(root), actor="tester")
+    frist = next(c for c in result.history.chains if c.steps[0].position.number == "2")
+    renamed = result.renamed({frist.id: "V99"})
+    assert [b.relation for b in renamed.references.of("V99")] == [b.relation for b in result.references.of(frist.id)]
+    out = tmp_path / "ansicht"
+    pages.render(renamed, out)
+    page = (out / "vorschrift-V99.html").read_text()
+    assert "durch Maßgabe geändert" in page and "zitiert in T1" in page
+    assert "<mark>§ 2</mark>" in page and "\u202f" not in page  # the citation is shown with a plain space
+    assert 'href="vorschrift-V99.html"' in (out / "verlauf.html").read_text()
+    assert not (out / f"vorschrift-{frist.id}.html").exists()
+    assert json.loads((out / "ergebnis.json").read_text())["title"] == "F"
+
+
 def test_a_comparison_reads_each_version_once(tmp_path, monkeypatch):
     """One comparison run reads each version once and hands the reading to the stored structure,
     the amendments, both histories and the Maßgaben."""
@@ -150,7 +182,7 @@ def test_a_comparison_reads_each_version_once(tmp_path, monkeypatch):
     calls = []
     parse = structure.parse
     monkeypatch.setattr(structure, "parse", lambda text, **kw: calls.append(text) or parse(text, **kw))
-    record, _ = run.run(run.load_order(path), store=str(root), actor="tester")
+    record = run.run(run.load_order(path), store=str(root), actor="tester").record
     assert record["history"]["massgaben"]["version"] == "T2"
     # each version once (a Maßgabe that inserts an Artikel is read on its own, as before)
     assert calls.count(BILL) == 1 and calls.count(BESCHLUSS) == 1

@@ -226,6 +226,12 @@ class Target:
     end: int = 0
 
 
+def _provision_label(chain: dict) -> str:
+    """"§ 5" or "Anlage 2" of a chain of the result format, as in its latest version."""
+    number = next(s for s in reversed(chain["steps"]) if s and "number" in s)["number"]
+    return number if number.startswith("Anlage") else f"§ {number}"
+
+
 class Marks:
     """Resolves marks against the compared documents and the Vorschrift histories of a case."""
 
@@ -234,15 +240,15 @@ class Marks:
         self.provisions = {}
         history = record.get("history") or {}
         for chain in history.get("chains", []):
-            self._provision(chain, history_pages.page_name(chain), history.get("versions", []))
+            self._provision(chain, history_pages.page_name(chain["id"]), history.get("versions", []))
         for chain in (history.get("amended") or {}).get("chains", []):
-            self._provision(chain, history_pages.amended_page_name(chain), history["amended"].get("versions", []))
+            self._provision(chain, history_pages.page_name(chain["id"]), history["amended"].get("versions", []))
         self.cited: dict[str, list[tuple[int, int]]] = {}
         self.quotes: list[dict] = []
         self.count = 0
 
     def _provision(self, chain: dict, page: str, versions: list) -> None:
-        label = chain.get("label") or history_pages._unit(history_pages._latest(chain))
+        label = chain.get("label") or _provision_label(chain)
         last = next((versions[i] for i in range(len(chain["steps"]) - 1, -1, -1)
                      if chain["steps"][i] and i < len(versions)), None)
         doc = self.docs.get(last if isinstance(last, str) else (last or {}).get("key", ""))
