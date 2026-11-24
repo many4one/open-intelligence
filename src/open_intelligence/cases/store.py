@@ -9,6 +9,7 @@ from enum import StrEnum
 import json
 import re
 import sqlite3
+import subprocess
 
 from open_intelligence.comparison import run as comparison
 from open_intelligence.data.original_store import StoreError
@@ -390,7 +391,8 @@ class CaseStore:
         retrieval, content = self._read(member, authority)
         try:
             return comparison.text_of(retrieval, content, member.pointer or None)[0]
-        except (comparison.OrderError, ValueError) as error:
+        except (comparison.OrderError, ValueError, OSError, subprocess.TimeoutExpired) as error:
+            # no text at the pointer, no text layer, or pdftotext refused by the system or out of time
             raise Unreadable(member, f"no text: {error}") from None
 
     def _read(self, member: Member, authority):

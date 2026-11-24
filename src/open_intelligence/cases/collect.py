@@ -25,7 +25,7 @@ from open_intelligence.acquisition.collect import Discovered, Part, collect
 from open_intelligence.acquisition.common import InvalidResponse, public_restrictions
 from open_intelligence.acquisition.http import Fetched, FetchError, FetchPolicy
 from open_intelligence.cases.intake import Intake
-from open_intelligence.cases.store import POSITION_KINDS, CaseStore, FoundBy, Method
+from open_intelligence.cases.store import POSITION_KINDS, CaseStore, FoundBy, Method, Unreadable
 
 # Positions (Vorgangspositionen) whose document is a version of the bill text.
 BILL_VERSIONS = set(POSITION_KINDS)
@@ -290,13 +290,17 @@ class DraftBillConnector:
 
 
 def stored_draft_bills(cases: CaseStore, name: str, authority) -> list[dict]:
-    """Draft bills named by the register entries already stored for this case (no request)."""
+    """Draft bills named by the register entries already stored for this case (no request). An entry
+    that cannot be read, or is not JSON, ends it with ``Unreadable``."""
     drafts = []
     for member in cases.members(name):
         if member.found_by.method is not Method.LOBBYREGISTER or member.pointer or member.role != "hint":
             continue
-        drafts += draft_bills(json.loads(cases.content(member, authority=authority)),
-                              set(member.found_by.get("regulatory_projects") or []))
+        try:
+            entry = json.loads(cases.content(member, authority=authority))
+        except ValueError:
+            raise Unreadable(member, "the stored register entry is not valid JSON") from None
+        drafts += draft_bills(entry, set(member.found_by.get("regulatory_projects") or []))
     return drafts
 
 

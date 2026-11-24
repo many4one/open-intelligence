@@ -96,6 +96,12 @@ direkt auf Fällen und Vergleichsansicht auf, und das StromVKG liegt vollständi
   Vergleichsauftrag eines Falls und das Lesen eines Mitglieds (`content`, `text`, immer über den
   Original-Speicher, ohne Zwischenspeicher). Typisierte Rückgaben für Fälle, Prüfvermerke, Suchen,
   Freigaben und Zuordnungen erst, wenn ein Aufrufer sie braucht.
+- **Seitenbausteine zurückgestellt.** `comparison/history_pages.py` und `cases/` (Paket, Abdeckung,
+  Bericht) nutzen private Helfer aus `comparison/pages.py` (`_e`, `_page`, `_link`, `_text_name`) und
+  `history_pages`. Ein öffentlicher Seitenbaukasten (Escaping, Seitenrahmen im KERN-Design, Links,
+  Seitennamen) brächte Ordnung, kaum Tiefe (Architekturdurchsicht vom 24.11.2026, Kandidat 6, nicht
+  umgesetzt). Aufgreifen, wenn neue Seiten entstehen, etwa der Digest des Monitorings (Schritt 3),
+  oder wenn ein Fehler im Escaping oder in Links mehrere Seiten zugleich trifft.
 
 ## Erfolg
 

@@ -3,6 +3,7 @@
 import dataclasses
 import json
 import sqlite3
+import subprocess
 
 import pytest
 
@@ -167,3 +168,24 @@ def test_a_member_is_read_through_the_case_store(cases):
     with pytest.raises(Unreadable) as error:
         cases.content(missing, authority=AUTHORITY)
     assert error.value.member is missing
+
+
+@pytest.mark.parametrize("failure", [subprocess.TimeoutExpired(["pdftotext"], 300), PermissionError("no access")],
+                         ids=["timeout", "oserror"])
+def test_a_text_extraction_that_fails_is_unreadable(cases, monkeypatch, failure):
+    """pdftotext running out of time, or the operating system refusing, makes the member Unreadable
+    instead of escaping as a TimeoutExpired or an OSError."""
+    from open_intelligence.cases.store import Unreadable
+    from open_intelligence.comparison import run as comparison
+    record = OriginalRecord(b"%PDF-1.4 ein Entwurf", "dip", "document", "e.pdf", "https://x.test/e.pdf",
+                            "https://x.test/e.pdf", "2026-11-24T10:00:00+00:00", "application/pdf", 200, {})
+    stored = context(cases.ctx.root, None).originals().put(record, restrictions=public_restrictions(),
+                                                           authority=AUTHORITY).retrieval
+    member = cases.add("f", stored.sha256, role="target", label="Entwurf", authority=AUTHORITY, actor="tester",
+                       found_by=FoundBy.of(Method.MANUAL))
+
+    def fail(*args, **kwargs):
+        raise failure
+    monkeypatch.setattr(comparison.subprocess, "run", fail)
+    with pytest.raises(Unreadable, match="no text"):
+        cases.text(member, authority=AUTHORITY)
