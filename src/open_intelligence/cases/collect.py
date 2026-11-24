@@ -26,7 +26,6 @@ from open_intelligence.acquisition.common import InvalidResponse, public_restric
 from open_intelligence.acquisition.http import Fetched, FetchError, FetchPolicy
 from open_intelligence.cases.intake import Intake
 from open_intelligence.cases.store import POSITION_KINDS, CaseStore, FoundBy, Method
-from open_intelligence.comparison import run as comparison
 
 # Positions (Vorgangspositionen) whose document is a version of the bill text.
 BILL_VERSIONS = set(POSITION_KINDS)
@@ -296,9 +295,8 @@ def stored_draft_bills(cases: CaseStore, name: str, authority) -> list[dict]:
     for member in cases.members(name):
         if member.found_by.method is not Method.LOBBYREGISTER or member.pointer or member.role != "hint":
             continue
-        holder, retrieval = comparison.find_by_sha(cases.ctx, authority, member.sha256)
-        _, content = holder.read(retrieval.retrieval_id, authority=authority)
-        drafts += draft_bills(json.loads(content), set(member.found_by.get("regulatory_projects") or []))
+        drafts += draft_bills(json.loads(cases.content(member, authority=authority)),
+                              set(member.found_by.get("regulatory_projects") or []))
     return drafts
 
 

@@ -91,6 +91,12 @@ direkt auf Fällen und Vergleichsansicht auf, und das StromVKG liegt vollständi
   Migration der Falldatenbank, sobald Abdeckung, Monitoring oder die Akteursübersicht (G3)
   wissen müssen, auf welchen Wegen ein Dokument gefunden wurde.
 
+- **Fallspeicher bleibt eine dünne Schicht.** `CaseStore` gibt Zeilen der Falldatenbank zurück;
+  das ist gewollt (Architekturdurchsicht vom 24.11.2026, Kandidat 5). Tief sind nur der
+  Vergleichsauftrag eines Falls und das Lesen eines Mitglieds (`content`, `text`, immer über den
+  Original-Speicher, ohne Zwischenspeicher). Typisierte Rückgaben für Fälle, Prüfvermerke, Suchen,
+  Freigaben und Zuordnungen erst, wenn ein Aufrufer sie braucht.
+
 ## Erfolg
 
 Kein Goldstandard, sondern Nutzen für die prüfende Person:

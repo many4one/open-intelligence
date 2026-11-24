@@ -18,9 +18,7 @@ import json
 import re
 
 from open_intelligence.acquisition import lobbyregister
-from open_intelligence.cases.store import CaseError, CaseStore, FoundBy, Method
-from open_intelligence.comparison import run as comparison
-from open_intelligence.data.original_store import StoreError
+from open_intelligence.cases.store import CaseError, CaseStore, FoundBy, Member, Method, Unreadable
 
 STATES = {"confirmed": "bestätigt", "rejected": "verworfen", "open": "offen"}
 _PROJECT = re.compile(r"^(RV\d+)\b")
@@ -31,15 +29,14 @@ def project_of(found_by: FoundBy) -> str:
     return found_by.get("project") or (_PROJECT.match(found_by.detail) or [None, ""])[1] or ""
 
 
-def _entries(store: CaseStore, authority, digests: set[str]) -> dict[str, dict]:
-    """Stored register entries (JSON) by SHA-256; an entry that cannot be read is left out."""
+def _entries(store: CaseStore, authority, members: list[Member]) -> dict[str, dict]:
+    """The stored register entries (JSON) of these statement members, by SHA-256; an entry that
+    cannot be read is left out."""
     found = {}
-    for digest in digests:
+    for member in {m.sha256: m for m in reversed(members)}.values():
         try:
-            holder, retrieval = comparison.find_by_sha(store.ctx, authority, digest)
-            retrieval, content = holder.read(retrieval.retrieval_id, authority=authority)
-            found[digest] = json.loads(content)
-        except (comparison.OrderError, StoreError, ValueError, OSError):
+            found[member.sha256] = json.loads(store.content(member, authority=authority))
+        except (Unreadable, ValueError):
             continue
     return found
 
@@ -49,7 +46,7 @@ def groups(store: CaseStore, name: str, authority) -> list[dict]:
     members = [m for m in store.members(name)
                if m.found_by.method is Method.LOBBYREGISTER and m.found_by.get("statement")]
     reviews = store.reviews(name)
-    entries = _entries(store, authority, {m.sha256 for m in members})
+    entries = _entries(store, authority, members)
     by_project: dict[str, dict] = {}
     for m in members:
         project = project_of(m.found_by)
