@@ -197,13 +197,13 @@ def test_statements_are_stored_proposed_and_matched_once(root, server, capsys):
     assert "Nicht-PDF-Antwort" in out.err and "not a PDF" in out.err
     assert not any(u.endswith(("TO.pdf", "SV-Liste.pdf", "26-Sitzung-16-03-2026.pdf", "Referentenentwurf.pdf"))
                    for u in server.urls)
-    members = [m for m in store.members("f") if m.found_by.get("method") == "bundestag-hearing"]
+    members = [m for m in store.members("f") if m.found_by.method == "bundestag-hearing"]
     assert sorted(m.label for m in members) == [
         "Deutscher Gewerkschaftsbund (DGB): Stellungnahme zur Anhörung am 2026-03-16 (Altersvorsorgereformgesetz)",
         "Verbraucherzentrale Bundesverband e. V.: Stellungnahme zur Anhörung am 2026-03-16 (Altersvorsorgereformgesetz)"]
     dgb = next(m for m in members if "DGB" in m.label)
     assert dgb.role == "source" and dgb.status == "proposed" and dgb.link == BASE + "/resource/blob/1155598/DGB.pdf"
-    assert dgb.found_by["committee"] == "Finanzausschuss" and dgb.found_by["printed_matters"] == ["21/4088", "21/2830"]
+    assert dgb.found_by.get("committee") == "Finanzausschuss" and dgb.found_by.get("printed_matters") == ["21/4088", "21/2830"]
     assert "Volltext nicht weitergeben" in dgb.note
     verdicts = {r["label"].split(":")[0]: r["verdict"] for r in json.loads(_json(root, capsys))}
     assert verdicts == {"Deutscher Gewerkschaftsbund (DGB)": "new to the case",
@@ -215,7 +215,7 @@ def test_statements_are_stored_proposed_and_matched_once(root, server, capsys):
     out = capsys.readouterr().out
     assert "0 original(s) stored; added as proposed: nothing new; already in the case: 2" in out
     assert server.urls[fetched:] == [HEARING, BASE + "/resource/blob/1155599/Entwurf.pdf"]
-    assert len([m for m in store.members("f") if m.found_by.get("method") == "bundestag-hearing"]) == 2
+    assert len([m for m in store.members("f") if m.found_by.method == "bundestag-hearing"]) == 2
 
 
 def _json(root, capsys):

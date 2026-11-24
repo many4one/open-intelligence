@@ -10,7 +10,7 @@ import pytest
 
 from open_intelligence.acquisition import lobbyregister
 from open_intelligence.cases import cli as case_cli, collect as case_collect
-from open_intelligence.cases.store import CaseStore
+from open_intelligence.cases.store import CaseStore, FoundBy
 from open_intelligence.cli_common import context
 from open_intelligence.comparison import run as comparison
 from open_intelligence.core.foundation import Operation
@@ -261,11 +261,11 @@ def test_collect_proposes_versions_statements_and_entries_then_compares(root, tm
         == "hint"
     statement = next(m for m in members if m.role == "source")
     assert statement.pointer == "/statements/statements/0/text/text"
-    assert statement.found_by["date"] == "2026-06-01" and statement.found_by["match"] == "printed-matter"
+    assert statement.found_by.get("date") == "2026-06-01" and statement.found_by.get("match") == "printed-matter"
     assert "SG2" in next(m.label for m in members if "kein Text" in m.label)
     assert not any("SG3" in m.label or "Fremd" in m.label for m in members)
     titled = next(m for m in members if "Verband" in m.label)
-    assert titled.role == "hint" and titled.found_by["match"] == "title"
+    assert titled.role == "hint" and titled.found_by.get("match") == "title"
 
     # a second run adds nothing and stores nothing new
     assert cli(root, "collect", "f", "--dip-vorgang", "334922") == 0
@@ -290,10 +290,10 @@ def test_a_topic_term_proposes_candidates_and_every_search_is_recorded(root, tmp
     assert cli(root, "collect", "f", "--dip-vorgang", "334922", "--topic-term", "Versorgungssicherheit") == 0
     cases = CaseStore(context(root, "fall"))
     candidate = next(m for m in cases.members("f") if "SG4" in m.label)
-    assert candidate.role == "source" and candidate.status == "proposed" and candidate.found_by["match"] == "topic"
+    assert candidate.role == "source" and candidate.status == "proposed" and candidate.found_by.get("match") == "topic"
     assert candidate.label == "Gleichverband: Stellungnahme 2026-06-02 (SG4)"  # the state is not in the name
     entry_hint = next(m for m in cases.members("f") if m.label == "Lobbyregister R000004: Gleichverband")
-    assert entry_hint.found_by["match"] == "topic"
+    assert entry_hint.found_by.get("match") == "topic"
     searches = {s["query"]: s for s in cases.searches("f")}
     assert set(searches) == {"21/6998", "293/26", "Strom-Versorgungssicherheits- und Kapazitätengesetz", "StromVKG",
                              "Versorgungssicherheit"}
@@ -342,8 +342,8 @@ def test_collect_downloads_named_draft_bill_as_first_version(root, server, capsy
     assert cli(root, "collect", "f", "--dip-vorgang", "334922", "--draft-bill") == 0
     assert DRAFT_URL in server.urls and "elsewhere.example" not in " ".join(server.urls)
     cases = CaseStore(context(root, "fall"))
-    draft = next(m for m in cases.members("f") if m.found_by["method"] == "lobbyregister-draft-bill")
-    assert draft.role == "target" and draft.found_by["date"] == "2026-04-27"
+    draft = next(m for m in cases.members("f") if m.found_by.method == "lobbyregister-draft-bill")
+    assert draft.role == "target" and draft.found_by.get("date") == "2026-04-27"
     assert cli(root, "confirm", "f", "--role", "target") == 0
     assert cli(root, "confirm", "f", "--role", "source") == 0
     order = cases.order("f", workspace="fall")
@@ -358,7 +358,7 @@ def test_a_draft_bill_that_is_not_a_pdf_is_not_stored_or_added(root, server, cap
     captured = capsys.readouterr()
     assert "not a PDF" in captured.out + captured.err
     members = CaseStore(context(root, "fall")).members("f")
-    assert not any(m.found_by["method"] == "lobbyregister-draft-bill" for m in members)
+    assert not any(m.found_by.method == "lobbyregister-draft-bill" for m in members)
 
 
 def landing_page(*links):
@@ -367,7 +367,7 @@ def landing_page(*links):
 
 
 def draft_members(root):
-    return [m for m in CaseStore(context(root, "fall")).members("f") if m.found_by["method"] == "lobbyregister-draft-bill"]
+    return [m for m in CaseStore(context(root, "fall")).members("f") if m.found_by.method == "lobbyregister-draft-bill"]
 
 
 def test_a_landing_page_with_one_pdf_link_on_the_same_host_stores_the_pdf(root, server, capsys):
@@ -379,7 +379,7 @@ def test_a_landing_page_with_one_pdf_link_on_the_same_host_stores_the_pdf(root, 
     assert server.urls.count(LINKED) == 1
     [draft] = draft_members(root)
     assert draft.role == "target" and draft.link == LINKED
-    assert DRAFT_URL in draft.found_by["detail"] and "linked" in draft.found_by["detail"]
+    assert DRAFT_URL in draft.found_by.get("detail") and "linked" in draft.found_by.get("detail")
     holder, retrieval = comparison.find_by_sha(context(root, "fall"), READER, draft.sha256)
     record, content = holder.read(retrieval.retrieval_id, authority=READER)
     assert content == LINKED_PDFS[LINKED] and retrieval.source_url == LINKED
@@ -412,7 +412,7 @@ def test_draft_bill_from_stored_entries_without_register_requests(root, server, 
     assert DRAFT_URL in server.urls
     assert not any("lobbyregister" in url for url in server.urls)
     members = CaseStore(context(root, "fall")).members("f")
-    assert any(m.found_by["method"] == "lobbyregister-draft-bill" for m in members)
+    assert any(m.found_by.method == "lobbyregister-draft-bill" for m in members)
 
 
 def test_a_failing_register_entry_does_not_end_the_collection(root, server, monkeypatch, capsys):
@@ -523,9 +523,9 @@ def test_a_draft_bill_of_another_law_is_a_hint_not_a_version(root, server, monke
     assert cli(root, "create", "f", "--title", "StromVKG") == 0
     assert cli(root, "collect", "f", "--dip-vorgang", "334922", "--draft-bill") == 0
     [draft] = draft_members(root)
-    assert draft.role == "hint" and "Titel" in draft.found_by["detail"]
+    assert draft.role == "hint" and "Titel" in draft.found_by.get("detail")
     assert cli(root, "confirm", "f", "--role", "target") == 0
-    assert all(m.found_by["method"] != "lobbyregister-draft-bill"
+    assert all(m.found_by.method != "lobbyregister-draft-bill"
                for m in CaseStore(context(root, "fall")).members("f") if m.role == "target")
 
 
@@ -553,7 +553,7 @@ def test_register_statements_are_reviewed_by_regulatory_project(root, tmp_path, 
     assert cli(root, "collect", "f", "--dip-vorgang", "334922", "--topic-term", "Versorgungssicherheit") == 0
     capsys.readouterr()
     cases = CaseStore(context(root, "fall"))
-    ids = {m.found_by["statement"]: m.id for m in cases.members("f") if m.found_by.get("statement")}
+    ids = {m.found_by.get("statement"): m.id for m in cases.members("f") if m.found_by.get("statement")}
 
     # open groups first, each with organisation, title and papers
     assert cli(root, "projects", "f") == 0
@@ -619,9 +619,11 @@ def test_coverage_counts_rejected_papers_apart(root, server, capsys):
 
 def test_a_member_without_a_project_field_is_grouped_by_its_detail():
     from open_intelligence.cases.projects import project_of
-    assert project_of({"detail": "RV0008823 Reform der steuerlich geförderten privaten Altersvorsorge"}) == "RV0008823"
-    assert project_of({"project": "RV0000001", "detail": "RV0000002 x"}) == "RV0000001"
-    assert project_of({"detail": "frei"}) == ""
+    def lobby(**fields):
+        return FoundBy.of("lobbyregister", **fields)
+    assert project_of(lobby(detail="RV0008823 Reform der steuerlich geförderten privaten Altersvorsorge")) == "RV0008823"
+    assert project_of(lobby(project="RV0000001", detail="RV0000002 x")) == "RV0000001"
+    assert project_of(lobby(detail="frei")) == ""
 
 
 def test_an_old_candidate_label_is_compared_without_the_candidate_note(root, server, capsys):

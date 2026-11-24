@@ -18,7 +18,7 @@ import json
 import re
 
 from open_intelligence.acquisition import lobbyregister
-from open_intelligence.cases.store import CaseError, CaseStore
+from open_intelligence.cases.store import CaseError, CaseStore, FoundBy, Method
 from open_intelligence.comparison import run as comparison
 from open_intelligence.data.original_store import StoreError
 
@@ -26,9 +26,9 @@ STATES = {"confirmed": "bestätigt", "rejected": "verworfen", "open": "offen"}
 _PROJECT = re.compile(r"^(RV\d+)\b")
 
 
-def project_of(found_by: dict) -> str:
+def project_of(found_by: FoundBy) -> str:
     """The register id of the project a statement member was filed under."""
-    return found_by.get("project") or (_PROJECT.match(found_by.get("detail") or "") or [None, ""])[1] or ""
+    return found_by.get("project") or (_PROJECT.match(found_by.detail) or [None, ""])[1] or ""
 
 
 def _entries(store: CaseStore, authority, digests: set[str]) -> dict[str, dict]:
@@ -47,7 +47,7 @@ def _entries(store: CaseStore, authority, digests: set[str]) -> dict[str, dict]:
 def groups(store: CaseStore, name: str, authority) -> list[dict]:
     """Every project of the case with its register statements, open groups first."""
     members = [m for m in store.members(name)
-               if m.found_by.get("method") == "lobbyregister" and m.found_by.get("statement")]
+               if m.found_by.method is Method.LOBBYREGISTER and m.found_by.get("statement")]
     reviews = store.reviews(name)
     entries = _entries(store, authority, {m.sha256 for m in members})
     by_project: dict[str, dict] = {}
@@ -71,7 +71,7 @@ def groups(store: CaseStore, name: str, authority) -> list[dict]:
         review = reviews.get(m.id)
         state = review["decision"] if review else ("confirmed" if m.status == "confirmed" else "open")
         group["statements"].append({
-            "member": m.id, "statement": m.found_by.get("statement"), "date": m.found_by.get("date") or "",
+            "member": m.id, "statement": m.found_by.get("statement"), "date": m.found_by.date or "",
             "role": m.role, "has_text": m.role == "source", "state": state,
             **({"decided_by": review["decided_by"], "decided_at": review["decided_at"], "note": review["note"]}
                if review else {})})

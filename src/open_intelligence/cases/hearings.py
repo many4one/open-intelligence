@@ -15,23 +15,23 @@ from __future__ import annotations
 
 from open_intelligence.acquisition import bundestag_hearings as hearings
 from open_intelligence.acquisition.collect import collect
-from open_intelligence.cases.collect import Report, _add, _stored
-from open_intelligence.cases.coverage import SAME_TEXT, _shingles
-from open_intelligence.cases.store import CaseStore
+from open_intelligence.cases.coverage import SAME_TEXT, shingles
+from open_intelligence.cases.intake import Intake
+from open_intelligence.cases.store import CaseStore, FoundBy, Method
 from open_intelligence.comparison import run as comparison
 from open_intelligence.data.original_store import StoreError
 
-METHOD = "bundestag-hearing"
+METHOD = Method.HEARING
 VERSION_SHARE = 0.5   # share of the shorter paper found in the longer: another version of it
 
 _TEXTS: dict[tuple[str, str], str] = {}
 
 
-def collect_hearing(cases: CaseStore, name: str, connector, store, url: str, *, authority, actor: str,
-                    report: Report, block: int | None = None) -> list[str]:
+def collect_hearing(intake: Intake, connector, store, url: str, *, block: int | None = None) -> list[str]:
     """Store the written statements of the hearing page ``url`` and add them to the case as
     proposed sources. ``block`` limits a page that describes several hearings to one of them
     (0-based, see ``bundestag_hearings.parse``). Returns the member keys of the statements."""
+    report = intake.report
     hearing, _ = connector.page(url)
     items = [d for d in connector.discovered(hearing) if block is None or d.metadata["hearing_block"] == block]
     report.notes.append(f"{hearing.title} ({hearing.committee}, {hearing.date}): {len(hearing.groups)} hearing(s) "
@@ -44,26 +44,25 @@ def collect_hearing(cases: CaseStore, name: str, connector, store, url: str, *, 
                             + ", ".join(p["number"] for p in hearing.printed_matters)
                             + "): which one a statement addresses only its text shows")
     keys = []
-    for item, outcome in zip(items, collect(store, connector, items, authority=authority,
+    for item, outcome in zip(items, collect(store, connector, items, authority=intake.authority,
                                             restrictions=hearings.restrictions(), max_documents=len(items) or 1)):
-        report.stored += sum(1 for p in outcome.parts if p.get("status") == "stored")
-        report.problems += [f"{item.title[:80]}: {p['error']}" for p in outcome.parts if p.get("status") == "failed"]
-        stored = _stored([outcome]).get("hearing-statement")
+        stored = intake.stored([outcome]).get("hearing-statement")
         if stored is None:
             continue
         meta = item.metadata
         key = f"{METHOD}:{item.record_id}"
         keys.append(key)
-        _add(cases, name, report, key=key, digest=stored["sha256"], role="source",
-             label=f"{meta['author']}: Stellungnahme zur Anhörung am {meta['hearing_date'] or '?'} "
-                   f"({meta['hearing_topic'] or hearing.title})",
-             note=hearings.STATEMENT_NOTE, link=item.link, authority=authority, actor=actor,
-             found_by={"method": METHOD, "hearing_url": hearing.url, "hearing_title": hearing.title,
-                       "committee": hearing.committee, "date": meta["hearing_date"],
-                       "hearing_topic": meta["hearing_topic"], "author": meta["author"],
-                       "printed_matters": [p["number"] for p in hearing.printed_matters],
-                       "basis_needs_text": hearing.basis_needs_text,
-                       "detail": f"{hearing.committee}, Anhörung {meta['hearing_date']}: {meta['author']}"})
+        intake.propose(stored, key=key, role="source",
+                       label=f"{meta['author']}: Stellungnahme zur Anhörung am {meta['hearing_date'] or '?'} "
+                             f"({meta['hearing_topic'] or hearing.title})",
+                       note=hearings.STATEMENT_NOTE, link=item.link,
+                       found_by=FoundBy.of(METHOD, hearing_url=hearing.url, hearing_title=hearing.title,
+                                           committee=hearing.committee, date=meta["hearing_date"],
+                                           hearing_topic=meta["hearing_topic"], author=meta["author"],
+                                           printed_matters=[p["number"] for p in hearing.printed_matters],
+                                           basis_needs_text=hearing.basis_needs_text,
+                                           detail=f"{hearing.committee}, Anhörung {meta['hearing_date']}: "
+                                                  f"{meta['author']}"))
     return keys
 
 
@@ -79,18 +78,18 @@ def _text(store: CaseStore, authority, member) -> str | None:
     return _TEXTS[cache] or None
 
 
-def match(store: CaseStore, name: str, authority, method: str = METHOD) -> list[dict]:
+def match(store: CaseStore, name: str, authority, method: Method = METHOD) -> list[dict]:
     """For every statement the case got by ``method`` (default: hearing statements): the closest
     other source of the case and what it is."""
     members = store.members(name)
-    statements = [m for m in members if m.found_by.get("method") == method]
-    others = [m for m in members if m.role == "source" and m.found_by.get("method") != method]
-    shingles = {m.id: _shingles(_text(store, authority, m) or "") for m in statements + others}
+    statements = [m for m in members if m.found_by.method is method]
+    others = [m for m in members if m.role == "source" and m.found_by.method is not method]
+    of = {m.id: shingles(_text(store, authority, m) or "") for m in statements + others}
     rows = []
     for s in statements:
-        a, best = shingles[s.id], None
+        a, best = of[s.id], None
         for o in others:
-            b = shingles[o.id]
+            b = of[o.id]
             if not a or not b:
                 continue
             shared = len(a & b)

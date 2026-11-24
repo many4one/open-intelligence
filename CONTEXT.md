@@ -131,3 +131,29 @@ Ob ein Original vollständig oder nur in Auszügen weitergegeben werden darf, mi
 eines der gespeicherten Exemplare derselben Datei ein Verbot, gilt es für alle; stammt eines aus
 einer amtlichen Quelle und gilt kein Verbot, darf es vollständig weitergegeben werden.
 _Avoid_: Freigabe (die Freigabe ist die Entscheidung der prüfenden Person über ein Paket)
+
+## Fälle
+
+**Fall**:
+Eine Sammlung gespeicherter Originale zu einer Frage, meist einem Gesetz, mit den Fassungen, den
+Stellungnahmen und Hinweisen dazu. Dass ein Dokument im Fall ist, heißt, dass es für die Frage
+gesammelt wurde, nicht dass sein Verfasser am Gesetz mitgewirkt hat.
+
+**Fallmitglied**:
+Ein Original (oder ein Textfeld darin) in einem Fall, mit Rolle, Beschriftung, Fundweg und Status.
+Die **Rolle** ist Fassung, Stellungnahme oder Hinweis; nur Fassungen und Stellungnahmen werden
+verglichen. Im Code heißen die Rollen `target`, `source` und `hint`.
+_Avoid_: Quelle für die Rolle Stellungnahme (Quelle meint DIP, Lobbyregister und andere Herkünfte)
+
+**Vorschlag**:
+Ein Fallmitglied, das ein Sammellauf hinzugefügt hat und das noch keine Person bestätigt hat. Erst
+**bestätigte** Mitglieder werden verglichen.
+
+**Fundweg**:
+Wie ein Fallmitglied in den Fall kam: die Methode (DIP-Vorgang, Lobbyregister, Referentenentwurf,
+Anhörung, Verbändebeteiligung, Import, von Hand) und was sie dabei festhielt, etwa Registernummer
+oder Datum.
+
+**Prüfvermerk**:
+Die festgehaltene Entscheidung einer Person über Vorschläge: bestätigt oder abgelehnt, wer, wann,
+mit optionaler Notiz. Jede Bestätigung hinterlässt einen Prüfvermerk.
