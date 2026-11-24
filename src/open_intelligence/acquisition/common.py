@@ -84,14 +84,14 @@ def on_site(site: str, sites) -> bool:
 
 
 def recorded_check(site: str, checks: dict[str, TermsCheck] | None = None) -> TermsCheck | None:
-    """The recorded check for ``site`` or the nearest parent domain it belongs to (None: none recorded)."""
+    """The recorded check that decides for ``site`` (None: none recorded). Checks of ``site`` and of every
+    parent domain it belongs to apply, since a check covers the site's subdomains: the nearest one that
+    quotes a prohibition decides, so a subdomain check without one never hides a parent's prohibition.
+    Without any prohibition, the nearest check is the one recorded."""
     checks = SITE_CHECKS if checks is None else checks
     labels = site.split(".")
-    for i in range(len(labels) - 1):
-        found = checks.get(".".join(labels[i:]))
-        if found is not None:
-            return found
-    return None
+    found = [c for c in (checks.get(".".join(labels[i:])) for i in range(len(labels) - 1)) if c is not None]
+    return next((c for c in found if c.prohibition), found[0] if found else None)
 
 
 def external_ai_decision(site: str, check: TermsCheck | None) -> dict:

@@ -374,3 +374,22 @@ def test_a_redirected_statement_records_the_decision_for_both_addresses(root, mo
     assert [s["site"] for s in decision["sites"]] == ["bundesfinanzministerium.de", "bmjv.de"]
     assert Operation.EXTERNAL_PROCESS in kept.restrictions.allowed_operations   # not redirected: unchanged
     assert kept.metadata["external_ai"]["permitted"] is True and "sites" not in kept.metadata["external_ai"]
+
+
+def test_a_prohibition_of_a_parent_domain_wins_over_a_subdomain_check():
+    """ADR-067: a prohibition covers the website's subdomains. A check of a subdomain that found no
+    prohibition must not hide the prohibition of its parent domain."""
+    from open_intelligence.acquisition.common import TermsCheck, external_ai_for_url, external_ai_for_urls
+    forbidden = TermsCheck("Nutzungsbedingungen example.org", "2026-11-24", "Vorbehalt, auch für Subdomains",
+                           prohibition="„Keine Verarbeitung durch KI.“")
+    checks = {"example.org": forbidden,
+              "files.example.org": TermsCheck("Impressum files.example.org", "2026-11-24", "kein Verbot gefunden")}
+    for url in ("https://files.example.org/a.pdf", "https://cdn.files.example.org/a.pdf"):
+        decision = external_ai_for_url(url, checks)
+        assert decision["permitted"] is False and decision["check"]["scope"] == forbidden.scope
+    redirected = external_ai_for_urls(("https://www.example.net/a.pdf", "https://files.example.org/a.pdf"), checks)
+    assert redirected["permitted"] is False and redirected["check"]["scope"] == forbidden.scope
+    # without a prohibition the nearest check is the one recorded
+    del checks["example.org"]
+    nearest = external_ai_for_url("https://files.example.org/a.pdf", checks)
+    assert nearest["permitted"] is True and nearest["check"]["scope"] == "Impressum files.example.org"
