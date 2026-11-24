@@ -14,6 +14,10 @@ full text, original file). ``collect`` downloads and stores them:
 - With ``required_terms`` a document whose downloaded text contains none of the
   terms is not stored (local keyword filtering for sources without server-side
   search).
+- ``restrictions`` apply to every stored original. With ``restrictions_for`` they
+  are decided for each fetched original instead, from the address it was requested
+  at and the one that served it (e.g. a website's rule on external model processing
+  after a redirect); the metadata it returns is recorded with the original.
 
 Keyword matches are counted on the source's own text; they say where a term
 occurs, nothing about what the document asserts.
@@ -133,7 +137,8 @@ class Connector:
 def collect(store: OriginalStore, connector, items: Iterable[Discovered], *, authority: OperatorAuthority,
             restrictions: SourceRestrictions, keywords: tuple[str, ...] = (), required_terms: tuple[str, ...] = (),
             refresh: bool = False, max_documents: int = 30,
-            progress: Callable[[Outcome], None] = lambda o: None) -> list[Outcome]:
+            progress: Callable[[Outcome], None] = lambda o: None,
+            restrictions_for: Callable[[Fetched], tuple[SourceRestrictions, dict]] | None = None) -> list[Outcome]:
     outcomes = []
     for item in items:
         if len([o for o in outcomes if o.status != "not_matching"]) >= max_documents:
@@ -187,14 +192,15 @@ def collect(store: OriginalStore, connector, items: Iterable[Discovered], *, aut
             progress(outcome)
             continue
         for part, fetched, content, content_type in pending:
+            stored, decided = (restrictions, {}) if restrictions_for is None else restrictions_for(fetched)
             metadata = {"document": item.record_id, "title": item.title, "official_link": item.link,
-                        "dates": item.dates, **item.metadata, **part.metadata,
+                        "dates": item.dates, **item.metadata, **part.metadata, **decided,
                         "version": part.version}  # the change marker must not be overridden by provider fields
             try:
                 outcome.parts.append(store_fetched(store, fetched, provider=connector.provider,
                                                    record_kind=part.record_kind, record_id=item.record_id,
                                                    metadata=metadata, terms=connector.terms,
-                                                   restrictions=restrictions, authority=authority,
+                                                   restrictions=stored, authority=authority,
                                                    content=content, content_type=content_type))
             except StoreError as error:
                 outcome.parts.append({"record_kind": part.record_kind, "status": "failed",

@@ -42,7 +42,7 @@ import urllib.parse
 
 from open_intelligence.acquisition import robots
 from open_intelligence.acquisition.collect import Discovered, Part
-from open_intelligence.acquisition.common import external_ai_for_url, web_source_restrictions
+from open_intelligence.acquisition.common import external_ai_for_urls, web_source_restrictions
 from open_intelligence.acquisition.http import Fetched, Fetcher, FetchError, FetchPolicy
 from open_intelligence.core.foundation import SourceRestrictions
 
@@ -74,10 +74,13 @@ TERMS = ("Stellungnahme aus der Verbändebeteiligung zu einem Referentenentwurf,
          "Abstand (robots.txt).")
 STATEMENT_NOTE = ("Stellungnahme aus der Verbändebeteiligung, veröffentlicht vom Ministerium (Werk der Verfasser); "
                   "nur zitieren, Volltext nicht weitergeben.")
-def external_ai(url: str) -> dict:
-    """The decision on external AI processing for statements published on the site of ``url``
-    (ADR-067: permitted unless the site explicitly forbids it; checks in ``common.SITE_CHECKS``)."""
-    return external_ai_for_url(url)
+
+
+def external_ai(*urls: str) -> dict:
+    """The decision on external AI processing for statements published on the sites of ``urls``, the
+    addresses a page or statement was requested at and served from (ADR-067: permitted unless one of
+    the sites explicitly forbids it; checks in ``common.SITE_CHECKS``)."""
+    return external_ai_for_urls(urls)
 
 
 _DRAFT = re.compile(r"Referentenentwurf|Regierungsentwurf|Gesetzentwurf|Verordnungsentwurf|Formulierungshilfe|"

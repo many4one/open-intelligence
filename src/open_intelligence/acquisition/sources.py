@@ -8,7 +8,7 @@ stored with an original and these both apply, and neither grants anything on its
 from open_intelligence.acquisition import (bundestag_hearings, caselaw, dip, documents, fara, gleif, lda, lobbyregister,
                                           ministry_consultation, sec)
 from open_intelligence.acquisition.common import (
-    external_ai_for_url, on_site, public_restrictions, site_of, web_source_restrictions,
+    external_ai_for_urls, on_site, public_restrictions, site_of, web_source_restrictions,
 )
 
 TRUSTED_RESTRICTIONS = {gleif.PROVIDER: public_restrictions(), sec.PROVIDER: public_restrictions(),
@@ -32,9 +32,11 @@ NO_FULL_TEXT = {bundestag_hearings.PROVIDER: "schriftliche Stellungnahmen aus Bu
 WEB_SOURCES = {bundestag_hearings.PROVIDER: bundestag_hearings.HOSTS, ministry_consultation.PROVIDER: ministry_consultation.HOSTS}
 
 
-def web_restrictions_for_url(url: str):
-    """Current restrictions of a document published at ``url`` on a public website."""
-    return web_source_restrictions(external_ai_for_url(url)["permitted"])
+def web_restrictions_for_urls(*urls: str):
+    """Current restrictions of a document from a public website, from the address it was requested at and
+    the one that served it (a redirect, e.g. bmj.de to bmjv.de): a prohibition of either website withdraws
+    external processing (ADR-067)."""
+    return web_source_restrictions(external_ai_for_urls(urls)["permitted"])
 
 
 def no_full_text_for_url(url: str) -> tuple[str, str] | None:

@@ -742,6 +742,28 @@ def test_a_prohibition_recorded_later_blocks_a_stored_connector_document(run, tm
     assert code == 2 and "do not permit external model processing" in err and endpoint.requests == []
 
 
+@pytest.mark.parametrize("forbidden", ["bmjv.de", "bmj.de"])
+def test_a_prohibition_of_either_website_blocks_a_redirected_document(run, tmp_path, monkeypatch, forbidden):
+    """A statement requested at bmj.de and served by bmjv.de (a redirect): a prohibition of the website it
+    was requested from or of the one that served it blocks external processing (ADR-067)."""
+    from open_intelligence.acquisition import ministry_consultation as mc
+    from open_intelligence.acquisition.common import web_source_restrictions
+    from open_intelligence.data.scope import ScopeContext
+    _workspace(tmp_path)
+    path = "/SharedDocs/Downloads/DE/Stellungnahmen/2026/stellungnahme.pdf"
+    r = ScopeContext.workspace(tmp_path / "store", "case").originals().put(
+        OriginalRecord(PRESS_RELEASE, mc.PROVIDER, "consultation-statement", "x", "https://www.bmj.de" + path,
+                       "https://www.bmjv.de" + path, "2026-11-24T00:00:00+00:00", "text/html", 200, {}),
+        restrictions=web_source_restrictions(True), authority=AUTHORITY).retrieval
+    endpoint = FakeEndpoint(answer_press_release)
+    code, _, _ = run(r.retrieval_id, endpoint, "--model", "m", "--allow-external", "--workspace", "case")
+    assert code == 0 and endpoint.requests  # without a prohibition it is sent: the check below is not vacuous
+    _forbid(monkeypatch, forbidden)
+    endpoint = FakeEndpoint(answer_press_release)
+    code, _, err = run(r.retrieval_id, endpoint, "--model", "m", "--allow-external", "--workspace", "case")
+    assert code == 2 and "do not permit external model processing" in err and endpoint.requests == []
+
+
 def test_a_subdomain_with_a_final_dns_dot_matches_its_website(tmp_path, monkeypatch, capsys):
     from open_intelligence.acquisition.common import external_ai_for_url, site_of
     assert site_of("https://WWW.Docs.Verbot.Example./a.pdf") == "docs.verbot.example"

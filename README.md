@@ -489,8 +489,12 @@ prohibition (a `TermsCheck` with a quoted prohibition in `acquisition/common.py`
 subdomains; host names are compared in lower case, without "www." and a final dot) wins, also for
 originals stored before it was recorded: before external processing both the restrictions stored with
 the original and the current rule for its website are checked, so a later prohibition blocks an earlier
-import and a more generous current rule never lifts a stored prohibition. Every stored original records the decision, the website, the check if one was made and
-what was not checked (the documents' own text, and without a check the website's terms). Files imported
+import and a more generous current rule never lifts a stored prohibition. A document reached through a
+redirect (e.g. from bmj.de to bmjv.de) is decided by both websites, the one it was requested from and the
+one that served it: a prohibition of either applies, when it is collected and before external
+processing. Every stored original records the decision, the website (after a redirect each website),
+the check if one was made and what was not checked (the documents' own text, and without a check the
+website's terms). Files imported
 without a public URL are internal and need `--allow-external-processing`. The operator still switches
 external processing on per run, and permitting it never permits passing the full text on to people.
 Originals stored before keep their stored, narrower restrictions.

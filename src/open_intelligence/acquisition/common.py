@@ -1,5 +1,6 @@
 """Small provider-neutral result types shared by connectors and the CLI."""
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 import urllib.parse
 
@@ -111,6 +112,25 @@ def external_ai_for_url(url: str, checks: dict[str, TermsCheck] | None = None) -
     """The decision on external AI processing for a document published at ``url``."""
     site = site_of(url)
     return external_ai_decision(site, recorded_check(site, checks))
+
+
+def external_ai_for_urls(urls: Iterable[str], checks: dict[str, TermsCheck] | None = None) -> dict:
+    """The decision for a document reached through several addresses: the one it was requested at and the
+    one that served it after a redirect (e.g. bmj.de to bmjv.de). A prohibition of any of their websites
+    forbids it. With one website this is that website's decision. With several, the first website that
+    forbids it decides, and ``sites`` lists the decision for each website."""
+    sites = list(dict.fromkeys(site_of(url) for url in urls))
+    decisions = [external_ai_decision(site, recorded_check(site, checks)) for site in sites]
+    if len(decisions) == 1:
+        return decisions[0]
+    forbidding = [d for d in decisions if not d["permitted"]]
+    unchecked = [d["site"] for d in decisions if d["check"] is None]
+    decision = {**(forbidding or decisions)[0], "sites": decisions,
+                "not_checked": "the text of the documents themselves"
+                               + (f"; the imprint and terms of {', '.join(unchecked)}" if unchecked else "")}
+    if not forbidding:
+        decision["reason"] = f"public websites {', '.join(sites)}; no prohibition known for any of them"
+    return decision
 
 
 def web_source_restrictions(external_ai_permitted: bool) -> SourceRestrictions:
