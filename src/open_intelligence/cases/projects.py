@@ -17,7 +17,6 @@ from __future__ import annotations
 import json
 import re
 
-from open_intelligence import cli_common
 from open_intelligence.acquisition import lobbyregister
 from open_intelligence.cases.store import CaseError, CaseStore
 from open_intelligence.comparison import run as comparison
@@ -38,8 +37,7 @@ def _entries(store: CaseStore, authority, digests: set[str]) -> dict[str, dict]:
     for digest in digests:
         try:
             holder, retrieval = comparison.find_by_sha(store.ctx, authority, digest)
-            retrieval, content = holder.read(retrieval.retrieval_id, authority=authority,
-                                             current=cli_common.current_restrictions(retrieval))
+            retrieval, content = holder.read(retrieval.retrieval_id, authority=authority)
             found[digest] = json.loads(content)
         except (comparison.OrderError, StoreError, ValueError, OSError):
             continue

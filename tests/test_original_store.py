@@ -12,6 +12,7 @@ from open_intelligence.core.foundation import Operation, SourceRestrictions
 from open_intelligence.data.original_store import (
     OperatorAuthority, OriginalRecord, OriginalStore, StoreError,
 )
+from fixed_rules import NONE, FixedRules
 
 PURPOSE = "open-source-research"
 ALL = frozenset({Operation.READ, Operation.PERSIST, Operation.DELETE})
@@ -33,7 +34,7 @@ def record(content=b"<xml>original</xml>", record_id="0000320193", **changes):
 
 
 def test_put_read_preserves_bytes_hash_and_metadata(tmp_path):
-    store = OriginalStore(tmp_path / "store", scope="public", public_providers={"example"})
+    store = OriginalStore(tmp_path / "store", rules=NONE, scope="public", public_providers={"example"})
     content = bytes(range(256)) * 4096  # 1 MiB, binary
     result = store.put(record(content), restrictions=PUBLIC, authority=authority())
     stored = result.retrieval
@@ -48,13 +49,14 @@ def test_put_read_preserves_bytes_hash_and_metadata(tmp_path):
 
 def test_readback_in_a_new_process_after_restart(tmp_path):
     store_dir = tmp_path / "store"
-    stored = OriginalStore(store_dir, scope="public", public_providers={"example"}).put(record(b"survives restart"), restrictions=PUBLIC,
+    stored = OriginalStore(store_dir, rules=NONE, scope="public", public_providers={"example"}).put(record(b"survives restart"), restrictions=PUBLIC,
                                           authority=authority()).retrieval
     code = ("import sys, hashlib\n"
             "from open_intelligence.core.foundation import Operation\n"
             "from open_intelligence.data.original_store import OriginalStore, OperatorAuthority\n"
+            "class NoRules:\n    def current(self, retrieval): return None\n"
             "a = OperatorAuthority('other-process', 'open-source-research', frozenset({Operation.READ}), 'test')\n"
-            "r, data = OriginalStore(sys.argv[1], scope='public', public_providers={'example'}).read(sys.argv[2], authority=a)\n"
+            "r, data = OriginalStore(sys.argv[1], rules=NoRules(), scope='public', public_providers={'example'}).read(sys.argv[2], authority=a)\n"
             "print(hashlib.sha256(data).hexdigest(), data.decode())\n")
     env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(ROOT / "src"), os.environ.get("PYTHONPATH", "")]))
     output = subprocess.run([sys.executable, "-c", code, str(store_dir), stored.retrieval_id],
@@ -63,7 +65,7 @@ def test_readback_in_a_new_process_after_restart(tmp_path):
 
 
 def test_identical_bytes_are_stored_once_but_each_retrieval_is_traceable(tmp_path):
-    store = OriginalStore(tmp_path, scope="public", public_providers={"example"})
+    store = OriginalStore(tmp_path, rules=NONE, scope="public", public_providers={"example"})
     first = store.put(record(b"same"), restrictions=PUBLIC, authority=authority())
     second = store.put(record(b"same", retrieved_at="2026-10-26T10:00:00+00:00"),
                        restrictions=PUBLIC, authority=authority())
@@ -76,7 +78,7 @@ def test_identical_bytes_are_stored_once_but_each_retrieval_is_traceable(tmp_pat
 
 
 def test_tampered_object_fails_read_and_verify_and_is_repaired_by_new_download(tmp_path):
-    store = OriginalStore(tmp_path, scope="public", public_providers={"example"})
+    store = OriginalStore(tmp_path, rules=NONE, scope="public", public_providers={"example"})
     stored = store.put(record(b"genuine bytes"), restrictions=PUBLIC, authority=authority()).retrieval
     path = next(p for p in (tmp_path / "objects").rglob("*") if p.is_file())
     path.write_bytes(b"tampered bytes")
@@ -90,7 +92,7 @@ def test_tampered_object_fails_read_and_verify_and_is_repaired_by_new_download(t
 
 
 def test_missing_object_is_reported(tmp_path):
-    store = OriginalStore(tmp_path, scope="public", public_providers={"example"})
+    store = OriginalStore(tmp_path, rules=NONE, scope="public", public_providers={"example"})
     stored = store.put(record(b"to vanish"), restrictions=PUBLIC, authority=authority()).retrieval
     next(p for p in (tmp_path / "objects").rglob("*") if p.is_file()).unlink()
     assert store.verify(authority=authority(), retrieval_id=stored.retrieval_id)[0][1] == "missing_original"
@@ -100,7 +102,7 @@ def test_missing_object_is_reported(tmp_path):
                                                   ({Operation.PERSIST}, "read"),
                                                   ({Operation.READ, Operation.PERSIST}, "delete")])
 def test_operator_authority_is_required(tmp_path, operations, operation):
-    store = OriginalStore(tmp_path, scope="public", public_providers={"example"})
+    store = OriginalStore(tmp_path, rules=NONE, scope="public", public_providers={"example"})
     stored = store.put(record(), restrictions=PUBLIC, authority=authority()).retrieval
     limited = authority(operations)
     with pytest.raises(StoreError) as error:
@@ -114,7 +116,7 @@ def test_operator_authority_is_required(tmp_path, operations, operation):
 
 
 def test_source_restrictions_bind_purpose(tmp_path):
-    store = OriginalStore(tmp_path, scope="public", public_providers={"example"})
+    store = OriginalStore(tmp_path, rules=NONE, scope="public", public_providers={"example"})
     no_storage = SourceRestrictions(PURPOSE, frozenset({Operation.READ}))
     with pytest.raises(StoreError) as error:
         store.put(record(), restrictions=no_storage, authority=authority())
@@ -127,7 +129,7 @@ def test_source_restrictions_bind_purpose(tmp_path):
 
 
 def test_stored_metadata_cannot_widen_current_restrictions(tmp_path):
-    store = OriginalStore(tmp_path, scope="public", public_providers={"example"})
+    store = OriginalStore(tmp_path, rules=FixedRules({"example": PUBLIC}), scope="public", public_providers={"example"})
     stored = store.put(record(), restrictions=PUBLIC, authority=authority()).retrieval
     widened = json.dumps({"purpose": "marketing", "allowed_operations": ["delete", "persist", "read"]})
     with sqlite3.connect(tmp_path / "index.sqlite3") as db:
@@ -136,11 +138,11 @@ def test_stored_metadata_cannot_widen_current_restrictions(tmp_path):
         store.read(stored.retrieval_id, authority=authority())
     assert error.value.code == "restricted"
     with pytest.raises(StoreError):  # and a marketing operator is still bound by the trusted current restriction
-        store.read(stored.retrieval_id, authority=authority(purpose="marketing"), current=PUBLIC)
+        store.read(stored.retrieval_id, authority=authority(purpose="marketing"))
 
 
 def test_delete_removes_bytes_only_with_last_reference(tmp_path):
-    store = OriginalStore(tmp_path, scope="public", public_providers={"example"})
+    store = OriginalStore(tmp_path, rules=NONE, scope="public", public_providers={"example"})
     a = store.put(record(b"shared"), restrictions=PUBLIC, authority=authority()).retrieval
     b = store.put(record(b"shared"), restrictions=PUBLIC, authority=authority()).retrieval
     assert store.delete(a.retrieval_id, authority=authority()) is False
@@ -151,27 +153,27 @@ def test_delete_removes_bytes_only_with_last_reference(tmp_path):
 
 
 def test_limits_and_paths(tmp_path):
-    store = OriginalStore(tmp_path / "s", max_bytes=10, scope="public", public_providers={"example"})
+    store = OriginalStore(tmp_path / "s", max_bytes=10, rules=NONE, scope="public", public_providers={"example"})
     with pytest.raises(StoreError) as error:
         store.put(record(b"x" * 11), restrictions=PUBLIC, authority=authority())
     assert error.value.code == "too_large"
     # Remote identifiers never become paths.
-    stored = OriginalStore(tmp_path / "t", scope="public", public_providers={"example"}).put(record(b"ok", record_id="../../etc/passwd"),
+    stored = OriginalStore(tmp_path / "t", rules=NONE, scope="public", public_providers={"example"}).put(record(b"ok", record_id="../../etc/passwd"),
                                                restrictions=PUBLIC, authority=authority()).retrieval
     assert stored.record_id == "../../etc/passwd" and not (tmp_path / "etc").exists()
     link = tmp_path / "link"
     link.symlink_to(tmp_path / "t")
     with pytest.raises(StoreError) as error:
-        OriginalStore(link, scope="public", public_providers={"example"}).list(authority=authority())
+        OriginalStore(link, rules=NONE, scope="public", public_providers={"example"}).list(authority=authority())
     assert error.value.code == "unsupported_path"
 
 
 def test_missing_store_and_bad_ids(tmp_path):
-    store = OriginalStore(tmp_path / "nothing", scope="public", public_providers={"example"})
+    store = OriginalStore(tmp_path / "nothing", rules=NONE, scope="public", public_providers={"example"})
     with pytest.raises(StoreError) as error:
         store.list(authority=authority())
     assert error.value.code == "missing_store"
-    OriginalStore(tmp_path / "x", scope="public", public_providers={"example"}).put(record(), restrictions=PUBLIC, authority=authority())
+    OriginalStore(tmp_path / "x", rules=NONE, scope="public", public_providers={"example"}).put(record(), restrictions=PUBLIC, authority=authority())
     for bad in ("", "abc", "zzzzzzzz", "../../.."):
         with pytest.raises(StoreError):
-            OriginalStore(tmp_path / "x", scope="public", public_providers={"example"}).resolve(bad, authority=authority())
+            OriginalStore(tmp_path / "x", rules=NONE, scope="public", public_providers={"example"}).resolve(bad, authority=authority())

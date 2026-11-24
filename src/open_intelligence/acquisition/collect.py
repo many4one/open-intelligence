@@ -154,7 +154,7 @@ def collect(store: OriginalStore, connector, items: Iterable[Discovered], *, aut
                                       "retrieval_id": previous.retrieval_id, "sha256": previous.sha256,
                                       "byte_length": previous.byte_length, "source_url": previous.source_url})
                 if keywords or required_terms:
-                    _, content = store.read(previous.retrieval_id, authority=authority, current=restrictions)
+                    _, content = store.read(previous.retrieval_id, authority=authority)
                     text_parts.append(connector.text(part, content, previous.content_type) or "")
                 continue
             try:

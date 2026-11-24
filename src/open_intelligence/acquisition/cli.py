@@ -100,8 +100,7 @@ def _sec_name_list(connector, store, authority, refresh) -> tuple[bytes, str]:
         if cached is not None:
             age = datetime.now(timezone.utc) - datetime.fromisoformat(cached.retrieved_at)
             if age < NAME_LIST_MAX_AGE:
-                _, content = store.read(cached.retrieval_id, authority=authority,
-                                        current=TRUSTED_RESTRICTIONS[sec.PROVIDER])
+                _, content = store.read(cached.retrieval_id, authority=authority)
                 return content, f" (stored copy retrieved {cached.retrieved_at})"
     fetched = connector.fetch_name_list()
     if store is not None:

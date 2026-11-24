@@ -344,9 +344,7 @@ def _text_range(verifier, span) -> tuple[int, int] | None:
 def _verifier(ctx, passage: Passage, authority):
     try:
         holder, retrieval = ctx.find_original(passage.captures[0]["retrieval_id"], authority=authority)
-        from open_intelligence.cli_common import current_restrictions
-        retrieval, content = holder.read(retrieval.retrieval_id, authority=authority,
-                                         current=current_restrictions(retrieval))
+        retrieval, content = holder.read(retrieval.retrieval_id, authority=authority)
         if retrieval.sha256 != passage.sha256:
             return None
         return Verifier(content, prepare(content, retrieval.content_type), retrieval.content_type)

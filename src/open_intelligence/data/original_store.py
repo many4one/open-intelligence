@@ -7,6 +7,9 @@ Paths are derived only from validated SHA-256 hex, never from remote content.
 
 Authorization comes from the local operator (``OperatorAuthority``). Stored
 metadata, including source restrictions, can only narrow access, never grant it.
+The current trusted restrictions of a source (ADR-067) come from the ``SourceRules``
+the store is built with; the store applies them on every read, check and deletion,
+so no caller can leave them out.
 There is no automatic expiry. Deletion removes the logical record and, when no
 other retrieval references the bytes, the object file; physical erasure on the
 storage medium is not guaranteed.
@@ -34,6 +37,7 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+from typing import Protocol
 import uuid
 
 from open_intelligence.core.foundation import Operation, SourceRestrictions, nonempty
@@ -149,10 +153,29 @@ _V2_TABLES = """
 """
 
 
+class SourceRules(Protocol):
+    """The rules of the sources, given to the store from outside (the store knows no providers)."""
+
+    def current(self, retrieval: StoredRetrieval) -> SourceRestrictions | None:
+        """The current trusted restrictions of the retrieval's source (None = none configured).
+        They apply in addition to the stored ones; neither grants anything."""
+
+
+class _CreateOnly:
+    """Rules of a store that is only created, never read (a new workspace partition)."""
+
+    def current(self, retrieval: StoredRetrieval) -> SourceRestrictions | None:
+        raise StoreError("no_rules", "this store was opened without source rules")
+
+
+CREATE_ONLY = _CreateOnly()
+
+
 class OriginalStore:
-    def __init__(self, directory, *, scope: str, public_providers=frozenset(),
+    def __init__(self, directory, *, scope: str, rules: SourceRules, public_providers=frozenset(),
                  max_bytes: int = DEFAULT_MAX_BYTES, now=_now):
         self.directory = Path(directory)
+        self.rules = rules
         try:
             self.scope = scopes.validate(scope)
         except scopes.ScopeError:
@@ -312,10 +335,9 @@ class OriginalStore:
                "r.restrictions, r.metadata, r.actor, r.purpose, r.scope "
                "FROM retrievals r JOIN objects o USING (sha256)")
 
-    def _permitted(self, retrieval: StoredRetrieval, authority: OperatorAuthority, operation: Operation,
-                   current: SourceRestrictions | None):
+    def _permitted(self, retrieval: StoredRetrieval, authority: OperatorAuthority, operation: Operation):
         """Stored and current trusted restrictions both apply; neither grants anything."""
-        for restriction in (retrieval.restrictions, current):
+        for restriction in (retrieval.restrictions, self.rules.current(retrieval)):
             if restriction is not None and not restriction.permits(authority.purpose, operation):
                 raise StoreError("restricted", f"source restrictions do not permit {operation.value} "
                                                f"for purpose '{authority.purpose}'")
@@ -396,17 +418,19 @@ class OriginalStore:
                              (self.scope, provider, record_kind, record_id)).fetchone()
         return self._row_to_retrieval(row) if row else None
 
-    def read(self, retrieval_id: str, *, authority: OperatorAuthority,
-             current: SourceRestrictions | None = None) -> tuple[StoredRetrieval, bytes]:
+    def read(self, retrieval_id: str, *, authority: OperatorAuthority) -> tuple[StoredRetrieval, bytes]:
         retrieval = self.resolve(retrieval_id, authority=authority)
-        self._permitted(retrieval, authority, Operation.READ, current)
+        self._permitted(retrieval, authority, Operation.READ)
         return retrieval, self._read_object(retrieval.sha256, retrieval.byte_length)
 
     def check(self, retrieval: StoredRetrieval, operation: Operation, *, authority: OperatorAuthority,
-              current: SourceRestrictions | None = None):
-        """Raise unless the operator and both stored and current restrictions permit ``operation``."""
+              configured: bool = False):
+        """Raise unless the operator and both stored and current restrictions permit ``operation``.
+        With ``configured``, also refuse a source for which no current restrictions are configured."""
         authority.require(operation)
-        self._permitted(retrieval, authority, operation, current)
+        if configured and self.rules.current(retrieval) is None:
+            raise StoreError("restricted", f"no trusted restrictions configured for provider '{retrieval.provider}'")
+        self._permitted(retrieval, authority, operation)
 
     def verify(self, *, authority: OperatorAuthority, retrieval_id: str | None = None) -> list[tuple[StoredRetrieval, str]]:
         """Return (retrieval, 'ok' | failure code) for one or all retrievals."""
@@ -420,12 +444,11 @@ class OriginalStore:
                 results.append((item, error.code))
         return results
 
-    def delete(self, retrieval_id: str, *, authority: OperatorAuthority,
-               current: SourceRestrictions | None = None) -> bool:
+    def delete(self, retrieval_id: str, *, authority: OperatorAuthority) -> bool:
         """Delete one retrieval record; returns True if the object file was removed too."""
         authority.require(Operation.DELETE)
         retrieval = self.resolve(retrieval_id, authority=authority)
-        self._permitted(retrieval, authority, Operation.DELETE, current)
+        self._permitted(retrieval, authority, Operation.DELETE)
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
             db.execute("DELETE FROM retrievals WHERE retrieval_id = ? AND scope = ?",

@@ -50,7 +50,7 @@ import sys
 import tempfile
 
 from open_intelligence.ai.evidence import EQUIVALENT
-from open_intelligence.cli_common import context, current_restrictions
+from open_intelligence.cli_common import context
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import OperatorAuthority
 from open_intelligence.documents import service
@@ -1230,7 +1230,7 @@ def verify_pdfs(args) -> int:
         if retrieval is None:
             acquired.append({"doc_id": doc["doc_id"], "status": "missing"})
             continue
-        _, content = store.read(retrieval.retrieval_id, authority=AUTHORITY, current=current_restrictions(retrieval))
+        _, content = store.read(retrieval.retrieval_id, authority=AUTHORITY)
         md5 = hashlib.md5(content).hexdigest()
         reported = (retrieval.metadata or {}).get("pdf_md5_reported_by_dip")
         layers = texts[doc["doc_id"]] = read_pdf(content)
@@ -1422,7 +1422,7 @@ def measure(args) -> int:
     for doc_id, doc in documents.items():
         original = doc["text_original"]
         holder, retrieval = ctx.find_original(original["retrieval_id"], authority=AUTHORITY)
-        _, content = holder.read(retrieval.retrieval_id, authority=AUTHORITY, current=current_restrictions(retrieval))
+        _, content = holder.read(retrieval.retrieval_id, authority=AUTHORITY)
         rendition = json.loads(content).get("text") or ""
         extraction = extract(content, retrieval.content_type, retrieval.record_id)
         extracted = "\n".join(b.text for b in extraction.blocks)

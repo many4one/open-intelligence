@@ -113,3 +113,20 @@ Eine Forderung aus einer Stellungnahme steht zeitlich vor einer passenden Änder
 Vorschrift, entweder mit geteiltem Wortlaut oder inhaltlich und von der prüfenden Person
 bestätigt. Zeigt Reihenfolge und Passung, keine Ursache.
 _Avoid_: Einfluss, maßgebliche Mitgestaltung, Übernahme
+
+## Originale
+
+**Quellbedingungen**:
+Was mit einem gespeicherten Original geschehen darf (lesen, verarbeiten, an eine externe KI geben,
+weitergeben). Es gelten die beim Speichern festgehaltenen und die heute gültigen Bedingungen der
+Quelle zugleich; das Strengere gewinnt, eine heutige Regel hebt kein gespeichertes Verbot auf.
+_Avoid_: Lizenz, Rechte (sagen mehr, als die Quelle zusagt)
+
+**Amtliche Quelle**:
+Eine Quelle, die amtliche Dokumente veröffentlicht (Bundestag über DIP, Referentenentwürfe der
+Ministerien). Ihre Originale dürfen vollständig weitergegeben werden, solange kein Verbot gilt.
+
+**Weitergabe**:
+Ob ein Original vollständig oder nur in Auszügen weitergegeben werden darf, mit Grund. Gilt für
+eines der gespeicherten Exemplare derselben Datei ein Verbot, gilt es für alle.
+_Avoid_: Freigabe (die Freigabe ist die Entscheidung der prüfenden Person über ein Paket)

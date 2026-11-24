@@ -1,0 +1,125 @@
+"""Source conditions decided by the original store: kind of retrieval × rule of the source × operation.
+
+The store applies the stored restrictions and the sources' current rules (``SourceRules``) on every
+read, check and deletion; no caller passes a rule in. The real rules (``sources.RULES``) are used here,
+with a website prohibition recorded after storage where the row asks for one (ADR-067).
+"""
+
+import pytest
+
+from open_intelligence.acquisition import common as acq_common
+from open_intelligence.acquisition.common import (
+    LOCAL_FILE, private_file_restrictions, public_restrictions, web_source_restrictions,
+)
+from open_intelligence.acquisition.sources import PUBLIC_PROVIDERS, RULES
+from open_intelligence.core.foundation import Operation, SourceRestrictions
+from open_intelligence.data.original_store import (
+    CREATE_ONLY, OperatorAuthority, OriginalRecord, OriginalStore, StoreError,
+)
+from open_intelligence.data.scope import ScopeContext, WorkspaceRegistry
+
+from fixed_rules import NONE, FixedRules
+
+ALL = frozenset({Operation.READ, Operation.PROCESS, Operation.REFERENCE, Operation.PERSIST,
+                 Operation.DELETE, Operation.EXTERNAL_PROCESS})
+AUTHORITY = OperatorAuthority("tester", "open-source-research", ALL, "test")
+READ, EXTERNAL = Operation.READ, Operation.EXTERNAL_PROCESS
+HEARING = "https://www.bundestag.de/resource/blob/1/stellungnahme.pdf"
+EU = "https://ec.europa.eu/info/law/consultation.pdf"
+
+# kind of retrieval: (provider, workspace or public, source URL, stored restrictions, metadata)
+KINDS = {
+    "connector": ("dip", False, "https://dip.bundestag.de/x.xml", public_restrictions(), {}),
+    "website": ("bundestag-anhoerung", True, HEARING, web_source_restrictions(True), {}),
+    "import with public URL": (LOCAL_FILE, True, EU, web_source_restrictions(True), {"public_url": EU}),
+    "internal file": (LOCAL_FILE, True, "file:///intern.pdf", private_file_restrictions(), {}),
+    "internal file, external allowed": (LOCAL_FILE, True, "file:///intern.pdf", private_file_restrictions(True), {}),
+}
+
+
+@pytest.fixture
+def root(tmp_path):
+    root = tmp_path / "store"
+    WorkspaceRegistry(root).create("alpha", actor="tester", purpose="open-source-research")
+    return root
+
+
+def stored(root, kind):
+    provider, private, url, restrictions, metadata = KINDS[kind]
+    ctx = (ScopeContext.workspace(root, "alpha", rules=RULES) if private
+           else ScopeContext.public(root, rules=RULES, public_providers=PUBLIC_PROVIDERS))
+    store = ctx.originals()
+    record = OriginalRecord(b"%PDF-1.4 " + kind.encode(), provider, "document", kind, url, url,
+                            "2026-11-24T10:00:00+00:00", "application/pdf", 200, metadata)
+    return store, store.put(record, restrictions=restrictions, authority=AUTHORITY).retrieval
+
+
+def forbid(monkeypatch, site):
+    monkeypatch.setitem(acq_common.SITE_CHECKS, site, acq_common.TermsCheck(
+        f"Nutzungsbedingungen {site}", "2026-11-24", "Vorbehalt", prohibition="„Keine Verarbeitung durch KI.“"))
+
+
+def permitted(store, retrieval, operation) -> bool:
+    try:
+        store.check(retrieval, operation, authority=AUTHORITY)
+        return True
+    except StoreError as error:
+        assert error.code == "restricted"
+        return False
+
+
+@pytest.mark.parametrize("kind, later_prohibition, operation, expected", [
+    ("connector", None, READ, True),
+    ("connector", None, EXTERNAL, True),
+    ("website", None, EXTERNAL, True),
+    ("website", "bundestag.de", EXTERNAL, False),       # a prohibition recorded after storage applies
+    ("website", "bundestag.de", READ, True),            # and withdraws only external processing
+    ("import with public URL", None, EXTERNAL, True),
+    ("import with public URL", "europa.eu", EXTERNAL, False),  # a parent domain's prohibition counts
+    ("internal file", None, EXTERNAL, False),
+    ("internal file", None, READ, True),
+    ("internal file, external allowed", None, EXTERNAL, True),
+    ("internal file, external allowed", "intern.example", EXTERNAL, True),  # no website: the operator decides
+])
+def test_store_applies_the_current_rule_of_the_source(root, monkeypatch, kind, later_prohibition, operation,
+                                                      expected):
+    store, retrieval = stored(root, kind)
+    if later_prohibition:
+        forbid(monkeypatch, later_prohibition)
+    assert permitted(store, retrieval, operation) is expected
+
+
+def test_read_and_delete_follow_the_same_rule(root):
+    store, retrieval = stored(root, "website")
+    refusing = OriginalStore(store.directory, scope=store.scope,
+                             rules=FixedRules({"bundestag-anhoerung": SourceRestrictions("other-purpose", frozenset({READ}))}))
+    with pytest.raises(StoreError) as error:
+        refusing.read(retrieval.retrieval_id, authority=AUTHORITY)
+    assert error.value.code == "restricted"
+    with pytest.raises(StoreError):
+        refusing.delete(retrieval.retrieval_id, authority=AUTHORITY)
+    assert store.read(retrieval.retrieval_id, authority=AUTHORITY)[1].startswith(b"%PDF")
+
+
+def test_a_current_rule_never_lifts_a_stored_prohibition(root):
+    store, retrieval = stored(root, "internal file")
+    widening = OriginalStore(store.directory, scope=store.scope, rules=FixedRules({LOCAL_FILE: public_restrictions()}))
+    assert not permitted(widening, retrieval, EXTERNAL)
+
+
+def test_configured_refuses_a_source_without_rules(root):
+    store, retrieval = stored(root, "connector")
+    bare = OriginalStore(store.directory, scope=store.scope, rules=NONE)
+    assert permitted(bare, retrieval, READ)  # only the stored restrictions apply
+    with pytest.raises(StoreError, match="no trusted restrictions configured for provider 'dip'"):
+        bare.check(retrieval, READ, authority=AUTHORITY, configured=True)
+    store.check(retrieval, READ, authority=AUTHORITY, configured=True)
+
+
+def test_a_store_needs_rules(root):
+    with pytest.raises(TypeError):
+        OriginalStore(root, scope="public")
+    _, retrieval = stored(root, "connector")
+    with pytest.raises(StoreError) as error:
+        OriginalStore(root, scope="public", rules=CREATE_ONLY).read(retrieval.retrieval_id, authority=AUTHORITY)
+    assert error.value.code == "no_rules"

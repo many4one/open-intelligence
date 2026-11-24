@@ -27,7 +27,7 @@ from pathlib import Path
 import sys
 
 from open_intelligence.cli_common import (
-    FAILED, INTEGRITY, NOTHING, OK, USAGE, add_common, context, current_restrictions, operator_authority,
+    FAILED, INTEGRITY, NOTHING, OK, USAGE, add_common, context, operator_authority,
 )
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
@@ -50,9 +50,8 @@ def source_of(retrieval) -> Source:
 
 def _read(ctx: ScopeContext, retrieval_id: str, authority):
     holder, retrieval = ctx.find_original(retrieval_id, authority=authority)
-    current = current_restrictions(retrieval)
-    retrieval, content = holder.read(retrieval.retrieval_id, authority=authority, current=current)
-    holder.check(retrieval, Operation.PROCESS, authority=authority, current=current)
+    retrieval, content = holder.read(retrieval.retrieval_id, authority=authority)
+    holder.check(retrieval, Operation.PROCESS, authority=authority)
     return retrieval, content
 
 
@@ -78,13 +77,8 @@ def disclosure_problems(store: EntityStore, ctx: ScopeContext, authority, shas) 
                 holder, retrieval = ctx.find_original(retrieval_id, authority=authority)
                 if retrieval.retrieval_id != retrieval_id or retrieval.sha256 != sha:
                     raise StoreError("not_found", "retrieval does not hold this original")
-                current = current_restrictions(retrieval)
-                if current is None:
-                    problems.append(f"{label}: no trusted restrictions configured for provider "
-                                    f"'{retrieval.provider}'")
-                    continue
                 for operation in DISCLOSE:
-                    holder.check(retrieval, operation, authority=authority, current=current)
+                    holder.check(retrieval, operation, authority=authority, configured=True)
             except StoreError as error:
                 hint = {"not_found": "; the original is not stored in a scope readable here - run "
                                      "'graph revoke-source' if it was deleted",

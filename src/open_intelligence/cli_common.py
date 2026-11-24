@@ -7,9 +7,9 @@ authorization error, 3 partial success, 4 failed, 5 integrity verification faile
 
 import os
 
-from open_intelligence.acquisition.common import LOCAL_FILE, RESEARCH_PURPOSE
+from open_intelligence.acquisition.common import RESEARCH_PURPOSE
 from open_intelligence.data.original_store import OperatorAuthority
-from open_intelligence.data.scope import ScopeContext, is_private
+from open_intelligence.data.scope import ScopeContext
 
 OK, NOTHING, USAGE, PARTIAL, FAILED, INTEGRITY = 0, 1, 2, 3, 4, 5
 DEFAULT_STORE = "open-intelligence-store"
@@ -38,24 +38,5 @@ def context(store, workspace: str | None) -> ScopeContext:
     reference is an error, never a silent fallback to the public area."""
     from open_intelligence.acquisition import sources  # the connectors themselves import this module
     if workspace is not None:
-        return ScopeContext.workspace(store, workspace, public_providers=sources.PUBLIC_PROVIDERS)
-    return ScopeContext.public(store, public_providers=sources.PUBLIC_PROVIDERS)
-
-
-def current_restrictions(retrieval):
-    """Current trusted restrictions of a stored retrieval (None = none configured). For a
-    file the operator imported into a workspace, the restrictions set at import are the
-    operator's decision; they can only narrow what the operator authority permits. For a document
-    from a public website (a web connector, or a file imported with ``--public-url``) the current
-    rule applies (ADR-067) to both addresses stored with it: the one it was requested at and the one
-    that served it after a redirect (e.g. bmj.de to bmjv.de). A prohibition of either website, also
-    one recorded later, withdraws external processing. Since the stored restrictions apply too, a
-    current rule never lifts a stored prohibition."""
-    from open_intelligence.acquisition import sources
-    if retrieval.provider == LOCAL_FILE and is_private(retrieval.scope):
-        if retrieval.metadata.get("public_url"):  # downloaded from a public page: the website's current rule
-            return sources.web_restrictions_for_urls(retrieval.source_url, retrieval.final_url)
-        return retrieval.restrictions
-    if retrieval.provider in sources.WEB_SOURCES:
-        return sources.web_restrictions_for_urls(retrieval.source_url, retrieval.final_url)
-    return sources.TRUSTED_RESTRICTIONS.get(retrieval.provider)
+        return ScopeContext.workspace(store, workspace, rules=sources.RULES, public_providers=sources.PUBLIC_PROVIDERS)
+    return ScopeContext.public(store, rules=sources.RULES, public_providers=sources.PUBLIC_PROVIDERS)

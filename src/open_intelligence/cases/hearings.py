@@ -13,7 +13,6 @@ a text match; whether two papers are the same statement remains a person's call.
 
 from __future__ import annotations
 
-from open_intelligence import cli_common
 from open_intelligence.acquisition import bundestag_hearings as hearings
 from open_intelligence.acquisition.collect import collect
 from open_intelligence.cases.collect import Report, _add, _stored
@@ -73,8 +72,7 @@ def _text(store: CaseStore, authority, member) -> str | None:
     if cache not in _TEXTS:
         try:
             holder, retrieval = comparison.find_by_sha(store.ctx, authority, member.sha256)
-            retrieval, content = holder.read(retrieval.retrieval_id, authority=authority,
-                                             current=cli_common.current_restrictions(retrieval))
+            retrieval, content = holder.read(retrieval.retrieval_id, authority=authority)
             _TEXTS[cache] = comparison.text_of(retrieval, content, member.pointer or None)[0]
         except (comparison.OrderError, StoreError, ValueError, OSError):
             _TEXTS[cache] = ""

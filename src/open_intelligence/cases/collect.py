@@ -20,7 +20,6 @@ import json
 import re
 import urllib.parse
 
-from open_intelligence import cli_common
 from open_intelligence.acquisition import lobbyregister
 from open_intelligence.acquisition.collect import Discovered, Part, collect
 from open_intelligence.acquisition.common import InvalidResponse, public_restrictions
@@ -339,8 +338,7 @@ def stored_draft_bills(cases: CaseStore, name: str, authority) -> list[dict]:
         if member.found_by.get("method") != "lobbyregister" or member.pointer or member.role != "hint":
             continue
         holder, retrieval = comparison.find_by_sha(cases.ctx, authority, member.sha256)
-        _, content = holder.read(retrieval.retrieval_id, authority=authority,
-                                 current=cli_common.current_restrictions(retrieval))
+        _, content = holder.read(retrieval.retrieval_id, authority=authority)
         drafts += draft_bills(json.loads(content), set(member.found_by.get("regulatory_projects") or []))
     return drafts
 

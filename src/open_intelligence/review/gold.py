@@ -820,7 +820,7 @@ def fetch_originals(gold: GoldSet, cache: Path, *, repo: str | None = None, runn
     """Keep only the eight labelled DIP texts: download the frozen corpus release, check its
     SHA-256 against documents.json, read each text original through the store (its SHA-256
     is verified on read and against documents.json), write it to the cache, delete the rest."""
-    from open_intelligence.cli_common import context, current_restrictions
+    from open_intelligence.cli_common import context
     ev = evaluator(gold.root)
     pins = {d["text_original"]["corpus"]["release"]: d["text_original"]["corpus"]["sha256"]
             for d in gold.documents.values()}
@@ -844,8 +844,7 @@ def fetch_originals(gold: GoldSet, cache: Path, *, repo: str | None = None, runn
         for doc_id, doc in gold.documents.items():
             original = doc["text_original"]
             holder, retrieval = ctx.find_original(original["retrieval_id"], authority=ev.AUTHORITY)
-            _, content = holder.read(retrieval.retrieval_id, authority=ev.AUTHORITY,
-                                     current=current_restrictions(retrieval))
+            _, content = holder.read(retrieval.retrieval_id, authority=ev.AUTHORITY)
             if retrieval.sha256 != original["sha256"] or _sha256(content) != original["sha256"]:
                 raise GoldReviewError(f"{doc_id}: das Text-Original weicht von documents.json ab")
             folder = Path(cache) / "originals"

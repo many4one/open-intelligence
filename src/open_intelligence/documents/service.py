@@ -23,7 +23,6 @@ import hashlib
 import json
 import time
 
-from open_intelligence.cli_common import current_restrictions
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import PUBLIC, ScopeContext
@@ -78,12 +77,9 @@ def process(ctx: ScopeContext, retrieval_id: str, *, authority, extraction: Extr
             chunking: ChunkConfig, force: bool = False, docling=None) -> ProcessOutcome:
     try:
         holder, retrieval = ctx.find_original(retrieval_id, authority=authority)
-        current = current_restrictions(retrieval)
-        if current is None:
-            raise StoreError("restricted", f"no trusted restrictions configured for provider '{retrieval.provider}'")
         for operation in PROCESS:
-            holder.check(retrieval, operation, authority=authority, current=current)
-        retrieval, content = holder.read(retrieval.retrieval_id, authority=authority, current=current)
+            holder.check(retrieval, operation, authority=authority, configured=True)
+        retrieval, content = holder.read(retrieval.retrieval_id, authority=authority)
     except StoreError as error:
         return ProcessOutcome(retrieval_id, "refused", str(error))
     index, configuration = own_index(ctx), processing_digest(extraction, chunking)
@@ -132,11 +128,8 @@ class _Authorizer:
                 holder, retrieval = self.ctx.find_original(rid, authority=self.authority)
                 if retrieval.retrieval_id != rid or retrieval.sha256 != sha256_hex:
                     raise StoreError("not_found", "retrieval does not hold this original")
-                current = current_restrictions(retrieval)
-                if current is None:
-                    raise StoreError("restricted", "no trusted restrictions configured")
                 for operation in self.operations:
-                    holder.check(retrieval, operation, authority=self.authority, current=current)
+                    holder.check(retrieval, operation, authority=self.authority, configured=True)
             except StoreError as error:
                 problems.append(error.code)
         self.cache[key] = problems
@@ -396,11 +389,8 @@ def rebuild(ctx: ScopeContext, *, authority, reprocess: bool, extraction: Extrac
                 holder, retrieval = ctx.find_original(capture["retrieval_id"], authority=authority)
                 if retrieval.sha256 != document["sha256"]:
                     raise StoreError("not_found", "retrieval does not hold this original")
-                current = current_restrictions(retrieval)
-                if current is None:
-                    raise StoreError("restricted", "no trusted restrictions configured")
                 for operation in PROCESS:
-                    holder.check(retrieval, operation, authority=authority, current=current)
+                    holder.check(retrieval, operation, authority=authority, configured=True)
             except StoreError:
                 removed = index.remove_capture(capture["retrieval_id"])
                 removed_captures += removed["captures"]

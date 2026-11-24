@@ -12,6 +12,7 @@ from open_intelligence.ai.evidence import Verifier
 from open_intelligence.ai.model import ModelConfig, ModelError, OpenAICompatibleModel
 from open_intelligence.core.foundation import Operation, SourceRestrictions
 from open_intelligence.data.original_store import OperatorAuthority, OriginalRecord, OriginalStore
+from open_intelligence.acquisition.sources import RULES
 
 SECRET = "sk-test-SECRET-0123456789"
 
@@ -247,7 +248,7 @@ AUTHORITY = OperatorAuthority("t", "open-source-research", frozenset({Operation.
 
 
 def stored(tmp_path, content, content_type, restrictions=None, provider="sec"):
-    store = OriginalStore(tmp_path / "store", scope="public", public_providers=PUBLIC_PROVIDERS)
+    store = OriginalStore(tmp_path / "store", rules=RULES, scope="public", public_providers=PUBLIC_PROVIDERS)
     record = OriginalRecord(content, provider, "filing-document", "0000000001-26-000001/doc",
                             "https://www.sec.gov/x", "https://www.sec.gov/x", "2026-10-25T00:00:00+00:00",
                             content_type, 200, {})
@@ -651,7 +652,7 @@ def test_workspace_analysis_of_a_public_original_is_saved_privately(run, tmp_pat
     record = json.loads(out)
     assert code == 0 and record["scope"] == workspace.scope
     assert record["source"]["scope"] == "public" and record["source"]["restrictions"]["purpose"] == "open-source-research"
-    saved = ScopeContext.workspace(tmp_path / "store", "case").analyses_dir / f"{record['analysis_id']}.json"
+    saved = ScopeContext.workspace(tmp_path / "store", "case", rules=RULES).analyses_dir / f"{record['analysis_id']}.json"
     assert json.loads(saved.read_text()) == record
     assert not (tmp_path / "store/analyses").exists()  # nothing written to the public area
     # resuming in the public area does not continue (or reveal) the workspace's analysis
@@ -665,7 +666,7 @@ def test_private_files_are_not_analyzed_from_public_or_sent_externally_by_defaul
     from open_intelligence.acquisition.common import LOCAL_FILE, private_file_restrictions
     from open_intelligence.data.scope import ScopeContext
     _workspace(tmp_path)
-    private = ScopeContext.workspace(tmp_path / "store", "case").originals().put(
+    private = ScopeContext.workspace(tmp_path / "store", "case", rules=RULES).originals().put(
         OriginalRecord(PRESS_RELEASE, LOCAL_FILE, "file", "notes.html", "local-file:notes.html",
                        "local-file:notes.html", "2026-10-26T00:00:00+00:00", "text/html", None, {}),
         restrictions=private_file_restrictions(), authority=AUTHORITY).retrieval
@@ -732,7 +733,7 @@ def test_a_prohibition_recorded_later_blocks_a_stored_connector_document(run, tm
     from open_intelligence.data.scope import ScopeContext
     _workspace(tmp_path)
     url = "https://www.bundesfinanzministerium.de/Content/DE/x/stellungnahme.pdf"
-    r = ScopeContext.workspace(tmp_path / "store", "case").originals().put(
+    r = ScopeContext.workspace(tmp_path / "store", "case", rules=RULES).originals().put(
         OriginalRecord(PRESS_RELEASE, mc.PROVIDER, "consultation-statement", "x", url, url,
                        "2026-11-24T00:00:00+00:00", "text/html", 200, {}),
         restrictions=web_source_restrictions(True), authority=AUTHORITY).retrieval
@@ -751,7 +752,7 @@ def test_a_prohibition_of_either_website_blocks_a_redirected_document(run, tmp_p
     from open_intelligence.data.scope import ScopeContext
     _workspace(tmp_path)
     path = "/SharedDocs/Downloads/DE/Stellungnahmen/2026/stellungnahme.pdf"
-    r = ScopeContext.workspace(tmp_path / "store", "case").originals().put(
+    r = ScopeContext.workspace(tmp_path / "store", "case", rules=RULES).originals().put(
         OriginalRecord(PRESS_RELEASE, mc.PROVIDER, "consultation-statement", "x", "https://www.bmj.de" + path,
                        "https://www.bmjv.de" + path, "2026-11-24T00:00:00+00:00", "text/html", 200, {}),
         restrictions=web_source_restrictions(True), authority=AUTHORITY).retrieval

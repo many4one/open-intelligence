@@ -24,6 +24,7 @@ from open_intelligence.acquisition import caselaw, dip, documents
 from open_intelligence.acquisition.collect import collect
 from open_intelligence.acquisition.common import InvalidResponse, RESEARCH_PURPOSE
 from open_intelligence.acquisition.http import Fetcher, FetchError
+from open_intelligence.acquisition.sources import RULES
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import OperatorAuthority, OriginalStore, StoreError
 
@@ -209,7 +210,7 @@ def main(config_path, store_dir, out_dir) -> int:
         print("The query file must configure at least one required source (\"optional\" not true).",
               file=sys.stderr)
         return EXIT["failed"]
-    store = OriginalStore(store_dir, scope="public", public_providers=frozenset(documents.RESTRICTIONS))
+    store = OriginalStore(store_dir, rules=RULES, scope="public", public_providers=frozenset(documents.RESTRICTIONS))
     first, second = one_pass(plan, store, keywords), one_pass(plan, store, keywords)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
