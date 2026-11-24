@@ -540,6 +540,9 @@ class Step:
     # to the result format, only shown.
     shown: tuple[Segment, ...] = field(default=(), compare=False, repr=False)
     compared: bool = False
+    # A reading aid, not a Zustand: a geänderte Vorschrift amended again after a gap (neu geändert)
+    # is marked against ``since``, the last version that amended it, instead of the previous one.
+    since: str | None = None
 
     @property
     def present(self) -> bool:
@@ -781,7 +784,7 @@ def _amended_chains(versions: list[Version]) -> list[tuple[Amended, list]]:
     chains = []
     for key in keys:
         first = next(units[key] for units in per_version if key in units)
-        steps, previous = [], None
+        steps, previous, last = [], None, None  # last: (version key, unit) that last amended it
         for index, (version, units) in enumerate(zip(versions, per_version)):
             unit = units.get(key)
             if unit is None:
@@ -798,13 +801,15 @@ def _amended_chains(versions: list[Version]) -> list[tuple[Amended, list]]:
             else:
                 diff = word_diff(previous["words"], unit["words"])
                 state = state_of(diff)
-            # marked only where it changed against the version before (a Zustand after a gap is
-            # neu geändert, never compared across the gap)
+            # The Zustand is always against the version before: after a gap it is neu geändert. As a
+            # reading aid only, the text after a gap is marked against the last version that amended it.
             compared = previous is not None and state in CHANGED_STATES
-            shown = (marked(unit["text"], previous["words"], unit["words"]) if compared
+            since = last[0] if previous is None and last is not None else None
+            against = previous if compared else (last[1] if since else None)
+            shown = (marked(unit["text"], against["words"], unit["words"]) if against
                      else (Segment("text", unit["text"]),))
-            steps.append(Step(state, instructions=spans, diff=diff, shown=shown, compared=compared))
-            previous = unit
+            steps.append(Step(state, instructions=spans, diff=diff, shown=shown, compared=compared, since=since))
+            previous, last = unit, (version.key, unit)
         chains.append((first["amended"], steps))
     return chains
 

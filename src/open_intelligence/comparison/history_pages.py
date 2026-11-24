@@ -162,6 +162,19 @@ def _massgabe_section(chain: history.Chain, step: history.Step, verlauf: history
             f"(Maßgabe {numbers})</p>" + quoted)
 
 
+def _since_note(step: history.Step) -> str:
+    """The reading aid for a geänderte Vorschrift amended again after a gap (``Step.since``)."""
+    if not step.since:
+        return ""
+    since = _e(step.since)
+    if not any(segment.kind != "text" for segment in step.shown):
+        return (f'<p class="muted">Lesehilfe: Die Änderungen lauten wie in {since}, der letzten Fassung, die diese '
+                "Vorschrift geändert hat. Der Zustand „neu geändert“ gilt gegenüber der Fassung davor, die sie nicht "
+                "ändert.</p>")
+    return (f'<p class="muted">Lesehilfe: markiert gegenüber {since}, der letzten Fassung, die diese Vorschrift geändert '
+            "hat. Der Zustand „neu geändert“ gilt gegenüber der Fassung davor, die sie nicht ändert.</p>" + LEGEND)
+
+
 def _text_link(key: str, doc: dict) -> str:
     return (f' · <a href="{_e("text-" + key + ".html")}">{"Ausschnitte" if doc.get("excerpt_only") else "Volltext"}</a>'
             f"{_source_link(doc)}</p>")
@@ -185,7 +198,8 @@ def _version_section(result, chain: history.Chain, index: int, docs: dict, texts
         where = ", ".join(f"Artikel {_e(i.article)} Nr. {_e(i.number)}{_e(i.sub + ')') if i.sub else ''}"
                           for i in step.instructions)
         return (title + f"<p><strong>{_e(chain.amended.label)}</strong> · {_e(step.state)} · Änderung {where}"
-                + _text_link(key, doc) + (LEGEND if step.compared else "") + f"<div class=fulltext>{_shown(step)}</div>")
+                + _text_link(key, doc) + (LEGEND if step.compared else _since_note(step))
+                + f"<div class=fulltext>{_shown(step)}</div>")
     p = step.position
     lines = [f"<p><strong>{_e(_unit(p.number))} {_e(p.title)}</strong> · {_e(step.state)}"]
     if step.renumbered_from:
