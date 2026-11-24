@@ -29,7 +29,7 @@ from difflib import SequenceMatcher
 from enum import StrEnum
 import re
 
-from open_intelligence.comparison import amendments, structure as structure_mod
+from open_intelligence.comparison import amendments, massgaben as massgaben_mod, structure as structure_mod
 from open_intelligence.documents import reuse
 
 VERSION = "history-v1"
@@ -389,6 +389,7 @@ def _decided(decisions, earlier: Version, later: Version, a_units: list[_Provisi
 
 _ENACTING = re.compile(r"das\s+folgende\s+Gesetz\s+beschlossen")
 _INSTRUCTIONS_ONLY = re.compile(r"mit\s+(?:den\s+)?(?:beigefügten|folgenden)\s+Maßgaben")
+ONLY_MASSGABEN = "nur Maßgaben (Änderungen), kein Volltext"
 
 
 def _unreadable(version: Version, units: list, others_have_units: bool) -> str | None:
@@ -397,7 +398,7 @@ def _unreadable(version: Version, units: list, others_have_units: bool) -> str |
     version would report every Vorschrift as struck out."""
     head = version.text[:6000]
     if _INSTRUCTIONS_ONLY.search(head) and not _ENACTING.search(version.text):
-        return "nur Maßgaben (Änderungen), kein Volltext"
+        return ONLY_MASSGABEN
     if not units and others_have_units:
         return "keine Vorschrift erkannt"
     return None
@@ -454,6 +455,19 @@ class Position:
 
 
 @dataclass(frozen=True)
+class Heading:
+    """A Vorschrift or Anlage named by a version that has no text of its own (a Gesetzesbeschluss
+    with Maßgaben): what the previous version calls it."""
+    kind: str
+    article: str | None
+    number: str
+    title: str
+
+    def as_dict(self) -> dict:
+        return {"kind": self.kind, "article": self.article, "number": self.number, "title": self.title}
+
+
+@dataclass(frozen=True)
 class Span:
     """One Änderung (or lettered sub-item) that amends a geänderte Vorschrift, in a version."""
     article: str | None
@@ -477,8 +491,10 @@ class Span:
 class Step:
     """The Zustand of a chain's unit in one version, against the previous version. A Vorschrift or
     Anlage present in the version has a ``position``; a geänderte Vorschrift the version amends has
-    its ``instructions``; a step without either is gestrichen or Änderung entfallen. ``diff`` is
-    None where nothing was compared (erste Fassung, neu)."""
+    its ``instructions``. A step of a Gesetzesbeschluss with Maßgaben has neither: it names the
+    ``massgaben`` that change the unit, or is ``carried`` (adopted unchanged); a Vorschrift there
+    keeps the ``heading`` of the previous version. Any other step without position or instructions
+    is gestrichen or Änderung entfallen. ``diff`` is None where nothing was compared."""
     state: State
     position: Position | None = None
     instructions: tuple[Span, ...] = ()
@@ -487,14 +503,26 @@ class Step:
     renumbered_from: str | None = None
     split_from: Ref | None = None
     merged_into: Ref | None = None
+    heading: Heading | None = None
+    massgaben: tuple[str, ...] | None = None  # numbers of the Maßgaben that change the unit
+    carried: bool = False
 
     @property
     def present(self) -> bool:
         """Whether the unit stands in (or is amended by) this version."""
-        return self.position is not None or bool(self.instructions)
+        return self.state not in (State.REMOVED, State.AMENDMENT_DROPPED)
+
+    @property
+    def by_massgabe(self) -> bool:
+        """Whether the step is one of a Gesetzesbeschluss with Maßgaben (no text of its own)."""
+        return self.massgaben is not None or self.carried
 
     def as_dict(self) -> dict:
         diff = {} if self.diff is None else {"diff": [d.as_dict() for d in self.diff]}
+        if self.by_massgabe:
+            return {**(self.heading.as_dict() if self.heading else {}), "state": str(self.state),
+                    **({"massgaben": list(self.massgaben)} if self.massgaben is not None else {}),
+                    **({"carried": True} if self.carried else {})}
         if self.position is not None:
             return {**self.position.as_dict(), "state": str(self.state), **diff,
                     **({"link": self.link.as_dict()} if self.link else {}),
@@ -549,21 +577,25 @@ class Chain:
 
 @dataclass(frozen=True)
 class History:
-    """The Verläufe of a law across its versions (earliest first). ``versions`` are the keys of the
-    versions read; ``skipped`` the versions left out, with the reason."""
+    """The Verläufe of a law across its versions (earliest first): of its Vorschriften and Anlagen
+    (``chains``) and of the geänderte Vorschriften of its amending Artikel (``amended``).
+    ``versions`` are the keys of the versions read, a Gesetzesbeschluss with Maßgaben last;
+    ``skipped`` the versions left out, with the reason; ``massgaben`` what the Maßgaben change."""
     versions: tuple[str, ...]
     chains: tuple[Chain, ...]
+    amended: tuple[Chain, ...] = ()
     skipped: tuple[tuple[str, str], ...] = ()  # (version key, reason)
-    amended: bool = False  # chains of geänderte Vorschriften (G1b)
+    massgaben: dict | None = None  # {method, version, items, unresolved} (massgaben.read)
 
     def as_dict(self) -> dict:
-        if self.amended:
-            return {"method": VERSION, "versions": list(self.versions), "chains": [c.as_dict() for c in self.chains]}
         return {"method": VERSION, "versions": list(self.versions),
                 "skipped": [{"version": v, "reason": r} for v, r in self.skipped],
                 "parameters": {"min_similarity": MIN_SIMILARITY, "certain_with_title": CERTAIN_WITH_TITLE,
                                "certain_without_title": CERTAIN_WITHOUT_TITLE, "part_of": PART_OF},
-                "chains": [c.as_dict() for c in self.chains]}
+                "chains": [c.as_dict() for c in self.chains],
+                **({"massgaben": self.massgaben} if self.massgaben is not None else {}),
+                "amended": {"method": VERSION, "versions": list(self.versions),
+                            "chains": [c.as_dict() for c in self.amended]}}
 
     def proposals(self) -> list[dict]:
         """What a person should decide: uncertain matches, splits and merges, step by step through
@@ -600,15 +632,35 @@ def _position(p: _Provision, offsets: dict[int, int]) -> Position:
 
 
 def build(versions: list[Version], decisions=()) -> History:
-    """The Verläufe of the Vorschriften and Anlagen across the versions, in the order given
-    (earliest first). ``decisions`` are a person's confirmations ("same") and rejections
-    ("different") of matches, naming each side by the version's SHA-256 and ``unit_key``. Versions
-    that are not a readable complete text are left out and listed under ``skipped``."""
+    """The Verläufe of a law across its versions, in the order given (earliest first): Vorschriften
+    and Anlagen matched by heading and wording, geänderte Vorschriften by law and number.
+    ``decisions`` are a person's confirmations ("same") and rejections ("different") of matches,
+    naming each side by the version's SHA-256 and ``unit_key``. Versions that are not a readable
+    complete text are left out and listed under ``skipped``, except a Gesetzesbeschluss with
+    Maßgaben after the last complete version: its Maßgaben become the last step of every Verlauf
+    (G1b)."""
+    kept, skipped, chains = _provision_chains(versions, decisions)
+    amended = _amended_chains(kept)
+    massgaben = None
+    only_massgaben = {key for key, reason in skipped if reason == ONLY_MASSGABEN}
+    last = next((v for v in reversed(versions) if v.key in only_massgaben), None)
+    if last and kept and versions.index(last) > versions.index(kept[-1]):
+        massgaben = _apply_massgaben(chains, amended, last, kept[-1], len(kept) + 1)
+        kept, skipped = kept + [last], [s for s in skipped if s[0] != last.key]
+    return History(tuple(v.key for v in kept),
+                   tuple(Chain(f"V{number}", tuple(steps)) for number, steps in enumerate(chains, 1)),
+                   tuple(Chain(f"A{number}", tuple(steps), unit) for number, (unit, steps) in enumerate(amended, 1)),
+                   tuple(skipped), massgaben)
+
+
+def _provision_chains(versions: list[Version], decisions) -> tuple[list[Version], list, list[list]]:
+    """(versions kept, versions skipped with the reason, the steps of each chain of Vorschriften
+    and Anlagen)."""
     all_parsed = [_provisions(v) for v in versions]
     # A version is readable when it has Vorschriften or amending instructions (G1b) like the others.
     has_units = [bool(units) or bool(v.reading.instructions) for v, units in zip(versions, all_parsed)]
     reasons = [_unreadable(v, [True] if has else [], any(has_units)) for v, has in zip(versions, has_units)]
-    skipped = tuple((v.key, r) for v, r in zip(versions, reasons) if r)
+    skipped = [(v.key, r) for v, r in zip(versions, reasons) if r]
     versions = [v for v, r in zip(versions, reasons) if not r]
     parsed = [units for units, r in zip(all_parsed, reasons) if not r]
     offsets = [_byte_offsets(v.text, {x for p in ps for x in (p.start, p.end)}) for v, ps in zip(versions, parsed)]
@@ -657,8 +709,7 @@ def build(versions: list[Version], decisions=()) -> History:
             chains.append(chain)
             following[j] = chain
         current = following
-    return History(tuple(v.key for v in versions),
-                   tuple(Chain(f"V{number}", tuple(steps)) for number, steps in enumerate(chains, 1)), skipped)
+    return versions, skipped, chains
 
 
 def _amended_units(version: Version) -> dict[str, dict]:
@@ -679,15 +730,15 @@ def _amended_units(version: Version) -> dict[str, dict]:
     return found
 
 
-def build_amended(versions: list[Version]) -> History:
-    """The Verläufe of geänderte Vorschriften ("BGB § 356b") across the versions, matched by law and
-    number (stable in the amended law). States: erste Fassung, neu geändert, geändert, redaktionell
-    geändert (only the spelling differs), unverändert, Änderung entfallen (the version no longer
-    amends it)."""
+def _amended_chains(versions: list[Version]) -> list[tuple[Amended, list]]:
+    """The geänderte Vorschriften ("BGB § 356b") across the versions with the steps of each, matched
+    by law and number (stable in the amended law). States: erste Fassung, neu geändert, geändert,
+    redaktionell geändert (only the spelling differs), unverändert, Änderung entfallen (the version
+    no longer amends it)."""
     per_version = [_amended_units(v) for v in versions]
     keys = list(dict.fromkeys(key for units in per_version for key in units))
     chains = []
-    for number, key in enumerate(keys, 1):
+    for key in keys:
         first = next(units[key] for units in per_version if key in units)
         steps, previous = [], None
         for index, (version, units) in enumerate(zip(versions, per_version)):
@@ -708,5 +759,53 @@ def build_amended(versions: list[Version]) -> History:
                 state = state_of(diff)
             steps.append(Step(state, instructions=spans, diff=diff))
             previous = unit
-        chains.append(Chain(f"A{number}", tuple(steps), first["amended"]))
-    return History(tuple(v.key for v in versions), tuple(chains), amended=True)
+        chains.append((first["amended"], steps))
+    return chains
+
+
+def _apply_massgaben(chains: list[list], amended: list[tuple[Amended, list]], version: Version,
+                     previous: Version, count: int) -> dict:
+    """Add ``version`` (a Gesetzesbeschluss with Maßgaben) as the last step of every Verlauf:
+    durch Maßgabe geändert where a Maßgabe names the unit, neu geändert for a geänderte Vorschrift a
+    Maßgabe adds, otherwise unverändert (adopted unchanged, ``carried``). Returns what the Maßgaben
+    change (``History.massgaben``)."""
+    found = massgaben_mod.read(version.text, previous.reading)
+    touched_units: dict[str, list[str]] = {}
+    new_units: dict[str, list[str]] = {}
+    touched_provisions: dict[tuple, list[str]] = {}
+    for m in found:
+        for key in m["units"]:
+            touched_units.setdefault(key, []).append(m["number"])
+        for key in m["new_units"]:
+            new_units.setdefault(key, []).append(m["number"])
+        for article, number in m["provisions"]:
+            touched_provisions.setdefault((article, number), []).append(m["number"])
+    for steps in chains:
+        last = steps[-1]
+        if not last or last.position is None:
+            steps.append(None)
+            continue
+        p = last.position
+        heading = Heading(p.kind, p.article, p.number, p.title)
+        numbers = touched_provisions.get((p.article, p.number))
+        steps.append(Step(State.BY_MASSGABE, heading=heading, massgaben=tuple(numbers)) if numbers
+                     else Step(State.UNCHANGED, heading=heading, carried=True))
+    for unit, steps in amended:
+        last = steps[-1]
+        if unit.unit in touched_units:
+            steps.append(Step(State.BY_MASSGABE, massgaben=tuple(touched_units[unit.unit])))
+        elif last and last.state != State.AMENDMENT_DROPPED:
+            steps.append(Step(State.UNCHANGED, carried=True))
+        else:
+            steps.append(None)
+    known = {unit.unit: steps for unit, steps in amended}
+    for key, numbers in new_units.items():
+        if key in known:
+            known[key][-1] = Step(State.BY_MASSGABE, massgaben=tuple(numbers))
+            continue
+        law, target = key.split("|", 1)
+        unit = Amended(key, massgaben_mod.label(key), law, target.split(" ")[0] if target != "sonstige" else "sonstige",
+                       None if target == "sonstige" else target.split(" ", 1)[-1])
+        amended.append((unit, [None] * (count - 1) + [Step(State.NEWLY_AMENDED, massgaben=tuple(numbers))]))
+    return {"method": massgaben_mod.VERSION, "version": version.key, "items": found,
+            "unresolved": [m for m in found if not m["resolved"]]}

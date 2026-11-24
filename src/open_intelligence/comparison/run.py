@@ -11,7 +11,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from open_intelligence import cli_common
-from open_intelligence.comparison import history, massgaben, references, structure
+from open_intelligence.comparison import history, references, structure
 from open_intelligence.documents import reuse
 
 ORDER_FORMAT = "open-intelligence/comparison-order/v1"
@@ -247,17 +247,7 @@ def run(order: dict, *, store: str, actor: str, workspace: str | None = None) ->
               "pairs": compare(documents, min_tokens=min_tokens), "note": NOTE}
     versions = versions_of(documents)
     if versions:
-        result = history.build(versions, order.get("assignments") or ())
-        record["history"] = result.as_dict()
-        kept = [v for v in versions if v.key in result.versions]
-        amended = history.build_amended(kept).as_dict()
-        # A Gesetzesbeschluss "mit Maßgaben" after the last full version: its Maßgaben become
-        # the last step of both histories instead of a skipped version (G1b).
-        skipped = {s["version"] for s in record["history"]["skipped"] if s["reason"].startswith("nur Maßgaben")}
-        last = next((v for v in reversed(versions) if v.key in skipped), None)
-        if last and kept and versions.index(last) > versions.index(kept[-1]):
-            massgaben.apply(record["history"], amended, last, kept[-1])
-        record["history"]["amended"] = amended
+        record["history"] = history.build(versions, order.get("assignments") or ()).as_dict()
         references.attach(record["history"], versions, [d for d in documents if d["role"] == "source"],
                           record["pairs"])
     return record, documents

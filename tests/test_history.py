@@ -197,13 +197,21 @@ a) Die Wörter „aus Gas“ werden gestrichen.
 """
 
 
-def test_a_version_that_is_only_amending_instructions_is_skipped_not_read_as_struck_out():
+def test_a_version_that_is_only_amending_instructions_is_not_read_as_struck_out_but_as_massgaben():
     result = run(V1, V2, MASSGABEN)
-    assert result["versions"] == ["T1", "T2"]
-    assert result["skipped"] == [{"version": "T3", "reason": "nur Maßgaben (Änderungen), kein Volltext"}]
-    assert all(len(c["steps"]) == 2 for c in result["chains"])
-    assert not any(s and s["state"] == "gestrichen" for c in result["chains"] for s in c["steps"][1:]
-                   if c["steps"][0] and c["steps"][0]["number"] in ("1", "2", "5"))
+    # not a complete text: its Maßgaben become the last step of every Verlauf, nothing is struck out
+    assert result["versions"] == ["T1", "T2", "T3"] and result["skipped"] == []
+    assert result["massgaben"]["version"] == "T3"
+    assert all(len(c["steps"]) == 3 for c in result["chains"])
+    assert not any(c["steps"][2] and c["steps"][2]["state"] == "gestrichen" for c in result["chains"])
+    assert all(c["steps"][2]["state"] in ("unverändert", "durch Maßgabe geändert")
+               for c in result["chains"] if c["steps"][1] and c["steps"][1]["state"] != "gestrichen")
+
+
+def test_massgaben_before_the_last_complete_version_stay_skipped():
+    result = run(V1, MASSGABEN, V2)
+    assert result["versions"] == ["T1", "T3"] and "massgaben" not in result
+    assert result["skipped"] == [{"version": "T2", "reason": "nur Maßgaben (Änderungen), kein Volltext"}]
 
 
 def test_a_version_without_any_vorschrift_is_skipped_when_others_have_some():

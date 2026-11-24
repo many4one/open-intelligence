@@ -18,7 +18,7 @@ V3 = V2  # the same instructions again
 
 def build(*texts):
     versions = [history.Version(f"T{n}", "gesetzentwurf", None, text, f"sha{n}") for n, text in enumerate(texts, 1)]
-    return history.build_amended(versions).as_dict()
+    return history.build(versions).as_dict()["amended"]
 
 
 def chain(result, label):
@@ -52,10 +52,10 @@ def test_chains_are_grouped_by_law_and_carry_a_key():
 
 def test_the_typed_history_names_states_and_kinds():
     versions = [history.Version(f"T{n}", "gesetzentwurf", None, text, f"sha{n}") for n, text in enumerate((V1, V2), 1)]
-    result = history.build_amended(versions)
-    one = next(c for c in result.chains if c.amended.label == "BGB § 1")
+    result = history.build(versions)
+    one = next(c for c in result.amended if c.amended.label == "BGB § 1")
     assert one.kind == "amended" and [s.state for s in one.steps] == [history.State.FIRST, history.State.CHANGED]
-    two = next(c for c in result.chains if c.amended.label == "BGB § 2")
+    two = next(c for c in result.amended if c.amended.label == "BGB § 2")
     assert two.steps[1].state is history.State.AMENDMENT_DROPPED and not two.steps[1].present
     # what CONTEXT.md rules out cannot be built: a geänderte Vorschrift is never "gestrichen"
     with pytest.raises(ValueError, match="no state of a geänderte Vorschrift"):
@@ -72,7 +72,6 @@ def test_each_version_is_read_once_for_both_histories(monkeypatch):
     texts = (V1 + "\n", V2 + "\n")
     versions = [history.Version(f"T{n}", "gesetzentwurf", None, t, f"sha{n}") for n, t in enumerate(texts, 1)]
     history.build(versions)
-    history.build_amended(versions)
     assert sorted(calls) == sorted(texts)
 
 
@@ -87,6 +86,5 @@ def test_seventeen_versions_are_each_read_once_across_all_steps(monkeypatch):
     assert len(set(texts)) == 17
     versions = [history.Version(f"T{n}", "gesetzentwurf", None, t, f"sha{n}") for n, t in enumerate(texts, 1)]
     result = history.build(versions).as_dict()
-    result["amended"] = history.build_amended([v for v in versions if v.key in result["versions"]]).as_dict()
     references.attach(result, versions, [], [])
     assert len(result["versions"]) == 17 and sorted(calls) == sorted(texts)
