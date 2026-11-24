@@ -57,7 +57,7 @@ In § 3 Absatz 1 des Börsengesetzes wird das Wort „alt“ durch das Wort „n
 
 
 def test_each_massgabe_names_what_it_changes():
-    found = massgaben.read(BESCHLUSS, BILL)
+    found = massgaben.read(BESCHLUSS, history.read(BILL))
     assert [(m["number"], m["units"], m["provisions"], m["new_units"]) for m in found] == [
         ("1", [], [], []),
         ("2", ["BGB|§ 356b"], [], []),
@@ -78,10 +78,8 @@ def states(chain):
 
 
 def test_both_histories_take_the_massgaben_as_their_last_step():
-    vs = versions()
-    g1 = history.build(vs).as_dict()
-    amended = history.build_amended([v for v in vs if v.key in g1["versions"]]).as_dict()
-    massgaben.apply(g1, amended, vs[1], vs[0])
+    g1 = history.build(versions()).as_dict()
+    amended = g1["amended"]
     assert g1["versions"] == amended["versions"] == ["T1", "T2"] and g1["skipped"] == []
     by_label = {c["label"]: c for c in amended["chains"]}
     assert states(by_label["BGB § 356b"]) == ["erste Fassung", "durch Maßgabe geändert"]
@@ -195,7 +193,7 @@ Förderungen können ab dem 1. Januar 2026 gewährt werden.“
 
 
 def test_nested_and_inserted_instructions_inside_massgaben():
-    found = massgaben.read(NESTED, BILL)
+    found = massgaben.read(NESTED, history.read(BILL))
     assert sorted(found[0]["new_units"]) == ["KWG|sonstige", "KWG|§ 31", "KWG|§ 37a"] and found[0]["units"] == []
     assert found[1]["units"] == ["BGB|§ 79a"] and sorted(found[1]["new_units"]) == ["BGB|§ 18", "BGB|§ 79b"]
     assert found[2]["resolved"] is True and found[2]["inserted_articles"] == [

@@ -165,7 +165,6 @@ Dieses Gesetz tritt in Kraft.
 def mantel_result(sources, pairs=()):
     vs = [history.Version("T1", "gesetzentwurf", "2026-01-01", MANTEL, "a" * 64)]
     result = history.build(vs).as_dict()
-    result["amended"] = history.build_amended(vs).as_dict()
     references.attach(result, vs, sources, list(pairs))
     return result
 
