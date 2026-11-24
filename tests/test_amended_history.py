@@ -85,6 +85,6 @@ def test_seventeen_versions_are_each_read_once_across_all_steps(monkeypatch):
     texts = [(V1 if n % 2 else V2).replace("Inkrafttreten", f"Inkrafttreten der Fassung {n}") for n in range(17)]
     assert len(set(texts)) == 17
     versions = [history.Version(f"T{n}", "gesetzentwurf", None, t, f"sha{n}") for n, t in enumerate(texts, 1)]
-    result = history.build(versions).as_dict()
-    references.attach(result, versions, [], [])
+    found = history.build(versions)
+    result = references.find(found, versions, [], []).into(found.as_dict())
     assert len(result["versions"]) == 17 and sorted(calls) == sorted(texts)

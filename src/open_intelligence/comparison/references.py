@@ -20,6 +20,7 @@ a change (see Übereinstimmung in CONTEXT.md).
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 import re
 
 from open_intelligence.comparison import amendments, history
@@ -184,16 +185,79 @@ def _version_at(versions, date: str | None):
     return (earlier[-1], None) if earlier else (None, "vor der ersten Fassung")
 
 
-def _add(chain: dict, entry: dict, key: tuple) -> None:
-    statements = chain.setdefault("statements", [])
-    for existing in statements:
-        if existing["_key"] == key:
-            existing["count"] += 1
-            if "equal_tokens" in entry:
-                existing["equal_tokens"] += entry["equal_tokens"]
-                existing["new_vs_earlier"] = existing["new_vs_earlier"] or entry["new_vs_earlier"]
-            return
-    statements.append({**entry, "count": 1, "_key": key})
+@dataclass
+class Bezug:
+    """That a statement cites a unit ("zitiert") or shares wording with it ("Wortlaut geteilt"),
+    read in one version of the unit's Verlauf (CONTEXT.md). A Vorschrift or Anlage is named by
+    ``article`` and ``number``, a geänderte Vorschrift by ``unit`` ("§ 356b"). ``count`` counts
+    repetitions of the same Bezug; shared wording adds up its ``equal_tokens``."""
+    source: str
+    relation: str  # ZITIERT or GETEILT
+    version: str
+    article: str | None = None
+    number: str | None = None
+    unit: str | None = None
+    named: bool | None = None  # zitiert: the citation names the law
+    citation: str | None = None
+    source_chars: tuple[int, int] | None = None
+    equal_tokens: int | None = None  # Wortlaut geteilt
+    new_vs_earlier: bool | None = None
+    count: int = 1
+
+    def as_dict(self) -> dict:
+        names = {"unit": self.unit} if self.unit is not None else {"article": self.article, "number": self.number}
+        if self.relation == ZITIERT:
+            detail = {"named": self.named, "citation": self.citation, "source_chars": list(self.source_chars)}
+        else:
+            detail = {"equal_tokens": self.equal_tokens, "new_vs_earlier": self.new_vs_earlier}
+        return {"source": self.source, "relation": self.relation, "version": self.version, **names, **detail,
+                "count": self.count}
+
+
+ZITIERT = "zitiert"
+GETEILT = "Wortlaut geteilt"
+
+
+@dataclass
+class References:
+    """The Bezüge of the statements to a law's Verlauf: per chain id, in the order found;
+    ``unclear`` citations (listed, never guessed); ``not_amended``: citations of a § of an amended
+    law the bill does not amend; ``law_terms``: the names of the law read from its versions."""
+    by_chain: dict[str, list[Bezug]] = field(default_factory=dict)
+    unclear: list[dict] = field(default_factory=list)
+    not_amended: list[dict] = field(default_factory=list)
+    law_terms: tuple[str, ...] = ()
+
+    def of(self, chain_id: str) -> list[Bezug]:
+        return self.by_chain.get(chain_id, [])
+
+    def _add(self, chain, bezug: Bezug) -> None:
+        found = self.by_chain.setdefault(chain.id, [])
+        for existing in found:
+            if _key(existing) == _key(bezug):
+                existing.count += 1
+                if bezug.equal_tokens is not None:
+                    existing.equal_tokens += bezug.equal_tokens
+                    existing.new_vs_earlier = existing.new_vs_earlier or bezug.new_vs_earlier
+                return
+        found.append(bezug)
+
+    def into(self, result: dict) -> dict:
+        """``result`` (``History.as_dict``) with the Bezüge written into it, as the comparison
+        result format v1 has them: ``statements`` per chain, ``not_amended`` with the geänderte
+        Vorschriften, ``unclear`` and ``references`` at the end."""
+        for chain in [*result["chains"], *result["amended"]["chains"]]:
+            if chain["id"] in self.by_chain:
+                chain["statements"] = [b.as_dict() for b in self.by_chain[chain["id"]]]
+        result["amended"]["not_amended"] = list(self.not_amended)
+        result["unclear"] = list(self.unclear)
+        result["references"] = {"method": VERSION, "law_terms": list(self.law_terms)}
+        return result
+
+
+def _key(b: Bezug) -> tuple:
+    """Which Bezüge of one chain count as the same: source, relation, version and the unit."""
+    return (b.source, b.relation, b.version, b.unit if b.unit is not None else b.number)
 
 
 def _target(cite: dict, number: str) -> str:
@@ -202,19 +266,19 @@ def _target(cite: dict, number: str) -> str:
     return f"Artikel {cite['article']} § {number}" if cite["article"] else f"§ {number}"
 
 
-def _present(chain, amended: dict, version_key: str) -> bool:
-    if not chain or version_key not in amended["versions"]:
+def _present(chain, versions: tuple[str, ...], version_key: str) -> bool:
+    if not chain or version_key not in versions:
         return False
-    step = chain["steps"][amended["versions"].index(version_key)]
-    return bool(step) and step["state"] != history.State.AMENDMENT_DROPPED
+    step = chain.steps[versions.index(version_key)]
+    return bool(step) and step.present
 
 
-def _has(law: str, number: str, cite: dict, version_key: str, units: dict, amended: dict, amended_index: dict) -> bool:
+def _has(law: str, number: str, cite: dict, version_key: str, units: dict, result, amended_index: dict) -> bool:
     """Whether ``law`` ("this" or an amended law) has this § or Anlage in the version."""
     if law == "this":
         unit = number if cite["kind"] == "§" else f"Anlage {number}"
         return any(u.number == unit for u in units.get(version_key, []))
-    return _present(amended_index.get(f"{law}|{_target(cite, number)}"), amended, version_key)
+    return _present(amended_index.get(f"{law}|{_target(cite, number)}"), result.versions, version_key)
 
 
 def _unclear(source: dict, shown: str, cite: dict, unit: str, reason: str) -> dict:
@@ -222,23 +286,22 @@ def _unclear(source: dict, shown: str, cite: dict, unit: str, reason: str) -> di
             "source_chars": [cite["start"], cite["end"]]}
 
 
-def attach(result: dict, versions: list, sources: list[dict], pairs: list[dict]) -> None:
-    """Add ``statements`` to the chains of a history result and ``unclear`` citations to it.
-    ``sources`` carry key, date and text; ``pairs`` are the comparison's source-target pairs.
-    Only the versions the history kept are used (see history.build, ``skipped``)."""
+def find(result: history.History, versions: list, sources: list[dict], pairs: list[dict]) -> References:
+    """The Bezüge of the statements to the Verlauf ``result`` of ``versions``. ``sources`` carry
+    key, date and text; ``pairs`` are the comparison's source-target pairs. Only the versions the
+    history kept are read (see history.build, ``skipped``); the Verlauf itself is not changed."""
     # A Maßgaben version has no full text: citations are read in the version before it.
-    massgaben_version = (result.get("massgaben") or {}).get("version")
-    versions = [v for v in versions if v.key in result["versions"] and v.key != massgaben_version]
+    massgaben_version = (result.massgaben or {}).get("version")
+    versions = [v for v in versions if v.key in result.versions and v.key != massgaben_version]
     units = {v.key: v.reading.structure.units() for v in versions}
-    chain_of = {(result["versions"][i], s["article"], s["number"]): chain
-                for chain in result["chains"] for i, s in enumerate(chain["steps"]) if s and "number" in s}
+    chain_of = {(result.versions[i], s.position.article, s.position.number): chain
+                for chain in result.chains for i, s in enumerate(chain.steps) if s and s.position}
     terms = law_terms(versions)
-    unclear = []
-    amended = result.get("amended") or {"versions": [], "chains": []}
-    amended_index = {c["unit"]: c for c in amended["chains"]}
+    found_refs = References(law_terms=terms)
+    unclear, not_amended = found_refs.unclear, found_refs.not_amended
+    amended_index = {c.amended.unit: c for c in result.amended}
     instructions = {v.key: v.reading.instructions for v in versions}
     laws = amended_laws([(i.law, i.abbreviation) for found in instructions.values() for i in found])
-    amended.setdefault("not_amended", [])
     names_law = re.compile("|".join(re.escape(t) for t in terms), re.IGNORECASE) if terms else None
     for source in sources:
         text = (source.get("text") or "").translate(_SPACES)
@@ -262,7 +325,7 @@ def attach(result: dict, versions: list, sources: list[dict], pairs: list[dict])
                     else:
                         # among the bill's laws the statement names, the only one with this number
                         having = [n for n in named_laws if version is not None
-                                  and _has(n, number, cite, version.key, units, amended, amended_index)]
+                                  and _has(n, number, cite, version.key, units, result, amended_index)]
                         options = having if having else (list(named_laws) if len(named_laws) == 1 else [])
                         if len(options) != 1:
                             unclear.append(_unclear(source, shown, cite, number, "mehrere Gesetze des Entwurfs genannt"
@@ -278,13 +341,11 @@ def attach(result: dict, versions: list, sources: list[dict], pairs: list[dict])
                         unclear.append({**entry, "reason": reason})
                         continue
                     chain = amended_index.get(f"{amended_law}|{target}")
-                    if not _present(chain, amended, version.key):
-                        amended["not_amended"].append({**entry, "version": version.key})
+                    if not _present(chain, result.versions, version.key):
+                        not_amended.append({**entry, "version": version.key})
                         continue
-                    _add(chain, {"source": source["key"], "relation": "zitiert", "version": version.key,
-                                 "unit": target, "named": not implicit, "citation": shown,
-                                 "source_chars": [cite["start"], cite["end"]]},
-                         (source["key"], "zitiert", version.key, target))
+                    found_refs._add(chain, Bezug(source["key"], ZITIERT, version.key, unit=target, named=not implicit,
+                                                 citation=shown, source_chars=(cite["start"], cite["end"])))
                     continue
                 unit = number if cite["kind"] == "§" else f"Anlage {number}"
                 if version is not None:
@@ -300,11 +361,9 @@ def attach(result: dict, versions: list, sources: list[dict], pairs: list[dict])
                     unclear.append(_unclear(source, shown, cite, unit, f"anderer Titel: {cite['title'][:40]}"))
                     continue
                 chain = chain_of[(version.key, found.article, found.number)]
-                _add(chain, {"source": source["key"], "relation": "zitiert", "version": version.key,
-                             "article": found.article, "number": found.number,
-                             "named": law == "this" and not implicit,
-                             "citation": shown, "source_chars": [cite["start"], cite["end"]]},
-                     (source["key"], "zitiert", version.key, found.number))
+                found_refs._add(chain, Bezug(source["key"], ZITIERT, version.key, found.article, found.number,
+                                             named=law == "this" and not implicit, citation=shown,
+                                             source_chars=(cite["start"], cite["end"])))
     for pair in pairs:
         if pair["target"] not in units:
             continue
@@ -318,19 +377,12 @@ def attach(result: dict, versions: list, sources: list[dict], pairs: list[dict])
                 for instruction in instructions[pair["target"]]:
                     chain = amended_index.get(instruction.unit_key)
                     if chain and instruction.start <= position < instruction.end:
-                        _add(chain, {"source": pair["source"], "relation": "Wortlaut geteilt",
-                                     "version": pair["target"], "unit": instruction.unit_key.split("|", 1)[1],
-                                     "equal_tokens": row["equal_tokens"],
-                                     "new_vs_earlier": bool(row.get("new_vs_earlier"))},
-                             (pair["source"], "Wortlaut geteilt", pair["target"], instruction.unit_key))
+                        found_refs._add(chain, Bezug(pair["source"], GETEILT, pair["target"],
+                                                     unit=instruction.unit_key.split("|", 1)[1],
+                                                     equal_tokens=row["equal_tokens"],
+                                                     new_vs_earlier=bool(row.get("new_vs_earlier"))))
                 continue  # otherwise outside every Vorschrift and annex (e.g. the Begründung)
             chain = chain_of[(pair["target"], found.article, found.number)]
-            _add(chain, {"source": pair["source"], "relation": "Wortlaut geteilt", "version": pair["target"],
-                         "article": found.article, "number": found.number, "equal_tokens": row["equal_tokens"],
-                         "new_vs_earlier": bool(row.get("new_vs_earlier"))},
-                 (pair["source"], "Wortlaut geteilt", pair["target"], found.number))
-    for chain in [*result["chains"], *amended["chains"]]:
-        for entry in chain.get("statements", []):
-            entry.pop("_key", None)
-    result["unclear"] = unclear
-    result["references"] = {"method": VERSION, "law_terms": list(terms)}
+            found_refs._add(chain, Bezug(pair["source"], GETEILT, pair["target"], found.article, found.number,
+                                         equal_tokens=row["equal_tokens"], new_vs_earlier=bool(row.get("new_vs_earlier"))))
+    return found_refs

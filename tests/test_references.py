@@ -54,9 +54,8 @@ def test_a_narrow_space_inside_a_citation_is_read():
 
 def build(sources, pairs=()):
     vs = versions()
-    result = history.build(vs).as_dict()
-    references.attach(result, vs, sources, list(pairs))
-    return result
+    result = history.build(vs)
+    return references.find(result, vs, sources, list(pairs)).into(result.as_dict())
 
 
 def chain(result, version, number):
@@ -164,9 +163,8 @@ Dieses Gesetz tritt in Kraft.
 
 def mantel_result(sources, pairs=()):
     vs = [history.Version("T1", "gesetzentwurf", "2026-01-01", MANTEL, "a" * 64)]
-    result = history.build(vs).as_dict()
-    references.attach(result, vs, sources, list(pairs))
-    return result
+    result = history.build(vs)
+    return references.find(result, vs, sources, list(pairs)).into(result.as_dict())
 
 
 def amended_chain(result, label):
@@ -271,3 +269,19 @@ def test_a_law_name_split_at_a_line_end_is_still_recognised():
     assert [(c["numbers"], c["law"], c["amended_law"]) for c in found] == [
         (["6"], "amended", "EGBGB"), (["48"], "amended", "BörsZulV")]
     assert text[found[0]["start"]:found[0]["end"]].endswith("Bürger-lichen Gesetzbuche")
+
+
+def test_bezuege_are_found_per_chain_and_the_verlauf_stays_as_it_was():
+    start = MANTEL.index("In § 356b Absatz 1")
+    row = {"target": {"chars": [start, start + 40]}, "equal_tokens": 9, "reference_only": False, "new_vs_earlier": False}
+    pairs = [{"source": "S1", "target": "T1", "matches": [row, {**row, "equal_tokens": 4, "new_vs_earlier": True}]}]
+    vs = [history.Version("T1", "gesetzentwurf", "2026-01-01", MANTEL, "a" * 64)]
+    verlauf = history.build(vs)
+    before = verlauf.as_dict()
+    found = references.find(verlauf, vs, [{"key": "S1", "date": "2026-02-01", "text": "§ 356b BGB"}], pairs)
+    chain = next(c for c in verlauf.amended if c.amended.label == "BGB § 356b")
+    shared = [b for b in found.of(chain.id) if b.relation == references.GETEILT]
+    # the same passage twice is one Bezug, counted twice, its shared words added up
+    assert [(b.count, b.equal_tokens, b.new_vs_earlier) for b in shared] == [(2, 13, True)]
+    assert [b.relation for b in found.of(chain.id)] == [references.ZITIERT, references.GETEILT]
+    assert verlauf.as_dict() == before  # the Verlauf is not changed by finding its Bezüge
