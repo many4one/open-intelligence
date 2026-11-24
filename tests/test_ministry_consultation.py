@@ -59,14 +59,24 @@ GDV_TEXT = ("Die Versicherungswirtschaft begruesst die Garantien im Altersvorsor
 class Server:
     def __init__(self, robots_txt=BMF_ROBOTS, version="4"):
         self.urls, self.robots_txt, self.version = [], robots_txt, version
+        self.robots = {}   # robots.txt of another host: its text, None (missing) or an HTTP status served instead
+        self.moved = {}    # address -> the address it redirects to (301)
 
     def __call__(self, url, headers, timeout):
         self.urls.append(url)
-        path = urllib.parse.urlsplit(url).path
+        parts = urllib.parse.urlsplit(url)
+        path = parts.path
         if path == "/robots.txt":
-            if self.robots_txt is None:
+            text = self.robots.get(parts.hostname, self.robots_txt)
+            if text is None:
                 return FakeResponse(404, b"not found", "text/plain")
-            return FakeResponse(200, self.robots_txt, "text/plain")
+            if isinstance(text, int):
+                return FakeResponse(text, b"", "text/plain")
+            return FakeResponse(200, text, "text/plain")
+        if url in self.moved:
+            moved = FakeResponse(301, b"", "text/html")
+            moved.headers["location"] = self.moved[url]
+            return moved
         if url == PAGE_URL:
             return FakeResponse(200, page(self.version), "text/html;charset=UTF-8")
         if path.endswith("Stellungnahme-vzbv.pdf"):
@@ -225,6 +235,59 @@ def test_a_missing_robots_txt_allows_the_page(root, server, capsys):
     assert cli(root, "create", "f", "--title", "Altersvorsorge") == 0
     cli(root, "consultation", "f", PAGE_URL)
     assert any(u.endswith("Stellungnahme-gdv.pdf?__blob=publicationFile&v=3") for u in server.urls)
+
+
+GDV = BMF + FOLDER + "/Stellungnahmen/Stellungnahme-gdv.pdf?__blob=publicationFile&v=3"
+MOVED_GDV = "https://www.bmjv.de/SharedDocs/Downloads/DE/Stellungnahmen/Stellungnahme-gdv.pdf?__blob=publicationFile&v=3"
+
+
+@pytest.mark.parametrize("target_robots,problem", [
+    (b"User-agent: *\nDisallow: /SharedDocs/\n", "robots.txt of the site excludes this address; nothing fetched"),
+    (b"User-agent: *\nCrawl-delay: 600\n", "robots.txt asks for 600 s between requests"),
+    (503, "robots.txt of the site is unreachable; nothing fetched"),
+], ids=["excluded", "longer-delay", "unreachable"])
+def test_a_redirect_target_is_requested_only_if_its_own_robots_txt_allows_it(root, server, capsys, target_robots,
+                                                                            problem):
+    """A statement linked on bundesfinanzministerium.de redirects to bmjv.de: the robots.txt of bmjv.de decides."""
+    server.moved[GDV] = MOVED_GDV
+    server.robots["www.bmjv.de"] = target_robots
+    assert cli(root, "create", "f", "--title", "Altersvorsorge") == 0
+    assert cli(root, "consultation", "f", PAGE_URL) != 0
+    problems = [line for line in capsys.readouterr().err.splitlines() if "bmjv" in line]
+    assert len(problems) == 1 and "Versicherungswirtschaft" in problems[0]
+    assert f"redirected to www.bmjv.de: {problem}" in problems[0]
+    assert "https://www.bmjv.de/robots.txt" in server.urls
+    assert [u for u in server.urls if "bmjv.de" in u and not u.endswith("/robots.txt")] == []   # nothing else from there
+    assert [m.label.split(":")[0] for m in CaseStore(context(root, "fall")).members("f")] == [
+        "Verbraucherzentrale Bundesverbands (vzbv)"]                                 # the other statement is stored
+
+
+def test_a_statement_redirected_to_an_allowed_address_is_stored_with_both_addresses(root, server, capsys):
+    server.moved[GDV] = MOVED_GDV
+    server.robots["www.bmjv.de"] = b"User-agent: *\nDisallow: /privat/\nCrawl-delay: 180\n"
+    assert cli(root, "create", "f", "--title", "Altersvorsorge") == 0
+    cli(root, "consultation", "f", PAGE_URL)
+    at = server.urls.index(GDV)
+    assert server.urls[at:at + 3] == [GDV, "https://www.bmjv.de/robots.txt", MOVED_GDV]
+    assert "bmjv" not in capsys.readouterr().err
+    from open_intelligence.core.foundation import Operation
+    from open_intelligence.data.original_store import OperatorAuthority
+    store = CaseStore(context(root, "fall"))
+    reader = OperatorAuthority("tester", "open-source-research", frozenset({Operation.READ}), "test")
+    [record] = [r for r in store.ctx.originals().list(authority=reader) if r.record_id.endswith("Stellungnahme-gdv.pdf")]
+    assert (record.source_url, record.final_url, record.metadata["redirects"]) == (GDV, MOVED_GDV, [MOVED_GDV])
+    assert any("(GDV)" in m.label for m in store.members("f"))
+
+
+def test_a_page_redirected_to_an_excluded_address_is_not_read(root, server, capsys):
+    moved = "https://www.bmjv.de/SharedDocs/Gesetzgebungsverfahren/DE/2025_Altersvorsorge.html"
+    server.moved[PAGE_URL] = moved
+    server.robots["www.bmjv.de"] = b"User-agent: *\nDisallow: /SharedDocs/\n"
+    assert cli(root, "create", "f", "--title", "Altersvorsorge") == 0
+    assert cli(root, "consultation", "f", PAGE_URL) != 0
+    assert ("redirected to www.bmjv.de: robots.txt of the site excludes this address; nothing fetched"
+            in capsys.readouterr().err)
+    assert server.urls == [BMF + "/robots.txt", PAGE_URL, "https://www.bmjv.de/robots.txt"]
 
 
 def test_stored_statements_carry_the_terms_and_are_never_passed_on_in_full(root, server, capsys):

@@ -6,6 +6,10 @@ bounded streaming reads, SHA-256 and retrieval metadata. Provider-specific
 headers (for example a declared User-Agent) are supplied by the connector.
 Request headers are never logged or returned.
 
+A caller can pass ``before_redirect`` to ``Fetcher.get``: it is called with each
+validated redirect target before that address is requested (a connector checks the
+target site's robots.txt there); whatever it raises ends the fetch.
+
 Credentials (``Authorization``, ``Proxy-Authorization``, ``Cookie``, ``X-Api-Key``,
 ``Api-Key``) are sent only to the origin they were given for: a redirect to another
 host, even an allowed one, is followed without them, and they are not restored if a
@@ -199,7 +203,8 @@ class Fetcher:
                              url=url, status=response.status)
         return b"".join(chunks)
 
-    def get(self, url: str, *, headers: dict | None = None) -> Fetched:
+    def get(self, url: str, *, headers: dict | None = None,
+            before_redirect: Callable[[str], None] | None = None) -> Fetched:
         requested = check_url(url, self.policy.allowed_hosts)
         current, redirects, attempts, retries = requested, [], 0, 0
         send = dict(headers or {})
@@ -249,6 +254,8 @@ class Fetcher:
                             raise FetchError(FailureKind.UNSAFE_REDIRECT,
                                              "redirect to a destination that is not allowed",
                                              url=current, status=status, attempts=attempts) from None
+                        if before_redirect is not None:
+                            before_redirect(following)  # raises to stop: the target is then not requested
                         if _host(following) != _host(current):
                             kept = {k: v for k, v in send.items() if k.lower() not in CREDENTIAL_HEADERS}
                             withheld = withheld or len(kept) != len(send)
