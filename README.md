@@ -628,6 +628,67 @@ defaults to `$OI_STORE`. Shared wording shows that text is shared, not who wrote
 why, or what effect it had. Worked example:
 [docs/fallbeispiel-jstg2007.md](docs/fallbeispiel-jstg2007.md).
 
+## Knowledge: claims, evidence and reviews
+
+A claim is one checkable statement with evidence in the stored originals and a person's review
+of it ([ADR-068](docs/architecture/decisions/0068-knowledge-layer-and-editorial-workplace.md);
+terms in [CONTEXT.md](CONTEXT.md), section „Wissen und Redaktion“). It lives in
+`wissen.sqlite3` of the workspace, next to the cases; cases and their outputs are not changed.
+
+```sh
+uv run open-intelligence knowledge claim add --kind quellenaussage --case altersvorsorge \
+  --text "Der vzbv hielt den Kostendeckel von 1,5 Prozent für zu hoch." --workspace fall-altersvorsorge --actor NAME
+uv run open-intelligence knowledge evidence add 2 --doc S58 \
+  --quote "Kostendeckel von 1,5 Prozent pro Jahr ist deutlich zu hoch" --workspace fall-altersvorsorge --actor NAME
+uv run open-intelligence knowledge evidence history 4 --recompute --vorschrift "AltZertG § 1" --fassung T6 \
+  --workspace fall-altersvorsorge --actor NAME
+uv run open-intelligence knowledge assess 2 --decision confirmed --state 2 --note "Kernforderung, S. 1" \
+  --workspace fall-altersvorsorge --actor NAME
+uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsorge --actor NAME
+```
+
+- **Evidence** is a quote looked up in the document's stored **text version** (`--doc S58` names
+  the document as the case pages do), or a **history reference** to a finding of a Verlauf. The
+  text version is stored as a file (`wissen/texte/`) with tool and tool version, so a quote check
+  repeats even when `pdftotext` has changed or is gone. A history reference keeps a stable key
+  (geänderte Vorschrift, or Vorschrift as the Fassung names it, plus the Fassung's SHA-256), the
+  input hashes, the method versions and a snapshot of the finding.
+- **Only a computation by the store itself checks a finding.** `--recompute` computes the claim's
+  case now; `--result ergebnis.json` takes the finding from a file and leaves it *ungeprüft* until
+  `show --verify` computes the case and finds the same finding. A different finding invalidates the
+  reference for good. `show` reports quotes (*Zitat*) and computed findings (*Verlaufsbefund*)
+  separately.
+- Each change of a claim's evidence makes a new **evidence state**; an assessment names the state
+  it judged (`--state`, shown by `show`), and is only accepted for the current one. **A confirmation
+  is accepted only once the evidence is technically verified** (quote found, finding recomputed);
+  rejections, doubts (`uncertain`) and corrections can be recorded before. A confirmation
+  of an earlier state counts as *erneut zu prüfen*; disagreeing assessments make it *strittig*,
+  never confirmed. A claim is usable only when all its supporting evidence is checked and its
+  support is confirmed. A quote that is not found, or a finding not yet checked, leaves it a
+  hypothesis. A check that cannot run (tool missing, stored text damaged) is *derzeit nicht prüfbar*:
+  the claim is not usable until a check succeeds, but nothing is invalidated.
+- **Current source rules on every read.** Each read checks the originals of every piece of evidence
+  against their stored and current restrictions. An original that is gone or no longer permitted
+  withdraws the evidence at once (no `prune` needed): its quote and snapshot are no longer shown, the
+  claim gets a new evidence state, and lifting the restriction later does not revive it. The claim's
+  own text is hidden too, because it may repeat what the source says, until a person decides it does
+  not (`claim release N`). If a permission cannot be checked at all (store unreadable), the content
+  is hidden and the claim not usable until a check succeeds; nothing is withdrawn or deleted for that.
+- **Knowledge entries** (`entry add --identity lobbyregister:R… | vorschrift:EStG § 10a | …`) and
+  **links** (`link claim:3 concerns entry:…`, `contradicts` between claims) join claims across
+  cases of one workspace; `entry show` lists them with their cases and contradictions.
+- `block KIND ID --reason CODE` blocks a claim, evidence, text version, history reference or entry: it
+  is shown nowhere (text, quotes, snapshots and the review notes that judged it read as
+  `[gesperrt]`). The reason is a fixed code (`source_withdrawn`, `permission_revoked`,
+  `terms_changed`, `privacy`, `legal_requirement`, `editorial_withdrawal`, `other`), never free text.
+  `--delete` also removes that content from the database (with SQLite `secure_delete`) and the text
+  files; the block row stays as a tombstone with the code. **Limit:** this does not reach copies outside
+  the database file (backups, Time Machine, file-system or SSD remnants); complete physical deletion
+  and tenant isolation follow in the later security work.
+  `prune` lists text versions and history references whose original is gone or no longer permitted
+  (`--apply` deletes their content). Model proposals are stored only as unconfirmed claims with
+  their model run; a failed run stores none.
+
 ## Frozen components
 
 `open-intelligence report`, `analyze-original`, the review interface
@@ -675,6 +736,7 @@ src/open_intelligence/
   ai/          model adapter, document preparation, quotation checks (analyze/support: frozen)
   core/        source versions, byte locations, operations, source restrictions
   reports/     rendering and revocation (pipeline: frozen)
+  knowledge/   claims, evidence states, assessments, text versions, history references (ADR-068)
   evaluation/  frozen evaluation checks
   review/      frozen local review interface and gold review
   analysis/    SEC Schedule 13D signature roles (used by the SEC importer)

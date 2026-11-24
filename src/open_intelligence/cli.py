@@ -23,6 +23,7 @@ COMMANDS = (
     ("report", "report", "write a cited report from stored documents with a language model"),
     ("compare", "compare", "find shared wording between stored documents; HTML pages per pair"),
     ("case", "case", "collect stored originals under a research question and compare them"),
+    ("knowledge", "knowledge", "claims with evidence and reviews, knowledge entries and links"),
 )
 ACQUISITION_COMMANDS = tuple(name for name, target, _ in COMMANDS if target == "acquisition")
 
@@ -45,6 +46,9 @@ def _dispatch(command: str, argv: list[str]) -> int:
     if target == "case":
         from open_intelligence.cases import cli as case_cli
         return case_cli.main(argv)
+    if target == "knowledge":
+        from open_intelligence.knowledge import cli as knowledge_cli
+        return knowledge_cli.main(argv)
     if target == "report":
         from open_intelligence.reports import cli as report_cli
         return report_cli.main(argv)
