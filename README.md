@@ -689,6 +689,48 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   (`--apply` deletes their content). Model proposals are stored only as unconfirmed claims with
   their model run; a failed run stores none.
 
+## Articles: write, review passages, approve
+
+An article (also a dossier or a book chapter) is a sequence of immutable versions in Markdown, kept in
+the workspace's `wissen.sqlite3` next to the claims (ADR-068). Texts written with ChatGPT or Claude
+are imported as they are; the file is not changed.
+
+```sh
+uv run open-intelligence knowledge article import BERICHT.md --slug altersvorsorge --tools "Claude (Anthropic)" \
+  --workspace fall-altersvorsorge --actor NAME
+uv run open-intelligence knowledge article passages altersvorsorge --workspace fall-altersvorsorge --actor NAME
+uv run open-intelligence knowledge article review altersvorsorge 3 --asserts-fact --basis belegt --result ok \
+  --workspace fall-altersvorsorge --actor NAME
+uv run open-intelligence knowledge article problems altersvorsorge --workspace fall-altersvorsorge --actor NAME
+uv run open-intelligence knowledge article status altersvorsorge approved --note "fachlich geprüft" \
+  --workspace fall-altersvorsorge --actor NAME
+uv run open-intelligence knowledge article export altersvorsorge --out ENTWURF.md --workspace fall-altersvorsorge \
+  --actor NAME
+```
+
+- **Passages** are paragraphs, list items, table rows and block quotes; headings give the context.
+  Each passage is labelled at its end: `{: .tatsache}`, `.quellenaussage`, `.hypothese`, `.meinung`,
+  `.einordnung` or `.ueberleitung`. Claims are cited with `[[A7]]`; other report marks
+  (`[[S16 > "…"]]`, `[[MinStG § 87]]`) are kept and checked on export (B4).
+- **Every passage is reviewed**, not only marked ones: does it assert a checkable fact, and on what
+  basis (`belegt` – it cites usable claims, `allgemein_bekannt`, or `keine_tatsache`)? A factual
+  assertion labelled as opinion, hypothesis or assessment is the finding `relabelled_fact` and never
+  passes. A review holds for the passage's text and label, its context (section heading and
+  neighbouring passages) and the evidence states of the claims it cites; if one of them changes, the
+  passage must be reviewed again, also with unchanged text. Unchanged passages keep their review in a
+  new version.
+- **Status**: draft → in_review → approved (only without `problems`), back to draft, or withdrawn
+  (with a note). A new version starts as draft. `approval` is checked again later: a claim blocked
+  after approval makes it no longer hold. Approval is neither export nor publication (B4).
+- **Comments** per passage (`comment`, `resolve`); **proposals** for a new wording of one passage
+  (`propose`, `adopt`, `reject`), from a person or later a model run; nothing changes until adopted.
+  **Compare** two versions passage by passage with a word diff (`diff`); **restore** an earlier one as
+  a new version (`restore`). `export` writes an editable Markdown file with a facts block (title,
+  version, status, author, tools, reviewers); comments only with `--with-comments`.
+- **No reuse of blocked content**: a version may not cite a blocked or withdrawn claim, nor repeat a
+  hidden claim's wording or a hidden quote word for word; an old version that does so after a
+  blocking is not shown, exported or restored.
+
 ## Frozen components
 
 `open-intelligence report`, `analyze-original`, the review interface
@@ -736,7 +778,7 @@ src/open_intelligence/
   ai/          model adapter, document preparation, quotation checks (analyze/support: frozen)
   core/        source versions, byte locations, operations, source restrictions
   reports/     rendering and revocation (pipeline: frozen)
-  knowledge/   claims, evidence states, assessments, text versions, history references (ADR-068)
+  knowledge/   claims, evidence states, assessments, text versions, history references, articles (ADR-068)
   evaluation/  frozen evaluation checks
   review/      frozen local review interface and gold review
   analysis/    SEC Schedule 13D signature roles (used by the SEC importer)
