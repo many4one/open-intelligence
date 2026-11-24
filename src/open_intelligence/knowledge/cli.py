@@ -13,7 +13,8 @@
     open-intelligence knowledge link claim:3 concerns entry:lobbyregister:R000123 [--basis ID] [--note TEXT]
     open-intelligence knowledge unlink LINK --reason TEXT
     open-intelligence knowledge show CLAIM [--verify]
-    open-intelligence knowledge block claim|evidence|text_version ID --reason TEXT [--delete]
+    open-intelligence knowledge claim release CLAIM
+    open-intelligence knowledge block claim|evidence|text_version|history_ref|entry ID --reason CODE [--delete]
     open-intelligence knowledge prune [--apply]
 
 ``--doc`` names a document as the case pages do (S1 … sources, T1 … versions, in the order of
@@ -34,7 +35,7 @@ from open_intelligence.comparison import run as comparison
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeError
 from open_intelligence.knowledge.store import (BLOCK_TARGETS, CLAIM_KINDS, DIRECTIONS, ENTRY_KINDS, READ_OPERATIONS,
-                                               RELATIONS, STAGES, KnowledgeError, KnowledgeStore)
+                                               REASONS, RELATIONS, STAGES, KnowledgeError, KnowledgeStore)
 
 LABELS = {"verified": "verifiziert", "not_found": "nicht gefunden", "none": "kein Beleg", "open": "offen",
           "confirmed": "bestätigt", "corrected": "korrigiert", "rejected": "verworfen", "uncertain": "unsicher",
@@ -69,6 +70,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--kind", required=True, choices=CLAIM_KINDS)
     p.add_argument("--case", default="", help="case the claim belongs to")
     p.add_argument("--supersedes", type=int, help="claim this one corrects")
+    _common(p)
+    p = claim.add_parser("release", help="show a claim's text again: it repeats nothing of its withdrawn or "
+                                         "blocked evidence (your decision, recorded)")
+    p.add_argument("claim", type=int)
     _common(p)
     p = claim.add_parser("list", help="list claims with their status")
     p.add_argument("--case")
@@ -129,7 +134,8 @@ def build_parser() -> argparse.ArgumentParser:
                                      "reference or entry")
     p.add_argument("kind", choices=BLOCK_TARGETS)
     p.add_argument("id", type=int)
-    p.add_argument("--reason", required=True)
+    p.add_argument("--reason", required=True, choices=tuple(REASONS),
+                   help="ground code: " + ", ".join(f"{k} ({v})" for k, v in REASONS.items()))
     p.add_argument("--delete", action="store_true", help="also remove the content; a tombstone remains")
     _common(p)
     p = sub.add_parser("prune", help="list (or --apply: delete) text versions and history references whose original "
@@ -244,6 +250,10 @@ def main(argv=None) -> int:
             claim = store.add_claim(args.text, kind=args.kind, actor=args.actor, case=args.case,
                                     supersedes=args.supersedes)
             _print(args, {"claim": claim}, [f"Aussage {claim} angelegt (Belegstand 1, noch ohne Beleg)"])
+        elif action == "claim release":
+            released = store.release_text(args.claim, actor=args.actor)
+            _print(args, released, [f"Text von Aussage {args.claim} wieder sichtbar (Belege "
+                                    f"{', '.join(map(str, released['evidence'])) or '–'} bleiben gesperrt)"])
         elif action == "claim list":
             claims = [{**c, "status": store.status(c["id"])} for c in store.claims(case=args.case)]
             _print(args, claims, [f"{c['id']}: {c['text'] if c['text'] is not None else HIDDEN} – "
@@ -286,7 +296,8 @@ def main(argv=None) -> int:
             _show(store, args)
         elif action == "block":
             result = store.block(args.kind, args.id, reason=args.reason, actor=args.actor, delete=args.delete)
-            _print(args, result, [f"{args.kind} {args.id} {'gelöscht' if args.delete else 'gesperrt'}; "
+            _print(args, result, [f"{args.kind} {args.id} {'gelöscht' if args.delete else 'gesperrt'} "
+                                  f"({REASONS[args.reason]}); "
                                   f"erneut zu prüfen: Aussagen {', '.join(map(str, result['claims'])) or '–'}"])
         elif action == "prune":
             found = store.prune(actor=args.actor, apply=args.apply)

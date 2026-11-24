@@ -659,7 +659,9 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   reference for good. `show` reports quotes (*Zitat*) and computed findings (*Verlaufsbefund*)
   separately.
 - Each change of a claim's evidence makes a new **evidence state**; an assessment names the state
-  it judged (`--state`, shown by `show`), and is only accepted for the current one. A confirmation
+  it judged (`--state`, shown by `show`), and is only accepted for the current one. **A confirmation
+  is accepted only once the evidence is technically verified** (quote found, finding recomputed);
+  rejections, doubts (`uncertain`) and corrections can be recorded before. A confirmation
   of an earlier state counts as *erneut zu prüfen*; disagreeing assessments make it *strittig*,
   never confirmed. A claim is usable only when all its supporting evidence is checked and its
   support is confirmed. A quote that is not found, or a finding not yet checked, leaves it a
@@ -668,14 +670,21 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
 - **Current source rules on every read.** Each read checks the originals of every piece of evidence
   against their stored and current restrictions. An original that is gone or no longer permitted
   withdraws the evidence at once (no `prune` needed): its quote and snapshot are no longer shown, the
-  claim gets a new evidence state, and lifting the restriction later does not revive it.
+  claim gets a new evidence state, and lifting the restriction later does not revive it. The claim's
+  own text is hidden too, because it may repeat what the source says, until a person decides it does
+  not (`claim release N`). If a permission cannot be checked at all (store unreadable), the content
+  is hidden and the claim not usable until a check succeeds; nothing is withdrawn or deleted for that.
 - **Knowledge entries** (`entry add --identity lobbyregister:R… | vorschrift:EStG § 10a | …`) and
   **links** (`link claim:3 concerns entry:…`, `contradicts` between claims) join claims across
   cases of one workspace; `entry show` lists them with their cases and contradictions.
-- `block KIND ID --reason …` blocks a claim, evidence, text version, history reference or entry: it
+- `block KIND ID --reason CODE` blocks a claim, evidence, text version, history reference or entry: it
   is shown nowhere (text, quotes, snapshots and the review notes that judged it read as
-  `[gesperrt]`). `--delete` also removes that content from the database and the text files; the
-  block row stays as a tombstone with the reason, which must name the ground, not the content.
+  `[gesperrt]`). The reason is a fixed code (`source_withdrawn`, `permission_revoked`,
+  `terms_changed`, `privacy`, `legal_requirement`, `editorial_withdrawal`, `other`), never free text.
+  `--delete` also removes that content from the database (with SQLite `secure_delete`) and the text
+  files; the block row stays as a tombstone with the code. **Limit:** this does not reach copies outside
+  the database file (backups, Time Machine, file-system or SSD remnants); complete physical deletion
+  and tenant isolation follow in the later security work.
   `prune` lists text versions and history references whose original is gone or no longer permitted
   (`--apply` deletes their content). Model proposals are stored only as unconfirmed claims with
   their model run; a failed run stores none.

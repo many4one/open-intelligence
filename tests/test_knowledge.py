@@ -108,7 +108,7 @@ def test_replaced_and_blocked_evidence_changes_the_state(store, root):
         store.add_quote(claim, sha256=original.sha256, quote="Der Verband", actor="tester",
                         replaces=evidence["evidence"])
     store.assess(claim, decision="confirmed", note="ok", actor="tester", state=store.status(claim)["state"])
-    store.block("evidence", replaced["evidence"], reason="Rechtsgrund", actor="tester")
+    store.block("evidence", replaced["evidence"], reason="legal_requirement", actor="tester")
     status = store.status(claim)
     assert status["quote"] == "none" and status["support"] == "review_again" and not status["usable"]
 
@@ -239,6 +239,7 @@ def test_a_source_restricted_later_makes_its_text_quotes_and_claims_unusable_wit
     assert not status["usable"] and status["quote"] == "none" and status["support"] == "review_again"
     shown = store.evidence(claim)[0]
     assert shown["quote"] is None and shown["invalidated"]["cause"] == "withdrawn"
+    assert store.claim(claim)["text"] is None  # derived from the withdrawn source
     assert store.verify(claim, actor="tester") == []  # nothing active left to check
     # Lifting the restriction again does not revive the withdrawn evidence or the old confirmation.
     rules.table.clear()
@@ -253,7 +254,7 @@ def test_a_blocked_claim_shows_no_text_quote_note_or_snapshot_anywhere(store, ro
     store.assess(claim, decision="confirmed", note=f"Zitat: {QUOTE}", actor="tester", state=2)
     entry = store.add_entry(kind="organisation", identity="lobbyregister:R1", title="Verband", actor="tester")
     store.link(("claim", str(claim)), "concerns", ("entry", str(entry)), actor="tester", note="Notiz zum Verband")
-    store.block("claim", claim, reason="einstweilige Verfügung", actor="tester")
+    store.block("claim", claim, reason="legal_requirement", actor="tester")
     assert store.claim(claim)["text"] is None and store.claims()[0]["text"] is None
     assert store.entry_view(entry)["claims"][0]["text"] is None
     assert all(e["quote"] is None for e in store.evidence(claim))
@@ -271,17 +272,20 @@ def test_a_blocked_claim_shows_no_text_quote_note_or_snapshot_anywhere(store, ro
 def test_blocked_evidence_hides_its_quote_and_the_notes_that_judged_it(store, root):
     claim, evidence, _ = claim_with_quote(store, root)
     store.assess(claim, decision="confirmed", note=f"Zitat: {QUOTE}", actor="tester", state=2)
-    store.block("text_version", evidence["text_version"], reason="Urheberrecht", actor="tester")
+    store.block("text_version", evidence["text_version"], reason="legal_requirement", actor="tester")
     assert store.evidence(claim)[0]["quote"] is None
     assert store.assessments(claim)[0]["note"] is None
-    assert store.claim(claim)["text"]  # the claim itself is the person's statement and stays
+    # The claim may repeat what the blocked source says: hidden until a person releases its text.
+    assert store.claim(claim)["text"] is None
+    store.release_text(claim, actor="tester")
+    assert store.claim(claim)["text"]
     with pytest.raises(KnowledgeError, match="blocked"):
         store.read_text(evidence["text_version"])
 
 
 def test_a_blocked_entry_shows_no_title(store, root):
     entry = store.add_entry(kind="organisation", identity="lobbyregister:R7", title="Person X", actor="tester")
-    store.block("entry", entry, reason="Persönlichkeitsrecht", actor="tester", delete=True)
+    store.block("entry", entry, reason="privacy", actor="tester", delete=True)
     assert store.entry(entry)["title"] is None and store.entries()[0]["identity"] is None
 
 
@@ -294,11 +298,11 @@ def test_a_deletion_leaves_no_protected_content_in_any_table_or_file(store, root
     claim, evidence, _ = claim_with_quote(store, root, text="Der Verband will einen Deckel.")
     store.assess(claim, decision="confirmed", note=f"Zitat geprüft: „{QUOTE}“", actor="tester", state=2)
     version = store.text_version(evidence["text_version"])
-    store.block("text_version", version["id"], reason="Löschverlangen des Rechteinhabers", actor="tester", delete=True)
+    store.block("text_version", version["id"], reason="legal_requirement", actor="tester", delete=True)
     dump = _dump(store)
     assert QUOTE not in dump and "Kostendeckel" not in dump and "Positivliste" not in dump
     assert not (store.texts / f"{version['sha256']}.txt").exists()
-    assert "Löschverlangen des Rechteinhabers" in dump  # the tombstone: ground, not content
+    assert "'legal_requirement'" in dump  # the tombstone: a ground code, not content
     states = store.states(claim)
     assert states[-1]["reason"] == f"text_version {version['id']} deleted"
 
@@ -311,7 +315,7 @@ def test_a_deleted_claim_loses_text_quotes_notes_and_snapshots(store, root):
     original = put(root, STATEMENT, "s.txt")
     store.add_quote(claim, sha256=original.sha256, quote=QUOTE, actor="tester", direction="context")
     store.assess(claim, decision="confirmed", note=f"vgl. {QUOTE}", actor="tester", state=store.status(claim)["state"])
-    store.block("claim", claim, reason="Rechtsgrund", actor="tester", delete=True)
+    store.block("claim", claim, reason="legal_requirement", actor="tester", delete=True)
     dump = _dump(store)
     assert "Geheime Einschätzung" not in dump and QUOTE not in dump and "Versorgungssicherheit" not in dump
     assert store.history_ref(1)["snapshot"] is None
@@ -344,7 +348,9 @@ def test_a_manipulated_result_with_valid_checksums_gives_no_usable_claim(store, 
     claim = store.add_claim("Der Beschluss ändert § 1.", kind="tatsache", actor="tester", case="f")
     added = store.add_history(claim, record=forged, designation="§ 1", version="T2", actor="tester")
     assert added["checked"] is False
-    store.assess(claim, decision="confirmed", note="laut Ergebnisdatei", actor="tester", state=2)
+    with pytest.raises(KnowledgeError, match="technically verified"):
+        store.assess(claim, decision="confirmed", note="laut Ergebnisdatei", actor="tester", state=2)
+    store.assess(claim, decision="uncertain", note="Datei nicht geprüft", actor="tester", state=2)
     status = store.status(claim)
     assert not status["usable"]
     assert (status["finding"], status["quote"]) == ("unchecked", "none")
@@ -535,3 +541,83 @@ def test_an_external_model_run_is_stored_only_where_every_original_and_the_opera
     assert result["outcome"] == "failed"
     result = store.propose({**run, "inputs": [public.sha256]}, proposal(public.sha256), actor="tester")
     assert result["outcome"] == "ok" and store.model_run(result["run"])["external"] == 1
+
+
+# -- final review of #147 ---------------------------------------------------------------------------
+
+def test_a_confirmation_needs_technically_verified_evidence_while_doubts_can_be_recorded_before(store, root):
+    bare = store.add_claim("Ohne Beleg.", kind="quellenaussage", actor="tester")
+    with pytest.raises(KnowledgeError, match="technically verified"):
+        store.assess(bare, decision="confirmed", note="x", actor="tester", state=1)
+    store.assess(bare, decision="uncertain", note="Beleg fehlt noch", actor="tester", state=1)
+    claim, _, _ = claim_with_quote(store, root, quote="steht nirgends im Text")
+    with pytest.raises(KnowledgeError, match="technically verified"):
+        store.assess(claim, decision="confirmed", note="x", actor="tester", state=2)
+    with pytest.raises(KnowledgeError, match="technically verified"):
+        store.assess(claim, decision="corroborated", note="x", actor="tester", state=2, stage="corroboration")
+    store.assess(claim, decision="rejected", note="Zitat nicht gefunden", actor="tester", state=2)
+    newer = store.add_claim("Richtiger Satz.", kind="quellenaussage", actor="tester", supersedes=claim)
+    store.assess(claim, decision="corrected", note="neu gefasst", actor="tester", state=2, replacement=newer)
+    assert store.status(claim)["support"] == "corrected"
+
+
+def test_block_reasons_are_codes_not_free_text(store, root):
+    claim, _, _ = claim_with_quote(store, root)
+    with pytest.raises(KnowledgeError, match="reason must be one of"):
+        store.block("claim", claim, reason="weil der Verband fordert, den Kostendeckel …", actor="tester")
+    assert store.block("claim", claim, reason="editorial_withdrawal", actor="tester")["mode"] == "blocked"
+    with pytest.raises(SystemExit):
+        knowledge_cli.main(["block", "claim", str(claim), "--reason", "Freitext", "--actor", "tester",
+                            "--store", str(root), "--workspace", "fall"])
+
+
+def test_an_uncheckable_permission_hides_content_and_recovers_without_deletion(store, root, monkeypatch):
+    from open_intelligence.data.original_store import OriginalStore, StoreError
+    claim, evidence, _ = claim_with_quote(store, root, text="Der Verband will den Deckel bei einem Punkt.")
+    store.assess(claim, decision="confirmed", note=f"Zitat: {QUOTE}", actor="tester", state=2)
+    original_list = OriginalStore.list
+
+    def broken(self, **kwargs):
+        raise StoreError("store_unavailable", "OperationalError")
+    monkeypatch.setattr(OriginalStore, "list", broken)
+    status = store.status(claim)
+    assert not status["usable"] and status["quote"] == "unavailable" and status["state"] == 2
+    assert store.claim(claim)["text"] is None and store.claims()[0]["text"] is None
+    assert store.evidence(claim)[0]["quote"] is None and store.assessments(claim)[0]["note"] is None
+    with pytest.raises(KnowledgeError):
+        store.read_text(evidence["text_version"])
+    monkeypatch.setattr(OriginalStore, "list", original_list)
+    assert store.evidence(claim)[0]["invalidated"] is None  # nothing was withdrawn or deleted
+    assert store.status(claim)["usable"] and store.claim(claim)["text"]
+    assert store.read_text(evidence["text_version"]) == STATEMENT
+
+
+def test_a_withdrawn_source_hides_the_claims_text_until_a_person_releases_it(root, capsys):
+    rules = FixedRules()
+    store = KnowledgeStore(ScopeContext.workspace(root, "fall", rules=rules), AUTHORITY)
+    secret = "Der Verband will den Deckel bei genau einem Prozentpunkt."
+    claim, _, _ = claim_with_quote(store, root, text=secret)
+    public = put(root, "Amtlich: " + STATEMENT, "amtlich.txt", None)
+    store.add_quote(claim, sha256=public.sha256, quote="Positivliste um Aktienfonds", actor="tester",
+                    direction="context")
+    entry = store.add_entry(kind="organisation", identity="lobbyregister:R9", title="Verband", actor="tester")
+    store.link(("claim", str(claim)), "concerns", ("entry", str(entry)), actor="tester")
+    store.assess(claim, decision="confirmed", note="belegt", actor="tester", state=3)
+    rules.table[LOCAL_FILE] = SourceRestrictions(RESEARCH_PURPOSE, frozenset({Operation.READ}))
+    assert store.claim(claim)["text"] is None and store.claims()[0]["text"] is None
+    assert store.entry_view(entry)["claims"][0]["text"] is None and not store.status(claim)["usable"]
+    ctx_cli = ["--actor", "tester", "--store", str(root), "--workspace", "fall"]
+    knowledge_cli.main(["claim", "list", *ctx_cli])
+    assert secret not in capsys.readouterr().out
+    released = store.release_text(claim, actor="tester")  # a person decides the text repeats nothing protected
+    assert released["evidence"] and store.claim(claim)["text"] == secret
+    assert not store.status(claim)["usable"]  # the withdrawn evidence stays withdrawn
+
+
+def test_a_deletion_also_overwrites_the_removed_text_in_the_database_file(store, root):
+    claim, evidence, _ = claim_with_quote(store, root, text="Der Verband will einen Deckel.")
+    store.assess(claim, decision="confirmed", note=f"Zitat geprüft: {QUOTE}", actor="tester", state=2)
+    store.block("text_version", evidence["text_version"], reason="legal_requirement", actor="tester", delete=True)
+    raw = store.path.read_bytes()
+    assert QUOTE.encode() not in raw and "Kostendeckel".encode() not in raw
+    assert not any(p.name.startswith("wissen.sqlite3-") for p in store.path.parent.iterdir())  # no journal left

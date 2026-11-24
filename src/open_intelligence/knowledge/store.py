@@ -61,6 +61,12 @@ LINK_KINDS = ("claim", "entry", "case", "original", "history_ref")
 RELATIONS = ("concerns", "contradicts", "supports", "mentions", "part_of")
 BLOCK_TARGETS = ("claim", "evidence", "text_version", "history_ref", "entry")
 READ_OPERATIONS = (Operation.READ, Operation.PROCESS, Operation.PERSIST)
+# Grounds of a blocking or deletion. A tombstone keeps only the code: never free text that could repeat
+# the protected content.
+REASONS = {"source_withdrawn": "Quelle zurückgezogen", "permission_revoked": "Berechtigung entzogen",
+           "terms_changed": "Quellbedingungen geändert", "privacy": "Datenschutz",
+           "legal_requirement": "Rechtliche Anforderung", "editorial_withdrawal": "Redaktioneller Rückzug",
+           "other": "Sonstiger Grund"}
 DELETED = "[gelöscht]"
 _IDENTITY = re.compile(r"^([a-z-]+):(\S.*)$")
 _IN = lambda values: "(" + ", ".join(f"'{v}'" for v in values) + ")"  # noqa: E731
@@ -136,7 +142,12 @@ CREATE TABLE link_removals (
 CREATE TABLE blocks (
     id INTEGER PRIMARY KEY, target_kind TEXT NOT NULL CHECK (target_kind IN {_IN(BLOCK_TARGETS)}),
     target_id INTEGER NOT NULL, mode TEXT NOT NULL CHECK (mode IN ('blocked', 'deleted')),
-    reason TEXT NOT NULL CHECK (length(trim(reason)) > 0), at TEXT NOT NULL, actor TEXT NOT NULL);
+    reason TEXT NOT NULL CHECK (reason IN {_IN(REASONS)}), at TEXT NOT NULL, actor TEXT NOT NULL);
+-- A person's decision that a claim's own text repeats nothing of the listed withdrawn or blocked
+-- evidence, so it may be shown again (its evidence stays withdrawn).
+CREATE TABLE text_releases (
+    id INTEGER PRIMARY KEY, claim INTEGER NOT NULL REFERENCES claims(id), evidence TEXT NOT NULL,
+    at TEXT NOT NULL, actor TEXT NOT NULL);
 CREATE INDEX evidence_claim ON evidence(claim);
 CREATE INDEX assessments_claim ON assessments(claim);
 CREATE INDEX links_from ON links(from_kind, from_id);
@@ -190,6 +201,9 @@ class KnowledgeStore:
         self.compute = compute or (lambda case, actor: recompute_case(ctx, case, actor))
         self.path = ctx.directory / "wissen.sqlite3"
         self.texts = ctx.directory / "wissen" / "texte"
+        # Evidence whose originals' permission could not be checked at the last read: shown nowhere and
+        # never usable until a check succeeds again; nothing is withdrawn or deleted for it.
+        self._unverifiable: set[int] = set()
 
     # -- database -------------------------------------------------------------------------------
 
@@ -200,6 +214,8 @@ class KnowledgeStore:
         try:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA foreign_keys=ON")
+            # Deleted content is overwritten in the database file itself (not in copies, see block()).
+            db.execute("PRAGMA secure_delete=ON")
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version == 0:
                 db.executescript("BEGIN IMMEDIATE;" + SCHEMA + "COMMIT;")
@@ -242,8 +258,8 @@ class KnowledgeStore:
             for holder in stores:
                 try:
                     found = holder.list(authority=self.authority, sha256=sha256)
-                except StoreError as error:
-                    outcome = ("unavailable", f"original store not readable: {error}")
+                except (StoreError, OSError, sqlite3.Error) as error:
+                    outcome = ("unavailable", f"original store not readable ({type(error).__name__})")
                     continue
                 for retrieval in found:
                     try:
@@ -252,7 +268,7 @@ class KnowledgeStore:
                         outcome = ("ok", "")
                         break
                     except StoreError as error:
-                        outcome = ("withdrawn", f"not permitted any more: {error}")
+                        outcome = ("withdrawn", f"not permitted any more ({error.code})")
                 if outcome[0] == "ok":
                     break
         if cache is not None:
@@ -282,11 +298,14 @@ class KnowledgeStore:
                 "SELECT * FROM evidence WHERE claim = ? AND id NOT IN (SELECT evidence FROM invalidations)", (c,))]
             found = []
             for row in rows:
-                for sha in self._sources(db, row):
-                    outcome, detail = self._permission(sha, cache)
-                    if outcome == "withdrawn":
-                        found.append((row, f"original {sha[:12]}: {detail}"))
-                        break
+                outcomes = [(sha, *self._permission(sha, cache)) for sha in self._sources(db, row)]
+                withdrawn = next(((sha, d) for sha, o, d in outcomes if o == "withdrawn"), None)
+                if withdrawn:
+                    found.append((row, f"original {withdrawn[0][:12]}: {withdrawn[1]}"))
+                elif any(o == "unavailable" for _, o, _ in outcomes):
+                    self._unverifiable.add(row["id"])  # fail closed, but keep everything
+                    continue
+                self._unverifiable.discard(row["id"])
         if found:
             with self._transaction() as db:
                 for row, detail in found:
@@ -429,11 +448,45 @@ class KnowledgeStore:
             raise KnowledgeError(f"no claim {claim_id} in {self.ctx.label}")
         claim = dict(row)
         claim["hidden"] = self._block(db, "claim", claim_id)
-        if claim["hidden"]:
+        claim["text_hidden"] = claim["hidden"] and f"claim {claim['hidden']}" or self._derived_hidden(db, claim_id)
+        if claim["text_hidden"]:
             claim["text"] = None
         return claim
 
+    def _derived_hidden(self, db, claim_id: int) -> str | None:
+        """Why a claim's own text must not be shown although the claim is not blocked: it may repeat
+        what withdrawn or blocked evidence said (until a person releases the text), or the permission
+        of one of its originals cannot be checked now."""
+        hidden = {r["id"]: self._hidden_evidence(db, dict(r))
+                  for r in db.execute("SELECT * FROM evidence WHERE claim = ?", (claim_id,))}
+        if any(reason == "permission not checkable" for reason in hidden.values()):
+            return "permission of a source not checkable"
+        release = db.execute("SELECT evidence FROM text_releases WHERE claim = ? ORDER BY id DESC LIMIT 1",
+                             (claim_id,)).fetchone()
+        released = set(json.loads(release["evidence"])) if release else set()
+        if {e for e, reason in hidden.items() if reason} - released:
+            return "rests on withdrawn or blocked evidence (text not released)"
+        return None
+
+    def release_text(self, claim_id: int, *, actor: str) -> dict:
+        """A person's decision that the claim's own text repeats nothing protected of its withdrawn or
+        blocked evidence, so the text may be shown again. The evidence stays withdrawn or blocked and
+        the claim is not usable on it; a later withdrawal hides the text again."""
+        self._sweep([claim_id])
+        with self._transaction() as db:
+            claim = self._claim_row(db, claim_id)
+            if claim["hidden"]:
+                raise KnowledgeError(f"claim {claim_id} is {claim['hidden']}")
+            hidden = sorted(r["id"] for r in db.execute("SELECT * FROM evidence WHERE claim = ?", (claim_id,))
+                            if self._hidden_evidence(db, dict(r)))
+            if any(e in self._unverifiable for e in hidden):
+                raise KnowledgeError("the permission of a source cannot be checked now; try again later")
+            db.execute("INSERT INTO text_releases (claim, evidence, at, actor) VALUES (?, ?, ?, ?)",
+                       (claim_id, json.dumps(hidden), _now(), actor))
+        return {"claim": claim_id, "evidence": hidden}
+
     def claim(self, claim_id: int) -> dict:
+        self._sweep([claim_id])
         with self._db() as db:
             return self._claim_row(db, claim_id)
 
@@ -442,7 +495,10 @@ class KnowledgeStore:
             sql, args = "SELECT id FROM claims", ()
             if case is not None:
                 sql, args = sql + " WHERE case_name = ?", (case,)
-            return [self._claim_row(db, r["id"]) for r in db.execute(sql + " ORDER BY id", args)]
+            ids = [r["id"] for r in db.execute(sql + " ORDER BY id", args)]
+        self._sweep(ids)
+        with self._db() as db:
+            return [self._claim_row(db, claim_id) for claim_id in ids]
 
     # -- text versions --------------------------------------------------------------------------
 
@@ -708,6 +764,7 @@ class KnowledgeStore:
                     and "history reference " + self._block(db, "history_ref", row["history_ref"]))
                 or (db.execute("SELECT 1 FROM invalidations WHERE evidence = ? AND cause = 'withdrawn'",
                                (row["id"],)).fetchone() and "withdrawn")
+                or (row["id"] in self._unverifiable and "permission not checkable")
                 or None)
 
     def _hidden_ids(self, db, claim: int) -> set[int]:
@@ -724,6 +781,13 @@ class KnowledgeStore:
         if stage not in STAGES or decision not in STAGES[stage]:
             raise KnowledgeError(f"decision for {stage} must be one of {', '.join(STAGES.get(stage, ()))}")
         note = _text(note, "the reason (note) of an assessment")
+        if decision in ("confirmed", "corroborated"):
+            # A positive decision only on evidence that is technically verified now; doubts, rejections
+            # and corrections may be recorded before.
+            status = self.status(claim)
+            if not status["evidenced"]:
+                raise KnowledgeError(f"claim {claim}: confirm only after its evidence is technically verified "
+                                     f"(Zitat {status['quote']}, Verlaufsbefund {status['finding']})")
         self._sweep([claim])
         with self._transaction() as db:
             current = self._current_state(db, claim)
@@ -744,7 +808,7 @@ class KnowledgeStore:
 
     def _assessment_rows(self, db, claim: int) -> list[dict]:
         hidden = self._hidden_ids(db, claim)
-        claim_hidden = self._block(db, "claim", claim)
+        claim_hidden = self._block(db, "claim", claim) or self._derived_hidden(db, claim)
         rows = []
         for r in db.execute("SELECT a.*, s.number AS state_number, s.evidence AS state_evidence FROM assessments a "
                             "JOIN evidence_states s ON s.id = a.state WHERE a.claim = ? ORDER BY a.id", (claim,)):
@@ -844,10 +908,14 @@ class KnowledgeStore:
         def quote_state(e):
             if e["quote_status"] != "verified":
                 return "not_found"
+            if e["id"] in self._unverifiable:
+                return "unavailable"
             check = e["last_check"]
             return "unavailable" if check and check["result"] == "unavailable" else "verified"
 
         def finding_state(e):
+            if e["id"] in self._unverifiable:
+                return "unavailable"
             check = e["last_check"]
             if check is None or check["method"] != "recomputed":
                 return "unchecked"
@@ -868,12 +936,15 @@ class KnowledgeStore:
         support = self._decision(assessments, "support", state["number"])
         corroboration = self._decision(assessments, "corroboration", state["number"])
         effective = claim["kind"] if (evidenced or claim["kind"] not in FACTUAL_KINDS) else "hypothese"
-        usable = evidenced and support == "confirmed" and not superseded_by and not claim["hidden"]
+        # A claim whose own text is hidden (blocked, or resting on withdrawn evidence and not released)
+        # is never usable: an article must not repeat it.
+        usable = evidenced and support == "confirmed" and not superseded_by and not claim["text_hidden"]
         return {"claim": claim_id, "kind": claim["kind"], "effective_kind": effective, "origin": claim["origin"],
                 "state": state["number"], "quote": quote, "finding": finding, "support": support,
                 "corroboration": corroboration,
                 "contradicting_evidence": [e["id"] for e in evidence if e["direction"] == "contradicts"],
-                "superseded_by": superseded_by, "blocked": claim["hidden"], "usable": usable}
+                "superseded_by": superseded_by, "blocked": claim["hidden"], "text_hidden": claim["text_hidden"],
+                "evidenced": evidenced, "usable": usable}
 
     @staticmethod
     def _decision(assessments: list[dict], stage: str, number: int) -> str:
@@ -950,7 +1021,9 @@ class KnowledgeStore:
                 "AND id NOT IN (SELECT link FROM link_removals) ORDER BY id", (kind, ident, kind, ident))]
             for row in rows:
                 ends = ((row["from_kind"], row["from_id"]), (row["to_kind"], row["to_id"]))
-                if any(k in ("claim", "entry") and i.isdigit() and self._block(db, k, int(i)) for k, i in ends):
+                if any(k in ("claim", "entry") and i.isdigit()
+                       and (self._block(db, k, int(i)) or (k == "claim" and self._derived_hidden(db, int(i))))
+                       for k, i in ends):
                     row["note"], row["hidden"] = None, True
         return rows
 
@@ -997,10 +1070,15 @@ class KnowledgeStore:
         entry for a stated reason. Blocked content is shown nowhere and evidence resting on it is no
         longer active, so affected claims get a new evidence state and must be reviewed again. A
         deletion also removes the content (texts, quotes, snapshots, review notes that may quote it);
-        the block row stays as a tombstone. Its ``reason`` must name the ground, not the content."""
+        the block row stays as a tombstone with a ground code (``REASONS``), never free text.
+
+        Limit: the deletion is logical plus ``secure_delete`` in this database file. Copies outside it
+        (backups, Time Machine, a crashed transaction's journal, file-system or SSD remnants) are not
+        reached; complete physical deletion belongs to the later security work (docs/plan.md)."""
         if kind not in BLOCK_TARGETS:
             raise KnowledgeError(f"kind must be one of {', '.join(BLOCK_TARGETS)}")
-        reason = _text(reason, "the reason of a blocking")
+        if reason not in REASONS:
+            raise KnowledgeError(f"reason must be one of {', '.join(REASONS)} (a code, never content)")
         table = {"claim": "claims", "evidence": "evidence", "text_version": "text_versions",
                  "history_ref": "history_refs", "entry": "entries"}[kind]
         with self._transaction() as db:
@@ -1066,7 +1144,7 @@ class KnowledgeStore:
         if apply:
             for item in found:
                 self.block(item["kind"], item["id"], actor=actor, delete=True,
-                           reason=f"original {item['original'][:12]} withdrawn: {item['reason']}")
+                           reason="source_withdrawn" if "no longer stored" in item["reason"] else "terms_changed")
         return found
 
     # -- reading a claim in full ----------------------------------------------------------------
