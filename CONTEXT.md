@@ -128,5 +128,6 @@ Ministerien). Ihre Originale dürfen vollständig weitergegeben werden, solange 
 
 **Weitergabe**:
 Ob ein Original vollständig oder nur in Auszügen weitergegeben werden darf, mit Grund. Gilt für
-eines der gespeicherten Exemplare derselben Datei ein Verbot, gilt es für alle.
+eines der gespeicherten Exemplare derselben Datei ein Verbot, gilt es für alle; stammt eines aus
+einer amtlichen Quelle und gilt kein Verbot, darf es vollständig weitergegeben werden.
 _Avoid_: Freigabe (die Freigabe ist die Entscheidung der prüfenden Person über ein Paket)

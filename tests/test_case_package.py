@@ -453,3 +453,44 @@ def test_a_marked_official_original_is_exported_as_excerpts_only(root, tmp_path)
     assert "Anfangsmarke" not in everything and "Endmarke" not in everything   # no full text page
     # an explicit --full-text stays refused
     assert package(root, tmp_path / "voll", "--full-text", "T1=Erlaubnis") != 0
+
+
+def test_a_ban_on_an_older_copy_of_the_same_bytes_holds_for_every_copy(root, tmp_path, capsys):
+    """The same original stored twice: the older copy is marked not to be passed on in full, the newer
+    one is not. The ban holds for both (Weitergabe: the strictest copy decides)."""
+    statement = put(root, ("Wir schlagen vor: " + SHARED + ".").encode(), "stellungnahme.txt", "lobbyregister")
+    law_text = FAR_BEFORE + "Begründung. " + SHARED.replace("ergeben", "haben") + ". " + FAR_AFTER
+    for retrieved_at, metadata in (("2026-11-01T10:00:00+00:00", {"full_text_disclosure": False}),
+                                   ("2026-11-23T10:00:00+00:00", {})):
+        record = OriginalRecord(law_text.encode(), "dip", "document", "drucksache-zweimal", "https://dserver.bundestag.de/y.pdf",
+                                "https://dserver.bundestag.de/y.pdf", retrieved_at, "text/plain", 200, metadata)
+        law = context(root, None).originals().put(record, restrictions=public_restrictions(), authority=AUTHORITY).retrieval
+    order = tmp_path / "order.json"
+    order.write_text(json.dumps({"format": comparison.ORDER_FORMAT, "title": "Fall zweimal", "settings": {"min_tokens": 8},
+                                 "sources": [{"label": "Verband: Stellungnahme", "sha256": statement.sha256,
+                                              "date": "2026-01-10"}],
+                                 "targets": [{"label": "Gesetzentwurf, BT-Drs. 21/9", "sha256": law.sha256,
+                                              "date": "2026-02-01"}]}))
+    assert cli(root, "import", "f", str(order)) == 0
+    assert package(root, tmp_path / "mit-volltext", "--full-text", "T1=Erlaubnis liegt vor") != 0
+    assert "marked as not to be passed on in full" in capsys.readouterr().err
+    out = tmp_path / "paket"
+    assert package(root, out) == 0
+    docs = {d["key"]: d for d in json.loads((out / "freigabe.json").read_text())["documents"]}
+    assert docs["T1"]["included"] == "Ausschnitte" and "file" not in docs["T1"]
+
+
+@pytest.mark.parametrize("provider, metadata", [
+    ("bundestag-anhoerung", {}),                                                       # the source's terms
+    ("lobbyregister", {"full_text_disclosure": False}),                                # a stored mark
+    ("local-file", {"public_url": "https://www.bundestag.de/resource/blob/1/X.pdf"}),  # the website's current rule,
+])                                                                                     # no mark stored (older import)
+def test_a_permission_never_overrides_a_stored_or_current_ban(root, tmp_path, capsys, provider, metadata):
+    _case_with(root, tmp_path, provider, metadata)
+    refused = tmp_path / "mit-volltext"
+    assert package(root, refused, "--full-text", "S1=Erlaubnis liegt vor") != 0
+    assert "not allowed for this source" in capsys.readouterr().err and not refused.exists()
+    out = tmp_path / "paket"
+    assert package(root, out) == 0
+    docs = {d["key"]: d for d in json.loads((out / "freigabe.json").read_text())["documents"]}
+    assert docs["S1"]["included"] == "Ausschnitte" and "file" not in docs["S1"] and "permission" not in docs["S1"]

@@ -153,6 +153,21 @@ _V2_TABLES = """
 """
 
 
+@dataclass(frozen=True)
+class Disclosure:
+    """Whether an original may be passed on in full (Weitergabe), and why.
+    ``full``: in full (an official source, no prohibition). ``barred``: never in full, not even with
+    the operator's permission (the source's terms or a mark on the stored original). Neither: excerpts,
+    unless the operator records a permission for the compared text."""
+    full: bool
+    barred: bool
+    reason: str
+
+    def __post_init__(self):
+        if self.full and self.barred:
+            raise ValueError("an original cannot be both passed on in full and barred from it")
+
+
 class SourceRules(Protocol):
     """The rules of the sources, given to the store from outside (the store knows no providers)."""
 
@@ -160,11 +175,17 @@ class SourceRules(Protocol):
         """The current trusted restrictions of the retrieval's source (None = none configured).
         They apply in addition to the stored ones; neither grants anything."""
 
+    def disclosure(self, retrieval: StoredRetrieval) -> Disclosure:
+        """What the source and the stored retrieval say about passing the original on in full."""
+
 
 class _CreateOnly:
     """Rules of a store that is only created, never read (a new workspace partition)."""
 
     def current(self, retrieval: StoredRetrieval) -> SourceRestrictions | None:
+        raise StoreError("no_rules", "this store was opened without source rules")
+
+    def disclosure(self, retrieval: StoredRetrieval) -> Disclosure:
         raise StoreError("no_rules", "this store was opened without source rules")
 
 
@@ -398,10 +419,20 @@ class OriginalStore:
             raise StoreError("ambiguous_id", "id prefix matches more than one retrieval")
         return self._row_to_retrieval(rows[0])
 
-    def list(self, *, authority: OperatorAuthority, provider: str | None = None) -> list[StoredRetrieval]:
+    def list(self, *, authority: OperatorAuthority, provider: str | None = None,
+             sha256: str | None = None) -> list[StoredRetrieval]:
+        """Retrievals of this partition, optionally only those of one provider or of one original
+        (exact SHA-256, answered from the index on it)."""
         authority.require(Operation.READ)
+        if sha256 is not None and provider:
+            raise ValueError("list by provider or by SHA-256, not both")
         with self._db() as db:
-            if provider:
+            if sha256 is not None:
+                if not _HEX.match(sha256):
+                    raise StoreError("invalid_digest", "a SHA-256 needs 64 lower-case hex digits")
+                rows = db.execute(self._SELECT + " WHERE r.scope = ? AND r.sha256 = ? "
+                                  "ORDER BY r.stored_at, r.retrieval_id", (self.scope, sha256)).fetchall()
+            elif provider:
                 rows = db.execute(self._SELECT + " WHERE r.scope = ? AND r.provider = ? "
                                   "ORDER BY r.stored_at, r.retrieval_id", (self.scope, provider)).fetchall()
             else:
