@@ -412,14 +412,6 @@ class CaseStore:
                                     existing) from None
         return next(m for m in self.members(name) if m.id == cursor.lastrowid)
 
-    def set_status(self, name: str, member_id: int, status: str) -> None:
-        if status not in STATUSES:
-            raise CaseError(f"status must be one of {', '.join(STATUSES)}")
-        with self._db() as db:
-            if db.execute("UPDATE members SET status = ? WHERE case_name = ? AND id = ?",
-                          (status, name, member_id)).rowcount == 0:
-                raise CaseError(f"case {name} has no member {member_id}")
-
     def remove(self, name: str, member_id: int) -> None:
         with self._db() as db:
             if db.execute("DELETE FROM members WHERE case_name = ? AND id = ?", (name, member_id)).rowcount == 0:

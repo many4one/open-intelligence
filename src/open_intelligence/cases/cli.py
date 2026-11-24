@@ -52,7 +52,7 @@ ACTIONS = (
     ("project", "show one Regelungsvorhaben with its statements; confirm or reject them together"),
     ("list", "list the cases of this area"),
     ("show", "show a case and its members"),
-    ("confirm", "mark a proposed member as confirmed"),
+    ("confirm", "confirm proposed members (recorded with who, when and an optional note)"),
     ("remove", "remove a member from a case"),
     ("delete", "delete a case and its member list (stored originals are kept)"),
     ("order", "print or write the comparison order generated from a case"),
@@ -97,6 +97,7 @@ def build_parser() -> argparse.ArgumentParser:
     confirm.add_argument("--role", choices=ROLES, help="confirm every proposed member with this role")
     confirm.add_argument("--match", choices=("printed-matter", "title", "topic"),
                          help="with --role: only Lobbyregister members found by this kind of match")
+    confirm.add_argument("--note", default="", help="why they are confirmed, recorded with the decision")
     collect = commands["collect"]
     collect.add_argument("--dip-vorgang", required=True, help="DIP procedure id of the law, e.g. 334922")
     collect.add_argument("--lobby-term", action="append", default=[],
@@ -445,8 +446,9 @@ def main(argv=None) -> int:
                 raise CaseError("--match needs --role")
             if not ids:
                 raise CaseError("name member ids or --role")
-            for member in ids:
-                store.set_status(args.name, member, "confirmed")
+            ids = list(dict.fromkeys(ids))
+            # One transaction for all of them, each with a Prüfvermerk (who, when, the note).
+            store.review(args.name, ids, "confirmed", actor=args.actor, note=args.note)
             print(f"{args.name}: {len(ids)} member(s) confirmed")
         elif args.action == "remove":
             store.remove(args.name, args.member)
