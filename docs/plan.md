@@ -108,6 +108,48 @@ Modellaufrufe; keine öffentliche Veröffentlichung im Prototyp.
 | 6 | Weitere Quellen nach Bedarf (EU-Kommissionstreffen, FragDenStaat, TED, EU Funding & Tenders); je Quelle zuerst Schnittstelle und Nutzungsbedingungen prüfen | – |
 | 7 | Optional: Relevanzurteil durch ein Modell mit Zeilenbeleg, gemessen an Rückmeldungen | nur wenn Stichwortfilter nicht reichen |
 
+## Dauerhafte Architekturziele: Schutzstufen, Mandanten, lokale KI
+
+Klarstellung vom 24.11.2026: Die Wissensplattform **erweitert** die bisherige Architektur, sie ersetzt
+sie nicht. Mandantenfähigkeit, geschützte Arbeitsbereiche, vertrauliche Dokumentanalyse und vollständig
+lokale KI bleiben Ziel. Bis zur Umsetzung gilt: Nichts, was jetzt gebaut wird, darf diese Ziele
+verbauen. Eine vollständige Mandantenverwaltung wird jetzt nicht gebaut; der lokale Prototyp (B2–B7)
+bleibt das nächste Ziel.
+
+Verbindlich:
+
+1. **ADR-060** (Arbeitsbereiche und Mandanten) bleibt langfristiges Architekturziel; ADR-035/036/039/
+   040/055/062 gelten weiter.
+2. **Schutzstufen je Arbeitsbereich.** Ein Arbeitsbereich muss perspektivisch eine Schutzstufe erhalten
+   können. Mindestens eine Stufe **schließt externe KI-Verarbeitung grundsätzlich und technisch
+   verbindlich aus**, unabhängig davon, was einzelne Quellen erlauben. Die Stufe kann nur verschärfen
+   (ADR-062), wird von der Bedienerin beim Anlegen oder ausdrücklich später gesetzt und gilt für jeden
+   Weg nach außen.
+3. **Beschränkungen gelten für alles Abgeleitete:** Modellaufrufe, Suchindizes, Einbettungen,
+   Textfassungen, Verlaufsreferenzen, Aussagen, Artikel, Exporte. Abgeleitetes bleibt im Bereich seines
+   Originals und trägt dessen strengste Bedingungen mit; jedes Lesen prüft die heutigen Bedingungen.
+4. **Die gemeinsame private Bibliothek umgeht keine Grenze.** Teilen geht nur innerhalb eines Mandanten
+   und nie aus einem Bereich höherer Schutzstufe in einen niedrigerer, ohne ausdrückliche Entscheidung,
+   die die Bedingungen der Quelle mitnimmt (ADR-036/062). Ein Bereich, der externe KI ausschließt, gibt
+   diese Sperre an alles Geteilte weiter.
+5. **Mehrere Benutzer, Rollen und Mandanten** müssen später in der Redaktion möglich sein, ohne die
+   Wissensarchitektur neu zu bauen.
+6. **Vollständig lokaler, auch netzisolierter Betrieb** bleibt möglich: keine Pflicht zu Cloud-Diensten,
+   externen Modellen oder Netzzugriff für Prüfen, Schreiben und Exportieren; Ollama bleibt der Weg für
+   KI-Funktionen.
+
+Was das für die nächsten Schritte heißt:
+
+| Schritt | Vorkehrung |
+| --- | --- |
+| B2 Wissensspeicher | Je Bereich eine eigene Datenbank und eigene Textfassungen im Verzeichnis des Bereichs, nie bereichsübergreifend; der Speicher ist an die Autorität der Bedienerin gebunden (später: an Benutzer und Rolle je Anfrage). Ein externer Modelllauf wird nur gespeichert, wenn die Autorität und jedes beteiligte Original externe Verarbeitung erlauben; sonst wird er als fehlgeschlagen vermerkt und kein Vorschlag übernommen. |
+| B3 Artikel | Artikel liegen im Bereich ihrer Aussagen; Bearbeiterin als Kennung, nicht als Name im Text. |
+| B4 Export | Vorprüfung nimmt die Bedingungen aller beteiligten Originale und, sobald vorhanden, die Schutzstufe des Bereichs. |
+| B5/B6 Redaktion | Jede Anfrage baut ihren Kontext (Bereich, Autorität) neu auf; keine globale Sitzung über Bereiche hinweg; Bindung nur an 127.0.0.1. Benutzer und Rollen sind eine spätere Schicht vor diesem Kontext, keine Änderung der Speicher. Keine Funktion verlangt Netz. |
+| B7 Abnahme | Prüfen, dass der Ablauf ohne Netz läuft (bis auf die schon gespeicherten Originale). |
+| vor Schritt C | **Schutzstufe „keine externe KI“** je Arbeitsbereich (im Bereichsmanifest, von der Bedienerin gesetzt, nur verschärfend) und eine gemeinsame Prüfung für jeden externen Aufruf (Analyse, Bericht, Wissensvorschläge, KI-Überarbeitung), bevor die Redaktion KI-Funktionen erhält. |
+| Schritt C | Teilen mit der Bibliothek nach Punkt 4; Mandanten und Rollen erst, wenn Mehrbenutzerbetrieb ansteht (eigener Schritt mit ADR-060). |
+
 ## Spätere Anforderungen
 
 - **Mehrere Fundwege je Fallmitglied.** Wird dasselbe Original (oder Textfeld) in derselben Rolle

@@ -27,6 +27,15 @@ freigegeben am 24.11.2026; diese Fassung arbeitet die Entscheidungen aus der Dur
 7. **Name:** die Arbeitsoberfläche heißt „Redaktion“, Befehl `open-intelligence redaktion`; die
    Plattform heißt weiter Open Intelligence.
 
+## Dauerhafte Architekturziele
+
+Die Wissensplattform erweitert die bisherige Architektur (Mandantenfähigkeit nach ADR-060, geschützte
+Arbeitsbereiche, vertrauliche Dokumentanalyse, vollständig lokale KI) und ersetzt sie nicht. Schutzstufen
+je Arbeitsbereich, darunter ein technisch verbindlicher Ausschluss externer KI, gelten für alles
+Abgeleitete; die private Bibliothek umgeht keine Grenze; die Redaktion muss später mehrere Benutzer,
+Rollen und Mandanten tragen können; lokaler, auch netzisolierter Betrieb bleibt möglich. Verbindliche
+Fassung und Vorkehrungen je Schritt: [plan.md](plan.md#dauerhafte-architekturziele-schutzstufen-mandanten-lokale-ki).
+
 ## Kurzfassung
 
 - Die vorhandene Architektur trägt. Schon vorhanden sind Originale mit SHA-256, Herkunft, Abrufdatum,
