@@ -28,8 +28,18 @@ def collect_consultation(cases: CaseStore, name: str, connector, store, url: str
                          report: Report) -> list[str]:
     """Store the statements listed on the ministry page ``url`` and add them to the case as
     proposed sources. Returns the member keys of the statements."""
-    found, _ = connector.page(url)
-    decision = consultation.external_ai(found.url)
+    found, page = connector.page(url)
+    # Both addresses of the page decide (it may redirect, e.g. bmj.de to bmjv.de), and for each statement
+    # also the two addresses it was fetched from (ADR-067).
+    decision = consultation.external_ai(page.requested_url, page.final_url)
+    refused = []
+
+    def per_statement(fetched):
+        own = consultation.external_ai(page.requested_url, page.final_url, fetched.requested_url, fetched.final_url)
+        if decision["permitted"] and not own["permitted"]:
+            refused.append(own)
+        return consultation.restrictions(own), {"external_ai": own}
+
     items = connector.discovered(found, decision)
     kinds = {}
     for d in found.documents:
@@ -51,8 +61,12 @@ def collect_consultation(cases: CaseStore, name: str, connector, store, url: str
         if not items:
             return []
     keys = []
-    for item, outcome in zip(items, collect(store, connector, items, authority=authority,
-                                            restrictions=consultation.restrictions(decision), max_documents=len(items))):
+    outcomes = collect(store, connector, items, authority=authority, restrictions=consultation.restrictions(decision),
+                       restrictions_for=per_statement, max_documents=len(items))
+    if refused:
+        report.notes.append(f"external AI processing not permitted for {len(refused)} statement(s) fetched from "
+                            f"another website – {refused[0]['reason']}")
+    for item, outcome in zip(items, outcomes):
         report.stored += sum(1 for p in outcome.parts if p.get("status") == "stored")
         report.problems += [f"{item.title[:80]}: {p['error']}" for p in outcome.parts if p.get("status") == "failed"]
         stored = _stored([outcome]).get("consultation-statement")

@@ -239,11 +239,11 @@ def test_stored_statements_carry_the_terms_and_are_never_passed_on_in_full(root,
     assert record.metadata["version"] == "v3" and record.metadata["full_text_disclosure"] is False
     assert record.metadata["ministry"] == "Bundesministerium der Finanzen"
     assert mc.PROVIDER in sources.NO_FULL_TEXT and mc.PROVIDER not in sources.PUBLIC_PROVIDERS
-    # the BMF imprint was checked and forbids no AI processing: permitted for every BMF project (ADR-066)
+    # public website without a prohibition (the BMF imprint was checked): permitted (ADR-067)
     assert Operation.EXTERNAL_PROCESS in record.restrictions.allowed_operations
     decision = record.metadata["external_ai"]
-    assert decision["permitted"] is True and decision["reason"] == "checked, no explicit prohibition"
-    assert decision["checks"][mc.SITE_TERMS]["scope"].startswith("Impressum bundesfinanzministerium.de")
+    assert decision["permitted"] is True and decision["rule"] == "ADR-067" and "no explicit prohibition" in decision["reason"]
+    assert decision["check"]["scope"].startswith("Impressum bundesfinanzministerium.de")
     assert mc.policy().min_interval >= 180
 
 
@@ -283,24 +283,113 @@ def test_a_timeline_page_gives_each_statement_its_date():
         ("statement", "BFB", None), ("draft", "Kabinettbeschluss ist veröffentlicht", None)]
 
 
-def test_external_processing_follows_the_checked_imprint_of_the_website():
-    """ADR-066: one check of a site's imprint or terms covers all its projects; an unchecked site is not
-    permitted; an explicit prohibition takes exactly EXTERNAL_PROCESS away."""
-    from open_intelligence.acquisition.common import TermsCheck, external_ai_decision, web_source_restrictions
+def test_external_processing_is_permitted_unless_the_website_forbids_it():
+    """ADR-067: every public website is permitted without a check; a recorded prohibition takes exactly
+    EXTERNAL_PROCESS away, also for the site's subdomains."""
+    from open_intelligence.acquisition.common import (
+        TermsCheck, external_ai_decision, external_ai_for_url, web_source_restrictions,
+    )
     from open_intelligence.core.foundation import Operation
     assert web_source_restrictions(True).allowed_operations - web_source_restrictions(False).allowed_operations == {
         Operation.EXTERNAL_PROCESS}
     ok = TermsCheck("Impressum", "2026-11-23", "keine Regel zu KI")
     no = TermsCheck("Nutzungsbedingungen", "2026-11-23", "Vorbehalt", prohibition="„Keine Verarbeitung durch KI.“")
-    assert external_ai_decision({"a": ok})["permitted"] is True
-    assert external_ai_decision({"a": None})["reason"] == "not checked: a"
-    assert external_ai_decision({"a": no})["reason"].startswith("the source forbids it: Nutzungsbedingungen")
+    assert external_ai_decision("a.example", ok)["permitted"] is True
+    unchecked = external_ai_decision("a.example", None)
+    assert unchecked["permitted"] is True and "not checked" in unchecked["reason"] and unchecked["check"] is None
+    assert "imprint" in unchecked["not_checked"]
+    forbidden = external_ai_decision("a.example", no)
+    assert forbidden["permitted"] is False and forbidden["reason"].startswith("the website forbids it: Nutzungs")
+    assert external_ai_for_url("https://sub.a.example/x.pdf", {"a.example": no})["permitted"] is False
+    assert external_ai_for_url("https://other.example/x.pdf", {"a.example": no})["permitted"] is True
 
     for project in ("2025-12-01-Altersvorsorgereformgesetz", "2026-07-21-FruehStRG", "2025-12-01-AVRG"):
         url = BMF + FOLDER.replace("2025-12-01-AVRG", project) + "/0-Gesetz.html"
         assert mc.external_ai(url)["permitted"] is True                    # every BMF project
-    assert mc.external_ai("https://bundesfinanzministerium.de/x.html")["permitted"] is True
-    unchecked = [h for h in mc.MINISTRIES if h not in mc.SITE_CHECKS]
-    for host in unchecked:
-        assert mc.external_ai(f"https://www.{host}/x.html")["reason"] == "not checked: " + mc.SITE_TERMS
+    assert mc.external_ai("https://bundesfinanzministerium.de/x.html")["check"]["scope"].startswith("Impressum")
+    for host in mc.MINISTRIES:                                             # BMI and BMWE included, unchecked
+        assert mc.external_ai(f"https://www.{host}/x.html")["permitted"] is True
+    assert mc.external_ai("https://www.bmi.bund.de/x.html")["check"] is None
     assert mc.PROVIDER in sources.NO_FULL_TEXT
+
+
+def test_both_addresses_of_a_redirect_decide():
+    """A document requested at one address and served from another (bmj.de redirects to bmjv.de): a
+    prohibition of either website forbids external processing, whichever way the redirect goes."""
+    from open_intelligence.acquisition.common import TermsCheck, external_ai_for_url, external_ai_for_urls
+    checks = {"bmjv.de": TermsCheck("Nutzungsbedingungen bmjv.de", "2026-11-24", "Vorbehalt",
+                                    prohibition="„Keine Verarbeitung durch KI.“"),
+              "bmj.de": TermsCheck("Impressum bmj.de", "2026-11-23", "keine Regel zu KI")}
+    old, new = "https://www.bmj.de/SharedDocs/a.pdf", "https://www.bmjv.de/SharedDocs/a.pdf"
+    for urls in ((old, new), (new, old)):
+        decision = external_ai_for_urls(urls, checks)
+        assert decision["permitted"] is False and decision["site"] == "bmjv.de"
+        assert decision["reason"].startswith("the website forbids it: Nutzungsbedingungen bmjv.de")
+        assert [s["site"] for s in decision["sites"]] == [external_ai_for_url(u)["site"] for u in urls]
+    both = external_ai_for_urls((old, "https://bmj.de/SharedDocs/b.pdf"), checks)   # one website: its decision
+    assert both == external_ai_for_url(old, checks) and both["permitted"] is True and "sites" not in both
+    other = external_ai_for_urls((old, "https://www.bmi.bund.de/a.pdf"), checks)   # bmi.bund.de: not checked
+    assert other["permitted"] is True
+    assert other["reason"] == "public websites bmj.de, bmi.bund.de; no prohibition known for any of them"
+    assert other["not_checked"].endswith("; the imprint and terms of bmi.bund.de")
+
+
+MOVED = "https://www.bmjv.de/SharedDocs/Downloads/DE/Stellungnahme-vzbv.pdf"
+
+
+class MovedServer(Server):
+    """The download address of the vzbv statement redirects to another ministry's website."""
+
+    def __call__(self, url, headers, timeout):
+        if url.startswith(BMF) and "Stellungnahme-vzbv.pdf" in url:
+            self.urls.append(url)
+            moved = FakeResponse(301, b"", "text/html")
+            moved.headers["location"] = MOVED
+            return moved
+        return super().__call__(url, headers, timeout)
+
+
+def test_a_redirected_statement_records_the_decision_for_both_addresses(root, monkeypatch, capsys):
+    """ADR-067: the decision stored with a statement covers the address it was requested at and the website
+    that served it. A prohibition of that website takes EXTERNAL_PROCESS away from this statement only."""
+    from open_intelligence.acquisition import common
+    from open_intelligence.core.foundation import Operation
+    from open_intelligence.data.original_store import OperatorAuthority
+    monkeypatch.setattr(case_cli, "TRANSPORT", MovedServer())
+    monkeypatch.setitem(common.SITE_CHECKS, "bmjv.de", common.TermsCheck(
+        "Nutzungsbedingungen bmjv.de", "2026-11-24", "Vorbehalt", prohibition="„Keine Verarbeitung durch KI.“"))
+    assert cli(root, "create", "f", "--title", "Altersvorsorge") == 0
+    cli(root, "consultation", "f", PAGE_URL)
+    out = capsys.readouterr().out
+    assert "external AI processing: permitted at the source" in out          # the page's website
+    assert "not permitted for 1 statement(s) fetched from another website" in out and "bmjv.de" in out
+    reader = OperatorAuthority("tester", "open-source-research", frozenset({Operation.READ}), "test")
+    stored = {r.record_id.rsplit("/", 1)[-1]: r
+              for r in CaseStore(context(root, "fall")).ctx.originals().list(authority=reader)}
+    moved, kept = stored["Stellungnahme-vzbv.pdf"], stored["Stellungnahme-gdv.pdf"]
+    assert moved.source_url.startswith(BMF) and moved.final_url == MOVED
+    assert Operation.EXTERNAL_PROCESS not in moved.restrictions.allowed_operations
+    decision = moved.metadata["external_ai"]
+    assert decision["permitted"] is False and decision["site"] == "bmjv.de"
+    assert [s["site"] for s in decision["sites"]] == ["bundesfinanzministerium.de", "bmjv.de"]
+    assert Operation.EXTERNAL_PROCESS in kept.restrictions.allowed_operations   # not redirected: unchanged
+    assert kept.metadata["external_ai"]["permitted"] is True and "sites" not in kept.metadata["external_ai"]
+
+
+def test_a_prohibition_of_a_parent_domain_wins_over_a_subdomain_check():
+    """ADR-067: a prohibition covers the website's subdomains. A check of a subdomain that found no
+    prohibition must not hide the prohibition of its parent domain."""
+    from open_intelligence.acquisition.common import TermsCheck, external_ai_for_url, external_ai_for_urls
+    forbidden = TermsCheck("Nutzungsbedingungen example.org", "2026-11-24", "Vorbehalt, auch für Subdomains",
+                           prohibition="„Keine Verarbeitung durch KI.“")
+    checks = {"example.org": forbidden,
+              "files.example.org": TermsCheck("Impressum files.example.org", "2026-11-24", "kein Verbot gefunden")}
+    for url in ("https://files.example.org/a.pdf", "https://cdn.files.example.org/a.pdf"):
+        decision = external_ai_for_url(url, checks)
+        assert decision["permitted"] is False and decision["check"]["scope"] == forbidden.scope
+    redirected = external_ai_for_urls(("https://www.example.net/a.pdf", "https://files.example.org/a.pdf"), checks)
+    assert redirected["permitted"] is False and redirected["check"]["scope"] == forbidden.scope
+    # without a prohibition the nearest check is the one recorded
+    del checks["example.org"]
+    nearest = external_ai_for_url("https://files.example.org/a.pdf", checks)
+    assert nearest["permitted"] is True and nearest["check"]["scope"] == "Impressum files.example.org"

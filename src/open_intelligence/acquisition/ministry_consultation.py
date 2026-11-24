@@ -24,9 +24,9 @@ workspace (text and data mining, § 44b UrhG; no machine-readable reservation fo
 quoted (§ 51 UrhG) and are never passed on in full (``sources.NO_FULL_TEXT``, and every stored original
 carries ``full_text_disclosure: false``).
 
-External AI processing (ADR-066) is permitted for every project of a ministry whose imprint or terms
-of use were checked and say nothing that forbids AI processing (``SITE_CHECKS``); a website nobody
-checked is not permitted. The operator still switches external processing on per run (ADR-039).
+External AI processing (ADR-067) is permitted for every ministry website unless it explicitly forbids
+AI processing; recorded checks of imprints (``common.SITE_CHECKS``) can only take it away. The operator
+still switches external processing on per run (ADR-039).
 
 Each statement is identified by its path on the ministry's site; the ``v=`` parameter of its download
 link is the version marker, so a repeated collection does not download or store it again.
@@ -42,7 +42,7 @@ import urllib.parse
 
 from open_intelligence.acquisition import robots
 from open_intelligence.acquisition.collect import Discovered, Part
-from open_intelligence.acquisition.common import TermsCheck, external_ai_decision, web_source_restrictions
+from open_intelligence.acquisition.common import external_ai_for_urls, web_source_restrictions
 from open_intelligence.acquisition.http import Fetched, Fetcher, FetchError, FetchPolicy
 from open_intelligence.core.foundation import SourceRestrictions
 
@@ -67,46 +67,20 @@ TERMS = ("Stellungnahme aus der Verbändebeteiligung zu einem Referentenentwurf,
          "Bundesministerium mit Einverständnis der Verfasser. Werk der Verfasser; laut Impressum keine Vervielfältigung "
          "oder Verbreitung ohne Zustimmung. Auswertung im privaten "
          "Arbeitsbereich (Text- und Data-Mining, § 44b UrhG; kein maschinenlesbarer Vorbehalt gefunden), Zitate im "
-         "Rahmen von § 51 UrhG; Volltext nicht weitergeben. Externe Modellverarbeitung, wenn Impressum oder "
-         "Nutzungsbedingungen des Ministeriums geprüft sind und kein KI-Verbot enthalten (ADR-066; Entscheidung und "
-         "Grundlage stehen am Original), und nur, wenn der Betreiber sie für den Lauf freischaltet. Abruf mit 180 "
+         "Rahmen von § 51 UrhG; Volltext nicht weitergeben. Externe Modellverarbeitung erlaubt, außer die Website "
+         "des Ministeriums verbietet KI-Verarbeitung ausdrücklich (ADR-067; Entscheidung und Grundlage stehen am "
+         "Original), und nur, wenn der Betreiber sie für den Lauf freischaltet. Abruf mit 180 "
          "Sekunden "
          "Abstand (robots.txt).")
 STATEMENT_NOTE = ("Stellungnahme aus der Verbändebeteiligung, veröffentlicht vom Ministerium (Werk der Verfasser); "
                   "nur zitieren, Volltext nicht weitergeben.")
-# Checks of each ministry's imprint or terms of use for a rule on external AI processing (ADR-066),
-# by site (without "www."). A check covers every project on that site.
-SITE_CHECKS = {
-    "bundesfinanzministerium.de": TermsCheck(
-        "Impressum bundesfinanzministerium.de (Web/DE/Meta/Impressum/impressum.html)", "2026-11-23",
-        "Urheberrechtshinweis: keine Vervielfältigung oder Verbreitung ohne Zustimmung des BMF; keine Regel zu KI "
-        "oder Modellverarbeitung"),
-    "bmas.de": TermsCheck(
-        "Impressum bmas.de (DE/Infos/Impressum/impressum.html)", "2026-11-23",
-        "Bildnachweise; Fotos und Texte der Seite, soweit nicht anders gekennzeichnet, unter CC BY-NC-ND 4.0; KI nur "
-        "als Hinweis auf ein mit KI erweitertes Foto; keine Regel zu KI- oder Modellverarbeitung"),
-    "bmjv.de": TermsCheck(
-        "Impressum bmjv.de (DE/service/impressum/impressum_node.html)", "2026-11-23",
-        "Anbieter, Haftungsausschluss und Zugriffsdaten; keine Nutzungsbedingungen für Inhalte, keine Regel zu KI oder "
-        "Modellverarbeitung"),
-    "bmj.de": TermsCheck(
-        "Impressum bmjv.de (bmj.de leitet dorthin weiter; DE/service/impressum/impressum_node.html)", "2026-11-23",
-        "Anbieter, Haftungsausschluss und Zugriffsdaten; keine Nutzungsbedingungen für Inhalte, keine Regel zu KI oder "
-        "Modellverarbeitung"),
-    "bundesgesundheitsministerium.de": TermsCheck(
-        "Impressum bundesgesundheitsministerium.de (/impressum)", "2026-11-23",
-        "Verlinkungs- und Veröffentlichungsregeln (Zitieren unverändert, mit Quellenangabe), Bildrechte; keine Regel "
-        "zu KI oder Modellverarbeitung"),
-}
-# Not checked (23.11.2026): bmi.bund.de and bundeswirtschaftsministerium.de answer automated requests with a
-# bot check, which is not circumvented; bmwk.de is the former domain of the economics ministry.
-SITE_TERMS = "imprint or terms of use of the website"
 
 
-def external_ai(url: str) -> dict:
-    """The decision on external AI processing for statements published on the site of ``url``."""
-    host = (urllib.parse.urlsplit(url).hostname or "").removeprefix("www.")
-    return external_ai_decision({SITE_TERMS: SITE_CHECKS.get(host)})
+def external_ai(*urls: str) -> dict:
+    """The decision on external AI processing for statements published on the sites of ``urls``, the
+    addresses a page or statement was requested at and served from (ADR-067: permitted unless one of
+    the sites explicitly forbids it; checks in ``common.SITE_CHECKS``)."""
+    return external_ai_for_urls(urls)
 
 
 _DRAFT = re.compile(r"Referentenentwurf|Regierungsentwurf|Gesetzentwurf|Verordnungsentwurf|Formulierungshilfe|"

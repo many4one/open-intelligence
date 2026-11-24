@@ -1,6 +1,6 @@
 # ADR-066: External AI Processing of Documents from Public Websites
 
-Status: Accepted
+Status: Accepted; amended by [ADR-067](0067-public-sources-permit-external-ai-processing.md) (no per-website check required; a known prohibition still wins)
 
 Decision context: Owner decisions of 23 November 2026 (Europe/Berlin): "External model processing is allowed unless explicitly forbidden by the website"; the permission must match the source that was actually checked; and the check is made once per website, on its imprint or terms of use, not per law.
 

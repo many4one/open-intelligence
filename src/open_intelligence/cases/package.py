@@ -80,7 +80,8 @@ def _no_full_text(ctx, authority, doc: dict) -> str | None:
         return None
     if retrieval.metadata.get("full_text_disclosure") is False:
         return "the stored original is marked as not to be passed on in full"
-    return None
+    ban = sources.no_full_text_for_url(retrieval.metadata["public_url"]) if retrieval.metadata.get("public_url") else None
+    return ban[1] if ban else None
 
 
 def _sources_page(record: dict, entries: list[dict]) -> str:

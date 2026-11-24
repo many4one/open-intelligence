@@ -1215,6 +1215,17 @@
      "required": false,
      "type": null
     },
+    "--public-url": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "public_url",
+     "metavar": "URL",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
     "--store": {
      "action": "_StoreAction",
      "choices": null,

@@ -45,8 +45,17 @@ def context(store, workspace: str | None) -> ScopeContext:
 def current_restrictions(retrieval):
     """Current trusted restrictions of a stored retrieval (None = none configured). For a
     file the operator imported into a workspace, the restrictions set at import are the
-    operator's decision; they can only narrow what the operator authority permits."""
+    operator's decision; they can only narrow what the operator authority permits. For a document
+    from a public website (a web connector, or a file imported with ``--public-url``) the current
+    rule applies (ADR-067) to both addresses stored with it: the one it was requested at and the one
+    that served it after a redirect (e.g. bmj.de to bmjv.de). A prohibition of either website, also
+    one recorded later, withdraws external processing. Since the stored restrictions apply too, a
+    current rule never lifts a stored prohibition."""
     from open_intelligence.acquisition import sources
     if retrieval.provider == LOCAL_FILE and is_private(retrieval.scope):
+        if retrieval.metadata.get("public_url"):  # downloaded from a public page: the website's current rule
+            return sources.web_restrictions_for_urls(retrieval.source_url, retrieval.final_url)
         return retrieval.restrictions
+    if retrieval.provider in sources.WEB_SOURCES:
+        return sources.web_restrictions_for_urls(retrieval.source_url, retrieval.final_url)
     return sources.TRUSTED_RESTRICTIONS.get(retrieval.provider)

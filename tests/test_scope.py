@@ -138,7 +138,7 @@ def test_private_import_never_reaches_the_public_area(root, workspaces, tmp_path
     assert cli.main(["originals", "import", str(note), "--workspace", "alpha", "--json", *common]) == cli.OK
     stored = json.loads(capsys.readouterr().out)
     assert stored["scope"].startswith("private:") and stored["provider"] == LOCAL_FILE
-    assert "external_process" not in stored["restrictions"]["allowed_operations"]
+    assert Operation.EXTERNAL_PROCESS.value not in stored["restrictions"]["allowed_operations"]
     assert not (root / "index.sqlite3").exists()
     # even a direct call cannot write a non-public provider into the public store
     with pytest.raises(StoreError) as error:
@@ -151,6 +151,62 @@ def test_private_import_never_reaches_the_public_area(root, workspaces, tmp_path
     link.symlink_to(note)
     assert cli.main(["originals", "import", str(link), "--workspace", "alpha", *common]) == cli.USAGE
 
+
+
+def test_import_with_a_public_url_permits_external_processing_and_keeps_the_url(root, workspaces, tmp_path, capsys,
+                                                                               monkeypatch):
+    """ADR-067: a file downloaded from a public page permits external processing unless its website forbids
+    it; an internal file needs the explicit opt-in."""
+    from open_intelligence.acquisition import common as acq_common
+    paper = tmp_path / "positionspapier.pdf"
+    paper.write_bytes(b"%PDF-1.4 public paper")
+    url = "https://ec.europa.eu/info/law/better-regulation/have-your-say/attachment.pdf"
+    common = ["--actor", "tester", "--store", str(root), "--workspace", "alpha"]
+    assert cli.main(["originals", "import", str(paper), "--public-url", url, "--json", *common]) == cli.OK
+    stored = json.loads(capsys.readouterr().out)
+    assert stored["provider"] == LOCAL_FILE and stored["source_url"] == url
+    assert Operation.EXTERNAL_PROCESS.value in stored["restrictions"]["allowed_operations"]
+    decision = stored["metadata"]["external_ai"]
+    assert decision["permitted"] is True and decision["site"] == "ec.europa.eu" and decision["check"] is None
+    assert decision["rule"] == "ADR-067" and stored["metadata"]["public_url"] == url
+    # the stored restrictions are the current ones for an imported file
+    from open_intelligence.cli_common import current_restrictions
+    [r] = [x for x in context(root, "alpha").originals().list(authority=AUTHORITY) if x.source_url == url]
+    assert Operation.EXTERNAL_PROCESS in current_restrictions(r).allowed_operations
+
+    # a known prohibition of the website (or a parent domain) wins
+    monkeypatch.setitem(acq_common.SITE_CHECKS, "verbot.example", acq_common.TermsCheck(
+        "Nutzungsbedingungen verbot.example", "2026-11-24", "Vorbehalt", prohibition="„Keine Verarbeitung durch KI.“"))
+    other = tmp_path / "other.pdf"
+    other.write_bytes(b"%PDF-1.4 other")
+    assert cli.main(["originals", "import", str(other), "--public-url", "https://docs.verbot.example/a.pdf",
+                     *common]) == cli.OK
+    out = capsys.readouterr().out
+    assert "not permitted – the website forbids it" in out and "docs.verbot.example/a.pdf" in out
+
+    # an internal file: not permitted, and the output says how to mark a public download
+    note = tmp_path / "intern.txt"
+    note.write_text("internal")
+    assert cli.main(["originals", "import", str(note), *common]) == cli.OK
+    out = capsys.readouterr().out
+    assert "not permitted (internal file)" in out and "--public-url URL" in out
+    note2 = tmp_path / "intern2.txt"
+    note2.write_text("internal, released by its owner")
+    assert cli.main(["originals", "import", str(note2), "--allow-external-processing", "--json", *common]) == cli.OK
+    stored = json.loads(capsys.readouterr().out)
+    assert Operation.EXTERNAL_PROCESS.value in stored["restrictions"]["allowed_operations"]
+    assert stored["source_url"] == "local-file:intern2.txt" and stored["metadata"]["external_ai"]["permitted"]
+
+
+@pytest.mark.parametrize("url", ["ftp://example.org/a.pdf", "not a url", "https://user:secret@example.org/a.pdf",
+                                 "https://example.org/" + "a" * 2050])
+def test_import_refuses_an_unusable_public_url(root, workspaces, tmp_path, url, capsys):
+    paper = tmp_path / "a.pdf"
+    paper.write_bytes(b"%PDF-1.4")
+    common = ["--actor", "tester", "--store", str(root), "--workspace", "alpha"]
+    assert cli.main(["originals", "import", str(paper), "--public-url", url, *common]) == cli.USAGE
+    assert cli.main(["originals", "import", str(paper), "--public-url", "https://example.org/a.pdf",
+                     "--allow-external-processing", *common]) == cli.USAGE
 
 # -- scope-conform listing and search ------------------------------------------------------
 

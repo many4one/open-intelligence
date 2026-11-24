@@ -2,8 +2,10 @@
 scopes) and ``workspace`` (create, list) on the local store.
 
 Scope rules are those of ``data/scope.py``: without ``--workspace`` the public area,
-with it that private workspace (which may also read public originals). Private files
-can only be imported into a workspace.
+with it that private workspace (which may also read public originals). Files can only
+be imported into a workspace. A file imported with ``--public-url`` was downloaded from a public
+page and permits external model processing unless that website forbids it; any other file is
+internal material and permits it only with ``--allow-external-processing`` (ADR-067).
 """
 
 from datetime import datetime, timezone
@@ -13,9 +15,12 @@ import mimetypes
 import os
 from pathlib import Path
 import sys
+import urllib.parse
 import uuid
 
-from open_intelligence.acquisition.common import LOCAL_FILE, RESEARCH_PURPOSE, private_file_restrictions
+from open_intelligence.acquisition.common import (
+    LOCAL_FILE, RESEARCH_PURPOSE, external_ai_for_url, private_file_restrictions, web_source_restrictions,
+)
 from open_intelligence.acquisition.sources import TERMS, TRUSTED_RESTRICTIONS
 from open_intelligence.cli_common import (
     INTEGRITY, NOTHING, OK, add_common, context, current_restrictions, operator_authority,
@@ -36,8 +41,11 @@ def add_parsers(sub):
     p.add_argument("--provider", choices=tuple(TERMS) + (LOCAL_FILE,), help="list: only this provider")
     p.add_argument("--output", help="export: new file to write")
     p.add_argument("--confirm", action="store_true", help="delete / classify-public: confirm the change")
+    p.add_argument("--public-url", metavar="URL",
+                   help="import: the public web address the file was downloaded from; stored as its source, and "
+                        "external model processing is permitted unless that website forbids it (ADR-067)")
     p.add_argument("--allow-external-processing", action="store_true",
-                   help="import: permit sending this file's text to an external model service later")
+                   help="import: permit sending this internal file's text to an external model service later")
     add_common(p)
 
     p = sub.add_parser("workspace", help="create or list private research workspaces")
@@ -57,16 +65,53 @@ def _import_file(args, ctx: ScopeContext, authority) -> int:
         raise SystemExit(f"file exceeds the store limit of {store.max_bytes:,} bytes")
     name = path.name
     imported_at = datetime.now(timezone.utc).isoformat()
-    record = OriginalRecord(path.read_bytes(), LOCAL_FILE, "file", name, f"local-file:{name}", f"local-file:{name}",
-                            imported_at, mimetypes.guess_type(name)[0], None,
-                            {"original_filename": name, "imported_by": "local operator file selection"})
-    restrictions = private_file_restrictions(args.allow_external_processing)
+    metadata = {"original_filename": name, "imported_by": "local operator file selection"}
+    if args.public_url:
+        if args.allow_external_processing:
+            raise SystemExit("--public-url decides external processing from the website; omit "
+                             "--allow-external-processing")
+        url = args.public_url.strip()
+        parts = urllib.parse.urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.hostname or len(url) > 2048:
+            raise SystemExit("--public-url needs an http(s) address with a host name (at most 2048 characters)")
+        if parts.username or parts.password:
+            raise SystemExit("--public-url must not contain a user name or password; a public page needs none")
+        decision = external_ai_for_url(url)
+        metadata.update({"public_url": url, "origin": "downloaded by the operator from a public web address "
+                                                      "(stated at import, not verified)",
+                         "external_ai": decision})
+        from open_intelligence.acquisition.sources import no_full_text_for_url
+        ban = no_full_text_for_url(url)
+        if ban:  # the source's terms forbid passing such documents on in full
+            metadata.update({"full_text_disclosure": False, "full_text_ban": {"source": ban[0], "reason": ban[1]}})
+        permitted = decision["permitted"]
+        restrictions = web_source_restrictions(permitted)
+        source_url = url
+    else:
+        permitted = args.allow_external_processing
+        metadata.update({"origin": "internal file (no public web address stated)",
+                         "external_ai": {"permitted": permitted, "rule": "ADR-067",
+                                         "reason": "internal file: explicit opt-in at import" if permitted
+                                         else "internal file: not permitted without an explicit opt-in"}})
+        restrictions = private_file_restrictions(permitted)
+        source_url = f"local-file:{name}"
+    record = OriginalRecord(path.read_bytes(), LOCAL_FILE, "file", name, source_url, source_url,
+                            imported_at, mimetypes.guess_type(name)[0], None, metadata)
     r = store.put(record, restrictions=restrictions, authority=authority).retrieval
     if args.json:
         print(json.dumps(r.describe(), indent=2, ensure_ascii=False))
         return OK
-    print(f"STORED in {ctx.label}: {name}\n    id {r.retrieval_id[:12]}  {r.byte_length:,} bytes  sha256 {r.sha256}\n"
-          f"    external model processing {'permitted' if args.allow_external_processing else 'not permitted'}")
+    print(f"STORED in {ctx.label}: {name}\n    id {r.retrieval_id[:12]}  {r.byte_length:,} bytes  sha256 {r.sha256}")
+    if args.public_url:
+        print(f"    source {source_url}\n    external model processing {'permitted' if permitted else 'not permitted'}"
+              f" – {metadata['external_ai']['reason']}")
+        if metadata.get("full_text_disclosure") is False:
+            print(f"    never passed on in full: {metadata['full_text_ban']['reason']}")
+    elif permitted:
+        print("    external model processing permitted (explicit opt-in for this internal file)")
+    else:
+        print("    external model processing not permitted (internal file). If it was downloaded from a public page, "
+              "import it with --public-url URL; to permit an internal file, use --allow-external-processing")
     return OK
 
 
