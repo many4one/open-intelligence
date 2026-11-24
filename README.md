@@ -267,7 +267,9 @@ uv run open-intelligence case compare jstg2007 --out ANSICHT_DIR --workspace fal
 ```
 
 Each member records its role (`source`, `target`, or `hint`, which is not compared), how
-it was found and by whom, and whether it is `proposed` or `confirmed` (`case confirm`).
+it was found and by whom, and whether it is `proposed` or `confirmed` (`case confirm`). Every
+confirmation is recorded with who confirmed which member and when, and an optional `--note` saying
+why (as `case project --confirm` does for a whole Regelungsvorhaben).
 A collection run (`case collect`, `case hearing`, `case consultation`) adds nothing twice; when it
 finds an original that is already a member in the same role but was found another way, its notes
 name that member and how it was found.

@@ -102,7 +102,7 @@ def test_order_uses_confirmed_members_in_the_order_they_were_added(root):
     assert [t["label"] for t in order["targets"]] == ["d0.txt"]  # proposed target and hint left out
     assert order["case"] == "f" and order["workspace"] == "fall" and order["settings"] == {"min_tokens": 9}
     proposed = next(m for m in store.members("f") if m.status == "proposed")
-    store.set_status("f", proposed.id, "confirmed")
+    store.review("f", [proposed.id], "confirmed", actor="tester")
     assert [t["label"] for t in store.order("f", workspace="fall")["targets"]] == ["d0.txt", "d2.txt"]
 
 
@@ -419,3 +419,25 @@ def test_cli_add_list_confirm_remove(root, capsys):
     assert cli(root, "remove", "f", str(member["id"])) == 0
     assert cli(root, "remove", "f", str(member["id"])) != 0
     assert cli(root, "show", "nicht-da") != 0
+
+
+def test_every_confirmation_leaves_a_review_record(root, capsys):
+    """case confirm records who confirmed which member and when, with an optional note (Prüfvermerk),
+    as case project --confirm does; confirming by role records each member it confirms."""
+    docs = [put(root, f"Text {n}: " + SHARED, f"d{n}.txt", "fall") for n in range(3)]
+    assert cli(root, "create", "f", "--title", "Titel") == 0
+    for doc, role in zip(docs, ("source", "target", "target")):
+        assert cli(root, "add", "f", doc.sha256[:12], "--role", role, "--label", doc.record_id, "--proposed") == 0
+    ids = [m.id for m in CaseStore(context(root, "fall")).members("f")]
+    assert cli(root, "confirm", "f", str(ids[0]), "--note", "Brief gelesen, gehört zum Vorhaben") == 0
+    assert cli(root, "confirm", "f", "--role", "target") == 0
+    capsys.readouterr()
+    store = CaseStore(context(root, "fall"))
+    assert all(m.status == "confirmed" for m in store.members("f"))
+    reviews = store.reviews("f")
+    assert sorted(reviews) == ids
+    assert reviews[ids[0]]["decision"] == "confirmed" and reviews[ids[0]]["decided_by"] == "tester"
+    assert reviews[ids[0]]["note"] == "Brief gelesen, gehört zum Vorhaben" and reviews[ids[0]]["decided_at"]
+    assert reviews[ids[1]]["note"] == "" and reviews[ids[1]]["project"] == ""
+    assert cli(root, "confirm", "f", "999") != 0  # an unknown member: nothing recorded
+    assert sorted(store.reviews("f")) == ids
