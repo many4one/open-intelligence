@@ -702,34 +702,41 @@ uv run open-intelligence knowledge article passages altersvorsorge --workspace f
 uv run open-intelligence knowledge article review altersvorsorge 3 --asserts-fact --basis belegt --result ok \
   --workspace fall-altersvorsorge --actor NAME
 uv run open-intelligence knowledge article problems altersvorsorge --workspace fall-altersvorsorge --actor NAME
-uv run open-intelligence knowledge article status altersvorsorge approved --note "fachlich geprüft" \
+uv run open-intelligence knowledge article status altersvorsorge approved --purpose "Weitergabe an Finanzwende" \
   --workspace fall-altersvorsorge --actor NAME
 uv run open-intelligence knowledge article export altersvorsorge --out ENTWURF.md --workspace fall-altersvorsorge \
   --actor NAME
 ```
 
-- **Passages** are paragraphs, list items, table rows and block quotes; headings give the context.
-  Each passage is labelled at its end: `{: .tatsache}`, `.quellenaussage`, `.hypothese`, `.meinung`,
+- **Passages** are every part with content: the title, each heading, each table header, paragraphs,
+  list items, table rows and block quotes. Body passages are labelled at their end (for the title,
+  headings and table headers a label is optional): `{: .tatsache}`, `.quellenaussage`, `.hypothese`, `.meinung`,
   `.einordnung` or `.ueberleitung`. Claims are cited with `[[A7]]`; other report marks
   (`[[S16 > "…"]]`, `[[MinStG § 87]]`) are kept and checked on export (B4).
 - **Every passage is reviewed**, not only marked ones: does it assert a checkable fact, and on what
   basis (`belegt` – it cites usable claims, `allgemein_bekannt`, or `keine_tatsache`)? A factual
   assertion labelled as opinion, hypothesis or assessment is the finding `relabelled_fact` and never
-  passes. A review holds for the passage's text and label, its context (section heading and
-  neighbouring passages) and the evidence states of the claims it cites; if one of them changes, the
-  passage must be reviewed again, also with unchanged text. Unchanged passages keep their review in a
-  new version.
+  passes. A review holds for the passage's text and label, its context (the article title, the full
+  heading hierarchy, the table header for a row, and its direct neighbours in the same section) and
+  the evidence states of the claims cited by it and by those neighbours; if one of them changes, the
+  passage must be reviewed again, also with unchanged text (a new title changes every context).
+  Unchanged passages keep their review in a new version. Nothing is inferred automatically.
 - **Status**: draft → in_review → approved (only without `problems`), back to draft, or withdrawn
-  (with a note). A new version starts as draft. `approval` is checked again later: a claim blocked
-  after approval makes it no longer hold. Approval is neither export nor publication (B4).
+  (with a note). An approval is for one version (by SHA-256) and a stated purpose (`--purpose`); an
+  approved version can be approved for a further purpose. A new version starts as draft. `approval`
+  checks again whenever it is read: a claim blocked after approval makes it no longer hold. Approval
+  is neither export nor publication (B4).
 - **Comments** per passage (`comment`, `resolve`); **proposals** for a new wording of one passage
   (`propose`, `adopt`, `reject`), from a person or later a model run; nothing changes until adopted.
   **Compare** two versions passage by passage with a word diff (`diff`); **restore** an earlier one as
-  a new version (`restore`). `export` writes an editable Markdown file with a facts block (title,
-  version, status, author, tools, reviewers); comments only with `--with-comments`.
-- **No reuse of blocked content**: a version may not cite a blocked or withdrawn claim, nor repeat a
-  hidden claim's wording or a hidden quote word for word; an old version that does so after a
-  blocking is not shown, exported or restored.
+  a new version (`restore`). `export` writes the **internal** editable Markdown copy with a facts block
+  (title, version, status, `Zweck: interne Arbeitsfassung`, author, tools, reviewers); it is never a
+  release and leaves out hidden passages; comments only with `--with-comments`.
+- **No reuse of blocked content**: a version may not cite a blocked, deleted or withdrawn claim, nor
+  repeat a hidden claim's wording or a hidden quote word for word. In stored versions a passage that
+  cites such a claim (whatever its wording) or repeats it is hidden on every reading path – body
+  (`[gesperrt]`), passages, comparison, internal export, comments, review notes, proposals, status
+  notes and JSON output – and the version cannot be restored.
 
 ## Frozen components
 

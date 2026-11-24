@@ -20,10 +20,12 @@
     open-intelligence knowledge article import FILE.md --slug SLUG [--tools "Claude (Anthropic)"]
     open-intelligence knowledge article save SLUG FILE.md | list | show SLUG [--version N] | passages SLUG
     open-intelligence knowledge article review SLUG POSITION [--asserts-fact] --basis BASIS --result ok|change [--note]
-    open-intelligence knowledge article problems SLUG | status SLUG draft|in_review|approved|withdrawn [--note]
+    open-intelligence knowledge article problems SLUG | approval SLUG
+    open-intelligence knowledge article status SLUG draft|in_review|withdrawn [--note]
+    open-intelligence knowledge article status SLUG approved --purpose "Weitergabe an …" [--note]
     open-intelligence knowledge article comment SLUG TEXT [--position N] | resolve COMMENT | comments SLUG
     open-intelligence knowledge article diff SLUG A B | restore SLUG N | export SLUG --out FILE.md [--with-comments]
-    open-intelligence knowledge article propose SLUG POSITION TEXT | adopt PROPOSAL | reject PROPOSAL
+    open-intelligence knowledge article propose SLUG POSITION TEXT | proposals SLUG | adopt PROPOSAL | reject PROPOSAL
 
 ``--doc`` names a document as the case pages do (S1 … sources, T1 … versions, in the order of
 ``case order``). ``--state`` is the evidence state shown by ``show``: an assessment is accepted only
@@ -136,7 +138,9 @@ def build_parser() -> argparse.ArgumentParser:
     _common(p)
     for name, help_text in (("passages", "the passages of a version with their review"),
                             ("problems", "what stands in the way of approving the latest version"),
-                            ("comments", "the comments of an article")):
+                            ("comments", "the comments of an article"),
+                            ("approval", "the approvals of a version (per purpose) and whether they hold today"),
+                            ("proposals", "the text proposals of an article")):
         p = article.add_parser(name, help=help_text)
         p.add_argument("slug")
         p.add_argument("--version", type=int)
@@ -153,6 +157,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("slug")
     p.add_argument("to", choices=("draft", "in_review", "approved", "withdrawn"))
     p.add_argument("--note", default="")
+    p.add_argument("--purpose", default="", help="with approved: what the version is approved for")
     _common(p)
     p = article.add_parser("comment", help="comment on the latest version (or one passage of it)")
     p.add_argument("slug")
@@ -350,12 +355,12 @@ def _article(articles: Articles, what: str, args) -> int:
         _print(args, version, [f"{version['title']} – Version {version['number']}, {version['status']}, "
                                f"{version['origin']}, {version['created_at']} von {version['created_by']}",
                                "", version["body"] if version["body"] is not None
-                               else f"[gesperrt: wiederholt {version['protected']}]"])
+                               else f"{HIDDEN} ({version['protected']})"])
     elif what == "passages":
-        version = articles.version(args.slug, args.version)
-        valid = articles._valid_reviews(version) if version else {}
+        valid = articles.reviews(args.slug, args.version)
         rows = [{**p, "review": valid.get(p["position"])} for p in articles.passages(args.slug, args.version)]
-        _print(args, rows, [f"{p['position']:>3} [{p['label'] or '–'}] {p['section'] + ': ' if p['section'] else ''}"
+        _print(args, rows, [f"{p['position']:>3} {p['kind']} [{p['label'] or '–'}] "
+                            f"{p['section'] + ': ' if p['section'] else ''}"
                             f"{(p['text'] or HIDDEN)[:110]} – "
                             + (f"geprüft {p['review']['result']} ({p['review']['actor']})" if p["review"] else "ungeprüft")
                             for p in rows])
@@ -367,13 +372,23 @@ def _article(articles: Articles, what: str, args) -> int:
         rows = articles.comments(args.slug, args.version)
         _print(args, rows, [f"{c['id']}: Version {c['number']}, Passage {c['position'] or '–'}, {c['actor']}: {c['text']}"
                             + (" (erledigt)" if c["resolved"] else "") for c in rows] or ["keine Kommentare"])
+    elif what == "approval":
+        approval = articles.approval(args.slug, args.version)
+        _print(args, approval, [f"Version {approval['version']}: {approval['status']}; "
+                                + ("gilt" if approval["holds"] else f"gilt nicht ({len(approval['problems'])} Hindernisse)")]
+               + [f"  freigegeben für {a['purpose']} am {a['at']} von {a['actor']}" for a in approval["approvals"]])
+    elif what == "proposals":
+        rows = articles.proposals(args.slug)
+        _print(args, rows, [f"{r['id']}: Version {r['number']}, Passage {r['position']}, {r['origin']}: "
+                            f"{r['text'] if r['text'] is not None else HIDDEN} – {r['decision'] or 'offen'}"
+                            for r in rows] or ["keine Vorschläge"])
     elif what == "review":
         result = articles.review(args.slug, args.position, asserts_fact=args.asserts_fact, basis=args.basis,
                                  result=args.result, actor=actor, note=args.note)
         _print(args, result, [f"Passage {args.position}: {result['result']}"
                               + (f" (Befund: {result['finding']})" if result["finding"] else "")])
     elif what == "status":
-        version = articles.set_status(args.slug, args.to, actor=actor, note=args.note)
+        version = articles.set_status(args.slug, args.to, actor=actor, note=args.note, purpose=args.purpose)
         _print(args, {k: v for k, v in version.items() if k != "body"},
                [f"Version {version['number']} von {args.slug}: {version['status']}"])
     elif what == "comment":

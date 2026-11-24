@@ -172,8 +172,9 @@ CREATE TABLE article_versions (
 CREATE TABLE passages (
     id INTEGER PRIMARY KEY, version INTEGER NOT NULL REFERENCES article_versions(id), position INTEGER NOT NULL,
     kind TEXT NOT NULL, text TEXT NOT NULL, label TEXT CHECK (label IS NULL OR label IN {_IN(ARTICLE_LABELS)}),
-    section TEXT NOT NULL, claims TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL,
-    text_sha256 TEXT NOT NULL, context_sha256 TEXT NOT NULL, UNIQUE (version, position));
+    section TEXT NOT NULL, table_head TEXT NOT NULL DEFAULT '', claims TEXT NOT NULL, neighbours TEXT NOT NULL,
+    start INTEGER NOT NULL, end INTEGER NOT NULL, text_sha256 TEXT NOT NULL, context_sha256 TEXT NOT NULL,
+    UNIQUE (version, position));
 -- A person's review of a passage: valid for every version of the article with the same text, the same
 -- context and the same evidence states of the claims it uses.
 CREATE TABLE passage_reviews (
@@ -192,7 +193,8 @@ CREATE TABLE comment_resolutions (
 CREATE TABLE article_events (
     id INTEGER PRIMARY KEY, version INTEGER NOT NULL REFERENCES article_versions(id),
     status TEXT NOT NULL CHECK (status IN {_IN(ARTICLE_STATUSES)}), note TEXT NOT NULL DEFAULT '',
-    at TEXT NOT NULL, actor TEXT NOT NULL);
+    purpose TEXT NOT NULL DEFAULT '', version_sha256 TEXT NOT NULL, at TEXT NOT NULL, actor TEXT NOT NULL,
+    CHECK (status != 'approved' OR length(trim(purpose)) > 0));
 -- A proposed new wording of one passage, by a person or a model run; adopting it makes a new version.
 CREATE TABLE text_proposals (
     id INTEGER PRIMARY KEY, version INTEGER NOT NULL REFERENCES article_versions(id), position INTEGER NOT NULL,
