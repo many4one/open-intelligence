@@ -18,16 +18,17 @@ from __future__ import annotations
 from open_intelligence.acquisition import ministry_consultation as consultation
 from open_intelligence.acquisition.collect import collect
 from open_intelligence.cases import hearings
-from open_intelligence.cases.collect import Report, _add, _stored, stored_draft_bills
-from open_intelligence.cases.store import CaseStore
+from open_intelligence.cases.collect import stored_draft_bills
+from open_intelligence.cases.intake import Intake
+from open_intelligence.cases.store import CaseStore, FoundBy, Method
 
-METHOD = "ministry-consultation"
+METHOD = Method.CONSULTATION
 
 
-def collect_consultation(cases: CaseStore, name: str, connector, store, url: str, *, authority, actor: str,
-                         report: Report) -> list[str]:
+def collect_consultation(intake: Intake, connector, store, url: str) -> list[str]:
     """Store the statements listed on the ministry page ``url`` and add them to the case as
     proposed sources. Returns the member keys of the statements."""
+    report = intake.report
     found, page = connector.page(url)
     # Both addresses of the page decide (it may redirect, e.g. bmj.de to bmjv.de), and for each statement
     # also the two addresses it was fetched from (ADR-067).
@@ -61,31 +62,29 @@ def collect_consultation(cases: CaseStore, name: str, connector, store, url: str
         if not items:
             return []
     keys = []
-    outcomes = collect(store, connector, items, authority=authority, restrictions=consultation.restrictions(decision),
+    outcomes = collect(store, connector, items, authority=intake.authority, restrictions=consultation.restrictions(decision),
                        restrictions_for=per_statement, max_documents=len(items))
     if refused:
         report.notes.append(f"external AI processing not permitted for {len(refused)} statement(s) fetched from "
                             f"another website – {refused[0]['reason']}")
     for item, outcome in zip(items, outcomes):
-        report.stored += sum(1 for p in outcome.parts if p.get("status") == "stored")
-        report.problems += [f"{item.title[:80]}: {p['error']}" for p in outcome.parts if p.get("status") == "failed"]
-        stored = _stored([outcome]).get("consultation-statement")
+        stored = intake.stored([outcome]).get("consultation-statement")
         if stored is None:
             continue
         meta = item.metadata
         key = f"{METHOD}:{item.record_id}"
         keys.append(key)
-        _add(cases, name, report, key=key, digest=stored["sha256"], role="source",
+        intake.propose(stored, key=key, role="source",
              label=f"{meta['author']}: Stellungnahme zum Referentenentwurf {meta['ministry_short']}"
                    + (f" vom {meta['draft_date']}" if meta["draft_date"] else "")
                    + (f", eingereicht {meta['statement_date']}" if meta["statement_date"] else "") + f" ({found.title})",
-             note=consultation.STATEMENT_NOTE, link=item.link, authority=authority, actor=actor,
-             found_by={"method": METHOD, "consultation_url": found.url, "bill": found.title,
-                       "ministry": found.ministry, "date": meta["statement_date"] or meta["draft_date"],
-                       "date_is": "date the page gives the statement" if meta["statement_date"] else "date of the draft",
-                       "draft_date": meta["draft_date"],
-                       "author": meta["author"], "section": meta["section"],
-                       "detail": f"{meta['ministry_short']}, Verbändebeteiligung: {meta['author']}"})
+             note=consultation.STATEMENT_NOTE, link=item.link,
+             found_by=FoundBy.of(METHOD, consultation_url=found.url, bill=found.title, ministry=found.ministry,
+                                 date=meta["statement_date"] or meta["draft_date"],
+                                 date_is="date the page gives the statement" if meta["statement_date"]
+                                 else "date of the draft",
+                                 draft_date=meta["draft_date"], author=meta["author"], section=meta["section"],
+                                 detail=f"{meta['ministry_short']}, Verbändebeteiligung: {meta['author']}"))
     return keys
 
 

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 
-from open_intelligence.cases.store import CaseStore
+from open_intelligence.cases.store import CaseStore, Method
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.comparison import run as comparison
 from open_intelligence.documents import reuse
@@ -23,8 +23,8 @@ SHINGLE = 5        # words per shingle
 SAME_TEXT = 0.8    # Jaccard similarity of shingles from which two papers count as (nearly) the same
 CONTAINED = 0.9    # share of the shorter paper's shingles found in the longer: it stands largely in it
 # Sources with a connector that reads one page at a time: (method, source, page key in found_by, command).
-BY_PAGE = (("bundestag-hearing", "Stellungnahmen aus Anhörungen im Bundestag", "hearing_url", "case hearing"),
-           ("ministry-consultation", "Stellungnahmen an das Ministerium zum Referentenentwurf (Verbändebeteiligung)",
+BY_PAGE = ((Method.HEARING, "Stellungnahmen aus Anhörungen im Bundestag", "hearing_url", "case hearing"),
+           (Method.CONSULTATION, "Stellungnahmen an das Ministerium zum Referentenentwurf (Verbändebeteiligung)",
             "consultation_url", "case consultation"))
 NOT_COVERED = ("Geladene der Anhörungen im Bundestag (Sachverständigenlisten)",
                "Papiere an andere Stellen (z. B. OECD, Fachgremien)")
@@ -38,7 +38,7 @@ GROUPS = (("compared", "Ausgewertet", "mindestens eine bestätigte Stellungnahme
 _STRENGTH = ("printed-matter", "title", "manual", "topic")
 
 
-def _shingles(text: str) -> set[tuple[str, ...]]:
+def shingles(text: str) -> set[tuple[str, ...]]:
     words = [t.norm for t in reuse.tokens(text)]
     return {tuple(words[i:i + SHINGLE]) for i in range(max(len(words) - SHINGLE + 1, 0))}
 
@@ -47,7 +47,7 @@ def _same_text(texts: dict[int, str]) -> tuple[list[list[int]], list[tuple[int, 
     """Groups of member ids whose texts are the same or nearly the same (shingle Jaccard), and
     pairs (shorter, longer, share) of papers in different groups where the shorter stands largely
     in the longer (a part of a joint paper, or the paper with a cover letter)."""
-    shingles = {m: _shingles(t) for m, t in texts.items()}
+    shingles_of = {m: shingles(t) for m, t in texts.items()}
     contained = []
     parent = {m: m for m in texts}
 
@@ -59,7 +59,7 @@ def _same_text(texts: dict[int, str]) -> tuple[list[list[int]], list[tuple[int, 
     ids = sorted(texts)
     for i, a in enumerate(ids):
         for b in ids[i + 1:]:
-            sa, sb = shingles[a], shingles[b]
+            sa, sb = shingles_of[a], shingles_of[b]
             if not (sa and sb):
                 continue
             shared = len(sa & sb)
@@ -89,7 +89,7 @@ def _organisation(label: str) -> str:
 def build(store: CaseStore, name: str, authority) -> dict:
     """The coverage overview of case ``name`` (see the module description)."""
     case, members = store.get(name), store.members(name)
-    register = [m for m in members if m.found_by.get("method") == "lobbyregister" or m.found_by.get("register_number")]
+    register = [m for m in members if m.found_by.method is Method.LOBBYREGISTER or m.found_by.get("register_number")]
     orgs: dict[str, dict] = {}
     for m in register:
         key = m.found_by.get("register_number") or _organisation(m.label)
@@ -101,7 +101,7 @@ def build(store: CaseStore, name: str, authority) -> dict:
             org["name"] = org["name"] or _organisation(m.label)
             org["statements"].append(m)
         if m.found_by.get("match"):
-            org["matches"].add(m.found_by["match"])
+            org["matches"].add(m.found_by.get("match"))
     texts = {}
     for m in register:
         if m.role != "source":
@@ -149,8 +149,8 @@ def build(store: CaseStore, name: str, authority) -> dict:
             "searches": searches,
             "cut_off": [s for s in searches if s["note"] == "cut off"],
             "by_page": [{"source": source, "command": command,
-                         "statements": sum(1 for m in members if m.found_by.get("method") == method),
-                         "pages": len({m.found_by.get(page) for m in members if m.found_by.get("method") == method})}
+                         "statements": sum(1 for m in members if m.found_by.method == method),
+                         "pages": len({m.found_by.get(page) for m in members if m.found_by.method == method})}
                         for method, source, page, command in BY_PAGE],
             "not_covered": list(NOT_COVERED),
             "parameters": {"shingle": SHINGLE, "same_text": SAME_TEXT, "contained": CONTAINED}}

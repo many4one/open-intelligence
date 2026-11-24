@@ -268,6 +268,9 @@ uv run open-intelligence case compare jstg2007 --out ANSICHT_DIR --workspace fal
 
 Each member records its role (`source`, `target`, or `hint`, which is not compared), how
 it was found and by whom, and whether it is `proposed` or `confirmed` (`case confirm`).
+A collection run (`case collect`, `case hearing`, `case consultation`) adds nothing twice; when it
+finds an original that is already a member in the same role but was found another way, its notes
+name that member and how it was found.
 `case compare` compares confirmed sources against confirmed targets (targets with a date in
 date order, so the earliest version comes first) and writes the generated order
 (`auftrag.json`) next to the pages. Membership in a case only says that a document was

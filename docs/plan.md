@@ -81,6 +81,16 @@ direkt auf Fällen und Vergleichsansicht auf, und das StromVKG liegt vollständi
 | 6 | Weitere Quellen nach Bedarf (EU-Kommissionstreffen, FragDenStaat, TED, EU Funding & Tenders); je Quelle zuerst Schnittstelle und Nutzungsbedingungen prüfen | – |
 | 7 | Optional: Relevanzurteil durch ein Modell mit Zeilenbeleg, gemessen an Rückmeldungen | nur wenn Stichwortfilter nicht reichen |
 
+## Spätere Anforderungen
+
+- **Mehrere Fundwege je Fallmitglied.** Wird dasselbe Original (oder Textfeld) in derselben Rolle
+  auf einem weiteren Weg gefunden, etwa eine Stellungnahme im Lobbyregister und später auf der
+  Anhörungsseite, muss das Fallmitglied jeden Fundweg dauerhaft behalten. Heute speichert ein
+  Mitglied genau einen Fundweg; ein weiterer Weg wird nur im Bericht des Sammellaufs genannt
+  (`cases.intake.FoundOtherWay`, seit #142) und geht danach verloren. Umsetzung mit einer
+  Migration der Falldatenbank, sobald Abdeckung, Monitoring oder die Akteursübersicht (G3)
+  wissen müssen, auf welchen Wegen ein Dokument gefunden wurde.
+
 ## Erfolg
 
 Kein Goldstandard, sondern Nutzen für die prüfende Person:

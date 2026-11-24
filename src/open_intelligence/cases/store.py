@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from enum import StrEnum
 import json
 import re
 import sqlite3
@@ -18,14 +19,83 @@ POSITION_KINDS = {"Gesetzentwurf": "gesetzentwurf", "Beschlussempfehlung und Ber
                   "Unterrichtung über Gesetzesbeschluss des BT": "gesetzesbeschluss"}
 
 
-def version_kind(found_by: dict) -> str | None:
+class Method(StrEnum):
+    """How a member came into a case (Fundweg)."""
+    MANUAL = "manual"                            # case add
+    IMPORTED = "imported"                        # case import of a comparison order
+    DIP = "dip-procedure"                        # case collect: a document of the DIP procedure
+    LOBBYREGISTER = "lobbyregister"              # case collect: a register entry or one of its statements
+    DRAFT_BILL = "lobbyregister-draft-bill"      # case collect --draft-bill: named in a register entry
+    HEARING = "bundestag-hearing"                # case hearing
+    CONSULTATION = "ministry-consultation"       # case consultation
+
+
+@dataclass(frozen=True)
+class FoundBy:
+    """The Fundweg of a member: its method and what the method recorded. ``fields`` holds everything
+    else as stored (key, date, detail, kind and the fields of each source, e.g. register_number);
+    it is stored as one JSON object together with the method, unchanged on reading. A member has one
+    Fundweg for now; keeping several is a later requirement (docs/plan.md, "Spätere Anforderungen")."""
+    method: Method
+    fields: dict = field(default_factory=dict)
+
+    def __post_init__(self):
+        object.__setattr__(self, "method", Method(self.method))
+        if "method" in self.fields:
+            raise CaseError("the method of a Fundweg is not one of its fields")
+
+    @classmethod
+    def of(cls, method: Method | str, **fields) -> "FoundBy":
+        return cls(Method(method), fields)
+
+    @classmethod
+    def from_json(cls, data: dict) -> "FoundBy":
+        if not isinstance(data, dict) or not data.get("method"):
+            raise CaseError("found_by needs a method")
+        try:
+            method = Method(data["method"])
+        except ValueError:
+            raise CaseError(f"unknown method of a Fundweg: {data['method']}") from None
+        return cls(method, {k: v for k, v in data.items() if k != "method"})
+
+    def as_json(self) -> dict:
+        """The stored JSON object (keys sorted, as the case database stores it)."""
+        return dict(sorted({"method": self.method.value, **self.fields}.items()))
+
+    def with_(self, **fields) -> "FoundBy":
+        return FoundBy(self.method, {**self.fields, **fields})
+
+    def get(self, name: str, default=None):
+        """A field the method recorded (not the method itself; use ``method``)."""
+        if name == "method":
+            raise KeyError("the method is FoundBy.method, not a field")
+        return self.fields.get(name, default)
+
+    @property
+    def key(self) -> str:
+        return self.fields.get("key") or ""
+
+    @property
+    def date(self) -> str | None:
+        return self.fields.get("date")
+
+    @property
+    def detail(self) -> str:
+        return self.fields.get("detail") or ""
+
+    @property
+    def kind(self) -> str | None:
+        return self.fields.get("kind")
+
+
+def version_kind(found_by: FoundBy) -> str | None:
     """The kind of a target, from how it was found: stated by a person (``kind``), a DIP
     procedure position, or a draft bill named in the Lobbyregister. None when unknown."""
-    if found_by.get("kind"):
-        return found_by["kind"]
-    if found_by.get("method") == "dip-procedure":
+    if found_by.kind:
+        return found_by.kind
+    if found_by.method is Method.DIP:
         return POSITION_KINDS.get(found_by.get("position"))
-    if found_by.get("method") == "lobbyregister-draft-bill":
+    if found_by.method is Method.DRAFT_BILL:
         return "referentenentwurf"
     return None
 STATUSES = ("proposed", "confirmed")
@@ -186,6 +256,18 @@ class CaseError(ValueError):
     pass
 
 
+# SQLite's message when an insert hits UNIQUE (case_name, sha256, pointer, role) of the members table.
+_UNIQUE_MEMBER = "UNIQUE constraint failed: members.case_name, members.sha256, members.pointer, members.role"
+
+
+class AlreadyMember(CaseError):
+    """The original (or text field) is already a member of the case in this role, as ``member``."""
+
+    def __init__(self, message: str, member: "Member"):
+        super().__init__(message)
+        self.member = member
+
+
 @dataclass(frozen=True)
 class Member:
     id: int
@@ -195,14 +277,14 @@ class Member:
     label: str
     note: str
     link: str
-    found_by: dict
+    found_by: FoundBy
     status: str
     added_at: str
     added_by: str
     pointer: str = ""
 
     def as_dict(self) -> dict:
-        return dict(self.__dict__)
+        return dict(self.__dict__) | {"found_by": self.found_by.as_json()}
 
 
 def _now() -> str:
@@ -280,16 +362,16 @@ class CaseStore:
         with self._db() as db:
             rows = db.execute("SELECT * FROM members WHERE case_name = ? ORDER BY id", (name,)).fetchall()
         return [Member(r["id"], r["sha256"], r["retrieval_id"], r["role"], r["label"], r["note"], r["link"],
-                       json.loads(r["found_by"]), r["status"], r["added_at"], r["added_by"], r["pointer"])
+                       FoundBy.from_json(json.loads(r["found_by"])), r["status"], r["added_at"], r["added_by"], r["pointer"])
                 for r in rows]
 
     def has(self, name: str, key: str) -> bool:
         """Whether a member was already added under this ``found_by["key"]`` (e.g. a
         register statement number), so a repeated collection does not add it again."""
-        return any(m.found_by.get("key") == key for m in self.members(name))
+        return any(m.found_by.key == key for m in self.members(name))
 
     def add(self, name: str, digest: str, *, role: str, label: str, authority, actor: str,
-            found_by: dict, status: str = "confirmed", note: str = "", link: str = "", pointer: str = "") -> Member:
+            found_by: FoundBy, status: str = "confirmed", note: str = "", link: str = "", pointer: str = "") -> Member:
         """Add a stored original; ``digest`` may be a prefix of its SHA-256 (at least 12 characters).
         ``pointer`` names a text field inside a JSON original (e.g. one statement of a register entry)."""
         if role not in ROLES:
@@ -300,12 +382,12 @@ class CaseStore:
             raise CaseError("a member needs a label")
         if link and not link.startswith(("https://", "http://")):
             raise CaseError("link must be an http(s) URL")
-        if not isinstance(found_by, dict) or not found_by.get("method"):
-            raise CaseError("found_by needs a method")
-        if found_by.get("kind") is not None:
+        if not isinstance(found_by, FoundBy):
+            raise CaseError("found_by must be a FoundBy")
+        if found_by.kind is not None:
             if role != "target":
                 raise CaseError("a kind (Fassungsart) is only for a target")
-            if found_by["kind"] not in comparison.VERSION_KINDS:
+            if found_by.kind not in comparison.VERSION_KINDS:
                 raise CaseError(f"kind must be one of {', '.join(comparison.VERSION_KINDS)}")
         if pointer and (not pointer.startswith("/") or len(pointer) > 300):
             raise CaseError("pointer must be a JSON pointer such as /statements/statements/0/text/text")
@@ -317,10 +399,17 @@ class CaseStore:
                     "INSERT INTO members (case_name, sha256, retrieval_id, role, label, note, link, found_by, "
                     "status, added_at, added_by, pointer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (name, retrieval.sha256, retrieval.retrieval_id, role, label.strip(), note.strip(),
-                     link.strip(), json.dumps(found_by, ensure_ascii=False, sort_keys=True), status,
+                     link.strip(), json.dumps(found_by.as_json(), ensure_ascii=False, sort_keys=True), status,
                      _now(), actor, pointer))
-            except sqlite3.IntegrityError:
-                raise CaseError(f"{retrieval.sha256[:12]}{pointer} is already a {role} of case {name}") from None
+            except sqlite3.IntegrityError as error:
+                # Only the unique membership (case, original, text field, role) makes it a duplicate;
+                # any other integrity failure is raised as it is.
+                existing = next((m for m in self.members(name) if m.sha256 == retrieval.sha256
+                                 and m.pointer == pointer and m.role == role), None)
+                if existing is None or not str(error).startswith(_UNIQUE_MEMBER):
+                    raise
+                raise AlreadyMember(f"{retrieval.sha256[:12]}{pointer} is already a {role} of case {name}",
+                                    existing) from None
         return next(m for m in self.members(name) if m.id == cursor.lastrowid)
 
     def set_status(self, name: str, member_id: int, status: str) -> None:
@@ -443,7 +532,7 @@ class CaseStore:
         confirmed = [m for m in self.members(name) if m.status == "confirmed"]
         entries = {role: [{k: v for k, v in (("label", m.label.removesuffix(CANDIDATE_SUFFIX)), ("sha256", m.sha256),
                                               ("json_pointer", m.pointer),
-                                              ("date", m.found_by.get("date")), ("note", m.note), ("link", m.link),
+                                              ("date", m.found_by.date), ("note", m.note), ("link", m.link),
                                               ("kind", version_kind(m.found_by) if role == "target" else None))
                            if v}
                           for m in confirmed if m.role == role]

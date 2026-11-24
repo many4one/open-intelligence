@@ -7,7 +7,7 @@ import pytest
 
 from open_intelligence.acquisition.common import LOCAL_FILE, private_file_restrictions, public_restrictions
 from open_intelligence.cases import cli as case_cli
-from open_intelligence.cases.store import CaseError, CaseStore
+from open_intelligence.cases.store import CaseError, CaseStore, FoundBy
 from open_intelligence.cli_common import context
 from open_intelligence.comparison import run as comparison
 from open_intelligence.core.foundation import Operation
@@ -57,15 +57,15 @@ def test_members_are_resolved_by_hash_prefix_and_record_how_they_were_found(root
     store = CaseStore(context(root, "fall"))
     store.create("fall-1", title="Testfall", question="Wer hat mitgewirkt?", anchor="dip-vorgang:1", actor="tester")
     member = store.add("fall-1", letter.sha256[:12], role="source", label="Brief", authority=AUTHORITY,
-                       actor="tester", found_by={"method": "manual", "detail": "aus Akten"})
+                       actor="tester", found_by=FoundBy.from_json({"method": "manual", "detail": "aus Akten"}))
     assert member.sha256 == letter.sha256 and member.retrieval_id == letter.retrieval_id
     store.add("fall-1", law.sha256, role="target", label="Gesetz", authority=AUTHORITY, actor="tester",
-              found_by={"method": "manual"})
+              found_by=FoundBy.from_json({"method": "manual"}))
     assert [m.role for m in store.members("fall-1")] == ["source", "target"]
-    assert store.members("fall-1")[0].found_by == {"method": "manual", "detail": "aus Akten"}
+    assert store.members("fall-1")[0].found_by.as_json() == {"method": "manual", "detail": "aus Akten"}
     with pytest.raises(CaseError, match="already"):
         store.add("fall-1", law.sha256, role="target", label="nochmal", authority=AUTHORITY, actor="tester",
-                  found_by={"method": "manual"})
+                  found_by=FoundBy.from_json({"method": "manual"}))
 
 
 def test_originals_of_another_workspace_cannot_join_a_case(root):
@@ -74,7 +74,7 @@ def test_originals_of_another_workspace_cannot_join_a_case(root):
     store.create("fall-1", title="T", actor="tester")
     with pytest.raises(comparison.OrderError, match="no stored original"):
         store.add("fall-1", hidden.sha256, role="source", label="x", authority=AUTHORITY, actor="tester",
-                  found_by={"method": "manual"})
+                  found_by=FoundBy.from_json({"method": "manual"}))
 
 
 def test_cases_are_separate_per_area(root):
@@ -96,7 +96,7 @@ def test_order_uses_confirmed_members_in_the_order_they_were_added(root):
     for doc, role, status in zip(docs, ("target", "source", "target", "hint"),
                                  ("confirmed", "confirmed", "proposed", "confirmed")):
         store.add("f", doc.sha256, role=role, label=doc.record_id, authority=AUTHORITY, actor="tester",
-                  found_by={"method": "manual"}, status=status, link="https://example.test/x.pdf")
+                  found_by=FoundBy.from_json({"method": "manual"}), status=status, link="https://example.test/x.pdf")
     order = store.order("f", workspace="fall")
     assert [s["label"] for s in order["sources"]] == ["d1.txt"]
     assert [t["label"] for t in order["targets"]] == ["d0.txt"]  # proposed target and hint left out
@@ -119,10 +119,10 @@ def test_target_kind_comes_from_how_the_version_was_found(root):
              {"method": "dip-procedure", "position": "Unterrichtung über Stellungnahme des BR", "date": "2026-06-18"}]
     for doc, found_by in zip(docs, found):
         store.add("f", doc.sha256, role="target", label=doc.record_id, authority=AUTHORITY, actor="tester",
-                  found_by=found_by)
+                  found_by=FoundBy.from_json(found_by))
     source = put(root, "Brief: " + SHARED, "brief.txt", "fall")
     store.add("f", source.sha256, role="source", label="Brief", authority=AUTHORITY, actor="tester",
-              found_by={"method": "manual"})
+              found_by=FoundBy.from_json({"method": "manual"}))
     targets = store.order("f", workspace="fall")["targets"]
     assert [(t["label"], t.get("kind")) for t in targets] == [
         ("v0.txt", "referentenentwurf"), ("v1.txt", "gesetzentwurf"), ("v4.txt", "gesetzentwurf"),
@@ -136,10 +136,10 @@ def test_kind_is_only_for_targets_and_only_known_kinds(root):
     store.create("f", title="T", actor="tester")
     with pytest.raises(CaseError, match="only for a target"):
         store.add("f", doc.sha256, role="source", label="S", authority=AUTHORITY, actor="tester",
-                  found_by={"method": "manual", "kind": "gesetzentwurf"})
+                  found_by=FoundBy.from_json({"method": "manual", "kind": "gesetzentwurf"}))
     with pytest.raises(CaseError, match="kind must be one of"):
         store.add("f", doc.sha256, role="target", label="T", authority=AUTHORITY, actor="tester",
-                  found_by={"method": "manual", "kind": "synopse"})
+                  found_by=FoundBy.from_json({"method": "manual", "kind": "synopse"}))
 
 
 def test_order_kind_is_checked_and_carried_into_the_result(root, tmp_path, capsys):
@@ -336,7 +336,7 @@ def test_import_keeps_date_and_json_pointer(root, tmp_path):
                                 "targets": [{"label": "G", "sha256": law.sha256, "date": "2026-03-01"}]}))
     assert cli(root, "import", "f", str(path)) == 0
     source = next(m for m in CaseStore(context(root, "fall")).members("f") if m.role == "source")
-    assert source.pointer == "/statements/0/text" and source.found_by["date"] == "2026-02-01"
+    assert source.pointer == "/statements/0/text" and source.found_by.get("date") == "2026-02-01"
 
 
 def test_version_2_database_gains_the_decisions_table(root):
@@ -366,7 +366,7 @@ def test_order_needs_both_roles(root):
     store = CaseStore(context(root, "fall"))
     store.create("f", title="T", actor="tester")
     store.add("f", doc.sha256, role="source", label="S", authority=AUTHORITY, actor="tester",
-              found_by={"method": "manual"})
+              found_by=FoundBy.from_json({"method": "manual"}))
     with pytest.raises(CaseError, match="no confirmed target"):
         store.order("f", workspace="fall")
 
@@ -377,7 +377,7 @@ def test_link_must_be_http(root):
     store.create("f", title="T", actor="tester")
     with pytest.raises(CaseError, match="http"):
         store.add("f", doc.sha256, role="source", label="S", authority=AUTHORITY, actor="tester",
-                  found_by={"method": "manual"}, link="javascript:alert(1)")
+                  found_by=FoundBy.from_json({"method": "manual"}), link="javascript:alert(1)")
 
 
 def test_cli_from_import_to_pages(root, tmp_path, capsys):

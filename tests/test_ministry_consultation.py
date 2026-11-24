@@ -176,7 +176,7 @@ def test_statements_are_stored_proposed_matched_and_not_fetched_twice(root, serv
     assert server.urls[0] == BMF + "/robots.txt"
     assert not any(u.split("?")[0].endswith(("Anschreiben.pdf", "Referentenentwurf.pdf", "Regierungsentwurf.pdf"))
                    or "example.org" in u for u in server.urls)
-    members = [m for m in store.members("f") if m.found_by.get("method") == "ministry-consultation"]
+    members = [m for m in store.members("f") if m.found_by.method == "ministry-consultation"]
     assert sorted(m.label for m in members) == [
         "Gesamtverbandes der Deutschen Versicherungswirtschaft e. V. (GDV): Stellungnahme zum Referentenentwurf BMF "
         "vom 2025-12-01 (Entwurf eines Gesetzes zur Reform der geförderten Altersvorsorge (Altersvorsorgereformgesetz))",
@@ -185,8 +185,8 @@ def test_statements_are_stored_proposed_matched_and_not_fetched_twice(root, serv
     gdv = next(m for m in members if "GDV" in m.label)
     assert gdv.role == "source" and gdv.status == "proposed" and gdv.link.endswith("Stellungnahme-gdv.pdf?__blob="
                                                                                    "publicationFile&v=3")
-    assert gdv.found_by["ministry"] == "Bundesministerium der Finanzen" and gdv.found_by["date"] == "2025-12-01"
-    assert gdv.found_by["consultation_url"] == PAGE_URL and "Volltext nicht weitergeben" in gdv.note
+    assert gdv.found_by.get("ministry") == "Bundesministerium der Finanzen" and gdv.found_by.get("date") == "2025-12-01"
+    assert gdv.found_by.get("consultation_url") == PAGE_URL and "Volltext nicht weitergeben" in gdv.note
     assert cli(root, "consultation", "f", "--match-only", "--json") == 0
     verdicts = {r["label"].split(":")[0]: r["verdict"] for r in json.loads(capsys.readouterr().out)}
     assert verdicts == {"Gesamtverbandes der Deutschen Versicherungswirtschaft e. V. (GDV)": "new to the case",
@@ -203,7 +203,7 @@ def test_statements_are_stored_proposed_matched_and_not_fetched_twice(root, serv
     fetched = len(server.urls)
     cli(root, "consultation", "f", PAGE_URL)
     assert any("Stellungnahme-vzbv.pdf?__blob=publicationFile&v=5" in u for u in server.urls[fetched:])
-    assert len([m for m in store.members("f") if m.found_by.get("method") == "ministry-consultation"]) == 2
+    assert len([m for m in store.members("f") if m.found_by.method == "ministry-consultation"]) == 2
     capsys.readouterr()
     assert cli(root, "coverage", "f") == 0
     out = capsys.readouterr().out

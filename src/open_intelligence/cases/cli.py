@@ -31,7 +31,8 @@ import sys
 
 from open_intelligence import cli_common
 from open_intelligence.cases import coverage, package, projects, report
-from open_intelligence.cases.store import ROLES, CaseError, CaseStore, version_kind
+from open_intelligence.cases.intake import Intake, Report, describe
+from open_intelligence.cases.store import ROLES, CaseError, CaseStore, FoundBy, Method, version_kind
 from open_intelligence.comparison import cli as compare_cli, history, run as comparison
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
@@ -244,7 +245,7 @@ def _show(store: CaseStore, name: str, as_json: bool) -> None:
         flag = "" if m.status == "confirmed" else "  [proposed]"
         kind = version_kind(m.found_by) if m.role == "target" else None
         print(f"  {m.id:>3} {m.role:<6} {m.sha256[:12]}  {m.label}" + (f"  [{kind}]" if kind else "") + flag)
-        print(f"      found by: {m.found_by.get('method')}" + (f" – {m.found_by['detail']}" if m.found_by.get("detail")
+        print(f"      found by: {m.found_by.method}" + (f" – {m.found_by.detail}" if m.found_by.detail
                                                                else "") + f" ({m.added_by}, {m.added_at[:10]})")
 
 
@@ -256,15 +257,15 @@ def _import(store: CaseStore, args, authority) -> int:
     except CaseError:
         store.create(args.name, title=order["title"], question=order.get("description") or "", actor=args.actor,
                      min_tokens=(order.get("settings") or {}).get("min_tokens"))
-    found_by = {"method": "imported", "detail": f"comparison order {path.name} (sha256 {order['_sha256'][:12]})"}
+    found_by = FoundBy.of(Method.IMPORTED, detail=f"comparison order {path.name} (sha256 {order['_sha256'][:12]})")
     added = 0
     for role in ("source", "target"):
         for item in order[role + "s"]:
             try:
                 store.add(args.name, item["sha256"], role=role, label=item["label"], note=item.get("note") or "",
                           link=item.get("link") or "", authority=authority, actor=args.actor,
-                          found_by=found_by | ({"kind": item["kind"]} if item.get("kind") else {})
-                          | ({"date": item["date"]} if item.get("date") else {}),
+                          found_by=found_by.with_(**({"kind": item["kind"]} if item.get("kind") else {}),
+                                                  **({"date": item["date"]} if item.get("date") else {})),
                           pointer=item.get("json_pointer") or "")
                 added += 1
             except CaseError as error:
@@ -290,7 +291,8 @@ def _collect(store: CaseStore, args, authority) -> int:
     store.get(args.name)
     keeper = cli_common.operator_authority(args.actor, {Operation.READ, Operation.PERSIST, Operation.PROCESS})
     originals = store.ctx.originals()
-    report = collect.Report()
+    intake = Intake(store, args.name, authority=keeper, actor=args.actor)
+    report = intake.report
     try:
         dip_connector = dip.DIPConnector(_fetcher(dip.policy()), dip.api_key())
         lobby = None if args.no_lobbyregister else lobbyregister.LobbyregisterConnector(
@@ -300,21 +302,18 @@ def _collect(store: CaseStore, args, authority) -> int:
     from open_intelligence.acquisition.common import InvalidResponse
     from open_intelligence.acquisition.http import FetchError
     try:
-        procedure = collect.collect_dip(store, args.name, dip_connector, originals, procedure_id=args.dip_vorgang,
-                                        authority=keeper, actor=args.actor, report=report)
+        procedure = collect.collect_dip(intake, dip_connector, originals, procedure_id=args.dip_vorgang)
         print(f"DIP-Vorgang {args.dip_vorgang}: {' '.join(str(procedure.get('titel') or '').split())}")
         if lobby is not None:
             numbers = collect.printed_matters_of(store, args.name)
             terms = tuple(dict.fromkeys([*collect.law_terms(procedure), *args.lobby_term]))
-            drafts = collect.collect_lobbyregister(store, args.name, lobby, originals, printed_matters=numbers,
-                                                   terms=terms, authority=keeper, actor=args.actor, report=report,
+            drafts = collect.collect_lobbyregister(intake, lobby, originals, printed_matters=numbers, terms=terms,
                                                    max_entries=args.max_entries,
                                                    topics=tuple(dict.fromkeys(args.topic_term)))
         else:
             drafts = collect.stored_draft_bills(store, args.name, keeper) if args.draft_bill else []
         if args.draft_bill:
-            collect.collect_draft_bills(store, args.name, drafts, _fetcher, originals, authority=keeper,
-                                        actor=args.actor, report=report,
+            collect.collect_draft_bills(intake, drafts, _fetcher, originals,
                                         procedure_title=str(procedure.get("titel") or ""))
         elif drafts:
             urls = sorted({d["url"] for d in drafts})
@@ -322,13 +321,13 @@ def _collect(store: CaseStore, args, authority) -> int:
                                 f"(use --draft-bill): " + " ".join(urls))
     except (FetchError, InvalidResponse) as error:
         print(f"case collect: source not reachable or invalid: {error}", file=sys.stderr)
-        print(collect.describe(report))
+        print(describe(report))
         return cli_common.PARTIAL if report.added else cli_common.FAILED
     for note in report.notes:
         print(note)
     for problem in report.problems:
         print(f"  problem: {problem}", file=sys.stderr)
-    print(collect.describe(report))
+    print(describe(report))
     print(f"Review with: open-intelligence case show {args.name}; confirm with: case confirm {args.name} …")
     return cli_common.PARTIAL if report.problems else cli_common.OK
 
@@ -337,17 +336,18 @@ def _hearing(store: CaseStore, args, authority) -> int:
     from open_intelligence.acquisition import bundestag_hearings
     from open_intelligence.acquisition.common import InvalidResponse
     from open_intelligence.acquisition.http import FetchError
-    from open_intelligence.cases import collect, hearings
+    from open_intelligence.cases import hearings
     store.get(args.name)
-    report = collect.Report()
+    report = Report()
     if not args.match_only:
         if not args.url:
             raise CaseError("name the hearing page (URL) or use --match-only")
         keeper = cli_common.operator_authority(args.actor, {Operation.READ, Operation.PERSIST, Operation.PROCESS})
         connector = bundestag_hearings.HearingConnector(_fetcher(bundestag_hearings.policy()))
         try:
-            hearings.collect_hearing(store, args.name, connector, store.ctx.originals(), args.url, authority=keeper,
-                                     actor=args.actor, report=report, block=args.block)
+            intake = Intake(store, args.name, authority=keeper, actor=args.actor)
+            report = intake.report
+            hearings.collect_hearing(intake, connector, store.ctx.originals(), args.url, block=args.block)
         except (FetchError, InvalidResponse, ValueError) as error:
             print(f"case hearing: page not reachable or not a hearing page: {error}", file=sys.stderr)
             return cli_common.FAILED
@@ -355,7 +355,7 @@ def _hearing(store: CaseStore, args, authority) -> int:
             print(note)
         for problem in report.problems:
             print(f"  problem: {problem}", file=sys.stderr)
-        print(collect.describe(report))
+        print(describe(report))
     rows = hearings.match(store, args.name, authority)
     if args.json:
         print(json.dumps(rows, indent=1, ensure_ascii=False))
@@ -368,9 +368,9 @@ def _consultation(store: CaseStore, args, authority) -> int:
     from open_intelligence.acquisition import ministry_consultation
     from open_intelligence.acquisition.common import InvalidResponse
     from open_intelligence.acquisition.http import FetchError
-    from open_intelligence.cases import collect, consultations, hearings
+    from open_intelligence.cases import consultations, hearings
     store.get(args.name)
-    report = collect.Report()
+    report = Report()
     if not args.url and not args.match_only:
         found = consultations.pages(store, args.name, authority)
         if args.json:
@@ -386,8 +386,9 @@ def _consultation(store: CaseStore, args, authority) -> int:
         keeper = cli_common.operator_authority(args.actor, {Operation.READ, Operation.PERSIST, Operation.PROCESS})
         connector = ministry_consultation.ConsultationConnector(_fetcher(ministry_consultation.policy()))
         try:
-            consultations.collect_consultation(store, args.name, connector, store.ctx.originals(), args.url,
-                                               authority=keeper, actor=args.actor, report=report)
+            intake = Intake(store, args.name, authority=keeper, actor=args.actor)
+            report = intake.report
+            consultations.collect_consultation(intake, connector, store.ctx.originals(), args.url)
         except (FetchError, InvalidResponse, ValueError) as error:
             print(f"case consultation: page not reachable or not a ministry page of a bill: {error}", file=sys.stderr)
             return cli_common.FAILED
@@ -395,7 +396,7 @@ def _consultation(store: CaseStore, args, authority) -> int:
             print(note)
         for problem in report.problems:
             print(f"  problem: {problem}", file=sys.stderr)
-        print(collect.describe(report))
+        print(describe(report))
     rows = consultations.match(store, args.name, authority)
     if args.json:
         print(json.dumps(rows, indent=1, ensure_ascii=False))
@@ -415,8 +416,8 @@ def main(argv=None) -> int:
                                 actor=args.actor, min_tokens=args.min_tokens)
             print(json.dumps(case, ensure_ascii=False) if args.json else f"case {case['name']} created in {ctx.label}")
         elif args.action == "add":
-            found_by = ({"method": "manual"} | ({"detail": args.found_by} if args.found_by else {})
-                        | ({"kind": args.kind} if args.kind else {}))
+            found_by = FoundBy.of(Method.MANUAL, **({"detail": args.found_by} if args.found_by else {}),
+                                  **({"kind": args.kind} if args.kind else {}))
             member = store.add(args.name, args.sha256, role=args.role, label=args.label, note=args.note,
                                link=args.link, authority=authority, actor=args.actor, found_by=found_by,
                                status="proposed" if args.proposed else "confirmed")

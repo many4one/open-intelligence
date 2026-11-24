@@ -14,7 +14,7 @@ not that its author took part in the law.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from html.parser import HTMLParser
 import json
 import re
@@ -24,7 +24,8 @@ from open_intelligence.acquisition import lobbyregister
 from open_intelligence.acquisition.collect import Discovered, Part, collect
 from open_intelligence.acquisition.common import InvalidResponse, public_restrictions
 from open_intelligence.acquisition.http import Fetched, FetchError, FetchPolicy
-from open_intelligence.cases.store import POSITION_KINDS, CaseError, CaseStore
+from open_intelligence.cases.intake import Intake
+from open_intelligence.cases.store import POSITION_KINDS, CaseStore, FoundBy, Method
 from open_intelligence.comparison import run as comparison
 
 # Positions (Vorgangspositionen) whose document is a version of the bill text.
@@ -32,42 +33,6 @@ BILL_VERSIONS = set(POSITION_KINDS)
 STATEMENT_NOTE = ("Selbstangabe im Lobbyregister; Text der Stellungnahme wie vom Register bereitgestellt. "
                   "Kann urheberrechtlich geschützt sein; Nutzung nur im urheberrechtlich zulässigen Rahmen.")
 ENTRY_NOTE = "Selbstangabe im Lobbyregister (Regelungsvorhaben); kein Beleg für Mitwirkung am Gesetz."
-
-
-@dataclass
-class Report:
-    stored: int = 0
-    added: dict = field(default_factory=dict)
-    skipped: int = 0
-    problems: list = field(default_factory=list)
-    notes: list = field(default_factory=list)
-
-    def count(self, role: str) -> None:
-        self.added[role] = self.added.get(role, 0) + 1
-
-
-def _stored(outcomes) -> dict[str, dict]:
-    """record_kind -> stored part (with sha256) of the first collected item."""
-    parts = {}
-    for outcome in outcomes:
-        for part in outcome.parts:
-            if part.get("sha256"):
-                parts.setdefault(part["record_kind"], part)
-    return parts
-
-
-def _add(cases: CaseStore, name: str, report: Report, *, key: str, **member) -> None:
-    if cases.has(name, key):
-        report.skipped += 1
-        return
-    member["found_by"] = {**member["found_by"], "key": key}
-    try:
-        cases.add(name, status="proposed", **member)
-        report.count(member["role"])
-    except CaseError as error:
-        if "already" not in str(error):
-            raise
-        report.skipped += 1
 
 
 def _date(value) -> str | None:
@@ -89,17 +54,13 @@ def _label(position: dict, discovered) -> str:
     return f"{position.get('vorgangsposition')}, {prefix} {_number(discovered)} ({date})"
 
 
-def collect_dip(cases: CaseStore, name: str, connector, store, *, procedure_id: str, authority, actor: str,
-                report: Report) -> dict:
+def collect_dip(intake: Intake, connector, store, *, procedure_id: str) -> dict:
     """Store the procedure's documents and add them to the case. Returns the procedure."""
     procedure, documents = connector.procedure(procedure_id)
     for position, item in documents:
-        outcomes = collect(store, connector, [item], authority=authority, restrictions=public_restrictions(),
+        outcomes = collect(store, connector, [item], authority=intake.authority, restrictions=public_restrictions(),
                            max_documents=1)
-        parts = _stored(outcomes)
-        report.stored += sum(1 for o in outcomes for p in o.parts if p.get("status") == "stored")
-        report.problems += [f"{item.title[:80]}: {p['error']}" for o in outcomes for p in o.parts
-                            if p.get("status") == "failed"]
+        parts = intake.stored(outcomes)
         number = _number(item)
         bill = position.get("vorgangsposition") in BILL_VERSIONS and not number.startswith("zu")
         # Text for comparison: the official PDF (page numbers), else DIP's full text; a bill
@@ -108,15 +69,14 @@ def collect_dip(cases: CaseStore, name: str, connector, store, *, procedure_id: 
         text_part = parts.get(f"{kind}-pdf") or parts.get(f"{kind}-text")
         chosen = text_part or parts.get(kind)
         if chosen is None:
-            report.problems.append(f"{item.title[:80]}: nothing stored")
+            intake.report.problems.append(f"{item.title[:80]}: nothing stored")
             continue
-        _add(cases, name, report, key=f"dip:{kind}:{item.record_id}", digest=chosen["sha256"],
-             role="target" if bill and text_part else "hint",
-             label=_label(position, item), link=item.link if item.link.startswith("https://") else "",
-             authority=authority, actor=actor,
-             found_by={"method": "dip-procedure", "procedure": procedure_id, "date": _date(position.get("datum")),
-                       "position": position.get("vorgangsposition"), "detail":
-                       f"DIP-Vorgang {procedure_id}: {position.get('vorgangsposition')} ({position.get('zuordnung')})"})
+        intake.propose(chosen, key=f"dip:{kind}:{item.record_id}", role="target" if bill and text_part else "hint",
+                       label=_label(position, item), link=item.link if item.link.startswith("https://") else "",
+                       found_by=FoundBy.of(Method.DIP, procedure=procedure_id, date=_date(position.get("datum")),
+                                           position=position.get("vorgangsposition"), detail=
+                                           f"DIP-Vorgang {procedure_id}: {position.get('vorgangsposition')} "
+                                           f"({position.get('zuordnung')})"))
     return procedure
 
 
@@ -133,8 +93,7 @@ def law_terms(procedure: dict) -> tuple[str, ...]:
     return tuple(dict.fromkeys(found))
 
 
-def collect_lobbyregister(cases: CaseStore, name: str, connector, store, *, printed_matters: set[str],
-                          terms: tuple[str, ...], authority, actor: str, report: Report,
+def collect_lobbyregister(intake: Intake, connector, store, *, printed_matters: set[str], terms: tuple[str, ...],
                           max_entries: int = 100, topics: tuple[str, ...] = ()) -> list[dict]:
     """Search the register for the law's printed-matter numbers, terms and broader ``topics``,
     keep entries whose regulatory projects refer to it, store them and add statements and
@@ -143,6 +102,7 @@ def collect_lobbyregister(cases: CaseStore, name: str, connector, store, *, prin
     the number of hits the register reports and the number looked at; a search or a candidate list
     cut off by ``max_entries`` is reported. Returns the draft bills (Referentenentwürfe) these
     entries name; nothing is fetched for them."""
+    cases, name, actor, report = intake.cases, intake.name, intake.actor, intake.report
     candidates: dict[str, dict] = {}
     drafts: list[dict] = []
     queries = list(dict.fromkeys([*sorted(printed_matters), *terms, *topics]))
@@ -184,10 +144,9 @@ def collect_lobbyregister(cases: CaseStore, name: str, connector, store, *, prin
                                                     topics=topics)
         if not projects:
             continue  # the current entry no longer refers to the law
-        outcomes = collect(store, connector, connector.discovered(entry), authority=authority,
+        outcomes = collect(store, connector, connector.discovered(entry), authority=intake.authority,
                            restrictions=public_restrictions(), max_documents=1)
-        report.stored += sum(1 for o in outcomes for p in o.parts if p.get("status") == "stored")
-        stored = _stored(outcomes).get("registerentry")
+        stored = intake.stored(outcomes, failures=False).get("registerentry")
         if stored is None:
             report.problems.append(f"{number}: register entry not stored")
             continue
@@ -195,12 +154,12 @@ def collect_lobbyregister(cases: CaseStore, name: str, connector, store, *, prin
         org = lobbyregister.entry_name(entry)
         strongest = next(m for m in ("printed-matter", "title", "topic") if any(p["match"] == m for p in projects))
         project_text = "; ".join(f"{p['number']} {p['title'][:100]} ({p['evidence']})" for p in projects)
-        base = {"method": "lobbyregister", "register_number": number, "match": strongest,
-                "regulatory_projects": [p["number"] for p in projects]}
+        base = FoundBy.of(Method.LOBBYREGISTER, register_number=number, match=strongest,
+                          regulatory_projects=[p["number"] for p in projects])
         link = entry.get("registerEntryDetails", {}).get("detailsPageUrl") or ""
-        _add(cases, name, report, key=f"lobbyregister:{number}", digest=stored["sha256"], role="hint",
-             label=f"Lobbyregister {number}: {org}", note=ENTRY_NOTE, link=link if link.startswith("https://") else "",
-             authority=authority, actor=actor, found_by={**base, "detail": project_text})
+        intake.propose(stored, key=f"lobbyregister:{number}", role="hint", label=f"Lobbyregister {number}: {org}",
+                       note=ENTRY_NOTE, link=link if link.startswith("https://") else "",
+                       found_by=base.with_(detail=project_text))
         for index, statement in lobbyregister.statements_for(entry, {p["number"] for p in projects}):
             text = (statement.get("text") or {}).get("text") if isinstance(statement.get("text"), dict) else None
             dates = sorted(g.get("sendingDate") for g in statement.get("recipientGroups") or []
@@ -212,18 +171,18 @@ def collect_lobbyregister(cases: CaseStore, name: str, connector, store, *, prin
                 q.get("regulatoryProjectNumber") for q in statement.get("regulatoryProjects") or [] if isinstance(q, dict)})
             match = next(m for m in ("printed-matter", "title", "topic")
                          if any(p["match"] == m for p in projects if p["number"] in own))
-            found = {**base, "match": match, "statement": sid, "date": _date(dates[0] if dates else None),
-                     "project": statement.get("regulatoryProjectNumber") or "",
-                     "detail": f"{statement.get('regulatoryProjectNumber')} "
-                               f"{str(statement.get('regulatoryProjectTitle') or '')[:100]}"}
+            found = base.with_(match=match, statement=sid, date=_date(dates[0] if dates else None),
+                               project=statement.get("regulatoryProjectNumber") or "",
+                               detail=f"{statement.get('regulatoryProjectNumber')} "
+                                      f"{str(statement.get('regulatoryProjectTitle') or '')[:100]}")
             if isinstance(text, str) and text.strip():
-                _add(cases, name, report, key=f"lobbyregister-statement:{sid}", digest=stored["sha256"],
-                     role="source", label=label, note=STATEMENT_NOTE, link=pdf, authority=authority, actor=actor,
-                     pointer=f"/statements/statements/{index}/text/text", found_by=found)
+                intake.propose(stored, key=f"lobbyregister-statement:{sid}", role="source", label=label,
+                               note=STATEMENT_NOTE, link=pdf, pointer=f"/statements/statements/{index}/text/text",
+                               found_by=found)
             else:
-                _add(cases, name, report, key=f"lobbyregister-statement:{sid}", digest=stored["sha256"],
-                     role="hint", label=label + " – kein Text im Register", note=STATEMENT_NOTE, link=pdf,
-                     authority=authority, actor=actor, pointer=f"/statements/statements/{index}", found_by=found)
+                intake.propose(stored, key=f"lobbyregister-statement:{sid}", role="hint",
+                               label=label + " – kein Text im Register", note=STATEMENT_NOTE, link=pdf,
+                               pointer=f"/statements/statements/{index}", found_by=found)
     return drafts
 
 
@@ -335,7 +294,7 @@ def stored_draft_bills(cases: CaseStore, name: str, authority) -> list[dict]:
     """Draft bills named by the register entries already stored for this case (no request)."""
     drafts = []
     for member in cases.members(name):
-        if member.found_by.get("method") != "lobbyregister" or member.pointer or member.role != "hint":
+        if member.found_by.method is not Method.LOBBYREGISTER or member.pointer or member.role != "hint":
             continue
         holder, retrieval = comparison.find_by_sha(cases.ctx, authority, member.sha256)
         _, content = holder.read(retrieval.retrieval_id, authority=authority)
@@ -365,8 +324,8 @@ def title_fits(draft_title: str, procedure_title: str) -> bool:
     return bool(_subject_words(draft_title) & _subject_words(procedure_title))
 
 
-def collect_draft_bills(cases: CaseStore, name: str, drafts: list[dict], fetcher_factory, store, *, authority,
-                        actor: str, report: Report, procedure_title: str = "") -> None:
+def collect_draft_bills(intake: Intake, drafts: list[dict], fetcher_factory, store, *,
+                        procedure_title: str = "") -> None:
     unique = list({d["url"]: d for d in drafts}.values())
     if not unique:
         return
@@ -377,12 +336,11 @@ def collect_draft_bills(cases: CaseStore, name: str, drafts: list[dict], fetcher
                           {"publication_date": draft["date"]} if draft["date"] else {},
                           (Part("draft-bill-pdf", draft["url"], description="Referentenentwurf (PDF)"),),
                           {"ministry": draft["ministry"], "project_page": draft["project_page"]})
-        outcomes = collect(store, connector, [item], authority=authority, restrictions=public_restrictions(),
+        outcomes = collect(store, connector, [item], authority=intake.authority, restrictions=public_restrictions(),
                            max_documents=1)
-        report.stored += sum(1 for o in outcomes for p in o.parts if p.get("status") == "stored")
-        stored = _stored(outcomes).get("draft-bill-pdf")
+        stored = intake.stored(outcomes, failures=False).get("draft-bill-pdf")
         if stored is None:
-            report.problems += [f"draft bill {record_id}: {p.get('error')}" for o in outcomes for p in o.parts] or [
+            intake.report.problems += [f"draft bill {record_id}: {p.get('error')}" for o in outcomes for p in o.parts] or [
                 f"draft bill {record_id}: not stored"]
             continue
         label = f"Referentenentwurf {draft['ministry']}".strip() + f" ({draft['date'] or 'Datum unbekannt'})"
@@ -393,24 +351,17 @@ def collect_draft_bills(cases: CaseStore, name: str, drafts: list[dict], fetcher
         fits = title_fits(draft["title"], procedure_title)
         if not fits:  # a register entry may name the draft of another law for its project
             detail += "; Titel passt nicht zum Vorgang: nur als Hinweis aufgenommen, nicht als Fassung"
-        _add(cases, name, report, key=f"draft-bill:{draft['url']}", digest=stored["sha256"],
-             role="target" if fits else "hint",
-             label=label, note=DRAFT_NOTE, link=stored["source_url"] if page else draft["url"],
-             authority=authority, actor=actor,
-             found_by={"method": "lobbyregister-draft-bill", "date": draft["date"], "detail": detail})
+        intake.propose(stored, key=f"draft-bill:{draft['url']}", role="target" if fits else "hint", label=label,
+                       note=DRAFT_NOTE, link=stored["source_url"] if page else draft["url"],
+                       found_by=FoundBy.of(Method.DRAFT_BILL, date=draft["date"], detail=detail))
 
 
 def printed_matters_of(cases: CaseStore, name: str) -> set[str]:
     """Printed-matter numbers of the bill versions collected from DIP for this case."""
     numbers = set()
     for member in cases.members(name):
-        if member.found_by.get("method") == "dip-procedure" and member.role == "target":
+        if member.found_by.method is Method.DIP and member.role == "target":
             match = re.search(r"Drs\. (\S+)", member.label)
             if match:
                 numbers.add(match.group(1))
     return numbers
-
-
-def describe(report: Report) -> str:
-    added = ", ".join(f"{n} {role}" for role, n in sorted(report.added.items())) or "nothing new"
-    return f"{report.stored} original(s) stored; added as proposed: {added}; already in the case: {report.skipped}"
