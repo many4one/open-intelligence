@@ -220,7 +220,7 @@ class ScopeContext:
         in full if any copy comes from an official source and none is barred."""
         from open_intelligence.data.original_store import Disclosure, StoreError
         found = [self.rules.disclosure(r) for store in self.readable() if store.index.exists()
-                 for r in store.list(authority=authority) if r.sha256 == sha256]
+                 for r in store.list(authority=authority, sha256=sha256)]
         if not found:
             raise StoreError("not_found", "no stored original with this SHA-256 in a readable partition")
         barred = next((d for d in found if d.barred), None)

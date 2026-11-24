@@ -163,3 +163,49 @@ def test_disclosure_needs_a_stored_copy(root):
     with pytest.raises(StoreError) as error:
         ctx.disclosure("0" * 64, authority=AUTHORITY)
     assert error.value.code == "not_found"
+
+
+@pytest.mark.parametrize("public_url, source_url, final_url", [
+    ("https://example.org/x.pdf", "https://example.org/x.pdf", HEARING),   # redirected to a protected website
+    ("https://example.org/x.pdf", HEARING, "https://example.org/x.pdf"),   # requested at a protected website
+    (HEARING, "https://example.org/x.pdf", "https://example.org/x.pdf"),   # stated as from a protected website
+])
+def test_a_full_text_ban_of_any_website_of_a_hand_import_holds(root, public_url, source_url, final_url):
+    """A document from a public website reached through several addresses: the full-text ban of any of
+    their websites holds, as the rule for external processing does (ADR-067)."""
+    ctx = ScopeContext.workspace(root, "alpha", rules=RULES)
+    record = OriginalRecord(b"%PDF-1.4 weitergeleitet", LOCAL_FILE, "file", "x.pdf", source_url, final_url,
+                            "2026-11-24T10:00:00+00:00", "application/pdf", 200, {"public_url": public_url})
+    retrieval = ctx.originals().put(record, restrictions=web_source_restrictions(True), authority=AUTHORITY).retrieval
+    decided = ctx.disclosure(retrieval.sha256, authority=AUTHORITY)
+    assert decided.barred and not decided.full and "bundestag.de" in decided.reason
+
+
+def test_an_official_source_on_a_subdomain_of_a_protected_website_stays_official(root):
+    """DIP serves from dserver.bundestag.de; the ban of bundestag.de hearing statements is not a ban on it."""
+    ctx = ScopeContext.public(root, rules=RULES, public_providers=PUBLIC_PROVIDERS)
+    retrieval = copy(ctx, "dip", "https://dserver.bundestag.de/btd/21/001/2100001.pdf")
+    assert ctx.disclosure(retrieval.sha256, authority=AUTHORITY).full
+
+
+def test_disclosure_stays_within_the_partitions_a_context_may_read(root):
+    """A ban on a copy in another workspace is not seen (nor read) from here: the SHA-256 lookup keeps
+    the access boundaries of the scopes."""
+    WorkspaceRegistry(root).create("beta", actor="tester", purpose="open-source-research")
+    alpha = ScopeContext.workspace(root, "alpha", rules=RULES)
+    beta = ScopeContext.workspace(root, "beta", rules=RULES)
+    mine = copy(alpha, LOCAL_FILE, EU, {"public_url": EU})
+    copy(beta, LOCAL_FILE, HEARING, {"public_url": HEARING})              # the same bytes, banned, elsewhere
+    assert not alpha.disclosure(mine.sha256, authority=AUTHORITY).barred
+    assert beta.disclosure(mine.sha256, authority=AUTHORITY).barred
+
+
+def test_listing_by_sha256_is_exact_and_checked(root):
+    ctx = ScopeContext.workspace(root, "alpha", rules=RULES)
+    store = ctx.originals()
+    one = copy(ctx, LOCAL_FILE, EU, {"public_url": EU})
+    copy(ctx, LOCAL_FILE, EU, {"public_url": EU}, content=b"%PDF-1.4 eine andere Datei")
+    assert [r.retrieval_id for r in store.list(authority=AUTHORITY, sha256=one.sha256)] == [one.retrieval_id]
+    with pytest.raises(StoreError) as error:
+        store.list(authority=AUTHORITY, sha256=one.sha256[:16])
+    assert error.value.code == "invalid_digest"

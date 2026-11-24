@@ -478,3 +478,19 @@ def test_a_ban_on_an_older_copy_of_the_same_bytes_holds_for_every_copy(root, tmp
     assert package(root, out) == 0
     docs = {d["key"]: d for d in json.loads((out / "freigabe.json").read_text())["documents"]}
     assert docs["T1"]["included"] == "Ausschnitte" and "file" not in docs["T1"]
+
+
+@pytest.mark.parametrize("provider, metadata", [
+    ("bundestag-anhoerung", {}),                                                       # the source's terms
+    ("lobbyregister", {"full_text_disclosure": False}),                                # a stored mark
+    ("local-file", {"public_url": "https://www.bundestag.de/resource/blob/1/X.pdf"}),  # the website's current rule,
+])                                                                                     # no mark stored (older import)
+def test_a_permission_never_overrides_a_stored_or_current_ban(root, tmp_path, capsys, provider, metadata):
+    _case_with(root, tmp_path, provider, metadata)
+    refused = tmp_path / "mit-volltext"
+    assert package(root, refused, "--full-text", "S1=Erlaubnis liegt vor") != 0
+    assert "not allowed for this source" in capsys.readouterr().err and not refused.exists()
+    out = tmp_path / "paket"
+    assert package(root, out) == 0
+    docs = {d["key"]: d for d in json.loads((out / "freigabe.json").read_text())["documents"]}
+    assert docs["S1"]["included"] == "Ausschnitte" and "file" not in docs["S1"] and "permission" not in docs["S1"]

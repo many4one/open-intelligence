@@ -419,10 +419,20 @@ class OriginalStore:
             raise StoreError("ambiguous_id", "id prefix matches more than one retrieval")
         return self._row_to_retrieval(rows[0])
 
-    def list(self, *, authority: OperatorAuthority, provider: str | None = None) -> list[StoredRetrieval]:
+    def list(self, *, authority: OperatorAuthority, provider: str | None = None,
+             sha256: str | None = None) -> list[StoredRetrieval]:
+        """Retrievals of this partition, optionally only those of one provider or of one original
+        (exact SHA-256, answered from the index on it)."""
         authority.require(Operation.READ)
+        if sha256 is not None and provider:
+            raise ValueError("list by provider or by SHA-256, not both")
         with self._db() as db:
-            if provider:
+            if sha256 is not None:
+                if not _HEX.match(sha256):
+                    raise StoreError("invalid_digest", "a SHA-256 needs 64 lower-case hex digits")
+                rows = db.execute(self._SELECT + " WHERE r.scope = ? AND r.sha256 = ? "
+                                  "ORDER BY r.stored_at, r.retrieval_id", (self.scope, sha256)).fetchall()
+            elif provider:
                 rows = db.execute(self._SELECT + " WHERE r.scope = ? AND r.provider = ? "
                                   "ORDER BY r.stored_at, r.retrieval_id", (self.scope, provider)).fetchall()
             else:
