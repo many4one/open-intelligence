@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import re
 
-from open_intelligence import cli_common
 from open_intelligence.cases.store import CaseStore
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.comparison import run as comparison
@@ -109,8 +108,7 @@ def build(store: CaseStore, name: str, authority) -> dict:
             continue
         try:
             holder, retrieval = comparison.find_by_sha(store.ctx, authority, m.sha256)
-            retrieval, content = holder.read(retrieval.retrieval_id, authority=authority,
-                                             current=cli_common.current_restrictions(retrieval))
+            retrieval, content = holder.read(retrieval.retrieval_id, authority=authority)
             texts[m.id] = comparison.text_of(retrieval, content, m.pointer or None)[0]
         except (comparison.OrderError, StoreError, ValueError, OSError):
             continue  # a text that cannot be read is not compared for sameness

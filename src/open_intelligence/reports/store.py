@@ -82,7 +82,8 @@ def prune_after_delete(ctx: ScopeContext, actor: str) -> dict:
     contexts = [ctx]
     if not ctx.is_private:
         workspaces, _ = WorkspaceRegistry(ctx.root).list()
-        contexts += [ScopeContext.workspace(ctx.root, w.workspace_id, public_providers=sources.PUBLIC_PROVIDERS)
+        contexts += [ScopeContext.workspace(ctx.root, w.workspace_id, rules=ctx.rules,
+                                                public_providers=sources.PUBLIC_PROVIDERS)
                      for w in workspaces]
     total = {"kept": 0, "removed": [], "skipped": []}
     for scope_ctx in contexts:

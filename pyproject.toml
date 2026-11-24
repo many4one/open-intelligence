@@ -42,3 +42,4 @@ explicit = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--import-mode=importlib"
+pythonpath = ["tests"]  # shared test helpers (fixed_rules, gold_fixture)

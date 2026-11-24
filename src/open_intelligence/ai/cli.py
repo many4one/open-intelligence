@@ -25,7 +25,7 @@ from open_intelligence.ai import support
 from open_intelligence.ai.document import chunks, prepare
 from open_intelligence.ai.model import ModelConfig, ModelError, OpenAICompatibleModel, parse_prices
 from open_intelligence.cli_common import (
-    FAILED, INTEGRITY, OK, PARTIAL, USAGE, add_common, context, current_restrictions, operator_authority,
+    FAILED, INTEGRITY, OK, PARTIAL, USAGE, add_common, context, operator_authority,
 )
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
@@ -265,16 +265,15 @@ def main(argv) -> int:
         return _fail(f"Workspace: {error}", USAGE)
     try:
         store, retrieval = ctx.find_original(args.id, authority=authority)
-        current = current_restrictions(retrieval)
-        retrieval, content = store.read(retrieval.retrieval_id, authority=authority, current=current)
-        store.check(retrieval, Operation.PROCESS, authority=authority, current=current)
+        retrieval, content = store.read(retrieval.retrieval_id, authority=authority)
+        store.check(retrieval, Operation.PROCESS, authority=authority)
         if config is not None and not config.is_trusted and not args.dry_run:
             if not args.allow_external:
                 return _fail(f"Not sent: {config.base_url} is not listed in OI_TRUSTED_MODEL_ENDPOINTS, so it "
                              "counts as an external service and document text would leave your trust boundary. "
                              "Re-run with --allow-external (or OI_ALLOW_EXTERNAL_MODEL=1) if that is intended, "
                              "or list your own model server in OI_TRUSTED_MODEL_ENDPOINTS.", USAGE)
-            store.check(retrieval, Operation.EXTERNAL_PROCESS, authority=authority, current=current)
+            store.check(retrieval, Operation.EXTERNAL_PROCESS, authority=authority)
     except StoreError as error:
         if error.code == "integrity_failed":
             return _fail("Stored original failed SHA-256 verification; not analyzed.", INTEGRITY)

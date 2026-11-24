@@ -3,13 +3,16 @@
 Only these providers may store originals in the PUBLIC area (``PUBLIC_PROVIDERS``).
 The restrictions here are the operator's current trusted configuration; restrictions
 stored with an original and these both apply, and neither grants anything on its own.
+``RULES`` hands them to the original store (``original_store.SourceRules``), which applies
+them on every read, check and deletion.
 """
 
 from open_intelligence.acquisition import (bundestag_hearings, caselaw, dip, documents, fara, gleif, lda, lobbyregister,
                                           ministry_consultation, sec)
 from open_intelligence.acquisition.common import (
-    external_ai_for_urls, on_site, public_restrictions, site_of, web_source_restrictions,
+    LOCAL_FILE, external_ai_for_urls, on_site, public_restrictions, site_of, web_source_restrictions,
 )
+from open_intelligence.data.scope import is_private
 
 TRUSTED_RESTRICTIONS = {gleif.PROVIDER: public_restrictions(), sec.PROVIDER: public_restrictions(),
                         **documents.RESTRICTIONS}
@@ -47,3 +50,27 @@ def no_full_text_for_url(url: str) -> tuple[str, str] | None:
         if provider in NO_FULL_TEXT and on_site(site, hosts):
             return provider, NO_FULL_TEXT[provider]
     return None
+
+
+class Rules:
+    """The sources' current rules for the original store (``original_store.SourceRules``)."""
+
+    def current(self, retrieval):
+        """Current trusted restrictions of a stored retrieval (None = none configured). For a
+        file the operator imported into a workspace, the restrictions set at import are the
+        operator's decision; they can only narrow what the operator authority permits. For a document
+        from a public website (a web connector, or a file imported with ``--public-url``) the current
+        rule applies (ADR-067) to both addresses stored with it: the one it was requested at and the one
+        that served it after a redirect (e.g. bmj.de to bmjv.de). A prohibition of either website, also
+        one recorded later, withdraws external processing. Since the stored restrictions apply too, a
+        current rule never lifts a stored prohibition."""
+        if retrieval.provider == LOCAL_FILE and is_private(retrieval.scope):
+            if retrieval.metadata.get("public_url"):  # downloaded from a public page: the website's current rule
+                return web_restrictions_for_urls(retrieval.source_url, retrieval.final_url)
+            return retrieval.restrictions
+        if retrieval.provider in WEB_SOURCES:
+            return web_restrictions_for_urls(retrieval.source_url, retrieval.final_url)
+        return TRUSTED_RESTRICTIONS.get(retrieval.provider)
+
+
+RULES = Rules()

@@ -104,6 +104,9 @@ jobs:
           /usr/bin/time -v uv sync --locked --group documents 2> work/install-time.txt
           uv run --locked --group documents python -c "import torch, docling; from importlib.metadata import version; print('docling', version('docling'), 'torch', torch.__version__, 'cuda', torch.cuda.is_available())" | tee work/versions.txt
 
+      - name: Install poppler (pdftotext for the PDF tests of the suite, as in ci.yml)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils > /dev/null
+
       - name: Download the Docling models once (the only network step)
         run: |
           uv run --locked --group documents docling-tools models download layout tableformer -o "$OI_DOCLING_ARTIFACTS" \

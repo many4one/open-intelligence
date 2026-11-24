@@ -70,7 +70,7 @@ def rii_toc(connector, store, authority, refresh: bool) -> tuple[list[dict], str
     if store is not None and not refresh:
         cached = store.latest(caselaw.RII, "toc", "rii-toc.xml", authority=authority)
         if cached is not None and datetime.now(timezone.utc) - datetime.fromisoformat(cached.retrieved_at) < TOC_MAX_AGE:
-            _, content = store.read(cached.retrieval_id, authority=authority, current=RESTRICTIONS[caselaw.RII])
+            _, content = store.read(cached.retrieval_id, authority=authority)
             return caselaw.parse_toc(content), f"stored table of contents retrieved {cached.retrieved_at}"
     fetched = connector.fetch_toc()
     entries = caselaw.parse_toc(fetched.body)

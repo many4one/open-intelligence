@@ -23,7 +23,7 @@ from open_intelligence.acquisition.common import (
 )
 from open_intelligence.acquisition.sources import TERMS, TRUSTED_RESTRICTIONS
 from open_intelligence.cli_common import (
-    INTEGRITY, NOTHING, OK, add_common, context, current_restrictions, operator_authority,
+    INTEGRITY, NOTHING, OK, add_common, context, operator_authority,
 )
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import OriginalRecord
@@ -201,8 +201,7 @@ def originals(args) -> int:
         if output.exists() or output.is_symlink():
             raise SystemExit("output file already exists; choose a new path")
         holder, retrieval = ctx.find_original(args.id, authority=authority)
-        retrieval, content = holder.read(retrieval.retrieval_id, authority=authority,
-                                         current=current_restrictions(retrieval))
+        retrieval, content = holder.read(retrieval.retrieval_id, authority=authority)
         temp = output.parent / f".{output.name}.{uuid.uuid4().hex}.tmp"
         with open(temp, "xb") as handle:
             handle.write(content)
@@ -216,8 +215,7 @@ def originals(args) -> int:
         if not args.confirm:
             raise SystemExit("deleting needs --confirm")
         retrieval = store.resolve(args.id, authority=authority)
-        removed = store.delete(retrieval.retrieval_id, authority=authority,
-                               current=current_restrictions(retrieval))
+        removed = store.delete(retrieval.retrieval_id, authority=authority)
         print(f"Deleted retrieval {retrieval.retrieval_id[:12]}"
               + ("; stored bytes removed (physical erasure on disk is not guaranteed)" if removed
                  else "; bytes kept because another retrieval references them"))

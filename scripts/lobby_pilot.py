@@ -25,6 +25,7 @@ import sys
 import time
 
 from open_intelligence.acquisition import cli, lobby
+from open_intelligence.acquisition.sources import RULES
 
 HERE = Path(__file__).resolve().parent
 _spec = importlib.util.spec_from_file_location("source_pilot", HERE / "source_pilot.py")
@@ -49,7 +50,7 @@ def auto_registration(store: str) -> str | None:
     from open_intelligence.data.original_store import OriginalStore
     authority = cli._authority("lobby-pilot")
     try:
-        table, _, _ = lobby.usable_bulk(OriginalStore(store, scope="public"), authority, "foreign-principals")
+        table, _, _ = lobby.usable_bulk(OriginalStore(store, rules=RULES, scope="public"), authority, "foreign-principals")
     except (ValueError, OSError):
         return None
     if table is None:

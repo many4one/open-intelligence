@@ -31,8 +31,7 @@ from open_intelligence.documents import reuse
 
 def load(ctx, authority, prefix: str) -> dict:
     holder, retrieval = ctx.find_original(prefix, authority=authority)
-    retrieval, content = holder.read(retrieval.retrieval_id, authority=authority,
-                                     current=cli_common.current_restrictions(retrieval))
+    retrieval, content = holder.read(retrieval.retrieval_id, authority=authority)
     kind = (retrieval.content_type or "").lower()
     if "json" in kind:
         data = json.loads(content)

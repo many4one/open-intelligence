@@ -291,8 +291,7 @@ def load(order: dict, *, store: str, actor: str, workspace: str | None = None,
             continue
         for number, item in enumerate(order[role + "s"], 1):
             holder, retrieval = find_by_sha(ctx, authority, item["sha256"])
-            retrieval, content = holder.read(retrieval.retrieval_id, authority=authority,
-                                             current=cli_common.current_restrictions(retrieval))
+            retrieval, content = holder.read(retrieval.retrieval_id, authority=authority)
             text, representation = text_of(retrieval, content, item.get("json_pointer"))
             documents.append({"key": f"{prefix}{number}", "role": role, "label": item["label"].strip(),
                               "note": (item.get("note") or "").strip(), "link": item.get("link") or retrieval.source_url,

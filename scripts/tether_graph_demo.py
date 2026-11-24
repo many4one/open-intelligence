@@ -10,6 +10,7 @@ from pathlib import Path
 import sys
 
 from open_intelligence.acquisition.common import public_restrictions
+from open_intelligence.acquisition.sources import RULES
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import OperatorAuthority, OriginalRecord, OriginalStore
 from open_intelligence.graph import cli as graph_cli
@@ -23,7 +24,7 @@ AUTHORITY = OperatorAuthority("tether-graph-demo", "open-source-research",
 
 def stored_fixtures(store_dir: Path) -> list[str]:
     """Put the fixture originals into an original store with their recorded acquisition metadata."""
-    originals, ids = OriginalStore(store_dir, scope="public", public_providers={"sec", "gleif"}), []
+    originals, ids = OriginalStore(store_dir, rules=RULES, scope="public", public_providers={"sec", "gleif"}), []
     for folder, kinds in (("verified-acquisition", {"SEC": ("sec", "filing-document"), "G1": ("gleif", "lei-record"),
                                                      "G2": ("gleif", "lei-record")}),
                           ("gleif-parent-exceptions", None)):

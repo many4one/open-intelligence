@@ -15,6 +15,7 @@ from open_intelligence.graph import ftm
 from open_intelligence.graph.importers import ImportError_, import_analysis, import_original
 from open_intelligence.graph.offshore_leaks import check_header, import_csv
 from open_intelligence.graph.store import EntityStore, Source
+from open_intelligence.acquisition.sources import RULES
 
 ROOT = Path(__file__).resolve().parents[1] / "fixtures/inv-001"
 SEC = ROOT / "verified-acquisition/SEC.body"
@@ -268,7 +269,7 @@ def test_offshore_leaks_rows_keep_row_provenance_and_links(tmp_path):
 
 def test_cli_import_show_export(tmp_path, capsys):
     authority = OperatorAuthority("t", "open-source-research", frozenset({Operation.READ, Operation.PERSIST}), "test")
-    originals = OriginalStore(tmp_path / "store", scope="public", public_providers=PUBLIC_PROVIDERS)
+    originals = OriginalStore(tmp_path / "store", rules=RULES, scope="public", public_providers=PUBLIC_PROVIDERS)
     ids = []
     for provider, kind, path in FIXTURES:
         record = OriginalRecord(path.read_bytes(), provider, kind, path.name, f"https://example.test/{path.name}",
@@ -300,7 +301,7 @@ def test_cli_import_show_export(tmp_path, capsys):
 def _stored(tmp_path, restrictions_for):
     authority = OperatorAuthority("t", "open-source-research",
                                   frozenset({Operation.READ, Operation.PERSIST, Operation.DELETE}), "test")
-    originals = OriginalStore(tmp_path / "store", scope="public", public_providers=PUBLIC_PROVIDERS)
+    originals = OriginalStore(tmp_path / "store", rules=RULES, scope="public", public_providers=PUBLIC_PROVIDERS)
     ids = {}
     for provider, kind, path in FIXTURES:
         record = OriginalRecord(path.read_bytes(), provider, kind, path.name, f"https://example.test/{path.name}",

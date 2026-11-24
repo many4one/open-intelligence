@@ -156,7 +156,7 @@ def bulk_table(store, authority, dataset: str, *, retrieval_id: str | None = Non
         retrieval = store.latest(fara.PROVIDER, "bulk-zip", fara.DATASETS[dataset], authority=authority)
     if retrieval is None:
         return None, None
-    _, content = store.read(retrieval.retrieval_id, authority=authority, current=RESTRICTIONS[fara.PROVIDER])
+    _, content = store.read(retrieval.retrieval_id, authority=authority)
     return fara.read_bulk(content, dataset), retrieval
 
 
@@ -312,8 +312,7 @@ def run_fara(args, fetcher_factory, store_factory, authority) -> int:
         report, outcomes = _collect(store, connector, [item], authority, args, limit=1)
         stored = next((p for p in outcomes[0].parts if p.get("retrieval_id")), None)
         if stored:
-            retrieval, content = store.read(stored["retrieval_id"], authority=authority,
-                                            current=RESTRICTIONS[fara.PROVIDER])
+            retrieval, content = store.read(stored["retrieval_id"], authority=authority)
             listed = fara.rows(content, retrieval.content_type, "registrant list")
             report["notes"] = [f"{len(listed)} registrants listed"] + [
                 f"{r.get('Registration_Number') or r.get('REGISTRATION_x0020_NUMBER')}: "
@@ -370,8 +369,7 @@ def run_fara(args, fetcher_factory, store_factory, authority) -> int:
         reports.append(report)
         regdocs = next((p for p in outcomes[0].parts if p["record_kind"] == "regdocs" and p.get("retrieval_id")), None)
         if regdocs and args.pdf:
-            retrieval, content = store.read(regdocs["retrieval_id"], authority=authority,
-                                            current=RESTRICTIONS[fara.PROVIDER])
+            retrieval, content = store.read(regdocs["retrieval_id"], authority=authority)
             try:
                 docs = connector.documents(number, fara.rows(content, retrieval.content_type, "RegDocs"),
                                            limit=args.pdf)

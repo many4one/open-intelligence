@@ -13,7 +13,7 @@ import sys
 import pytest
 
 from open_intelligence.acquisition import cli
-from open_intelligence.acquisition.sources import PUBLIC_PROVIDERS
+from open_intelligence.acquisition.sources import PUBLIC_PROVIDERS, RULES
 from open_intelligence.cli_common import context
 from open_intelligence.acquisition.common import LOCAL_FILE, private_file_restrictions, public_restrictions
 from open_intelligence.core.foundation import Operation, SourceRestrictions
@@ -49,7 +49,7 @@ def workspaces(root):
 
 
 def public_ctx(root):
-    return ScopeContext.public(root, public_providers=PUBLIC_PROVIDERS)
+    return ScopeContext.public(root, public_providers=PUBLIC_PROVIDERS, rules=RULES)
 
 
 def put(ctx, content, **kw):
@@ -66,7 +66,7 @@ def objects(directory):
 def test_identical_bytes_in_public_and_private_share_nothing(root, workspaces):
     alpha, _ = workspaces
     pub = public_ctx(root)
-    priv = ScopeContext.workspace(root, "alpha")
+    priv = ScopeContext.workspace(root, "alpha", rules=RULES)
     public_result = pub.originals().put(record(b"same bytes"), restrictions=public_restrictions(), authority=AUTHORITY)
     private_result = priv.originals().put(record(b"same bytes"), restrictions=public_restrictions(),
                                           authority=AUTHORITY)
@@ -83,9 +83,9 @@ def test_identical_bytes_in_public_and_private_share_nothing(root, workspaces):
 # -- forbidden private access ----------------------------------------------------------
 
 def test_private_originals_are_unreachable_from_public_and_other_workspaces(root, workspaces):
-    secret = put(ScopeContext.workspace(root, "alpha"), b"alpha private")
+    secret = put(ScopeContext.workspace(root, "alpha", rules=RULES), b"alpha private")
     public = put(public_ctx(root), b"public doc", record_id="pub.xml")
-    for ctx in (public_ctx(root), ScopeContext.workspace(root, "beta")):
+    for ctx in (public_ctx(root), ScopeContext.workspace(root, "beta", rules=RULES)):
         with pytest.raises(StoreError) as error:
             ctx.find_original(secret.retrieval_id, authority=AUTHORITY)
         assert error.value.code == "not_found"
@@ -93,12 +93,12 @@ def test_private_originals_are_unreachable_from_public_and_other_workspaces(root
             ctx.find_original(secret.retrieval_id[:6], authority=AUTHORITY)
         assert secret.retrieval_id not in {r.retrieval_id for r in ctx.originals().list(authority=AUTHORITY)}
     # a workspace may read public inputs
-    holder, found = ScopeContext.workspace(root, "beta").find_original(public.retrieval_id, authority=AUTHORITY)
+    holder, found = ScopeContext.workspace(root, "beta", rules=RULES).find_original(public.retrieval_id, authority=AUTHORITY)
     assert found.scope == "public" and holder.directory == root
 
 
 def test_cli_cannot_show_or_export_a_private_original_from_public(root, workspaces, tmp_path, capsys):
-    secret = put(ScopeContext.workspace(root, "alpha"), b"alpha private")
+    secret = put(ScopeContext.workspace(root, "alpha", rules=RULES), b"alpha private")
     common = ["--actor", "tester", "--store", str(root)]
     assert cli.main(["originals", "show", secret.retrieval_id, *common]) == cli.USAGE
     assert cli.main(["originals", "export", secret.retrieval_id, "--output", str(tmp_path / "x"), *common]) == cli.USAGE
@@ -113,16 +113,16 @@ def test_store_refuses_a_partition_opened_with_another_scope(root, workspaces):
     alpha, beta = workspaces
     put(public_ctx(root), b"public doc")
     with pytest.raises(StoreError) as error:
-        OriginalStore(root, scope=alpha.scope).list(authority=AUTHORITY)
+        OriginalStore(root, rules=RULES, scope=alpha.scope).list(authority=AUTHORITY)
     assert error.value.code == "scope_mismatch"  # directory is not the workspace's own
     with pytest.raises(StoreError) as error:
-        OriginalStore(WorkspaceRegistry(root).path(alpha.workspace_id), scope="public").list(authority=AUTHORITY)
+        OriginalStore(WorkspaceRegistry(root).path(alpha.workspace_id), rules=RULES, scope="public").list(authority=AUTHORITY)
     assert error.value.code == "scope_mismatch"
     # a workspace partition copied under another workspace's id is refused
     target = WorkspaceRegistry(root).path(beta.workspace_id)
     shutil.copy(WorkspaceRegistry(root).path(alpha.workspace_id) / "index.sqlite3", target / "index.sqlite3")
     with pytest.raises(StoreError) as error:
-        OriginalStore(target, scope=beta.scope).list(authority=AUTHORITY)
+        OriginalStore(target, rules=RULES, scope=beta.scope).list(authority=AUTHORITY)
     assert error.value.code == "scope_mismatch"
 
 
@@ -170,9 +170,8 @@ def test_import_with_a_public_url_permits_external_processing_and_keeps_the_url(
     assert decision["permitted"] is True and decision["site"] == "ec.europa.eu" and decision["check"] is None
     assert decision["rule"] == "ADR-067" and stored["metadata"]["public_url"] == url
     # the stored restrictions are the current ones for an imported file
-    from open_intelligence.cli_common import current_restrictions
     [r] = [x for x in context(root, "alpha").originals().list(authority=AUTHORITY) if x.source_url == url]
-    assert Operation.EXTERNAL_PROCESS in current_restrictions(r).allowed_operations
+    assert Operation.EXTERNAL_PROCESS in RULES.current(r).allowed_operations
 
     # a known prohibition of the website (or a parent domain) wins
     monkeypatch.setitem(acq_common.SITE_CHECKS, "verbot.example", acq_common.TermsCheck(
@@ -212,7 +211,7 @@ def test_import_refuses_an_unusable_public_url(root, workspaces, tmp_path, url, 
 
 def test_listing_is_scoped(root, workspaces, capsys):
     put(public_ctx(root), b"public doc", record_id="public.xml")
-    put(ScopeContext.workspace(root, "alpha"), b"alpha doc", record_id="alpha.xml")
+    put(ScopeContext.workspace(root, "alpha", rules=RULES), b"alpha doc", record_id="alpha.xml")
     common = ["--actor", "tester", "--store", str(root), "--json"]
     listed = {}
     for scope in (None, "alpha", "beta"):
@@ -233,7 +232,7 @@ def _show(root, workspace, text):
 
 
 def test_graph_queries_and_name_hints_stay_inside_their_scope(root, workspaces, capsys):
-    secret = put(ScopeContext.workspace(root, "alpha"), SEC.read_bytes(), record_id="SEC.body")
+    secret = put(ScopeContext.workspace(root, "alpha", rules=RULES), SEC.read_bytes(), record_id="SEC.body")
     public = put(public_ctx(root), G1.read_bytes(), provider="gleif", kind="lei-record", record_id="G1.body")
     assert _graph(root, "alpha", secret.retrieval_id) == 0
     assert _graph(root, None, public.retrieval_id) == 0
@@ -259,7 +258,7 @@ def test_graph_queries_and_name_hints_stay_inside_their_scope(root, workspaces, 
                                    "private:" + "g" * 32, "unclassified"])
 def test_invalid_scope_values_are_refused(root, scope):
     with pytest.raises(StoreError) as error:
-        OriginalStore(root, scope=scope)
+        OriginalStore(root, rules=RULES, scope=scope)
     assert error.value.code == "invalid_scope"
 
 
@@ -271,7 +270,7 @@ def test_store_without_scope_cannot_be_constructed(root):
 @pytest.mark.parametrize("reference", ["../alpha", "alpha/..", "unknown", "abc", "a" * 70, "", "-rf"])
 def test_unknown_or_malformed_workspace_references_are_refused(root, workspaces, reference, capsys):
     with pytest.raises(ScopeError):
-        ScopeContext.workspace(root, reference)
+        ScopeContext.workspace(root, reference, rules=RULES)
     code = cli.main(["originals", "list", f"--workspace={reference}", "--actor", "t", "--store", str(root)])
     assert code == cli.USAGE
     assert not (root / "index.sqlite3").exists()  # never fell back to the public area
@@ -279,7 +278,7 @@ def test_unknown_or_malformed_workspace_references_are_refused(root, workspaces,
 
 def test_scope_context_cannot_be_forged(root):
     with pytest.raises(ScopeError):
-        ScopeContext(object(), root, "public", root, "public", frozenset())
+        ScopeContext(object(), root, "public", root, "public", frozenset(), RULES)
 
 
 def test_tampered_or_planted_workspace_directories_are_not_usable(root, workspaces, tmp_path):
@@ -290,7 +289,7 @@ def test_tampered_or_planted_workspace_directories_are_not_usable(root, workspac
     data["workspace_id"] = alpha.workspace_id  # claims to be another workspace
     manifest.write_text(json.dumps(data))
     with pytest.raises(ScopeError):
-        ScopeContext.workspace(root, "beta")
+        ScopeContext.workspace(root, "beta", rules=RULES)
     planted = root / "workspaces" / ("f" * 32)
     planted.symlink_to(registry.path(alpha.workspace_id))
     valid, invalid = registry.list()
@@ -298,7 +297,7 @@ def test_tampered_or_planted_workspace_directories_are_not_usable(root, workspac
 
 
 def test_stored_metadata_cannot_change_the_scope(root, workspaces):
-    secret = put(ScopeContext.workspace(root, "alpha"), b"alpha private")
+    secret = put(ScopeContext.workspace(root, "alpha", rules=RULES), b"alpha private")
     index = WorkspaceRegistry(root).path(workspaces[0].workspace_id) / "index.sqlite3"
     db = sqlite3.connect(index)
     db.execute("UPDATE retrievals SET scope = 'public'")
@@ -306,7 +305,7 @@ def test_stored_metadata_cannot_change_the_scope(root, workspaces):
     db.close()
     # the partition is still alpha's; a row claiming 'public' is simply not part of alpha any more
     with pytest.raises(StoreError) as error:
-        ScopeContext.workspace(root, "alpha").find_original(secret.retrieval_id, authority=AUTHORITY)
+        ScopeContext.workspace(root, "alpha", rules=RULES).find_original(secret.retrieval_id, authority=AUTHORITY)
     assert error.value.code == "not_found"
     with pytest.raises(StoreError):
         public_ctx(root).find_original(secret.retrieval_id, authority=AUTHORITY)
@@ -318,7 +317,7 @@ def test_public_input_analyzed_in_a_workspace_stays_private(root, workspaces, ca
     public = put(public_ctx(root), SEC.read_bytes(), record_id="SEC.body")
     assert _graph(root, "alpha", public.retrieval_id) == 0
     capsys.readouterr()
-    alpha_graph = EntityStore(ScopeContext.workspace(root, "alpha").graph_path,
+    alpha_graph = EntityStore(ScopeContext.workspace(root, "alpha", rules=RULES).graph_path,
                               scope=workspaces[0].scope)
     assert alpha_graph.counts()["assertions"] > 0
     assert not (root / "graph.sqlite3").exists()  # nothing derived was written to the public area
@@ -328,7 +327,7 @@ def test_public_input_analyzed_in_a_workspace_stays_private(root, workspaces, ca
 
 def test_private_analysis_files_cannot_be_imported_elsewhere(root, workspaces, capsys):
     public = put(public_ctx(root), SEC.read_bytes(), record_id="SEC.body")
-    alpha = ScopeContext.workspace(root, "alpha")
+    alpha = ScopeContext.workspace(root, "alpha", rules=RULES)
     alpha.analyses_dir.mkdir()
     analysis = {"analysis_id": "a1", "scope": alpha.scope, "findings": [],
                 "source": {"sha256": public.sha256, "retrieval_id": public.retrieval_id, "scope": "public"}}
@@ -349,12 +348,12 @@ def test_private_analysis_files_cannot_be_imported_elsewhere(root, workspaces, c
 # -- unauthorized disclosure through graph references --------------------------------------------------
 
 def test_graph_references_into_other_scopes_are_not_disclosed(root, workspaces, capsys):
-    secret = put(ScopeContext.workspace(root, "alpha"), SEC.read_bytes(), record_id="SEC.body")
+    secret = put(ScopeContext.workspace(root, "alpha", rules=RULES), SEC.read_bytes(), record_id="SEC.body")
     assert _graph(root, "alpha", secret.retrieval_id) == 0
     capsys.readouterr()
     # someone copies alpha's graph into the public area, or into beta
-    shutil.copy(ScopeContext.workspace(root, "alpha").graph_path, root / "graph.sqlite3")
-    shutil.copy(ScopeContext.workspace(root, "alpha").graph_path, ScopeContext.workspace(root, "beta").graph_path)
+    shutil.copy(ScopeContext.workspace(root, "alpha", rules=RULES).graph_path, root / "graph.sqlite3")
+    shutil.copy(ScopeContext.workspace(root, "alpha", rules=RULES).graph_path, ScopeContext.workspace(root, "beta", rules=RULES).graph_path)
     assert _show(root, None, "Devasini") == graph_cli.USAGE
     assert _show(root, "beta", "Devasini") == graph_cli.USAGE
     assert graph_cli.main(["export-ftm", "--output", str(root.parent / "out"), "--actor", "t", "--store",
@@ -364,7 +363,7 @@ def test_graph_references_into_other_scopes_are_not_disclosed(root, workspaces, 
 
 
 def test_forged_capture_references_in_a_graph_are_not_disclosed(root, workspaces, capsys):
-    secret = put(ScopeContext.workspace(root, "alpha"), SEC.read_bytes(), record_id="SEC.body")
+    secret = put(ScopeContext.workspace(root, "alpha", rules=RULES), SEC.read_bytes(), record_id="SEC.body")
     public = put(public_ctx(root), SEC.read_bytes(), record_id="SEC.body")  # same bytes, public capture
     assert _graph(root, None, public.retrieval_id) == 0
     assert _show(root, None, "Devasini") == graph_cli.OK
@@ -476,17 +475,17 @@ def test_data_from_before_scopes_is_never_silently_public(root, capsys):
     assert [r["retrieval_id"] for r in json.loads(capsys.readouterr().out)] == [ids["public.xml"]]
     # the migration rewrote no bytes and lost no metadata; the decision is recorded
     assert snapshot(root) == before
-    (event,) = OriginalStore(root, scope="public").scope_events()
+    (event,) = OriginalStore(root, rules=RULES, scope="public").scope_events()
     assert event["retrieval_id"] == ids["public.xml"] and event["actor"] == "tester"
     assert event["from_scope"] == "unclassified" and event["to_scope"] == "public" and event["basis"]
-    remaining = OriginalStore(root, scope="public").legacy_list(authority=AUTHORITY)
+    remaining = OriginalStore(root, rules=RULES, scope="public").legacy_list(authority=AUTHORITY)
     assert sorted(r.record_id for r in remaining) == ["changed.xml", "tampered.xml", "unknown.xml"]
 
 
 def test_old_store_cannot_be_opened_as_a_workspace(root):
     legacy_store(root / "workspaces" / ("a" * 32), {"x.xml": (b"x", "sec", public_restrictions())})
     with pytest.raises(StoreError) as error:
-        OriginalStore(root / "workspaces" / ("a" * 32), scope="private:" + "a" * 32).list(authority=AUTHORITY)
+        OriginalStore(root / "workspaces" / ("a" * 32), rules=RULES, scope="private:" + "a" * 32).list(authority=AUTHORITY)
     assert error.value.code == "scope_mismatch"
 
 
@@ -552,7 +551,7 @@ def public_restrictions_dict():
 # -- behaviour after a process restart -------------------------------------------------------------------------
 
 def test_scopes_hold_in_a_new_process(root, workspaces):
-    secret = put(ScopeContext.workspace(root, "alpha"), b"alpha private")
+    secret = put(ScopeContext.workspace(root, "alpha", rules=RULES), b"alpha private")
     public = put(public_ctx(root), b"public doc", record_id="pub.xml")
     code = ("import sys\n"
             "from open_intelligence.acquisition.cli import _authority\n"
@@ -602,7 +601,7 @@ def test_connector_downloads_go_to_the_selected_scope(run, root, workspaces, acq
     assert code == cli.OK and "workspace alpha" in out and out.count("STORED: ") == 3
     code, out, _ = run("acquire", "gleif", lei)
     assert code == cli.OK and "(public)" in out and out.count("STORED: ") == 3  # not "already stored"
-    alpha = ScopeContext.workspace(root, "alpha").originals().list(authority=cli._authority("t"))
+    alpha = ScopeContext.workspace(root, "alpha", rules=RULES).originals().list(authority=cli._authority("t"))
     public = public_ctx(root).originals().list(authority=cli._authority("t"))
     assert alpha and public and {r.scope for r in alpha} == {workspaces[0].scope} and {r.scope for r in public} == {"public"}
     assert {r.retrieval_id for r in alpha}.isdisjoint({r.retrieval_id for r in public})

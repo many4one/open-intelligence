@@ -131,7 +131,7 @@ class WorkspaceRegistry:
         return matches[0]
 
     def create(self, label: str, *, actor: str, purpose: str) -> Workspace:
-        from open_intelligence.data.original_store import OriginalStore
+        from open_intelligence.data.original_store import CREATE_ONLY, OriginalStore
         if not _LABEL.match(label or ""):
             raise ScopeError("label: 1-64 letters, digits, '.', '_' or '-', starting with a letter or digit")
         if not (actor or "").strip():
@@ -156,7 +156,7 @@ class WorkspaceRegistry:
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temp, directory / MANIFEST)
-        OriginalStore(directory, scope=workspace.scope).initialize()  # records the partition's scope
+        OriginalStore(directory, scope=workspace.scope, rules=CREATE_ONLY).initialize()  # records the partition's scope
         return workspace
 
 
@@ -167,24 +167,25 @@ class ScopeContext:
     """Trusted execution context: which partition is written and which may be read."""
 
     def __init__(self, token, root: Path, scope: str, directory: Path, label: str,
-                 public_providers: frozenset[str]):
+                 public_providers: frozenset[str], rules):
         if token is not _TOKEN:
             raise ScopeError("use ScopeContext.public or ScopeContext.workspace")
         self.root, self.scope, self.directory, self.label = root, validate(scope), directory, label
         self.public_providers = frozenset(public_providers)
+        self.rules = rules  # the sources' current rules (original_store.SourceRules), applied by every store
 
     @classmethod
-    def public(cls, root, *, public_providers=frozenset()) -> "ScopeContext":
+    def public(cls, root, *, rules, public_providers=frozenset()) -> "ScopeContext":
         root = Path(root)
-        return cls(_TOKEN, root, PUBLIC, root, "public", public_providers)
+        return cls(_TOKEN, root, PUBLIC, root, "public", public_providers, rules)
 
     @classmethod
-    def workspace(cls, root, reference: str, *, public_providers=frozenset()) -> "ScopeContext":
+    def workspace(cls, root, reference: str, *, rules, public_providers=frozenset()) -> "ScopeContext":
         root = Path(root)
         registry = WorkspaceRegistry(root)
         workspace = registry.resolve(reference)
         return cls(_TOKEN, root, workspace.scope, registry.path(workspace.workspace_id),
-                   f"workspace {workspace.label} ({workspace.workspace_id[:8]})", public_providers)
+                   f"workspace {workspace.label} ({workspace.workspace_id[:8]})", public_providers, rules)
 
     @property
     def is_private(self) -> bool:
@@ -201,7 +202,7 @@ class ScopeContext:
     def originals(self, **options):
         """The original store of this context's own partition (read and write)."""
         from open_intelligence.data.original_store import OriginalStore
-        return OriginalStore(self.directory, scope=self.scope,
+        return OriginalStore(self.directory, scope=self.scope, rules=self.rules,
                              public_providers=self.public_providers if self.scope == PUBLIC else frozenset(),
                              **options)
 
@@ -210,7 +211,7 @@ class ScopeContext:
         from open_intelligence.data.original_store import OriginalStore
         stores = [self.originals()]
         if self.is_private:
-            stores.append(OriginalStore(self.root, scope=PUBLIC))
+            stores.append(OriginalStore(self.root, scope=PUBLIC, rules=self.rules))
         return stores
 
     def find_original(self, retrieval_id: str, *, authority):

@@ -25,7 +25,7 @@ import re
 
 from open_intelligence.ai.document import prepare
 from open_intelligence.ai.evidence import Verifier, key
-from open_intelligence.cli_common import context, current_restrictions, operator_authority
+from open_intelligence.cli_common import context, operator_authority
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.documents import service
 from open_intelligence.documents.index import FORMAT_VERSION, QueryError
@@ -131,7 +131,7 @@ class ReviewData:
             raise ReviewError("invalid retrieval id")
         try:
             holder, retrieval = self.ctx.find_original(retrieval_id, authority=self.authority)
-            _, content = holder.read(retrieval_id, authority=self.authority, current=current_restrictions(retrieval))
+            _, content = holder.read(retrieval_id, authority=self.authority)
         except StoreError as error:
             raise ReviewError(f"original {retrieval_id[:12]}… not available: {error.code}"
                               + (f" ({error})" if str(error) else "")) from None
