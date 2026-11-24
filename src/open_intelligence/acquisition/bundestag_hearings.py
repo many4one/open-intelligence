@@ -16,9 +16,9 @@ image database, the media library and DIP. Printed matters and plenary records a
 works (§ 5 UrhG). Written statements are works of their authors published by the committee;
 they are stored for analysis in a private workspace (text and data mining, § 44b UrhG; no
 machine-readable reservation was found), may be quoted (§ 51 UrhG) and must not be passed on
-in full. External AI processing (ADR-066): the checked source is the imprint of bundestag.de, which
-covers every page this connector reads (only bundestag.de) and has no rule on AI, so it is permitted;
-the statements' own text is not checked. The operator
+in full. External AI processing (ADR-067): permitted, because bundestag.de is a public website that does
+not forbid it (its imprint was checked and has no rule on AI); the statements' own text is not
+checked. The operator
 still switches external processing on per run (ADR-039).
 
 Each statement is identified by the hearing page and the document's ``resource/blob`` id, which
@@ -34,7 +34,7 @@ import re
 import urllib.parse
 
 from open_intelligence.acquisition.collect import Discovered, Part
-from open_intelligence.acquisition.common import TermsCheck, external_ai_decision, web_source_restrictions
+from open_intelligence.acquisition.common import external_ai_for_url, web_source_restrictions
 from open_intelligence.acquisition.http import Fetched, Fetcher, FetchPolicy
 from open_intelligence.core.foundation import SourceRestrictions
 
@@ -46,18 +46,16 @@ TERMS = ("Deutscher Bundestag, öffentliche Anhörung eines Ausschusses (www.bun
          "Schriftliche Stellungnahmen sind Werke ihrer Verfasser: Auswertung im privaten Arbeitsbereich (Text- und "
          "Data-Mining, § 44b UrhG; kein maschinenlesbarer Vorbehalt gefunden), Zitate im Rahmen von § 51 UrhG; "
          "Volltext nicht weitergeben. Externe Modellverarbeitung: Impressum von bundestag.de geprüft, kein Verbot "
-         "(ADR-066; Grundlage steht am Original); nur wenn der Betreiber sie für den Lauf freischaltet.")
+         "(ADR-067; Grundlage steht am Original); nur wenn der Betreiber sie für den Lauf freischaltet.")
 STATEMENT_NOTE = ("Schriftliche Stellungnahme zu einer öffentlichen Anhörung des Bundestags (Werk der Verfasser); "
                   "nur zitieren, Volltext nicht weitergeben.")
-# The check of the actual source for a rule on external AI processing (ADR-066).
-IMPRINT_CHECK = TermsCheck(
-    "Impressum www.bundestag.de (https://www.bundestag.de/impressum)", "2026-11-23",
-    "Nutzungsbedingungen: Inhalte nur für den privaten Gebrauch herunterladen oder ausdrucken, weitere Verwendung "
-    "nur mit schriftlicher Zustimmung; keine Regel zu KI oder Modellverarbeitung")
 
 
 def external_ai() -> dict:
-    return external_ai_decision({"imprint of bundestag.de": IMPRINT_CHECK})
+    """ADR-067: permitted unless bundestag.de forbids it (its imprint was checked: no prohibition)."""
+    return external_ai_for_url("https://www.bundestag.de/")
+
+
 SECTIONS = {"stellungnahmen": "statement", "tagesordnung": "agenda", "protokolle": "record", "protokoll": "record",
             "sachverständigenliste": "experts"}
 COMMITTEES = {"a07_finanzen": "Finanzausschuss", "a11_arbeit_soziales": "Ausschuss für Arbeit und Soziales",

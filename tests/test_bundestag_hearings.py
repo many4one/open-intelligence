@@ -233,7 +233,7 @@ def test_stored_statements_carry_the_terms_and_permit_external_processing(root, 
     [record] = [r for r in store.list(authority=reader) if r.record_id.endswith("/1155598")]
     assert record.provider == "bundestag-anhoerung" and "§ 44b UrhG" in record.metadata["terms"]
     assert record.metadata["version"] == "blob:1155598" and record.metadata["committee"] == "Finanzausschuss"
-    # the website does not forbid external AI processing: permitted at the source (ADR-066), still opt-in per run
+    # the website does not forbid external AI processing: permitted at the source (ADR-067), still opt-in per run
     assert Operation.EXTERNAL_PROCESS in bh.restrictions().allowed_operations
     assert Operation.EXTERNAL_PROCESS in record.restrictions.allowed_operations
-    assert record.metadata["external_ai"]["checks"]["imprint of bundestag.de"]["checked"] == "2026-11-23"
+    assert record.metadata["external_ai"]["check"]["checked"] == "2026-11-23"

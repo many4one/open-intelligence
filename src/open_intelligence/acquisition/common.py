@@ -1,6 +1,7 @@
 """Small provider-neutral result types shared by connectors and the CLI."""
 
 from dataclasses import dataclass, field
+import urllib.parse
 
 from open_intelligence.acquisition.http import Fetched
 from open_intelligence.core.foundation import Operation, SourceRestrictions
@@ -16,18 +17,21 @@ def public_restrictions() -> SourceRestrictions:
     return SourceRestrictions(RESEARCH_PURPOSE, PUBLIC_SOURCE_OPERATIONS)
 
 
-# Documents read from a public website (hearing statements, consultation statements). Rule
-# (ADR-066): external model processing is permitted where a recorded check of the website's imprint or
-# terms of use found no explicit prohibition; an unchecked website is not permitted. EXTERNAL_PROCESS still needs the
-# operator's opt-in per run (ADR-039), and permitting it does not permit passing the full text on.
+# Documents from a public website (hearing statements, consultation statements, files the operator
+# downloaded from a public URL). Rule (ADR-067, amending ADR-066): external model processing is permitted
+# unless the website explicitly forbids it; a recorded prohibition wins, no check is required.
+# EXTERNAL_PROCESS still needs the operator's opt-in per run (ADR-039), and permitting it does not
+# permit passing the full text on.
 WEB_SOURCE_OPERATIONS = frozenset({Operation.READ, Operation.PROCESS, Operation.REFERENCE,
                                    Operation.PERSIST, Operation.DELETE})
+ADR = "ADR-067"
 
 
 @dataclass(frozen=True)
 class TermsCheck:
     """A person's check of a website's imprint or terms of use for a rule on processing by external
-    AI models (ADR-066: one check per website)."""
+    AI models (one check per website). Since ADR-067 a check is needed only to record a prohibition
+    (or that none was found)."""
     scope: str                       # what was checked, e.g. "Impressum bundesfinanzministerium.de"
     checked: str                     # date of the check (ISO)
     basis: str                       # what was read and what it says
@@ -35,20 +39,71 @@ class TermsCheck:
     by: str = "repository"           # who recorded the check (the code under review)
 
 
-def external_ai_decision(required: dict[str, "TermsCheck | None"]) -> dict:
-    """Whether external AI processing is permitted: every required check is recorded and none found
-    a prohibition. ``required`` maps what must be checked to its check (None: not checked)."""
-    missing = [what for what, check in required.items() if check is None]
-    prohibited = [c for c in required.values() if c is not None and c.prohibition]
-    if prohibited:
-        reason = "the source forbids it: " + "; ".join(f"{c.scope}: {c.prohibition}" for c in prohibited)
-    elif missing:
-        reason = "not checked: " + "; ".join(missing)
+# Recorded checks by website (host without "www."); a check covers the site's subdomains.
+SITE_CHECKS = {
+    "bundestag.de": TermsCheck(
+        "Impressum www.bundestag.de (https://www.bundestag.de/impressum)", "2026-11-23",
+        "Nutzungsbedingungen: Inhalte nur für den privaten Gebrauch herunterladen oder ausdrucken, weitere Verwendung "
+        "nur mit schriftlicher Zustimmung; keine Regel zu KI oder Modellverarbeitung"),
+    "bundesfinanzministerium.de": TermsCheck(
+        "Impressum bundesfinanzministerium.de (Web/DE/Meta/Impressum/impressum.html)", "2026-11-23",
+        "Urheberrechtshinweis: keine Vervielfältigung oder Verbreitung ohne Zustimmung des BMF; keine Regel zu KI "
+        "oder Modellverarbeitung"),
+    "bmas.de": TermsCheck(
+        "Impressum bmas.de (DE/Infos/Impressum/impressum.html)", "2026-11-23",
+        "Bildnachweise; Fotos und Texte der Seite, soweit nicht anders gekennzeichnet, unter CC BY-NC-ND 4.0; KI nur "
+        "als Hinweis auf ein mit KI erweitertes Foto; keine Regel zu KI- oder Modellverarbeitung"),
+    "bmjv.de": TermsCheck(
+        "Impressum bmjv.de (DE/service/impressum/impressum_node.html)", "2026-11-23",
+        "Anbieter, Haftungsausschluss und Zugriffsdaten; keine Nutzungsbedingungen für Inhalte, keine Regel zu KI oder "
+        "Modellverarbeitung"),
+    "bmj.de": TermsCheck(
+        "Impressum bmjv.de (bmj.de leitet dorthin weiter; DE/service/impressum/impressum_node.html)", "2026-11-23",
+        "Anbieter, Haftungsausschluss und Zugriffsdaten; keine Nutzungsbedingungen für Inhalte, keine Regel zu KI oder "
+        "Modellverarbeitung"),
+    "bundesgesundheitsministerium.de": TermsCheck(
+        "Impressum bundesgesundheitsministerium.de (/impressum)", "2026-11-23",
+        "Verlinkungs- und Veröffentlichungsregeln (Zitieren unverändert, mit Quellenangabe), Bildrechte; keine Regel "
+        "zu KI oder Modellverarbeitung"),
+}
+# Not checked (23.11.2026): bmi.bund.de and bundeswirtschaftsministerium.de answer automated requests with a
+# bot check, which is not circumvented. Since ADR-067 they are permitted like every unchecked public website.
+
+
+def site_of(url: str) -> str:
+    """The website of ``url``: its host in lower case, without "www."."""
+    return (urllib.parse.urlsplit(url).hostname or "").lower().removeprefix("www.")
+
+
+def recorded_check(site: str, checks: dict[str, TermsCheck] | None = None) -> TermsCheck | None:
+    """The recorded check for ``site`` or the nearest parent domain it belongs to (None: none recorded)."""
+    checks = SITE_CHECKS if checks is None else checks
+    labels = site.split(".")
+    for i in range(len(labels) - 1):
+        found = checks.get(".".join(labels[i:]))
+        if found is not None:
+            return found
+    return None
+
+
+def external_ai_decision(site: str, check: TermsCheck | None) -> dict:
+    """Whether a document from the public website ``site`` may be processed by external AI models
+    (ADR-067): yes, unless the recorded ``check`` quotes an explicit prohibition."""
+    if check is not None and check.prohibition:
+        permitted, reason = False, f"the website forbids it: {check.scope}: {check.prohibition}"
+    elif check is not None:
+        permitted, reason = True, "public website; its imprint or terms were checked, no explicit prohibition"
     else:
-        reason = "checked, no explicit prohibition"
-    return {"permitted": not missing and not prohibited, "reason": reason,
-            "checks": {what: (vars(c).copy() if c else None) for what, c in required.items()},
-            "not_checked": "the text of the documents themselves"}
+        permitted, reason = True, "public website; no prohibition known (its imprint or terms were not checked)"
+    not_checked = "the text of the documents themselves" + ("" if check else "; the website's imprint and terms")
+    return {"permitted": permitted, "reason": reason, "rule": ADR, "site": site,
+            "check": vars(check).copy() if check else None, "not_checked": not_checked}
+
+
+def external_ai_for_url(url: str, checks: dict[str, TermsCheck] | None = None) -> dict:
+    """The decision on external AI processing for a document published at ``url``."""
+    site = site_of(url)
+    return external_ai_decision(site, recorded_check(site, checks))
 
 
 def web_source_restrictions(external_ai_permitted: bool) -> SourceRestrictions:
@@ -57,7 +112,8 @@ def web_source_restrictions(external_ai_permitted: bool) -> SourceRestrictions:
     return SourceRestrictions(RESEARCH_PURPOSE, WEB_SOURCE_OPERATIONS | frozenset(extra))
 
 
-# A file the operator imports into a private workspace. It is never a public source.
+# A file the operator imports into a private workspace. It is never a public source. Without a public
+# URL it is internal material: external model processing only with an explicit opt-in (ADR-067).
 LOCAL_FILE = "local-file"
 PRIVATE_FILE_OPERATIONS = frozenset({Operation.READ, Operation.PROCESS, Operation.REFERENCE,
                                      Operation.PERSIST, Operation.DELETE})

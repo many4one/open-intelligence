@@ -174,6 +174,7 @@ uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
 ```sh
 uv run open-intelligence workspace create case-1 --actor "your-name"
 uv run open-intelligence originals import notes.pdf --workspace case-1 --actor "your-name"
+uv run open-intelligence originals import paper.pdf --public-url https://example.org/paper.pdf --workspace case-1 --actor "your-name"
 uv run open-intelligence acquire sec <CIK> --workspace case-1 --actor "your-name"
 uv run open-intelligence analyze-original <ID> --workspace case-1 --actor "your-name"
 uv run open-intelligence graph import <ID> --workspace case-1 --actor "your-name"
@@ -187,8 +188,13 @@ uv run open-intelligence graph import <ID> --workspace case-1 --actor "your-name
   everything it derives stays in the workspace. It cannot see other
   workspaces, and the public area cannot see it. Identical bytes in two scopes
   are stored separately.
-- Imported files may not be sent to external model services unless you import
-  them with `--allow-external-processing`.
+- A file you downloaded from a public page is imported with `--public-url URL`:
+  the URL is stored as its source, and it may be sent to external model services
+  unless that website explicitly forbids it (ADR-067). The URL is what you state;
+  it is not fetched or verified.
+- Any other imported file is internal material: it may not be sent to external
+  model services unless you import it with `--allow-external-processing`. The
+  output of a plain import says so.
 - Analysis files are imported into the graph only from the same scope's
   `analyses/` directory.
 - Stores created before this version: their originals become
@@ -451,8 +457,7 @@ case* (≥ 50 % of the shorter), or *new to the case*; `--match-only` repeats th
 Terms of bundestag.de (checked 23.11.2026): content may be downloaded for private use only; written
 statements are works of their authors, analysed in a private workspace (text and data mining, § 44b
 UrhG), quoted within § 51 UrhG and never passed on in full (packages show excerpts). The terms do not
-forbid processing by external AI models; the imprint covers every page the connector reads, so it is
-permitted (ADR-066) when the operator switches it on.
+forbid processing by external AI models, so it is permitted (ADR-067) when the operator switches it on.
 
 **Statements from a ministry's consultation (Verbändebeteiligung).** `case consultation NAME URL`
 reads a federal ministry's page of a bill (e.g. `…/0-Gesetz.html` on bundesfinanzministerium.de) and
@@ -470,17 +475,19 @@ bundesfinanzministerium.de asks; a site asking for longer is not read. Terms (ch
 imprint of bundesfinanzministerium.de forbids reproducing or distributing its texts without consent;
 the statements are works of their authors, analysed in a private workspace (text and data mining,
 § 44b UrhG), quoted within § 51 UrhG and never passed on in full. External processing by AI models
-is permitted for every project of a ministry whose imprint or terms of use were checked and forbid
-nothing: so far BMF, BMAS, BMJV and BMG (23.11.2026). BMI and the economics ministry are not permitted
-until their imprint is checked (bmi.bund.de and bundeswirtschaftsministerium.de answer automated requests
-with a bot check).
+is permitted for every ministry unless its website explicitly forbids it (ADR-067). The imprints of BMF,
+BMAS, BMJV and BMG were checked and forbid nothing (23.11.2026); BMI and the economics ministry were not
+checked (their sites answer automated requests with a bot check) and are permitted like any public website.
 
-**External AI processing of web sources (ADR-066).** A document read from a public website may be sent
-to an external model if the website's imprint or terms of use were checked and say nothing that forbids
-it; one check covers the whole website, and an unchecked website is not permitted. Every stored original
-records the decision, the check it rests on and what was not checked (the documents' own text). The operator still switches external
-processing on per run, and permitting it never permits passing the full text on to people. Originals
-stored before keep their stored, narrower restrictions.
+**External AI processing of public sources (ADR-067, amending ADR-066).** A document from a public
+website — read by a connector or downloaded by hand and imported with `--public-url` — may be sent to an
+external model unless the website explicitly forbids it; no check of the website is needed. A recorded
+prohibition (a `TermsCheck` with a quoted prohibition in `acquisition/common.py`, covering the site and its
+subdomains) wins. Every stored original records the decision, the website, the check if one was made and
+what was not checked (the documents' own text, and without a check the website's terms). Files imported
+without a public URL are internal and need `--allow-external-processing`. The operator still switches
+external processing on per run, and permitting it never permits passing the full text on to people.
+Originals stored before keep their stored, narrower restrictions.
 
 **Review by Regelungsvorhaben.** A broad search proposes many statements; most can be judged by
 the project they were filed under. `case projects NAME [--all]` lists the register statements
