@@ -105,6 +105,32 @@ def test_redirect_loop_is_bounded(acquisition_helpers):
     assert error.value.kind is FailureKind.TOO_MANY_REDIRECTS and len(transport.calls) == 3
 
 
+def test_a_caller_clears_each_redirect_target_before_it_is_requested(acquisition_helpers):
+    """``before_redirect`` sees every validated target first; what it raises ends the fetch."""
+    T, R = acquisition_helpers["FakeTransport"], acquisition_helpers["FakeResponse"]
+
+    def routes():
+        return {HOST + "/a": [R(301, b"", {"Location": "https://files.example.org/b"})],
+                "https://files.example.org/b": [R(302, b"", {"Location": "/c"})],
+                "https://files.example.org/c": [R(200, b"data")]}
+    seen = []
+    result = fetcher(T(routes()), []).get(HOST + "/a", before_redirect=seen.append)
+    assert seen == ["https://files.example.org/b", "https://files.example.org/c"] and result.body == b"data"
+
+    def refuse(url):
+        raise ValueError(f"excluded: {url}")
+    transport = T(routes())
+    with pytest.raises(ValueError, match="excluded: https://files.example.org/b"):
+        fetcher(transport, []).get(HOST + "/a", before_redirect=refuse)
+    assert transport.urls() == [HOST + "/a"]                       # the target was not requested
+
+    seen = []                                                      # an unsafe target is refused before
+    transport = T({HOST + "/a": [R(302, b"", {"Location": "https://evil.example.com/x"})]})
+    with pytest.raises(FetchError) as error:
+        fetcher(transport, []).get(HOST + "/a", before_redirect=seen.append)
+    assert error.value.kind is FailureKind.UNSAFE_REDIRECT and seen == []
+
+
 @pytest.mark.parametrize("status,kind", [(404, FailureKind.NOT_FOUND), (403, FailureKind.FORBIDDEN),
                                          (401, FailureKind.FORBIDDEN), (418, FailureKind.HTTP_ERROR)])
 def test_non_retryable_statuses_fail_once(status, kind, acquisition_helpers):

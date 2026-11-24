@@ -464,9 +464,12 @@ adds nothing twice and a new version on the site is downloaded again. The statem
 the case's other sources as hearing statements are (*already in the case*, *another version*, *new to
 the case*; `--match-only` without network). `case consultation NAME` without URL lists the ministry
 pages that the case's register entries name for their draft bills (no request). The connector reads
-each site's robots.txt first, fetches nothing it excludes (bmas.de excludes every address with a query,
-so its download links are not fetched) and waits 180 seconds between requests, as
-bundesfinanzministerium.de asks; a site asking for longer is not read. Terms (checked 23.11.2026): the
+each site's robots.txt first, also that of a site a link redirects to (bmj.de now redirects to
+bmjv.de), fetches nothing it excludes (bmas.de excludes every address with a query, so its download
+links are not fetched) and waits 180 seconds between requests, as bundesfinanzministerium.de asks;
+nothing is read from a site asking for longer or whose robots.txt cannot be read. A statement whose
+link redirects to such an address is not fetched and is listed as a problem ("redirected to
+www.bmjv.de: robots.txt of the site excludes this address"). Terms (checked 23.11.2026): the
 imprint of bundesfinanzministerium.de forbids reproducing or distributing its texts without consent;
 the statements are works of their authors, analysed in a private workspace (text and data mining,
 § 44b UrhG), quoted within § 51 UrhG and never passed on in full. External processing by AI models

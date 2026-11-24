@@ -14,9 +14,11 @@ cover letter in that section are not statements.
 
 Terms (checked 23.11.2026, robots.txt and imprint of bundesfinanzministerium.de): robots.txt asks
 general crawlers for 180 seconds between requests and does not exclude ``/Content/DE``; the connector
-waits that long. It reads each ministry's robots.txt before the first request to that site and fetches
-nothing robots.txt excludes (bmas.de, for instance, excludes every address with a query, so its
-download links are not fetched), and refuses to run when robots.txt asks for a longer delay. The
+waits that long. It reads each site's robots.txt before the first request to that site, also of a site
+a link redirects to (bmj.de now redirects to bmjv.de; the fetcher hands each redirect target to the
+connector before requesting it), and fetches nothing robots.txt excludes (bmas.de, for instance, excludes
+every address with a query, so its download links are not fetched) and nothing from a site whose
+robots.txt asks for a longer delay or cannot be read. The
 imprint says texts on the site may not be reproduced, distributed or exhibited
 without the ministry's consent (laws and official notices excepted). The statements are works of their
 authors, published by the ministry with their consent: they are stored for analysis in a private
@@ -307,14 +309,22 @@ class ConsultationConnector:
         if not rules.allows(url):
             raise ValueError("robots.txt of the site excludes this address; nothing fetched")
 
+    def _check_redirect(self, url: str) -> None:
+        """The same check for an address a request is redirected to (bmj.de, for instance, redirects to
+        bmjv.de), made by the fetcher before it requests that address."""
+        try:
+            self._check(url)
+        except ValueError as error:
+            raise ValueError(f"redirected to {urllib.parse.urlsplit(url).hostname}: {error}") from None
+
     def page(self, url: str) -> tuple[Consultation, Fetched]:
         self._check(url)
-        fetched = self.fetcher.get(url, headers=self._headers)
+        fetched = self.fetcher.get(url, headers=self._headers, before_redirect=self._check_redirect)
         return parse(fetched.body, fetched.final_url or url), fetched
 
     def fetch(self, part: Part) -> Fetched:
         self._check(part.url)
-        fetched = self.fetcher.get(part.url, headers=self._headers)
+        fetched = self.fetcher.get(part.url, headers=self._headers, before_redirect=self._check_redirect)
         if not fetched.body.startswith(b"%PDF-"):  # checked here: a failed fetch stores nothing
             raise ValueError("response is not a PDF document")
         return fetched
