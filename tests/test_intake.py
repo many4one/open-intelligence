@@ -104,3 +104,15 @@ def test_a_fundweg_needs_a_known_method_and_keeps_it_out_of_its_fields():
         FoundBy.from_json({"detail": "x"})
     with pytest.raises(KeyError):
         FoundBy.of(Method.MANUAL).get("method")
+
+
+def test_only_the_unique_membership_counts_as_already_a_member(cases):
+    """Another integrity failure of the case database is raised as it is, not hidden as a duplicate
+    (and not as a StopIteration from looking for the member that does not exist)."""
+    part = stored_part(cases, "ein Entwurf")
+    with sqlite3.connect(cases.ctx.directory / "cases.sqlite3") as db:
+        db.execute("CREATE TRIGGER refuse BEFORE INSERT ON members BEGIN SELECT RAISE(ABORT, 'refused by test'); END")
+    with pytest.raises(sqlite3.IntegrityError, match="refused by test"):
+        cases.add("f", part["sha256"], role="target", label="Entwurf", authority=AUTHORITY, actor="tester",
+                  found_by=FoundBy.of(Method.MANUAL))
+    assert cases.members("f") == []

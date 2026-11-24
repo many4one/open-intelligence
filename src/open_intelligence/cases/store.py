@@ -34,7 +34,8 @@ class Method(StrEnum):
 class FoundBy:
     """The Fundweg of a member: its method and what the method recorded. ``fields`` holds everything
     else as stored (key, date, detail, kind and the fields of each source, e.g. register_number);
-    it is stored as one JSON object together with the method, unchanged on reading."""
+    it is stored as one JSON object together with the method, unchanged on reading. A member has one
+    Fundweg for now; keeping several is a later requirement (docs/plan.md, "Spätere Anforderungen")."""
     method: Method
     fields: dict = field(default_factory=dict)
 
@@ -255,6 +256,10 @@ class CaseError(ValueError):
     pass
 
 
+# SQLite's message when an insert hits UNIQUE (case_name, sha256, pointer, role) of the members table.
+_UNIQUE_MEMBER = "UNIQUE constraint failed: members.case_name, members.sha256, members.pointer, members.role"
+
+
 class AlreadyMember(CaseError):
     """The original (or text field) is already a member of the case in this role, as ``member``."""
 
@@ -396,9 +401,13 @@ class CaseStore:
                     (name, retrieval.sha256, retrieval.retrieval_id, role, label.strip(), note.strip(),
                      link.strip(), json.dumps(found_by.as_json(), ensure_ascii=False, sort_keys=True), status,
                      _now(), actor, pointer))
-            except sqlite3.IntegrityError:
-                existing = next(m for m in self.members(name) if m.sha256 == retrieval.sha256
-                                and m.pointer == pointer and m.role == role)
+            except sqlite3.IntegrityError as error:
+                # Only the unique membership (case, original, text field, role) makes it a duplicate;
+                # any other integrity failure is raised as it is.
+                existing = next((m for m in self.members(name) if m.sha256 == retrieval.sha256
+                                 and m.pointer == pointer and m.role == role), None)
+                if existing is None or not str(error).startswith(_UNIQUE_MEMBER):
+                    raise
                 raise AlreadyMember(f"{retrieval.sha256[:12]}{pointer} is already a {role} of case {name}",
                                     existing) from None
         return next(m for m in self.members(name) if m.id == cursor.lastrowid)

@@ -9,6 +9,10 @@ A member that is already in the case is never added twice. ``propose`` says whic
 ``AlreadyFound`` (the same finding again, by its key) or ``FoundOtherWay`` (the same original, or
 text field, already a member in this role, found another way; the report names that member).
 Nothing is confirmed here: a person confirms what is compared.
+
+Known limit: a member stores one Fundweg. A further way is only named in the run's report and is
+not kept; a member must later be able to keep several Fundwege (docs/plan.md, "Spätere
+Anforderungen"), which needs a migration of the case database.
 """
 
 from __future__ import annotations
@@ -42,6 +46,7 @@ class AlreadyFound:
 
 @dataclass(frozen=True)
 class FoundOtherWay:
+    """Already a member, found another way. The new Fundweg is reported, not stored (see module)."""
     member: Member  # the member already in the case
 
 
