@@ -150,6 +150,22 @@ Was das für die nächsten Schritte heißt:
 | vor Schritt C | **Schutzstufe „keine externe KI“** je Arbeitsbereich (im Bereichsmanifest, von der Bedienerin gesetzt, nur verschärfend) und eine gemeinsame Prüfung für jeden externen Aufruf (Analyse, Bericht, Wissensvorschläge, KI-Überarbeitung), bevor die Redaktion KI-Funktionen erhält. |
 | Schritt C | Teilen mit der Bibliothek nach Punkt 4; Mandanten und Rollen erst, wenn Mehrbenutzerbetrieb ansteht (eigener Schritt mit ADR-060). |
 
+**Sicherheitsstrang (später, eigener Schritt).** Offene Punkte, die der lokale Prototyp bewusst nicht
+löst und die dort verbindlich umgesetzt werden:
+
+- **Rechtlich erforderliche Löschung auch in abgeleiteten Aussagen.** Heute wird der Text einer Aussage,
+  die auf einem zurückgezogenen oder gesperrten Beleg beruht, nur ausgeblendet, bis eine Person ihn
+  freigibt (`claim release`); gelöscht wird er nur, wenn die Aussage selbst gelöscht wird. Nötig ist ein
+  Weg, der bei einer rechtlich erforderlichen Löschung auch den geschützten Inhalt abgeleiteter
+  Aussagen, Artikelpassagen und Exporte entfernt.
+- **Berechtigungsprüfung vor jedem externen Modellaufruf**, nicht erst beim Speichern des Ergebnisses:
+  eine gemeinsame Stelle, über die jeder Aufruf nach außen geht und die Autorität, Quellbedingungen jedes
+  beteiligten Originals und die Schutzstufe des Bereichs prüft, bevor Inhalt das Gerät verlässt
+  (ADR-039). Heute prüft `knowledge` dies beim Speichern eines Laufs (#147).
+- **Vollständige physische Löschung**: Sicherungen, Time Machine, Journale, Dateisystem- und SSD-Reste;
+  heute nur logische Löschung plus SQLite `secure_delete` in der Datenbankdatei (#147).
+- **Mandantenisolation** nach ADR-060.
+
 ## Spätere Anforderungen
 
 - **Mehrere Fundwege je Fallmitglied.** Wird dasselbe Original (oder Textfeld) in derselben Rolle
