@@ -247,9 +247,9 @@ def run(order: dict, *, store: str, actor: str, workspace: str | None = None) ->
               "pairs": compare(documents, min_tokens=min_tokens), "note": NOTE}
     versions = versions_of(documents)
     if versions:
-        record["history"] = history.build(versions, order.get("assignments") or ()).as_dict()
-        references.attach(record["history"], versions, [d for d in documents if d["role"] == "source"],
-                          record["pairs"])
+        result = history.build(versions, order.get("assignments") or ())
+        found = references.find(result, versions, [d for d in documents if d["role"] == "source"], record["pairs"])
+        record["history"] = found.into(result.as_dict())
     return record, documents
 
 
