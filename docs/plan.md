@@ -1,6 +1,7 @@
-# Plan: Monitoring öffentlicher Quellen
+# Plan: Wissensplattform und Monitoring öffentlicher Quellen
 
-Stand: 19.11.2026. Ersetzt den Sanierungsplan vom 25.10.2026
+Stand: 24.11.2026 (Wissensplattform ergänzt, [ADR-068](architecture/decisions/0068-knowledge-layer-and-editorial-workplace.md),
+Zielbild [wissensplattform.md](wissensplattform.md)). Ersetzt den Sanierungsplan vom 25.10.2026
 ([archiviert](archive/2026-11-dokumentanalyse/sanierungsplan.md)) als Arbeitsgrundlage.
 Begriffe wie Fassung, Vorschrift, Akteur und Übereinstimmung: [CONTEXT.md](../CONTEXT.md).
 
@@ -13,6 +14,14 @@ Kennungsregister, später Ausschreibungen und Förderaufrufe. Jeder Treffer füh
 Klick zur exakten Stelle im gespeicherten Original.
 
 Ein Mensch prüft, was zählt. Das System erschließt, sortiert und belegt; es urteilt nicht.
+
+Darauf baut die **Wissensplattform** (Entscheidung vom 24.11.2026): Aus den Fällen entsteht dauerhaftes,
+überprüfbares Wissen (Aussagen mit Belegständen und Prüfvermerken, Wissenseinträge), das in einer
+gemeinsamen privaten Bibliothek fallübergreifend zusammengeführt und in der lokalen **Redaktion**
+geschrieben, geprüft und als Export ausgegeben wird. Öffentlich wird nur, was ausdrücklich freigegeben
+und nach rechtlicher Prüfung und Lobbyregister-Compliance veröffentlicht wird. Gesetzgebung und
+Finanzlobby sind die ersten Anwendungsfälle, keine Grenzen. Begriffe: [CONTEXT.md](../CONTEXT.md),
+Abschnitt „Wissen und Redaktion“.
 
 Erster Anwendungsfall: **Finanzlobby** – welche Organisationen im Finanzbereich laut
 Lobbyregister wie viel Aufwand treiben, für wen sie arbeiten, welche dokumentierten Kontakte
@@ -44,6 +53,7 @@ Fundstellen sind deterministisch; ein Modell ist höchstens Lesehilfe.
 
 | Status | Bausteine |
 | --- | --- |
+| **Geplant (Wissensplattform)** | `knowledge/` (Wissensspeicher `wissen.sqlite3` je Bereich, Textfassungen, Artikel, Export), `redaktion/` (Starlette, Jinja2, KERN), Abhängigkeitsgruppe `redaktion` |
 | **Aktiv, wird weiterentwickelt** | `acquisition/` (Fetcher, Sammlung mit Versionsmarken, Connectoren DIP, Lobbyregister, NeuRIS/RII, GLEIF, SEC, LDA, FARA, Quellbedingungen); `data/` (Original-Speicher, Arbeitsbereiche, sicheres XML); `documents/` (Extraktion, Chunks, Volltext- und semantische Suche, Textabgleich `reuse.py`); `comparison/` (Vergleichsaufträge, statische HTML-Ansichten); `cases/` (Fälle: Dokumente je Fragestellung mit Rolle, Fundweg und Bestätigung, Sammeln aus DIP-Vorgang und Lobbyregister, daraus erzeugte Aufträge); `graph/` (Entitätsspeicher, FollowTheMoney); `ai/document.py`, `ai/evidence.py`, `ai/model.py`; `reports/render.py`, `reports/store.py`; `core/`, CLI, Logging, Konfiguration |
 | **Eingefroren** (bleibt in `main`, wird nicht weiterentwickelt) | siehe [eingefroren.md](eingefroren.md): Goldstandard und Prüfcockpit, `evaluation/`, Berichtspipeline `report`, `analyze-original` mit Stützungsprüfung, Prüfoberfläche `review/`, `analysis/sec_role.py` |
 | **Archiviert** (nicht in `main`, als `archive/*`-Tags) | Modellvergleich `bench` mit Zeilenbelegen und Abschnittsanalyse, Phase-B-Läufer `answer`, Architekturprüfung, Retrieval-Experimente E1–E9a, OpenSearch-Versuche; einzelne Teile (z. B. Zeilenbelege) werden bei Bedarf übernommen |
@@ -55,9 +65,26 @@ wieder als aktiv eingestuft (in dieser Datei).
 
 ## Reihenfolge
 
-Zuerst der Strang Gesetzgebung (G1, G1b, G2, G3), danach das Monitoring ab Schritt 1. Grund: G1 baut
-direkt auf Fällen und Vergleichsansicht auf, und das StromVKG liegt vollständig gesammelt vor
-([Fallbeispiel](fallbeispiel-stromvkg.md)).
+G1 und G1b sind abgeschlossen. Seit dem 24.11.2026 zuerst der Strang **Wissensplattform** bis zum
+abgenommenen Prototyp (B1–B7), dann Schritt C; G2 und G3 gehen in Schritt C auf, das Monitoring folgt
+danach ab Schritt 1. Grund: G2 und G3 brauchen einen Ort für bestätigte Aussagen, den die Wissensebene
+schafft. Jeder Schritt ist ein eigener PR gegen `main`.
+
+### Strang Wissensplattform
+
+| # | Schritt | Ergebnis |
+| --- | --- | --- |
+| B1 | Begriffe und Entscheidung: ADR-068, `CONTEXT.md`, dieser Plan | entschieden |
+| B2 | Wissensspeicher: Wissenseinträge, Aussagen, Belege, Belegstände, Prüfvermerke, Beziehungen, Modellläufe, Sperrungen; Textfassungen; Verlaufsreferenzen mit Momentaufnahme; Befehle `knowledge …` | Aussage mit geprüftem Beleg und Prüfvermerk über die Kommandozeile |
+| B3 | Artikel: Versionen, Passagen mit Kennzeichnung und Passagenprüfung (Text, Belegstand, Kontext), Kommentare, Textvorschläge (Datenmodell), Status, Import/Export von Markdown, Versionsvergleich | Freigabe nur mit vollständig geprüften Passagen und bestätigten Aussagen |
+| B4 | Export: Vorprüfung, statische Seiten im KERN-Design, Manifest, umgekehrter Index und „betroffen“ bei Quellenrückzug; kein Upload | lokaler Export, der nie als Veröffentlichung gilt |
+| B5 | Redaktion I: Starlette-App, Fälle, Aussagen prüfen | Prüfen ohne Terminal |
+| B6 | Redaktion II: Schreiben, Passagenprüfung, Versionen, Vorschau, Export | Schreiben ohne Terminal |
+| B7 | Abnahme am Fall Altersvorsorgereform ([Abnahmekriterien](wissensplattform.md#8-abnahmekriterien-für-den-prototyp-b7)) | abgenommener Prototyp |
+| C | nach Abnahme: private Bibliothek mit Teilen, Suche und Navigation, KI-Überarbeitung, G2 als Vorschlagsquelle, G3 als Bibliotheksansicht, Monitoring-Anschluss, Dossiers und Bücher, öffentliche Bibliothek und Upload nach Compliance und rechtlicher Prüfung | – |
+
+Bestehende Fälle, Arbeitsbereiche und Fallausgaben bleiben unverändert; keine kostenpflichtigen
+Modellaufrufe; keine öffentliche Veröffentlichung im Prototyp.
 
 ### Strang Gesetzgebung
 
@@ -65,8 +92,8 @@ direkt auf Fällen und Vergleichsansicht auf, und das StromVKG liegt vollständi
 | --- | --- | --- |
 | G1 | Verlauf je Vorschrift, ohne Modell: Vorschriften (Artikel + §) und Anlagen je Fassung erkennen und über Fassungen zuordnen (vorgeschlagen, Unsicheres bestätigt), Zustand je Fassung, Wortvergleich, Begründung als eigene Ebene, Stellungnahmen „zitiert“ und „Wortlaut geteilt“ zeitlich einsortiert. Die Beschlussempfehlung ist keine Fassung; sie zeigt Ausschussänderungen und liefert deren Begründung. Ändernde Artikel zunächst als ein Block je Artikel | neue Seiten in der Fallansicht (`case compare`); abgenommen am StromVKG (Kostenerstattung der ÜNB, Schwarzstart-Ausnahme, Reduktionsfaktor, Kriterien für Langzeitspeicher sichtbar) und an zwei ungesehenen Gesetzen aus dem Finanzbereich: Umsetzung der Verbraucherkreditrichtlinie (DIP-Vorgang 325529) und Altersvorsorgereformgesetz (DIP-Vorgang 329543) |
 | G1b | Änderungsgesetze, ohne Modell. Abnahme von G1 (#97) an Verbraucherkreditrichtlinie und Altersvorsorgereformgesetz: im Finanzbereich ändern Gesetze meist andere Gesetze, G1 zeigt dort fast nichts; daher neu entschieden (19.11.2026): Einheit in ändernden Artikeln ist die geänderte Vorschrift („BGB § 356b“, „EGBGB Artikel 247 § 6“, „KWG Anlage 2“), Inhalt sind ihre Änderungen, nicht der geltende Wortlaut; übrige Änderungen je Gesetz unter „Sonstige Änderungen“; Gesetzesnamen aus dem Artikeltitel plus gekennzeichnete Abkürzungstabelle. Zuordnung über Gesetz + Nummer; Zustände neu geändert, geändert, unverändert, Änderung entfallen, durch Maßgabe geändert. Gesetzesbeschlüsse „mit Maßgaben“ werden als Änderungen der vorherigen Fassung gelesen. Zitate geänderter Gesetze zählen; Zitate nicht geänderter Paragrafen werden als „im Entwurf nicht geändert“ gelistet; Zitate ohne Gesetzesangabe zählen nur, wenn die Stellungnahme genau ein Gesetz des Entwurfs nennt. Übersicht nach Gesetz gruppiert | entwickelt an der Verbraucherkreditrichtlinie; abgenommen am Altersvorsorgereformgesetz (DIP 329543) und am ungesehenen Standortfördergesetz (DIP 326693) |
-| G2 | Inhaltliche Übereinstimmung mit lokalem Modell (`gpt-oss:20b`, keine externe Verarbeitung): „Fordert die Stellungnahme diese Änderung?“ mit Zeilenbelegen, nur für geänderte Vorschriften und ältere Stellungnahmen, die sie zitieren oder Wortlaut mit ihr teilen. Ergebnis ist ein Vorschlag; Zitatprüfung automatisch, semantische Stützung erst durch Bestätigung | Anteil bestätigter Vorschläge und Prüfzeit je Vorschlag |
-| G3 | Akteursübersicht über die Fälle eines Arbeitsbereichs: je Akteur (einreichender Registereintrag, über Register-ID zusammengeführt) und Gesetz die Übereinstimmungen, getrennt nach „Wortlaut geteilt“ und „inhaltlich, bestätigt“; Auftraggeber, Mitgliedschaften, Ausgaben als Selbstangabe mit Stand; keine Personen | Übersicht, die ihre Grundmenge nennt |
+| G2 (geht in C auf: Vorschläge werden Aussagen der Art Übereinstimmung) | Inhaltliche Übereinstimmung mit lokalem Modell (`gpt-oss:20b`, keine externe Verarbeitung): „Fordert die Stellungnahme diese Änderung?“ mit Zeilenbelegen, nur für geänderte Vorschriften und ältere Stellungnahmen, die sie zitieren oder Wortlaut mit ihr teilen. Ergebnis ist ein Vorschlag; Zitatprüfung automatisch, semantische Stützung erst durch Bestätigung | Anteil bestätigter Vorschläge und Prüfzeit je Vorschlag |
+| G3 (geht in C auf: Ansicht der privaten Bibliothek) | Akteursübersicht über die Fälle eines Arbeitsbereichs: je Akteur (einreichender Registereintrag, über Register-ID zusammengeführt) und Gesetz die Übereinstimmungen, getrennt nach „Wortlaut geteilt“ und „inhaltlich, bestätigt“; Auftraggeber, Mitgliedschaften, Ausgaben als Selbstangabe mit Stand; keine Personen | Übersicht, die ihre Grundmenge nennt |
 
 ### Monitoring
 
@@ -101,7 +128,8 @@ direkt auf Fällen und Vergleichsansicht auf, und das StromVKG liegt vollständi
   `history_pages`. Ein öffentlicher Seitenbaukasten (Escaping, Seitenrahmen im KERN-Design, Links,
   Seitennamen) brächte Ordnung, kaum Tiefe (Architekturdurchsicht vom 24.11.2026, Kandidat 6, nicht
   umgesetzt). Aufgreifen, wenn neue Seiten entstehen, etwa der Digest des Monitorings (Schritt 3),
-  oder wenn ein Fehler im Escaping oder in Links mehrere Seiten zugleich trifft.
+  oder wenn ein Fehler im Escaping oder in Links mehrere Seiten zugleich trifft. Neue Seiten der
+  Redaktion und des Exports entstehen mit Jinja2-Vorlagen (ADR-068); `case compare` bleibt, wie es ist.
 
 ## Erfolg
 

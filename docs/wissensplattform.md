@@ -308,8 +308,8 @@ zurückgezogen.
 Stellungnahme des BVI (`S67` im Fall `altersvorsorge`) → Aussage A7 (Quellenaussage) mit Beleg auf die
 Textfassung von `S67` → Belegstand 1 → Prüfvermerk „bestätigt“ zu Belegstand 1 → Beziehung A7 *betrifft*
 `lobbyregister:R…` (BVI) und *betrifft* eine Verlaufsreferenz auf die geänderte Vorschrift → Artikel
-„Altersvorsorgereform“ verwendet `[[A7]]`. In Schritt C: Freigabe von A7 (Belegstand 1) für die
-Bibliothek; dort steht A7 neben Aussagen über den BVI aus dem Fall Standortfördergesetz; ein Dossier
+„Altersvorsorgereform“ verwendet `[[A7]]`. In Schritt C: A7 (Belegstand 1) wird mit der
+Bibliothek geteilt; dort steht A7 neben Aussagen über den BVI aus dem Fall Standortfördergesetz; ein Dossier
 „BVI“ verwendet beide. Veröffentlicht wird davon nichts ohne eigene Entscheidung.
 
 ## 4. Redaktion als Schreibarbeitsplatz
@@ -347,11 +347,23 @@ Markdown bleibt lesbar: Die Kennzeichnung steht als Attribut am Absatzende (`{: 
 gilt der Absatz als ungekennzeichnet.
 
 Passagenprüfung: Für die Freigabe muss jede Passage der Version geprüft sein, mit Ergebnis „in Ordnung“
-(belegt, allgemein bekannt, als Meinung/Einordnung/Hypothese erkennbar) oder „ändern“. Die Prüfung ist an
-die Prüfsumme der Passage gebunden: Wird ein Absatz geändert, ist nur er erneut zu prüfen, unveränderte
-Absätze behalten ihre Prüfung. Eine Tatsache ohne Beleg und ohne „allgemein bekannt“ verhindert die
-Freigabe. Ein späterer KI-Hinweis „dieser Satz klingt nach einer unbelegten Tatsache“ ist eine Hilfe,
-kein Ersatz für die Prüfung (Schritt C).
+(belegt, allgemein bekannt, als Meinung/Einordnung/Hypothese erkennbar) oder „ändern“. Eine Tatsache ohne
+Beleg und ohne „allgemein bekannt“ verhindert die Freigabe.
+
+Präzisierungen (B1, 24.11.2026, verbindlich nach ADR-068):
+
+- **Kennzeichnung hebt keine Belegpflicht auf.** Behauptet eine Passage eine prüfbare Tatsache, braucht
+  sie einen Beleg oder „allgemein bekannt“, gleich wie sie gekennzeichnet ist. Eine als Meinung,
+  Hypothese oder Einordnung gekennzeichnete Tatsachenbehauptung ist ein Prüfbefund („Tatsache
+  umgekennzeichnet“), kein Weg durch die Prüfung.
+- **Die Prüfung gilt für Text, Belegstand und Kontext.** Gespeichert werden die Prüfsumme des Textes, die
+  Belegstände der verwendeten Aussagen und eine Prüfsumme des bedeutungsrelevanten Kontexts
+  (Abschnittsüberschrift und die Nachbarpassagen, auf die sie sich stützt). Ändert sich eines davon, ist
+  die Passage erneut zu prüfen, auch wenn ihr Text gleich blieb; Passagen, deren Text, Belege und Kontext
+  unverändert sind, behalten ihre Prüfung.
+
+Ein späterer KI-Hinweis „dieser Satz klingt nach einer unbelegten Tatsache“ ist eine Hilfe, kein Ersatz für
+die Prüfung (Schritt C).
 
 ## 5. Vorschau, Export und Veröffentlichung
 
@@ -433,7 +445,7 @@ bestehenden Falldaten ohne ausdrückliche Freigabe.
 | --- | --- | --- | --- |
 | **B1** Begriffe und Entscheidung | ADR-068 „Wissensebene und drei Ebenen“ (Aussage, Belegstand, Prüfvermerk, private Bibliothek, Artikel, Export/Veröffentlichung; verweist auf ADR-001/002/021/040/045/046/061/062/064); neue Begriffe in `CONTEXT.md`; `plan.md` mit neuem Ziel, G2/G3/Monitoring eingeordnet | Lesen; kein Code | Merge von #145 |
 | **B2** Wissensspeicher und Belege | `knowledge/store.py`: `wissen.sqlite3` mit Wissenseinträgen, Aussagen, Belegen, Belegständen, Prüfvermerken, Beziehungen, Modellläufen, Sperrungen; Textfassungen als Objektdateien; Verlaufsreferenzen mit Momentaufnahme; Zitatprüfung mit `ai/evidence`. Befehle `knowledge claim add`, `knowledge assess`, `knowledge show --verify` | Unit-Tests: nur anhängen; neuer Belegstand macht Prüfung veraltet; strittige Vermerke ergeben nie „bestätigt“; Zitat nicht gefunden → Hypothese; Textfassung reproduzierbar; Verlaufsreferenz nach simulierter Parseränderung „erneut zu prüfen“; Sperrung und Löschung mit Grabstein; fremder Bereich nicht lesbar; fehlgeschlagener Modelllauf schreibt nichts | B1 |
-| **B3** Artikel | Artikel, Versionen, Passagen, Kennzeichnung, Passagenprüfung, Kommentare, Textvorschläge (nur Datenmodell), Status; Parser aus `cases/report.py` mit Marke `[[A7]]` und Absatzattribut; Import und Export von Markdown; Versionsvergleich; Befehle `article import/export/show/state/restore/diff` | Unit-Tests: Freigabe nur mit verwendbaren Aussagen und vollständig geprüften Passagen; unbelegte Tatsache verhindert Freigabe; geänderter Absatz verliert nur seine eigene Prüfung; Wiederherstellen = neue Version; Import lässt die Datei unverändert | B2 |
+| **B3** Artikel | Artikel, Versionen, Passagen, Kennzeichnung, Passagenprüfung, Kommentare, Textvorschläge (nur Datenmodell), Status; Parser aus `cases/report.py` mit Marke `[[A7]]` und Absatzattribut; Import und Export von Markdown; Versionsvergleich; Befehle `article import/export/show/state/restore/diff` | Unit-Tests: Freigabe nur mit verwendbaren Aussagen und vollständig geprüften Passagen; unbelegte Tatsache verhindert Freigabe; geänderter Absatz, geänderter Belegstand oder geänderter Kontext macht die Passage erneut prüfpflichtig, sonst bleibt die Prüfung; umgekennzeichnete Tatsache ohne Beleg verhindert die Freigabe; Wiederherstellen = neue Version; Import lässt die Datei unverändert | B2 |
 | **B4** Export | Vorprüfung (aktuelle Quellbedingungen, Weitergabe, Aussagenstatus, Passagenprüfung); statische Seiten mit Jinja2-Vorlagen im KERN-Design in einen Ausgabeordner; Manifest; Eintrag in `exports`; umgekehrter Index und „betroffen“-Markierung bei Quellenrückzug; Tabelle `publications` angelegt, aber ohne Upload-Befehl | Unit-Tests: ohne Freigabe kein Export; Vorprüfung schlägt bei verschärften Quellbedingungen fehl; interne Notizen, Kommentare, offene Vorschläge, Modellrohtexte, Lobbyregister-Volltext nie im Ordner; Manifest stimmt; gesperrtes Original markiert den Export; ein Export ist nie eine Veröffentlichung | B3 |
 | **B5** Redaktion I: lesen und prüfen | Abhängigkeitsgruppe `redaktion`; Starlette-App mit Sicherheits-Middleware, Seitenrahmen im KERN-Design; Befehl `open-intelligence redaktion`; Ansichten Fälle und Aussagen prüfen | TestClient: Token, Host, CSRF, Escaping, Bereichstrennung; Prüfvermerk über Formular landet wie über die Kommandozeile | B2 |
 | **B6** Redaktion II: schreiben und exportieren | Editor, Import/Export, Kennzeichnung und Passagenprüfung, Kommentare, Versionsvergleich, Status, Vorschau und Export | TestClient; Export über die Oberfläche ergibt dasselbe wie B4 | B3, B4, B5 |
@@ -471,8 +483,10 @@ Am Fall `altersvorsorge` (Arbeitsbereich wie heute, DIP-Vorgang 329543), vollst�
    importiert, gekürzt und überarbeitet; mindestens drei Versionen, ein Kommentar, ein Versionsvergleich,
    eine Wiederherstellung; Export als Markdown.
 8. **Freier Text wird geprüft:** Jede Passage ist gekennzeichnet und geprüft; eine absichtlich unbelegte
-   Tatsachenbehauptung verhindert die Freigabe, bis sie belegt, umformuliert oder als Einordnung
-   gekennzeichnet ist.
+   Tatsachenbehauptung verhindert die Freigabe, bis sie belegt oder so umformuliert ist, dass sie
+   keine Tatsache mehr behauptet; eine bloße Umkennzeichnung als Meinung oder Einordnung genügt nicht. Wird der Beleg einer
+   verwendeten Aussage ersetzt oder ein Nachbarabsatz geändert, auf den sich eine Passage stützt, ist sie
+   erneut zu prüfen, obwohl ihr Text gleich blieb.
 9. **Statusfolge** Entwurf → fachliche Prüfung → freigegeben, jeder Schritt mit wer, wann, warum.
 10. **Vorprüfung und Export:** Vor dem Export werden Quellbedingungen und Freigaben neu geprüft; der
     Export ist statisches HTML im KERN-Design, ohne Server lesbar; Lobbyregister-Stellungnahmen nur als
