@@ -175,21 +175,31 @@ uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
        reviews;
      - the entity store, analysis results, and stored reports that used this original (other reports
        are not touched).
+     **Not deleted:** claims a person wrote in their own words on this source stay. Any quoted wording
+     in them is replaced, and they are hidden until a person releases their text (`claim release`),
+     but a paraphrase or summary of the source is still stored. Deleting such claims too is planned in
+     the security strand (`docs/plan.md`). The cleanup is therefore not a complete deletion of
+     everything that was ever said about the source.
      Derived content stays only where another copy of the same bytes *backs* it: a copy in the same
      partition (for an original of the public area also another public one) that permits reading,
      processing and keeping it. A public copy never backs a workspace's own deletion. A write that was
      running meanwhile (indexing, a quote, a graph import, a report, an analysis) checks afterwards and
      keeps nothing of a deleted original.
-  3. *Physical destruction*: SQLite `secure_delete` overwrites deleted rows in the database files. Nothing
-     beyond that is guaranteed.
+  3. *Physical destruction* is kept apart, in two parts:
+     - inside the database files, SQLite `secure_delete` overwrites deleted rows (original store, document
+       index, knowledge layer, entity store), and the full-text index merges its segments after a removal;
+     - on the storage medium (journal files that were already deleted, file-system copies, SSD cells,
+       backups) nothing is guaranteed.
 
   No partial cleanup is silent. Every failure is shown (`NOT CLEANED: …`), the command ends with exit
   code 4, and the deletion stays pending in its journal (`<store>/deletions/`). `originals purge-derived
-  --confirm` finishes pending deletions, also after a stopped process or a restart, and can be run again;
-  other `originals` commands warn while one is pending. While the cleanup is incomplete, nothing of the
+  --confirm` finishes pending deletions, also after a stopped process or a restart, and can be run again
+  (`purge-derived ID [--sha256 SHA] --confirm` only one of them). It runs only for a deletion the journal
+  records, with that retrieval id, SHA-256 and scope, and never touches an original that is still
+  stored. Other `originals` commands warn while one is pending. While the cleanup is incomplete, nothing of the
   original is shown: every read checks the original first.
 
-  **Not reached, and not reversible by this command:**
+  **Not reached, and not reversible by this command** (besides claims in a person's own words, above):
   - exported folders, case packages, compare pages and `report --out-dir` written outside the store;
   - copies outside the database files: backups, Time Machine, file-system and SSD remnants, journals;
   - content already sent to an external model provider (it cannot be recalled; ADR-039 records what was

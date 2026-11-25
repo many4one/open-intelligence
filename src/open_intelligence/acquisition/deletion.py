@@ -1,4 +1,8 @@
-"""Deleting a stored original together with everything derived from it, in every scope that could use it.
+"""Deleting a stored original and cleaning what was derived from it, in every scope that could use it.
+
+Not everything a person wrote about the source is deleted: a claim in a person's own words stays (its repeated
+quoted wording is erased, and it is hidden until a person releases its text). Deleting such claims too is
+planned in the security strand (docs/plan.md); ``KEPT`` says so in every result.
 
 ``delete_original`` removes one retrieval from the original store and then ``purge_derived`` cleans each
 **affected scope**: the scope the original was stored in and, for an original of the public area, every
@@ -51,6 +55,8 @@ from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeContext, WorkspaceRegistry
 
+KEPT = ("claims a person wrote in their own words on it: quoted wording erased, hidden until a person releases "
+        "their text, but a paraphrase stays stored (deleting them is planned, docs/plan.md security strand)",)
 NOT_COVERED = ("exported folders, case packages, compare pages and report exports written outside the store "
                "(they are not under its control)",
                "copies outside the database files: backups, Time Machine, file-system and SSD remnants",
@@ -83,6 +89,7 @@ class Deletion:
     scopes: list = field(default_factory=list)
     errors: list = field(default_factory=list)  # failures outside one scope (e.g. an invalid workspace folder)
     not_covered: tuple = NOT_COVERED
+    kept: tuple = KEPT
 
     @property
     def complete(self) -> bool:
@@ -91,28 +98,33 @@ class Deletion:
     def as_dict(self) -> dict:
         return {"retrieval_id": self.retrieval_id, "sha256": self.sha256, "bytes_removed": self.bytes_removed,
                 "complete": self.complete, "scopes": [s.as_dict() for s in self.scopes], "errors": self.errors,
-                "not_covered": list(self.not_covered)}
+                "kept": list(self.kept), "not_covered": list(self.not_covered)}
 
 
 def _affected(ctx: ScopeContext, scope: str, result: Deletion) -> list[ScopeContext]:
-    """The scope the original was stored in and, for the public area, every workspace (they read it)."""
+    """The scope the original was stored in and, for the public area, every workspace (they read it). A
+    workspace that cannot be opened is an error of this deletion, never skipped quietly."""
     if scope != "public":
         return [ctx]
     from open_intelligence.acquisition import sources
     contexts = [ScopeContext.public(ctx.root, rules=ctx.rules, public_providers=sources.PUBLIC_PROVIDERS)]
     workspaces, invalid = WorkspaceRegistry(ctx.root).list()
-    for name in invalid:  # a folder that is not a valid workspace cannot be checked: say so
+    for name in invalid:
         result.errors.append(f"workspaces/{name[:40]}: not a valid workspace, its derived data was not checked")
     for workspace in workspaces:
-        contexts.append(ScopeContext.workspace(ctx.root, workspace.workspace_id, rules=ctx.rules,
-                                               public_providers=sources.PUBLIC_PROVIDERS))
+        try:
+            contexts.append(ScopeContext.workspace(ctx.root, workspace.workspace_id, rules=ctx.rules,
+                                                   public_providers=sources.PUBLIC_PROVIDERS))
+        except Exception as error:  # noqa: BLE001 - reported, never skipped
+            result.errors.append(f"workspace {workspace.label}: {error.__class__.__name__}: {error}")
     return contexts
 
 
 def _backed(scope_ctx: ScopeContext, authority, sha256: str, retrieval_id: str, deleted_scope: str) -> bool:
     """Whether another stored copy of the bytes backs derived content in this scope: in the scope's own
-    partition, or (for an original deleted from the public area) also in the public area; and it permits
-    reading, processing and keeping under its stored and current rules."""
+    partition, or (for an original deleted from the public area) also in the public area. The copy must be
+    permitted for reading, processing and keeping by the store's own check (``OriginalStore.check``: the
+    operator's authority, the copy's stored restrictions and the source's current rules)."""
     stores = [scope_ctx.originals()]
     if deleted_scope == "public" and scope_ctx.is_private:
         stores += [s for s in scope_ctx.readable() if s.scope == "public"]
@@ -124,14 +136,14 @@ def _backed(scope_ctx: ScopeContext, authority, sha256: str, retrieval_id: str, 
                 continue
             try:
                 for operation in (Operation.READ, Operation.PROCESS, Operation.PERSIST):
-                    store.check(copy, operation, authority=authority)
+                    store.check(copy, operation, authority=authority, configured=True)
             except StoreError:
                 continue
             return True
     return False
 
 
-def _step(cleanup: ScopeCleanup, what: str, action):
+def _step(cleanup, what: str, action):
     """Run one cleanup step; a failure is recorded, never swallowed, and the other steps still run."""
     try:
         return action()
@@ -180,56 +192,65 @@ def _case_members(scope_ctx: ScopeContext, sha256: str) -> list[str]:
         return sorted({r[0] for r in db.execute("SELECT case_name FROM members WHERE sha256 = ?", (sha256,))})
 
 
+def _knowledge(scope_ctx: ScopeContext, authority, actor: str, sha256: str) -> list:
+    if not (scope_ctx.directory / "wissen.sqlite3").is_file():
+        return []
+    from open_intelligence.knowledge.store import KnowledgeStore
+    return KnowledgeStore(scope_ctx, authority).prune(actor=actor, apply=True, original=sha256, withdrawn=True)
+
+
+def _graph(scope_ctx: ScopeContext, sha256: str, retrieval_id: str, backed: bool) -> dict:
+    if not scope_ctx.graph_path.is_file():
+        return {}
+    from open_intelligence.graph.store import EntityStore
+    return EntityStore(scope_ctx.graph_path, scope=scope_ctx.scope).forget_capture(sha256, retrieval_id,
+                                                                                   revoke=not backed)
+
+
+def _reports(scope_ctx: ScopeContext, cleanup: ScopeCleanup, actor: str, sha256: str) -> list[str]:
+    from open_intelligence.reports import store as reports
+    part = reports.prune(scope_ctx, actor, sha256=sha256)
+    for name, reason in part["skipped"]:
+        cleanup.errors.append(f"report {name} not checked: {reason}")
+    return [name for name, _ in part["removed"]]
+
+
 def _clean(scope_ctx: ScopeContext, authority, actor: str, sha256: str, retrieval_id: str,
            deleted_scope: str) -> ScopeCleanup:
+    """Every store of one scope, each step on its own; whatever fails is in ``errors``."""
     cleanup = ScopeCleanup(scope_ctx.label)
-    stored = _step(cleanup, "original store", lambda: _backed(scope_ctx, authority, sha256, retrieval_id,
+    backed = _step(cleanup, "original store", lambda: _backed(scope_ctx, authority, sha256, retrieval_id,
                                                               deleted_scope))
-    cleanup.still_stored = bool(stored)
-    if stored is None:  # whether a copy backs it is unknown: the document index is still cleaned, the rest waits
-        cleanup.document_index = _step(cleanup, "document index",
-                                       lambda: scope_ctx.document_index().remove_capture(retrieval_id)) or {}
-        return cleanup
-    cleanup.case_members = _step(cleanup, "case members", lambda: _case_members(scope_ctx, sha256)) or []
+    cleanup.still_stored = bool(backed)
     cleanup.document_index = _step(cleanup, "document index",
                                    lambda: scope_ctx.document_index().remove_capture(retrieval_id)) or {}
-    if (scope_ctx.directory / "wissen.sqlite3").is_file():
-        from open_intelligence.knowledge.store import KnowledgeStore
-        if not cleanup.still_stored:
-            cleanup.knowledge = _step(cleanup, "knowledge", lambda: KnowledgeStore(scope_ctx, authority).prune(
-                actor=actor, apply=True, original=sha256, withdrawn=True)) or []
-    if scope_ctx.graph_path.is_file():
-        from open_intelligence.graph.store import EntityStore
-        graph = EntityStore(scope_ctx.graph_path, scope=scope_ctx.scope)
-        cleanup.graph = _step(cleanup, "entity store", lambda: graph.forget_capture(
-            sha256, retrieval_id, revoke=not cleanup.still_stored)) or {}
-    from open_intelligence.reports import store as reports
-
-    def prune_reports():
-        part = reports.prune(scope_ctx, actor, sha256=sha256)
-        for name, reason in part["skipped"]:
-            cleanup.errors.append(f"report {name} not checked: {reason}")
-        return [name for name, _ in part["removed"]]
-    cleanup.reports = _step(cleanup, "reports", prune_reports) or []
-    if not cleanup.still_stored:
+    if backed is None:  # whether a copy backs it is unknown: nothing else is decided, the deletion stays pending
+        return cleanup
+    cleanup.case_members = _step(cleanup, "case members", lambda: _case_members(scope_ctx, sha256)) or []
+    if not backed:
+        cleanup.knowledge = _step(cleanup, "knowledge", lambda: _knowledge(scope_ctx, authority, actor, sha256)) or []
+    cleanup.graph = _step(cleanup, "entity store", lambda: _graph(scope_ctx, sha256, retrieval_id, backed)) or {}
+    cleanup.reports = _step(cleanup, "reports", lambda: _reports(scope_ctx, cleanup, actor, sha256)) or []
+    if not backed:
         cleanup.analyses = _step(cleanup, "analyses", lambda: _analyses(scope_ctx, sha256)) or []
     return cleanup
 
 
-def purge_derived(ctx: ScopeContext, authority, *, sha256: str, retrieval_id: str, scope: str,
-                  actor: str, bytes_removed: bool | None = None) -> Deletion:
-    """Clean every affected scope of what was derived from the retrieval ``retrieval_id`` of ``sha256``,
-    stored in ``scope``; see the module. Repeatable."""
-    for operation in PURGE_OPERATIONS:  # the caller's authority decides; it is never widened here
-        authority.require(operation)
+def _purge(ctx: ScopeContext, authority, entry: dict, actor: str, bytes_removed: bool | None) -> Deletion:
+    """Finish the deletion recorded in ``entry`` (retrieval id, SHA-256, scope of ``ctx``)."""
+    retrieval_id, sha256, scope = entry["retrieval_id"], entry["sha256"], entry["scope"]
     result = Deletion(retrieval_id, sha256, bytes_removed)
     if _present(ctx, authority, retrieval_id, sha256):
         # The retrieval is still stored (its deletion failed or never ran): its derived data rests on it
-        # legitimately and is not touched; a journal entry for it is dropped.
+        # legitimately and is not touched; the journal entry is dropped.
         _settle(ctx.root, retrieval_id)
         result.errors.append(f"retrieval {retrieval_id[:12]} is still stored in {ctx.label}; it was not deleted, so "
                              "nothing derived from it was removed")
         return result
+    # The bytes themselves: OriginalStore.delete commits before it removes the file; finish that here.
+    gone = _step(result, "original store file", lambda: ctx.originals().remove_unreferenced(sha256))
+    if result.bytes_removed is None and gone is not None:
+        result.bytes_removed = bool(gone)
     try:
         contexts = _affected(ctx, scope, result)
     except Exception as error:  # noqa: BLE001 - not knowing the affected scopes is itself an error to show
@@ -242,6 +263,24 @@ def purge_derived(ctx: ScopeContext, authority, *, sha256: str, retrieval_id: st
     return result
 
 
+def purge_derived(ctx: ScopeContext, authority, *, retrieval_id: str, actor: str,
+                  sha256: str | None = None) -> Deletion:
+    """Finish one pending deletion of this context's partition. It must be in the journal (written before the
+    original was deleted) with this retrieval id, scope and, if given, SHA-256: the cleanup is never run for
+    ids someone typed. Repeatable until it is complete."""
+    for operation in PURGE_OPERATIONS:  # the caller's authority decides; it is never widened here
+        authority.require(operation)
+    entry = next((e for e in pending(ctx.root) if e.get("retrieval_id") == retrieval_id), None)
+    if entry is None:
+        raise StoreError("not_pending", f"no pending deletion of retrieval {str(retrieval_id)[:12]} in the journal")
+    if entry["scope"] != ctx.scope:
+        raise StoreError("not_pending", f"the pending deletion of {retrieval_id[:12]} belongs to another scope; "
+                                        "give its --workspace")
+    if sha256 is not None and sha256 != entry["sha256"]:
+        raise StoreError("not_pending", "the SHA-256 does not match the pending deletion")
+    return _purge(ctx, authority, entry, actor, None)
+
+
 # -- the journal of deletions not yet cleaned completely ---------------------------------------
 
 def _journal(root) -> Path:
@@ -251,7 +290,7 @@ def _journal(root) -> Path:
     return path
 
 
-def _record(ctx: ScopeContext, retrieval, actor: str) -> None:
+def _record(ctx: ScopeContext, retrieval, actor: str) -> dict:
     """Write the journal entry atomically before anything is deleted (no content: ids, scope, time, actor)."""
     directory = _journal(ctx.root)
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -263,6 +302,7 @@ def _record(ctx: ScopeContext, retrieval, actor: str) -> None:
         handle.flush()
         os.fsync(handle.fileno())
     os.replace(temp, directory / f"{retrieval.retrieval_id}.json")
+    return entry
 
 
 def _settle(root, retrieval_id: str) -> None:
@@ -279,7 +319,8 @@ def pending(root) -> list[dict]:
         try:
             entry = json.loads(path.read_text(encoding="utf-8"))
             if not (isinstance(entry, dict) and len(str(entry.get("retrieval_id", ""))) == 32
-                    and len(str(entry.get("sha256", ""))) == 64 and isinstance(entry.get("scope"), str)):
+                    and len(str(entry.get("sha256", ""))) == 64 and isinstance(entry.get("scope"), str)
+                    and path.stem == entry["retrieval_id"]):
                 raise ValueError("incomplete entry")
         except (OSError, ValueError) as error:
             entry = {"unreadable": f"{path.name} ({error.__class__.__name__})"}
@@ -299,6 +340,8 @@ def _context(ctx: ScopeContext, scope: str) -> ScopeContext:
 
 def purge_pending(ctx: ScopeContext, authority, *, actor: str) -> list[Deletion]:
     """Finish every pending deletion of this store (after an error or a stopped process); repeatable."""
+    for operation in PURGE_OPERATIONS:
+        authority.require(operation)
     results = []
     for entry in pending(ctx.root):
         if "unreadable" in entry:
@@ -313,23 +356,24 @@ def purge_pending(ctx: ScopeContext, authority, *, actor: str) -> list[Deletion]
             failed.errors.append(f"scope {entry['scope']}: {error.__class__.__name__}: {error}")
             results.append(failed)
             continue
-        results.append(purge_derived(scope_ctx, authority, sha256=entry["sha256"],
-                                     retrieval_id=entry["retrieval_id"], scope=entry["scope"], actor=actor))
+        results.append(_purge(scope_ctx, authority, entry, actor, None))
     return results
 
 
 def delete_original(ctx: ScopeContext, authority, retrieval_id: str, *, actor: str) -> Deletion:
-    """Delete one retrieval of this context's own partition and everything derived from it (see module)."""
+    """Delete one retrieval of this context's own partition and clean what was derived from it (see module)."""
     for operation in PURGE_OPERATIONS:  # checked before anything is deleted, so no deletion stops halfway
         authority.require(operation)
     store = ctx.originals()
     retrieval = store.resolve(retrieval_id, authority=authority)
-    _record(ctx, retrieval, actor)  # from here on the deletion is pending until every scope is cleaned
+    entry = _record(ctx, retrieval, actor)  # from here on the deletion is pending until every scope is cleaned
     try:
         removed = store.delete(retrieval.retrieval_id, authority=authority)
-    except BaseException:
+    except BaseException as error:
         if _present(ctx, authority, retrieval.retrieval_id, retrieval.sha256):  # nothing deleted, nothing pending
             _settle(ctx.root, retrieval.retrieval_id)
-        raise
-    return purge_derived(ctx, authority, sha256=retrieval.sha256, retrieval_id=retrieval.retrieval_id,
-                         scope=ctx.scope, actor=actor, bytes_removed=removed)
+            raise
+        if not isinstance(error, Exception):  # the process is stopping: the journal entry finishes it later
+            raise
+        removed = None  # the record is gone, the file may not be: _purge removes it again or reports why not
+    return _purge(ctx, authority, entry, actor, removed)

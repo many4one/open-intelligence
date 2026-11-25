@@ -24,6 +24,7 @@ from open_intelligence.cli_common import (
     FAILED, INTEGRITY, NOTHING, OK, add_common, context, operator_authority,
 )
 from open_intelligence.core.foundation import Operation
+from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import PROTECTION_LEVELS, ScopeContext, WorkspaceRegistry
 
 OPERATIONS = (Operation.READ, Operation.PERSIST, Operation.DELETE)
@@ -38,7 +39,7 @@ def add_parsers(sub):
     p.add_argument("--output", help="export: new file to write")
     p.add_argument("--confirm", action="store_true",
                    help="delete / purge-derived / classify-public: confirm the change")
-    p.add_argument("--sha256", help="purge-derived: SHA-256 of the deleted original (printed by delete)")
+    p.add_argument("--sha256", help="purge-derived ID: SHA-256 of the deleted original, checked against the journal")
     p.add_argument("--public-url", metavar="URL",
                    help="import: the public web address the file was downloaded from; stored as its source (stated, "
                         "not verified). It never permits external model processing by itself (ADR-072)")
@@ -212,10 +213,10 @@ def originals(args) -> int:
                 return NOTHING
             codes = [_report_deletion(done, args) for done in results]
             return FAILED if FAILED in codes else OK
-        if not args.sha256 or len(args.id) != 32:
-            raise SystemExit("purge-derived needs the full retrieval id and --sha256, or neither (pending deletions)")
-        done = purge_derived(ctx, purger, sha256=args.sha256, retrieval_id=args.id, scope=ctx.scope,
-                             actor=args.actor)
+        try:  # one pending deletion: only one the journal records (id, scope, and SHA-256 if given)
+            done = purge_derived(ctx, purger, retrieval_id=args.id, sha256=args.sha256, actor=args.actor)
+        except StoreError as error:
+            raise SystemExit(f"purge-derived: {error.detail or error}") from None
         return _report_deletion(done, args)
     raise SystemExit(f"unknown originals action {action}")
 
@@ -242,6 +243,7 @@ def _report_deletion(done, args) -> int:
         reports = sum(len(scope.reports) for scope in done.scopes)
         if reports:
             print(f"Removed {reports} stored report(s) that used it")
+        print("Kept: " + "; ".join(done.kept))
         print("Not reached: " + "; ".join(done.not_covered))
     if done.complete:
         return OK

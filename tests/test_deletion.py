@@ -28,7 +28,7 @@ from open_intelligence.graph import cli as graph_cli
 from open_intelligence.graph.store import EntityStore
 from open_intelligence.knowledge import texts
 from open_intelligence.knowledge.articles import Articles
-from open_intelligence.knowledge.store import KnowledgeStore
+from open_intelligence.knowledge.store import KnowledgeError, KnowledgeStore
 from open_intelligence.reports import store as reports
 from test_documents import no_network, process, root  # noqa: F401 - fixtures
 from test_graph import SEC
@@ -99,11 +99,14 @@ def use_everywhere(root, original):
     assert knowledge.add_quote(claim, sha256=original.sha256, quote=LONG_QUOTE, actor=ACTOR)["status"] == "verified"
     knowledge.assess(claim, decision="confirmed", note=f"steht so: {LONG_QUOTE}", actor=ACTOR, state=2)
     verbatim = knowledge.add_verbatim_claim(sha256=original.sha256, quote=LONG_QUOTE, actor=ACTOR)["claim"]
+    paraphrase = knowledge.add_claim("Der Bericht nennt die berichtenden Personen.", kind="quellenaussage",
+                                     rendering="zusammenfassung", actor=ACTOR)
+    knowledge.add_quote(paraphrase, sha256=original.sha256, quote=QUOTE, actor=ACTOR)
     articles = Articles(knowledge)
     articles.create("bericht", title="Bericht", actor=ACTOR)
     articles.save("bericht", f"# Bericht\n\nLaut Akte: {LONG_QUOTE} usw. {{: .einordnung}}\n", actor=ACTOR, basis=0)
     articles.comment("bericht", f"Zitat prüfen: {LONG_QUOTE}", actor=ACTOR, basis=1)
-    return {"claim": claim, "verbatim": verbatim, "articles": articles}
+    return {"claim": claim, "verbatim": verbatim, "paraphrase": paraphrase, "articles": articles}
 
 
 # -- 1. completeness ----------------------------------------------------------------------------------
@@ -124,11 +127,18 @@ def test_deleting_a_public_original_cleans_every_derived_store_in_every_workspac
     assert pending(root) == []
     knowledge = KnowledgeStore(context(root, "alpha"), EVERYTHING)
     assert knowledge.status(made["claim"])["quote"] == "none"  # the person's claim stays, without the wording
-    assert knowledge.claim(made["claim"])["text"] is None or "[gelöscht]" in knowledge.claim(made["claim"])["text"]
-    # a second run finds nothing left and changes nothing
-    again = purge_derived(context(root, None), EVERYTHING, sha256=original.sha256,
-                          retrieval_id=original.retrieval_id, scope="public", actor=ACTOR)
-    assert again.complete and all(not s.knowledge and not s.analyses for s in again.scopes)
+    assert knowledge.claim(made["claim"])["text"] is None  # hidden until a person releases its text
+    # Not deleted (documented limit, docs/plan.md security strand): a paraphrase in a person's own words stays
+    # stored, hidden; only its quoted wording was replaced.
+    with knowledge._db() as db:
+        kept = db.execute("SELECT text FROM claims WHERE id = ?", (made["paraphrase"],)).fetchone()[0]
+    assert kept == "Der Bericht nennt die berichtenden Personen."
+    assert knowledge.claim(made["paraphrase"])["text"] is None
+    assert any("own words" in line for line in report["kept"])
+    # a finished deletion is no longer pending: repeating it is refused, nothing changes
+    assert cli("purge-derived", "--confirm", root=root) == acquisition_cli.NOTHING
+    with pytest.raises(StoreError, match="no pending deletion"):
+        purge_derived(context(root, None), EVERYTHING, retrieval_id=original.retrieval_id, actor=ACTOR)
 
 
 def test_repeated_wording_is_erased_and_verbatim_claims_go_with_their_source_reference(root):
@@ -278,9 +288,8 @@ def test_a_failed_deletion_of_the_original_leaves_nothing_pending(root, monkeypa
         delete_original(context(root, None), EVERYTHING, original.retrieval_id, actor=ACTOR)
     assert pending(root) == []
     assert derived_in(root, "alpha", original.sha256)["knowledge"]  # its derived data rests on it legitimately
-    done = purge_derived(context(root, None), EVERYTHING, sha256=original.sha256,
-                         retrieval_id=original.retrieval_id, scope="public", actor=ACTOR)
-    assert not done.complete and "still stored" in done.errors[0]
+    with pytest.raises(StoreError, match="no pending deletion"):  # nothing typed by hand reaches the cleanup
+        purge_derived(context(root, None), EVERYTHING, retrieval_id=original.retrieval_id, actor=ACTOR)
     assert derived_in(root, "alpha", original.sha256)["knowledge"]
 
 
@@ -319,8 +328,7 @@ def test_nothing_is_deleted_without_the_authority_the_cleanup_needs(root):
     assert context(root, None).originals().list(authority=EVERYTHING, sha256=original.sha256)  # still stored
     assert pending(root) == []
     with pytest.raises(StoreError):
-        purge_derived(context(root, None), without_process, sha256=original.sha256,
-                      retrieval_id=original.retrieval_id, scope="public", actor=ACTOR)
+        purge_derived(context(root, None), without_process, retrieval_id=original.retrieval_id, actor=ACTOR)
 
 
 # -- 4. writes that run while the original is deleted ----------------------------------------------
@@ -350,7 +358,8 @@ def test_evidence_from_an_original_deleted_while_it_was_read_is_not_kept(root, m
         delete_original(context(root, "alpha"), EVERYTHING, original.retrieval_id, actor=ACTOR)
         return result
     monkeypatch.setattr(texts, "extract", extract_and_delete)
-    knowledge.add_quote(claim, sha256=original.sha256, quote=QUOTE, actor=ACTOR)
+    with pytest.raises(KnowledgeError, match="deleted while its text was read"):
+        knowledge.add_quote(claim, sha256=original.sha256, quote=QUOTE, actor=ACTOR)
     assert not derived_in(root, "alpha", original.sha256)["knowledge"]
     assert knowledge.status(claim)["quote"] == "none"
 
@@ -380,3 +389,161 @@ def test_an_analysis_result_of_an_original_deleted_meanwhile_is_not_kept(root):
     delete_original(context(root, None), EVERYTHING, original.retrieval_id, actor=ACTOR)
     assert not path.exists()  # the deletion removed it
     assert ai_cli._save(path, record, holder, original, EVERYTHING) is False and not path.exists()  # not rewritten
+
+
+# -- findings of the independent review (#166) ---------------------------------------------------
+
+def object_file(root, workspace, sha256):
+    store = context(root, workspace).originals()
+    return store._object_path(sha256)
+
+
+@pytest.mark.parametrize("stop", [OSError("Datei belegt"), KeyboardInterrupt()], ids=["unlink fails", "process stops"])
+def test_an_object_file_left_behind_by_an_interrupted_delete_is_removed_later(root, monkeypatch, capsys, stop):
+    """1: OriginalStore.delete commits before it removes the object file."""
+    original = put_sec(root)
+    use_everywhere(root, original)
+    store_type = type(context(root, None).originals())
+    real = store_type.remove_unreferenced
+    calls = []
+
+    def interrupted(self, sha256):
+        calls.append(sha256)
+        if len(calls) == 1:
+            raise stop
+        return real(self, sha256)
+    monkeypatch.setattr(store_type, "remove_unreferenced", interrupted)
+    if isinstance(stop, KeyboardInterrupt):
+        with pytest.raises(KeyboardInterrupt):
+            delete_original(context(root, None), EVERYTHING, original.retrieval_id, actor=ACTOR)
+    else:
+        done = delete_original(context(root, None), EVERYTHING, original.retrieval_id, actor=ACTOR)
+        assert done.complete  # the file step is retried at once inside the cleanup
+    monkeypatch.undo()
+    if isinstance(stop, KeyboardInterrupt):
+        assert object_file(root, None, original.sha256).exists()  # left behind, but recorded in the journal
+        assert [e["retrieval_id"] for e in pending(root)] == [original.retrieval_id]
+        assert cli("purge-derived", "--confirm", root=root) == 0
+    assert not object_file(root, None, original.sha256).exists() and pending(root) == []
+    assert all(clean(root, w, original.sha256) for w in (None, "alpha", "beta"))
+
+
+def test_purge_derived_runs_only_for_a_deletion_the_journal_records(root, capsys):
+    """2: retrieval id, SHA-256 and scope typed by hand never start a cleanup."""
+    original = put_sec(root)
+    made = use_everywhere(root, original)
+    fake = "0" * 32
+    assert cli("purge-derived", fake, "--confirm", root=root) == 2
+    assert "no pending deletion" in capsys.readouterr().err
+    # a journal entry for an original that is still stored (written by hand or left by a failed delete)
+    journal = root / "deletions"
+    journal.mkdir(exist_ok=True)
+    (journal / f"{original.retrieval_id}.json").write_text(json.dumps({
+        "retrieval_id": original.retrieval_id, "sha256": original.sha256, "scope": "public", "at": "x", "actor": "x"}))
+    assert cli("purge-derived", original.retrieval_id, "--sha256", "f" * 64, "--confirm", root=root) == 2
+    assert "does not match" in capsys.readouterr().err
+    assert cli("purge-derived", original.retrieval_id, "--confirm", root=root, workspace="alpha") == 2
+    assert "another scope" in capsys.readouterr().err
+    assert cli("purge-derived", original.retrieval_id, "--confirm", root=root) == acquisition_cli.FAILED
+    assert "still stored" in capsys.readouterr().err and pending(root) == []
+    assert derived_in(root, "alpha", original.sha256)["knowledge"]  # nothing of the stored original was touched
+    assert made["articles"].k.status(made["claim"])["quote"] == "verified"
+
+
+def test_a_copy_the_current_source_rules_refuse_backs_nothing(root, monkeypatch):
+    """3: the remaining copy is judged by the store's own check, including the source's current rules."""
+    from open_intelligence.acquisition import sources
+    first = put_sec(root, "alpha")
+    put_sec(root, "alpha", content=SEC.read_bytes())  # a second retrieval of the same bytes, same restrictions
+    knowledge = KnowledgeStore(context(root, "alpha"), EVERYTHING)
+    claim = knowledge.add_claim("Berichtende Person.", kind="quellenaussage", rendering="sinngemaess", actor=ACTOR)
+    knowledge.add_quote(claim, sha256=first.sha256, quote=QUOTE, actor=ACTOR)
+    narrowed = dict(sources.TRUSTED_RESTRICTIONS)
+    narrowed["sec"] = SourceRestrictions("open-source-research", frozenset({Operation.READ, Operation.PERSIST,
+                                                                    Operation.DELETE}))  # no processing now
+    monkeypatch.setattr(sources, "TRUSTED_RESTRICTIONS", narrowed)
+    done = delete_original(context(root, "alpha"), EVERYTHING, first.retrieval_id, actor=ACTOR)
+    assert done.complete and not done.scopes[0].still_stored
+    assert not derived_in(root, "alpha", first.sha256)["knowledge"]
+
+
+@pytest.mark.parametrize("broken", ["wissen.sqlite3", "graph.sqlite3", "index.sqlite3", "analyses"])
+def test_a_defective_store_is_reported_and_the_others_are_cleaned(root, capsys, broken):
+    """4, 8: real damaged stores in one workspace; nothing stops the cleanup of the rest, nothing is silent."""
+    original = put_sec(root)
+    use_everywhere(root, original)
+    beta = context(root, "beta").directory
+    target = beta / broken
+    if broken == "analyses":
+        (beta / "elsewhere").mkdir()
+        target.symlink_to(beta / "elsewhere")
+    else:
+        target.write_bytes(b"this is not a database at all, but it is not empty either" * 20)
+    capsys.readouterr()
+    assert cli("delete", original.retrieval_id, "--confirm", root=root) == acquisition_cli.FAILED
+    assert "NOT CLEANED" in capsys.readouterr().err
+    assert pending(root)
+    assert clean(root, None, original.sha256) and clean(root, "alpha", original.sha256)
+    target.unlink()
+    assert cli("purge-derived", "--confirm", root=root) == 0 and pending(root) == []
+
+
+def test_a_knowledge_store_that_refuses_the_authority_is_an_incomplete_cleanup(root, monkeypatch):
+    """4: a refusal inside the knowledge layer is reported as an incomplete cleanup, never as done."""
+    original = put_sec(root)
+    use_everywhere(root, original)
+
+    def refuse(self, *args, **kwargs):
+        raise StoreError("denied", "operator authority does not permit PROCESS")
+    monkeypatch.setattr(KnowledgeStore, "__init__", refuse)
+    done = delete_original(context(root, None), EVERYTHING, original.retrieval_id, actor=ACTOR)
+    alpha = next(s for s in done.scopes if "alpha" in s.scope)
+    assert not done.complete and any("knowledge" in e and "denied" in e for e in alpha.errors)
+    assert pending(root)
+
+
+def test_copies_in_workspaces_with_different_protection_levels_are_kept_apart(root):
+    """8: the same bytes in a strict and a standard workspace and in the public area."""
+    from open_intelligence.data.scope import WorkspaceRegistry
+    WorkspaceRegistry(root).create("streng", actor=ACTOR, purpose="open-source-research", protection="keine_externe_ki")
+    public, strict_copy = put_sec(root), put_sec(root, "streng")
+    strict = KnowledgeStore(context(root, "streng"), EVERYTHING)
+    claim = strict.add_claim("Berichtende Person.", kind="quellenaussage", rendering="sinngemaess", actor=ACTOR)
+    strict.add_quote(claim, sha256=strict_copy.sha256, quote=QUOTE, actor=ACTOR)
+    done = delete_original(context(root, None), EVERYTHING, public.retrieval_id, actor=ACTOR)
+    assert done.complete and next(s for s in done.scopes if "streng" in s.scope).still_stored
+    assert strict.status(claim)["quote"] == "verified"  # backed by its own copy
+    done = delete_original(context(root, "streng"), EVERYTHING, strict_copy.retrieval_id, actor=ACTOR)
+    assert done.complete and not derived_in(root, "streng", strict_copy.sha256)["knowledge"]
+
+
+def test_a_failed_verbatim_claim_leaves_no_text_version_of_an_original_deleted_meanwhile(root, monkeypatch):
+    """5: the check sits where the text version is written, so every writing path has it."""
+    original = put_sec(root, "alpha")
+    knowledge = KnowledgeStore(context(root, "alpha"), EVERYTHING)
+    real = texts.extract
+
+    def extract_and_delete(*args, **kwargs):
+        result = real(*args, **kwargs)
+        delete_original(context(root, "alpha"), EVERYTHING, original.retrieval_id, actor=ACTOR)
+        return result
+    monkeypatch.setattr(texts, "extract", extract_and_delete)
+    with pytest.raises(KnowledgeError, match="deleted while"):
+        knowledge.add_verbatim_claim(sha256=original.sha256, quote="steht nirgends im Text", actor=ACTOR)
+    assert not derived_in(root, "alpha", original.sha256)["knowledge"]
+    assert not list((context(root, "alpha").directory / "wissen" / "texte").glob("*.txt"))
+
+
+def test_no_trace_of_the_text_is_left_inside_the_database_files(root):
+    """6: logical deletion plus secure_delete and merged full-text segments: the raw bytes of every database
+    file of the stores no longer contain the deleted text (copies outside the files are not covered)."""
+    original = put_sec(root)
+    use_everywhere(root, original)
+    files = [root / "index.sqlite3", context(root, None).graph_path,
+             context(root, "alpha").directory / "index.sqlite3", context(root, "alpha").directory / "wissen.sqlite3"]
+    files += [context(root, None).document_index().path, context(root, "alpha").document_index().path]
+    files = list(dict.fromkeys(f for f in files if f.is_file()))
+    assert any(b"Devasini" in f.read_bytes() for f in files)
+    delete_original(context(root, None), EVERYTHING, original.retrieval_id, actor=ACTOR)
+    for path in files:
+        assert b"Devasini" not in path.read_bytes(), path

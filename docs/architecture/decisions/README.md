@@ -48,7 +48,7 @@ Keine Entscheidung ist vollständig abgelöst (Stand mit ADR-072). Teilweise abg
 | 037 | Zusammensetzbare Suche | **aktiv** | `documents/`: Volltext, semantisch, hybrid | – |
 | 038 | Suchabdeckung und Grenzen | **aktiv** | Suchergebnisse mit Abdeckung; fallübergreifende Suche geplant (C1.4) | – |
 | 039 | Kontrollierte externe KI | **aktiv** | Opt-in je Lauf, Quellregeln, Schutzstufe, Adapter `ai/model.py` | – |
-| 040 | Widerruf und abgeleitete Daten | **aktiv** | Prüfung bei jedem Lesen, Sperren, Löschen mit Tombstone; Löschen eines Originals bereinigt alle abgeleiteten Speicher aller betroffenen Bereiche (`acquisition/deletion.py`, [Issue 163](https://github.com/many4one/open-intelligence/issues/163)) | – |
+| 040 | Widerruf und abgeleitete Daten | **aktiv** | Prüfung bei jedem Lesen, Sperren, Löschen mit Tombstone; Löschen eines Originals bereinigt die abgeleiteten Speicher aller betroffenen Bereiche; Aussagen in eigenen Worten bleiben verborgen erhalten (Sicherheitsstrang) (`acquisition/deletion.py`, [Issue 163](https://github.com/many4one/open-intelligence/issues/163)) | – |
 | 041 | Erweiterbares Prüfmodell | **aktiv** | Aussagenprüfung, Passagenprüfung, Sammelprüfung (ADR-068) | – |
 | 042 | Unabhängige gemeinsame Prüfung | geplant | Schritt E (Benutzer und Rollen); „strittig“ mit mehreren Personen | – |
 | 043 | Begrenzte Entscheidungsautorität | geplant | Schritt E | – |

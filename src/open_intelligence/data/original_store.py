@@ -497,11 +497,24 @@ class OriginalStore:
                 db.execute("DELETE FROM objects WHERE sha256 = ?", (retrieval.sha256,))
             db.execute("COMMIT")
         if not remaining:
-            path = self._object_path(retrieval.sha256)
-            if path.is_file() and not path.is_symlink():
-                path.unlink()
+            self.remove_unreferenced(retrieval.sha256)
             return True
         return False
+
+    def remove_unreferenced(self, sha256: str) -> bool:
+        """Remove the object file of ``sha256`` if no retrieval of this partition references it any more.
+        ``delete`` commits before it removes the file, so a failure or a stopped process can leave the file
+        behind; calling this again (``acquisition/deletion.py`` does on every run) finishes it. Returns True
+        if no file of it is left."""
+        with self._db() as db:
+            if db.execute("SELECT 1 FROM retrievals WHERE sha256 = ?", (sha256,)).fetchone():
+                return False
+        path = self._object_path(sha256)
+        if path.is_symlink():
+            raise StoreError("integrity_failed", "the object file is a symbolic link; not removed")
+        if path.is_file():
+            path.unlink()
+        return not path.exists()
 
     # -- data stored before scopes existed -------------------------------
     def unclassified_count(self) -> int:

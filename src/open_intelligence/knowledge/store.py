@@ -626,13 +626,14 @@ class KnowledgeStore:
                 raise KnowledgeError(str(error)) from None
         return case
 
-    def _deleted_meanwhile(self, sha256: str, actor: str) -> None:
-        """After writing evidence: if its original was deleted while it was read, delete what was just derived
-        from it again (text version, quotes), so a deletion that cleaned this store before is not undone (#163).
-        An original still stored in a readable partition is left alone."""
+    def _deleted_meanwhile(self, sha256: str, actor: str) -> bool:
+        """After a text version was written: if its original was deleted while it was read, delete it again (the
+        text file and row; evidence is written only on a text version that is not blocked, ``_insert_quote``),
+        so a deletion that cleaned this store before is not undone (#163). True if that happened."""
         if any(store.exists() and store.list(authority=self.authority, sha256=sha256) for store in self.ctx.readable()):
-            return
+            return False
         self.prune(actor=actor, apply=True, original=sha256)
+        return True
 
     def check_case_document(self, case: str, sha256: str, pointer: str = "") -> None:
         """Refuse an original as evidence of a case's claim unless it is a confirmed document of that case
@@ -741,7 +742,6 @@ class KnowledgeStore:
                                        actor=actor, case=case, supersedes=None, origin="person", model_run=None,
                                        rendering="woertlich", attribution=attribution)
             evidence = self._insert_quote(db, claim, version, check, "supports", actor, None)
-        self._deleted_meanwhile(version["original_sha256"], actor)
         return {"claim": claim, "evidence": evidence, "page": check.get("page")}
 
     def add_verbatim_finding(self, *, case: str, designation: str, version: str, actor: str,
@@ -814,9 +814,6 @@ class KnowledgeStore:
                             self._insert_quote(db, claim, version, check, item.get("direction", "supports"),
                                                actor, None)
                         claims.append(claim)
-                for _, evidence in prepared:
-                    for version, _ in evidence:
-                        self._deleted_meanwhile(version["original_sha256"], actor)
                 return {"run": run_id, "claims": claims, "outcome": "ok"}
             except (KnowledgeError, StoreError, source_text.OriginalError, sqlite3.DatabaseError) as error:
                 run = {**run, "outcome": "failed", "detail": f"not stored: {error}"}
@@ -997,6 +994,8 @@ class KnowledgeStore:
                                  key).fetchone()
             if self._block(db, "text_version", row["id"]):
                 raise KnowledgeError(f"text version {row['id']} of this original is blocked")
+        if self._deleted_meanwhile(retrieval.sha256, actor):
+            raise KnowledgeError("the original was deleted while its text was read; nothing of it was kept")
         return dict(row), text
 
     def reextract(self, version_id: int) -> dict:
@@ -1063,7 +1062,6 @@ class KnowledgeStore:
         with self._transaction() as db:
             self._replaceable(db, claim, replaces)
             evidence = self._insert_quote(db, claim, version, check, direction, actor, replaces)
-        self._deleted_meanwhile(version["original_sha256"], actor)
         return {"evidence": evidence, "status": check["status"], "text_version": version["id"],
                 "page": check.get("page"), "method": check["method"]}
 

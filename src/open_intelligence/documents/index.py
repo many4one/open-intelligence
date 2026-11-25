@@ -244,6 +244,10 @@ class DocumentIndex:
                 if not db.execute("SELECT 1 FROM captures WHERE sha256 = ?", (sha,)).fetchone():
                     db.execute("DELETE FROM chunks WHERE sha256 = ?", (sha,))
                     documents += db.execute("DELETE FROM documents WHERE sha256 = ?", (sha,)).rowcount
+            if documents:
+                # FTS5 keeps deleted entries in its segments until they are merged: merge them now, so the
+                # removed text is gone from the full-text tables too (secure_delete overwrites the freed pages).
+                db.execute("INSERT INTO chunks_fts(chunks_fts) VALUES ('optimize')")
             db.execute("COMMIT")
         return {"captures": removed, "documents": documents}
 

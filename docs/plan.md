@@ -245,12 +245,16 @@ Was das für die nächsten Schritte heißt:
 **Sicherheitsstrang (später, eigener Schritt).** Offene Punkte, die der lokale Prototyp bewusst nicht
 löst und die dort verbindlich umgesetzt werden:
 
-- **Löschen eines Originals bereinigt alle abgeleiteten Speicher** (Sicherheitsbefund vom 25.11.2026,
+- **Löschen eines Originals bereinigt die abgeleiteten Speicher** (Sicherheitsbefund vom 25.11.2026,
   [Issue 163](https://github.com/many4one/open-intelligence/issues/163), behoben mit
   `acquisition/deletion.py`). `originals delete` bereinigt in jedem betroffenen Bereich Dokumentindex,
   Wissensspeicher (auch wiederholten Wortlaut in Aussagen, Artikeln und Notizen), Entitätsspeicher,
   Berichte und Analyseergebnisse. Jeder Fehler wird gemeldet, und ein Journal hält die Löschung offen,
   bis `originals purge-derived` sie abschließt. Offen bleiben:
+  - Aussagen in eigenen Worten einer Person: Wörtlich wiederholte Zitate darin werden ersetzt, und die
+    Aussagen bleiben verborgen, bis ihr Text freigegeben wird. Ihr sinngemäßer Inhalt bleibt aber
+    gespeichert. Das Löschen auch dieser Aussagen ist der erste Punkt unten
+    („Rechtlich erforderliche Löschung auch in abgeleiteten Aussagen“);
   - Exportordner, Fallpakete und Vergleichsseiten außerhalb des Speichers;
   - Sicherungen und Datenträgerreste (unten);
   - an externe KI-Anbieter übertragene Inhalte;
