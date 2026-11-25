@@ -43,7 +43,7 @@ def no_network(monkeypatch):
 @pytest.fixture
 def root(tmp_path):
     root = tmp_path / "store"
-    WorkspaceRegistry(root).create("fall", actor="jutta", purpose="test")
+    WorkspaceRegistry(root).create("fall", actor="jutta", purpose="test", protection="standard")
     return root
 
 

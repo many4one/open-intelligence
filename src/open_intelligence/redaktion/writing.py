@@ -136,7 +136,11 @@ async def article_page(request: Request):
     by_position = {}
     for problem in problems:
         by_position.setdefault(problem["position"], []).append(problem)
+    exported = [e for e in Exporter(_articles_of(request.app.state.config, reference=True)).exports(slug)
+                if not e["holds"]] if version else []
+    hit = {p["position"]: e["id"] for e in exported if e["number"] == version["number"] for p in e["passages"]}
     return _page(request, "article.html.j2", article=article, version=version, passages=passages, reviews=reviews,
+                 exported=exported, hit=hit,
                  comments=comments, earlier=earlier, problems=problems, by_position=by_position,
                  approval=articles.approval(slug) if version else None,
                  proposals=[p for p in articles.proposals(slug) if not p["decision"]], **_names())

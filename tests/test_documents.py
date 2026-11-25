@@ -117,8 +117,8 @@ def docx_bytes():
 def root(tmp_path):
     root = tmp_path / "store"
     registry = WorkspaceRegistry(root)
-    registry.create("alpha", actor="tester", purpose="open-source-research")
-    registry.create("beta", actor="tester", purpose="open-source-research")
+    registry.create("alpha", actor="tester", purpose="open-source-research", protection="standard")
+    registry.create("beta", actor="tester", purpose="open-source-research", protection="standard")
     return root
 
 

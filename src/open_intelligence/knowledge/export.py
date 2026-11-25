@@ -45,6 +45,7 @@ from open_intelligence.cases.store import CaseError
 from open_intelligence.comparison import pages
 from open_intelligence.core.foundation import Operation, digest
 from open_intelligence.data.original_store import StoreError
+from open_intelligence.data.protection import Way, authorize
 from open_intelligence.knowledge import marks as marks_module, texts
 from open_intelligence.knowledge.articles import CLAIM_MARK, HIDDEN, LABEL, Articles
 from open_intelligence.knowledge.store import KnowledgeError
@@ -159,6 +160,11 @@ class Exporter:
             self.k.authority.require(Operation.REFERENCE)
         except StoreError:
             obstacles.append("the operator did not allow passing sources on (REFERENCE) for this run")
+        try:  # the workspace's protection level decides, before anything is checked or written (C1.0c)
+            authorize(self.k.ctx, self.k.authority, Way.EXPORT)
+        except StoreError as error:
+            if error.code == "protection":
+                obstacles.append(error.detail)
         claims = sorted({int(c) for c in CLAIM_MARK.findall(raw["body"])})
         with self._one_computation():
             for done, claim in enumerate(claims):  # verify first: a changed finding must reach the approval check
@@ -512,6 +518,14 @@ class Exporter:
 
     # -- existing exports -----------------------------------------------------------------------
 
+    def _affected_passages(self, slug: str, number: int, claims: set[int], marks: set[str]) -> list[dict]:
+        if not claims and not marks:
+            return []
+        try:
+            return _passages_hit(self.articles.passages(slug, number), claims, marks)
+        except KnowledgeError:
+            return []
+
     def exports(self, slug: str | None = None) -> list[dict]:
         """Recorded exports with whether they still hold: the approval, the claims and the originals are
         checked again, and the files against the manifest. ``affected`` lists what changed; an export is
@@ -523,7 +537,7 @@ class Exporter:
                 (slug,) if slug else ())]
         for row in rows:
             manifest = json.loads(row.pop("manifest"))
-            affected = []
+            affected, claims_hit, marks_hit = [], set(), set()
             approval = self.articles.approval(row["slug"], row["number"])
             granted = next((a for a in approval["approvals"] if a["purpose"] == row["purpose"]), None)
             if not granted or not granted["holds"]:
@@ -532,18 +546,37 @@ class Exporter:
                 status = self.k.status(claim["id"])
                 if not status["usable"]:
                     affected.append(f"claim A{claim['id']} is no longer usable")
+                    claims_hit.add(claim["id"])
                 if status["state"] != claim["state"]:
                     # A claim confirmed again on other evidence does not make an old export valid again.
                     affected.append(f"claim A{claim['id']}: evidence state {claim['state']} at export, now "
                                     f"{status['state']}")
+                    claims_hit.add(claim["id"])
             for source in manifest["sources"]:  # every contributing original, also those of a Verlauf
                 obstacle, _ = self._passable(source["sha256"])
                 if obstacle:
                     affected.append(obstacle)
+                    for user in source.get("used_by") or []:
+                        if re.fullmatch(r"A\d+", user):
+                            claims_hit.add(int(user[1:]))
+                        else:
+                            marks_hit.add(user)
             affected += verify_files(Path(row["out_dir"]), manifest, row["manifest_sha256"])
             row["affected"] = affected
             row["holds"] = not affected
+            row["passages"] = self._affected_passages(row["slug"], row["number"], claims_hit, marks_hit)
         return rows
+
+
+def _passages_hit(passages: list[dict], claims: set[int], marks: set[str]) -> list[dict]:
+    """The passages of an exported version that cite an affected claim or carry an affected source mark."""
+    found = []
+    for p in passages:
+        cited = sorted(c for c in p["claims"] if c in claims)
+        carried = sorted(m for m in marks if p["text"] is not None and m in p["text"])
+        if cited or carried:
+            found.append({"position": p["position"], "claims": cited, "marks": carried})
+    return found
 
 
 def verify_files(out_dir: Path, manifest: dict, manifest_sha256: str | None = None) -> list[str]:

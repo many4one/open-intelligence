@@ -453,3 +453,56 @@ def test_proposals_are_shown_on_their_passage_and_no_tools_reads_as_none(c, data
     assert "Offener Vorschlag" in shown and "Neu. {: .meinung}" in shown and "/uebernehmen" in shown
     preview = c.get("/artikel/a/vorschau").text
     assert "ohne Hilfsmittel" in preview and "mit Hilfe von keine" not in preview
+
+
+# -- C1.0c: protection level, blocking in the browser, affected passages ---------------------------
+
+def _unset_protection(c):
+    import json as _json
+    from open_intelligence.data.scope import MANIFEST, WorkspaceRegistry
+    registry = WorkspaceRegistry(c.app.state.config.store)
+    path = registry.path(registry.resolve("fall").workspace_id) / MANIFEST
+    data = _json.loads(path.read_text())
+    data.pop("protection", None)
+    path.write_text(_json.dumps(data))
+
+
+def test_without_a_protection_level_nothing_is_exported_until_the_operator_sets_one(c, data, public_claim):
+    _approved(c, public_claim)
+    _unset_protection(c)
+    overview = c.get("/").text
+    assert "keine Schutzstufe festgelegt" in overview and "Schutzstufe: <strong>nicht festgelegt</strong>" in overview
+    check = run_job(c, post(c, "/artikel/a/vorpruefung", c.get("/artikel/a/export").text, purpose="Weitergabe",
+                            basis_version="1")).text
+    assert "kein Export möglich" in check and "keine Schutzstufe festgelegt" in check
+    assert post(c, "/schutzstufe", overview, level="egal").status_code == 400
+    assert post(c, "/schutzstufe", overview, level="keine_externe_ki").status_code == 303
+    page = c.get("/").text
+    assert "Schutzstufe: keine externe KI" in page and 'value="standard"' not in page  # only stricter is offered
+    refused = post(c, "/schutzstufe", page, level="standard")
+    assert refused.status_code == 400 and "nur verschärft" in refused.text
+    check = run_job(c, post(c, "/artikel/a/vorpruefung", c.get("/artikel/a/export").text, purpose="Weitergabe",
+                            basis_version="1")).text
+    assert "Keine Hindernisse" in check  # a local released export is no external AI
+
+
+def test_withdrawing_a_source_in_the_browser_marks_the_export_and_its_passages(c, data, public_claim):
+    _approved(c, public_claim)
+    export = c.get("/artikel/a/export").text
+    assert run_job(c, post(c, "/artikel/a/export", export, purpose="Weitergabe", folder="vorher",
+                           basis_version="1")).status_code == 303
+    claim_page = c.get(f"/aussage/{public_claim}").text
+    assert "Quelle zurückziehen: Textfassung" in claim_page
+    version = re.search(r'name="kind" value="text_version"><input type="hidden" name="id" value="(\d+)"', claim_page)
+    fields = {"kind": "text_version", "id": version.group(1), "claim": str(public_claim), "reason": "source_withdrawn"}
+    unconfirmed = post(c, "/sperren", claim_page, delete="ja", **fields)
+    assert unconfirmed.status_code == 400 and "ausdrücklich bestätigen" in unconfirmed.text
+    done = post(c, "/sperren", claim_page, **fields)
+    assert done.status_code == 303 and "Quelle zurückgezogen" in c.get(done.headers["location"]).text
+    exports = c.get("/exporte").text
+    assert "betroffen" in exports and f"Betroffene Passagen: 3 (A{public_claim})" in exports
+    article = c.get("/artikel/a").text
+    assert "Betroffene Exporte" in article and "Betroffen: Export 1 dieser Version" in article
+    assert f'href="/artikel/a/passage/3">3</a> (A{public_claim})' in c.get("/artikel/a/export").text
+    assert post(c, "/sperren", claim_page, kind="egal", id="1", claim=str(public_claim),
+                reason="source_withdrawn").status_code == 400

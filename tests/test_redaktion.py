@@ -21,8 +21,8 @@ BASE = "http://127.0.0.1:8123"
 @pytest.fixture
 def root(tmp_path):
     root = tmp_path / "store"
-    WorkspaceRegistry(root).create("fall", actor="jutta", purpose="test")
-    WorkspaceRegistry(root).create("anderer", actor="jutta", purpose="test")
+    WorkspaceRegistry(root).create("fall", actor="jutta", purpose="test", protection="standard")
+    WorkspaceRegistry(root).create("anderer", actor="jutta", purpose="test", protection="standard")
     return root
 
 

@@ -36,6 +36,7 @@ from open_intelligence.ai.model import ModelConfig, ModelError, OpenAICompatible
 from open_intelligence.cli_common import FAILED, NOTHING, OK, PARTIAL, USAGE, add_common, context, operator_authority
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
+from open_intelligence.data.protection import Way, authorize
 from open_intelligence.data.scope import ScopeError
 from open_intelligence.documents.device import DEVICES, DeviceError, resolve
 from open_intelligence.documents.embeddings import ENV_MODEL, Encoder, ModelError as EmbeddingError
@@ -183,6 +184,8 @@ def main(argv) -> int:
     external = config is not None and not config.is_trusted
     try:
         ctx = context(args.store, args.workspace)
+        if external:  # level and operator first; each passage's original is checked when it is collected
+            authorize(ctx, authority, Way.EXTERNAL_AI)
         mode, match, encoder = _encoder(args, args.mode)
         passages, search = pipeline.collect(ctx, args.question, authority=authority, mode=mode, match=match,
                                             limit=args.limit, provider=args.provider, encoder=encoder,

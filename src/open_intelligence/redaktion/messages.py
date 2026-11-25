@@ -109,6 +109,13 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^file missing: (.+)$", "Datei fehlt: \\1"),
     (r"^file changed: (.+)$", "Datei geändert: \\1"),
     (r"^file not in the manifest: (.+)$", "Datei nicht im Manifest: \\1"),
+    (r"^(.+): the protection level is not set or unknown, so no released export is allowed; .*$",
+     "Für \\1 ist keine Schutzstufe festgelegt; ohne sie verlässt nichts den Bereich, also kein freigegebener "
+     "Export. Die Stufe auf der Übersicht festlegen."),
+    (r"^(.+) excludes external model processing \(protection level keine_externe_ki\).*$",
+     "\\1 schließt externe KI-Verarbeitung aus (Schutzstufe „keine externe KI“), gleich was die Quellen erlauben."),
+    (r"^the protection level can only be made stricter \((\w+) -> (\w+) refused\)$",
+     "Die Schutzstufe kann nur verschärft werden („\\1“ → „\\2“ abgelehnt)."),
     (r"^cites claim A(\d+), which does not exist$", "zitiert A\\1, die es nicht gibt"),
     (r"^cites claim A(\d+) \((.+)\)$", "zitiert A\\1 ({any:2})"),
     (r"^rests on withdrawn or blocked evidence \(text not released\)$",

@@ -1,4 +1,14 @@
 {% extends "base.html.j2" %}
+{% macro sperren(kind, id, title, hint) %}
+<details class="karte"><summary>{{ title }}</summary>
+<form method="post" action="/sperren"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="id" value="{{ id }}"><input type="hidden" name="claim" value="{{ claim.id }}">
+<p class="muted">{{ hint }}</p>
+<label for="r-{{ kind }}-{{ id }}">Grund</label><select id="r-{{ kind }}-{{ id }}" name="reason" required><option value="" selected disabled>– Grund wählen –</option>{% for code, name in reasons.items() %}<option value="{{ code }}">{{ name }}</option>{% endfor %}</select>
+<label><input type="checkbox" name="delete" value="ja"> Inhalt auch löschen (es bleibt nur ein Vermerk mit Grund)</label>
+<label><input type="checkbox" name="confirm" value="ja"> Löschen bestätigen: nicht rückgängig zu machen</label>
+<button type="submit">Sperren</button>
+</form></details>
+{% endmacro %}
 {% block title %}Aussage A{{ claim.id }}{% endblock %}
 {% block body %}
 <p>{% if claim.case_name %}<a href="/fall/{{ claim.case_name }}#aussagen">Fall {{ claim.case_name }}</a>{% else %}<a href="/faelle">Fälle</a>{% endif %}</p>
@@ -23,6 +33,11 @@
 {% else %}
 {% if e.ref.snapshot %}<p>Verlauf {{ e.ref.label }}: {{ e.ref.snapshot.step.state }} in {{ e.ref.snapshot.version.label }}</p>{% else %}<p>[gesperrt]</p>{% endif %}
 <p class="muted">{{ "aus Neuberechnung" if e.ref.origin == "recomputed" else "aus Datei" }} · Verfahren {{ e.ref.processing.history }}{% if e.last_check %} · zuletzt geprüft: {{ e.last_check.result }} ({{ e.last_check.method }}){% endif %}</p>
+{% endif %}
+{% if not e.hidden %}
+{{ sperren("evidence", e.id, "Beleg " ~ e.id ~ " sperren", "Nur dieser Beleg; die Aussage wird erneut zu prüfen.") }}
+{% if e.kind == "quote" and e.version %}{{ sperren("text_version", e.version.id, "Quelle zurückziehen: Textfassung " ~ e.version.id ~ " sperren", "Sperrt den Text dieses Originals für alle Aussagen, die ihn zitieren; Exporte mit diesen Aussagen werden als betroffen markiert.") }}{% endif %}
+{% if e.kind == "history" and e.history_ref %}{{ sperren("history_ref", e.history_ref, "Verlaufsreferenz sperren", "Sperrt diesen Verlaufsbefund mit seiner Momentaufnahme.") }}{% endif %}
 {% endif %}
 </div>
 {% else %}<p>Noch kein Beleg.</p>{% endfor %}
@@ -72,6 +87,10 @@
 <button type="submit">Korrigierte Fassung anlegen</button>
 </form>
 {% endif %}
+{% endif %}
+{% if not claim.hidden %}
+<h2>Sperren</h2>
+{{ sperren("claim", claim.id, "Aussage A" ~ claim.id ~ " sperren", "Die Aussage wird nirgends mehr gezeigt und ist nicht verwendbar; Artikelpassagen und Exporte, die sie zitieren, werden als betroffen markiert.") }}
 {% endif %}
 {% endblock %}
 {% block context %}

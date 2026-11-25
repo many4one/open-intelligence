@@ -29,6 +29,7 @@ from open_intelligence.cli_common import (
 )
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
+from open_intelligence.data.protection import Way, authorize
 from open_intelligence.data.scope import ScopeError
 
 FORMAT = "open-intelligence/analysis/v3"
@@ -273,10 +274,12 @@ def main(argv) -> int:
                              "counts as an external service and document text would leave your trust boundary. "
                              "Re-run with --allow-external (or OI_ALLOW_EXTERNAL_MODEL=1) if that is intended, "
                              "or list your own model server in OI_TRUSTED_MODEL_ENDPOINTS.", USAGE)
-            store.check(retrieval, Operation.EXTERNAL_PROCESS, authority=authority)
+            authorize(ctx, authority, Way.EXTERNAL_AI, originals=[(store, retrieval)])
     except StoreError as error:
         if error.code == "integrity_failed":
             return _fail("Stored original failed SHA-256 verification; not analyzed.", INTEGRITY)
+        if error.code == "protection":
+            return _fail(f"Not sent: {error.detail}", USAGE)
         if error.code == "restricted" and "external" in str(error):
             return _fail("Not sent: the source restrictions of this original do not permit external model "
                          "processing.", USAGE)

@@ -24,6 +24,7 @@
 {% if review %}– {{ "geprüft" if review.result == "ok" else "Änderung verlangt" }} von {{ review.actor }}{% else %}– ungeprüft{% endif %}</p>
 <p>{{ p.text if p.text is not none else "[gesperrt]" }}</p>
 {% for problem in by_position.get(p.position, []) %}<p class="muted">Hindernis: {{ problem|hindernis }}</p>{% endfor %}
+{% if hit.get(p.position) %}<p class="fehler">Betroffen: Export {{ hit[p.position] }} dieser Version stützt sich hier auf gesperrte oder nicht mehr verwendbare Belege.</p>{% endif %}
 </div>
 {% endfor %}
 
@@ -62,6 +63,10 @@
 {% endblock %}
 {% block context %}
 {% if version %}
+{% if exported %}
+<h2>Betroffene Exporte</h2>
+{% for e in exported %}<p><span class="status status-nein">betroffen</span> Export {{ e.id }} (Version {{ e.number }}, „{{ e.purpose }}“){% if e.passages %}: Passagen {% for p in e.passages %}{{ p.position }} ({{ (p.claims|aussagen + p.marks)|join(", ") }}){% if not loop.last %}, {% endif %}{% endfor %}{% endif %} · <a href="/artikel/{{ article.slug }}/export">Details</a></p>{% endfor %}
+{% endif %}
 <h2>Prüfstand</h2>
 {% set valid = reviews.values()|select|selectattr("result", "equalto", "ok")|list %}
 <p>{{ valid|length }} von {{ passages|length }} Passagen gültig geprüft · {{ problems|length }} Hindernisse vor der Freigabe{% if approval and approval.approvals %} · freigegeben für: {% for a in approval.approvals %}{{ a.purpose }}{% if not loop.last %}, {% endif %}{% endfor %} ({{ "gilt" if approval.holds else "gilt nicht mehr" }}){% endif %}</p>
