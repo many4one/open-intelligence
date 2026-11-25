@@ -29,7 +29,6 @@ from pathlib import Path
 import re
 import sys
 
-from open_intelligence.documents import source_text
 from open_intelligence import cli_common
 from open_intelligence.cases import coverage, package, projects, report
 from open_intelligence.cases.intake import Intake, Report, describe
@@ -38,6 +37,7 @@ from open_intelligence.comparison import cli as compare_cli, history, run as com
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeError
+from open_intelligence.documents import source_text
 
 ACTIONS = (
     ("create", "create a case"),

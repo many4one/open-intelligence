@@ -39,13 +39,13 @@ from starlette.responses import HTMLResponse, PlainTextResponse, RedirectRespons
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from open_intelligence.documents import source_text
 from open_intelligence import cli_common
 from open_intelligence.cases.store import CaseError, CaseStore
 from open_intelligence.comparison import pages
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import PROTECTION_LEVELS, ScopeError, WorkspaceRegistry
+from open_intelligence.documents import source_text
 from open_intelligence.knowledge import marks
 from open_intelligence.knowledge.labels import state_name
 from open_intelligence.knowledge.store import (CLAIM_KINDS, PERSON_RENDERINGS, READ_OPERATIONS, REASONS, FassungChanged,

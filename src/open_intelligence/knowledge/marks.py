@@ -14,10 +14,10 @@ from __future__ import annotations
 
 import re
 
-from open_intelligence.documents import source_text
 from open_intelligence.cases.store import CaseError, CaseStore
 from open_intelligence.core.foundation import digest
 from open_intelligence.data.original_store import StoreError
+from open_intelligence.documents import source_text
 from open_intelligence.knowledge import texts
 from open_intelligence.knowledge.history_refs import canonical
 

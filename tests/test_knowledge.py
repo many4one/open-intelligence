@@ -135,7 +135,8 @@ def test_a_correction_names_the_claim_that_supersedes_it(store, root):
     claim, _, _ = claim_with_quote(store, root)
     with pytest.raises(KnowledgeError, match="replacement"):
         store.assess(claim, decision="corrected", note="ungenau", actor="tester", state=2)
-    newer = store.add_claim("Der Verband fordert einen Kostendeckel von 1 %.", kind="quellenaussage", rendering="sinngemaess",
+    newer = store.add_claim("Der Verband fordert einen Kostendeckel von 1 %.", kind="quellenaussage",
+                            rendering="sinngemaess",
                             actor="tester", supersedes=claim)
     store.assess(claim, decision="corrected", note="ungenau", actor="tester", state=2, replacement=newer)
     status = store.status(claim)
@@ -208,8 +209,10 @@ def test_entries_link_claims_from_several_cases_and_show_contradictions(store, r
     cases.create("altersvorsorge", title="AV", actor="tester")
     cases.create("standort", title="SF", actor="tester")
     entry = store.add_entry(kind="organisation", identity="lobbyregister:R000123", title="BVI", actor="tester")
-    first = store.add_claim("BVI fordert A.", kind="quellenaussage", rendering="sinngemaess", actor="tester", case="altersvorsorge")
-    second = store.add_claim("BVI fordert nicht A.", kind="quellenaussage", rendering="sinngemaess", actor="tester", case="standort")
+    first = store.add_claim("BVI fordert A.", kind="quellenaussage",
+                            rendering="sinngemaess", actor="tester", case="altersvorsorge")
+    second = store.add_claim("BVI fordert nicht A.", kind="quellenaussage",
+                             rendering="sinngemaess", actor="tester", case="standort")
     for claim in (first, second):
         store.link(("claim", str(claim)), "concerns", ("entry", "lobbyregister:R000123"), actor="tester")
     store.link(("claim", str(first)), "contradicts", ("claim", str(second)), actor="tester")
@@ -311,11 +314,12 @@ def test_a_deletion_leaves_no_protected_content_in_any_table_or_file(store, root
 def test_a_deleted_claim_loses_text_quotes_notes_and_snapshots(store, root):
     t1, t2 = put(root, LAW_V1, "v1.txt", None), put(root, LAW_V2, "v2.txt", None)
     case_with_versions(root, t1, t2)
-    claim = store.add_claim("Geheime Einschätzung zu § 1.", kind="tatsache", rendering="sinngemaess", actor="tester", case="f")
+    claim = store.add_claim("Geheime Einschätzung zu § 1.", kind="tatsache",
+                            rendering="sinngemaess", actor="tester", case="f")
     store.add_history(claim, designation="§ 1", version="T2", actor="tester")
     original = put(root, STATEMENT, "s.txt")
-    CaseStore(context(root, "fall")).add("f", original.sha256, role="source", label="Stellungnahme", authority=AUTHORITY,
-                                         actor="tester", found_by=FoundBy.of("manual"))
+    CaseStore(context(root, "fall")).add("f", original.sha256, role="source", label="Stellungnahme",
+                                         authority=AUTHORITY, actor="tester", found_by=FoundBy.of("manual"))
     store.add_quote(claim, sha256=original.sha256, quote=QUOTE, actor="tester", direction="context")
     store.assess(claim, decision="confirmed", note=f"vgl. {QUOTE}", actor="tester", state=store.status(claim)["state"])
     store.block("claim", claim, reason="legal_requirement", actor="tester", delete=True)
@@ -348,7 +352,8 @@ def test_a_manipulated_result_with_valid_checksums_gives_no_usable_claim(store, 
     step = next(c for c in forged["history"]["chains"] if c["steps"][1] and c["steps"][1]["number"] == "1")["steps"][1]
     assert step["state"] == "unverändert"
     step["state"], step["diff"] = "geändert", [{"op": "replace", "old": "Strom", "new": "Gas"}]
-    claim = store.add_claim("Der Beschluss ändert § 1.", kind="tatsache", rendering="sinngemaess", actor="tester", case="f")
+    claim = store.add_claim("Der Beschluss ändert § 1.", kind="tatsache",
+                            rendering="sinngemaess", actor="tester", case="f")
     added = store.add_history(claim, record=forged, designation="§ 1", version="T2", actor="tester")
     assert added["checked"] is False
     with pytest.raises(KnowledgeError, match="technically verified"):
@@ -367,7 +372,8 @@ def test_a_manipulated_result_with_valid_checksums_gives_no_usable_claim(store, 
 def test_a_computed_history_reference_is_checked_and_can_carry_a_claim(store, root):
     t1, t2 = put(root, LAW_V1, "v1.txt", None), put(root, LAW_V2, "v2.txt", None)
     case_with_versions(root, t1, t2)
-    claim = store.add_claim("§ 1 bleibt im Beschluss unverändert.", kind="tatsache", rendering="sinngemaess", actor="tester", case="f")
+    claim = store.add_claim("§ 1 bleibt im Beschluss unverändert.", kind="tatsache",
+                            rendering="sinngemaess", actor="tester", case="f")
     added = store.add_history(claim, designation="§ 1", version="T2", actor="tester")
     ref = store.history_ref(added["history_ref"])
     assert added["checked"] and ref["origin"] == "recomputed" and ref["key"] == "provision|§ 1"
@@ -384,7 +390,8 @@ def test_the_chosen_fassung_is_bound_to_its_sha256_and_only_own_computation_coun
     from open_intelligence.knowledge.store import FassungChanged
     t1, t2 = put(root, LAW_V1, "v1.txt", None), put(root, LAW_V2, "v2.txt", None)
     case_with_versions(root, t1, t2)
-    claim = store.add_claim("§ 1 bleibt im Beschluss unverändert.", kind="tatsache", rendering="sinngemaess", actor="tester", case="f")
+    claim = store.add_claim("§ 1 bleibt im Beschluss unverändert.", kind="tatsache",
+                            rendering="sinngemaess", actor="tester", case="f")
     # T2 is the Beschluss; naming it with the Entwurf's checksum is refused and stores nothing
     with pytest.raises(FassungChanged):
         store.add_history(claim, designation="§ 1", version="T2", version_sha256=t1.sha256, actor="tester")
@@ -404,7 +411,8 @@ def test_the_chosen_fassung_is_bound_to_its_sha256_and_only_own_computation_coun
     assert [(o["method"], o["result"]) for o in outcome] == [("recomputed", "ok")]
     assert store.status(claim)["finding"] == "verified"
     # computed by the store with the right checksum: verified at once
-    other = store.add_claim("§ 1 bleibt unverändert.", kind="tatsache", rendering="sinngemaess", actor="tester", case="f")
+    other = store.add_claim("§ 1 bleibt unverändert.", kind="tatsache",
+                            rendering="sinngemaess", actor="tester", case="f")
     added = store.add_history(other, designation="§ 1", version="T2", version_sha256=t2.sha256, actor="tester")
     assert added["checked"] and store.status(other)["finding"] == "verified"
 
@@ -412,7 +420,8 @@ def test_the_chosen_fassung_is_bound_to_its_sha256_and_only_own_computation_coun
 def test_withdrawing_a_fassung_makes_a_history_only_claim_unusable_and_prune_removes_its_snapshot(store, root):
     t1, t2 = put(root, LAW_V1, "v1.txt", None), put(root, LAW_V2, "v2.txt", None)
     case_with_versions(root, t1, t2)
-    claim = store.add_claim("§ 1 bleibt unverändert.", kind="tatsache", rendering="sinngemaess", actor="tester", case="f")
+    claim = store.add_claim("§ 1 bleibt unverändert.", kind="tatsache",
+                            rendering="sinngemaess", actor="tester", case="f")
     added = store.add_history(claim, designation="§ 1", version="T2", actor="tester")
     store.assess(claim, decision="confirmed", note="geprüft", actor="tester", state=2)
     assert store.status(claim)["usable"]
@@ -441,7 +450,8 @@ def test_a_changed_finding_needs_a_new_human_review_even_after_a_later_successfu
             raise result
         return result
     store = KnowledgeStore(store.ctx, AUTHORITY, compute=compute)
-    claim = store.add_claim("§ 1 bleibt unverändert.", kind="tatsache", rendering="sinngemaess", actor="tester", case="f")
+    claim = store.add_claim("§ 1 bleibt unverändert.", kind="tatsache",
+                            rendering="sinngemaess", actor="tester", case="f")
     store.add_history(claim, designation="§ 1", version="T2", actor="tester")
     store.assess(claim, decision="confirmed", note="geprüft", actor="tester", state=2)
     assert store.status(claim)["usable"]
@@ -465,7 +475,8 @@ def test_a_check_that_cannot_run_is_temporary(store, root):
             raise result
         return result
     store = KnowledgeStore(store.ctx, AUTHORITY, compute=compute)
-    claim = store.add_claim("§ 1 bleibt unverändert.", kind="tatsache", rendering="sinngemaess", actor="tester", case="f")
+    claim = store.add_claim("§ 1 bleibt unverändert.", kind="tatsache",
+                            rendering="sinngemaess", actor="tester", case="f")
     store.add_history(claim, designation="§ 1", version="T2", actor="tester")
     store.assess(claim, decision="confirmed", note="geprüft", actor="tester", state=2)
     assert store.verify(claim, actor="tester")[0]["result"] == "unavailable"
@@ -589,7 +600,8 @@ def test_a_confirmation_needs_technically_verified_evidence_while_doubts_can_be_
     with pytest.raises(KnowledgeError, match="technically verified"):
         store.assess(claim, decision="corroborated", note="x", actor="tester", state=2, stage="corroboration")
     store.assess(claim, decision="rejected", note="Zitat nicht gefunden", actor="tester", state=2)
-    newer = store.add_claim("Richtiger Satz.", kind="quellenaussage", rendering="sinngemaess", actor="tester", supersedes=claim)
+    newer = store.add_claim("Richtiger Satz.", kind="quellenaussage",
+                            rendering="sinngemaess", actor="tester", supersedes=claim)
     store.assess(claim, decision="corrected", note="neu gefasst", actor="tester", state=2, replacement=newer)
     assert store.status(claim)["support"] == "corrected"
 

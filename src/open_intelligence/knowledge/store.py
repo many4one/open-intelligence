@@ -42,11 +42,11 @@ import sqlite3
 import subprocess
 import uuid
 
-from open_intelligence.documents import source_text
 from open_intelligence.comparison import run as comparison
 from open_intelligence.core.foundation import Operation, digest
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.protection import Way, authorize
+from open_intelligence.documents import source_text
 from open_intelligence.knowledge import history_refs, texts
 
 ENTRY_KINDS = ("organisation", "vorschrift", "regelungsvorhaben", "thema", "sonstiges")
@@ -1271,7 +1271,8 @@ class KnowledgeStore:
                         record = record or self.compute(case, actor)
                         found, detail = history_refs.find_again(record, self._raw_ref(row["history_ref"]))
                         result = "ok" if found == "ok" else "changed"
-                    except (source_text.OriginalError, StoreError, OSError, ValueError, subprocess.TimeoutExpired) as error:
+                    except (source_text.OriginalError, StoreError, OSError, ValueError,
+                            subprocess.TimeoutExpired) as error:
                         result, detail = "unavailable", f"could not compute the case: {error}"
             outcomes.append({"evidence": row["id"], "method": method, "result": result, "detail": detail})
         with self._transaction() as db:

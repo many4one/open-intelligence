@@ -54,7 +54,8 @@ def add_parsers(sub):
 # How the command line names a refusal of the import core (its own options), by code.
 _REFUSED = {"public_area": "originals import needs --workspace: private files are never stored in the public area",
             "protection": "{}; --allow-external-processing is refused",
-            "both_origins": "--public-url decides external processing from the website; omit --allow-external-processing",
+            "both_origins": "--public-url decides external processing from the website; omit "
+                            "--allow-external-processing",
             "url": "--public-url needs an http(s) address with a host name (at most 2048 characters)",
             "url_credentials": "--public-url must not contain a user name or password; a public page needs none"}
 
@@ -79,8 +80,9 @@ def _import_file(args, ctx: ScopeContext, authority) -> int:
     print(f"STORED in {ctx.label}: {r.record_id}\n    id {r.retrieval_id[:12]}  {r.byte_length:,} bytes  "
           f"sha256 {r.sha256}")
     if args.public_url:
-        print(f"    source {done.source_url}\n    external model processing "
-              f"{'permitted' if done.external_permitted else 'not permitted'} – {done.metadata['external_ai']['reason']}")
+        permitted = "permitted" if done.external_permitted else "not permitted"
+        print(f"    source {done.source_url}\n    external model processing {permitted} – "
+              f"{done.metadata['external_ai']['reason']}")
         if done.full_text_ban:
             print(f"    never passed on in full: {done.full_text_ban['reason']}")
     elif done.external_permitted:

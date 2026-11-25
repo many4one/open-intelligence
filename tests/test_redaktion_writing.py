@@ -39,7 +39,8 @@ def public_claim(root):
     CaseStore(context(root, "fall")).add("altersvorsorge", original.sha256, role="source", label="Amtlich",
                                          authority=AUTHORITY, actor="jutta", found_by=FoundBy.of("manual"))
     knowledge = KnowledgeStore(context(root, "fall"), AUTHORITY)
-    claim = knowledge.add_claim("Der Verband fordert einen Kostendeckel.", kind="quellenaussage", rendering="sinngemaess", actor="jutta",
+    claim = knowledge.add_claim("Der Verband fordert einen Kostendeckel.", kind="quellenaussage",
+                                rendering="sinngemaess", actor="jutta",
                                 case="altersvorsorge")
     knowledge.add_quote(claim, sha256=original.sha256, quote="Kostendeckel im Standarddepot", actor="jutta")
     knowledge.assess(claim, decision="confirmed", note="belegt", actor="jutta", state=2)

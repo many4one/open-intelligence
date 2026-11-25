@@ -25,11 +25,11 @@ import json
 from pathlib import Path
 import shutil
 
-from open_intelligence.documents import source_text
 from open_intelligence import cli_common
 from open_intelligence.cases import coverage, report as report_mod
 from open_intelligence.comparison import pages, run as comparison
 from open_intelligence.core.foundation import Operation
+from open_intelligence.documents import source_text
 
 FORMAT = "open-intelligence/package-release/v1"
 NOINDEX = '<meta name="robots" content="noindex,nofollow">'

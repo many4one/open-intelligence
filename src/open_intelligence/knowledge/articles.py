@@ -614,8 +614,9 @@ class Articles:
             return [db.execute(
                 "INSERT INTO passage_reviews (article, passage, text_sha256, context_sha256, states, asserts_fact, basis, "
                 "result, finding, note, at, actor) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (r["version"]["article"], r["passage"]["id"], r["passage"]["text_sha256"], r["passage"]["context_sha256"],
-                 states, 1 if r["asserts_fact"] else 0, r["basis"], r["result"], r["finding"], r["note"].strip(),
+                (r["version"]["article"], r["passage"]["id"], r["passage"]["text_sha256"],
+                 r["passage"]["context_sha256"], states, 1 if r["asserts_fact"] else 0, r["basis"], r["result"],
+                 r["finding"], r["note"].strip(),
                  _now(), r["actor"])).lastrowid for r, states in rows]
 
     # -- reuse and joint review (C1.0d, ADR-068 „Editorial review principle“) -------------------
@@ -715,7 +716,8 @@ class Articles:
             if decisions[position]:
                 prepared.append(self._prepare_review(
                     slug, position, asserts_fact=True, basis="allgemein_bekannt", result="change", actor=actor,
-                    note="Sammelprüfung: behauptet eine Tatsache – belegen oder umformulieren", number=basis_version))
+                    note="Sammelprüfung: behauptet eine Tatsache – belegen oder umformulieren",
+                    number=basis_version))
             else:
                 prepared.append(self._prepare_review(
                     slug, position, asserts_fact=False, basis="keine_tatsache", result="ok", actor=actor,
@@ -952,9 +954,8 @@ class Articles:
                                     basis=row["number"] if basis is None else basis)["id"]
         with self.k._transaction() as db:
             if not adopt:
-                article = db.execute("SELECT article FROM article_versions WHERE number = ? AND article = "
-                                     "(SELECT id FROM articles WHERE slug = ?)", (row["number"], row["slug"])).fetchone()
-                self._hold(db, article["article"], basis)
+                article = db.execute("SELECT id FROM articles WHERE slug = ?", (row["slug"],)).fetchone()
+                self._hold(db, article["id"], basis)
             db.execute("INSERT INTO proposal_decisions (proposal, decision, new_version, at, actor) VALUES (?, ?, ?, ?, ?)",
                        (proposal, "adopted" if adopt else "rejected", new_version, _now(), actor))
         return {"proposal": proposal, "decision": "adopted" if adopt else "rejected", "version": new_version}

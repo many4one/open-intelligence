@@ -11,9 +11,9 @@ import re
 import sqlite3
 import subprocess
 
-from open_intelligence.documents import source_text
 from open_intelligence.comparison import run as comparison
 from open_intelligence.data.original_store import StoreError
+from open_intelligence.documents import source_text
 
 ROLES = ("source", "target", "hint")
 # DIP procedure positions (Vorgangspositionen) whose document is a version of the bill, and
