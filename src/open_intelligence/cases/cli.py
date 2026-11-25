@@ -37,6 +37,7 @@ from open_intelligence.comparison import cli as compare_cli, history, run as com
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeError
+from open_intelligence.documents import source_text
 
 ACTIONS = (
     ("create", "create a case"),
@@ -543,7 +544,7 @@ def main(argv=None) -> int:
     except Unreadable as error:  # a stored original of a member cannot be read
         print(f"case {args.action}: {error}", file=sys.stderr)
         return cli_common.FAILED
-    except (CaseError, comparison.OrderError, ScopeError, package.PackageError, report.ReportError) as error:
+    except (CaseError, source_text.OriginalError, ScopeError, package.PackageError, report.ReportError) as error:
         print(f"case {args.action}: {error}", file=sys.stderr)
         return cli_common.USAGE
     except (StoreError, OSError) as error:

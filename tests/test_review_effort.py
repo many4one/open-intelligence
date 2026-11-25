@@ -83,7 +83,11 @@ def test_a_verbatim_claim_needs_a_quote_found_verbatim_and_is_never_a_fact(store
                                        "quellenuebergreifend"])
 def test_a_paraphrase_summary_interpretation_or_unknown_rendering_needs_a_person(store, root, rendering):
     original = put(root, STATEMENT, "s.txt")
-    claim = store.add_claim(f"Laut s.txt: „{QUOTE}“", kind="quellenaussage", actor="tester", rendering=rendering)
+    claim = store.add_claim(f"Laut s.txt: „{QUOTE}“", kind="quellenaussage", actor="tester",
+                            rendering=rendering or "sinngemaess")
+    if rendering is None:  # a claim from before C1.0d, stored without a rendering
+        with store._db() as db:
+            db.execute("UPDATE claims SET rendering = NULL WHERE id = ?", (claim,))
     store.add_quote(claim, sha256=original.sha256, quote=QUOTE, actor="tester")
     status = store.status(claim)
     assert status["quote"] == "verified" and status["needs_person"] and not status["usable"]
@@ -228,7 +232,7 @@ def test_the_joint_review_records_only_explicit_decisions_and_still_finds_a_rela
 
 def test_the_migration_to_v6_keeps_claims_reviews_and_their_usability(store, root, articles):
     claim, original = confirmed(store, root)
-    open_claim = store.add_claim("Noch offen.", kind="quellenaussage", actor="tester")
+    open_claim = store.add_claim("Noch offen.", kind="quellenaussage", rendering="sinngemaess", actor="tester")
     store.add_quote(open_claim, sha256=original.sha256, quote=QUOTE, actor="tester")
     store.assess(open_claim, decision="uncertain", note="unklar", actor="tester", state=2)
     articles.create("a", title="A", actor="tester")

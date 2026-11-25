@@ -85,6 +85,7 @@ def setup(root, rules):
         return honest.get("override") or recompute_case(ctx, case, actor)
     knowledge = KnowledgeStore(ctx, AUTHORITY, compute=compute)
     claim = knowledge.add_claim("Der Verband fordert einen Kostendeckel von einem Prozentpunkt.", kind="quellenaussage",
+                                rendering="sinngemaess",
                                 actor="jutta", case="f")
     knowledge.add_quote(claim, sha256=statement.sha256, quote=QUOTE, actor="jutta")
     knowledge.assess(claim, decision="confirmed", note=SECRET_NOTE, actor="anna", state=2)
@@ -194,7 +195,10 @@ def test_reading_and_keeping_a_source_is_not_permission_to_pass_it_on(setup, rul
 def test_an_internal_upload_without_a_public_origin_is_not_passed_on(setup, tmp_path):
     s = setup
     internal = store_original(s["ctx"], "Interne Notiz: " + STATEMENT, "notiz.txt", public=False)
-    claim = s["knowledge"].add_claim("Intern belegt.", kind="quellenaussage", actor="jutta", case="f")
+    CaseStore(s["ctx"]).add("f", internal.sha256, role="source", label="Interne Notiz", authority=AUTHORITY,
+                            actor="jutta", found_by=FoundBy.of("manual"))
+    claim = s["knowledge"].add_claim("Intern belegt.", kind="quellenaussage", rendering="sinngemaess", actor="jutta",
+                                     case="f")
     s["knowledge"].add_quote(claim, sha256=internal.sha256, quote="Interne Notiz", actor="jutta")
     s["knowledge"].assess(claim, decision="confirmed", note="ok", actor="jutta", state=2)
     s["articles"].create("intern", title="Intern", actor="jutta")
@@ -237,7 +241,8 @@ def test_a_damaged_stored_text_version_stops_the_export(setup, tmp_path):
 
 def test_a_changed_history_finding_at_export_time_needs_a_new_human_review(setup, tmp_path):
     s = setup
-    claim = s["knowledge"].add_claim("§ 1 bleibt im Beschluss unverändert.", kind="tatsache", actor="jutta", case="f")
+    claim = s["knowledge"].add_claim("§ 1 bleibt im Beschluss unverändert.", kind="tatsache",
+                                     rendering="sinngemaess", actor="jutta", case="f")
     s["knowledge"].add_history(claim, designation="§ 1", version="T2", actor="jutta")
     s["knowledge"].assess(claim, decision="confirmed", note="Verlauf", actor="jutta", state=2)
     s["articles"].create("befund", title="Befund", actor="jutta")

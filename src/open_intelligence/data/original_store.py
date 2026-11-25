@@ -210,6 +210,10 @@ class OriginalStore:
         self._now = now
 
     # -- infrastructure -------------------------------------------------
+    def exists(self) -> bool:
+        """Whether this store holds anything yet (its index was created). Callers ask this, never for files."""
+        return self.index.exists()
+
     def _object_path(self, digest: str) -> Path:
         if not _HEX.match(digest):
             raise StoreError("invalid_digest")

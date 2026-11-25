@@ -5,6 +5,7 @@ import socket
 
 import pytest
 
+from open_intelligence.documents import source_text
 from open_intelligence.acquisition.common import LOCAL_FILE, private_file_restrictions, public_restrictions
 from open_intelligence.cases import cli as case_cli
 from open_intelligence.cases.store import CaseError, CaseStore, FoundBy
@@ -72,7 +73,7 @@ def test_originals_of_another_workspace_cannot_join_a_case(root):
     hidden = put(root, "Geheim: " + SHARED, "geheim.txt", "anderer")
     store = CaseStore(context(root, "fall"))
     store.create("fall-1", title="T", actor="tester")
-    with pytest.raises(comparison.OrderError, match="no stored original"):
+    with pytest.raises(source_text.OriginalError, match="no stored original"):
         store.add("fall-1", hidden.sha256, role="source", label="x", authority=AUTHORITY, actor="tester",
                   found_by=FoundBy.from_json({"method": "manual"}))
 

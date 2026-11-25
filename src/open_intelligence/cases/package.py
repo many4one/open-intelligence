@@ -29,6 +29,7 @@ from open_intelligence import cli_common
 from open_intelligence.cases import coverage, report as report_mod
 from open_intelligence.comparison import pages, run as comparison
 from open_intelligence.core.foundation import Operation
+from open_intelligence.documents import source_text
 
 FORMAT = "open-intelligence/package-release/v1"
 NOINDEX = '<meta name="robots" content="noindex,nofollow">'
@@ -59,7 +60,7 @@ def _software() -> str:
 
 def _original(ctx, authority, doc: dict) -> tuple[bytes, str]:
     """The stored original of ``doc``, read through the store and checked against its SHA-256."""
-    holder, retrieval = comparison.find_by_sha(ctx, authority, doc["sha256"])
+    holder, retrieval = source_text.find_by_sha(ctx, authority, doc["sha256"])
     retrieval, content = holder.read(retrieval.retrieval_id, authority=authority)
     if _sha(content) != doc["sha256"]:
         raise PackageError(f"{doc['key']}: stored original does not match its SHA-256")
