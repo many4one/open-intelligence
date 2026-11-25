@@ -744,3 +744,141 @@ def test_migrate_creates_no_database_where_there_is_none(root, capsys):
     assert knowledge_cli.main(["migrate", "--actor", "tester", "--store", str(root), "--workspace", "anderer"]) == 0
     assert "keine Wissensdatenbank" in capsys.readouterr().out
     assert not (context(root, "anderer").directory / "wissen.sqlite3").exists()
+
+
+# -- C1.0b review: the database itself guards uids --------------------------------------------------
+
+@pytest.mark.parametrize("bad", [
+    "A4ABB9A4-E168-4703-8607-349A655F4ADC",          # upper case
+    "a4abb9a4-e168-1703-8607-349a655f4adc",          # version 1, not 4
+    "a4abb9a4-e168-4703-c607-349a655f4adc",          # wrong variant
+    "a4abb9a4-e168-4703-8607-349a655f4adc\n",        # trailing newline
+    "{a4abb9a4-e168-4703-8607-349a655f4adc}",        # braces
+    "a4abb9a4e16847038607349a655f4adc",              # no hyphens
+    "a4abb9a4-e168-4703-8607-349a655f4ad",           # too short
+    "",
+    123,
+    b"a4abb9a4-e168-4703-8607-349a655f4adc",         # a blob, not text
+])
+def test_a_uid_brought_by_a_writer_must_be_a_canonical_uuid4(store, bad):
+    import sqlite3
+    with store._db() as db:
+        with pytest.raises(sqlite3.IntegrityError, match="lowercase UUID version 4"):
+            db.execute("INSERT INTO entries (kind, identity, title, created_at, created_by, uid) VALUES "
+                       "('thema', 'thema:x', 'X', 'now', 'tester', ?)", (bad,))
+        assert db.execute("SELECT count(*) FROM entries").fetchone()[0] == 0
+
+
+def test_a_uid_cannot_be_removed_or_replaced_by_update(store, root):
+    import sqlite3
+    claim, _, _ = claim_with_quote(store, root)
+    with store._db() as db:
+        for value in (None, "not-a-uid"):
+            with pytest.raises(sqlite3.IntegrityError, match="a uid never changes"):
+                db.execute("UPDATE claims SET uid = ? WHERE id = ?", (value, claim))
+
+
+def test_replace_cannot_swap_a_stored_row_and_its_uid(store, root):
+    import sqlite3
+    claim, _, _ = claim_with_quote(store, root)
+    from open_intelligence.knowledge.articles import Articles
+    Articles(store).create("a", title="A", actor="tester")
+    before = {t: _uids(store, t) for t in ("claims", "articles")}
+    old_uid = before["claims"][0]
+    attempts = [
+        # same primary key
+        ("INSERT OR REPLACE INTO claims (id, text, kind, origin, created_at, created_by) VALUES "
+         "(?, 'Ersetzt', 'hypothese', 'person', 'now', 'x')", (claim,)),
+        ("REPLACE INTO claims (id, text, kind, origin, created_at, created_by) VALUES "
+         "(?, 'Ersetzt', 'hypothese', 'person', 'now', 'x')", (claim,)),
+        # same uid under a new id
+        ("INSERT OR REPLACE INTO claims (text, kind, origin, created_at, created_by, uid) VALUES "
+         "('Ersetzt', 'hypothese', 'person', 'now', 'x', ?)", (old_uid,)),
+        # another unique key (the article's name)
+        ("REPLACE INTO articles (slug, title, kind, created_at, created_by) VALUES "
+         "('a', 'Ersetzt', 'artikel', 'now', 'x')", ()),
+        # ignoring a clash is refused alike (writers check first)
+        ("INSERT OR IGNORE INTO articles (slug, title, kind, created_at, created_by) VALUES "
+         "('a', 'Ersetzt', 'artikel', 'now', 'x')", ()),
+    ]
+    with store._db() as db:
+        for sql, args in attempts:
+            with pytest.raises(sqlite3.IntegrityError, match="never replaced"):
+                db.execute(sql, args)
+    assert {t: _uids(store, t) for t in ("claims", "articles")} == before
+    assert store.claim(claim)["text"] != "Ersetzt" and Articles(store).article("a")["title"] == "A"
+    # deleting by the deletion rules still works: a block with deletion, and a plain DELETE of a row
+    store.block("claim", claim, reason="legal_requirement", delete=True, actor="tester")
+    assert store.claim(claim)["uid"] == old_uid
+    store.add_entry(kind="thema", identity="thema:weg", title="Weg", actor="tester")
+    with store._db() as db:
+        db.execute("DELETE FROM entries WHERE identity = 'thema:weg'")
+        assert db.execute("SELECT count(*) FROM entries").fetchone()[0] == 0
+
+
+def test_every_unique_key_of_the_schema_is_guarded_against_replace(store):
+    from open_intelligence.knowledge.store import UID_TABLES, UNIQUE_KEYS
+    with store._db() as db:
+        for table in UID_TABLES:
+            keys = set()
+            for index in db.execute(f"PRAGMA index_list({table})").fetchall():
+                if index["unique"]:
+                    keys.add(tuple(r["name"] for r in db.execute(f"PRAGMA index_info({index['name']})")))
+            pk = [r["name"] for r in db.execute(f"PRAGMA table_info({table})") if r["pk"]]
+            keys.add(tuple(pk))
+            assert keys <= set(UNIQUE_KEYS[table]), (table, keys - set(UNIQUE_KEYS[table]))
+
+
+def test_a_second_opener_waits_for_the_migration_and_does_not_run_it_again(root):
+    import sqlite3
+    import threading
+    import time as clock
+    from open_intelligence.knowledge.store import UID_SCHEMA, _statements, table_digests
+    ctx = context(root, "fall")
+    path = _v4_database(ctx)
+    holder = sqlite3.connect(path, isolation_level=None)
+    holder.execute("BEGIN IMMEDIATE")  # another process is migrating and holds the write lock
+    for statement in _statements(UID_SCHEMA):
+        holder.execute(statement)
+    outcome = {}
+
+    def open_meanwhile():
+        try:
+            outcome["claim"] = KnowledgeStore(ctx, AUTHORITY).claim(1)  # read version 4, then wait for the lock
+        except Exception as error:  # noqa: BLE001 - reported below
+            outcome["error"] = error
+    thread = threading.Thread(target=open_meanwhile)
+    thread.start()
+    clock.sleep(0.3)
+    holder.execute("COMMIT")
+    holder.close()
+    thread.join(10)
+    assert "error" not in outcome, outcome.get("error")  # not "duplicate column name: uid"
+    assert outcome["claim"]["text"] == "Alt." and outcome["claim"]["uid"]
+    after = table_digests(path)
+    assert after["version"] == 5 and after["tables"]["claims"]["missing_uid"] == 0
+
+
+def test_the_migration_check_ends_with_a_message_on_damaged_data(root, capsys):
+    import sqlite3
+    from open_intelligence.knowledge import cli as knowledge_cli
+    from open_intelligence.knowledge.store import UID_TABLES
+    ctx = context(root, "fall")
+    path = _v4_database(ctx)
+    KnowledgeStore(ctx, AUTHORITY).migrate()
+    db = sqlite3.connect(path)  # damaged from outside: a uid of the wrong type
+    for table in UID_TABLES:
+        for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ?", (table,)):
+            db.execute(f"DROP TRIGGER {name}")
+    db.execute("UPDATE claims SET uid = 42 WHERE id = 1")
+    db.execute("UPDATE articles SET uid = x'00ff' WHERE id = 1")
+    db.commit()
+    db.close()
+    args = ["migrate", "--actor", "tester", "--store", str(root), "--workspace", "fall"]
+    assert knowledge_cli.main(args) == 1
+    out = capsys.readouterr().out
+    assert "PROBLEME" in out and "claims: 0 rows without uid, 1 invalid" in out and "articles: 0 rows without uid, 1 invalid" in out
+    path.write_bytes(b"this is no database " * 100)  # a damaged file
+    assert knowledge_cli.main(args) != 0
+    err = capsys.readouterr().err
+    assert "cannot be checked as a knowledge database" in err and "Traceback" not in err

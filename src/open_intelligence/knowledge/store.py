@@ -240,21 +240,66 @@ UID_TABLES = ("entries", "model_runs", "claims", "text_versions", "history_refs"
 NEW_UID = ("lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || "
            "substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || "
            "substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6)))")
-UID_PATTERN = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+UID_PATTERN = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")  # use fullmatch
+_HEX = "[0-9a-f]"
+# The same canonical form as a GLOB (whole value, case-sensitive) for the database's own check.
+UID_GLOB = f"{_HEX * 8}-{_HEX * 4}-4{_HEX * 3}-[89ab]{_HEX * 3}-{_HEX * 12}"
+VALID_UID = f"(typeof({{v}}) = 'text' AND {{v}} GLOB '{UID_GLOB}')"
+# Every key a row is unique by. An insert that meets an existing row on any of them is refused, so
+# INSERT OR REPLACE / REPLACE INTO can never delete a stored row and put another (with another uid) in its
+# place; INSERT OR IGNORE is refused the same way (the writers check first). Plain DELETE, by the
+# deletion rules, is not affected.
+UNIQUE_KEYS = {t: [("id",)] for t in UID_TABLES} | {
+    "invalidations": [("evidence",)], "link_removals": [("link",)], "comment_resolutions": [("comment",)],
+    "proposal_decisions": [("proposal",)]}
+for _table, _keys in (("entries", [("identity",)]), ("text_versions", [("sha256", "original_sha256", "pointer")]),
+                      ("evidence_states", [("claim", "number")]), ("articles", [("slug",)]),
+                      ("article_versions", [("article", "number")]), ("passages", [("version", "position")])):
+    UNIQUE_KEYS[_table] = UNIQUE_KEYS[_table] + _keys
+for _table in UID_TABLES:
+    UNIQUE_KEYS[_table] = UNIQUE_KEYS[_table] + [("uid",)]
+
+
+def _uid_triggers(t: str) -> str:
+    clash = " OR ".join("EXISTS (SELECT 1 FROM {t} WHERE {cond})".format(
+        t=t, cond=" AND ".join(f"{c} = NEW.{c}" for c in key)) for key in UNIQUE_KEYS[t])
+    valid_new = VALID_UID.format(v="NEW.uid")
+    return f"""
+CREATE TRIGGER {t}_uid_checked BEFORE INSERT ON {t} WHEN NEW.uid IS NOT NULL AND NOT {valid_new}
+BEGIN SELECT RAISE(ABORT, 'a uid must be a lowercase UUID version 4'); END;
+CREATE TRIGGER {t}_never_replaced BEFORE INSERT ON {t} WHEN {clash}
+BEGIN SELECT RAISE(ABORT, 'a stored row is never replaced'); END;
+CREATE TRIGGER {t}_uid_given AFTER INSERT ON {t} WHEN NEW.uid IS NULL
+BEGIN UPDATE {t} SET uid = {NEW_UID} WHERE rowid = NEW.rowid; END;
+CREATE TRIGGER {t}_uid_kept BEFORE UPDATE OF uid ON {t}
+WHEN (OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid) OR NOT {valid_new}
+BEGIN SELECT RAISE(ABORT, 'a uid never changes'); END;
+"""
+
+
 UID_SCHEMA = "".join(f"""
 ALTER TABLE {t} ADD COLUMN uid TEXT;
 UPDATE {t} SET uid = {NEW_UID} WHERE uid IS NULL;
-CREATE UNIQUE INDEX {t}_uid ON {t}(uid);
-CREATE TRIGGER {t}_uid_given AFTER INSERT ON {t} WHEN NEW.uid IS NULL
-BEGIN UPDATE {t} SET uid = {NEW_UID} WHERE rowid = NEW.rowid; END;
-CREATE TRIGGER {t}_uid_kept BEFORE UPDATE OF uid ON {t} WHEN OLD.uid IS NOT NULL AND NEW.uid IS NOT OLD.uid
-BEGIN SELECT RAISE(ABORT, 'a uid never changes'); END;
-""" for t in UID_TABLES) + "PRAGMA user_version = 5;\n"
+CREATE UNIQUE INDEX {t}_uid ON {t}(uid);""" + _uid_triggers(t) for t in UID_TABLES) + "PRAGMA user_version = 5;\n"
 SCHEMA_VERSION = 5
 
 
 class KnowledgeError(ValueError):
     pass
+
+
+def _statements(script: str) -> list[str]:
+    """The statements of a schema script one by one (trigger bodies included), so that they run inside a
+    transaction this code holds; ``executescript`` would commit it first."""
+    statements, buffer = [], ""
+    for line in script.splitlines(keepends=True):
+        buffer += line
+        if sqlite3.complete_statement(buffer):
+            statements.append(buffer)
+            buffer = ""
+    if any(line.strip() and not line.strip().startswith("--") for line in buffer.splitlines()):
+        raise KnowledgeError("a schema script ends in an incomplete statement")
+    return statements
 
 
 def table_digests(path: Path) -> dict:
@@ -272,10 +317,10 @@ def table_digests(path: Path) -> dict:
                               "ORDER BY rowid").fetchall()
             uids = ([r[0] for r in db.execute(f'SELECT uid FROM "{name}" ORDER BY rowid')]
                     if "uid" in columns else None)
-            tables[name] = {"rows": len(rows), "content": digest(json.dumps(rows, default=str).encode()),
-                            "uids": digest(json.dumps(uids).encode()) if uids is not None else None,
+            tables[name] = {"rows": len(rows), "content": digest(json.dumps(rows, default=repr).encode()),
+                            "uids": digest(json.dumps(uids, default=repr).encode()) if uids is not None else None,
                             "missing_uid": sum(1 for u in uids if u is None) if uids is not None else None,
-                            "bad_uid": sum(1 for u in uids if u is not None and not UID_PATTERN.match(u))
+                            "bad_uid": sum(1 for u in uids if u is not None and not (isinstance(u, str) and UID_PATTERN.fullmatch(u)))
                             if uids is not None else None}
         return {"version": version, "tables": tables}
     finally:
@@ -343,25 +388,36 @@ class KnowledgeStore:
             # Deleted content is overwritten in the database file itself (not in copies, see block()).
             db.execute("PRAGMA secure_delete=ON")
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            # Each step adds tables or a column in one transaction; existing rows are kept as they are.
-            # A step runs as one transaction: an interruption leaves the database as it was, and the next
-            # open runs it again. Existing rows keep every value; v5 only adds and fills ``uid``.
-            steps = {0: SCHEMA + ARTICLE_SCHEMA + EXPORT_SCHEMA + BINDING_SCHEMA + UID_SCHEMA,
-                     1: ARTICLE_SCHEMA + EXPORT_SCHEMA + BINDING_SCHEMA + UID_SCHEMA,  # B2: articles, exports
-                     2: EXPORT_SCHEMA + BINDING_SCHEMA + UID_SCHEMA, 3: BINDING_SCHEMA + UID_SCHEMA,
-                     4: UID_SCHEMA}
-            if version in steps:
-                try:
-                    db.executescript("BEGIN IMMEDIATE;" + steps[version] + "COMMIT;")
-                except sqlite3.Error:
-                    if db.in_transaction:
-                        db.execute("ROLLBACK")
-                    raise
-            elif version != SCHEMA_VERSION:
-                raise KnowledgeError(f"{self.path} has an unknown schema version {version}")
+            if version != SCHEMA_VERSION:
+                self._upgrade(db, version)
             yield db
         finally:
             db.close()
+
+    def _upgrade(self, db, version: int) -> None:
+        """Bring the database to SCHEMA_VERSION in one transaction. Each step adds tables or columns;
+        existing rows keep every value (v5 only adds and fills ``uid``). The version read before is only a
+        hint: another process may be upgrading at the same moment, so it is read again once the write lock
+        is held, and only the steps still missing run. An interruption leaves the database as it was."""
+        steps = {0: SCHEMA + ARTICLE_SCHEMA + EXPORT_SCHEMA + BINDING_SCHEMA + UID_SCHEMA,
+                 1: ARTICLE_SCHEMA + EXPORT_SCHEMA + BINDING_SCHEMA + UID_SCHEMA,  # B2: articles, exports
+                 2: EXPORT_SCHEMA + BINDING_SCHEMA + UID_SCHEMA, 3: BINDING_SCHEMA + UID_SCHEMA,
+                 4: UID_SCHEMA}
+        if version not in steps:
+            raise KnowledgeError(f"{self.path} has an unknown schema version {version}")
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version in steps:
+                for statement in _statements(steps[version]):
+                    db.execute(statement)
+            elif version != SCHEMA_VERSION:
+                raise KnowledgeError(f"{self.path} has an unknown schema version {version}")
+            db.execute("COMMIT")
+        except BaseException:
+            if db.in_transaction:
+                db.execute("ROLLBACK")
+            raise
 
     def migrate(self) -> dict:
         """Bring this scope's knowledge database to the current schema and show that nothing was lost: row
@@ -369,10 +425,14 @@ class KnowledgeStore:
         and uids given before must be unchanged. A scope without a knowledge database is left without one."""
         if not self.path.exists():
             return {"path": str(self.path), "exists": False, "problems": []}
-        before = table_digests(self.path)
-        with self._db():
-            pass
-        after = table_digests(self.path)
+        try:
+            before = table_digests(self.path)
+            with self._db():
+                pass
+            after = table_digests(self.path)
+        except (sqlite3.DatabaseError, ValueError, TypeError) as error:
+            # A damaged file or a value of an unexpected type ends the check with a message, never a trace.
+            raise KnowledgeError(f"{self.path} cannot be checked as a knowledge database: {error}") from None
         problems = []
         for name, old in before["tables"].items():
             new = after["tables"].get(name)
@@ -476,8 +536,9 @@ class KnowledgeStore:
         if found:
             with self._transaction() as db:
                 for row, detail in found:
-                    db.execute("INSERT OR IGNORE INTO invalidations (evidence, cause, detail, at, actor) VALUES (?, 'withdrawn', ?, ?, ?)",
-                               (row["id"], detail, _now(), self.authority.actor))
+                    db.execute("INSERT INTO invalidations (evidence, cause, detail, at, actor) SELECT ?, 'withdrawn', ?, ?, ? "
+                               "WHERE NOT EXISTS (SELECT 1 FROM invalidations WHERE evidence = ?)",
+                               (row["id"], detail, _now(), self.authority.actor, row["id"]))
                 for claim in {row["claim"] for row, _ in found}:
                     self._new_state(db, claim, "evidence withdrawn (original gone or no longer permitted)")
 
@@ -1038,8 +1099,9 @@ class KnowledgeStore:
                            "VALUES (?, ?, ?, ?, ?, ?)",
                            (item["evidence"], item["method"], item["result"], item["detail"], _now(), actor))
                 if item["result"] == "changed":
-                    db.execute("INSERT OR IGNORE INTO invalidations (evidence, cause, detail, at, actor) VALUES (?, 'changed', ?, ?, ?)",
-                               (item["evidence"], item["detail"], _now(), actor))
+                    db.execute("INSERT INTO invalidations (evidence, cause, detail, at, actor) SELECT ?, 'changed', ?, ?, ? "
+                               "WHERE NOT EXISTS (SELECT 1 FROM invalidations WHERE evidence = ?)",
+                               (item["evidence"], item["detail"], _now(), actor, item["evidence"]))
             if any(item["result"] == "changed" for item in outcomes):
                 self._new_state(db, claim, "evidence invalidated: the computed finding changed")
         return outcomes

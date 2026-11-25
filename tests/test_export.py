@@ -431,3 +431,30 @@ def test_a_failed_commit_after_the_move_leaves_no_unrecorded_export(setup, tmp_p
     monkeypatch.undo()
     assert not target.exists() and list(tmp_path.iterdir()) == [tmp_path / "store"]
     assert setup["exporter"].exports() == []
+
+
+def test_an_export_made_with_a_v1_manifest_is_still_checked_as_before(setup, tmp_path):
+    """Exports written before ADR-070 have no uids in their manifest (format v1). They are listed and
+    checked as before: still valid while nothing changed, affected when something did."""
+    s = setup
+    review_and_approve(s)
+    s["exporter"].export("bericht", tmp_path / "alt", purpose=PURPOSE, actor="jutta")
+    path = tmp_path / "alt" / "manifest.json"
+    manifest = json.loads(path.read_text())
+
+    def without_uids(value):
+        if isinstance(value, dict):
+            return {k: without_uids(v) for k, v in value.items() if k != "uid" and not k.endswith("_uid")}
+        if isinstance(value, list):
+            return [without_uids(v) for v in value]
+        return value
+    old = {**without_uids(manifest), "format": "open-intelligence/article-export/v1"}
+    assert "uid" not in json.dumps(old)
+    raw = (json.dumps(old, indent=1, ensure_ascii=False, sort_keys=True) + "\n").encode()
+    path.write_bytes(raw)
+    from open_intelligence.core.foundation import digest
+    with s["knowledge"]._db() as db:
+        db.execute("UPDATE exports SET manifest = ?, manifest_sha256 = ?", (json.dumps(old), digest(raw)))
+    assert [(r["purpose"], r["holds"]) for r in s["exporter"].exports("bericht")] == [(PURPOSE, True)]
+    s["knowledge"].block("text_version", 1, reason="source_withdrawn", actor="jutta")
+    assert not s["exporter"].exports("bericht")[0]["holds"]

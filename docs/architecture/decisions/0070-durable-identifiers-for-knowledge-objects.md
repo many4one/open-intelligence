@@ -20,19 +20,21 @@ Every object in a scope's knowledge database (`wissen.sqlite3`) was named only b
    - exports and publications.
 
    The integer id stays the local short name (`A7`, passage 3).
-2. **Given by the database, kept by the database.** For each table:
-   - An insert trigger gives a uid to any row written without one. A writer that brings its own uid keeps it; this is the path a later migration (step D) uses.
+2. **Given, checked and kept by the database.** For each table:
+   - An insert trigger gives a uid to any row written without one. A writer that brings its own uid keeps it (the path a later migration, step D, uses); the database checks it on insert and refuses anything but the canonical form. The canonical form is text, lowercase, version 4, RFC variant, 36 characters.
    - A unique index refuses duplicates.
-   - An update trigger refuses any change of a uid once given.
+   - An update trigger refuses any change of a uid once given, and any removal or invalid value.
+   - An insert that meets an existing row on any of the table's unique keys (primary key, uid or another unique key such as an article's name) is refused. So `INSERT OR REPLACE` / `REPLACE INTO` can never delete a stored row and put another, with another uid, in its place. `INSERT OR IGNORE` is refused alike; writers check first.
+   - Plain `DELETE` stays possible for deletions under the deletion rules (ADR-040/061). A test keeps the list of unique keys in step with the schema.
 
-   So no write path can forget a uid, and none can rewrite one.
-3. **Schema version 5 adds and fills the column.** It runs as one transaction when the database is first opened by the new code, so an interruption leaves version 4 as it was and the next open runs it again. Every existing row and value is kept; only `uid` is added. A second run changes nothing, because the version is already 5 and uids are never replaced.
+   So no write path can forget a uid, bring a malformed one, or swap one.
+3. **Schema version 5 adds and fills the column.** It runs as one transaction when the database is first opened by the new code, so an interruption leaves version 4 as it was and the next open runs it again. The version read on opening is only a hint: the upgrade takes the write lock, reads the version again and runs only what is still missing, so two processes opening the database at the same moment cannot run it twice. Every existing row and value is kept; only `uid` is added. A second run changes nothing, because the version is already 5 and uids are never replaced.
 4. **`knowledge migrate` shows it.** Per scope it records, before and after:
    - the row count;
    - a SHA-256 over every value except `uid`;
    - a SHA-256 over the uids.
 
-   It reports any difference, any row without a valid uid, and any uid that changed. It exits non-zero on a problem. A scope without a knowledge database is left without one.
+   It reports any difference, any row without a valid uid (also one of the wrong type), and any uid that changed. It exits non-zero on a problem, and on a damaged file with a message, never a crash. A scope without a knowledge database is left without one.
 5. **References that leave the database use uids.** The released export manifest (format `open-intelligence/article-export/v2`) names the following by uid next to the local numbers:
    - article, version and approval event;
    - each claim and its evidence state;
