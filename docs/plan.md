@@ -82,6 +82,9 @@ schafft. Jeder Schritt ist ein eigener PR gegen `main`.
 | B6 | Redaktion II: Schreiben, Passagenprüfung, Versionen, Vorschau, Export | Schreiben ohne Terminal |
 | B7 | Abnahme am Fall Altersvorsorgereform ([Abnahmekriterien](wissensplattform.md#8-abnahmekriterien-für-den-prototyp-b7)) | abgenommener Prototyp |
 | C | nach Abnahme: allgemeine Plattform, siehe „Phase C“ unten | – |
+| D | Serverfähigkeit und Migration (siehe „Langfristiges Betriebsziel“) | Arbeitsbereich wandert ohne erneute Recherche oder KI-Analyse vom Rechner auf einen Server und zurück |
+| E | Mandantenfähigkeit und Sicherheit (ADR-060, Sicherheitsstrang) | Benutzer, Gruppen, Rollen je Mandant; Trennung in allen Speichern |
+| F | Netzbetrieb und Veröffentlichung | Betrieb über Internet oder VPN; statische Veröffentlichung nur freigegebener Inhalte |
 
 Bestehende Fälle, Arbeitsbereiche und Fallausgaben bleiben unverändert; keine kostenpflichtigen
 Modellaufrufe; keine öffentliche Veröffentlichung im Prototyp.
@@ -123,6 +126,12 @@ Reihenfolge und Zuschnitt der Schritte werden vor Beginn festgelegt, jeweils als
 - Aus der bisherigen Planung: G2 als Vorschlagsquelle, G3 als Akteursübersicht (Organisationen),
   Monitoring-Anschluss, öffentliche Bibliothek und Upload erst nach Lobbyregister-Compliance und
   rechtlicher Prüfung.
+- **Vorkehrungen für D–F schon in Phase C** (siehe „Langfristiges Betriebsziel“), ohne PostgreSQL-Migration,
+  öffentlichen Server oder vollständige Mandantenverwaltung zu bauen: neue Einträge (Themen,
+  Beziehungen, importierte Dokumente) erhalten stabile Kennungen, die nicht von Pfad, Rechner oder
+  Datenbankzeile abhängen; neuer Speicherzugriff läuft über die vorhandenen Speicherklassen statt über
+  direkte Dateipfade oder SQL in Fachfunktionen; Suchindizes und Einbettungen sind aus Originalen und
+  Konfiguration neu erzeugbar und tragen Bereich und Schutzstufe.
 
 ### Strang Gesetzgebung
 
@@ -186,7 +195,7 @@ Was das für die nächsten Schritte heißt:
 | B5/B6 Redaktion | Jede Anfrage baut ihren Kontext (Bereich, Autorität) neu auf; keine globale Sitzung über Bereiche hinweg; Bindung nur an 127.0.0.1. Benutzer und Rollen sind eine spätere Schicht vor diesem Kontext, keine Änderung der Speicher. Keine Funktion verlangt Netz. |
 | B7 Abnahme | Prüfen, dass der Ablauf ohne Netz läuft (bis auf die schon gespeicherten Originale). |
 | vor Schritt C | **Schutzstufe „keine externe KI“** je Arbeitsbereich (im Bereichsmanifest, von der Bedienerin gesetzt, nur verschärfend) und eine gemeinsame Prüfung für jeden externen Aufruf (Analyse, Bericht, Wissensvorschläge, KI-Überarbeitung), bevor die Redaktion KI-Funktionen erhält. |
-| Schritt C | Teilen mit der Bibliothek nach Punkt 4; Mandanten und Rollen erst, wenn Mehrbenutzerbetrieb ansteht (eigener Schritt mit ADR-060). |
+| Schritt C | Teilen mit der Bibliothek nach Punkt 4; Mandanten und Rollen erst in Schritt E (ADR-060), vorbereitet durch die Vorkehrungen für D–F in Phase C. |
 
 **Sicherheitsstrang (später, eigener Schritt).** Offene Punkte, die der lokale Prototyp bewusst nicht
 löst und die dort verbindlich umgesetzt werden:
@@ -207,6 +216,72 @@ löst und die dort verbindlich umgesetzt werden:
   anderen Passagen), Prüf- und Statusnotizen, Sperrgründe, Dateinamen und Titel. Heute werden sie nur
   ausgeblendet, wenn sie an eine gesperrte Passage oder Aussage gebunden sind; ein Freitext, der
   vertrauliche Inhalte an anderer Stelle wiederholt, wird nicht erkannt (B3, B4).
+
+## Langfristiges Betriebsziel: lokal entwickelbar, später serverbasiert und mandantenfähig
+
+Festgelegt am 25.11.2026. Open Intelligence bleibt lokal entwickelbar und vollständig lokal
+betreibbar. Später soll es auch als serverbasierte, über Internet oder VPN erreichbare,
+mandantenfähige Recherche-, Wissens- und Publikationsplattform laufen können. Die folgenden
+Anforderungen sind für die weitere Architektur verbindlich. Sie ergänzen die dauerhaften
+Architekturziele oben und schwächen keine davon ab.
+
+**Datenportabilität**
+
+- Alle gesammelten Ressourcen sind migrierbar, ohne Recherche oder KI-Analyse zu wiederholen.
+- Dokumente, Aussagen, Belege, Themen, Beziehungen, Artikel und Versionen haben stabile Identitäten
+  (Originale über SHA-256, sonst Kennungen, die eine Migration überstehen).
+- Ein versioniertes Sicherungs- und Migrationsformat umfasst ganze Arbeitsbereiche mit:
+  - Originaldateien und Metadaten;
+  - Provenienz;
+  - Schutzregeln, Quellbedingungen und Weitergaberegeln;
+  - Prüfentscheidungen.
+- Die Migration geht vom lokalen Rechner auf einen Server und auch zurück.
+- Suchindizes und Einbettungen sind abgeleitete Daten. Sie werden aus Originalen und Konfiguration
+  reproduzierbar neu erzeugt und müssen nicht migriert werden.
+
+**Serverfähigkeit**
+
+- Backend (Wissensspeicher, Artikel, Export) und Oberfläche (Redaktion) werden weiterverwendet.
+- Speicherzugriffe sind gekapselt. Später können PostgreSQL statt SQLite und ein serverbasierter
+  Dokumentenspeicher statt lokaler Dateien dahinter treten.
+- Fachliche Funktionen hängen nicht unnötig an lokalen Dateipfaden. Pfade bleiben Sache der
+  Speicherschicht und der Export-Ziele.
+- Perspektivisch sind Hintergrundaufträge (Sammeln, Neuberechnen, Indexieren) und getrennte
+  KI-Rechenknoten möglich.
+
+**Mandantenfähigkeit**
+
+- ADR-060 und alle bisherigen Schutzregeln bleiben verbindlich.
+- Benutzer, Gruppen und Rollen gibt es je Mandant.
+- Mandanten sind in allen Speichern getrennt:
+  - Datenbanken und Originale;
+  - Suchindizes und Einbettungen;
+  - Aufträge und Protokolle;
+  - Sicherungen.
+- Gemeinsame öffentliche Wissensressourcen sind möglich. Private Bibliotheken bleiben dabei strikt
+  getrennt.
+- Schutzstufen sind technisch verbindlich, bis hin zur vollständig netzisolierten Verarbeitung.
+
+**Veröffentlichung**
+
+- Die private Redaktion, die gemeinsame öffentliche Wissensbibliothek und das Publikationsportal
+  bleiben getrennte Bereiche.
+- Veröffentlicht werden ausschließlich ausdrücklich freigegebene Inhalte (Export und Veröffentlichung
+  bleiben getrennte Schritte, ADR-068).
+- Statische Veröffentlichung, etwa über Cloudflare, ist möglich.
+
+**Reihenfolge.** Nach B7 bleibt Phase C mit der allgemeinen Wissensbibliothek der nächste Schritt.
+Danach folgen eigene Abschnitte, deren Zuschnitt jeweils vor Beginn festgelegt wird:
+
+- **D Serverfähigkeit und Migration:** Sicherungs- und Migrationsformat, Rückmigration,
+  austauschbare Speicher, Hintergrundaufträge.
+- **E Mandantenfähigkeit und Sicherheit:** Benutzer, Gruppen und Rollen, Mandantentrennung, der
+  Sicherheitsstrang oben, technisch verbindliche Schutzstufen.
+- **F Netzbetrieb und Veröffentlichung:** Betrieb über Internet oder VPN, öffentliche
+  Wissensbibliothek, Publikationsportal, statische Veröffentlichung.
+
+Phase C berücksichtigt diese Anforderungen schon (siehe dort). Bis D–F gibt es keine
+PostgreSQL-Migration, keinen öffentlichen Server und keine vollständige Mandantenverwaltung.
 
 ## Spätere Anforderungen
 
@@ -253,5 +328,7 @@ Kein Goldstandard, sondern Nutzen für die prüfende Person:
 - Eine Übereinstimmung zeigt, dass eine Forderung vor einer passenden Änderung stand, nicht
   wer die Änderung veranlasst hat. Gespräche, Ressortabstimmung und Änderungsanträge sind nicht
   gesammelt.
-- Kommerzieller Mehrkundenbetrieb (Konten, Mandantentrennung nach ADR-060, Rechteklärung je
-  Quelle) ist nicht Teil dieses Plans.
+- Mehrkundenbetrieb (Konten, Mandantentrennung nach ADR-060) ist langfristiges Ziel und wird in den
+  Schritten D–F gebaut (siehe „Langfristiges Betriebsziel“), nicht vorher. Ein kommerzielles Angebot
+  setzt zusätzlich eine Rechteklärung je Quelle voraus (Nutzungsbedingungen, Weitergabe, Lobbyregister-
+  Compliance); sie ist eigene Voraussetzung für Schritt F und wird nicht durch die Technik ersetzt.
