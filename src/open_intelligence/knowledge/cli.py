@@ -16,6 +16,16 @@
     open-intelligence knowledge claim release CLAIM
     open-intelligence knowledge block claim|evidence|text_version|history_ref|entry ID --reason CODE [--delete]
     open-intelligence knowledge prune [--apply]
+    open-intelligence knowledge article create SLUG --title TEXT [--kind artikel|dossier|kapitel|notiz]
+    open-intelligence knowledge article import FILE.md --slug SLUG [--tools "Claude (Anthropic)"]
+    open-intelligence knowledge article save SLUG FILE.md | list | show SLUG [--version N] | passages SLUG
+    open-intelligence knowledge article review SLUG POSITION [--asserts-fact] --basis BASIS --result ok|change [--note]
+    open-intelligence knowledge article problems SLUG | approval SLUG
+    open-intelligence knowledge article status SLUG draft|in_review|withdrawn [--note]
+    open-intelligence knowledge article status SLUG approved --purpose "Weitergabe an …" [--note]
+    open-intelligence knowledge article comment SLUG TEXT [--position N] | resolve COMMENT | comments SLUG
+    open-intelligence knowledge article diff SLUG A B | restore SLUG N | export SLUG --out FILE.md [--with-comments]
+    open-intelligence knowledge article propose SLUG POSITION TEXT | proposals SLUG | adopt PROPOSAL | reject PROPOSAL
 
 ``--doc`` names a document as the case pages do (S1 … sources, T1 … versions, in the order of
 ``case order``). ``--state`` is the evidence state shown by ``show``: an assessment is accepted only
@@ -34,6 +44,7 @@ from open_intelligence.cases.store import CaseError, CaseStore
 from open_intelligence.comparison import run as comparison
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeError
+from open_intelligence.knowledge.articles import BASES, KINDS, Articles, front_matter
 from open_intelligence.knowledge.store import (BLOCK_TARGETS, CLAIM_KINDS, DIRECTIONS, ENTRY_KINDS, READ_OPERATIONS,
                                                REASONS, RELATIONS, STAGES, KnowledgeError, KnowledgeStore)
 
@@ -101,6 +112,86 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--direction", default="supports", choices=DIRECTIONS)
     p.add_argument("--replaces", type=int)
     _common(p)
+
+    article = sub.add_parser("article", help="articles: versions, passages, reviews, comments, status") \
+        .add_subparsers(dest="what", required=True)
+    p = article.add_parser("create", help="create an article")
+    p.add_argument("slug")
+    p.add_argument("--title", required=True)
+    p.add_argument("--kind", default="artikel", choices=KINDS)
+    _common(p)
+    p = article.add_parser("import", help="import a Markdown file as a new version (the file is not changed)")
+    p.add_argument("file")
+    p.add_argument("--slug", required=True)
+    p.add_argument("--tools", default="", help="tools used, e.g. 'ChatGPT' (default: the file's Hilfsmittel line)")
+    p.add_argument("--kind", default="artikel", choices=KINDS)
+    _common(p)
+    p = article.add_parser("save", help="save a Markdown file as the next version")
+    p.add_argument("slug")
+    p.add_argument("file")
+    p.add_argument("--tools", default="")
+    _common(p)
+    _common(article.add_parser("list", help="list articles"))
+    p = article.add_parser("show", help="a version with its status")
+    p.add_argument("slug")
+    p.add_argument("--version", type=int)
+    _common(p)
+    for name, help_text in (("passages", "the passages of a version with their review"),
+                            ("problems", "what stands in the way of approving the latest version"),
+                            ("comments", "the comments of an article"),
+                            ("approval", "the approvals of a version (per purpose) and whether they hold today"),
+                            ("proposals", "the text proposals of an article")):
+        p = article.add_parser(name, help=help_text)
+        p.add_argument("slug")
+        p.add_argument("--version", type=int)
+        _common(p)
+    p = article.add_parser("review", help="review one passage of the latest version")
+    p.add_argument("slug")
+    p.add_argument("position", type=int)
+    p.add_argument("--asserts-fact", action="store_true", help="the passage states something checkable")
+    p.add_argument("--basis", required=True, choices=BASES)
+    p.add_argument("--result", required=True, choices=("ok", "change"))
+    p.add_argument("--note", default="")
+    _common(p)
+    p = article.add_parser("status", help="move the latest version to a status")
+    p.add_argument("slug")
+    p.add_argument("to", choices=("draft", "in_review", "approved", "withdrawn"))
+    p.add_argument("--note", default="")
+    p.add_argument("--purpose", default="", help="with approved: what the version is approved for")
+    _common(p)
+    p = article.add_parser("comment", help="comment on the latest version (or one passage of it)")
+    p.add_argument("slug")
+    p.add_argument("text")
+    p.add_argument("--position", type=int)
+    _common(p)
+    p = article.add_parser("resolve", help="mark a comment as resolved")
+    p.add_argument("comment", type=int)
+    p.add_argument("--note", default="")
+    _common(p)
+    p = article.add_parser("diff", help="compare two versions passage by passage")
+    p.add_argument("slug")
+    p.add_argument("a", type=int)
+    p.add_argument("b", type=int)
+    _common(p)
+    p = article.add_parser("restore", help="save the text of an earlier version as a new version")
+    p.add_argument("slug")
+    p.add_argument("number", type=int)
+    _common(p)
+    p = article.add_parser("export", help="write a version as an editable Markdown file")
+    p.add_argument("slug")
+    p.add_argument("--out", required=True)
+    p.add_argument("--version", type=int)
+    p.add_argument("--with-comments", action="store_true")
+    _common(p)
+    p = article.add_parser("propose", help="propose a new wording of one passage (changes nothing yet)")
+    p.add_argument("slug")
+    p.add_argument("position", type=int)
+    p.add_argument("text")
+    _common(p)
+    for name in ("adopt", "reject"):
+        p = article.add_parser(name, help=f"{name} a proposal")
+        p.add_argument("proposal", type=int)
+        _common(p)
 
     p = sub.add_parser("assess", help="record a person's assessment of a claim in its current evidence state")
     p.add_argument("claim", type=int)
@@ -223,13 +314,127 @@ def _show(store, args) -> None:
     _print(args, data, lines)
 
 
+def _read_file(path: str) -> bytes:
+    try:
+        return Path(path).read_bytes()
+    except OSError as error:
+        raise KnowledgeError(f"{path}: {error.strerror or error}") from None
+
+
+def _article(articles: Articles, what: str, args) -> int:
+    actor = args.actor
+    if what == "create":
+        articles.create(args.slug, title=args.title, actor=actor, kind=args.kind)
+        _print(args, articles.article(args.slug), [f"Artikel {args.slug} angelegt"])
+    elif what in ("import", "save"):
+        raw = _read_file(args.file)
+        if what == "import":
+            version = articles.import_markdown(raw, name=Path(args.file).name, slug=args.slug, actor=actor,
+                                               tools=args.tools, kind=args.kind)
+        else:
+            try:
+                text = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                raise KnowledgeError(f"{args.file}: not UTF-8 text") from None
+            meta, text = front_matter(text)
+            version = articles.save(args.slug, text, actor=actor, tools=args.tools or meta.get("tools", ""),
+                                    source_name=Path(args.file).name)
+        lines = [f"Version {version['number']} von {args.slug}" + (" (unverändert)" if version.get("unchanged") else "")]
+        if version.get("unknown_labels"):
+            lines.append(f"  unbekannte Kennzeichnungen: {', '.join(version['unknown_labels'])}")
+        _print(args, {k: v for k, v in version.items() if k != "body"}, lines)
+    elif what == "list":
+        rows = articles.articles()
+        _print(args, rows, [f"{a['slug']}: {a['title']} ({a['kind']}"
+                            + (f", Version {a['latest']['number']}, {a['latest']['status']}" if a["latest"] else "")
+                            + ")" for a in rows] or ["keine Artikel"])
+    elif what == "show":
+        version = articles.version(args.slug, args.version)
+        if version is None:
+            raise KnowledgeError(f"article {args.slug} has no version")
+        _print(args, version, [f"{version['title']} – Version {version['number']}, {version['status']}, "
+                               f"{version['origin']}, {version['created_at']} von {version['created_by']}",
+                               "", version["body"] if version["body"] is not None
+                               else f"{HIDDEN} ({version['protected']})"])
+    elif what == "passages":
+        valid = articles.reviews(args.slug, args.version)
+        rows = [{**p, "review": valid.get(p["position"])} for p in articles.passages(args.slug, args.version)]
+        _print(args, rows, [f"{p['position']:>3} {p['kind']} [{p['label'] or '–'}] "
+                            f"{p['section'] + ': ' if p['section'] else ''}"
+                            f"{(p['text'] or HIDDEN)[:110]} – "
+                            + (f"geprüft {p['review']['result']} ({p['review']['actor']})" if p["review"] else "ungeprüft")
+                            for p in rows])
+    elif what == "problems":
+        problems = articles.problems(args.slug, args.version)
+        _print(args, problems, [f"Passage {p['position'] or '–'}: {p['problem']}" for p in problems]
+               or ["keine Hindernisse für die Freigabe"])
+    elif what == "comments":
+        rows = articles.comments(args.slug, args.version)
+        _print(args, rows, [f"{c['id']}: Version {c['number']}, Passage {c['position'] or '–'}, {c['actor']}: {c['text']}"
+                            + (" (erledigt)" if c["resolved"] else "") for c in rows] or ["keine Kommentare"])
+    elif what == "approval":
+        approval = articles.approval(args.slug, args.version)
+        _print(args, approval, [f"Version {approval['version']}: {approval['status']}; "
+                                + ("gilt" if approval["holds"] else f"gilt nicht ({len(approval['problems'])} Hindernisse)")]
+               + [f"  freigegeben für {a['purpose']} am {a['at']} von {a['actor']}" for a in approval["approvals"]])
+    elif what == "proposals":
+        rows = articles.proposals(args.slug)
+        _print(args, rows, [f"{r['id']}: Version {r['number']}, Passage {r['position']}, {r['origin']}: "
+                            f"{r['text'] if r['text'] is not None else HIDDEN} – {r['decision'] or 'offen'}"
+                            for r in rows] or ["keine Vorschläge"])
+    elif what == "review":
+        result = articles.review(args.slug, args.position, asserts_fact=args.asserts_fact, basis=args.basis,
+                                 result=args.result, actor=actor, note=args.note)
+        _print(args, result, [f"Passage {args.position}: {result['result']}"
+                              + (f" (Befund: {result['finding']})" if result["finding"] else "")])
+    elif what == "status":
+        version = articles.set_status(args.slug, args.to, actor=actor, note=args.note, purpose=args.purpose)
+        _print(args, {k: v for k, v in version.items() if k != "body"},
+               [f"Version {version['number']} von {args.slug}: {version['status']}"])
+    elif what == "comment":
+        comment = articles.comment(args.slug, args.text, actor=actor, position=args.position)
+        _print(args, {"comment": comment}, [f"Kommentar {comment} angelegt"])
+    elif what == "resolve":
+        articles.resolve(args.comment, actor=actor, note=args.note)
+        _print(args, {"resolved": args.comment}, [f"Kommentar {args.comment} erledigt"])
+    elif what == "diff":
+        changes = articles.diff(args.slug, args.a, args.b)
+        lines = []
+        for c in changes:
+            if c["op"] == "changed":
+                lines.append(f"Passage {c['old']} → {c['new']}: " + "; ".join(
+                    f"{w['op']} „{w['old']}“ → „{w['new']}“" for w in c["words"]))
+            else:
+                lines.append(f"{'neu' if c['op'] == 'added' else 'entfernt'}: {c['text'][:110]}")
+        _print(args, changes, lines or ["keine Unterschiede"])
+    elif what == "restore":
+        version = articles.restore(args.slug, args.number, actor=actor)
+        _print(args, {k: v for k, v in version.items() if k != "body"},
+               [f"Version {args.number} als Version {version['number']} wiederhergestellt"])
+    elif what == "export":
+        text = articles.export_markdown(args.slug, args.version, with_comments=args.with_comments)
+        Path(args.out).write_text(text, encoding="utf-8")
+        _print(args, {"out": args.out}, [f"geschrieben: {args.out}"])
+    elif what == "propose":
+        proposal = articles.propose(args.slug, args.position, args.text, actor=actor)
+        _print(args, {"proposal": proposal}, [f"Vorschlag {proposal} für Passage {args.position}"])
+    elif what in ("adopt", "reject"):
+        result = articles.decide(args.proposal, adopt=what == "adopt", actor=actor)
+        _print(args, result, [f"Vorschlag {args.proposal}: {result['decision']}"
+                              + (" (neue Version)" if result["version"] else "")])
+    return cli_common.OK
+
+
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     try:
         authority = cli_common.operator_authority(args.actor, READ_OPERATIONS)
         ctx = cli_common.context(args.store, args.workspace)
         store = KnowledgeStore(ctx, authority)
-        action = args.action if args.action not in ("entry", "claim", "evidence") else f"{args.action} {args.what}"
+        action = args.action if args.action not in ("entry", "claim", "evidence", "article") \
+            else f"{args.action} {args.what}"
+        if args.action == "article":
+            return _article(Articles(store), action.split()[1], args)
         if action == "entry add":
             entry = store.add_entry(kind=args.kind, identity=args.identity, title=args.title, actor=args.actor)
             _print(args, {"entry": entry}, [f"Wissenseintrag {entry} angelegt"])

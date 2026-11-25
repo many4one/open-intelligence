@@ -154,6 +154,61 @@ CREATE INDEX links_from ON links(from_kind, from_id);
 CREATE INDEX links_to ON links(to_kind, to_id);
 PRAGMA user_version = 1;
 """
+ARTICLE_LABELS = ("tatsache", "quellenaussage", "hypothese", "meinung", "einordnung", "ueberleitung")
+ARTICLE_STATUSES = ("draft", "in_review", "approved", "withdrawn")
+# Version 2: articles (B3, ADR-068). Added to a version-1 database by the migration in _db().
+ARTICLE_SCHEMA = f"""
+CREATE TABLE articles (
+    id INTEGER PRIMARY KEY, slug TEXT NOT NULL UNIQUE, title TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('artikel', 'dossier', 'kapitel', 'notiz')),
+    created_at TEXT NOT NULL, created_by TEXT NOT NULL);
+CREATE TABLE article_versions (
+    id INTEGER PRIMARY KEY, article INTEGER NOT NULL REFERENCES articles(id), number INTEGER NOT NULL,
+    parent INTEGER REFERENCES article_versions(id), title TEXT NOT NULL, body TEXT NOT NULL, sha256 TEXT NOT NULL,
+    origin TEXT NOT NULL CHECK (origin IN ('written', 'imported', 'restored', 'proposal')),
+    tools TEXT NOT NULL DEFAULT '', source_name TEXT NOT NULL DEFAULT '', source_sha256 TEXT NOT NULL DEFAULT '',
+    parser TEXT NOT NULL, created_at TEXT NOT NULL, created_by TEXT NOT NULL, UNIQUE (article, number));
+-- The passages of a version as read when it was saved (a later parser change does not move them).
+CREATE TABLE passages (
+    id INTEGER PRIMARY KEY, version INTEGER NOT NULL REFERENCES article_versions(id), position INTEGER NOT NULL,
+    kind TEXT NOT NULL, text TEXT NOT NULL, label TEXT CHECK (label IS NULL OR label IN {_IN(ARTICLE_LABELS)}),
+    section TEXT NOT NULL, table_head TEXT NOT NULL DEFAULT '', claims TEXT NOT NULL, neighbours TEXT NOT NULL,
+    start INTEGER NOT NULL, end INTEGER NOT NULL, text_sha256 TEXT NOT NULL, context_sha256 TEXT NOT NULL,
+    UNIQUE (version, position));
+-- A person's review of a passage: valid for every version of the article with the same text, the same
+-- context and the same evidence states of the claims it uses.
+CREATE TABLE passage_reviews (
+    id INTEGER PRIMARY KEY, article INTEGER NOT NULL REFERENCES articles(id), passage INTEGER NOT NULL
+    REFERENCES passages(id), text_sha256 TEXT NOT NULL, context_sha256 TEXT NOT NULL, states TEXT NOT NULL,
+    asserts_fact INTEGER NOT NULL CHECK (asserts_fact IN (0, 1)),
+    basis TEXT NOT NULL CHECK (basis IN ('belegt', 'allgemein_bekannt', 'keine_tatsache')),
+    result TEXT NOT NULL CHECK (result IN ('ok', 'change')), finding TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, actor TEXT NOT NULL);
+CREATE TABLE comments (
+    id INTEGER PRIMARY KEY, version INTEGER NOT NULL REFERENCES article_versions(id), position INTEGER,
+    text TEXT NOT NULL CHECK (length(trim(text)) > 0), at TEXT NOT NULL, actor TEXT NOT NULL);
+CREATE TABLE comment_resolutions (
+    comment INTEGER PRIMARY KEY REFERENCES comments(id), note TEXT NOT NULL DEFAULT '', at TEXT NOT NULL,
+    actor TEXT NOT NULL);
+CREATE TABLE article_events (
+    id INTEGER PRIMARY KEY, version INTEGER NOT NULL REFERENCES article_versions(id),
+    status TEXT NOT NULL CHECK (status IN {_IN(ARTICLE_STATUSES)}), note TEXT NOT NULL DEFAULT '',
+    purpose TEXT NOT NULL DEFAULT '', version_sha256 TEXT NOT NULL, at TEXT NOT NULL, actor TEXT NOT NULL,
+    CHECK (status != 'approved' OR length(trim(purpose)) > 0));
+-- A proposed new wording of one passage, by a person or a model run; adopting it makes a new version.
+CREATE TABLE text_proposals (
+    id INTEGER PRIMARY KEY, version INTEGER NOT NULL REFERENCES article_versions(id), position INTEGER NOT NULL,
+    text TEXT NOT NULL CHECK (length(trim(text)) > 0), origin TEXT NOT NULL CHECK (origin IN ('person', 'model')),
+    model_run INTEGER REFERENCES model_runs(id), at TEXT NOT NULL, actor TEXT NOT NULL,
+    CHECK ((origin = 'model') = (model_run IS NOT NULL)));
+CREATE TABLE proposal_decisions (
+    proposal INTEGER PRIMARY KEY REFERENCES text_proposals(id),
+    decision TEXT NOT NULL CHECK (decision IN ('adopted', 'rejected')), new_version INTEGER
+    REFERENCES article_versions(id), at TEXT NOT NULL, actor TEXT NOT NULL);
+CREATE INDEX passages_version ON passages(version);
+CREATE INDEX reviews_article ON passage_reviews(article, text_sha256);
+PRAGMA user_version = 2;
+"""
 
 
 class KnowledgeError(ValueError):
@@ -218,8 +273,10 @@ class KnowledgeStore:
             db.execute("PRAGMA secure_delete=ON")
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version == 0:
-                db.executescript("BEGIN IMMEDIATE;" + SCHEMA + "COMMIT;")
-            elif version != 1:
+                db.executescript("BEGIN IMMEDIATE;" + SCHEMA + ARTICLE_SCHEMA + "COMMIT;")
+            elif version == 1:  # B2 database: add the article tables, nothing else changes
+                db.executescript("BEGIN IMMEDIATE;" + ARTICLE_SCHEMA + "COMMIT;")
+            elif version != 2:
                 raise KnowledgeError(f"{self.path} has an unknown schema version {version}")
             yield db
         finally:

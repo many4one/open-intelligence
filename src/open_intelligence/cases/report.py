@@ -103,7 +103,7 @@ def parse(raw: bytes, source: str) -> Report:
         if not value:
             raise ReportError(f"{source}: required fact missing at the top: {label}")
         facts[label] = value
-    blocks = _blocks(lines[start:], start + 1)
+    blocks = markdown_blocks(lines[start:], start + 1)
     heading = next((b for b in blocks if b[0] == "h" and b[1] == 1), None)
     if heading is None:
         raise ReportError(f"{source}: the report needs a title (a line starting with '# ')")
@@ -151,7 +151,10 @@ def _interrupts(line: str) -> bool:
     return bool(m) and not line.startswith(" ") and (m.group(2) is None or m.group(2) == "1")
 
 
-def _blocks(lines: list[str], first: int) -> list:
+def markdown_blocks(lines: list[str], first: int) -> list:
+    """The Markdown blocks of ``lines`` (``first`` is the line number of the first line): headings
+    ("h", level, text, line), paragraphs ("p", text, line), lists ("ul"|"ol", items, line), tables
+    ("table", header, rows, line), block quotes ("quote", text, line) and rules ("hr", line)."""
     blocks, i = [], 0
     while i < len(lines):
         line, number = lines[i], first + i
