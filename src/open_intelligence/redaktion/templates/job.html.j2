@@ -1,0 +1,10 @@
+{% extends "base.html.j2" %}
+{% block title %}{{ "Vorprüfung" if job.kind == "preflight" else "Export" }} läuft{% endblock %}
+{% block refresh %}<meta http-equiv="refresh" content="2">{% endblock %}
+{% block body %}
+<p><a href="/artikel/{{ job.slug }}/export">Zurück zu Freigabe und Export</a></p>
+<h1>{{ "Vorprüfung" if job.kind == "preflight" else "Prüfen und exportieren" }} läuft</h1>
+<p class="meldung" role="status">{{ job.step }}{% if job.total %} ({{ job.done }} von {{ job.total }}){% endif %} · seit {{ job.seconds }} s</p>
+{% if job.total %}<progress max="{{ job.total }}" value="{{ job.done }}">{{ job.done }} von {{ job.total }}</progress>{% endif %}
+<p class="muted">Version {{ job.version }}, Zweck „{{ job.purpose }}“. Belege werden erneut geprüft; Gesetzesverläufe werden dabei neu berechnet, das kann eine halbe Minute oder länger dauern. Diese Seite lädt sich alle zwei Sekunden neu.</p>
+{% endblock %}

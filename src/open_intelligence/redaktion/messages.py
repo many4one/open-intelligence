@@ -1,0 +1,162 @@
+"""German wording of what the knowledge layer reports in English (C1.0a).
+
+The stores keep their English messages (command line, logs, tests); the Redaktion shows them in German.
+Obstacles of an article carry a ``code`` and are worded from it. Error messages and export obstacles are
+matched against known forms; a message that matches none is shown unchanged, never dropped.
+"""
+
+from __future__ import annotations
+
+import re
+
+STATES = {"verified": "verifiziert", "not_found": "nicht gefunden", "none": "kein Beleg", "open": "offen",
+          "confirmed": "bestätigt", "corrected": "korrigiert", "rejected": "verworfen", "uncertain": "unsicher",
+          "disputed": "strittig", "review_again": "erneut zu prüfen", "corroborated": "bestätigt durch Quellen",
+          "unchecked": "ungeprüft", "unavailable": "derzeit nicht prüfbar", "changed": "geändert"}
+FINDINGS = {"relabelled_fact": "als Meinung, Hypothese oder Einordnung gekennzeichnete Tatsache: belegen oder "
+                               "umformulieren"}
+LABELS = {"tatsache": "Tatsache", "quellenaussage": "Quellenaussage", "hypothese": "Hypothese",
+          "meinung": "Meinung", "einordnung": "Einordnung", "ueberleitung": "Überleitung"}
+
+
+def _state(value) -> str:
+    return STATES.get(str(value), str(value))
+
+
+def problem_text(problem: dict) -> str:
+    """One obstacle before approval, in German."""
+    code = problem.get("code")
+    if code == "not_reviewed":
+        return "noch nicht geprüft"
+    if code == "review_lapsed":
+        return "Prüfung verfallen: Text, Kontext oder Belege haben sich geändert"
+    if code == "no_label":
+        return "keine Kennzeichnung ({: .tatsache} … am Ende)"
+    if code == "claim_unusable":
+        return (f"A{problem['claim']} nicht verwendbar (Stützung {_state(problem['support'])}, Zitat "
+                f"{_state(problem['quote'])}, Verlaufsbefund {_state(problem['finding'])})")
+    if code == "change_requested":
+        finding = problem.get("finding")
+        return "Änderung verlangt" + (f": {FINDINGS.get(finding, finding)}" if finding else "")
+    if code == "hidden":
+        return f"gesperrt: {german(problem.get('detail') or '')}"
+    if code == "protected":
+        return f"Inhalt gesperrt: {german(problem.get('detail') or '')}"
+    if code == "no_version":
+        return "noch keine Version"
+    return german(problem.get("problem", ""))
+
+
+# (pattern, German wording); groups are inserted with \1 … and state words translated afterwards.
+_FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
+    (r"^a passage that asserts a fact needs the basis belegt or allgemein_bekannt$",
+     "Eine Passage, die eine Tatsache behauptet, braucht für „in Ordnung“ die Grundlage „belegt“ oder "
+     "„allgemein bekannt“. Soll sie geändert werden, „ändern“ wählen."),
+    (r"^a passage that asserts no fact has the basis keine_tatsache$",
+     "Eine Passage ohne Tatsachenbehauptung hat die Grundlage „keine Tatsachenbehauptung“."),
+    (r"^the passage is labelled (\w+) but said to assert no fact; change the label or the decision$",
+     "Die Passage ist als {label:1} gekennzeichnet, soll aber keine Tatsache behaupten: Kennzeichnung oder "
+     "Entscheidung ändern."),
+    (r"^belegt needs at least one cited claim \(\[\[A…\]\]\) in the passage$",
+     "„belegt“ braucht mindestens eine zitierte Aussage ([[A…]]) in der Passage."),
+    (r"^cited claims not usable: (.+)$", "Zitierte Aussagen nicht verwendbar: \\1."),
+    (r"^label the passage first .*$", "Zuerst die Passage kennzeichnen ({: .tatsache} … am Ende)."),
+    (r"^say what must change \(note\)$", "Bei „ändern“ bitte in der Notiz sagen, was sich ändern soll."),
+    (r"^passage (\d+) is hidden \((.+)\); write a new version without it$",
+     "Passage \\1 ist gesperrt (\\2); eine neue Version ohne sie schreiben."),
+    (r"^article (\S+) has no passage (\d+)$", "Artikel \\1 hat keine Passage \\2."),
+    (r"^article (\S+) has no version (\d+)$", "Artikel \\1 hat keine Version \\2."),
+    (r"^article (\S+) has no version$", "Artikel \\1 hat noch keine Version."),
+    (r"^no article (\S+) in .+$", "Es gibt keinen Artikel \\1 in diesem Bereich."),
+    (r"^an article (\S+) already exists$", "Einen Artikel \\1 gibt es schon."),
+    (r"^an article needs a title$", "Ein Artikel braucht einen Titel."),
+    (r"^an article version needs text$", "Eine Version braucht Text."),
+    (r"^article name: .*$", "Kurzname: Kleinbuchstaben, Ziffern und Bindestriche, höchstens 64 Zeichen."),
+    (r"^kind of a claim must be one of .*$", "Bitte die Art der Aussage wählen."),
+    (r"^the facts block at the top is not closed with ---$", "Der Kopfblock oben ist nicht mit --- geschlossen."),
+    (r"^(.+): not UTF-8 text$", "\\1 ist kein UTF-8-Text."),
+    (r"^this version is already withdrawn$", "Diese Version ist schon zurückgezogen."),
+    (r"^a withdrawal needs a note$", "Ein Rückzug braucht eine Begründung."),
+    (r"^a version that is (\w+) cannot become (\w+)$",
+     "Eine Version im Status „{status:1}“ kann nicht „{status:2}“ werden."),
+    (r"^an approval states its purpose.*$", "Eine Freigabe nennt ihren Zweck, z. B. „Weitergabe an …“."),
+    (r"^this version is already approved for '(.+)'$", "Diese Version ist für „\\1“ schon freigegeben."),
+    (r"^cannot approve: (\d+) problems, e\.g\. passage (\S+): (.+)$",
+     "Freigabe nicht möglich: \\1 Hindernisse, z. B. Passage \\2: {problem:3}."),
+    (r"^cannot approve: (.+)$", "Freigabe nicht möglich: {any:1}"),
+    (r"^only an approval states a purpose or a case$", "Nur eine Freigabe nennt einen Zweck oder einen Fall."),
+    (r"^no comment (\d+)$", "Es gibt keinen Kommentar \\1."),
+    (r"^comment (\d+) is already resolved$", "Kommentar \\1 ist schon erledigt."),
+    (r"^the operator did not allow passing sources on \(REFERENCE\) for this run$",
+     "Weitergabe von Quellen ist für diesen Lauf nicht erlaubt."),
+    (r"^version (\d+) is not approved for '(.+)'.*$", "Version \\1 ist nicht für „\\2“ freigegeben."),
+    (r"^the approval of version (\d+) for '(.+)' no longer holds$",
+     "Die Freigabe von Version \\1 für „\\2“ gilt nicht mehr."),
+    (r"^the approval for this purpose no longer holds$", "Die Freigabe für diesen Zweck gilt nicht mehr."),
+    (r"^the approval names another text than the stored version$",
+     "Die Freigabe nennt einen anderen Text als die gespeicherte Version."),
+    (r"^claim A(\d+) is no longer usable$", "A\\1 ist nicht mehr verwendbar."),
+    (r"^claim A(\d+): evidence state (\d+) at export, now (\d+)$",
+     "A\\1: Belegstand \\2 beim Export, jetzt \\3."),
+    (r"^claim A(\d+) is not usable \(support (\w+), quote (\w+), finding (\w+)\)$",
+     "A\\1 nicht verwendbar (Stützung {state:2}, Zitat {state:3}, Verlaufsbefund {state:4})."),
+    (r"^claim A(\d+) not usable \(support (\w+), quote (\w+), finding (\w+)\)$",
+     "A\\1 nicht verwendbar (Stützung {state:2}, Zitat {state:3}, Verlaufsbefund {state:4})."),
+    (r"^claim A(\d+): evidence (\d+) (\w+) .*$", "A\\1: Beleg \\2 {state:3}."),
+    (r"^the source marks were not bound to a case at approval; approve again$",
+     "Die Quellenmarken waren bei der Freigabe an keinen Fall gebunden; erneut freigeben."),
+    (r"^the approval is bound to case (\S+), not (\S+)$", "Die Freigabe gilt für Fall \\1, nicht für \\2."),
+    (r"^file missing: (.+)$", "Datei fehlt: \\1"),
+    (r"^file changed: (.+)$", "Datei geändert: \\1"),
+    (r"^file not in the manifest: (.+)$", "Datei nicht im Manifest: \\1"),
+    (r"^cites claim A(\d+), which does not exist$", "zitiert A\\1, die es nicht gibt"),
+    (r"^cites claim A(\d+) \((.+)\)$", "zitiert A\\1 ({any:2})"),
+    (r"^rests on withdrawn or blocked evidence \(text not released\)$",
+     "beruht auf einem zurückgezogenen oder gesperrten Beleg (Text nicht freigegeben)"),
+    (r"^permission of a source not checkable$", "Berechtigung einer Quelle derzeit nicht prüfbar"),
+    (r"^repeats the wording of hidden claim A(\d+)$", "wiederholt den Wortlaut der gesperrten Aussage A\\1"),
+    (r"^repeats the quote of hidden evidence (\d+)$", "wiederholt das Zitat des gesperrten Belegs \\1"),
+    (r"^(\d+) passages hidden$", "\\1 Passagen gesperrt"),
+    (r"^the whole version is hidden$", "die ganze Version ist gesperrt"),
+    (r"^claim A(\d+) is protected \((.+)\); it cannot be changed or judged here$",
+     "A\\1 ist geschützt ({any:2}); sie kann hier weder geändert noch geprüft werden."),
+    (r"^passage (\S+): (.+)$", "Passage \\1: {problem:2}"),
+    (r"^claim A(\d+): (.+)$", "A\\1: {any:2}"),
+    (r"^original (\w{12}) is an internal upload without a public origin; passing it on is not settled$",
+     "Original \\1 ist ein interner Upload ohne öffentliche Herkunft; eine Weitergabe ist nicht geklärt."),
+    (r"^original (\w{12}) is no longer stored here$", "Original \\1 ist hier nicht mehr gespeichert."),
+    (r"^original (\w{12}) may not be passed on: (.+)$", "Original \\1 darf nicht weitergegeben werden: \\2"),
+    (r"^change requested: relabelled_fact$", "Änderung verlangt: " + FINDINGS["relabelled_fact"]),
+    (r"^change requested$", "Änderung verlangt"),
+    (r"^not reviewed$", "noch nicht geprüft"),
+    (r"^no label$", "keine Kennzeichnung"),
+    (r"^review lapsed .*$", "Prüfung verfallen: Text, Kontext oder Belege haben sich geändert"),
+)]
+STATUS = {"draft": "Entwurf", "in_review": "in fachlicher Prüfung", "approved": "freigegeben",
+          "withdrawn": "zurückgezogen"}
+_SLOT = re.compile(r"\{(label|status|state|problem|any):(\d)\}")
+
+
+def german(message: str) -> str:
+    """``message`` in German if it has a known form; otherwise unchanged."""
+    text = str(message).strip()
+    for pattern, wording in _FORMS:
+        match = pattern.match(text)
+        if not match:
+            continue
+
+        def slot(m, match=match):
+            kind, value = m.group(1), match.group(int(m.group(2)))
+            if kind == "label":
+                return LABELS.get(value, value)
+            if kind == "status":
+                return STATUS.get(value, value)
+            if kind == "state":
+                return _state(value)
+            return german(value)
+        return _SLOT.sub(slot, match.expand(wording))
+    return text
+
+
+def german_list(messages) -> list[str]:
+    return [german(m) for m in messages]

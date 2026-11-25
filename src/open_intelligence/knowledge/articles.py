@@ -253,8 +253,8 @@ class Articles:
         for row in rows:
             latest = self.version(row["slug"])
             row["latest"] = {"number": latest["number"], "status": latest["status"]} if latest else None
-            if latest and latest["protected"]:
-                row["title"] = HIDDEN  # the title may repeat what is hidden in the latest version
+            if latest:  # the title the latest version gives itself (its first "# " heading)
+                row["title"] = HIDDEN if latest["protected"] else (latest["title"] or row["title"])
         return rows
 
     def _raw_version(self, slug: str, number: int | None = None) -> dict | None:
@@ -512,17 +512,22 @@ class Articles:
         if passage["hidden"]:
             raise KnowledgeError(f"passage {position} is hidden ({passage['hidden']}); write a new version without it")
         finding = ""
-        if asserts_fact and basis == "keine_tatsache":
-            raise KnowledgeError("a passage that asserts a fact needs the basis belegt or allgemein_bekannt")
-        if not asserts_fact and basis != "keine_tatsache":
-            raise KnowledgeError("a passage that asserts no fact has the basis keine_tatsache")
-        if not asserts_fact and passage["label"] in FACTUAL:
-            raise KnowledgeError(f"the passage is labelled {passage['label']} but said to assert no fact; "
-                                 "change the label or the decision")
         if asserts_fact and passage["label"] in NON_FACTUAL:
             # The label does not lift the duty to give evidence: a finding, never a pass.
             finding, result = "relabelled_fact", "change"
-        if basis == "belegt":
+        # Asking for a change judges nothing as sound, so it needs no fitting basis: the basis is only
+        # recorded. Every rule below guards a passing review.
+        if result == "change":
+            if not note.strip() and not finding:
+                raise KnowledgeError("say what must change (note)")
+        elif asserts_fact and basis == "keine_tatsache":
+            raise KnowledgeError("a passage that asserts a fact needs the basis belegt or allgemein_bekannt")
+        elif not asserts_fact and basis != "keine_tatsache":
+            raise KnowledgeError("a passage that asserts no fact has the basis keine_tatsache")
+        elif not asserts_fact and passage["label"] in FACTUAL:
+            raise KnowledgeError(f"the passage is labelled {passage['label']} but said to assert no fact; "
+                                 "change the label or the decision")
+        if result == "ok" and basis == "belegt":
             if not passage["claims"]:
                 raise KnowledgeError("belegt needs at least one cited claim ([[A…]]) in the passage")
             unusable = [c for c in passage["claims"] if not self.k.status(c)["usable"]]
@@ -530,8 +535,6 @@ class Articles:
                 raise KnowledgeError(f"cited claims not usable: {', '.join(f'A{c}' for c in unusable)}")
         if result == "ok" and not passage["label"] and passage["kind"] not in STRUCTURE:
             raise KnowledgeError("label the passage first ({: .tatsache} … at its end)")
-        if result == "change" and not note.strip() and not finding:
-            raise KnowledgeError("say what must change (note)")
         with self.k._transaction() as db:
             review = db.execute(
                 "INSERT INTO passage_reviews (article, passage, text_sha256, context_sha256, states, asserts_fact, basis, "
@@ -547,10 +550,10 @@ class Articles:
         context or evidence states changed) or ask for a change, and cited claims that are not usable."""
         version = self._raw_version(slug, number)
         if version is None:
-            return [{"position": None, "problem": "no version"}]
+            return [{"position": None, "code": "no_version", "problem": "no version"}]
         shown, passages = self._shown(version)
         if shown["body"] is None:
-            return [{"position": None, "problem": shown["protected"]}]
+            return [{"position": None, "code": "protected", "detail": shown["protected"], "problem": shown["protected"]}]
         valid = self._valid_reviews(version)
         with self.k._db() as db:
             reviewed = {r["text_sha256"] for r in db.execute("SELECT text_sha256 FROM passage_reviews WHERE article = ?",
@@ -559,21 +562,25 @@ class Articles:
         for p in passages:
             where = p["position"]
             if p["hidden"]:
-                found.append({"position": where, "problem": f"hidden: {p['hidden']}"})
+                found.append({"position": where, "code": "hidden", "detail": p["hidden"], "problem": f"hidden: {p['hidden']}"})
                 continue
             if not p["label"] and p["kind"] not in STRUCTURE:
-                found.append({"position": where, "problem": "no label"})
+                found.append({"position": where, "code": "no_label", "problem": "no label"})
             for claim in p["claims"]:
                 status = self.k.status(claim)
                 if not status["usable"]:
-                    found.append({"position": where, "problem": f"claim A{claim} not usable (support "
+                    found.append({"position": where, "code": "claim_unusable", "claim": claim,
+                                  "support": status["support"], "quote": status["quote"],
+                                  "finding": status["finding"], "problem": f"claim A{claim} not usable (support "
                                   f"{status['support']}, quote {status['quote']}, finding {status['finding']})"})
             review = valid[where]
             if review is None:
-                found.append({"position": where, "problem": "review lapsed (context or evidence changed)"
-                              if p["text_sha256"] in reviewed else "not reviewed"})
+                lapsed = p["text_sha256"] in reviewed
+                found.append({"position": where, "code": "review_lapsed" if lapsed else "not_reviewed",
+                              "problem": "review lapsed (context or evidence changed)" if lapsed else "not reviewed"})
             elif review["result"] != "ok":
-                found.append({"position": where, "problem": "change requested"
+                found.append({"position": where, "code": "change_requested", "finding": review["finding"],
+                              "problem": "change requested"
                               + (f": {review['finding']}" if review["finding"] else "")})
         return found
 

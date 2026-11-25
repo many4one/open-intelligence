@@ -52,6 +52,7 @@ from open_intelligence.knowledge.store import KnowledgeError
 DISCLOSE = (Operation.READ, Operation.REFERENCE)  # what passing excerpts on needs (documents/service.py)
 
 FORMAT = "open-intelligence/article-export/v1"
+NO_TOOLS = frozenset({"keine", "kein", "ohne", "nichts", "none", "-", "–"})  # "Hilfsmittel: keine" means none
 LABEL_NAMES = {"tatsache": "Tatsache", "quellenaussage": "Quellenaussage", "hypothese": "Hypothese",
                "meinung": "Meinung", "einordnung": "Einordnung", "ueberleitung": "Überleitung"}
 KIND_NAMES = {"registerangabe": "Registerangabe (Selbstangabe)", "quellenaussage": "Quellenaussage",
@@ -141,12 +142,15 @@ class Exporter:
                       "full_text_permitted": disclosure.full, "full_text_barred": disclosure.barred,
                       "disclosure": disclosure.reason}
 
-    def preflight(self, slug: str, *, purpose: str, number: int | None = None, case: str | None = None) -> dict:
+    def preflight(self, slug: str, *, purpose: str, number: int | None = None, case: str | None = None,
+                  progress=None) -> dict:
         """Everything the export needs, checked now; ``obstacles`` lists what stands in the way. The
         evidence of every cited claim is verified again (quotes in their stored text versions, findings
         by computing the case again; a changed finding invalidates the evidence, so the claim and the
         passage need a new review), the source marks are resolved again and compared with what they
-        meant at approval, and every contributing original must still permit passing excerpts on."""
+        meant at approval, and every contributing original must still permit passing excerpts on.
+        ``progress(step, done, total)``, if given, is told how far the check has come."""
+        report = progress or (lambda step, done, total: None)
         obstacles = []
         raw = self.articles._raw_version(slug, number)
         if raw is None:
@@ -157,7 +161,8 @@ class Exporter:
             obstacles.append("the operator did not allow passing sources on (REFERENCE) for this run")
         claims = sorted({int(c) for c in CLAIM_MARK.findall(raw["body"])})
         with self._one_computation():
-            for claim in claims:  # verify first: a changed finding must reach the approval check below
+            for done, claim in enumerate(claims):  # verify first: a changed finding must reach the approval check
+                report(f"Belege von A{claim} prüfen", done, len(claims))
                 try:
                     for outcome in self.k.verify(claim, actor=self.k.authority.actor):
                         if outcome["result"] != "ok":
@@ -165,6 +170,7 @@ class Exporter:
                                              f"({outcome['detail']})")
                 except KnowledgeError as error:
                     obstacles.append(f"claim A{claim}: {error}")
+            report("Freigabe, Quellenmarken und Weitergaberechte prüfen", len(claims), len(claims))
             approval = self.articles.approval(slug, raw["number"])
             granted = next((a for a in approval["approvals"] if a["purpose"] == purpose), None)
             if granted is None:
@@ -368,7 +374,8 @@ class Exporter:
         facts = {"date": _date(raw["created_at"]), "version": raw["number"], "author": raw["created_by"],
                  "tools": raw["tools"] or "keine angegeben",
                  "approved": _date(approval["at"]) if approval and not preview else ""}
-        written = f"Geschrieben von {raw['created_by']}" + (f" mit Hilfe von {raw['tools']}" if raw["tools"] else "")
+        tools = raw["tools"].strip() if raw["tools"] and raw["tools"].strip().lower() not in NO_TOOLS else ""
+        written = f"Geschrieben von {raw['created_by']}" + (f" mit Hilfe von {tools}" if tools else " ohne Hilfsmittel")
         if preview:
             # The preview says what is reviewed now, never more.
             state = check["review_state"]
@@ -418,7 +425,7 @@ class Exporter:
                                        "review_state": state}, preview=True, assets=assets)
 
     def export(self, slug: str, out_dir: Path, *, purpose: str, actor: str, number: int | None = None,
-               case: str | None = None) -> dict:
+               case: str | None = None, progress=None) -> dict:
         """The released export of an approved version for ``purpose``, after the preflight; any obstacle
         and nothing is written. ``out_dir`` must be empty or new and lie outside the store."""
         out_dir = Path(out_dir).resolve()
@@ -427,9 +434,11 @@ class Exporter:
             raise KnowledgeError("the export folder must lie outside the store")
         if out_dir.exists() and (not out_dir.is_dir() or any(out_dir.iterdir())):
             raise KnowledgeError(f"{out_dir} exists and is not an empty folder")
-        check = self.preflight(slug, purpose=purpose, number=number, case=case)
+        check = self.preflight(slug, purpose=purpose, number=number, case=case, progress=progress)
         if check["obstacles"]:
             raise ExportError(check["obstacles"])
+        if progress:
+            progress("Dateien schreiben", 1, 1)
         raw = check["version"]
         shown, _ = self.articles._shown(raw)
         page = self._page(raw, shown, check, preview=False)  # assets in the folder's own kern/

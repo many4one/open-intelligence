@@ -3,6 +3,7 @@ versions and restoring, status with purpose, preview, internal working copy and 
 through the browser forms, with the same rules as the command line."""
 
 import re
+import time
 
 import pytest
 from starlette.testclient import TestClient
@@ -40,6 +41,19 @@ def public_claim(root):
     knowledge.add_quote(claim, sha256=original.sha256, quote="Kostendeckel im Standarddepot", actor="jutta")
     knowledge.assess(claim, decision="confirmed", note="belegt", actor="jutta", state=2)
     return claim
+
+
+def run_job(c, response, wait=10.0):
+    """Follow a started preflight or export to its end, as the self-refreshing page does."""
+    assert response.status_code == 303 and "/auftrag/" in response.headers["location"], response.text
+    location = response.headers["location"]
+    deadline = time.monotonic() + wait
+    while True:
+        page = c.get(location)
+        if 'http-equiv="refresh"' not in page.text:
+            return page
+        assert time.monotonic() < deadline, "the job did not finish"
+        time.sleep(0.02)
 
 
 def write(c, slug, body, basis=""):
@@ -95,9 +109,13 @@ def test_passages_are_reviewed_through_the_form_with_the_same_rules(c, data, pub
     response = post(c, "/artikel/a/passage/5/pruefen", page, asserts_fact="ja", basis="allgemein_bekannt",
                     result="ok", basis_version="1")
     assert "gekennzeichnete Tatsache: belegen oder umformulieren" in c.get(response.headers["location"]).text
-    refused = post(c, "/artikel/a/passage/4/pruefen", c.get("/artikel/a/passage/4").text, asserts_fact="ja",
-                   basis="belegt", result="ok", basis_version="1")
-    assert refused.status_code == 400 and "cited claim" in refused.text
+    refused = post(c, "/artikel/a/passage/3/pruefen", c.get("/artikel/a/passage/3").text, asserts_fact="nein",
+                   basis="keine_tatsache", result="ok", basis_version="1")
+    assert refused.status_code == 400 and "als Quellenaussage gekennzeichnet" in refused.text
+    # asking for a change: the basis is not forced to fit, a note is enough
+    sent_back = post(c, "/artikel/a/passage/4/pruefen", c.get("/artikel/a/passage/4").text, asserts_fact="ja",
+                     basis="keine_tatsache", result="change", note="Beleg fehlt", basis_version="1")
+    assert sent_back.status_code == 303
     write(c, "a", BODY.format(claim=public_claim), basis="1")
     stale = post(c, "/artikel/a/passage/3/pruefen", page, asserts_fact="ja", basis="belegt", result="ok",
                  basis_version="1")
@@ -172,19 +190,22 @@ def test_approval_needs_a_purpose_then_preview_and_controlled_export(c, data, pu
     assert "Vorschau – nicht freigegeben" in preview.text and 'href="/kern/kern.min.css"' in preview.text
     assert "4 von 4 Passagen gültig fachlich geprüft" in preview.text
     export = c.get("/artikel/a/export").text
-    check = post(c, "/artikel/a/vorpruefung", export, purpose="Weitergabe an Finanzwende", basis_version="1").text
+    check = run_job(c, post(c, "/artikel/a/vorpruefung", export, purpose="Weitergabe an Finanzwende",
+                            basis_version="1")).text
     assert "Keine Hindernisse" in check
     for bad in ("../ausbruch", "/tmp/x", ""):
         assert post(c, "/artikel/a/export", check, purpose="Weitergabe an Finanzwende", folder=bad,
                     basis_version="1").status_code == 400
     assert not (tmp_path / "ausbruch").exists()
-    done = post(c, "/artikel/a/export", check, purpose="Weitergabe an Finanzwende", folder="a-erste", basis_version="1")
-    assert done.status_code == 303
+    done = run_job(c, post(c, "/artikel/a/export", check, purpose="Weitergabe an Finanzwende", folder="a-erste",
+                           basis_version="1"))
+    assert done.status_code == 303 and "Export 1 geschrieben" in c.get(done.headers["location"]).text
     out = tmp_path / "exporte" / "a-erste"
     assert (out / "index.html").is_file() and (out / "manifest.json").is_file()
     assert "gilt</span>" in c.get("/artikel/a/export").text
-    unknown = post(c, "/artikel/a/export", check, purpose="Veröffentlichung", folder="a-zweite", basis_version="1")
-    assert unknown.status_code == 400 and "Kein Export" in unknown.text
+    unknown = run_job(c, post(c, "/artikel/a/export", check, purpose="Veröffentlichung", folder="a-zweite",
+                              basis_version="1"))
+    assert unknown.status_code == 400 and "Kein Export" in unknown.text and "nicht für „Veröffentlichung“" in unknown.text
     assert not (tmp_path / "exporte" / "a-zweite").exists()
 
 
@@ -198,9 +219,9 @@ def test_the_export_shows_obstacles_and_writes_nothing(c, data, tmp_path):
     article = c.get("/artikel/a").text
     post(c, "/artikel/a/status", article, to="in_review", basis_version="1")
     post(c, "/artikel/a/status", article, to="approved", purpose="Weitergabe", basis_version="1")
-    check = post(c, "/artikel/a/vorpruefung", c.get("/artikel/a/export").text, purpose="Weitergabe",
-                 basis_version="1").text
-    assert "kein Export möglich" in check and "internal upload" in check and "Freigegebenen Export erzeugen" not in check
+    check = run_job(c, post(c, "/artikel/a/vorpruefung", c.get("/artikel/a/export").text, purpose="Weitergabe",
+                            basis_version="1")).text
+    assert "kein Export möglich" in check and "interner Upload" in check and "Keine Hindernisse" not in check
     assert not (tmp_path / "exporte").exists() or not any((tmp_path / "exporte").iterdir())
 
 
@@ -287,8 +308,7 @@ def test_a_symbolic_link_cannot_lead_the_export_out_of_the_export_folder(c, data
     (tmp_path / "exporte").mkdir(exist_ok=True)
     (tmp_path / "exporte" / "verweis").symlink_to(outside, target_is_directory=True)
     export = c.get("/artikel/a/export").text
-    check = post(c, "/artikel/a/vorpruefung", export, purpose="Weitergabe", basis_version="1").text
-    refused = post(c, "/artikel/a/export", check, purpose="Weitergabe", folder="verweis", basis_version="1")
+    refused = post(c, "/artikel/a/export", export, purpose="Weitergabe", folder="verweis", basis_version="1")
     assert refused.status_code == 400 and "symbolischer Link" in refused.text
     assert list(outside.iterdir()) == []
 
@@ -304,7 +324,7 @@ def test_the_preflight_runs_only_as_a_protected_post(c, data, public_claim):
     assert c.post("/artikel/a/vorpruefung", data={"purpose": "Weitergabe", "basis_version": "1", "csrf": "0" * 64},
                   headers={"Origin": BASE}).status_code == 403
     assert knowledge.evidence(public_claim)[0]["last_check"] is None
-    done = post(c, "/artikel/a/vorpruefung", export, purpose="Weitergabe", basis_version="1")
+    done = run_job(c, post(c, "/artikel/a/vorpruefung", export, purpose="Weitergabe", basis_version="1"))
     assert done.status_code == 200 and "Keine Hindernisse" in done.text
     assert knowledge.evidence(public_claim)[0]["last_check"]["method"] == "stored-text"
 
@@ -320,3 +340,116 @@ def test_the_status_history_shows_who_when_and_why(c, data):
     history = c.get("/artikel/a/versionen").text
     assert "in fachlicher Prüfung" in history and "Bitte &lt;b&gt;gegenlesen&lt;/b&gt;" in history
     assert "<b>gegenlesen</b>" not in history
+
+
+# -- C1.0a: what hindered work in the B7 acceptance --------------------------------------------------
+
+def test_an_open_comment_stays_visible_and_resolvable_in_later_versions(c, data):
+    page = c.get("/artikel").text
+    post(c, "/artikel", page, title="A", slug="a", kind="artikel")
+    write(c, "a", "# A\n\nDer Satz bleibt. {: .meinung}\n\nDer Satz geht. {: .meinung}\n")
+    passage = c.get("/artikel/a/passage/2").text
+    post(c, "/artikel/a/kommentar", passage, text="Quelle nachtragen?", position="2", basis_version="1")
+    post(c, "/artikel/a/kommentar", c.get("/artikel/a/passage/3").text, text="Zu lang", position="3", basis_version="1")
+    write(c, "a", "# A\n\nDer Satz bleibt. {: .meinung}\n\nDer Satz ist neu. {: .meinung}\n", basis="1")
+    article = c.get("/artikel/a").text
+    assert "Offen aus früheren Versionen" in article and "Quelle nachtragen?" in article and "Zu lang" in article
+    assert "Wortlaut inzwischen geändert" in article  # passage 3 changed, passage 2 still stands
+    here = c.get("/artikel/a/passage/2").text
+    assert "Quelle nachtragen?" in here and "zu Version 1, Passage 2" in here
+    assert "Zu lang" not in c.get("/artikel/a/passage/3").text
+    comment = re.search(r'action="/kommentar/(\d+)/erledigt"', here).group(1)
+    assert post(c, f"/kommentar/{comment}/erledigt", here, back="/artikel/a/passage/2").status_code == 303
+    assert "Quelle nachtragen?" not in c.get("/artikel/a/passage/2").text
+
+
+def test_obstacles_and_refusals_are_shown_in_german(c, data, public_claim):
+    page = c.get("/artikel").text
+    post(c, "/artikel", page, title="A", slug="a", kind="artikel")
+    write(c, "a", "# A\n\nOhne Kennzeichnung.\n")
+    article = c.get("/artikel/a").text
+    assert "Hindernis: noch nicht geprüft" in article and "Hindernis: keine Kennzeichnung" in article
+    assert "not reviewed" not in article and "no label" not in article
+    refused = post(c, "/artikel/a/passage/2/pruefen", c.get("/artikel/a/passage/2").text, asserts_fact="ja",
+                   basis="belegt", result="ok", basis_version="1")
+    assert refused.status_code == 400 and "„belegt“ braucht mindestens eine zitierte Aussage" in refused.text
+
+
+def test_a_refused_form_links_back_and_keeps_what_was_typed(c, data):
+    page = c.get("/artikel").text
+    post(c, "/artikel", page, title="A", slug="a", kind="artikel")
+    write(c, "a", "# A\n\nErste Fassung. {: .meinung}\n")
+    editor = c.get("/artikel/a/bearbeiten").text
+    write(c, "a", "# A\n\nZweite Fassung. {: .meinung}\n", basis="1")
+    stale = c.post("/artikel/a/speichern", data={"csrf": csrf(editor), "body": "Mein langer <b>Text</b>",
+                                                 "basis_version": "1"},
+                   headers={"Origin": BASE, "Referer": BASE + "/artikel/a/bearbeiten?ok=x"})
+    assert stale.status_code == 400 and 'href="/artikel/a/bearbeiten">Zurück zur Seite' in stale.text
+    assert "Mein langer &lt;b&gt;Text&lt;/b&gt;</textarea>" in stale.text and "<b>Text</b>" not in stale.text
+    foreign = c.post("/artikel/a/speichern", data={"csrf": csrf(editor), "body": "x", "basis_version": "1"},
+                     headers={"Origin": BASE, "Referer": "http://evil.example/artikel/a"})
+    assert "Zurück zur Seite" not in foreign.text
+
+
+def test_check_and_export_compute_the_preflight_once_and_show_progress(c, data, public_claim, tmp_path, monkeypatch):
+    from open_intelligence.knowledge.export import Exporter
+    _approved(c, public_claim)
+    calls, original = [], Exporter.preflight
+
+    def counted(self, *args, **kwargs):
+        calls.append(kwargs.get("purpose"))
+        return original(self, *args, **kwargs)
+    monkeypatch.setattr(Exporter, "preflight", counted)
+    export = c.get("/artikel/a/export").text
+    assert "Prüfen und freigegebenen Export erzeugen" in export  # no preflight needed first
+    done = run_job(c, post(c, "/artikel/a/export", export, purpose="Weitergabe", folder="einmal", basis_version="1"))
+    assert done.status_code == 303 and calls == ["Weitergabe"]
+    assert (tmp_path / "exporte" / "einmal" / "manifest.json").is_file()
+
+
+def test_a_running_job_shows_its_step_and_refreshes(c, data):
+    import threading
+    release = threading.Event()
+
+    def slow(progress):
+        progress("Belege von A1 prüfen", 0, 2)
+        release.wait(5)
+        return {"obstacles": [], "sources": [], "claims": [], "marks": {}, "version": 1}
+    page = c.get("/artikel").text
+    post(c, "/artikel", page, title="A", slug="a", kind="artikel")
+    write(c, "a", "# A\n\nText. {: .meinung}\n")
+    job = c.app.state.jobs.start("preflight", "a", "Weitergabe", 1, slow)
+    running = c.get(f"/artikel/a/auftrag/{job.id}").text
+    assert 'http-equiv="refresh"' in running and "Belege von A1 prüfen (0 von 2)" in running
+    try:
+        again = c.app.state.jobs.start("export", "a", "Weitergabe", 1, slow)
+    except RuntimeError as error:
+        again = str(error)
+    assert "läuft schon" in again
+    release.set()
+    while c.app.state.jobs.get(job.id).running:
+        time.sleep(0.01)
+    assert "Vorprüfung für „Weitergabe“" in c.get(f"/artikel/a/auftrag/{job.id}").text
+    assert c.get("/artikel/b/auftrag/" + job.id).status_code == 400  # bound to its article
+
+
+def test_the_current_title_is_shown_everywhere(c, data):
+    page = c.get("/artikel").text
+    post(c, "/artikel", page, title="Erster Titel", slug="a", kind="artikel")
+    write(c, "a", "# Neuer Titel\n\nText. {: .meinung}\n")
+    for path in ("/artikel", "/artikel/a", "/artikel/a/bearbeiten", "/artikel/a/versionen", "/artikel/a/export"):
+        text = c.get(path).text
+        assert "Neuer Titel" in text and "Erster Titel" not in text, path
+
+
+def test_proposals_are_shown_on_their_passage_and_no_tools_reads_as_none(c, data):
+    page = c.get("/artikel").text
+    post(c, "/artikel", page, title="A", slug="a", kind="artikel")
+    editor = c.get("/artikel/a/bearbeiten").text
+    post(c, "/artikel/a/speichern", editor, body="# A\n\nAlt. {: .meinung}\n", tools="keine", basis_version="")
+    passage = c.get("/artikel/a/passage/2").text
+    post(c, "/artikel/a/passage/2/vorschlag", passage, text="Neu. {: .meinung}", basis_version="1")
+    shown = c.get("/artikel/a/passage/2").text
+    assert "Offener Vorschlag" in shown and "Neu. {: .meinung}" in shown and "/uebernehmen" in shown
+    preview = c.get("/artikel/a/vorschau").text
+    assert "ohne Hilfsmittel" in preview and "mit Hilfe von keine" not in preview

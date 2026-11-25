@@ -122,19 +122,27 @@ def test_a_b2_knowledge_database_is_migrated_and_keeps_its_claims(root, rules):
 def test_a_factual_assertion_needs_evidence_whatever_its_label(articles, knowledge, root):
     claim, _, _ = usable_claim(knowledge, root)
     articles.create("a", title="A", actor="tester")
-    articles.save("a", body(claim) + "\nDer Deckel lag bei 1,5 Prozent. {: .meinung}\n", actor="tester")
+    articles.save("a", body(claim) + "\nDer Deckel lag bei 1,5 Prozent. {: .meinung}\n\nDer Bund zahlt mehr. {: .tatsache}\n",
+                  actor="tester")
     with pytest.raises(KnowledgeError, match="belegt or allgemein_bekannt"):
-        articles.review("a", 5, asserts_fact=True, basis="keine_tatsache", result="ok", actor="tester")
-    relabelled = articles.review("a", 5, asserts_fact=True, basis="allgemein_bekannt", result="ok", actor="tester")
+        articles.review("a", 3, asserts_fact=True, basis="keine_tatsache", result="ok", actor="tester")
+    relabelled = articles.review("a", 5, asserts_fact=True, basis="keine_tatsache", result="ok", actor="tester")
     assert (relabelled["result"], relabelled["finding"]) == ("change", "relabelled_fact")
     with pytest.raises(KnowledgeError, match="cited claim"):
-        articles.review("a", 4, asserts_fact=True, basis="belegt", result="ok", actor="tester")
+        articles.review("a", 6, asserts_fact=True, basis="belegt", result="ok", actor="tester")
+    with pytest.raises(KnowledgeError, match="say what must change"):
+        articles.review("a", 6, asserts_fact=True, basis="keine_tatsache", result="change", actor="tester")
+    # asking for a change needs no fitting basis: the passage is not passed, only sent back
+    sent_back = articles.review("a", 6, asserts_fact=True, basis="keine_tatsache", result="change",
+                                note="Beleg fehlt", actor="tester")
+    assert (sent_back["result"], sent_back["finding"]) == ("change", "")
     with pytest.raises(KnowledgeError, match="labelled quellenaussage"):
         articles.review("a", 3, asserts_fact=False, basis="keine_tatsache", result="ok", actor="tester")
     for position in (1, 2, 4):
         articles.review("a", position, asserts_fact=False, basis="keine_tatsache", result="ok", actor="tester")
     articles.review("a", 3, asserts_fact=True, basis="belegt", result="ok", actor="tester")
-    assert articles.problems("a") == [{"position": 5, "problem": "change requested: relabelled_fact"}]
+    assert [(p["position"], p["code"], p["finding"]) for p in articles.problems("a")] == [
+        (5, "change_requested", "relabelled_fact"), (6, "change_requested", "")]
 
 
 def test_an_unlabelled_body_passage_cannot_pass(articles):
@@ -142,7 +150,7 @@ def test_an_unlabelled_body_passage_cannot_pass(articles):
     articles.save("a", "# A\n\nOhne Kennzeichnung.\n", actor="tester")
     with pytest.raises(KnowledgeError, match="label the passage"):
         articles.review("a", 2, asserts_fact=False, basis="keine_tatsache", result="ok", actor="tester")
-    assert {"position": 2, "problem": "no label"} in articles.problems("a")
+    assert {"position": 2, "code": "no_label", "problem": "no label"} in articles.problems("a")
 
 
 def test_a_fact_in_a_heading_alone_blocks_approval_until_it_is_reviewed(articles):
@@ -150,7 +158,7 @@ def test_a_fact_in_a_heading_alone_blocks_approval_until_it_is_reviewed(articles
     articles.create("a", title="A", actor="tester")
     articles.save("a", "# Die Reform kostet den Bund fünf Milliarden Euro\n", actor="tester")
     articles.set_status("a", "in_review", actor="tester")
-    assert articles.problems("a") == [{"position": 1, "problem": "not reviewed"}]
+    assert articles.problems("a") == [{"position": 1, "code": "not_reviewed", "problem": "not reviewed"}]
     with pytest.raises(KnowledgeError, match="cannot approve"):
         articles.set_status("a", "approved", actor="tester", purpose=PURPOSE)
     articles.review("a", 1, asserts_fact=True, basis="allgemein_bekannt", result="ok", actor="tester")

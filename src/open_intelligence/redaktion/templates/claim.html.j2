@@ -8,7 +8,7 @@
 <table>
 <tr><th>Zitat</th><th>Verlaufsbefund</th><th>Stützung</th><th>Unabhängige Bestätigung</th><th>Verwendbar</th></tr>
 <tr><td>{{ status.quote|label }}</td><td>{{ status.finding|label }}</td><td>{{ status.support|label }}</td><td>{{ status.corroboration|label }}</td>
-<td>{{ "ja" if status.usable else "nein" }}{% if status.text_hidden %}<br><span class="muted">{{ status.text_hidden }}</span>{% endif %}</td></tr>
+<td>{{ "ja" if status.usable else "nein" }}{% if status.text_hidden %}<br><span class="muted">{{ status.text_hidden|de }}</span>{% endif %}</td></tr>
 </table>
 {% if status.superseded_by %}<p class="fehler">Ersetzt durch {% for s in status.superseded_by %}<a href="/aussage/{{ s }}">A{{ s }}</a> {% endfor %}</p>{% endif %}
 
@@ -51,7 +51,7 @@
 </form>
 {% endif %}
 <h2>Prüfung</h2>
-{% if claim.text_hidden %}<p class="fehler">Diese Aussage ist geschützt ({{ claim.text_hidden }}); sie kann hier weder geprüft noch geändert werden.</p>
+{% if claim.text_hidden %}<p class="fehler">Diese Aussage ist geschützt ({{ claim.text_hidden|de }}); sie kann hier weder geprüft noch geändert werden.</p>
 {% else %}
 <form class="karte" method="post" action="/aussage/{{ claim.id }}/pruefen">
 <input type="hidden" name="csrf" value="{{ csrf }}">

@@ -14,7 +14,7 @@
 <a href="/artikel/{{ article.slug }}/arbeitsfassung.md">Arbeitsfassung (Markdown, intern)</a>
 <a href="/artikel/{{ article.slug }}/export">Freigabe und Export</a>
 </div>
-{% if version.protected %}<p class="fehler">{{ version.protected }}: gesperrte Passagen sind ausgeblendet; eine neue Version ohne sie schreiben.</p>{% endif %}
+{% if version.protected %}<p class="fehler">{{ version.protected|de }}: gesperrte Passagen sind ausgeblendet; eine neue Version ohne sie schreiben.</p>{% endif %}
 
 <h2>Passagen</h2>
 {% for p in passages %}
@@ -23,7 +23,7 @@
 <p><a href="/artikel/{{ article.slug }}/passage/{{ p.position }}">{{ p.position }} · {{ kind_names.get(p.kind, p.kind) }}</a> [{{ label_names.get(p.label, "ohne Kennzeichnung") }}]
 {% if review %}– {{ "geprüft" if review.result == "ok" else "Änderung verlangt" }} von {{ review.actor }}{% else %}– ungeprüft{% endif %}</p>
 <p>{{ p.text if p.text is not none else "[gesperrt]" }}</p>
-{% for problem in by_position.get(p.position, []) %}<p class="muted">Hindernis: {{ problem }}</p>{% endfor %}
+{% for problem in by_position.get(p.position, []) %}<p class="muted">Hindernis: {{ problem|hindernis }}</p>{% endfor %}
 </div>
 {% endfor %}
 
@@ -71,6 +71,13 @@
 <p>{{ "Passage " ~ c.position if c.position else "Artikel" }} · {{ c.actor }}: {{ c.text if c.text is not none else "[gesperrt]" }}{% if c.resolved %} <span class="status status-ok">erledigt</span>{% else %}
 <form method="post" action="/kommentar/{{ c.id }}/erledigt" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="/artikel/{{ article.slug }}"><button type="submit">erledigt</button></form>{% endif %}</p>
 {% else %}<p>Keine Kommentare zu dieser Version.</p>{% endfor %}
+{% if earlier %}
+<h2>Offen aus früheren Versionen</h2>
+{% for c in earlier %}
+<p>Version {{ c.number }}, {{ "Passage " ~ c.position if c.position else "Artikel" }}{% if c.now %} (jetzt <a href="/artikel/{{ article.slug }}/passage/{{ c.now }}">Passage {{ c.now }}</a>){% elif c.position %} (Wortlaut inzwischen geändert){% endif %} · {{ c.actor }}: {{ c.text if c.text is not none else "[gesperrt]" }}
+<form method="post" action="/kommentar/{{ c.id }}/erledigt" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="/artikel/{{ article.slug }}"><button type="submit">erledigt</button></form></p>
+{% endfor %}
+{% endif %}
 
 {% endif %}
 {% endblock %}

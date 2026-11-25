@@ -14,11 +14,18 @@
 <strong>Passage prüfen</strong>
 <label for="asserts_fact">Behauptet die Passage eine prüfbare Tatsache – gleich wie sie gekennzeichnet ist?</label>
 <select id="asserts_fact" name="asserts_fact"><option value="ja">ja</option><option value="nein">nein</option></select>
-<label for="basis">Grundlage</label><select id="basis" name="basis">{% for b in bases %}<option value="{{ b }}">{{ basis_names[b] }}</option>{% endfor %}</select>
+<label for="basis">Grundlage (nur für „in Ordnung“ nötig)</label><select id="basis" name="basis">{% for b in bases %}<option value="{{ b }}">{{ basis_names[b] }}</option>{% endfor %}</select>
 <label for="result">Ergebnis</label><select id="result" name="result"><option value="ok">in Ordnung</option><option value="change">ändern</option></select>
 <label for="note">Notiz (bei „ändern“ nötig; intern)</label><textarea id="note" name="note" rows="2"></textarea>
 <button type="submit">Prüfung speichern</button>
 </form>
+{% for p in proposals %}
+<div class="karte offen"><strong>Offener Vorschlag</strong> ({{ "Modell" if p.origin == "model" else p.actor }}): {{ p.text if p.text is not none else "[gesperrt]" }}
+<div class="knopfreihe">
+<form method="post" action="/vorschlag/{{ p.id }}/uebernehmen"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="slug" value="{{ slug }}"><input type="hidden" name="basis_version" value="{{ version.number }}"><button type="submit">übernehmen (neue Version)</button></form>
+<form method="post" action="/vorschlag/{{ p.id }}/verwerfen"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="slug" value="{{ slug }}"><input type="hidden" name="basis_version" value="{{ version.number }}"><button type="submit">verwerfen</button></form>
+</div></div>
+{% endfor %}
 <form class="karte" method="post" action="/artikel/{{ slug }}/passage/{{ passage.position }}/vorschlag">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}">
 <strong>Neue Formulierung vorschlagen</strong> (ändert nichts, bis sie übernommen wird)
@@ -32,6 +39,10 @@
 <textarea name="text" rows="2" required aria-label="Kommentar"></textarea>
 <button type="submit">Kommentieren</button>
 </form>
+{% for c in earlier %}
+<p>{{ c.actor }} (zu Version {{ c.number }}, Passage {{ c.position }}): {{ c.text if c.text is not none else "[gesperrt]" }}
+<form method="post" action="/kommentar/{{ c.id }}/erledigt" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="/artikel/{{ slug }}/passage/{{ passage.position }}"><button type="submit">erledigt</button></form></p>
+{% endfor %}
 {% for c in comments %}
 <p>{{ c.actor }}: {{ c.text if c.text is not none else "[gesperrt]" }}{% if c.resolved %} <span class="status status-ok">erledigt</span>{% else %}
 <form method="post" action="/kommentar/{{ c.id }}/erledigt" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="/artikel/{{ slug }}/passage/{{ passage.position }}"><button type="submit">erledigt</button></form>{% endif %}</p>
@@ -45,8 +56,8 @@
 <p><a href="/aussage/{{ c.id }}">A{{ c.id }}</a>: {{ c.text if c.text is not none else "[gesperrt]" }}{% if c.status %} – {{ "verwendbar" if c.status.usable else "nicht verwendbar" }}{% endif %}</p>
 {% else %}<p>Keine. Für „belegt“ muss die Passage verwendbare Aussagen zitieren (<code>[[A…]]</code>).</p>{% endfor %}
 <h2>Prüfung</h2>
-{% if review %}<p>Gültig: {{ "in Ordnung" if review.result == "ok" else "Änderung verlangt" }} ({{ basis_names[review.basis] }}) von {{ review.actor }} am {{ review.at[:16]|replace("T", " ") }}{% if review.note %}: {{ review.note }}{% endif %}</p>{% else %}<p>Keine gültige Prüfung (ungeprüft, oder Text, Kontext oder Belege haben sich geändert).</p>{% endif %}
-{% for problem in problems %}<p class="muted">Hindernis: {{ problem }}</p>{% endfor %}
+{% if review %}<p>Gültig: {% if review.result == "ok" %}in Ordnung ({{ basis_names[review.basis] }}){% else %}Änderung verlangt{% endif %} von {{ review.actor }} am {{ review.at[:16]|replace("T", " ") }}{% if review.note %}: {{ review.note }}{% endif %}</p>{% else %}<p>Keine gültige Prüfung (ungeprüft, oder Text, Kontext oder Belege haben sich geändert).</p>{% endif %}
+{% for problem in problems %}<p class="muted">Hindernis: {{ problem|hindernis }}</p>{% endfor %}
 <h2>KI-Textvorschläge</h2>
 <p class="muted"><span class="geplant-hinweis">Phase C</span> Vorschläge eines lokalen Modells für diese Passage erscheinen hier und ändern nichts, bis sie übernommen werden.</p>
 {% endblock %}

@@ -13,13 +13,14 @@ from datetime import datetime, timezone
 import re
 
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, Response
+from starlette.responses import HTMLResponse, RedirectResponse, Response
 from starlette.routing import Route
 
 from open_intelligence.knowledge.articles import BASES, KINDS, Articles, front_matter
 from open_intelligence.knowledge.export import ExportError, Exporter
 from open_intelligence.knowledge.store import ARTICLE_LABELS, KnowledgeError
 from open_intelligence.redaktion.app import (Config, InputError, _back, _guarded, _number, _page, _secure, _stores)
+from open_intelligence.redaktion.messages import german
 
 MAX_IMPORT_BYTES = 2_000_000
 _FOLDER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}")
@@ -35,8 +36,12 @@ KIND_NAMES = {"title": "Titel", "heading": "Überschrift", "paragraph": "Absatz"
 
 def _articles(request: Request, *, reference: bool = False) -> tuple[Config, Articles]:
     config: Config = request.app.state.config
+    return config, _articles_of(config, reference=reference)
+
+
+def _articles_of(config: Config, *, reference: bool = False) -> Articles:
     _, _, knowledge = _stores(config, reference=reference)
-    return config, Articles(knowledge)
+    return Articles(knowledge)
 
 
 def _current(articles: Articles, slug: str, form) -> dict:
@@ -53,6 +58,33 @@ def _current(articles: Articles, slug: str, form) -> dict:
 def _names() -> dict:
     return {"status_names": STATUS_NAMES, "basis_names": BASIS_NAMES, "label_names": LABEL_NAMES,
             "kind_names": KIND_NAMES, "labels": ARTICLE_LABELS, "bases": BASES}
+
+
+def _earlier_open(articles: Articles, slug: str, version: dict, passages: list[dict]) -> list[dict]:
+    """Open comments on earlier versions. A new version does not settle them: each stays shown, with the
+    version and passage it was made on and, where the same wording still stands, the passage it now is."""
+    if not version:
+        return []
+    here = {p["text_sha256"]: p["position"] for p in passages if p.get("text_sha256")}
+    texts: dict[int, dict] = {}
+    found = []
+    for c in articles.comments(slug):
+        if c["resolved"] or c["number"] >= version["number"]:
+            continue
+        if c["position"] and c["number"] not in texts:
+            texts[c["number"]] = {p["position"]: p.get("text_sha256") for p in articles.passages(slug, c["number"])}
+        sha = texts.get(c["number"], {}).get(c["position"]) if c["position"] else None
+        found.append({**c, "now": here.get(sha) if sha else None})
+    return found
+
+
+def _article(articles: Articles, slug: str, version: dict | None = None) -> dict:
+    """The article with the title its latest version gives itself (the stored one is the first title)."""
+    article = articles.article(slug)
+    version = version if version is not None else articles.version(slug)
+    if version and version.get("title"):
+        article = {**article, "title": version["title"]}
+    return article
 
 
 # -- articles --------------------------------------------------------------------------------------
@@ -94,17 +126,18 @@ async def import_article(request: Request):
 async def article_page(request: Request):
     _, articles = _articles(request)
     slug = request.path_params["slug"]
-    article = articles.article(slug)
     version = articles.version(slug)
+    article = _article(articles, slug, version)
     passages = articles.passages(slug) if version else []
     reviews = articles.reviews(slug) if version else {}
     comments = articles.comments(slug, version["number"]) if version else []
+    earlier = _earlier_open(articles, slug, version, passages)
     problems = articles.problems(slug) if version else []
     by_position = {}
     for problem in problems:
-        by_position.setdefault(problem["position"], []).append(problem["problem"])
+        by_position.setdefault(problem["position"], []).append(problem)
     return _page(request, "article.html.j2", article=article, version=version, passages=passages, reviews=reviews,
-                 comments=comments, problems=problems, by_position=by_position,
+                 comments=comments, earlier=earlier, problems=problems, by_position=by_position,
                  approval=articles.approval(slug) if version else None,
                  proposals=[p for p in articles.proposals(slug) if not p["decision"]], **_names())
 
@@ -113,8 +146,8 @@ async def article_page(request: Request):
 async def edit_page(request: Request):
     _, articles = _articles(request)
     slug = request.path_params["slug"]
-    article = articles.article(slug)
     version = articles.version(slug)
+    article = _article(articles, slug, version)
     if version and version["protected"]:
         raise KnowledgeError(f"the latest version {version['protected']}; restore an earlier version or write anew")
     cited = []
@@ -171,7 +204,10 @@ async def passage_page(request: Request):
                  last=len(passages),
                  claims=claims, review=articles.reviews(slug).get(position),
                  comments=[c for c in articles.comments(slug, version["number"]) if c["position"] == position],
-                 problems=[p["problem"] for p in articles.problems(slug) if p["position"] == position], **_names())
+                 earlier=[c for c in _earlier_open(articles, slug, version, passages) if c["now"] == position],
+                 proposals=[p for p in articles.proposals(slug)
+                            if not p["decision"] and p["number"] == version["number"] and p["position"] == position],
+                 problems=[p for p in articles.problems(slug) if p["position"] == position], **_names())
 
 
 @_guarded
@@ -249,7 +285,7 @@ async def versions_page(request: Request):
         if not (a.isdigit() and b.isdigit()):
             raise InputError("Versionen sind Zahlen")
         diff = {"a": int(a), "b": int(b), "changes": articles.diff(slug, int(a), int(b))}
-    return _page(request, "versions.html.j2", article=articles.article(slug), versions=versions, diff=diff,
+    return _page(request, "versions.html.j2", article=_article(articles, slug), versions=versions, diff=diff,
                  **_names())
 
 
@@ -299,13 +335,13 @@ async def markdown(request: Request):
     return _secure(response)
 
 
-async def _export_view(request: Request, *, purpose: str = "", check: dict | None = None):
+async def _export_view(request: Request, *, purpose: str = "", check: dict | None = None, seconds: int | None = None):
     config, articles = _articles(request, reference=True)
     slug = request.path_params["slug"]
     approval = articles.approval(slug)
     folder = f"{slug}-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}"
-    return _page(request, "export.html.j2", article=articles.article(slug), approval=approval, purpose=purpose,
-                 check=check, export_dir=str(config.export_dir), folder=folder,
+    return _page(request, "export.html.j2", article=_article(articles, slug), approval=approval, purpose=purpose,
+                 check=check, seconds=seconds, export_dir=str(config.export_dir), folder=folder,
                  exports=Exporter(articles).exports(slug), **_names())
 
 
@@ -314,27 +350,37 @@ async def export_page(request: Request):
     return await _export_view(request)
 
 
+def _check(found: dict, number: int) -> dict:
+    return {"obstacles": found["obstacles"], "sources": found["sources"], "claims": found["claims"],
+            "marks": found["marks"], "version": number}
+
+
 @_guarded
 async def preflight(request: Request):
-    """The preflight runs only on a POST: it verifies evidence again and records the checks, and a changed
-    finding invalidates evidence."""
-    _, articles = _articles(request, reference=True)
+    """The preflight runs only on a POST, as a background job: it verifies evidence again and records the
+    checks, and a changed finding invalidates evidence. The answer is the job's progress page."""
+    config, articles = _articles(request, reference=True)
     slug = request.path_params["slug"]
     form = await request.form()
-    version = _current(articles, slug, form)
+    number = _current(articles, slug, form)["number"]
     purpose = str(form.get("purpose", ""))
-    found = Exporter(articles).preflight(slug, purpose=purpose, number=version["number"])
-    return await _export_view(request, purpose=purpose, check={
-        "obstacles": found["obstacles"], "sources": found["sources"], "claims": found["claims"],
-        "marks": found["marks"], "version": version["number"]})
+
+    def work(progress):
+        found = Exporter(_articles_of(config, reference=True)).preflight(slug, purpose=purpose, number=number,
+                                                                         progress=progress)
+        return _check(found, number)
+    return _start(request, "preflight", slug, purpose, number, work)
 
 
 @_guarded
 async def release(request: Request):
+    """Check and export in one run: the export's own preflight is the check, so nothing is computed twice
+    (ADR-068: every export checks again, whatever ran before)."""
     config, articles = _articles(request, reference=True)
     slug = request.path_params["slug"]
     form = await request.form()
-    version = _current(articles, slug, form)
+    number = _current(articles, slug, form)["number"]
+    purpose = str(form.get("purpose", ""))
     folder = str(form.get("folder", "")).strip()
     if not _FOLDER.fullmatch(folder):
         raise InputError("Ordnername: Buchstaben, Ziffern, Punkt, Bindestrich, Unterstrich")
@@ -342,15 +388,45 @@ async def release(request: Request):
     target = (root / folder).resolve()  # a symbolic link is followed here, so it cannot lead outside
     if target.parent != root:
         raise InputError("der Ordner muss unmittelbar im Exportordner liegen (kein symbolischer Link nach außen)")
+
+    def work(progress):
+        return Exporter(_articles_of(config, reference=True)).export(
+            slug, target, purpose=purpose, actor=config.actor, number=number, progress=progress)
+    return _start(request, "export", slug, purpose, number, work)
+
+
+def _start(request: Request, kind: str, slug: str, purpose: str, number: int, work) -> Response:
     try:
-        result = Exporter(articles).export(slug, target, purpose=str(form.get("purpose", "")), actor=config.actor,
-                                           number=version["number"])
-    except ExportError as error:
+        job = request.app.state.jobs.start(kind, slug, purpose, number, work)
+    except RuntimeError as error:
+        raise InputError(str(error)) from None
+    return _secure(RedirectResponse(f"/artikel/{slug}/auftrag/{job.id}", status_code=303))
+
+
+@_guarded
+async def job_page(request: Request):
+    slug, job_id = request.path_params["slug"], request.path_params["id"]
+    job = request.app.state.jobs.get(job_id)
+    if job is None or job.slug != slug:
+        raise InputError("diese Prüfung ist nicht bekannt (vielleicht wurde die Redaktion neu gestartet)")
+    if job.running:
+        return _page(request, "job.html.j2", job=job)
+    error = job.error
+    if isinstance(error, ExportError):
         return _page(request, "error.html.j2", code=400,
-                     error="Kein Export: " + "; ".join(error.obstacles[:8])
-                     + (f" (und {len(error.obstacles) - 8} weitere)" if len(error.obstacles) > 8 else ""))
-    return _back(f"/artikel/{slug}/export", f"Freigegebener Export {result['export']} geschrieben: "
-                 f"{result['out_dir']} ({result['files']} Dateien) – keine Veröffentlichung")
+                     error="Kein Export: " + "; ".join(german(o) for o in error.obstacles[:8])
+                     + (f" (und {len(error.obstacles) - 8} weitere)" if len(error.obstacles) > 8 else ""),
+                     back=f"/artikel/{slug}/export", kept=[])
+    if isinstance(error, (KnowledgeError, ValueError, OSError)):
+        return _page(request, "error.html.j2", code=400, error=f"{german(str(error))} (nach {job.seconds} s)",
+                     back=f"/artikel/{slug}/export", kept=[])
+    if error is not None:
+        raise error
+    if job.kind == "preflight":
+        return await _export_view(request, purpose=job.purpose, check=job.result, seconds=job.seconds)
+    result = job.result
+    return _back(f"/artikel/{slug}/export", f"Geprüft und freigegebener Export {result['export']} geschrieben: "
+                 f"{result['out_dir']} ({result['files']} Dateien, {job.seconds} s) – keine Veröffentlichung")
 
 
 @_guarded
@@ -403,4 +479,5 @@ def routes() -> list[Route]:
             Route("/artikel/{slug}/vorschau", preview), Route("/artikel/{slug}/arbeitsfassung.md", markdown),
             Route("/artikel/{slug}/export", export_page),
             Route("/artikel/{slug}/export", release, methods=["POST"]),
+            Route("/artikel/{slug}/auftrag/{id}", job_page),
             Route("/artikel/{slug}/vorpruefung", preflight, methods=["POST"])]

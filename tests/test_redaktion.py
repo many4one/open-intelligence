@@ -205,7 +205,7 @@ def test_a_protected_claim_cannot_be_judged_or_changed_through_forms(root, data)
                          (f"/aussage/{data['claim']}/pruefen", {"decision": "rejected", "note": "x", "state": "3"}),
                          (f"/aussage/{data['claim']}/beleg", {"doc": "{}", "quote": "Positivliste"})):
         response = post(c, path, page, **fields)
-        assert response.status_code == 400 and "is protected" in response.text
+        assert response.status_code == 400 and "ist geschützt" in response.text
     assert data["knowledge"].assessments(data["claim"]) == []
 
 
@@ -262,3 +262,11 @@ def test_a_history_finding_and_a_corrected_claim_can_be_added_in_the_browser(roo
     done = post(c, f"/aussage/{claim}/pruefen", page, decision="corrected", note="genauer gefasst", state="2",
                 replacement=str(successor))
     assert done.status_code == 303 and data["knowledge"].status(claim)["superseded_by"] == [successor]
+
+
+def test_a_new_claim_needs_a_chosen_kind(root, data):
+    c = client(root)
+    page = c.get("/fall/altersvorsorge").text
+    assert '<option value="" selected disabled>– Art wählen –</option>' in page
+    refused = post(c, "/fall/altersvorsorge/aussage", page, text="Ein Satz.", kind="")
+    assert refused.status_code == 400 and "Art der Aussage wählen" in refused.text
