@@ -27,7 +27,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import sys
 
 from open_intelligence.acquisition.common import LOCAL_FILE
@@ -38,10 +37,10 @@ from open_intelligence.cli_common import FAILED, NOTHING, OK, PARTIAL, USAGE, ad
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.protection import Way, authorize
-from open_intelligence.data.scope import ScopeError
 from open_intelligence.documents.device import DEVICES, DeviceError, resolve
 from open_intelligence.documents.embeddings import ENV_MODEL, Encoder, ModelError as EmbeddingError
 from open_intelligence.documents.index import QueryError
+from open_intelligence.data.scope import ScopeError, deletion_lock
 from open_intelligence.reports import pipeline, render, store as reports
 
 MODEL_FACTORY = None   # tests: callable(config) -> model with .complete(messages) and .config
@@ -101,9 +100,10 @@ def _write(directory: Path, record: dict, *, only_record: bool = False) -> dict:
     if not directory.parent.is_dir():
         raise OSError(f"{directory.parent} is not a directory")
     directory.mkdir(mode=0o700)
+    # The record first: a folder left by a stopped process always has the record ``reports.prune`` checks.
     files = [("report.json", json.dumps(record, indent=1, ensure_ascii=False) + "\n")]
     if not only_record:
-        files = [("report.md", render.markdown(record)), ("report.html", render.to_html(record))] + files
+        files += [("report.md", render.markdown(record)), ("report.html", render.to_html(record))]
     paths = {}
     for name, content in files:
         path = directory / name
@@ -272,14 +272,13 @@ def main(argv) -> int:
     name = started.strftime("%Y%m%dT%H%M%SZ") + "-" + _slug(args.question)
     try:
         directory = Path(args.out_dir) if args.out_dir else _reports_dir(ctx) / name
-        paths = _write(directory, record, only_record=not published)
+        with deletion_lock(ctx.root, exclusive=False):  # no deletion between this check and the write (#163)
+            if reports._check(ctx, record, args.actor):
+                return _fail("an original the report used was deleted or restricted while it was written; "
+                             "nothing was written", FAILED)
+            paths = _write(directory, record, only_record=not published)
     except OSError as error:
         return _fail(f"Could not write the report: {error}", FAILED)
-    if not args.out_dir and reports._check(ctx, record, args.actor):
-        # an original the report used was deleted (or restricted) while it was written: it is not kept (#163)
-        shutil.rmtree(directory)
-        return _fail("an original the report used was deleted or restricted while it was written; the stored "
-                     "report was removed", FAILED)
     if args.out_dir:
         print(f"Exported to {directory}. Exports are outside the store and are NOT removed when an original is "
               "deleted or its restrictions narrow; delete them yourself then.", file=sys.stderr)

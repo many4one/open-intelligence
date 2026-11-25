@@ -46,16 +46,29 @@ PUBLIC_PROTECTION = "standard"  # the public area holds only trusted public sour
 LOCK = ".workspace.lock"  # serializes manifest changes of one workspace across processes
 
 
+DELETION_LOCK = ".deletion.lock"  # deleting an original (exclusive) against writing what derives from one (shared)
+
+
 @contextmanager
-def _locked(path: Path):
+def _locked(path: Path, *, shared: bool = False):
     import fcntl
     fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        fcntl.flock(fd, fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
         yield
     finally:
         fcntl.flock(fd, fcntl.LOCK_UN)
         os.close(fd)
+
+
+@contextmanager
+def deletion_lock(root, *, exclusive: bool):
+    """Across processes of one store: a deletion and its cleanup hold it exclusively, a write of content
+    derived from an original holds it shared from the check that its original is still stored until the
+    write is committed. So no write can store anything of an original whose deletion already ran (#163)."""
+    Path(root).mkdir(parents=True, exist_ok=True)
+    with _locked(Path(root) / DELETION_LOCK, shared=not exclusive):
+        yield
 
 
 def read_protection(directory: Path) -> str | None:
@@ -317,6 +330,20 @@ class ScopeContext:
         if barred:
             return barred
         return next((d for d in found if d.full), Disclosure(False, False, found[0].reason))
+
+    def holds(self, retrieval_id: str, *, authority) -> bool:
+        """Whether the retrieval is still stored in a partition this context may read. The one check every
+        write of derived content makes under the shared deletion lock before it commits (#163)."""
+        from open_intelligence.data.original_store import StoreError
+        try:
+            self.find_original(retrieval_id, authority=authority)
+            return True
+        except StoreError as error:
+            if error.code == "unclassified":  # stored, though not readable here
+                return True
+            if error.code in ("not_found", "missing_store"):
+                return False
+            raise
 
     def find_original(self, retrieval_id: str, *, authority):
         """(store, retrieval) for an id in a readable partition; never another workspace."""

@@ -38,8 +38,11 @@ derived content (this module), and physical destruction, which goes no further t
 in the database files. Not reached (stated in every result, ``NOT_COVERED``): what was written outside the
 store, copies outside the database files, and content already sent to an external model provider.
 
-A write that runs while the original is deleted (indexing, a quote, a graph import, a report, an analysis)
-checks after it has written and removes what it wrote, so a cleanup that ran in between is not undone.
+Deletions, their cleanups and every write of derived content are serialized across processes by one lock
+(``data.scope.deletion_lock``): a deletion holds it exclusively; a write (indexing, a text version, a graph
+import, an analysis or a report) holds it shared while it checks that its original is still stored and
+commits. So no write can store anything of an original whose deletion ran, also if it stops halfway: what
+it wrote before its commit belongs to an original that was still stored, and a later deletion cleans it.
 """
 
 from __future__ import annotations
@@ -49,11 +52,12 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
-from open_intelligence.data.scope import ScopeContext, WorkspaceRegistry
+from open_intelligence.data.scope import ScopeContext, ScopeError, WorkspaceRegistry, deletion_lock, validate
 
 KEPT = ("claims a person wrote in their own words on it: quoted wording erased, hidden until a person releases "
         "their text, but a paraphrase stays stored (deleting them is planned, docs/plan.md security strand)",)
@@ -177,12 +181,6 @@ def _analyses(ctx: ScopeContext, sha256: str) -> list[str]:
     return removed
 
 
-def _present(ctx: ScopeContext, authority, retrieval_id: str, sha256: str) -> bool:
-    store = ctx.originals()
-    return store.exists() and any(r.retrieval_id == retrieval_id for r in store.list(
-        authority=authority, sha256=sha256))
-
-
 def _case_members(scope_ctx: ScopeContext, sha256: str) -> list[str]:
     """The cases of this scope that name the original as a member (case metadata: label, note, address)."""
     path = scope_ctx.directory / "cases.sqlite3"
@@ -240,9 +238,12 @@ def _purge(ctx: ScopeContext, authority, entry: dict, actor: str, bytes_removed:
     """Finish the deletion recorded in ``entry`` (retrieval id, SHA-256, scope of ``ctx``)."""
     retrieval_id, sha256, scope = entry["retrieval_id"], entry["sha256"], entry["scope"]
     result = Deletion(retrieval_id, sha256, bytes_removed)
-    if _present(ctx, authority, retrieval_id, sha256):
-        # The retrieval is still stored (its deletion failed or never ran): its derived data rests on it
-        # legitimately and is not touched; the journal entry is dropped.
+    present = _step(result, "original store", lambda: ctx.holds(retrieval_id, authority=authority))
+    if present is None:  # unknown whether it is still stored: nothing is cleaned, the entry stays pending
+        return result
+    if present:
+        # The retrieval is still stored (its deletion failed or never ran; every deletion holds the exclusive
+        # lock, so none is running now): its derived data rests on it and is not touched; the entry goes.
         _settle(ctx.root, retrieval_id)
         result.errors.append(f"retrieval {retrieval_id[:12]} is still stored in {ctx.label}; it was not deleted, so "
                              "nothing derived from it was removed")
@@ -259,7 +260,7 @@ def _purge(ctx: ScopeContext, authority, entry: dict, actor: str, bytes_removed:
     for scope_ctx in contexts:
         result.scopes.append(_clean(scope_ctx, authority, actor, sha256, retrieval_id, scope))
     if result.complete:
-        _settle(ctx.root, retrieval_id)
+        _step(result, "journal", lambda: _settle(ctx.root, retrieval_id))
     return result
 
 
@@ -267,9 +268,14 @@ def purge_derived(ctx: ScopeContext, authority, *, retrieval_id: str, actor: str
                   sha256: str | None = None) -> Deletion:
     """Finish one pending deletion of this context's partition. It must be in the journal (written before the
     original was deleted) with this retrieval id, scope and, if given, SHA-256: the cleanup is never run for
-    ids someone typed. Repeatable until it is complete."""
+    ids someone typed. Repeatable until it is complete; serialized with every other deletion."""
     for operation in PURGE_OPERATIONS:  # the caller's authority decides; it is never widened here
         authority.require(operation)
+    with deletion_lock(ctx.root, exclusive=True):
+        return _purge_one(ctx, authority, retrieval_id=retrieval_id, actor=actor, sha256=sha256)
+
+
+def _purge_one(ctx: ScopeContext, authority, *, retrieval_id: str, actor: str, sha256: str | None) -> Deletion:
     entry = next((e for e in pending(ctx.root) if e.get("retrieval_id") == retrieval_id), None)
     if entry is None:
         raise StoreError("not_pending", f"no pending deletion of retrieval {str(retrieval_id)[:12]} in the journal")
@@ -290,8 +296,21 @@ def _journal(root) -> Path:
     return path
 
 
+_RETRIEVAL_ID = re.compile(r"^[0-9a-f]{32}$")
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _fsync_dir(directory: Path) -> None:
+    fd = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def _record(ctx: ScopeContext, retrieval, actor: str) -> dict:
-    """Write the journal entry atomically before anything is deleted (no content: ids, scope, time, actor)."""
+    """Write the journal entry durably before anything is deleted (no content: ids, scope, time, actor): the
+    file and its directory entry are synced, so the entry survives a crash right after the deletion."""
     directory = _journal(ctx.root)
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     entry = {"retrieval_id": retrieval.retrieval_id, "sha256": retrieval.sha256, "scope": ctx.scope,
@@ -302,13 +321,18 @@ def _record(ctx: ScopeContext, retrieval, actor: str) -> dict:
         handle.flush()
         os.fsync(handle.fileno())
     os.replace(temp, directory / f"{retrieval.retrieval_id}.json")
+    _fsync_dir(directory)
     return entry
 
 
 def _settle(root, retrieval_id: str) -> None:
+    """Remove a journal entry (only under the exclusive deletion lock, so no running deletion loses its own)."""
     path = _journal(root) / f"{retrieval_id}.json"
-    if path.is_file() and not path.is_symlink():
+    if path.is_symlink():
+        raise StoreError("journal", f"journal entry {path.name} is a symbolic link; not removed")
+    if path.is_file():
         path.unlink()
+        _fsync_dir(path.parent)
 
 
 def pending(root) -> list[dict]:
@@ -317,15 +341,29 @@ def pending(root) -> list[dict]:
     found = []
     for path in sorted(directory.glob("*.json")) if directory.is_dir() else []:
         try:
-            entry = json.loads(path.read_text(encoding="utf-8"))
-            if not (isinstance(entry, dict) and len(str(entry.get("retrieval_id", ""))) == 32
-                    and len(str(entry.get("sha256", ""))) == 64 and isinstance(entry.get("scope"), str)
-                    and path.stem == entry["retrieval_id"]):
-                raise ValueError("incomplete entry")
-        except (OSError, ValueError) as error:
-            entry = {"unreadable": f"{path.name} ({error.__class__.__name__})"}
+            entry = _valid(path)
+        except (OSError, ValueError, ScopeError) as error:
+            entry = {"unreadable": f"{path.name} ({error})"}
         found.append(entry)
     return found
+
+
+def _valid(path: Path) -> dict:
+    """A journal entry as written by ``_record``, or ValueError: a regular file named after its retrieval id,
+    a canonical retrieval id and SHA-256, a valid scope, text for time and actor, nothing else."""
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("not a regular file")
+    entry = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(entry, dict) or set(entry) != {"retrieval_id", "sha256", "scope", "at", "actor"}:
+        raise ValueError("not a journal entry")
+    if not all(isinstance(entry[k], str) for k in entry):
+        raise ValueError("fields must be text")
+    if not _RETRIEVAL_ID.match(entry["retrieval_id"]) or path.name != f"{entry['retrieval_id']}.json":
+        raise ValueError("retrieval id is not canonical or does not match the file name")
+    if not _SHA256.match(entry["sha256"]):
+        raise ValueError("SHA-256 is not canonical")
+    validate(entry["scope"])
+    return entry
 
 
 def _context(ctx: ScopeContext, scope: str) -> ScopeContext:
@@ -339,9 +377,15 @@ def _context(ctx: ScopeContext, scope: str) -> ScopeContext:
 
 
 def purge_pending(ctx: ScopeContext, authority, *, actor: str) -> list[Deletion]:
-    """Finish every pending deletion of this store (after an error or a stopped process); repeatable."""
+    """Finish every pending deletion of this store (after an error or a stopped process); repeatable. One
+    entry that fails stays pending and is reported; the others are still finished."""
     for operation in PURGE_OPERATIONS:
         authority.require(operation)
+    with deletion_lock(ctx.root, exclusive=True):
+        return _purge_all(ctx, authority, actor)
+
+
+def _purge_all(ctx: ScopeContext, authority, actor: str) -> list[Deletion]:
     results = []
     for entry in pending(ctx.root):
         if "unreadable" in entry:
@@ -356,7 +400,12 @@ def purge_pending(ctx: ScopeContext, authority, *, actor: str) -> list[Deletion]
             failed.errors.append(f"scope {entry['scope']}: {error.__class__.__name__}: {error}")
             results.append(failed)
             continue
-        results.append(_purge(scope_ctx, authority, entry, actor, None))
+        try:
+            results.append(_purge(scope_ctx, authority, entry, actor, None))
+        except Exception as error:  # noqa: BLE001 - this entry stays pending; the others still run
+            failed = Deletion(entry["retrieval_id"], entry["sha256"], None)
+            failed.errors.append(f"{error.__class__.__name__}: {error}")
+            results.append(failed)
     return results
 
 
@@ -364,13 +413,18 @@ def delete_original(ctx: ScopeContext, authority, retrieval_id: str, *, actor: s
     """Delete one retrieval of this context's own partition and clean what was derived from it (see module)."""
     for operation in PURGE_OPERATIONS:  # checked before anything is deleted, so no deletion stops halfway
         authority.require(operation)
+    with deletion_lock(ctx.root, exclusive=True):  # no other deletion, cleanup or derived write runs meanwhile
+        return _delete(ctx, authority, retrieval_id, actor)
+
+
+def _delete(ctx: ScopeContext, authority, retrieval_id: str, actor: str) -> Deletion:
     store = ctx.originals()
     retrieval = store.resolve(retrieval_id, authority=authority)
     entry = _record(ctx, retrieval, actor)  # from here on the deletion is pending until every scope is cleaned
     try:
         removed = store.delete(retrieval.retrieval_id, authority=authority)
     except BaseException as error:
-        if _present(ctx, authority, retrieval.retrieval_id, retrieval.sha256):  # nothing deleted, nothing pending
+        if ctx.holds(retrieval.retrieval_id, authority=authority):  # nothing deleted, nothing pending
             _settle(ctx.root, retrieval.retrieval_id)
             raise
         if not isinstance(error, Exception):  # the process is stopping: the journal entry finishes it later

@@ -46,6 +46,7 @@ from open_intelligence.comparison import run as comparison
 from open_intelligence.core.foundation import Operation, digest
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.protection import Way, authorize
+from open_intelligence.data.scope import deletion_lock
 from open_intelligence.documents import source_text
 from open_intelligence.knowledge import history_refs, texts
 
@@ -626,15 +627,6 @@ class KnowledgeStore:
                 raise KnowledgeError(str(error)) from None
         return case
 
-    def _deleted_meanwhile(self, sha256: str, actor: str) -> bool:
-        """After a text version was written: if its original was deleted while it was read, delete it again (the
-        text file and row; evidence is written only on a text version that is not blocked, ``_insert_quote``),
-        so a deletion that cleaned this store before is not undone (#163). True if that happened."""
-        if any(store.exists() and store.list(authority=self.authority, sha256=sha256) for store in self.ctx.readable()):
-            return False
-        self.prune(actor=actor, apply=True, original=sha256)
-        return True
-
     def check_case_document(self, case: str, sha256: str, pointer: str = "") -> None:
         """Refuse an original as evidence of a case's claim unless it is a confirmed document of that case
         (one rule for every entry point, C1.0e). A claim without a case may cite any original this scope
@@ -978,8 +970,12 @@ class KnowledgeStore:
             raise KnowledgeError(f"no text for {retrieval.sha256[:12]}: {error}") from None
         text = extracted["text"]
         sha = digest(text.encode("utf-8"))
-        self._write_text(text, sha)
-        with self._transaction() as db:
+        with deletion_lock(self.ctx.root, exclusive=False), self._transaction() as db:
+            # Between this check and the commit no deletion can run (#163). A process that stops after the
+            # file and before the commit leaves a file no row names; ``prune`` removes such files.
+            if not self.ctx.holds(retrieval.retrieval_id, authority=self.authority):
+                raise KnowledgeError("the original was deleted while its text was read; nothing of it was kept")
+            self._write_text(text, sha)
             key = (sha, retrieval.sha256, pointer or "")
             row = db.execute("SELECT * FROM text_versions WHERE sha256 = ? AND original_sha256 = ? AND pointer = ?",
                              key).fetchone()
@@ -994,8 +990,6 @@ class KnowledgeStore:
                                  key).fetchone()
             if self._block(db, "text_version", row["id"]):
                 raise KnowledgeError(f"text version {row['id']} of this original is blocked")
-        if self._deleted_meanwhile(retrieval.sha256, actor):
-            raise KnowledgeError("the original was deleted while its text was read; nothing of it was kept")
         return dict(row), text
 
     def reextract(self, version_id: int) -> dict:
@@ -1656,6 +1650,16 @@ class KnowledgeStore:
                 path.unlink()
         return {"kind": kind, "id": target, "mode": "deleted" if delete else "blocked", "claims": affected}
 
+    def _remove_unnamed_texts(self) -> None:
+        """Remove text files no text version names (left by a process that stopped before its commit)."""
+        if not self.texts.is_dir():
+            return
+        with self._transaction() as db:  # under the write lock, so no text version is being written meanwhile
+            named = {r[0] for r in db.execute("SELECT sha256 FROM text_versions")}
+            for path in self.texts.glob("*.txt"):
+                if path.stem not in named and not path.is_symlink():
+                    path.unlink()
+
     def _text_users(self, sha: str, except_id: int) -> list[int]:
         with self._db() as db:
             rows = db.execute("SELECT id FROM text_versions WHERE sha256 = ? AND id != ?", (sha, except_id)).fetchall()
@@ -1697,6 +1701,7 @@ class KnowledgeStore:
                     found.append({"kind": "history_ref", "id": ref["id"], "original": item["sha256"], "reason": detail})
                     break
         if apply:
+            self._remove_unnamed_texts()
             for item in found:
                 self.block(item["kind"], item["id"], actor=actor, delete=True,
                            reason="source_withdrawn" if ("no longer stored" in item["reason"]

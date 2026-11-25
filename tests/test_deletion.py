@@ -366,13 +366,13 @@ def test_evidence_from_an_original_deleted_while_it_was_read_is_not_kept(root, m
 
 def test_a_graph_import_does_not_keep_an_original_deleted_meanwhile(root, monkeypatch, capsys):
     original = put_sec(root)
-    real = graph_cli.import_original
+    real = graph_cli._read
 
-    def import_and_delete(*args, **kwargs):
+    def read_then_delete(*args, **kwargs):  # the original is deleted after it was read, before the import writes
         result = real(*args, **kwargs)
         delete_original(context(root, None), EVERYTHING, original.retrieval_id, actor=ACTOR)
         return result
-    monkeypatch.setattr(graph_cli, "import_original", import_and_delete)
+    monkeypatch.setattr(graph_cli, "_read", read_then_delete)
     assert graph_cli.main(["import", original.retrieval_id, "--actor", ACTOR, "--store", str(root)]) == \
         acquisition_cli.FAILED
     assert "deleted while it was imported" in capsys.readouterr().err
@@ -382,13 +382,13 @@ def test_a_graph_import_does_not_keep_an_original_deleted_meanwhile(root, monkey
 def test_an_analysis_result_of_an_original_deleted_meanwhile_is_not_kept(root):
     from open_intelligence.ai import cli as ai_cli
     original = put_sec(root)
-    holder = context(root, None).originals()
-    path = context(root, None).analyses_dir / "a.json"
+    ctx = context(root, None)
+    path = ctx.analyses_dir / "a.json"
     record = {"source": {"retrieval_id": original.retrieval_id, "sha256": original.sha256}, "findings": []}
-    assert ai_cli._save(path, record, holder, original, EVERYTHING) and path.exists()
-    delete_original(context(root, None), EVERYTHING, original.retrieval_id, actor=ACTOR)
+    assert ai_cli._save(path, record, ctx, original, EVERYTHING) and path.exists()
+    delete_original(ctx, EVERYTHING, original.retrieval_id, actor=ACTOR)
     assert not path.exists()  # the deletion removed it
-    assert ai_cli._save(path, record, holder, original, EVERYTHING) is False and not path.exists()  # not rewritten
+    assert ai_cli._save(path, record, ctx, original, EVERYTHING) is False and not path.exists()  # not rewritten
 
 
 # -- findings of the independent review (#166) ---------------------------------------------------
