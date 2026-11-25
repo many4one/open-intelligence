@@ -275,6 +275,7 @@ class Articles:
             event["binding"] = json.loads(event["binding"] or "{}")
         version["status"] = events[-1]["status"] if events else "draft"
         version["status_event"] = events[-1] if events else None
+        version["events"] = events  # every status change: who, when, why, for which purpose
         approvals = []  # the approvals since the version last left the approved status
         for event in events:
             approvals = approvals + [event] if event["status"] == "approved" else []
@@ -313,6 +314,7 @@ class Articles:
             if shown["status_event"]:
                 shown["status_event"] = {**shown["status_event"], "note": None}
             shown["approvals"] = [{**a, "note": None} for a in shown["approvals"]]
+            shown["events"] = [{**e, "note": None} for e in shown["events"]]
         for p in passages:
             p["hidden"] = hidden.get(p["position"]) or (across and "the whole version is hidden")
             # A hidden heading or table header must not show through the context of other passages.
