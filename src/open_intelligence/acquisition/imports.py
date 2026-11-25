@@ -1,0 +1,130 @@
+"""Importing a file a person chose into a private workspace: one import core for every entry point.
+
+``import_original`` takes the file's bytes and name, where it came from, and the operator's choice about
+external processing, and stores it through ``OriginalStore.put`` with its provenance and source rules. The
+command line (``originals import``) and the Redaktion (C1.1) are adapters: they read the bytes (a path, an
+upload) and show the answer; neither has storing logic of its own.
+
+Rules (ADR-066/067, C1.0c):
+
+- only into a private workspace, never the public area, and within the store's size limit;
+- a file with a stated public web address (``public_url``, recorded as stated, not verified) permits external
+  model processing unless that website forbids it, and is never passed on in full where the source's terms
+  forbid that; every other file is internal material and permits external processing only with an explicit
+  opt-in (``allow_external``);
+- a workspace with the protection level ``keine_externe_ki`` refuses that opt-in;
+- the content type is decided from the content (``documents.extract.detect_format``), never from the name.
+
+A refusal is an ``ImportRefused`` with a short code; nothing is stored then.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import PurePath
+import urllib.parse
+
+from open_intelligence.acquisition.common import (LOCAL_FILE, external_ai_for_url, private_file_restrictions,
+                                                  web_source_restrictions)
+from open_intelligence.acquisition.sources import no_full_text_for_url
+from open_intelligence.data.original_store import OriginalRecord
+from open_intelligence.documents.extract import detect_format
+
+# The content types the formats ``detect_format`` tells apart are stored as.
+CONTENT_TYPES = {"pdf": "application/pdf", "json": "application/json", "html": "text/html",
+                 "xml": "application/xml", "plain": "text/plain",
+                 "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                 "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                 "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
+MAX_NAME = 255
+MAX_URL = 2048
+
+
+class ImportRefused(ValueError):
+    """The file is not stored; ``code`` says why (``public_area``, ``too_large``, ``protection``, ``name``,
+    ``url``, ``url_credentials``, ``both_origins``)."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+@dataclass(frozen=True)
+class ImportResult:
+    retrieval: object
+    external_permitted: bool
+    source_url: str
+    metadata: dict = field(default_factory=dict)
+
+    @property
+    def full_text_ban(self) -> dict | None:
+        return self.metadata.get("full_text_ban")
+
+
+def content_type_of(content: bytes) -> str:
+    """The content type of a file, decided from its bytes alone."""
+    return CONTENT_TYPES.get(detect_format(content, None, None), "application/octet-stream")
+
+
+def _name(name: str) -> str:
+    """The file's own name, without any folder a client may have sent along."""
+    base = PurePath(str(name or "").replace("\\", "/")).name.strip()
+    if not base or base in (".", "..") or len(base) > MAX_NAME or any(ord(ch) < 32 for ch in base):
+        raise ImportRefused("name", f"a file needs a name of at most {MAX_NAME} printable characters")
+    return base
+
+
+def _public_url(url: str) -> str:
+    url = url.strip()
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname or len(url) > MAX_URL:
+        raise ImportRefused("url", f"a public address is an http(s) address with a host name (at most {MAX_URL} "
+                                   "characters)")
+    if parts.username or parts.password:
+        raise ImportRefused("url_credentials", "a public address must not contain a user name or password; a public "
+                                               "page needs none")
+    return url
+
+
+def import_original(ctx, authority, *, content: bytes, name: str, public_url: str | None = None,
+                    allow_external: bool = False, imported_by: str = "local operator file selection") -> ImportResult:
+    """Store ``content`` as an original of the private workspace ``ctx``. See the module for the rules."""
+    if not ctx.is_private:
+        raise ImportRefused("public_area", "files are imported only into a workspace: private files are never "
+                                           "stored in the public area")
+    store = ctx.originals()
+    if len(content) > store.max_bytes:
+        raise ImportRefused("too_large", f"file exceeds the store limit of {store.max_bytes:,} bytes")
+    if allow_external and ctx.protection == "keine_externe_ki":
+        raise ImportRefused("protection", f"{ctx.label} excludes external model processing (protection level "
+                                          "keine_externe_ki)")
+    name = _name(name)
+    metadata = {"original_filename": name, "imported_by": imported_by,
+                "workspace_protection": ctx.protection or "unknown"}
+    if public_url:
+        if allow_external:
+            raise ImportRefused("both_origins", "a public address decides external processing from the website; "
+                                                "do not permit it in addition")
+        source_url = _public_url(public_url)
+        decision = external_ai_for_url(source_url)
+        metadata.update({"public_url": source_url, "origin": "downloaded by the operator from a public web address "
+                                                             "(stated at import, not verified)",
+                         "external_ai": decision})
+        ban = no_full_text_for_url(source_url)
+        if ban:  # the source's terms forbid passing such documents on in full
+            metadata.update({"full_text_disclosure": False, "full_text_ban": {"source": ban[0], "reason": ban[1]}})
+        permitted = decision["permitted"]
+        restrictions = web_source_restrictions(permitted)
+    else:
+        permitted = bool(allow_external)
+        metadata.update({"origin": "internal file (no public web address stated)",
+                         "external_ai": {"permitted": permitted, "rule": "ADR-067",
+                                         "reason": "internal file: explicit opt-in at import" if permitted
+                                         else "internal file: not permitted without an explicit opt-in"}})
+        restrictions = private_file_restrictions(permitted)
+        source_url = f"local-file:{name}"
+    record = OriginalRecord(content, LOCAL_FILE, "file", name, source_url, source_url,
+                            datetime.now(timezone.utc).isoformat(), content_type_of(content), None, metadata)
+    retrieval = store.put(record, restrictions=restrictions, authority=authority).retrieval
+    return ImportResult(retrieval, permitted, source_url, metadata)

@@ -8,27 +8,21 @@ page and permits external model processing unless that website forbids it; any o
 internal material and permits it only with ``--allow-external-processing`` (ADR-067).
 """
 
-from datetime import datetime, timezone
 from hashlib import sha256
 import json
-import mimetypes
 import os
 from pathlib import Path
 import sys
-import urllib.parse
 import uuid
 
-from open_intelligence.acquisition.common import (
-    LOCAL_FILE, RESEARCH_PURPOSE, external_ai_for_url, private_file_restrictions, web_source_restrictions,
-)
+from open_intelligence.acquisition.common import LOCAL_FILE, RESEARCH_PURPOSE
+from open_intelligence.acquisition.imports import ImportRefused, import_original
 from open_intelligence.acquisition.sources import TERMS, TRUSTED_RESTRICTIONS
 from open_intelligence.cli_common import (
     INTEGRITY, NOTHING, OK, add_common, context, operator_authority,
 )
 from open_intelligence.core.foundation import Operation
-from open_intelligence.data.original_store import OriginalRecord
 from open_intelligence.data.scope import PROTECTION_LEVELS, ScopeContext, WorkspaceRegistry
-from open_intelligence.documents.index import DocumentIndex
 
 OPERATIONS = (Operation.READ, Operation.PERSIST, Operation.DELETE)
 
@@ -57,64 +51,39 @@ def add_parsers(sub):
     add_common(p, workspace=False)
 
 
+# How the command line names a refusal of the import core (its own options), by code.
+_REFUSED = {"public_area": "originals import needs --workspace: private files are never stored in the public area",
+            "protection": "{}; --allow-external-processing is refused",
+            "both_origins": "--public-url decides external processing from the website; omit --allow-external-processing",
+            "url": "--public-url needs an http(s) address with a host name (at most 2048 characters)",
+            "url_credentials": "--public-url must not contain a user name or password; a public page needs none"}
+
+
 def _import_file(args, ctx: ScopeContext, authority) -> int:
-    if not ctx.is_private:
-        raise SystemExit("originals import needs --workspace: private files are never stored in the public area")
+    """The command line's adapter of the import core: it reads a regular file (never through a symbolic
+    link) and shows the answer; the rules are those of ``acquisition.imports``."""
     path = Path(args.id)
     if path.is_symlink() or not path.is_file():
         raise SystemExit("originals import needs an existing regular file (not a symbolic link)")
-    store = ctx.originals()
-    if path.stat().st_size > store.max_bytes:
-        raise SystemExit(f"file exceeds the store limit of {store.max_bytes:,} bytes")
-    if args.allow_external_processing and ctx.protection == "keine_externe_ki":
-        raise SystemExit(f"{ctx.label} excludes external model processing (protection level keine_externe_ki); "
-                         "--allow-external-processing is refused")
-    name = path.name
-    imported_at = datetime.now(timezone.utc).isoformat()
-    metadata = {"original_filename": name, "imported_by": "local operator file selection",
-                "workspace_protection": ctx.protection or "unknown"}
-    if args.public_url:
-        if args.allow_external_processing:
-            raise SystemExit("--public-url decides external processing from the website; omit "
-                             "--allow-external-processing")
-        url = args.public_url.strip()
-        parts = urllib.parse.urlsplit(url)
-        if parts.scheme not in ("http", "https") or not parts.hostname or len(url) > 2048:
-            raise SystemExit("--public-url needs an http(s) address with a host name (at most 2048 characters)")
-        if parts.username or parts.password:
-            raise SystemExit("--public-url must not contain a user name or password; a public page needs none")
-        decision = external_ai_for_url(url)
-        metadata.update({"public_url": url, "origin": "downloaded by the operator from a public web address "
-                                                      "(stated at import, not verified)",
-                         "external_ai": decision})
-        from open_intelligence.acquisition.sources import no_full_text_for_url
-        ban = no_full_text_for_url(url)
-        if ban:  # the source's terms forbid passing such documents on in full
-            metadata.update({"full_text_disclosure": False, "full_text_ban": {"source": ban[0], "reason": ban[1]}})
-        permitted = decision["permitted"]
-        restrictions = web_source_restrictions(permitted)
-        source_url = url
-    else:
-        permitted = args.allow_external_processing
-        metadata.update({"origin": "internal file (no public web address stated)",
-                         "external_ai": {"permitted": permitted, "rule": "ADR-067",
-                                         "reason": "internal file: explicit opt-in at import" if permitted
-                                         else "internal file: not permitted without an explicit opt-in"}})
-        restrictions = private_file_restrictions(permitted)
-        source_url = f"local-file:{name}"
-    record = OriginalRecord(path.read_bytes(), LOCAL_FILE, "file", name, source_url, source_url,
-                            imported_at, mimetypes.guess_type(name)[0], None, metadata)
-    r = store.put(record, restrictions=restrictions, authority=authority).retrieval
+    if ctx.is_private and path.stat().st_size > ctx.originals().max_bytes:  # refused before reading it
+        raise SystemExit(f"file exceeds the store limit of {ctx.originals().max_bytes:,} bytes")
+    try:
+        done = import_original(ctx, authority, content=path.read_bytes(), name=path.name,
+                               public_url=args.public_url, allow_external=args.allow_external_processing)
+    except ImportRefused as refused:
+        raise SystemExit(_REFUSED.get(refused.code, "originals import: {}").format(refused)) from None
+    r = done.retrieval
     if args.json:
         print(json.dumps(r.describe(), indent=2, ensure_ascii=False))
         return OK
-    print(f"STORED in {ctx.label}: {name}\n    id {r.retrieval_id[:12]}  {r.byte_length:,} bytes  sha256 {r.sha256}")
+    print(f"STORED in {ctx.label}: {r.record_id}\n    id {r.retrieval_id[:12]}  {r.byte_length:,} bytes  "
+          f"sha256 {r.sha256}")
     if args.public_url:
-        print(f"    source {source_url}\n    external model processing {'permitted' if permitted else 'not permitted'}"
-              f" – {metadata['external_ai']['reason']}")
-        if metadata.get("full_text_disclosure") is False:
-            print(f"    never passed on in full: {metadata['full_text_ban']['reason']}")
-    elif permitted:
+        print(f"    source {done.source_url}\n    external model processing "
+              f"{'permitted' if done.external_permitted else 'not permitted'} – {done.metadata['external_ai']['reason']}")
+        if done.full_text_ban:
+            print(f"    never passed on in full: {done.full_text_ban['reason']}")
+    elif done.external_permitted:
         print("    external model processing permitted (explicit opt-in for this internal file)")
     else:
         print("    external model processing not permitted (internal file). If it was downloaded from a public page, "
@@ -126,7 +95,7 @@ def _legacy(args, ctx: ScopeContext, authority) -> int:
     if ctx.is_private:
         raise SystemExit("data from before scopes exists only in the public area; omit --workspace")
     store = ctx.originals()
-    if not store.index.exists():
+    if not store.exists():
         print("No stored originals.")
         return NOTHING
     rows = store.legacy_list(authority=authority)
@@ -171,7 +140,7 @@ def originals(args) -> int:
         return _legacy(args, ctx, authority)
     store = ctx.originals()
     if action == "list":
-        rows = store.list(authority=authority, provider=args.provider) if store.index.exists() else []
+        rows = store.list(authority=authority, provider=args.provider) if store.exists() else []
         if args.json:
             print(json.dumps([r.describe() for r in rows], indent=2, ensure_ascii=False))
             return OK
@@ -226,7 +195,7 @@ def originals(args) -> int:
         print(f"Deleted retrieval {retrieval.retrieval_id[:12]}"
               + ("; stored bytes removed (physical erasure on disk is not guaranteed)" if removed
                  else "; bytes kept because another retrieval references them"))
-        derived = DocumentIndex(ctx.directory, scope=ctx.scope).remove_capture(retrieval.retrieval_id)
+        derived = ctx.document_index().remove_capture(retrieval.retrieval_id)
         if derived["captures"]:
             print(f"Removed it from this scope's document index ({derived['documents']} document(s) no longer "
                   "indexed); other workspaces' indexes withhold it until 'documents rebuild-index'")

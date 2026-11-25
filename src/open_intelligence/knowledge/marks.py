@@ -14,9 +14,8 @@ from __future__ import annotations
 
 import re
 
-from open_intelligence.cases.report import quote_pattern
+from open_intelligence.documents import source_text
 from open_intelligence.cases.store import CaseError, CaseStore
-from open_intelligence.comparison import run as comparison
 from open_intelligence.core.foundation import digest
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.knowledge import texts
@@ -100,12 +99,12 @@ def resolve(knowledge, body: str, case: str | None) -> tuple[dict[str, dict], li
                     try:
                         retrieval, content = knowledge._original(doc["sha256"])
                         extracted_by_key[key] = texts.extract(retrieval, content, entry["pointer"] or None)
-                    except (comparison.OrderError, StoreError, ValueError, OSError) as error:
+                    except (source_text.OriginalError, StoreError, ValueError, OSError) as error:
                         obstacles.append(f"[[{spec}]]: document {key} cannot be read now: {error}")
                         continue
                 extracted = extracted_by_key[key]
                 text = " ".join(quote.group(2).split())
-                found = quote_pattern(text).search(extracted["text"])
+                found = source_text.quote_pattern(text).search(extracted["text"])
                 if found is None:
                     obstacles.append(f"[[{spec}]]: the quote is not in the text of {key}")
                     continue
@@ -118,7 +117,7 @@ def resolve(knowledge, body: str, case: str | None) -> tuple[dict[str, dict], li
         if record is None:
             try:
                 record = knowledge.compute(case, knowledge.authority.actor)
-            except (comparison.OrderError, CaseError, StoreError, OSError, ValueError) as error:
+            except (source_text.OriginalError, CaseError, StoreError, OSError, ValueError) as error:
                 obstacles.append(f"[[{spec}]]: the Verlauf of case {case} cannot be computed: {error}")
                 record = {}
         finding = _finding(record, spec) if record else None

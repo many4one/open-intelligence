@@ -29,6 +29,7 @@ from pathlib import Path
 import re
 import sys
 
+from open_intelligence.documents import source_text
 from open_intelligence import cli_common
 from open_intelligence.cases import coverage, package, projects, report
 from open_intelligence.cases.intake import Intake, Report, describe
@@ -543,7 +544,7 @@ def main(argv=None) -> int:
     except Unreadable as error:  # a stored original of a member cannot be read
         print(f"case {args.action}: {error}", file=sys.stderr)
         return cli_common.FAILED
-    except (CaseError, comparison.OrderError, ScopeError, package.PackageError, report.ReportError) as error:
+    except (CaseError, source_text.OriginalError, ScopeError, package.PackageError, report.ReportError) as error:
         print(f"case {args.action}: {error}", file=sys.stderr)
         return cli_common.USAGE
     except (StoreError, OSError) as error:

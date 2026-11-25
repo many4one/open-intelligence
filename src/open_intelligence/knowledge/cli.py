@@ -44,6 +44,7 @@ import json
 from pathlib import Path
 import sys
 
+from open_intelligence.documents import source_text
 from open_intelligence import cli_common
 from open_intelligence.cases.store import CaseError, CaseStore
 from open_intelligence.comparison import run as comparison
@@ -593,7 +594,7 @@ def main(argv=None) -> int:
             _print(args, found, [f"{f['kind']} {f['id']}: {f['reason']}" for f in found]
                    + [("gelöscht" if args.apply else "nur aufgelistet; mit --apply löschen") if found
                       else "nichts zu entfernen"])
-    except (KnowledgeError, CaseError, comparison.OrderError, ScopeError) as error:
+    except (KnowledgeError, CaseError, source_text.OriginalError, ScopeError) as error:
         print(f"error: {error}", file=sys.stderr)
         return cli_common.USAGE
     except (StoreError, OSError) as error:

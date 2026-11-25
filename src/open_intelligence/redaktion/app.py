@@ -39,9 +39,10 @@ from starlette.responses import HTMLResponse, PlainTextResponse, RedirectRespons
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+from open_intelligence.documents import source_text
 from open_intelligence import cli_common
 from open_intelligence.cases.store import CaseError, CaseStore
-from open_intelligence.comparison import pages, run as comparison
+from open_intelligence.comparison import pages
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import PROTECTION_LEVELS, ScopeError, WorkspaceRegistry
@@ -252,7 +253,7 @@ def _guarded(handler):
     async def wrapped(request: Request):
         try:
             return await handler(request)
-        except (KnowledgeError, CaseError, comparison.OrderError, ScopeError) as error:
+        except (KnowledgeError, CaseError, source_text.OriginalError, ScopeError) as error:
             return await _refused(request, german(str(error)))
         except InputError as error:
             return await _refused(request, f"Eingabe ungültig: {error}")

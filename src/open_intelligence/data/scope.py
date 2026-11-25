@@ -282,6 +282,20 @@ class ScopeContext:
                              public_providers=self.public_providers if self.scope == PUBLIC else frozenset(),
                              **options)
 
+    def document_index(self):
+        """The document index (derived search data) of this context's own partition. Callers ask the context
+        for it, never for its file: the storage behind it may change (docs/plan.md, step D)."""
+        from open_intelligence.documents.index import DocumentIndex
+        return DocumentIndex(self.directory, scope=self.scope)
+
+    def readable_document_indexes(self) -> list:
+        """(scope, document index) this context may search, own partition first; a workspace also reads PUBLIC."""
+        from open_intelligence.documents.index import DocumentIndex
+        indexes = [(self.scope, self.document_index())]
+        if self.is_private:
+            indexes.append((PUBLIC, DocumentIndex(self.root, scope=PUBLIC)))
+        return indexes
+
     def readable(self):
         """Original stores this context may read, own partition first; a workspace also reads PUBLIC."""
         from open_intelligence.data.original_store import OriginalStore
@@ -295,7 +309,7 @@ class ScopeContext:
         over every copy of it in a readable partition: a ban on any copy holds for all; it is passed on
         in full if any copy comes from an official source and none is barred."""
         from open_intelligence.data.original_store import Disclosure, StoreError
-        found = [self.rules.disclosure(r) for store in self.readable() if store.index.exists()
+        found = [self.rules.disclosure(r) for store in self.readable() if store.exists()
                  for r in store.list(authority=authority, sha256=sha256)]
         if not found:
             raise StoreError("not_found", "no stored original with this SHA-256 in a readable partition")

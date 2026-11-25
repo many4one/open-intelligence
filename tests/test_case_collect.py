@@ -8,6 +8,7 @@ import urllib.parse
 
 import pytest
 
+from open_intelligence.documents import source_text
 from open_intelligence.acquisition import lobbyregister
 from open_intelligence.cases import cli as case_cli, collect as case_collect
 from open_intelligence.cases.store import CaseStore, FoundBy
@@ -380,7 +381,7 @@ def test_a_landing_page_with_one_pdf_link_on_the_same_host_stores_the_pdf(root, 
     [draft] = draft_members(root)
     assert draft.role == "target" and draft.link == LINKED
     assert DRAFT_URL in draft.found_by.get("detail") and "linked" in draft.found_by.get("detail")
-    holder, retrieval = comparison.find_by_sha(context(root, "fall"), READER, draft.sha256)
+    holder, retrieval = source_text.find_by_sha(context(root, "fall"), READER, draft.sha256)
     record, content = holder.read(retrieval.retrieval_id, authority=READER)
     assert content == LINKED_PDFS[LINKED] and retrieval.source_url == LINKED
     assert DRAFT_URL in record.metadata["redirects"]
@@ -484,9 +485,9 @@ def test_json_pointer_reads_one_field():
         content_type = "application/json"
         retrieval_id = "0123456789abcdef"
     content = json.dumps({"statements": {"statements": [{"text": {"text": "erste"}}, {"text": {"text": "a/b"}}]}})
-    assert comparison.text_of(Retrieval(), content.encode(), "/statements/statements/1/text/text")[0] == "a/b"
-    with pytest.raises(comparison.OrderError, match="no text"):
-        comparison.text_of(Retrieval(), content.encode(), "/statements/statements/5/text/text")
+    assert source_text.text_of(Retrieval(), content.encode(), "/statements/statements/1/text/text")[0] == "a/b"
+    with pytest.raises(source_text.OriginalError, match="no text"):
+        source_text.text_of(Retrieval(), content.encode(), "/statements/statements/5/text/text")
 
 
 # --- database migration ---------------------------------------------------------------------------------------------

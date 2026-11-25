@@ -5,6 +5,7 @@ import subprocess
 
 import pytest
 
+from open_intelligence.documents import source_text
 from open_intelligence.cli_common import context
 from open_intelligence.comparison import run as comparison
 from open_intelligence.core.foundation import Operation
@@ -51,12 +52,12 @@ def test_an_unknown_level_in_the_manifest_counts_as_none(root):
 def test_keine_externe_ki_refuses_external_processing_whatever_a_source_permits(root):
     public = put(root, "Amtlich: " + STATEMENT, "amtlich.txt", None)  # a public original permits it
     ctx = context(root, "streng")
-    pair = comparison.find_by_sha(ctx, OUT, public.sha256)
+    pair = source_text.find_by_sha(ctx, OUT, public.sha256)
     with pytest.raises(StoreError, match="excludes external model processing"):
         authorize(ctx, OUT, Way.EXTERNAL_AI, originals=[pair])
     assert authorize(ctx, OUT, Way.EXPORT)["level"] == "keine_externe_ki"  # a local export is no external AI
     assert authorize(context(root, "offen"), OUT, Way.EXTERNAL_AI,
-                     originals=[comparison.find_by_sha(context(root, "offen"), OUT, public.sha256)])
+                     originals=[source_text.find_by_sha(context(root, "offen"), OUT, public.sha256)])
 
 
 def test_standard_still_needs_the_operator_and_every_original(root):
@@ -65,7 +66,7 @@ def test_standard_still_needs_the_operator_and_every_original(root):
     with pytest.raises(StoreError):
         authorize(ctx, AUTHORITY, Way.EXTERNAL_AI)  # the operator did not opt in
     with pytest.raises(StoreError):
-        authorize(ctx, OUT, Way.EXTERNAL_AI, originals=[comparison.find_by_sha(ctx, OUT, private.sha256)])
+        authorize(ctx, OUT, Way.EXTERNAL_AI, originals=[source_text.find_by_sha(ctx, OUT, private.sha256)])
 
 
 @pytest.mark.parametrize("way", [Way.UPLOAD, Way.PUBLICATION, Way.NETWORK])
@@ -136,8 +137,8 @@ def test_no_temporary_file_outside_the_workspace_while_reading_a_pdf_or_computin
         content_type = "application/pdf"
         retrieval_id = "x" * 12
     try:
-        comparison.text_of(Pdf(), b"%PDF-1.4 not really a pdf")
-    except comparison.OrderError:
+        source_text.text_of(Pdf(), b"%PDF-1.4 not really a pdf")
+    except source_text.OriginalError:
         pass  # no text layer, or pdftotext missing: either way nothing was written to a temporary file
     if calls:
         assert calls[-1][0][:4] == ["pdftotext", "-enc", "UTF-8", "-"] and calls[-1][1]
@@ -191,7 +192,7 @@ def test_a_level_made_stricter_during_an_analysis_stops_the_next_request(root):
     from open_intelligence.ai.model import GuardedModel, ModelError
     public = put(root, "Amtlich: " + STATEMENT, "amtlich.txt", None)
     ctx = context(root, "offen")
-    pair = comparison.find_by_sha(ctx, OUT, public.sha256)
+    pair = source_text.find_by_sha(ctx, OUT, public.sha256)
     sent = []
 
     class Model:

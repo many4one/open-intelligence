@@ -37,15 +37,12 @@ DISCLOSE = (Operation.READ, Operation.REFERENCE)
 
 
 def own_index(ctx: ScopeContext) -> DocumentIndex:
-    return DocumentIndex(ctx.directory, scope=ctx.scope)
+    return ctx.document_index()
 
 
 def readable_indexes(ctx: ScopeContext) -> list[tuple[str, DocumentIndex]]:
     """This scope's index first; a workspace also reads the public index."""
-    indexes = [(ctx.scope, own_index(ctx))]
-    if ctx.is_private:
-        indexes.append((PUBLIC, DocumentIndex(ctx.root, scope=PUBLIC)))
-    return indexes
+    return ctx.readable_document_indexes()
 
 
 def processing_digest(extraction: ExtractionConfig, chunking: ChunkConfig) -> str:
@@ -362,7 +359,7 @@ def status(ctx: ScopeContext, *, authority) -> dict:
     for d in documents:
         by_status[d["status"]] = by_status.get(d["status"], 0) + 1
     try:
-        originals = len(ctx.originals().list(authority=authority)) if ctx.originals().index.exists() else 0
+        originals = len(ctx.originals().list(authority=authority)) if ctx.originals().exists() else 0
     except StoreError:
         originals = 0
     import os

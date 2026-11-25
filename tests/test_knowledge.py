@@ -9,6 +9,7 @@ import sqlite3
 import pytest
 
 from fixed_rules import FixedRules
+from open_intelligence.documents import source_text
 from open_intelligence.acquisition.common import (LOCAL_FILE, RESEARCH_PURPOSE, private_file_restrictions,
                                                   public_restrictions)
 from open_intelligence.cases.store import CaseStore, FoundBy
@@ -144,7 +145,7 @@ def test_a_correction_names_the_claim_that_supersedes_it(store, root):
 def test_originals_of_another_workspace_cannot_be_cited(store, root):
     hidden = put(root, STATEMENT, "geheim.txt", workspace="anderer")
     claim = store.add_claim("x y z", kind="quellenaussage", rendering="sinngemaess", actor="tester")
-    with pytest.raises(comparison.OrderError, match="no stored original"):
+    with pytest.raises(source_text.OriginalError, match="no stored original"):
         store.add_quote(claim, sha256=hidden.sha256, quote="Der Verband", actor="tester")
 
 
@@ -156,7 +157,7 @@ def test_public_originals_can_be_cited_from_a_workspace(store, root):
 
 def test_a_pdf_text_version_is_kept_with_tool_version_and_pages(store, root, monkeypatch):
     original = put(root, STATEMENT, "stellungnahme.pdf")
-    monkeypatch.setattr(comparison, "text_of", lambda r, c, p=None: ("Seite eins\fSeite zwei: " + STATEMENT,
+    monkeypatch.setattr(source_text, "text_of", lambda r, c, p=None: ("Seite eins\fSeite zwei: " + STATEMENT,
                                                                      "pdftotext (reading order)"))
     monkeypatch.setattr(texts, "pdftotext_version", lambda: "pdftotext version 99.1")
     claim = store.add_claim("Forderung", kind="quellenaussage", rendering="sinngemaess", actor="tester")
@@ -165,7 +166,7 @@ def test_a_pdf_text_version_is_kept_with_tool_version_and_pages(store, root, mon
     version = store.text_version(evidence["text_version"])
     assert (version["tool"], version["tool_version"], version["pages"]) == ("pdftotext", "pdftotext version 99.1", 2)
     # The check repeats against the stored text, whatever the tool does today.
-    monkeypatch.setattr(comparison, "text_of", lambda r, c, p=None: ("ganz anderer Text", "pdftotext (reading order)"))
+    monkeypatch.setattr(source_text, "text_of", lambda r, c, p=None: ("ganz anderer Text", "pdftotext (reading order)"))
     assert [o["result"] for o in store.verify(claim, actor="tester")] == ["ok"]
     assert store.reextract(version["id"])["same"] is False
 
@@ -456,7 +457,7 @@ def test_a_check_that_cannot_run_is_temporary(store, root):
     t1, t2 = put(root, LAW_V1, "v1.txt", None), put(root, LAW_V2, "v2.txt", None)
     case_with_versions(root, t1, t2)
     honest = recompute_case(store.ctx, "f", "tester")
-    results = [honest, comparison.OrderError("pdftotext (Poppler) is not installed"), honest]
+    results = [honest, source_text.OriginalError("pdftotext (Poppler) is not installed"), honest]
 
     def compute(case, actor):
         result = results.pop(0)

@@ -42,7 +42,7 @@ import sqlite3
 import subprocess
 import uuid
 
-from open_intelligence.cases.report import quote_pattern
+from open_intelligence.documents import source_text
 from open_intelligence.comparison import run as comparison
 from open_intelligence.core.foundation import Operation, digest
 from open_intelligence.data.original_store import StoreError
@@ -496,7 +496,7 @@ class KnowledgeStore:
         reading, processing and keeping derived text."""
         if cache is not None and sha256 in cache:
             return cache[sha256]
-        stores = [s for s in self.ctx.readable() if s.index.exists()]
+        stores = [s for s in self.ctx.readable() if s.exists()]
         if not stores:
             outcome = ("unavailable", "no original store readable here")
         else:
@@ -522,7 +522,7 @@ class KnowledgeStore:
         return outcome
 
     def _original(self, sha256: str):
-        holder, retrieval = comparison.find_by_sha(self.ctx, self.authority, sha256)
+        holder, retrieval = source_text.find_by_sha(self.ctx, self.authority, sha256)
         for operation in READ_OPERATIONS:
             holder.check(retrieval, operation, authority=self.authority)
         return holder.read(retrieval.retrieval_id, authority=self.authority)
@@ -689,7 +689,7 @@ class KnowledgeStore:
                         return item["label"]
             except Exception:  # noqa: BLE001 - a case that cannot be read gives no label; fall back below
                 pass
-        _, retrieval = comparison.find_by_sha(self.ctx, self.authority, sha256)
+        _, retrieval = source_text.find_by_sha(self.ctx, self.authority, sha256)
         meta = retrieval.metadata or {}
         return (meta.get("title") or meta.get("original_filename")
                 or f"{retrieval.provider} {retrieval.record_kind} {retrieval.record_id}")
@@ -708,7 +708,7 @@ class KnowledgeStore:
             raise KnowledgeError("a verbatim claim is a source statement or a register value, never a fact")
         case = self._check_case(case)
         if kind == "registerangabe":
-            _, retrieval = comparison.find_by_sha(self.ctx, self.authority, sha256)
+            _, retrieval = source_text.find_by_sha(self.ctx, self.authority, sha256)
             if retrieval.provider not in REGISTER_PROVIDERS:
                 raise KnowledgeError(f"a register value comes from a register ({', '.join(sorted(REGISTER_PROVIDERS))}), "
                                      f"not from {retrieval.provider}; take it as a source statement")
@@ -796,7 +796,7 @@ class KnowledgeStore:
                                                actor, None)
                         claims.append(claim)
                 return {"run": run_id, "claims": claims, "outcome": "ok"}
-            except (KnowledgeError, StoreError, comparison.OrderError, sqlite3.DatabaseError) as error:
+            except (KnowledgeError, StoreError, source_text.OriginalError, sqlite3.DatabaseError) as error:
                 run = {**run, "outcome": "failed", "detail": f"not stored: {error}"}
         with self._transaction() as db:
             run_id = self._insert_run(db, {**run, "outcome": "failed"}, actor)
@@ -816,8 +816,8 @@ class KnowledgeStore:
         pairs = []
         for sha in sorted(originals):
             try:
-                pairs.append(comparison.find_by_sha(self.ctx, self.authority, sha))
-            except comparison.OrderError as error:
+                pairs.append(source_text.find_by_sha(self.ctx, self.authority, sha))
+            except source_text.OriginalError as error:
                 raise KnowledgeError(f"external processing not permitted for {sha[:12]}: {error}") from None
         try:  # one decision for level, operator and every original (data/protection.py)
             authorize(self.ctx, self.authority, Way.EXTERNAL_AI, originals=pairs)
@@ -955,7 +955,7 @@ class KnowledgeStore:
         retrieval, content = self._original(sha256)
         try:
             extracted = texts.extract(retrieval, content, pointer or None)
-        except (comparison.OrderError, ValueError, OSError, subprocess.TimeoutExpired) as error:
+        except (source_text.OriginalError, ValueError, OSError, subprocess.TimeoutExpired) as error:
             raise KnowledgeError(f"no text for {retrieval.sha256[:12]}: {error}") from None
         text = extracted["text"]
         sha = digest(text.encode("utf-8"))
@@ -992,7 +992,7 @@ class KnowledgeStore:
         quote = " ".join((quote or "").split())
         if len(quote) < 3:
             raise KnowledgeError("a quote needs at least three characters")
-        found = list(quote_pattern(quote).finditer(text))
+        found = list(source_text.quote_pattern(quote).finditer(text))
         if not found:
             return {"quote": quote, "status": "not_found", "method": "not found in the text version"}
         start, end = found[0].span()
@@ -1271,7 +1271,7 @@ class KnowledgeStore:
                         record = record or self.compute(case, actor)
                         found, detail = history_refs.find_again(record, self._raw_ref(row["history_ref"]))
                         result = "ok" if found == "ok" else "changed"
-                    except (comparison.OrderError, StoreError, OSError, ValueError, subprocess.TimeoutExpired) as error:
+                    except (source_text.OriginalError, StoreError, OSError, ValueError, subprocess.TimeoutExpired) as error:
                         result, detail = "unavailable", f"could not compute the case: {error}"
             outcomes.append({"evidence": row["id"], "method": method, "result": result, "detail": detail})
         with self._transaction() as db:
@@ -1301,7 +1301,7 @@ class KnowledgeStore:
             text = self.read_text(row["text_version"])
         except KnowledgeError as error:
             return "unavailable", str(error)
-        if quote_pattern(row["quote"]).fullmatch(text[row["char_start"]:row["char_end"]]):
+        if source_text.quote_pattern(row["quote"]).fullmatch(text[row["char_start"]:row["char_end"]]):
             return "ok", f"at characters {row['char_start']}–{row['char_end']} of text version {row['text_version']}"
         return "changed", "the quote no longer stands at the recorded place"
 
@@ -1435,8 +1435,8 @@ class KnowledgeStore:
             self._check_case(ident)
         else:
             try:
-                ident = comparison.find_by_sha(self.ctx, self.authority, ident)[1].sha256
-            except comparison.OrderError as error:
+                ident = source_text.find_by_sha(self.ctx, self.authority, ident)[1].sha256
+            except source_text.OriginalError as error:
                 raise KnowledgeError(str(error)) from None
         return kind, ident
 
@@ -1625,10 +1625,10 @@ class KnowledgeStore:
                 try:
                     entry["title"] = self._source_label(version["original_sha256"], version["pointer"],
                                                         row["case_name"])
-                    _, retrieval = comparison.find_by_sha(self.ctx, self.authority, version["original_sha256"])
+                    _, retrieval = source_text.find_by_sha(self.ctx, self.authority, version["original_sha256"])
                     entry["original"] = {"retrieval_id": retrieval.retrieval_id,
                                          "content_type": retrieval.content_type or "", "page": item["page"]}
-                except (comparison.OrderError, StoreError, KnowledgeError) as error:
+                except (source_text.OriginalError, StoreError, KnowledgeError) as error:
                     entry["original_error"] = str(error)
                 if item["quote_status"] == "verified":
                     try:
@@ -1648,10 +1648,10 @@ class KnowledgeStore:
                     entry["changes"] = [d for d in (snapshot.get("step") or {}).get("diff") or []
                                         if d.get("op") != "equal"][:40]
                     try:
-                        _, retrieval = comparison.find_by_sha(self.ctx, self.authority, ref["version_sha256"])
+                        _, retrieval = source_text.find_by_sha(self.ctx, self.authority, ref["version_sha256"])
                         entry["original"] = {"retrieval_id": retrieval.retrieval_id,
                                              "content_type": retrieval.content_type or "", "page": None}
-                    except (comparison.OrderError, StoreError) as error:
+                    except (source_text.OriginalError, StoreError) as error:
                         entry["original_error"] = str(error)
             found.append(entry)
         return found
