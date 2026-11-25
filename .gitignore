@@ -7,7 +7,9 @@ build/
 work/
 open-intelligence-store/
 .env
-data/
+# the local data folder at the repository root (mounted as /data in Docker); anchored, so that
+# source folders named data (src/open_intelligence/data/) are not ignored
+/data/
 
 # gold review: downloaded PDF verification and DIP texts (never committed)
 eval/gold-review/.cache/
