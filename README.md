@@ -182,9 +182,10 @@ uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
      everything that was ever said about the source.
      Derived content stays only where another copy of the same bytes *backs* it: a copy in the same
      partition (for an original of the public area also another public one) that permits reading,
-     processing and keeping it. A public copy never backs a workspace's own deletion. A write that was
-     running meanwhile (indexing, a quote, a graph import, a report, an analysis) checks afterwards and
-     keeps nothing of a deleted original.
+     processing and keeping it. A public copy never backs a workspace's own deletion. Deletions and every write of
+     derived content (indexing, a text version, a graph import, a report, an analysis) are serialized
+     across processes by one lock: a write checks under it that its original is still stored and commits
+     before any deletion can run, so nothing of a deleted original is stored again.
   3. *Physical destruction* is kept apart, in two parts:
      - inside the database files, SQLite `secure_delete` overwrites deleted rows (original store, document
        index, knowledge layer, entity store), and the full-text index merges its segments after a removal;

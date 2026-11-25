@@ -100,12 +100,14 @@ def _write(directory: Path, record: dict, *, only_record: bool = False) -> dict:
     if not directory.parent.is_dir():
         raise OSError(f"{directory.parent} is not a directory")
     directory.mkdir(mode=0o700)
-    # The record first: a folder left by a stopped process always has the record ``reports.prune`` checks.
-    files = [("report.json", json.dumps(record, indent=1, ensure_ascii=False) + "\n")]
+    # The record first, rendered pages after it: a folder left by a stopped process always holds the record
+    # ``reports.prune`` checks.
+    files = [("report.json", lambda: json.dumps(record, indent=1, ensure_ascii=False) + "\n")]
     if not only_record:
-        files += [("report.md", render.markdown(record)), ("report.html", render.to_html(record))]
+        files += [("report.md", lambda: render.markdown(record)), ("report.html", lambda: render.to_html(record))]
     paths = {}
-    for name, content in files:
+    for name, make in files:
+        content = make()
         path = directory / name
         descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:

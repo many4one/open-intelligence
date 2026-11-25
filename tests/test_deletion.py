@@ -467,7 +467,8 @@ def test_a_copy_the_current_source_rules_refuse_backs_nothing(root, monkeypatch)
     assert not derived_in(root, "alpha", first.sha256)["knowledge"]
 
 
-@pytest.mark.parametrize("broken", ["wissen.sqlite3", "graph.sqlite3", "index.sqlite3", "analyses"])
+@pytest.mark.parametrize("broken", ["wissen.sqlite3", "graph.sqlite3", "documents.sqlite3", "index.sqlite3",
+                                    "analyses"])
 def test_a_defective_store_is_reported_and_the_others_are_cleaned(root, capsys, broken):
     """4, 8: real damaged stores in one workspace; nothing stops the cleanup of the rest, nothing is silent."""
     original = put_sec(root)
@@ -547,3 +548,161 @@ def test_no_trace_of_the_text_is_left_inside_the_database_files(root):
     delete_original(context(root, None), EVERYTHING, original.retrieval_id, actor=ACTOR)
     for path in files:
         assert b"Devasini" not in path.read_bytes(), path
+
+
+# -- second review (#166): separate processes, crashes, the journal ---------------------------------
+
+import multiprocessing  # noqa: E402
+import time  # noqa: E402
+
+SPAWN = multiprocessing.get_context("spawn")
+import deletion_children  # noqa: E402  (spawned children import it by name)
+
+
+def test_a_running_deletion_keeps_its_journal_while_another_process_resumes(root):
+    original = put_sec(root)
+    use_everywhere(root, original)
+    deleted, go, done = SPAWN.Event(), SPAWN.Event(), SPAWN.Queue()
+    deleting = SPAWN.Process(target=deletion_children._child_delete_paused,
+                             args=(root, original.retrieval_id, deleted, go))
+    deleting.start()
+    assert deleted.wait(20)  # the original is gone, the cleanup has not run, the lock is held
+    resuming = SPAWN.Process(target=deletion_children._child_purge, args=(root, done))
+    resuming.start()
+    time.sleep(1.0)
+    assert resuming.is_alive()  # waits for the running deletion instead of taking its journal away
+    assert [e["retrieval_id"] for e in pending(root)] == [original.retrieval_id]
+    go.set()
+    deleting.join(30)
+    resuming.join(30)
+    assert deleting.exitcode == 0 and resuming.exitcode == 0
+    assert done.get(timeout=5) == []  # nothing was left for the second process
+    assert pending(root) == [] and all(clean(root, w, original.sha256) for w in (None, "alpha", "beta"))
+
+
+def test_storing_and_removing_the_same_bytes_in_two_processes_never_loses_a_referenced_file(root, monkeypatch):
+    original = put_sec(root)
+    store = context(root, None).originals()
+    # 1) a removal holds the lock (file unlinked, not committed) while another process stores the same bytes
+    monkeypatch.setattr(type(store), "remove_unreferenced", lambda self, sha: True)
+    store.delete(original.retrieval_id, authority=EVERYTHING)  # rows gone, file left (as after a crash)
+    monkeypatch.undo()
+    inside, go = SPAWN.Event(), SPAWN.Event()
+    remover = SPAWN.Process(target=deletion_children._child_slow_object,
+                            args=(root, original.sha256, inside, go, "remove"))
+    remover.start()
+    assert inside.wait(20)
+    go.set()  # release shortly after the parent's put started waiting on the store's write lock
+    again = put_sec(root)
+    remover.join(30)
+    assert remover.exitcode == 0
+    assert store.read(again.retrieval_id, authority=EVERYTHING)[1] == SEC.read_bytes()  # its file is there
+    # 2) a put holds the lock (file found, reference not yet committed) while another removal runs
+    monkeypatch.setattr(type(store), "remove_unreferenced", lambda self, sha: True)
+    store.delete(again.retrieval_id, authority=EVERYTHING)
+    monkeypatch.undo()
+    inside, go = SPAWN.Event(), SPAWN.Event()
+    storer = SPAWN.Process(target=deletion_children._child_slow_object,
+                           args=(root, original.sha256, inside, go, "put", SEC.read_bytes()))
+    storer.start()
+    assert inside.wait(20)
+    go.set()
+    removed_now = store.remove_unreferenced(original.sha256)  # waits for the put's commit, then sees its row
+    storer.join(30)
+    assert storer.exitcode == 0 and removed_now is False
+    (last,) = store.list(authority=EVERYTHING, sha256=original.sha256)
+    assert store.read(last.retrieval_id, authority=EVERYTHING)[1] == SEC.read_bytes()
+
+
+def test_a_process_that_dies_between_writing_and_committing_leaves_nothing_after_the_deletion(root):
+    original = put_sec(root, "alpha")
+    crashed = SPAWN.Process(target=deletion_children._child_quote_then_crash, args=(root, original.sha256))
+    crashed.start()
+    crashed.join(30)
+    assert crashed.exitcode == 9
+    texts_dir = context(root, "alpha").directory / "wissen" / "texte"
+    assert list(texts_dir.glob("*.txt"))  # the text file was written, its row never committed
+    reports.directory(context(root, None)).mkdir(parents=True)
+    public = put_sec(root, content=SEC.read_bytes() + b"\n<!-- oeffentlich -->")
+    record = {"passages": [{"sha256": public.sha256, "captures": [service._capture(public)]}]}
+    report = SPAWN.Process(target=deletion_children._child_report_then_crash, args=(root, record))
+    report.start()
+    report.join(30)
+    assert report.exitcode == 9 and (reports.directory(context(root, None)) / "abgebrochen" / "report.json").exists()
+    assert delete_original(context(root, "alpha"), EVERYTHING, original.retrieval_id, actor=ACTOR).complete
+    assert delete_original(context(root, None), EVERYTHING, public.retrieval_id, actor=ACTOR).complete
+    assert not list(texts_dir.glob("*.txt")) and clean(root, "alpha", original.sha256)
+    assert not (reports.directory(context(root, None)) / "abgebrochen").exists()
+
+
+ENTRY = {"retrieval_id": "a" * 32, "sha256": "b" * 64, "scope": "public", "at": "2026-11-25", "actor": "x"}
+
+
+@pytest.mark.parametrize("name, content", [
+    ("broken", "{ not json"),
+    ("wrong types", json.dumps({**ENTRY, "sha256": 5})),
+    ("upper-case id", json.dumps({**ENTRY, "retrieval_id": "A" * 32})),
+    ("short sha", json.dumps({**ENTRY, "sha256": "b" * 63})),
+    ("bad scope", json.dumps({**ENTRY, "scope": "private:../../x"})),
+    ("extra field", json.dumps({**ENTRY, "note": "x"})),
+    ("other file name", json.dumps({**ENTRY, "retrieval_id": "c" * 32})),
+])
+def test_a_damaged_journal_entry_is_reported_and_starts_no_cleanup(root, capsys, name, content):
+    original = put_sec(root)
+    use_everywhere(root, original)
+    journal = root / "deletions"
+    journal.mkdir()
+    (journal / f"{ENTRY['retrieval_id']}.json").write_text(content)
+    assert cli("purge-derived", "--confirm", root=root) == acquisition_cli.FAILED
+    assert "cannot be read" in capsys.readouterr().err
+    assert (journal / f"{ENTRY['retrieval_id']}.json").exists()  # kept for a person to look at
+    assert derived_in(root, "alpha", original.sha256)["knowledge"]  # nothing was cleaned
+
+
+def test_symbolic_links_in_the_journal_are_refused(root, capsys, tmp_path):
+    journal = root / "deletions"
+    journal.mkdir(parents=True)
+    target = tmp_path / "elsewhere.json"
+    target.write_text(json.dumps(ENTRY))
+    (journal / f"{ENTRY['retrieval_id']}.json").symlink_to(target)
+    assert cli("purge-derived", "--confirm", root=root) == acquisition_cli.FAILED
+    assert "not a regular file" in capsys.readouterr().err and target.exists()
+    (journal / f"{ENTRY['retrieval_id']}.json").unlink()
+    journal.rmdir()
+    journal.symlink_to(tmp_path)
+    assert cli("purge-derived", "--confirm", root=root) == acquisition_cli.FAILED
+
+
+def test_one_failing_pending_deletion_does_not_stop_the_others(root, monkeypatch, capsys):
+    first, second = put_sec(root, "alpha"), put_sec(root, "beta")
+    for workspace, original in (("alpha", first), ("beta", second)):
+        process(root, original.retrieval_id, workspace)
+    monkeypatch.setattr(deletion, "_clean", lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt()))
+    for workspace, original in (("alpha", first), ("beta", second)):
+        with pytest.raises(KeyboardInterrupt):
+            delete_original(context(root, workspace), EVERYTHING, original.retrieval_id, actor=ACTOR)
+    monkeypatch.undo()
+    assert len(pending(root)) == 2
+    beta = context(root, "beta").document_index().path
+    beta.write_bytes(b"not a database, and not empty" * 30)  # the cleanup of the second cannot finish
+    capsys.readouterr()
+    assert cli("purge-derived", "--confirm", root=root) == acquisition_cli.FAILED
+    assert [e["retrieval_id"] for e in pending(root)] == [second.retrieval_id]
+    assert clean(root, "alpha", first.sha256)
+    beta.unlink()
+    assert cli("purge-derived", "--confirm", root=root) == 0 and pending(root) == []
+
+
+def test_index_and_graph_writes_are_rolled_back_when_the_process_dies_inside_them(root):
+    """4: the document index and the entity store write in one transaction each; a process that dies inside
+    it leaves nothing (SQLite rolls the transaction back), so there is nothing a deletion could miss."""
+    original = put_sec(root)
+    for child in (deletion_children._child_index_then_crash, deletion_children._child_graph_then_crash):
+        crashed = SPAWN.Process(target=child, args=(root, original.retrieval_id))
+        crashed.start()
+        crashed.join(60)
+        assert crashed.exitcode == 9, child.__name__
+    index = context(root, None).document_index()
+    assert not index.exists() or index.documents() == []
+    graph = context(root, None).graph_path
+    assert not graph.is_file() or EntityStore(graph, scope="public").dump()["sources"] == []
