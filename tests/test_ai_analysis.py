@@ -682,12 +682,13 @@ def test_private_files_are_not_analyzed_from_public_or_sent_externally_by_defaul
 FORBIDDEN = "„Keine Verarbeitung durch KI.“"
 
 
-def _import_public(tmp_path, url, capsys):
+def _import_public(tmp_path, url, capsys, opt_in=True):
     from open_intelligence.acquisition import cli as acquisition_cli
     page = tmp_path / f"page-{len(list(tmp_path.glob('page-*')))}.html"
     page.write_bytes(PRESS_RELEASE)
-    assert acquisition_cli.main(["originals", "import", str(page), "--public-url", url, "--json", "--actor", "tester",
-                                 "--store", str(tmp_path / "store"), "--workspace", "case"]) == 0
+    allow = ["--allow-external-processing"] if opt_in else []  # a stated address alone permits nothing (ADR-072)
+    assert acquisition_cli.main(["originals", "import", str(page), "--public-url", url, *allow, "--json", "--actor",
+                                 "tester", "--store", str(tmp_path / "store"), "--workspace", "case"]) == 0
     return json.loads(capsys.readouterr().out)
 
 
@@ -718,7 +719,7 @@ def test_a_prohibition_recorded_later_blocks_an_earlier_public_import(run, tmp_p
 def test_a_more_generous_current_rule_does_not_lift_a_stored_prohibition(run, tmp_path, monkeypatch, capsys):
     _workspace(tmp_path)
     _forbid(monkeypatch, "verbot.example")
-    stored_import = _import_public(tmp_path, "https://verbot.example/a.html", capsys)
+    stored_import = _import_public(tmp_path, "https://verbot.example/a.html", capsys, opt_in=False)
     assert Operation.EXTERNAL_PROCESS.value not in stored_import["restrictions"]["allowed_operations"]
     from open_intelligence.acquisition import common
     monkeypatch.delitem(common.SITE_CHECKS, "verbot.example")          # the website lifts its prohibition
@@ -773,5 +774,6 @@ def test_a_subdomain_with_a_final_dns_dot_matches_its_website(tmp_path, monkeypa
     assert external_ai_for_url("https://verbot.example./a.pdf")["permitted"] is False
     assert external_ai_for_url("https://notverbot.example./a.pdf")["permitted"] is True
     _workspace(tmp_path)
-    stored_import = _import_public(tmp_path, "https://docs.verbot.example./a.html", capsys)
+    stored_import = _import_public(tmp_path, "https://docs.verbot.example./a.html", capsys, opt_in=False)
     assert Operation.EXTERNAL_PROCESS.value not in stored_import["restrictions"]["allowed_operations"]
+    assert stored_import["metadata"]["external_ai"]["website_permits"] is False  # the prohibition was matched

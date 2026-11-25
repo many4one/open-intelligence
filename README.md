@@ -201,9 +201,11 @@ uv run open-intelligence graph import <ID> --workspace case-1 --actor "your-name
   workspaces, and the public area cannot see it. Identical bytes in two scopes
   are stored separately.
 - A file you downloaded from a public page is imported with `--public-url URL`:
-  the URL is stored as its source, and it may be sent to external model services
-  unless that website explicitly forbids it (ADR-067). The URL is what you state;
-  it is not fetched or verified. A file from a website whose documents must not be
+  the URL is stored as its source. The URL is what you state; it is not fetched or
+  verified, so **it never permits external model processing by itself** (ADR-072):
+  add `--allow-external-processing` to permit it, which is refused if that website
+  forbids it or the workspace's level is `keine_externe_ki`. Files imported earlier
+  with an address alone lose that permission until imported again with the opt-in. A file from a website whose documents must not be
   passed on in full (bundestag.de hearing statements, ministry consultation
   statements) keeps that ban: it is marked `full_text_disclosure: false` and
   `case package --full-text` is refused for it.
@@ -506,9 +508,11 @@ is permitted for every ministry unless its website explicitly forbids it (ADR-06
 BMAS, BMJV and BMG were checked and forbid nothing (23.11.2026); BMI and the economics ministry were not
 checked (their sites answer automated requests with a bot check) and are permitted like any public website.
 
-**External AI processing of public sources (ADR-067, amending ADR-066).** A document from a public
-website — read by a connector or downloaded by hand and imported with `--public-url` — may be sent to an
-external model unless the website explicitly forbids it; no check of the website is needed. A recorded
+**External AI processing of public sources (ADR-067, amending ADR-066; ADR-072 for imported files).** A
+document a connector read from a public website may be sent to an external model unless the website
+explicitly forbids it; no check of the website is needed. A file downloaded by hand and imported with
+`--public-url` needs the explicit `--allow-external-processing` in addition, because the address is only
+stated (ADR-072). A recorded
 prohibition (a `TermsCheck` with a quoted prohibition in `acquisition/common.py`, covering the site and its
 subdomains; host names are compared in lower case, without "www." and a final dot) wins, also for
 originals stored before it was recorded: before external processing both the restrictions stored with

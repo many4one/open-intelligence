@@ -4,8 +4,8 @@ scopes) and ``workspace`` (create, list) on the local store.
 Scope rules are those of ``data/scope.py``: without ``--workspace`` the public area,
 with it that private workspace (which may also read public originals). Files can only
 be imported into a workspace. A file imported with ``--public-url`` was downloaded from a public
-page and permits external model processing unless that website forbids it; any other file is
-internal material and permits it only with ``--allow-external-processing`` (ADR-067).
+page (recorded as stated, not verified); external model processing of any imported file is permitted only
+with ``--allow-external-processing``, and refused if the stated website forbids it (ADR-072).
 """
 
 from hashlib import sha256
@@ -36,10 +36,11 @@ def add_parsers(sub):
     p.add_argument("--output", help="export: new file to write")
     p.add_argument("--confirm", action="store_true", help="delete / classify-public: confirm the change")
     p.add_argument("--public-url", metavar="URL",
-                   help="import: the public web address the file was downloaded from; stored as its source, and "
-                        "external model processing is permitted unless that website forbids it (ADR-067)")
+                   help="import: the public web address the file was downloaded from; stored as its source (stated, "
+                        "not verified). It never permits external model processing by itself (ADR-072)")
     p.add_argument("--allow-external-processing", action="store_true",
-                   help="import: permit sending this internal file's text to an external model service later")
+                   help="import: permit sending this file's text to an external model service later; refused if "
+                        "the workspace or the stated website forbids it")
     add_common(p)
 
     p = sub.add_parser("workspace", help="create or list private research workspaces, or set a protection level")
@@ -54,8 +55,7 @@ def add_parsers(sub):
 # How the command line names a refusal of the import core (its own options), by code.
 _REFUSED = {"public_area": "originals import needs --workspace: private files are never stored in the public area",
             "protection": "{}; --allow-external-processing is refused",
-            "both_origins": "--public-url decides external processing from the website; omit "
-                            "--allow-external-processing",
+            "forbidden_by_site": "{}; --allow-external-processing is refused",
             "url": "--public-url needs an http(s) address with a host name (at most 2048 characters)",
             "url_credentials": "--public-url must not contain a user name or password; a public page needs none"}
 
@@ -85,11 +85,14 @@ def _import_file(args, ctx: ScopeContext, authority) -> int:
               f"{done.metadata['external_ai']['reason']}")
         if done.full_text_ban:
             print(f"    never passed on in full: {done.full_text_ban['reason']}")
+        if not done.external_permitted:
+            print("    a stated address alone does not permit it; to permit it, import with "
+                  "--allow-external-processing")
     elif done.external_permitted:
         print("    external model processing permitted (explicit opt-in for this internal file)")
     else:
-        print("    external model processing not permitted (internal file). If it was downloaded from a public page, "
-              "import it with --public-url URL; to permit an internal file, use --allow-external-processing")
+        print("    external model processing not permitted (internal file). Give the public address with "
+              "--public-url URL; to permit external processing, use --allow-external-processing")
     return OK
 
 

@@ -8,10 +8,10 @@ upload) and show the answer; neither has storing logic of its own.
 Rules (ADR-066/067, C1.0c):
 
 - only into a private workspace, never the public area, and within the store's size limit;
-- a file with a stated public web address (``public_url``, recorded as stated, not verified) permits external
-  model processing unless that website forbids it, and is never passed on in full where the source's terms
-  forbid that; every other file is internal material and permits external processing only with an explicit
-  opt-in (``allow_external``);
+- external model processing of an imported file is permitted **only with the operator's explicit opt-in**
+  (``allow_external``), with or without a stated address (ADR-072, amending ADR-067). A stated public web
+  address (``public_url``, recorded as stated, never verified) is provenance: it can only narrow, never
+  grant. If its website forbids external processing, an opt-in is refused; its full-text ban applies;
 - a workspace with the protection level ``keine_externe_ki`` refuses that opt-in;
 - the content type is decided from the content (``documents.extract.detect_format``), never from the name.
 
@@ -43,7 +43,7 @@ MAX_URL = 2048
 
 class ImportRefused(ValueError):
     """The file is not stored; ``code`` says why (``public_area``, ``too_large``, ``protection``, ``name``,
-    ``url``, ``url_credentials``, ``both_origins``)."""
+    ``url``, ``url_credentials``, ``forbidden_by_site``)."""
 
     def __init__(self, code: str, message: str):
         super().__init__(message)
@@ -103,23 +103,30 @@ def import_original(ctx, authority, *, content: bytes, name: str, public_url: st
     metadata = {"original_filename": name, "imported_by": imported_by,
                 "workspace_protection": ctx.protection or "unknown"}
     if public_url:
-        if allow_external:
-            raise ImportRefused("both_origins", "a public address decides external processing from the website; "
-                                                "do not permit it in addition")
         source_url = _public_url(public_url)
         decision = external_ai_for_url(source_url)
+        if allow_external and not decision["permitted"]:
+            raise ImportRefused("forbidden_by_site", f"{decision['site']} forbids external model processing "
+                                                     f"({decision['reason']}); it cannot be permitted for this file")
+        # A stated address is never verified, so it never grants external processing by itself (ADR-072): only
+        # the operator's explicit opt-in does, and the website's rule can still forbid it.
+        permitted = bool(allow_external)
         metadata.update({"public_url": source_url, "origin": "downloaded by the operator from a public web address "
                                                              "(stated at import, not verified)",
-                         "external_ai": decision})
+                         "external_ai": {**decision, "permitted": permitted, "opt_in": permitted, "rule": "ADR-072",
+                                         "website_permits": decision["permitted"],
+                                         "reason": ("explicit opt-in at import; the website forbids nothing known"
+                                                    if permitted else decision["reason"] if not decision["permitted"]
+                                                    else "a stated address alone does not permit it; not "
+                                                    "permitted without an explicit opt-in")}})
         ban = no_full_text_for_url(source_url)
         if ban:  # the source's terms forbid passing such documents on in full
             metadata.update({"full_text_disclosure": False, "full_text_ban": {"source": ban[0], "reason": ban[1]}})
-        permitted = decision["permitted"]
         restrictions = web_source_restrictions(permitted)
     else:
         permitted = bool(allow_external)
         metadata.update({"origin": "internal file (no public web address stated)",
-                         "external_ai": {"permitted": permitted, "rule": "ADR-067",
+                         "external_ai": {"permitted": permitted, "opt_in": permitted, "rule": "ADR-067",
                                          "reason": "internal file: explicit opt-in at import" if permitted
                                          else "internal file: not permitted without an explicit opt-in"}})
         restrictions = private_file_restrictions(permitted)

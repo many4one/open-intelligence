@@ -78,6 +78,12 @@ def web_restrictions_for_urls(*urls: str):
     return web_source_restrictions(external_ai_for_urls(urls)["permitted"])
 
 
+def _opted_in(retrieval) -> bool:
+    """Whether the operator explicitly permitted external processing when importing this file (ADR-072)."""
+    decision = (retrieval.metadata or {}).get("external_ai")
+    return isinstance(decision, dict) and decision.get("opt_in") is True
+
+
 def _web_urls(retrieval) -> tuple[str, ...]:
     """The addresses of a document from a public website (a web connector, or a file imported with
     ``--public-url``): the address stated at import, the one requested and the one that served it after a
@@ -112,7 +118,13 @@ class Rules:
         current rule never lifts a stored prohibition."""
         urls = _web_urls(retrieval)
         if urls:  # a document from a public website: the current rule of each of its websites
-            return web_restrictions_for_urls(*urls)
+            rules = web_restrictions_for_urls(*urls)
+            if retrieval.provider == LOCAL_FILE and not _opted_in(retrieval):
+                # A file imported by hand with a stated, unverified address: external processing only with the
+                # operator's explicit opt-in recorded at import (ADR-072). Imports from before that rule have
+                # none and lose it (fail closed) until they are imported again with an opt-in.
+                rules = SourceRestrictions(rules.purpose, rules.allowed_operations - {Operation.EXTERNAL_PROCESS})
+            return rules
         if retrieval.provider == LOCAL_FILE and is_private(retrieval.scope):
             return retrieval.restrictions
         if official_work(retrieval):

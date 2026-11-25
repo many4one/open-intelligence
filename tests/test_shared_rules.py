@@ -9,7 +9,7 @@ import json
 
 import pytest
 
-from open_intelligence.acquisition import cli as acquisition_cli
+from open_intelligence.acquisition import cli as acquisition_cli, common as acq_common
 from open_intelligence.acquisition.imports import ImportRefused, content_type_of, import_original
 from open_intelligence.cases.store import CaseStore, FoundBy
 from open_intelligence.cli_common import context
@@ -19,8 +19,14 @@ from open_intelligence.documents import source_text
 from open_intelligence.knowledge import cli as knowledge_cli
 from open_intelligence.knowledge.articles import Articles, VersionConflict
 from open_intelligence.knowledge.store import KnowledgeError, KnowledgeStore
+from open_intelligence.core.foundation import Operation
+from open_intelligence.data.original_store import OperatorAuthority
 from test_knowledge import AUTHORITY, QUOTE, STATEMENT, put
 from test_redaktion import client, data, post, root  # noqa: F401 - fixtures
+
+
+EXTERNAL_AUTHORITY = OperatorAuthority("jutta", AUTHORITY.purpose, frozenset(AUTHORITY.operations) | {
+    Operation.EXTERNAL_PROCESS}, "test")
 
 
 def knowledge(root, *argv) -> int:
@@ -242,7 +248,7 @@ def strict(root):
     return context(root, "streng")
 
 
-def test_the_import_core_applies_every_rule_before_anything_is_stored(root, strict):
+def test_the_import_core_applies_every_rule_before_anything_is_stored(root, strict, monkeypatch):
     ctx = context(root, "fall")
     with pytest.raises(ImportRefused) as refused:
         import_original(context(root, None), AUTHORITY, content=b"x", name="x.txt")
@@ -254,10 +260,12 @@ def test_the_import_core_applies_every_rule_before_anything_is_stored(root, stri
         with pytest.raises(ImportRefused) as refused:
             import_original(ctx, AUTHORITY, content=b"Text", name="a.txt", public_url=url)
         assert refused.value.code == code
+    monkeypatch.setitem(acq_common.SITE_CHECKS, "verbot.example", acq_common.TermsCheck(
+        "Nutzungsbedingungen verbot.example", "2026-11-25", "Vorbehalt", prohibition="„Keine Verarbeitung durch KI.“"))
     with pytest.raises(ImportRefused) as refused:
-        import_original(ctx, AUTHORITY, content=b"Text", name="a.txt", public_url="https://example.test/a",
+        import_original(ctx, AUTHORITY, content=b"Text", name="a.txt", public_url="https://verbot.example/a",
                         allow_external=True)
-    assert refused.value.code == "both_origins"
+    assert refused.value.code == "forbidden_by_site"
     small = context(root, "fall")
     small.originals = lambda **options: type(ctx).originals(ctx, max_bytes=10)
     with pytest.raises(ImportRefused) as refused:
@@ -307,3 +315,41 @@ def test_the_text_of_an_original_has_one_module_and_order_errors_stay_their_own(
     from open_intelligence.cases import report
     assert report.quote_pattern is source_text.quote_pattern
     assert evidence.Verifier is not None  # the byte-level check of the original stays a module of its own
+
+
+# -- a stated public address never permits external processing by itself (ADR-072) ------------------
+
+def test_an_internal_document_with_any_public_address_is_not_released_for_external_ai(root):
+    from open_intelligence.data.protection import Way, authorize
+    from open_intelligence.data.original_store import StoreError
+    ctx = context(root, "fall")
+    internal = b"Vertraulicher Vermerk: interne Verhandlungsposition."
+    done = import_original(ctx, AUTHORITY, content=internal, name="vermerk.txt",
+                           public_url="https://www.bundesregierung.de/irgendein-dokument.pdf")
+    assert not done.external_permitted and done.metadata["external_ai"]["website_permits"]
+    pair = source_text.find_by_sha(ctx, EXTERNAL_AUTHORITY, done.retrieval.sha256)
+    with pytest.raises(StoreError):  # neither the stored rule nor the current rule lets it out
+        authorize(ctx, EXTERNAL_AUTHORITY, Way.EXTERNAL_AI, originals=[pair])
+    released = import_original(ctx, AUTHORITY, content=internal + b" (freigegeben)", name="vermerk-frei.txt",
+                               public_url="https://www.bundesregierung.de/irgendein-dokument.pdf",
+                               allow_external=True)
+    assert released.external_permitted
+    authorize(ctx, EXTERNAL_AUTHORITY, Way.EXTERNAL_AI,
+              originals=[source_text.find_by_sha(ctx, EXTERNAL_AUTHORITY, released.retrieval.sha256)])
+
+
+def test_an_import_from_before_the_rule_loses_its_permission_without_an_opt_in(root):
+    """Imported earlier with an address alone (stored with EXTERNAL_PROCESS, no opt-in recorded): the
+    current rule withdraws it, so it no longer goes to an external model (fail closed)."""
+    from open_intelligence.acquisition.common import LOCAL_FILE, web_source_restrictions
+    from open_intelligence.data.original_store import OriginalRecord, StoreError
+    from open_intelligence.data.protection import Way, authorize
+    ctx = context(root, "fall")
+    url = "https://ec.europa.eu/info/law/consultation.pdf"
+    record = OriginalRecord(b"Interner Text mit alter Freigabe", LOCAL_FILE, "file", "alt.txt", url, url,
+                            "2026-11-24T10:00:00+00:00", "text/plain", None,
+                            {"public_url": url, "external_ai": {"permitted": True, "rule": "ADR-067"}})
+    old = ctx.originals().put(record, restrictions=web_source_restrictions(True), authority=AUTHORITY).retrieval
+    with pytest.raises(StoreError):
+        authorize(ctx, EXTERNAL_AUTHORITY, Way.EXTERNAL_AI,
+                  originals=[source_text.find_by_sha(ctx, EXTERNAL_AUTHORITY, old.sha256)])
