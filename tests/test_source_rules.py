@@ -40,7 +40,7 @@ KINDS = {
 @pytest.fixture
 def root(tmp_path):
     root = tmp_path / "store"
-    WorkspaceRegistry(root).create("alpha", actor="tester", purpose="open-source-research")
+    WorkspaceRegistry(root).create("alpha", actor="tester", purpose="open-source-research", protection="standard")
     return root
 
 
@@ -191,7 +191,7 @@ def test_an_official_source_on_a_subdomain_of_a_protected_website_stays_official
 def test_disclosure_stays_within_the_partitions_a_context_may_read(root):
     """A ban on a copy in another workspace is not seen (nor read) from here: the SHA-256 lookup keeps
     the access boundaries of the scopes."""
-    WorkspaceRegistry(root).create("beta", actor="tester", purpose="open-source-research")
+    WorkspaceRegistry(root).create("beta", actor="tester", purpose="open-source-research", protection="standard")
     alpha = ScopeContext.workspace(root, "alpha", rules=RULES)
     beta = ScopeContext.workspace(root, "beta", rules=RULES)
     mine = copy(alpha, LOCAL_FILE, EU, {"public_url": EU})

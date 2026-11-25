@@ -1452,6 +1452,20 @@
      "required": false,
      "type": null
     },
+    "--protection": {
+     "action": "_StoreAction",
+     "choices": [
+      "standard",
+      "keine_externe_ki"
+     ],
+     "const": null,
+     "default": null,
+     "dest": "protection",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
     "--store": {
      "action": "_StoreAction",
      "choices": null,
@@ -1467,7 +1481,8 @@
      "action": "_StoreAction",
      "choices": [
       "create",
-      "list"
+      "list",
+      "protect"
      ],
      "const": null,
      "default": null,

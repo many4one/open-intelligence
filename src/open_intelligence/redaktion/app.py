@@ -44,15 +44,18 @@ from open_intelligence.cases.store import CaseError, CaseStore
 from open_intelligence.comparison import pages, run as comparison
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
-from open_intelligence.data.scope import ScopeError
+from open_intelligence.data.scope import PROTECTION_LEVELS, ScopeError, WorkspaceRegistry
 from open_intelligence.knowledge import marks
-from open_intelligence.knowledge.store import CLAIM_KINDS, READ_OPERATIONS, FassungChanged, KnowledgeError, KnowledgeStore
+from open_intelligence.knowledge.store import (CLAIM_KINDS, READ_OPERATIONS, REASONS, FassungChanged, KnowledgeError,
+                                              KnowledgeStore)
 from open_intelligence.redaktion.jobs import Jobs
 from open_intelligence.redaktion.messages import german, problem_text
 
 COOKIE = "oi_redaktion"
 HOSTS = ("127.0.0.1", "localhost")
 HIDDEN = "[gesperrt]"
+PROTECTION_NAMES = {"standard": "Standard (externe KI nur, wo jede Quelle sie erlaubt und sie eingeschaltet ist)",
+                    "keine_externe_ki": "keine externe KI (unabhängig von den Quellen)"}
 CSP = ("default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; "
        "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 LABELS = {"verified": "verifiziert", "not_found": "nicht gefunden", "none": "kein Beleg", "open": "offen",
@@ -77,6 +80,7 @@ _ENV = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"),
 _ENV.filters["label"] = lambda value: LABELS.get(value, value)
 _ENV.filters["kind"] = lambda value: KIND_NAMES.get(value, value)
 _ENV.filters["de"] = german
+_ENV.filters["aussagen"] = lambda ids: [f"A{i}" for i in ids]
 _ENV.filters["hindernis"] = problem_text
 
 
@@ -129,9 +133,20 @@ def _nav(path: str) -> list[dict]:
     return items
 
 
+def _protection(config) -> str | None:
+    """The protection level of the Redaktion's workspace now (None: not set or unknown)."""
+    try:
+        return cli_common.context(config.store, config.workspace).protection
+    except ScopeError:
+        return None
+
+
 def _page(request: Request, name: str, code: int = 200, **values) -> Response:
     config: Config = request.app.state.config
     values.setdefault("nav", _nav(request.url.path))
+    values.setdefault("protection", _protection(config))
+    values.setdefault("protection_levels", PROTECTION_LEVELS)
+    values.setdefault("reasons", REASONS)
     html = _ENV.get_template(name).render(csrf=config.csrf, actor=config.actor, workspace=config.workspace or "öffentlich",
                                           style=pages.STYLE, message=request.query_params.get("ok", ""), **values)
     return _secure(HTMLResponse(html, status_code=code))
@@ -439,6 +454,49 @@ async def add_history(request: Request):
 
 
 @_guarded
+async def set_protection(request: Request):
+    """The operator sets the workspace's protection level: only stricter, recorded in its manifest."""
+    config: Config = request.app.state.config
+    if not config.workspace:
+        raise InputError("der öffentliche Bereich hat eine feste Schutzstufe")
+    form = await request.form()
+    level = str(form.get("level", ""))
+    if level not in PROTECTION_LEVELS:
+        raise InputError("unbekannte Schutzstufe")
+    WorkspaceRegistry(config.store).set_protection(config.workspace, level, actor=config.actor)
+    return _back("/", f"Schutzstufe: {PROTECTION_NAMES[level]}")
+
+
+BLOCKABLE = ("claim", "evidence", "text_version", "history_ref")
+
+
+@_guarded
+async def block_item(request: Request):
+    """Block, or block and delete, a claim, a piece of evidence, a text version (the source withdrawn) or
+    a history reference, with a ground code. Deleting needs a second, explicit confirmation."""
+    config: Config = request.app.state.config
+    _, _, knowledge = _stores(config)
+    form = await request.form()
+    kind = str(form.get("kind", ""))
+    if kind not in BLOCKABLE:
+        raise InputError("unbekannte Art")
+    target = _number(form, "id")
+    claim = _number(form, "claim")
+    reason = str(form.get("reason", ""))
+    if reason not in REASONS:
+        raise InputError("Grund fehlt")
+    delete = form.get("delete") == "ja"
+    if delete and form.get("confirm") != "ja":
+        raise InputError("Löschen bitte ausdrücklich bestätigen; es lässt sich nicht rückgängig machen")
+    result = knowledge.block(kind, target, reason=reason, actor=config.actor, delete=delete)
+    again = result.get("claims") or []
+    names = {"claim": f"Aussage A{target}", "evidence": f"Beleg {target}", "text_version": f"Textfassung {target}",
+             "history_ref": f"Verlaufsreferenz {target}"}
+    return _back(f"/aussage/{claim}", f"{names[kind]} {'gesperrt und gelöscht' if delete else 'gesperrt'} "
+                 f"({REASONS[reason]})" + (f"; erneut zu prüfen: {', '.join(f'A{c}' for c in again)}" if again else ""))
+
+
+@_guarded
 async def verify(request: Request):
     config: Config = request.app.state.config
     _, _, knowledge = _stores(config)
@@ -456,6 +514,7 @@ def create_app(config: Config) -> Starlette:
               Route("/aussage/{id:int}", claim_page), Route("/aussage/{id:int}/pruefen", assess, methods=["POST"]),
               Route("/aussage/{id:int}/beleg", add_evidence, methods=["POST"]),
               Route("/aussage/{id:int}/nachpruefen", verify, methods=["POST"]),
+              Route("/sperren", block_item, methods=["POST"]), Route("/schutzstufe", set_protection, methods=["POST"]),
               Route("/aussage/{id:int}/verlauf", add_history, methods=["POST"]),
               Route("/textfassung/{id:int}", text_page), *writing_routes(),
               Mount("/kern", app=StaticFiles(directory=pages.KERN_DIR), name="kern")]

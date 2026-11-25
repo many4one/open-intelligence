@@ -48,8 +48,8 @@ def put(root, text, name, workspace="fall"):
 @pytest.fixture
 def root(tmp_path):
     root = tmp_path / "store"
-    WorkspaceRegistry(root).create("fall", actor="tester", purpose="test")
-    WorkspaceRegistry(root).create("anderer", actor="tester", purpose="test")
+    WorkspaceRegistry(root).create("fall", actor="tester", purpose="test", protection="standard")
+    WorkspaceRegistry(root).create("anderer", actor="tester", purpose="test", protection="standard")
     return root
 
 

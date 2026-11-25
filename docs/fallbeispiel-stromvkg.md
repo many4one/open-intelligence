@@ -109,7 +109,7 @@ gesammelt.
 ## Nachvollziehen
 
 ```bash
-uv run open-intelligence workspace create fall-stromvkg --actor NAME
+uv run open-intelligence workspace create fall-stromvkg --protection standard --actor NAME
 uv run open-intelligence case create stromvkg --title "…" --anchor dip-vorgang:334922 --min-tokens 12 --workspace fall-stromvkg --actor NAME
 uv run open-intelligence case collect stromvkg --dip-vorgang 334922 --draft-bill --workspace fall-stromvkg --actor NAME
 uv run open-intelligence case confirm stromvkg --role target --workspace fall-stromvkg --actor NAME

@@ -19,7 +19,7 @@ for distribution in dist/*.whl dist/*.tar.gz; do
       --store "$repo_root/work/installed-graph-store" > /dev/null  # loads the packaged FtM schema subset
     store="$repo_root/work/installed-store"
     rm -rf "$store"
-    "$package_env/bin/open-intelligence" workspace create package-check --actor installed-package-check --store "$store" > /dev/null
+    "$package_env/bin/open-intelligence" workspace create package-check --protection standard --actor installed-package-check --store "$store" > /dev/null
     "$package_env/bin/open-intelligence" originals import "$repo_root/fixtures/inv-001/verified-acquisition/SEC.body" \
       --workspace package-check --actor installed-package-check --store "$store" --json > "$repo_root/work/installed-import.json"
     retrieval=$("$package_env/bin/python" -c 'import json,sys; print(json.load(open(sys.argv[1]))["retrieval_id"])' "$repo_root/work/installed-import.json")

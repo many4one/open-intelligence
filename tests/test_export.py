@@ -43,7 +43,7 @@ def no_network(monkeypatch):
 @pytest.fixture
 def root(tmp_path):
     root = tmp_path / "store"
-    WorkspaceRegistry(root).create("fall", actor="jutta", purpose="test")
+    WorkspaceRegistry(root).create("fall", actor="jutta", purpose="test", protection="standard")
     return root
 
 
@@ -458,3 +458,38 @@ def test_an_export_made_with_a_v1_manifest_is_still_checked_as_before(setup, tmp
     assert [(r["purpose"], r["holds"]) for r in s["exporter"].exports("bericht")] == [(PURPOSE, True)]
     s["knowledge"].block("text_version", 1, reason="source_withdrawn", actor="jutta")
     assert not s["exporter"].exports("bericht")[0]["holds"]
+
+
+def test_the_final_release_reads_the_protection_level_again(setup, root, tmp_path):
+    """A workspace that loses its level (or whose manifest becomes unreadable) while the long preflight
+    runs exports nothing: the level is read again right before the final release."""
+    from open_intelligence.data.scope import MANIFEST
+    s = setup
+    review_and_approve(s)
+    registry = WorkspaceRegistry(root)
+    path = registry.path(registry.resolve("fall").workspace_id) / MANIFEST
+
+    def meanwhile(step, done, total):
+        if step == "Dateien schreiben":  # the preflight has passed; the release is still to come
+            data = json.loads(path.read_text())
+            data.pop("protection")
+            path.write_text(json.dumps(data))
+    with pytest.raises(ExportError) as refused:
+        s["exporter"].export("bericht", tmp_path / "out", purpose=PURPOSE, actor="jutta", progress=meanwhile)
+    assert "not set or unknown" in refused.value.obstacles[0]
+    assert not (tmp_path / "out").exists() and not list(tmp_path.glob(".out.unfertig-*"))
+    assert s["exporter"].exports() == []
+
+
+def test_without_a_level_the_preflight_stops_at_once_without_checking_evidence(setup, root, monkeypatch):
+    from open_intelligence.data.scope import MANIFEST
+    s = setup
+    review_and_approve(s)
+    registry = WorkspaceRegistry(root)
+    path = registry.path(registry.resolve("fall").workspace_id) / MANIFEST
+    data = json.loads(path.read_text())
+    data.pop("protection")
+    path.write_text(json.dumps(data))
+    monkeypatch.setattr(type(s["knowledge"]), "verify", lambda *a, **k: pytest.fail("evidence was checked"))
+    check = s["exporter"].preflight("bericht", purpose=PURPOSE)
+    assert len(check["obstacles"]) == 1 and "protection level is not set or unknown" in check["obstacles"][0]

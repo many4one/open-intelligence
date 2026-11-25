@@ -40,13 +40,13 @@ from pathlib import Path
 import re
 import sqlite3
 import subprocess
-import tempfile
 import uuid
 
 from open_intelligence.cases.report import quote_pattern
 from open_intelligence.comparison import run as comparison
 from open_intelligence.core.foundation import Operation, digest
 from open_intelligence.data.original_store import StoreError
+from open_intelligence.data.protection import Way, authorize
 from open_intelligence.knowledge import history_refs, texts
 
 ENTRY_KINDS = ("organisation", "vorschrift", "regelungsvorhaben", "thema", "sonstiges")
@@ -351,10 +351,9 @@ def recompute_case(ctx, case: str, actor: str) -> dict:
     from open_intelligence.cases.store import CaseStore
     workspace = _workspace_of(ctx)
     order = CaseStore(ctx).order(case, workspace=workspace)
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "auftrag.json"
-        path.write_text(json.dumps(order, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-        order = comparison.load_order(path)
+    # Checked from bytes as ``case compare`` checks its file; no temporary file outside the workspace.
+    raw = (json.dumps(order, indent=1, ensure_ascii=False) + "\n").encode("utf-8")
+    order = comparison.load_order_bytes(raw, "auftrag.json")
     return comparison.run(order, store=str(ctx.root), actor=actor, workspace=workspace).record
 
 
@@ -651,24 +650,24 @@ class KnowledgeStore:
     def _external_permitted(self, run: dict, proposals: list[dict]) -> None:
         """A run must state whether its content left this machine. An external run is stored only if
         the operator opted in (EXTERNAL_PROCESS in the authority) and every original it used or cites
-        permits external processing under its stored and current restrictions (ADR-039). A workspace
-        protection level that excludes external AI (docs/plan.md) will be checked here as well."""
+        permits external processing under its stored and current restrictions (ADR-039), and the
+        workspace's protection level allows it (C1.0c)."""
         if not isinstance(run.get("external"), bool):
             raise KnowledgeError("a model run must state whether it was external (external: true or false)")
         if not run["external"]:
             return
-        try:
-            self.authority.require(Operation.EXTERNAL_PROCESS)
-        except StoreError as error:
-            raise KnowledgeError(f"external processing not permitted: {error}") from None
         originals = set(run.get("inputs") or []) | {e.get("sha256", "") for p in proposals
                                                      for e in p.get("evidence") or []}
+        pairs = []
         for sha in sorted(originals):
             try:
-                holder, retrieval = comparison.find_by_sha(self.ctx, self.authority, sha)
-                holder.check(retrieval, Operation.EXTERNAL_PROCESS, authority=self.authority)
-            except (comparison.OrderError, StoreError) as error:
+                pairs.append(comparison.find_by_sha(self.ctx, self.authority, sha))
+            except comparison.OrderError as error:
                 raise KnowledgeError(f"external processing not permitted for {sha[:12]}: {error}") from None
+        try:  # one decision for level, operator and every original (data/protection.py)
+            authorize(self.ctx, self.authority, Way.EXTERNAL_AI, originals=pairs)
+        except StoreError as error:
+            raise KnowledgeError(f"external processing not permitted: {error.detail or error}") from None
 
     def _claim_row(self, db, claim_id: int) -> dict:
         row = db.execute("SELECT * FROM claims WHERE id = ?", (claim_id,)).fetchone()

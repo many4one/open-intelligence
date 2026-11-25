@@ -172,7 +172,8 @@ uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
 ## Public area and private workspaces
 
 ```sh
-uv run open-intelligence workspace create case-1 --actor "your-name"
+uv run open-intelligence workspace create case-1 --protection standard --actor "your-name"
+uv run open-intelligence workspace protect case-1 --protection keine_externe_ki --actor "your-name"
 uv run open-intelligence originals import notes.pdf --workspace case-1 --actor "your-name"
 uv run open-intelligence originals import paper.pdf --public-url https://example.org/paper.pdf --workspace case-1 --actor "your-name"
 uv run open-intelligence acquire sec <CIK> --workspace case-1 --actor "your-name"
@@ -182,6 +183,14 @@ uv run open-intelligence graph import <ID> --workspace case-1 --actor "your-name
 
 - Without `--workspace` every command works in the **public area** (the store
   root). Only the official public sources above can be stored there.
+- Every workspace has a **protection level** (ADR-071), set by you when it is created or later, and
+  only ever made stricter: `standard` (external model processing only where you switch it on and
+  every source permits it) or `keine_externe_ki` (no external model processing, whatever the sources
+  permit). A workspace **without a level lets nothing out**: no released export, no external AI;
+  workspaces created before this existed must be given one (`workspace protect`, or on the
+  Redaktion's overview). No level permits upload, publication or sending content over the network.
+  One check (`data/protection.py`) decides every way out; nothing is copied to temporary files
+  outside the workspace.
 - A **workspace** (`<store>/workspaces/<id>/`) holds one private investigation:
   its own originals, analyses and entity graph. Local files can only be
   imported into a workspace. A workspace can use public originals as inputs;
@@ -849,6 +858,10 @@ Part two (B6), in the same Redaktion under **Artikel**:
   *Nur prüfen* lists every obstacle and writes nothing. Both run in the background; a progress page
   shows the step and refreshes itself (no script). Exports already made are listed with whether they
   still hold. Nothing is published or uploaded.
+- **Blocking and withdrawing sources** on the claim page: a claim, a piece of evidence, a text
+  version (the source withdrawn, for every claim that quotes it) or a history reference, with a ground
+  code; deleting the content as well needs a second confirmation. Affected exports name the article
+  passages they concern, on the export pages and the article page.
 - Obstacles and refusals are shown in German; a refused form links back to its page and shows the text
   that was typed, so nothing is lost.
 

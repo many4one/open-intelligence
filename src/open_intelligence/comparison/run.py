@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import re
 import subprocess
-import tempfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -37,7 +36,11 @@ class OrderError(ValueError):
 
 
 def load_order(path: Path) -> dict:
-    raw = Path(path).read_bytes()
+    return load_order_bytes(Path(path).read_bytes(), str(path))
+
+
+def load_order_bytes(raw: bytes, path: str = "order") -> dict:
+    """An order from its bytes, checked as ``load_order`` checks a file (no file needed)."""
     try:
         order = json.loads(raw)
     except ValueError as error:
@@ -105,14 +108,13 @@ def text_of(retrieval, content: bytes, pointer: str | None = None) -> tuple[str,
             raise OrderError(f"{retrieval.retrieval_id[:12]}: no text at JSON pointer {pointer}")
         return value, f"JSON field {pointer}"
     if "pdf" in kind or content[:5] == b"%PDF-":
-        with tempfile.TemporaryDirectory() as tmp:
-            pdf = Path(tmp) / "original.pdf"
-            pdf.write_bytes(content)
-            try:
-                done = subprocess.run(["pdftotext", "-enc", "UTF-8", str(pdf), "-"], capture_output=True,
-                                      timeout=300, check=False)
-            except FileNotFoundError:
-                raise OrderError("pdftotext (Poppler) is not installed") from None
+        # The PDF goes to pdftotext on standard input: no copy of a possibly confidential original is
+        # written to a temporary file outside its workspace (C1.0c). The output is the same as from a file.
+        try:
+            done = subprocess.run(["pdftotext", "-enc", "UTF-8", "-", "-"], input=content, capture_output=True,
+                                  timeout=300, check=False)
+        except FileNotFoundError:
+            raise OrderError("pdftotext (Poppler) is not installed") from None
         text = done.stdout.decode("utf-8", errors="replace") if done.returncode == 0 else ""
         if len(text.strip()) < 100:
             raise OrderError(f"{retrieval.retrieval_id[:12]}: the PDF has no usable text layer (scanned?); "
