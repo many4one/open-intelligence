@@ -1,0 +1,72 @@
+{% extends "base.html.j2" %}
+{% block title %}{{ article.title }}{% endblock %}
+{% block body %}
+<p><a href="/artikel">Alle Artikel</a></p>
+<h1>{{ version.title if version else article.title }}</h1>
+{% if not version %}
+<p>Noch kein Text. <a href="/artikel/{{ article.slug }}/bearbeiten">Jetzt schreiben</a></p>
+{% else %}
+<p class="muted">Version {{ version.number }} · {{ status_names[version.status] }} · {{ version.origin }} · {{ version.created_at[:16]|replace("T", " ") }} von {{ version.created_by }}{% if version.tools %} · Hilfsmittel: {{ version.tools }}{% endif %}</p>
+<div class="knopfreihe">
+<a href="/artikel/{{ article.slug }}/bearbeiten">Text bearbeiten</a>
+<a href="/artikel/{{ article.slug }}/versionen">Versionen vergleichen</a>
+<a href="/artikel/{{ article.slug }}/vorschau" target="_blank" rel="noopener">Vorschau</a>
+<a href="/artikel/{{ article.slug }}/arbeitsfassung.md">Arbeitsfassung (Markdown, intern)</a>
+<a href="/artikel/{{ article.slug }}/export">Freigabe und Export</a>
+</div>
+{% if version.protected %}<p class="fehler">{{ version.protected }}: gesperrte Passagen sind ausgeblendet; eine neue Version ohne sie schreiben.</p>{% endif %}
+
+<h2>Prüfstand</h2>
+{% set valid = reviews.values()|select|selectattr("result", "equalto", "ok")|list %}
+<p>{{ valid|length }} von {{ passages|length }} Passagen gültig geprüft · {{ problems|length }} Hindernisse vor der Freigabe{% if approval and approval.approvals %} · freigegeben für: {% for a in approval.approvals %}{{ a.purpose }}{% if not loop.last %}, {% endif %}{% endfor %} ({{ "gilt" if approval.holds else "gilt nicht mehr" }}){% endif %}</p>
+
+<h2>Passagen</h2>
+{% for p in passages %}
+{% set review = reviews.get(p.position) %}
+<div class="passage {{ 'ok' if review and review.result == 'ok' else 'offen' }}">
+<p><a href="/artikel/{{ article.slug }}/passage/{{ p.position }}">{{ p.position }} · {{ kind_names.get(p.kind, p.kind) }}</a> [{{ label_names.get(p.label, "ohne Kennzeichnung") }}]
+{% if review %}– {{ "geprüft" if review.result == "ok" else "Änderung verlangt" }} von {{ review.actor }}{% else %}– ungeprüft{% endif %}</p>
+<p>{{ p.text if p.text is not none else "[gesperrt]" }}</p>
+{% for problem in by_position.get(p.position, []) %}<p class="muted">Hindernis: {{ problem }}</p>{% endfor %}
+</div>
+{% endfor %}
+
+<h2>Status</h2>
+<div class="zwei">
+<form class="karte" method="post" action="/artikel/{{ article.slug }}/status">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<strong>Status ändern</strong> (jetzt: {{ status_names[version.status] }})
+<label for="to">Neuer Status</label><select id="to" name="to">
+<option value="in_review">in fachliche Prüfung geben</option><option value="draft">zurück zum Entwurf</option>
+<option value="approved">freigeben (Zweck nötig)</option><option value="withdrawn">zurückziehen (Begründung nötig)</option></select>
+<label for="purpose">Zweck der Freigabe</label><input id="purpose" type="text" name="purpose" placeholder="z. B. Weitergabe an …">
+<label for="case">Fall der Quellenmarken (sonst der Fall der zitierten Aussagen)</label><input id="case" type="text" name="case">
+<label for="note">Begründung oder Notiz</label><input id="note" type="text" name="note">
+<button type="submit">Status setzen</button>
+</form>
+<form class="karte" method="post" action="/artikel/{{ article.slug }}/kommentar">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<strong>Kommentar zum ganzen Artikel</strong>
+<label for="ctext">Kommentar (intern, nie im Export)</label><textarea id="ctext" name="text" rows="3" required></textarea>
+<button type="submit">Kommentieren</button>
+</form>
+</div>
+
+<h2>Kommentare</h2>
+{% for c in comments %}
+<p>{{ "Passage " ~ c.position if c.position else "Artikel" }} · {{ c.actor }}: {{ c.text if c.text is not none else "[gesperrt]" }}{% if c.resolved %} <span class="status status-ok">erledigt</span>{% else %}
+<form method="post" action="/kommentar/{{ c.id }}/erledigt" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="/artikel/{{ article.slug }}"><button type="submit">erledigt</button></form>{% endif %}</p>
+{% else %}<p>Keine Kommentare zu dieser Version.</p>{% endfor %}
+
+{% if proposals %}
+<h2>Offene Vorschläge</h2>
+{% for p in proposals %}
+<div class="passage offen"><p>Passage {{ p.position }} (Version {{ p.number }}, {{ "Modell" if p.origin == "model" else p.actor }}): {{ p.text if p.text is not none else "[gesperrt]" }}</p>
+<div class="knopfreihe">
+<form method="post" action="/vorschlag/{{ p.id }}/uebernehmen"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="slug" value="{{ article.slug }}"><button type="submit">übernehmen (neue Version)</button></form>
+<form method="post" action="/vorschlag/{{ p.id }}/verwerfen"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="slug" value="{{ article.slug }}"><button type="submit">verwerfen</button></form>
+</div></div>
+{% endfor %}
+{% endif %}
+{% endif %}
+{% endblock %}

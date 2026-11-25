@@ -1,0 +1,331 @@
+"""The Redaktion, part two: write, review passages, compare versions, preview and export (B6, ADR-068).
+
+Every page and form here goes through the same guard as part one (session, origin, CSRF) and does
+exactly what the ``knowledge article`` commands do, with the same rules: passages reviewed against
+text, context and evidence states, no reuse of hidden claims, approval for one version and purpose,
+preflight before every released export. Released exports are written only into a folder below the
+export folder chosen at start (``--export-dir``); the form names a folder, never a path.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import re
+
+from starlette.requests import Request
+from starlette.responses import HTMLResponse, Response
+from starlette.routing import Route
+
+from open_intelligence.knowledge.articles import BASES, KINDS, Articles, front_matter
+from open_intelligence.knowledge.export import ExportError, Exporter
+from open_intelligence.knowledge.store import ARTICLE_LABELS, KnowledgeError
+from open_intelligence.redaktion.app import (Config, InputError, _back, _guarded, _number, _page, _secure, _stores)
+
+MAX_IMPORT_BYTES = 2_000_000
+_FOLDER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}")
+STATUS_NAMES = {"draft": "Entwurf", "in_review": "in fachlicher Prüfung", "approved": "freigegeben",
+                "withdrawn": "zurückgezogen"}
+BASIS_NAMES = {"belegt": "belegt (zitiert verwendbare Aussagen)", "allgemein_bekannt": "allgemein bekannt",
+               "keine_tatsache": "keine Tatsachenbehauptung"}
+LABEL_NAMES = {"tatsache": "Tatsache", "quellenaussage": "Quellenaussage", "hypothese": "Hypothese",
+               "meinung": "Meinung", "einordnung": "Einordnung", "ueberleitung": "Überleitung"}
+KIND_NAMES = {"title": "Titel", "heading": "Überschrift", "paragraph": "Absatz", "list_item": "Listenpunkt",
+              "table_head": "Tabellenkopf", "table_row": "Tabellenzeile", "quote": "Zitat"}
+
+
+def _articles(request: Request, *, reference: bool = False) -> tuple[Config, Articles]:
+    config: Config = request.app.state.config
+    _, _, knowledge = _stores(config, reference=reference)
+    return config, Articles(knowledge)
+
+
+def _names() -> dict:
+    return {"status_names": STATUS_NAMES, "basis_names": BASIS_NAMES, "label_names": LABEL_NAMES,
+            "kind_names": KIND_NAMES, "labels": ARTICLE_LABELS, "bases": BASES}
+
+
+# -- articles --------------------------------------------------------------------------------------
+
+@_guarded
+async def articles_page(request: Request):
+    _, articles = _articles(request)
+    return _page(request, "articles.html.j2", articles=articles.articles(), kinds=KINDS, **_names())
+
+
+@_guarded
+async def create_article(request: Request):
+    config, articles = _articles(request)
+    form = await request.form()
+    slug = str(form.get("slug", "")).strip()
+    articles.create(slug, title=str(form.get("title", "")), actor=config.actor, kind=str(form.get("kind", "artikel")))
+    return _back(f"/artikel/{slug}/bearbeiten", "Artikel angelegt; jetzt den ersten Text schreiben")
+
+
+@_guarded
+async def import_article(request: Request):
+    config, articles = _articles(request)
+    form = await request.form()
+    upload = form.get("datei")
+    if upload is None or not hasattr(upload, "read"):
+        raise InputError("Markdown-Datei fehlt")
+    raw = await upload.read(MAX_IMPORT_BYTES + 1)
+    if len(raw) > MAX_IMPORT_BYTES:
+        raise InputError(f"die Datei ist größer als {MAX_IMPORT_BYTES // 1_000_000} MB")
+    slug = str(form.get("slug", "")).strip()
+    version = articles.import_markdown(raw, name=str(upload.filename or "import.md")[:120], slug=slug,
+                                       actor=config.actor, tools=str(form.get("tools", "")),
+                                       kind=str(form.get("kind", "artikel")))
+    note = "unverändert, keine neue Version" if version.get("unchanged") else f"Version {version['number']} importiert"
+    return _back(f"/artikel/{slug}", note)
+
+
+@_guarded
+async def article_page(request: Request):
+    _, articles = _articles(request)
+    slug = request.path_params["slug"]
+    article = articles.article(slug)
+    version = articles.version(slug)
+    passages = articles.passages(slug) if version else []
+    reviews = articles.reviews(slug) if version else {}
+    comments = articles.comments(slug, version["number"]) if version else []
+    problems = articles.problems(slug) if version else []
+    by_position = {}
+    for problem in problems:
+        by_position.setdefault(problem["position"], []).append(problem["problem"])
+    return _page(request, "article.html.j2", article=article, version=version, passages=passages, reviews=reviews,
+                 comments=comments, problems=problems, by_position=by_position,
+                 approval=articles.approval(slug) if version else None,
+                 proposals=[p for p in articles.proposals(slug) if not p["decision"]], **_names())
+
+
+@_guarded
+async def edit_page(request: Request):
+    _, articles = _articles(request)
+    slug = request.path_params["slug"]
+    article = articles.article(slug)
+    version = articles.version(slug)
+    if version and version["protected"]:
+        raise KnowledgeError(f"the latest version {version['protected']}; restore an earlier version or write anew")
+    return _page(request, "edit.html.j2", article=article, version=version,
+                 body=version["body"] if version else f"# {article['title']}\n\n", **_names())
+
+
+@_guarded
+async def save_article(request: Request):
+    config, articles = _articles(request)
+    slug = request.path_params["slug"]
+    form = await request.form()
+    expected = _number(form, "basis_version", required=False)
+    latest = articles.version(slug)
+    if (latest["number"] if latest else None) != expected:
+        raise InputError(f"inzwischen gibt es Version {latest['number'] if latest else '–'}; Text sichern, Seite neu "
+                         "laden und Änderungen übertragen")
+    body = str(form.get("body", "")).replace("\r\n", "\n")
+    meta, body = front_matter(body)
+    version = articles.save(slug, body, actor=config.actor, tools=str(form.get("tools", "")) or meta.get("tools", "")
+                            or (latest["tools"] if latest else ""))
+    if version.get("unchanged"):
+        return _back(f"/artikel/{slug}", "keine Änderung, keine neue Version")
+    unknown = version.get("unknown_labels") or []
+    return _back(f"/artikel/{slug}", f"Version {version['number']} gespeichert"
+                 + (f"; unbekannte Kennzeichnungen: {', '.join(unknown)}" if unknown else ""))
+
+
+# -- passages, comments, proposals -----------------------------------------------------------------
+
+@_guarded
+async def passage_page(request: Request):
+    _, articles = _articles(request)
+    slug, position = request.path_params["slug"], int(request.path_params["position"])
+    version = articles.version(slug)
+    passages = articles.passages(slug)
+    passage = next((p for p in passages if p["position"] == position), None)
+    if passage is None:
+        raise KnowledgeError(f"article {slug} has no passage {position}")
+    neighbours = [p for p in passages if p["position"] in passage["neighbours"]]
+    claims = []
+    for claim_id in passage["claims"]:
+        try:
+            claims.append({**articles.k.claim(claim_id), "status": articles.k.status(claim_id)})
+        except KnowledgeError:
+            claims.append({"id": claim_id, "text": None, "status": None})
+    return _page(request, "passage.html.j2", slug=slug, version=version, passage=passage, neighbours=neighbours,
+                 last=len(passages),
+                 claims=claims, review=articles.reviews(slug).get(position),
+                 comments=[c for c in articles.comments(slug, version["number"]) if c["position"] == position],
+                 problems=[p["problem"] for p in articles.problems(slug) if p["position"] == position], **_names())
+
+
+@_guarded
+async def review_passage(request: Request):
+    config, articles = _articles(request)
+    slug, position = request.path_params["slug"], int(request.path_params["position"])
+    form = await request.form()
+    expected = _number(form, "basis_version")
+    if articles.version(slug)["number"] != expected:
+        raise InputError("inzwischen gibt es eine neuere Version; Seite neu laden")
+    result = articles.review(slug, position, asserts_fact=form.get("asserts_fact") == "ja",
+                             basis=str(form.get("basis", "")), result=str(form.get("result", "")),
+                             actor=config.actor, note=str(form.get("note", "")))
+    message = "Prüfung gespeichert: " + ("in Ordnung" if result["result"] == "ok" else "Änderung verlangt")
+    if result["finding"] == "relabelled_fact":
+        message += " – als Meinung, Hypothese oder Einordnung gekennzeichnete Tatsache: belegen oder umformulieren"
+    return _back(f"/artikel/{slug}/passage/{position}", message)
+
+
+@_guarded
+async def add_comment(request: Request):
+    config, articles = _articles(request)
+    slug = request.path_params["slug"]
+    form = await request.form()
+    position = _number(form, "position", required=False)
+    articles.comment(slug, str(form.get("text", "")), actor=config.actor, position=position)
+    return _back(f"/artikel/{slug}/passage/{position}" if position else f"/artikel/{slug}", "Kommentar gespeichert")
+
+
+@_guarded
+async def resolve_comment(request: Request):
+    config, articles = _articles(request)
+    form = await request.form()
+    comment = int(request.path_params["id"])
+    articles.resolve(comment, actor=config.actor, note=str(form.get("note", "")))
+    return _back(str(form.get("back", "/artikel")) if str(form.get("back", "")).startswith("/artikel/") else "/artikel",
+                 "Kommentar erledigt")
+
+
+@_guarded
+async def propose(request: Request):
+    config, articles = _articles(request)
+    slug, position = request.path_params["slug"], int(request.path_params["position"])
+    form = await request.form()
+    articles.propose(slug, position, str(form.get("text", "")), actor=config.actor)
+    return _back(f"/artikel/{slug}/passage/{position}", "Vorschlag gespeichert; der Text bleibt, bis er übernommen wird")
+
+
+@_guarded
+async def decide_proposal(request: Request):
+    config, articles = _articles(request)
+    form = await request.form()
+    if request.path_params["decision"] not in ("uebernehmen", "verwerfen"):
+        raise InputError("unbekannte Entscheidung")
+    adopt = request.path_params["decision"] == "uebernehmen"
+    result = articles.decide(int(request.path_params["id"]), adopt=adopt, actor=config.actor)
+    slug = str(form.get("slug", ""))
+    return _back(f"/artikel/{slug}" if slug else "/artikel",
+                 "Vorschlag übernommen: neue Version" if adopt else "Vorschlag verworfen")
+
+
+# -- versions, status, preview, export -------------------------------------------------------------
+
+@_guarded
+async def versions_page(request: Request):
+    _, articles = _articles(request)
+    slug = request.path_params["slug"]
+    versions = articles.versions(slug)
+    a, b = request.query_params.get("a"), request.query_params.get("b")
+    diff = None
+    if a and b:
+        if not (a.isdigit() and b.isdigit()):
+            raise InputError("Versionen sind Zahlen")
+        diff = {"a": int(a), "b": int(b), "changes": articles.diff(slug, int(a), int(b))}
+    return _page(request, "versions.html.j2", article=articles.article(slug), versions=versions, diff=diff,
+                 **_names())
+
+
+@_guarded
+async def restore(request: Request):
+    config, articles = _articles(request)
+    slug = request.path_params["slug"]
+    form = await request.form()
+    version = articles.restore(slug, _number(form, "number"), actor=config.actor)
+    return _back(f"/artikel/{slug}", f"als Version {version['number']} wiederhergestellt")
+
+
+@_guarded
+async def set_status(request: Request):
+    config, articles = _articles(request)
+    slug = request.path_params["slug"]
+    form = await request.form()
+    to = str(form.get("to", ""))
+    if to == "approved" and not str(form.get("purpose", "")).strip():
+        raise InputError("eine Freigabe nennt ihren Zweck")
+    version = articles.set_status(slug, to, actor=config.actor, note=str(form.get("note", "")),
+                                  purpose=str(form.get("purpose", "")) if to == "approved" else "",
+                                  case=str(form.get("case", "")).strip() or None if to == "approved" else None)
+    return _back(f"/artikel/{slug}", f"Version {version['number']}: {STATUS_NAMES[version['status']]}")
+
+
+@_guarded
+async def preview(request: Request):
+    _, articles = _articles(request)
+    number = request.query_params.get("version")
+    if number is not None and not number.isdigit():
+        raise InputError("Version ist eine Zahl")
+    html = Exporter(articles).preview_html(request.path_params["slug"], number=int(number) if number else None,
+                                           assets="/kern/")
+    return _secure(HTMLResponse(html))
+
+
+@_guarded
+async def markdown(request: Request):
+    _, articles = _articles(request)
+    slug = request.path_params["slug"]
+    text = articles.export_markdown(slug, with_comments=request.query_params.get("kommentare") == "ja")
+    response = Response(text, media_type="text/markdown; charset=utf-8")
+    response.headers["Content-Disposition"] = f'attachment; filename="{slug}-arbeitsfassung.md"'
+    return _secure(response)
+
+
+@_guarded
+async def export_page(request: Request):
+    config, articles = _articles(request, reference=True)
+    slug = request.path_params["slug"]
+    approval = articles.approval(slug)
+    purpose = request.query_params.get("zweck", "")
+    check = None
+    if purpose:
+        found = Exporter(articles).preflight(slug, purpose=purpose)
+        check = {"obstacles": found["obstacles"], "sources": found["sources"], "claims": found["claims"],
+                 "marks": found["marks"]}
+    folder = f"{slug}-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}"
+    return _page(request, "export.html.j2", article=articles.article(slug), approval=approval, purpose=purpose,
+                 check=check, export_dir=str(config.export_dir), folder=folder,
+                 exports=Exporter(articles).exports(slug), **_names())
+
+
+@_guarded
+async def release(request: Request):
+    config, articles = _articles(request, reference=True)
+    slug = request.path_params["slug"]
+    form = await request.form()
+    folder = str(form.get("folder", "")).strip()
+    if not _FOLDER.fullmatch(folder):
+        raise InputError("Ordnername: Buchstaben, Ziffern, Punkt, Bindestrich, Unterstrich")
+    target = config.export_dir / folder
+    try:
+        result = Exporter(articles).export(slug, target, purpose=str(form.get("purpose", "")), actor=config.actor)
+    except ExportError as error:
+        return _page(request, "error.html.j2", code=400,
+                     error="Kein Export: " + "; ".join(error.obstacles[:8])
+                     + (f" (und {len(error.obstacles) - 8} weitere)" if len(error.obstacles) > 8 else ""))
+    return _back(f"/artikel/{slug}/export", f"Freigegebener Export {result['export']} geschrieben: "
+                 f"{result['out_dir']} ({result['files']} Dateien) – keine Veröffentlichung")
+
+
+def routes() -> list[Route]:
+    return [Route("/artikel", articles_page), Route("/artikel", create_article, methods=["POST"]),
+            Route("/artikel-import", import_article, methods=["POST"]),
+            Route("/artikel/{slug}", article_page), Route("/artikel/{slug}/bearbeiten", edit_page),
+            Route("/artikel/{slug}/speichern", save_article, methods=["POST"]),
+            Route("/artikel/{slug}/passage/{position:int}", passage_page),
+            Route("/artikel/{slug}/passage/{position:int}/pruefen", review_passage, methods=["POST"]),
+            Route("/artikel/{slug}/passage/{position:int}/vorschlag", propose, methods=["POST"]),
+            Route("/artikel/{slug}/kommentar", add_comment, methods=["POST"]),
+            Route("/kommentar/{id:int}/erledigt", resolve_comment, methods=["POST"]),
+            Route("/vorschlag/{id:int}/{decision:str}", decide_proposal, methods=["POST"]),
+            Route("/artikel/{slug}/versionen", versions_page),
+            Route("/artikel/{slug}/wiederherstellen", restore, methods=["POST"]),
+            Route("/artikel/{slug}/status", set_status, methods=["POST"]),
+            Route("/artikel/{slug}/vorschau", preview), Route("/artikel/{slug}/arbeitsfassung.md", markdown),
+            Route("/artikel/{slug}/export", export_page),
+            Route("/artikel/{slug}/export", release, methods=["POST"])]

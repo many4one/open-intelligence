@@ -1,0 +1,206 @@
+"""The Redaktion, part two (B6, ADR-068): write and import articles, review passages, comments,
+versions and restoring, status with purpose, preview, internal working copy and controlled export –
+through the browser forms, with the same rules as the command line."""
+
+import re
+
+import pytest
+from starlette.testclient import TestClient
+
+from open_intelligence.cli_common import context
+from open_intelligence.knowledge.articles import Articles
+from open_intelligence.knowledge.store import KnowledgeStore
+from open_intelligence.redaktion.app import Config, create_app
+from test_knowledge import AUTHORITY, STATEMENT, put
+from test_redaktion import BASE, TOKEN, csrf, data, post, root  # noqa: F401 - fixtures
+
+BODY = ("# Kostendeckel\n\n## Forderungen\n\nDer Verband verlangte einen Deckel [[A{claim}]]. {{: .quellenaussage}}\n\n"
+        "Das war deutlich. {{: .einordnung}}\n")
+
+
+@pytest.fixture
+def app(root, tmp_path):
+    return create_app(Config(str(root), "fall", "jutta", TOKEN, export_dir=str(tmp_path / "exporte")))
+
+
+@pytest.fixture
+def c(app):
+    client = TestClient(app, base_url=BASE, follow_redirects=False)
+    assert client.get(f"/?token={TOKEN}").status_code == 303
+    return client
+
+
+@pytest.fixture
+def public_claim(root):
+    """A confirmed claim from a public original (which may be passed on)."""
+    original = put(root, "Amtlich: " + STATEMENT, "amtlich.txt", None)
+    knowledge = KnowledgeStore(context(root, "fall"), AUTHORITY)
+    claim = knowledge.add_claim("Der Verband fordert einen Kostendeckel.", kind="quellenaussage", actor="jutta",
+                                case="altersvorsorge")
+    knowledge.add_quote(claim, sha256=original.sha256, quote="Kostendeckel im Standarddepot", actor="jutta")
+    knowledge.assess(claim, decision="confirmed", note="belegt", actor="jutta", state=2)
+    return claim
+
+
+def write(c, slug, body, basis=""):
+    page = c.get(f"/artikel/{slug}/bearbeiten").text
+    return post(c, f"/artikel/{slug}/speichern", page, body=body, basis_version=basis)
+
+
+def review_all(c, slug):
+    articles_page = c.get(f"/artikel/{slug}").text
+    count = len(re.findall(r'href="/artikel/' + slug + r'/passage/\d+"', articles_page))
+    version = re.search(r"Version (\d+) ·", articles_page).group(1)
+    for position in range(1, count + 1):
+        page = c.get(f"/artikel/{slug}/passage/{position}").text
+        label = re.search(r"Kennzeichnung: ([^<]+)</p>", page).group(1)
+        fact = label in ("Tatsache", "Quellenaussage")
+        cited = "/aussage/" in page.split("<h2>Zitierte Aussagen</h2>")[1].split("<h2>")[0]
+        response = post(c, f"/artikel/{slug}/passage/{position}/pruefen", page, asserts_fact="ja" if fact else "nein",
+                        basis="belegt" if cited else ("allgemein_bekannt" if fact else "keine_tatsache"),
+                        result="ok", basis_version=version)
+        assert response.status_code == 303, response.text
+
+
+def test_write_save_and_conflicting_saves(c, data):
+    page = c.get("/artikel").text
+    assert post(c, "/artikel", page, title="Kostendeckel", slug="deckel", kind="artikel").status_code == 303
+    assert "# Kostendeckel" in c.get("/artikel/deckel/bearbeiten").text
+    saved = write(c, "deckel", "# Kostendeckel\n\nErster Satz. {: .ueberleitung}\n\nZweiter Satz. {: .fakt}\n")
+    assert saved.status_code == 303 and "unbekannte Kennzeichnungen: fakt" in c.get(saved.headers["location"]).text
+    stale = write(c, "deckel", "# Kostendeckel\n\nAnders. {: .ueberleitung}\n", basis="")
+    assert stale.status_code == 400 and "inzwischen gibt es Version 1" in stale.text
+    assert write(c, "deckel", "# Kostendeckel\n\nAnders. {: .ueberleitung}\n", basis="1").status_code == 303
+    assert "Version 2" in c.get("/artikel/deckel").text
+
+
+def test_markdown_from_an_assistant_is_imported_through_the_form(c, data):
+    raw = "---\nHilfsmittel: ChatGPT\n---\n# Entwurf\n\nEin Satz. {: .meinung}\n".encode()
+    page = c.get("/artikel").text
+    response = c.post("/artikel-import", data={"csrf": csrf(page), "slug": "entwurf", "tools": "", "kind": "notiz"},
+                      files={"datei": ("entwurf.md", raw, "text/markdown")}, headers={"Origin": BASE})
+    assert response.status_code == 303
+    shown = c.get("/artikel/entwurf").text
+    assert "Hilfsmittel: ChatGPT" in shown and "imported" in shown and "Ein Satz." in shown
+    huge = c.post("/artikel-import", data={"csrf": csrf(page), "slug": "gross"},
+                  files={"datei": ("gross.md", b"x" * 2_000_001, "text/markdown")}, headers={"Origin": BASE})
+    assert huge.status_code == 400
+
+
+def test_passages_are_reviewed_through_the_form_with_the_same_rules(c, data, public_claim):
+    page = c.get("/artikel").text
+    post(c, "/artikel", page, title="A", slug="a", kind="artikel")
+    write(c, "a", BODY.format(claim=public_claim) + "\nDer Deckel lag bei 1,5 Prozent. {: .meinung}\n")
+    page = c.get("/artikel/a/passage/5").text
+    response = post(c, "/artikel/a/passage/5/pruefen", page, asserts_fact="ja", basis="allgemein_bekannt",
+                    result="ok", basis_version="1")
+    assert "gekennzeichnete Tatsache: belegen oder umformulieren" in c.get(response.headers["location"]).text
+    refused = post(c, "/artikel/a/passage/4/pruefen", c.get("/artikel/a/passage/4").text, asserts_fact="ja",
+                   basis="belegt", result="ok", basis_version="1")
+    assert refused.status_code == 400 and "cited claim" in refused.text
+    write(c, "a", BODY.format(claim=public_claim), basis="1")
+    stale = post(c, "/artikel/a/passage/3/pruefen", page, asserts_fact="ja", basis="belegt", result="ok",
+                 basis_version="1")
+    assert stale.status_code == 400 and "neuere Version" in stale.text
+    review_all(c, "a")
+    assert "0 Hindernisse" in c.get("/artikel/a").text
+
+
+def test_comments_are_added_resolved_and_kept_out_of_the_working_copy(c, data):
+    page = c.get("/artikel").text
+    post(c, "/artikel", page, title="A", slug="a", kind="artikel")
+    write(c, "a", "# A\n\nText. {: .ueberleitung}\n")
+    passage = c.get("/artikel/a/passage/2").text
+    assert post(c, "/artikel/a/kommentar", passage, text="Zu knapp, Beleg fehlt", position="2").status_code == 303
+    shown = c.get("/artikel/a/passage/2").text
+    assert "Zu knapp, Beleg fehlt" in shown
+    comment = re.search(r'/kommentar/(\d+)/erledigt', shown).group(1)
+    assert post(c, f"/kommentar/{comment}/erledigt", shown, back="/artikel/a/passage/2").status_code == 303
+    assert "erledigt</span>" in c.get("/artikel/a/passage/2").text
+    copy = c.get("/artikel/a/arbeitsfassung.md")
+    assert "attachment" in copy.headers["content-disposition"] and "interne Arbeitsfassung" in copy.text
+    assert "Zu knapp" not in copy.text and "Zu knapp" in c.get("/artikel/a/arbeitsfassung.md?kommentare=ja").text
+
+
+def test_versions_are_compared_and_restored(c, data):
+    page = c.get("/artikel").text
+    post(c, "/artikel", page, title="A", slug="a", kind="artikel")
+    write(c, "a", "# A\n\nDer Satz ist alt. {: .meinung}\n")
+    write(c, "a", "# A\n\nDer Satz ist neu. {: .meinung}\n", basis="1")
+    diff = c.get("/artikel/a/versionen?a=1&b=2").text
+    assert "<del>alt.</del>" in diff and "<ins>neu.</ins>" in diff
+    versions = c.get("/artikel/a/versionen").text
+    assert post(c, "/artikel/a/wiederherstellen", versions, number="1").status_code == 303
+    assert "Der Satz ist alt." in c.get("/artikel/a").text and "Version 3" in c.get("/artikel/a").text
+    assert c.get("/artikel/a/versionen?a=x&b=2").status_code == 400
+
+
+def test_proposals_change_nothing_until_adopted(c, data):
+    page = c.get("/artikel").text
+    post(c, "/artikel", page, title="A", slug="a", kind="artikel")
+    write(c, "a", "# A\n\nEin langer umständlicher Satz. {: .ueberleitung}\n")
+    passage = c.get("/artikel/a/passage/2").text
+    post(c, "/artikel/a/passage/2/vorschlag", passage, text="Ein kurzer Satz. {: .ueberleitung}")
+    article = c.get("/artikel/a").text
+    assert "Ein langer umständlicher Satz." in article and "Offene Vorschläge" in article
+    proposal = re.search(r"/vorschlag/(\d+)/uebernehmen", article).group(1)
+    assert post(c, f"/vorschlag/{proposal}/uebernehmen", article, slug="a").status_code == 303
+    assert "Ein kurzer Satz." in c.get("/artikel/a").text
+    assert post(c, f"/vorschlag/{proposal}/irgendwas", article, slug="a").status_code == 400
+
+
+def test_blocked_claims_cannot_be_written_into_an_article(c, data):
+    data["knowledge"].block("claim", data["claim"], reason="privacy", actor="jutta")
+    page = c.get("/artikel").text
+    post(c, "/artikel", page, title="A", slug="a", kind="artikel")
+    refused = write(c, "a", f"# A\n\nSiehe [[A{data['claim']}]]. {{: .quellenaussage}}\n")
+    assert refused.status_code == 400 and "may not be used" in refused.text
+
+
+def test_approval_needs_a_purpose_then_preview_and_controlled_export(c, data, public_claim, tmp_path):
+    page = c.get("/artikel").text
+    post(c, "/artikel", page, title="A", slug="a", kind="artikel")
+    write(c, "a", BODY.format(claim=public_claim))
+    review_all(c, "a")
+    article = c.get("/artikel/a").text
+    assert post(c, "/artikel/a/status", article, to="in_review").status_code == 303
+    assert post(c, "/artikel/a/status", article, to="approved", purpose="").status_code == 400
+    assert post(c, "/artikel/a/status", article, to="approved", purpose="Weitergabe an Finanzwende").status_code == 303
+    preview = c.get("/artikel/a/vorschau")
+    assert "Vorschau – nicht freigegeben" in preview.text and 'href="/kern/kern.min.css"' in preview.text
+    assert "4 von 4 Passagen gültig fachlich geprüft" in preview.text
+    check = c.get("/artikel/a/export?zweck=Weitergabe an Finanzwende").text
+    assert "Keine Hindernisse" in check
+    for bad in ("../ausbruch", "/tmp/x", ""):
+        assert post(c, "/artikel/a/export", check, purpose="Weitergabe an Finanzwende", folder=bad).status_code == 400
+    assert not (tmp_path / "ausbruch").exists()
+    done = post(c, "/artikel/a/export", check, purpose="Weitergabe an Finanzwende", folder="a-erste")
+    assert done.status_code == 303
+    out = tmp_path / "exporte" / "a-erste"
+    assert (out / "index.html").is_file() and (out / "manifest.json").is_file()
+    assert "gilt</span>" in c.get("/artikel/a/export").text
+    unknown = post(c, "/artikel/a/export", check, purpose="Veröffentlichung", folder="a-zweite")
+    assert unknown.status_code == 400 and "Kein Export" in unknown.text
+    assert not (tmp_path / "exporte" / "a-zweite").exists()
+
+
+def test_the_export_shows_obstacles_and_writes_nothing(c, data, tmp_path):
+    knowledge = data["knowledge"]
+    knowledge.assess(data["claim"], decision="confirmed", note="ok", actor="jutta", state=2)
+    page = c.get("/artikel").text
+    post(c, "/artikel", page, title="A", slug="a", kind="artikel")
+    write(c, "a", BODY.format(claim=data["claim"]))  # its source is an internal upload
+    review_all(c, "a")
+    article = c.get("/artikel/a").text
+    post(c, "/artikel/a/status", article, to="in_review")
+    post(c, "/artikel/a/status", article, to="approved", purpose="Weitergabe")
+    check = c.get("/artikel/a/export?zweck=Weitergabe").text
+    assert "kein Export möglich" in check and "internal upload" in check and "Freigegebenen Export erzeugen" not in check
+    assert not (tmp_path / "exporte").exists() or not any((tmp_path / "exporte").iterdir())
+
+
+def test_every_writing_form_needs_the_csrf_token(c, data):
+    for path in ("/artikel", "/artikel-import", "/artikel/a/speichern", "/artikel/a/status", "/artikel/a/export",
+                 "/kommentar/1/erledigt", "/vorschlag/1/uebernehmen"):
+        assert c.post(path, data={"csrf": "0" * 64}, headers={"Origin": BASE}).status_code == 403
+    assert Articles(KnowledgeStore(context(c.app.state.config.store, "fall"), AUTHORITY)).articles() == []

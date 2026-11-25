@@ -19,6 +19,10 @@ table{border-collapse:collapse;width:100%;margin:12px 0}th,td{border-bottom:1px 
 .status-ok{background:var(--same)}.status-offen{background:var(--diff)}.status-nein{background:var(--del)}
 .original{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--card);border:1px solid var(--line);border-radius:4px;padding:12px;font-size:1rem;max-height:32rem;overflow:auto}
 mark{background:var(--diff);outline:2px solid var(--diff-line)}
+ins{background:var(--same);text-decoration:none}del{background:var(--del)}
+.passage{border-left:4px solid var(--line);padding:4px 12px;margin:8px 0}.passage.offen{border-left-color:var(--diff-line)}.passage.ok{border-left-color:var(--fg)}
+textarea.editor{font-family:ui-monospace,Menlo,monospace;font-size:.95rem;min-height:28rem}
+.knopfreihe{display:flex;gap:12px;flex-wrap:wrap;align-items:end}.knopfreihe form{margin:0}
 form.karte{border:1px solid var(--line);border-radius:4px;padding:12px 16px;margin:16px 0}
 label{display:block;font-weight:500;margin-top:8px}textarea,input[type=text],select{width:100%;font:inherit;padding:4px}
 button{margin-top:12px;font:inherit;padding:6px 16px;cursor:pointer}
@@ -26,7 +30,7 @@ button{margin-top:12px;font:inherit;padding:6px 16px;cursor:pointer}
 </style>
 </head>
 <body><main>
-<header class="kopf"><a href="/">Redaktion</a><span class="muted">Bereich: {{ workspace }} · angemeldet als {{ actor }} (lokal, keine Mehrbenutzeranwendung)</span></header>
+<header class="kopf"><a href="/">Fälle</a><a href="/artikel">Artikel</a><span class="muted">Bereich: {{ workspace }} · angemeldet als {{ actor }} (lokal, keine Mehrbenutzeranwendung)</span></header>
 {% if message %}<p class="meldung" role="status">{{ message }}</p>{% endif %}
 {% block body %}{% endblock %}
 </main></body>

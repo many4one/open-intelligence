@@ -1,0 +1,51 @@
+{% extends "base.html.j2" %}
+{% block title %}Passage {{ passage.position }}{% endblock %}
+{% block body %}
+<p><a href="/artikel/{{ slug }}">Zurück zum Artikel</a>{% if passage.position > 1 %} · <a href="/artikel/{{ slug }}/passage/{{ passage.position - 1 }}">vorige Passage</a>{% endif %}{% if passage.position < last %} · <a href="/artikel/{{ slug }}/passage/{{ passage.position + 1 }}">nächste Passage</a>{% endif %}</p>
+<h1>Passage {{ passage.position }} · {{ kind_names.get(passage.kind, passage.kind) }}</h1>
+<p class="muted">Version {{ version.number }} · Abschnitt: {{ passage.section or "–" }}{% if passage.table_head %} · Tabellenkopf: {{ passage.table_head }}{% endif %} · Kennzeichnung: {{ label_names.get(passage.label, "keine") }}</p>
+<div class="passage"><p>{{ passage.text if passage.text is not none else "[gesperrt]" }}</p></div>
+{% if neighbours %}<p class="muted">Nachbarn im Abschnitt (gehören zum Kontext der Prüfung):</p>{% for n in neighbours %}<p class="muted">{{ n.position }}: {{ (n.text or "[gesperrt]")[:240] }}</p>{% endfor %}{% endif %}
+
+<div class="zwei">
+<div>
+<h2>Zitierte Aussagen</h2>
+{% for c in claims %}
+<p><a href="/aussage/{{ c.id }}">A{{ c.id }}</a>: {{ c.text if c.text is not none else "[gesperrt]" }}{% if c.status %} – {{ "verwendbar" if c.status.usable else "nicht verwendbar" }}{% endif %}</p>
+{% else %}<p>Keine. Für „belegt“ muss die Passage verwendbare Aussagen zitieren (<code>[[A…]]</code>).</p>{% endfor %}
+<h2>Prüfung</h2>
+{% if review %}<p>Gültig: {{ "in Ordnung" if review.result == "ok" else "Änderung verlangt" }} ({{ basis_names[review.basis] }}) von {{ review.actor }} am {{ review.at[:16]|replace("T", " ") }}{% if review.note %}: {{ review.note }}{% endif %}</p>{% else %}<p>Keine gültige Prüfung (ungeprüft, oder Text, Kontext oder Belege haben sich geändert).</p>{% endif %}
+{% for problem in problems %}<p class="muted">Hindernis: {{ problem }}</p>{% endfor %}
+</div>
+<div>
+{% if passage.text is not none %}
+<form class="karte" method="post" action="/artikel/{{ slug }}/passage/{{ passage.position }}/pruefen">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}">
+<strong>Passage prüfen</strong>
+<label for="asserts_fact">Behauptet die Passage eine prüfbare Tatsache – gleich wie sie gekennzeichnet ist?</label>
+<select id="asserts_fact" name="asserts_fact"><option value="ja">ja</option><option value="nein">nein</option></select>
+<label for="basis">Grundlage</label><select id="basis" name="basis">{% for b in bases %}<option value="{{ b }}">{{ basis_names[b] }}</option>{% endfor %}</select>
+<label for="result">Ergebnis</label><select id="result" name="result"><option value="ok">in Ordnung</option><option value="change">ändern</option></select>
+<label for="note">Notiz (bei „ändern“ nötig; intern)</label><textarea id="note" name="note" rows="2"></textarea>
+<button type="submit">Prüfung speichern</button>
+</form>
+<form class="karte" method="post" action="/artikel/{{ slug }}/passage/{{ passage.position }}/vorschlag">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<strong>Neue Formulierung vorschlagen</strong> (ändert nichts, bis sie übernommen wird)
+<label for="ptext">Vorschlag (Markdown, mit Kennzeichnung)</label><textarea id="ptext" name="text" rows="3" required></textarea>
+<button type="submit">Vorschlagen</button>
+</form>
+{% endif %}
+<form class="karte" method="post" action="/artikel/{{ slug }}/kommentar">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="position" value="{{ passage.position }}">
+<strong>Kommentar</strong> (intern, nie im Export)
+<textarea name="text" rows="2" required aria-label="Kommentar"></textarea>
+<button type="submit">Kommentieren</button>
+</form>
+{% for c in comments %}
+<p>{{ c.actor }}: {{ c.text if c.text is not none else "[gesperrt]" }}{% if c.resolved %} <span class="status status-ok">erledigt</span>{% else %}
+<form method="post" action="/kommentar/{{ c.id }}/erledigt" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="/artikel/{{ slug }}/passage/{{ passage.position }}"><button type="submit">erledigt</button></form>{% endif %}</p>
+{% endfor %}
+</div>
+</div>
+{% endblock %}

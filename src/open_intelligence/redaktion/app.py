@@ -42,6 +42,7 @@ from starlette.staticfiles import StaticFiles
 from open_intelligence import cli_common
 from open_intelligence.cases.store import CaseError, CaseStore
 from open_intelligence.comparison import pages, run as comparison
+from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeError
 from open_intelligence.knowledge import marks
@@ -73,21 +74,25 @@ class Config:
     opens one session once; the session has a token of its own, so the start address cannot be used
     again (for example from the shell history or the browser history)."""
 
-    def __init__(self, store: str, workspace: str | None, actor: str, token: str):
+    def __init__(self, store: str, workspace: str | None, actor: str, token: str, export_dir: str | None = None):
         if not actor.strip():
             raise ValueError("the Redaktion needs the operator's name (--actor)")
         if len(token) < 32:
             raise ValueError("the start token must be long and random")
         self.store, self.workspace, self.actor, self.token = store, workspace, actor.strip(), token
+        # Released exports go only into folders below this one, chosen at start (never a path from a form).
+        self.export_dir = Path(export_dir).resolve() if export_dir else Path(store).resolve().parent / "exporte"
         self.session = secrets.token_urlsafe(32)
         self.started = False  # the start token was used
         self.csrf = hmac.new(self.session.encode(), b"csrf", hashlib.sha256).hexdigest()
 
 
-def _stores(config: Config):
-    """The scope context, case store and knowledge store of one request, built anew."""
+def _stores(config: Config, *, reference: bool = False):
+    """The scope context, case store and knowledge store of one request, built anew. ``reference``
+    adds the permission to pass excerpts on (for preflight, export and the list of exports only)."""
     ctx = cli_common.context(config.store, config.workspace)
-    authority = cli_common.operator_authority(config.actor, READ_OPERATIONS)
+    operations = set(READ_OPERATIONS) | ({Operation.REFERENCE} if reference else set())
+    authority = cli_common.operator_authority(config.actor, operations)
     return ctx, CaseStore(ctx), KnowledgeStore(ctx, authority)
 
 
@@ -352,11 +357,12 @@ async def verify(request: Request):
 
 def create_app(config: Config) -> Starlette:
     """The Redaktion for one store, workspace and operator."""
+    from open_intelligence.redaktion.writing import routes as writing_routes
     routes = [Route("/", home), Route("/fall/{name}", case_page), Route("/fall/{name}/aussage", add_claim, methods=["POST"]),
               Route("/aussage/{id:int}", claim_page), Route("/aussage/{id:int}/pruefen", assess, methods=["POST"]),
               Route("/aussage/{id:int}/beleg", add_evidence, methods=["POST"]),
               Route("/aussage/{id:int}/nachpruefen", verify, methods=["POST"]),
-              Route("/textfassung/{id:int}", text_page),
+              Route("/textfassung/{id:int}", text_page), *writing_routes(),
               Mount("/kern", app=StaticFiles(directory=pages.KERN_DIR), name="kern")]
     app = Starlette(routes=routes, middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS),
                                                           www_redirect=False),

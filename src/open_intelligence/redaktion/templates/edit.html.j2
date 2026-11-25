@@ -1,0 +1,29 @@
+{% extends "base.html.j2" %}
+{% block title %}{{ article.title }} bearbeiten{% endblock %}
+{% block body %}
+<p><a href="/artikel/{{ article.slug }}">Zurück zum Artikel</a></p>
+<h1>{{ article.title }} bearbeiten</h1>
+<p class="muted">{% if version %}Grundlage: Version {{ version.number }} ({{ status_names[version.status] }}). Speichern erzeugt eine neue Version; unveränderte Passagen behalten ihre Prüfung.{% else %}Erste Version.{% endif %}</p>
+<div class="zwei">
+<form method="post" action="/artikel/{{ article.slug }}/speichern">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="basis_version" value="{{ version.number if version else '' }}">
+<label for="body">Text (Markdown)</label>
+<textarea id="body" class="editor" name="body" required>{{ body }}</textarea>
+<label for="tools">Hilfsmittel dieser Version</label><input id="tools" type="text" name="tools" value="{{ version.tools if version else '' }}">
+<button type="submit">Als neue Version speichern</button>
+</form>
+<div>
+<h2>Kurzanleitung</h2>
+<ul>
+<li><strong>Titel</strong>: erste Zeile <code># …</code>; Abschnitte mit <code>## …</code>.</li>
+<li><strong>Kennzeichnung</strong> am Ende jedes Absatzes, Listenpunkts oder jeder Tabellenzeile:
+{% for l in labels %}<code>{: .{{ l }}}</code>{% if not loop.last %}, {% endif %}{% endfor %}.</li>
+<li><strong>Aussage zitieren</strong>: <code>[[A7]]</code> (Nummer aus dem Fall), mit eigenem Text <code>[[A7|so]]</code>.</li>
+<li><strong>Quelle</strong>: <code>[[S16]]</code>, wörtliches Zitat <code>[[S16 &gt; "…"]]</code>, Vorschrift <code>[[EStG § 10a]]</code> – geprüft bei Freigabe und Export.</li>
+<li>Eine Tatsachenbehauptung braucht einen Beleg oder die Prüfung „allgemein bekannt“, gleich wie sie gekennzeichnet ist.</li>
+<li>Gesperrte Aussagen und ihr Wortlaut können nicht verwendet werden; das Speichern wird dann abgelehnt.</li>
+</ul>
+</div>
+</div>
+{% endblock %}

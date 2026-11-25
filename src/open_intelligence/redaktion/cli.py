@@ -1,6 +1,7 @@
 """``redaktion``: start the local editorial workplace.
 
     open-intelligence redaktion --workspace fall-altersvorsorge --actor NAME [--store DIR] [--port N] [--no-browser]
+                                [--export-dir DIR]
 
 Binds to 127.0.0.1 only and prints the start address with a one-time random token; the browser opens it
 unless ``--no-browser``. Whoever has that address works with the authority of the operator who started
@@ -24,6 +25,7 @@ def build_parser() -> argparse.ArgumentParser:
     cli_common.add_common(parser, json=False)
     parser.add_argument("--port", type=int, default=0, help="port on 127.0.0.1 (default: a free one)")
     parser.add_argument("--no-browser", action="store_true", help="only print the address")
+    parser.add_argument("--export-dir", help="folder for released exports (default: 'exporte' next to the store)")
     return parser
 
 
@@ -43,7 +45,7 @@ def main(argv=None) -> int:
         return cli_common.USAGE
     try:
         cli_common.context(args.store, args.workspace)  # fails now, not at the first request
-        config = Config(args.store, args.workspace, args.actor, secrets.token_urlsafe(32))
+        config = Config(args.store, args.workspace, args.actor, secrets.token_urlsafe(32), export_dir=args.export_dir)
     except Exception as error:  # noqa: BLE001 - a usage error of any kind is reported, not a traceback
         print(f"error: {error}", file=sys.stderr)
         return cli_common.USAGE
