@@ -829,7 +829,7 @@ Part two (B6), in the same Redaktion under **Artikel**:
 - **Comments** per passage or for the article, marked as resolved; never in an export.
 - **Versions**: list, word-level comparison of two versions, restore an earlier one as a new version.
 - **Status**: in review, approve with a purpose (and the case of the source marks), back to draft,
-  withdraw with a note.
+  withdraw with a note. The versions page lists every status change with who, when, purpose and note.
 - **Preview** in the browser (marked, with the review as it stands), the internal Markdown working copy as
   a download, and the **controlled export**: the preflight runs on request and lists every obstacle; only
   without obstacles is the released export written, into a folder below the export folder chosen at
