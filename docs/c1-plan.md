@@ -1,0 +1,221 @@
+# C1: Dokumentenimport, Bibliothek, Themen und fallübergreifende Suche
+
+Stand 25.11.2026, nach der Abnahme von B7 (#155). Dies ist der Architektur- und Umsetzungsplan für den
+ersten Abschnitt von Phase C ([plan.md](plan.md#phase-c-allgemeine-recherche--wissens--und-publikationsplattform)).
+
+- Er baut auf dem Bestand auf und schreibt nichts um.
+- Er berücksichtigt das langfristige Betriebsziel (Schritte D–F) und ADR-069.
+- Er baut weder PostgreSQL noch einen Server, noch eine Mandantenverwaltung.
+- ADR-060/062 (Bereiche, zweckgebundene Freigabe), ADR-040/061 (Widerruf, Löschung) und ADR-068 bleiben
+  verbindlich.
+
+## Ziel
+
+Eine Person kann in der Redaktion:
+- beliebige Dokumente (PDF, Studien, Gutachten, Aufsätze, Webseiten) in einen Arbeitsbereich
+  aufnehmen;
+- sie unabhängig von Fällen in einer Bibliothek finden;
+- sie Themen und Fällen zuordnen, auch mehrfach;
+- mit ausdrücklicher Autorisierung über Fälle hinweg in Originalen und bestätigten Aussagen suchen.
+
+Jede Fundstelle führt zum gespeicherten Original. Schutzregeln, Provenienz, Sperrungen und Löschung
+gelten unverändert.
+
+## Was es schon gibt
+
+| Baustein | Stand |
+| --- | --- |
+| Import einer lokalen Datei | `originals import` (Kommandozeile): nur in einen Arbeitsbereich, keine Symlinks, Größengrenze des Speichers, Herkunft „öffentliche Adresse“ oder „intern“, Regeln nach ADR-066/067 (externe KI, Volltextverbot) |
+| Text und Suche | `documents/`: Extraktion mit pdftotext, Docling optional; Chunks; Volltext- und semantischer Index je Bereich, Prüfung bei jedem Treffer |
+| Wissen | `wissen.sqlite3` je Bereich: Einträge (`thema`, `organisation`, …) mit Identität `schema:wert`; Beziehungen zwischen Aussagen, Einträgen, Fällen, Originalen und Verlaufsreferenzen; Aussagen auch ohne Fall; gespeicherte Textfassungen mit Seitenwechseln, Prüfsummen und Werkzeugangaben; Befund-Momentaufnahmen |
+| Oberfläche | Redaktion (B5–B7): Fälle, Aussagen, Artikel, Export; „Quellen“ und „Wissensbibliothek“ sind als Phase C markiert |
+
+Es fehlen:
+- dauerhafte Kennungen (heute nur Ganzzahlen je Datenbank);
+- die Schutzstufe je Arbeitsbereich;
+- die Autorisierung bereichsübergreifender Recherche;
+- die gemeinsame Bibliothek mit Freigaben;
+- jede Oberfläche für Import, Bibliothek, Themen, Suche, Beziehungen und Sperrungen.
+
+## Architekturentscheidungen für C1
+
+### 1. Dauerhafte Kennungen
+
+- **Was eine `uid` bekommt:** jedes dauerhaft referenzierte Wissensobjekt. Sie ist zufällig, wird beim
+  Anlegen vergeben, nie wiederverwendet und nie geändert, und sie ergänzt die Ganzzahl. Betroffen sind:
+  - Aussagen, Belege, Belegstände, Prüfvermerke und Nachprüfungen;
+  - Textfassungen und Verlaufsreferenzen;
+  - Modellläufe;
+  - Einträge, Beziehungen und deren Entfernung;
+  - Sperrungen und Freigaben von Text;
+  - Artikel, Versionen, Passagen, Passagenprüfungen und Statusereignisse;
+  - Kommentare und Vorschläge mit ihren Erledigungen und Entscheidungen;
+  - Exporte und Veröffentlichungen.
+- **Bestehende Kennungen bleiben:** Originale behalten SHA-256 und `retrieval_id`, Bereiche ihre Kennung
+  aus dem Bereichsmanifest, Fälle das Paar (Bereichskennung, Fallname). Die Anzeige `A7` bleibt ein
+  Kurzname je Bereich.
+- **Verweise:** Neue Verweise über Datenbankgrenzen nutzen `uid`, etwa in der Suche, in Freigaben und im
+  Export-Manifest. Kennungen hängen nicht von Pfad, Rechner oder Zeilennummer ab.
+- **Migration auf Schema v5:**
+  - **transaktional:** ganz oder gar nicht;
+  - **wiederholbar:** vergibt nur fehlende Kennungen, ein zweiter Lauf ändert nichts;
+  - **verlustfrei:** Zeilenzahl und Inhalte vorher und nachher gleich, geprüft durch einen Abgleich.
+  - Bereits vergebene Kennungen ändern sich nie, auch nicht bei Kopie, Sicherung, Wiederherstellung
+    oder späterer Migration (Schritt D).
+- **Kennungen sind keine Zugriffsberechtigung:** Wer eine `uid` kennt, darf deshalb nichts lesen. Jeder
+  Zugriff prüft Autorität, Bereich und Quellregeln wie bisher.
+- ADR-070 entsteht mit diesem Schritt.
+
+### 2. Schutzstufe je Arbeitsbereich
+
+- **Festlegung:** Sie steht im Bereichsmanifest, die Bedienerin setzt sie, und sie kann nur verschärft
+  werden. Erste Stufen sind `standard` und `keine_externe_ki`.
+- **Geltungsbereich:** Die Stufe wirkt bei:
+  - Import und Hintergrundaufträgen;
+  - temporären Dateien (nur im Bereich oder in einem Verzeichnis mit derselben Stufe, nach Gebrauch
+    entfernt);
+  - Textfassungen, Indizes und Einbettungen (tragen die Stufe);
+  - Migration und Sicherung (die Stufe geht mit);
+  - Export und späterer Veröffentlichung.
+- **Gemeinsame Prüfstelle:** Eine Stelle entscheidet jede Operation, die Inhalt bewegt oder nach außen
+  gibt. Sie prüft Autorität, Bereich, Schutzstufe und die Quellregeln jedes beteiligten Originals.
+- **Fail closed:** Fehlen Schutzinformationen oder sind sie unbekannt oder unlesbar, wird verweigert,
+  nie freigegeben.
+- **Keine stillschweigende Erlaubnis:** `keine_externe_ki` verbietet externe Modellverarbeitung. Andere
+  externe Übertragungen (Upload, Veröffentlichung, Netzabruf mit Inhalt) erlaubt die Stufe deshalb nicht
+  automatisch. Sie brauchen ihre eigene Erlaubnis und gehen durch dieselbe Prüfstelle.
+
+### 3. Ein Importkern
+
+`_import_file` wird zu einer Funktion in `acquisition/`. Sie nimmt Bytes, Name, Herkunft, Quellregeln und
+Schutzstufe entgegen und ruft `OriginalStore.put` auf. Kommandozeile und Redaktion rufen sie gleich auf;
+es gibt keine zweite Speicherlogik.
+
+### 4. Speicherzugriff nur über die Speicherklassen
+
+Fachfunktionen und Handler nennen keine Dateipfade und kein SQL außerhalb von `OriginalStore`,
+`DocumentIndex`, `KnowledgeStore` und `Articles`. So bleibt der spätere Austausch gegen PostgreSQL und
+einen Dokumentenspeicher möglich.
+
+### 5. Bestandsdaten und neu erzeugbare Daten
+
+- **Dauerhafte Bestandsdaten (ADR-068)** werden bei Migration unverändert und mit unveränderten
+  Prüfsummen übernommen, nie neu erzeugt:
+  - beweisrelevante gespeicherte Textfassungen mit Seitenzuordnung, Zeichenbereichen, SHA-256,
+    Werkzeug, Version und Darstellung;
+  - gespeicherte Befund-Momentaufnahmen der Verlaufsreferenzen.
+
+  Eine neue Extraktion würde andere Zeichenpositionen ergeben und Zitate ungültig machen.
+- **Neu erzeugbar** sind nur Suchindizes, Such-Chunks, der Aussagenindex und Einbettungen. Sie entstehen
+  aus Originalen, Bestandsdaten und Konfiguration neu (`rebuild`), tragen Bereich, Schutzstufe, Werkzeug
+  und Version und werden bei Migration neu aufgebaut.
+
+### 6. Fallübergreifende Recherche nur mit ausdrücklicher Autorisierung
+
+- **Recherchefreigabe (ADR-060/062):** Leseberechtigung für mehrere Bereiche genügt nicht. Die
+  Bedienerin legt eine Recherchefreigabe an. Sie nennt:
+  - Zweck;
+  - einbezogene Bereiche;
+  - Person und Zeit;
+  - Gültigkeit.
+
+  Sie ist widerrufbar, wird protokolliert und gilt nur für die persönliche Rechercheansicht. Jede
+  Anfrage prüft sie neu; ohne gültige Freigabe sucht die Ansicht nur im aktuellen Bereich und im
+  öffentlichen Bereich.
+- **Drei getrennte Vorgänge:**
+  - **persönliche Rechercheansicht** (C1.4): liest, speichert nichts in einem anderen Bereich, kopiert
+    nichts;
+  - **Wissensübernahme** in einen anderen Bereich oder die gemeinsame Bibliothek: ausdrückliche,
+    zweckgebundene Freigabe je Objekt (C2);
+  - **Veröffentlichung** (Schritt F).
+
+  Keiner dieser Vorgänge schließt einen anderen ein.
+- **Schutzregeln für alles, was die Suche zeigt:** Das gilt für Treffer, Trefferzahlen, Facetten,
+  Themen, Snippets, Titel und Metadaten.
+  - Jeder Bereich wird mit seinem eigenen Kontext und seinen Prüfungen abgefragt.
+  - Ein Treffer, den der Bereich, die Schutzstufe oder die Quellregeln heute nicht zeigen lassen,
+    erscheint nirgends und wird auch nicht gezählt. Er trägt zu keiner Facette und keinem Thema bei.
+  - Einzelne Bereiche werden nur aufgeführt, wenn die Freigabe sie nennt.
+- **Mandanten:** Mit Schritt E werden Benutzer und Rolle Teil derselben Prüfung; die Suche ändert sich
+  dafür nicht.
+
+### 7. Themen und Beziehungen
+
+- Themen sind Wissenseinträge `thema:<kurzname>`. Zuordnungen sind Beziehungen, auch mehrfach und ohne
+  Kopie:
+  - Original `part_of` Thema;
+  - Aussage `concerns` Thema;
+  - Fall `concerns` Thema;
+  - Original `part_of` Fall;
+  - Aussage `contradicts` Aussage.
+- Dasselbe Thema in mehreren Bereichen wird nur in der autorisierten Rechercheansicht über die gleiche
+  Identität zusammengeführt.
+- Das Entfernen einer Zuordnung ist ein Vermerk mit Grund, kein Löschen.
+
+## Umsetzungsschritte (je ein PR)
+
+| # | Inhalt | Ergebnis / Abnahme |
+| --- | --- | --- |
+| C1.0a | **B7-Bedienungsnacharbeiten:** offene Kommentare über Versionen hinweg sichtbar und erledigbar; Prüfgrundlage bei „ändern“ nicht erzwungen; Vorprüfung einmal und mit Fortschrittsanzeige; deutsche Meldungen, Fehlerseite mit Rücksprung und erhaltenen Eingaben; aktueller Titel überall; Vorschlag auf der Passagenseite; „Hilfsmittel: keine“ korrekt | jeder B7-Befund mit Test geschlossen oder begründet zurückgestellt |
+| C1.0b | **Dauerhafte Kennungen:** Schema v5, Migration (transaktional, wiederholbar, verlustfrei), `uid` im Export-Manifest, ADR-070 | Migration an einer Kopie aller neun Bereiche: zweiter Lauf ändert nichts, Abgleich vorher/nachher ohne Abweichung, Kennungen nach Kopie und Neustart gleich |
+| C1.0c | **Schutzstufen und gemeinsame Autorisierungsprüfung**, wirksam bei Import, Aufträgen, temporären Dateien, Indizes, Migration und Export; **Oberfläche für Sperren und Quellenrückzug** (Grundcode, Löschen mit Tombstone); **„betroffen“ mit den betroffenen Artikelpassagen** in Export- und Artikelansicht | Tests: fehlende oder unbekannte Schutzinformation → verweigert; `keine_externe_ki` erlaubt keinen Upload; Sperre im Browser markiert Export und Passagen |
+| C1.1 | **Dokumentenimport in der Redaktion.** Seite „Quellen“: Datei hochladen (PDF, HTML, Markdown, Text; DOCX nur, wenn die vorhandene Extraktion es sicher kann); Herkunft (öffentliche Adresse oder intern), Titel, Verfasser, Datum. Quellregeln wie bei `originals import`; intern standardmäßig vertraulich und ohne externe KI. Textfassung und Indexierung als Hintergrundauftrag mit Statusanzeige; OCR nur auf Wunsch und lokal | 10 echte Dokumente verschiedener Art: Text lesbar, Zitat daraus verifiziert; Grenzen für Größe und Zeit, Dateityp nach Inhalt, sichere Parser, nichts wird ausgeführt |
+| C1.2 | **Bibliothek je Bereich:** alle Originale des Bereichs, nicht nur Fallmitglieder, mit Titel, Herkunft, Datum, SHA-256, Quellregeln, Schutzstufe, Extraktionsstand, Fällen und Themen. Dokumentseite mit Text, Fundstellen und „Aussage aus diesem Dokument“ (auch ohne Fall); Filter und Volltextsuche im Bereich | Aussage aus einem importierten Gutachten ohne Fall angelegt, geprüft und in einem Artikel zitiert |
+| C1.3 | **Themen, Mehrfachzuordnung und Beziehungen:** Themen anlegen; Dokumente, Aussagen und Fälle zuordnen; Themenseite. **Oberfläche für Widersprüche und Beziehungen:** Aussagen als widersprechend verbinden, Wissenseintrag mit seinen Aussagen nebeneinander, „strittig“ sichtbar. Zuordnungen mit Grund entfernen | ein Dokument in zwei Themen und zwei Fällen ohne Kopie; Widerspruch im Browser angelegt und auf der Eintragsseite sichtbar |
+| C1.4 | **Fallübergreifende Suche:** Recherchefreigabe anlegen, ansehen, widerrufen; (a) Volltext und semantisch in Originalen der freigegebenen Bereiche; (b) Suche nur in verwendbaren Aussagen über einen neuen, neu erzeugbaren Aussagenindex je Bereich, mit Status, Belegen, Fundstelle, Bereich und Fall | ohne Freigabe keine fremden Bereiche (auch keine Zahlen); mit Freigabe finden sich bestätigte Aussagen zu einem Thema in mehreren Fällen; gesperrte Quelle verschwindet aus Treffern, Zahlen und Facetten ohne Neuaufbau; Widerruf wirkt sofort |
+
+**Oberfläche:** Sie bleibt Jinja2 und KERN. HTMX (ADR-069) kommt in C1 dort, wo es messbar hilft:
+Dokumentauswahl und Suche beim Tippen, Status von Hintergrundaufträgen, Zuordnen ohne Neuladen. Alles
+bleibt auch ohne JavaScript bedienbar.
+
+**Danach folgt C2:**
+- die gemeinsame private Bibliothek mit Wissensübernahme nach ADR-062/068;
+- lokale KI-Vorschläge;
+- Sammlungen (Dossier, Buch).
+
+„Strittig“ mit mehreren prüfenden Personen in der Redaktion folgt mit Benutzern und Rollen (Schritt E).
+
+## Schutzregeln und Provenienz (für alle Schritte)
+
+- **Herkunft beim Import:**
+  - Bedienerin, Zeit, Dateiname, SHA-256;
+  - angegebene Adresse (als „angegeben, nicht geprüft“);
+  - Quellregeln, Weitergaberegel, Schutzstufe.
+- **Abgeleitete Daten:** Jedes Abgeleitete nennt sein Original (SHA-256, Zeichenbereich), Werkzeug,
+  Version und Konfiguration.
+- **Prüfung bei jedem Lesen:** Jeder Treffer, jede Anzeige und jeder Export prüft die heutigen Regeln jedes
+  beteiligten Originals (READ, REFERENCE, PROCESS) und die Schutzstufe. Was nicht erlaubt ist, wird
+  nicht gezeigt. Über Bereichsgrenzen hinweg wird es auch nicht gezählt.
+- **Sperren:** Eine Sperrung blendet in Bibliothek, Themen, Suche und Index aus und markiert Exporte und
+  Passagen als betroffen.
+- **Rechtlich erforderliche Löschung (ADR-040/061):** Ausblenden genügt nicht. Auch persistierte
+  abgeleitete Daten werden gelöscht; zurück bleibt nur ein Tombstone ohne geschützten Inhalt. Dazu
+  gehören:
+  - Textfassungen und Befund-Momentaufnahmen;
+  - Such-Chunks, Indexeinträge, Aussagenindex und Einbettungen;
+  - Snippets in Zwischenspeichern;
+  - temporäre Dateien und Auftragsdaten;
+  - Exportordner unter Kontrolle der Installation;
+  - geschützter Wortlaut in Aussagen, Passagen, Kommentaren und Notizen.
+
+  Grenzen bei Sicherungen und Datenträgern bleiben im Sicherheitsstrang ([plan.md](plan.md)).
+- **Bereichsgrenzen:** Nichts wird bereichsübergreifend gespeichert. Interne Uploads verlassen ihren
+  Bereich nicht und werden nie im Volltext exportiert.
+- **Keine Modellaufrufe in C1,** weder extern noch lokal.
+
+## Grenzen
+
+- Keine gemeinsame Bibliothek und keine Wissensübernahme zwischen Bereichen (C2).
+- Keine Mandanten, Benutzer oder Rollen (E); keine Serverspeicher (D).
+- OCR und Docling bleiben optional. Ohne sie gibt es für gescannte PDFs keinen Text, und das wird
+  angezeigt.
+- Der Webseiten-Import holt keine Seiten aus dem Netz. Die Person lädt die Datei selbst herunter und nennt
+  die Adresse.
+
+## Messung
+
+Je Schritt, an Dokumenten, die nicht in der Entwicklung verwendet wurden:
+- Zeit vom Hochladen bis zum zitierbaren Text;
+- Anteil der Dokumente mit lesbarem Text;
+- Treffer der fallübergreifenden Suche, die eine Person als relevant bewertet;
+- Prüfzeit je Aussage aus einem neuen Dokument.
