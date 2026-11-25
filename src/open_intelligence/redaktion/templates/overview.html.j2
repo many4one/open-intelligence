@@ -2,6 +2,18 @@
 {% block title %}Übersicht{% endblock %}
 {% block body %}
 <h1>Übersicht</h1>
+{% if not protection %}<p class="fehler">Für diesen Arbeitsbereich ist keine Schutzstufe festgelegt. Bis sie festgelegt ist, verlässt nichts den Bereich: kein freigegebener Export, keine externe KI.</p>{% endif %}
+{% if workspace != "öffentlich" %}
+<form class="karte" method="post" action="/schutzstufe">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<strong>Schutzstufe des Arbeitsbereichs</strong>{% if protection %} (jetzt: {{ "keine externe KI" if protection == "keine_externe_ki" else "Standard" }}){% endif %}
+<label for="level">Stufe (kann nur verschärft werden)</label><select id="level" name="level" required>
+{% for l in protection_levels %}{% if not protection or loop.index0 >= protection_levels.index(protection) %}<option value="{{ l }}" {% if l == protection %}selected{% endif %}>{{ "keine externe KI – unabhängig von den Quellen" if l == "keine_externe_ki" else "Standard – externe KI nur, wo jede Quelle sie erlaubt und sie ausdrücklich eingeschaltet ist" }}</option>{% endif %}{% endfor %}
+</select>
+<button type="submit">Festlegen</button>
+<p class="muted">Upload, Veröffentlichung und Übertragung über das Netz erlaubt keine Stufe; sie brauchen später eine eigene Erlaubnis.</p>
+</form>
+{% endif %}
 <table>
 <tr><th>Fälle</th><th>Aussagen</th><th>davon verwendbar</th><th>offen zu prüfen</th><th>Artikel</th><th>freigegeben</th></tr>
 <tr><td><a href="/faelle">{{ cases|length }}</a></td><td>{{ counts.claims }}</td><td>{{ counts.usable }}</td>

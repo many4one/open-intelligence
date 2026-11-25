@@ -22,6 +22,7 @@ does not protect against other users or processes that can read the store direct
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
@@ -36,6 +37,34 @@ _WORKSPACE_ID = re.compile(r"^[0-9a-f]{32}$")
 _LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 MANIFEST = "workspace.json"
 MANIFEST_FORMAT = "open-intelligence/workspace/v1"
+# Protection levels of a workspace (C1.0c, docs/c1-plan.md), weakest first. The operator sets one when
+# creating a workspace or later, and may only make it stricter. A workspace without a level, or with one
+# this code does not know, has an *unknown* level: every way out (export, external AI, upload,
+# publication) is refused until a level is set (data/protection.py).
+PROTECTION_LEVELS = ("standard", "keine_externe_ki")
+PUBLIC_PROTECTION = "standard"  # the public area holds only trusted public sources
+LOCK = ".workspace.lock"  # serializes manifest changes of one workspace across processes
+
+
+@contextmanager
+def _locked(path: Path):
+    import fcntl
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        os.close(fd)
+
+
+def read_protection(directory: Path) -> str | None:
+    """The protection level a workspace's manifest states *now*; None if it is missing, unknown or the
+    manifest cannot be read or does not match its directory (fail closed). Read anew at every call."""
+    try:
+        return WorkspaceRegistry._load(Path(directory)).protection
+    except (ScopeError, OSError, ValueError):
+        return None
 
 
 class ScopeError(Exception):
@@ -68,6 +97,7 @@ class Workspace:
     created_by: str
     created_at: str
     purpose: str
+    protection: str | None = None   # None: not set or unknown -> nothing leaves the workspace
 
     @property
     def scope(self) -> str:
@@ -85,7 +115,8 @@ class WorkspaceRegistry:
         private(workspace_id)  # validates; the path is derived only from validated hex
         return self.directory / workspace_id
 
-    def _load(self, directory: Path) -> Workspace:
+    @staticmethod
+    def _load(directory: Path) -> Workspace:
         if directory.is_symlink() or not directory.is_dir():
             raise ScopeError("workspace directory is missing or a symbolic link")
         manifest = directory / MANIFEST
@@ -93,8 +124,10 @@ class WorkspaceRegistry:
             raise ScopeError("workspace manifest is missing")
         try:
             data = json.loads(manifest.read_text())
+            level = data.get("protection")
             workspace = Workspace(data["workspace_id"], data["label"], data["created_by"],
-                                  data["created_at"], data["purpose"])
+                                  data["created_at"], data["purpose"],
+                                  level if isinstance(level, str) and level in PROTECTION_LEVELS else None)
         except (OSError, ValueError, KeyError, TypeError):
             raise ScopeError("workspace manifest is unreadable") from None
         if (data.get("format") != MANIFEST_FORMAT or workspace.workspace_id != directory.name
@@ -130,7 +163,44 @@ class WorkspaceRegistry:
             raise ScopeError("workspace reference is ambiguous")
         return matches[0]
 
-    def create(self, label: str, *, actor: str, purpose: str) -> Workspace:
+    def set_protection(self, reference: str, level: str, *, actor: str) -> Workspace:
+        """Set the protection level of a workspace: the operator's explicit decision, recorded with who and
+        when. A known level can only be made stricter; an unknown one may be set to any level.
+
+        Changes are serialized across processes with an exclusive lock on the workspace's lock file; the
+        manifest is read again *inside* the lock, so a stricter level set meanwhile is never overwritten
+        and no history entry is lost. Readers see either the old or the new manifest (atomic replace)."""
+        if level not in PROTECTION_LEVELS:
+            raise ScopeError(f"protection level must be one of {', '.join(PROTECTION_LEVELS)}")
+        if not (actor or "").strip():
+            raise ScopeError("actor is required")
+        directory = self.path(self.resolve(reference).workspace_id)
+        with _locked(directory / LOCK):
+            workspace = self._load(directory)  # the current state, read under the lock
+            data = json.loads((directory / MANIFEST).read_text())
+            current = workspace.protection
+            if current == level:
+                return workspace
+            if current is not None and PROTECTION_LEVELS.index(level) < PROTECTION_LEVELS.index(current):
+                raise ScopeError(f"the protection level can only be made stricter ({current} -> {level} refused)")
+            data["protection"] = level
+            data.setdefault("protection_history", []).append(
+                {"level": level, "before": current, "at": datetime.now(timezone.utc).isoformat(),
+                 "actor": actor.strip()})
+            self._write_manifest(directory, data)
+            return self._load(directory)
+
+    @staticmethod
+    def _write_manifest(directory: Path, data: dict) -> None:
+        temp = directory / f".{MANIFEST}.{uuid.uuid4().hex}.tmp"
+        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as handle:
+            handle.write(json.dumps(data, indent=2, sort_keys=True))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, directory / MANIFEST)
+
+    def create(self, label: str, *, actor: str, purpose: str, protection: str | None = None) -> Workspace:
         from open_intelligence.data.original_store import CREATE_ONLY, OriginalStore
         if not _LABEL.match(label or ""):
             raise ScopeError("label: 1-64 letters, digits, '.', '_' or '-', starting with a letter or digit")
@@ -141,21 +211,21 @@ class WorkspaceRegistry:
                 raise ScopeError("store paths must not be symbolic links")
         if any(w.label == label for w in self.list()[0]):
             raise ScopeError("a workspace with this label already exists")
+        if protection is not None and protection not in PROTECTION_LEVELS:
+            raise ScopeError(f"protection level must be one of {', '.join(PROTECTION_LEVELS)}")
         workspace = Workspace(uuid.uuid4().hex, label, actor.strip(),
-                              datetime.now(timezone.utc).isoformat(), purpose)
+                              datetime.now(timezone.utc).isoformat(), purpose, protection)
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         directory = self.path(workspace.workspace_id)
         directory.mkdir(mode=0o700)
         manifest = {"format": MANIFEST_FORMAT, "workspace_id": workspace.workspace_id,
                     "scope": workspace.scope, "label": label, "created_by": workspace.created_by,
                     "created_at": workspace.created_at, "purpose": purpose}
-        temp = directory / f".{MANIFEST}.{uuid.uuid4().hex}.tmp"
-        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w") as handle:
-            handle.write(json.dumps(manifest, indent=2, sort_keys=True))
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temp, directory / MANIFEST)
+        if protection is not None:
+            manifest["protection"] = protection
+            manifest["protection_history"] = [{"level": protection, "before": None, "at": workspace.created_at,
+                                               "actor": workspace.created_by}]
+        self._write_manifest(directory, manifest)
         OriginalStore(directory, scope=workspace.scope, rules=CREATE_ONLY).initialize()  # records the partition's scope
         return workspace
 
@@ -190,6 +260,12 @@ class ScopeContext:
     @property
     def is_private(self) -> bool:
         return is_private(self.scope)
+
+    @property
+    def protection(self) -> str | None:
+        """The protection level now, never cached: a level made stricter while a command or background job
+        runs applies to its next way out. None: not set, unknown or unreadable (nothing may leave)."""
+        return PUBLIC_PROTECTION if self.scope == PUBLIC else read_protection(self.directory)
 
     @property
     def graph_path(self) -> Path:

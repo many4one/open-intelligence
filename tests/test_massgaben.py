@@ -101,7 +101,7 @@ def test_compare_writes_the_massgaben_step_and_pages_show_it(tmp_path):
     from open_intelligence.data.scope import WorkspaceRegistry
     from tests.test_cases import AUTHORITY, put  # noqa: F401 - reuse the helpers
     root = tmp_path / "store"
-    WorkspaceRegistry(root).create("fall", actor="tester", purpose="test")
+    WorkspaceRegistry(root).create("fall", actor="tester", purpose="test", protection="standard")
     letter = put(root, "Zum KapG: § 2 ist zu kurz. Die Frist beträgt vier Wochen, das reicht nicht aus für uns.", "brief.txt", "fall")
     bill, beschluss = put(root, BILL, "entwurf.txt"), put(root, BESCHLUSS, "beschluss.txt")
     path = tmp_path / "order.json"
@@ -135,7 +135,7 @@ def test_renamed_chains_keep_their_pages_and_statements(tmp_path):
     from open_intelligence.data.scope import WorkspaceRegistry
     from tests.test_cases import put
     root = tmp_path / "store"
-    WorkspaceRegistry(root).create("fall", actor="tester", purpose="test")
+    WorkspaceRegistry(root).create("fall", actor="tester", purpose="test", protection="standard")
     # a narrow no-break space inside the citation, as register texts have it ("§\u202f2")
     letter = put(root, "Zum KapG: §\u202f2 ist zu kurz. Die Frist beträgt vier Wochen, das reicht nicht aus für uns.",
                  "brief.txt", "fall")
@@ -168,7 +168,7 @@ def test_a_comparison_reads_each_version_once(tmp_path, monkeypatch):
     from open_intelligence.data.scope import WorkspaceRegistry
     from tests.test_cases import put
     root = tmp_path / "store"
-    WorkspaceRegistry(root).create("fall", actor="tester", purpose="test")
+    WorkspaceRegistry(root).create("fall", actor="tester", purpose="test", protection="standard")
     letter = put(root, "Zum KapG: § 2 ist zu kurz. Die Frist beträgt vier Wochen, das reicht nicht aus für uns.",
                  "brief.txt", "fall")
     bill, beschluss = put(root, BILL, "entwurf.txt", "fall"), put(root, BESCHLUSS, "beschluss.txt", "fall")
@@ -238,7 +238,7 @@ def test_pages_group_amended_provisions_by_law_and_list_what_is_not_amended(tmp_
     from open_intelligence.data.scope import WorkspaceRegistry
     from tests.test_cases import put
     root = tmp_path / "store"
-    WorkspaceRegistry(root).create("fall", actor="tester", purpose="test")
+    WorkspaceRegistry(root).create("fall", actor="tester", purpose="test", protection="standard")
     letter = put(root, "Zu § 356b BGB: das Wort sollte bleiben. Bitte auch § 999 BGB ändern.", "brief.txt", "fall")
     bill, beschluss = put(root, BILL, "entwurf.txt"), put(root, BESCHLUSS, "beschluss.txt")
     path = tmp_path / "order.json"

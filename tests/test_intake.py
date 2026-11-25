@@ -23,7 +23,7 @@ AUTHORITY = OperatorAuthority("tester", "open-source-research",
 @pytest.fixture
 def cases(tmp_path):
     root = tmp_path / "store"
-    WorkspaceRegistry(root).create("fall", actor="tester", purpose="test")
+    WorkspaceRegistry(root).create("fall", actor="tester", purpose="test", protection="standard")
     store = CaseStore(context(root, "fall"))
     store.create("f", title="Testfall", question="", actor="tester")
     return store
@@ -129,7 +129,7 @@ def test_reading_a_member_again_is_checked_again(tmp_path):
     from open_intelligence.core.foundation import SourceRestrictions
     from open_intelligence.data.scope import ScopeContext
     root = tmp_path / "store"
-    WorkspaceRegistry(root).create("fall", actor="tester", purpose="test")
+    WorkspaceRegistry(root).create("fall", actor="tester", purpose="test", protection="standard")
     rules = FixedRules({"bundestag-anhoerung": web_source_restrictions(True)})
     cases = CaseStore(ScopeContext.workspace(root, "fall", rules=rules))
     cases.create("f", title="Testfall", question="", actor="tester")

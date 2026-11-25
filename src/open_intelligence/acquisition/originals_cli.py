@@ -27,7 +27,7 @@ from open_intelligence.cli_common import (
 )
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import OriginalRecord
-from open_intelligence.data.scope import ScopeContext, WorkspaceRegistry
+from open_intelligence.data.scope import PROTECTION_LEVELS, ScopeContext, WorkspaceRegistry
 from open_intelligence.documents.index import DocumentIndex
 
 OPERATIONS = (Operation.READ, Operation.PERSIST, Operation.DELETE)
@@ -48,9 +48,12 @@ def add_parsers(sub):
                    help="import: permit sending this internal file's text to an external model service later")
     add_common(p)
 
-    p = sub.add_parser("workspace", help="create or list private research workspaces")
-    p.add_argument("action", choices=("create", "list"))
-    p.add_argument("label", nargs="?", help="create: short name of the new workspace")
+    p = sub.add_parser("workspace", help="create or list private research workspaces, or set a protection level")
+    p.add_argument("action", choices=("create", "list", "protect"))
+    p.add_argument("label", nargs="?", help="create, protect: short name of the workspace")
+    p.add_argument("--protection", choices=PROTECTION_LEVELS,
+                   help="create (required), protect: protection level; it can only be made stricter. "
+                        "keine_externe_ki excludes external model processing whatever a source permits")
     add_common(p, workspace=False)
 
 
@@ -63,9 +66,13 @@ def _import_file(args, ctx: ScopeContext, authority) -> int:
     store = ctx.originals()
     if path.stat().st_size > store.max_bytes:
         raise SystemExit(f"file exceeds the store limit of {store.max_bytes:,} bytes")
+    if args.allow_external_processing and ctx.protection == "keine_externe_ki":
+        raise SystemExit(f"{ctx.label} excludes external model processing (protection level keine_externe_ki); "
+                         "--allow-external-processing is refused")
     name = path.name
     imported_at = datetime.now(timezone.utc).isoformat()
-    metadata = {"original_filename": name, "imported_by": "local operator file selection"}
+    metadata = {"original_filename": name, "imported_by": "local operator file selection",
+                "workspace_protection": ctx.protection or "unknown"}
     if args.public_url:
         if args.allow_external_processing:
             raise SystemExit("--public-url decides external processing from the website; omit "
@@ -235,10 +242,21 @@ def originals(args) -> int:
 
 def workspace(args) -> int:
     registry = WorkspaceRegistry(args.store)
+    if args.action == "protect":
+        if not args.label or not args.protection:
+            raise SystemExit("workspace protect needs a label and --protection")
+        changed = registry.set_protection(args.label, args.protection, actor=args.actor)
+        print(f"Workspace {changed.label}: protection level {changed.protection}. Nothing leaves a workspace "
+              "without a set level; keine_externe_ki excludes external model processing.")
+        return OK
     if args.action == "create":
         if not args.label:
             raise SystemExit("workspace create needs a label")
-        created = registry.create(args.label, actor=args.actor, purpose=RESEARCH_PURPOSE)
+        if not args.protection:
+            raise SystemExit("workspace create needs --protection (standard or keine_externe_ki): the operator "
+                             "decides it; nothing leaves a workspace without one")
+        created = registry.create(args.label, actor=args.actor, purpose=RESEARCH_PURPOSE,
+                                  protection=args.protection)
         if args.json:
             print(json.dumps(created.__dict__, indent=2))
         else:
@@ -251,7 +269,8 @@ def workspace(args) -> int:
         print(json.dumps({"workspaces": [w.__dict__ for w in valid], "invalid_directories": invalid}, indent=2))
         return OK if valid else NOTHING
     for w in valid:
-        print(f"{w.workspace_id[:12]}  {w.label:<24} created {w.created_at[:19]} by {w.created_by}")
+        print(f"{w.workspace_id[:12]}  {w.label:<24} created {w.created_at[:19]} by {w.created_by}  "
+              f"protection {w.protection or 'NOT SET (nothing may leave)'}")
     for name in invalid:
         print(f"IGNORED (not a valid workspace): workspaces/{name[:40]}")
     if not valid:
