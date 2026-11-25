@@ -53,7 +53,7 @@ The pain points are interaction, not capability. A review reloads the whole page
    - knowledge graph: Cytoscape.js only as an addition to the list and table views.
 
    Each component is vendored, pinned, loaded only on its page, and gets its own short entry in this ADR's follow-up, not a new framework.
-8. **A machine-readable API is separate from the HTML.** It will be added under `/api/v1/…` when a consumer needs it (background jobs, Denkgut export, later servers). It returns JSON from the same stores and checks, and is versioned independently of the templates. HTML handlers never become the API.
+8. **A machine-readable API is separate from the HTML.** It will be added under `/api/v1/…` when a consumer needs it (background jobs, scripts, later servers). It returns JSON from the same stores and checks, and is versioned independently of the templates. As long as it uses the session cookie, every state-changing API call needs the `X-CSRF-Token` header and passes the same-origin check; other credentials (tokens per user) come with step E. Denkgut does not use this API (point 11). HTML handlers never become the API.
 9. **Tenancy.** Fragments and API go through the same per-request context (`_stores`). Users, roles and tenants (step E) remain a layer in front of it. Nothing is cached in the browser or the session beyond the session cookie.
 10. **Tests.**
    - Backend: TestClient tests for both renderings of each changed handler, including CSRF, escaping and `hx-disable`.
