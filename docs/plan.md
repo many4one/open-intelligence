@@ -97,6 +97,8 @@ Gesetzgebung und Finanzlobby sind die ersten Anwendungsfälle. Phase C baut auf 
 Architektur auf (Original-Speicher, Arbeitsbereiche, Fälle, Wissensspeicher, Artikel, Export,
 Redaktion) und beginnt erst nach der Abnahme von B7; B6 und B7 werden dadurch nicht verzögert.
 Reihenfolge und Zuschnitt der Schritte werden vor Beginn festgelegt, jeweils als eigene PRs.
+Erster Abschnitt: **C1** (Dokumentenimport, Bibliothek, Themen, fallübergreifende Suche, dauerhafte
+Kennungen), Plan in [c1-plan.md](c1-plan.md).
 
 - **Allgemeiner Dokumentenimport über die Redaktion**, besonders PDF-Dateien, Studien, Gutachten und
   wissenschaftliche Veröffentlichungen: Upload in den Original-Speicher des Arbeitsbereichs mit
