@@ -248,8 +248,15 @@ löst und die dort verbindlich umgesetzt werden:
 - **Löschen eines Originals bereinigt alle abgeleiteten Speicher** (Sicherheitsbefund vom 25.11.2026,
   [Issue 163](https://github.com/many4one/open-intelligence/issues/163), behoben mit
   `acquisition/deletion.py`). `originals delete` bereinigt in jedem betroffenen Bereich Dokumentindex,
-  Wissensspeicher, Entitätsspeicher, Berichte und Analyseergebnisse und meldet jeden Fehler. Offen bleiben
-  Exportordner und Fallpakete außerhalb des Speichers sowie Sicherungen und Datenträgerreste (unten).
+  Wissensspeicher (auch wiederholten Wortlaut in Aussagen, Artikeln und Notizen), Entitätsspeicher,
+  Berichte und Analyseergebnisse. Jeder Fehler wird gemeldet, und ein Journal hält die Löschung offen,
+  bis `originals purge-derived` sie abschließt. Offen bleiben:
+  - Exportordner, Fallpakete und Vergleichsseiten außerhalb des Speichers;
+  - Sicherungen und Datenträgerreste (unten);
+  - an externe KI-Anbieter übertragene Inhalte;
+  - Fallmitglieder (gemeldet, nicht entfernt);
+  - Tombstone-Metadaten (Prüfsummen, Positionen), die die Verwendung eines bekannten Dokuments bestätigen
+    können.
 
 - **Rechtlich erforderliche Löschung auch in abgeleiteten Aussagen.** Heute wird der Text einer Aussage,
   die auf einem zurückgezogenen oder gesperrten Beleg beruht, nur ausgeblendet, bis eine Person ihn

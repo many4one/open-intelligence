@@ -27,6 +27,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sys
 
 from open_intelligence.acquisition.common import LOCAL_FILE
@@ -274,6 +275,11 @@ def main(argv) -> int:
         paths = _write(directory, record, only_record=not published)
     except OSError as error:
         return _fail(f"Could not write the report: {error}", FAILED)
+    if not args.out_dir and reports._check(ctx, record, args.actor):
+        # an original the report used was deleted (or restricted) while it was written: it is not kept (#163)
+        shutil.rmtree(directory)
+        return _fail("an original the report used was deleted or restricted while it was written; the stored "
+                     "report was removed", FAILED)
     if args.out_dir:
         print(f"Exported to {directory}. Exports are outside the store and are NOT removed when an original is "
               "deleted or its restrictions narrow; delete them yourself then.", file=sys.stderr)

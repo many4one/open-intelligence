@@ -58,6 +58,19 @@ def _read(ctx: ScopeContext, retrieval_id: str, authority):
 DISCLOSE = (Operation.READ, Operation.REFERENCE)
 
 
+def _deleted_meanwhile(ctx: ScopeContext, store: EntityStore, retrieval, authority) -> bool:
+    """After an import: if its original was deleted meanwhile, forget this capture again (and everything from
+    the original once no capture is left), so a deletion that cleaned the graph before is not undone (#163)."""
+    try:
+        ctx.find_original(retrieval.retrieval_id, authority=authority)
+        return False
+    except StoreError as error:
+        if error.code not in ("not_found", "missing_store"):
+            raise
+    store.forget_capture(retrieval.sha256, retrieval.retrieval_id, revoke=False)
+    return True
+
+
 def disclosure_problems(store: EntityStore, ctx: ScopeContext, authority, shas) -> list[str]:
     """Reasons why data derived from these originals may not be shown or exported (empty = permitted).
     Every capture of every original must be readable in this scope and permit disclosure."""
@@ -222,6 +235,10 @@ def main(argv) -> int:
                 with store.transaction() as writer:
                     writer.source(source_of(retrieval))
                     importer = import_original(writer, source_of(retrieval), content)
+                if _deleted_meanwhile(ctx, store, retrieval, authority):
+                    print(f"{retrieval.retrieval_id[:12]}: deleted while it was imported; nothing of it was kept",
+                          file=sys.stderr)
+                    return FAILED
                 r = writer.result
                 print(f"{retrieval.retrieval_id[:12]} {retrieval.provider} {retrieval.record_kind} via {importer}: "
                       f"{r.assertions_new} new assertion(s), {r.assertions_existing} already stored; "
@@ -235,6 +252,10 @@ def main(argv) -> int:
                 with store.transaction() as writer:
                     writer.source(source_of(retrieval))
                     skipped = import_analysis(writer, source_of(retrieval), record, content, retrieval.content_type)
+                if _deleted_meanwhile(ctx, store, retrieval, authority):
+                    print(f"{Path(path).name}: its original was deleted while it was imported; nothing was kept",
+                          file=sys.stderr)
+                    return FAILED
                 r = writer.result
                 print(f"{Path(path).name}: {r.assertions_new} new, {r.assertions_existing} already stored; "
                       f"not imported: {skipped['malformed']} malformed finding(s), "

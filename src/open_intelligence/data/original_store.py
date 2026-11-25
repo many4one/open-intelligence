@@ -236,6 +236,9 @@ class OriginalStore:
         try:
             connection = sqlite3.connect(self.index, timeout=5, isolation_level=None)
             connection.execute("PRAGMA foreign_keys=ON")
+            # Deleted rows are overwritten in the database file itself, not left in free pages (#163;
+            # copies outside the file are not reached).
+            connection.execute("PRAGMA secure_delete=ON")
             connection.execute("PRAGMA synchronous=FULL")
             version = connection.execute("PRAGMA user_version").fetchone()[0]
             if version == 0 and create:

@@ -150,6 +150,9 @@ class EntityStore:
         db = sqlite3.connect(self.path, timeout=5, isolation_level=None)
         try:
             db.execute("PRAGMA foreign_keys=ON")
+            # Deleted rows are overwritten in the database file itself, not left in free pages (#163;
+            # copies outside the file are not reached).
+            db.execute("PRAGMA secure_delete=ON")
             db.execute("PRAGMA synchronous=FULL")
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version == 0:

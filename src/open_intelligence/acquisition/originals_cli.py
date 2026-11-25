@@ -16,7 +16,8 @@ import sys
 import uuid
 
 from open_intelligence.acquisition.common import LOCAL_FILE, RESEARCH_PURPOSE
-from open_intelligence.acquisition.deletion import PURGE_OPERATIONS, delete_original, purge_derived
+from open_intelligence.acquisition.deletion import (PURGE_OPERATIONS, delete_original, pending, purge_derived,
+                                                   purge_pending)
 from open_intelligence.acquisition.imports import ImportRefused, import_original
 from open_intelligence.acquisition.sources import TERMS, TRUSTED_RESTRICTIONS
 from open_intelligence.cli_common import (
@@ -142,6 +143,9 @@ def originals(args) -> int:
     authority = operator_authority(args.actor, OPERATIONS)
     ctx = context(args.store, args.workspace)
     action = args.action
+    if action not in ("delete", "purge-derived") and pending(ctx.root):  # never forget an unfinished deletion
+        print(f"WARNING: {len(pending(ctx.root))} deletion(s) not completely cleaned; run "
+              "'originals purge-derived --confirm'", file=sys.stderr)
     if action == "import":
         return _import_file(args, ctx, authority)
     if action in ("legacy-list", "classify-public"):
@@ -164,7 +168,7 @@ def originals(args) -> int:
             print(f"{r.retrieval_id[:12]}  {r.provider:<8} {r.record_kind:<34} {r.record_id[:34]:<34} "
                   f"{r.byte_length:>11,}  {r.retrieved_at[:19]}")
         return OK
-    if not args.id and action != "verify":  # delete and purge-derived name a retrieval id
+    if not args.id and action not in ("verify", "purge-derived"):
         raise SystemExit(f"originals {action} needs a retrieval id")
     if action == "show":
         _, retrieval = ctx.find_original(args.id, authority=authority)
@@ -200,12 +204,18 @@ def originals(args) -> int:
             raise SystemExit(f"{action} needs --confirm")
         purger = operator_authority(args.actor, PURGE_OPERATIONS)
         if action == "delete":
-            done = delete_original(ctx, purger, args.id, actor=args.actor)
-        else:
-            if not args.sha256 or len(args.id) != 32:
-                raise SystemExit("purge-derived needs the full retrieval id and --sha256 of the deleted original")
-            done = purge_derived(ctx, purger, sha256=args.sha256, retrieval_id=args.id, scope=ctx.scope,
-                                 actor=args.actor)
+            return _report_deletion(delete_original(ctx, purger, args.id, actor=args.actor), args)
+        if not args.id:  # finish every pending deletion of this store (after an error or a stopped process)
+            results = purge_pending(ctx, purger, actor=args.actor)
+            if not results:
+                print("No pending deletions: every deleted original's derived data is cleaned.")
+                return NOTHING
+            codes = [_report_deletion(done, args) for done in results]
+            return FAILED if FAILED in codes else OK
+        if not args.sha256 or len(args.id) != 32:
+            raise SystemExit("purge-derived needs the full retrieval id and --sha256, or neither (pending deletions)")
+        done = purge_derived(ctx, purger, sha256=args.sha256, retrieval_id=args.id, scope=ctx.scope,
+                             actor=args.actor)
         return _report_deletion(done, args)
     raise SystemExit(f"unknown originals action {action}")
 
@@ -224,8 +234,10 @@ def _report_deletion(done, args) -> int:
                      f"knowledge {len(scope.knowledge)} text version(s)/history reference(s)",
                      f"entity store {scope.graph.get('assertions', 0)} assertion(s)",
                      f"reports {len(scope.reports)}", f"analyses {len(scope.analyses)}"]
-            kept = "; the same bytes are still stored here, derived content resting on them is kept" \
+            kept = "; another permitted copy of the same bytes backs it here, derived content resting on it is kept" \
                 if scope.still_stored else ""
+            if scope.case_members:
+                kept += f"; named as a member of case(s) {', '.join(scope.case_members)} (case metadata kept)"
             print(f"  {scope.scope}: removed " + ", ".join(parts) + kept)
         reports = sum(len(scope.reports) for scope in done.scopes)
         if reports:
@@ -235,8 +247,8 @@ def _report_deletion(done, args) -> int:
         return OK
     for error in done.errors + [f"{s.scope}: {e}" for s in done.scopes for e in s.errors]:
         print(f"NOT CLEANED: {error}", file=sys.stderr)
-    print(f"The deletion is incomplete. Fix the cause and run: originals purge-derived {done.retrieval_id} "
-          f"--sha256 {done.sha256} --confirm (with the same --workspace)", file=sys.stderr)
+    print("The deletion is incomplete and stays pending. Fix the cause and run: originals purge-derived --confirm",
+          file=sys.stderr)
     return FAILED
 
 

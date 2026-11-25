@@ -178,12 +178,22 @@ def _ranges(numbers):
     return ", ".join(parts) or "none"
 
 
-def _save(path: Path, record: dict):
+def _stored(holder, retrieval, authority) -> bool:
+    return any(r.retrieval_id == retrieval.retrieval_id for r in holder.list(authority=authority,
+                                                                             sha256=retrieval.sha256))
+
+
+def _save(path: Path, record: dict, holder=None, retrieval=None, authority=None) -> bool:
+    """Write the analysis record; False (and nothing kept) if its original was deleted meanwhile (#163)."""
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     temp = path.parent / f".{path.name}.{uuid.uuid4().hex}.tmp"
     temp.write_text(json.dumps(record, indent=2, ensure_ascii=False))
     os.chmod(temp, 0o600)
     os.replace(temp, path)
+    if holder is not None and not _stored(holder, retrieval, authority):
+        path.unlink()
+        return False
+    return True
 
 
 def _latest_session(directory: Path, key: dict, scope: str):
@@ -359,7 +369,10 @@ def main(argv) -> int:
                         for p in ("extraction", "support"))
             else round(sum(record["usage"][p]["estimated_cost_usd"] or 0 for p in ("extraction", "support")), 6))
         record["updated_at"] = engine.now()
-        _save(path, record)
+        if not _save(path, record, store, retrieval, authority):
+            deleted.append(True)
+
+    deleted = []
 
     def on_excerpt(report):
         record["excerpts"][str(report["chunk"])] = report
@@ -381,7 +394,11 @@ def main(argv) -> int:
         model = MODEL_FACTORY(model_config)
         if model_config.is_trusted:
             return model
-        return GuardedModel(model, lambda: authorize(ctx, authority, Way.EXTERNAL_AI, originals=[(store, retrieval)]))
+        def guard():
+            if not _stored(store, retrieval, authority):  # deleted meanwhile: nothing more is sent (#163)
+                raise StoreError("not_found", "the original was deleted while it was analysed")
+            return authorize(ctx, authority, Way.EXTERNAL_AI, originals=[(store, retrieval)])
+        return GuardedModel(model, guard)
     run["stop_reason"] = engine.run_excerpts(
         content, prepared, retrieval.content_type, model_for(config), config, label=label, ranges=ranges,
         indices=todo, budget=budget, findings=record["findings"],
@@ -397,6 +414,9 @@ def main(argv) -> int:
         record["disclosure"]["requests"] += counter["requests"] - before
     run["finished_at"] = engine.now()
     persist()
+    if deleted:
+        print("The original was deleted while it was analysed; the analysis result was not kept.", file=sys.stderr)
+        return FAILED
     if args.json:
         print(json.dumps(record, indent=2, ensure_ascii=False))
     else:

@@ -70,6 +70,18 @@ def _capture(retrieval) -> dict:
             "record_kind": retrieval.record_kind, "record_id": retrieval.record_id}
 
 
+DELETED_MEANWHILE = "the original was deleted while it was processed; nothing of it was kept"
+
+
+def _deleted_meanwhile(holder, retrieval, authority, index) -> bool:
+    """After writing: if the original was deleted while it was processed, take this capture out again, so a
+    deletion that ran in between (and cleaned the index before this write) is not undone (#163)."""
+    if any(r.retrieval_id == retrieval.retrieval_id for r in holder.list(authority=authority, sha256=retrieval.sha256)):
+        return False
+    index.remove_capture(retrieval.retrieval_id)
+    return True
+
+
 def process(ctx: ScopeContext, retrieval_id: str, *, authority, extraction: ExtractionConfig,
             chunking: ChunkConfig, force: bool = False, docling=None) -> ProcessOutcome:
     try:
@@ -84,6 +96,8 @@ def process(ctx: ScopeContext, retrieval_id: str, *, authority, extraction: Extr
     if previous and previous["processing_digest"] == configuration and previous["status"] in ("ok", "partial") \
             and not force:
         added = index.add_capture(retrieval.sha256, _capture(retrieval))
+        if _deleted_meanwhile(holder, retrieval, authority, index):
+            return ProcessOutcome(retrieval.retrieval_id, "refused", DELETED_MEANWHILE)
         return ProcessOutcome(retrieval.retrieval_id, "capture_added" if added else "unchanged", sha256=retrieval.sha256,
                               chunks=previous["chunk_count"])
     started = time.monotonic()
@@ -97,6 +111,8 @@ def process(ctx: ScopeContext, retrieval_id: str, *, authority, extraction: Extr
         "configuration": {"extractor": EXTRACTOR_VERSION, "extraction": extraction.describe(),
                           **chunking.describe(), **({"device": result.device} if result.device else {})},
         "duration_seconds": seconds})
+    if _deleted_meanwhile(holder, retrieval, authority, index):
+        return ProcessOutcome(retrieval.retrieval_id, "refused", DELETED_MEANWHILE)
     status = {"ok": "indexed", "partial": "indexed"}.get(result.status, result.status)
     return ProcessOutcome(retrieval.retrieval_id, status, "; ".join(result.warnings), retrieval.sha256, result.format,
                           result.engine, len(pieces), result.warnings, seconds, result.device)

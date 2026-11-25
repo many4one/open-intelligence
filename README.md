@@ -162,15 +162,48 @@ uv run open-intelligence originals verify --actor "your-name"
 uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
 ```
 
-- **Deleting an original** (`originals delete ID --confirm`) also deletes what was derived from it, in
-  every affected scope: the scope it was stored in and, for an original of the public area, every
-  workspace. That is the document index, the knowledge layer (text versions, quotes, snapshots, review
-  notes that may quote them; a tombstone stays), the entity store, stored reports and analysis results.
-  Content stays only where the same bytes are still stored as another retrieval the scope may read; the
-  output says so per scope. Every failure is shown (`NOT CLEANED: …`) and the command ends with exit code 4;
-  `originals purge-derived ID --sha256 SHA --confirm` repeats the cleanup once the cause is fixed. Not
-  reached: exported folders and case packages outside the store, and copies outside the database files
-  (backups, file-system or SSD remnants).
+- **Deleting an original** (`originals delete ID --confirm`) works on three levels; keep them apart:
+  1. *Logical deletion of the original*: its retrieval is removed from the store, and its bytes too once
+     no other retrieval references them.
+  2. *Cleanup of derived content*, in every affected scope (where it was stored and, for an original of
+     the public area, every workspace):
+     - the document index (chunks, full-text index, embedding vectors);
+     - the knowledge layer: text versions, quotes, history snapshots and review notes are deleted, and
+       every repetition of a deleted quote of 20 characters or more in claims, articles, passages,
+       comments, notes and export records is replaced by `[gelöscht]`. A verbatim claim resting on it is
+       deleted with its source reference. A changed article version loses its approvals and passage
+       reviews;
+     - the entity store, analysis results, and stored reports that used this original (other reports
+       are not touched).
+     Derived content stays only where another copy of the same bytes *backs* it: a copy in the same
+     partition (for an original of the public area also another public one) that permits reading,
+     processing and keeping it. A public copy never backs a workspace's own deletion. A write that was
+     running meanwhile (indexing, a quote, a graph import, a report, an analysis) checks afterwards and
+     keeps nothing of a deleted original.
+  3. *Physical destruction*: SQLite `secure_delete` overwrites deleted rows in the database files. Nothing
+     beyond that is guaranteed.
+
+  No partial cleanup is silent. Every failure is shown (`NOT CLEANED: …`), the command ends with exit
+  code 4, and the deletion stays pending in its journal (`<store>/deletions/`). `originals purge-derived
+  --confirm` finishes pending deletions, also after a stopped process or a restart, and can be run again;
+  other `originals` commands warn while one is pending. While the cleanup is incomplete, nothing of the
+  original is shown: every read checks the original first.
+
+  **Not reached, and not reversible by this command:**
+  - exported folders, case packages, compare pages and `report --out-dir` written outside the store;
+  - copies outside the database files: backups, Time Machine, file-system and SSD remnants, journals;
+  - content already sent to an external model provider (it cannot be recalled; ADR-039 records what was
+    sent).
+
+  **What remains as a tombstone:**
+  - the ground code, time and actor;
+  - in the knowledge layer: the SHA-256, size and page count of the text version, character positions,
+    the retrieval id and the Vorschrift labels of history references;
+  - in the journal, until the cleanup is complete: retrieval id, SHA-256, scope, time and actor;
+  - case members naming the original (label, note, address), which are reported, not removed.
+
+  This metadata is no content, but it can confirm that a known document was used. Quotes shorter than 20
+  characters are deleted with their evidence but not searched for elsewhere.
 - A name can match several companies. Candidates are listed, never chosen
   automatically; you acquire by LEI or CIK.
 - GLEIF: the LEI record plus direct and ultimate parent information. A
