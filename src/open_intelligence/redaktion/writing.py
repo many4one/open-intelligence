@@ -39,6 +39,17 @@ def _articles(request: Request, *, reference: bool = False) -> tuple[Config, Art
     return config, Articles(knowledge)
 
 
+def _current(articles: Articles, slug: str, form) -> dict:
+    """The latest version, if it is the one the page showed (``basis_version``); a page left open while a
+    newer version was saved must not act on that newer version."""
+    expected = _number(form, "basis_version")
+    latest = articles.version(slug)
+    if latest is None or latest["number"] != expected:
+        raise InputError(f"die Seite zeigt Version {expected}, aktuell ist Version "
+                         f"{latest['number'] if latest else '–'}; Seite neu laden")
+    return latest
+
+
 def _names() -> dict:
     return {"status_names": STATUS_NAMES, "basis_names": BASIS_NAMES, "label_names": LABEL_NAMES,
             "kind_names": KIND_NAMES, "labels": ARTICLE_LABELS, "bases": BASES}
@@ -185,8 +196,9 @@ async def add_comment(request: Request):
     config, articles = _articles(request)
     slug = request.path_params["slug"]
     form = await request.form()
+    version = _current(articles, slug, form)
     position = _number(form, "position", required=False)
-    articles.comment(slug, str(form.get("text", "")), actor=config.actor, position=position)
+    articles.comment(slug, str(form.get("text", "")), actor=config.actor, position=position, number=version["number"])
     return _back(f"/artikel/{slug}/passage/{position}" if position else f"/artikel/{slug}", "Kommentar gespeichert")
 
 
@@ -205,6 +217,7 @@ async def propose(request: Request):
     config, articles = _articles(request)
     slug, position = request.path_params["slug"], int(request.path_params["position"])
     form = await request.form()
+    _current(articles, slug, form)
     articles.propose(slug, position, str(form.get("text", "")), actor=config.actor)
     return _back(f"/artikel/{slug}/passage/{position}", "Vorschlag gespeichert; der Text bleibt, bis er übernommen wird")
 
@@ -216,8 +229,9 @@ async def decide_proposal(request: Request):
     if request.path_params["decision"] not in ("uebernehmen", "verwerfen"):
         raise InputError("unbekannte Entscheidung")
     adopt = request.path_params["decision"] == "uebernehmen"
-    result = articles.decide(int(request.path_params["id"]), adopt=adopt, actor=config.actor)
     slug = str(form.get("slug", ""))
+    _current(articles, slug, form)
+    result = articles.decide(int(request.path_params["id"]), adopt=adopt, actor=config.actor)
     return _back(f"/artikel/{slug}" if slug else "/artikel",
                  "Vorschlag übernommen: neue Version" if adopt else "Vorschlag verworfen")
 
@@ -244,6 +258,7 @@ async def restore(request: Request):
     config, articles = _articles(request)
     slug = request.path_params["slug"]
     form = await request.form()
+    _current(articles, slug, form)
     version = articles.restore(slug, _number(form, "number"), actor=config.actor)
     return _back(f"/artikel/{slug}", f"als Version {version['number']} wiederhergestellt")
 
@@ -253,6 +268,7 @@ async def set_status(request: Request):
     config, articles = _articles(request)
     slug = request.path_params["slug"]
     form = await request.form()
+    _current(articles, slug, form)
     to = str(form.get("to", ""))
     if to == "approved" and not str(form.get("purpose", "")).strip():
         raise InputError("eine Freigabe nennt ihren Zweck")
@@ -283,17 +299,10 @@ async def markdown(request: Request):
     return _secure(response)
 
 
-@_guarded
-async def export_page(request: Request):
+async def _export_view(request: Request, *, purpose: str = "", check: dict | None = None):
     config, articles = _articles(request, reference=True)
     slug = request.path_params["slug"]
     approval = articles.approval(slug)
-    purpose = request.query_params.get("zweck", "")
-    check = None
-    if purpose:
-        found = Exporter(articles).preflight(slug, purpose=purpose)
-        check = {"obstacles": found["obstacles"], "sources": found["sources"], "claims": found["claims"],
-                 "marks": found["marks"]}
     folder = f"{slug}-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}"
     return _page(request, "export.html.j2", article=articles.article(slug), approval=approval, purpose=purpose,
                  check=check, export_dir=str(config.export_dir), folder=folder,
@@ -301,16 +310,41 @@ async def export_page(request: Request):
 
 
 @_guarded
+async def export_page(request: Request):
+    return await _export_view(request)
+
+
+@_guarded
+async def preflight(request: Request):
+    """The preflight runs only on a POST: it verifies evidence again and records the checks, and a changed
+    finding invalidates evidence."""
+    _, articles = _articles(request, reference=True)
+    slug = request.path_params["slug"]
+    form = await request.form()
+    version = _current(articles, slug, form)
+    purpose = str(form.get("purpose", ""))
+    found = Exporter(articles).preflight(slug, purpose=purpose, number=version["number"])
+    return await _export_view(request, purpose=purpose, check={
+        "obstacles": found["obstacles"], "sources": found["sources"], "claims": found["claims"],
+        "marks": found["marks"], "version": version["number"]})
+
+
+@_guarded
 async def release(request: Request):
     config, articles = _articles(request, reference=True)
     slug = request.path_params["slug"]
     form = await request.form()
+    version = _current(articles, slug, form)
     folder = str(form.get("folder", "")).strip()
     if not _FOLDER.fullmatch(folder):
         raise InputError("Ordnername: Buchstaben, Ziffern, Punkt, Bindestrich, Unterstrich")
-    target = config.export_dir / folder
+    root = config.export_dir.resolve()
+    target = (root / folder).resolve()  # a symbolic link is followed here, so it cannot lead outside
+    if target.parent != root:
+        raise InputError("der Ordner muss unmittelbar im Exportordner liegen (kein symbolischer Link nach außen)")
     try:
-        result = Exporter(articles).export(slug, target, purpose=str(form.get("purpose", "")), actor=config.actor)
+        result = Exporter(articles).export(slug, target, purpose=str(form.get("purpose", "")), actor=config.actor,
+                                           number=version["number"])
     except ExportError as error:
         return _page(request, "error.html.j2", code=400,
                      error="Kein Export: " + "; ".join(error.obstacles[:8])
@@ -368,4 +402,5 @@ def routes() -> list[Route]:
             Route("/artikel/{slug}/status", set_status, methods=["POST"]),
             Route("/artikel/{slug}/vorschau", preview), Route("/artikel/{slug}/arbeitsfassung.md", markdown),
             Route("/artikel/{slug}/export", export_page),
-            Route("/artikel/{slug}/export", release, methods=["POST"])]
+            Route("/artikel/{slug}/export", release, methods=["POST"]),
+            Route("/artikel/{slug}/vorpruefung", preflight, methods=["POST"])]

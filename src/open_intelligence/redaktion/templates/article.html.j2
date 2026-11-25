@@ -30,7 +30,7 @@
 <h2>Status</h2>
 <div class="zwei">
 <form class="karte" method="post" action="/artikel/{{ article.slug }}/status">
-<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}">
 <strong>Status ändern</strong> (jetzt: {{ status_names[version.status] }})
 <label for="to">Neuer Status</label><select id="to" name="to">
 <option value="in_review">in fachliche Prüfung geben</option><option value="draft">zurück zum Entwurf</option>
@@ -41,7 +41,7 @@
 <button type="submit">Status setzen</button>
 </form>
 <form class="karte" method="post" action="/artikel/{{ article.slug }}/kommentar">
-<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}">
 <strong>Kommentar zum ganzen Artikel</strong>
 <label for="ctext">Kommentar (intern, nie im Export)</label><textarea id="ctext" name="text" rows="3" required></textarea>
 <button type="submit">Kommentieren</button>
@@ -53,8 +53,8 @@
 {% for p in proposals %}
 <div class="passage offen"><p>Passage {{ p.position }} (Version {{ p.number }}, {{ "Modell" if p.origin == "model" else p.actor }}): {{ p.text if p.text is not none else "[gesperrt]" }}</p>
 <div class="knopfreihe">
-<form method="post" action="/vorschlag/{{ p.id }}/uebernehmen"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="slug" value="{{ article.slug }}"><button type="submit">übernehmen (neue Version)</button></form>
-<form method="post" action="/vorschlag/{{ p.id }}/verwerfen"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="slug" value="{{ article.slug }}"><button type="submit">verwerfen</button></form>
+<form method="post" action="/vorschlag/{{ p.id }}/uebernehmen"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="slug" value="{{ article.slug }}"><input type="hidden" name="basis_version" value="{{ version.number }}"><button type="submit">übernehmen (neue Version)</button></form>
+<form method="post" action="/vorschlag/{{ p.id }}/verwerfen"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="slug" value="{{ article.slug }}"><input type="hidden" name="basis_version" value="{{ version.number }}"><button type="submit">verwerfen</button></form>
 </div></div>
 {% endfor %}
 {% endif %}

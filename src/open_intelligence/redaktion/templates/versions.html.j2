@@ -7,7 +7,7 @@
 <tr><th>Version</th><th>Status</th><th>Herkunft</th><th>Zeit</th><th>Von</th><th></th></tr>
 {% for v in versions|reverse %}
 <tr><td>{{ v.number }}</td><td>{{ status_names[v.status] }}</td><td>{{ v.origin }}{% if v.source_name %} ({{ v.source_name }}){% endif %}</td><td>{{ v.created_at[:16]|replace("T", " ") }}</td><td>{{ v.created_by }}</td>
-<td>{% if not loop.first %}<form method="post" action="/artikel/{{ article.slug }}/wiederherstellen"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="number" value="{{ v.number }}"><button type="submit">als neue Version wiederherstellen</button></form>{% endif %}</td></tr>
+<td>{% if not loop.first %}<form method="post" action="/artikel/{{ article.slug }}/wiederherstellen"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="number" value="{{ v.number }}"><input type="hidden" name="basis_version" value="{{ versions[-1].number }}"><button type="submit">als neue Version wiederherstellen</button></form>{% endif %}</td></tr>
 {% endfor %}
 </table>
 <form method="get" action="/artikel/{{ article.slug }}/versionen" class="karte knopfreihe">

@@ -20,14 +20,14 @@
 <button type="submit">Prüfung speichern</button>
 </form>
 <form class="karte" method="post" action="/artikel/{{ slug }}/passage/{{ passage.position }}/vorschlag">
-<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}">
 <strong>Neue Formulierung vorschlagen</strong> (ändert nichts, bis sie übernommen wird)
 <label for="ptext">Vorschlag (Markdown, mit Kennzeichnung)</label><textarea id="ptext" name="text" rows="3" required></textarea>
 <button type="submit">Vorschlagen</button>
 </form>
 {% endif %}
 <form class="karte" method="post" action="/artikel/{{ slug }}/kommentar">
-<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="position" value="{{ passage.position }}">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="position" value="{{ passage.position }}"><input type="hidden" name="basis_version" value="{{ version.number }}">
 <strong>Kommentar</strong> (intern, nie im Export)
 <textarea name="text" rows="2" required aria-label="Kommentar"></textarea>
 <button type="submit">Kommentieren</button>
