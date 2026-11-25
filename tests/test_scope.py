@@ -44,8 +44,8 @@ def root(tmp_path):
 @pytest.fixture
 def workspaces(root):
     registry = WorkspaceRegistry(root)
-    return registry.create("alpha", actor="tester", purpose="open-source-research"), \
-        registry.create("beta", actor="tester", purpose="open-source-research")
+    return registry.create("alpha", actor="tester", purpose="open-source-research", protection="standard"), \
+        registry.create("beta", actor="tester", purpose="open-source-research", protection="standard")
 
 
 def public_ctx(root):
@@ -612,10 +612,11 @@ def test_connector_downloads_go_to_the_selected_scope(run, root, workspaces, acq
 def test_workspace_commands(root, capsys):
     common = ["--actor", "tester", "--store", str(root)]
     assert cli.main(["workspace", "list", *common]) == cli.NOTHING
-    assert cli.main(["workspace", "create", "case-1", *common]) == cli.OK
+    assert cli.main(["workspace", "create", "case-1", *common]) == cli.USAGE  # the operator states a level
+    assert cli.main(["workspace", "create", "case-1", "--protection", "standard", *common]) == cli.OK
     assert "not access control" in capsys.readouterr().out
-    assert cli.main(["workspace", "create", "case-1", *common]) == cli.USAGE     # labels are unique
-    assert cli.main(["workspace", "create", "../escape", *common]) == cli.USAGE
+    assert cli.main(["workspace", "create", "case-1", "--protection", "standard", *common]) == cli.USAGE  # unique
+    assert cli.main(["workspace", "create", "../escape", "--protection", "standard", *common]) == cli.USAGE
     assert cli.main(["workspace", "list", "--json", *common]) == cli.OK
     listed = json.loads(capsys.readouterr().out)
     assert [w["label"] for w in listed["workspaces"]] == ["case-1"] and listed["invalid_directories"] == []

@@ -216,7 +216,7 @@ def test_publication_needs_public_scope_and_allowed_providers(index, root, tmp_p
     assert comparable.scope_problems(index) == ["captures of providers outside dip, lda, neuris: sec"]
     assert comparable.scope_problems(index, ("dip",)) == ["captures of providers outside dip: sec"]
     from open_intelligence.data.scope import WorkspaceRegistry
-    WorkspaceRegistry(root).create("private", actor="tester", purpose="open-source-research")
+    WorkspaceRegistry(root).create("private", actor="tester", purpose="open-source-research", protection="standard")
     retrieval = store(root, "private", PAGE, name="intern.html")
     assert process(root, retrieval.retrieval_id, "private").status == "indexed"
     private = next(p for p in root.rglob("documents.sqlite3") if p != index)

@@ -62,7 +62,7 @@ def case(root, tmp_path):
 @pytest.fixture
 def root(tmp_path):
     root = tmp_path / "store"
-    WorkspaceRegistry(root).create("fall", actor="tester", purpose="test")
+    WorkspaceRegistry(root).create("fall", actor="tester", purpose="test", protection="standard")
     return root
 
 

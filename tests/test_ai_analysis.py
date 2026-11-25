@@ -640,7 +640,7 @@ def test_every_batch_gets_the_document_passage_and_null_dates_are_absent(run, tm
 
 def _workspace(tmp_path, label="case"):
     from open_intelligence.data.scope import WorkspaceRegistry
-    return WorkspaceRegistry(tmp_path / "store").create(label, actor="tester", purpose="open-source-research")
+    return WorkspaceRegistry(tmp_path / "store").create(label, actor="tester", purpose="open-source-research", protection="standard")
 
 
 def test_workspace_analysis_of_a_public_original_is_saved_privately(run, tmp_path):
