@@ -226,7 +226,13 @@ class Exporter:
                         for item in ref["inputs"]:
                             sources.setdefault(item["sha256"], set()).add(f"A{claim}")
                 cited.append({"id": claim, "uid": row["uid"], "kind": row["kind"], "text": row["text"],
-                              "state": status["state"], "state_uid": status["state_uid"], "evidence": items})
+                              "state": status["state"], "state_uid": status["state_uid"],
+                              "rendering": status["rendering"] or "unknown",
+                              # how its content was checked (C1.0d): a verbatim claim's wording by the machine,
+                              # everything else by a person's decision on this evidence state
+                              "checked": "wording technically verified (verbatim, no interpretation)"
+                              if status["wording"] == "technisch_geprueft" and status["support"] != "confirmed"
+                              else "confirmed by a person", "evidence": items})
             bound = (granted or {}).get("binding") or {}
             resolved = {}
             if marks_module.specs(raw["body"]):

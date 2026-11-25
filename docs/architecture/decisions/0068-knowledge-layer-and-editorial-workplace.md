@@ -65,7 +65,7 @@ Owner decision of 25 November 2026. The goal is an efficient one-person editoria
 - **Decisions:** confirm, change (a new claim supersedes it), reject, or ask for more research (the claim stays unusable and is listed as open with the note); „uncertain“ remains.
 - **Reuse without repeated review:**
   - A confirmed claim is reusable everywhere, without a new review, as long as its meaning, its evidence state and its relevant context are unchanged.
-  - A passage that reproduces a confirmed claim unchanged in the same kind of context inherits its review.
+  - A passage that reproduces a confirmed claim unchanged in the same kind of context inherits its review. Implemented in C1.0d: such a passage is bound to its text, the evidence state of its own claim and its section (headings, table header). It is not bound to its neighbouring passages, because a claim taken over unchanged stands on its own evidence.
   - Changed wording, a new evidence state or a changed context make it reviewable again (the binding rules above stay).
   - Structural and explicitly non-factual passages may be reviewed together in one step. In that step:
     - Nothing is preset. Each passage needs the person's explicit decision whether it asserts a fact; without one it stays unreviewed and blocks approval. An unsupported factual assertion is therefore never released by a default, and a relabelled factual claim is still found.

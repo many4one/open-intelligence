@@ -126,7 +126,7 @@ def test_the_store_rules_apply_to_forms_too(root, data):
 def test_a_new_claim_and_its_evidence_can_be_added_through_the_forms(root, data):
     c = client(root)
     page = c.get("/fall/altersvorsorge").text
-    response = post(c, "/fall/altersvorsorge/aussage", page, text="Der Verband will Aktienfonds.", kind="quellenaussage")
+    response = post(c, "/fall/altersvorsorge/aussage", page, text="Der Verband will Aktienfonds.", kind="quellenaussage", rendering="sinngemaess")
     assert response.status_code == 303
     claim = int(re.search(r"/aussage/(\d+)", response.headers["location"]).group(1))
     page = c.get(f"/aussage/{claim}").text
@@ -239,7 +239,7 @@ def test_a_history_finding_and_a_corrected_claim_can_be_added_in_the_browser(roo
                   found_by=FoundBy.of("manual", kind=kind, date=date))
     c = client(root)
     page = c.get("/fall/altersvorsorge").text
-    created = post(c, "/fall/altersvorsorge/aussage", page, text="§ 1 bleibt im Beschluss unverändert.", kind="tatsache")
+    created = post(c, "/fall/altersvorsorge/aussage", page, text="§ 1 bleibt im Beschluss unverändert.", kind="tatsache", rendering="sinngemaess")
     claim = int(re.search(r"/aussage/(\d+)", created.headers["location"]).group(1))
     page = c.get(f"/aussage/{claim}").text
     import html
@@ -255,7 +255,7 @@ def test_a_history_finding_and_a_corrected_claim_can_be_added_in_the_browser(roo
     assert len(data["knowledge"].evidence(claim)) == before  # nothing stored for a changed Fassung
     # a corrected wording: new claim that supersedes, then "korrigiert" with it
     corrected = post(c, "/fall/altersvorsorge/aussage", page, text="§ 1 bleibt wörtlich gleich.", kind="tatsache",
-                     supersedes=str(claim))
+                     supersedes=str(claim), rendering="sinngemaess")
     successor = int(re.search(r"/aussage/(\d+)", corrected.headers["location"]).group(1))
     page = c.get(f"/aussage/{claim}").text
     assert f'<option value="{successor}">A{successor}</option>' in page
@@ -268,5 +268,5 @@ def test_a_new_claim_needs_a_chosen_kind(root, data):
     c = client(root)
     page = c.get("/fall/altersvorsorge").text
     assert '<option value="" selected disabled>– Art wählen –</option>' in page
-    refused = post(c, "/fall/altersvorsorge/aussage", page, text="Ein Satz.", kind="")
+    refused = post(c, "/fall/altersvorsorge/aussage", page, text="Ein Satz.", kind="", rendering="sinngemaess")
     assert refused.status_code == 400 and "Art der Aussage wählen" in refused.text

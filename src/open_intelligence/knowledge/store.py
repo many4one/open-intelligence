@@ -55,7 +55,8 @@ CLAIM_KINDS = ("registerangabe", "quellenaussage", "tatsache", "uebereinstimmung
 # Kinds that state something a source must carry; without checked evidence they count as hypotheses.
 FACTUAL_KINDS = frozenset({"registerangabe", "quellenaussage", "tatsache", "uebereinstimmung"})
 DIRECTIONS = ("supports", "contradicts", "context")
-STAGES = {"support": ("confirmed", "corrected", "rejected", "uncertain"),
+# ``research``: a person asks for more research before deciding (the claim stays unusable and is listed).
+STAGES = {"support": ("confirmed", "corrected", "rejected", "uncertain", "research"),
           "corroboration": ("corroborated", "none")}
 LINK_KINDS = ("claim", "entry", "case", "original", "history_ref")
 RELATIONS = ("concerns", "contradicts", "supports", "mentions", "part_of")
@@ -281,7 +282,16 @@ UID_SCHEMA = "".join(f"""
 ALTER TABLE {t} ADD COLUMN uid TEXT;
 UPDATE {t} SET uid = {NEW_UID} WHERE uid IS NULL;
 CREATE UNIQUE INDEX {t}_uid ON {t}(uid);""" + _uid_triggers(t) for t in UID_TABLES) + "PRAGMA user_version = 5;\n"
-SCHEMA_VERSION = 5
+# Version 6: how a claim renders its source (C1.0d, ADR-068 „Editorial review principle“). ``rendering`` NULL
+# means unknown (every claim before v6): a person must judge it. ``attribution`` is the source reference the
+# system generated for a verbatim claim; a verbatim claim's text is exactly that reference and the quote.
+RENDERINGS = ("woertlich", "sinngemaess", "zusammenfassung", "interpretation", "quellenuebergreifend")
+RENDERING_SCHEMA = f"""
+ALTER TABLE claims ADD COLUMN rendering TEXT CHECK (rendering IS NULL OR rendering IN {_IN(RENDERINGS)});
+ALTER TABLE claims ADD COLUMN attribution TEXT;
+PRAGMA user_version = 6;
+"""
+SCHEMA_VERSION = 6
 
 
 class KnowledgeError(ValueError):
@@ -302,22 +312,25 @@ def _statements(script: str) -> list[str]:
     return statements
 
 
-def table_digests(path: Path) -> dict:
+def table_digests(path: Path, columns: dict[str, list[str]] | None = None) -> dict:
     """Schema version, and per table the number of rows, a SHA-256 over every value except ``uid`` (in row
     order) and a SHA-256 over the uids, read without writing. It shows that a migration kept every row and
-    value and that uids, once given, stay the same."""
+    value and that uids, once given, stay the same. ``columns``: per table, the columns to compare (those
+    that existed before a migration that added columns); by default all."""
     db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
         version = db.execute("PRAGMA user_version").fetchone()[0]
         tables = {}
         for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").fetchall():
-            columns = [r[1] for r in db.execute(f'PRAGMA table_info("{name}")')]
-            values = [c for c in columns if c != "uid"]
+            present = [r[1] for r in db.execute(f'PRAGMA table_info("{name}")')]
+            values = [c for c in (columns or {}).get(name, present) if c != "uid" and c in present]
+            columns_here = present
             rows = db.execute(f'SELECT {", ".join(f"{chr(34)}{c}{chr(34)}" for c in values)} FROM "{name}" '
                               "ORDER BY rowid").fetchall()
             uids = ([r[0] for r in db.execute(f'SELECT uid FROM "{name}" ORDER BY rowid')]
-                    if "uid" in columns else None)
-            tables[name] = {"rows": len(rows), "content": digest(json.dumps(rows, default=repr).encode()),
+                    if "uid" in columns_here else None)
+            tables[name] = {"rows": len(rows), "columns": present,
+                            "content": digest(json.dumps(rows, default=repr).encode()),
                             "uids": digest(json.dumps(uids, default=repr).encode()) if uids is not None else None,
                             "missing_uid": sum(1 for u in uids if u is None) if uids is not None else None,
                             "bad_uid": sum(1 for u in uids if u is not None and not (isinstance(u, str) and UID_PATTERN.fullmatch(u)))
@@ -398,10 +411,11 @@ class KnowledgeStore:
         existing rows keep every value (v5 only adds and fills ``uid``). The version read before is only a
         hint: another process may be upgrading at the same moment, so it is read again once the write lock
         is held, and only the steps still missing run. An interruption leaves the database as it was."""
-        steps = {0: SCHEMA + ARTICLE_SCHEMA + EXPORT_SCHEMA + BINDING_SCHEMA + UID_SCHEMA,
-                 1: ARTICLE_SCHEMA + EXPORT_SCHEMA + BINDING_SCHEMA + UID_SCHEMA,  # B2: articles, exports
-                 2: EXPORT_SCHEMA + BINDING_SCHEMA + UID_SCHEMA, 3: BINDING_SCHEMA + UID_SCHEMA,
-                 4: UID_SCHEMA}
+        later = UID_SCHEMA + RENDERING_SCHEMA
+        steps = {0: SCHEMA + ARTICLE_SCHEMA + EXPORT_SCHEMA + BINDING_SCHEMA + later,
+                 1: ARTICLE_SCHEMA + EXPORT_SCHEMA + BINDING_SCHEMA + later,  # B2: articles, exports
+                 2: EXPORT_SCHEMA + BINDING_SCHEMA + later, 3: BINDING_SCHEMA + later,
+                 4: later, 5: RENDERING_SCHEMA}
         if version not in steps:
             raise KnowledgeError(f"{self.path} has an unknown schema version {version}")
         db.execute("BEGIN IMMEDIATE")
@@ -428,7 +442,8 @@ class KnowledgeStore:
             before = table_digests(self.path)
             with self._db():
                 pass
-            after = table_digests(self.path)
+            # Columns a migration adds are new; every value of the columns that existed must be unchanged.
+            after = table_digests(self.path, {t: v["columns"] for t, v in before["tables"].items()})
         except (sqlite3.DatabaseError, ValueError, TypeError) as error:
             # A damaged file or a value of an unexpected type ends the check with a message, never a trace.
             raise KnowledgeError(f"{self.path} cannot be checked as a knowledge database: {error}") from None
@@ -597,26 +612,119 @@ class KnowledgeStore:
         return case
 
     def _insert_claim(self, db, *, text: str, kind: str, actor: str, case: str, supersedes: int | None,
-                      origin: str, model_run: int | None) -> int:
+                      origin: str, model_run: int | None, rendering: str | None = None,
+                      attribution: str | None = None) -> int:
         if kind not in CLAIM_KINDS:
             raise KnowledgeError(f"kind of a claim must be one of {', '.join(CLAIM_KINDS)}")
+        if rendering is not None and rendering not in RENDERINGS:
+            raise KnowledgeError(f"rendering must be one of {', '.join(RENDERINGS)}")
+        if rendering == "woertlich" and (origin != "person" or attribution is None):
+            # Only the system makes a verbatim claim, from a verified quote or a computed finding
+            # (add_verbatim_claim); a model never does, and no text typed by anyone is verbatim.
+            raise KnowledgeError("a verbatim claim is made only from verified evidence (add_verbatim_claim)")
         if kind == "einordnung" and origin != "person":
             raise KnowledgeError("an Einordnung is always a person's; a model may propose a hypothesis instead")
         if supersedes is not None and db.execute("SELECT id FROM claims WHERE id = ?", (supersedes,)).fetchone() is None:
             raise KnowledgeError(f"no claim {supersedes} to supersede")
         claim = db.execute("INSERT INTO claims (text, kind, origin, model_run, case_name, supersedes, created_at, "
-                           "created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                           "created_by, rendering, attribution) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                            (_text(text, "the text of a claim"), kind, origin, model_run, case, supersedes, _now(),
-                            actor)).lastrowid
+                            actor, rendering, attribution)).lastrowid
         self._new_state(db, claim, "claim created")
         return claim
 
-    def add_claim(self, text: str, *, kind: str, actor: str, case: str = "", supersedes: int | None = None) -> int:
-        """A person's claim. ``supersedes`` names the claim this one corrects."""
+    def add_claim(self, text: str, *, kind: str, actor: str, case: str = "", supersedes: int | None = None,
+                  rendering: str | None = None) -> int:
+        """A person's claim in their own words. ``supersedes`` names the claim this one corrects;
+        ``rendering`` says how it renders its source (sinngemaess, zusammenfassung, interpretation,
+        quellenuebergreifend; None: unknown). Every such claim needs a person's decision to become usable;
+        a verbatim claim is made only by ``add_verbatim_claim``."""
+        if rendering == "woertlich":
+            raise KnowledgeError("a verbatim claim is made only from verified evidence (add_verbatim_claim); "
+                                 "a text written by a person is a paraphrase or more")
         case = self._check_case(case)
         with self._transaction() as db:
             return self._insert_claim(db, text=text, kind=kind, actor=actor, case=case, supersedes=supersedes,
-                                      origin="person", model_run=None)
+                                      origin="person", model_run=None, rendering=rendering)
+
+    # -- verbatim claims (C1.0d, ADR-068 „Editorial review principle“) ---------------------------
+
+    def _source_label(self, sha256: str, pointer: str, case: str) -> str:
+        """The document's name from stored data: the case's label for it, else the original's title or
+        file name, never free text."""
+        if case:
+            try:
+                from open_intelligence.knowledge import marks
+                for item in marks.documents(self.ctx, case).values():
+                    if item["sha256"] == sha256 and (item.get("json_pointer") or "") == (pointer or ""):
+                        return item["label"]
+            except Exception:  # noqa: BLE001 - a case that cannot be read gives no label; fall back below
+                pass
+        _, retrieval = comparison.find_by_sha(self.ctx, self.authority, sha256)
+        meta = retrieval.metadata or {}
+        return (meta.get("title") or meta.get("original_filename")
+                or f"{retrieval.provider} {retrieval.record_kind} {retrieval.record_id}")
+
+    @staticmethod
+    def verbatim_text(attribution: str, quote: str) -> str:
+        """The only text a verbatim claim may have: the system's source reference and the quote."""
+        return f"{attribution}: „{quote}“"
+
+    def add_verbatim_claim(self, *, sha256: str, quote: str, actor: str, pointer: str = "", case: str = "",
+                           kind: str = "quellenaussage") -> dict:
+        """A verbatim claim: the source says these words. Made only from a quote verified now in the stored
+        text version; its text is generated (source reference + quote) and adds nothing, so it needs no
+        human review of its wording. It is a source statement (or a register value), never a fact."""
+        if kind not in ("quellenaussage", "registerangabe"):
+            raise KnowledgeError("a verbatim claim is a source statement or a register value, never a fact")
+        case = self._check_case(case)
+        version, check = self._prepare_quote({"sha256": sha256, "pointer": pointer, "quote": quote}, actor=actor)
+        if check["status"] != "verified":
+            raise KnowledgeError("the quote was not found verbatim in the stored text; a verbatim claim needs a "
+                                 "verified quote")
+        attribution = f"Laut {self._source_label(version['original_sha256'], pointer, case)}"
+        with self._transaction() as db:
+            claim = self._insert_claim(db, text=self.verbatim_text(attribution, check["quote"]), kind=kind,
+                                       actor=actor, case=case, supersedes=None, origin="person", model_run=None,
+                                       rendering="woertlich", attribution=attribution)
+            evidence = self._insert_quote(db, claim, version, check, "supports", actor, None)
+        return {"claim": claim, "evidence": evidence, "page": check.get("page")}
+
+    def add_verbatim_finding(self, *, case: str, designation: str, version: str, actor: str,
+                             version_sha256: str | None = None) -> dict:
+        """A verbatim claim from a history finding this store computes now: its text is the system's
+        description of the finding, so it adds nothing and needs no human review of its wording."""
+        case = self._check_case(case)
+        if not case:
+            raise KnowledgeError("a finding belongs to a case")
+        record = self.compute(case, actor)  # this store's own computation: checked at once
+        ref = self._located(record, designation, version, version_sha256)
+        attribution = f"Laut Verlauf im Fall {case}"
+        with self._transaction() as db:
+            claim = self._insert_claim(db, text=f"{attribution}: {history_refs.describe(ref)}.", kind="quellenaussage",
+                                       actor=actor, case=case, supersedes=None, origin="person", model_run=None,
+                                       rendering="woertlich", attribution=attribution)
+            added = self._insert_history(db, claim, ref, record, True, "supports", None, actor)
+        return {"claim": claim, **added}
+
+    def _verbatim(self, claim: dict, supporting: list[dict], quote: str, finding: str) -> bool:
+        """Whether a claim's wording is technically checked: it is verbatim, made by the system, rests on
+        exactly one active supporting piece of evidence that is verified now, and its text is exactly the
+        source reference and that evidence (a quote) or that finding. Anything else needs a person."""
+        if claim.get("rendering") != "woertlich" or claim["origin"] != "person" or not claim.get("attribution"):
+            return False
+        if len(supporting) != 1 or claim["text"] is None:
+            return False
+        item = supporting[0]
+        if item["kind"] == "quote":
+            return quote == "verified" and item["quote"] is not None and \
+                claim["text"] == self.verbatim_text(claim["attribution"], item["quote"])
+        if item["kind"] == "history" and finding == "verified":
+            ref = self.history_ref(item["history_ref"])
+            if ref["snapshot"] is None:
+                return False
+            return claim["text"] == f"{claim['attribution']}: {history_refs.describe(ref)}."
+        return False
 
     def propose(self, run: dict, proposals: list[dict], *, actor: str) -> dict:
         """Store the outcome of one model run: the run itself and, if it succeeded, its proposals as
@@ -633,9 +741,13 @@ class KnowledgeStore:
                     claims = []
                     for proposal, evidence in prepared:
                         case = self._check_case(proposal.get("case", ""))
+                        rendering = proposal.get("rendering")
+                        if rendering == "woertlich":  # a model's text is never verbatim by itself
+                            raise KnowledgeError("a model proposal is never a verbatim claim")
                         claim = self._insert_claim(db, text=proposal.get("text", ""), kind=proposal.get("kind", ""),
                                                    actor=actor, case=case, supersedes=None, origin="model",
-                                                   model_run=run_id)
+                                                   model_run=run_id,
+                                                   rendering=rendering if rendering in RENDERINGS else None)
                         for item, (version, check) in zip(proposal.get("evidence") or [], evidence):
                             self._insert_quote(db, claim, version, check, item.get("direction", "supports"),
                                                actor, None)
@@ -884,6 +996,11 @@ class KnowledgeStore:
             if not claim_row["case_name"]:
                 raise KnowledgeError("a computed history reference needs a claim that belongs to a case")
             record = self.compute(claim_row["case_name"], actor)
+        ref = self._located(record, designation, version, version_sha256)
+        with self._transaction() as db:
+            return self._insert_history(db, claim, ref, record, computed, direction, replaces, actor)
+
+    def _located(self, record: dict, designation: str, version: str, version_sha256: str | None) -> dict:
         try:
             ref = history_refs.locate(record, designation, version)
         except history_refs.HistoryRefError as error:
@@ -895,25 +1012,29 @@ class KnowledgeStore:
             outcome, detail = self._permission(item["sha256"])
             if outcome != "ok":
                 raise KnowledgeError(f"Fassung {item['sha256'][:12]} of the Verlauf is not readable here: {detail}")
-        with self._transaction() as db:
-            self._replaceable(db, claim, replaces)
-            ref_id = db.execute(
-                "INSERT INTO history_refs (key, family, unit, label, version_sha256, version_kind, inputs, inputs_sha256, "
-                "processing, snapshot, snapshot_sha256, result_sha256, origin, created_at, created_by) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (ref["key"], ref["family"], ref["unit"], ref["label"], ref["version_sha256"], ref["version_kind"],
-                 json.dumps(ref["inputs"]), ref["inputs_sha256"], json.dumps(ref["processing"], sort_keys=True),
-                 history_refs.canonical(ref["snapshot"]), ref["snapshot_sha256"],
-                 digest(history_refs.canonical(record).encode()), "recomputed" if computed else "file",
-                 _now(), actor)).lastrowid
-            evidence = db.execute(
-                "INSERT INTO evidence (claim, kind, direction, history_ref, replaces, added_at, added_by) "
-                "VALUES (?, 'history', ?, ?, ?, ?, ?)", (claim, direction, ref_id, replaces, _now(), actor)).lastrowid
-            if computed:
-                db.execute("INSERT INTO verifications (evidence, method, result, detail, at, actor) "
-                           "VALUES (?, 'recomputed', 'ok', 'computed when the reference was made', ?, ?)",
-                           (evidence, _now(), actor))
-            self._new_state(db, claim, f"evidence {evidence} added" + (f", replacing {replaces}" if replaces else ""))
+        return ref
+
+    def _insert_history(self, db, claim: int, ref: dict, record: dict, computed: bool, direction: str,
+                        replaces: int | None, actor: str) -> dict:
+        """``computed`` is True only for a record this store computed itself (never one passed in)."""
+        self._replaceable(db, claim, replaces)
+        ref_id = db.execute(
+            "INSERT INTO history_refs (key, family, unit, label, version_sha256, version_kind, inputs, inputs_sha256, "
+            "processing, snapshot, snapshot_sha256, result_sha256, origin, created_at, created_by) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (ref["key"], ref["family"], ref["unit"], ref["label"], ref["version_sha256"], ref["version_kind"],
+             json.dumps(ref["inputs"]), ref["inputs_sha256"], json.dumps(ref["processing"], sort_keys=True),
+             history_refs.canonical(ref["snapshot"]), ref["snapshot_sha256"],
+             digest(history_refs.canonical(record).encode()), "recomputed" if computed else "file",
+             _now(), actor)).lastrowid
+        evidence = db.execute(
+            "INSERT INTO evidence (claim, kind, direction, history_ref, replaces, added_at, added_by) "
+            "VALUES (?, 'history', ?, ?, ?, ?, ?)", (claim, direction, ref_id, replaces, _now(), actor)).lastrowid
+        if computed:
+            db.execute("INSERT INTO verifications (evidence, method, result, detail, at, actor) "
+                       "VALUES (?, 'recomputed', 'ok', 'computed when the reference was made', ?, ?)",
+                       (evidence, _now(), actor))
+        self._new_state(db, claim, f"evidence {evidence} added" + (f", replacing {replaces}" if replaces else ""))
         return {"evidence": evidence, "history_ref": ref_id, "finding": history_refs.describe(ref),
                 "checked": computed}
 
@@ -1175,10 +1296,19 @@ class KnowledgeStore:
         support = self._decision(assessments, "support", state["number"])
         corroboration = self._decision(assessments, "corroboration", state["number"])
         effective = claim["kind"] if (evidenced or claim["kind"] not in FACTUAL_KINDS) else "hypothese"
+        # Wording technically checked (C1.0d): a verbatim claim of the system whose text is exactly its source
+        # reference and its one verified quote or computed finding. It needs no person's review of its wording;
+        # every other claim (paraphrase, summary, interpretation, analysis, or unknown rendering) needs a
+        # person's decision. A person's doubt always wins: rejected, uncertain, research, disputed, corrected.
+        wording = "technisch_geprueft" if (evidenced and not claim["text_hidden"]
+                                           and self._verbatim(claim, supporting, quote, finding)) else "zu_pruefen"
+        decided = support == "confirmed" or (wording == "technisch_geprueft" and support in ("open", "review_again"))
         # A claim whose own text is hidden (blocked, or resting on withdrawn evidence and not released)
         # is never usable: an article must not repeat it.
-        usable = evidenced and support == "confirmed" and not superseded_by and not claim["text_hidden"]
+        usable = evidenced and decided and not superseded_by and not claim["text_hidden"]
         return {"claim": claim_id, "kind": claim["kind"], "effective_kind": effective, "origin": claim["origin"],
+                "rendering": claim.get("rendering") if claim.get("rendering") in RENDERINGS else None,
+                "wording": wording, "needs_person": wording != "technisch_geprueft",
                 "state": state["number"], "state_uid": state["uid"], "quote": quote, "finding": finding, "support": support,
                 "corroboration": corroboration,
                 "contradicting_evidence": [e["id"] for e in evidence if e["direction"] == "contradicts"],
@@ -1407,6 +1537,58 @@ class KnowledgeStore:
                 if row["hidden"]:
                     row["quote"] = None
         return rows
+
+    def evidence_view(self, claim: int, *, context_chars: int = 600) -> list[dict]:
+        """What a reviewer needs beside a claim, for every piece of its evidence (C1.0d): the document's
+        name, the page, the passage with its context from the stored text version, and the stored original
+        to open (retrieval id, content type, page); for a history finding the words that changed. Nothing
+        is shown that the evidence's own rules hide."""
+        row = self.claim(claim)
+        found = []
+        for item in self.evidence(claim):
+            entry = dict(item)
+            if item["kind"] == "quote" and item["quote"] is not None and not item["hidden"]:
+                version = self.text_version(item["text_version"])
+                entry["version"] = version
+                try:
+                    entry["title"] = self._source_label(version["original_sha256"], version["pointer"],
+                                                        row["case_name"])
+                    _, retrieval = comparison.find_by_sha(self.ctx, self.authority, version["original_sha256"])
+                    entry["original"] = {"retrieval_id": retrieval.retrieval_id,
+                                         "content_type": retrieval.content_type or "", "page": item["page"]}
+                except (comparison.OrderError, StoreError, KnowledgeError) as error:
+                    entry["original_error"] = str(error)
+                if item["quote_status"] == "verified":
+                    try:
+                        text = self.read_text(item["text_version"])
+                        start, end = item["char_start"], item["char_end"]
+                        lo, hi = max(0, start - context_chars), min(len(text), end + context_chars)
+                        entry["excerpt"] = {"before": ("…" if lo else "") + text[lo:start], "quote": text[start:end],
+                                            "after": text[end:hi] + ("…" if hi < len(text) else "")}
+                    except KnowledgeError as error:
+                        entry["excerpt_error"] = str(error)
+            elif item["kind"] == "history":
+                ref = self.history_ref(item["history_ref"])
+                entry["ref"] = ref
+                if ref["snapshot"] is not None:
+                    snapshot = ref["snapshot"]
+                    entry["title"] = (snapshot.get("version") or {}).get("label")
+                    entry["changes"] = [d for d in (snapshot.get("step") or {}).get("diff") or []
+                                        if d.get("op") != "equal"][:40]
+                    try:
+                        _, retrieval = comparison.find_by_sha(self.ctx, self.authority, ref["version_sha256"])
+                        entry["original"] = {"retrieval_id": retrieval.retrieval_id,
+                                             "content_type": retrieval.content_type or "", "page": None}
+                    except (comparison.OrderError, StoreError) as error:
+                        entry["original_error"] = str(error)
+            found.append(entry)
+        return found
+
+    def read_original(self, retrieval_id: str) -> tuple[object, bytes]:
+        """The stored original (retrieval, bytes) for reading beside a claim, under the same checks as every
+        read (authority, scope, current rules, integrity); nothing leaves the workspace."""
+        store, retrieval = self.ctx.find_original(retrieval_id, authority=self.authority)
+        return store.read(retrieval.retrieval_id, authority=self.authority)
 
     def model_run(self, run_id: int) -> dict:
         with self._db() as db:

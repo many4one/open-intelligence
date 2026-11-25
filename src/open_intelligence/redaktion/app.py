@@ -61,12 +61,16 @@ CSP = ("default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; i
 LABELS = {"verified": "verifiziert", "not_found": "nicht gefunden", "none": "kein Beleg", "open": "offen",
           "confirmed": "bestätigt", "corrected": "korrigiert", "rejected": "verworfen", "uncertain": "unsicher",
           "disputed": "strittig", "review_again": "erneut zu prüfen", "corroborated": "bestätigt durch Quellen",
-          "unchecked": "ungeprüft", "unavailable": "derzeit nicht prüfbar"}
+          "unchecked": "ungeprüft", "unavailable": "derzeit nicht prüfbar", "research": "weitere Recherche verlangt"}
 KIND_NAMES = {"registerangabe": "Registerangabe (Selbstangabe)", "quellenaussage": "Quellenaussage",
               "tatsache": "Tatsache", "uebereinstimmung": "Übereinstimmung", "einordnung": "Einordnung",
               "hypothese": "Hypothese"}
 DECISIONS = (("confirmed", "bestätigen"), ("corrected", "korrigiert (neue Aussage)"), ("rejected", "verwerfen"),
-             ("uncertain", "unsicher"))
+             ("research", "weitere Recherche verlangen"), ("uncertain", "unsicher"))
+RENDERING_NAMES = {"woertlich": "wörtlich (vom System erzeugt)", "sinngemaess": "sinngemäß",
+                   "zusammenfassung": "Zusammenfassung", "interpretation": "Interpretation, Schlussfolgerung oder Bewertung",
+                   "quellenuebergreifend": "quellenübergreifende Analyse"}
+PERSON_RENDERINGS = ("sinngemaess", "zusammenfassung", "interpretation", "quellenuebergreifend")
 CONTEXT_CHARS = 600
 # The permanent navigation (target picture of the editorial workplace). Entries without an address are
 # planned for phase C and shown as such, never as working links.
@@ -319,7 +323,10 @@ async def case_page(request: Request):
     if query:
         members = [m for m in members if query in m["label"].lower()]
     claims = [{**c, "status": knowledge.status(c["id"])} for c in knowledge.claims(case=name)]
+    documents = _documents(ctx, name)
     return _page(request, "case.html.j2", case=case, members=members, claims=claims, kinds=CLAIM_KINDS, query=query,
+                 renderings=PERSON_RENDERINGS, rendering_names=RENDERING_NAMES, documents=documents,
+                 fassungen=[(key, d) for key, d in documents.items() if key.startswith("T")],
                  counts={"confirmed": sum(1 for m in members if m["status"] == "confirmed"),
                          "proposed": sum(1 for m in members if m["status"] == "proposed")})
 
@@ -336,23 +343,10 @@ async def claim_page(request: Request):
     claim_id = int(request.path_params["id"])
     claim = knowledge.claim(claim_id)
     status = knowledge.status(claim_id)
-    evidence = []
-    for item in knowledge.evidence(claim_id):
-        entry = dict(item)
-        if item["kind"] == "quote" and item["quote"] is not None and item["quote_status"] == "verified" \
-                and not item["hidden"]:
-            version = knowledge.text_version(item["text_version"])
-            entry["version"] = version
-            try:
-                entry["excerpt"] = _excerpt(knowledge.read_text(item["text_version"]), item["char_start"],
-                                            item["char_end"])
-            except KnowledgeError as error:
-                entry["excerpt_error"] = str(error)
-        elif item["kind"] == "history":
-            entry["ref"] = knowledge.history_ref(item["history_ref"])
-        evidence.append(entry)
+    evidence = knowledge.evidence_view(claim_id, context_chars=CONTEXT_CHARS)
     documents = _documents(ctx, claim["case_name"]) if claim["case_name"] else {}
     return _page(request, "claim.html.j2", claim=claim, status=status, evidence=evidence, kinds=CLAIM_KINDS,
+                 renderings=PERSON_RENDERINGS, rendering_names=RENDERING_NAMES,
                  assessments=knowledge.assessments(claim_id), decisions=DECISIONS, documents=documents,
                  successors=[c for c in knowledge.claims(case=claim["case_name"]) if c["supersedes"] == claim_id])
 
@@ -395,9 +389,89 @@ async def add_claim(request: Request):
     ctx, _, knowledge = _stores(config)
     name = request.path_params["name"]
     form = await request.form()
+    rendering = str(form.get("rendering", ""))
+    if rendering not in PERSON_RENDERINGS:
+        raise InputError("bitte angeben, wie die Aussage die Quelle wiedergibt (sinngemäß, Zusammenfassung, "
+                         "Interpretation oder quellenübergreifend); wörtliche Aussagen entstehen aus einem Zitat")
     claim = knowledge.add_claim(str(form.get("text", "")), kind=str(form.get("kind", "")), actor=config.actor,
-                                case=name, supersedes=_number(form, "supersedes", required=False))
+                                case=name, supersedes=_number(form, "supersedes", required=False), rendering=rendering)
     return _back(f"/aussage/{claim}", "Aussage angelegt; jetzt einen Beleg hinzufügen")
+
+
+def _chosen_document(ctx, case: str, form) -> tuple[str, str]:
+    """The original a form names (SHA-256 and text field), bound to its number in the case: if the number
+    names another document by now, nothing is done."""
+    try:
+        chosen = json.loads(str(form.get("doc", "")))
+        sha256, pointer, key = str(chosen["sha256"]), str(chosen.get("pointer", "")), str(chosen.get("key", ""))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise InputError("Dokument fehlt oder ist nicht lesbar") from None
+    now = _documents(ctx, case).get(key)
+    if key and (now is None or now["sha256"] != sha256 or now.get("json_pointer", "") != pointer):
+        raise InputError(f"die Nummer {key} bezeichnet inzwischen ein anderes Dokument; Seite neu laden und "
+                         "erneut wählen")
+    return sha256, pointer
+
+
+@_guarded
+async def add_verbatim(request: Request):
+    """A verbatim claim from a quote: the system writes its text (source and quote); it needs no review of
+    its wording (C1.0d)."""
+    config: Config = request.app.state.config
+    ctx, _, knowledge = _stores(config)
+    name = request.path_params["name"]
+    form = await request.form()
+    sha256, pointer = _chosen_document(ctx, name, form)
+    kind = str(form.get("kind", "quellenaussage"))
+    made = knowledge.add_verbatim_claim(sha256=sha256, pointer=pointer, quote=str(form.get("quote", "")),
+                                        actor=config.actor, case=name, kind=kind)
+    return _back(f"/aussage/{made['claim']}", "Wörtliche Aussage angelegt: Wortlaut technisch geprüft, keine "
+                                              "Wortlautprüfung nötig")
+
+
+@_guarded
+async def add_verbatim_finding(request: Request):
+    config: Config = request.app.state.config
+    _, _, knowledge = _stores(config)
+    name = request.path_params["name"]
+    form = await request.form()
+    try:
+        chosen = json.loads(str(form.get("fassung", "")))
+        key, sha256 = str(chosen["key"]), str(chosen["sha256"])
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise InputError("Fassung fehlt oder ist nicht lesbar") from None
+    designation = str(form.get("vorschrift", "")).strip()
+    if not designation:
+        raise InputError("Vorschrift fehlt (z. B. „EStG § 10a“ oder „Artikel 1 § 5“)")
+    try:
+        made = knowledge.add_verbatim_finding(case=name, designation=designation, version=key, version_sha256=sha256,
+                                              actor=config.actor)
+    except FassungChanged:
+        raise InputError(f"die Nummer {key} bezeichnet inzwischen ein anderes Dokument; Seite neu laden") from None
+    return _back(f"/aussage/{made['claim']}", f"Wörtliche Aussage aus dem Verlauf angelegt: {made['finding']}")
+
+
+@_guarded
+async def original_page(request: Request):
+    """A stored original, to read beside a claim: a PDF opens in the browser (the page is given in the
+    address), every other kind is shown as plain text, never as a web page."""
+    _, _, knowledge = _stores(request.app.state.config)
+    try:
+        retrieval, content = knowledge.read_original(request.path_params["rid"])
+    except StoreError as error:
+        if error.code == "integrity_failed":
+            raise  # a damaged original is a store error, shown as such
+        raise InputError("dieses Original ist hier nicht gespeichert oder nicht lesbar") from None
+    pdf = (retrieval.content_type or "").lower().startswith("application/pdf") or content[:5] == b"%PDF-"
+    if pdf:
+        response = Response(content, media_type="application/pdf",
+                            headers={"Content-Disposition": f'inline; filename="{retrieval.sha256[:12]}.pdf"'})
+        _secure(response)
+        # The browser's own PDF viewer needs to run; the original still cannot load anything from elsewhere.
+        response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+        return response
+    return _secure(Response(content, media_type="text/plain; charset=utf-8",
+                            headers={"Content-Disposition": "inline"}))
 
 
 @_guarded
@@ -514,7 +588,10 @@ def create_app(config: Config) -> Starlette:
               Route("/aussage/{id:int}", claim_page), Route("/aussage/{id:int}/pruefen", assess, methods=["POST"]),
               Route("/aussage/{id:int}/beleg", add_evidence, methods=["POST"]),
               Route("/aussage/{id:int}/nachpruefen", verify, methods=["POST"]),
-              Route("/sperren", block_item, methods=["POST"]), Route("/schutzstufe", set_protection, methods=["POST"]),
+              Route("/sperren", block_item, methods=["POST"]),
+              Route("/fall/{name}/woertlich", add_verbatim, methods=["POST"]),
+              Route("/fall/{name}/verlaufsaussage", add_verbatim_finding, methods=["POST"]),
+              Route("/original/{rid}", original_page), Route("/schutzstufe", set_protection, methods=["POST"]),
               Route("/aussage/{id:int}/verlauf", add_history, methods=["POST"]),
               Route("/textfassung/{id:int}", text_page), *writing_routes(),
               Mount("/kern", app=StaticFiles(directory=pages.KERN_DIR), name="kern")]

@@ -12,7 +12,7 @@ from open_intelligence.cli_common import context
 from open_intelligence.knowledge.articles import Articles
 from open_intelligence.knowledge.store import KnowledgeStore
 from open_intelligence.redaktion.app import Config, create_app
-from test_knowledge import AUTHORITY, STATEMENT, put
+from test_knowledge import AUTHORITY, QUOTE as QUOTE_TEXT, STATEMENT, put
 from test_redaktion import BASE, TOKEN, csrf, data, post, root  # noqa: F401 - fixtures
 
 BODY = ("# Kostendeckel\n\n## Forderungen\n\nDer Verband verlangte einen Deckel [[A{claim}]]. {{: .quellenaussage}}\n\n"
@@ -248,12 +248,12 @@ def test_every_page_has_the_navigation_with_planned_areas_marked_as_such(c, data
     assert 'href="/faelle" aria-current="page"' in c.get(f"/aussage/{data['claim']}").text
 
 
-def test_evidence_original_and_decisions_stand_in_the_context_area(c, data):
+def test_the_original_passage_stands_beside_the_claim_and_decisions_in_the_context_area(c, data):
     data["knowledge"].assess(data["claim"], decision="confirmed", note="geprüft am Original", actor="jutta", state=2)
     page = c.get(f"/aussage/{data['claim']}").text
     main, aside = page.split('<aside class="kontext"')
-    assert "<mark>" in aside and "geprüft am Original" in aside and "Phase C" in aside
-    assert "<mark>" not in main and "/pruefen" in main
+    assert "geprüft am Original" in aside and "Phase C" in aside and "<mark>" not in aside
+    assert "<mark>" in main and "/pruefen" in main  # C1.0d: the passage with context right at the claim
 
 
 def test_overview_open_reviews_exports_and_dossiers(c, data):
@@ -524,3 +524,65 @@ def test_a_background_export_stops_when_the_level_is_removed_while_it_runs(c, da
     assert done.status_code == 400 and "Kein Export" in done.text and "keine gültige Schutzstufe" in done.text
     assert not (tmp_path / "exporte" / "waehrenddessen").exists()
     assert "Noch keine." in c.get("/artikel/a/export").text
+
+
+# -- C1.0d: review effort by kind of rendering --------------------------------------------------------
+
+def test_a_verbatim_claim_is_made_in_the_browser_and_waits_for_no_one(c, data):
+    import html
+    case = c.get("/fall/altersvorsorge").text
+    doc = html.unescape(re.search(r'<select id="vdoc" name="doc" required><option value=\'([^\']+)\'', case).group(1))
+    made = post(c, "/fall/altersvorsorge/woertlich", case, doc=doc, quote=QUOTE_TEXT, kind="quellenaussage")
+    assert made.status_code == 303
+    claim = int(re.search(r"/aussage/(\d+)", made.headers["location"]).group(1))
+    page = c.get(f"/aussage/{claim}").text
+    assert "Wortlaut technisch geprüft" in page and "nicht nötig (wörtlich)" in page
+    assert "Laut Verband &lt;b&gt;X&lt;/b&gt;: „" in page and "<b>X</b>" not in page
+    assert f"/original/{data['statement'].retrieval_id}" in page and "<mark>" in page
+    reviews = c.get("/pruefungen").text
+    assert f"/aussage/{claim}\"" not in reviews and f"/aussage/{data['claim']}\"" in reviews
+    # a quote that is not in the text gives no verbatim claim
+    refused = post(c, "/fall/altersvorsorge/woertlich", case, doc=doc, quote="steht nirgends", kind="quellenaussage")
+    assert refused.status_code == 400
+
+
+def test_own_claims_state_their_rendering_and_more_research_is_listed_with_its_note(c, data):
+    case = c.get("/fall/altersvorsorge").text
+    assert post(c, "/fall/altersvorsorge/aussage", case, text="Ohne Angabe.", kind="tatsache").status_code == 400
+    page = c.get(f"/aussage/{data['claim']}").text
+    assert "Menschliche Prüfung nötig: Wiedergabe unbekannt" in page  # a claim from before C1.0d
+    assert post(c, f"/aussage/{data['claim']}/pruefen", page, decision="research", note="Zweite Quelle suchen",
+                state="2").status_code == 303
+    reviews = c.get("/pruefungen").text
+    assert "weitere Recherche verlangt" in reviews and "Zweite Quelle suchen" in reviews
+
+
+def test_the_original_opens_as_plain_text_or_pdf_never_as_a_web_page(c, data, root):
+    response = c.get(f"/original/{data['statement'].retrieval_id}")
+    assert response.status_code == 200 and response.headers["content-type"].startswith("text/plain")
+    assert response.headers["x-content-type-options"] == "nosniff"
+    html_original = put(root, "<html><script>alert(1)</script></html>", "seite.html")
+    shown = c.get(f"/original/{html_original.retrieval_id}")
+    assert shown.headers["content-type"].startswith("text/plain")  # never rendered as HTML
+    assert c.get("/original/000000000000").status_code == 400
+    pdf = put(root, "%PDF-1.4 kein echtes PDF", "bericht.pdf")
+    opened = c.get(f"/original/{pdf.retrieval_id}")
+    assert opened.headers["content-type"] == "application/pdf"
+    assert opened.headers["content-disposition"].startswith("inline")  # the browser shows it; #page=N jumps there
+    assert "default-src 'none'" in opened.headers["content-security-policy"]
+
+
+def test_take_over_and_joint_review_in_the_browser(c, data, public_claim):
+    page = c.get("/artikel").text
+    post(c, "/artikel", page, title="A", slug="a", kind="artikel")
+    write(c, "a", "# A\n\n## Kosten\n\nZur Einordnung. {: .ueberleitung}\n")
+    article = c.get("/artikel/a").text
+    assert f'<option value="{public_claim}">A{public_claim}' in article
+    taken = post(c, "/artikel/a/uebernehmen", article, claim=str(public_claim), after="3", basis_version="1")
+    assert taken.status_code == 303 and "geprüft durch Übernahme" in c.get(taken.headers["location"]).text
+    batch = c.get("/artikel/a/sammelpruefung").text
+    assert 'name="p1"' in batch and 'name="p3"' in batch and "checked" not in batch  # nothing preset
+    assert post(c, "/artikel/a/sammelpruefung", batch, basis_version="2").status_code == 400  # no decision
+    done = post(c, "/artikel/a/sammelpruefung", batch, basis_version="2", p1="nein", p2="nein", p3="nein")
+    assert done.status_code == 303
+    assert "0 Hindernisse" in c.get("/artikel/a").text
