@@ -22,24 +22,43 @@ The pain points are interaction, not capability. A review reloads the whole page
 1. **Server-rendered HTML stays the architecture.** Starlette and Jinja2 with KERN remain. HTMX 2.x is added as the only general-purpose script. It turns existing forms and links into partial updates: swap a review card, load the context panel, search documents while typing, page long lists, show progress of a background job by polling. Every page keeps working without JavaScript. HTMX enhances forms and links; it does not replace them.
 2. **One handler, two renderings.** A handler checks authority, CSRF and input exactly as now and returns either the full page or, when `HX-Request` is set, the template fragment (a Jinja2 block or macro of the same template). There is no second code path and no business logic in templates or scripts.
 3. **Assets are vendored and pinned.** `htmx.min.js` gets a fixed version, a SHA-256 in a lock note and its licence, and is served from `/static` like KERN. Any further component is added the same way. No CDN, no npm build in this repository.
-4. **The CSP is widened only to `script-src 'self'`.** No `unsafe-inline`, no `unsafe-eval`. HTMX is configured with:
-   - `allowEval=false`, `allowScriptTags=false` and `selfRequestsOnly=true`;
-   - `historyCacheSize=0`, so no page content lands in `localStorage`.
+4. **CSP compatibility.** The policy changes only by `script-src 'self'`. It gets no `'unsafe-inline'`, no `'unsafe-eval'`, no nonce and no hash.
+   - **Configuration without inline script.** HTMX is configured with `<meta name="htmx-config">`. That is JSON in an attribute, not a script. The settings are:
+     - `allowEval: false` and `allowScriptTags: false`;
+     - `selfRequestsOnly: true`;
+     - `historyCacheSize: 0`, so no page content lands in `localStorage`;
+     - `includeIndicatorStyles: false`, so the loading indicator is styled from our own stylesheet and not from an injected `<style>` element. This lets `style-src 'unsafe-inline'` be dropped later.
+   - **Forbidden in templates**, because they need `eval` or inline script:
+     - `hx-on*` attributes and `onclick`-style handlers;
+     - `js:` values in `hx-vals` or `hx-headers`;
+     - `hx-vars`;
+     - event filters with expressions (`hx-trigger="click[…]"`);
+     - `<script>` in pages and in fragments.
 
-   Regions that show rendered user or source content (article preview, original text) carry `hx-disable`, so `hx-*` attributes inside stored text are never executed. Autoescape stays on.
-5. **CSRF for HTMX requests** works like forms: the token is sent with `hx-headers` from the session, and the existing same-origin check applies unchanged.
-6. **Extra JavaScript components only where a concrete need is shown:**
+     A test scans all templates for these forms. Small behaviour that HTMX cannot express goes into a separate file under `/static`.
+   - **Fragments** get the same headers as full pages: CSP, `X-Content-Type-Options: nosniff`, `Cache-Control: no-store` and `Vary: HX-Request`. A cached fragment is therefore never shown as a page, and the other way round. `HX-Redirect`, `HX-Location` and `HX-Push-Url` are only set to relative paths built by the server, never from input.
+5. **Masking of user and source content.**
+   - Fragments are rendered by the same autoescaped templates as pages. Source text, claim text, comments and Markdown never pass through `|safe`.
+   - Rendered article HTML (preview) is produced by the existing renderer, which escapes raw HTML. It is placed in a container with `hx-disable`, as are original texts. HTMX then ignores any `hx-*` attribute that stored or quoted text might contain.
+   - Escaped text cannot form attributes. `hx-disable` is the second line of defence in case a renderer ever lets markup through.
+   - Tests check that `<script>`, `hx-get` and `onerror` in a stored text appear escaped in both the page and the fragment.
+6. **CSRF for HTMX requests.**
+   - HTMX requests that come from a `<form>` send its fields, including the hidden `csrf` field that every form already carries. Nothing else is needed.
+   - Requests from other elements (`hx-post` on a button, `hx-delete`) send the token in an `X-CSRF-Token` header. The header comes from `hx-headers='{"X-CSRF-Token": "…"}'` on the `<main>` element. That is JSON in an attribute, rendered by the server with autoescape, and inherited by all children.
+   - The guard (`redaktion/app.py`) will accept the token from the form field or from that header; today it reads only the form field. It compares it in constant time with the session token, exactly as now. The same-origin check (`Origin`, or `Referer` where `Origin` is missing) applies unchanged to every POST, form or HTMX.
+   - GET requests never change state, also as fragments. The token is not put into URLs.
+7. **Extra JavaScript components only where a concrete need is shown:**
    - PDF view: pdf.js, with the original from the store, offline (needed in Phase C);
    - text editor: CodeMirror 6 only if the textarea with preview proves insufficient;
    - knowledge graph: Cytoscape.js only as an addition to the list and table views.
 
    Each component is vendored, pinned, loaded only on its page, and gets its own short entry in this ADR's follow-up, not a new framework.
-7. **A machine-readable API is separate from the HTML.** It will be added under `/api/v1/…` when a consumer needs it (background jobs, Denkgut export, later servers). It returns JSON from the same stores and checks, and is versioned independently of the templates. HTML handlers never become the API.
-8. **Tenancy.** Fragments and API go through the same per-request context (`_stores`). Users, roles and tenants (step E) remain a layer in front of it. Nothing is cached in the browser or the session beyond the session cookie.
-9. **Tests.**
+8. **A machine-readable API is separate from the HTML.** It will be added under `/api/v1/…` when a consumer needs it (background jobs, Denkgut export, later servers). It returns JSON from the same stores and checks, and is versioned independently of the templates. HTML handlers never become the API.
+9. **Tenancy.** Fragments and API go through the same per-request context (`_stores`). Users, roles and tenants (step E) remain a layer in front of it. Nothing is cached in the browser or the session beyond the session cookie.
+10. **Tests.**
    - Backend: TestClient tests for both renderings of each changed handler, including CSRF, escaping and `hx-disable`.
    - Browser: Playwright (Python) in a separate dependency group against a local server with a scratch store, marked as skipped where no browser is installed. It covers the B7 workflow as a regression test.
-10. **Denkgut.eu is a separate project** built with Astro and KERN. It never reads the Redaktion, the stores or originals. Its only input is a versioned, explicitly released **publication export**. It builds on `article-export/v1` and adds structured content and a manifest for a static site generator, defined in step F. Export, release and publication stay separate steps (ADR-068). Node and Astro are needed only in the Denkgut repository.
+11. **Denkgut.eu is a separate project** built with Astro and KERN. It never reads the Redaktion, the stores or originals. Its only input is a versioned, explicitly released **publication export**. It builds on `article-export/v1` and adds structured content and a manifest for a static site generator, defined in step F. Export, release and publication stay separate steps (ADR-068). Node and Astro are needed only in the Denkgut repository.
 
 ## Evaluation: can Jinja2 + HTMX cover the planned functions?
 
@@ -68,7 +87,7 @@ Yes, without a large frontend framework. Every planned function is listed with i
   - one vendored script (HTMX, about 50 KB, BSD Zero Clause licence);
   - optional per-page components later;
   - Playwright as a dev-only group.
-- The CSP becomes `script-src 'self'`. Inline handlers and inline scripts remain forbidden.
+- The CSP gains only `script-src 'self'`; inline scripts, inline handlers, `eval` and nonces stay excluded, enforced by a template test.
 - Rejected alternatives:
   - a React, Vue or Svelte single-page application (second codebase, API-first, build toolchain, duplicated checks);
   - Alpine.js as a general layer (not needed beside HTMX);
