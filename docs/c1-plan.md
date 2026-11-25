@@ -152,6 +152,50 @@ einen Dokumentenspeicher möglich.
   Identität zusammengeführt.
 - Das Entfernen einer Zuordnung ist ein Vermerk mit Grund, kein Löschen.
 
+### 8. Redaktioneller Prüfgrundsatz: Menschen prüfen die inhaltliche Leistung, nicht den Wortlaut
+
+Festgelegt am 25.11.2026, verbindlich in ADR-068 (Abschnitt „Editorial review principle“). Ziel ist eine
+effiziente Ein-Personen-Redaktion mit KI-Unterstützung, ohne automatisierbare Prüfungen von Hand zu wiederholen.
+
+- **Automatisch geprüft, ohne eigene manuelle Bestätigung:**
+  - Wortlaut wörtlicher Zitate, Fundstelle (Zeichen- und Byte-Bereich), Seitenzahl und Dokument;
+  - Zuordnung zur Quelle, soweit sie aus gespeicherten Metadaten stammt (Verfasser oder einreichende
+    Organisation, Titel, Datum) und nicht aus freiem Text;
+  - Werte strukturierter Quellen (Registerfelder) und berechnete Verlaufsbefunde, solange das System
+    ihren Wortlaut selbst erzeugt.
+- **Ausdrücklich menschlich geprüft:**
+  - sinngemäße Wiedergaben, Zusammenfassungen und Interpretationen;
+  - Schlussfolgerungen und Bewertungen;
+  - quellenübergreifende Analysen, gleich ob von KI oder Person.
+
+  Solche Aussagen sind ohne Entscheidung einer Person zu ihrem aktuellen Belegstand nicht verwendbar,
+  auch wenn alle Zitate verifiziert sind.
+- **Ein korrektes Zitat beweist nie die Richtigkeit einer daraus abgeleiteten Schlussfolgerung.**
+- **Prüfansicht:** Bei jeder zu prüfenden Aussage stehen die Originalpassagen direkt daneben, mit
+  Kontext, Dokumenttitel, Seitenzahl und Zugang zu Textfassung und Originaldokument.
+- **Entscheidungen:** bestätigen, ändern (neue Fassung ersetzt die alte), verwerfen, weitere Recherche
+  verlangen (bleibt unverwendbar und steht als offen mit Notiz in „Offene Prüfungen“); „unsicher“ bleibt.
+- **Wiederverwendung ohne erneute Einzelprüfung:**
+  - Eine bestätigte Aussage ist wiederverwendbar, solange Bedeutung, Belegstand und relevanter Kontext
+    gleich bleiben.
+  - Eine Passage, die eine bestätigte Aussage unverändert übernimmt, erbt deren Prüfung.
+  - Jede Textänderung, ein neuer Belegstand oder ein geänderter Kontext macht sie wieder prüfpflichtig.
+- **Freigabe:** Die abschließende redaktionelle Freigabe des Gesamtartikels bleibt Pflicht. Schutz-,
+  Quellen- und Löschregeln bleiben unverändert; vor jedem Export wird alles technisch neu geprüft.
+
+**Abgleich mit dem Bestand (B5–B7)**
+
+| Grundsatz | Stand nach B7 | Abweichung |
+| --- | --- | --- |
+| Zitate, Fundstellen, Seiten automatisch prüfen | Zitate werden beim Speichern und vor jedem Export gegen die gespeicherte Textfassung verifiziert (Zeichen, Byte, Seite); Verlaufsbefunde werden neu berechnet | keine |
+| Technisch geprüfte Zitate ohne manuelle Wortlautbestätigung | Jede Aussage, auch eine, deren Text nur das verifizierte Zitat wiedergibt, braucht einen Prüfvermerk „bestätigt“ (`usable` verlangt `support == confirmed`) | **ja**: Es gibt keine Aussage der Art „wörtlich“, die ohne Prüfvermerk verwendbar wäre; die Zuordnung zur Quelle steht als freier Text in der Aussage |
+| Inhaltliche Leistung ausdrücklich prüfen | Prüfvermerk mit Begründung, gebunden an den Belegstand; Modellvorschläge werden nie als bestätigt gespeichert | keine, aber die **Art der Wiedergabe** (wörtlich, sinngemäß, Zusammenfassung, Interpretation, quellenübergreifend) wird nicht erfasst; die Aussagearten (Registerangabe, Quellenaussage, Tatsache …) beschreiben den Inhalt, nicht die Leistung der Wiedergabe |
+| Zitat ≠ Beweis der Schlussfolgerung | Zitatprüfung, Stützung und Bestätigung sind getrennt; „Zitat verifiziert“ macht nichts verwendbar | keine |
+| Originalpassagen direkt neben der Aussage | Aussageseite zeigt das Zitat und rechts den Auszug mit 600 Zeichen Kontext, Seite, Textfassung und SHA-256; Link zur Textfassung | **teilweise**: Der Dokumenttitel fehlt im Belegblock, ein Zugang zum Originaldokument (PDF) fehlt, und Verlaufsbefunde zeigen keine Textstellen |
+| Bestätigen, ändern, verwerfen, weitere Recherche | bestätigen, korrigiert (mit Nachfolger), verwerfen, unsicher | **ja**: „weitere Recherche verlangen“ fehlt als eigene Entscheidung mit Liste |
+| Bestätigte Aussagen ohne erneute Einzelprüfung wiederverwenden | Aussagen werden einmal bestätigt und gelten in jedem Artikel; Passagenprüfungen gelten über Versionen hinweg bei gleichem Text, Kontext und Belegstand | **ja**: Jede Passage braucht in jedem Artikel eine eigene Prüfung, auch wenn sie eine bestätigte Aussage wörtlich übernimmt; Titel und Überschriften werden einzeln geprüft (B7: 11 Einzelprüfungen für 11 Passagen) |
+| Abschließende Freigabe des Gesamtartikels | Statusfolge mit Zweck, Vorprüfung vor Export | keine |
+
 ## Umsetzungsschritte (je ein PR)
 
 | # | Inhalt | Ergebnis / Abnahme |
@@ -159,6 +203,7 @@ einen Dokumentenspeicher möglich.
 | C1.0a | **B7-Bedienungsnacharbeiten:** offene Kommentare über Versionen hinweg sichtbar und erledigbar; Prüfgrundlage bei „ändern“ nicht erzwungen; Vorprüfung einmal und mit Fortschrittsanzeige; deutsche Meldungen, Fehlerseite mit Rücksprung und erhaltenen Eingaben; aktueller Titel überall; Vorschlag auf der Passagenseite; „Hilfsmittel: keine“ korrekt | jeder B7-Befund mit Test geschlossen oder begründet zurückgestellt |
 | C1.0b | **Dauerhafte Kennungen** (umgesetzt, ADR-070): Schema v5, Migration (transaktional, wiederholbar, verlustfrei), `uid` im Export-Manifest, ADR-070 | Migration an einer Kopie aller neun Bereiche: zweiter Lauf ändert nichts, Abgleich vorher/nachher ohne Abweichung, Kennungen nach Kopie und Neustart gleich |
 | C1.0c | **Schutzstufen und gemeinsame Autorisierungsprüfung**, wirksam bei Import, Aufträgen, temporären Dateien, Indizes, Migration und Export; **Oberfläche für Sperren und Quellenrückzug** (Grundcode, Löschen mit Tombstone); **„betroffen“ mit den betroffenen Artikelpassagen** in Export- und Artikelansicht | Tests: fehlende oder unbekannte Schutzinformation → verweigert; `keine_externe_ki` erlaubt keinen Upload; Sperre im Browser markiert Export und Passagen |
+| C1.0d | **Prüfaufwand nach Art der Wiedergabe** (Grundsatz 8, ADR-068): (1) neue Aussage-Eigenschaft **Wiedergabe** (`woertlich`, `sinngemaess`, `zusammenfassung`, `interpretation`, `quellenuebergreifend`); eine wörtliche Aussage entsteht nur aus einem verifizierten Zitat, ihren Text erzeugt das System aus Zitat und Quellenmetadaten („Laut ‹Dokumenttitel› (‹Verfasser›, ‹Datum›): „…““), nicht frei editierbar; (2) Stand „Wortlaut technisch geprüft“ getrennt von „inhaltlich bestätigt“: wörtliche Aussagen, Registerwerte und Verlaufsbefunde in Systemwortlaut sind damit verwendbar, alle anderen nur nach ausdrücklicher Entscheidung; (3) Prüfansicht mit Originalpassage, Kontext, Dokumenttitel, Seite, Link zur Textfassung und zum Originaldokument (nur Bereich, Schutzregeln wie beim Lesen) neben jeder zu prüfenden Aussage, auch für Verlaufsbefunde (betroffene Textstellen); (4) Entscheidung **„weitere Recherche“** mit Notiz, Liste unter „Offene Prüfungen“; (5) **„Aussage übernehmen“** im Editor fügt Aussagetext und Marke ein; eine so übernommene, unveränderte Passage gilt bei gleichem Belegstand und gleichem Abschnittskontext als geprüft („übernommen“); (6) **Sammelprüfung** für Titel, Überschriften und als Meinung, Einordnung oder Überleitung gekennzeichnete Passagen ohne Aussagen: eine Liste, je Passage „behauptet eine Tatsache?“ vorbelegt mit „nein“, ein Schritt | (a) Eine wörtliche Aussage mit verifiziertem Zitat ist ohne Prüfvermerk verwendbar; wird ihre Textfassung gesperrt oder ändert sich das Zitat, nicht mehr. (b) Eine sinngemäße, zusammenfassende, interpretierende oder quellenübergreifende Aussage ist trotz aller verifizierten Zitate ohne menschliche Entscheidung nicht verwendbar (Test). (c) Der Text einer wörtlichen Aussage lässt sich nicht frei ändern; eine Änderung erzeugt eine sinngemäße Aussage, die zu prüfen ist. (d) Die Prüfansicht zeigt für jede Aussage ohne Seitenwechsel Passage mit Kontext, Dokumenttitel, Seite und Links; für Verlaufsbefunde die betroffenen Stellen. (e) „Weitere Recherche“ setzt die Aussage auf offen mit Notiz und listet sie. (f) Eine übernommene Aussage braucht keine eigene Passagenprüfung; jede Textänderung, ein neuer Belegstand oder ein geänderter Abschnittskontext macht die Passage wieder prüfpflichtig (Test). (g) Die Sammelprüfung findet weiterhin die als Meinung gekennzeichnete Tatsache, wenn die Person „behauptet eine Tatsache“ ankreuzt; ohne Freigabe kein Export. (h) Messung am B7-Testartikel: Zahl der manuellen Prüfaktionen und Prüfzeit vorher/nachher; keine Aktion betrifft den Wortlaut eines technisch geprüften Zitats. (i) Schutz-, Quellen- und Löschregeln unverändert; volle Suite grün |
 | C1.1 | **Dokumentenimport in der Redaktion.** Seite „Quellen“: Datei hochladen (PDF, HTML, Markdown, Text; DOCX nur, wenn die vorhandene Extraktion es sicher kann); Herkunft (öffentliche Adresse oder intern), Titel, Verfasser, Datum. Quellregeln wie bei `originals import`; intern standardmäßig vertraulich und ohne externe KI. Textfassung und Indexierung als Hintergrundauftrag mit Statusanzeige; OCR nur auf Wunsch und lokal | 10 echte Dokumente verschiedener Art: Text lesbar, Zitat daraus verifiziert; Grenzen für Größe und Zeit, Dateityp nach Inhalt, sichere Parser, nichts wird ausgeführt |
 | C1.2 | **Bibliothek je Bereich:** alle Originale des Bereichs, nicht nur Fallmitglieder, mit Titel, Herkunft, Datum, SHA-256, Quellregeln, Schutzstufe, Extraktionsstand, Fällen und Themen. Dokumentseite mit Text, Fundstellen und „Aussage aus diesem Dokument“ (auch ohne Fall); Filter und Volltextsuche im Bereich | Aussage aus einem importierten Gutachten ohne Fall angelegt, geprüft und in einem Artikel zitiert |
 | C1.3 | **Themen, Mehrfachzuordnung und Beziehungen:** Themen anlegen; Dokumente, Aussagen und Fälle zuordnen; Themenseite. **Oberfläche für Widersprüche und Beziehungen:** Aussagen als widersprechend verbinden, Wissenseintrag mit seinen Aussagen nebeneinander, „strittig“ sichtbar. Zuordnungen mit Grund entfernen | ein Dokument in zwei Themen und zwei Fällen ohne Kopie; Widerspruch im Browser angelegt und auf der Eintragsseite sichtbar |
@@ -170,7 +215,7 @@ bleibt auch ohne JavaScript bedienbar.
 
 **Danach folgt C2:**
 - die gemeinsame private Bibliothek mit Wissensübernahme nach ADR-062/068;
-- lokale KI-Vorschläge;
+- lokale KI-Vorschläge, geprüft nach Grundsatz 8 (Wortlaut automatisch, Inhalt durch die Person);
 - Sammlungen (Dossier, Buch).
 
 „Strittig“ mit mehreren prüfenden Personen in der Redaktion folgt mit Benutzern und Rollen (Schritt E).

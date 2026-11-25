@@ -1,6 +1,6 @@
 # ADR-068: Knowledge Layer, Shared Private Library and Editorial Workplace
 
-Status: Accepted
+Status: Accepted; the editorial review was made more precise on 25 November 2026 (section „Editorial review principle“)
 
 Decision context: Owner decisions of 24 November 2026 (Europe/Berlin) on the proposal [docs/wissensplattform.md](../../wissensplattform.md) (#145) and on B1. Terms: [CONTEXT.md](../../../CONTEXT.md), section „Wissen und Redaktion“.
 
@@ -35,6 +35,38 @@ Release requires every passage reviewed and every used claim usable. AI revision
 **Append-only and legal deletion.** Append-only records serve editorial traceability; they never prevent a legally required blocking (content hidden everywhere) or deletion (content removed, a tombstone without protected content remains, ADR-040/061). Both propagate to dependent objects through the reverse index.
 
 **Interface.** The editorial workplace „Redaktion“ (`open-intelligence redaktion`) is a local Starlette application with Jinja2 templates and the KERN design system, bound to 127.0.0.1, with session token, host and CSRF checks. It is not a secure multi-user application.
+
+## Editorial review principle (precision of 25 November 2026)
+
+Owner decision of 25 November 2026. The goal is an efficient one-person editorial desk with AI support: people judge what the AI (or a person) *made of* the sources, they do not repeat checks a machine can do. This specifies „Claims and checks“ and „Articles“ above; it weakens none of the separations of AGENTS.md (quote verification, semantic support, corroboration) and no protection, source or deletion rule.
+
+- **Checked by the machine, not by people:**
+  - the wording of a verbatim quote in its stored text version;
+  - its place (character and byte offsets) and page;
+  - its document;
+  - the attribution of a quote or register value to its source, where it comes from the stored metadata (author or submitting organisation, title, date) and not from free text.
+
+  A technically verified quote needs no separate human confirmation of its wording. The same holds for a value reported by a structured source and for a computed history finding, as long as they are shown in wording the system generates from them.
+- **Judged by people, always and explicitly:**
+  - paraphrases, summaries and interpretations;
+  - conclusions and assessments;
+  - every analysis across sources, whoever wrote it, model or person.
+
+  Such a claim is not usable without a person's decision on its current evidence state, however many of its quotes are verified.
+- **A verified quote is never proof of a conclusion drawn from it.** Quote verification shows that the source says the quoted words. It does not show that a claim follows from them, and it never shows that the claim is true.
+- **What the reviewer sees:** for every claim to be judged, the relevant original passages directly beside it:
+  - the passage with its context;
+  - document title and page;
+  - access to the stored text and to the original document.
+
+  The reviewer does not need to search for them.
+- **Decisions:** confirm, change (a new claim supersedes it), reject, or ask for more research (the claim stays unusable and is listed as open with the note); „uncertain“ remains.
+- **Reuse without repeated review:**
+  - A confirmed claim is reusable everywhere, without a new review, as long as its meaning, its evidence state and its relevant context are unchanged.
+  - A passage that reproduces a confirmed claim unchanged in the same kind of context inherits its review.
+  - Changed wording, a new evidence state or a changed context make it reviewable again (the binding rules above stay).
+  - Structural and explicitly non-factual passages may be reviewed together in one step. Each still answers whether it asserts a fact, so a relabelled factual claim is still found.
+- **The final editorial approval of the whole article stays required.** Before every export the machine checks all quotes, sources and rules again (unchanged).
 
 ## Consequences
 
