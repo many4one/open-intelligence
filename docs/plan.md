@@ -80,7 +80,7 @@ schafft. Jeder Schritt ist ein eigener PR gegen `main`.
 | B4 | Export: Vorprüfung, statische Seiten im KERN-Design, Manifest, umgekehrter Index und „betroffen“ bei Quellenrückzug; kein Upload | lokaler Export, der nie als Veröffentlichung gilt |
 | B5 | Redaktion I: Starlette-App, Fälle, Aussagen prüfen | Prüfen ohne Terminal |
 | B6 | Redaktion II: Schreiben, Passagenprüfung, Versionen, Vorschau, Export | Schreiben ohne Terminal |
-| B7 | Abnahme am Fall Altersvorsorgereform ([Abnahmekriterien](wissensplattform.md#8-abnahmekriterien-für-den-prototyp-b7)) | abgenommen am 25.11.2026 (#155); offene Bedienprobleme gehen in C1.0 |
+| B7 | Abnahme am Fall Altersvorsorgereform ([Abnahmekriterien](wissensplattform.md#8-abnahmekriterien-für-den-prototyp-b7)) | abgenommen am 25.11.2026 (#155); Bedienprobleme in C1.0a, Oberflächen für Sperren, Quellenrückzug und betroffene Passagen in C1.0c, für Widersprüche in C1.3 ([c1-plan.md](c1-plan.md)) |
 | C | nach Abnahme: allgemeine Plattform, siehe „Phase C“ unten | – |
 | D | Serverfähigkeit und Migration (siehe „Langfristiges Betriebsziel“) | Arbeitsbereich wandert ohne erneute Recherche oder KI-Analyse vom Rechner auf einen Server und zurück |
 | E | Mandantenfähigkeit und Sicherheit (ADR-060, Sicherheitsstrang) | Benutzer, Gruppen, Rollen je Mandant; Trennung in allen Speichern |
@@ -112,8 +112,9 @@ Kennungen), Plan in [c1-plan.md](c1-plan.md).
 - **Mehrfachzuordnung**: Dokumente und Aussagen gehören zu mehreren Themen und Fällen zugleich, über
   Beziehungen (`links`), ohne Kopien.
 - **Fallübergreifende Suche in bestätigten Erkenntnissen**: Suche nur über verwendbare Aussagen mit
-  Status, Belegen und Fundstellen; Herkunft (Fall, Thema, Bereich) sichtbar; Grenzen von Bereichen und
-  Schutzstufen bleiben bestehen.
+  Status, Belegen und Fundstellen; Herkunft (Fall, Thema, Bereich) sichtbar; über Bereiche hinweg nur
+  mit ausdrücklicher, zweckgebundener Recherchefreigabe (ADR-060/062), getrennt von Wissensübernahme und
+  Veröffentlichung; Grenzen von Bereichen und Schutzstufen gelten auch für Zahlen, Facetten und Snippets.
 - **Wiederverwendung von Wissen** in Artikeln, Dossiers und Buchkapiteln: Aussagen per `[[A…]]` aus der
   Bibliothek, Sammlungen (Dossier, Buch) aus geordneten Artikeln mit eigener Version und Freigabe.
 - **Lokale KI-Analyse auch für vertrauliche Dokumente**: Vorschläge (Aussagen, Zusammenfassungen,
@@ -132,8 +133,9 @@ Kennungen), Plan in [c1-plan.md](c1-plan.md).
   öffentlichen Server oder vollständige Mandantenverwaltung zu bauen: neue Einträge (Themen,
   Beziehungen, importierte Dokumente) erhalten stabile Kennungen, die nicht von Pfad, Rechner oder
   Datenbankzeile abhängen; neuer Speicherzugriff läuft über die vorhandenen Speicherklassen statt über
-  direkte Dateipfade oder SQL in Fachfunktionen; Suchindizes und Einbettungen sind aus Originalen und
-  Konfiguration neu erzeugbar und tragen Bereich und Schutzstufe.
+  direkte Dateipfade oder SQL in Fachfunktionen; Suchindizes, Such-Chunks und Einbettungen sind aus
+  Originalen und Konfiguration neu erzeugbar und tragen Bereich und Schutzstufe. Beweisrelevante
+  Textfassungen und Befund-Momentaufnahmen sind dagegen Bestandsdaten und werden nie neu erzeugt.
 
 ### Strang Gesetzgebung
 
@@ -196,7 +198,7 @@ Was das für die nächsten Schritte heißt:
 | B4 Export | Vorprüfung nimmt die Bedingungen aller beteiligten Originale und, sobald vorhanden, die Schutzstufe des Bereichs. |
 | B5/B6 Redaktion | Jede Anfrage baut ihren Kontext (Bereich, Autorität) neu auf; keine globale Sitzung über Bereiche hinweg; Bindung nur an 127.0.0.1. Benutzer und Rollen sind eine spätere Schicht vor diesem Kontext, keine Änderung der Speicher. Keine Funktion verlangt Netz. |
 | B7 Abnahme | Prüfen, dass der Ablauf ohne Netz läuft (bis auf die schon gespeicherten Originale). |
-| vor Schritt C | **Schutzstufe „keine externe KI“** je Arbeitsbereich (im Bereichsmanifest, von der Bedienerin gesetzt, nur verschärfend) und eine gemeinsame Prüfung für jeden externen Aufruf (Analyse, Bericht, Wissensvorschläge, KI-Überarbeitung), bevor die Redaktion KI-Funktionen erhält. |
+| vor Schritt C (umgesetzt als C1.0c) | **Schutzstufe „keine externe KI“** je Arbeitsbereich (im Bereichsmanifest, von der Bedienerin gesetzt, nur verschärfend) und eine gemeinsame Prüfung für jeden externen Aufruf (Analyse, Bericht, Wissensvorschläge, KI-Überarbeitung), bevor die Redaktion KI-Funktionen erhält. |
 | Schritt C | Teilen mit der Bibliothek nach Punkt 4; Mandanten und Rollen erst in Schritt E (ADR-060), vorbereitet durch die Vorkehrungen für D–F in Phase C. |
 
 **Sicherheitsstrang (später, eigener Schritt).** Offene Punkte, die der lokale Prototyp bewusst nicht
@@ -236,10 +238,12 @@ Architekturziele oben und schwächen keine davon ab.
   - Originaldateien und Metadaten;
   - Provenienz;
   - Schutzregeln, Quellbedingungen und Weitergaberegeln;
-  - Prüfentscheidungen.
+  - Prüfentscheidungen;
+  - beweisrelevante Textfassungen (mit Seitenzuordnung, Prüfsummen und Extraktionsangaben) und
+    Befund-Momentaufnahmen, unverändert übernommen (ADR-068).
 - Die Migration geht vom lokalen Rechner auf einen Server und auch zurück.
-- Suchindizes und Einbettungen sind abgeleitete Daten. Sie werden aus Originalen und Konfiguration
-  reproduzierbar neu erzeugt und müssen nicht migriert werden.
+- Nur Suchindizes, Such-Chunks und Einbettungen sind neu erzeugbare abgeleitete Daten. Sie werden aus
+  Originalen, Bestandsdaten und Konfiguration reproduzierbar neu erzeugt und müssen nicht migriert werden.
 
 **Serverfähigkeit**
 
