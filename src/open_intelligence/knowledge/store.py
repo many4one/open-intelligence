@@ -1561,10 +1561,11 @@ class KnowledgeStore:
             rows = db.execute("SELECT id FROM text_versions WHERE sha256 = ? AND id != ?", (sha, except_id)).fetchall()
             return [r["id"] for r in rows if self._block(db, "text_version", r["id"]) != "deleted"]
 
-    def prune(self, *, actor: str, apply: bool = False) -> list[dict]:
+    def prune(self, *, actor: str, apply: bool = False, original: str | None = None) -> list[dict]:
         """Text versions and history references resting on an original that is gone from this scope or
         may no longer be read or kept (ADR-040). Reading already withdraws the evidence; with
-        ``apply`` the derived content (text files, snapshots, quotes) is deleted as well."""
+        ``apply`` the derived content (text files, snapshots, quotes) is deleted as well. ``original``
+        (a SHA-256) limits this to what rests on that one original, as after its deletion."""
         cache: dict = {}
         found = []
         with self._db() as db:
@@ -1572,6 +1573,9 @@ class KnowledgeStore:
                         if self._block(db, "text_version", r["id"]) != "deleted"]
             refs = [dict(r) for r in db.execute("SELECT * FROM history_refs ORDER BY id")
                     if self._block(db, "history_ref", r["id"]) != "deleted"]
+        if original is not None:
+            versions = [v for v in versions if v["original_sha256"] == original]
+            refs = [r for r in refs if any(i["sha256"] == original for i in json.loads(r["inputs"]))]
         for version in versions:
             outcome, detail = self._permission(version["original_sha256"], cache)
             if outcome == "withdrawn":
@@ -1579,6 +1583,8 @@ class KnowledgeStore:
                               "reason": detail})
         for ref in refs:
             for item in json.loads(ref["inputs"]):
+                if original is not None and item["sha256"] != original:
+                    continue
                 outcome, detail = self._permission(item["sha256"], cache)
                 if outcome == "withdrawn":
                     found.append({"kind": "history_ref", "id": ref["id"], "original": item["sha256"], "reason": detail})

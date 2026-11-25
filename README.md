@@ -162,6 +162,15 @@ uv run open-intelligence originals verify --actor "your-name"
 uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
 ```
 
+- **Deleting an original** (`originals delete ID --confirm`) also deletes what was derived from it, in
+  every affected scope: the scope it was stored in and, for an original of the public area, every
+  workspace. That is the document index, the knowledge layer (text versions, quotes, snapshots, review
+  notes that may quote them; a tombstone stays), the entity store, stored reports and analysis results.
+  Content stays only where the same bytes are still stored as another retrieval the scope may read; the
+  output says so per scope. Every failure is shown (`NOT CLEANED: …`) and the command ends with exit code 4;
+  `originals purge-derived ID --sha256 SHA --confirm` repeats the cleanup once the cause is fixed. Not
+  reached: exported folders and case packages outside the store, and copies outside the database files
+  (backups, file-system or SSD remnants).
 - A name can match several companies. Candidates are listed, never chosen
   automatically; you acquire by LEI or CIK.
 - GLEIF: the LEI record plus direct and ultimate parent information. A

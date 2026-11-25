@@ -245,12 +245,11 @@ Was das für die nächsten Schritte heißt:
 **Sicherheitsstrang (später, eigener Schritt).** Offene Punkte, die der lokale Prototyp bewusst nicht
 löst und die dort verbindlich umgesetzt werden:
 
-- **Löschen eines Originals bereinigt nicht alle abgeleiteten Speicher** (Sicherheitsbefund vom 25.11.2026,
-  [Issue 163](https://github.com/many4one/open-intelligence/issues/163)). `originals delete` entfernt
-  Dokumentindex und Berichte. Graph-Aussagen und Textfassungen bzw. Zitate im Wissensspeicher bleiben, bis
-  `graph revoke-source` bzw. `knowledge prune --apply` je Bereich laufen. Angezeigt oder exportiert wird
-  nichts davon (fail closed), gelöscht ist es aber noch nicht. Wird als eigener PR vor der ersten
-  Weitergabe außerhalb der Installation behoben.
+- **Löschen eines Originals bereinigt alle abgeleiteten Speicher** (Sicherheitsbefund vom 25.11.2026,
+  [Issue 163](https://github.com/many4one/open-intelligence/issues/163), behoben mit
+  `acquisition/deletion.py`). `originals delete` bereinigt in jedem betroffenen Bereich Dokumentindex,
+  Wissensspeicher, Entitätsspeicher, Berichte und Analyseergebnisse und meldet jeden Fehler. Offen bleiben
+  Exportordner und Fallpakete außerhalb des Speichers sowie Sicherungen und Datenträgerreste (unten).
 
 - **Rechtlich erforderliche Löschung auch in abgeleiteten Aussagen.** Heute wird der Text einer Aussage,
   die auf einem zurückgezogenen oder gesperrten Beleg beruht, nur ausgeblendet, bis eine Person ihn

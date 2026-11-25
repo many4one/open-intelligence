@@ -16,10 +16,11 @@ import sys
 import uuid
 
 from open_intelligence.acquisition.common import LOCAL_FILE, RESEARCH_PURPOSE
+from open_intelligence.acquisition.deletion import PURGE_OPERATIONS, delete_original, purge_derived
 from open_intelligence.acquisition.imports import ImportRefused, import_original
 from open_intelligence.acquisition.sources import TERMS, TRUSTED_RESTRICTIONS
 from open_intelligence.cli_common import (
-    INTEGRITY, NOTHING, OK, add_common, context, operator_authority,
+    FAILED, INTEGRITY, NOTHING, OK, add_common, context, operator_authority,
 )
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.scope import PROTECTION_LEVELS, ScopeContext, WorkspaceRegistry
@@ -29,12 +30,14 @@ OPERATIONS = (Operation.READ, Operation.PERSIST, Operation.DELETE)
 
 def add_parsers(sub):
     p = sub.add_parser("originals", help="list, show, export, verify, delete or import stored originals")
-    p.add_argument("action", choices=("list", "show", "export", "verify", "delete", "import", "legacy-list",
-                                      "classify-public"))
+    p.add_argument("action", choices=("list", "show", "export", "verify", "delete", "purge-derived", "import",
+                                      "legacy-list", "classify-public"))
     p.add_argument("id", nargs="?", help="retrieval id (at least 6 characters); import: path of a local file")
     p.add_argument("--provider", choices=tuple(TERMS) + (LOCAL_FILE,), help="list: only this provider")
     p.add_argument("--output", help="export: new file to write")
-    p.add_argument("--confirm", action="store_true", help="delete / classify-public: confirm the change")
+    p.add_argument("--confirm", action="store_true",
+                   help="delete / purge-derived / classify-public: confirm the change")
+    p.add_argument("--sha256", help="purge-derived: SHA-256 of the deleted original (printed by delete)")
     p.add_argument("--public-url", metavar="URL",
                    help="import: the public web address the file was downloaded from; stored as its source (stated, "
                         "not verified). It never permits external model processing by itself (ADR-072)")
@@ -161,7 +164,7 @@ def originals(args) -> int:
             print(f"{r.retrieval_id[:12]}  {r.provider:<8} {r.record_kind:<34} {r.record_id[:34]:<34} "
                   f"{r.byte_length:>11,}  {r.retrieved_at[:19]}")
         return OK
-    if not args.id and action != "verify":
+    if not args.id and action != "verify":  # delete and purge-derived name a retrieval id
         raise SystemExit(f"originals {action} needs a retrieval id")
     if action == "show":
         _, retrieval = ctx.find_original(args.id, authority=authority)
@@ -192,26 +195,49 @@ def originals(args) -> int:
             return INTEGRITY
         print(f"Exported {retrieval.byte_length:,} bytes to {output} (sha256 {retrieval.sha256}, verified)")
         return OK
-    if action == "delete":
+    if action in ("delete", "purge-derived"):
         if not args.confirm:
-            raise SystemExit("deleting needs --confirm")
-        retrieval = store.resolve(args.id, authority=authority)
-        removed = store.delete(retrieval.retrieval_id, authority=authority)
-        print(f"Deleted retrieval {retrieval.retrieval_id[:12]}"
-              + ("; stored bytes removed (physical erasure on disk is not guaranteed)" if removed
-                 else "; bytes kept because another retrieval references them"))
-        derived = ctx.document_index().remove_capture(retrieval.retrieval_id)
-        if derived["captures"]:
-            print(f"Removed it from this scope's document index ({derived['documents']} document(s) no longer "
-                  "indexed); other workspaces' indexes withhold it until 'documents rebuild-index'")
-        from open_intelligence.reports import store as reports
-        pruned = reports.prune_after_delete(ctx, args.actor)
-        if pruned["removed"]:
-            print(f"Removed {len(pruned['removed'])} stored report(s) that used it")
-        for name, reason in pruned["skipped"]:
-            print(f"Report folder {name} not checked: {reason}", file=sys.stderr)
-        return OK
+            raise SystemExit(f"{action} needs --confirm")
+        purger = operator_authority(args.actor, PURGE_OPERATIONS)
+        if action == "delete":
+            done = delete_original(ctx, purger, args.id, actor=args.actor)
+        else:
+            if not args.sha256 or len(args.id) != 32:
+                raise SystemExit("purge-derived needs the full retrieval id and --sha256 of the deleted original")
+            done = purge_derived(ctx, purger, sha256=args.sha256, retrieval_id=args.id, scope=ctx.scope,
+                                 actor=args.actor)
+        return _report_deletion(done, args)
     raise SystemExit(f"unknown originals action {action}")
+
+
+def _report_deletion(done, args) -> int:
+    """Show what a deletion cleaned in each affected scope, what it kept and why, and every failure."""
+    if args.json:
+        print(json.dumps(done.as_dict(), indent=2, ensure_ascii=False))
+    else:
+        if done.bytes_removed is not None:
+            print(f"Deleted retrieval {done.retrieval_id[:12]}"
+                  + ("; stored bytes removed (physical erasure on disk is not guaranteed)" if done.bytes_removed
+                     else "; bytes kept because another retrieval references them"))
+        for scope in done.scopes:
+            parts = [f"document index {scope.document_index.get('captures', 0)} capture(s)",
+                     f"knowledge {len(scope.knowledge)} text version(s)/history reference(s)",
+                     f"entity store {scope.graph.get('assertions', 0)} assertion(s)",
+                     f"reports {len(scope.reports)}", f"analyses {len(scope.analyses)}"]
+            kept = "; the same bytes are still stored here, derived content resting on them is kept" \
+                if scope.still_stored else ""
+            print(f"  {scope.scope}: removed " + ", ".join(parts) + kept)
+        reports = sum(len(scope.reports) for scope in done.scopes)
+        if reports:
+            print(f"Removed {reports} stored report(s) that used it")
+        print("Not reached: " + "; ".join(done.not_covered))
+    if done.complete:
+        return OK
+    for error in done.errors + [f"{s.scope}: {e}" for s in done.scopes for e in s.errors]:
+        print(f"NOT CLEANED: {error}", file=sys.stderr)
+    print(f"The deletion is incomplete. Fix the cause and run: originals purge-derived {done.retrieval_id} "
+          f"--sha256 {done.sha256} --confirm (with the same --workspace)", file=sys.stderr)
+    return FAILED
 
 
 def workspace(args) -> int:
