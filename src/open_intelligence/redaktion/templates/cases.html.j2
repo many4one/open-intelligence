@@ -1,0 +1,18 @@
+{% extends "base.html.j2" %}
+{% block title %}Fälle{% endblock %}
+{% block body %}
+<h1>Fälle</h1>
+<p class="muted">{{ label }}</p>
+{% if cases %}
+<table>
+<tr><th>Fall</th><th>Frage</th><th>Dokumente</th><th>Aussagen</th></tr>
+{% for case in cases %}
+<tr><td><a href="/fall/{{ case.name }}">{{ case.title }}</a><br><span class="muted">{{ case.name }}</span></td>
+<td>{{ case.question }}</td>
+<td>{% for role, n in case.members|dictsort %}{{ n }} {{ {"source": "Stellungnahmen", "target": "Fassungen", "hint": "Hinweise"}[role] }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+<td>{{ case.claims }}</td></tr>
+{% endfor %}
+</table>
+{% else %}<p>In diesem Bereich gibt es noch keine Fälle.</p>{% endif %}
+{% if other %}<p class="muted">{{ other }} Aussagen gehören zu keinem Fall.</p>{% endif %}
+{% endblock %}

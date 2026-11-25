@@ -1,0 +1,67 @@
+{% extends "base.html.j2" %}
+{% block title %}Aussage A{{ claim.id }}{% endblock %}
+{% block body %}
+<p>{% if claim.case_name %}<a href="/fall/{{ claim.case_name }}#aussagen">Fall {{ claim.case_name }}</a>{% else %}<a href="/">Übersicht</a>{% endif %}</p>
+<h1>Aussage A{{ claim.id }}</h1>
+<p><strong>{{ claim.text if claim.text is not none else "[gesperrt]" }}</strong></p>
+<p class="muted">{{ status.kind|kind }}{% if status.kind != status.effective_kind %} – ohne geprüften Beleg nur Hypothese{% endif %} · {{ "Modellvorschlag" if claim.origin == "model" else "von " ~ claim.created_by }} · Belegstand {{ status.state }}</p>
+<table>
+<tr><th>Zitat</th><th>Verlaufsbefund</th><th>Stützung</th><th>Unabhängige Bestätigung</th><th>Verwendbar</th></tr>
+<tr><td>{{ status.quote|label }}</td><td>{{ status.finding|label }}</td><td>{{ status.support|label }}</td><td>{{ status.corroboration|label }}</td>
+<td>{{ "ja" if status.usable else "nein" }}{% if status.text_hidden %}<br><span class="muted">{{ status.text_hidden }}</span>{% endif %}</td></tr>
+</table>
+{% if status.superseded_by %}<p class="fehler">Ersetzt durch {% for s in status.superseded_by %}<a href="/aussage/{{ s }}">A{{ s }}</a> {% endfor %}</p>{% endif %}
+
+<h2>Belege und Original</h2>
+{% for e in evidence %}
+<div class="zwei">
+<div>
+<p><strong>Beleg {{ e.id }}</strong> ({{ {"supports": "stützt", "contradicts": "widerspricht", "context": "ordnet ein"}[e.direction] }}) –
+{% if e.active %}aktiv{% elif e.hidden %}gesperrt{% elif e.invalidated %}ungültig ({{ e.invalidated.cause }}){% else %}ersetzt{% endif %}</p>
+{% if e.kind == "quote" %}
+<p>„{{ e.quote if e.quote is not none else "[gesperrt]" }}“</p>
+<p class="muted">Zitat {{ e.quote_status|label }}{% if e.page %}, Seite {{ e.page }}{% endif %}{% if e.version %} · Textfassung {{ e.version.id }} ({{ e.version.tool }} {{ e.version.tool_version }}), Original SHA-256 {{ e.version.original_sha256[:16] }}…{% endif %}{% if e.last_check %} · zuletzt geprüft: {{ e.last_check.result }}{% endif %}</p>
+{% else %}
+{% if e.ref.snapshot %}<p>Verlauf {{ e.ref.label }}: {{ e.ref.snapshot.step.state }} in {{ e.ref.snapshot.version.label }}</p>{% else %}<p>[gesperrt]</p>{% endif %}
+<p class="muted">{{ "aus Neuberechnung" if e.ref.origin == "recomputed" else "aus Datei" }} · Verfahren {{ e.ref.processing.history }}{% if e.last_check %} · zuletzt geprüft: {{ e.last_check.result }} ({{ e.last_check.method }}){% endif %}</p>
+{% endif %}
+</div>
+<div>
+{% if e.excerpt %}
+<div class="original" aria-label="Originaltext an der Belegstelle">{{ e.excerpt.before }}<mark>{{ e.excerpt.quote }}</mark>{{ e.excerpt.after }}</div>
+<p><a href="/textfassung/{{ e.version.id }}?von={{ e.char_start }}&amp;bis={{ e.char_end }}#beleg">Ganze Textfassung</a></p>
+{% elif e.excerpt_error %}<p class="fehler">{{ e.excerpt_error }}</p>{% endif %}
+</div>
+</div>
+{% else %}<p>Noch kein Beleg.</p>{% endfor %}
+<form class="karte" method="post" action="/aussage/{{ claim.id }}/nachpruefen"><input type="hidden" name="csrf" value="{{ csrf }}">Zitate und Verlaufsbefunde erneut technisch prüfen <button type="submit">Erneut prüfen</button></form>
+
+{% if documents and not claim.hidden %}
+<form class="karte" method="post" action="/aussage/{{ claim.id }}/beleg">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<strong>Beleg hinzufügen</strong>
+<label for="doc">Dokument des Falls</label><select id="doc" name="doc">{% for key, d in documents.items() %}<option value="{{ key }}">{{ key }} – {{ d.label[:90] }}</option>{% endfor %}</select>
+<label for="quote">Wörtliches Zitat</label><textarea id="quote" name="quote" rows="2" required></textarea>
+<label for="direction">Richtung</label><select id="direction" name="direction"><option value="supports">stützt</option><option value="contradicts">widerspricht</option><option value="context">ordnet ein</option></select>
+<label for="replaces">Ersetzt Beleg (optional)</label><select id="replaces" name="replaces"><option value="">–</option>{% for e in evidence if e.active %}<option value="{{ e.id }}">Beleg {{ e.id }}</option>{% endfor %}</select>
+<button type="submit">Beleg speichern</button>
+</form>
+{% endif %}
+
+<h2>Prüfung</h2>
+{% for a in assessments %}
+<p>{{ a.decision|label }} ({{ "Stützung" if a.stage == "support" else "Bestätigung" }}, Belegstand {{ a.state_number }}) von {{ a.actor }} am {{ a.at[:16]|replace("T", " ") }}: {{ a.note if a.note is not none else "[gesperrt]" }}</p>
+{% else %}<p>Noch kein Prüfvermerk.</p>{% endfor %}
+{% if not claim.hidden %}
+<form class="karte" method="post" action="/aussage/{{ claim.id }}/pruefen">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="state" value="{{ status.state }}">
+<strong>Prüfvermerk zu Belegstand {{ status.state }}</strong>
+{% if not status.evidenced %}<p class="muted">Bestätigen ist erst möglich, wenn alle stützenden Belege technisch verifiziert sind; verwerfen, unsicher und korrigiert gehen schon jetzt.</p>{% endif %}
+<label for="decision">Entscheidung</label><select id="decision" name="decision">{% for value, text in decisions %}<option value="{{ value }}">{{ text }}</option>{% endfor %}</select>
+<label for="replacement">Bei „korrigiert“: neue Aussage</label><select id="replacement" name="replacement"><option value="">–</option>{% for s in successors %}<option value="{{ s.id }}">A{{ s.id }}</option>{% endfor %}</select>
+<label for="note">Begründung</label><textarea id="note" name="note" rows="2" required></textarea>
+<button type="submit">Prüfvermerk speichern</button>
+</form>
+{% endif %}
+{% endblock %}

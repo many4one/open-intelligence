@@ -18,7 +18,10 @@ dependencies = [
 open-intelligence = "open_intelligence.cli:main"
 
 [dependency-groups]
-dev = ["pytest==8.3.5"]
+dev = [
+    "httpx==0.28.1",
+    "pytest==8.3.5",
+]
 # Optional local document extraction (PDF, DOCX, PPTX, XLSX). Not installed by default:
 #   uv sync --locked --group documents
 # Models are installed separately once (see docs/documents.md); nothing is downloaded during processing.
@@ -29,6 +32,15 @@ documents = ["docling==2.95.0", "torch", "torchvision"]
 #   uv sync --locked --group embeddings
 # Models are fetched once with scripts/fetch_embedding_model.py; search and embedding run offline.
 embeddings = ["sentence-transformers==6.2.0", "torch"]
+# The local editorial workplace (open-intelligence redaktion, ADR-068); installed by default (see default-groups).
+redaktion = [
+    "python-multipart==0.0.34",
+    "starlette==1.10.0",
+    "uvicorn==0.54.0",
+]
+
+[tool.uv]
+default-groups = ["dev", "redaktion"]
 
 [tool.uv.sources]
 # CPU-only PyTorch for the optional documents and embeddings groups on Linux (no CUDA, no GPU requirement).
