@@ -25,7 +25,7 @@ import time
 
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
-from open_intelligence.data.scope import PUBLIC, ScopeContext
+from open_intelligence.data.scope import ScopeContext
 from open_intelligence.documents.chunking import CHUNKER_VERSION, ChunkConfig, chunk, digest
 from open_intelligence.documents.embeddings import document_text, model_matches, pack, similarities
 from open_intelligence.documents.extract import EXTRACTOR_VERSION, ExtractionConfig, docling_version, extract

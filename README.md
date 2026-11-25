@@ -183,6 +183,9 @@ uv run open-intelligence graph import <ID> --workspace case-1 --actor "your-name
 
 - Without `--workspace` every command works in the **public area** (the store
   root). Only the official public sources above can be stored there.
+- `originals import` stores a file you chose in a workspace through the one import core
+  (`acquisition/imports.py`), which the Redaktion will use as well. Its content type is decided from
+  its content, not its name, and only the file's own name is kept.
 - Every workspace has a **protection level** (ADR-071), set by you when it is created or later, and
   only ever made stricter: `standard` (external model processing only where you switch it on and
   every source permits it) or `keine_externe_ki` (no external model processing, whatever the sources
@@ -645,7 +648,7 @@ terms in [CONTEXT.md](CONTEXT.md), section „Wissen und Redaktion“). It lives
 `wissen.sqlite3` of the workspace, next to the cases; cases and their outputs are not changed.
 
 ```sh
-uv run open-intelligence knowledge claim add --kind quellenaussage --case altersvorsorge \
+uv run open-intelligence knowledge claim add --kind quellenaussage --rendering sinngemaess --case altersvorsorge \
   --text "Der vzbv hielt den Kostendeckel von 1,5 Prozent für zu hoch." --workspace fall-altersvorsorge --actor NAME
 uv run open-intelligence knowledge evidence add 2 --doc S58 \
   --quote "Kostendeckel von 1,5 Prozent pro Jahr ist deutlich zu hoch" --workspace fall-altersvorsorge --actor NAME
@@ -656,6 +659,14 @@ uv run open-intelligence knowledge assess 2 --decision confirmed --state 2 --not
 uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsorge --actor NAME
 ```
 
+- **Every claim says how it renders its source** (`--rendering sinngemaess | zusammenfassung |
+  interpretation | quellenuebergreifend`, required; in the Redaktion a required choice). Each needs a
+  person's decision to become usable. A verbatim claim is never typed: it is made from a verified quote.
+- **The same rules on every entry point** (C1.0e). The command line, the Redaktion and any later
+  entry point call the same knowledge-store functions. A blocked claim, or one whose own text is hidden,
+  takes no assessment, evidence, link or successor from anywhere until its text is released
+  (`claim release N`); blocking, deleting, releasing and `show --verify` stay possible. Evidence for a
+  claim of a case comes only from a confirmed document of that case.
 - **Evidence** is a quote looked up in the document's stored **text version** (`--doc S58` names
   the document as the case pages do), or a **history reference** to a finding of a Verlauf. The
   text version is stored as a file (`wissen/texte/`) with tool and tool version, so a quote check
@@ -743,6 +754,11 @@ uv run open-intelligence knowledge article export altersvorsorge --out ENTWURF.m
   approved version can be approved for a further purpose. A new version starts as draft. `approval`
   checks again whenever it is read: a claim blocked after approval makes it no longer hold. Approval
   is neither export nor publication (B4).
+- **No change over a newer version.** Every change of an article (save, review, joint review, comment,
+  proposal and its decision, status, restore) can name the version it was made on (`--basis-version N`;
+  the Redaktion always sends the version its page showed). It is compared with the latest version in the
+  same transaction that stores the change; if another version was saved meanwhile, nothing is stored.
+  A joint review is stored completely or not at all.
 - **Comments** per passage (`comment`, `resolve`); **proposals** for a new wording of one passage
   (`propose`, `adopt`, `reject`), from a person or later a model run; nothing changes until adopted.
   **Compare** two versions passage by passage with a word diff (`diff`); **restore** an earlier one as

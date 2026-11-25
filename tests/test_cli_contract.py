@@ -42,6 +42,14 @@ def _leaf_parsers():
     yield from walk(documents.build_parser(), ("documents",))
     from open_intelligence.reports import cli as report
     yield ("report",), report.build_parser()
+    from open_intelligence.cases import cli as case
+    from open_intelligence.comparison import cli as compare
+    from open_intelligence.knowledge import cli as knowledge
+    from open_intelligence.redaktion import cli as redaktion
+    yield from walk(case.build_parser(), ("case",))
+    yield ("compare",), compare.build_parser()
+    yield from walk(knowledge.build_parser(), ("knowledge",))
+    yield ("redaktion",), redaktion.build_parser()
 
 
 @pytest.mark.parametrize("option", ["--actor", "--store", "--workspace"])

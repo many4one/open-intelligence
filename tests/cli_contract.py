@@ -67,13 +67,22 @@ def contract() -> dict:
         from open_intelligence.documents import cli as documents
         from open_intelligence.graph import cli as graph
         from open_intelligence.reports import cli as report
+        from open_intelligence.cases import cli as case
+        from open_intelligence.comparison import cli as compare
+        from open_intelligence.knowledge import cli as knowledge
+        from open_intelligence.redaktion import cli as redaktion
         sys.argv = ["open-intelligence"]
         return {"top": describe(_capture(top.main)),
                 "acquisition": describe(_capture(lambda: acquisition.main(["--help"]))),
                 "graph": describe(_capture(lambda: graph.main(["--help"]))),
                 "analyze-original": describe(_capture(lambda: ai.main(["--help"]))),
                 "documents": describe(_capture(lambda: documents.main(["--help"]))),
-                "report": describe(_capture(lambda: report.main(["--help"])))}
+                "report": describe(_capture(lambda: report.main(["--help"]))),
+                # Since C1.0e (D8): the commands C1 changes, so that every change to them is deliberate.
+                "case": describe(case.build_parser()),
+                "compare": describe(compare.build_parser()),
+                "knowledge": describe(knowledge.build_parser()),
+                "redaktion": describe(redaktion.build_parser())}
     finally:
         sys.argv = argv
         os.environ.update(saved)
