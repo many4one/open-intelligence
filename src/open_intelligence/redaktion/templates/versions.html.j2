@@ -10,6 +10,16 @@
 <td>{% if not loop.first %}<form method="post" action="/artikel/{{ article.slug }}/wiederherstellen"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="number" value="{{ v.number }}"><input type="hidden" name="basis_version" value="{{ versions[-1].number }}"><button type="submit">als neue Version wiederherstellen</button></form>{% endif %}</td></tr>
 {% endfor %}
 </table>
+<h2>Statusverlauf</h2>
+{% set changes = versions|selectattr("events")|list %}
+{% if changes %}
+<table>
+<tr><th>Version</th><th>Status</th><th>Zeit</th><th>Von</th><th>Zweck</th><th>Begründung</th></tr>
+{% for v in changes|reverse %}{% for e in v.events|reverse %}
+<tr><td>{{ v.number }}</td><td>{{ status_names[e.status] }}</td><td>{{ e.at[:16]|replace("T", " ") }}</td><td>{{ e.actor }}</td><td>{{ e.purpose or "–" }}</td><td>{{ e.note if e.note is not none else "[gesperrt]" }}</td></tr>
+{% endfor %}{% endfor %}
+</table>
+{% else %}<p class="muted">Noch kein Statuswechsel; jede Version beginnt als Entwurf.</p>{% endif %}
 <form method="get" action="/artikel/{{ article.slug }}/versionen" class="karte knopfreihe">
 <div><label for="a">Ältere Version</label><select id="a" name="a">{% for v in versions %}<option {% if diff and diff.a == v.number %}selected{% endif %}>{{ v.number }}</option>{% endfor %}</select></div>
 <div><label for="b">Neuere Version</label><select id="b" name="b">{% for v in versions|reverse %}<option {% if diff and diff.b == v.number %}selected{% endif %}>{{ v.number }}</option>{% endfor %}</select></div>

@@ -40,6 +40,16 @@
 </form>
 {% endif %}
 
+{% if documents and not claim.text_hidden %}
+<form class="karte" method="post" action="/aussage/{{ claim.id }}/verlauf">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<strong>Verlaufsbefund als Beleg</strong> <span class="muted">(der Fall wird dafür neu berechnet; das kann eine halbe Minute dauern)</span>
+<label for="vorschrift">Vorschrift</label><input id="vorschrift" type="text" name="vorschrift" placeholder="z. B. AltZertG § 1 oder Artikel 1 § 5" required>
+<label for="fassung">Fassung</label><select id="fassung" name="fassung">{% for key, d in documents.items() if key.startswith("T") %}<option value='{{ {"sha256": d.sha256, "key": key}|tojson }}'>{{ key }} – {{ d.label[:90] }}</option>{% endfor %}</select>
+<label for="hdirection">Richtung</label><select id="hdirection" name="direction"><option value="supports">stützt</option><option value="contradicts">widerspricht</option><option value="context">ordnet ein</option></select>
+<button type="submit">Verlaufsbefund speichern</button>
+</form>
+{% endif %}
 <h2>Prüfung</h2>
 {% if claim.text_hidden %}<p class="fehler">Diese Aussage ist geschützt ({{ claim.text_hidden }}); sie kann hier weder geprüft noch geändert werden.</p>
 {% else %}
@@ -53,6 +63,15 @@
 <label for="note">Begründung</label><textarea id="note" name="note" rows="2" required></textarea>
 <button type="submit">Prüfvermerk speichern</button>
 </form>
+{% if claim.case_name %}
+<form class="karte" method="post" action="/fall/{{ claim.case_name }}/aussage">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="supersedes" value="{{ claim.id }}">
+<strong>Korrigierte Fassung anlegen</strong> <span class="muted">(neue Aussage, die A{{ claim.id }} ersetzt; danach hier „korrigiert“ mit dieser Aussage wählen)</span>
+<label for="ctext">Neue Formulierung</label><textarea id="ctext" name="text" rows="2" required></textarea>
+<label for="ckind">Art</label><select id="ckind" name="kind">{% for k in kinds %}<option value="{{ k }}" {% if k == claim.kind %}selected{% endif %}>{{ k|kind }}</option>{% endfor %}</select>
+<button type="submit">Korrigierte Fassung anlegen</button>
+</form>
+{% endif %}
 {% endif %}
 {% endblock %}
 {% block context %}
