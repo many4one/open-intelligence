@@ -1,0 +1,41 @@
+{% extends "base.html.j2" %}
+{% block title %}{{ case.title }}{% endblock %}
+{% block body %}
+<p><a href="/">Alle Fälle</a></p>
+<h1>{{ case.title }}</h1>
+{% if case.question %}<p>{{ case.question }}</p>{% endif %}
+<p class="muted">Fall {{ case.name }}{% if case.anchor %} · Anker {{ case.anchor }}{% endif %} · {{ counts.confirmed }} bestätigte, {{ counts.proposed }} vorgeschlagene Mitglieder</p>
+
+<h2 id="aussagen">Aussagen</h2>
+{% if claims %}
+<table>
+<tr><th>Nr.</th><th>Aussage</th><th>Zitat</th><th>Verlauf</th><th>Stützung</th><th></th></tr>
+{% for c in claims %}
+<tr><td>A{{ c.id }}</td>
+<td><a href="/aussage/{{ c.id }}">{{ c.text if c.text is not none else "[gesperrt]" }}</a><br><span class="muted">{{ c.status.effective_kind|kind }}{% if c.origin == "model" %}, Modellvorschlag{% endif %}</span></td>
+<td><span class="status">{{ c.status.quote|label }}</span></td><td><span class="status">{{ c.status.finding|label }}</span></td>
+<td><span class="status {{ 'status-ok' if c.status.support == 'confirmed' else 'status-offen' }}">{{ c.status.support|label }}</span></td>
+<td>{% if c.status.usable %}<span class="status status-ok">verwendbar</span>{% else %}<span class="status status-nein">nicht verwendbar</span>{% endif %}</td></tr>
+{% endfor %}
+</table>
+{% else %}<p>Noch keine Aussagen.</p>{% endif %}
+
+<form class="karte" method="post" action="/fall/{{ case.name }}/aussage">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<strong>Neue Aussage</strong>
+<label for="text">Aussage (ein prüfbarer Satz)</label><textarea id="text" name="text" rows="2" required></textarea>
+<label for="kind">Art</label><select id="kind" name="kind">{% for k in kinds %}<option value="{{ k }}">{{ k|kind }}</option>{% endfor %}</select>
+<button type="submit">Aussage anlegen</button>
+</form>
+
+<h2 id="dokumente">Dokumente</h2>
+<form method="get" action="/fall/{{ case.name }}#dokumente"><label for="q">Dokumente durchsuchen (Beschriftung)</label><input id="q" type="text" name="q" value="{{ query }}"><button type="submit">Suchen</button></form>
+<table>
+<tr><th>Nr.</th><th>Dokument</th><th>Rolle</th><th>Fundweg</th><th>Status</th></tr>
+{% for m in members %}
+<tr><td>{{ m.key or "–" }}</td><td>{{ m.label }}{% if m.link %}<br><a href="{{ m.link }}" rel="noreferrer">Quelle</a>{% endif %}<br><span class="muted">SHA-256 {{ m.sha256[:16] }}…</span></td>
+<td>{{ {"source": "Stellungnahme", "target": "Fassung", "hint": "Hinweis"}[m.role] }}</td><td>{{ m.method }}</td>
+<td><span class="status {{ 'status-ok' if m.status == 'confirmed' else 'status-offen' }}">{{ "bestätigt" if m.status == "confirmed" else "Vorschlag" }}</span>{% if m.review %}<br><span class="muted">{{ m.review.decision }} von {{ m.review.decided_by }}</span>{% endif %}</td></tr>
+{% endfor %}
+</table>
+{% endblock %}

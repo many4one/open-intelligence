@@ -790,6 +790,42 @@ uv run open-intelligence knowledge article exports --workspace fall-altersvorsor
   from the one recorded at export (confirming the claim again on other evidence does not revive it).
   A failure before the export is recorded removes the folder again. An export is never a publication.
 
+## Redaktion: the local editorial workplace
+
+```sh
+uv run open-intelligence redaktion --workspace fall-altersvorsorge --actor NAME
+```
+
+Starts the Redaktion on 127.0.0.1 only, prints the start address with a one-time random token and
+opens it in the browser (`--no-browser` only prints it, `--port` fixes the port). Part one (B5):
+
+- **Fälle**: every case of the workspace with its question, documents and claims; a case page lists the
+  claims with their checks (quote, finding, support, usable) and the documents with key (S1, T1 …),
+  role, Fundweg, status and review; documents can be searched by label.
+- **Aussagen prüfen**: a claim with its status and its evidence; next to each quote the stored text
+  version of the original, opened at the quote and marked, with page, tool version and SHA-256 (the
+  whole text version is one click away). Record an assessment for the current evidence state (confirm
+  only once the evidence is technically verified), check the evidence again, add a claim to a case, add
+  a quote from a case document.
+- Forms do exactly what the `knowledge` commands do, with the same rules; who decides is the operator
+  given at start, never a form field.
+
+Protection for local use: requests for other host names than 127.0.0.1/localhost are refused; without
+the start token's session cookie (`HttpOnly`, `SameSite=Strict`) nothing is shown; every form carries
+a CSRF token and must come from the same origin; pages are escaped and sent with a strict
+Content-Security-Policy, no caching and no referrer to other sites. Every request builds its own store
+for the one workspace chosen at start. It is **not** a multi-user application and does not protect
+against other users of the same machine; users, roles and tenants are a later layer (docs/plan.md).
+The start address works once: it opens a session with a token of its own, and using the address
+again (from the shell or browser history) is refused; restart the Redaktion for a new one. A document
+chosen as evidence is bound to its original (SHA-256 and text field), not to its number S1/T3, so a
+changed case order is noticed instead of citing another paper. Protected claims (blocked, or resting on
+withdrawn evidence until their text is released) can be neither judged nor changed here. Wrong numbers or
+malformed requests get an error page, never a server error.
+The dependency group `redaktion` (Starlette, uvicorn, python-multipart) is installed by default. The tests
+use Starlette's TestClient with `httpx`, which Starlette 1.10 reports as deprecated in favour of `httpx2`
+(one warning in the test run); the switch is left for later on purpose.
+
 ## Frozen components
 
 `open-intelligence report`, `analyze-original`, the review interface

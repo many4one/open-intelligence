@@ -1,0 +1,7 @@
+{% extends "base.html.j2" %}
+{% block title %}Fehler{% endblock %}
+{% block body %}
+<h1>Das ging nicht</h1>
+<p class="fehler" role="alert">{{ error }}</p>
+<p><a href="/">Zur Übersicht</a></p>
+{% endblock %}

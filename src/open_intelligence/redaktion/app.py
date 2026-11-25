@@ -1,0 +1,365 @@
+"""The editorial workplace „Redaktion“, part one: read cases and review claims (B5, ADR-068).
+
+A local Starlette application with Jinja2 pages in the KERN design. It works on one store and one
+workspace chosen when it is started, with the authority of the operator who started it, like the
+command line; it is **not** a multi-user application and does not protect against other users or
+processes on the same machine.
+
+Protection for the local case:
+
+- it is bound to 127.0.0.1 by the command (``redaktion.cli``); requests for any other host name than
+  ``127.0.0.1`` or ``localhost`` are refused (against DNS rebinding);
+- a random token in the start address opens a session cookie (``HttpOnly``, ``SameSite=Strict``);
+  every request without that cookie is refused;
+- every form carries a CSRF token derived from the session, and every POST must come from the same
+  origin;
+- every page is escaped (Jinja2 autoescape) and sent with a strict Content-Security-Policy, no
+  caching and no referrer to other sites.
+
+Every request builds its own scope context and knowledge store (``_stores``); nothing is kept between
+requests. Who decides is the operator given at start (``--actor``), never a form field. Later users,
+roles and tenants (docs/plan.md) are a layer in front of ``_stores``, not a change of the stores.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import secrets
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.requests import Request
+from starlette.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
+
+from open_intelligence import cli_common
+from open_intelligence.cases.store import CaseError, CaseStore
+from open_intelligence.comparison import pages, run as comparison
+from open_intelligence.data.original_store import StoreError
+from open_intelligence.data.scope import ScopeError
+from open_intelligence.knowledge import marks
+from open_intelligence.knowledge.store import CLAIM_KINDS, READ_OPERATIONS, KnowledgeError, KnowledgeStore
+
+COOKIE = "oi_redaktion"
+HOSTS = ("127.0.0.1", "localhost")
+HIDDEN = "[gesperrt]"
+CSP = ("default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; "
+       "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+LABELS = {"verified": "verifiziert", "not_found": "nicht gefunden", "none": "kein Beleg", "open": "offen",
+          "confirmed": "bestätigt", "corrected": "korrigiert", "rejected": "verworfen", "uncertain": "unsicher",
+          "disputed": "strittig", "review_again": "erneut zu prüfen", "corroborated": "bestätigt durch Quellen",
+          "unchecked": "ungeprüft", "unavailable": "derzeit nicht prüfbar"}
+KIND_NAMES = {"registerangabe": "Registerangabe (Selbstangabe)", "quellenaussage": "Quellenaussage",
+              "tatsache": "Tatsache", "uebereinstimmung": "Übereinstimmung", "einordnung": "Einordnung",
+              "hypothese": "Hypothese"}
+DECISIONS = (("confirmed", "bestätigen"), ("corrected", "korrigiert (neue Aussage)"), ("rejected", "verwerfen"),
+             ("uncertain", "unsicher"))
+CONTEXT_CHARS = 600
+_ENV = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"),
+                   autoescape=select_autoescape(["html", "j2"]))
+_ENV.filters["label"] = lambda value: LABELS.get(value, value)
+_ENV.filters["kind"] = lambda value: KIND_NAMES.get(value, value)
+
+
+class Config:
+    """What the operator chose at start: store, workspace, actor, and the start token. The start token
+    opens one session once; the session has a token of its own, so the start address cannot be used
+    again (for example from the shell history or the browser history)."""
+
+    def __init__(self, store: str, workspace: str | None, actor: str, token: str):
+        if not actor.strip():
+            raise ValueError("the Redaktion needs the operator's name (--actor)")
+        if len(token) < 32:
+            raise ValueError("the start token must be long and random")
+        self.store, self.workspace, self.actor, self.token = store, workspace, actor.strip(), token
+        self.session = secrets.token_urlsafe(32)
+        self.started = False  # the start token was used
+        self.csrf = hmac.new(self.session.encode(), b"csrf", hashlib.sha256).hexdigest()
+
+
+def _stores(config: Config):
+    """The scope context, case store and knowledge store of one request, built anew."""
+    ctx = cli_common.context(config.store, config.workspace)
+    authority = cli_common.operator_authority(config.actor, READ_OPERATIONS)
+    return ctx, CaseStore(ctx), KnowledgeStore(ctx, authority)
+
+
+def _secure(response: Response) -> Response:
+    response.headers["Content-Security-Policy"] = CSP
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    # same-origin: no referrer to other sites, but the browser keeps sending the page's own Origin with a
+    # form (with no-referrer it would send "Origin: null" and every form would be refused).
+    response.headers["Referrer-Policy"] = "same-origin"
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Frame-Options"] = "DENY"
+    return response
+
+
+def _page(request: Request, name: str, code: int = 200, **values) -> Response:
+    config: Config = request.app.state.config
+    html = _ENV.get_template(name).render(csrf=config.csrf, actor=config.actor, workspace=config.workspace or "öffentlich",
+                                          style=pages.STYLE, message=request.query_params.get("ok", ""), **values)
+    return _secure(HTMLResponse(html, status_code=code))
+
+
+def _error(request: Request, text: str, code: int = 400) -> Response:
+    return _page(request, "error.html.j2", code=code, error=text)
+
+
+class Guard:
+    """Session, origin and CSRF checks around the application (pure ASGI, so static files are covered)."""
+
+    def __init__(self, app, config: Config):
+        self.app, self.config = app, config
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        request = Request(scope, receive)
+        token = request.query_params.get("token")
+        if token is not None:
+            if self.config.started or not hmac.compare_digest(token, self.config.token):
+                return await _secure(PlainTextResponse(
+                    "Zugang verweigert: die Startadresse gilt nur einmal; Redaktion neu starten", 403))(
+                    scope, receive, send)
+            self.config.started = True  # one session per start
+            response = RedirectResponse(request.url.path, status_code=303)
+            response.set_cookie(COOKIE, self.config.session, httponly=True, samesite="strict", path="/")
+            return await _secure(response)(scope, receive, send)
+        if not hmac.compare_digest(request.cookies.get(COOKIE, ""), self.config.session):
+            return await _secure(PlainTextResponse(
+                "Zugang verweigert: die Redaktion mit der Adresse öffnen, die beim Start angezeigt wird", 403))(
+                scope, receive, send)
+        if request.method not in ("GET", "HEAD"):
+            own = f"{request.url.scheme}://{request.url.netloc}"
+            origin = request.headers.get("origin") or ""
+            referer = request.headers.get("referer") or ""
+            if not (origin == own or (not origin and referer and
+                                      f"{urlsplit(referer).scheme}://{urlsplit(referer).netloc}" == own)):
+                return await _secure(PlainTextResponse("Anfrage von fremder Herkunft verweigert", 403))(
+                    scope, receive, send)
+            body = await request.body()
+
+            async def replay():
+                return {"type": "http.request", "body": body, "more_body": False}
+            try:
+                form = await Request(scope, replay).form()
+            except Exception:  # noqa: BLE001 - any malformed body is refused, never a server error
+                return await _secure(PlainTextResponse("Formular nicht lesbar", 400))(scope, receive, send)
+            if not hmac.compare_digest(str(form.get("csrf", "")), self.config.csrf):
+                return await _secure(PlainTextResponse("Formular ungültig (CSRF)", 403))(scope, receive, send)
+            return await self.app(scope, replay, send)
+        return await self.app(scope, receive, send)
+
+
+# -- pages ------------------------------------------------------------------------------------------
+
+class InputError(ValueError):
+    """A form field that is missing or not what it must be."""
+
+
+def _number(form, name: str, *, required: bool = True) -> int | None:
+    value = str(form.get(name, "") or "").strip()
+    if not value:
+        if required:
+            raise InputError(f"{name} fehlt")
+        return None
+    if not value.isdigit() or len(value) > 12:
+        raise InputError(f"{name} muss eine Zahl sein")
+    return int(value)
+
+
+def _editable(knowledge, claim_id: int) -> dict:
+    """The claim, if a person may change or judge it here: not blocked, and its own text not hidden
+    (it rests on withdrawn or blocked evidence until its text is released, or a source's permission
+    cannot be checked). The knowledge store's rules still apply on top."""
+    claim = knowledge.claim(claim_id)
+    if claim["text_hidden"]:
+        raise KnowledgeError(f"claim A{claim_id} is protected ({claim['text_hidden']}); it cannot be changed or "
+                             "judged here")
+    return claim
+
+
+def _guarded(handler):
+    async def wrapped(request: Request):
+        try:
+            return await handler(request)
+        except (KnowledgeError, CaseError, comparison.OrderError, ScopeError) as error:
+            return _error(request, str(error))
+        except InputError as error:
+            return _error(request, f"Eingabe ungültig: {error}")
+        except ValueError as error:  # any other malformed input is the user's, not a server error
+            return _error(request, f"Eingabe ungültig: {error}")
+        except StoreError as error:
+            return _error(request, f"Speicher: {error}", 500)
+    return wrapped
+
+
+@_guarded
+async def home(request: Request):
+    ctx, cases, knowledge = _stores(request.app.state.config)
+    rows = cases.list()
+    claims = knowledge.claims()
+    for row in rows:
+        row["claims"] = sum(1 for c in claims if c["case_name"] == row["name"])
+    return _page(request, "cases.html.j2", cases=rows, label=ctx.label,
+                 other=sum(1 for c in claims if not c["case_name"]))
+
+
+def _documents(ctx, name: str) -> dict[str, dict]:
+    try:
+        return marks.documents(ctx, name)
+    except CaseError:
+        return {}
+
+
+@_guarded
+async def case_page(request: Request):
+    ctx, cases, knowledge = _stores(request.app.state.config)
+    name = request.path_params["name"]
+    case = cases.get(name)
+    reviews = cases.reviews(name)
+    keys = {(d["sha256"], d.get("json_pointer", "")): key for key, d in _documents(ctx, name).items()}
+    members = [{**m.as_dict(), "key": keys.get((m.sha256, m.pointer), ""), "method": m.found_by.method.value,
+                "review": reviews.get(m.id)} for m in cases.members(name)]
+    query = request.query_params.get("q", "").strip().lower()
+    if query:
+        members = [m for m in members if query in m["label"].lower()]
+    claims = [{**c, "status": knowledge.status(c["id"])} for c in knowledge.claims(case=name)]
+    return _page(request, "case.html.j2", case=case, members=members, claims=claims, kinds=CLAIM_KINDS, query=query,
+                 counts={"confirmed": sum(1 for m in members if m["status"] == "confirmed"),
+                         "proposed": sum(1 for m in members if m["status"] == "proposed")})
+
+
+def _excerpt(text: str, start: int, end: int) -> dict:
+    lo, hi = max(0, start - CONTEXT_CHARS), min(len(text), end + CONTEXT_CHARS)
+    return {"before": ("…" if lo else "") + text[lo:start], "quote": text[start:end],
+            "after": text[end:hi] + ("…" if hi < len(text) else "")}
+
+
+@_guarded
+async def claim_page(request: Request):
+    ctx, cases, knowledge = _stores(request.app.state.config)
+    claim_id = int(request.path_params["id"])
+    claim = knowledge.claim(claim_id)
+    status = knowledge.status(claim_id)
+    evidence = []
+    for item in knowledge.evidence(claim_id):
+        entry = dict(item)
+        if item["kind"] == "quote" and item["quote"] is not None and item["quote_status"] == "verified" \
+                and not item["hidden"]:
+            version = knowledge.text_version(item["text_version"])
+            entry["version"] = version
+            try:
+                entry["excerpt"] = _excerpt(knowledge.read_text(item["text_version"]), item["char_start"],
+                                            item["char_end"])
+            except KnowledgeError as error:
+                entry["excerpt_error"] = str(error)
+        elif item["kind"] == "history":
+            entry["ref"] = knowledge.history_ref(item["history_ref"])
+        evidence.append(entry)
+    documents = _documents(ctx, claim["case_name"]) if claim["case_name"] else {}
+    return _page(request, "claim.html.j2", claim=claim, status=status, evidence=evidence,
+                 assessments=knowledge.assessments(claim_id), decisions=DECISIONS, documents=documents,
+                 successors=[c for c in knowledge.claims(case=claim["case_name"]) if c["supersedes"] == claim_id])
+
+
+@_guarded
+async def text_page(request: Request):
+    _, _, knowledge = _stores(request.app.state.config)
+    version_id = int(request.path_params["id"])
+    version = knowledge.text_version(version_id)
+    text = knowledge.read_text(version_id)  # refuses a blocked, withdrawn or damaged text
+    start, end = int(request.query_params.get("von", 0)), int(request.query_params.get("bis", 0))
+    parts = _excerpt(text, start, end) if 0 <= start < end <= len(text) else None
+    return _page(request, "text.html.j2", version=version, text=text if parts is None else None,
+                 parts={"before": text[:start], "quote": text[start:end], "after": text[end:]} if parts else None)
+
+
+# -- forms ------------------------------------------------------------------------------------------
+
+def _back(path: str, message: str) -> Response:
+    from urllib.parse import quote
+    return _secure(RedirectResponse(f"{path}?ok={quote(message)}", status_code=303))
+
+
+@_guarded
+async def assess(request: Request):
+    config: Config = request.app.state.config
+    _, _, knowledge = _stores(config)
+    claim_id = int(request.path_params["id"])
+    _editable(knowledge, claim_id)
+    form = await request.form()
+    knowledge.assess(claim_id, decision=str(form.get("decision", "")), note=str(form.get("note", "")),
+                     actor=config.actor, state=_number(form, "state"),
+                     replacement=_number(form, "replacement", required=False))
+    return _back(f"/aussage/{claim_id}", "Prüfvermerk gespeichert")
+
+
+@_guarded
+async def add_claim(request: Request):
+    config: Config = request.app.state.config
+    ctx, _, knowledge = _stores(config)
+    name = request.path_params["name"]
+    form = await request.form()
+    claim = knowledge.add_claim(str(form.get("text", "")), kind=str(form.get("kind", "")), actor=config.actor,
+                                case=name, supersedes=_number(form, "supersedes", required=False))
+    return _back(f"/aussage/{claim}", "Aussage angelegt; jetzt einen Beleg hinzufügen")
+
+
+@_guarded
+async def add_evidence(request: Request):
+    config: Config = request.app.state.config
+    ctx, _, knowledge = _stores(config)
+    claim_id = int(request.path_params["id"])
+    claim = _editable(knowledge, claim_id)
+    form = await request.form()
+    try:  # the choice names the original itself (SHA-256 and text field), not its position S1/T3
+        chosen = json.loads(str(form.get("doc", "")))
+        sha256, pointer, key = str(chosen["sha256"]), str(chosen.get("pointer", "")), str(chosen.get("key", ""))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise InputError("Dokument fehlt oder ist nicht lesbar") from None
+    documents = _documents(ctx, claim["case_name"])
+    if not any(d["sha256"] == sha256 and d.get("json_pointer", "") == pointer for d in documents.values()):
+        raise InputError("dieses Dokument ist nicht (mehr) bestätigtes Mitglied des Falls")
+    now = documents.get(key)
+    if key and (now is None or now["sha256"] != sha256 or now.get("json_pointer", "") != pointer):
+        raise InputError(f"die Nummer {key} bezeichnet inzwischen ein anderes Dokument; Seite neu laden und "
+                         "erneut wählen")
+    added = knowledge.add_quote(claim_id, sha256=sha256, pointer=pointer, quote=str(form.get("quote", "")),
+                                actor=config.actor, direction=str(form.get("direction", "supports")),
+                                replaces=_number(form, "replaces", required=False))
+    return _back(f"/aussage/{claim_id}", "Beleg gespeichert: Zitat " + LABELS[added["status"]])
+
+
+@_guarded
+async def verify(request: Request):
+    config: Config = request.app.state.config
+    _, _, knowledge = _stores(config)
+    claim_id = int(request.path_params["id"])
+    outcomes = knowledge.verify(claim_id, actor=config.actor)
+    failed = [o for o in outcomes if o["result"] != "ok"]
+    return _back(f"/aussage/{claim_id}", f"Geprüfte Belege: {len(outcomes)}" + (f", davon nicht in Ordnung: {len(failed)}"
+                                                                               if failed else ""))
+
+
+def create_app(config: Config) -> Starlette:
+    """The Redaktion for one store, workspace and operator."""
+    routes = [Route("/", home), Route("/fall/{name}", case_page), Route("/fall/{name}/aussage", add_claim, methods=["POST"]),
+              Route("/aussage/{id:int}", claim_page), Route("/aussage/{id:int}/pruefen", assess, methods=["POST"]),
+              Route("/aussage/{id:int}/beleg", add_evidence, methods=["POST"]),
+              Route("/aussage/{id:int}/nachpruefen", verify, methods=["POST"]),
+              Route("/textfassung/{id:int}", text_page),
+              Mount("/kern", app=StaticFiles(directory=pages.KERN_DIR), name="kern")]
+    app = Starlette(routes=routes, middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS),
+                                                          www_redirect=False),
+                                               Middleware(Guard, config=config)])
+    app.state.config = config
+    return app
