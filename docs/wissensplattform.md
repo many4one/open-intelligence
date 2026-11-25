@@ -414,6 +414,9 @@ pflegendes Webframework. Das ist nicht gewollt. Gegen Starlette mit Jinja2 spric
 (zur Belegstelle scrollen, Zitat markieren, Tastaturkürzel). Alles bleibt ohne JavaScript bedienbar.
 Der in `plan.md` zurückgestellte Seitenbaukasten (Kandidat 6) wird damit durch Vorlagen ersetzt, nicht
 nachgebaut.
+Ergänzt durch [ADR-069](architecture/decisions/0069-editorial-interface-jinja2-htmx.md): HTMX als
+einziges allgemeines Skript für Teilaktualisierungen ab Phase C, lokal eingebunden; Denkgut.eu (Astro) nur
+über einen freigegebenen Publikationsexport.
 
 ### Betrieb
 
