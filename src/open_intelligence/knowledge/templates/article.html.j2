@@ -35,7 +35,8 @@ th,td{border:1px solid var(--line);padding:4px 8px;text-align:left;vertical-alig
 <dt>Hilfsmittel</dt><dd>{{ facts.tools }}</dd>
 {% if facts.approved %}<dt>Freigegeben</dt><dd>{{ facts.approved }}</dd>{% endif %}
 </dl>
-<p class="hinweis">Jede Passage ist gekennzeichnet: Tatsache, Quellenaussage, Hypothese, Meinung, Einordnung oder Überleitung. Belege führen zur Fundstelle im gespeicherten Original. Eine Quelle, die etwas sagt, beweist nicht, dass es zutrifft; eine Übereinstimmung zwischen Forderung und Gesetzestext zeigt Reihenfolge und Passung, keine Ursache.</p>
+{% if preview %}<p class="hinweis">Kennzeichnungen, Belege und Prüfstand dieser Vorschau sind vorläufig; was geprüft ist, steht am Ende.</p>
+{% else %}<p class="hinweis">Jede Passage ist gekennzeichnet: Tatsache, Quellenaussage, Hypothese, Meinung, Einordnung oder Überleitung. Belege führen zur Fundstelle im gespeicherten Original. Eine Quelle, die etwas sagt, beweist nicht, dass es zutrifft; eine Übereinstimmung zwischen Forderung und Gesetzestext zeigt Reihenfolge und Passung, keine Ursache.</p>{% endif %}
 {% for block in blocks %}{{ block }}
 {% endfor %}
 {% if notes %}

@@ -753,15 +753,25 @@ uv run open-intelligence knowledge article release kostendeckel --purpose "Weite
 uv run open-intelligence knowledge article exports --workspace fall-altersvorsorge --actor NAME
 ```
 
-- **Preview**: the page as it would look, marked *Vorschau – nicht freigegeben, nicht zur Weitergabe*;
-  any version, hidden passages as `[gesperrt]`, source marks not checked, not recorded.
+- **Preview**: the page as it would look, marked *Vorschau – nicht freigegeben, nicht zur Weitergabe*,
+  with the review as it stands (*3 von 7 Passagen gültig fachlich geprüft, 4 offen*); any version,
+  hidden passages as `[gesperrt]`, source marks not checked, not recorded.
+- **Approval binds the source marks**: `article status SLUG approved --purpose … [--case NAME]`
+  records what each mark means then – the case, the document's SHA-256 (and text field), the quote's
+  place and the SHA-256 of its text, for a Vorschrift the SHA-256 of every Fassung and a digest of the
+  computed finding. A later change of the case's order (S16 now another paper), another `--case` or a
+  changed finding stops the export until the version is approved again.
 - **Released export**: only for a version approved for exactly this `--purpose`. Before writing, the
-  **preflight** checks again: the approval holds (every passage validly reviewed, nothing hidden),
-  every cited claim is usable, every original behind a claim or a mark is still stored and permitted
-  under its current restrictions, and every source mark resolves against the case documents
-  (`[[S16]]` a confirmed document, `[[S16 > "Zitat"]]` the quote in its text, `[[MinStG § 87]]` a
-  Vorschrift of the case's Verlauf, computed now). `--case` names the case if the cited claims do not.
-  Any obstacle and nothing is written.
+  **preflight** checks again: the evidence of every cited claim is **verified again** (quotes in their
+  stored texts, findings by computing the case once more; a changed finding invalidates the evidence,
+  so claim and passage need a new review); the approval holds; every cited claim is usable; the
+  source marks resolve against the bound case as at approval; and every contributing original – also
+  every Fassung behind a history reference or a `[[MinStG § 87]]` mark – is still stored and may be
+  **passed on as excerpts**: reading and referencing (`REFERENCE`, which the command grants only for
+  `preflight`, `release` and `exports`) permitted under its stored and current restrictions, its
+  current rules known, and not an internal upload without a public origin. Reading and keeping a source
+  is not permission to pass it on; in doubt there is no export. Any obstacle and nothing is written;
+  the folder is written next to the target and moved into place only when complete.
 - The export folder (new or empty, outside the store) holds `index.html` in the KERN design, the
   `kern/` files and `manifest.json`: article, version and its SHA-256, the approval (purpose, date),
   the preflight checks, every claim with its evidence, every resolved mark, every source (SHA-256,
@@ -769,8 +779,9 @@ uv run open-intelligence knowledge article exports --workspace fall-altersvorsor
   the same for the same inputs. Sources appear only as excerpts and references, never in full. Not in
   the export: comments, review notes, proposals, status notes, names of reviewers.
 - `exports` lists every released export and whether it still holds; it is *betroffen* when the
-  approval no longer holds, a cited claim is no longer usable, an original was withdrawn, or a file
-  differs from the manifest. An export is never a publication.
+  approval no longer holds, a cited claim is no longer usable, a contributing original was withdrawn or
+  may no longer be passed on, a file differs from the manifest, or `manifest.json` itself is missing or
+  differs from the manifest recorded with the export. An export is never a publication.
 
 ## Frozen components
 

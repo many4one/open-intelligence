@@ -46,6 +46,7 @@ import sys
 from open_intelligence import cli_common
 from open_intelligence.cases.store import CaseError, CaseStore
 from open_intelligence.comparison import run as comparison
+from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeError
 from open_intelligence.knowledge.articles import BASES, KINDS, Articles, front_matter
@@ -163,6 +164,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("to", choices=("draft", "in_review", "approved", "withdrawn"))
     p.add_argument("--note", default="")
     p.add_argument("--purpose", default="", help="with approved: what the version is approved for")
+    p.add_argument("--case", help="with approved: the case the source marks refer to (default: the cited claims' case)")
     _common(p)
     p = article.add_parser("comment", help="comment on the latest version (or one passage of it)")
     p.add_argument("slug")
@@ -411,7 +413,8 @@ def _article(articles: Articles, what: str, args) -> int:
         _print(args, result, [f"Passage {args.position}: {result['result']}"
                               + (f" (Befund: {result['finding']})" if result["finding"] else "")])
     elif what == "status":
-        version = articles.set_status(args.slug, args.to, actor=actor, note=args.note, purpose=args.purpose)
+        version = articles.set_status(args.slug, args.to, actor=actor, note=args.note, purpose=args.purpose,
+                                      case=args.case)
         _print(args, {k: v for k, v in version.items() if k != "body"},
                [f"Version {version['number']} von {args.slug}: {version['status']}"])
     elif what == "comment":
@@ -476,7 +479,10 @@ def _article(articles: Articles, what: str, args) -> int:
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        authority = cli_common.operator_authority(args.actor, READ_OPERATIONS)
+        operations = set(READ_OPERATIONS)
+        if args.action == "article" and getattr(args, "what", "") in ("preflight", "release", "exports"):
+            operations.add(Operation.REFERENCE)  # passing excerpts of sources on, in this run only
+        authority = cli_common.operator_authority(args.actor, operations)
         ctx = cli_common.context(args.store, args.workspace)
         store = KnowledgeStore(ctx, authority)
         action = args.action if args.action not in ("entry", "claim", "evidence", "article") \

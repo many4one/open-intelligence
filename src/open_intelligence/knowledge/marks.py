@@ -1,0 +1,148 @@
+"""Source marks of an article resolved against a case, and their binding to an approval (B4).
+
+A mark names a case document by its key (``[[S16]]``), a quote in it (``[[S16 > "Zitat"]]``) or a
+Vorschrift of the case's Verlauf (``[[MinStG § 87]]``). Keys like S16 and T3 are positions in the
+case's order and move when members are added or removed, so an approval records what each mark
+meant when it was given: the case, the SHA-256 (and text field) of the document, the quote's place
+and the SHA-256 of the text it was found in, and for a Vorschrift the SHA-256 of every Fassung its
+Verlauf was computed from and a digest of the computed finding. An export compares the marks as they
+resolve now with that binding; a different document, place or finding means the approval must be
+reviewed again.
+"""
+
+from __future__ import annotations
+
+import re
+
+from open_intelligence.cases.report import quote_pattern
+from open_intelligence.cases.store import CaseError, CaseStore
+from open_intelligence.comparison import run as comparison
+from open_intelligence.core.foundation import digest
+from open_intelligence.data.original_store import StoreError
+from open_intelligence.knowledge import texts
+from open_intelligence.knowledge.history_refs import canonical
+
+MARK = re.compile(r"\[\[(.+?)\]\]")
+QUOTE = re.compile(r'^(\w+)\s*>\s*["„“](.+?)["“”]$', re.S)
+DOC = re.compile(r"^[ST]\d+$")
+CLAIM = re.compile(r"^A\d+$")
+
+
+def specs(body: str) -> list[str]:
+    """The source marks of a text (claim marks ``[[A7]]`` excluded), in order, without the shown text."""
+    found = [m.group(1).partition("|")[0].strip() for m in MARK.finditer(body)]
+    return list(dict.fromkeys(s for s in found if not CLAIM.fullmatch(s)))
+
+
+def documents(ctx, case: str) -> dict[str, dict]:
+    """The case's confirmed documents by key (S1 …, T1 …), as the case pages number them."""
+    order = CaseStore(ctx).order(case, workspace=None, need=())
+    docs = {}
+    for role, prefix in (("sources", "S"), ("targets", "T")):
+        for number, item in enumerate(order[role], 1):
+            docs[f"{prefix}{number}"] = item
+    return docs
+
+
+def _key(label: str) -> str:
+    return " ".join(label.replace("§", " § ").lower().split())
+
+
+def _chain_label(chain: dict) -> str:
+    if chain.get("label"):
+        return chain["label"]
+    number = next(s for s in reversed(chain["steps"]) if s and "number" in s)["number"]
+    return number if str(number).startswith("Anlage") else f"§ {number}"
+
+
+def _finding(record: dict, spec: str) -> dict | None:
+    """The chain of a Vorschrift (or geänderte Vorschrift) named ``spec`` in a comparison result."""
+    history = record.get("history") or {}
+    documents_by_key = {d["key"]: d for d in record.get("documents") or []}
+    wanted = _key(spec)
+    for part in (history, history.get("amended") or {}):
+        for chain in part.get("chains") or []:
+            if _key(_chain_label(chain)) != wanted:
+                continue
+            finding = {k: v for k, v in chain.items() if k not in ("id", "statements", "references")}
+            inputs = [documents_by_key[v]["sha256"] for v in part.get("versions") or [] if v in documents_by_key]
+            return {"kind": "provision", "label": _chain_label(chain), "inputs": inputs,
+                    "finding_sha256": digest(canonical(finding).encode()), "method": history.get("method")}
+    return None
+
+
+def resolve(knowledge, body: str, case: str | None) -> tuple[dict[str, dict], list[str]]:
+    """({spec: what it means now}, obstacles). Quotes are looked up in the document's text read now;
+    Vorschriften in the case's Verlauf computed now (``knowledge.compute``, so a caller may reuse one
+    computation)."""
+    wanted, obstacles, resolved = specs(body), [], {}
+    if not wanted:
+        return {}, []
+    if not case:
+        return {}, ["the text has source marks but names no case"]
+    try:
+        docs = documents(knowledge.ctx, case)
+    except CaseError as error:
+        return {}, [f"case {case}: {error}"]
+    extracted_by_key, record = {}, None
+    for spec in wanted:
+        quote = QUOTE.match(spec)
+        key = quote.group(1) if quote else spec if DOC.match(spec) else None
+        if key is not None:
+            doc = docs.get(key)
+            if doc is None:
+                obstacles.append(f"[[{spec}]]: case {case} has no confirmed document {key}")
+                continue
+            entry = {"kind": "document", "key": key, "label": doc["label"], "sha256": doc["sha256"],
+                     "pointer": doc.get("json_pointer", ""), "link": doc.get("link", "")}
+            if quote:
+                if key not in extracted_by_key:
+                    try:
+                        retrieval, content = knowledge._original(doc["sha256"])
+                        extracted_by_key[key] = texts.extract(retrieval, content, entry["pointer"] or None)
+                    except (comparison.OrderError, StoreError, ValueError, OSError) as error:
+                        obstacles.append(f"[[{spec}]]: document {key} cannot be read now: {error}")
+                        continue
+                extracted = extracted_by_key[key]
+                text = " ".join(quote.group(2).split())
+                found = quote_pattern(text).search(extracted["text"])
+                if found is None:
+                    obstacles.append(f"[[{spec}]]: the quote is not in the text of {key}")
+                    continue
+                entry.update(kind="quote", quote=text, chars=list(found.span()),
+                             page=texts.page_of(extracted["text"], found.start()),
+                             text_sha256=digest(extracted["text"].encode("utf-8")),
+                             tool=extracted["tool"], tool_version=extracted["tool_version"])
+            resolved[spec] = entry
+            continue
+        if record is None:
+            try:
+                record = knowledge.compute(case, knowledge.authority.actor)
+            except (comparison.OrderError, CaseError, StoreError, OSError, ValueError) as error:
+                obstacles.append(f"[[{spec}]]: the Verlauf of case {case} cannot be computed: {error}")
+                record = {}
+        finding = _finding(record, spec) if record else None
+        if finding is None:
+            obstacles.append(f"[[{spec}]]: unknown mark, no document or Vorschrift of case {case}")
+            continue
+        resolved[spec] = finding
+    return resolved, obstacles
+
+
+# The fields that must not change between approval and export.
+_BOUND = {"document": ("sha256", "pointer"), "quote": ("sha256", "pointer", "chars", "text_sha256"),
+          "provision": ("inputs", "finding_sha256")}
+
+
+def differences(bound: dict, now: dict) -> list[str]:
+    """How the marks resolve now against what they meant at approval."""
+    found = []
+    for spec, then in (bound or {}).items():
+        current = now.get(spec)
+        if current is None:
+            found.append(f"[[{spec}]] no longer resolves")
+        elif current["kind"] != then["kind"] or any(current.get(f) != then.get(f) for f in _BOUND[then["kind"]]):
+            found.append(f"[[{spec}]] means something else than at approval (document, place or finding changed)")
+    for spec in set(now) - set(bound or {}):
+        found.append(f"[[{spec}]] was not bound at approval")
+    return found
