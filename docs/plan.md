@@ -80,7 +80,7 @@ schafft. Jeder Schritt ist ein eigener PR gegen `main`.
 | B4 | Export: Vorprüfung, statische Seiten im KERN-Design, Manifest, umgekehrter Index und „betroffen“ bei Quellenrückzug; kein Upload | lokaler Export, der nie als Veröffentlichung gilt |
 | B5 | Redaktion I: Starlette-App, Fälle, Aussagen prüfen | Prüfen ohne Terminal |
 | B6 | Redaktion II: Schreiben, Passagenprüfung, Versionen, Vorschau, Export | Schreiben ohne Terminal |
-| B7 | Abnahme am Fall Altersvorsorgereform ([Abnahmekriterien](wissensplattform.md#8-abnahmekriterien-für-den-prototyp-b7)) | abgenommener Prototyp |
+| B7 | Abnahme am Fall Altersvorsorgereform ([Abnahmekriterien](wissensplattform.md#8-abnahmekriterien-für-den-prototyp-b7)) | abgenommen am 25.11.2026 (#155); offene Bedienprobleme gehen in C1.0 |
 | C | nach Abnahme: allgemeine Plattform, siehe „Phase C“ unten | – |
 | D | Serverfähigkeit und Migration (siehe „Langfristiges Betriebsziel“) | Arbeitsbereich wandert ohne erneute Recherche oder KI-Analyse vom Rechner auf einen Server und zurück |
 | E | Mandantenfähigkeit und Sicherheit (ADR-060, Sicherheitsstrang) | Benutzer, Gruppen, Rollen je Mandant; Trennung in allen Speichern |
