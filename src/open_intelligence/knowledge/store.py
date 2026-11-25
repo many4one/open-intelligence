@@ -209,6 +209,19 @@ CREATE INDEX passages_version ON passages(version);
 CREATE INDEX reviews_article ON passage_reviews(article, text_sha256);
 PRAGMA user_version = 2;
 """
+# Version 3: exports (B4). An export is a released, locally written copy of one approved version for one
+# purpose; it is never a publication. ``publications`` is for the later upload step and has no writer yet.
+EXPORT_SCHEMA = """
+CREATE TABLE exports (
+    id INTEGER PRIMARY KEY, article INTEGER NOT NULL REFERENCES articles(id),
+    version INTEGER NOT NULL REFERENCES article_versions(id), purpose TEXT NOT NULL, out_dir TEXT NOT NULL,
+    manifest_sha256 TEXT NOT NULL, manifest TEXT NOT NULL, at TEXT NOT NULL, actor TEXT NOT NULL);
+CREATE TABLE publications (
+    id INTEGER PRIMARY KEY, export INTEGER NOT NULL REFERENCES exports(id), target TEXT NOT NULL,
+    legal_review TEXT NOT NULL, compliance TEXT NOT NULL,
+    event TEXT NOT NULL CHECK (event IN ('published', 'updated', 'withdrawn')), at TEXT NOT NULL, actor TEXT NOT NULL);
+PRAGMA user_version = 3;
+"""
 
 
 class KnowledgeError(ValueError):
@@ -273,10 +286,12 @@ class KnowledgeStore:
             db.execute("PRAGMA secure_delete=ON")
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version == 0:
-                db.executescript("BEGIN IMMEDIATE;" + SCHEMA + ARTICLE_SCHEMA + "COMMIT;")
-            elif version == 1:  # B2 database: add the article tables, nothing else changes
-                db.executescript("BEGIN IMMEDIATE;" + ARTICLE_SCHEMA + "COMMIT;")
-            elif version != 2:
+                db.executescript("BEGIN IMMEDIATE;" + SCHEMA + ARTICLE_SCHEMA + EXPORT_SCHEMA + "COMMIT;")
+            elif version == 1:  # B2 database: add the article and export tables, nothing else changes
+                db.executescript("BEGIN IMMEDIATE;" + ARTICLE_SCHEMA + EXPORT_SCHEMA + "COMMIT;")
+            elif version == 2:  # B3 database: add the export tables
+                db.executescript("BEGIN IMMEDIATE;" + EXPORT_SCHEMA + "COMMIT;")
+            elif version != 3:
                 raise KnowledgeError(f"{self.path} has an unknown schema version {version}")
             yield db
         finally:

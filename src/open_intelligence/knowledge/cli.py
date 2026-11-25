@@ -26,6 +26,10 @@
     open-intelligence knowledge article comment SLUG TEXT [--position N] | resolve COMMENT | comments SLUG
     open-intelligence knowledge article diff SLUG A B | restore SLUG N | export SLUG --out FILE.md [--with-comments]
     open-intelligence knowledge article propose SLUG POSITION TEXT | proposals SLUG | adopt PROPOSAL | reject PROPOSAL
+    open-intelligence knowledge article preview SLUG --out FILE.html [--version N]
+    open-intelligence knowledge article preflight SLUG --purpose TEXT [--case NAME] [--version N]
+    open-intelligence knowledge article release SLUG --purpose TEXT --out DIR [--case NAME] [--version N]
+    open-intelligence knowledge article exports [SLUG]
 
 ``--doc`` names a document as the case pages do (S1 … sources, T1 … versions, in the order of
 ``case order``). ``--state`` is the evidence state shown by ``show``: an assessment is accepted only
@@ -45,6 +49,7 @@ from open_intelligence.comparison import run as comparison
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeError
 from open_intelligence.knowledge.articles import BASES, KINDS, Articles, front_matter
+from open_intelligence.knowledge.export import ExportError, Exporter
 from open_intelligence.knowledge.store import (BLOCK_TARGETS, CLAIM_KINDS, DIRECTIONS, ENTRY_KINDS, READ_OPERATIONS,
                                                REASONS, RELATIONS, STAGES, KnowledgeError, KnowledgeStore)
 
@@ -192,6 +197,24 @@ def build_parser() -> argparse.ArgumentParser:
         p = article.add_parser(name, help=f"{name} a proposal")
         p.add_argument("proposal", type=int)
         _common(p)
+    p = article.add_parser("preview", help="write the page as it would look, marked as a preview (not a release)")
+    p.add_argument("slug")
+    p.add_argument("--out", required=True, help="HTML file; the KERN files are written next to it")
+    p.add_argument("--version", type=int)
+    _common(p)
+    for name, help_text in (("preflight", "check now whether a released export would be possible"),
+                            ("release", "write the released export of an approved version for its purpose")):
+        p = article.add_parser(name, help=help_text)
+        p.add_argument("slug")
+        p.add_argument("--purpose", required=True, help="the purpose the version was approved for")
+        p.add_argument("--case", help="case the source marks refer to (default: the case of the cited claims)")
+        p.add_argument("--version", type=int)
+        if name == "release":
+            p.add_argument("--out", required=True, help="new or empty folder outside the store")
+        _common(p)
+    p = article.add_parser("exports", help="released exports and whether they still hold")
+    p.add_argument("slug", nargs="?")
+    _common(p)
 
     p = sub.add_parser("assess", help="record a person's assessment of a claim in its current evidence state")
     p.add_argument("claim", type=int)
@@ -418,6 +441,31 @@ def _article(articles: Articles, what: str, args) -> int:
     elif what == "propose":
         proposal = articles.propose(args.slug, args.position, args.text, actor=actor)
         _print(args, {"proposal": proposal}, [f"Vorschlag {proposal} für Passage {args.position}"])
+    elif what == "preview":
+        path = Exporter(articles).preview(args.slug, Path(args.out), number=args.version)
+        _print(args, {"out": str(path)}, [f"Vorschau (nicht freigegeben) geschrieben: {path}"])
+    elif what == "preflight":
+        check = Exporter(articles).preflight(args.slug, purpose=args.purpose, number=args.version, case=args.case)
+        _print(args, {"obstacles": check["obstacles"], "version": check["version"]["number"],
+                      "claims": [c["id"] for c in check["claims"]], "marks": sorted(check["marks"]),
+                      "sources": len(check["sources"])},
+               [f"Hindernis: {o}" for o in check["obstacles"]] or ["keine Hindernisse: freigegebener Export möglich"])
+        return cli_common.OK if not check["obstacles"] else cli_common.PARTIAL
+    elif what == "release":
+        try:
+            result = Exporter(articles).export(args.slug, Path(args.out), purpose=args.purpose, actor=actor,
+                                               number=args.version, case=args.case)
+        except ExportError as error:
+            _print(args, {"obstacles": error.obstacles}, ["kein Export:"] + [f"  {o}" for o in error.obstacles])
+            return cli_common.FAILED
+        _print(args, result, [f"Freigegebener Export {result['export']} (Version {result['version']}, Zweck "
+                              f"{result['purpose']}): {result['out_dir']}, {result['files']} Dateien, Manifest "
+                              f"{result['manifest_sha256'][:16]}… – keine Veröffentlichung"])
+    elif what == "exports":
+        rows = Exporter(articles).exports(args.slug)
+        _print(args, rows, [f"{r['id']}: {r['slug']} Version {r['number']}, {r['purpose']}, {r['at']}: "
+                            + ("gilt" if r["holds"] else "betroffen – " + "; ".join(r["affected"])) for r in rows]
+               or ["keine Exporte"])
     elif what in ("adopt", "reject"):
         result = articles.decide(args.proposal, adopt=what == "adopt", actor=actor)
         _print(args, result, [f"Vorschlag {args.proposal}: {result['decision']}"

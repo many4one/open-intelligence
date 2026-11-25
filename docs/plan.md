@@ -165,6 +165,10 @@ löst und die dort verbindlich umgesetzt werden:
 - **Vollständige physische Löschung**: Sicherungen, Time Machine, Journale, Dateisystem- und SSD-Reste;
   heute nur logische Löschung plus SQLite `secure_delete` in der Datenbankdatei (#147).
 - **Mandantenisolation** nach ADR-060.
+- **Vertrauliche Inhalte in allen Freitextfeldern und Metadaten**: Freigabezwecke, Kommentare (auch zu
+  anderen Passagen), Prüf- und Statusnotizen, Sperrgründe, Dateinamen und Titel. Heute werden sie nur
+  ausgeblendet, wenn sie an eine gesperrte Passage oder Aussage gebunden sind; ein Freitext, der
+  vertrauliche Inhalte an anderer Stelle wiederholt, wird nicht erkannt (B3, B4).
 
 ## Spätere Anforderungen
 

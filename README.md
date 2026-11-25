@@ -738,6 +738,40 @@ uv run open-intelligence knowledge article export altersvorsorge --out ENTWURF.m
   (`[gesperrt]`), passages, comparison, internal export, comments, review notes, proposals, status
   notes and JSON output – and the version cannot be restored.
 
+## Preview and released export
+
+Four things stay apart: the internal Markdown working copy (`article export`), the **preview**, the
+**released export** and an actual **publication** (not built yet; nothing uploads anywhere).
+
+```sh
+uv run open-intelligence knowledge article preview kostendeckel --out VORSCHAU/seite.html \
+  --workspace fall-altersvorsorge --actor NAME
+uv run open-intelligence knowledge article preflight kostendeckel --purpose "Weitergabe an Finanzwende" \
+  --workspace fall-altersvorsorge --actor NAME
+uv run open-intelligence knowledge article release kostendeckel --purpose "Weitergabe an Finanzwende" \
+  --out EXPORT_DIR --workspace fall-altersvorsorge --actor NAME
+uv run open-intelligence knowledge article exports --workspace fall-altersvorsorge --actor NAME
+```
+
+- **Preview**: the page as it would look, marked *Vorschau – nicht freigegeben, nicht zur Weitergabe*;
+  any version, hidden passages as `[gesperrt]`, source marks not checked, not recorded.
+- **Released export**: only for a version approved for exactly this `--purpose`. Before writing, the
+  **preflight** checks again: the approval holds (every passage validly reviewed, nothing hidden),
+  every cited claim is usable, every original behind a claim or a mark is still stored and permitted
+  under its current restrictions, and every source mark resolves against the case documents
+  (`[[S16]]` a confirmed document, `[[S16 > "Zitat"]]` the quote in its text, `[[MinStG § 87]]` a
+  Vorschrift of the case's Verlauf, computed now). `--case` names the case if the cited claims do not.
+  Any obstacle and nothing is written.
+- The export folder (new or empty, outside the store) holds `index.html` in the KERN design, the
+  `kern/` files and `manifest.json`: article, version and its SHA-256, the approval (purpose, date),
+  the preflight checks, every claim with its evidence, every resolved mark, every source (SHA-256,
+  provider, retrieval date, link, rule for passing it on) and the SHA-256 of every file. The page is
+  the same for the same inputs. Sources appear only as excerpts and references, never in full. Not in
+  the export: comments, review notes, proposals, status notes, names of reviewers.
+- `exports` lists every released export and whether it still holds; it is *betroffen* when the
+  approval no longer holds, a cited claim is no longer usable, an original was withdrawn, or a file
+  differs from the manifest. An export is never a publication.
+
 ## Frozen components
 
 `open-intelligence report`, `analyze-original`, the review interface
