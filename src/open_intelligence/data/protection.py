@@ -7,7 +7,8 @@ processing, the stored and current rules of every original involved.
 
 Fail closed:
 
-- a workspace whose protection level is not set or not known lets nothing out;
+- a workspace whose protection level is not set, not known or not readable lets nothing out; the level is
+  read from the manifest at every decision, so a change while a job runs applies to its next way out;
 - ``keine_externe_ki`` refuses external model processing whatever a source permits;
 - no level is a permission for the other ways: upload, publication and sending content over the network
   need a permission of their own, which does not exist yet (step F), so they are refused.
@@ -46,6 +47,8 @@ def authorize(ctx, authority, way: Way, *, originals=()) -> dict:
     if level not in PROTECTION_LEVELS:
         raise refused(f"{ctx.label}: the protection level is not set or unknown, so no {way.value} is "
                       "allowed; set it with 'workspace protect' (only an explicit level lets content out)")
+    # ``ctx.protection`` is read from the manifest at this moment, never from a cache: a level made
+    # stricter, removed or made unreadable while a job runs applies here (fail closed).
     if way is Way.EXPORT:
         authority.require(Operation.REFERENCE)
     elif way is Way.EXTERNAL_AI:

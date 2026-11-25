@@ -32,7 +32,7 @@ import sys
 from open_intelligence.acquisition.common import LOCAL_FILE
 from open_intelligence.acquisition.sources import TERMS
 from open_intelligence.ai import support
-from open_intelligence.ai.model import ModelConfig, ModelError, OpenAICompatibleModel
+from open_intelligence.ai.model import GuardedModel, ModelConfig, ModelError, OpenAICompatibleModel
 from open_intelligence.cli_common import FAILED, NOTHING, OK, PARTIAL, USAGE, add_common, context, operator_authority
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
@@ -206,6 +206,8 @@ def main(argv) -> int:
         return OK
 
     model = (MODEL_FACTORY or OpenAICompatibleModel)(config)
+    if external:  # authorized again right before every request: a level made stricter meanwhile stops it
+        model = GuardedModel(model, lambda: authorize(ctx, authority, Way.EXTERNAL_AI))
     usage = {"requests": 0, "prompt_tokens": 0, "completion_tokens": 0}
     progress = (lambda message: print("  " + message, file=sys.stderr)) if not args.json else (lambda m: None)
     started = datetime.now(timezone.utc)

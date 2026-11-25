@@ -160,11 +160,14 @@ class Exporter:
             self.k.authority.require(Operation.REFERENCE)
         except StoreError:
             obstacles.append("the operator did not allow passing sources on (REFERENCE) for this run")
-        try:  # the workspace's protection level decides, before anything is checked or written (C1.0c)
+        try:  # the workspace's protection level decides first (C1.0c)
             authorize(self.k.ctx, self.k.authority, Way.EXPORT)
         except StoreError as error:
             if error.code == "protection":
-                obstacles.append(error.detail)
+                # Nothing may leave this workspace: stop at once, without the costly verification of evidence
+                # (which also records checks); there is nothing an export could be built on.
+                return {"version": raw, "approval": None, "claims": [], "marks": {}, "sources": [],
+                        "obstacles": list(dict.fromkeys(obstacles + [error.detail]))}
         claims = sorted({int(c) for c in CLAIM_MARK.findall(raw["body"])})
         with self._one_computation():
             for done, claim in enumerate(claims):  # verify first: a changed finding must reach the approval check
@@ -505,6 +508,12 @@ class Exporter:
                                        "manifest, at, actor) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                                        (article["id"], raw["id"], purpose, str(out_dir), manifest_sha, text,
                                         manifest["exported_at"], actor)).lastrowid
+                # The final release: the protection level is read again right now, so a level made stricter
+                # (or removed) while a long preflight or a background job ran stops the export here.
+                try:
+                    authorize(self.k.ctx, self.k.authority, Way.EXPORT)
+                except StoreError as error:
+                    raise ExportError([error.detail or str(error)]) from None
                 if out_dir.exists():
                     out_dir.rmdir()  # checked empty above
                 os.replace(staging, out_dir)  # the export exists only once it is complete and recorded

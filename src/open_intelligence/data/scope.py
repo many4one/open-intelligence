@@ -22,6 +22,7 @@ does not protect against other users or processes that can read the store direct
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
@@ -42,6 +43,28 @@ MANIFEST_FORMAT = "open-intelligence/workspace/v1"
 # publication) is refused until a level is set (data/protection.py).
 PROTECTION_LEVELS = ("standard", "keine_externe_ki")
 PUBLIC_PROTECTION = "standard"  # the public area holds only trusted public sources
+LOCK = ".workspace.lock"  # serializes manifest changes of one workspace across processes
+
+
+@contextmanager
+def _locked(path: Path):
+    import fcntl
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        os.close(fd)
+
+
+def read_protection(directory: Path) -> str | None:
+    """The protection level a workspace's manifest states *now*; None if it is missing, unknown or the
+    manifest cannot be read or does not match its directory (fail closed). Read anew at every call."""
+    try:
+        return WorkspaceRegistry._load(Path(directory)).protection
+    except (ScopeError, OSError, ValueError):
+        return None
 
 
 class ScopeError(Exception):
@@ -92,7 +115,8 @@ class WorkspaceRegistry:
         private(workspace_id)  # validates; the path is derived only from validated hex
         return self.directory / workspace_id
 
-    def _load(self, directory: Path) -> Workspace:
+    @staticmethod
+    def _load(directory: Path) -> Workspace:
         if directory.is_symlink() or not directory.is_dir():
             raise ScopeError("workspace directory is missing or a symbolic link")
         manifest = directory / MANIFEST
@@ -141,25 +165,30 @@ class WorkspaceRegistry:
 
     def set_protection(self, reference: str, level: str, *, actor: str) -> Workspace:
         """Set the protection level of a workspace: the operator's explicit decision, recorded with who and
-        when. A known level can only be made stricter; an unknown one may be set to any level."""
+        when. A known level can only be made stricter; an unknown one may be set to any level.
+
+        Changes are serialized across processes with an exclusive lock on the workspace's lock file; the
+        manifest is read again *inside* the lock, so a stricter level set meanwhile is never overwritten
+        and no history entry is lost. Readers see either the old or the new manifest (atomic replace)."""
         if level not in PROTECTION_LEVELS:
             raise ScopeError(f"protection level must be one of {', '.join(PROTECTION_LEVELS)}")
         if not (actor or "").strip():
             raise ScopeError("actor is required")
-        workspace = self.resolve(reference)
-        current = workspace.protection
-        if current == level:
-            return workspace
-        if current is not None and PROTECTION_LEVELS.index(level) < PROTECTION_LEVELS.index(current):
-            raise ScopeError(f"the protection level can only be made stricter ({current} -> {level} refused)")
-        directory = self.path(workspace.workspace_id)
-        data = json.loads((directory / MANIFEST).read_text())
-        data["protection"] = level
-        data.setdefault("protection_history", []).append(
-            {"level": level, "before": current, "at": datetime.now(timezone.utc).isoformat(),
-             "actor": actor.strip()})
-        self._write_manifest(directory, data)
-        return self._load(directory)
+        directory = self.path(self.resolve(reference).workspace_id)
+        with _locked(directory / LOCK):
+            workspace = self._load(directory)  # the current state, read under the lock
+            data = json.loads((directory / MANIFEST).read_text())
+            current = workspace.protection
+            if current == level:
+                return workspace
+            if current is not None and PROTECTION_LEVELS.index(level) < PROTECTION_LEVELS.index(current):
+                raise ScopeError(f"the protection level can only be made stricter ({current} -> {level} refused)")
+            data["protection"] = level
+            data.setdefault("protection_history", []).append(
+                {"level": level, "before": current, "at": datetime.now(timezone.utc).isoformat(),
+                 "actor": actor.strip()})
+            self._write_manifest(directory, data)
+            return self._load(directory)
 
     @staticmethod
     def _write_manifest(directory: Path, data: dict) -> None:
@@ -208,20 +237,17 @@ class ScopeContext:
     """Trusted execution context: which partition is written and which may be read."""
 
     def __init__(self, token, root: Path, scope: str, directory: Path, label: str,
-                 public_providers: frozenset[str], rules, protection: str | None = None):
+                 public_providers: frozenset[str], rules):
         if token is not _TOKEN:
             raise ScopeError("use ScopeContext.public or ScopeContext.workspace")
         self.root, self.scope, self.directory, self.label = root, validate(scope), directory, label
-        # The protection level as read when this context was built (None: unknown); data/protection.py
-        # decides every way out with it. Each command and each Redaktion request builds a new context.
-        self.protection = protection
         self.public_providers = frozenset(public_providers)
         self.rules = rules  # the sources' current rules (original_store.SourceRules), applied by every store
 
     @classmethod
     def public(cls, root, *, rules, public_providers=frozenset()) -> "ScopeContext":
         root = Path(root)
-        return cls(_TOKEN, root, PUBLIC, root, "public", public_providers, rules, PUBLIC_PROTECTION)
+        return cls(_TOKEN, root, PUBLIC, root, "public", public_providers, rules)
 
     @classmethod
     def workspace(cls, root, reference: str, *, rules, public_providers=frozenset()) -> "ScopeContext":
@@ -229,12 +255,17 @@ class ScopeContext:
         registry = WorkspaceRegistry(root)
         workspace = registry.resolve(reference)
         return cls(_TOKEN, root, workspace.scope, registry.path(workspace.workspace_id),
-                   f"workspace {workspace.label} ({workspace.workspace_id[:8]})", public_providers, rules,
-                   workspace.protection)
+                   f"workspace {workspace.label} ({workspace.workspace_id[:8]})", public_providers, rules)
 
     @property
     def is_private(self) -> bool:
         return is_private(self.scope)
+
+    @property
+    def protection(self) -> str | None:
+        """The protection level now, never cached: a level made stricter while a command or background job
+        runs applies to its next way out. None: not set, unknown or unreadable (nothing may leave)."""
+        return PUBLIC_PROTECTION if self.scope == PUBLIC else read_protection(self.directory)
 
     @property
     def graph_path(self) -> Path:

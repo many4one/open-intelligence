@@ -474,7 +474,7 @@ def test_without_a_protection_level_nothing_is_exported_until_the_operator_sets_
     assert "keine Schutzstufe festgelegt" in overview and "Schutzstufe: <strong>nicht festgelegt</strong>" in overview
     check = run_job(c, post(c, "/artikel/a/vorpruefung", c.get("/artikel/a/export").text, purpose="Weitergabe",
                             basis_version="1")).text
-    assert "kein Export möglich" in check and "keine Schutzstufe festgelegt" in check
+    assert "kein Export möglich" in check and "keine gültige Schutzstufe festgelegt" in check
     assert post(c, "/schutzstufe", overview, level="egal").status_code == 400
     assert post(c, "/schutzstufe", overview, level="keine_externe_ki").status_code == 303
     page = c.get("/").text
@@ -506,3 +506,21 @@ def test_withdrawing_a_source_in_the_browser_marks_the_export_and_its_passages(c
     assert f'href="/artikel/a/passage/3">3</a> (A{public_claim})' in c.get("/artikel/a/export").text
     assert post(c, "/sperren", claim_page, kind="egal", id="1", claim=str(public_claim),
                 reason="source_withdrawn").status_code == 400
+
+
+def test_a_background_export_stops_when_the_level_is_removed_while_it_runs(c, data, public_claim, tmp_path,
+                                                                          monkeypatch):
+    from open_intelligence.knowledge.export import Exporter
+    _approved(c, public_claim)
+    original = Exporter.preflight
+
+    def preflight_then_level_gone(self, *args, **kwargs):
+        found = original(self, *args, **kwargs)  # passes with the level standard
+        _unset_protection(c)                     # meanwhile the operator's level is gone
+        return found
+    monkeypatch.setattr(Exporter, "preflight", preflight_then_level_gone)
+    done = run_job(c, post(c, "/artikel/a/export", c.get("/artikel/a/export").text, purpose="Weitergabe",
+                           folder="waehrenddessen", basis_version="1"))
+    assert done.status_code == 400 and "Kein Export" in done.text and "keine gültige Schutzstufe" in done.text
+    assert not (tmp_path / "exporte" / "waehrenddessen").exists()
+    assert "Noch keine." in c.get("/artikel/a/export").text

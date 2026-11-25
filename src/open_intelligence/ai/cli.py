@@ -23,7 +23,7 @@ import uuid
 from open_intelligence.ai import analyze as engine
 from open_intelligence.ai import support
 from open_intelligence.ai.document import chunks, prepare
-from open_intelligence.ai.model import ModelConfig, ModelError, OpenAICompatibleModel, parse_prices
+from open_intelligence.ai.model import GuardedModel, ModelConfig, ModelError, OpenAICompatibleModel, parse_prices
 from open_intelligence.cli_common import (
     FAILED, INTEGRITY, OK, PARTIAL, USAGE, add_common, context, operator_authority,
 )
@@ -375,8 +375,15 @@ def main(argv) -> int:
               f"at {config.host} ({'trusted endpoint' if config.is_trusted else 'external, authorized'})"
               + (f"; continuing analysis {record['analysis_id'][:12]}" if previous else "") + ".", file=sys.stderr)
     label = f"{retrieval.provider} {retrieval.record_kind} {retrieval.record_id}"
+
+    def model_for(model_config):
+        """The model; an external one is authorized again right before every request (level read now)."""
+        model = MODEL_FACTORY(model_config)
+        if model_config.is_trusted:
+            return model
+        return GuardedModel(model, lambda: authorize(ctx, authority, Way.EXTERNAL_AI, originals=[(store, retrieval)]))
     run["stop_reason"] = engine.run_excerpts(
-        content, prepared, retrieval.content_type, MODEL_FACTORY(config), config, label=label, ranges=ranges,
+        content, prepared, retrieval.content_type, model_for(config), config, label=label, ranges=ranges,
         indices=todo, budget=budget, findings=record["findings"],
         usage=record["usage"]["extraction"]["by_model"].setdefault(config.model, _zero()),
         on_excerpt=on_excerpt, progress=progress)
@@ -384,7 +391,7 @@ def main(argv) -> int:
         record["support_model"] = support_config.model
         counter = record["usage"]["support"]["by_model"].setdefault(support_config.model, _zero())
         before = counter["requests"]
-        run["support"] = support.assess(record["findings"], prepared.text, MODEL_FACTORY(support_config),
+        run["support"] = support.assess(record["findings"], prepared.text, model_for(support_config),
                                         support_config, limit=args.max_support_checks, budget=budget,
                                         usage=counter, progress=progress)
         record["disclosure"]["requests"] += counter["requests"] - before

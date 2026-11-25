@@ -14,7 +14,9 @@ Whether content may leave the machine was decided in several places, each on its
    - The levels are `standard` and `keine_externe_ki`.
    - The operator sets the level when creating a workspace (`workspace create --protection`, required) or later (`workspace protect`, or the Redaktion's overview).
    - A level can only be made stricter. Every change is recorded with who, when and the level before.
-   - A missing level, or one this code does not know, is *unknown*.
+   - A missing level, one this code does not know, or a manifest that cannot be read or does not match its directory, is *unknown*.
+   - **The level is never cached.** Every decision reads it from the manifest at that moment. A level made stricter, removed or made unreadable while a command or background job runs applies to its next way out.
+   - **Changes are serialized across processes.** An exclusive lock on the workspace's lock file is held while the manifest is changed. The current level is read again inside the lock, so a stricter level set meanwhile is never overwritten and no history entry is lost. The manifest is replaced atomically, so readers see the old or the new state, never a mixture.
    - The public area has the fixed level `standard`, because it holds only trusted public sources.
 2. **One place decides every way out** (`data/protection.py`, `authorize(ctx, authority, way, originals)`), before any content moves:
    - **Unknown level:** every way is refused.
@@ -22,7 +24,12 @@ Whether content may leave the machine was decided in several places, each on its
    - **External model processing:** refused for `keine_externe_ki`, whatever a source permits. For `standard` it needs the operator's opt-in for this run and EXTERNAL_PROCESS from every original involved, under its stored and current rules.
    - **Upload, publication, sending content over the network:** refused at every level. No level is a permission for them; they will need their own (step F).
 
-   The export preflight, stored model runs, `analyze-original` and the report pipeline all ask this one place.
+   The export preflight, stored model runs, `analyze-original` and the report pipeline all ask this one place. They ask it at the last possible moment:
+   - **External model requests:** before every single request. The model is wrapped (`GuardedModel`) so that each request first asks `authorize` again; a refusal stops the run and nothing more is sent.
+   - **Export:** inside the transaction that records the export, right before the finished folder is moved into place. A refusal records nothing and removes the staging folder.
+   - **Preflight:** it asks first. Without a valid level it stops at once with that one obstacle, without the costly verification of evidence.
+
+   There is no second decision logic: every check is a call of `authorize`.
 3. **Ways in stay inside.**
    - **Import:** An import records the workspace's level with the original. An explicit external-AI opt-in is refused in a `keine_externe_ki` workspace.
    - **Indexes, text versions and knowledge:** They live in the workspace's own directory and carry its level by location.

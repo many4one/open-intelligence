@@ -156,3 +156,75 @@ def case_with_versions_in(root, label, t1, t2):
     letter = put(root, "Brief: " + STATEMENT, "brief.txt", label)
     cases.add("f", letter.sha256, role="source", label="Brief", authority=AUTHORITY, actor="tester",
               found_by=FoundBy.of("manual"))
+
+
+# -- review of #159: the level is read now, changes are serialized ----------------------------------
+
+def _manifest(root, label):
+    registry = WorkspaceRegistry(root)
+    return registry.path(registry.resolve(label).workspace_id) / MANIFEST
+
+
+def test_the_level_is_read_at_every_decision_and_unreadable_counts_as_unknown(root):
+    ctx = context(root, "offen")  # built while the level is standard
+    assert authorize(ctx, OUT, Way.EXPORT)["level"] == "standard"
+    WorkspaceRegistry(root).set_protection("offen", "keine_externe_ki", actor="jutta")
+    with pytest.raises(StoreError, match="excludes external model processing"):
+        authorize(ctx, OUT, Way.EXTERNAL_AI)  # the same, earlier context sees the stricter level
+    path = _manifest(root, "offen")
+    kept = path.read_bytes()
+    for damage in (b"{not json", b""):
+        path.write_bytes(damage)
+        assert ctx.protection is None
+        with pytest.raises(StoreError, match="not set or unknown"):
+            authorize(ctx, OUT, Way.EXPORT)
+    path.write_bytes(kept)
+    path.chmod(0)
+    try:
+        assert ctx.protection is None
+    finally:
+        path.chmod(0o600)
+    assert ctx.protection == "keine_externe_ki"
+
+
+def test_a_level_made_stricter_during_an_analysis_stops_the_next_request(root):
+    from open_intelligence.ai.model import GuardedModel, ModelError
+    public = put(root, "Amtlich: " + STATEMENT, "amtlich.txt", None)
+    ctx = context(root, "offen")
+    pair = comparison.find_by_sha(ctx, OUT, public.sha256)
+    sent = []
+
+    class Model:
+        config = None
+
+        def complete(self, messages):
+            sent.append(messages)
+            WorkspaceRegistry(root).set_protection("offen", "keine_externe_ki", actor="jutta")  # meanwhile
+            return "reply"
+    model = GuardedModel(Model(), lambda: authorize(ctx, OUT, Way.EXTERNAL_AI, originals=[pair]))
+    assert model.complete([{"role": "user", "content": "erster Auszug"}]) == "reply"
+    with pytest.raises(ModelError, match="not sent") as refused:
+        model.complete([{"role": "user", "content": "zweiter Auszug"}])
+    assert refused.value.kind == "config" and len(sent) == 1  # the second excerpt never left
+
+
+def test_parallel_level_changes_never_lose_the_stricter_level_or_history(root):
+    import sys
+    script = ("import sys\n"
+              "from open_intelligence.data.scope import ScopeError, WorkspaceRegistry\n"
+              "try:\n"
+              "    w = WorkspaceRegistry(sys.argv[1]).set_protection('ohne', sys.argv[2], actor=sys.argv[3])\n"
+              "    print('ok', w.protection)\n"
+              "except ScopeError as error:\n"
+              "    print('refused', error)\n")
+    levels = ["standard", "keine_externe_ki"] * 6
+    workers = [subprocess.Popen([sys.executable, "-c", script, str(root), level, f"p{i}"], stdout=subprocess.PIPE,
+                                text=True) for i, level in enumerate(levels)]
+    outputs = [w.communicate(timeout=60)[0] for w in workers]
+    assert all(o.startswith(("ok", "refused")) for o in outputs), outputs
+    assert context(root, "ohne").protection == "keine_externe_ki"  # a stricter level is never overwritten
+    history = json.loads(_manifest(root, "ohne").read_text())["protection_history"]
+    assert [h["before"] for h in history] == [None] + [h["level"] for h in history[:-1]]  # an unbroken chain
+    assert history[-1]["level"] == "keine_externe_ki" and len(history) <= 2
+    refused = [o for o in outputs if o.startswith("refused")]
+    assert all("only be made stricter" in o for o in refused)
