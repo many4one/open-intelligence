@@ -586,12 +586,22 @@ class Articles:
                                  f"{status['quote']}, finding {status['finding']}); only a usable claim is taken over")
         claim = self.k.claim(claim_id)
         label = KIND_LABEL[claim["kind"]]
-        text = f"{' '.join(claim['text'].split())} [[A{claim_id}]]"
+        # Unchanged means: the claim's own words, with only runs of white space (line breaks of a quote taken
+        # from a PDF, double spaces) written as one space, as every passage is read. A claim of several
+        # paragraphs, or one whose text Markdown would read as a heading, list, quote or table, or that
+        # carries marks or labels of its own, is not taken over: its words would not stay as they are.
+        if re.search(r"\n\s*\n", claim["text"]):
+            raise KnowledgeError(f"the text of A{claim_id} has several paragraphs; write the passage yourself and "
+                                 "review it")
+        words = " ".join(claim["text"].split())
+        text = f"{words} [[A{claim_id}]]"
         paragraph = f"{text} {{: .{label}}}"
         _, alone = read("# x\n\n" + paragraph + "\n")
-        if len(alone) != 2 or alone[1]["claims"] != [claim_id] or alone[1]["label"] != label:
-            raise KnowledgeError(f"the text of A{claim_id} carries marks or labels of its own; write the passage "
-                                 "yourself and review it")
+        if (len(alone) != 2 or alone[1]["kind"] != "paragraph" or alone[1]["text"] != text
+                or alone[1]["claims"] != [claim_id] or alone[1]["label"] != label):
+            raise KnowledgeError(f"the text of A{claim_id} would not stay unchanged in a passage (Markdown reads it "
+                                 "as a heading, list, quote or table, or it carries marks or labels of its own); "
+                                 "write the passage yourself and review it")
         latest = self._raw_version(slug)
         if latest is None:
             body = f"# {self.article(slug)['title']}\n\n{paragraph}\n"

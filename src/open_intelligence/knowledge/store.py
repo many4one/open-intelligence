@@ -286,6 +286,8 @@ CREATE UNIQUE INDEX {t}_uid ON {t}(uid);""" + _uid_triggers(t) for t in UID_TABL
 # means unknown (every claim before v6): a person must judge it. ``attribution`` is the source reference the
 # system generated for a verbatim claim; a verbatim claim's text is exactly that reference and the quote.
 RENDERINGS = ("woertlich", "sinngemaess", "zusammenfassung", "interpretation", "quellenuebergreifend")
+# Sources whose fields are self-declared register values (a verbatim claim from them may be a Registerangabe).
+REGISTER_PROVIDERS = frozenset({"lobbyregister", "lda", "fara", "gleif"})
 RENDERING_SCHEMA = f"""
 ALTER TABLE claims ADD COLUMN rendering TEXT CHECK (rendering IS NULL OR rendering IN {_IN(RENDERINGS)});
 ALTER TABLE claims ADD COLUMN attribution TEXT;
@@ -678,6 +680,11 @@ class KnowledgeStore:
         if kind not in ("quellenaussage", "registerangabe"):
             raise KnowledgeError("a verbatim claim is a source statement or a register value, never a fact")
         case = self._check_case(case)
+        if kind == "registerangabe":
+            _, retrieval = comparison.find_by_sha(self.ctx, self.authority, sha256)
+            if retrieval.provider not in REGISTER_PROVIDERS:
+                raise KnowledgeError(f"a register value comes from a register ({', '.join(sorted(REGISTER_PROVIDERS))}), "
+                                     f"not from {retrieval.provider}; take it as a source statement")
         version, check = self._prepare_quote({"sha256": sha256, "pointer": pointer, "quote": quote}, actor=actor)
         if check["status"] != "verified":
             raise KnowledgeError("the quote was not found verbatim in the stored text; a verbatim claim needs a "
@@ -707,12 +714,16 @@ class KnowledgeStore:
             added = self._insert_history(db, claim, ref, record, True, "supports", None, actor)
         return {"claim": claim, **added}
 
-    def _verbatim(self, claim: dict, supporting: list[dict], quote: str, finding: str) -> bool:
+    def _verbatim(self, claim: dict, evidence: list[dict], quote: str, finding: str) -> bool:
         """Whether a claim's wording is technically checked: it is verbatim, made by the system, rests on
-        exactly one active supporting piece of evidence that is verified now, and its text is exactly the
-        source reference and that evidence (a quote) or that finding. Anything else needs a person."""
+        exactly one active supporting piece of evidence that is verified now, no active evidence contradicts
+        it, and its text is exactly the source reference and that evidence (a quote) or that finding.
+        Anything else needs a person: a contradiction is for people to weigh, never for the machine."""
         if claim.get("rendering") != "woertlich" or claim["origin"] != "person" or not claim.get("attribution"):
             return False
+        if any(e["direction"] == "contradicts" for e in evidence):
+            return False
+        supporting = [e for e in evidence if e["direction"] == "supports"]
         if len(supporting) != 1 or claim["text"] is None:
             return False
         item = supporting[0]
@@ -1301,7 +1312,7 @@ class KnowledgeStore:
         # every other claim (paraphrase, summary, interpretation, analysis, or unknown rendering) needs a
         # person's decision. A person's doubt always wins: rejected, uncertain, research, disputed, corrected.
         wording = "technisch_geprueft" if (evidenced and not claim["text_hidden"]
-                                           and self._verbatim(claim, supporting, quote, finding)) else "zu_pruefen"
+                                           and self._verbatim(claim, evidence, quote, finding)) else "zu_pruefen"
         decided = support == "confirmed" or (wording == "technisch_geprueft" and support in ("open", "review_again"))
         # A claim whose own text is hidden (blocked, or resting on withdrawn evidence and not released)
         # is never usable: an article must not repeat it.
@@ -1585,9 +1596,20 @@ class KnowledgeStore:
         return found
 
     def read_original(self, retrieval_id: str) -> tuple[object, bytes]:
-        """The stored original (retrieval, bytes) for reading beside a claim, under the same checks as every
-        read (authority, scope, current rules, integrity); nothing leaves the workspace."""
+        """The stored original (retrieval, bytes) for reading beside a claim. The original store's checks
+        apply (authority, scope: own workspace and public only, stored and current rules, integrity), and the
+        knowledge layer's own: an original this scope may no longer read, or one whose text version is
+        blocked or deleted here (source withdrawn, privacy, legal requirement …), is not shown, so a block
+        cannot be gone round by opening the original. Nothing leaves the workspace."""
         store, retrieval = self.ctx.find_original(retrieval_id, authority=self.authority)
+        outcome, detail = self._permission(retrieval.sha256)
+        if outcome != "ok":
+            raise StoreError("restricted", f"the original may not be read here now ({detail})")
+        with self._db() as db:
+            blocked = [r["id"] for r in db.execute("SELECT id FROM text_versions WHERE original_sha256 = ?",
+                                                   (retrieval.sha256,)) if self._block(db, "text_version", r["id"])]
+        if blocked:
+            raise StoreError("blocked", "the text of this original is blocked here; the original is not shown")
         return store.read(retrieval.retrieval_id, authority=self.authority)
 
     def model_run(self, run_id: int) -> dict:

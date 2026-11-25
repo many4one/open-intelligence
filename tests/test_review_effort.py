@@ -19,6 +19,7 @@ from test_knowledge import AUTHORITY, QUOTE, STATEMENT, no_network, put  # noqa:
 def root(tmp_path):
     root = tmp_path / "store"
     WorkspaceRegistry(root).create("fall", actor="tester", purpose="test", protection="standard")
+    WorkspaceRegistry(root).create("anderer", actor="tester", purpose="test", protection="standard")
     return root
 
 
@@ -226,10 +227,16 @@ def test_the_joint_review_records_only_explicit_decisions_and_still_finds_a_rela
 # -- migration: existing knowledge and reviews are kept -------------------------------------------------
 
 def test_the_migration_to_v6_keeps_claims_reviews_and_their_usability(store, root, articles):
-    claim, _ = confirmed(store, root)
+    claim, original = confirmed(store, root)
     open_claim = store.add_claim("Noch offen.", kind="quellenaussage", actor="tester")
+    store.add_quote(open_claim, sha256=original.sha256, quote=QUOTE, actor="tester")
+    store.assess(open_claim, decision="uncertain", note="unklar", actor="tester", state=2)
     articles.create("a", title="A", actor="tester")
+    articles.save("a", f"# A\n\nEigener Text [[A{claim}]]. {{: .quellenaussage}}\n", actor="tester")
+    articles.review("a", 2, asserts_fact=True, basis="belegt", result="ok", actor="tester", note="geprüft")
+    articles.comment("a", "Kommentar", actor="tester", position=2)
     articles.take_over("a", claim, actor="tester")
+    store.link(("claim", str(claim)), "contradicts", ("claim", str(open_claim)), actor="tester")
     before = {c: store.status(c) for c in (claim, open_claim)}
     reviews = articles.reviews("a")
     path = store.path
@@ -247,4 +254,79 @@ def test_the_migration_to_v6_keeps_claims_reviews_and_their_usability(store, roo
     assert {k: before[claim][k] for k in ("support", "state", "quote")} == \
         {k: after[claim][k] for k in ("support", "state", "quote")}
     assert Articles(again).reviews("a") == reviews
-    assert all(old["tables"][t]["rows"] == v["rows"] for t, v in table_digests(path).items() if t in old["tables"])
+    new = table_digests(path, {t: v["columns"] for t, v in old["tables"].items()})
+    for table, before_table in old["tables"].items():  # every value and every uid of every table kept
+        assert (before_table["rows"], before_table["content"], before_table["uids"]) == \
+            (new["tables"][table]["rows"], new["tables"][table]["content"], new["tables"][table]["uids"]), table
+    assert set(new["tables"]["claims"]["columns"]) - set(old["tables"]["claims"]["columns"]) == {"rendering",
+                                                                                               "attribution"}
+
+
+
+# -- review of #162: findings and their regression tests ------------------------------------------------
+
+@pytest.mark.parametrize("text", ["1. Aufzählung als Aussage.", "- Punkt als Aussage.", "# Überschrift als Aussage.",
+                                  "> Zitat als Aussage.", "Absatz eins.\n\nAbsatz zwei."])
+def test_a_text_markdown_would_change_is_refused_before_anything_is_saved(store, root, articles, text):
+    claim, _ = confirmed(store, root, text=text, name=f"{abs(hash(text))}.txt")
+    articles.create("a", title="A", actor="tester")
+    articles.save("a", "# A\n\nErster Absatz. {: .ueberleitung}\n", actor="tester")
+    with pytest.raises(KnowledgeError, match="unchanged|several paragraphs"):
+        articles.take_over("a", claim, actor="tester")
+    assert articles.version("a")["number"] == 1  # no version was saved
+
+
+def test_line_breaks_and_double_spaces_are_the_only_thing_written_differently(store, root, articles):
+    claim, _ = confirmed(store, root, text="Der Verband  fordert\neinen Deckel.")
+    articles.create("a", title="A", actor="tester")
+    result = articles.take_over("a", claim, actor="tester")
+    passage = next(p for p in articles.passages("a") if p["position"] == result["position"])
+    assert passage["text"] == f"Der Verband fordert einen Deckel. [[A{claim}]]"
+    assert " ".join(store.claim(claim)["text"].split()) == passage["text"].rsplit(" [[", 1)[0]
+
+
+def test_a_contradicting_piece_of_evidence_sends_a_verbatim_claim_to_a_person(store, root):
+    made, original = verbatim(store, root)
+    assert store.status(made["claim"])["usable"]
+    store.add_quote(made["claim"], sha256=original.sha256, quote="die Positivliste um Aktienfonds zu erweitern",
+                    actor="tester", direction="contradicts")
+    status = store.status(made["claim"])
+    assert status["wording"] == "zu_pruefen" and status["needs_person"] and not status["usable"]
+    assert status["kind"] == status["effective_kind"] == "quellenaussage"  # never a fact
+
+
+def test_every_change_of_evidence_ends_an_earlier_confirmation(store, root):
+    claim, original = confirmed(store, root)
+    other = "die Positivliste um Aktienfonds zu erweitern"
+    changes = [lambda: store.add_quote(claim, sha256=original.sha256, quote=other, actor="tester",
+                                       direction="contradicts"),
+               lambda: store.add_quote(claim, sha256=original.sha256, quote=other, actor="tester", direction="context"),
+               lambda: store.add_quote(claim, sha256=original.sha256, quote="Der Verband fordert", actor="tester",
+                                       replaces=[e for e in store.evidence(claim)
+                                                 if e["direction"] == "supports" and e["active"]][0]["id"]),
+               lambda: store.block("evidence", store.evidence(claim)[-1]["id"], reason="other", actor="tester")]
+    for number, change in enumerate(changes, 1):
+        state = store.status(claim)["state"]
+        change()
+        status = store.status(claim)
+        assert status["state"] > state and status["support"] == "review_again" and not status["usable"]
+        if number < len(changes):  # after a blocked piece of evidence the claim's text is protected: no re-confirm
+            store.assess(claim, decision="confirmed", note="neu geprüft", actor="tester", state=status["state"])
+
+
+def test_a_register_value_comes_only_from_a_register(store, root):
+    original = put(root, STATEMENT, "s.txt")  # a local file, no register
+    with pytest.raises(KnowledgeError, match="register value comes from a register"):
+        store.add_verbatim_claim(sha256=original.sha256, quote=QUOTE, actor="tester", kind="registerangabe")
+
+
+def test_a_blocked_or_withdrawn_original_is_not_shown(store, root):
+    made, original = verbatim(store, root)
+    assert store.read_original(original.retrieval_id)[1].startswith(STATEMENT[:20].encode())
+    store.block("text_version", store.evidence(made["claim"])[0]["text_version"], reason="privacy", actor="tester")
+    from open_intelligence.data.original_store import StoreError
+    with pytest.raises(StoreError, match="blocked"):
+        store.read_original(original.retrieval_id)
+    other_ws = put(root, STATEMENT, "fremd.txt", "anderer")  # another workspace: never reachable
+    with pytest.raises(StoreError):
+        store.read_original(other_ws.retrieval_id)

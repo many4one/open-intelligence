@@ -224,6 +224,12 @@ Nachbarabsätze. Sie trägt sich selbst; eine weitere Übernahme oder ein neuer 
 sie sagt. Eine Änderung von Text, Belegstand oder Abschnitt macht sie wieder prüfpflichtig. Für alle anderen
 Passagenprüfungen bleibt die Bindung an die Nachbarn (ADR-068).
 
+**Präzisierungen aus der Prüfung von C1.0d (#162):**
+- **Übernahme:** „Unverändert“ heißt: die eigenen Worte der Aussage. Nur Leerraum (Zeilenumbrüche eines Zitats aus einer PDF, doppelte Leerzeichen) wird wie in jeder Passage als ein Leerzeichen geschrieben. Abgelehnt wird vor dem Speichern eine Aussage mit mehreren Absätzen oder eine, die Markdown als Überschrift, Liste, Zitat oder Tabelle lesen würde.
+- **Widerspruch:** Ein aktiver widersprechender Beleg schickt auch eine wörtliche Aussage zur Person; einen Widerspruch gewichtet nie die Maschine.
+- **Registerangabe:** Eine wörtliche Registerangabe stammt nur aus einem Register (Lobbyregister, LDA, FARA, GLEIF).
+- **Originalanzeige:** Die Redaktion zeigt ein Original nicht, wenn die Wissensebene es nicht mehr lesen darf oder seine Textfassung gesperrt oder gelöscht ist; eine Sperre lässt sich so nicht umgehen.
+
 **Oberfläche:** Sie bleibt Jinja2 und KERN. HTMX (ADR-069) kommt in C1 dort, wo es messbar hilft:
 Dokumentauswahl und Suche beim Tippen, Status von Hintergrundaufträgen, Zuordnen ohne Neuladen. Alles
 bleibt auch ohne JavaScript bedienbar.
