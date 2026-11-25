@@ -248,8 +248,11 @@ def test_a_history_finding_and_a_corrected_claim_can_be_added_in_the_browser(roo
     assert added.status_code == 303 and "unverändert" in c.get(added.headers["location"]).text
     status = data["knowledge"].status(claim)
     assert status["finding"] == "verified" and status["evidenced"]
+    before = len(data["knowledge"].evidence(claim))
     wrong = json.dumps({"key": "T2", "sha256": "0" * 64})
-    assert post(c, f"/aussage/{claim}/verlauf", page, vorschrift="§ 1", fassung=wrong).status_code == 400
+    refused = post(c, f"/aussage/{claim}/verlauf", page, vorschrift="§ 1", fassung=wrong)
+    assert refused.status_code == 400 and "anderes Dokument" in refused.text
+    assert len(data["knowledge"].evidence(claim)) == before  # nothing stored for a changed Fassung
     # a corrected wording: new claim that supersedes, then "korrigiert" with it
     corrected = post(c, "/fall/altersvorsorge/aussage", page, text="§ 1 bleibt wörtlich gleich.", kind="tatsache",
                      supersedes=str(claim))

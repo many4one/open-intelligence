@@ -234,6 +234,10 @@ class KnowledgeError(ValueError):
     pass
 
 
+class FassungChanged(KnowledgeError):
+    """The document key chosen for a history reference names another original than the one expected."""
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -719,10 +723,14 @@ class KnowledgeStore:
                 "page": check.get("page"), "method": check["method"]}
 
     def add_history(self, claim: int, *, designation: str, version: str, actor: str, record: dict | None = None,
-                    direction: str = "supports", replaces: int | None = None) -> dict:
+                    direction: str = "supports", replaces: int | None = None,
+                    version_sha256: str | None = None) -> dict:
         """Evidence from a Verlauf: the finding for ``designation`` in Fassung ``version`` (a document key).
-        Without ``record`` the claim's case is computed now and the reference is verified at once; a
-        ``record`` read from a file gives an **unchecked** reference that only ``verify`` can confirm."""
+        Without ``record`` the claim's case is computed now, by this store, and the reference is verified at
+        once; a ``record`` passed in (read from a file, or computed elsewhere) gives an **unchecked**
+        reference that only ``verify`` can confirm. ``version_sha256`` binds the key to the original the
+        caller chose: if ``version`` names another original in the result, nothing is stored
+        (``FassungChanged``)."""
         if direction not in DIRECTIONS:
             raise KnowledgeError(f"direction must be one of {', '.join(DIRECTIONS)}")
         claim_row = self.claim(claim)
@@ -735,6 +743,9 @@ class KnowledgeStore:
             ref = history_refs.locate(record, designation, version)
         except history_refs.HistoryRefError as error:
             raise KnowledgeError(str(error)) from None
+        if version_sha256 is not None and ref["version_sha256"] != version_sha256:
+            raise FassungChanged(f"{version} now names original {ref['version_sha256'][:12]}, "
+                                 f"not {str(version_sha256)[:12]}")
         for item in ref["inputs"]:
             outcome, detail = self._permission(item["sha256"])
             if outcome != "ok":

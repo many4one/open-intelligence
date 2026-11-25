@@ -46,7 +46,7 @@ from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeError
 from open_intelligence.knowledge import marks
-from open_intelligence.knowledge.store import CLAIM_KINDS, READ_OPERATIONS, KnowledgeError, KnowledgeStore
+from open_intelligence.knowledge.store import CLAIM_KINDS, READ_OPERATIONS, FassungChanged, KnowledgeError, KnowledgeStore
 
 COOKIE = "oi_redaktion"
 HOSTS = ("127.0.0.1", "localhost")
@@ -379,8 +379,9 @@ async def add_evidence(request: Request):
 
 @_guarded
 async def add_history(request: Request):
-    """A finding of the case's Verlauf as evidence, computed now (checked at once). The chosen Fassung is
-    bound to its original: if its number names another document in the computed result, it is refused."""
+    """A finding of the case's Verlauf as evidence. The knowledge store computes the case itself and only
+    then counts the reference as checked; the chosen Fassung is bound to its original by SHA-256, so a
+    number that names another document in the computed result is refused and nothing is stored."""
     config: Config = request.app.state.config
     ctx, _, knowledge = _stores(config)
     claim_id = int(request.path_params["id"])
@@ -394,14 +395,13 @@ async def add_history(request: Request):
     designation = str(form.get("vorschrift", "")).strip()
     if not designation:
         raise InputError("Vorschrift fehlt (z. B. „EStG § 10a“ oder „Artikel 1 § 5“)")
-    record = knowledge.compute(claim["case_name"], config.actor) if claim["case_name"] else None
-    if record is None:
-        raise KnowledgeError("a history reference needs a claim that belongs to a case")
-    if not any(d.get("key") == key and d.get("sha256") == sha256 for d in record.get("documents") or []):
-        raise InputError(f"die Nummer {key} bezeichnet inzwischen ein anderes Dokument; Seite neu laden")
-    knowledge.compute = lambda case, actor: record  # reuse this computation for the reference
-    added = knowledge.add_history(claim_id, designation=designation, version=key, actor=config.actor,
-                                  direction=str(form.get("direction", "supports")))
+    if not claim["case_name"]:
+        raise InputError("Ein Verlaufsbefund braucht eine Aussage, die zu einem Fall gehört")
+    try:
+        added = knowledge.add_history(claim_id, designation=designation, version=key, version_sha256=sha256,
+                                      actor=config.actor, direction=str(form.get("direction", "supports")))
+    except FassungChanged:
+        raise InputError(f"die Nummer {key} bezeichnet inzwischen ein anderes Dokument; Seite neu laden") from None
     return _back(f"/aussage/{claim_id}", f"Verlaufsbefund als Beleg gespeichert: {added['finding']}")
 
 

@@ -377,6 +377,35 @@ def test_a_computed_history_reference_is_checked_and_can_carry_a_claim(store, ro
     assert store.status(claim)["usable"]
 
 
+def test_the_chosen_fassung_is_bound_to_its_sha256_and_only_own_computation_counts_as_verified(store, root):
+    from open_intelligence.knowledge.store import FassungChanged
+    t1, t2 = put(root, LAW_V1, "v1.txt", None), put(root, LAW_V2, "v2.txt", None)
+    case_with_versions(root, t1, t2)
+    claim = store.add_claim("§ 1 bleibt im Beschluss unverändert.", kind="tatsache", actor="tester", case="f")
+    # T2 is the Beschluss; naming it with the Entwurf's checksum is refused and stores nothing
+    with pytest.raises(FassungChanged):
+        store.add_history(claim, designation="§ 1", version="T2", version_sha256=t1.sha256, actor="tester")
+    assert store.evidence(claim) == [] and store.status(claim)["finding"] == "none"
+    # a genuine result computed outside the store is still only a proposal: unchecked, not usable
+    record = store.compute("f", "tester")
+    handed = store.add_history(claim, designation="§ 1", version="T2", version_sha256=t2.sha256, record=record,
+                               actor="tester")
+    assert not handed["checked"] and store.history_ref(handed["history_ref"])["origin"] == "file"
+    assert store.status(claim)["finding"] == "unchecked" and not store.status(claim)["evidenced"]
+    # a handed-over result naming another original for the key is refused as well
+    with pytest.raises(FassungChanged):
+        store.add_history(claim, designation="§ 1", version="T2", version_sha256="0" * 64, record=record,
+                          actor="tester")
+    # only the store's own recomputation verifies it
+    outcome = store.verify(claim, actor="tester")
+    assert [(o["method"], o["result"]) for o in outcome] == [("recomputed", "ok")]
+    assert store.status(claim)["finding"] == "verified"
+    # computed by the store with the right checksum: verified at once
+    other = store.add_claim("§ 1 bleibt unverändert.", kind="tatsache", actor="tester", case="f")
+    added = store.add_history(other, designation="§ 1", version="T2", version_sha256=t2.sha256, actor="tester")
+    assert added["checked"] and store.status(other)["finding"] == "verified"
+
+
 def test_withdrawing_a_fassung_makes_a_history_only_claim_unusable_and_prune_removes_its_snapshot(store, root):
     t1, t2 = put(root, LAW_V1, "v1.txt", None), put(root, LAW_V2, "v2.txt", None)
     case_with_versions(root, t1, t2)
