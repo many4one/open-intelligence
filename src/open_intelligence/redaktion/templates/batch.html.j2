@@ -1,0 +1,23 @@
+{% extends "base.html.j2" %}
+{% block title %}Sammelprüfung{% endblock %}
+{% block body %}
+<p><a href="/artikel/{{ article.slug }}">Zurück zum Artikel</a></p>
+<h1>Sammelprüfung: {{ article.title }}</h1>
+<p class="muted">Titel, Überschriften und als Meinung, Einordnung, Hypothese oder Überleitung gekennzeichnete Passagen ohne Aussagen, die noch nicht gültig geprüft sind. <strong>Nichts ist vorbelegt:</strong> Entscheiden Sie je Passage, ob sie eine Tatsache behauptet. Passagen ohne Entscheidung bleiben ungeprüft und verhindern die Freigabe. Eine Passage, die eine Tatsache behauptet, geht zurück: belegen oder umformulieren.</p>
+{% if candidates %}
+<form method="post" action="/artikel/{{ article.slug }}/sammelpruefung">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}">
+<table>
+<tr><th>Passage</th><th>Text</th><th>Behauptet sie eine Tatsache?</th></tr>
+{% for p in candidates %}
+<tr><td>{{ p.position }} · {{ kind_names.get(p.kind, p.kind) }}{% if p.label %}<br><span class="muted">{{ label_names.get(p.label, p.label) }}</span>{% endif %}</td>
+<td>{{ p.text }}</td>
+<td><fieldset><legend class="muted">Passage {{ p.position }}</legend>
+<label><input type="radio" name="p{{ p.position }}" value="nein"> nein</label>
+<label><input type="radio" name="p{{ p.position }}" value="ja"> ja</label></fieldset></td></tr>
+{% endfor %}
+</table>
+<button type="submit">Entscheidungen speichern</button>
+</form>
+{% else %}<p>Keine offene Passage für die Sammelprüfung.</p>{% endif %}
+{% endblock %}

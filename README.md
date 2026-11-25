@@ -858,6 +858,14 @@ Part two (B6), in the same Redaktion under **Artikel**:
   *Nur prüfen* lists every obstacle and writes nothing. Both run in the background; a progress page
   shows the step and refreshes itself (no script). Exports already made are listed with whether they
   still hold. Nothing is published or uploaded.
+- **Review effort by kind of rendering** (C1.0d, ADR-068). The machine checks wording; people judge content.
+  - **Verbatim claims:** A *verbatim claim* is made from a quote (or from a computed history finding). The system writes its text (source reference and quote) and checks it against the stored original. It is usable without a review of its wording, and only as a source statement, never as a fact. It stops being usable as soon as its quote, source or evidence state changes, or a person rejects it, doubts it or asks for more research.
+  - **Own claims:** Every claim in a person's own words states its rendering: paraphrase, summary, interpretation (conclusion or assessment) or cross-source analysis. Such claims, claims from before this change (rendering unknown) and model proposals need a person's decision, however many of their quotes are verified.
+  - **Review view:** The claim page shows each original passage with context, the document title and page, and links to the stored text and the original document (a PDF opens at that page; other originals are shown as plain text, never as a web page).
+  - **More research:** a new decision. The claim stays unusable and is listed under „Offene Prüfungen“ with its note.
+  - **Take over:** puts a usable claim into an article unchanged. The passage counts as reviewed as long as its text, the claim's evidence state and its section stay the same.
+  - **Joint review:** titles, headings and non-factual passages without claims are reviewed in one step. Nothing is preset, and a passage without an explicit decision stays unreviewed.
+  - **Final approval:** still required. Every export checks everything again.
 - **Blocking and withdrawing sources** on the claim page: a claim, a piece of evidence, a text
   version (the source withdrawn, for every claim that quotes it) or a history reference, with a ground
   code; deleting the content as well needs a second confirmation. Affected exports name the article

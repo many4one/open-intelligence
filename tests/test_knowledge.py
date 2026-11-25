@@ -698,19 +698,20 @@ def _v4_database(ctx):
     return path
 
 
-def test_the_migration_to_v5_keeps_every_row_and_value_and_can_run_again(root):
-    from open_intelligence.knowledge.store import table_digests
+def test_the_migration_from_v4_keeps_every_row_and_value_and_can_run_again(root):
+    from open_intelligence.knowledge.store import SCHEMA_VERSION, table_digests
     ctx = context(root, "fall")
     path = _v4_database(ctx)
     before = table_digests(path)
     report = KnowledgeStore(ctx, AUTHORITY).migrate()
-    assert (report["from"], report["to"], report["problems"]) == (4, 5, [])
-    after = table_digests(path)
+    assert (report["from"], report["to"], report["problems"]) == (4, SCHEMA_VERSION, [])
+    after = table_digests(path, {t: v["columns"] for t, v in before["tables"].items()})
     assert all((before["tables"][t]["rows"], before["tables"][t]["content"])
                == (after["tables"][t]["rows"], after["tables"][t]["content"]) for t in before["tables"])
     assert after["tables"]["claims"]["missing_uid"] == 0
+    after = table_digests(path)
     again = KnowledgeStore(ctx, AUTHORITY).migrate()  # a second run changes nothing
-    assert (again["from"], again["to"], again["problems"]) == (5, 5, [])
+    assert (again["from"], again["to"], again["problems"]) == (SCHEMA_VERSION, SCHEMA_VERSION, [])
     assert table_digests(path) == after
 
 
@@ -856,7 +857,7 @@ def test_a_second_opener_waits_for_the_migration_and_does_not_run_it_again(root)
     assert "error" not in outcome, outcome.get("error")  # not "duplicate column name: uid"
     assert outcome["claim"]["text"] == "Alt." and outcome["claim"]["uid"]
     after = table_digests(path)
-    assert after["version"] == 5 and after["tables"]["claims"]["missing_uid"] == 0
+    assert after["version"] == 6 and after["tables"]["claims"]["missing_uid"] == 0
 
 
 def test_the_migration_check_ends_with_a_message_on_damaged_data(root, capsys):

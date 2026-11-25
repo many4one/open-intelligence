@@ -12,7 +12,8 @@ import re
 STATES = {"verified": "verifiziert", "not_found": "nicht gefunden", "none": "kein Beleg", "open": "offen",
           "confirmed": "bestätigt", "corrected": "korrigiert", "rejected": "verworfen", "uncertain": "unsicher",
           "disputed": "strittig", "review_again": "erneut zu prüfen", "corroborated": "bestätigt durch Quellen",
-          "unchecked": "ungeprüft", "unavailable": "derzeit nicht prüfbar", "changed": "geändert"}
+          "unchecked": "ungeprüft", "unavailable": "derzeit nicht prüfbar", "changed": "geändert",
+          "research": "weitere Recherche verlangt"}
 FINDINGS = {"relabelled_fact": "als Meinung, Hypothese oder Einordnung gekennzeichnete Tatsache: belegen oder "
                                "umformulieren"}
 LABELS = {"tatsache": "Tatsache", "quellenaussage": "Quellenaussage", "hypothese": "Hypothese",

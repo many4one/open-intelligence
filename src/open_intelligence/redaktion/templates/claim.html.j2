@@ -15,9 +15,12 @@
 <h1>Aussage A{{ claim.id }}</h1>
 <p><strong>{{ claim.text if claim.text is not none else "[gesperrt]" }}</strong></p>
 <p class="muted">{{ status.kind|kind }}{% if status.kind != status.effective_kind %} – ohne geprüften Beleg nur Hypothese{% endif %} · {{ "Modellvorschlag" if claim.origin == "model" else "von " ~ claim.created_by }} · Belegstand {{ status.state }}</p>
+{% if status.wording == "technisch_geprueft" %}<p class="meldung">Wörtliche Wiedergabe, <strong>Wortlaut technisch geprüft</strong>: Der Text besteht nur aus dem Quellenhinweis und dem Beleg, und der Beleg stimmt mit dem gespeicherten Original (Zitat, Fundstelle, Seite) bzw. dem neu berechneten Verlaufsbefund überein. Eine Wortlautprüfung ist nicht nötig. Die Aussage belegt nur, was die Quelle sagt, nicht, dass es stimmt.</p>
+{% elif status.support == "confirmed" %}<p class="meldung">Inhaltlich von einer Person bestätigt ({{ rendering_names[status.rendering] if status.rendering else "Wiedergabe nicht erfasst" }}), für Belegstand {{ status.state }}. Wiederverwendbar, solange Text, Belegstand und Kontext gleich bleiben.</p>
+{% else %}<p class="fehler">Menschliche Prüfung nötig: {{ rendering_names[status.rendering] if status.rendering else "Wiedergabe unbekannt" }}. Prüfen Sie, ob die Belege die Aussage inhaltlich tragen; ein korrektes Zitat beweist keine daraus gezogene Schlussfolgerung.</p>{% endif %}
 <table>
-<tr><th>Zitat</th><th>Verlaufsbefund</th><th>Stützung</th><th>Unabhängige Bestätigung</th><th>Verwendbar</th></tr>
-<tr><td>{{ status.quote|label }}</td><td>{{ status.finding|label }}</td><td>{{ status.support|label }}</td><td>{{ status.corroboration|label }}</td>
+<tr><th>Wiedergabe</th><th>Zitat</th><th>Verlaufsbefund</th><th>Inhaltliche Prüfung</th><th>Unabhängige Bestätigung</th><th>Verwendbar</th></tr>
+<tr><td>{{ rendering_names[status.rendering] if status.rendering else "unbekannt" }}</td><td>{{ status.quote|label }}</td><td>{{ status.finding|label }}</td><td>{% if status.wording == "technisch_geprueft" and status.support in ("open", "review_again") %}nicht nötig (wörtlich){% else %}{{ status.support|label }}{% endif %}</td><td>{{ status.corroboration|label }}</td>
 <td>{{ "ja" if status.usable else "nein" }}{% if status.text_hidden %}<br><span class="muted">{{ status.text_hidden|de }}</span>{% endif %}</td></tr>
 </table>
 {% if status.superseded_by %}<p class="fehler">Ersetzt durch {% for s in status.superseded_by %}<a href="/aussage/{{ s }}">A{{ s }}</a> {% endfor %}</p>{% endif %}
@@ -27,12 +30,17 @@
 <div class="passage {{ 'ok' if e.active else 'offen' }}">
 <p><strong>Beleg {{ e.id }}</strong> ({{ {"supports": "stützt", "contradicts": "widerspricht", "context": "ordnet ein"}[e.direction] }}) –
 {% if e.active %}aktiv{% elif e.hidden %}gesperrt{% elif e.invalidated %}ungültig ({{ e.invalidated.cause }}){% else %}ersetzt{% endif %}</p>
+{% if e.title %}<p><strong>{{ e.title }}</strong>{% if e.page %}, Seite {{ e.page }}{% endif %}</p>{% endif %}
 {% if e.kind == "quote" %}
-<p>„{{ e.quote if e.quote is not none else "[gesperrt]" }}“</p>
-<p class="muted">Zitat {{ e.quote_status|label }}{% if e.page %}, Seite {{ e.page }}{% endif %}{% if e.version %} · Textfassung {{ e.version.id }} ({{ e.version.tool }} {{ e.version.tool_version }}), Original SHA-256 {{ e.version.original_sha256[:16] }}…{% endif %}{% if e.last_check %} · zuletzt geprüft: {{ e.last_check.result }}{% endif %}{% if e.excerpt %} · Originaltext rechts{% endif %}</p>
+{% if e.excerpt %}<div class="original" aria-label="Originalpassage mit Kontext">{{ e.excerpt.before }}<mark>{{ e.excerpt.quote }}</mark>{{ e.excerpt.after }}</div>
+{% else %}<p>„{{ e.quote if e.quote is not none else "[gesperrt]" }}“</p>{% if e.excerpt_error %}<p class="fehler">{{ e.excerpt_error|de }}</p>{% endif %}{% endif %}
+<p class="muted">Zitat {{ e.quote_status|label }}{% if e.version %} · Textfassung {{ e.version.id }} ({{ e.version.tool }} {{ e.version.tool_version }}), Original SHA-256 {{ e.version.original_sha256[:16] }}…{% endif %}{% if e.last_check %} · zuletzt geprüft: {{ e.last_check.result }}{% endif %}</p>
+<p>{% if e.original %}<a href="/original/{{ e.original.retrieval_id }}{% if e.original.page %}#page={{ e.original.page }}{% endif %}" target="_blank" rel="noopener">Originaldokument öffnen{% if e.original.page %} (Seite {{ e.original.page }}){% endif %}</a> · {% endif %}{% if e.version %}<a href="/textfassung/{{ e.version.id }}?von={{ e.char_start }}&amp;bis={{ e.char_end }}#beleg">ganze Textfassung</a>{% endif %}</p>
 {% else %}
-{% if e.ref.snapshot %}<p>Verlauf {{ e.ref.label }}: {{ e.ref.snapshot.step.state }} in {{ e.ref.snapshot.version.label }}</p>{% else %}<p>[gesperrt]</p>{% endif %}
-<p class="muted">{{ "aus Neuberechnung" if e.ref.origin == "recomputed" else "aus Datei" }} · Verfahren {{ e.ref.processing.history }}{% if e.last_check %} · zuletzt geprüft: {{ e.last_check.result }} ({{ e.last_check.method }}){% endif %}</p>
+{% if e.ref.snapshot %}<p>Verlauf {{ e.ref.label }}: <strong>{{ e.ref.snapshot.step.state }}</strong> in {{ e.ref.snapshot.version.label }}{% if e.ref.snapshot.previous %} gegenüber {{ e.ref.snapshot.previous.label }}{% endif %}</p>
+{% if e.changes %}<div class="original" aria-label="Geänderte Stellen">{% for d in e.changes %}{% if d.old %}<del>{{ d.old }}</del> {% endif %}{% if d.new %}<ins>{{ d.new }}</ins> {% endif %}{% if not loop.last %}· {% endif %}{% endfor %}</div>{% endif %}
+{% else %}<p>[gesperrt]</p>{% endif %}
+<p class="muted">{{ "aus Neuberechnung" if e.ref.origin == "recomputed" else "aus Datei" }} · Verfahren {{ e.ref.processing.history }}{% if e.last_check %} · zuletzt geprüft: {{ e.last_check.result }} ({{ e.last_check.method }}){% endif %}{% if e.original %} · <a href="/original/{{ e.original.retrieval_id }}" target="_blank" rel="noopener">Fassung öffnen</a>{% endif %}</p>
 {% endif %}
 {% if not e.hidden %}
 {{ sperren("evidence", e.id, "Beleg " ~ e.id ~ " sperren", "Nur dieser Beleg; die Aussage wird erneut zu prüfen.") }}
@@ -72,6 +80,7 @@
 <input type="hidden" name="csrf" value="{{ csrf }}">
 <input type="hidden" name="state" value="{{ status.state }}">
 <strong>Prüfvermerk zu Belegstand {{ status.state }}</strong>
+{% if status.wording == "technisch_geprueft" %}<p class="muted">Für diese wörtliche Aussage ist kein Prüfvermerk nötig. Einen Vermerk braucht es nur, wenn Sie sie verwerfen, zurückstellen oder weitere Recherche verlangen wollen.</p>{% endif %}
 {% if not status.evidenced %}<p class="muted">Bestätigen ist erst möglich, wenn alle stützenden Belege technisch verifiziert sind; verwerfen, unsicher und korrigiert gehen schon jetzt.</p>{% endif %}
 <label for="decision">Entscheidung</label><select id="decision" name="decision">{% for value, text in decisions %}<option value="{{ value }}">{{ text }}</option>{% endfor %}</select>
 <label for="replacement">Bei „korrigiert“: neue Aussage</label><select id="replacement" name="replacement"><option value="">–</option>{% for s in successors %}<option value="{{ s.id }}">A{{ s.id }}</option>{% endfor %}</select>
@@ -83,6 +92,7 @@
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="supersedes" value="{{ claim.id }}">
 <strong>Korrigierte Fassung anlegen</strong> <span class="muted">(neue Aussage, die A{{ claim.id }} ersetzt; danach hier „korrigiert“ mit dieser Aussage wählen)</span>
 <label for="ctext">Neue Formulierung</label><textarea id="ctext" name="text" rows="2" required></textarea>
+<label for="crendering">Wiedergabe</label><select id="crendering" name="rendering" required>{% for r in renderings %}<option value="{{ r }}">{{ rendering_names[r] }}</option>{% endfor %}</select>
 <label for="ckind">Art</label><select id="ckind" name="kind">{% for k in kinds %}<option value="{{ k }}" {% if k == claim.kind %}selected{% endif %}>{{ k|kind }}</option>{% endfor %}</select>
 <button type="submit">Korrigierte Fassung anlegen</button>
 </form>
@@ -94,13 +104,6 @@
 {% endif %}
 {% endblock %}
 {% block context %}
-<h2>Originaltext an den Belegen</h2>
-{% for e in evidence if e.excerpt or e.excerpt_error %}
-<p class="muted">Beleg {{ e.id }}{% if e.page %}, Seite {{ e.page }}{% endif %}</p>
-{% if e.excerpt %}<div class="original" aria-label="Originaltext an der Belegstelle">{{ e.excerpt.before }}<mark>{{ e.excerpt.quote }}</mark>{{ e.excerpt.after }}</div>
-<p><a href="/textfassung/{{ e.version.id }}?von={{ e.char_start }}&amp;bis={{ e.char_end }}#beleg">Ganze Textfassung</a></p>
-{% else %}<p class="fehler">{{ e.excerpt_error }}</p>{% endif %}
-{% else %}<p class="muted">Kein Zitat mit lesbarem Originaltext.</p>{% endfor %}
 <h2>Prüfentscheidungen</h2>
 {% for a in assessments %}
 <p>{{ a.decision|label }} ({{ "Stützung" if a.stage == "support" else "Bestätigung" }}, Belegstand {{ a.state_number }}) von {{ a.actor }} am {{ a.at[:16]|replace("T", " ") }}: {{ a.note if a.note is not none else "[gesperrt]" }}</p>

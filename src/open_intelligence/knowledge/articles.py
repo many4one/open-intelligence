@@ -52,6 +52,11 @@ from open_intelligence.knowledge.store import ARTICLE_LABELS, ARTICLE_STATUSES, 
 PARSER = "article-passages-v2"
 KINDS = ("artikel", "dossier", "kapitel", "notiz")
 STRUCTURE = frozenset({"title", "heading", "table_head"})  # a label is optional for these
+# The label a claim taken over unchanged carries (C1.0d): a register value or source statement is a
+# source statement, a match is a fact; assessments and hypotheses keep their kind.
+KIND_LABEL = {"quellenaussage": "quellenaussage", "registerangabe": "quellenaussage", "tatsache": "tatsache",
+              "uebereinstimmung": "tatsache", "einordnung": "einordnung", "hypothese": "hypothese"}
+FACTUAL_CLAIM_KINDS = frozenset({"quellenaussage", "registerangabe", "tatsache", "uebereinstimmung"})
 NON_FACTUAL = frozenset({"hypothese", "meinung", "einordnung", "ueberleitung"})
 FACTUAL = frozenset({"tatsache", "quellenaussage"})
 BASES = ("belegt", "allgemein_bekannt", "keine_tatsache")
@@ -91,6 +96,12 @@ def front_matter(text: str) -> tuple[dict, str]:
         if sep and key and value.strip():
             meta[key] = value.strip()
     raise KnowledgeError("the facts block at the top is not closed with ---")
+
+
+def _section_context(passage: dict) -> str:
+    """The context a claim taken over unchanged is bound to: its section (headings) and table header."""
+    return digest(json.dumps(["uebernommen", passage["section"], passage["table_head"]],
+                             ensure_ascii=False).encode("utf-8"))
 
 
 def read(body: str) -> tuple[str | None, list[dict]]:
@@ -456,11 +467,11 @@ class Articles:
 
     # -- passages and their review --------------------------------------------------------------
 
-    def _states(self, passage: dict, passages: list[dict]) -> str:
-        """The evidence states of the claims a passage and its neighbours cite."""
+    def _states(self, passage: dict, passages: list[dict], *, own: bool = False) -> str:
+        """The evidence states of the claims a passage and its neighbours cite (``own``: only its own)."""
         by_position = {p["position"]: p for p in passages}
         claims = set(passage["claims"])
-        for position in passage["neighbours"]:
+        for position in ([] if own else passage["neighbours"]):
             claims |= set(by_position[position]["claims"])
         states = {}
         for claim in sorted(claims):
@@ -471,15 +482,24 @@ class Articles:
         return canonical(states)
 
     def _valid_reviews(self, version: dict) -> dict[int, dict | None]:
-        """The valid review of each passage of a version (by position), or None."""
+        """The valid review of each passage of a version (by position), or None. A person's review holds for
+        the same text, context (section and neighbours) and evidence states; a claim taken over unchanged
+        (C1.0d) holds for the same text, section and evidence state: it stands on its own evidence, so a
+        neighbouring passage does not change what it says, but its section does."""
         passages = self._raw_passages(version)
         found = {}
         with self.k._db() as db:
             for p in passages:
+                states = self._states(p, passages)
                 row = db.execute("SELECT * FROM passage_reviews WHERE article = ? AND text_sha256 = ? AND "
                                  "context_sha256 = ? AND states = ? ORDER BY id DESC LIMIT 1",
-                                 (version["article"], p["text_sha256"], p["context_sha256"],
-                                  self._states(p, passages))).fetchone()
+                                 (version["article"], p["text_sha256"], p["context_sha256"], states)).fetchone()
+                if row is None:
+                    row = db.execute("SELECT * FROM passage_reviews WHERE article = ? AND text_sha256 = ? AND "
+                                     "context_sha256 = ? AND states = ? AND finding = 'uebernommen' "
+                                     "ORDER BY id DESC LIMIT 1",
+                                     (version["article"], p["text_sha256"], _section_context(p),
+                                      self._states(p, passages, own=True))).fetchone()
                 found[p["position"]] = dict(row) if row else None
         return found
 
@@ -535,14 +555,123 @@ class Articles:
                 raise KnowledgeError(f"cited claims not usable: {', '.join(f'A{c}' for c in unusable)}")
         if result == "ok" and not passage["label"] and passage["kind"] not in STRUCTURE:
             raise KnowledgeError("label the passage first ({: .tatsache} … at its end)")
+        review = self._insert_review(version, passage, passages, asserts_fact=asserts_fact, basis=basis,
+                                     result=result, finding=finding, note=note, actor=actor)
+        return {"review": review, "result": result, "finding": finding}
+
+    def _insert_review(self, version: dict, passage: dict, passages: list[dict], *, asserts_fact: bool, basis: str,
+                       result: str, finding: str, note: str, actor: str, own_states: bool = False) -> int:
+        """A passage review bound to the passage's text, its context and the evidence states of its claims:
+        if any of them changes, the review lapses (ADR-068)."""
         with self.k._transaction() as db:
-            review = db.execute(
+            return db.execute(
                 "INSERT INTO passage_reviews (article, passage, text_sha256, context_sha256, states, asserts_fact, basis, "
                 "result, finding, note, at, actor) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (version["article"], passage["id"], passage["text_sha256"], passage["context_sha256"],
-                 self._states(passage, passages), 1 if asserts_fact else 0, basis, result, finding, note.strip(),
+                 self._states(passage, passages, own=own_states), 1 if asserts_fact else 0, basis, result, finding,
+                 note.strip(),
                  _now(), actor)).lastrowid
-        return {"review": review, "result": result, "finding": finding}
+
+    # -- reuse and joint review (C1.0d, ADR-068 „Editorial review principle“) -------------------
+
+    def take_over(self, slug: str, claim_id: int, *, actor: str, after: int | None = None) -> dict:
+        """Take a usable claim over into the article unchanged: a new version with the passage „‹claim text›
+        [[A‹n›]]“, labelled by the claim's kind, after passage ``after`` (or at the end). The passage inherits
+        the claim's review: a passage review „uebernommen“ is recorded, bound like every review to the
+        passage's text, its context and the claim's evidence state, so any later change of these makes the
+        passage reviewable again. The person who takes the claim over is recorded."""
+        status = self.k.status(claim_id)
+        if not status["usable"]:
+            raise KnowledgeError(f"claim A{claim_id} is not usable (support {status['support']}, quote "
+                                 f"{status['quote']}, finding {status['finding']}); only a usable claim is taken over")
+        claim = self.k.claim(claim_id)
+        label = KIND_LABEL[claim["kind"]]
+        # Unchanged means: the claim's own words, with only runs of white space (line breaks of a quote taken
+        # from a PDF, double spaces) written as one space, as every passage is read. A claim of several
+        # paragraphs, or one whose text Markdown would read as a heading, list, quote or table, or that
+        # carries marks or labels of its own, is not taken over: its words would not stay as they are.
+        if re.search(r"\n\s*\n", claim["text"]):
+            raise KnowledgeError(f"the text of A{claim_id} has several paragraphs; write the passage yourself and "
+                                 "review it")
+        words = " ".join(claim["text"].split())
+        text = f"{words} [[A{claim_id}]]"
+        paragraph = f"{text} {{: .{label}}}"
+        _, alone = read("# x\n\n" + paragraph + "\n")
+        if (len(alone) != 2 or alone[1]["kind"] != "paragraph" or alone[1]["text"] != text
+                or alone[1]["claims"] != [claim_id] or alone[1]["label"] != label):
+            raise KnowledgeError(f"the text of A{claim_id} would not stay unchanged in a passage (Markdown reads it "
+                                 "as a heading, list, quote or table, or it carries marks or labels of its own); "
+                                 "write the passage yourself and review it")
+        latest = self._raw_version(slug)
+        if latest is None:
+            body = f"# {self.article(slug)['title']}\n\n{paragraph}\n"
+            insert_at = None
+        else:
+            body = latest["body"]
+            passages = self._raw_passages(latest)
+            if after is None:
+                body = body.rstrip("\n") + "\n\n" + paragraph + "\n"
+                insert_at = None
+            else:
+                anchor = next((p for p in passages if p["position"] == after), None)
+                if anchor is None or anchor["kind"] not in ("title", "heading", "paragraph", "quote"):
+                    raise KnowledgeError(f"a claim is taken over after a title, heading or paragraph, not after "
+                                         f"passage {after}")
+                end = body.index("\n", anchor["end"]) if "\n" in body[anchor["end"]:] else len(body)
+                body = body[:end] + "\n\n" + paragraph + body[end:]
+                insert_at = after + 1
+        saved = self.save(slug, body, actor=actor, tools=latest["tools"] if latest else "")
+        version = self._raw_version(slug)
+        passages = self._raw_passages(version)
+        matches = [p for p in passages if p["claims"] == [claim_id] and p["text"] == text and p["label"] == label]
+        passage = next((p for p in matches if insert_at is None or p["position"] == insert_at), None) \
+            if insert_at is not None else (matches[-1] if matches else None)
+        if passage is None:
+            raise KnowledgeError("the taken-over passage was not found in the new version")
+        factual = claim["kind"] in FACTUAL_CLAIM_KINDS
+        how = "Wortlaut technisch geprüft" if status["wording"] == "technisch_geprueft" else "inhaltlich bestätigt"
+        self._insert_review(version, {**passage, "context_sha256": _section_context(passage)}, passages,
+                            asserts_fact=factual, basis="belegt" if factual else "keine_tatsache", result="ok",
+                            finding="uebernommen",
+                            note=f"übernommen: A{claim_id} unverändert ({how}, Belegstand {status['state']})",
+                            actor=actor, own_states=True)
+        return {"version": saved["number"], "position": passage["position"], "claim": claim_id}
+
+    def batch_candidates(self, slug: str) -> list[dict]:
+        """Passages that may be reviewed together: titles, headings, table headers and passages labelled
+        opinion, assessment, hypothesis or transition that cite no claim, and that have no valid review yet.
+        Nothing about them is decided in advance."""
+        version = self._raw_version(slug)
+        if version is None:
+            return []
+        valid = self._valid_reviews(version)
+        _, passages = self._shown(version)
+        return [p for p in passages if not p["hidden"] and valid.get(p["position"]) is None
+                and (p["kind"] in STRUCTURE or (p["label"] in NON_FACTUAL and not p["claims"]))]
+
+    def review_batch(self, slug: str, decisions: dict[int, bool], *, actor: str, basis_version: int) -> dict:
+        """The joint review: for each passage the person decided explicitly whether it asserts a fact
+        (``decisions``: position -> True/False). Only those are recorded; a passage without a decision
+        stays unreviewed. Asserting a fact sends the passage back (it needs evidence or new wording); a
+        relabelled factual claim is found as before. No default decides anything."""
+        version = self._raw_version(slug)
+        if version is None or version["number"] != basis_version:
+            raise KnowledgeError(f"the joint review was made for version {basis_version}; the article is now at "
+                                 f"version {version['number'] if version else '–'}")
+        eligible = {p["position"] for p in self.batch_candidates(slug)}
+        unknown = sorted(set(decisions) - eligible)
+        if unknown:
+            raise KnowledgeError(f"passages {', '.join(map(str, unknown))} are not open for the joint review")
+        done = {}
+        for position in sorted(decisions):
+            if decisions[position]:
+                done[position] = self.review(slug, position, asserts_fact=True, basis="allgemein_bekannt",
+                                             result="change", actor=actor,
+                                             note="Sammelprüfung: behauptet eine Tatsache – belegen oder umformulieren")
+            else:
+                done[position] = self.review(slug, position, asserts_fact=False, basis="keine_tatsache", result="ok",
+                                             actor=actor, note="Sammelprüfung: keine Tatsachenbehauptung")
+        return {"reviewed": sorted(done), "open": sorted(eligible - set(done))}
 
     def problems(self, slug: str, number: int | None = None) -> list[dict]:
         """What stands in the way of approving a version: hidden content, unlabelled body passages,

@@ -136,11 +136,13 @@ async def article_page(request: Request):
     by_position = {}
     for problem in problems:
         by_position.setdefault(problem["position"], []).append(problem)
+    usable = [c for c in articles.k.claims() if articles.k.status(c["id"])["usable"]]
+    batch = len(articles.batch_candidates(slug)) if version else 0
     exported = [e for e in Exporter(_articles_of(request.app.state.config, reference=True)).exports(slug)
                 if not e["holds"]] if version else []
     hit = {p["position"]: e["id"] for e in exported if e["number"] == version["number"] for p in e["passages"]}
     return _page(request, "article.html.j2", article=article, version=version, passages=passages, reviews=reviews,
-                 exported=exported, hit=hit,
+                 exported=exported, hit=hit, usable=usable, batch=batch,
                  comments=comments, earlier=earlier, problems=problems, by_position=by_position,
                  approval=articles.approval(slug) if version else None,
                  proposals=[p for p in articles.proposals(slug) if not p["decision"]], **_names())
@@ -274,6 +276,48 @@ async def decide_proposal(request: Request):
     result = articles.decide(int(request.path_params["id"]), adopt=adopt, actor=config.actor)
     return _back(f"/artikel/{slug}" if slug else "/artikel",
                  "Vorschlag übernommen: neue Version" if adopt else "Vorschlag verworfen")
+
+
+@_guarded
+async def take_over(request: Request):
+    """Take a usable claim over into the article unchanged; it inherits the claim's review (C1.0d)."""
+    config, articles = _articles(request)
+    slug = request.path_params["slug"]
+    form = await request.form()
+    if articles.version(slug) is not None:
+        _current(articles, slug, form)
+    after = str(form.get("after", ""))
+    result = articles.take_over(slug, _number(form, "claim"), actor=config.actor,
+                                after=int(after) if after.isdigit() else None)
+    return _back(f"/artikel/{slug}", f"A{result['claim']} übernommen als Passage {result['position']} "
+                                     f"(Version {result['version']}); geprüft durch Übernahme")
+
+
+@_guarded
+async def batch_page(request: Request):
+    _, articles = _articles(request)
+    slug = request.path_params["slug"]
+    version = articles.version(slug)
+    return _page(request, "batch.html.j2", article=articles.article(slug) if version is None else
+                 {**articles.article(slug), "title": version["title"]}, version=version,
+                 candidates=articles.batch_candidates(slug), **_names())
+
+
+@_guarded
+async def review_batch(request: Request):
+    """The joint review: only passages with an explicit decision are recorded (nothing is preset)."""
+    config, articles = _articles(request)
+    slug = request.path_params["slug"]
+    form = await request.form()
+    decisions = {}
+    for key, value in form.multi_items():
+        if key.startswith("p") and key[1:].isdigit() and value in ("ja", "nein"):
+            decisions[int(key[1:])] = value == "ja"
+    if not decisions:
+        raise InputError("keine Passage entschieden; jede Passage braucht eine ausdrückliche Entscheidung")
+    result = articles.review_batch(slug, decisions, actor=config.actor, basis_version=_number(form, "basis_version"))
+    return _back(f"/artikel/{slug}", f"Sammelprüfung: {len(result['reviewed'])} Passagen entschieden"
+                 + (f", {len(result['open'])} offen" if result["open"] else ""))
 
 
 # -- versions, status, preview, export -------------------------------------------------------------
@@ -441,8 +485,15 @@ async def open_reviews(request: Request):
     claims = []
     for claim in knowledge.claims():
         status = knowledge.status(claim["id"])
-        if not status["blocked"] and status["support"] in ("open", "review_again", "disputed", "uncertain"):
-            claims.append({**claim, "status": status})
+        # Only what a person must decide: a verbatim claim whose wording is technically checked waits for no
+        # one (C1.0d); a request for more research is listed with its note.
+        if status["blocked"] or status["superseded_by"] or not status["needs_person"] and status["support"] in (
+                "open", "review_again"):
+            continue
+        if status["support"] in ("open", "review_again", "disputed", "uncertain", "research"):
+            note = next((a["note"] for a in reversed(knowledge.assessments(claim["id"]))
+                         if a["decision"] == "research"), None) if status["support"] == "research" else None
+            claims.append({**claim, "status": status, "research_note": note})
     pending = []
     for article in articles.articles():
         if article["latest"] and article["latest"]["status"] in ("draft", "in_review"):
@@ -484,4 +535,7 @@ def routes() -> list[Route]:
             Route("/artikel/{slug}/export", export_page),
             Route("/artikel/{slug}/export", release, methods=["POST"]),
             Route("/artikel/{slug}/auftrag/{id}", job_page),
+            Route("/artikel/{slug}/uebernehmen", take_over, methods=["POST"]),
+            Route("/artikel/{slug}/sammelpruefung", batch_page),
+            Route("/artikel/{slug}/sammelpruefung", review_batch, methods=["POST"]),
             Route("/artikel/{slug}/vorpruefung", preflight, methods=["POST"])]
