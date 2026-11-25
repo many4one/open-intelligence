@@ -47,6 +47,8 @@ from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeError
 from open_intelligence.knowledge import marks
 from open_intelligence.knowledge.store import CLAIM_KINDS, READ_OPERATIONS, FassungChanged, KnowledgeError, KnowledgeStore
+from open_intelligence.redaktion.jobs import Jobs
+from open_intelligence.redaktion.messages import german, problem_text
 
 COOKIE = "oi_redaktion"
 HOSTS = ("127.0.0.1", "localhost")
@@ -74,6 +76,8 @@ _ENV = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"),
                    autoescape=select_autoescape(["html", "j2"]))
 _ENV.filters["label"] = lambda value: LABELS.get(value, value)
 _ENV.filters["kind"] = lambda value: KIND_NAMES.get(value, value)
+_ENV.filters["de"] = german
+_ENV.filters["hindernis"] = problem_text
 
 
 class Config:
@@ -133,8 +137,37 @@ def _page(request: Request, name: str, code: int = 200, **values) -> Response:
     return _secure(HTMLResponse(html, status_code=code))
 
 
-def _error(request: Request, text: str, code: int = 400) -> Response:
-    return _page(request, "error.html.j2", code=code, error=text)
+def _error(request: Request, text: str, code: int = 400, *, back: str | None = None,
+           kept: list | None = None) -> Response:
+    return _page(request, "error.html.j2", code=code, error=text, back=back, kept=kept or [])
+
+
+# Free text a refused form carried, shown again on the error page so that nothing typed is lost.
+KEPT_FIELDS = {"body": "Text", "text": "Text", "note": "Notiz oder Begründung", "quote": "Zitat",
+               "purpose": "Zweck", "vorschrift": "Vorschrift"}
+
+
+def _back_path(request: Request) -> str | None:
+    """The page the request came from, if it is a page of this Redaktion (path only)."""
+    referer = request.headers.get("referer") or ""
+    parts = urlsplit(referer)
+    if parts.netloc != request.url.netloc or not parts.path.startswith("/") or parts.path.startswith("//"):
+        return None
+    return parts.path
+
+
+async def _refused(request: Request, text: str, code: int = 400) -> Response:
+    kept = []
+    if request.method == "POST":
+        try:
+            form = await request.form()  # already read by the handler; Starlette keeps it
+        except Exception:  # noqa: BLE001 - an unreadable form keeps nothing
+            form = {}
+        for name, label in KEPT_FIELDS.items():
+            value = form.get(name)
+            if isinstance(value, str) and value.strip():
+                kept.append({"label": label, "value": value[:200_000]})
+    return _error(request, text, code, back=_back_path(request), kept=kept)
 
 
 class Guard:
@@ -216,13 +249,13 @@ def _guarded(handler):
         try:
             return await handler(request)
         except (KnowledgeError, CaseError, comparison.OrderError, ScopeError) as error:
-            return _error(request, str(error))
+            return await _refused(request, german(str(error)))
         except InputError as error:
-            return _error(request, f"Eingabe ungültig: {error}")
+            return await _refused(request, f"Eingabe ungültig: {error}")
         except ValueError as error:  # any other malformed input is the user's, not a server error
-            return _error(request, f"Eingabe ungültig: {error}")
+            return await _refused(request, f"Eingabe ungültig: {german(str(error))}")
         except StoreError as error:
-            return _error(request, f"Speicher: {error}", 500)
+            return await _refused(request, f"Speicher: {error}", 500)
     return wrapped
 
 
@@ -383,7 +416,7 @@ async def add_history(request: Request):
     then counts the reference as checked; the chosen Fassung is bound to its original by SHA-256, so a
     number that names another document in the computed result is refused and nothing is stored."""
     config: Config = request.app.state.config
-    ctx, _, knowledge = _stores(config)
+    _, _, knowledge = _stores(config)
     claim_id = int(request.path_params["id"])
     claim = _editable(knowledge, claim_id)
     form = await request.form()
@@ -430,4 +463,5 @@ def create_app(config: Config) -> Starlette:
                                                           www_redirect=False),
                                                Middleware(Guard, config=config)])
     app.state.config = config
+    app.state.jobs = Jobs()
     return app

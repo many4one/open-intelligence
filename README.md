@@ -826,15 +826,23 @@ Part two (B6), in the same Redaktion under **Artikel**:
   with its label and review and what stands in the way of approval; a passage page shows its section,
   table header, neighbours and cited claims, and takes the review (does it assert a fact, on what basis,
   in order or to change), comments and proposals for a new wording.
-- **Comments** per passage or for the article, marked as resolved; never in an export.
+- **Comments** per passage or for the article, marked as resolved; never in an export. A comment left
+  open stays listed in later versions (with the passage it now is, where its wording still stands)
+  until it is resolved.
+- A review asking for a **change** needs a note, not a fitting basis; the basis rules guard a passing
+  review only.
 - **Versions**: list, word-level comparison of two versions, restore an earlier one as a new version.
 - **Status**: in review, approve with a purpose (and the case of the source marks), back to draft,
   withdraw with a note. The versions page lists every status change with who, when, purpose and note.
 - **Preview** in the browser (marked, with the review as it stands), the internal Markdown working copy as
-  a download, and the **controlled export**: the preflight runs on request and lists every obstacle; only
-  without obstacles is the released export written, into a folder below the export folder chosen at
-  start (`--export-dir`, default `exporte` next to the store) – the form names a folder, never a path.
-  Exports already made are listed with whether they still hold. Nothing is published or uploaded.
+  a download, and the **controlled export**: *Prüfen und exportieren* runs the preflight once and, only
+  without obstacles, writes the released export into a folder below the export folder chosen at start
+  (`--export-dir`, default `exporte` next to the store) – the form names a folder, never a path.
+  *Nur prüfen* lists every obstacle and writes nothing. Both run in the background; a progress page
+  shows the step and refreshes itself (no script). Exports already made are listed with whether they
+  still hold. Nothing is published or uploaded.
+- Obstacles and refusals are shown in German; a refused form links back to its page and shows the text
+  that was typed, so nothing is lost.
 
 Protection for local use: requests for other host names than 127.0.0.1/localhost are refused; without
 the start token's session cookie (`HttpOnly`, `SameSite=Strict`) nothing is shown; every form carries

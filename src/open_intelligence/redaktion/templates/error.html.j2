@@ -3,5 +3,10 @@
 {% block body %}
 <h1>Das ging nicht</h1>
 <p class="fehler" role="alert">{{ error }}</p>
-<p><a href="/">Zur Übersicht</a></p>
+<p>{% if back %}<a href="{{ back }}">Zurück zur Seite</a> (mit der Zurück-Taste des Browsers bleiben dort auch die Eingaben stehen) · {% endif %}<a href="/">Zur Übersicht</a></p>
+{% if kept %}
+<h2>Eingaben</h2>
+<p class="muted">Nichts wurde gespeichert. Zum Kopieren:</p>
+{% for k in kept %}<label for="kept{{ loop.index }}">{{ k.label }}</label><textarea id="kept{{ loop.index }}" readonly rows="{{ 12 if k.value|length > 400 else 3 }}">{{ k.value }}</textarea>{% endfor %}
+{% endif %}
 {% endblock %}

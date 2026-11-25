@@ -4,31 +4,36 @@
 <p><a href="/artikel/{{ article.slug }}">Zurück zum Artikel</a></p>
 <h1>Freigabe und Export: {{ article.title }}</h1>
 <p class="muted">Ein freigegebener Export ist eine geprüfte, lokale Ausgabe für einen Zweck – keine Veröffentlichung. Er wird nur in <code>{{ export_dir }}</code> geschrieben.</p>
-<p>Version {{ approval.version }}: {{ status_names[approval.status] }}{% if approval.approvals %}, freigegeben für {% for a in approval.approvals %}„{{ a.purpose }}“ ({{ "gilt" if a.holds else "gilt nicht mehr" }}){% if not loop.last %}, {% endif %}{% endfor %}{% else %}, noch keine Freigabe{% endif %}.</p>
-{% if approval.approvals %}
+<p>Version {{ approval.version }}: {{ status_names[approval.status] }}{% if approval.approvals %}
+<div class="zwei">
+<form method="post" action="/artikel/{{ article.slug }}/export" class="karte">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ approval.version }}">
+<strong>Prüfen und exportieren</strong>
+<label for="ezweck">Zweck</label><select id="ezweck" name="purpose">{% for a in approval.approvals %}<option {% if a.purpose == purpose %}selected{% endif %}>{{ a.purpose }}</option>{% endfor %}</select>
+<label for="folder">Ordner in {{ export_dir }}</label><input id="folder" type="text" name="folder" value="{{ folder }}" required pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,79}">
+<button type="submit">Prüfen und freigegebenen Export erzeugen</button>
+<p class="muted">Ein Durchgang: Die Vorprüfung läuft dabei einmal; bei einem Hindernis wird nichts geschrieben.</p>
+</form>
 <form method="post" action="/artikel/{{ article.slug }}/vorpruefung" class="karte">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ approval.version }}">
+<strong>Nur prüfen</strong>
 <label for="zweck">Zweck</label><select id="zweck" name="purpose">{% for a in approval.approvals %}<option {% if a.purpose == purpose %}selected{% endif %}>{{ a.purpose }}</option>{% endfor %}</select>
-<button type="submit">Vorprüfung jetzt ausführen</button>
-<p class="muted">Prüft Belege erneut (bei Gesetzesverläufen mit Neuberechnung, das kann eine halbe Minute dauern), Freigabe, Quellenmarken und Weitergaberechte.</p>
+<button type="submit">Vorprüfung ausführen</button>
+<p class="muted">Zeigt alle Hindernisse, schreibt nichts. Prüft Belege erneut (Gesetzesverläufe mit Neuberechnung), Freigabe, Quellenmarken und Weitergaberechte.</p>
 </form>
+</div>
 {% endif %}
 {% if check %}
-<h2>Vorprüfung für „{{ purpose }}“ (Version {{ check.version }})</h2>
+<h2>Vorprüfung für „{{ purpose }}“ (Version {{ check.version }}{% if seconds is not none %}, {{ seconds }} s{% endif %})</h2>
 {% if check.obstacles %}
 <p class="fehler">{{ check.obstacles|length }} Hindernisse – kein Export möglich:</p>
-<ul>{% for o in check.obstacles %}<li>{{ o }}</li>{% endfor %}</ul>
+<ul>{% for o in check.obstacles %}<li>{{ o|de }}</li>{% endfor %}</ul>
 {% else %}
-<p class="meldung">Keine Hindernisse: {{ check.claims|length }} Aussagen, {{ check.marks|length }} Quellenmarken, {{ check.sources|length }} Quellen geprüft.</p>
-<form method="post" action="/artikel/{{ article.slug }}/export" class="karte">
-<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="purpose" value="{{ purpose }}"><input type="hidden" name="basis_version" value="{{ check.version }}">
-<label for="folder">Ordner in {{ export_dir }}</label><input id="folder" type="text" name="folder" value="{{ folder }}" required pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,79}">
-<button type="submit">Freigegebenen Export erzeugen</button>
-</form>
+<p class="meldung">Keine Hindernisse: {{ check.claims|length }} Aussagen, {{ check.marks|length }} Quellenmarken, {{ check.sources|length }} Quellen geprüft. „Prüfen und exportieren“ prüft beim Schreiben noch einmal.</p>
 {% endif %}
 {% endif %}
 <h2>Bisherige Exporte</h2>
 {% for e in exports %}
-<p>{{ e.id }}: Version {{ e.number }}, „{{ e.purpose }}“, {{ e.at[:16]|replace("T", " ") }} – {% if e.holds %}<span class="status status-ok">gilt</span>{% else %}<span class="status status-nein">betroffen</span>: {{ e.affected|join("; ") }}{% endif %}<br><span class="muted">{{ e.out_dir }}</span></p>
+<p>{{ e.id }}: Version {{ e.number }}, „{{ e.purpose }}“, {{ e.at[:16]|replace("T", " ") }} – {% if e.holds %}<span class="status status-ok">gilt</span>{% else %}<span class="status status-nein">betroffen</span>: {{ e.affected|map("de")|join("; ") }}{% endif %}<br><span class="muted">{{ e.out_dir }}</span></p>
 {% else %}<p>Noch keine.</p>{% endfor %}
 {% endblock %}
