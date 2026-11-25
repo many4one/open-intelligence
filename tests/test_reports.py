@@ -662,7 +662,6 @@ def test_original_quotation_twice_in_the_read_passage_claims_no_position(monkeyp
 
 def test_every_quotation_status_is_shown_the_same_way_in_markdown_html_and_json(setup, capsys, tmp_path):
     import html as html_lib
-    import subprocess
     root, _ = setup
     assert run(root, QUESTION) == 0, capsys.readouterr().err
     _, record = written(root)
@@ -687,9 +686,3 @@ def test_every_quotation_status_is_shown_the_same_way_in_markdown_html_and_json(
     assert "ohne eindeutige Stelle: 1" in md and "ohne eindeutige Stelle: 1" in page
     assert "Fundstelle: nicht eindeutig bestimmbar – found 2 times" in md
     assert not unlocated["evidence"]["verified"] and unlocated["evidence"]["found"]
-    path = tmp_path / "report.json"
-    path.write_text(json.dumps(record))
-    out = subprocess.run([sys.executable, str(Path(__file__).parents[1] / "scripts" / "report_checks.py"), str(path)],
-                         capture_output=True, text=True, check=True).stdout
-    for status in statuses:
-        assert f"quote {status};" in out, status

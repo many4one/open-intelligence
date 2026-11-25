@@ -11,12 +11,17 @@ what an AI interpreted and what is still an unverified hypothesis. A register en
 self-declaration; a quotation found in the original shows what the source says, not that it
 is true.
 
-**Status (17.11.2026):** change of goal from automatic document analysis to monitoring.
-Goal, building blocks and order: [docs/plan.md](docs/plan.md) (German). Frozen components
-(gold standard, report pipeline, `analyze-original`, review
-interface) stay usable but are no longer developed; the experiments of the document-analysis
-phase are kept as `archive/*` tags, not on `main`: [docs/eingefroren.md](docs/eingefroren.md).
-First use case: research on financial-sector lobbying with the existing connectors.
+**Status (25.11.2026):** the knowledge platform comes first. Cases, the knowledge layer (claims,
+evidence, reviews), articles with passage review, export and the local editorial workplace
+(*Redaktion*) are built and were accepted on a real case (B7). Phase C (document import, library,
+topics, cross-case search) is under way: [docs/c1-plan.md](docs/c1-plan.md). Monitoring follows after
+phase C. Goal, building blocks and order: [docs/plan.md](docs/plan.md) (German); terms:
+[CONTEXT.md](CONTEXT.md); which architecture decisions apply now:
+[docs/architecture/decisions/README.md](docs/architecture/decisions/README.md#geltungsstatus-heute-stand-25112026).
+Frozen components (gold standard, report pipeline, `analyze-original`, review interface) stay usable
+but are no longer developed. Parts kept without an active user today (U.S. sources, the entity store)
+are listed in [docs/eingefroren.md](docs/eingefroren.md), as are the `archive/*` tags of earlier
+experiments.
 
 ## Parliamentary documents and court decisions
 
@@ -101,12 +106,19 @@ python scripts/lobby_pilot.py examples/pilot-lobby-registers.json STORE OUT
   byte offsets; source integrity only, not meaning or truth.
 - **Shared-wording detection** between two stored documents, without a language model
   (see [Find shared wording](#find-shared-wording-between-documents)).
-- **Entity store** (SQLite) with FollowTheMoney export; equal names are never merged.
+- **Cases** (documents per research question with role, how each was found, and confirmation),
+  collected from a DIP procedure and the Lobbyregister, compared over the Fassungen of a law.
+- **Knowledge layer**: claims with quote or history evidence, evidence states, reviews, blocking and
+  deletion; **articles** with passage review, versions, approval per purpose and a checked export; the
+  **Redaktion** in the browser (127.0.0.1 only). The command line and the Redaktion use the same rules.
+- **Entity store** (SQLite) with FollowTheMoney export; equal names are never merged (kept, no active
+  user today).
 - **Docker** setup with a mounted data directory: [docs/deployment.md](docs/deployment.md).
 - Safe XML processing, provenance records, cost ledger and replaceable model adapters.
 
-Not yet built: monitoring orders, incremental runs per order, digests, Lobbyregister
-compliance layer (citation object, removal reconciliation). See [docs/plan.md](docs/plan.md).
+Not yet built: document import and library in the Redaktion, topics, cross-case search (phase C);
+monitoring orders, incremental runs, digests and the Lobbyregister compliance layer (after phase C);
+server operation, tenants and publication (steps D–F). See [docs/plan.md](docs/plan.md).
 
 
 ## Quick start
@@ -949,14 +961,18 @@ uv run open-intelligence graph revoke-source <sha256> --actor "your-name"
 
 ```text
 src/open_intelligence/
-  acquisition/ HTTPS fetcher, collection, connectors (DIP, case law, lobbying registers, GLEIF, SEC), CLI
-  data/        original store, public/private scopes, safe XML processing
-  documents/   extraction, chunking, full-text and semantic search
-  graph/       entity/relationship store, importers, FollowTheMoney export
-  ai/          model adapter, document preparation, quotation checks (analyze/support: frozen)
+  acquisition/ HTTPS fetcher, collection, connectors (DIP, case law, lobbying registers, GLEIF, SEC),
+               import core for local files (imports.py), CLI
+  data/        original store, public/private scopes, protection levels, safe XML processing
+  documents/   extraction, chunking, full-text and semantic search, text of an original (source_text.py)
+  cases/       cases: members with role and how they were found, collection, reports, packages
+  comparison/  comparison orders, Verlauf per Vorschrift, static HTML pages (KERN in comparison/kern/)
+  knowledge/   claims, evidence states, assessments, text versions, history references, articles, export (ADR-068)
+  redaktion/   the local editorial workplace (Starlette, Jinja2, KERN)
+  graph/       entity/relationship store, importers, FollowTheMoney export (kept, no active user)
+  ai/          document preparation (active); model adapter and byte-level quotation check (kept); analyze/support (frozen)
   core/        source versions, byte locations, operations, source restrictions
-  reports/     rendering and revocation (pipeline: frozen)
-  knowledge/   claims, evidence states, assessments, text versions, history references, articles (ADR-068)
+  reports/     store of report records (active, revocation); pipeline and rendering (frozen)
   evaluation/  frozen evaluation checks
   review/      frozen local review interface and gold review
   analysis/    SEC Schedule 13D signature roles (used by the SEC importer)
@@ -965,8 +981,10 @@ eval/          frozen gold standard and evaluation baseline
 tests/         automated tests
 docs/
   plan.md        current goal and order
-  eingefroren.md frozen components and archive tags
-  architecture/  architecture descriptions and ADRs
+  c1-plan.md     phase C, first section (import, library, topics, search)
+  wissensplattform.md  target picture of the knowledge platform
+  eingefroren.md frozen components, parts without an active user, archive tags
+  architecture/  architecture descriptions and ADRs (current applicability: decisions/README.md)
   compliance/    source-use requirements (Lobbyregister)
   mvp1/          MVP1 decision records (historical)
   archive/       history of earlier phases (not current instructions)
@@ -974,19 +992,18 @@ docs/
 
 ## Documentation
 
-- [Plan](docs/plan.md): current goal, building blocks and order.
-- [Frozen components and archive tags](docs/eingefroren.md).
+- [Plan](docs/plan.md): current goal, building blocks and order; [C1 plan](docs/c1-plan.md);
+  [knowledge platform](docs/wissensplattform.md) (target picture); [terms](CONTEXT.md).
+- [Frozen components, parts without an active user, archive tags](docs/eingefroren.md).
 - [Lobbying registers](docs/lobby-registers.md) and the
   [Lobbyregister source-use requirements](docs/compliance/lobbyregister-source-use-and-reconciliation.md).
 - [Documents and search](docs/documents.md), [entity store and FtM mapping](docs/ftm-mapping.md).
-- [Datashare integration assessment](docs/datashare-integration-assessment.md) (German).
 - [Architecture overview](docs/architecture/README.md) and
-  [architecture decisions (ADRs)](docs/architecture/decisions/README.md).
-  ADRs for enabled capabilities (authorization, source restrictions, external
-  AI processing, provenance, storage) remain binding; ADRs for capabilities not
-  yet enabled are deferred, not weakened. See [AGENTS.md](AGENTS.md).
-- [Archive](docs/archive/README.md): earlier phases (documents; experiments are on
-  `archive/*` tags).
+  [architecture decisions (ADRs)](docs/architecture/decisions/README.md); which ADR applies now (active,
+  planned, deferred, superseded) is in its table „Geltungsstatus heute“.
+- [Archive](docs/archive/README.md): earlier phases, including the
+  [Datashare integration assessment](docs/archive/research/datashare-integration-assessment.md) (25.10.2026);
+  experiments are on `archive/*` tags.
 - [AGENTS.md](AGENTS.md): working rules for coding agents.
 
 ## License

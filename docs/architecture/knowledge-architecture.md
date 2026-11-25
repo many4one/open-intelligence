@@ -1,5 +1,9 @@
 # Knowledge Architecture – Architecture v0.10
 
+> **Konzeptdokument der Architekturrevisionen v0.1–v0.10, kein Umsetzungsstand.** Was davon heute gilt,
+> steht in der Tabelle [Geltungsstatus heute](decisions/README.md#geltungsstatus-heute-stand-25112026); was
+> gebaut ist und als Nächstes kommt, in [docs/plan.md](../plan.md). Begriffe von heute: [CONTEXT.md](../../CONTEXT.md).
+
 ## Scope and Foundations
 
 Architecture v0.3 extends the v0.1 [Core Concepts](core-concepts.md) and v0.2 [Intelligence Pack Model](intelligence-pack-model.md). It defines what knowledge means, how knowledge objects relate, and how analysis remains traceable. Architecture v0.4 clarifies heterogeneous captured originals and location chains; Architecture v0.5 established the execution/review boundary; v0.6 clarifies immutable analytical mandates and human-simple/internal-precise execution below. These extensions retain the v0.3 epistemic decisions and historical review. This document does not prescribe physical persistence, retrieval, algorithms, or deployment.

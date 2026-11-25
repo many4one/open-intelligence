@@ -1,5 +1,9 @@
 # Vision – Architecture v0.6
 
+> **Konzeptdokument der Architekturrevisionen v0.1–v0.10, kein Umsetzungsstand.** Was davon heute gilt,
+> steht in der Tabelle [Geltungsstatus heute](decisions/README.md#geltungsstatus-heute-stand-25112026); was
+> gebaut ist und als Nächstes kommt, in [docs/plan.md](../plan.md). Begriffe von heute: [CONTEXT.md](../../CONTEXT.md).
+
 ## Goal
 
 Open Intelligence aims to become a domain-neutral open-source platform for evidence-based analysis of heterogeneous information sources. It supports the investigation of public data and private Documents, the discovery of connections, and the development of traceable recommendations for action.

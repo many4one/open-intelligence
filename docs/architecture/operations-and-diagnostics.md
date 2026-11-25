@@ -1,5 +1,9 @@
 # Operations and Diagnostics – Architecture v0.10
 
+> **Konzeptdokument der Architekturrevisionen v0.1–v0.10, kein Umsetzungsstand.** Was davon heute gilt,
+> steht in der Tabelle [Geltungsstatus heute](decisions/README.md#geltungsstatus-heute-stand-25112026); was
+> gebaut ist und als Nächstes kommt, in [docs/plan.md](../plan.md). Begriffe von heute: [CONTEXT.md](../../CONTEXT.md).
+
 ## Purpose and Scope
 
 Operations sustains an independently operated installation and makes relevant resource conditions, interruptions, failures and recovery limits understandable. Diagnostics supports investigation of those conditions. Neither determines analytical truth, completes missing analysis, grants permissions, or verifies a Pack or workflow merely because the platform is healthy.

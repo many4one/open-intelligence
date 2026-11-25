@@ -1,5 +1,9 @@
 # Human Review and Collaboration – Architecture v0.10
 
+> **Konzeptdokument der Architekturrevisionen v0.1–v0.10, kein Umsetzungsstand.** Was davon heute gilt,
+> steht in der Tabelle [Geltungsstatus heute](decisions/README.md#geltungsstatus-heute-stand-25112026); was
+> gebaut ist und als Nächstes kommt, in [docs/plan.md](../plan.md). Begriffe von heute: [CONTEXT.md](../../CONTEXT.md).
+
 ## Purpose and Scope
 
 Human review records attributable judgement about a specific artifact and context. Collaboration allows independent people to contribute, reconsider, and take responsibility without turning disagreement into a system failure or a Core truth verdict. A scoped organizational/workflow determination remains distinct from individual review, analytical execution, output release, and an actual external action.

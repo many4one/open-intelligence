@@ -1,5 +1,10 @@
 # Vorschlag: Open Intelligence als Wissensplattform (Schritt A)
 
+> **Stand der Umsetzung (25.11.2026):** B1–B7 sind umgesetzt und am Fall Altersvorsorgereform abgenommen
+> (#155); Phase C läuft ([c1-plan.md](c1-plan.md)). Dieses Dokument bleibt das Zielbild. Die Abschnitte
+> „Nichts davon ist umgesetzt“ und „2. Vorhandene und fehlende Funktionen“ beschreiben den Stand vom
+> 24.11.2026 vor B1; den aktuellen Stand nennt [plan.md](plan.md).
+
 Stand: 24.11.2026, Ausgangsbasis `main` mit Merge-Commit `d1ff943` (#144). Grundsätzlich
 freigegeben am 24.11.2026; diese Fassung arbeitet die Entscheidungen aus der Durchsicht von #145 ein
 (Abschnitt „Entscheidungen“). Nichts davon ist umgesetzt. Mit PR B1 werden `docs/plan.md`,

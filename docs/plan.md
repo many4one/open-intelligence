@@ -1,6 +1,7 @@
 # Plan: Wissensplattform und Monitoring öffentlicher Quellen
 
-Stand: 24.11.2026 (Wissensplattform ergänzt, [ADR-068](architecture/decisions/0068-knowledge-layer-and-editorial-workplace.md),
+Stand: 25.11.2026 (Architektur-Audit vor C1.1: C1.0e, Einstufung der Bausteine, Architekturentscheidungen
+unten; zuvor 24.11.2026 Wissensplattform ergänzt, [ADR-068](architecture/decisions/0068-knowledge-layer-and-editorial-workplace.md),
 Zielbild [wissensplattform.md](wissensplattform.md)). Ersetzt den Sanierungsplan vom 25.10.2026
 ([archiviert](archive/2026-11-dokumentanalyse/sanierungsplan.md)) als Arbeitsgrundlage.
 Begriffe wie Fassung, Vorschrift, Akteur und Übereinstimmung: [CONTEXT.md](../CONTEXT.md).
@@ -53,9 +54,9 @@ Fundstellen sind deterministisch; ein Modell ist höchstens Lesehilfe.
 
 | Status | Bausteine |
 | --- | --- |
-| **Geplant (Wissensplattform)** | `knowledge/` (Wissensspeicher `wissen.sqlite3` je Bereich, Textfassungen, Artikel, Export), `redaktion/` (Starlette, Jinja2, KERN), Abhängigkeitsgruppe `redaktion` |
-| **Aktiv, wird weiterentwickelt** | `acquisition/` (Fetcher, Sammlung mit Versionsmarken, Connectoren DIP, Lobbyregister, NeuRIS/RII, GLEIF, SEC, LDA, FARA, Quellbedingungen); `data/` (Original-Speicher, Arbeitsbereiche, sicheres XML); `documents/` (Extraktion, Chunks, Volltext- und semantische Suche, Textabgleich `reuse.py`); `comparison/` (Vergleichsaufträge, statische HTML-Ansichten); `cases/` (Fälle: Dokumente je Fragestellung mit Rolle, Fundweg und Bestätigung, Sammeln aus DIP-Vorgang und Lobbyregister, daraus erzeugte Aufträge); `graph/` (Entitätsspeicher, FollowTheMoney); `ai/document.py`, `ai/evidence.py`, `ai/model.py`; `reports/render.py`, `reports/store.py`; `core/`, CLI, Logging, Konfiguration |
-| **Eingefroren** (bleibt in `main`, wird nicht weiterentwickelt) | siehe [eingefroren.md](eingefroren.md): Goldstandard und Prüfcockpit, `evaluation/`, Berichtspipeline `report`, `analyze-original` mit Stützungsprüfung, Prüfoberfläche `review/`, `analysis/sec_role.py` |
+| **Aktiv, wird weiterentwickelt** | `knowledge/` (Wissensspeicher `wissen.sqlite3` je Bereich, Textfassungen, Artikel, Export), `redaktion/` (Starlette, Jinja2, KERN; Abhängigkeitsgruppe `redaktion`); `acquisition/` (Fetcher, Sammlung mit Versionsmarken, Connectoren DIP, Lobbyregister, NeuRIS/RII, GLEIF, Quellbedingungen, Importkern `imports.py`); `data/` (Original-Speicher, Arbeitsbereiche, Schutzstufen, sicheres XML); `documents/` (Extraktion, Chunks, Volltext- und semantische Suche, Text eines Originals `source_text.py`, Textabgleich `reuse.py`); `comparison/` (Vergleichsaufträge, statische HTML-Ansichten); `cases/` (Fälle: Dokumente je Fragestellung mit Rolle, Fundweg und Bestätigung, Sammeln aus DIP-Vorgang und Lobbyregister, daraus erzeugte Aufträge); `ai/document.py`; `reports/store.py` (Bereinigung gespeicherter Berichte beim Löschen eines Originals); `core/`, CLI, Logging, Konfiguration |
+| **Erhalten, derzeit ohne aktiven Nutzer** (funktionsfähig und getestet, wird gepflegt, aber von keinem aktiven Baustein aufgerufen; siehe [eingefroren.md](eingefroren.md#erhalten-derzeit-ohne-aktiven-nutzer)) | US-Quellen SEC, LDA, FARA (`acquisition/sec.py`, `lda.py`, `fara.py`, Teile von `lobby.py` und `cli.py`); `graph/` mit `analysis/sec_role.py`; `ai/model.py` (Modelladapter nach ADR-039, für die lokalen KI-Vorschläge in C2); `ai/evidence.py` (Byteprüfung, genutzt von `graph import-analysis`) |
+| **Eingefroren** (bleibt in `main`, wird nicht weiterentwickelt) | siehe [eingefroren.md](eingefroren.md): Goldstandard und Prüfcockpit, `evaluation/`, Berichtspipeline `report` mit `reports/render.py`, `analyze-original` mit Stützungsprüfung, Prüfoberfläche `review/` |
 | **Archiviert** (nicht in `main`, als `archive/*`-Tags) | Modellvergleich `bench` mit Zeilenbelegen und Abschnittsanalyse, Phase-B-Läufer `answer`, Architekturprüfung, Retrieval-Experimente E1–E9a, OpenSearch-Versuche; einzelne Teile (z. B. Zeilenbelege) werden bei Bedarf übernommen |
 | **Nicht mehr verfolgte Ziele** | satzgenaue, bedeutungstreue Aussagenextraktion als Produktkern; automatische Prüfung von Sprecher und semantischer Stützung; Abdeckungsmetriken gegen einen Goldstandard als Fortschrittsmaß; Retrieval-Optimierung gegen die Gold-Fragen |
 
@@ -104,7 +105,8 @@ Kennungen, Prüfaufwand nach Art der Wiedergabe), Plan in [c1-plan.md](c1-plan.m
   wissenschaftliche Veröffentlichungen: Upload in den Original-Speicher des Arbeitsbereichs mit
   Herkunft (öffentliche Adresse oder interne Quelle), Quellbedingungen und Weitergaberegel; Text über
   die vorhandene Extraktion (`documents/`, Docling optional, OCR bei Bedarf); interne Uploads ohne
-  öffentliche Herkunft bleiben vertraulich (ADR-067).
+  öffentliche Herkunft bleiben vertraulich (ADR-067); externe KI für eine hochgeladene Datei nur mit
+  ausdrücklichem Opt-in, eine angegebene Adresse allein gibt sie nie frei (ADR-072).
 - **Fallunabhängige Recherche und Dokumentanalyse**: Aussagen, Belege und Artikel auch ohne Fall;
   Volltext- und semantische Suche über die Originale eines Bereichs (`documents/index.py`).
 - **Thematische Wissenssammlungen**: Wissenseinträge der Art `thema` als Sammlungen mit eigener Seite;
@@ -150,6 +152,31 @@ Kennungen, Prüfaufwand nach Art der Wiedergabe), Plan in [c1-plan.md](c1-plan.m
   direkte Dateipfade oder SQL in Fachfunktionen; Suchindizes, Such-Chunks und Einbettungen sind aus
   Originalen und Konfiguration neu erzeugbar und tragen Bereich und Schutzstufe. Beweisrelevante
   Textfassungen und Befund-Momentaufnahmen sind dagegen Bestandsdaten und werden nie neu erzeugt.
+
+### Architekturentscheidungen aus dem Audit vom 25.11.2026
+
+- **Eine Fachlogik für alle Zugangswege.** Kommandozeile, Redaktion und spätere Web-API sind dünne
+  Adapter über `KnowledgeStore`, `Articles`, `Exporter` und dem Importkern (`acquisition/imports.py`). Jede
+  Fach- und Schutzregel liegt dort, nicht im Handler oder Befehl (C1.0e). Datenzugriffe laufen über
+  `ScopeContext` und die Speicherklassen, also immer in einem Bereichs- und Berechtigungskontext.
+- **Keine Vorabinfrastruktur.** Keine PostgreSQL-Migration vor Schritt D, keine generische
+  Repository-Abstraktion (heute gibt es je Speicher genau eine Umsetzung), kein Service-Framework zwischen
+  Adaptern und Fachmodulen, keine zusätzlichen Infrastrukturkomponenten.
+- **Fallmitgliedschaft hat genau eine maßgebliche Quelle: die Mitglieder in `cases/` (`CaseStore`).**
+  Die Beziehung „Original `part_of` Fall“ (C1.3, [c1-plan.md](c1-plan.md) §7) wird daraus abgefragt, nie
+  als eigene Zeile in `links` gespeichert. So gibt es keine zweite Speicherung, die abgeglichen werden
+  müsste. Das Entfernen eines Mitglieds bekommt in C1.3 einen Grund (Vermerk statt Löschen). Themen- und
+  Aussagebeziehungen bleiben in `links`.
+- **Spätere Vereinfachungen zum passenden Schritt** (Audit K5–K7):
+  - K5, gemeinsames Connector-Interface (Basisklasse, Prüfhaken, Fehlertexte, Zwischenspeicher): mit
+    Monitoring-Schritt 2, wenn Connectoren inkrementell laufen;
+  - K6, ein öffentliches Seitengerüst für die statischen HTML-Seiten: bei der nächsten Änderung einer
+    dieser Seiten, spätestens vor Schritt F;
+  - K7, ein Manifest-Modul für Fallpaket und Export (atomar, nachprüfbar): vor Schritt F.
+- **Öffentliche Seite getrennt von der Redaktion.** Die spätere öffentliche Publikationsoberfläche
+  (Denkgut.eu, Astro) liest nur einen versionierten, freigegebenen Export. Die interne Redaktion bleibt
+  Jinja2 mit HTMX (ADR-069); beide teilen keinen Code.
+- **K8c**, Archivierung des Gold-, Prüf- und Evaluationsstrangs: erst nach Abschluss von C1 neu bewerten.
 
 ### Strang Gesetzgebung
 
@@ -217,6 +244,13 @@ Was das für die nächsten Schritte heißt:
 
 **Sicherheitsstrang (später, eigener Schritt).** Offene Punkte, die der lokale Prototyp bewusst nicht
 löst und die dort verbindlich umgesetzt werden:
+
+- **Löschen eines Originals bereinigt nicht alle abgeleiteten Speicher** (Sicherheitsbefund vom 25.11.2026,
+  [Issue 163](https://github.com/many4one/open-intelligence/issues/163)). `originals delete` entfernt
+  Dokumentindex und Berichte. Graph-Aussagen und Textfassungen bzw. Zitate im Wissensspeicher bleiben, bis
+  `graph revoke-source` bzw. `knowledge prune --apply` je Bereich laufen. Angezeigt oder exportiert wird
+  nichts davon (fail closed), gelöscht ist es aber noch nicht. Wird als eigener PR vor der ersten
+  Weitergabe außerhalb der Installation behoben.
 
 - **Rechtlich erforderliche Löschung auch in abgeleiteten Aussagen.** Heute wird der Text einer Aussage,
   die auf einem zurückgezogenen oder gesperrten Beleg beruht, nur ausgeblendet, bis eine Person ihn

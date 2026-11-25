@@ -1,5 +1,9 @@
 # Security, Privacy, and Access – Architecture v0.10
 
+> **Konzeptdokument der Architekturrevisionen v0.1–v0.10, kein Umsetzungsstand.** Was davon heute gilt,
+> steht in der Tabelle [Geltungsstatus heute](decisions/README.md#geltungsstatus-heute-stand-25112026); was
+> gebaut ist und als Nächstes kommt, in [docs/plan.md](../plan.md). Begriffe von heute: [CONTEXT.md](../../CONTEXT.md).
+
 ## Scope and Accepted Decisions
 
 This document is the shared conceptual reference for permission authority and information-use restrictions across Source Ingestion, processing, Retrieval, Knowledge, Runtime, Pack Execution, and downstream consumption. Other architecture documents apply this boundary rather than defining independent authorization models. It establishes responsibilities and constraints, not a final permission hierarchy, role model, policy-evaluation mechanism, classification taxonomy, compliance regime, or technical security design.

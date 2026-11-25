@@ -1,5 +1,9 @@
 # Source Ingestion and Document Processing – Architecture v0.4
 
+> **Konzeptdokument der Architekturrevisionen v0.1–v0.10, kein Umsetzungsstand.** Was davon heute gilt,
+> steht in der Tabelle [Geltungsstatus heute](decisions/README.md#geltungsstatus-heute-stand-25112026); was
+> gebaut ist und als Nächstes kommt, in [docs/plan.md](../plan.md). Begriffe von heute: [CONTEXT.md](../../CONTEXT.md).
+
 ## Scope and Level of Detail
 
 This revision describes the complete conceptual path from information input to availability for analysis. It extends the v0.1–v0.3 principles and accepted [ADRs](decisions/README.md), without resolving the open Knowledge or Intelligence Pack contracts.

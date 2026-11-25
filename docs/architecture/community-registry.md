@@ -1,5 +1,9 @@
 # Community Registry and Exchange – Architecture v0.10
 
+> **Konzeptdokument der Architekturrevisionen v0.1–v0.10, kein Umsetzungsstand.** Was davon heute gilt,
+> steht in der Tabelle [Geltungsstatus heute](decisions/README.md#geltungsstatus-heute-stand-25112026); was
+> gebaut ist und als Nächstes kommt, in [docs/plan.md](../plan.md). Begriffe von heute: [CONTEXT.md](../../CONTEXT.md).
+
 ## Long-Term Goal
 
 A Community Registry makes Intelligence Packs, forks, benchmarks, and Evaluations discoverable and comparable in their actual scope. The Open Intelligence Hub is a possible shared access point, not a mandatory central service or authority. Architecture v0.10 establishes a local-first model supporting independent installations and optional compatible Registries; federation remains architecturally possible without becoming required.

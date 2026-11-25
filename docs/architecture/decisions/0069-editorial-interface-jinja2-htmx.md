@@ -1,6 +1,6 @@
 # ADR-069: Editorial Interface with Jinja2 and HTMX; Denkgut.eu as a Separate Publication Site
 
-Status: Proposed (accepted when merged)
+Status: Accepted (merged with #154 on 25.11.2026)
 
 Decision context: Owner request of 25 November 2026 to evaluate Jinja2 + HTMX as the preferred technology for the editorial workplace and to keep Denkgut.eu (Astro, KERN) as an independent public site. Builds on ADR-068 (local Starlette/Jinja2 interface) and on the long-term operating goal in [docs/plan.md](../../plan.md) (steps D–F). Supersedes nothing.
 

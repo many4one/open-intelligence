@@ -19,6 +19,8 @@ Accepted architecture decisions were **not** moved; they remain in
 | [development/](development/) | Investigation-Driven Development method description |
 | [research/](research/) | IDD methodology study, INV-001 cycle observations, four-investigation roadmap |
 | [investigations/](investigations/) | INV-001 (Tether / Devasini) research question, reference versions and evidence manifests |
+| [research/datashare-integration-assessment.md](research/datashare-integration-assessment.md) | Datashare integration assessment (25.10.2026, German); moved here on 25.11.2026 |
+| [2026-11-dokumentanalyse/STREAMLIT_REVIEW_UI_MVP.md](2026-11-dokumentanalyse/STREAMLIT_REVIEW_UI_MVP.md) | Task for the early Streamlit review interface (28.10.2026); the interface is frozen (docs/eingefroren.md); moved here on 25.11.2026 |
 
 The INV-001 source originals used by tests (SEC Schedule 13D, GLEIF records)
 moved to [fixtures/inv-001](../../fixtures/inv-001/) with their acquisition

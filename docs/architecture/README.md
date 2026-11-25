@@ -2,6 +2,11 @@
 
 Status: architectural documentation draft. This architecture describes domain boundaries and responsibilities; it does not prescribe implementation technologies.
 
+> **Konzeptdokumentation der Revisionen v0.1–v0.10, kein Umsetzungsstand.** Welche Entscheidung heute gilt
+> (aktiv, geplant, zurückgestellt, abgelöst), steht in der Tabelle
+> [Geltungsstatus heute](decisions/README.md#geltungsstatus-heute-stand-25112026), einschließlich ADR-066 bis
+> ADR-072; was gebaut ist, in [docs/plan.md](../plan.md).
+
 ## Revision Scope
 
 v0.1 established the Vision and Core Concepts; v0.2 refined the Intelligence Pack model; v0.3 defined the Knowledge Architecture; v0.4 added heterogeneous Source Ingestion and Document Processing. v0.5 established Analysis Runtime and Orchestration and fourteen Accepted decisions, ADR-009 through ADR-022. Those records and the `docs/architecture-v0.5` branch preserve the historical v0.5 state.
