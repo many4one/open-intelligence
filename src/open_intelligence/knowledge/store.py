@@ -209,6 +209,25 @@ CREATE INDEX passages_version ON passages(version);
 CREATE INDEX reviews_article ON passage_reviews(article, text_sha256);
 PRAGMA user_version = 2;
 """
+# Version 3: exports (B4). An export is a released, locally written copy of one approved version for one
+# purpose; it is never a publication. ``publications`` is for the later upload step and has no writer yet.
+EXPORT_SCHEMA = """
+CREATE TABLE exports (
+    id INTEGER PRIMARY KEY, article INTEGER NOT NULL REFERENCES articles(id),
+    version INTEGER NOT NULL REFERENCES article_versions(id), purpose TEXT NOT NULL, out_dir TEXT NOT NULL,
+    manifest_sha256 TEXT NOT NULL, manifest TEXT NOT NULL, at TEXT NOT NULL, actor TEXT NOT NULL);
+CREATE TABLE publications (
+    id INTEGER PRIMARY KEY, export INTEGER NOT NULL REFERENCES exports(id), target TEXT NOT NULL,
+    legal_review TEXT NOT NULL, compliance TEXT NOT NULL,
+    event TEXT NOT NULL CHECK (event IN ('published', 'updated', 'withdrawn')), at TEXT NOT NULL, actor TEXT NOT NULL);
+PRAGMA user_version = 3;
+"""
+# Version 4: what the source marks of an approved version meant when it was approved (case, documents,
+# places, findings), so a later change of the case's order cannot move the approval to other sources.
+BINDING_SCHEMA = """
+ALTER TABLE article_events ADD COLUMN binding TEXT NOT NULL DEFAULT '{}';
+PRAGMA user_version = 4;
+"""
 
 
 class KnowledgeError(ValueError):
@@ -272,11 +291,13 @@ class KnowledgeStore:
             # Deleted content is overwritten in the database file itself (not in copies, see block()).
             db.execute("PRAGMA secure_delete=ON")
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version == 0:
-                db.executescript("BEGIN IMMEDIATE;" + SCHEMA + ARTICLE_SCHEMA + "COMMIT;")
-            elif version == 1:  # B2 database: add the article tables, nothing else changes
-                db.executescript("BEGIN IMMEDIATE;" + ARTICLE_SCHEMA + "COMMIT;")
-            elif version != 2:
+            # Each step adds tables or a column in one transaction; existing rows are kept as they are.
+            steps = {0: SCHEMA + ARTICLE_SCHEMA + EXPORT_SCHEMA + BINDING_SCHEMA,
+                     1: ARTICLE_SCHEMA + EXPORT_SCHEMA + BINDING_SCHEMA,  # B2: articles, exports, bindings
+                     2: EXPORT_SCHEMA + BINDING_SCHEMA, 3: BINDING_SCHEMA}
+            if version in steps:
+                db.executescript("BEGIN IMMEDIATE;" + steps[version] + "COMMIT;")
+            elif version != 4:
                 raise KnowledgeError(f"{self.path} has an unknown schema version {version}")
             yield db
         finally:

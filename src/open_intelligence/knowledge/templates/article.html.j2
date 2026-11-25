@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>{{ title }}</title>
+<link rel="stylesheet" href="kern/fira-sans.css">
+<link rel="stylesheet" href="kern/kern.min.css">
+<style>{{ style }}
+.article{max-width:48rem}.article p,.article li{hyphens:auto}
+.article blockquote{margin:16px 0;padding:4px 16px;border-left:4px solid var(--line);color:var(--muted)}
+.kennung{display:inline-block;margin-left:.4em;padding:0 .4em;border:1px solid var(--line);border-radius:3px;
+font-size:.75rem;line-height:1.4;color:var(--muted);vertical-align:middle;white-space:nowrap}
+.kennung-einordnung,.kennung-meinung,.kennung-hypothese{border-style:dashed}
+.hinweis{background:var(--info-bg);border-left:4px solid var(--info);padding:12px 16px;margin:16px 0}
+.vorschau{background:var(--diff);border-left:4px solid var(--diff-line);padding:12px 16px;margin:16px 0;font-weight:500}
+.fakten{color:var(--muted);font-size:1rem}.fakten dt{font-weight:600;float:left;clear:left;margin-right:.5em}
+.fakten dd{margin:0 0 2px 0}.belege li,.quellen li{margin-bottom:12px;font-size:1rem}
+.belege .zitat{font-style:italic}.muted{color:var(--muted)}sup a{text-decoration:none}
+code{font-size:.9em}.scroll{overflow-x:auto}table{border-collapse:collapse;margin:16px 0}
+th,td{border:1px solid var(--line);padding:4px 8px;text-align:left;vertical-align:top}
+@media print{.vorschau{border:2px solid #000}a{color:inherit}}
+</style>
+</head>
+<body><main>
+{% if preview %}
+<p class="vorschau" role="note">Vorschau – nicht freigegeben, nicht zur Weitergabe. Belegmarken sind hier nicht gegen den Fall geprüft.</p>
+{% endif %}
+<article class="article">
+<h1>{{ title }}{{ title_label }}</h1>
+<dl class="fakten">
+<dt>Stand</dt><dd>{{ facts.date }} (Version {{ facts.version }})</dd>
+<dt>Autorin</dt><dd>{{ facts.author }}</dd>
+<dt>Hilfsmittel</dt><dd>{{ facts.tools }}</dd>
+{% if facts.approved %}<dt>Freigegeben</dt><dd>{{ facts.approved }}</dd>{% endif %}
+</dl>
+{% if preview %}<p class="hinweis">Kennzeichnungen, Belege und Prüfstand dieser Vorschau sind vorläufig; was geprüft ist, steht am Ende.</p>
+{% else %}<p class="hinweis">Jede Passage ist gekennzeichnet: Tatsache, Quellenaussage, Hypothese, Meinung, Einordnung oder Überleitung. Belege führen zur Fundstelle im gespeicherten Original. Eine Quelle, die etwas sagt, beweist nicht, dass es zutrifft; eine Übereinstimmung zwischen Forderung und Gesetzestext zeigt Reihenfolge und Passung, keine Ursache.</p>{% endif %}
+{% for block in blocks %}{{ block }}
+{% endfor %}
+{% if notes %}
+<h2 id="belege">Belege</h2>
+<ol class="belege">
+{% for note in notes %}<li id="beleg-{{ loop.index }}">{{ note }}</li>
+{% endfor %}</ol>
+{% endif %}
+{% if sources %}
+<h2 id="quellen">Quellen</h2>
+<ul class="quellen">
+{% for source in sources %}<li>{{ source }}</li>
+{% endfor %}</ul>
+{% endif %}
+<h2 id="entstehung">Wie dieser Text entstanden ist</h2>
+<p>{{ origin }}</p>
+</article>
+</main></body>
+</html>

@@ -738,6 +738,58 @@ uv run open-intelligence knowledge article export altersvorsorge --out ENTWURF.m
   (`[gesperrt]`), passages, comparison, internal export, comments, review notes, proposals, status
   notes and JSON output – and the version cannot be restored.
 
+## Preview and released export
+
+Four things stay apart: the internal Markdown working copy (`article export`), the **preview**, the
+**released export** and an actual **publication** (not built yet; nothing uploads anywhere).
+
+```sh
+uv run open-intelligence knowledge article preview kostendeckel --out VORSCHAU/seite.html \
+  --workspace fall-altersvorsorge --actor NAME
+uv run open-intelligence knowledge article preflight kostendeckel --purpose "Weitergabe an Finanzwende" \
+  --workspace fall-altersvorsorge --actor NAME
+uv run open-intelligence knowledge article release kostendeckel --purpose "Weitergabe an Finanzwende" \
+  --out EXPORT_DIR --workspace fall-altersvorsorge --actor NAME
+uv run open-intelligence knowledge article exports --workspace fall-altersvorsorge --actor NAME
+```
+
+- **Preview**: the page as it would look, marked *Vorschau – nicht freigegeben, nicht zur Weitergabe*,
+  with the review as it stands (*3 von 7 Passagen gültig fachlich geprüft, 4 offen*); any version,
+  hidden passages as `[gesperrt]`, source marks not checked, not recorded.
+- **Approval binds the source marks**: `article status SLUG approved --purpose … [--case NAME]`
+  records what each mark means then – the case, the document's SHA-256 (and text field), the quote's
+  place and the SHA-256 of its text, for a Vorschrift the SHA-256 of every Fassung and a digest of the
+  computed finding. A later change of the case's order (S16 now another paper), another `--case` or a
+  changed finding stops the export until the version is approved again.
+- **Released export**: only for a version approved for exactly this `--purpose`. Before writing, the
+  **preflight** checks again: the evidence of every cited claim is **verified again** (quotes in their
+  stored texts, findings by computing the case once more; a changed finding invalidates the evidence,
+  so claim and passage need a new review); the approval holds; every cited claim is usable; the
+  source marks resolve against the bound case as at approval; and every contributing original – also
+  every Fassung behind a history reference or a `[[MinStG § 87]]` mark – is still stored and may be
+  **passed on as excerpts**: reading and referencing (`REFERENCE`, which the command grants only for
+  `preflight`, `release` and `exports`) permitted under its stored and current restrictions, its
+  current rules known, and not an internal upload without a public origin. Reading and keeping a source
+  is not permission to pass it on; in doubt there is no export. Amtliche Werke kept in a workspace have
+  current rules of their own (`acquisition/sources.py`, `OFFICIAL_WORKS`): a law promulgated in the
+  Bundesgesetzblatt (`bgbl`, § 5 Abs. 1 UrhG) and a Referentenentwurf a federal ministry published on its
+  website (`ministry-draft-bill`, § 5 Abs. 2 UrhG; cite the source, do not alter it), each only for that
+  kind of document from that website over https. Other documents of these providers get no rule; the
+  rule adds no external AI processing and does not make them public-area providers. Any obstacle and nothing is written;
+  the folder is written next to the target and moved into place only when complete.
+- The export folder (new or empty, outside the store) holds `index.html` in the KERN design, the
+  `kern/` files and `manifest.json`: article, version and its SHA-256, the approval (purpose, date),
+  the preflight checks, every claim with its evidence, every resolved mark, every source (SHA-256,
+  provider, retrieval date, link, rule for passing it on) and the SHA-256 of every file. The page is
+  the same for the same inputs. Sources appear only as excerpts and references, never in full. Not in
+  the export: comments, review notes, proposals, status notes, names of reviewers.
+- `exports` lists every released export and whether it still holds; it is *betroffen* when the
+  approval no longer holds, a cited claim is no longer usable, a contributing original was withdrawn or
+  may no longer be passed on, a file differs from the manifest, or `manifest.json` itself is missing or
+  differs from the manifest recorded with the export, or the evidence state of a cited claim differs
+  from the one recorded at export (confirming the claim again on other evidence does not revive it).
+  A failure before the export is recorded removes the folder again. An export is never a publication.
+
 ## Frozen components
 
 `open-intelligence report`, `analyze-original`, the review interface

@@ -45,6 +45,7 @@ import re
 
 from open_intelligence.cases.report import markdown_blocks
 from open_intelligence.core.foundation import digest
+from open_intelligence.knowledge import marks
 from open_intelligence.knowledge.history_refs import canonical
 from open_intelligence.knowledge.store import ARTICLE_LABELS, ARTICLE_STATUSES, KnowledgeError, KnowledgeStore
 
@@ -268,8 +269,10 @@ class Articles:
                     raise KnowledgeError(f"article {slug} has no version {number}")
                 return None
             version = dict(row)
-            events = [dict(r) for r in db.execute("SELECT status, note, purpose, version_sha256, at, actor FROM "
-                                                  "article_events WHERE version = ? ORDER BY id", (version["id"],))]
+            events = [dict(r) for r in db.execute("SELECT status, note, purpose, version_sha256, binding, at, actor "
+                                                  "FROM article_events WHERE version = ? ORDER BY id", (version["id"],))]
+        for event in events:
+            event["binding"] = json.loads(event["binding"] or "{}")
         version["status"] = events[-1]["status"] if events else "draft"
         version["status_event"] = events[-1] if events else None
         approvals = []  # the approvals since the version last left the approved status
@@ -572,10 +575,25 @@ class Articles:
                               + (f": {review['finding']}" if review["finding"] else "")})
         return found
 
-    def set_status(self, slug: str, status: str, *, actor: str, note: str = "", purpose: str = "") -> dict:
+    def case_of(self, body: str, case: str | None = None) -> str | None:
+        """The case source marks refer to: ``case`` if given, else the one case of the cited claims."""
+        if case:
+            return case
+        cases = set()
+        for claim in {int(c) for c in CLAIM_MARK.findall(body)}:
+            try:
+                cases.add(self.k.claim(claim)["case_name"])
+            except KnowledgeError:
+                pass
+        cases.discard("")
+        return cases.pop() if len(cases) == 1 else None
+
+    def set_status(self, slug: str, status: str, *, actor: str, note: str = "", purpose: str = "",
+                   case: str | None = None) -> dict:
         """Move the latest version to ``status``. Approval needs a version without problems and states
-        its purpose; a further approval of an approved version adds a purpose. A withdrawal needs a
-        note. A new version always starts as draft."""
+        its purpose; a further approval of an approved version adds a purpose. An approval binds the
+        source marks to the case (``case``, else the case of the cited claims) as they resolve now. A
+        withdrawal needs a note. A new version always starts as draft."""
         if status not in ARTICLE_STATUSES:
             raise KnowledgeError(f"status must be one of {', '.join(ARTICLE_STATUSES)}")
         version = self._raw_version(slug)
@@ -598,12 +616,21 @@ class Articles:
             if problems:
                 raise KnowledgeError(f"cannot approve: {len(problems)} problems, e.g. passage "
                                      f"{problems[0]['position']}: {problems[0]['problem']}")
-        elif purpose.strip():
-            raise KnowledgeError("only an approval states a purpose")
+            binding = {}
+            if marks.specs(version["body"]):
+                bound_case = self.case_of(version["body"], case)
+                resolved, obstacles = marks.resolve(self.k, version["body"], bound_case)
+                if obstacles:
+                    raise KnowledgeError(f"cannot approve: {obstacles[0]}")
+                binding = {"case": bound_case, "marks": resolved}
+        elif purpose.strip() or case:
+            raise KnowledgeError("only an approval states a purpose or a case")
         with self.k._transaction() as db:
-            db.execute("INSERT INTO article_events (version, status, note, purpose, version_sha256, at, actor) "
-                       "VALUES (?, ?, ?, ?, ?, ?, ?)", (version["id"], status, note.strip(), purpose.strip(),
-                                                        version["sha256"], _now(), actor))
+            db.execute("INSERT INTO article_events (version, status, note, purpose, version_sha256, binding, at, actor) "
+                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (version["id"], status, note.strip(), purpose.strip(),
+                                                           version["sha256"], json.dumps(binding if status == "approved"
+                                                                                         else {}, sort_keys=True),
+                                                           _now(), actor))
         return self.version(slug)
 
     def approval(self, slug: str, number: int | None = None) -> dict:
@@ -617,7 +644,8 @@ class Articles:
         return {"version": version["number"], "version_id": version["id"], "sha256": version["sha256"],
                 "status": version["status"], "holds": holds, "problems": problems,
                 "approvals": [{"purpose": a["purpose"], "version_sha256": a["version_sha256"], "at": a["at"],
-                               "actor": a["actor"], "holds": holds and a["version_sha256"] == version["sha256"]}
+                               "actor": a["actor"], "binding": a["binding"],
+                               "holds": holds and a["version_sha256"] == version["sha256"]}
                               for a in version["approvals"]]}
 
     # -- comments and proposals -----------------------------------------------------------------

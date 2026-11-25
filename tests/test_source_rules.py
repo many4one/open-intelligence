@@ -209,3 +209,44 @@ def test_listing_by_sha256_is_exact_and_checked(root):
     with pytest.raises(StoreError) as error:
         store.list(authority=AUTHORITY, sha256=one.sha256[:16])
     assert error.value.code == "invalid_digest"
+
+
+# -- Amtliche Werke kept in a workspace (owner decision 25.11.2026) ----------------------------------
+
+def _retrieval(provider, kind, url, stored_external=False):
+    from types import SimpleNamespace
+    operations = {Operation.READ, Operation.PROCESS, Operation.PERSIST, Operation.REFERENCE, Operation.DELETE}
+    return SimpleNamespace(provider=provider, record_kind=kind, source_url=url, final_url=url, metadata={},
+                           scope="private:" + "0" * 32, restrictions=SourceRestrictions(
+                               "open-source-research", frozenset(operations | ({EXTERNAL} if stored_external else set()))))
+
+
+@pytest.mark.parametrize("provider, kind, url", [
+    ("bgbl", "bgbl-regelungstext", "https://www.recht.bund.de/bgbl/1/2026/156/regelungstext.pdf"),
+    ("ministry-draft-bill", "draft-bill-pdf", "https://www.bundesfinanzministerium.de/Content/DE/1-Referentenentwurf.pdf"),
+    ("ministry-draft-bill", "draft-bill-pdf", "https://www.bmas.de/SharedDocs/Downloads/ref-gesetz.pdf"),
+])
+def test_published_official_works_may_be_referenced_and_passed_on(provider, kind, url):
+    current = RULES.current(_retrieval(provider, kind, url))
+    assert Operation.REFERENCE in current.allowed_operations and EXTERNAL not in current.allowed_operations
+    disclosure = RULES.disclosure(_retrieval(provider, kind, url))
+    assert disclosure.full and "§ 5 Abs." in disclosure.reason
+    assert provider not in PUBLIC_PROVIDERS  # no move into the public area
+
+
+@pytest.mark.parametrize("provider, kind, url", [
+    ("bgbl", "bgbl-regelungstext", "https://example.org/bgbl.pdf"),                     # another website
+    ("bgbl", "bgbl-anlage", "https://www.recht.bund.de/bgbl/1/2026/156/anlage.pdf"),    # another kind
+    ("ministry-draft-bill", "draft-bill-attachment", "https://www.bmas.de/anlage.pdf"),  # an attachment
+    ("ministry-draft-bill", "draft-bill-pdf", "http://www.bmas.de/ref-gesetz.pdf"),      # not https
+    ("ministry-draft-bill", "draft-bill-pdf", "https://intranet.example.de/entwurf.pdf"),  # not a ministry
+])
+def test_no_blanket_rule_for_other_documents_of_these_providers(provider, kind, url):
+    assert RULES.current(_retrieval(provider, kind, url)) is None
+    assert not RULES.disclosure(_retrieval(provider, kind, url)).full
+
+
+def test_an_official_work_rule_neither_grants_nor_removes_external_processing():
+    url = "https://www.recht.bund.de/bgbl/1/2026/156/regelungstext.pdf"
+    assert EXTERNAL not in RULES.current(_retrieval("bgbl", "bgbl-regelungstext", url)).allowed_operations
+    assert EXTERNAL in RULES.current(_retrieval("bgbl", "bgbl-regelungstext", url, stored_external=True)).allowed_operations

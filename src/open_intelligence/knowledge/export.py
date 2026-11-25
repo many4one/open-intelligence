@@ -1,0 +1,553 @@
+"""Preview and released export of articles (B4, ADR-068).
+
+Four things are kept apart:
+
+- the **internal working copy** (``Articles.export_markdown``): editable Markdown, never a release;
+- the **preview** (``preview``): the page as it would look, marked "Vorschau – nicht freigegeben",
+  written where the operator asks, not recorded and not checked against the case;
+- the **released export** (``export``): static HTML in the KERN design with a manifest, for exactly
+  one approved version and the purpose it was approved for, recorded in ``exports``;
+- the **publication** (a later step, table ``publications``): an actual upload. Nothing here uploads,
+  and an export never counts as published.
+
+Before every released export the **preflight** checks again, at that moment: the approval for this
+version and purpose holds (every passage validly reviewed, nothing hidden); every cited claim is
+usable (evidence verified, support confirmed, nothing withdrawn); every original behind a claim or
+a source mark may still be read and kept under its current restrictions; every source mark of the text (``[[S16]]``, ``[[S16 > "Zitat"]]``, ``[[MinStG § 87]]``)
+resolves against the case documents and its quote stands in the document's text. Any obstacle and
+nothing is written.
+
+The export contains the article text with its labels, the claims it cites with their quotes and
+sources, the sources with SHA-256, provider, retrieval date and link, and a manifest with the SHA-256
+of every file. It contains no comments, review notes, proposals, status notes, names of reviewers or
+full texts of sources. The HTML is the same for the same inputs (no export time in it); the manifest
+records when and by whom the export was made.
+"""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import html
+import os
+import shutil
+import uuid
+import json
+from pathlib import Path
+import re
+
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+from markupsafe import Markup
+
+from open_intelligence.acquisition.common import LOCAL_FILE
+from open_intelligence.cases.report import markdown_blocks
+from open_intelligence.cases.store import CaseError
+from open_intelligence.comparison import pages
+from open_intelligence.core.foundation import Operation, digest
+from open_intelligence.data.original_store import StoreError
+from open_intelligence.knowledge import marks as marks_module, texts
+from open_intelligence.knowledge.articles import CLAIM_MARK, HIDDEN, LABEL, Articles
+from open_intelligence.knowledge.store import KnowledgeError
+
+DISCLOSE = (Operation.READ, Operation.REFERENCE)  # what passing excerpts on needs (documents/service.py)
+
+FORMAT = "open-intelligence/article-export/v1"
+LABEL_NAMES = {"tatsache": "Tatsache", "quellenaussage": "Quellenaussage", "hypothese": "Hypothese",
+               "meinung": "Meinung", "einordnung": "Einordnung", "ueberleitung": "Überleitung"}
+KIND_NAMES = {"registerangabe": "Registerangabe (Selbstangabe)", "quellenaussage": "Quellenaussage",
+              "tatsache": "Tatsache", "uebereinstimmung": "Übereinstimmung", "einordnung": "Einordnung",
+              "hypothese": "Hypothese"}
+_TOKEN = re.compile(r"\[\[.+?\]\]|\[[^\]\n]+\]\([^)\s]+\)|`[^`\n]+`")
+_QUOTE = re.compile(r'^(\w+)\s*>\s*["„“](.+?)["“”]$', re.S)
+_ENV = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"),
+                   autoescape=select_autoescape(["html", "j2"]), keep_trailing_newline=True)
+
+
+class ExportError(KnowledgeError):
+    """The preflight found obstacles; nothing was written."""
+
+    def __init__(self, obstacles: list[str]):
+        super().__init__(f"no export: {len(obstacles)} obstacles, e.g. {obstacles[0]}")
+        self.obstacles = obstacles
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _e(value) -> str:
+    return html.escape("" if value is None else str(value))
+
+
+def _date(iso: str) -> str:
+    return f"{iso[8:10]}.{iso[5:7]}.{iso[:4]}" if iso and len(iso) >= 10 else iso or ""
+
+
+def _link(url: str | None, label: str, page: int | None = None) -> str:
+    return pages._link(url, label, page)
+
+
+class Exporter:
+    """Preview and released export of the articles of one scope."""
+
+    def __init__(self, articles: Articles):
+        self.articles, self.k = articles, articles.k
+
+    # -- preflight ------------------------------------------------------------------------------
+
+    @contextmanager
+    def _one_computation(self):
+        """Within one preflight every case is computed at most once (claims and marks share it)."""
+        original, cache = self.k.compute, {}
+
+        def compute(case, actor):
+            if case not in cache:
+                cache[case] = original(case, actor)
+            return cache[case]
+        self.k.compute = compute
+        try:
+            yield
+        finally:
+            self.k.compute = original
+
+    def _passable(self, sha: str) -> tuple[str | None, dict | None]:
+        """(obstacle, description) for passing excerpts of an original on (ADR-046, ADR-067): every stored
+        copy must still permit reading and referencing under its stored and current restrictions, the
+        current restrictions of its source must be known, and it must not be an internal upload without a
+        public origin. A source that may not be passed on in full may still be quoted."""
+        outcome, detail = self.k._permission(sha)
+        if outcome != "ok":
+            return f"original {sha[:12]}: {detail}", None
+        copies = []
+        try:
+            for holder in self.k.ctx.readable():
+                if holder.index.exists():
+                    copies += [(holder, r) for r in holder.list(authority=self.k.authority, sha256=sha)]
+            for holder, retrieval in copies:
+                for operation in DISCLOSE:
+                    holder.check(retrieval, operation, authority=self.k.authority, configured=True)
+                if retrieval.provider == LOCAL_FILE and not retrieval.metadata.get("public_url"):
+                    return (f"original {sha[:12]} is an internal upload without a public origin; passing it on "
+                            "is not settled"), None
+            disclosure = self.k.ctx.disclosure(sha, authority=self.k.authority)
+        except (StoreError, OSError) as error:
+            return f"original {sha[:12]} may not be passed on: {error}", None
+        if not copies:
+            return f"original {sha[:12]} is no longer stored here", None
+        retrieval = max((r for _, r in copies), key=lambda r: r.retrieved_at)
+        return None, {"sha256": sha, "retrieval_id": retrieval.retrieval_id, "provider": retrieval.provider,
+                      "record_kind": retrieval.record_kind, "source_url": retrieval.source_url,
+                      "retrieved_at": retrieval.retrieved_at, "full_text": False,
+                      "full_text_permitted": disclosure.full, "full_text_barred": disclosure.barred,
+                      "disclosure": disclosure.reason}
+
+    def preflight(self, slug: str, *, purpose: str, number: int | None = None, case: str | None = None) -> dict:
+        """Everything the export needs, checked now; ``obstacles`` lists what stands in the way. The
+        evidence of every cited claim is verified again (quotes in their stored text versions, findings
+        by computing the case again; a changed finding invalidates the evidence, so the claim and the
+        passage need a new review), the source marks are resolved again and compared with what they
+        meant at approval, and every contributing original must still permit passing excerpts on."""
+        obstacles = []
+        raw = self.articles._raw_version(slug, number)
+        if raw is None:
+            raise KnowledgeError(f"article {slug} has no version")
+        try:
+            self.k.authority.require(Operation.REFERENCE)
+        except StoreError:
+            obstacles.append("the operator did not allow passing sources on (REFERENCE) for this run")
+        claims = sorted({int(c) for c in CLAIM_MARK.findall(raw["body"])})
+        with self._one_computation():
+            for claim in claims:  # verify first: a changed finding must reach the approval check below
+                try:
+                    for outcome in self.k.verify(claim, actor=self.k.authority.actor):
+                        if outcome["result"] != "ok":
+                            obstacles.append(f"claim A{claim}: evidence {outcome['evidence']} {outcome['result']} "
+                                             f"({outcome['detail']})")
+                except KnowledgeError as error:
+                    obstacles.append(f"claim A{claim}: {error}")
+            approval = self.articles.approval(slug, raw["number"])
+            granted = next((a for a in approval["approvals"] if a["purpose"] == purpose), None)
+            if granted is None:
+                obstacles.append(f"version {raw['number']} is not approved for {purpose!r}"
+                                 + (f" (approved for: {', '.join(a['purpose'] for a in approval['approvals'])})"
+                                    if approval["approvals"] else ""))
+            elif not granted["holds"]:
+                obstacles.append(f"the approval of version {raw['number']} for {purpose!r} no longer holds")
+            if granted and granted["version_sha256"] != raw["sha256"]:
+                obstacles.append("the approval names another text than the stored version")
+            obstacles += [f"passage {p['position'] or '–'}: {p['problem']}" for p in approval["problems"]]
+            cited, sources = [], {}
+            for claim in claims:
+                try:
+                    status, row = self.k.status(claim), self.k.claim(claim)
+                except KnowledgeError as error:
+                    obstacles.append(f"claim A{claim}: {error}")
+                    continue
+                if not status["usable"]:
+                    obstacles.append(f"claim A{claim} is not usable (support {status['support']}, quote "
+                                     f"{status['quote']}, finding {status['finding']})")
+                    continue
+                items = []
+                for evidence in self.k.evidence(claim):
+                    if not evidence["active"] or evidence["direction"] != "supports":
+                        continue
+                    if evidence["kind"] == "quote":
+                        version = self.k.text_version(evidence["text_version"])
+                        items.append({"kind": "quote", "evidence": evidence["id"], "quote": evidence["quote"],
+                                      "page": evidence["page"], "chars": [evidence["char_start"], evidence["char_end"]],
+                                      "original_sha256": version["original_sha256"], "text_sha256": version["sha256"],
+                                      "tool": version["tool"], "tool_version": version["tool_version"]})
+                        sources.setdefault(version["original_sha256"], set()).add(f"A{claim}")
+                    else:
+                        ref = self.k.history_ref(evidence["history_ref"])
+                        items.append({"kind": "history", "evidence": evidence["id"], "key": ref["key"],
+                                      "label": ref["label"],
+                                      "finding": (ref["snapshot"] or {}).get("step", {}).get("state"),
+                                      "fassung": (ref["snapshot"] or {}).get("version", {}).get("label"),
+                                      "version_sha256": ref["version_sha256"], "inputs_sha256": ref["inputs_sha256"],
+                                      "processing": ref["processing"], "snapshot_sha256": ref["snapshot_sha256"]})
+                        for item in ref["inputs"]:
+                            sources.setdefault(item["sha256"], set()).add(f"A{claim}")
+                cited.append({"id": claim, "kind": row["kind"], "text": row["text"], "state": status["state"],
+                              "evidence": items})
+            bound = (granted or {}).get("binding") or {}
+            resolved = {}
+            if marks_module.specs(raw["body"]):
+                bound_case = bound.get("case")
+                if not bound_case:
+                    obstacles.append("the source marks were not bound to a case at approval; approve again")
+                elif case and case != bound_case:
+                    obstacles.append(f"the approval is bound to case {bound_case}, not {case}")
+                else:
+                    resolved, found = marks_module.resolve(self.k, raw["body"], bound_case)
+                    obstacles += found
+                    obstacles += [f"{d}; review the approval again"
+                                  for d in marks_module.differences(bound.get("marks"), resolved)]
+        for spec, entry in resolved.items():
+            for sha in [entry["sha256"]] if entry.get("sha256") else entry.get("inputs", []):
+                sources.setdefault(sha, set()).add(f"[[{spec}]]")
+        labels = {}  # the case's own label of each document, for the list of sources
+        label_case = bound.get("case") or self.articles.case_of(raw["body"], case)
+        if label_case:
+            try:
+                labels = {d["sha256"]: d["label"] for d in marks_module.documents(self.k.ctx, label_case).values()}
+            except CaseError:
+                labels = {}
+        described = []
+        for sha in sorted(sources):
+            obstacle, description = self._passable(sha)
+            if obstacle:
+                obstacles.append(obstacle)
+                continue
+            described.append({**description, "label": labels.get(sha, ""), "used_by": sorted(sources[sha])})
+        return {"version": raw, "approval": granted, "claims": cited, "marks": resolved, "sources": described,
+                "obstacles": list(dict.fromkeys(obstacles))}
+
+    # -- rendering ------------------------------------------------------------------------------
+
+    def _page(self, raw: dict, shown: dict, check: dict, *, preview: bool) -> str:
+        notes, numbers = [], {}
+        sources = {s["sha256"]: s for s in check["sources"]}
+        mark_docs = {e["sha256"]: e for e in check["marks"].values() if e.get("sha256")}
+
+        def source_label(sha: str) -> str:
+            doc = mark_docs.get(sha)
+            source = sources.get(sha, {})
+            label = (doc or {}).get("label") or source.get("label") or source.get("record_kind") or "Dokument"
+            return (f"{_link(source.get('source_url') or (doc or {}).get('link'), label)} "
+                    f'<span class="muted">({_e(source.get("provider", ""))}, abgerufen '
+                    f"{_e(_date(source.get('retrieved_at', '')))}, SHA-256 {_e(sha[:16])}…)</span>")
+
+        def note_for(key: str, make) -> int:
+            if key not in numbers:
+                notes.append(Markup(make()))
+                numbers[key] = len(notes)
+            return numbers[key]
+
+        claims = {c["id"]: c for c in check["claims"]}
+
+        def claim_note(claim_id: int) -> str:
+            claim = claims.get(claim_id)
+            if claim is None:
+                status = self.k.claim(claim_id)
+                text = status["text"] if status["text"] is not None else HIDDEN
+                return f"Aussage A{claim_id}: {_e(text)} <strong>(nicht verwendbar)</strong>"
+            parts = [f"<strong>{_e(KIND_NAMES.get(claim['kind'], claim['kind']))}:</strong> {_e(claim['text'])}"]
+            for item in claim["evidence"]:
+                if item["kind"] == "quote":
+                    page = f", S. {item['page']}" if item["page"] else ""
+                    parts.append(f'<br><span class="zitat">„{_e(item["quote"])}“</span>{_e(page)} – '
+                                 + source_label(item["original_sha256"]))
+                else:
+                    parts.append(f"<br>Verlauf {_e(item['label'])}: {_e(item['finding'])} in {_e(item['fassung'])} "
+                                 f'<span class="muted">(berechnet, Verfahren {_e(item["processing"].get("history"))})</span>')
+            return "".join(parts)
+
+        def mark_note(spec: str) -> str:
+            entry = check["marks"].get(spec)
+            if entry is None:
+                return f"{_e(spec)} <strong>(nicht geprüft)</strong>"
+            if entry["kind"] == "provision":
+                return f"Vorschrift {_e(entry['label'])}: Verlauf im Fall (Verfahren {_e(entry['method'])})"
+            if entry["kind"] == "quote":
+                page = f", S. {entry['page']}" if entry["page"] else ""
+                return f'<span class="zitat">„{_e(entry["quote"])}“</span>{_e(page)} – ' + source_label(entry["sha256"])
+            return source_label(entry["sha256"])
+
+        def token(text: str) -> str:
+            if text.startswith("[["):
+                spec, _, shown_text = text[2:-2].partition("|")
+                spec = spec.strip()
+                if re.fullmatch(r"A\d+", spec):
+                    number = note_for(spec, lambda: claim_note(int(spec[1:])))
+                    shown_label = _e(shown_text.strip()) if shown_text.strip() else ""
+                else:
+                    number = note_for(spec, lambda: mark_note(spec))
+                    entry = check["marks"].get(spec, {})
+                    quote = _QUOTE.match(spec)
+                    shown_label = _e(shown_text.strip() or (f"„{' '.join(quote.group(2).split())}“" if quote
+                                                            else entry.get("label", spec)))
+                return f'{shown_label}<sup><a href="#beleg-{number}">[{number}]</a></sup>'
+            if text.startswith("`"):
+                return f"<code>{_e(text[1:-1])}</code>"
+            label, url = re.match(r"\[([^\]]+)\]\(([^)]+)\)", text).groups()
+            return _link(url, label) if url.startswith(("https://", "http://")) else _e(label)
+
+        def inline(text: str) -> str:
+            label = None
+            if m := LABEL.search(text):
+                label, text = m.group(1), text[:m.start()].rstrip()
+            stash = []
+
+            def keep(m):
+                stash.append(token(m.group(0)))
+                return f"\x00{len(stash) - 1}\x00"
+            escaped = html.escape(_TOKEN.sub(keep, text), quote=False)
+            escaped = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", escaped)
+            escaped = re.sub(r"(?<![*\w])\*(?![\s*])(.+?)(?<![\s*])\*(?![*\w])", r"<em>\1</em>", escaped)
+            escaped = re.sub(r"\x00(\d+)\x00", lambda m: stash[int(m.group(1))], escaped)
+            if label:
+                escaped += f' <span class="kennung kennung-{_e(label)}">{_e(LABEL_NAMES.get(label, label))}</span>'
+            return escaped
+
+        body = shown["body"] if shown["body"] is not None else ""
+        blocks, first_title = [], True
+        for block in markdown_blocks(body.split("\n"), 1):
+            kind = block[0]
+            if kind == "h":
+                if block[1] == 1 and first_title:
+                    first_title = False
+                    continue
+                level = max(block[1], 2)
+                blocks.append(Markup(f"<h{level}>{inline(block[2])}</h{level}>"))
+            elif kind == "p":
+                blocks.append(Markup(f"<p>{inline(block[1])}</p>"))
+            elif kind == "quote":
+                blocks.append(Markup(f"<blockquote><p>{inline(block[1])}</p></blockquote>"))
+            elif kind in ("ul", "ol"):
+                items = "".join(f"<li>{inline(' '.join([t] + [s[0] for s in subs]))}</li>" for t, _, subs in block[1])
+                blocks.append(Markup(f"<{kind}>{items}</{kind}>"))
+            elif kind == "table":
+                head = "".join(f"<th>{inline(c)}</th>" for c in block[1])
+                rows = "".join("<tr>" + "".join(f"<td>{inline(c)}</td>" for c in cells) + "</tr>" for cells, _ in block[2])
+                blocks.append(Markup(f'<div class="scroll"><table><tr>{head}</tr>{rows}</table></div>'))
+            elif kind == "hr":
+                blocks.append(Markup("<hr>"))
+        title = shown["title"]
+        title_label = ""
+        if m := LABEL.search(title or ""):
+            title = title[:m.start()].rstrip()
+        def used(item: str) -> str:
+            if item.startswith("A"):
+                return f"Aussage {item}"
+            return "Zitat im Text" if ">" in item else "Verweis im Text"
+        listed = [Markup(f"{source_label(s['sha256'])}<br><span class=\"muted\">belegt: "
+                         f"{_e(', '.join(dict.fromkeys(used(i) for i in s['used_by'])))}</span>")
+                  for s in check["sources"]]
+        approval = check.get("approval")
+        facts = {"date": _date(raw["created_at"]), "version": raw["number"], "author": raw["created_by"],
+                 "tools": raw["tools"] or "keine angegeben",
+                 "approved": _date(approval["at"]) if approval and not preview else ""}
+        written = f"Geschrieben von {raw['created_by']}" + (f" mit Hilfe von {raw['tools']}" if raw["tools"] else "")
+        if preview:
+            # The preview says what is reviewed now, never more.
+            state = check["review_state"]
+            origin = (f"{written}. Prüfstand dieser Vorschau: {state['valid']} von {state['total']} Passagen gültig "
+                      f"fachlich geprüft, {state['open']} offen; Belegmarken und Quellen sind hier nicht geprüft. "
+                      "Diese Vorschau ist nicht freigegeben.")
+        else:
+            origin = (f"{written}. Jede Passage, auch Titel und Überschriften, wurde vor der Freigabe einzeln fachlich "
+                      "geprüft; Zitate und berechnete Befunde wurden unmittelbar vor diesem Export erneut gegen die "
+                      "gespeicherten Originale geprüft. Die Fassung ist für einen bestimmten Zweck freigegeben; das "
+                      "Manifest (manifest.json) nennt die Prüfsummen aller Dateien und Quellen.")
+        return _ENV.get_template("article.html.j2").render(
+            title=title, title_label=Markup(title_label), style=Markup(pages.STYLE), preview=preview, facts=facts,
+            blocks=blocks, notes=notes, sources=listed, origin=origin)
+
+    # -- preview and export ---------------------------------------------------------------------
+
+    def preview(self, slug: str, out: Path, *, number: int | None = None) -> Path:
+        """The page of a version as it would look, marked as a preview; not recorded, not a release.
+        Hidden passages show as ``[gesperrt]``; source marks are not checked."""
+        raw = self.articles._raw_version(slug, number)
+        if raw is None:
+            raise KnowledgeError(f"article {slug} has no version")
+        shown, _ = self.articles._shown(raw)
+        if shown["body"] is None:
+            raise KnowledgeError(f"version {raw['number']} {shown['protected']}; no preview")
+        cited = []
+        for claim in sorted({int(c) for c in CLAIM_MARK.findall(shown["body"])}):
+            status = self.k.status(claim)
+            if status["usable"]:
+                row = self.k.claim(claim)
+                cited.append({"id": claim, "kind": row["kind"], "text": row["text"], "state": status["state"],
+                              "evidence": []})
+        valid = self.articles.reviews(slug, raw["number"])
+        state = {"total": len(valid), "valid": sum(1 for r in valid.values() if r and r["result"] == "ok")}
+        state["open"] = state["total"] - state["valid"]
+        out = Path(out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        pages.write_assets(out.parent)
+        out.write_text(self._page(raw, shown, {"claims": cited, "marks": {}, "sources": [], "approval": None,
+                                               "review_state": state}, preview=True), encoding="utf-8")
+        return out
+
+    def export(self, slug: str, out_dir: Path, *, purpose: str, actor: str, number: int | None = None,
+               case: str | None = None) -> dict:
+        """The released export of an approved version for ``purpose``, after the preflight; any obstacle
+        and nothing is written. ``out_dir`` must be empty or new and lie outside the store."""
+        out_dir = Path(out_dir).resolve()
+        store_root = Path(self.k.ctx.root).resolve()
+        if out_dir == store_root or store_root in out_dir.parents:
+            raise KnowledgeError("the export folder must lie outside the store")
+        if out_dir.exists() and (not out_dir.is_dir() or any(out_dir.iterdir())):
+            raise KnowledgeError(f"{out_dir} exists and is not an empty folder")
+        check = self.preflight(slug, purpose=purpose, number=number, case=case)
+        if check["obstacles"]:
+            raise ExportError(check["obstacles"])
+        raw = check["version"]
+        shown, _ = self.articles._shown(raw)
+        page = self._page(raw, shown, check, preview=False)
+        # Written into a hidden folder next to the target and moved into place only when complete; a
+        # failure leaves neither a folder nor a recorded export.
+        out_dir.parent.mkdir(parents=True, exist_ok=True)
+        staging = out_dir.parent / f".{out_dir.name}.unfertig-{uuid.uuid4().hex[:8]}"
+        try:
+            staging.mkdir()
+            result = self._write(staging, out_dir, slug, raw, page, check, purpose, actor)
+        except BaseException:
+            shutil.rmtree(staging, ignore_errors=True)
+            raise
+        return result
+
+    def _write(self, staging: Path, out_dir: Path, slug: str, raw: dict, page: str, check: dict, purpose: str,
+               actor: str) -> dict:
+        pages.write_assets(staging)
+        (staging / "index.html").write_text(page, encoding="utf-8")
+        files = sorted(p for p in staging.rglob("*") if p.is_file())
+        article = self.articles.article(slug)
+        approval = check["approval"]
+        manifest = {
+            "format": FORMAT, "kind": "released export (not a publication)",
+            "article": {"slug": slug, "title": raw["title"], "kind": article["kind"]},
+            "version": {"number": raw["number"], "sha256": raw["sha256"], "created_at": raw["created_at"],
+                        "author": raw["created_by"], "tools": raw["tools"], "parser": raw["parser"]},
+            "approval": {"purpose": purpose, "at": approval["at"], "version_sha256": approval["version_sha256"],
+                         "approved_by": approval["actor"] if approval["actor"] == raw["created_by"]
+                         else "recorded internally"},
+            "preflight": {"result": "no obstacles", "checks": [
+                "approval for this version and purpose holds", "every passage validly reviewed, nothing hidden",
+                "evidence of every cited claim verified again (quotes in their stored texts, findings recomputed)",
+                "every cited claim usable",
+                "every contributing original stored, permitted to be read and referenced now, its current rules "
+                "known, no internal upload (excerpts only, no full texts)",
+                "every source mark resolved against the case and unchanged since approval"],
+                "bound_case": ((check["approval"] or {}).get("binding") or {}).get("case")},
+            "claims": check["claims"], "marks": check["marks"], "sources": check["sources"],
+            "files": [{"path": str(p.relative_to(staging)), "sha256": digest(p.read_bytes()), "bytes": p.stat().st_size}
+                      for p in files],
+            "exported_at": _now(), "exported_by": actor if actor == raw["created_by"] else "recorded internally",
+            "software": texts.software_version(),
+            "limits": "A source reporting something is not proof that it is true; quotes are excerpts, no full texts."}
+        text = json.dumps(manifest, indent=1, ensure_ascii=False, sort_keys=True) + "\n"
+        (staging / "manifest.json").write_text(text, encoding="utf-8")
+        manifest_sha = digest(text.encode("utf-8"))
+        for path in [*files, staging / "manifest.json"]:  # durable before the export is recorded
+            with open(path, "rb") as handle:
+                os.fsync(handle.fileno())
+        moved = False
+        try:
+            with self.k._transaction() as db:
+                export_id = db.execute("INSERT INTO exports (article, version, purpose, out_dir, manifest_sha256, "
+                                       "manifest, at, actor) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                                       (article["id"], raw["id"], purpose, str(out_dir), manifest_sha, text,
+                                        manifest["exported_at"], actor)).lastrowid
+                if out_dir.exists():
+                    out_dir.rmdir()  # checked empty above
+                os.replace(staging, out_dir)  # the export exists only once it is complete and recorded
+                moved = True
+        except BaseException:
+            if moved:  # the record was not committed: no unrecorded released export may remain
+                shutil.rmtree(out_dir, ignore_errors=True)
+            raise
+        return {"export": export_id, "out_dir": str(out_dir), "manifest_sha256": manifest_sha,
+                "files": len(files) + 1, "version": raw["number"], "purpose": purpose}
+
+    # -- existing exports -----------------------------------------------------------------------
+
+    def exports(self, slug: str | None = None) -> list[dict]:
+        """Recorded exports with whether they still hold: the approval, the claims and the originals are
+        checked again, and the files against the manifest. ``affected`` lists what changed; an export is
+        never a publication."""
+        with self.k._db() as db:
+            rows = [dict(r) for r in db.execute(
+                "SELECT e.*, a.slug, v.number FROM exports e JOIN articles a ON a.id = e.article "
+                "JOIN article_versions v ON v.id = e.version" + (" WHERE a.slug = ?" if slug else "") + " ORDER BY e.id",
+                (slug,) if slug else ())]
+        for row in rows:
+            manifest = json.loads(row.pop("manifest"))
+            affected = []
+            approval = self.articles.approval(row["slug"], row["number"])
+            granted = next((a for a in approval["approvals"] if a["purpose"] == row["purpose"]), None)
+            if not granted or not granted["holds"]:
+                affected.append("the approval for this purpose no longer holds")
+            for claim in manifest["claims"]:
+                status = self.k.status(claim["id"])
+                if not status["usable"]:
+                    affected.append(f"claim A{claim['id']} is no longer usable")
+                if status["state"] != claim["state"]:
+                    # A claim confirmed again on other evidence does not make an old export valid again.
+                    affected.append(f"claim A{claim['id']}: evidence state {claim['state']} at export, now "
+                                    f"{status['state']}")
+            for source in manifest["sources"]:  # every contributing original, also those of a Verlauf
+                obstacle, _ = self._passable(source["sha256"])
+                if obstacle:
+                    affected.append(obstacle)
+            affected += verify_files(Path(row["out_dir"]), manifest, row["manifest_sha256"])
+            row["affected"] = affected
+            row["holds"] = not affected
+        return rows
+
+
+def verify_files(out_dir: Path, manifest: dict, manifest_sha256: str | None = None) -> list[str]:
+    """Differences between an export folder and its manifest: the manifest file itself against the
+    SHA-256 recorded with the export, and every file it lists (missing, changed or extra files)."""
+    if not out_dir.is_dir():
+        return [f"the export folder {out_dir} is gone"]
+    problems, listed = [], {f["path"] for f in manifest["files"]}
+    written = out_dir / "manifest.json"
+    if manifest_sha256 is not None:
+        if not written.is_file():
+            problems.append("manifest.json is missing")
+        elif digest(written.read_bytes()) != manifest_sha256:
+            problems.append("manifest.json differs from the manifest recorded with the export")
+    for entry in manifest["files"]:
+        path = out_dir / entry["path"]
+        if not path.is_file():
+            problems.append(f"file missing: {entry['path']}")
+        elif digest(path.read_bytes()) != entry["sha256"]:
+            problems.append(f"file changed: {entry['path']}")
+    for path in out_dir.rglob("*"):
+        if path.is_file() and path.name != "manifest.json" and str(path.relative_to(out_dir)) not in listed:
+            problems.append(f"file not in the manifest: {path.relative_to(out_dir)}")
+    return problems
