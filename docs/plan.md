@@ -98,7 +98,7 @@ Architektur auf (Original-Speicher, Arbeitsbereiche, Fälle, Wissensspeicher, Ar
 Redaktion) und beginnt erst nach der Abnahme von B7; B6 und B7 werden dadurch nicht verzögert.
 Reihenfolge und Zuschnitt der Schritte werden vor Beginn festgelegt, jeweils als eigene PRs.
 Erster Abschnitt: **C1** (Dokumentenimport, Bibliothek, Themen, fallübergreifende Suche, dauerhafte
-Kennungen), Plan in [c1-plan.md](c1-plan.md).
+Kennungen, Prüfaufwand nach Art der Wiedergabe), Plan in [c1-plan.md](c1-plan.md).
 
 - **Allgemeiner Dokumentenimport über die Redaktion**, besonders PDF-Dateien, Studien, Gutachten und
   wissenschaftliche Veröffentlichungen: Upload in den Original-Speicher des Arbeitsbereichs mit
@@ -121,6 +121,20 @@ Kennungen), Plan in [c1-plan.md](c1-plan.md).
   Textüberarbeitungen) über Ollama auf diesem Rechner, nie als bestätigt gespeichert, mit Modelllauf;
   vertrauliche Dokumente nur lokal; externe KI nur, wo Bedienerin, jede Quelle und die Schutzstufe des
   Bereichs es erlauben (Prüfung vor jedem Aufruf, Sicherheitsstrang).
+- **Redaktioneller Prüfgrundsatz** (25.11.2026, ADR-068): Die menschliche Redaktion prüft die
+  inhaltliche Leistung der KI, nicht erneut technisch verifizierte Zitate.
+  - Wortlaut, Fundstelle, Seite und Quellenzuordnung prüft die Maschine.
+  - Sinngemäße Wiedergaben, Zusammenfassungen, Interpretationen, Schlussfolgerungen, Bewertungen und
+    quellenübergreifende Analysen bestätigt, ändert oder verwirft eine Person; sie kann auch weitere
+    Recherche verlangen. Die Originalpassagen stehen dabei mit Kontext, Titel und Seite daneben.
+  - Ein korrektes Zitat beweist nie die daraus gezogene Schlussfolgerung.
+  - Bestätigtes wird ohne neue Einzelprüfung wiederverwendet, solange Bedeutung, Belegstand und Kontext
+    gleich bleiben.
+  - Die Freigabe des Gesamtartikels bleibt.
+  - Wörtliche Wiedergaben sind ohne Einzelprüfung nur verwendbar, wenn sie nichts hinzufügen (keine
+    Interpretation, Bewertung oder Tatsachenbehauptung). Eine Sammelprüfung gibt nichts durch eine
+    Voreinstellung frei.
+  - Abgleich mit B5–B7 und Umsetzung als Schritt **C1.0d** in [c1-plan.md](c1-plan.md), als Nächstes vor C1.1.
 - **Redaktion als durchgängige Arbeitsoberfläche** (Zielbild seit B6): links die dauerhafte Navigation
   (Übersicht, Fälle, Quellen, Wissensbibliothek, Organisationen, offene Prüfungen, Artikel, Dossiers,
   Buchprojekte, Exporte), in der Mitte der aktive Arbeitsbereich, rechts der Kontext (Belege,
