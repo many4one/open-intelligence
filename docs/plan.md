@@ -131,7 +131,10 @@ Kennungen, Prüfaufwand nach Art der Wiedergabe), Plan in [c1-plan.md](c1-plan.m
   - Bestätigtes wird ohne neue Einzelprüfung wiederverwendet, solange Bedeutung, Belegstand und Kontext
     gleich bleiben.
   - Die Freigabe des Gesamtartikels bleibt.
-  - Abgleich mit B5–B7 und Umsetzung als Schritt **C1.0d** in [c1-plan.md](c1-plan.md).
+  - Wörtliche Wiedergaben sind ohne Einzelprüfung nur verwendbar, wenn sie nichts hinzufügen (keine
+    Interpretation, Bewertung oder Tatsachenbehauptung). Eine Sammelprüfung gibt nichts durch eine
+    Voreinstellung frei.
+  - Abgleich mit B5–B7 und Umsetzung als Schritt **C1.0d** in [c1-plan.md](c1-plan.md), als Nächstes vor C1.1.
 - **Redaktion als durchgängige Arbeitsoberfläche** (Zielbild seit B6): links die dauerhafte Navigation
   (Übersicht, Fälle, Quellen, Wissensbibliothek, Organisationen, offene Prüfungen, Artikel, Dossiers,
   Buchprojekte, Exporte), in der Mitte der aktive Arbeitsbereich, rechts der Kontext (Belege,

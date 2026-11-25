@@ -47,6 +47,8 @@ Owner decision of 25 November 2026. The goal is an efficient one-person editoria
   - the attribution of a quote or register value to its source, where it comes from the stored metadata (author or submitting organisation, title, date) and not from free text.
 
   A technically verified quote needs no separate human confirmation of its wording. The same holds for a value reported by a structured source and for a computed history finding, as long as they are shown in wording the system generates from them.
+
+  Such a verbatim rendering is usable without a person's individual review **only if it adds nothing**: no further interpretation, assessment or factual assertion. It consists of the system's attribution and the verbatim quote only, and it counts as a source statement („the source says …“), never as a fact („it is so“). Any added word, a shortening that changes the sense, or a classification makes it a claim a person judges.
 - **Judged by people, always and explicitly:**
   - paraphrases, summaries and interpretations;
   - conclusions and assessments;
@@ -65,7 +67,10 @@ Owner decision of 25 November 2026. The goal is an efficient one-person editoria
   - A confirmed claim is reusable everywhere, without a new review, as long as its meaning, its evidence state and its relevant context are unchanged.
   - A passage that reproduces a confirmed claim unchanged in the same kind of context inherits its review.
   - Changed wording, a new evidence state or a changed context make it reviewable again (the binding rules above stay).
-  - Structural and explicitly non-factual passages may be reviewed together in one step. Each still answers whether it asserts a fact, so a relabelled factual claim is still found.
+  - Structural and explicitly non-factual passages may be reviewed together in one step. In that step:
+    - Nothing is preset. Each passage needs the person's explicit decision whether it asserts a fact; without one it stays unreviewed and blocks approval. An unsupported factual assertion is therefore never released by a default, and a relabelled factual claim is still found.
+    - Without an explicit decision, only a safe rule counts: an unchanged passage inheriting a valid review under the binding rules above, or a confirmed claim taken over unchanged.
+    - Label, length or kind of passage (heading, opinion) is never such a rule.
 - **The final editorial approval of the whole article stays required.** Before every export the machine checks all quotes, sources and rules again (unchanged).
 
 ## Consequences
