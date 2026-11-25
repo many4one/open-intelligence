@@ -106,7 +106,14 @@ async def edit_page(request: Request):
     version = articles.version(slug)
     if version and version["protected"]:
         raise KnowledgeError(f"the latest version {version['protected']}; restore an earlier version or write anew")
-    return _page(request, "edit.html.j2", article=article, version=version,
+    cited = []
+    for claim_id in sorted({c for p in (articles.passages(slug) if version else []) for c in p["claims"]}):
+        try:
+            claim = articles.k.claim(claim_id)
+            cited.append({"id": claim_id, "text": claim["text"], "usable": articles.k.status(claim_id)["usable"]})
+        except KnowledgeError:
+            cited.append({"id": claim_id, "text": None, "usable": False})
+    return _page(request, "edit.html.j2", article=article, version=version, cited=cited,
                  body=version["body"] if version else f"# {article['title']}\n\n", **_names())
 
 
@@ -312,8 +319,41 @@ async def release(request: Request):
                  f"{result['out_dir']} ({result['files']} Dateien) – keine Veröffentlichung")
 
 
+@_guarded
+async def open_reviews(request: Request):
+    """What waits for a person: claims not (or no longer) confirmed, and article versions with obstacles."""
+    _, articles = _articles(request)
+    knowledge = articles.k
+    claims = []
+    for claim in knowledge.claims():
+        status = knowledge.status(claim["id"])
+        if not status["blocked"] and status["support"] in ("open", "review_again", "disputed", "uncertain"):
+            claims.append({**claim, "status": status})
+    pending = []
+    for article in articles.articles():
+        if article["latest"] and article["latest"]["status"] in ("draft", "in_review"):
+            problems = articles.problems(article["slug"])
+            if problems:
+                pending.append({**article, "problems": len(problems)})
+    return _page(request, "reviews.html.j2", claims=claims, articles=pending, **_names())
+
+
+@_guarded
+async def all_exports(request: Request):
+    _, articles = _articles(request, reference=True)
+    return _page(request, "exports.html.j2", exports=Exporter(articles).exports(), **_names())
+
+
+@_guarded
+async def dossiers(request: Request):
+    _, articles = _articles(request)
+    return _page(request, "articles.html.j2", articles=[a for a in articles.articles() if a["kind"] == "dossier"],
+                 kinds=("dossier",) + tuple(k for k in KINDS if k != "dossier"), heading="Dossiers", **_names())
+
+
 def routes() -> list[Route]:
-    return [Route("/artikel", articles_page), Route("/artikel", create_article, methods=["POST"]),
+    return [Route("/pruefungen", open_reviews), Route("/exporte", all_exports), Route("/dossiers", dossiers),
+            Route("/artikel", articles_page), Route("/artikel", create_article, methods=["POST"]),
             Route("/artikel-import", import_article, methods=["POST"]),
             Route("/artikel/{slug}", article_page), Route("/artikel/{slug}/bearbeiten", edit_page),
             Route("/artikel/{slug}/speichern", save_article, methods=["POST"]),

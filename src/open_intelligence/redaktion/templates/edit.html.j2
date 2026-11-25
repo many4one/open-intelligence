@@ -4,7 +4,6 @@
 <p><a href="/artikel/{{ article.slug }}">Zurück zum Artikel</a></p>
 <h1>{{ article.title }} bearbeiten</h1>
 <p class="muted">{% if version %}Grundlage: Version {{ version.number }} ({{ status_names[version.status] }}). Speichern erzeugt eine neue Version; unveränderte Passagen behalten ihre Prüfung.{% else %}Erste Version.{% endif %}</p>
-<div class="zwei">
 <form method="post" action="/artikel/{{ article.slug }}/speichern">
 <input type="hidden" name="csrf" value="{{ csrf }}">
 <input type="hidden" name="basis_version" value="{{ version.number if version else '' }}">
@@ -13,7 +12,11 @@
 <label for="tools">Hilfsmittel dieser Version</label><input id="tools" type="text" name="tools" value="{{ version.tools if version else '' }}">
 <button type="submit">Als neue Version speichern</button>
 </form>
-<div>
+{% endblock %}
+{% block context %}
+<h2>Belege dieses Textes</h2>
+{% for c in cited %}<p><a href="/aussage/{{ c.id }}">A{{ c.id }}</a>: {{ c.text if c.text is not none else "[gesperrt]" }} <span class="status {{ 'status-ok' if c.usable else 'status-nein' }}">{{ "verwendbar" if c.usable else "nicht verwendbar" }}</span></p>
+{% else %}<p class="muted">Der Text zitiert noch keine Aussage.</p>{% endfor %}
 <h2>Kurzanleitung</h2>
 <ul>
 <li><strong>Titel</strong>: erste Zeile <code># …</code>; Abschnitte mit <code>## …</code>.</li>
@@ -24,6 +27,6 @@
 <li>Eine Tatsachenbehauptung braucht einen Beleg oder die Prüfung „allgemein bekannt“, gleich wie sie gekennzeichnet ist.</li>
 <li>Gesperrte Aussagen und ihr Wortlaut können nicht verwendet werden; das Speichern wird dann abgelehnt.</li>
 </ul>
-</div>
-</div>
+<h2>KI-Textvorschläge</h2>
+<p class="muted"><span class="geplant-hinweis">Phase C</span> Überarbeitungsvorschläge eines lokalen Modells erscheinen hier als Vorschläge.</p>
 {% endblock %}

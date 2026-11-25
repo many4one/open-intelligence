@@ -1,7 +1,7 @@
 {% extends "base.html.j2" %}
-{% block title %}Artikel{% endblock %}
+{% block title %}{{ heading or "Artikel" }}{% endblock %}
 {% block body %}
-<h1>Artikel</h1>
+<h1>{{ heading or "Artikel" }}</h1>
 {% if articles %}
 <table>
 <tr><th>Artikel</th><th>Art</th><th>Version</th><th>Status</th></tr>

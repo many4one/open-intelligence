@@ -63,6 +63,13 @@ KIND_NAMES = {"registerangabe": "Registerangabe (Selbstangabe)", "quellenaussage
 DECISIONS = (("confirmed", "bestätigen"), ("corrected", "korrigiert (neue Aussage)"), ("rejected", "verwerfen"),
              ("uncertain", "unsicher"))
 CONTEXT_CHARS = 600
+# The permanent navigation (target picture of the editorial workplace). Entries without an address are
+# planned for phase C and shown as such, never as working links.
+NAV = (("Übersicht", "/", ("/",)), ("Fälle", "/faelle", ("/faelle", "/fall/", "/aussage/", "/textfassung/")),
+       ("Quellen", None, "Phase C"), ("Wissensbibliothek", None, "Phase C"), ("Organisationen", None, "Phase C"),
+       ("Offene Prüfungen", "/pruefungen", ("/pruefungen",)), ("Artikel", "/artikel", ("/artikel",)),
+       ("Dossiers", "/dossiers", ("/dossiers",)), ("Buchprojekte", None, "Phase C"),
+       ("Exporte", "/exporte", ("/exporte",)))
 _ENV = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"),
                    autoescape=select_autoescape(["html", "j2"]))
 _ENV.filters["label"] = lambda value: LABELS.get(value, value)
@@ -107,8 +114,20 @@ def _secure(response: Response) -> Response:
     return response
 
 
+def _nav(path: str) -> list[dict]:
+    items = []
+    for label, href, extra in NAV:
+        if href is None:
+            items.append({"label": label, "href": None, "note": extra})
+        else:
+            active = path == "/" if href == "/" else any(path == p or path.startswith(p) for p in extra)
+            items.append({"label": label, "href": href, "active": active})
+    return items
+
+
 def _page(request: Request, name: str, code: int = 200, **values) -> Response:
     config: Config = request.app.state.config
+    values.setdefault("nav", _nav(request.url.path))
     html = _ENV.get_template(name).render(csrf=config.csrf, actor=config.actor, workspace=config.workspace or "öffentlich",
                                           style=pages.STYLE, message=request.query_params.get("ok", ""), **values)
     return _secure(HTMLResponse(html, status_code=code))
@@ -205,6 +224,20 @@ def _guarded(handler):
         except StoreError as error:
             return _error(request, f"Speicher: {error}", 500)
     return wrapped
+
+
+@_guarded
+async def overview(request: Request):
+    from open_intelligence.knowledge.articles import Articles
+    _, cases, knowledge = _stores(request.app.state.config)
+    claims = [{**c, "status": knowledge.status(c["id"])} for c in knowledge.claims()]
+    articles = Articles(knowledge).articles()
+    return _page(request, "overview.html.j2", cases=cases.list(), articles=articles,
+                 counts={"claims": len(claims), "usable": sum(1 for c in claims if c["status"]["usable"]),
+                         "open": sum(1 for c in claims if c["status"]["support"] != "confirmed"
+                                     and not c["status"]["blocked"]),
+                         "articles": len(articles),
+                         "approved": sum(1 for a in articles if a["latest"] and a["latest"]["status"] == "approved")})
 
 
 @_guarded
@@ -358,7 +391,7 @@ async def verify(request: Request):
 def create_app(config: Config) -> Starlette:
     """The Redaktion for one store, workspace and operator."""
     from open_intelligence.redaktion.writing import routes as writing_routes
-    routes = [Route("/", home), Route("/fall/{name}", case_page), Route("/fall/{name}/aussage", add_claim, methods=["POST"]),
+    routes = [Route("/", overview), Route("/faelle", home), Route("/fall/{name}", case_page), Route("/fall/{name}/aussage", add_claim, methods=["POST"]),
               Route("/aussage/{id:int}", claim_page), Route("/aussage/{id:int}/pruefen", assess, methods=["POST"]),
               Route("/aussage/{id:int}/beleg", add_evidence, methods=["POST"]),
               Route("/aussage/{id:int}/nachpruefen", verify, methods=["POST"]),

@@ -810,6 +810,12 @@ opens it in the browser (`--no-browser` only prints it, `--port` fixes the port)
 - Forms do exactly what the `knowledge` commands do, with the same rules; who decides is the operator
   given at start, never a form field.
 
+The Redaktion has three areas: on the left a permanent navigation (Übersicht, Fälle, Quellen,
+Wissensbibliothek, Organisationen, Offene Prüfungen, Artikel, Dossiers, Buchprojekte, Exporte; areas not
+built yet are marked *Phase C* and are no links), in the middle the active work, on the right the
+context – evidence and original text, review decisions, later AI text proposals. On smaller screens the
+context moves below the work and the navigation becomes a row at the top.
+
 Part two (B6), in the same Redaktion under **Artikel**:
 
 - **Write**: create an article, edit its Markdown in the browser (a short guide to titles, labels and marks

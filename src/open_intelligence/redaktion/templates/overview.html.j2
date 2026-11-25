@@ -1,0 +1,18 @@
+{% extends "base.html.j2" %}
+{% block title %}Übersicht{% endblock %}
+{% block body %}
+<h1>Übersicht</h1>
+<table>
+<tr><th>Fälle</th><th>Aussagen</th><th>davon verwendbar</th><th>offen zu prüfen</th><th>Artikel</th><th>freigegeben</th></tr>
+<tr><td><a href="/faelle">{{ cases|length }}</a></td><td>{{ counts.claims }}</td><td>{{ counts.usable }}</td>
+<td><a href="/pruefungen">{{ counts.open }}</a></td><td><a href="/artikel">{{ counts.articles }}</a></td><td>{{ counts.approved }}</td></tr>
+</table>
+<h2>Zuletzt bearbeitete Artikel</h2>
+{% for a in articles|reverse %}{% if loop.index <= 5 %}<p><a href="/artikel/{{ a.slug }}">{{ a.title }}</a> <span class="muted">{{ a.kind }}{% if a.latest %}, Version {{ a.latest.number }}, {{ status_names.get(a.latest.status, a.latest.status) if status_names is defined else a.latest.status }}{% endif %}</span></p>{% endif %}{% else %}<p>Noch keine Artikel.</p>{% endfor %}
+<h2>Was noch kommt</h2>
+<p class="muted">Quellen, Wissensbibliothek, Organisationen und Buchprojekte sind in der Navigation als „Phase C“ markiert: allgemeiner Dokumentenimport (auch PDFs, Studien, Gutachten), fallunabhängige Recherche, thematische Wissenssammlungen und fallübergreifende Suche in bestätigten Erkenntnissen (siehe Entwicklungsplan).</p>
+{% endblock %}
+{% block context %}
+<h2>Arbeitsweise</h2>
+<p class="muted">Fälle sammeln Quellen. Aussagen werden mit Belegen aus den gespeicherten Originalen geprüft. Artikel verwenden nur geprüfte Aussagen; jede Passage wird fachlich geprüft. Exporte sind freigegebene, lokale Ausgaben – keine Veröffentlichung.</p>
+{% endblock %}

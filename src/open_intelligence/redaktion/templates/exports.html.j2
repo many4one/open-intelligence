@@ -1,0 +1,15 @@
+{% extends "base.html.j2" %}
+{% block title %}Exporte{% endblock %}
+{% block body %}
+<h1>Exporte</h1>
+<p class="muted">Freigegebene, lokal geschriebene Ausgaben – keine Veröffentlichung. Jede wird beim Anzeigen erneut geprüft.</p>
+{% if exports %}
+<table>
+<tr><th>Nr.</th><th>Artikel</th><th>Zweck</th><th>Zeit</th><th>Zustand</th></tr>
+{% for e in exports %}
+<tr><td>{{ e.id }}</td><td><a href="/artikel/{{ e.slug }}/export">{{ e.slug }}</a>, Version {{ e.number }}</td><td>{{ e.purpose }}</td><td>{{ e.at[:16]|replace("T", " ") }}</td>
+<td>{% if e.holds %}<span class="status status-ok">gilt</span>{% else %}<span class="status status-nein">betroffen</span><br><span class="muted">{{ e.affected|join("; ") }}</span>{% endif %}<br><span class="muted">{{ e.out_dir }}</span></td></tr>
+{% endfor %}
+</table>
+{% else %}<p>Noch keine Exporte.</p>{% endif %}
+{% endblock %}

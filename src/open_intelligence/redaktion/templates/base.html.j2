@@ -8,8 +8,6 @@
 <link rel="stylesheet" href="/kern/fira-sans.css">
 <link rel="stylesheet" href="/kern/kern.min.css">
 <style>{{ style|safe }}
-header.kopf{border-bottom:1px solid var(--line);margin-bottom:16px;padding:8px 0;display:flex;gap:24px;flex-wrap:wrap;align-items:baseline}
-header.kopf a{font-weight:600}.kopf .muted{font-size:1rem}
 .meldung{background:var(--same);border-left:4px solid var(--fg);padding:8px 16px;margin:16px 0}
 .fehler{background:var(--del);border-left:4px solid var(--fg);padding:8px 16px;margin:16px 0}
 .zwei{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
@@ -27,11 +25,50 @@ form.karte{border:1px solid var(--line);border-radius:4px;padding:12px 16px;marg
 label{display:block;font-weight:500;margin-top:8px}textarea,input[type=text],select{width:100%;font:inherit;padding:4px}
 button{margin-top:12px;font:inherit;padding:6px 16px;cursor:pointer}
 .muted{color:var(--muted)}
+
+/* Layout: navigation on the left, the active work in the middle, context on the right (B6, target picture). */
+body{margin:0}
+.layout{display:grid;grid-template-columns:15rem minmax(0,1fr) minmax(0,28rem);min-height:100vh}
+.layout:has(.kontext:empty){grid-template-columns:15rem minmax(0,1fr)}
+.layout>main{max-width:none;margin:0;padding:16px 24px 64px}
+nav.leiste{border-right:1px solid var(--line);padding:16px 12px;background:var(--head)}
+nav.leiste .marke{font-weight:600;font-size:1.125rem;margin:0 0 4px}
+nav.leiste .wer{color:var(--muted);font-size:.875rem;margin:0 0 16px}
+nav.leiste ul{list-style:none;margin:0;padding:0}
+nav.leiste li{margin:2px 0}
+nav.leiste a,nav.leiste .geplant{display:block;padding:6px 8px;border-radius:4px;text-decoration:none}
+nav.leiste a[aria-current=page]{background:var(--card);font-weight:600;border-left:4px solid var(--accent)}
+nav.leiste .geplant{color:var(--muted)}
+.geplant-hinweis{font-size:.75rem;border:1px dashed var(--line);border-radius:3px;padding:0 4px;margin-left:4px;white-space:nowrap}
+aside.kontext{border-left:1px solid var(--line);padding:16px;background:var(--head)}
+aside.kontext h2{font-size:1.125rem;margin-top:8px}
+aside.kontext .original{max-height:24rem}
+@media (max-width:1200px){
+ .layout,.layout:has(.kontext:empty){grid-template-columns:13rem minmax(0,1fr)}
+ aside.kontext{grid-column:2;border-left:0;border-top:1px solid var(--line)}
+}
+@media (max-width:760px){
+ .layout,.layout:has(.kontext:empty){grid-template-columns:1fr}
+ nav.leiste{border-right:0;border-bottom:1px solid var(--line);padding:8px}
+ nav.leiste ul{display:flex;flex-wrap:wrap;gap:4px}
+ nav.leiste .wer{margin-bottom:8px}
+ aside.kontext{grid-column:1}
+ .layout>main{padding:12px}
+}
 </style>
 </head>
-<body><main>
-<header class="kopf"><a href="/">Fälle</a><a href="/artikel">Artikel</a><span class="muted">Bereich: {{ workspace }} · angemeldet als {{ actor }} (lokal, keine Mehrbenutzeranwendung)</span></header>
+<body><div class="layout">
+<nav class="leiste" aria-label="Bereiche">
+<p class="marke">Open Intelligence · Redaktion</p>
+<p class="wer">{{ workspace }} · {{ actor }}<br>lokal, keine Mehrbenutzeranwendung</p>
+<ul>
+{% for item in nav %}<li>{% if item.href %}<a href="{{ item.href }}"{% if item.active %} aria-current="page"{% endif %}>{{ item.label }}</a>{% else %}<span class="geplant" aria-disabled="true">{{ item.label }} <span class="geplant-hinweis">{{ item.note }}</span></span>{% endif %}</li>
+{% endfor %}</ul>
+</nav>
+<main>
 {% if message %}<p class="meldung" role="status">{{ message }}</p>{% endif %}
 {% block body %}{% endblock %}
-</main></body>
+</main>
+<aside class="kontext" aria-label="Kontext">{%- block context %}{% endblock -%}</aside>
+</div></body>
 </html>

@@ -204,3 +204,39 @@ def test_every_writing_form_needs_the_csrf_token(c, data):
                  "/kommentar/1/erledigt", "/vorschlag/1/uebernehmen"):
         assert c.post(path, data={"csrf": "0" * 64}, headers={"Origin": BASE}).status_code == 403
     assert Articles(KnowledgeStore(context(c.app.state.config.store, "fall"), AUTHORITY)).articles() == []
+
+
+# -- three areas: navigation, work, context ---------------------------------------------------------
+
+def test_every_page_has_the_navigation_with_planned_areas_marked_as_such(c, data):
+    page = c.get("/artikel").text
+    nav = page.split('<nav class="leiste"')[1].split("</nav>")[0]
+    for working in ('href="/"', 'href="/faelle"', 'href="/pruefungen"', 'href="/artikel"', 'href="/dossiers"',
+                    'href="/exporte"'):
+        assert working in nav
+    for planned in ("Quellen", "Wissensbibliothek", "Organisationen", "Buchprojekte"):
+        assert re.search(rf'<span class="geplant" aria-disabled="true">{planned} <span class="geplant-hinweis">Phase C',
+                         nav), planned
+    assert 'href="/artikel" aria-current="page"' in nav
+    assert 'href="/faelle" aria-current="page"' in c.get(f"/aussage/{data['claim']}").text
+
+
+def test_evidence_original_and_decisions_stand_in_the_context_area(c, data):
+    data["knowledge"].assess(data["claim"], decision="confirmed", note="geprüft am Original", actor="jutta", state=2)
+    page = c.get(f"/aussage/{data['claim']}").text
+    main, aside = page.split('<aside class="kontext"')
+    assert "<mark>" in aside and "geprüft am Original" in aside and "Phase C" in aside
+    assert "<mark>" not in main and "/pruefen" in main
+
+
+def test_overview_open_reviews_exports_and_dossiers(c, data):
+    overview = c.get("/").text
+    assert "<h1>Übersicht</h1>" in overview and ">1</a>" in overview  # one case
+    reviews = c.get("/pruefungen").text
+    assert f"/aussage/{data['claim']}" in reviews  # quote verified, support still open
+    assert "Noch keine Exporte" in c.get("/exporte").text
+    page = c.get("/artikel").text
+    post(c, "/artikel", page, title="Dossier Altersvorsorge", slug="dossier-av", kind="dossier")
+    post(c, "/artikel", page, title="Kurznotiz", slug="notiz", kind="notiz")
+    dossiers = c.get("/dossiers").text
+    assert "Dossier Altersvorsorge" in dossiers and "Kurznotiz" not in dossiers
