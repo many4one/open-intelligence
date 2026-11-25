@@ -46,7 +46,7 @@ from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeError
 from open_intelligence.knowledge import marks
-from open_intelligence.knowledge.store import CLAIM_KINDS, READ_OPERATIONS, KnowledgeError, KnowledgeStore
+from open_intelligence.knowledge.store import CLAIM_KINDS, READ_OPERATIONS, FassungChanged, KnowledgeError, KnowledgeStore
 
 COOKIE = "oi_redaktion"
 HOSTS = ("127.0.0.1", "localhost")
@@ -304,7 +304,7 @@ async def claim_page(request: Request):
             entry["ref"] = knowledge.history_ref(item["history_ref"])
         evidence.append(entry)
     documents = _documents(ctx, claim["case_name"]) if claim["case_name"] else {}
-    return _page(request, "claim.html.j2", claim=claim, status=status, evidence=evidence,
+    return _page(request, "claim.html.j2", claim=claim, status=status, evidence=evidence, kinds=CLAIM_KINDS,
                  assessments=knowledge.assessments(claim_id), decisions=DECISIONS, documents=documents,
                  successors=[c for c in knowledge.claims(case=claim["case_name"]) if c["supersedes"] == claim_id])
 
@@ -378,6 +378,34 @@ async def add_evidence(request: Request):
 
 
 @_guarded
+async def add_history(request: Request):
+    """A finding of the case's Verlauf as evidence. The knowledge store computes the case itself and only
+    then counts the reference as checked; the chosen Fassung is bound to its original by SHA-256, so a
+    number that names another document in the computed result is refused and nothing is stored."""
+    config: Config = request.app.state.config
+    ctx, _, knowledge = _stores(config)
+    claim_id = int(request.path_params["id"])
+    claim = _editable(knowledge, claim_id)
+    form = await request.form()
+    try:
+        chosen = json.loads(str(form.get("fassung", "")))
+        key, sha256 = str(chosen["key"]), str(chosen["sha256"])
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise InputError("Fassung fehlt oder ist nicht lesbar") from None
+    designation = str(form.get("vorschrift", "")).strip()
+    if not designation:
+        raise InputError("Vorschrift fehlt (z. B. „EStG § 10a“ oder „Artikel 1 § 5“)")
+    if not claim["case_name"]:
+        raise InputError("Ein Verlaufsbefund braucht eine Aussage, die zu einem Fall gehört")
+    try:
+        added = knowledge.add_history(claim_id, designation=designation, version=key, version_sha256=sha256,
+                                      actor=config.actor, direction=str(form.get("direction", "supports")))
+    except FassungChanged:
+        raise InputError(f"die Nummer {key} bezeichnet inzwischen ein anderes Dokument; Seite neu laden") from None
+    return _back(f"/aussage/{claim_id}", f"Verlaufsbefund als Beleg gespeichert: {added['finding']}")
+
+
+@_guarded
 async def verify(request: Request):
     config: Config = request.app.state.config
     _, _, knowledge = _stores(config)
@@ -395,6 +423,7 @@ def create_app(config: Config) -> Starlette:
               Route("/aussage/{id:int}", claim_page), Route("/aussage/{id:int}/pruefen", assess, methods=["POST"]),
               Route("/aussage/{id:int}/beleg", add_evidence, methods=["POST"]),
               Route("/aussage/{id:int}/nachpruefen", verify, methods=["POST"]),
+              Route("/aussage/{id:int}/verlauf", add_history, methods=["POST"]),
               Route("/textfassung/{id:int}", text_page), *writing_routes(),
               Mount("/kern", app=StaticFiles(directory=pages.KERN_DIR), name="kern")]
     app = Starlette(routes=routes, middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS),

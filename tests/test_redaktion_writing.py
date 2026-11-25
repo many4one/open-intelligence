@@ -307,3 +307,16 @@ def test_the_preflight_runs_only_as_a_protected_post(c, data, public_claim):
     done = post(c, "/artikel/a/vorpruefung", export, purpose="Weitergabe", basis_version="1")
     assert done.status_code == 200 and "Keine Hindernisse" in done.text
     assert knowledge.evidence(public_claim)[0]["last_check"]["method"] == "stored-text"
+
+
+def test_the_status_history_shows_who_when_and_why(c, data):
+    page = c.get("/artikel").text
+    post(c, "/artikel", page, title="A", slug="a", kind="artikel")
+    write(c, "a", "# A\n\nDer Satz ist alt. {: .meinung}\n")
+    assert "Noch kein Statuswechsel" in c.get("/artikel/a/versionen").text
+    article = c.get("/artikel/a").text
+    assert post(c, "/artikel/a/status", article, to="in_review", note="Bitte <b>gegenlesen</b>",
+                basis_version="1").status_code == 303
+    history = c.get("/artikel/a/versionen").text
+    assert "in fachlicher Prüfung" in history and "Bitte &lt;b&gt;gegenlesen&lt;/b&gt;" in history
+    assert "<b>gegenlesen</b>" not in history
