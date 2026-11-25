@@ -127,8 +127,16 @@ def test_a_released_export_has_kern_html_a_manifest_and_nothing_internal(setup, 
     everything = page + (out / "manifest.json").read_text()
     for internal in (SECRET_COMMENT, SECRET_NOTE, SECRET_PROPOSAL, "anna", "Rücksprache", "gegenlesen"):
         assert internal not in everything
-    assert manifest["format"] == "open-intelligence/article-export/v1"
+    assert manifest["format"] == "open-intelligence/article-export/v2"
     assert manifest["version"]["sha256"] == s["articles"].version("bericht")["sha256"]
+    # durable uids (ADR-070) name what the export rests on, beside the local numbers
+    from open_intelligence.knowledge.store import UID_PATTERN
+    assert manifest["version"]["uid"] == s["articles"].version("bericht")["uid"]
+    assert manifest["article"]["uid"] == s["articles"].article("bericht")["uid"]
+    named = [manifest["approval"]["uid"]] + [c["uid"] for c in manifest["claims"]] + [
+        c["state_uid"] for c in manifest["claims"]] + [e["evidence_uid"] for c in manifest["claims"] for e in c["evidence"]]
+    named += [e.get("text_version_uid") or e.get("history_ref_uid") for c in manifest["claims"] for e in c["evidence"]]
+    assert all(UID_PATTERN.match(u) for u in named) and len(named) == len(set(named))
     assert manifest["approval"]["purpose"] == PURPOSE and manifest["approval"]["approved_by"] == "recorded internally"
     used = {src["sha256"]: src["used_by"] for src in manifest["sources"]}
     assert used[s["statement"].sha256] and used[s["t1"].sha256] == ["[[§ 1]]"] and used[s["t2"].sha256] == ["[[§ 1]]"]

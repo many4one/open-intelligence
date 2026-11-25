@@ -688,6 +688,14 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   `prune` lists text versions and history references whose original is gone or no longer permitted
   (`--apply` deletes their content). Model proposals are stored only as unconfirmed claims with
   their model run; a failed run stores none.
+- **Durable identifiers (ADR-070).** Every stored object (claim, evidence, evidence state, review, text
+  version, history reference, model run, entry, link, article, version, passage, comment, proposal,
+  export …) has a random `uid` that never changes and survives copies and migrations; `A7` stays the
+  local short name. Released export manifests (format `article-export/v2`) name what they rest on by
+  uid. The new schema (version 5) is applied when a store is first opened, in one transaction;
+  `knowledge migrate` applies it on request and shows that no row or value was lost (row counts and
+  checksums before and after, every row with a valid uid, no uid changed). A uid opens nothing: every
+  read is checked as before.
 
 ## Articles: write, review passages, approve
 

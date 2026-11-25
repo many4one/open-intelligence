@@ -650,3 +650,97 @@ def test_a_deletion_also_overwrites_the_removed_text_in_the_database_file(store,
     raw = store.path.read_bytes()
     assert QUOTE.encode() not in raw and "Kostendeckel".encode() not in raw
     assert not any(p.name.startswith("wissen.sqlite3-") for p in store.path.parent.iterdir())  # no journal left
+
+
+# -- C1.0b: durable identifiers (ADR-070) ----------------------------------------------------------
+
+def _uids(store, table):
+    with store._db() as db:
+        return [r[0] for r in db.execute(f"SELECT uid FROM {table} ORDER BY rowid")]
+
+
+def test_every_stored_row_gets_a_random_uid_that_never_changes(store, root):
+    import sqlite3
+    from open_intelligence.knowledge.store import UID_PATTERN, UID_TABLES
+    claim, evidence, _ = claim_with_quote(store, root)
+    store.assess(claim, decision="confirmed", note="passt", actor="tester", state=2)
+    every = []
+    for table in ("claims", "evidence", "evidence_states", "text_versions", "assessments"):
+        uids = _uids(store, table)
+        assert uids and all(UID_PATTERN.match(u) for u in uids), table
+        every += uids
+    assert len(every) == len(set(every))
+    with store._db() as db:
+        assert {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")} >= set(UID_TABLES)
+        with pytest.raises(sqlite3.IntegrityError, match="a uid never changes"):
+            db.execute("UPDATE claims SET uid = '00000000-0000-4000-8000-000000000000' WHERE id = ?", (claim,))
+        # a uid given by a writer is kept, not replaced
+        db.execute("INSERT INTO entries (kind, identity, title, created_at, created_by, uid) VALUES "
+                   "('thema', 'thema:x', 'X', 'now', 'tester', '11111111-1111-4111-8111-111111111111')")
+    assert _uids(store, "entries") == ["11111111-1111-4111-8111-111111111111"]
+    assert store.claim(claim)["uid"] == _uids(store, "claims")[0]
+
+
+def _v4_database(ctx):
+    import sqlite3
+    from open_intelligence.knowledge.store import ARTICLE_SCHEMA, BINDING_SCHEMA, EXPORT_SCHEMA, SCHEMA
+    path = ctx.directory / "wissen.sqlite3"
+    db = sqlite3.connect(path)
+    db.executescript("BEGIN;" + SCHEMA + ARTICLE_SCHEMA + EXPORT_SCHEMA + BINDING_SCHEMA + "COMMIT;")
+    db.execute("INSERT INTO claims (text, kind, origin, created_at, created_by) VALUES "
+               "('Alt.', 'hypothese', 'person', '2026-11-24', 'tester')")
+    db.execute("INSERT INTO evidence_states (claim, number, digest, evidence, reason, created_at) VALUES "
+               "(1, 1, 'x', '[]', 'claim created', '2026-11-24')")
+    db.execute("INSERT INTO articles (slug, title, kind, created_at, created_by) VALUES "
+               "('a', 'A', 'artikel', '2026-11-24', 'tester')")
+    db.commit()
+    db.close()
+    return path
+
+
+def test_the_migration_to_v5_keeps_every_row_and_value_and_can_run_again(root):
+    from open_intelligence.knowledge.store import table_digests
+    ctx = context(root, "fall")
+    path = _v4_database(ctx)
+    before = table_digests(path)
+    report = KnowledgeStore(ctx, AUTHORITY).migrate()
+    assert (report["from"], report["to"], report["problems"]) == (4, 5, [])
+    after = table_digests(path)
+    assert all((before["tables"][t]["rows"], before["tables"][t]["content"])
+               == (after["tables"][t]["rows"], after["tables"][t]["content"]) for t in before["tables"])
+    assert after["tables"]["claims"]["missing_uid"] == 0
+    again = KnowledgeStore(ctx, AUTHORITY).migrate()  # a second run changes nothing
+    assert (again["from"], again["to"], again["problems"]) == (5, 5, [])
+    assert table_digests(path) == after
+
+
+def test_an_interrupted_migration_leaves_the_database_as_it_was(root, monkeypatch):
+    import sqlite3
+    from open_intelligence.knowledge import store as store_module
+    from open_intelligence.knowledge.store import table_digests
+    ctx = context(root, "fall")
+    path = _v4_database(ctx)
+    before = table_digests(path)
+    monkeypatch.setattr(store_module, "UID_SCHEMA", store_module.UID_SCHEMA.replace(
+        "PRAGMA user_version = 5;", "INSERT INTO no_such_table VALUES (1);"))
+    with pytest.raises(sqlite3.OperationalError):
+        KnowledgeStore(ctx, AUTHORITY).claim(1)
+    assert table_digests(path) == before  # version 4, no uid column, every value as it was
+    monkeypatch.undo()
+    assert KnowledgeStore(ctx, AUTHORITY).migrate()["problems"] == []
+
+
+def test_uids_survive_a_copy_of_the_store(store, root, tmp_path):
+    import shutil
+    claim, _, _ = claim_with_quote(store, root)
+    uid = store.claim(claim)["uid"]
+    copy = tmp_path / "kopie"
+    shutil.copytree(root, copy)
+    assert KnowledgeStore(context(copy, "fall"), AUTHORITY).claim(claim)["uid"] == uid
+
+
+def test_migrate_creates_no_database_where_there_is_none(root, capsys):
+    from open_intelligence.knowledge import cli as knowledge_cli
+    assert knowledge_cli.main(["migrate", "--actor", "tester", "--store", str(root), "--workspace", "anderer"]) == 0
+    assert "keine Wissensdatenbank" in capsys.readouterr().out
+    assert not (context(root, "anderer").directory / "wissen.sqlite3").exists()
