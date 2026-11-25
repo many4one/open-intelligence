@@ -304,7 +304,7 @@ async def claim_page(request: Request):
             entry["ref"] = knowledge.history_ref(item["history_ref"])
         evidence.append(entry)
     documents = _documents(ctx, claim["case_name"]) if claim["case_name"] else {}
-    return _page(request, "claim.html.j2", claim=claim, status=status, evidence=evidence,
+    return _page(request, "claim.html.j2", claim=claim, status=status, evidence=evidence, kinds=CLAIM_KINDS,
                  assessments=knowledge.assessments(claim_id), decisions=DECISIONS, documents=documents,
                  successors=[c for c in knowledge.claims(case=claim["case_name"]) if c["supersedes"] == claim_id])
 
@@ -378,6 +378,34 @@ async def add_evidence(request: Request):
 
 
 @_guarded
+async def add_history(request: Request):
+    """A finding of the case's Verlauf as evidence, computed now (checked at once). The chosen Fassung is
+    bound to its original: if its number names another document in the computed result, it is refused."""
+    config: Config = request.app.state.config
+    ctx, _, knowledge = _stores(config)
+    claim_id = int(request.path_params["id"])
+    claim = _editable(knowledge, claim_id)
+    form = await request.form()
+    try:
+        chosen = json.loads(str(form.get("fassung", "")))
+        key, sha256 = str(chosen["key"]), str(chosen["sha256"])
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise InputError("Fassung fehlt oder ist nicht lesbar") from None
+    designation = str(form.get("vorschrift", "")).strip()
+    if not designation:
+        raise InputError("Vorschrift fehlt (z. B. „EStG § 10a“ oder „Artikel 1 § 5“)")
+    record = knowledge.compute(claim["case_name"], config.actor) if claim["case_name"] else None
+    if record is None:
+        raise KnowledgeError("a history reference needs a claim that belongs to a case")
+    if not any(d.get("key") == key and d.get("sha256") == sha256 for d in record.get("documents") or []):
+        raise InputError(f"die Nummer {key} bezeichnet inzwischen ein anderes Dokument; Seite neu laden")
+    knowledge.compute = lambda case, actor: record  # reuse this computation for the reference
+    added = knowledge.add_history(claim_id, designation=designation, version=key, actor=config.actor,
+                                  direction=str(form.get("direction", "supports")))
+    return _back(f"/aussage/{claim_id}", f"Verlaufsbefund als Beleg gespeichert: {added['finding']}")
+
+
+@_guarded
 async def verify(request: Request):
     config: Config = request.app.state.config
     _, _, knowledge = _stores(config)
@@ -395,6 +423,7 @@ def create_app(config: Config) -> Starlette:
               Route("/aussage/{id:int}", claim_page), Route("/aussage/{id:int}/pruefen", assess, methods=["POST"]),
               Route("/aussage/{id:int}/beleg", add_evidence, methods=["POST"]),
               Route("/aussage/{id:int}/nachpruefen", verify, methods=["POST"]),
+              Route("/aussage/{id:int}/verlauf", add_history, methods=["POST"]),
               Route("/textfassung/{id:int}", text_page), *writing_routes(),
               Mount("/kern", app=StaticFiles(directory=pages.KERN_DIR), name="kern")]
     app = Starlette(routes=routes, middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS),

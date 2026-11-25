@@ -225,3 +225,37 @@ def test_bad_numbers_and_malformed_requests_are_answered_not_crashed(root, data)
         "Origin": BASE, "Content-Type": "multipart/form-data; boundary=x"})
     assert broken.status_code in (400, 403)
     assert c.get("/aussage/999999").status_code == 400 and c.get("/textfassung/abc").status_code == 404
+
+
+# -- B7: forms found missing during acceptance ------------------------------------------------------
+
+def test_a_history_finding_and_a_corrected_claim_can_be_added_in_the_browser(root, data):
+    from test_cases import LAW_V1, LAW_V2
+    cases = CaseStore(context(root, "fall"))
+    for text, name, kind, date in ((LAW_V1, "v1.txt", "gesetzentwurf", "2026-01-01"),
+                                   (LAW_V2, "v2.txt", "gesetzesbeschluss", "2026-03-01")):
+        original = put(root, text, name, None)
+        cases.add("altersvorsorge", original.sha256, role="target", label=kind, authority=AUTHORITY, actor="jutta",
+                  found_by=FoundBy.of("manual", kind=kind, date=date))
+    c = client(root)
+    page = c.get("/fall/altersvorsorge").text
+    created = post(c, "/fall/altersvorsorge/aussage", page, text="§ 1 bleibt im Beschluss unverändert.", kind="tatsache")
+    claim = int(re.search(r"/aussage/(\d+)", created.headers["location"]).group(1))
+    page = c.get(f"/aussage/{claim}").text
+    import html
+    fassung = html.unescape(re.search(r"<option value='([^']+)'>T2 – ", page).group(1))
+    added = post(c, f"/aussage/{claim}/verlauf", page, vorschrift="§ 1", fassung=fassung)
+    assert added.status_code == 303 and "unverändert" in c.get(added.headers["location"]).text
+    status = data["knowledge"].status(claim)
+    assert status["finding"] == "verified" and status["evidenced"]
+    wrong = json.dumps({"key": "T2", "sha256": "0" * 64})
+    assert post(c, f"/aussage/{claim}/verlauf", page, vorschrift="§ 1", fassung=wrong).status_code == 400
+    # a corrected wording: new claim that supersedes, then "korrigiert" with it
+    corrected = post(c, "/fall/altersvorsorge/aussage", page, text="§ 1 bleibt wörtlich gleich.", kind="tatsache",
+                     supersedes=str(claim))
+    successor = int(re.search(r"/aussage/(\d+)", corrected.headers["location"]).group(1))
+    page = c.get(f"/aussage/{claim}").text
+    assert f'<option value="{successor}">A{successor}</option>' in page
+    done = post(c, f"/aussage/{claim}/pruefen", page, decision="corrected", note="genauer gefasst", state="2",
+                replacement=str(successor))
+    assert done.status_code == 303 and data["knowledge"].status(claim)["superseded_by"] == [successor]
