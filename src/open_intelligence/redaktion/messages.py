@@ -9,19 +9,15 @@ from __future__ import annotations
 
 import re
 
-STATES = {"verified": "verifiziert", "not_found": "nicht gefunden", "none": "kein Beleg", "open": "offen",
-          "confirmed": "bestätigt", "corrected": "korrigiert", "rejected": "verworfen", "uncertain": "unsicher",
-          "disputed": "strittig", "review_again": "erneut zu prüfen", "corroborated": "bestätigt durch Quellen",
-          "unchecked": "ungeprüft", "unavailable": "derzeit nicht prüfbar", "changed": "geändert",
-          "research": "weitere Recherche verlangt"}
+from open_intelligence.knowledge.labels import state_name
+
 FINDINGS = {"relabelled_fact": "als Meinung, Hypothese oder Einordnung gekennzeichnete Tatsache: belegen oder "
                                "umformulieren"}
 LABELS = {"tatsache": "Tatsache", "quellenaussage": "Quellenaussage", "hypothese": "Hypothese",
           "meinung": "Meinung", "einordnung": "Einordnung", "ueberleitung": "Überleitung"}
 
 
-def _state(value) -> str:
-    return STATES.get(str(value), str(value))
+_state = state_name
 
 
 def problem_text(problem: dict) -> str:
@@ -73,7 +69,15 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^an article needs a title$", "Ein Artikel braucht einen Titel."),
     (r"^an article version needs text$", "Eine Version braucht Text."),
     (r"^article name: .*$", "Kurzname: Kleinbuchstaben, Ziffern und Bindestriche, höchstens 64 Zeichen."),
+    (r"^the change was made on version (\S+), the article is now at version (\S+); look at the current version "
+     r"first$", "Die Seite zeigt Version \\1, aktuell ist Version \\2; nichts wurde gespeichert. Text sichern, "
+                "Seite neu laden und Änderungen übertragen."),
+    (r"^the status of version (\d+) changed meanwhile; look at it again$",
+     "Der Status von Version \\1 hat sich inzwischen geändert; nichts wurde gespeichert. Seite neu laden."),
     (r"^kind of a claim must be one of .*$", "Bitte die Art der Aussage wählen."),
+    (r"^say how the claim renders its source .*$",
+     "Bitte angeben, wie die Aussage die Quelle wiedergibt (sinngemäß, Zusammenfassung, Interpretation oder "
+     "quellenübergreifend); wörtliche Aussagen entstehen aus einem Zitat."),
     (r"^the facts block at the top is not closed with ---$", "Der Kopfblock oben ist nicht mit --- geschlossen."),
     (r"^(.+): not UTF-8 text$", "\\1 ist kein UTF-8-Text."),
     (r"^this version is already withdrawn$", "Diese Version ist schon zurückgezogen."),
@@ -127,8 +131,14 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^repeats the quote of hidden evidence (\d+)$", "wiederholt das Zitat des gesperrten Belegs \\1"),
     (r"^(\d+) passages hidden$", "\\1 Passagen gesperrt"),
     (r"^the whole version is hidden$", "die ganze Version ist gesperrt"),
-    (r"^claim A(\d+) is protected \((.+)\); it cannot be changed or judged here$",
-     "A\\1 ist geschützt ({any:2}); sie kann hier weder geändert noch geprüft werden."),
+    (r"^claim (\d+) is protected \((.+)\); it cannot be changed or judged until its text is released$",
+     "A\\1 ist geschützt ({any:2}); sie kann weder geändert noch geprüft werden, bis ihr Text freigegeben ist."),
+    (r"^claim (\d+) is blocked \((.+)\); it cannot be changed or judged$",
+     "A\\1 ist gesperrt ({any:2}); sie kann weder geändert noch geprüft werden."),
+    (r"^original (\w{12}) is no confirmed document of case (\S+)$",
+     "Dieses Dokument ist nicht (mehr) bestätigtes Mitglied des Falls \\2."),
+    (r"^a computed history reference needs a claim that belongs to a case$",
+     "Ein Verlaufsbefund braucht eine Aussage, die zu einem Fall gehört."),
     (r"^passage (\S+): (.+)$", "Passage \\1: {problem:2}"),
     (r"^claim A(\d+): (.+)$", "A\\1: {any:2}"),
     (r"^original (\w{12}) is an internal upload without a public origin; passing it on is not settled$",

@@ -123,7 +123,7 @@ class Exporter:
         copies = []
         try:
             for holder in self.k.ctx.readable():
-                if holder.index.exists():
+                if holder.exists():
                     copies += [(holder, r) for r in holder.list(authority=self.k.authority, sha256=sha)]
             for holder, retrieval in copies:
                 for operation in DISCLOSE:

@@ -50,20 +50,26 @@ from open_intelligence.comparison import run as comparison
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeError
+from open_intelligence.documents import source_text
 from open_intelligence.knowledge.articles import BASES, KINDS, Articles, front_matter
 from open_intelligence.knowledge.export import ExportError, Exporter
+from open_intelligence.knowledge.labels import state_name
 from open_intelligence.knowledge.store import (BLOCK_TARGETS, CLAIM_KINDS, DIRECTIONS, ENTRY_KINDS, READ_OPERATIONS,
-                                               REASONS, RELATIONS, STAGES, KnowledgeError, KnowledgeStore)
+                                               PERSON_RENDERINGS, REASONS, RELATIONS, STAGES, KnowledgeError,
+                                               KnowledgeStore)
 
-LABELS = {"verified": "verifiziert", "not_found": "nicht gefunden", "none": "kein Beleg", "open": "offen",
-          "confirmed": "bestätigt", "corrected": "korrigiert", "rejected": "verworfen", "uncertain": "unsicher",
-          "disputed": "strittig", "review_again": "erneut zu prüfen", "corroborated": "bestätigt durch Quellen",
-          "unchecked": "ungeprüft", "unavailable": "derzeit nicht prüfbar"}
 HIDDEN = "[gesperrt]"
 
 
 def _common(parser):
     cli_common.add_common(parser)
+
+
+def _seen(parser):
+    """The version the change is made on (0: none yet); refused, and nothing stored, if the article is at
+    another version by then (checked in the same transaction as the change, as in the Redaktion)."""
+    parser.add_argument("--basis-version", type=int, dest="basis_version",
+                        help="version the change is made on (0: none yet); refused if the article is at another")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -86,6 +92,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = claim.add_parser("add", help="add a claim (a person's)")
     p.add_argument("--text", required=True)
     p.add_argument("--kind", required=True, choices=CLAIM_KINDS)
+    p.add_argument("--rendering", required=True, choices=PERSON_RENDERINGS,
+                   help="how the claim renders its source; every one needs a person's decision (a verbatim claim "
+                        "is made from a quote, not typed)")
     p.add_argument("--case", default="", help="case the claim belongs to")
     p.add_argument("--supersedes", type=int, help="claim this one corrects")
     _common(p)
@@ -137,6 +146,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("slug")
     p.add_argument("file")
     p.add_argument("--tools", default="")
+    _seen(p)
     _common(p)
     _common(article.add_parser("list", help="list articles"))
     p = article.add_parser("show", help="a version with its status")
@@ -159,6 +169,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--basis", required=True, choices=BASES)
     p.add_argument("--result", required=True, choices=("ok", "change"))
     p.add_argument("--note", default="")
+    _seen(p)
     _common(p)
     p = article.add_parser("status", help="move the latest version to a status")
     p.add_argument("slug")
@@ -166,11 +177,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--note", default="")
     p.add_argument("--purpose", default="", help="with approved: what the version is approved for")
     p.add_argument("--case", help="with approved: the case the source marks refer to (default: the cited claims' case)")
+    _seen(p)
     _common(p)
     p = article.add_parser("comment", help="comment on the latest version (or one passage of it)")
     p.add_argument("slug")
     p.add_argument("text")
     p.add_argument("--position", type=int)
+    _seen(p)
     _common(p)
     p = article.add_parser("resolve", help="mark a comment as resolved")
     p.add_argument("comment", type=int)
@@ -184,6 +197,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = article.add_parser("restore", help="save the text of an earlier version as a new version")
     p.add_argument("slug")
     p.add_argument("number", type=int)
+    _seen(p)
     _common(p)
     p = article.add_parser("export", help="write a version as an editable Markdown file")
     p.add_argument("slug")
@@ -195,10 +209,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("slug")
     p.add_argument("position", type=int)
     p.add_argument("text")
+    _seen(p)
     _common(p)
     for name in ("adopt", "reject"):
         p = article.add_parser(name, help=f"{name} a proposal")
         p.add_argument("proposal", type=int)
+        _seen(p)
         _common(p)
     p = article.add_parser("preview", help="write the page as it would look, marked as a preview (not a release)")
     p.add_argument("slug")
@@ -301,9 +317,9 @@ def _print(args, data, lines):
 
 def _status_line(status: dict) -> str:
     kind = status["kind"] if status["kind"] == status["effective_kind"] else f"{status['kind']} → hypothese"
-    return (f"{kind}; Zitat {LABELS[status['quote']]}; Verlaufsbefund {LABELS[status['finding']]}; "
-            f"Stützung {LABELS[status['support']]}; "
-            f"Bestätigung {LABELS.get(status['corroboration'], status['corroboration'])}; Belegstand {status['state']}"
+    return (f"{kind}; Zitat {state_name(status['quote'])}; Verlaufsbefund {state_name(status['finding'])}; "
+            f"Stützung {state_name(status['support'])}; "
+            f"Bestätigung {state_name(status['corroboration'])}; Belegstand {status['state']}"
             + ("; verwendbar" if status["usable"] else "; nicht verwendbar")
             + (f"; ersetzt durch {', '.join(map(str, status['superseded_by']))}" if status["superseded_by"] else "")
             + (f"; {status['blocked']}" if status["blocked"] else ""))
@@ -327,7 +343,7 @@ def _show(store, args) -> None:
             where = f"Textfassung {item['text_version']}" + (f", Seite {item['page']}" if item["page"] else "")
             quote = HIDDEN if item["quote"] is None else f"„{item['quote']}“"
             lines.append(f"  Beleg {item['id']} ({item['direction']}, {state}): {quote} – "
-                         f"{LABELS[item['quote_status']]}, {where}{checked}")
+                         f"{state_name(item['quote_status'])}, {where}{checked}")
         else:
             ref = store.history_ref(item["history_ref"])
             finding = HIDDEN if ref["snapshot"] is None else (f"{ref['snapshot']['step'].get('state', '?')} in "
@@ -335,7 +351,7 @@ def _show(store, args) -> None:
             lines.append(f"  Beleg {item['id']} ({item['direction']}, {state}): Verlauf {ref['label']}, {finding}, "
                          f"aus {'Neuberechnung' if ref['origin'] == 'recomputed' else 'Datei'}{checked}")
     for a in data["assessments"]:
-        lines.append(f"  Prüfvermerk {a['id']}: {LABELS.get(a['decision'], a['decision'])} ({a['stage']}, "
+        lines.append(f"  Prüfvermerk {a['id']}: {state_name(a['decision'])} ({a['stage']}, "
                      f"Belegstand {a['state_number']}) von {a['actor']} am {a['at']}: "
                      f"{a['note'] if a['note'] is not None else HIDDEN}")
     for v in verified or []:
@@ -367,7 +383,7 @@ def _article(articles: Articles, what: str, args) -> int:
                 raise KnowledgeError(f"{args.file}: not UTF-8 text") from None
             meta, text = front_matter(text)
             version = articles.save(args.slug, text, actor=actor, tools=args.tools or meta.get("tools", ""),
-                                    source_name=Path(args.file).name)
+                                    source_name=Path(args.file).name, basis=args.basis_version)
         lines = [f"Version {version['number']} von {args.slug}" + (" (unverändert)" if version.get("unchanged") else "")]
         if version.get("unknown_labels"):
             lines.append(f"  unbekannte Kennzeichnungen: {', '.join(version['unknown_labels'])}")
@@ -413,16 +429,17 @@ def _article(articles: Articles, what: str, args) -> int:
                             for r in rows] or ["keine Vorschläge"])
     elif what == "review":
         result = articles.review(args.slug, args.position, asserts_fact=args.asserts_fact, basis=args.basis,
-                                 result=args.result, actor=actor, note=args.note)
+                                 result=args.result, actor=actor, note=args.note, seen=args.basis_version)
         _print(args, result, [f"Passage {args.position}: {result['result']}"
                               + (f" (Befund: {result['finding']})" if result["finding"] else "")])
     elif what == "status":
         version = articles.set_status(args.slug, args.to, actor=actor, note=args.note, purpose=args.purpose,
-                                      case=args.case)
+                                      case=args.case, basis=args.basis_version)
         _print(args, {k: v for k, v in version.items() if k != "body"},
                [f"Version {version['number']} von {args.slug}: {version['status']}"])
     elif what == "comment":
-        comment = articles.comment(args.slug, args.text, actor=actor, position=args.position)
+        comment = articles.comment(args.slug, args.text, actor=actor, position=args.position,
+                                   number=args.basis_version or None, basis=args.basis_version)
         _print(args, {"comment": comment}, [f"Kommentar {comment} angelegt"])
     elif what == "resolve":
         articles.resolve(args.comment, actor=actor, note=args.note)
@@ -438,7 +455,7 @@ def _article(articles: Articles, what: str, args) -> int:
                 lines.append(f"{'neu' if c['op'] == 'added' else 'entfernt'}: {c['text'][:110]}")
         _print(args, changes, lines or ["keine Unterschiede"])
     elif what == "restore":
-        version = articles.restore(args.slug, args.number, actor=actor)
+        version = articles.restore(args.slug, args.number, actor=actor, basis=args.basis_version)
         _print(args, {k: v for k, v in version.items() if k != "body"},
                [f"Version {args.number} als Version {version['number']} wiederhergestellt"])
     elif what == "export":
@@ -446,7 +463,7 @@ def _article(articles: Articles, what: str, args) -> int:
         Path(args.out).write_text(text, encoding="utf-8")
         _print(args, {"out": args.out}, [f"geschrieben: {args.out}"])
     elif what == "propose":
-        proposal = articles.propose(args.slug, args.position, args.text, actor=actor)
+        proposal = articles.propose(args.slug, args.position, args.text, actor=actor, basis=args.basis_version)
         _print(args, {"proposal": proposal}, [f"Vorschlag {proposal} für Passage {args.position}"])
     elif what == "preview":
         path = Exporter(articles).preview(args.slug, Path(args.out), number=args.version)
@@ -474,7 +491,7 @@ def _article(articles: Articles, what: str, args) -> int:
                             + ("gilt" if r["holds"] else "betroffen – " + "; ".join(r["affected"])) for r in rows]
                or ["keine Exporte"])
     elif what in ("adopt", "reject"):
-        result = articles.decide(args.proposal, adopt=what == "adopt", actor=actor)
+        result = articles.decide(args.proposal, adopt=what == "adopt", actor=actor, basis=args.basis_version)
         _print(args, result, [f"Vorschlag {args.proposal}: {result['decision']}"
                               + (" (neue Version)" if result["version"] else "")])
     return cli_common.OK
@@ -520,8 +537,8 @@ def main(argv=None) -> int:
             lines += [f"  Widerspruch: Aussage {a} ↔ Aussage {b}" for a, b in view["contradictions"]]
             _print(args, view, lines)
         elif action == "claim add":
-            claim = store.add_claim(args.text, kind=args.kind, actor=args.actor, case=args.case,
-                                    supersedes=args.supersedes)
+            claim = store.add_claim(args.text, kind=args.kind, actor=args.actor, rendering=args.rendering,
+                                    case=args.case, supersedes=args.supersedes)
             _print(args, {"claim": claim}, [f"Aussage {claim} angelegt (Belegstand 1, noch ohne Beleg)"])
         elif action == "claim release":
             released = store.release_text(args.claim, actor=args.actor)
@@ -541,7 +558,7 @@ def main(argv=None) -> int:
                 item = _doc(ctx, case, args.doc)
                 sha256, pointer = item["sha256"], item.get("json_pointer", "")
             added = store.add_quote(args.claim, sha256=sha256, pointer=pointer, quote=args.quote, actor=args.actor, direction=args.direction, replaces=args.replaces)
-            _print(args, added, [f"Beleg {added['evidence']}: Zitat {LABELS[added['status']]}"
+            _print(args, added, [f"Beleg {added['evidence']}: Zitat {state_name(added['status'])}"
                                  + (f", Seite {added['page']}" if added.get("page") else "")
                                  + f" ({added['method']}); Belegstand jetzt {store.status(args.claim)['state']}"])
             return cli_common.OK if added["status"] == "verified" else cli_common.PARTIAL
@@ -577,7 +594,7 @@ def main(argv=None) -> int:
             _print(args, found, [f"{f['kind']} {f['id']}: {f['reason']}" for f in found]
                    + [("gelöscht" if args.apply else "nur aufgelistet; mit --apply löschen") if found
                       else "nichts zu entfernen"])
-    except (KnowledgeError, CaseError, comparison.OrderError, ScopeError) as error:
+    except (KnowledgeError, CaseError, source_text.OriginalError, ScopeError) as error:
         print(f"error: {error}", file=sys.stderr)
         return cli_common.USAGE
     except (StoreError, OSError) as error:

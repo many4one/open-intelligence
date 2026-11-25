@@ -5,6 +5,7 @@ import socket
 
 import pytest
 
+from open_intelligence.documents import source_text
 from open_intelligence.acquisition.common import public_restrictions
 from open_intelligence.cli_common import context
 from open_intelligence.comparison import cli as compare_cli
@@ -132,7 +133,7 @@ def test_run_finds_shared_wording_with_provenance_and_locations(case):
 def test_unknown_hash_is_an_order_error(case, tmp_path):
     root, _ = case
     missing = order_file(tmp_path, [{"label": "S", "sha256": "f" * 64}], [{"label": "T", "sha256": "e" * 64}])
-    with pytest.raises(run.OrderError, match="no stored original"):
+    with pytest.raises(source_text.OriginalError, match="no stored original"):
         run.run(run.load_order(missing), store=str(root), actor="tester")
 
 
@@ -140,8 +141,8 @@ def test_pdf_without_text_layer_is_refused():
     class Retrieval:
         content_type = "application/pdf"
         retrieval_id = "0123456789abcdef"
-    with pytest.raises(run.OrderError):
-        run.text_of(Retrieval(), b"%PDF-1.4 no text here")
+    with pytest.raises(source_text.OriginalError):
+        source_text.text_of(Retrieval(), b"%PDF-1.4 no text here")
 
 
 # --- pages ----------------------------------------------------------------------------------------------------------

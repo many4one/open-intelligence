@@ -13,6 +13,7 @@ import subprocess
 
 from open_intelligence.comparison import run as comparison
 from open_intelligence.data.original_store import StoreError
+from open_intelligence.documents import source_text
 
 ROLES = ("source", "target", "hint")
 # DIP procedure positions (Vorgangspositionen) whose document is a version of the bill, and
@@ -390,16 +391,16 @@ class CaseStore:
         """The text of ``member``: the field its JSON pointer names, else the text of the original."""
         retrieval, content = self._read(member, authority)
         try:
-            return comparison.text_of(retrieval, content, member.pointer or None)[0]
-        except (comparison.OrderError, ValueError, OSError, subprocess.TimeoutExpired) as error:
+            return source_text.text_of(retrieval, content, member.pointer or None)[0]
+        except (source_text.OriginalError, ValueError, OSError, subprocess.TimeoutExpired) as error:
             # no text at the pointer, no text layer, or pdftotext refused by the system or out of time
             raise Unreadable(member, f"no text: {error}") from None
 
     def _read(self, member: Member, authority):
         try:
-            holder, retrieval = comparison.find_by_sha(self.ctx, authority, member.sha256)
+            holder, retrieval = source_text.find_by_sha(self.ctx, authority, member.sha256)
             return holder.read(retrieval.retrieval_id, authority=authority)
-        except (comparison.OrderError, StoreError) as error:
+        except (source_text.OriginalError, StoreError) as error:
             raise Unreadable(member, str(error)) from None
         except OSError as error:
             raise Unreadable(member, f"cannot be read ({error.__class__.__name__})") from None
@@ -431,7 +432,7 @@ class CaseStore:
         if pointer and (not pointer.startswith("/") or len(pointer) > 300):
             raise CaseError("pointer must be a JSON pointer such as /statements/statements/0/text/text")
         self.get(name)
-        _, retrieval = comparison.find_by_sha(self.ctx, authority, digest.lower())
+        _, retrieval = source_text.find_by_sha(self.ctx, authority, digest.lower())
         with self._db() as db:
             try:
                 cursor = db.execute(

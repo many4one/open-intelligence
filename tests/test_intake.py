@@ -7,6 +7,7 @@ import subprocess
 
 import pytest
 
+from open_intelligence.documents import source_text
 from open_intelligence.acquisition.collect import Discovered, Outcome, Part
 from open_intelligence.acquisition.common import public_restrictions
 from open_intelligence.cases.intake import Added, AlreadyFound, FoundOtherWay, Intake, describe
@@ -176,7 +177,6 @@ def test_a_text_extraction_that_fails_is_unreadable(cases, monkeypatch, failure)
     """pdftotext running out of time, or the operating system refusing, makes the member Unreadable
     instead of escaping as a TimeoutExpired or an OSError."""
     from open_intelligence.cases.store import Unreadable
-    from open_intelligence.comparison import run as comparison
     record = OriginalRecord(b"%PDF-1.4 ein Entwurf", "dip", "document", "e.pdf", "https://x.test/e.pdf",
                             "https://x.test/e.pdf", "2026-11-24T10:00:00+00:00", "application/pdf", 200, {})
     stored = context(cases.ctx.root, None).originals().put(record, restrictions=public_restrictions(),
@@ -186,6 +186,6 @@ def test_a_text_extraction_that_fails_is_unreadable(cases, monkeypatch, failure)
 
     def fail(*args, **kwargs):
         raise failure
-    monkeypatch.setattr(comparison.subprocess, "run", fail)
+    monkeypatch.setattr(source_text.subprocess, "run", fail)
     with pytest.raises(Unreadable, match="no text"):
         cases.text(member, authority=AUTHORITY)

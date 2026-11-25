@@ -31,7 +31,10 @@ EU = "https://ec.europa.eu/info/law/consultation.pdf"
 KINDS = {
     "connector": ("dip", False, "https://dip.bundestag.de/x.xml", public_restrictions(), {}),
     "website": ("bundestag-anhoerung", True, HEARING, web_source_restrictions(True), {}),
-    "import with public URL": (LOCAL_FILE, True, EU, web_source_restrictions(True), {"public_url": EU}),
+    "import with public URL": (LOCAL_FILE, True, EU, web_source_restrictions(True),
+                               {"public_url": EU, "external_ai": {"opt_in": True}}),
+    # stored before ADR-072: the address alone had set the permission, without an opt-in
+    "import with public URL, no opt-in": (LOCAL_FILE, True, EU, web_source_restrictions(True), {"public_url": EU}),
     "internal file": (LOCAL_FILE, True, "file:///intern.pdf", private_file_restrictions(), {}),
     "internal file, external allowed": (LOCAL_FILE, True, "file:///intern.pdf", private_file_restrictions(True), {}),
 }
@@ -76,6 +79,8 @@ def permitted(store, retrieval, operation) -> bool:
     ("website", "bundestag.de", READ, True),            # and withdraws only external processing
     ("import with public URL", None, EXTERNAL, True),
     ("import with public URL", "europa.eu", EXTERNAL, False),  # a parent domain's prohibition counts
+    ("import with public URL, no opt-in", None, EXTERNAL, False),  # an unverified address never permits it (ADR-072)
+    ("import with public URL, no opt-in", None, READ, True),
     ("internal file", None, EXTERNAL, False),
     ("internal file", None, READ, True),
     ("internal file, external allowed", None, EXTERNAL, True),

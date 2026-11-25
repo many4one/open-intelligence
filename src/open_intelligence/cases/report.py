@@ -37,6 +37,7 @@ import tempfile
 
 from open_intelligence.comparison import history_pages, pages
 from open_intelligence.documents import reuse
+from open_intelligence.documents.source_text import quote_pattern
 
 AUTHOR_KEYS = ("autorin", "autor", "erstellt von")
 REQUIRED = (("Autorin", AUTHOR_KEYS), ("Stand", ("stand",)), ("Hilfsmittel", ("hilfsmittel",)),
@@ -207,15 +208,6 @@ def markdown_blocks(lines: list[str], first: int) -> list:
                 i += 1
             blocks.append(("p", " ".join(paragraph), number))
     return blocks
-
-
-def quote_pattern(quote: str) -> re.Pattern:
-    """The quote as it may appear in text extracted from a PDF: any run of white space between
-    words, and a word may be split at a line end by a hyphen, a soft hyphen (U+00AD) or the control
-    character U+0002 that some register texts carry in its place."""
-    words = quote.split()
-    parts = ["(?:[-\\u00ad\\x02]\\s*)?".join(re.escape(ch) for ch in word) for word in words]
-    return re.compile(r"\s+".join(parts))
 
 
 @dataclass

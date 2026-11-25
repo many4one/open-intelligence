@@ -41,13 +41,15 @@ from starlette.staticfiles import StaticFiles
 
 from open_intelligence import cli_common
 from open_intelligence.cases.store import CaseError, CaseStore
-from open_intelligence.comparison import pages, run as comparison
+from open_intelligence.comparison import pages
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import PROTECTION_LEVELS, ScopeError, WorkspaceRegistry
+from open_intelligence.documents import source_text
 from open_intelligence.knowledge import marks
-from open_intelligence.knowledge.store import (CLAIM_KINDS, READ_OPERATIONS, REASONS, FassungChanged, KnowledgeError,
-                                              KnowledgeStore)
+from open_intelligence.knowledge.labels import state_name
+from open_intelligence.knowledge.store import (CLAIM_KINDS, PERSON_RENDERINGS, READ_OPERATIONS, REASONS, FassungChanged,
+                                              KnowledgeError, KnowledgeStore)
 from open_intelligence.redaktion.jobs import Jobs
 from open_intelligence.redaktion.messages import german, problem_text
 
@@ -58,10 +60,6 @@ PROTECTION_NAMES = {"standard": "Standard (externe KI nur, wo jede Quelle sie er
                     "keine_externe_ki": "keine externe KI (unabhängig von den Quellen)"}
 CSP = ("default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; "
        "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
-LABELS = {"verified": "verifiziert", "not_found": "nicht gefunden", "none": "kein Beleg", "open": "offen",
-          "confirmed": "bestätigt", "corrected": "korrigiert", "rejected": "verworfen", "uncertain": "unsicher",
-          "disputed": "strittig", "review_again": "erneut zu prüfen", "corroborated": "bestätigt durch Quellen",
-          "unchecked": "ungeprüft", "unavailable": "derzeit nicht prüfbar", "research": "weitere Recherche verlangt"}
 KIND_NAMES = {"registerangabe": "Registerangabe (Selbstangabe)", "quellenaussage": "Quellenaussage",
               "tatsache": "Tatsache", "uebereinstimmung": "Übereinstimmung", "einordnung": "Einordnung",
               "hypothese": "Hypothese"}
@@ -70,7 +68,6 @@ DECISIONS = (("confirmed", "bestätigen"), ("corrected", "korrigiert (neue Aussa
 RENDERING_NAMES = {"woertlich": "wörtlich (vom System erzeugt)", "sinngemaess": "sinngemäß",
                    "zusammenfassung": "Zusammenfassung", "interpretation": "Interpretation, Schlussfolgerung oder Bewertung",
                    "quellenuebergreifend": "quellenübergreifende Analyse"}
-PERSON_RENDERINGS = ("sinngemaess", "zusammenfassung", "interpretation", "quellenuebergreifend")
 CONTEXT_CHARS = 600
 # The permanent navigation (target picture of the editorial workplace). Entries without an address are
 # planned for phase C and shown as such, never as working links.
@@ -81,7 +78,7 @@ NAV = (("Übersicht", "/", ("/",)), ("Fälle", "/faelle", ("/faelle", "/fall/", 
        ("Exporte", "/exporte", ("/exporte",)))
 _ENV = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"),
                    autoescape=select_autoescape(["html", "j2"]))
-_ENV.filters["label"] = lambda value: LABELS.get(value, value)
+_ENV.filters["label"] = state_name
 _ENV.filters["kind"] = lambda value: KIND_NAMES.get(value, value)
 _ENV.filters["de"] = german
 _ENV.filters["aussagen"] = lambda ids: [f"A{i}" for i in ids]
@@ -252,22 +249,11 @@ def _number(form, name: str, *, required: bool = True) -> int | None:
     return int(value)
 
 
-def _editable(knowledge, claim_id: int) -> dict:
-    """The claim, if a person may change or judge it here: not blocked, and its own text not hidden
-    (it rests on withdrawn or blocked evidence until its text is released, or a source's permission
-    cannot be checked). The knowledge store's rules still apply on top."""
-    claim = knowledge.claim(claim_id)
-    if claim["text_hidden"]:
-        raise KnowledgeError(f"claim A{claim_id} is protected ({claim['text_hidden']}); it cannot be changed or "
-                             "judged here")
-    return claim
-
-
 def _guarded(handler):
     async def wrapped(request: Request):
         try:
             return await handler(request)
-        except (KnowledgeError, CaseError, comparison.OrderError, ScopeError) as error:
+        except (KnowledgeError, CaseError, source_text.OriginalError, ScopeError) as error:
             return await _refused(request, german(str(error)))
         except InputError as error:
             return await _refused(request, f"Eingabe ungültig: {error}")
@@ -286,8 +272,7 @@ async def overview(request: Request):
     articles = Articles(knowledge).articles()
     return _page(request, "overview.html.j2", cases=cases.list(), articles=articles,
                  counts={"claims": len(claims), "usable": sum(1 for c in claims if c["status"]["usable"]),
-                         "open": sum(1 for c in claims if c["status"]["support"] != "confirmed"
-                                     and not c["status"]["blocked"]),
+                         "open": sum(1 for c in claims if c["status"]["needs_decision"]),
                          "articles": len(articles),
                          "approved": sum(1 for a in articles if a["latest"] and a["latest"]["status"] == "approved")})
 
@@ -375,8 +360,8 @@ async def assess(request: Request):
     config: Config = request.app.state.config
     _, _, knowledge = _stores(config)
     claim_id = int(request.path_params["id"])
-    _editable(knowledge, claim_id)
     form = await request.form()
+    # The knowledge store refuses a blocked or protected claim (C1.0e), as on the command line.
     knowledge.assess(claim_id, decision=str(form.get("decision", "")), note=str(form.get("note", "")),
                      actor=config.actor, state=_number(form, "state"),
                      replacement=_number(form, "replacement", required=False))
@@ -389,28 +374,41 @@ async def add_claim(request: Request):
     ctx, _, knowledge = _stores(config)
     name = request.path_params["name"]
     form = await request.form()
-    rendering = str(form.get("rendering", ""))
-    if rendering not in PERSON_RENDERINGS:
-        raise InputError("bitte angeben, wie die Aussage die Quelle wiedergibt (sinngemäß, Zusammenfassung, "
-                         "Interpretation oder quellenübergreifend); wörtliche Aussagen entstehen aus einem Zitat")
+    # The knowledge store refuses a claim without a rendering, as it does on the command line.
     claim = knowledge.add_claim(str(form.get("text", "")), kind=str(form.get("kind", "")), actor=config.actor,
-                                case=name, supersedes=_number(form, "supersedes", required=False), rendering=rendering)
+                                rendering=str(form.get("rendering", "")), case=name,
+                                supersedes=_number(form, "supersedes", required=False))
     return _back(f"/aussage/{claim}", "Aussage angelegt; jetzt einen Beleg hinzufügen")
 
 
-def _chosen_document(ctx, case: str, form) -> tuple[str, str]:
+def _chosen_document(ctx, knowledge, case: str, form) -> tuple[str, str]:
     """The original a form names (SHA-256 and text field), bound to its number in the case: if the number
-    names another document by now, nothing is done."""
+    names another document by now, nothing is done. Whether the original is a confirmed document of the
+    case is the knowledge store's rule (checked here first for a clear answer, and again when it stores)."""
     try:
         chosen = json.loads(str(form.get("doc", "")))
         sha256, pointer, key = str(chosen["sha256"]), str(chosen.get("pointer", "")), str(chosen.get("key", ""))
     except (ValueError, KeyError, TypeError, AttributeError):
         raise InputError("Dokument fehlt oder ist nicht lesbar") from None
+    knowledge.check_case_document(case, sha256, pointer)
     now = _documents(ctx, case).get(key)
     if key and (now is None or now["sha256"] != sha256 or now.get("json_pointer", "") != pointer):
         raise InputError(f"die Nummer {key} bezeichnet inzwischen ein anderes Dokument; Seite neu laden und "
                          "erneut wählen")
     return sha256, pointer
+
+
+def _chosen_fassung(form) -> tuple[str, str, str]:
+    """(key, SHA-256, Vorschrift) a history form names; the key is bound to its original by SHA-256."""
+    try:
+        chosen = json.loads(str(form.get("fassung", "")))
+        key, sha256 = str(chosen["key"]), str(chosen["sha256"])
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise InputError("Fassung fehlt oder ist nicht lesbar") from None
+    designation = str(form.get("vorschrift", "")).strip()
+    if not designation:
+        raise InputError("Vorschrift fehlt (z. B. „EStG § 10a“ oder „Artikel 1 § 5“)")
+    return key, sha256, designation
 
 
 @_guarded
@@ -421,7 +419,7 @@ async def add_verbatim(request: Request):
     ctx, _, knowledge = _stores(config)
     name = request.path_params["name"]
     form = await request.form()
-    sha256, pointer = _chosen_document(ctx, name, form)
+    sha256, pointer = _chosen_document(ctx, knowledge, name, form)
     kind = str(form.get("kind", "quellenaussage"))
     made = knowledge.add_verbatim_claim(sha256=sha256, pointer=pointer, quote=str(form.get("quote", "")),
                                         actor=config.actor, case=name, kind=kind)
@@ -435,14 +433,7 @@ async def add_verbatim_finding(request: Request):
     _, _, knowledge = _stores(config)
     name = request.path_params["name"]
     form = await request.form()
-    try:
-        chosen = json.loads(str(form.get("fassung", "")))
-        key, sha256 = str(chosen["key"]), str(chosen["sha256"])
-    except (ValueError, KeyError, TypeError, AttributeError):
-        raise InputError("Fassung fehlt oder ist nicht lesbar") from None
-    designation = str(form.get("vorschrift", "")).strip()
-    if not designation:
-        raise InputError("Vorschrift fehlt (z. B. „EStG § 10a“ oder „Artikel 1 § 5“)")
+    key, sha256, designation = _chosen_fassung(form)
     try:
         made = knowledge.add_verbatim_finding(case=name, designation=designation, version=key, version_sha256=sha256,
                                               actor=config.actor)
@@ -481,24 +472,16 @@ async def add_evidence(request: Request):
     config: Config = request.app.state.config
     ctx, _, knowledge = _stores(config)
     claim_id = int(request.path_params["id"])
-    claim = _editable(knowledge, claim_id)
+    claim = knowledge.changeable(claim_id)  # refused at once; the store checks again when it stores
     form = await request.form()
-    try:  # the choice names the original itself (SHA-256 and text field), not its position S1/T3
-        chosen = json.loads(str(form.get("doc", "")))
-        sha256, pointer, key = str(chosen["sha256"]), str(chosen.get("pointer", "")), str(chosen.get("key", ""))
-    except (ValueError, KeyError, TypeError, AttributeError):
-        raise InputError("Dokument fehlt oder ist nicht lesbar") from None
-    documents = _documents(ctx, claim["case_name"])
-    if not any(d["sha256"] == sha256 and d.get("json_pointer", "") == pointer for d in documents.values()):
-        raise InputError("dieses Dokument ist nicht (mehr) bestätigtes Mitglied des Falls")
-    now = documents.get(key)
-    if key and (now is None or now["sha256"] != sha256 or now.get("json_pointer", "") != pointer):
-        raise InputError(f"die Nummer {key} bezeichnet inzwischen ein anderes Dokument; Seite neu laden und "
-                         "erneut wählen")
+    # The choice names the original itself (SHA-256 and text field), not its position S1/T3. Whether the
+    # claim may take evidence, and whether the original is a confirmed document of its case, the knowledge
+    # store decides (C1.0e), as on the command line.
+    sha256, pointer = _chosen_document(ctx, knowledge, claim["case_name"], form)
     added = knowledge.add_quote(claim_id, sha256=sha256, pointer=pointer, quote=str(form.get("quote", "")),
                                 actor=config.actor, direction=str(form.get("direction", "supports")),
                                 replaces=_number(form, "replaces", required=False))
-    return _back(f"/aussage/{claim_id}", "Beleg gespeichert: Zitat " + LABELS[added["status"]])
+    return _back(f"/aussage/{claim_id}", "Beleg gespeichert: Zitat " + state_name(added["status"]))
 
 
 @_guarded
@@ -509,18 +492,8 @@ async def add_history(request: Request):
     config: Config = request.app.state.config
     _, _, knowledge = _stores(config)
     claim_id = int(request.path_params["id"])
-    claim = _editable(knowledge, claim_id)
     form = await request.form()
-    try:
-        chosen = json.loads(str(form.get("fassung", "")))
-        key, sha256 = str(chosen["key"]), str(chosen["sha256"])
-    except (ValueError, KeyError, TypeError, AttributeError):
-        raise InputError("Fassung fehlt oder ist nicht lesbar") from None
-    designation = str(form.get("vorschrift", "")).strip()
-    if not designation:
-        raise InputError("Vorschrift fehlt (z. B. „EStG § 10a“ oder „Artikel 1 § 5“)")
-    if not claim["case_name"]:
-        raise InputError("Ein Verlaufsbefund braucht eine Aussage, die zu einem Fall gehört")
+    key, sha256, designation = _chosen_fassung(form)
     try:
         added = knowledge.add_history(claim_id, designation=designation, version=key, version_sha256=sha256,
                                       actor=config.actor, direction=str(form.get("direction", "supports")))

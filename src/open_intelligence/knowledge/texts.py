@@ -1,6 +1,6 @@
 """Text versions: the text a piece of evidence is checked against, stored for good.
 
-The text of an original is produced the way cases compare it (``comparison.run.text_of``): a JSON
+The text of an original is produced the way cases compare it (``documents.source_text.text_of``): a JSON
 field, the UTF-8 text, or ``pdftotext`` for a PDF. For a PDF the result depends on the installed
 Poppler version, so the text itself is kept (ADR-068): a quote check against a stored text version
 can always be repeated, even when the tool is gone or has changed. Re-extracting with today's tool
@@ -13,7 +13,7 @@ from functools import lru_cache
 from importlib import metadata
 import subprocess
 
-from open_intelligence.comparison import run as comparison
+from open_intelligence.documents import source_text
 
 
 @lru_cache(maxsize=1)
@@ -36,7 +36,7 @@ def software_version() -> str:
 
 def extract(retrieval, content: bytes, pointer: str | None) -> dict:
     """{text, representation, tool, tool_version} of a stored original, as cases compare it."""
-    text, representation = comparison.text_of(retrieval, content, pointer or None)
+    text, representation = source_text.text_of(retrieval, content, pointer or None)
     if representation.startswith("pdftotext"):
         tool, version = "pdftotext", pdftotext_version()
     elif representation.startswith("JSON field"):

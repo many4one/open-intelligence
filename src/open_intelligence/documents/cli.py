@@ -165,7 +165,7 @@ def main(argv) -> int:
             authority = operator_authority(args.actor, service.PROCESS)
             extraction, chunking = _configs(args)
             ids = args.ids or ([r.retrieval_id for r in ctx.originals().list(authority=authority)]
-                               if ctx.originals().index.exists() else [])
+                               if ctx.originals().exists() else [])
             outcomes = [service.process(ctx, rid, authority=authority, extraction=extraction, chunking=chunking,
                                         force=args.force, docling=DOCLING) for rid in ids]
             _print_process(outcomes, args.json)
