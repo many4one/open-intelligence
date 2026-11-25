@@ -1,6 +1,7 @@
 """The Redaktion, part one (B5, ADR-068): session token, host and origin checks, CSRF, escaping, scope
 separation, and reviewing claims through forms exactly as on the command line."""
 
+import json
 import re
 
 import pytest
@@ -39,8 +40,8 @@ def data(root):
     return {"knowledge": knowledge, "claim": claim, "statement": statement}
 
 
-def client(root, workspace="fall", login=True):
-    app = create_app(Config(str(root), workspace, "jutta", TOKEN))
+def client(root, workspace="fall", login=True, app=None):
+    app = app or create_app(Config(str(root), workspace, "jutta", TOKEN))
     c = TestClient(app, base_url=BASE, follow_redirects=False)
     if login:
         assert c.get(f"/?token={TOKEN}").status_code == 303
@@ -53,6 +54,12 @@ def csrf(page: str) -> str:
 
 def post(c, path, page, **fields):
     return c.post(path, data={"csrf": csrf(page), **fields}, headers={"Origin": BASE})
+
+
+def option(page: str, key: str) -> str:
+    """The value of the document option shown with ``key`` (S1 …) on a claim page."""
+    import html
+    return html.unescape(re.search(rf"<option value='([^']+)'>{key} – ", page).group(1))
 
 
 def test_nothing_without_the_start_token(root, data):
@@ -124,7 +131,8 @@ def test_a_new_claim_and_its_evidence_can_be_added_through_the_forms(root, data)
     claim = int(re.search(r"/aussage/(\d+)", response.headers["location"]).group(1))
     page = c.get(f"/aussage/{claim}").text
     assert "Bestätigen ist erst möglich" in page
-    added = post(c, f"/aussage/{claim}/beleg", page, doc="S1", quote="Positivliste um Aktienfonds", direction="supports")
+    added = post(c, f"/aussage/{claim}/beleg", page, doc=option(page, "S1"), quote="Positivliste um Aktienfonds",
+                 direction="supports")
     assert added.status_code == 303 and "verifiziert" in c.get(added.headers["location"]).text
     early = post(c, f"/aussage/{claim}/pruefen", page, decision="confirmed", note="x", state="1")
     assert early.status_code == 400
@@ -153,3 +161,67 @@ def test_a_withdrawn_source_is_not_shown_in_the_text_view(root, data):
     page = c.get(f"/textfassung/{version}")
     assert page.status_code == 400 and QUOTE not in page.text
     assert QUOTE not in c.get(f"/aussage/{data['claim']}").text
+
+
+# -- review of #151 ---------------------------------------------------------------------------------
+
+def test_the_start_address_opens_one_session_only_and_is_not_the_session(root, data):
+    app = create_app(Config(str(root), "fall", "jutta", TOKEN))
+    first = client(root, app=app)
+    assert TOKEN not in first.cookies.get("oi_redaktion", "") and first.cookies.get("oi_redaktion")
+    second = client(root, app=app, login=False)
+    assert second.get(f"/?token={TOKEN}").status_code == 403  # e.g. from the shell or browser history
+    second.cookies.set("oi_redaktion", TOKEN)
+    assert second.get("/").status_code == 403
+    assert first.get("/").status_code == 200
+
+
+def test_the_document_chosen_for_evidence_is_bound_to_its_original(root, data):
+    c = client(root)
+    page = c.get(f"/aussage/{data['claim']}").text
+    chosen = option(page, "S1")
+    other = put(root, "Ein anderes Papier: Positivliste um Aktienfonds.", "anderes.txt")
+    cases = CaseStore(context(root, "fall"))
+    cases.add("altersvorsorge", other.sha256, role="source", label="Anderer", authority=AUTHORITY, actor="jutta",
+              found_by=FoundBy.of("manual"))
+    first = next(m for m in cases.members("altersvorsorge") if m.sha256 == data["statement"].sha256)
+    cases.remove("altersvorsorge", first.id)  # S1 now names the other paper
+    refused = post(c, f"/aussage/{data['claim']}/beleg", page, doc=chosen, quote="Positivliste um Aktienfonds")
+    assert refused.status_code == 400 and "nicht (mehr) bestätigtes Mitglied" in refused.text
+    forged = json.dumps({"sha256": other.sha256, "pointer": "", "key": "S7"})
+    refused = post(c, f"/aussage/{data['claim']}/beleg", page, doc=forged, quote="Positivliste um Aktienfonds")
+    assert refused.status_code == 400 and "anderes Dokument" in refused.text
+    evidence = [e for e in data["knowledge"].evidence(data["claim"])]
+    assert len(evidence) == 1  # nothing was added to the wrong original
+
+
+def test_a_protected_claim_cannot_be_judged_or_changed_through_forms(root, data):
+    c = client(root)
+    page = c.get(f"/aussage/{data['claim']}").text
+    context(root, "fall").originals().delete(data["statement"].retrieval_id, authority=AUTHORITY)
+    shown = c.get(f"/aussage/{data['claim']}").text
+    assert "geschützt" in shown and "/pruefen" not in shown and "/beleg" not in shown
+    for path, fields in ((f"/aussage/{data['claim']}/pruefen", {"decision": "confirmed", "note": "x", "state": "3"}),
+                         (f"/aussage/{data['claim']}/pruefen", {"decision": "rejected", "note": "x", "state": "3"}),
+                         (f"/aussage/{data['claim']}/beleg", {"doc": "{}", "quote": "Positivliste"})):
+        response = post(c, path, page, **fields)
+        assert response.status_code == 400 and "is protected" in response.text
+    assert data["knowledge"].assessments(data["claim"]) == []
+
+
+def test_bad_numbers_and_malformed_requests_are_answered_not_crashed(root, data):
+    c = client(root)
+    page = c.get(f"/aussage/{data['claim']}").text
+    for fields in ({"decision": "confirmed", "note": "x", "state": "abc"},
+                   {"decision": "confirmed", "note": "x", "state": "2", "replacement": "1e9"},
+                   {"decision": "confirmed", "note": "x"}):
+        response = post(c, f"/aussage/{data['claim']}/pruefen", page, **fields)
+        assert response.status_code == 400 and "Eingabe ungültig" in response.text
+    response = post(c, f"/aussage/{data['claim']}/beleg", page, doc="kein json", quote="x y z")
+    assert response.status_code == 400
+    response = post(c, f"/aussage/{data['claim']}/beleg", page, doc=option(page, "S1"), quote="x y z", replaces="-1")
+    assert response.status_code == 400
+    broken = c.post(f"/aussage/{data['claim']}/pruefen", content=b"--x\r\nkaputt", headers={
+        "Origin": BASE, "Content-Type": "multipart/form-data; boundary=x"})
+    assert broken.status_code in (400, 403)
+    assert c.get("/aussage/999999").status_code == 400 and c.get("/textfassung/abc").status_code == 404

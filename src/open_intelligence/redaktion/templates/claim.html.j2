@@ -36,11 +36,11 @@
 {% else %}<p>Noch kein Beleg.</p>{% endfor %}
 <form class="karte" method="post" action="/aussage/{{ claim.id }}/nachpruefen"><input type="hidden" name="csrf" value="{{ csrf }}">Zitate und Verlaufsbefunde erneut technisch prüfen <button type="submit">Erneut prüfen</button></form>
 
-{% if documents and not claim.hidden %}
+{% if documents and not claim.text_hidden %}
 <form class="karte" method="post" action="/aussage/{{ claim.id }}/beleg">
 <input type="hidden" name="csrf" value="{{ csrf }}">
 <strong>Beleg hinzufügen</strong>
-<label for="doc">Dokument des Falls</label><select id="doc" name="doc">{% for key, d in documents.items() %}<option value="{{ key }}">{{ key }} – {{ d.label[:90] }}</option>{% endfor %}</select>
+<label for="doc">Dokument des Falls</label><select id="doc" name="doc">{% for key, d in documents.items() %}<option value='{{ {"sha256": d.sha256, "pointer": d.json_pointer or "", "key": key}|tojson }}'>{{ key }} – {{ d.label[:90] }} (SHA-256 {{ d.sha256[:12] }}…)</option>{% endfor %}</select>
 <label for="quote">Wörtliches Zitat</label><textarea id="quote" name="quote" rows="2" required></textarea>
 <label for="direction">Richtung</label><select id="direction" name="direction"><option value="supports">stützt</option><option value="contradicts">widerspricht</option><option value="context">ordnet ein</option></select>
 <label for="replaces">Ersetzt Beleg (optional)</label><select id="replaces" name="replaces"><option value="">–</option>{% for e in evidence if e.active %}<option value="{{ e.id }}">Beleg {{ e.id }}</option>{% endfor %}</select>
@@ -52,7 +52,8 @@
 {% for a in assessments %}
 <p>{{ a.decision|label }} ({{ "Stützung" if a.stage == "support" else "Bestätigung" }}, Belegstand {{ a.state_number }}) von {{ a.actor }} am {{ a.at[:16]|replace("T", " ") }}: {{ a.note if a.note is not none else "[gesperrt]" }}</p>
 {% else %}<p>Noch kein Prüfvermerk.</p>{% endfor %}
-{% if not claim.hidden %}
+{% if claim.text_hidden %}<p class="fehler">Diese Aussage ist geschützt ({{ claim.text_hidden }}); sie kann hier weder geprüft noch geändert werden.</p>
+{% else %}
 <form class="karte" method="post" action="/aussage/{{ claim.id }}/pruefen">
 <input type="hidden" name="csrf" value="{{ csrf }}">
 <input type="hidden" name="state" value="{{ status.state }}">

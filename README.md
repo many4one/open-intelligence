@@ -816,7 +816,15 @@ a CSRF token and must come from the same origin; pages are escaped and sent with
 Content-Security-Policy, no caching and no referrer to other sites. Every request builds its own store
 for the one workspace chosen at start. It is **not** a multi-user application and does not protect
 against other users of the same machine; users, roles and tenants are a later layer (docs/plan.md).
-The dependency group `redaktion` (Starlette, uvicorn, python-multipart) is installed by default.
+The start address works once: it opens a session with a token of its own, and using the address
+again (from the shell or browser history) is refused; restart the Redaktion for a new one. A document
+chosen as evidence is bound to its original (SHA-256 and text field), not to its number S1/T3, so a
+changed case order is noticed instead of citing another paper. Protected claims (blocked, or resting on
+withdrawn evidence until their text is released) can be neither judged nor changed here. Wrong numbers or
+malformed requests get an error page, never a server error.
+The dependency group `redaktion` (Starlette, uvicorn, python-multipart) is installed by default. The tests
+use Starlette's TestClient with `httpx`, which Starlette 1.10 reports as deprecated in favour of `httpx2`
+(one warning in the test run); the switch is left for later on purpose.
 
 ## Frozen components
 

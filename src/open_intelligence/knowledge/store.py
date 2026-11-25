@@ -861,8 +861,12 @@ class KnowledgeStore:
         note = _text(note, "the reason (note) of an assessment")
         if decision in ("confirmed", "corroborated"):
             # A positive decision only on evidence that is technically verified now; doubts, rejections
-            # and corrections may be recorded before.
+            # and corrections may be recorded before. A claim whose own text is protected (it rests on
+            # withdrawn or blocked evidence, text not released) is not confirmed either.
             status = self.status(claim)
+            if status["text_hidden"]:
+                raise KnowledgeError(f"claim {claim} is protected ({status['text_hidden']}); release its text "
+                                     "or correct it first")
             if not status["evidenced"]:
                 raise KnowledgeError(f"claim {claim}: confirm only after its evidence is technically verified "
                                      f"(Zitat {status['quote']}, Verlaufsbefund {status['finding']})")

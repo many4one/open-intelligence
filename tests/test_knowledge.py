@@ -319,7 +319,7 @@ def test_a_deleted_claim_loses_text_quotes_notes_and_snapshots(store, root):
     dump = _dump(store)
     assert "Geheime Einschätzung" not in dump and QUOTE not in dump and "Versorgungssicherheit" not in dump
     assert store.history_ref(1)["snapshot"] is None
-    with pytest.raises(KnowledgeError, match="blocked"):
+    with pytest.raises(KnowledgeError, match="blocked|protected"):
         store.assess(claim, decision="confirmed", note="x", actor="tester", state=store.status(claim)["state"])
 
 

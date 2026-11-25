@@ -25,6 +25,8 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
+import secrets
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -67,15 +69,19 @@ _ENV.filters["kind"] = lambda value: KIND_NAMES.get(value, value)
 
 
 class Config:
-    """What the operator chose at start: store, workspace, actor, session token."""
+    """What the operator chose at start: store, workspace, actor, and the start token. The start token
+    opens one session once; the session has a token of its own, so the start address cannot be used
+    again (for example from the shell history or the browser history)."""
 
     def __init__(self, store: str, workspace: str | None, actor: str, token: str):
         if not actor.strip():
             raise ValueError("the Redaktion needs the operator's name (--actor)")
         if len(token) < 32:
-            raise ValueError("the session token must be long and random")
+            raise ValueError("the start token must be long and random")
         self.store, self.workspace, self.actor, self.token = store, workspace, actor.strip(), token
-        self.csrf = hmac.new(token.encode(), b"csrf", hashlib.sha256).hexdigest()
+        self.session = secrets.token_urlsafe(32)
+        self.started = False  # the start token was used
+        self.csrf = hmac.new(self.session.encode(), b"csrf", hashlib.sha256).hexdigest()
 
 
 def _stores(config: Config):
@@ -119,12 +125,15 @@ class Guard:
         request = Request(scope, receive)
         token = request.query_params.get("token")
         if token is not None:
-            if not hmac.compare_digest(token, self.config.token):
-                return await _secure(PlainTextResponse("Zugang verweigert", 403))(scope, receive, send)
+            if self.config.started or not hmac.compare_digest(token, self.config.token):
+                return await _secure(PlainTextResponse(
+                    "Zugang verweigert: die Startadresse gilt nur einmal; Redaktion neu starten", 403))(
+                    scope, receive, send)
+            self.config.started = True  # one session per start
             response = RedirectResponse(request.url.path, status_code=303)
-            response.set_cookie(COOKIE, self.config.token, httponly=True, samesite="strict", path="/")
+            response.set_cookie(COOKIE, self.config.session, httponly=True, samesite="strict", path="/")
             return await _secure(response)(scope, receive, send)
-        if not hmac.compare_digest(request.cookies.get(COOKIE, ""), self.config.token):
+        if not hmac.compare_digest(request.cookies.get(COOKIE, ""), self.config.session):
             return await _secure(PlainTextResponse(
                 "Zugang verweigert: die Redaktion mit der Adresse öffnen, die beim Start angezeigt wird", 403))(
                 scope, receive, send)
@@ -140,7 +149,10 @@ class Guard:
 
             async def replay():
                 return {"type": "http.request", "body": body, "more_body": False}
-            form = await Request(scope, replay).form()
+            try:
+                form = await Request(scope, replay).form()
+            except Exception:  # noqa: BLE001 - any malformed body is refused, never a server error
+                return await _secure(PlainTextResponse("Formular nicht lesbar", 400))(scope, receive, send)
             if not hmac.compare_digest(str(form.get("csrf", "")), self.config.csrf):
                 return await _secure(PlainTextResponse("Formular ungültig (CSRF)", 403))(scope, receive, send)
             return await self.app(scope, replay, send)
@@ -149,12 +161,42 @@ class Guard:
 
 # -- pages ------------------------------------------------------------------------------------------
 
+class InputError(ValueError):
+    """A form field that is missing or not what it must be."""
+
+
+def _number(form, name: str, *, required: bool = True) -> int | None:
+    value = str(form.get(name, "") or "").strip()
+    if not value:
+        if required:
+            raise InputError(f"{name} fehlt")
+        return None
+    if not value.isdigit() or len(value) > 12:
+        raise InputError(f"{name} muss eine Zahl sein")
+    return int(value)
+
+
+def _editable(knowledge, claim_id: int) -> dict:
+    """The claim, if a person may change or judge it here: not blocked, and its own text not hidden
+    (it rests on withdrawn or blocked evidence until its text is released, or a source's permission
+    cannot be checked). The knowledge store's rules still apply on top."""
+    claim = knowledge.claim(claim_id)
+    if claim["text_hidden"]:
+        raise KnowledgeError(f"claim A{claim_id} is protected ({claim['text_hidden']}); it cannot be changed or "
+                             "judged here")
+    return claim
+
+
 def _guarded(handler):
     async def wrapped(request: Request):
         try:
             return await handler(request)
         except (KnowledgeError, CaseError, comparison.OrderError, ScopeError) as error:
             return _error(request, str(error))
+        except InputError as error:
+            return _error(request, f"Eingabe ungültig: {error}")
+        except ValueError as error:  # any other malformed input is the user's, not a server error
+            return _error(request, f"Eingabe ungültig: {error}")
         except StoreError as error:
             return _error(request, f"Speicher: {error}", 500)
     return wrapped
@@ -253,11 +295,11 @@ async def assess(request: Request):
     config: Config = request.app.state.config
     _, _, knowledge = _stores(config)
     claim_id = int(request.path_params["id"])
+    _editable(knowledge, claim_id)
     form = await request.form()
-    replacement = form.get("replacement") or None
     knowledge.assess(claim_id, decision=str(form.get("decision", "")), note=str(form.get("note", "")),
-                     actor=config.actor, state=int(form.get("state", 0) or 0),
-                     replacement=int(replacement) if replacement else None)
+                     actor=config.actor, state=_number(form, "state"),
+                     replacement=_number(form, "replacement", required=False))
     return _back(f"/aussage/{claim_id}", "Prüfvermerk gespeichert")
 
 
@@ -267,9 +309,8 @@ async def add_claim(request: Request):
     ctx, _, knowledge = _stores(config)
     name = request.path_params["name"]
     form = await request.form()
-    supersedes = form.get("supersedes") or None
     claim = knowledge.add_claim(str(form.get("text", "")), kind=str(form.get("kind", "")), actor=config.actor,
-                                case=name, supersedes=int(supersedes) if supersedes else None)
+                                case=name, supersedes=_number(form, "supersedes", required=False))
     return _back(f"/aussage/{claim}", "Aussage angelegt; jetzt einen Beleg hinzufügen")
 
 
@@ -278,16 +319,23 @@ async def add_evidence(request: Request):
     config: Config = request.app.state.config
     ctx, _, knowledge = _stores(config)
     claim_id = int(request.path_params["id"])
-    claim = knowledge.claim(claim_id)
+    claim = _editable(knowledge, claim_id)
     form = await request.form()
-    doc = _documents(ctx, claim["case_name"]).get(str(form.get("doc", "")))
-    if doc is None:
-        raise KnowledgeError("choose a document of the case")
-    replaces = form.get("replaces") or None
-    added = knowledge.add_quote(claim_id, sha256=doc["sha256"], pointer=doc.get("json_pointer", ""),
-                                quote=str(form.get("quote", "")), actor=config.actor,
-                                direction=str(form.get("direction", "supports")),
-                                replaces=int(replaces) if replaces else None)
+    try:  # the choice names the original itself (SHA-256 and text field), not its position S1/T3
+        chosen = json.loads(str(form.get("doc", "")))
+        sha256, pointer, key = str(chosen["sha256"]), str(chosen.get("pointer", "")), str(chosen.get("key", ""))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise InputError("Dokument fehlt oder ist nicht lesbar") from None
+    documents = _documents(ctx, claim["case_name"])
+    if not any(d["sha256"] == sha256 and d.get("json_pointer", "") == pointer for d in documents.values()):
+        raise InputError("dieses Dokument ist nicht (mehr) bestätigtes Mitglied des Falls")
+    now = documents.get(key)
+    if key and (now is None or now["sha256"] != sha256 or now.get("json_pointer", "") != pointer):
+        raise InputError(f"die Nummer {key} bezeichnet inzwischen ein anderes Dokument; Seite neu laden und "
+                         "erneut wählen")
+    added = knowledge.add_quote(claim_id, sha256=sha256, pointer=pointer, quote=str(form.get("quote", "")),
+                                actor=config.actor, direction=str(form.get("direction", "supports")),
+                                replaces=_number(form, "replaces", required=False))
     return _back(f"/aussage/{claim_id}", "Beleg gespeichert: Zitat " + LABELS[added["status"]])
 
 
