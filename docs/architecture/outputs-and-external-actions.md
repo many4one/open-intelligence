@@ -1,5 +1,9 @@
 # Outputs and External Actions – Architecture v0.10
 
+> **Konzeptdokument der Architekturrevisionen v0.1–v0.10, kein Umsetzungsstand.** Was davon heute gilt,
+> steht in der Tabelle [Geltungsstatus heute](decisions/README.md#geltungsstatus-heute-stand-25112026); was
+> gebaut ist und als Nächstes kommt, in [docs/plan.md](../plan.md). Begriffe von heute: [CONTEXT.md](../../CONTEXT.md).
+
 ## Purpose and Scope
 
 This document defines conceptual responsibilities for preparing deliverables, managing versions and releases, authorizing disclosure, and performing external actions with attributable outcomes. It explains the four accepted decisions [ADR-045 through ADR-048](decisions/README.md#architecture-v09-human-review-collaboration-outputs-and-external-actions), preserving **breadth before detailed implementation; simple for humans, precise internally**. These are logical responsibilities, not mandatory separate services, interfaces, or implemented workflows.

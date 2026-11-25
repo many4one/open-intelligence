@@ -1,5 +1,9 @@
 # Evaluation System – v0.10
 
+> **Konzeptdokument der Architekturrevisionen v0.1–v0.10, kein Umsetzungsstand.** Was davon heute gilt,
+> steht in der Tabelle [Geltungsstatus heute](decisions/README.md#geltungsstatus-heute-stand-25112026); was
+> gebaut ist und als Nächstes kommt, in [docs/plan.md](../plan.md). Begriffe von heute: [CONTEXT.md](../../CONTEXT.md).
+
 ## No intelligence without evaluation
 
 Evaluation is part of the Pack lifecycle and can assess relevant components, configurations and complete analytical workflows. It makes quality and limitations reviewable for a specific task. Packs without Evaluation may exist, but must be identifiable as `UNVERIFIED`. Evaluation guarantees neither universal truth nor success in every real-world use.

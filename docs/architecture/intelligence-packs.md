@@ -1,5 +1,9 @@
 # Intelligence Packs – v0.3
 
+> **Konzeptdokument der Architekturrevisionen v0.1–v0.10, kein Umsetzungsstand.** Was davon heute gilt,
+> steht in der Tabelle [Geltungsstatus heute](decisions/README.md#geltungsstatus-heute-stand-25112026); was
+> gebaut ist und als Nächstes kommt, in [docs/plan.md](../plan.md). Begriffe von heute: [CONTEXT.md](../../CONTEXT.md).
+
 ## Role and Conceptual Content
 
 An Intelligence Pack is a versioned, primarily declarative package of domain knowledge and analysis capabilities for a defined task. It uses the domain-neutral Core and does not silently change its meaning. Declarative content is the default; executable extensions are optional. The [Intelligence Pack Model](intelligence-pack-model.md) retains the v0.2 conceptual requirements with v0.3 clarifications.

@@ -1,5 +1,9 @@
 # Architecture Development Roadmap
 
+> **Konzeptdokument der Architekturrevisionen v0.1–v0.10, kein Umsetzungsstand.** Was davon heute gilt,
+> steht in der Tabelle [Geltungsstatus heute](decisions/README.md#geltungsstatus-heute-stand-25112026); was
+> gebaut ist und als Nächstes kommt, in [docs/plan.md](../plan.md). Begriffe von heute: [CONTEXT.md](../../CONTEXT.md).
+
 ## Current implementation priority
 
 The earlier architecture-first phase established the conceptual foundations
@@ -15,7 +19,7 @@ guarantees nor establishes that their full implementation is available. Continue
 conceptual review when relevant gaps affect the selected work; keep other open
 questions explicit without speculative expansion or automatic ADR acceptance.
 
-Current baseline: MVP1-01–08 are merged; ADR-058–061 are Accepted. The original
+Baseline of the architecture-first phase (historical, October 2026): MVP1-01–08 are merged; ADR-058–061 are Accepted. The original
 reports and review records retain their historical status and evidence. The
 SEC investigation is defined, with source/reference selection and execution
 pending; no new investigative functionality is introduced here.

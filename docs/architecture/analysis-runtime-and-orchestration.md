@@ -1,5 +1,9 @@
 # Analysis Runtime and Orchestration – Architecture v0.10
 
+> **Konzeptdokument der Architekturrevisionen v0.1–v0.10, kein Umsetzungsstand.** Was davon heute gilt,
+> steht in der Tabelle [Geltungsstatus heute](decisions/README.md#geltungsstatus-heute-stand-25112026); was
+> gebaut ist und als Nächstes kommt, in [docs/plan.md](../plan.md). Begriffe von heute: [CONTEXT.md](../../CONTEXT.md).
+
 ## Scope and Normative Language
 
 Architecture v0.5 established planning, execution, review, and mandatory Provenance. Architecture v0.6 simplifies the human mental model and replaces in-Run analytical Plan Revisions with one immutable analytical mandate per Run. Adaptive execution remains possible inside that mandate. Architecture v0.6 decides the Run-boundary model and the semantic consequences of dependency changes together, while leaving technical invalidation mechanisms for later design. Historical v0.5 decisions remain recorded in their unchanged ADRs; the scoped supersessions and refinements below define the current model. It extends the [Knowledge Architecture](knowledge-architecture.md), [Intelligence Pack Model](intelligence-pack-model.md), and [Source Ingestion and Document Processing](source-ingestion-and-document-processing.md). It does not implement a Runtime or select technologies, schemas, interfaces, storage, scheduling algorithms, or deployment arrangements.

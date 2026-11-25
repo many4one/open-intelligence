@@ -84,25 +84,33 @@ src/open_intelligence/
   acquisition/lobby.py   lobby de|us|fara commands
   acquisition/sources.py trusted public sources: restrictions, terms, names
   acquisition/cli.py     research / acquire commands, parser of all source commands
-  acquisition/originals_cli.py originals / workspace commands
-  ai/model.py            OpenAI-compatible chat adapter (configurable endpoint/model/key)
+  acquisition/originals_cli.py originals / workspace commands (adapter of acquisition/imports.py)
+  acquisition/imports.py import core for a chosen file: rules, provenance, type by content
+  ai/model.py            OpenAI-compatible chat adapter (kept for C2; no active caller today)
   ai/document.py         original -> text with a per-character map to original bytes
-  ai/analyze.py          general extraction prompt, excerpts, coverage, budget
-  ai/evidence.py         deterministic quotation verification against the original
-  ai/support.py          model-based semantic-support check (separate prompt)
-  ai/cli.py              analyze-original command
+  ai/analyze.py          general extraction prompt, excerpts, coverage, budget (frozen)
+  ai/evidence.py         byte-level quotation verification against the original (kept)
+  ai/support.py          model-based semantic-support check (frozen)
+  ai/cli.py              analyze-original command (frozen)
   graph/store.py         entity store: entities, relationships, assertions, statements
   graph/importers.py     GLEIF, SEC 13D XML and analysis-result importers
   graph/ftm.py           FtM export/import with OI sidecar; graph/ftm_schema.json (FtM subset)
   graph/offshore_leaks.py ICIJ Offshore Leaks CSV mapping
-  graph/cli.py           graph command
+  graph/cli.py           graph command (graph/ is kept without an active user, docs/eingefroren.md)
   cli_common.py          exit codes, common options, operator authority, scope context
   documents/             extraction, chunking, FTS5 index per scope, embeddings, documents command
-  reports/               cited reports: findings, quotation/support/citation checks, Markdown/HTML/JSON
+  documents/source_text.py text of a stored original, quote lookup in a text (one module for all callers)
+  cases/                 cases: members, how each was found, collection, reports, packages, case command
+  comparison/            comparison orders, Verlauf per Vorschrift, static HTML pages (KERN), compare command
+  knowledge/             knowledge store, articles, marks, export, knowledge command (ADR-068)
+  redaktion/             local editorial workplace (Starlette, Jinja2, KERN), redaktion command
+  reports/               store.py: revocation of stored reports (active); pipeline, rendering, report command (frozen)
   cli.py                 entry point and dispatch
   data/original_store.py durable original store: SQLite metadata + content-addressed
                          files, operator authority, source restrictions, scope, verify, delete
-  data/scope.py          public area and private workspaces (trusted scope context)
+  data/scope.py          public area and private workspaces (trusted scope context; stores and indexes
+                         are reached through it)
+  data/protection.py     protection levels and the one authorization for every way out (ADR-071)
   data/xml_safe.py       safe XML parser and original byte mapping
   core/foundation.py     SourceVersion, SourceLocation, digests, operations, restrictions
   analysis/sec_role.py   SEC Schedule 13D signature roles, used by graph/importers.py

@@ -1,5 +1,9 @@
 # Retrieval and Information Access – Architecture v0.8
 
+> **Konzeptdokument der Architekturrevisionen v0.1–v0.10, kein Umsetzungsstand.** Was davon heute gilt,
+> steht in der Tabelle [Geltungsstatus heute](decisions/README.md#geltungsstatus-heute-stand-25112026); was
+> gebaut ist und als Nächstes kommt, in [docs/plan.md](../plan.md). Begriffe von heute: [CONTEXT.md](../../CONTEXT.md).
+
 ## Scope and Foundations
 
 Retrieval is a logical capability for finding and exposing information relevant to an authorized task. It selects information and carries the context needed to use it responsibly; it does not grant permission, determine truth, or turn a selected item into a Claim, Finding, or Interpretation. The Core remains truth-neutral, Claims and Evidence remain distinct, and competing Interpretations may coexist.

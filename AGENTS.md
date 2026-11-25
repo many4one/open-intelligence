@@ -53,10 +53,17 @@ semantic-support verification, gold-standard coverage as progress measure).
   register field), claim reported in a document, AI interpretation, unverified
   hypothesis. A source reporting something is not the same as it being true.
 - Reuse what exists: `core/foundation.py`, `data/original_store.py` and
-  `data/scope.py`, the safe XML parser (`data/xml_safe.py`), `ai/evidence.py`
-  for quotation checks, the connectors in `acquisition/` and the entity store in
-  `graph/`. The earlier hard-coded demonstration profiles were removed; do not
-  reintroduce document-specific demonstration paths.
+  `data/scope.py` (storage and paths only through `ScopeContext` and the store classes), the safe XML
+  parser (`data/xml_safe.py`), the import core `acquisition/imports.py`, the connectors in
+  `acquisition/`, and the entity store in `graph/`. Quote verification has two separate methods:
+  - quotes in an original's **text** (knowledge layer, cases, source marks) use
+    `documents/source_text.py` (`text_of`, `quote_pattern`) against the stored text version;
+  - byte offsets in the original's **bytes** (model analysis, graph import) use `ai/evidence.py`.
+  Keep them apart. The earlier hard-coded demonstration profiles were removed; do not reintroduce
+  document-specific demonstration paths.
+- One set of domain and protection rules: the command line, the Redaktion and any later web API are
+  thin adapters over `KnowledgeStore`, `Articles`, `Exporter` and the import core. A rule a handler or a
+  CLI command needs goes into those modules, so every entry point enforces it.
 - Prefer small, working end-to-end increments over complete abstractions.
 
 ## Security and governance boundaries (still binding)
@@ -81,25 +88,27 @@ that touches the capability concerned:
   entities/DTD), size and time limits sized for real documents, integrity
   checks on stored originals, no secrets in the repository.
 
-ADRs that govern a capability which is enabled remain binding, in particular
-ADR-001/002 (Core is not a truth authority; Claims and Evidence), ADR-016
-(provenance), ADR-033 (uncertainty), ADR-035/036 (access, restrictions,
-purpose-bound combination), ADR-039 (external AI processing), ADR-040
-(revocation of derived information), ADR-066 (external AI processing of web sources) and
-ADR-058/059/061 (storage, original
-integrity, persistence and deletion). ADRs for capabilities that are not
-enabled yet (e.g. collaborative review workflows, releases and publication,
-external actions, evaluation governance, community registry, multi-tenant
-isolation) are deferred: they need no implementation now, must not be
-contradicted, and apply as soon as that capability is enabled.
+Which ADRs apply now is decided by one table: **Geltungsstatus heute** in
+[docs/architecture/decisions/README.md](docs/architecture/decisions/README.md). Read it before any change
+that touches a capability an ADR governs. Every ADR there has exactly one current status:
+- **aktiv**: binding now; follow it.
+- **geplant**: binding from the step in `docs/plan.md` that builds it; until then, build nothing that
+  contradicts it.
+- **zurückgestellt** (Analysis Runs, Intelligence Packs, community registry, evaluation governance): build
+  none of it; keep changes compatible with it.
+- **abgelöst** (in part): apply the replacing ADR named there.
+
+Every ADR file keeps its historical „Status: Accepted“; that word records the owner's acceptance, the table
+records what applies today. The same table maps the older ADR vocabulary (Claim, Assessment, Finding, Run)
+to today's terms in `CONTEXT.md`.
 
 ## Documentation
 
 - Write a clear PR description: what the user can do now, how it was tested,
   known limits.
 - Update `README.md` when user-visible behavior changes.
-- Write a short ADR (one page) only for a real architectural change. See the
-  section above for which existing ADRs are binding and which are deferred.
+- Write a short ADR (one page) only for a real architectural change, and add it to the table
+  **Geltungsstatus heute** with its status in the same PR.
 - Do **not** create research protocols, per-cycle observation logs, effort
   measurements, frozen reference versions or committed execution dumps.
 - `docs/archive/` is history. Read it for background when useful; it does not

@@ -146,11 +146,14 @@ einen Dokumentenspeicher möglich.
   - Original `part_of` Thema;
   - Aussage `concerns` Thema;
   - Fall `concerns` Thema;
-  - Original `part_of` Fall;
+  - Original `part_of` Fall, **abgefragt aus den Fallmitgliedern** (`CaseStore`), nie als eigene Zeile in
+    `links` gespeichert: Die Fallmitgliedschaft hat genau eine maßgebliche Quelle (Entscheidung vom
+    25.11.2026, [plan.md](plan.md#architekturentscheidungen-aus-dem-audit-vom-25112026));
   - Aussage `contradicts` Aussage.
 - Dasselbe Thema in mehreren Bereichen wird nur in der autorisierten Rechercheansicht über die gleiche
   Identität zusammengeführt.
-- Das Entfernen einer Zuordnung ist ein Vermerk mit Grund, kein Löschen.
+- Das Entfernen einer Zuordnung ist ein Vermerk mit Grund, kein Löschen; für Fallmitglieder bekommt
+  `CaseStore.remove` dafür einen Grund.
 
 ### 8. Redaktioneller Prüfgrundsatz: Menschen prüfen die inhaltliche Leistung, nicht den Wortlaut
 

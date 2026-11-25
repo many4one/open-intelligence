@@ -1,5 +1,9 @@
 # Intelligence Pack Model – Architecture v0.10
 
+> **Konzeptdokument der Architekturrevisionen v0.1–v0.10, kein Umsetzungsstand.** Was davon heute gilt,
+> steht in der Tabelle [Geltungsstatus heute](decisions/README.md#geltungsstatus-heute-stand-25112026); was
+> gebaut ist und als Nächstes kommt, in [docs/plan.md](../plan.md). Begriffe von heute: [CONTEXT.md](../../CONTEXT.md).
+
 ## Historical Scope and Later Extensions
 
 Architecture v0.2 extended the [v0.1 Intelligence Pack concepts](intelligence-packs.md), focusing exclusively on the Pack model and its interaction with the Core. Those decisions remain in force. Architecture v0.3 adds the [Knowledge Architecture](knowledge-architecture.md) and the clarifications below. Architecture v0.5 established the Runtime contract; v0.6 refines it to mandate-bounded adaptation and new Runs for material analytical changes, with [Analysis Runtime and Orchestration](analysis-runtime-and-orchestration.md). The [Vision](vision.md), [Core Concepts](core-concepts.md), and existing Evidence First principles remain the foundation.

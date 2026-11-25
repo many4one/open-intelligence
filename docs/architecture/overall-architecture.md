@@ -1,5 +1,9 @@
 # Overall Architecture – v0.10
 
+> **Konzeptdokument der Architekturrevisionen v0.1–v0.10, kein Umsetzungsstand.** Was davon heute gilt,
+> steht in der Tabelle [Geltungsstatus heute](decisions/README.md#geltungsstatus-heute-stand-25112026); was
+> gebaut ist und als Nächstes kommt, in [docs/plan.md](../plan.md). Begriffe von heute: [CONTEXT.md](../../CONTEXT.md).
+
 ## Simple for Humans, Precise Internally
 
 Open Intelligence should expose the simplest mental model sufficient for understanding, control, and meaningful decisions. Users express a goal, inspect understandable capabilities/scope and resource ranges, run the analysis, and start a new Run for a mandate-changing modification. Inspectability does not imply mandatory exposure of internal complexity: graphs, Steps/Attempts, dependencies, accounting, caching/reuse, concurrency, and audit detail remain precise internally and available for advanced inspection. Important restrictions, external effects, uncertainty, and incomplete coverage remain understandable. This is an architecture principle, not a UI specification.

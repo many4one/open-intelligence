@@ -1,5 +1,101 @@
 # Architecture Decision Records – Architecture v0.10
 
+## Geltungsstatus heute (Stand 25.11.2026)
+
+**Diese Tabelle ist maßgeblich dafür, welche Entscheidung heute gilt.** Alle ADR-Dateien behalten ihren
+ursprünglichen Text und ihr historisches „Status: Accepted“; die folgenden Abschnitte dieser Datei sind die
+historischen Indizes der Architekturrevisionen v0.1–v0.10 und bleiben unverändert. „Accepted“ heißt dort
+„von der Eignerin angenommen“, nicht „heute umgesetzt oder verbindlich“.
+
+| Geltung | Bedeutung | Was eine Änderung tun muss |
+| --- | --- | --- |
+| **aktiv** | Gilt jetzt für einen gebauten Baustein. | Einhalten. Eine Abweichung braucht ein neues ADR. |
+| **geplant** | Gilt für einen Schritt aus `docs/plan.md` (C–F), der noch nicht gebaut ist. | Nicht widersprechen. Ab Beginn des Schritts einhalten. |
+| **zurückgestellt** | Gilt für eine Fähigkeit, die derzeit nicht geplant ist (Analysis Runs, Intelligence Packs, Community-Registry, Evaluationsgremien). | Nicht widersprechen, nicht vorab bauen. Erst wieder bewerten, wenn die Fähigkeit in `docs/plan.md` aufgenommen wird. |
+| **abgelöst** | Ein Teil (oder das Ganze) ist durch ein späteres ADR ersetzt. | Den ersetzenden Teil anwenden; der abgelöste Teil gilt nicht mehr. |
+
+Keine Entscheidung ist vollständig abgelöst. Teilweise abgelöst sind die unten in der Spalte „abgelöst“ genannten Teile.
+
+| ADR | Titel (kurz) | Geltung | Heute umgesetzt in / Hinweis | abgelöst |
+| --- | --- | --- | --- | --- |
+| 001 | Core ist keine Wahrheitsinstanz | **aktiv** | Wissensspeicher, Fälle, Graph: Quellen berichten, das System urteilt nicht | – |
+| 002 | Aussagen und Belege | **aktiv** | `knowledge/store.py`: Aussagen, Belege, Belegstände | – |
+| 003 | Beziehungen gründen auf Aussagen und Belegen | **aktiv** | `knowledge` Beziehungen (`links`), `graph/` Assertions mit Quelle | – |
+| 004 | Allgemeines als Pack | zurückgestellt | keine Packs | – |
+| 005 | Konkurrierende Deutungen | **aktiv** | „strittig“, `contradicts`, widersprechende Belege gehen zur Person | – |
+| 006 | Pack-Komposition ≠ Qualität | zurückgestellt | keine Packs | – |
+| 007 | KI-Packs ohne Vertrauensvorschuss | zurückgestellt | Der Grundsatz für Modellvorschläge gilt aktiv über ADR-068 (nie als bestätigt gespeichert). | – |
+| 008 | Entitätsauflösung umkehrbar | **aktiv** | `graph/` (nachvollziehbare Identitäten), Wissenseinträge `schema:wert` | – |
+| 009 | Analysis-Run-Semantik | zurückgestellt | keine Runs (Modellläufe in ADR-068 sind keine Runs) | teilweise durch 024 |
+| 010 | Ausführung als Abhängigkeitsgraph | zurückgestellt | – | teilweise durch 025 |
+| 011 | Hybride Planungsautorität | zurückgestellt | – | – |
+| 012 | Nicht-destruktive Pack-Komposition | zurückgestellt | – | – |
+| 013 | Teilerfolg | zurückgestellt | – | – |
+| 014 | Retry und Rerun | zurückgestellt | – | – |
+| 015 | Budget als Laufzeitgrenze | zurückgestellt | nur im eingefrorenen `analyze-original` umgesetzt | verfeinert durch 028 |
+| 016 | Verpflichtende Provenienz | **aktiv** | SHA-256, Byte- und Zeichenbereiche, Werkzeug und Version, Modellläufe, `uid` (ADR-070) | – |
+| 017 | Kontrollierte Planerweiterung | zurückgestellt | – | teilweise durch 025 |
+| 018 | Menschlich bearbeitbare KI-Pläne | zurückgestellt | – | verfeinert durch 026 |
+| 019 | Eingriff während der Ausführung | zurückgestellt | – | teilweise durch 024 |
+| 020 | Policy-gesteuerte Autonomie | zurückgestellt | – | – |
+| 021 | Bewertungen getrennt von Befunden | **aktiv** | Prüfvermerke getrennt von Aussagen, nur anhängend | – |
+| 022 | Explizite Resolution, Autorität | zurückgestellt | mit mehreren prüfenden Personen (Schritt E) neu bewerten | – |
+| 023 | Einfach für Menschen, genau intern | **aktiv** | Grundsatz der Redaktion und der Meldungen | – |
+| 024–032, 034 | Runs, Mandate, Verträge, Teilinputs, Neuberechnung | zurückgestellt | keine Runs | 009/010/017/019 teilweise ersetzt (s. o.) |
+| 033 | Strukturierte Unsicherheit | **aktiv** | getrennte Prüfungen: Zitat, Verlaufsbefund, Stützung, Bestätigung, „derzeit nicht prüfbar“ | – |
+| 035 | Host-kontrollierter Zugriff | **aktiv** | `OperatorAuthority`, Quellregeln, `authorize` (ADR-071) | – |
+| 036 | Zweckgebundene Kombination | **aktiv** | Bereiche, strengste Regel bei Kombination; bereichsübergreifend erst mit Freigabe (C1.4) | – |
+| 037 | Zusammensetzbare Suche | **aktiv** | `documents/`: Volltext, semantisch, hybrid | – |
+| 038 | Suchabdeckung und Grenzen | **aktiv** | Suchergebnisse mit Abdeckung; fallübergreifende Suche geplant (C1.4) | – |
+| 039 | Kontrollierte externe KI | **aktiv** | Opt-in je Lauf, Quellregeln, Schutzstufe, Adapter `ai/model.py` | – |
+| 040 | Widerruf und abgeleitete Daten | **aktiv** | Prüfung bei jedem Lesen, Sperren, Löschen mit Tombstone; offene Löschlücke siehe [Issue 163](https://github.com/many4one/open-intelligence/issues/163) | – |
+| 041 | Erweiterbares Prüfmodell | **aktiv** | Aussagenprüfung, Passagenprüfung, Sammelprüfung (ADR-068) | – |
+| 042 | Unabhängige gemeinsame Prüfung | geplant | Schritt E (Benutzer und Rollen); „strittig“ mit mehreren Personen | – |
+| 043 | Begrenzte Entscheidungsautorität | geplant | Schritt E | – |
+| 044 | Korrekturen und Run-Grenzen | zurückgestellt | Korrektur einer Aussage über Nachfolger (ADR-068) ist umgesetzt, Run-Grenzen nicht | – |
+| 045 | Versionierte Ausgaben, Freigabe | **aktiv** | Artikelversionen, Statusfolge, Freigabe je Zweck | – |
+| 046 | Zweckgebundene Offenlegung, Veröffentlichung | **aktiv** (Offenlegung) / geplant (Veröffentlichung, Schritt F) | Export mit Vorprüfung und Manifest; keine Veröffentlichung | – |
+| 047 | Policy-gesteuerte externe Aktionen | geplant | Upload und Veröffentlichung (Schritt F); heute erlaubt keine Schutzstufe sie (ADR-071) | – |
+| 048 | Ergebnisse externer Aktionen | geplant | Schritt F | – |
+| 049–051 | Evaluation, Neubewertung, Referenzen | zurückgestellt | `evaluation/` und Goldstandard eingefroren (`docs/eingefroren.md`) | – |
+| 052–054 | Community-Registry, Vertrauen, Moderation | zurückgestellt | – | – |
+| 055 | Selbst gehostet und offline | **aktiv** | vollständig lokal betreibbar; Modelle lokal (Ollama) | – |
+| 056 | Datenschutzfreundliche Diagnose | **aktiv** | nur lokale Diagnose (JSON auf stderr), keine Telemetrie | – |
+| 057 | Kontrollierte Wiederherstellung, Updates | zurückgestellt | Schemamigrationen folgen ADR-061/070 | – |
+| 058 | Speicherarchitektur, Portabilität | **aktiv** | Speicherklassen, `ScopeContext`; PostgreSQL und Serverspeicher geplant (Schritt D) | – |
+| 059 | Multimodale Originale, Integrität | **aktiv** | `data/original_store.py`, sicheres XML, Größen- und Zeitgrenzen | – |
+| 060 | Bereichs- und Mandantentrennung | **aktiv** (Bereiche) / geplant (Mandanten, Schritt E) | Arbeitsbereiche mit eigenem Speicher | – |
+| 061 | Persistenz, Sicherung, Löschung | **aktiv** | atomare Schreibvorgänge, Löschen mit Tombstone; Grenzen bei Sicherungen im Sicherheitsstrang | – |
+| 062 | Arbeitsbereiche, zweckgebundene Freigabe | **aktiv** (Arbeitsbereiche) / geplant (Freigabe zwischen Bereichen, C2) | – | – |
+| 063 | Konfigurierbarer öffentlicher Datenzugang | geplant | Monitoring nach Phase C; heute nur offizielle Schnittstellen | – |
+| 064 | Gemeinsame öffentliche Wissensbasis | geplant | Schritt F | – |
+| 065 | Engine und Pack | zurückgestellt | keine Packs | – |
+| 066 | Externe KI bei Webquellen | **aktiv** (Volltextverbote, Opt-in je Lauf) | | Prüfung je Website durch 067 |
+| 067 | Öffentliche Quellen, interne Uploads | **aktiv** | `acquisition/common.py`, Importkern | – |
+| 068 | Wissensebene und Redaktion | **aktiv** | `knowledge/`, `redaktion/`; Prüfgrundsatz (C1.0d) | – |
+| 069 | Jinja2 und HTMX; Denkgut.eu getrennt | **aktiv** (Redaktion) / geplant (JSON-API `/api/v1`, Denkgut.eu mit Astro) | Die öffentliche Seite liest nur einen freigegebenen Export und teilt keinen Code mit der Redaktion. | – |
+| 070 | Dauerhafte Kennungen | **aktiv** | Schema v5+, `uid` | – |
+| 071 | Schutzstufen, eine Prüfstelle | **aktiv** | `data/protection.py` `authorize` | – |
+
+### Ältere Begriffe und ihre heutige Entsprechung
+
+Die ADRs 001–065 sind in der Sprache der Architekturrevisionen v0.1–v0.10 geschrieben. Die heutigen Begriffe
+stehen in [CONTEXT.md](../../../CONTEXT.md). Eine Entsprechung heißt nicht, dass alles umgesetzt ist, was das
+ältere ADR mit dem Begriff verbindet.
+
+| Älterer Begriff (ADR) | Heute | Hinweis |
+| --- | --- | --- |
+| Claim, Evidence (002) | Aussage, Beleg | |
+| Assessment (021) | Prüfvermerk | heutige Entscheidungen: bestätigt, korrigiert, verworfen, unsicher, weitere Recherche |
+| Finding (021) | Aussage mit Status; Verlaufsbefund | kein eigenes Objekt „Finding“ |
+| Resolution (022, 043) | – | erst mit mehreren prüfenden Personen (Schritt E) |
+| Workspace (060, 062) | Arbeitsbereich (Bereich) | |
+| Tenant (060) | Mandant | Schritt E |
+| Output, Release (045, 046) | Artikel, Version, Freigabe, Export | Veröffentlichung erst Schritt F |
+| Analysis Run, Mandate, Step (009–034) | – | Ein Modelllauf (ADR-068) ist kein Run. |
+| Intelligence Pack (004, 065) | – | keine Packs |
+| Host / operator authority (035) | Bedienerin, `OperatorAuthority` | |
+
 ## Purpose and Decision Boundaries
 
 ADRs record accepted architectural principles, their rationale, consequences, and explicit Non-Decisions. ADR-001 through ADR-008 preserve decisions established in Architecture v0.1 through v0.3. ADR-009 through ADR-022 record the fourteen explicitly accepted Architecture v0.5 runtime and human-control decisions. ADR-023 through ADR-029 record v0.6's combined Run-boundary and dependency-change semantics with the human/internal-model simplification. None selects implementation technologies or product choices. Historical ADR-001 through ADR-022 are unchanged; the applicability table below explicitly identifies scoped supersession/refinement.
@@ -14,7 +110,7 @@ ADR-049 through ADR-057 record the nine explicitly accepted v0.10 decisions on E
 
 The architecture distinguishes three categories:
 
-1. **Accepted Architecture Decisions:** ADR-001 through ADR-065 and their stated current scope, including the accepted storage and target architecture extensions indexed below; Proposed records are not accepted.
+1. **Accepted Architecture Decisions:** ADR-001 through ADR-071 and their stated current scope (current applicability: section „Geltungsstatus heute“ above), including the accepted storage and target architecture extensions indexed below; Proposed records are not accepted.
 2. **Current architectural model and constraints:** The architecture documents explain concepts, dependencies, and examples consistent with those decisions.
 3. **Explicit OPEN QUESTIONS:** Unresolved alternatives and details, not accepted decisions or implicit implementation assumptions.
 
@@ -142,7 +238,7 @@ Deployment and Storage Independence is consolidated into ADR-058: ADR-055 alread
 
 ## Accepted Target Architecture Extension
 
-The following four records have **Status: Accepted**, under explicit project-owner approval of N1=A, N2=A, N3=A, N4=A, F1=A, F2=A and F3=A on 26 October 2026 (Europe/Berlin), for documentation. ADR-001 through ADR-061 remain unchanged and none is superseded. The [target architecture overview](../target-architecture.md) contains the decision evidence, boundaries, operating modes, conflicts and open questions. No implementation, infrastructure or network service is authorized, and the architecture revision is not renumbered.
+The following records have **Status: Accepted** (ADR-062 to ADR-065 under explicit project-owner approval of N1=A, N2=A, N3=A, N4=A, F1=A, F2=A and F3=A on 26 October 2026 (Europe/Berlin), for documentation; ADR-066 to ADR-071 under the owner decisions named in the table). ADR-001 through ADR-061 remain unchanged and none is superseded. The [target architecture overview](../target-architecture.md) contains the decision evidence, boundaries, operating modes, conflicts and open questions. No implementation, infrastructure or network service is authorized, and the architecture revision is not renumbered.
 
 | Accepted ADR | Owner decisions | Architectural responsibility | Earlier scope applied |
 | --- | --- | --- | --- |

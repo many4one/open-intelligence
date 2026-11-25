@@ -1,5 +1,9 @@
 # Storage, Multimodal and Deployment Architecture Review
 
+> **Konzeptdokument der Architekturrevisionen v0.1–v0.10, kein Umsetzungsstand.** Was davon heute gilt,
+> steht in der Tabelle [Geltungsstatus heute](decisions/README.md#geltungsstatus-heute-stand-25112026); was
+> gebaut ist und als Nächstes kommt, in [docs/plan.md](../plan.md). Begriffe von heute: [CONTEXT.md](../../CONTEXT.md).
+
 Status: **Accepted architecture — ADR-058 through ADR-061**, following explicit project-owner approval and consistency verification on 23 October 2026 (Europe/Berlin). ADR-001 through ADR-057 retain their existing scopes and statuses. This acceptance changes documentation only.
 
 ## Formal Acceptance and Consistency Verification

@@ -1,5 +1,8 @@
 # Bewertungsleitfaden Gold-Standard
 
+> **Eingefroren seit 17.11.2026** ([eingefroren.md](eingefroren.md)). Der Goldstandard v1 ist abgeschlossen; dieser
+> Leitfaden beschreibt die damalige Bewertung und ist keine aktuelle Arbeitsanweisung.
+
 Owner-Entscheidung vom 31.10.2026. Der Gold-Standard ist ein Messinstrument. Er prüft, ob das System die richtigen Belegstellen findet und richtig zuordnet. Ob eine Aussage wahr ist, prüft er nicht. Auch eine Zahl der Bundesregierung ist „eine Aussage der Bundesregierung“.
 
 ## Status: Ist der Datensatz richtig?

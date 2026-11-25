@@ -1,5 +1,9 @@
 # Reports
 
+> **Eingefroren seit 17.11.2026** ([eingefroren.md](eingefroren.md)): Die Berichtspipeline `report` und
+> `reports/render.py` werden nicht weiterentwickelt. Aktiv bleibt nur `reports/store.py` (Bereinigung beim
+> Löschen eines Originals).
+
 `open-intelligence report` answers a research question from the stored, processed
 documents of the current scope (and public documents) in a cited report.
 
