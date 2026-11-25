@@ -178,8 +178,23 @@ def word_diff(old: str, new: str) -> list[dict]:
             for op, i1, i2, j1, j2 in SequenceMatcher(None, a, b, autojunk=False).get_opcodes() if op != "equal"]
 
 
+class VersionConflict(KnowledgeError):
+    """Another version of the article was saved after the one a person acted on (C1.0e)."""
+
+
+def _conflict(basis: int, now: int) -> VersionConflict:
+    return VersionConflict(f"the change was made on version {basis or '–'}, the article is now at version "
+                           f"{now or '–'}; look at the current version first")
+
+
 class Articles:
-    """The articles of one scope, kept in its knowledge database and read with the same authority."""
+    """The articles of one scope, kept in its knowledge database and read with the same authority.
+
+    Every method that changes an article takes ``basis``: the number of the version the person saw (0: none
+    yet). It is compared with the latest version **inside** the transaction that stores the change, so a
+    change made on an older version is refused, never stored over a newer one unnoticed. ``None`` checks
+    nothing (a command run on the latest version as it reads it); the command line and the Redaktion pass
+    what the person saw."""
 
     def __init__(self, knowledge: KnowledgeStore):
         self.k = knowledge
@@ -235,6 +250,19 @@ class Articles:
             raise KnowledgeError(f"passage {position} {reason} and may not be used in an article")
         if across:
             raise KnowledgeError(f"the text {across}")
+
+    @staticmethod
+    def _latest_number(db, article_id: int) -> int:
+        row = db.execute("SELECT MAX(number) FROM article_versions WHERE article = ?", (article_id,)).fetchone()
+        return row[0] or 0
+
+    def _hold(self, db, article_id: int, basis: int | None) -> int:
+        """The latest version number now, inside the caller's transaction; a ``VersionConflict`` if it is
+        not ``basis``."""
+        now = self._latest_number(db, article_id)
+        if basis is not None and now != basis:
+            raise _conflict(basis, now)
+        return now
 
     # -- articles and versions ------------------------------------------------------------------
 
@@ -354,9 +382,11 @@ class Articles:
         return self._shown(version)[1] if version else []
 
     def save(self, slug: str, body: str, *, actor: str, title: str | None = None, origin: str = "written",
-             tools: str = "", source_name: str = "", source_sha256: str = "") -> dict:
+             tools: str = "", source_name: str = "", source_sha256: str = "", basis: int | None = None) -> dict:
         """Save ``body`` as the next version (nothing new if it equals the latest). The title is the
-        body's first ``# `` heading, else ``title``, else the article's."""
+        body's first ``# `` heading, else ``title``, else the article's. A version saved by someone else
+        in the meantime is never built upon unnoticed: ``basis`` (see the class) is checked, and so is the
+        latest version this method read."""
         article = self.article(slug)
         if not isinstance(body, str) or not body.strip():
             raise KnowledgeError("an article version needs text")
@@ -366,10 +396,16 @@ class Articles:
         title = (heading or title or article["title"]).strip()
         sha = digest(body.encode("utf-8"))
         latest = self._raw_version(slug)
+        latest_number = latest["number"] if latest else 0
+        if basis is not None and latest_number != basis:
+            raise _conflict(basis, latest_number)
         if latest and latest["sha256"] == sha and latest["title"] == title:
             return {**self.version(slug), "unchanged": True}
         with self.k._transaction() as db:
-            number = (latest["number"] if latest else 0) + 1
+            now = self._hold(db, article["id"], basis)
+            if now != latest_number:  # saved meanwhile: this body was not written on it
+                raise _conflict(latest_number, now)
+            number = now + 1
             version = db.execute(
                 "INSERT INTO article_versions (article, number, parent, title, body, sha256, origin, tools, source_name, "
                 "source_sha256, parser, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -431,14 +467,14 @@ class Articles:
                     + (" (erledigt)" if c["resolved"] else "") for c in comments) + "\n-->\n"
         return text
 
-    def restore(self, slug: str, number: int, *, actor: str) -> dict:
+    def restore(self, slug: str, number: int, *, actor: str, basis: int | None = None) -> dict:
         """A new version with the text of an earlier one; refused if any part of it is hidden now."""
         old = self._raw_version(slug, number)
         shown, _ = self._shown(old)
         if shown["protected"]:
             raise KnowledgeError(f"version {number} cannot be restored: {shown['protected']}")
         return self.save(slug, old["body"], actor=actor, title=old["title"], origin="restored",
-                         tools=old["tools"], source_name=f"version {number}")
+                         tools=old["tools"], source_name=f"version {number}", basis=basis)
 
     def diff(self, slug: str, a: int, b: int) -> list[dict]:
         """Passages of version ``a`` against ``b``: equal ones skipped, changed ones with a word diff;
@@ -514,10 +550,19 @@ class Articles:
                 for position, review in self._valid_reviews(version).items()}
 
     def review(self, slug: str, position: int, *, asserts_fact: bool, basis: str, result: str, actor: str,
-               note: str = "", number: int | None = None) -> dict:
+               note: str = "", number: int | None = None, seen: int | None = None) -> dict:
         """A person's review of one passage. ``asserts_fact``: whether it states something checkable,
         whatever its label; ``basis``: ``belegt`` (cites usable claims), ``allgemein_bekannt`` or
-        ``keine_tatsache``; ``result``: ``ok`` or ``change`` (with a note)."""
+        ``keine_tatsache``; ``result``: ``ok`` or ``change`` (with a note). ``seen``: the version the person
+        saw (the class's ``basis``; here the word names the review's ground)."""
+        prepared = self._prepare_review(slug, position, asserts_fact=asserts_fact, basis=basis, result=result,
+                                        actor=actor, note=note, number=number)
+        review = self._insert_reviews([prepared], seen)[0]
+        return {"review": review, "result": prepared["result"], "finding": prepared["finding"]}
+
+    def _prepare_review(self, slug: str, position: int, *, asserts_fact: bool, basis: str, result: str, actor: str,
+                        note: str = "", number: int | None = None) -> dict:
+        """Check a review by the rules below and return what ``_insert_reviews`` stores; nothing is stored."""
         if basis not in BASES:
             raise KnowledgeError(f"basis must be one of {', '.join(BASES)}")
         if result not in ("ok", "change"):
@@ -555,26 +600,28 @@ class Articles:
                 raise KnowledgeError(f"cited claims not usable: {', '.join(f'A{c}' for c in unusable)}")
         if result == "ok" and not passage["label"] and passage["kind"] not in STRUCTURE:
             raise KnowledgeError("label the passage first ({: .tatsache} … at its end)")
-        review = self._insert_review(version, passage, passages, asserts_fact=asserts_fact, basis=basis,
-                                     result=result, finding=finding, note=note, actor=actor)
-        return {"review": review, "result": result, "finding": finding}
+        return {"version": version, "passage": passage, "passages": passages, "asserts_fact": asserts_fact,
+                "basis": basis, "result": result, "finding": finding, "note": note, "actor": actor}
 
-    def _insert_review(self, version: dict, passage: dict, passages: list[dict], *, asserts_fact: bool, basis: str,
-                       result: str, finding: str, note: str, actor: str, own_states: bool = False) -> int:
-        """A passage review bound to the passage's text, its context and the evidence states of its claims:
-        if any of them changes, the review lapses (ADR-068)."""
+    def _insert_reviews(self, reviews: list[dict], seen: int | None, *, own_states: bool = False) -> list[int]:
+        """Passage reviews, each bound to the passage's text, its context and the evidence states of its
+        claims: if any of them changes, the review lapses (ADR-068). All are stored in one transaction, and
+        only if the article is still at version ``seen`` (``None``: not checked)."""
+        rows = [(r, self._states(r["passage"], r["passages"], own=own_states)) for r in reviews]
         with self.k._transaction() as db:
-            return db.execute(
+            if rows:
+                self._hold(db, rows[0][0]["version"]["article"], seen)
+            return [db.execute(
                 "INSERT INTO passage_reviews (article, passage, text_sha256, context_sha256, states, asserts_fact, basis, "
                 "result, finding, note, at, actor) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (version["article"], passage["id"], passage["text_sha256"], passage["context_sha256"],
-                 self._states(passage, passages, own=own_states), 1 if asserts_fact else 0, basis, result, finding,
-                 note.strip(),
-                 _now(), actor)).lastrowid
+                (r["version"]["article"], r["passage"]["id"], r["passage"]["text_sha256"], r["passage"]["context_sha256"],
+                 states, 1 if r["asserts_fact"] else 0, r["basis"], r["result"], r["finding"], r["note"].strip(),
+                 _now(), r["actor"])).lastrowid for r, states in rows]
 
     # -- reuse and joint review (C1.0d, ADR-068 „Editorial review principle“) -------------------
 
-    def take_over(self, slug: str, claim_id: int, *, actor: str, after: int | None = None) -> dict:
+    def take_over(self, slug: str, claim_id: int, *, actor: str, after: int | None = None,
+                  basis: int | None = None) -> dict:
         """Take a usable claim over into the article unchanged: a new version with the passage „‹claim text›
         [[A‹n›]]“, labelled by the claim's kind, after passage ``after`` (or at the end). The passage inherits
         the claim's review: a passage review „uebernommen“ is recorded, bound like every review to the
@@ -620,8 +667,9 @@ class Articles:
                 end = body.index("\n", anchor["end"]) if "\n" in body[anchor["end"]:] else len(body)
                 body = body[:end] + "\n\n" + paragraph + body[end:]
                 insert_at = after + 1
-        saved = self.save(slug, body, actor=actor, tools=latest["tools"] if latest else "")
-        version = self._raw_version(slug)
+        saved = self.save(slug, body, actor=actor, tools=latest["tools"] if latest else "",
+                          basis=basis if basis is not None else (latest["number"] if latest else 0))
+        version = self._raw_version(slug, saved["number"])
         passages = self._raw_passages(version)
         matches = [p for p in passages if p["claims"] == [claim_id] and p["text"] == text and p["label"] == label]
         passage = next((p for p in matches if insert_at is None or p["position"] == insert_at), None) \
@@ -630,11 +678,12 @@ class Articles:
             raise KnowledgeError("the taken-over passage was not found in the new version")
         factual = claim["kind"] in FACTUAL_CLAIM_KINDS
         how = "Wortlaut technisch geprüft" if status["wording"] == "technisch_geprueft" else "inhaltlich bestätigt"
-        self._insert_review(version, {**passage, "context_sha256": _section_context(passage)}, passages,
-                            asserts_fact=factual, basis="belegt" if factual else "keine_tatsache", result="ok",
-                            finding="uebernommen",
-                            note=f"übernommen: A{claim_id} unverändert ({how}, Belegstand {status['state']})",
-                            actor=actor, own_states=True)
+        self._insert_reviews([{"version": version, "passage": {**passage, "context_sha256": _section_context(passage)},
+                               "passages": passages, "asserts_fact": factual,
+                               "basis": "belegt" if factual else "keine_tatsache", "result": "ok",
+                               "finding": "uebernommen",
+                               "note": f"übernommen: A{claim_id} unverändert ({how}, Belegstand {status['state']})",
+                               "actor": actor}], saved["number"], own_states=True)
         return {"version": saved["number"], "position": passage["position"], "claim": claim_id}
 
     def batch_candidates(self, slug: str) -> list[dict]:
@@ -656,22 +705,23 @@ class Articles:
         relabelled factual claim is found as before. No default decides anything."""
         version = self._raw_version(slug)
         if version is None or version["number"] != basis_version:
-            raise KnowledgeError(f"the joint review was made for version {basis_version}; the article is now at "
-                                 f"version {version['number'] if version else '–'}")
+            raise _conflict(basis_version, version["number"] if version else 0)
         eligible = {p["position"] for p in self.batch_candidates(slug)}
         unknown = sorted(set(decisions) - eligible)
         if unknown:
             raise KnowledgeError(f"passages {', '.join(map(str, unknown))} are not open for the joint review")
-        done = {}
+        prepared = []  # every decision is checked first; then all are stored together, or none
         for position in sorted(decisions):
             if decisions[position]:
-                done[position] = self.review(slug, position, asserts_fact=True, basis="allgemein_bekannt",
-                                             result="change", actor=actor,
-                                             note="Sammelprüfung: behauptet eine Tatsache – belegen oder umformulieren")
+                prepared.append(self._prepare_review(
+                    slug, position, asserts_fact=True, basis="allgemein_bekannt", result="change", actor=actor,
+                    note="Sammelprüfung: behauptet eine Tatsache – belegen oder umformulieren", number=basis_version))
             else:
-                done[position] = self.review(slug, position, asserts_fact=False, basis="keine_tatsache", result="ok",
-                                             actor=actor, note="Sammelprüfung: keine Tatsachenbehauptung")
-        return {"reviewed": sorted(done), "open": sorted(eligible - set(done))}
+                prepared.append(self._prepare_review(
+                    slug, position, asserts_fact=False, basis="keine_tatsache", result="ok", actor=actor,
+                    note="Sammelprüfung: keine Tatsachenbehauptung", number=basis_version))
+        self._insert_reviews(prepared, basis_version)
+        return {"reviewed": sorted(decisions), "open": sorted(eligible - set(decisions))}
 
     def problems(self, slug: str, number: int | None = None) -> list[dict]:
         """What stands in the way of approving a version: hidden content, unlabelled body passages,
@@ -727,7 +777,7 @@ class Articles:
         return cases.pop() if len(cases) == 1 else None
 
     def set_status(self, slug: str, status: str, *, actor: str, note: str = "", purpose: str = "",
-                   case: str | None = None) -> dict:
+                   case: str | None = None, basis: int | None = None) -> dict:
         """Move the latest version to ``status``. Approval needs a version without problems and states
         its purpose; a further approval of an approved version adds a purpose. An approval binds the
         source marks to the case (``case``, else the case of the cited claims) as they resolve now. A
@@ -737,6 +787,8 @@ class Articles:
         version = self._raw_version(slug)
         if version is None:
             raise KnowledgeError(f"article {slug} has no version")
+        if basis is not None and version["number"] != basis:
+            raise _conflict(basis, version["number"])
         current = version["status"]
         if status == "withdrawn":
             if current == "withdrawn":
@@ -764,6 +816,12 @@ class Articles:
         elif purpose.strip() or case:
             raise KnowledgeError("only an approval states a purpose or a case")
         with self.k._transaction() as db:
+            # The status belongs to the version checked above: refused if a newer one was saved meanwhile, or
+            # if this version's status changed meanwhile (its checks would then rest on an old status).
+            self._hold(db, version["article"], version["number"] if basis is None else basis)
+            events = db.execute("SELECT COUNT(*) FROM article_events WHERE version = ?", (version["id"],)).fetchone()[0]
+            if events != len(version["events"]):
+                raise VersionConflict(f"the status of version {version['number']} changed meanwhile; look at it again")
             db.execute("INSERT INTO article_events (version, status, note, purpose, version_sha256, binding, at, actor) "
                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (version["id"], status, note.strip(), purpose.strip(),
                                                            version["sha256"], json.dumps(binding if status == "approved"
@@ -789,13 +847,14 @@ class Articles:
     # -- comments and proposals -----------------------------------------------------------------
 
     def comment(self, slug: str, text: str, *, actor: str, position: int | None = None,
-                number: int | None = None) -> int:
+                number: int | None = None, basis: int | None = None) -> int:
         version = self._raw_version(slug, number)
         if version is None:
             raise KnowledgeError(f"article {slug} has no version")
         if position is not None and position not in {p["position"] for p in self._raw_passages(version)}:
             raise KnowledgeError(f"article {slug} has no passage {position}")
         with self.k._transaction() as db:
+            self._hold(db, version["article"], basis)
             return db.execute("INSERT INTO comments (version, position, text, at, actor) VALUES (?, ?, ?, ?, ?)",
                               (version["id"], position, text.strip(), _now(), actor)).lastrowid
 
@@ -828,7 +887,8 @@ class Articles:
                 row["text"] = row["resolution"] = None
         return rows
 
-    def propose(self, slug: str, position: int, text: str, *, actor: str, model_run: int | None = None) -> int:
+    def propose(self, slug: str, position: int, text: str, *, actor: str, model_run: int | None = None,
+                basis: int | None = None) -> int:
         """A proposed new wording (Markdown) of one passage of the latest version; nothing changes
         until a person adopts it."""
         version = self._raw_version(slug)
@@ -843,6 +903,7 @@ class Articles:
         _, proposed = read(text)
         self._protect(text, proposed)
         with self.k._transaction() as db:
+            self._hold(db, version["article"], version["number"] if basis is None else basis)
             return db.execute("INSERT INTO text_proposals (version, position, text, origin, model_run, at, actor) "
                               "VALUES (?, ?, ?, ?, ?, ?, ?)", (version["id"], position, text.strip(),
                                                                "model" if model_run else "person", model_run, _now(),
@@ -867,7 +928,7 @@ class Articles:
                 row["text"] = None
         return rows
 
-    def decide(self, proposal: int, *, adopt: bool, actor: str) -> dict:
+    def decide(self, proposal: int, *, adopt: bool, actor: str, basis: int | None = None) -> dict:
         """Adopt a proposal (a new version with the passage replaced; checked like any version) or
         reject it."""
         with self.k._db() as db:
@@ -887,8 +948,13 @@ class Articles:
             passage = next(p for p in self._raw_passages(latest) if p["position"] == row["position"])
             body = row["body"][:passage["start"]] + row["text"] + row["body"][passage["end"]:]
             new_version = self.save(row["slug"], body, actor=actor, origin="proposal", tools=latest["tools"],
-                                    source_name=f"proposal {proposal}")["id"]
+                                    source_name=f"proposal {proposal}",
+                                    basis=row["number"] if basis is None else basis)["id"]
         with self.k._transaction() as db:
+            if not adopt:
+                article = db.execute("SELECT article FROM article_versions WHERE number = ? AND article = "
+                                     "(SELECT id FROM articles WHERE slug = ?)", (row["number"], row["slug"])).fetchone()
+                self._hold(db, article["article"], basis)
             db.execute("INSERT INTO proposal_decisions (proposal, decision, new_version, at, actor) VALUES (?, ?, ?, ?, ?)",
                        (proposal, "adopted" if adopt else "rejected", new_version, _now(), actor))
         return {"proposal": proposal, "decision": "adopted" if adopt else "rejected", "version": new_version}

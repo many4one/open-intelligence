@@ -34,7 +34,7 @@ def data(root):
     cases.add("altersvorsorge", statement.sha256, role="source", label="Verband <b>X</b>", authority=AUTHORITY,
               actor="jutta", found_by=FoundBy.of("manual"))
     knowledge = KnowledgeStore(context(root, "fall"), AUTHORITY)
-    claim = knowledge.add_claim("Der Verband fordert einen <script>alert(1)</script> Deckel.", kind="quellenaussage",
+    claim = knowledge.add_claim("Der Verband fordert einen <script>alert(1)</script> Deckel.", kind="quellenaussage", rendering="sinngemaess",
                                 actor="jutta", case="altersvorsorge")
     knowledge.add_quote(claim, sha256=statement.sha256, quote=QUOTE, actor="jutta")
     return {"knowledge": knowledge, "claim": claim, "statement": statement}

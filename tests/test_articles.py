@@ -54,7 +54,7 @@ def articles(knowledge):
 
 def usable_claim(knowledge, root, text=CLAIM_TEXT, quote=QUOTE):
     original = put(root, STATEMENT, f"s-{abs(hash(text))}.txt")
-    claim = knowledge.add_claim(text, kind="quellenaussage", actor="tester")
+    claim = knowledge.add_claim(text, kind="quellenaussage", rendering="sinngemaess", actor="tester")
     evidence = knowledge.add_quote(claim, sha256=original.sha256, quote=quote, actor="tester")
     knowledge.assess(claim, decision="confirmed", note="belegt", actor="tester", state=2)
     assert knowledge.status(claim)["usable"]

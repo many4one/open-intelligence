@@ -44,13 +44,20 @@ def _articles_of(config: Config, *, reference: bool = False) -> Articles:
     return Articles(knowledge)
 
 
+def _seen(form, *, required: bool = True) -> int:
+    """The version the page showed (``basis_version``; 0: none yet). The knowledge layer compares it with the
+    latest version inside the transaction that stores the change, so a page left open while a newer version
+    was saved cannot act on that newer version."""
+    return _number(form, "basis_version", required=required) or 0
+
+
 def _current(articles: Articles, slug: str, form) -> dict:
-    """The latest version, if it is the one the page showed (``basis_version``); a page left open while a
-    newer version was saved must not act on that newer version."""
-    expected = _number(form, "basis_version")
+    """The latest version, if it is the one the page showed. Only for preflight and export, which work on that
+    version by its number (nothing is stored over a newer one); every change checks ``_seen`` atomically."""
+    seen = _seen(form)
     latest = articles.version(slug)
-    if latest is None or latest["number"] != expected:
-        raise InputError(f"die Seite zeigt Version {expected}, aktuell ist Version "
+    if latest is None or latest["number"] != seen:
+        raise InputError(f"die Seite zeigt Version {seen or '–'}, aktuell ist Version "
                          f"{latest['number'] if latest else '–'}; Seite neu laden")
     return latest
 
@@ -172,15 +179,12 @@ async def save_article(request: Request):
     config, articles = _articles(request)
     slug = request.path_params["slug"]
     form = await request.form()
-    expected = _number(form, "basis_version", required=False)
+    seen = _seen(form, required=False)
     latest = articles.version(slug)
-    if (latest["number"] if latest else None) != expected:
-        raise InputError(f"inzwischen gibt es Version {latest['number'] if latest else '–'}; Text sichern, Seite neu "
-                         "laden und Änderungen übertragen")
     body = str(form.get("body", "")).replace("\r\n", "\n")
     meta, body = front_matter(body)
     version = articles.save(slug, body, actor=config.actor, tools=str(form.get("tools", "")) or meta.get("tools", "")
-                            or (latest["tools"] if latest else ""))
+                            or (latest["tools"] if latest else ""), basis=seen)
     if version.get("unchanged"):
         return _back(f"/artikel/{slug}", "keine Änderung, keine neue Version")
     unknown = version.get("unknown_labels") or []
@@ -221,12 +225,9 @@ async def review_passage(request: Request):
     config, articles = _articles(request)
     slug, position = request.path_params["slug"], int(request.path_params["position"])
     form = await request.form()
-    expected = _number(form, "basis_version")
-    if articles.version(slug)["number"] != expected:
-        raise InputError("inzwischen gibt es eine neuere Version; Seite neu laden")
     result = articles.review(slug, position, asserts_fact=form.get("asserts_fact") == "ja",
                              basis=str(form.get("basis", "")), result=str(form.get("result", "")),
-                             actor=config.actor, note=str(form.get("note", "")))
+                             actor=config.actor, note=str(form.get("note", "")), seen=_seen(form))
     message = "Prüfung gespeichert: " + ("in Ordnung" if result["result"] == "ok" else "Änderung verlangt")
     if result["finding"] == "relabelled_fact":
         message += " – als Meinung, Hypothese oder Einordnung gekennzeichnete Tatsache: belegen oder umformulieren"
@@ -238,9 +239,10 @@ async def add_comment(request: Request):
     config, articles = _articles(request)
     slug = request.path_params["slug"]
     form = await request.form()
-    version = _current(articles, slug, form)
+    seen = _seen(form)
     position = _number(form, "position", required=False)
-    articles.comment(slug, str(form.get("text", "")), actor=config.actor, position=position, number=version["number"])
+    articles.comment(slug, str(form.get("text", "")), actor=config.actor, position=position, number=seen or None,
+                     basis=seen)
     return _back(f"/artikel/{slug}/passage/{position}" if position else f"/artikel/{slug}", "Kommentar gespeichert")
 
 
@@ -259,8 +261,7 @@ async def propose(request: Request):
     config, articles = _articles(request)
     slug, position = request.path_params["slug"], int(request.path_params["position"])
     form = await request.form()
-    _current(articles, slug, form)
-    articles.propose(slug, position, str(form.get("text", "")), actor=config.actor)
+    articles.propose(slug, position, str(form.get("text", "")), actor=config.actor, basis=_seen(form))
     return _back(f"/artikel/{slug}/passage/{position}", "Vorschlag gespeichert; der Text bleibt, bis er übernommen wird")
 
 
@@ -272,8 +273,7 @@ async def decide_proposal(request: Request):
         raise InputError("unbekannte Entscheidung")
     adopt = request.path_params["decision"] == "uebernehmen"
     slug = str(form.get("slug", ""))
-    _current(articles, slug, form)
-    result = articles.decide(int(request.path_params["id"]), adopt=adopt, actor=config.actor)
+    result = articles.decide(int(request.path_params["id"]), adopt=adopt, actor=config.actor, basis=_seen(form))
     return _back(f"/artikel/{slug}" if slug else "/artikel",
                  "Vorschlag übernommen: neue Version" if adopt else "Vorschlag verworfen")
 
@@ -284,11 +284,9 @@ async def take_over(request: Request):
     config, articles = _articles(request)
     slug = request.path_params["slug"]
     form = await request.form()
-    if articles.version(slug) is not None:
-        _current(articles, slug, form)
     after = str(form.get("after", ""))
     result = articles.take_over(slug, _number(form, "claim"), actor=config.actor,
-                                after=int(after) if after.isdigit() else None)
+                                after=int(after) if after.isdigit() else None, basis=_seen(form, required=False))
     return _back(f"/artikel/{slug}", f"A{result['claim']} übernommen als Passage {result['position']} "
                                      f"(Version {result['version']}); geprüft durch Übernahme")
 
@@ -315,7 +313,7 @@ async def review_batch(request: Request):
             decisions[int(key[1:])] = value == "ja"
     if not decisions:
         raise InputError("keine Passage entschieden; jede Passage braucht eine ausdrückliche Entscheidung")
-    result = articles.review_batch(slug, decisions, actor=config.actor, basis_version=_number(form, "basis_version"))
+    result = articles.review_batch(slug, decisions, actor=config.actor, basis_version=_seen(form))
     return _back(f"/artikel/{slug}", f"Sammelprüfung: {len(result['reviewed'])} Passagen entschieden"
                  + (f", {len(result['open'])} offen" if result["open"] else ""))
 
@@ -342,8 +340,7 @@ async def restore(request: Request):
     config, articles = _articles(request)
     slug = request.path_params["slug"]
     form = await request.form()
-    _current(articles, slug, form)
-    version = articles.restore(slug, _number(form, "number"), actor=config.actor)
+    version = articles.restore(slug, _number(form, "number"), actor=config.actor, basis=_seen(form))
     return _back(f"/artikel/{slug}", f"als Version {version['number']} wiederhergestellt")
 
 
@@ -352,13 +349,13 @@ async def set_status(request: Request):
     config, articles = _articles(request)
     slug = request.path_params["slug"]
     form = await request.form()
-    _current(articles, slug, form)
     to = str(form.get("to", ""))
     if to == "approved" and not str(form.get("purpose", "")).strip():
         raise InputError("eine Freigabe nennt ihren Zweck")
     version = articles.set_status(slug, to, actor=config.actor, note=str(form.get("note", "")),
                                   purpose=str(form.get("purpose", "")) if to == "approved" else "",
-                                  case=str(form.get("case", "")).strip() or None if to == "approved" else None)
+                                  case=str(form.get("case", "")).strip() or None if to == "approved" else None,
+                                  basis=_seen(form))
     return _back(f"/artikel/{slug}", f"Version {version['number']}: {STATUS_NAMES[version['status']]}")
 
 
@@ -485,12 +482,9 @@ async def open_reviews(request: Request):
     claims = []
     for claim in knowledge.claims():
         status = knowledge.status(claim["id"])
-        # Only what a person must decide: a verbatim claim whose wording is technically checked waits for no
-        # one (C1.0d); a request for more research is listed with its note.
-        if status["blocked"] or status["superseded_by"] or not status["needs_person"] and status["support"] in (
-                "open", "review_again"):
-            continue
-        if status["support"] in ("open", "review_again", "disputed", "uncertain", "research"):
+        # Only what a person must decide (the knowledge store's rule, also counted on the overview); a
+        # request for more research is listed with its note.
+        if status["needs_decision"]:
             note = next((a["note"] for a in reversed(knowledge.assessments(claim["id"]))
                          if a["decision"] == "research"), None) if status["support"] == "research" else None
             claims.append({**claim, "status": status, "research_note": note})

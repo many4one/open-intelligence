@@ -8,6 +8,7 @@ import time
 import pytest
 from starlette.testclient import TestClient
 
+from open_intelligence.cases.store import CaseStore, FoundBy
 from open_intelligence.cli_common import context
 from open_intelligence.knowledge.articles import Articles
 from open_intelligence.knowledge.store import KnowledgeStore
@@ -35,8 +36,10 @@ def c(app):
 def public_claim(root):
     """A confirmed claim from a public original (which may be passed on)."""
     original = put(root, "Amtlich: " + STATEMENT, "amtlich.txt", None)
+    CaseStore(context(root, "fall")).add("altersvorsorge", original.sha256, role="source", label="Amtlich",
+                                         authority=AUTHORITY, actor="jutta", found_by=FoundBy.of("manual"))
     knowledge = KnowledgeStore(context(root, "fall"), AUTHORITY)
-    claim = knowledge.add_claim("Der Verband fordert einen Kostendeckel.", kind="quellenaussage", actor="jutta",
+    claim = knowledge.add_claim("Der Verband fordert einen Kostendeckel.", kind="quellenaussage", rendering="sinngemaess", actor="jutta",
                                 case="altersvorsorge")
     knowledge.add_quote(claim, sha256=original.sha256, quote="Kostendeckel im Standarddepot", actor="jutta")
     knowledge.assess(claim, decision="confirmed", note="belegt", actor="jutta", state=2)
@@ -83,7 +86,7 @@ def test_write_save_and_conflicting_saves(c, data):
     saved = write(c, "deckel", "# Kostendeckel\n\nErster Satz. {: .ueberleitung}\n\nZweiter Satz. {: .fakt}\n")
     assert saved.status_code == 303 and "unbekannte Kennzeichnungen: fakt" in c.get(saved.headers["location"]).text
     stale = write(c, "deckel", "# Kostendeckel\n\nAnders. {: .ueberleitung}\n", basis="")
-    assert stale.status_code == 400 and "inzwischen gibt es Version 1" in stale.text
+    assert stale.status_code == 400 and "aktuell ist Version 1; nichts wurde gespeichert" in stale.text
     assert write(c, "deckel", "# Kostendeckel\n\nAnders. {: .ueberleitung}\n", basis="1").status_code == 303
     assert "Version 2" in c.get("/artikel/deckel").text
 
@@ -119,7 +122,7 @@ def test_passages_are_reviewed_through_the_form_with_the_same_rules(c, data, pub
     write(c, "a", BODY.format(claim=public_claim), basis="1")
     stale = post(c, "/artikel/a/passage/3/pruefen", page, asserts_fact="ja", basis="belegt", result="ok",
                  basis_version="1")
-    assert stale.status_code == 400 and "neuere Version" in stale.text
+    assert stale.status_code == 400 and "Seite zeigt Version 1, aktuell ist Version 2" in stale.text
     review_all(c, "a")
     assert "0 Hindernisse" in c.get("/artikel/a").text
 
@@ -546,9 +549,12 @@ def test_a_verbatim_claim_is_made_in_the_browser_and_waits_for_no_one(c, data):
     assert refused.status_code == 400
 
 
-def test_own_claims_state_their_rendering_and_more_research_is_listed_with_its_note(c, data):
+def test_own_claims_state_their_rendering_and_more_research_is_listed_with_its_note(c, data, root):
     case = c.get("/fall/altersvorsorge").text
     assert post(c, "/fall/altersvorsorge/aussage", case, text="Ohne Angabe.", kind="tatsache").status_code == 400
+    knowledge = KnowledgeStore(context(root, "fall"), AUTHORITY)
+    with knowledge._db() as db:  # a claim from before C1.0d, stored without a rendering
+        db.execute("UPDATE claims SET rendering = NULL WHERE id = ?", (data["claim"],))
     page = c.get(f"/aussage/{data['claim']}").text
     assert "Menschliche Prüfung nötig: Wiedergabe unbekannt" in page  # a claim from before C1.0d
     assert post(c, f"/aussage/{data['claim']}/pruefen", page, decision="research", note="Zweite Quelle suchen",

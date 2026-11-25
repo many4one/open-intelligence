@@ -286,6 +286,9 @@ CREATE UNIQUE INDEX {t}_uid ON {t}(uid);""" + _uid_triggers(t) for t in UID_TABL
 # means unknown (every claim before v6): a person must judge it. ``attribution`` is the source reference the
 # system generated for a verbatim claim; a verbatim claim's text is exactly that reference and the quote.
 RENDERINGS = ("woertlich", "sinngemaess", "zusammenfassung", "interpretation", "quellenuebergreifend")
+# How a person's own words render their source: every one needs a person's decision to become usable. A person
+# always says which one it is (C1.0e): a missing rendering is refused, never taken as a default.
+PERSON_RENDERINGS = RENDERINGS[1:]
 # Sources whose fields are self-declared register values (a verbatim claim from them may be a Registerangabe).
 REGISTER_PROVIDERS = frozenset({"lobbyregister", "lda", "fara", "gleif"})
 RENDERING_SCHEMA = f"""
@@ -613,6 +616,22 @@ class KnowledgeStore:
                 raise KnowledgeError(str(error)) from None
         return case
 
+    def check_case_document(self, case: str, sha256: str, pointer: str = "") -> None:
+        """Refuse an original as evidence of a case's claim unless it is a confirmed document of that case
+        (one rule for every entry point, C1.0e). A claim without a case may cite any original this scope
+        may read."""
+        if not case:
+            return
+        from open_intelligence.cases.store import CaseError
+        from open_intelligence.knowledge import marks
+        try:
+            documents = marks.documents(self.ctx, case)
+        except CaseError as error:
+            raise KnowledgeError(str(error)) from None
+        if not any(d["sha256"] == sha256 and (d.get("json_pointer") or "") == (pointer or "")
+                   for d in documents.values()):
+            raise KnowledgeError(f"original {sha256[:12]} is no confirmed document of case {case}")
+
     def _insert_claim(self, db, *, text: str, kind: str, actor: str, case: str, supersedes: int | None,
                       origin: str, model_run: int | None, rendering: str | None = None,
                       attribution: str | None = None) -> int:
@@ -635,17 +654,25 @@ class KnowledgeStore:
         self._new_state(db, claim, "claim created")
         return claim
 
-    def add_claim(self, text: str, *, kind: str, actor: str, case: str = "", supersedes: int | None = None,
-                  rendering: str | None = None) -> int:
-        """A person's claim in their own words. ``supersedes`` names the claim this one corrects;
-        ``rendering`` says how it renders its source (sinngemaess, zusammenfassung, interpretation,
-        quellenuebergreifend; None: unknown). Every such claim needs a person's decision to become usable;
-        a verbatim claim is made only by ``add_verbatim_claim``."""
+    def add_claim(self, text: str, *, kind: str, actor: str, rendering: str, case: str = "",
+                  supersedes: int | None = None) -> int:
+        """A person's claim in their own words. ``rendering`` says how it renders its source (one of
+        ``PERSON_RENDERINGS``) and must be given: the same rule for the command line, the Redaktion and any
+        later entry point. Every such claim needs a person's decision to become usable; a verbatim claim is
+        made only by ``add_verbatim_claim``. ``supersedes`` names the claim this one corrects; a claim that
+        cannot be changed (blocked, or its text hidden) cannot be superseded either."""
         if rendering == "woertlich":
             raise KnowledgeError("a verbatim claim is made only from verified evidence (add_verbatim_claim); "
                                  "a text written by a person is a paraphrase or more")
+        if rendering not in PERSON_RENDERINGS:
+            raise KnowledgeError("say how the claim renders its source (rendering: "
+                                 f"{', '.join(PERSON_RENDERINGS)}); a verbatim claim is made from a quote")
         case = self._check_case(case)
+        if supersedes is not None:
+            self._sweep([supersedes])
         with self._transaction() as db:
+            if supersedes is not None and db.execute("SELECT 1 FROM claims WHERE id = ?", (supersedes,)).fetchone():
+                self._changeable(db, supersedes)
             return self._insert_claim(db, text=text, kind=kind, actor=actor, case=case, supersedes=supersedes,
                                       origin="person", model_run=None, rendering=rendering)
 
@@ -686,6 +713,7 @@ class KnowledgeStore:
                 raise KnowledgeError(f"a register value comes from a register ({', '.join(sorted(REGISTER_PROVIDERS))}), "
                                      f"not from {retrieval.provider}; take it as a source statement")
         version, check = self._prepare_quote({"sha256": sha256, "pointer": pointer, "quote": quote}, actor=actor)
+        self.check_case_document(case, version["original_sha256"], pointer)
         if check["status"] != "verified":
             raise KnowledgeError("the quote was not found verbatim in the stored text; a verbatim claim needs a "
                                  "verified quote")
@@ -745,8 +773,12 @@ class KnowledgeStore:
         if run.get("outcome", "ok") == "ok":
             try:
                 self._external_permitted(run, proposals)
-                prepared =[(p, [self._prepare_quote(e, actor=actor) for e in p.get("evidence") or []])
+                prepared = [(p, [self._prepare_quote(e, actor=actor) for e in p.get("evidence") or []])
                             for p in proposals]
+                for proposal, evidence in prepared:
+                    for item, (version, _) in zip(proposal.get("evidence") or [], evidence):
+                        self.check_case_document(proposal.get("case", ""), version["original_sha256"],
+                                            item.get("pointer", ""))
                 with self._transaction() as db:
                     run_id = self._insert_run(db, run, actor)
                     claims = []
@@ -802,6 +834,27 @@ class KnowledgeStore:
         if claim["text_hidden"]:
             claim["text"] = None
         return claim
+
+    def _changeable(self, db, claim_id: int) -> dict:
+        """The claim, if it may be changed or judged: not blocked, and its own text not hidden (it rests on
+        withdrawn or blocked evidence until a person releases its text, or a source's permission cannot be
+        checked now). One rule for every entry point (C1.0e): no evidence, assessment, link or successor is
+        added to protected content. What protects or audits it stays possible: ``block`` (also with
+        deletion), ``release_text``, ``verify``, ``unlink``, ``prune``. Call ``_sweep`` first."""
+        claim = self._claim_row(db, claim_id)
+        if claim["hidden"]:
+            raise KnowledgeError(f"claim {claim_id} is blocked ({claim['hidden']}); it cannot be changed or judged")
+        if claim["text_hidden"]:
+            raise KnowledgeError(f"claim {claim_id} is protected ({claim['text_hidden']}); it cannot be changed or "
+                                 "judged until its text is released")
+        return claim
+
+    def changeable(self, claim_id: int) -> dict:
+        """The claim, if it may be changed or judged now; else ``KnowledgeError``. Every changing method
+        checks this itself in its transaction; an entry point calls it only to refuse early."""
+        self._sweep([claim_id])
+        with self._db() as db:
+            return self._changeable(db, claim_id)
 
     def _derived_hidden(self, db, claim_id: int) -> str | None:
         """Why a claim's own text must not be shown although the claim is not blocked: it may repeat
@@ -972,9 +1025,7 @@ class KnowledgeStore:
         return evidence
 
     def _replaceable(self, db, claim: int, replaces: int | None) -> None:
-        self._claim_row(db, claim)
-        if self._block(db, "claim", claim):
-            raise KnowledgeError(f"claim {claim} is blocked")
+        self._changeable(db, claim)
         if replaces is not None and replaces not in self._active(db, claim):
             raise KnowledgeError(f"evidence {replaces} is no active evidence of claim {claim}")
 
@@ -982,8 +1033,9 @@ class KnowledgeStore:
                   direction: str = "supports", replaces: int | None = None) -> dict:
         """Evidence from a stored original: the quote is looked up in its stored text version. A quote
         that is not found is kept as such (the claim then counts as a hypothesis)."""
-        self.claim(claim)
+        row = self.claim(claim)
         version, check = self._prepare_quote({"sha256": sha256, "pointer": pointer, "quote": quote}, actor=actor)
+        self.check_case_document(row["case_name"], version["original_sha256"], pointer)
         with self._transaction() as db:
             self._replaceable(db, claim, replaces)
             evidence = self._insert_quote(db, claim, version, check, direction, actor, replaces)
@@ -1147,14 +1199,13 @@ class KnowledgeStore:
         if stage not in STAGES or decision not in STAGES[stage]:
             raise KnowledgeError(f"decision for {stage} must be one of {', '.join(STAGES.get(stage, ()))}")
         note = _text(note, "the reason (note) of an assessment")
+        # A blocked claim, or one whose own text is protected (it rests on withdrawn or blocked evidence, text
+        # not released), is not judged at all, from any entry point; checked again in the transaction below.
+        self.changeable(claim)
         if decision in ("confirmed", "corroborated"):
             # A positive decision only on evidence that is technically verified now; doubts, rejections
-            # and corrections may be recorded before. A claim whose own text is protected (it rests on
-            # withdrawn or blocked evidence, text not released) is not confirmed either.
+            # and corrections may be recorded before.
             status = self.status(claim)
-            if status["text_hidden"]:
-                raise KnowledgeError(f"claim {claim} is protected ({status['text_hidden']}); release its text "
-                                     "or correct it first")
             if not status["evidenced"]:
                 raise KnowledgeError(f"claim {claim}: confirm only after its evidence is technically verified "
                                      f"(Zitat {status['quote']}, Verlaufsbefund {status['finding']})")
@@ -1164,8 +1215,7 @@ class KnowledgeStore:
             if current["number"] != state:
                 raise KnowledgeError(f"claim {claim} is now in evidence state {current['number']}, not {state}; "
                                      "look at the current evidence first")
-            if self._block(db, "claim", claim):
-                raise KnowledgeError(f"claim {claim} is blocked")
+            self._changeable(db, claim)  # every decision, also a doubt or a rejection (C1.0e)
             if decision == "corrected":
                 row = db.execute("SELECT supersedes FROM claims WHERE id = ?", (replacement,)).fetchone()
                 if row is None or row["supersedes"] != claim:
@@ -1313,13 +1363,20 @@ class KnowledgeStore:
         # person's decision. A person's doubt always wins: rejected, uncertain, research, disputed, corrected.
         wording = "technisch_geprueft" if (evidenced and not claim["text_hidden"]
                                            and self._verbatim(claim, evidence, quote, finding)) else "zu_pruefen"
-        decided = support == "confirmed" or (wording == "technisch_geprueft" and support in ("open", "review_again"))
+        by_wording = wording == "technisch_geprueft" and support in ("open", "review_again")
+        decided = support == "confirmed" or by_wording
+        # What waits for a person (one rule for every list and count, C1.0e): not blocked or superseded, no
+        # decision yet or a doubt (open, review again, disputed, uncertain, more research), and not a verbatim
+        # claim whose wording the system checked. A rejected or corrected claim waits for no one.
+        needs_decision = (not claim["hidden"] and not superseded_by and not by_wording
+                          and support in ("open", "review_again", "disputed", "uncertain", "research"))
         # A claim whose own text is hidden (blocked, or resting on withdrawn evidence and not released)
         # is never usable: an article must not repeat it.
         usable = evidenced and decided and not superseded_by and not claim["text_hidden"]
         return {"claim": claim_id, "kind": claim["kind"], "effective_kind": effective, "origin": claim["origin"],
                 "rendering": claim.get("rendering") if claim.get("rendering") in RENDERINGS else None,
                 "wording": wording, "needs_person": wording != "technisch_geprueft",
+                "decided_by_wording": by_wording, "needs_decision": needs_decision,
                 "state": state["number"], "state_uid": state["uid"], "quote": quote, "finding": finding, "support": support,
                 "corroboration": corroboration,
                 "contradicting_evidence": [e["id"] for e in evidence if e["direction"] == "contradicts"],
@@ -1350,9 +1407,13 @@ class KnowledgeStore:
         ends = [self._end(kind, str(ident)) for kind, ident in (from_ref, to_ref)]
         if relation == "contradicts" and not (from_ref[0] == to_ref[0] == "claim"):
             raise KnowledgeError("only claims contradict each other")
+        claims = [int(ident) for kind, ident in ends if kind == "claim"] + ([basis] if basis is not None else [])
+        self._sweep(claims)
         with self._transaction() as db:
             if basis is not None and db.execute("SELECT id FROM claims WHERE id = ?", (basis,)).fetchone() is None:
                 raise KnowledgeError(f"no claim {basis} as basis")
+            for claim in claims:  # nothing is related to protected content (C1.0e)
+                self._changeable(db, claim)
             return db.execute("INSERT INTO links (from_kind, from_id, relation, to_kind, to_id, basis, note, at, actor) "
                               "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                               (*ends[0], relation, *ends[1], basis, note, _now(), actor)).lastrowid
