@@ -475,14 +475,21 @@ class Exporter:
         for path in [*files, staging / "manifest.json"]:  # durable before the export is recorded
             with open(path, "rb") as handle:
                 os.fsync(handle.fileno())
-        with self.k._transaction() as db:
-            export_id = db.execute("INSERT INTO exports (article, version, purpose, out_dir, manifest_sha256, manifest, "
-                                   "at, actor) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                                   (article["id"], raw["id"], purpose, str(out_dir), manifest_sha, text, manifest["exported_at"],
-                                    actor)).lastrowid
-            if out_dir.exists():
-                out_dir.rmdir()  # checked empty above
-            os.replace(staging, out_dir)  # the export exists only once it is complete and recorded
+        moved = False
+        try:
+            with self.k._transaction() as db:
+                export_id = db.execute("INSERT INTO exports (article, version, purpose, out_dir, manifest_sha256, "
+                                       "manifest, at, actor) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                                       (article["id"], raw["id"], purpose, str(out_dir), manifest_sha, text,
+                                        manifest["exported_at"], actor)).lastrowid
+                if out_dir.exists():
+                    out_dir.rmdir()  # checked empty above
+                os.replace(staging, out_dir)  # the export exists only once it is complete and recorded
+                moved = True
+        except BaseException:
+            if moved:  # the record was not committed: no unrecorded released export may remain
+                shutil.rmtree(out_dir, ignore_errors=True)
+            raise
         return {"export": export_id, "out_dir": str(out_dir), "manifest_sha256": manifest_sha,
                 "files": len(files) + 1, "version": raw["number"], "purpose": purpose}
 
@@ -505,8 +512,13 @@ class Exporter:
             if not granted or not granted["holds"]:
                 affected.append("the approval for this purpose no longer holds")
             for claim in manifest["claims"]:
-                if not self.k.status(claim["id"])["usable"]:
+                status = self.k.status(claim["id"])
+                if not status["usable"]:
                     affected.append(f"claim A{claim['id']} is no longer usable")
+                if status["state"] != claim["state"]:
+                    # A claim confirmed again on other evidence does not make an old export valid again.
+                    affected.append(f"claim A{claim['id']}: evidence state {claim['state']} at export, now "
+                                    f"{status['state']}")
             for source in manifest["sources"]:  # every contributing original, also those of a Verlauf
                 obstacle, _ = self._passable(source["sha256"])
                 if obstacle:

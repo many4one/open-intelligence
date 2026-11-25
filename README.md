@@ -770,7 +770,12 @@ uv run open-intelligence knowledge article exports --workspace fall-altersvorsor
   **passed on as excerpts**: reading and referencing (`REFERENCE`, which the command grants only for
   `preflight`, `release` and `exports`) permitted under its stored and current restrictions, its
   current rules known, and not an internal upload without a public origin. Reading and keeping a source
-  is not permission to pass it on; in doubt there is no export. Any obstacle and nothing is written;
+  is not permission to pass it on; in doubt there is no export. Amtliche Werke kept in a workspace have
+  current rules of their own (`acquisition/sources.py`, `OFFICIAL_WORKS`): a law promulgated in the
+  Bundesgesetzblatt (`bgbl`, § 5 Abs. 1 UrhG) and a Referentenentwurf a federal ministry published on its
+  website (`ministry-draft-bill`, § 5 Abs. 2 UrhG; cite the source, do not alter it), each only for that
+  kind of document from that website over https. Other documents of these providers get no rule; the
+  rule adds no external AI processing and does not make them public-area providers. Any obstacle and nothing is written;
   the folder is written next to the target and moved into place only when complete.
 - The export folder (new or empty, outside the store) holds `index.html` in the KERN design, the
   `kern/` files and `manifest.json`: article, version and its SHA-256, the approval (purpose, date),
@@ -781,7 +786,9 @@ uv run open-intelligence knowledge article exports --workspace fall-altersvorsor
 - `exports` lists every released export and whether it still holds; it is *betroffen* when the
   approval no longer holds, a cited claim is no longer usable, a contributing original was withdrawn or
   may no longer be passed on, a file differs from the manifest, or `manifest.json` itself is missing or
-  differs from the manifest recorded with the export. An export is never a publication.
+  differs from the manifest recorded with the export, or the evidence state of a cited claim differs
+  from the one recorded at export (confirming the claim again on other evidence does not revive it).
+  A failure before the export is recorded removes the folder again. An export is never a publication.
 
 ## Frozen components
 

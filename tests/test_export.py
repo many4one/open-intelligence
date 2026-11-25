@@ -384,3 +384,42 @@ def test_the_command_line_checks_releases_and_lists_exports(setup, root, tmp_pat
     capsys.readouterr()
     assert knowledge_cli.main(["article", "exports", *args, "--json"]) == 0
     assert json.loads(capsys.readouterr().out)[0]["holds"] is True
+
+
+# -- final review of #150 ---------------------------------------------------------------------------
+
+def test_a_claim_confirmed_again_on_other_evidence_does_not_revive_an_old_export(setup, tmp_path):
+    s = setup
+    review_and_approve(s)
+    s["exporter"].export("bericht", tmp_path / "e", purpose=PURPOSE, actor="jutta")
+    s["knowledge"].add_quote(s["claim"], sha256=s["statement"].sha256, quote="Positivliste um Aktienfonds",
+                             actor="jutta", direction="context")
+    s["knowledge"].assess(s["claim"], decision="confirmed", note="neu belegt", actor="jutta", state=3)
+    for p in s["articles"].passages("bericht"):  # the passages are reviewed again, the approval holds again
+        fact = p["label"] in ("tatsache", "quellenaussage")
+        basis = "belegt" if p["claims"] else ("allgemein_bekannt" if fact else "keine_tatsache")
+        s["articles"].review("bericht", p["position"], asserts_fact=fact, basis=basis, result="ok", actor="anna")
+    assert s["articles"].approval("bericht")["holds"]
+    row = s["exporter"].exports()[0]
+    assert not row["holds"] and f"claim A{s['claim']}: evidence state 2 at export, now 3" in row["affected"]
+
+
+def test_a_failed_commit_after_the_move_leaves_no_unrecorded_export(setup, tmp_path, monkeypatch):
+    import sqlite3
+    from contextlib import contextmanager
+    review_and_approve(setup)
+    store, target = setup["knowledge"], tmp_path / "e"
+    original = store._transaction
+
+    @contextmanager
+    def failing():
+        with original() as db:
+            yield db
+            if target.exists():  # the folder was moved into place: now the commit fails
+                raise sqlite3.OperationalError("disk I/O error")
+    monkeypatch.setattr(store, "_transaction", failing)
+    with pytest.raises(sqlite3.OperationalError):
+        setup["exporter"].export("bericht", target, purpose=PURPOSE, actor="jutta")
+    monkeypatch.undo()
+    assert not target.exists() and list(tmp_path.iterdir()) == [tmp_path / "store"]
+    assert setup["exporter"].exports() == []

@@ -7,11 +7,14 @@ stored with an original and these both apply, and neither grants anything on its
 them on every read, check and deletion.
 """
 
+import urllib.parse
+
 from open_intelligence.acquisition import (bundestag_hearings, caselaw, dip, documents, fara, gleif, lda, lobbyregister,
                                           ministry_consultation, sec)
 from open_intelligence.acquisition.common import (
     LOCAL_FILE, external_ai_for_urls, on_site, public_restrictions, site_of, web_source_restrictions,
 )
+from open_intelligence.core.foundation import Operation, SourceRestrictions
 from open_intelligence.data.original_store import Disclosure
 from open_intelligence.data.scope import is_private
 
@@ -32,6 +35,36 @@ NO_FULL_TEXT = {bundestag_hearings.PROVIDER: "schriftliche Stellungnahmen aus Bu
                                                 "Zustimmung"}
 # Official sources (Amtliche Quelle): their originals may be passed on in full unless a ban applies.
 OFFICIAL_PROVIDERS = frozenset({dip.PROVIDER, "ministry-draft-bill"})  # cases.collect.DRAFT_PROVIDER
+# Amtliche Werke kept in a workspace (owner decision 25.11.2026). Their current restrictions hold only for
+# the kind of document named here, from the official website named here; anything else of these providers
+# (an unpublished or internal draft, an attachment of someone else, another website) has no current rule
+# and is therefore not passed on. They do not make these providers public-area providers, and they never
+# add external AI processing: it stays permitted exactly where the stored restrictions permit it.
+OFFICIAL_WORKS = {
+    "bgbl": {"record_kinds": frozenset({"bgbl-regelungstext"}),
+             "hosts": frozenset({"recht.bund.de", "www.recht.bund.de", "bgbl.de", "www.bgbl.de"}),
+             "basis": "verkündetes Gesetz im Bundesgesetzblatt, amtliches Werk nach § 5 Abs. 1 UrhG",
+             "full_text": True},
+    "ministry-draft-bill": {
+        "record_kinds": frozenset({"draft-bill-pdf"}), "hosts": ministry_consultation.HOSTS,
+        "basis": ("Referentenentwurf, vom federführenden Bundesministerium zur allgemeinen Kenntnisnahme "
+                  "veröffentlicht, amtliches Werk nach § 5 Abs. 2 UrhG: Quelle angeben (§ 63 UrhG), nicht "
+                  "verändern (§ 62 UrhG)"),
+        "full_text": True},
+}
+OFFICIAL_WORK_OPERATIONS = frozenset({Operation.READ, Operation.PROCESS, Operation.REFERENCE, Operation.PERSIST,
+                                      Operation.DELETE})
+
+
+def official_work(retrieval) -> dict | None:
+    """The rule of an Amtliches Werk this retrieval is (published kind, official website, https), or None."""
+    rule = OFFICIAL_WORKS.get(retrieval.provider)
+    if rule is None or retrieval.record_kind not in rule["record_kinds"]:
+        return None
+    url = urllib.parse.urlsplit(retrieval.source_url or "")
+    return rule if url.scheme == "https" and (url.hostname or "") in rule["hosts"] else None
+
+
 # Connectors that read public websites: provider -> the hosts it reads. Their current restrictions follow
 # the current rule for the document's website (ADR-067), so a prohibition recorded later also applies to
 # originals stored before; the restrictions stored with an original apply as well.
@@ -82,6 +115,10 @@ class Rules:
             return web_restrictions_for_urls(*urls)
         if retrieval.provider == LOCAL_FILE and is_private(retrieval.scope):
             return retrieval.restrictions
+        if official_work(retrieval):
+            stored = retrieval.restrictions.allowed_operations if retrieval.restrictions else frozenset()
+            return SourceRestrictions(retrieval.restrictions.purpose if retrieval.restrictions else "",
+                                      OFFICIAL_WORK_OPERATIONS | (stored & {Operation.EXTERNAL_PROCESS}))
         return TRUSTED_RESTRICTIONS.get(retrieval.provider)
 
     def disclosure(self, retrieval):
@@ -98,7 +135,9 @@ class Rules:
         ban = next(filter(None, map(no_full_text_for_url, _web_urls(retrieval))), None)
         if ban:
             return Disclosure(False, True, ban[1])
-        if retrieval.provider in OFFICIAL_PROVIDERS:
+        if official_work(retrieval):
+            return Disclosure(True, False, official_work(retrieval)["basis"])
+        if retrieval.provider in OFFICIAL_PROVIDERS and retrieval.provider not in OFFICIAL_WORKS:
             return Disclosure(True, False, "official source")
         return Disclosure(False, False, "not an official source")
 
