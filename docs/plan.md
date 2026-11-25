@@ -105,7 +105,8 @@ Kennungen, Prüfaufwand nach Art der Wiedergabe), Plan in [c1-plan.md](c1-plan.m
   wissenschaftliche Veröffentlichungen: Upload in den Original-Speicher des Arbeitsbereichs mit
   Herkunft (öffentliche Adresse oder interne Quelle), Quellbedingungen und Weitergaberegel; Text über
   die vorhandene Extraktion (`documents/`, Docling optional, OCR bei Bedarf); interne Uploads ohne
-  öffentliche Herkunft bleiben vertraulich (ADR-067).
+  öffentliche Herkunft bleiben vertraulich (ADR-067); externe KI für eine hochgeladene Datei nur mit
+  ausdrücklichem Opt-in, eine angegebene Adresse allein gibt sie nie frei (ADR-072).
 - **Fallunabhängige Recherche und Dokumentanalyse**: Aussagen, Belege und Artikel auch ohne Fall;
   Volltext- und semantische Suche über die Originale eines Bereichs (`documents/index.py`).
 - **Thematische Wissenssammlungen**: Wissenseinträge der Art `thema` als Sammlungen mit eigener Seite;

@@ -14,7 +14,7 @@ historischen Indizes der Architekturrevisionen v0.1–v0.10 und bleiben unverän
 | **zurückgestellt** | Gilt für eine Fähigkeit, die derzeit nicht geplant ist (Analysis Runs, Intelligence Packs, Community-Registry, Evaluationsgremien). | Nicht widersprechen, nicht vorab bauen. Erst wieder bewerten, wenn die Fähigkeit in `docs/plan.md` aufgenommen wird. |
 | **abgelöst** | Ein Teil (oder das Ganze) ist durch ein späteres ADR ersetzt. | Den ersetzenden Teil anwenden; der abgelöste Teil gilt nicht mehr. |
 
-Keine Entscheidung ist vollständig abgelöst. Teilweise abgelöst sind die unten in der Spalte „abgelöst“ genannten Teile.
+Keine Entscheidung ist vollständig abgelöst (Stand mit ADR-072). Teilweise abgelöst sind die unten in der Spalte „abgelöst“ genannten Teile.
 
 | ADR | Titel (kurz) | Geltung | Heute umgesetzt in / Hinweis | abgelöst |
 | --- | --- | --- | --- | --- |
@@ -71,11 +71,12 @@ Keine Entscheidung ist vollständig abgelöst. Teilweise abgelöst sind die unte
 | 064 | Gemeinsame öffentliche Wissensbasis | geplant | Schritt F | – |
 | 065 | Engine und Pack | zurückgestellt | keine Packs | – |
 | 066 | Externe KI bei Webquellen | **aktiv** (Volltextverbote, Opt-in je Lauf) | | Prüfung je Website durch 067 |
-| 067 | Öffentliche Quellen, interne Uploads | **aktiv** | `acquisition/common.py`, Importkern | – |
+| 067 | Öffentliche Quellen, interne Uploads | **aktiv** (Dokumente, die ein Connector abruft; Opt-in für interne Uploads) | `acquisition/common.py`, `acquisition/sources.py` | für importierte Dateien mit angegebener Adresse durch 072 |
 | 068 | Wissensebene und Redaktion | **aktiv** | `knowledge/`, `redaktion/`; Prüfgrundsatz (C1.0d) | – |
 | 069 | Jinja2 und HTMX; Denkgut.eu getrennt | **aktiv** (Redaktion) / geplant (JSON-API `/api/v1`, Denkgut.eu mit Astro) | Die öffentliche Seite liest nur einen freigegebenen Export und teilt keinen Code mit der Redaktion. | – |
 | 070 | Dauerhafte Kennungen | **aktiv** | Schema v5+, `uid` | – |
 | 071 | Schutzstufen, eine Prüfstelle | **aktiv** | `data/protection.py` `authorize` | – |
+| 072 | Angegebene Adresse gibt keine externe KI frei | **aktiv** | Importkern `acquisition/imports.py`, aktuelle Regel in `acquisition/sources.py`: externe KI für eine importierte Datei nur mit ausdrücklichem Opt-in | – |
 
 ### Ältere Begriffe und ihre heutige Entsprechung
 
@@ -110,7 +111,7 @@ ADR-049 through ADR-057 record the nine explicitly accepted v0.10 decisions on E
 
 The architecture distinguishes three categories:
 
-1. **Accepted Architecture Decisions:** ADR-001 through ADR-071 and their stated current scope (current applicability: section „Geltungsstatus heute“ above), including the accepted storage and target architecture extensions indexed below; Proposed records are not accepted.
+1. **Accepted Architecture Decisions:** ADR-001 through ADR-072 and their stated current scope (current applicability: section „Geltungsstatus heute“ above), including the accepted storage and target architecture extensions indexed below; Proposed records are not accepted.
 2. **Current architectural model and constraints:** The architecture documents explain concepts, dependencies, and examples consistent with those decisions.
 3. **Explicit OPEN QUESTIONS:** Unresolved alternatives and details, not accepted decisions or implicit implementation assumptions.
 
@@ -238,7 +239,7 @@ Deployment and Storage Independence is consolidated into ADR-058: ADR-055 alread
 
 ## Accepted Target Architecture Extension
 
-The following records have **Status: Accepted** (ADR-062 to ADR-065 under explicit project-owner approval of N1=A, N2=A, N3=A, N4=A, F1=A, F2=A and F3=A on 26 October 2026 (Europe/Berlin), for documentation; ADR-066 to ADR-071 under the owner decisions named in the table). ADR-001 through ADR-061 remain unchanged and none is superseded. The [target architecture overview](../target-architecture.md) contains the decision evidence, boundaries, operating modes, conflicts and open questions. No implementation, infrastructure or network service is authorized, and the architecture revision is not renumbered.
+The following records have **Status: Accepted** (ADR-062 to ADR-065 under explicit project-owner approval of N1=A, N2=A, N3=A, N4=A, F1=A, F2=A and F3=A on 26 October 2026 (Europe/Berlin), for documentation; ADR-066 to ADR-072 under the owner decisions named in the table). ADR-001 through ADR-061 remain unchanged and none is superseded. The [target architecture overview](../target-architecture.md) contains the decision evidence, boundaries, operating modes, conflicts and open questions. No implementation, infrastructure or network service is authorized, and the architecture revision is not renumbered.
 
 | Accepted ADR | Owner decisions | Architectural responsibility | Earlier scope applied |
 | --- | --- | --- | --- |

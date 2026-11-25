@@ -5,7 +5,7 @@ Status: architectural documentation draft. This architecture describes domain bo
 > **Konzeptdokumentation der Revisionen v0.1–v0.10, kein Umsetzungsstand.** Welche Entscheidung heute gilt
 > (aktiv, geplant, zurückgestellt, abgelöst), steht in der Tabelle
 > [Geltungsstatus heute](decisions/README.md#geltungsstatus-heute-stand-25112026), einschließlich ADR-066 bis
-> ADR-071; was gebaut ist, in [docs/plan.md](../plan.md).
+> ADR-072; was gebaut ist, in [docs/plan.md](../plan.md).
 
 ## Revision Scope
 
