@@ -81,10 +81,48 @@ schafft. Jeder Schritt ist ein eigener PR gegen `main`.
 | B5 | Redaktion I: Starlette-App, Fälle, Aussagen prüfen | Prüfen ohne Terminal |
 | B6 | Redaktion II: Schreiben, Passagenprüfung, Versionen, Vorschau, Export | Schreiben ohne Terminal |
 | B7 | Abnahme am Fall Altersvorsorgereform ([Abnahmekriterien](wissensplattform.md#8-abnahmekriterien-für-den-prototyp-b7)) | abgenommener Prototyp |
-| C | nach Abnahme: private Bibliothek mit Teilen, Suche und Navigation, KI-Überarbeitung, G2 als Vorschlagsquelle, G3 als Bibliotheksansicht, Monitoring-Anschluss, Dossiers und Bücher, öffentliche Bibliothek und Upload nach Compliance und rechtlicher Prüfung | – |
+| C | nach Abnahme: allgemeine Plattform, siehe „Phase C“ unten | – |
 
 Bestehende Fälle, Arbeitsbereiche und Fallausgaben bleiben unverändert; keine kostenpflichtigen
 Modellaufrufe; keine öffentliche Veröffentlichung im Prototyp.
+
+
+### Phase C: allgemeine Recherche-, Wissens- und Publikationsplattform
+
+Open Intelligence ist keine auf Gesetzgebung beschränkte Plattform (Klarstellung vom 25.11.2026).
+Gesetzgebung und Finanzlobby sind die ersten Anwendungsfälle. Phase C baut auf der vorhandenen
+Architektur auf (Original-Speicher, Arbeitsbereiche, Fälle, Wissensspeicher, Artikel, Export,
+Redaktion) und beginnt erst nach der Abnahme von B7; B6 und B7 werden dadurch nicht verzögert.
+Reihenfolge und Zuschnitt der Schritte werden vor Beginn festgelegt, jeweils als eigene PRs.
+
+- **Allgemeiner Dokumentenimport über die Redaktion**, besonders PDF-Dateien, Studien, Gutachten und
+  wissenschaftliche Veröffentlichungen: Upload in den Original-Speicher des Arbeitsbereichs mit
+  Herkunft (öffentliche Adresse oder interne Quelle), Quellbedingungen und Weitergaberegel; Text über
+  die vorhandene Extraktion (`documents/`, Docling optional, OCR bei Bedarf); interne Uploads ohne
+  öffentliche Herkunft bleiben vertraulich (ADR-067).
+- **Fallunabhängige Recherche und Dokumentanalyse**: Aussagen, Belege und Artikel auch ohne Fall;
+  Volltext- und semantische Suche über die Originale eines Bereichs (`documents/index.py`).
+- **Thematische Wissenssammlungen**: Wissenseinträge der Art `thema` als Sammlungen mit eigener Seite;
+  die gemeinsame private Bibliothek (Teilen nach ADR-062, Punkt 4 der dauerhaften Ziele).
+- **Mehrfachzuordnung**: Dokumente und Aussagen gehören zu mehreren Themen und Fällen zugleich, über
+  Beziehungen (`links`), ohne Kopien.
+- **Fallübergreifende Suche in bestätigten Erkenntnissen**: Suche nur über verwendbare Aussagen mit
+  Status, Belegen und Fundstellen; Herkunft (Fall, Thema, Bereich) sichtbar; Grenzen von Bereichen und
+  Schutzstufen bleiben bestehen.
+- **Wiederverwendung von Wissen** in Artikeln, Dossiers und Buchkapiteln: Aussagen per `[[A…]]` aus der
+  Bibliothek, Sammlungen (Dossier, Buch) aus geordneten Artikeln mit eigener Version und Freigabe.
+- **Lokale KI-Analyse auch für vertrauliche Dokumente**: Vorschläge (Aussagen, Zusammenfassungen,
+  Textüberarbeitungen) über Ollama auf diesem Rechner, nie als bestätigt gespeichert, mit Modelllauf;
+  vertrauliche Dokumente nur lokal; externe KI nur, wo Bedienerin, jede Quelle und die Schutzstufe des
+  Bereichs es erlauben (Prüfung vor jedem Aufruf, Sicherheitsstrang).
+- **Redaktion als durchgängige Arbeitsoberfläche** (Zielbild seit B6): links die dauerhafte Navigation
+  (Übersicht, Fälle, Quellen, Wissensbibliothek, Organisationen, offene Prüfungen, Artikel, Dossiers,
+  Buchprojekte, Exporte), in der Mitte der aktive Arbeitsbereich, rechts der Kontext (Belege,
+  Originaltext, Prüfentscheidungen, KI-Textvorschläge); noch nicht gebaute Bereiche sind in der
+  Navigation als „Phase C“ gekennzeichnet.
+- Aus der bisherigen Planung: G2 als Vorschlagsquelle, G3 als Akteursübersicht (Organisationen),
+  Monitoring-Anschluss, öffentliche Bibliothek und Upload erst nach Lobbyregister-Compliance und
+  rechtlicher Prüfung.
 
 ### Strang Gesetzgebung
 

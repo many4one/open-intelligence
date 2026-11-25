@@ -1,0 +1,18 @@
+{% extends "base.html.j2" %}
+{% block title %}Offene Prüfungen{% endblock %}
+{% block body %}
+<h1>Offene Prüfungen</h1>
+<h2>Aussagen</h2>
+{% if claims %}
+<table>
+<tr><th>Nr.</th><th>Aussage</th><th>Fall</th><th>Zitat</th><th>Verlauf</th><th>Stützung</th></tr>
+{% for c in claims %}
+<tr><td>A{{ c.id }}</td><td><a href="/aussage/{{ c.id }}">{{ c.text if c.text is not none else "[gesperrt]" }}</a>{% if c.origin == "model" %}<br><span class="muted">Modellvorschlag</span>{% endif %}</td>
+<td>{{ c.case_name or "–" }}</td><td>{{ c.status.quote }}</td><td>{{ c.status.finding }}</td><td><span class="status status-offen">{{ c.status.support }}</span></td></tr>
+{% endfor %}
+</table>
+{% else %}<p>Keine Aussage wartet auf eine Prüfung.</p>{% endif %}
+<h2>Artikel mit Hindernissen</h2>
+{% for a in articles %}<p><a href="/artikel/{{ a.slug }}">{{ a.title }}</a> <span class="muted">Version {{ a.latest.number }}, {{ status_names[a.latest.status] }}, {{ a.problems }} Hindernisse</span></p>
+{% else %}<p>Kein Artikel im Entwurf oder in Prüfung hat Hindernisse.</p>{% endfor %}
+{% endblock %}

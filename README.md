@@ -810,6 +810,32 @@ opens it in the browser (`--no-browser` only prints it, `--port` fixes the port)
 - Forms do exactly what the `knowledge` commands do, with the same rules; who decides is the operator
   given at start, never a form field.
 
+The Redaktion has three areas: on the left a permanent navigation (Übersicht, Fälle, Quellen,
+Wissensbibliothek, Organisationen, Offene Prüfungen, Artikel, Dossiers, Buchprojekte, Exporte; areas not
+built yet are marked *Phase C* and are no links), in the middle the active work, on the right the
+context – evidence and original text, review decisions, later AI text proposals. On smaller screens the
+context moves below the work and the navigation becomes a row at the top.
+
+Part two (B6), in the same Redaktion under **Artikel**:
+
+- **Write**: create an article, edit its Markdown in the browser (a short guide to titles, labels and marks
+  sits next to the editor), save as a new version. A save based on an older version than the latest is
+  refused, so no change is overwritten unnoticed. **Import** a Markdown file (e.g. from ChatGPT or Claude,
+  up to 2 MB); the file is not changed and its tools are recorded.
+- **Review passages**: the article page shows every passage (title, headings and table headers included)
+  with its label and review and what stands in the way of approval; a passage page shows its section,
+  table header, neighbours and cited claims, and takes the review (does it assert a fact, on what basis,
+  in order or to change), comments and proposals for a new wording.
+- **Comments** per passage or for the article, marked as resolved; never in an export.
+- **Versions**: list, word-level comparison of two versions, restore an earlier one as a new version.
+- **Status**: in review, approve with a purpose (and the case of the source marks), back to draft,
+  withdraw with a note.
+- **Preview** in the browser (marked, with the review as it stands), the internal Markdown working copy as
+  a download, and the **controlled export**: the preflight runs on request and lists every obstacle; only
+  without obstacles is the released export written, into a folder below the export folder chosen at
+  start (`--export-dir`, default `exporte` next to the store) – the form names a folder, never a path.
+  Exports already made are listed with whether they still hold. Nothing is published or uploaded.
+
 Protection for local use: requests for other host names than 127.0.0.1/localhost are refused; without
 the start token's session cookie (`HttpOnly`, `SameSite=Strict`) nothing is shown; every form carries
 a CSRF token and must come from the same origin; pages are escaped and sent with a strict

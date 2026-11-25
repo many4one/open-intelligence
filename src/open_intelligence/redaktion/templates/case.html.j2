@@ -1,7 +1,7 @@
 {% extends "base.html.j2" %}
 {% block title %}{{ case.title }}{% endblock %}
 {% block body %}
-<p><a href="/">Alle Fälle</a></p>
+<p><a href="/faelle">Alle Fälle</a></p>
 <h1>{{ case.title }}</h1>
 {% if case.question %}<p>{{ case.question }}</p>{% endif %}
 <p class="muted">Fall {{ case.name }}{% if case.anchor %} · Anker {{ case.anchor }}{% endif %} · {{ counts.confirmed }} bestätigte, {{ counts.proposed }} vorgeschlagene Mitglieder</p>

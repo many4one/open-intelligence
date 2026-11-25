@@ -1,0 +1,28 @@
+{% extends "base.html.j2" %}
+{% block title %}Versionen{% endblock %}
+{% block body %}
+<p><a href="/artikel/{{ article.slug }}">Zurück zum Artikel</a></p>
+<h1>Versionen von {{ article.title }}</h1>
+<table>
+<tr><th>Version</th><th>Status</th><th>Herkunft</th><th>Zeit</th><th>Von</th><th></th></tr>
+{% for v in versions|reverse %}
+<tr><td>{{ v.number }}</td><td>{{ status_names[v.status] }}</td><td>{{ v.origin }}{% if v.source_name %} ({{ v.source_name }}){% endif %}</td><td>{{ v.created_at[:16]|replace("T", " ") }}</td><td>{{ v.created_by }}</td>
+<td>{% if not loop.first %}<form method="post" action="/artikel/{{ article.slug }}/wiederherstellen"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="number" value="{{ v.number }}"><input type="hidden" name="basis_version" value="{{ versions[-1].number }}"><button type="submit">als neue Version wiederherstellen</button></form>{% endif %}</td></tr>
+{% endfor %}
+</table>
+<form method="get" action="/artikel/{{ article.slug }}/versionen" class="karte knopfreihe">
+<div><label for="a">Ältere Version</label><select id="a" name="a">{% for v in versions %}<option {% if diff and diff.a == v.number %}selected{% endif %}>{{ v.number }}</option>{% endfor %}</select></div>
+<div><label for="b">Neuere Version</label><select id="b" name="b">{% for v in versions|reverse %}<option {% if diff and diff.b == v.number %}selected{% endif %}>{{ v.number }}</option>{% endfor %}</select></div>
+<button type="submit">Vergleichen</button>
+</form>
+{% if diff %}
+<h2>Version {{ diff.a }} → {{ diff.b }}</h2>
+{% for c in diff.changes %}
+<div class="passage">
+{% if c.op == "changed" %}<p class="muted">Passage {{ c.old }} → {{ c.new }}</p><p>{% for w in c.words %}{% if w.old %}<del>{{ w.old }}</del> {% endif %}{% if w.new %}<ins>{{ w.new }}</ins>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+{% elif c.op == "added" %}<p class="muted">neu: Passage {{ c.new }}</p><p><ins>{{ c.text }}</ins></p>
+{% else %}<p class="muted">entfernt: Passage {{ c.old }}</p><p><del>{{ c.text }}</del></p>{% endif %}
+</div>
+{% else %}<p>Keine Unterschiede.</p>{% endfor %}
+{% endif %}
+{% endblock %}

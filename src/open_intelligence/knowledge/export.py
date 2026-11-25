@@ -245,7 +245,7 @@ class Exporter:
 
     # -- rendering ------------------------------------------------------------------------------
 
-    def _page(self, raw: dict, shown: dict, check: dict, *, preview: bool) -> str:
+    def _page(self, raw: dict, shown: dict, check: dict, *, preview: bool, assets: str = "kern/") -> str:
         notes, numbers = [], {}
         sources = {s["sha256"]: s for s in check["sources"]}
         mark_docs = {e["sha256"]: e for e in check["marks"].values() if e.get("sha256")}
@@ -382,13 +382,22 @@ class Exporter:
                       "Manifest (manifest.json) nennt die Prüfsummen aller Dateien und Quellen.")
         return _ENV.get_template("article.html.j2").render(
             title=title, title_label=Markup(title_label), style=Markup(pages.STYLE), preview=preview, facts=facts,
-            blocks=blocks, notes=notes, sources=listed, origin=origin)
+            blocks=blocks, notes=notes, sources=listed, origin=origin, assets=assets)
 
     # -- preview and export ---------------------------------------------------------------------
 
     def preview(self, slug: str, out: Path, *, number: int | None = None) -> Path:
-        """The page of a version as it would look, marked as a preview; not recorded, not a release.
-        Hidden passages show as ``[gesperrt]``; source marks are not checked."""
+        """The page of a version as it would look, marked as a preview, written to ``out`` with the KERN
+        files next to it; not recorded, not a release."""
+        out = Path(out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        pages.write_assets(out.parent)
+        out.write_text(self.preview_html(slug, number=number), encoding="utf-8")
+        return out
+
+    def preview_html(self, slug: str, *, number: int | None = None, assets: str = "kern/") -> str:
+        """The preview page itself (``assets``: where the KERN files are served). Hidden passages show as
+        ``[gesperrt]``; source marks are not checked; the review is stated as it stands."""
         raw = self.articles._raw_version(slug, number)
         if raw is None:
             raise KnowledgeError(f"article {slug} has no version")
@@ -405,12 +414,8 @@ class Exporter:
         valid = self.articles.reviews(slug, raw["number"])
         state = {"total": len(valid), "valid": sum(1 for r in valid.values() if r and r["result"] == "ok")}
         state["open"] = state["total"] - state["valid"]
-        out = Path(out)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        pages.write_assets(out.parent)
-        out.write_text(self._page(raw, shown, {"claims": cited, "marks": {}, "sources": [], "approval": None,
-                                               "review_state": state}, preview=True), encoding="utf-8")
-        return out
+        return self._page(raw, shown, {"claims": cited, "marks": {}, "sources": [], "approval": None,
+                                       "review_state": state}, preview=True, assets=assets)
 
     def export(self, slug: str, out_dir: Path, *, purpose: str, actor: str, number: int | None = None,
                case: str | None = None) -> dict:
@@ -427,7 +432,7 @@ class Exporter:
             raise ExportError(check["obstacles"])
         raw = check["version"]
         shown, _ = self.articles._shown(raw)
-        page = self._page(raw, shown, check, preview=False)
+        page = self._page(raw, shown, check, preview=False)  # assets in the folder's own kern/
         # Written into a hidden folder next to the target and moved into place only when complete; a
         # failure leaves neither a folder nor a recorded export.
         out_dir.parent.mkdir(parents=True, exist_ok=True)
