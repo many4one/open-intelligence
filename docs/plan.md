@@ -195,7 +195,7 @@ Was das für die nächsten Schritte heißt:
 | B5/B6 Redaktion | Jede Anfrage baut ihren Kontext (Bereich, Autorität) neu auf; keine globale Sitzung über Bereiche hinweg; Bindung nur an 127.0.0.1. Benutzer und Rollen sind eine spätere Schicht vor diesem Kontext, keine Änderung der Speicher. Keine Funktion verlangt Netz. |
 | B7 Abnahme | Prüfen, dass der Ablauf ohne Netz läuft (bis auf die schon gespeicherten Originale). |
 | vor Schritt C | **Schutzstufe „keine externe KI“** je Arbeitsbereich (im Bereichsmanifest, von der Bedienerin gesetzt, nur verschärfend) und eine gemeinsame Prüfung für jeden externen Aufruf (Analyse, Bericht, Wissensvorschläge, KI-Überarbeitung), bevor die Redaktion KI-Funktionen erhält. |
-| Schritt C | Teilen mit der Bibliothek nach Punkt 4; Mandanten und Rollen erst, wenn Mehrbenutzerbetrieb ansteht (eigener Schritt mit ADR-060). |
+| Schritt C | Teilen mit der Bibliothek nach Punkt 4; Mandanten und Rollen erst in Schritt E (ADR-060), vorbereitet durch die Vorkehrungen für D–F in Phase C. |
 
 **Sicherheitsstrang (später, eigener Schritt).** Offene Punkte, die der lokale Prototyp bewusst nicht
 löst und die dort verbindlich umgesetzt werden:
@@ -328,5 +328,7 @@ Kein Goldstandard, sondern Nutzen für die prüfende Person:
 - Eine Übereinstimmung zeigt, dass eine Forderung vor einer passenden Änderung stand, nicht
   wer die Änderung veranlasst hat. Gespräche, Ressortabstimmung und Änderungsanträge sind nicht
   gesammelt.
-- Kommerzieller Mehrkundenbetrieb (Konten, Mandantentrennung nach ADR-060, Rechteklärung je
-  Quelle) ist nicht Teil dieses Plans.
+- Mehrkundenbetrieb (Konten, Mandantentrennung nach ADR-060) ist langfristiges Ziel und wird in den
+  Schritten D–F gebaut (siehe „Langfristiges Betriebsziel“), nicht vorher. Ein kommerzielles Angebot
+  setzt zusätzlich eine Rechteklärung je Quelle voraus (Nutzungsbedingungen, Weitergabe, Lobbyregister-
+  Compliance); sie ist eigene Voraussetzung für Schritt F und wird nicht durch die Technik ersetzt.
