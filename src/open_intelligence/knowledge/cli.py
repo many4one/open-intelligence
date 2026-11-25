@@ -16,6 +16,7 @@
     open-intelligence knowledge claim release CLAIM
     open-intelligence knowledge block claim|evidence|text_version|history_ref|entry ID --reason CODE [--delete]
     open-intelligence knowledge prune [--apply]
+    open-intelligence knowledge migrate
     open-intelligence knowledge article create SLUG --title TEXT [--kind artikel|dossier|kapitel|notiz]
     open-intelligence knowledge article import FILE.md --slug SLUG [--tools "Claude (Anthropic)"]
     open-intelligence knowledge article save SLUG FILE.md | list | show SLUG [--version N] | passages SLUG
@@ -254,6 +255,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="ground code: " + ", ".join(f"{k} ({v})" for k, v in REASONS.items()))
     p.add_argument("--delete", action="store_true", help="also remove the content; a tombstone remains")
     _common(p)
+    p = sub.add_parser("migrate", help="bring the knowledge database to the current schema and check that "
+                                       "no row or value was lost (row counts and checksums before and after)")
+    _common(p)
     p = sub.add_parser("prune", help="list (or --apply: delete) text versions and history references whose original "
                                      "is gone or not permitted")
     p.add_argument("--apply", action="store_true")
@@ -489,6 +493,16 @@ def main(argv=None) -> int:
             else f"{args.action} {args.what}"
         if args.action == "article":
             return _article(Articles(store), action.split()[1], args)
+        if action == "migrate":
+            report = store.migrate()
+            if not report["exists"]:
+                lines = [f"{ctx.label}: keine Wissensdatenbank, nichts zu tun"]
+            else:
+                lines = [f"{ctx.label}: Schema {report['from']} → {report['to']}, {report['rows']} Zeilen, "
+                         + ("nichts verloren, jede Zeile mit Kennung" if not report["problems"] else "PROBLEME:")]
+                lines += [f"  {p}" for p in report["problems"]]
+            _print(args, report, lines)
+            return 1 if report["problems"] else 0
         if action == "entry add":
             entry = store.add_entry(kind=args.kind, identity=args.identity, title=args.title, actor=args.actor)
             _print(args, {"entry": entry}, [f"Wissenseintrag {entry} angelegt"])

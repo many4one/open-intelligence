@@ -113,7 +113,7 @@ def test_a_b2_knowledge_database_is_migrated_and_keeps_its_claims(root, rules):
     knowledge = KnowledgeStore(ctx, AUTHORITY)
     assert knowledge.claim(1)["text"] == "Alt."
     with sqlite3.connect(path) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 5
     Articles(knowledge).create("neu", title="Neu", actor="tester")
 
 

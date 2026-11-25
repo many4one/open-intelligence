@@ -51,7 +51,7 @@ from open_intelligence.knowledge.store import KnowledgeError
 
 DISCLOSE = (Operation.READ, Operation.REFERENCE)  # what passing excerpts on needs (documents/service.py)
 
-FORMAT = "open-intelligence/article-export/v1"
+FORMAT = "open-intelligence/article-export/v2"  # v2: durable uids (ADR-070); v1 exports stay valid
 NO_TOOLS = frozenset({"keine", "kein", "ohne", "nichts", "none", "-", "–"})  # "Hilfsmittel: keine" means none
 LABEL_NAMES = {"tatsache": "Tatsache", "quellenaussage": "Quellenaussage", "hypothese": "Hypothese",
                "meinung": "Meinung", "einordnung": "Einordnung", "ueberleitung": "Überleitung"}
@@ -199,14 +199,16 @@ class Exporter:
                         continue
                     if evidence["kind"] == "quote":
                         version = self.k.text_version(evidence["text_version"])
-                        items.append({"kind": "quote", "evidence": evidence["id"], "quote": evidence["quote"],
+                        items.append({"kind": "quote", "evidence": evidence["id"], "evidence_uid": evidence["uid"],
+                                      "text_version_uid": version["uid"], "quote": evidence["quote"],
                                       "page": evidence["page"], "chars": [evidence["char_start"], evidence["char_end"]],
                                       "original_sha256": version["original_sha256"], "text_sha256": version["sha256"],
                                       "tool": version["tool"], "tool_version": version["tool_version"]})
                         sources.setdefault(version["original_sha256"], set()).add(f"A{claim}")
                     else:
                         ref = self.k.history_ref(evidence["history_ref"])
-                        items.append({"kind": "history", "evidence": evidence["id"], "key": ref["key"],
+                        items.append({"kind": "history", "evidence": evidence["id"], "evidence_uid": evidence["uid"],
+                                      "history_ref_uid": ref["uid"], "key": ref["key"],
                                       "label": ref["label"],
                                       "finding": (ref["snapshot"] or {}).get("step", {}).get("state"),
                                       "fassung": (ref["snapshot"] or {}).get("version", {}).get("label"),
@@ -214,8 +216,8 @@ class Exporter:
                                       "processing": ref["processing"], "snapshot_sha256": ref["snapshot_sha256"]})
                         for item in ref["inputs"]:
                             sources.setdefault(item["sha256"], set()).add(f"A{claim}")
-                cited.append({"id": claim, "kind": row["kind"], "text": row["text"], "state": status["state"],
-                              "evidence": items})
+                cited.append({"id": claim, "uid": row["uid"], "kind": row["kind"], "text": row["text"],
+                              "state": status["state"], "state_uid": status["state_uid"], "evidence": items})
             bound = (granted or {}).get("binding") or {}
             resolved = {}
             if marks_module.specs(raw["body"]):
@@ -463,10 +465,11 @@ class Exporter:
         approval = check["approval"]
         manifest = {
             "format": FORMAT, "kind": "released export (not a publication)",
-            "article": {"slug": slug, "title": raw["title"], "kind": article["kind"]},
-            "version": {"number": raw["number"], "sha256": raw["sha256"], "created_at": raw["created_at"],
+            "article": {"slug": slug, "uid": article["uid"], "title": raw["title"], "kind": article["kind"]},
+            "version": {"number": raw["number"], "uid": raw["uid"], "sha256": raw["sha256"], "created_at": raw["created_at"],
                         "author": raw["created_by"], "tools": raw["tools"], "parser": raw["parser"]},
-            "approval": {"purpose": purpose, "at": approval["at"], "version_sha256": approval["version_sha256"],
+            "approval": {"purpose": purpose, "uid": approval["uid"], "at": approval["at"],
+                         "version_sha256": approval["version_sha256"],
                          "approved_by": approval["actor"] if approval["actor"] == raw["created_by"]
                          else "recorded internally"},
             "preflight": {"result": "no obstacles", "checks": [

@@ -269,7 +269,7 @@ class Articles:
                     raise KnowledgeError(f"article {slug} has no version {number}")
                 return None
             version = dict(row)
-            events = [dict(r) for r in db.execute("SELECT status, note, purpose, version_sha256, binding, at, actor "
+            events = [dict(r) for r in db.execute("SELECT status, note, purpose, version_sha256, binding, at, actor, uid "
                                                   "FROM article_events WHERE version = ? ORDER BY id", (version["id"],))]
         for event in events:
             event["binding"] = json.loads(event["binding"] or "{}")
@@ -653,7 +653,7 @@ class Articles:
         return {"version": version["number"], "version_id": version["id"], "sha256": version["sha256"],
                 "status": version["status"], "holds": holds, "problems": problems,
                 "approvals": [{"purpose": a["purpose"], "version_sha256": a["version_sha256"], "at": a["at"],
-                               "actor": a["actor"], "binding": a["binding"],
+                               "actor": a["actor"], "binding": a["binding"], "uid": a["uid"],
                                "holds": holds and a["version_sha256"] == version["sha256"]}
                               for a in version["approvals"]]}
 
@@ -676,7 +676,7 @@ class Articles:
                 raise KnowledgeError(f"no comment {comment}")
             if db.execute("SELECT 1 FROM comment_resolutions WHERE comment = ?", (comment,)).fetchone():
                 raise KnowledgeError(f"comment {comment} is already resolved")
-            db.execute("INSERT INTO comment_resolutions VALUES (?, ?, ?, ?)", (comment, note.strip(), _now(), actor))
+            db.execute("INSERT INTO comment_resolutions (comment, note, at, actor) VALUES (?, ?, ?, ?)", (comment, note.strip(), _now(), actor))
 
     def comments(self, slug: str, number: int | None = None) -> list[dict]:
         """Comments of a version (all versions without ``number``), with whether they are resolved. A
@@ -760,6 +760,6 @@ class Articles:
             new_version = self.save(row["slug"], body, actor=actor, origin="proposal", tools=latest["tools"],
                                     source_name=f"proposal {proposal}")["id"]
         with self.k._transaction() as db:
-            db.execute("INSERT INTO proposal_decisions VALUES (?, ?, ?, ?, ?)",
+            db.execute("INSERT INTO proposal_decisions (proposal, decision, new_version, at, actor) VALUES (?, ?, ?, ?, ?)",
                        (proposal, "adopted" if adopt else "rejected", new_version, _now(), actor))
         return {"proposal": proposal, "decision": "adopted" if adopt else "rejected", "version": new_version}
