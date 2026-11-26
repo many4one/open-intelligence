@@ -744,16 +744,23 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   the document as the case pages do), or a **history reference** to a finding of a Verlauf. The
   text version is stored as a file (`wissen/texte/`) with tool and tool version, so a quote check
   repeats even when `pdftotext` has changed or is gone.
-- The text version of an **HTML page** is its visible text: markup removed, entities decoded, scripts,
-  styles, the page head and hidden content (`hidden`, inline `display: none` / `visibility: hidden`,
-  `template`, `svg`, embedded objects) left out, blocks separated by an empty line, `<br>` a line break.
-  A quote is verified there only as one contiguous passage of one block: one space or line break between
-  words, soft hyphens tolerated, never across two blocks, never with words or spaces added. Style sheets
-  are not evaluated (content hidden only by a CSS class stays; two elements set apart only by CSS stand
-  together, as in the markup). Text versions made before (the page source) stay as they are, with their
-  quotes, and are re-verified against that text; `knowledge text list SHA256` shows them as superseded,
-  `knowledge text prepare SHA256` (or the button on the document page in the Redaktion) makes the new
-  text version, with its own id and SHA-256. The stored original never changes. A history reference keeps a stable key
+- The text version of an **HTML page** is a deterministic HTML text extraction, not the page as a browser
+  shows it: the markup is read, markup removed, entities decoded, scripts, styles, the page head and what
+  the markup itself marks as not displayed left out (`hidden`, inline `display: none` / `visibility:
+  hidden`, the content of a closed `details` after its summary, `template`, `svg`, embedded objects);
+  blocks are separated by an empty line, `<br>` is a line break. A quote is verified there only as one
+  contiguous passage of one block: one space or line break between words, soft hyphens tolerated, never
+  across two blocks, never with words or spaces added.
+- Not evaluated, by design: style sheets (content hidden only by a CSS class stays; two elements set apart
+  only by CSS stand together, as in the markup), scripts and anything a page loads or changes when it is
+  displayed. No browser, no JavaScript and no network are used for the extraction.
+- Text versions made before (the page source) stay as they are, with their quotes and character positions,
+  and are re-verified against that text. A quote in such a version that is not in today's extraction (for
+  example only in the page title or in hidden content) is shown as **neu zu belegen** (`recheck`): the
+  claim is not usable for a new publication until a person quotes again from the current text version
+  (`evidence add … --replaces N`). `knowledge text list SHA256` shows superseded versions; `knowledge text
+  prepare SHA256` (or the button on the document page in the Redaktion) makes the new text version, with
+  its own id and SHA-256. The stored original never changes. A history reference keeps a stable key
   (geänderte Vorschrift, or Vorschrift as the Fassung names it, plus the Fassung's SHA-256), the
   input hashes, the method versions and a snapshot of the finding.
 - **Only a computation by the store itself checks a finding.** `--recompute` computes the claim's

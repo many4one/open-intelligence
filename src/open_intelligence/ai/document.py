@@ -6,12 +6,15 @@ collapsed, but no offset is ever computed from the transformed text alone:
 quotations are resolved through this map and then re-checked against the
 original bytes (see ``evidence``).
 
-``visible=True`` (HTML only) gives the text a reader sees, for the text version a quote is checked in
-(``documents.source_text``): additionally nothing that is not rendered (``hidden``, an inline style with
-``display: none`` or ``visibility: hidden``, ``template``, ``svg``, embedded objects, CDATA), a tag ends at
-its own ``>`` (not one inside an attribute value), and blocks are separated by an empty line while ``<br>``
-is a single line break. Style sheets are not evaluated: content hidden only through a CSS class stays.
-Nothing is executed or loaded; one pass over the text.
+``html_text=True`` (HTML only) is the deterministic HTML text extraction for the text version a quote is
+checked in (``documents.source_text``). It is no rendering of the page in a browser: it reads the markup
+alone and leaves out what the markup itself marks as not displayed (``hidden``, an inline style with
+``display: none`` or ``visibility: hidden``, the content of a closed ``details`` after its summary,
+``template``, ``svg``, embedded objects, CDATA); a tag ends at its own ``>`` (not one inside an attribute
+value), end tags count by their whole name, a slash before ``>`` closes only a void element, and blocks are
+separated by an empty line while ``<br>`` is a single line break. Not evaluated: style sheets (content
+hidden only through a CSS class stays; elements set apart only by CSS stand together), scripts and
+anything loaded or changed at display time. Nothing is executed or loaded; one pass over the text.
 """
 
 from array import array
@@ -25,17 +28,22 @@ BLOCK_ELEMENTS = frozenset("""p div br tr td th li ul ol table h1 h2 h3 h4 h5 h6
 _CHARSET = re.compile(rb"""charset\s*=\s*["']?([A-Za-z0-9_.:-]{1,40})""", re.I)
 _TAG_NAME = re.compile(r"[/!?]?\s*([A-Za-z][A-Za-z0-9:_.-]*)")
 _ENTITY = re.compile(r"&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});?")
-# visible text (``visible=True``): what is never rendered, more block elements, and the attributes that hide
-VISIBLE_TEXT_REVISION = "1"
+# HTML text extraction (``html_text=True``): what is never displayed, more block elements, what hides
+HTML_TEXT_REVISION = "1"
 NOT_RENDERED = frozenset(SKIPPED_ELEMENTS) | frozenset("template svg iframe object embed canvas audio video "
                                                        "datalist".split())
 VISIBLE_BLOCKS = (BLOCK_ELEMENTS | frozenset("""nav main aside figure figcaption address dl details summary
     caption form fieldset legend menu thead tbody tfoot dialog option""".split())) - {"br"}
+RAW_TEXT = frozenset("script style noscript textarea title iframe noembed noframes xmp".split())
 VOID_ELEMENTS = frozenset("area base br col embed hr img input link meta source track wbr param".split())
 _ATTRIBUTE = re.compile(r"""([^\s"'<>/=]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'=<>`]+))?""")
-_HIDING_STYLE = re.compile(r"(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\s*(?:!important\s*)?(?:;|$)",
-                           re.I)
+_HIDING_STYLE = re.compile(r"(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse))\s*"
+                           r"(?:!\s*important\s*)?(?:;|$)", re.I)
 _TOKEN = re.compile(r"<!--|<(/?)([A-Za-z][^\s/>]*)")
+# Tag names are compared in ASCII lower case, as in a browser; ``str.lower`` would also lengthen the text
+# (U+0130 becomes two characters) and shift every position found in the lowered copy.
+ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+_CSS_COMMENT = re.compile(r"/\*.*?(?:\*/|$)", re.S)
 # One-to-one character equivalences used only for matching (index-preserving).
 EQUIVALENT = str.maketrans({"‘": "'", "’": "'", "‚": "'", "‛": "'", "′": "'",
                             "“": '"', "”": '"', "„": '"', "″": '"',
@@ -135,19 +143,46 @@ def _tag_end(decoded: str, start: int) -> int:
 def _hides(tag: str, name: str) -> bool:
     """Whether the start tag ``tag`` (its text) hides its element: the ``hidden`` attribute, an inline style
     with ``display: none`` or ``visibility: hidden``, or a ``dialog`` that is not open."""
-    attributes = {}
-    for match in _ATTRIBUTE.finditer(tag, 1 + len(name), len(tag) - 1):
-        value = match.group(2) or ""
-        attributes.setdefault(match.group(1).lower(), value[1:-1] if value[:1] in "\"'" else value)
-    if "hidden" in attributes or _HIDING_STYLE.search(attributes.get("style", "")):
+    attributes = _attributes(tag, name)
+    if "hidden" in attributes:
+        return True
+    # an attribute value is read with its entities decoded, and CSS comments are no part of a declaration;
+    # a CSS escape (backslash) is not resolved here: such a style counts as hiding (in doubt, never shown)
+    style = _CSS_COMMENT.sub("", html.unescape(attributes.get("style", "")))
+    if "\\" in style or _HIDING_STYLE.search(style):
         return True
     return name == "dialog" and "open" not in attributes
 
 
-def _element_end(decoded: str, lowered: str, name: str, start: int) -> int:
+def _attributes(tag: str, name: str) -> dict:
+    """The attributes of the start tag ``tag`` (its text) by ASCII-lower-case name; the first one counts."""
+    attributes = {}
+    for match in _ATTRIBUTE.finditer(tag, 1 + len(name), len(tag) - 1):
+        value = match.group(2) or ""
+        attributes.setdefault(match.group(1).translate(ASCII_LOWER), value[1:-1] if value[:1] in "\"'" else value)
+    return attributes
+
+
+def _end_tag(decoded: str, lowered: str, name: str, start: int) -> int:
+    """Index of the first end tag of ``name`` at or after ``start`` (its whole name: ``</scriptx>`` is none),
+    or -1."""
+    position = start
+    while True:
+        found = lowered.find("</" + name, position)
+        if found < 0:
+            return -1
+        after = found + 2 + len(name)
+        if after < len(decoded) and (decoded[after].isspace() or decoded[after] in "/>"):
+            return found
+        position = after
+
+
+def _element_end(decoded: str, lowered: str, name: str, start: int, stop: str | None = None) -> int:
     """Index after the end tag that closes the element ``name`` whose start tag ends at ``start``, counting
-    nested elements of the same name and passing over comments and script or style content; the end of
-    the text if it is never closed (what it holds then is never shown)."""
+    nested elements of the same name and passing over comments and raw text (script, style, textarea …);
+    the end of the text if it is never closed (what it holds then is never shown). A slash before ``>``
+    closes nothing in HTML (``<div/>`` opens a div). ``stop``: return the start of the first start tag of
+    that name instead, if it comes first (where the head ends without ``</head>``, a details' summary)."""
     depth, position, n = 1, start, len(decoded)
     while True:
         match = _TOKEN.search(decoded, position)
@@ -162,10 +197,12 @@ def _element_end(decoded: str, lowered: str, name: str, start: int) -> int:
         end = _tag_end(decoded, match.start())
         if end < 0:
             return n
-        tag = match.group(2).lower()
+        tag = match.group(2).translate(ASCII_LOWER)
         position = end + 1
-        if not match.group(1) and tag in ("script", "style"):
-            close = lowered.find("</" + tag, position)
+        if not match.group(1) and tag == stop:
+            return match.start()
+        if not match.group(1) and tag in RAW_TEXT:
+            close = _end_tag(decoded, lowered, tag, position)
             if close < 0:
                 return n
             position = close
@@ -176,33 +213,33 @@ def _element_end(decoded: str, lowered: str, name: str, start: int) -> int:
             depth -= 1
             if depth == 0:
                 return position
-        elif decoded[end - 1] != "/":
+        else:
             depth += 1
 
 
-RAW_TEXT = frozenset("script style noscript textarea title iframe noembed noframes xmp".split())
-
-
 def prepare(content: bytes, content_type: str | None = None, *, mode: str | None = None,
-            encoding: str | None = None, visible: bool = False) -> PreparedText:
-    """``mode`` is html, xml or plain; detected when not given (re-checks pass it explicitly). ``visible``:
-    the text a reader of the HTML page sees (see the module)."""
+            encoding: str | None = None, html_text: bool = False, byte_map: bool = True) -> PreparedText:
+    """``mode`` is html, xml or plain; detected when not given (re-checks pass it explicitly). ``html_text``:
+    the deterministic HTML text extraction of the text version (see the module). ``byte_map=False``: only
+    the text is wanted (a text version), so no byte position is kept (``starts`` and ``ends`` stay empty and
+    ``byte_range`` cannot be used); the text is the same."""
     encoding = encoding or detect_encoding(content, content_type)
     decoded = content.decode(encoding, errors="strict" if encoding != "latin-1" else "replace")
-    positions = _byte_positions(decoded, encoding, content)
+    positions = _byte_positions(decoded, encoding, content) if byte_map else None
     mode = mode or detect_mode(content, content_type)
-    if visible and mode != "html":
-        raise ValueError("the visible text is defined for HTML only")
+    if html_text and mode != "html":
+        raise ValueError("the HTML text extraction is defined for HTML only")
     markup, xml_like = mode in ("html", "xml"), mode == "xml"
     out, starts, ends = [], array("q"), array("q")
-    lowered = decoded.lower() if markup else ""
+    lowered = decoded.translate(ASCII_LOWER) if markup else ""
     n, i = len(decoded), 0
     next_gt = 0  # the next ">" at or after i + 1, found once (the same result as searching at every "<")
 
     def emit(char, source_start, source_end):
         out.append(char)
-        starts.append(positions[source_start])
-        ends.append(positions[source_end])
+        if byte_map:
+            starts.append(positions[source_start])
+            ends.append(positions[source_end])
 
     def separator(source_start, source_end, char):
         if not out:
@@ -215,34 +252,34 @@ def prepare(content: bytes, content_type: str | None = None, *, mode: str | None
         emit(char, source_start, source_end)
 
     def paragraph(source_start, source_end):
-        """``visible``: one empty line between two blocks."""
+        """``html_text``: one empty line between two blocks."""
         while out and out[-1] in " \n":
             out.pop()
-            starts.pop()
-            ends.pop()
+            if byte_map:
+                starts.pop()
+                ends.pop()
         if out:
             emit("\n", source_start, source_end)
             emit("\n", source_start, source_end)
 
     def skip_to_end_tag(name, after):
-        """Index after the end tag of the raw-text element ``name`` whose start tag ends before ``after``."""
-        if name == "head":  # the head ends at </head> or, when that is left out, where the body starts
-            found = [k for k in (lowered.find("</head", after), lowered.find("<body", after)) if k >= 0]
-            if not found:
-                return n
-            if lowered.startswith("<body", min(found)):
-                return min(found)
-            close = _tag_end(decoded, min(found))
-            return n if close < 0 else close + 1
+        """Index after the element ``name`` whose start tag ends before ``after``: its raw text up to its end
+        tag (by its whole name), or its content with nested elements; the head ends at ``</head>`` or, when
+        that is left out, where the body starts."""
         if name not in RAW_TEXT:
-            return _element_end(decoded, lowered, name, after)
-        end_tag = lowered.find("</" + name, after)
+            return _element_end(decoded, lowered, name, after, stop="body" if name == "head" else None)
+        end_tag = _end_tag(decoded, lowered, name, after)
         close = -1 if end_tag < 0 else _tag_end(decoded, end_tag)
         return n if close < 0 else close + 1
 
+    jumps = []  # (from, to): the rest of a closed details element after its summary is not shown
+
     while i < n:
+        if jumps and i >= jumps[-1][0]:
+            i = max(i, jumps.pop()[1])
+            continue
         char = decoded[i]
-        if markup and visible and char == "<":
+        if markup and html_text and char == "<":
             if decoded.startswith("<!--", i):
                 close = decoded.find("-->", i + 4)
                 i = n if close < 0 else close + 3
@@ -268,9 +305,21 @@ def prepare(content: bytes, content_type: str | None = None, *, mode: str | None
                 continue
             name = _TAG_NAME.match(decoded, i + 1).group(1).lower()
             if following[:1] != "/" and (name in NOT_RENDERED or _hides(decoded[i:close + 1], name)):
-                # not rendered: leaves no text and no separator (a hidden word joins nothing)
-                i = close + 1 if name in VOID_ELEMENTS or decoded[close - 1] == "/" \
-                    else skip_to_end_tag(name, close + 1)
+                # not rendered: leaves no text and no separator (a hidden word joins nothing); a slash before
+                # ">" closes only a void element, never <div/> or <script/>
+                i = close + 1 if name in VOID_ELEMENTS else skip_to_end_tag(name, close + 1)
+                continue
+            if following[:1] != "/" and name == "details" and "open" not in _attributes(decoded[i:close + 1], name):
+                # closed: only its summary is shown; what follows it in the element waits for a click
+                end = _element_end(decoded, lowered, "details", close + 1)
+                summary = _element_end(decoded, lowered, "details", close + 1, stop="summary")
+                paragraph(i, close + 1)
+                summary_close = _tag_end(decoded, summary) if summary < end else -1
+                if summary_close >= 0 and lowered.startswith("<summary", summary):
+                    jumps.append((_element_end(decoded, lowered, "summary", summary_close + 1), end))
+                    i = summary
+                else:
+                    i = end
                 continue
             if name in VISIBLE_BLOCKS:
                 paragraph(i, close + 1)
@@ -334,10 +383,11 @@ def prepare(content: bytes, content_type: str | None = None, *, mode: str | None
         i += 1
     while out and out[-1] in " \n":
         out.pop()
-        starts.pop()
-        ends.pop()
+        if byte_map:
+            starts.pop()
+            ends.pop()
     transformations = (("markup removed", "entities decoded") if markup else ()) \
-        + (("hidden content left out", "blocks separated by an empty line") if visible else ()) \
+        + (("hidden content left out", "blocks separated by an empty line") if html_text else ()) \
         + ("whitespace collapsed",)
     return PreparedText("".join(out), "markup-to-text" if markup else "plain-text", encoding, mode,
                         starts, ends, transformations)

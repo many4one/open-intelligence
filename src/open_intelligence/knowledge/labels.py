@@ -11,7 +11,8 @@ STATES = {"verified": "verifiziert", "not_found": "nicht gefunden", "none": "kei
           "confirmed": "bestätigt", "corrected": "korrigiert", "rejected": "verworfen", "uncertain": "unsicher",
           "disputed": "strittig", "review_again": "erneut zu prüfen", "corroborated": "bestätigt durch Quellen",
           "unchecked": "ungeprüft", "unavailable": "derzeit nicht prüfbar", "changed": "geändert",
-          "research": "weitere Recherche verlangt"}
+          "research": "weitere Recherche verlangt",
+          "recheck": "neu zu belegen (Zitat steht nur in einer früheren Textfassung, nicht im heutigen Text)"}
 
 
 def state_name(code) -> str:

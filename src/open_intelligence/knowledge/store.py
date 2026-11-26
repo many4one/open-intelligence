@@ -1038,7 +1038,7 @@ class KnowledgeStore:
             return {"quote": quote, "status": "not_found", "method": "not found in the text version"}
         start, end = found[0].span()
         tolerated = "one space or line break between words, soft hyphens; within one block" \
-            if representation == source_text.HTML_VISIBLE else "white space and line-end hyphens tolerated"
+            if representation == source_text.HTML_TEXT else "white space and line-end hyphens tolerated"
         return {"quote": quote, "status": "verified", "start": start, "end": end,
                 "method": f"found in the text version ({tolerated})"
                           + (f"; first of {len(found)} occurrences" if len(found) > 1 else "")}
@@ -1340,6 +1340,31 @@ class KnowledgeStore:
             ref[key] = json.loads(ref[key])
         return ref
 
+    def _recheck(self, quotes: list[dict]) -> set[int]:
+        """The quotes that rest on a superseded text version (the page source of an HTML original) and are
+        not in the text the original gives today: reproducible in their own version, but not usable for a new
+        publication until a person quotes again from the current text (``replaces``). Nothing is changed."""
+        found, current = set(), {}
+        for item in quotes:
+            version = self.text_version(item["text_version"])
+            if version["representation"] != source_text.PAGE_SOURCE:
+                continue  # only an older HTML text version can be superseded; nothing is read for the others
+            sha = version["original_sha256"]
+            try:
+                if sha not in current:
+                    _, retrieval = source_text.find_by_sha(self.ctx, self.authority, sha)
+                    current[sha] = None
+                    if source_text.superseded(version["representation"], retrieval.content_type):
+                        retrieval, content = self._original(sha)
+                        current[sha] = texts.extract(retrieval, content, version["pointer"] or None)
+                extracted = current[sha]
+            except (KnowledgeError, source_text.OriginalError, StoreError, ValueError, OSError):
+                continue  # not readable now: the sweep reports it as not checkable
+            if extracted is not None and not source_text.quote_pattern(
+                    item["quote"], extracted["representation"]).search(extracted["text"]):
+                found.add(item["id"])
+        return found
+
     def _verify_quote(self, row: dict) -> tuple[str, str]:
         if row["quote_status"] != "verified":
             return "unavailable", "the quote was not found when the evidence was added"
@@ -1373,12 +1398,15 @@ class KnowledgeStore:
             assessments = self._assessment_rows(db, claim_id)
             superseded_by = [r["id"] for r in db.execute("SELECT id FROM claims WHERE supersedes = ?", (claim_id,))]
         supporting = [e for e in evidence if e["direction"] == "supports"]
+        recheck = self._recheck([e for e in supporting if e["kind"] == "quote" and e["quote_status"] == "verified"])
 
         def quote_state(e):
             if e["quote_status"] != "verified":
                 return "not_found"
             if e["id"] in self._unverifiable:
                 return "unavailable"
+            if e["id"] in recheck:
+                return "recheck"
             check = e["last_check"]
             return "unavailable" if check and check["result"] == "unavailable" else "verified"
 
@@ -1394,7 +1422,7 @@ class KnowledgeStore:
             if not items:
                 return "none"
             states = {state_of(e) for e in items}
-            for worst in ("not_found", "unchecked", "unavailable"):
+            for worst in ("not_found", "recheck", "unchecked", "unavailable"):
                 if worst in states:
                     return worst
             return "verified"
