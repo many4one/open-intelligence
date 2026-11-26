@@ -78,6 +78,19 @@ Keine Entscheidung ist vollständig abgelöst (Stand mit ADR-072). Teilweise abg
 | 071 | Schutzstufen, eine Prüfstelle | **aktiv** | `data/protection.py` `authorize` | – |
 | 072 | Angegebene Adresse gibt keine externe KI frei | **aktiv** | Importkern `acquisition/imports.py`, aktuelle Regel in `acquisition/sources.py`: externe KI für eine importierte Datei nur mit ausdrücklichem Opt-in | – |
 
+### Vorgeschlagen, noch nicht angenommen
+
+Diese Entscheidungen haben „Status: Proposed“ und gelten **nicht**. Sie stehen zur Prüfung im
+Dokumentations-PR zum Rechercheplaner ([Konzept](../../rechercheplaner.md)). Die Tabelle oben bleibt
+unverändert, bis die Eignerin sie annimmt; erst dann werden die Zeilen dort eingetragen und die
+betroffenen zurückgestellten ADRs angepasst.
+
+| ADR | Titel (kurz) | Geltung nach Annahme | Wirkung auf bestehende ADRs nach Annahme |
+| --- | --- | --- | --- |
+| [073](0073-research-projects-and-approval-gates.md) | Rechercheprojekte, Vereinbarung, Freigabepunkte P1–P5 | geplant (Strang R, R1–R5) | Grundsätze von 011, 018, 026, 024 gelten eng für Rechercheprojekte; Runs, Packs, Graphen bleiben zurückgestellt. Kein ADR wird abgelöst. |
+| [074](0074-bounded-adaptive-research-execution.md) | Begrenzte adaptive Ausführung, Budgets, Abschlusskriterien | geplant (R4, R5, R9) | Grundsätze von 015, 017, 019, 025, 028, 032 gelten eng für Rechercheprojekte; 020 (Autonomie-Modi) bleibt zurückgestellt. |
+| [075](0075-connector-catalogue-and-outbound-search-queries.md) | Connector-Katalog, ein Interface, Suchanfrage als Weg nach außen | geplant (R3, R6) | 063 (geplant) für Modus C konkretisiert; 071 um einen Weg und eine Schutzstufe erweitert; K5 aus dem Audit wird hier umgesetzt. |
+
 ### Ältere Begriffe und ihre heutige Entsprechung
 
 Die ADRs 001–065 sind in der Sprache der Architekturrevisionen v0.1–v0.10 geschrieben. Die heutigen Begriffe
@@ -254,6 +267,8 @@ The following records have **Status: Accepted** (ADR-062 to ADR-065 under explic
 | [ADR-070: Durable Identifiers for Knowledge Objects](0070-durable-identifiers-for-knowledge-objects.md) | Owner decisions 25.11.2026 (#156, C1.0b) | Random UUID `uid` for every row of the knowledge database, given and kept by triggers; schema v5 migration in one transaction, repeatable and checked by `knowledge migrate`; uids in export manifest v2; a uid is no permission | ADR-016/068 applied |
 | [ADR-071: Workspace Protection Levels and One Authorization for Every Way Out](0071-workspace-protection-levels-and-one-authorization.md) | Owner decisions 25.11.2026 (#156, C1.0c) | Level `standard` or `keine_externe_ki` in the workspace manifest, set by the operator, only stricter; unknown level lets nothing out; one `authorize` for export, external AI, upload, publication and network; no level permits upload or publication; no temporary copies outside the workspace | ADR-035/036/039/060/062/066/067 applied |
 | [ADR-072: A Stated Public Address Never Permits External AI Processing of an Imported File](0072-stated-addresses-never-permit-external-ai.md) | Owner instruction 25.11.2026 (review of #164) | An imported file's stated public URL is provenance only; external processing needs the explicit opt-in at import, refused if the website forbids it; the current rule withdraws it from earlier imports without an opt-in | Amends ADR-067 for imported files; ADR-035/039 applied |
+
+**Proposed, not accepted:** [ADR-073: Research Projects with an Agreed Publication Goal and Deterministic Approval Gates](0073-research-projects-and-approval-gates.md), [ADR-074: Bounded Adaptive Research Execution under an Approved Research Concept](0074-bounded-adaptive-research-execution.md) and [ADR-075: Connector Catalogue, One Connector Interface and Outbound Search Queries as an Authorized Way Out](0075-connector-catalogue-and-outbound-search-queries.md) have Status: Proposed (owner request of 26.11.2026, research planner). They decide nothing until accepted; see „Vorgeschlagen, noch nicht angenommen“ above.
 
 **Numbering note:** The statement above that no ADR-062 is allocated or reserved referred to the provisional “Deployment and Storage Independence” record, which remains consolidated into ADR-058. Number 062 is now allocated to a different topic. ADR-058 and the historical storage review are not edited.
 

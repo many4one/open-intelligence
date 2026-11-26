@@ -178,6 +178,36 @@ Kennungen, Prüfaufwand nach Art der Wiedergabe), Plan in [c1-plan.md](c1-plan.m
   Jinja2 mit HTMX (ADR-069); beide teilen keinen Code.
 - **K8c**, Archivierung des Gold-, Prüf- und Evaluationsstrangs: erst nach Abschluss von C1 neu bewerten.
 
+### Strang Rechercheplaner (Vorschlag)
+
+**Vorschlag vom 26.11.2026, nicht freigegeben.** Konzept, Datenmodell, Freigabepunkte, Budgets und offene
+Fragen: [rechercheplaner.md](rechercheplaner.md); Entscheidungen ADR-073 bis ADR-075 (Status Proposed).
+Bis zur Freigabe ändert dieser Abschnitt nichts an Reihenfolge oder Bausteinen oben.
+
+Ziel: Ein dialogorientierter Rechercheplaner in der Redaktion, bei dem die Forschungsfrage die Recherche
+steuert und das Publikationsziel (Denkgut-Format, Wortbudget) ihren Umfang begrenzt. Eine Person bestätigt
+die Vereinbarung (P1) und gibt das Recherchekonzept frei (P2), bevor eine automatisierte Recherche
+beginnt; jede Erweiterung, Budgeterhöhung und der Abschluss sind eigene Freigaben (P3–P5). Durchsetzung
+im Code (Zustände, Aktionsliste, Budgetreservierung, `authorize`), kein allgemeines Agenten-Framework.
+
+| # | Schritt | Ergebnis |
+| --- | --- | --- |
+| R0 | Konzept, ADR-073–075, dieser Abschnitt | angenommen oder geändert |
+| R1 | Projekt und Vereinbarung ohne KI | bestätigte, unveränderliche Vereinbarung mit SHA-256 |
+| R2 | Recherchekonzept ohne KI, Validierung, Freigabe | Ausführung ohne freigegebenes Konzept technisch verweigert |
+| R3 | Connector-Interface (K5), Katalog, Suchanfrage als Weg nach außen | strenge Schutzstufe verweigert jede externe Anfrage |
+| R4 | Ausführung ohne KI: Aktionen, Kandidaten, Duplikate, Import, Budgets, Fortsetzen | jede Aktion einer Aufgabe zugeordnet; Grenze hält vor der Aktion an |
+| R5 | Fortschritt und Abschluss ohne KI | Grenze erreicht ≠ abgeschlossen; Kriterien ohne Prozentwerte |
+| R6 | OpenAlex und Crossref nach Quellenprüfung | erste wissenschaftliche Quellen, Volltext nur mit Lizenz |
+| R7 | Planungsgespräch mit lokalem Modell (mit C2) | Gespräch kann keine externe Suche auslösen |
+| R8 | Konzeptvorschlag durch das Modell | Vorschlag durchläuft dieselbe Validierung, wirksam erst nach P2 |
+| R9 | Adaptive Recherche mit Modell | manuelle Abnahme an echten Fragen nach AGENTS.md |
+| R10 | Publikationsplan und Manuskriptprüfung | Kapitel über Budget und Passagen ohne Fragenbezug werden gemeldet |
+
+Einordnung (Empfehlung, offene Frage F5): R1–R2 neben C1.2–C1.4; R3 vor oder mit Monitoring-Schritt 2
+(ersetzt K5); R5 nach C1.3; R7–R9 gemeinsam mit den lokalen KI-Vorschlägen aus C2; R10 nach den
+Sammlungen (C2). Keine kostenpflichtigen Modellaufrufe in der Testsuite.
+
 ### Strang Gesetzgebung
 
 | # | Schritt | Ergebnis |
