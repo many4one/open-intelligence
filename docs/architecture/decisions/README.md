@@ -1,6 +1,8 @@
 # Architecture Decision Records – Architecture v0.10
 
-## Geltungsstatus heute (Stand 26.11.2026)
+## Geltungsstatus heute (Stand 25.11.2026)
+
+Ergänzt am 26.11.2026 um ADR-073 bis ADR-075 (Rechercheplaner, angenommen, nicht umgesetzt). Die Überschrift behält ihr Datum, weil andere Dokumente auf sie verweisen.
 
 **Diese Tabelle ist maßgeblich dafür, welche Entscheidung heute gilt.** Alle ADR-Dateien behalten ihren
 ursprünglichen Text und ihr historisches „Status: Accepted“; die folgenden Abschnitte dieser Datei sind die
