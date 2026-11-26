@@ -27,8 +27,10 @@ FORMAT_VERSION = 2   # 2: embedding vectors (added to version-1 indexes on open)
 MAX_QUERY_CHARS = 500
 MAX_TERMS = 32
 
+# Each format step is a list of statements, applied by ``_initialize`` inside one write transaction that
+# also reads the version (#171): a script with its own BEGIN/COMMIT would let two connections both see an
+# old version and both create the same tables.
 SCHEMA = """
-BEGIN IMMEDIATE;
 CREATE TABLE partition (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), scope TEXT NOT NULL);
 CREATE TABLE documents (
     sha256 TEXT PRIMARY KEY CHECK (length(sha256) = 64), content_type TEXT, format TEXT NOT NULL,
@@ -53,20 +55,32 @@ CREATE TRIGGER chunks_insert AFTER INSERT ON chunks BEGIN
     INSERT INTO chunks_fts(rowid, text, heading_path) VALUES (new.id, new.text, new.heading_path); END;
 CREATE TRIGGER chunks_delete AFTER DELETE ON chunks BEGIN
     INSERT INTO chunks_fts(chunks_fts, rowid, text, heading_path) VALUES ('delete', old.id, old.text, old.heading_path); END;
-PRAGMA user_version = 1;
-COMMIT;
 """
 
 # Version 2: one embedding model per index and one normalized float32 vector per chunk.
 # Vectors are derived from chunks and disappear with them (re-processing, deletion).
 EMBEDDING_SCHEMA = """
-BEGIN IMMEDIATE;
 CREATE TABLE embedding_model (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), model TEXT NOT NULL,
     digest TEXT NOT NULL, dimensions INTEGER NOT NULL, description TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE embeddings (chunk INTEGER PRIMARY KEY REFERENCES chunks(id) ON DELETE CASCADE, vector BLOB NOT NULL);
-PRAGMA user_version = 2;
-COMMIT;
 """
+
+
+def _statements(script: str) -> list[str]:
+    """The complete SQL statements of a script (a trigger body with inner semicolons stays one statement)."""
+    statements, current = [], ""
+    for line in script.splitlines(keepends=True):
+        current += line
+        if sqlite3.complete_statement(current):
+            statements.append(current.strip())
+            current = ""
+    if current.strip():
+        raise ValueError("incomplete statement in the document index schema")
+    return statements
+
+
+# (version reached, statements) in order; every step runs in the same transaction as the version check.
+STEPS = ((1, _statements(SCHEMA)), (2, _statements(EMBEDDING_SCHEMA)))
 
 
 # Function words dropped from any-term queries (otherwise "und", "the", ... match almost
@@ -165,23 +179,38 @@ class DocumentIndex:
             # copies outside the file are not reached).
             db.execute("PRAGMA secure_delete=ON")
             db.execute("PRAGMA synchronous=FULL")
-            version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version == 0:
-                # the scope is validated (public or private:<32 hex>), so it is safe inside the script
-                db.executescript(SCHEMA.replace("PRAGMA user_version = 1;",
-                                                f"INSERT INTO partition VALUES (1, '{self.scope}');\n"
-                                                "PRAGMA user_version = 1;"))
-                version = 1
-            if version == 1:
-                db.executescript(EMBEDDING_SCHEMA)
-            elif version != FORMAT_VERSION:
-                raise ValueError("unsupported document index format")
+            if db.execute("PRAGMA user_version").fetchone()[0] != FORMAT_VERSION:
+                self._initialize(db)
             row = db.execute("SELECT scope FROM partition WHERE singleton = 1").fetchone()
             if row is None or row[0] != self.scope:
                 raise scopes.ScopeError("this document index belongs to another scope")
             yield db
         finally:
             db.close()
+
+    def _initialize(self, db) -> None:
+        """Create or upgrade the schema in one write transaction that reads the version itself (#171).
+
+        Concurrent openers (two background jobs, a job and a page) wait for the write lock; the one that gets it
+        second reads the finished version and changes nothing. A failure rolls everything back, so no
+        half-created schema remains and the next open starts again from the stored version."""
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version > FORMAT_VERSION or version < 0:
+                raise ValueError("unsupported document index format")
+            for reached, statements in STEPS:
+                if version < reached:
+                    for statement in statements:
+                        db.execute(statement)
+                    if reached == 1:
+                        db.execute("INSERT INTO partition VALUES (1, ?)", (self.scope,))
+                    db.execute(f"PRAGMA user_version = {int(reached)}")
+                    version = reached
+            db.execute("COMMIT")
+        except BaseException:
+            db.execute("ROLLBACK")
+            raise
 
     # -- writing -----------------------------------------------------------------------
     def current(self, sha256_hex: str) -> dict | None:

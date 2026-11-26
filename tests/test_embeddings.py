@@ -17,7 +17,8 @@ from open_intelligence.cli_common import context
 from open_intelligence.core.foundation import Operation, SourceRestrictions
 from open_intelligence.documents import cli as documents_cli, embeddings, service
 from open_intelligence.documents.extract import detect_format, extract
-from open_intelligence.documents.index import SCHEMA, DocumentIndex, fts_query
+from open_intelligence.documents import index as index_module
+from open_intelligence.documents.index import DocumentIndex, fts_query
 
 sys.path.insert(0, str(Path(__file__).parent))
 from test_documents import AUTHORITY, no_network, process, root, run, search, store  # noqa: F401 (fixtures)
@@ -199,8 +200,10 @@ def test_another_model_is_refused_unless_replaced(root):
 def test_version_1_indexes_gain_the_embedding_tables(tmp_path):
     path = tmp_path / DocumentIndex.FILENAME
     db = sqlite3.connect(path, isolation_level=None)
-    db.executescript(SCHEMA.replace("PRAGMA user_version = 1;", "INSERT INTO partition VALUES (1, 'public');\n"
-                                                                "PRAGMA user_version = 1;"))
+    for statement in index_module.STEPS[0][1]:  # the version-1 schema, as an index of that format has it
+        db.execute(statement)
+    db.execute("INSERT INTO partition VALUES (1, 'public')")
+    db.execute("PRAGMA user_version = 1")
     db.close()
     index = DocumentIndex(tmp_path, scope="public")
     assert index.embedding_model() == {"model": None, "vectors": 0, "chunks": 0}

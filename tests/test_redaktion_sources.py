@@ -309,10 +309,17 @@ def test_a_job_that_cannot_start_says_the_file_is_stored(root, data, monkeypatch
 
 def test_after_a_restart_the_document_page_tells_what_is_missing(root, data, monkeypatch):
     c = client(root)
-    gate = threading.Event()
-    monkeypatch.setattr(documents_service, "process", lambda *a, **k: gate.wait(10))
-    monkeypatch.setattr(KnowledgeStore, "prepare_text", lambda *a, **k: gate.wait(10))
+    gate, held = threading.Event(), threading.Event()
+
+    def hold(*a, **k):
+        held.set()
+        gate.wait(10)
+    monkeypatch.setattr(documents_service, "process", hold)
+    monkeypatch.setattr(KnowledgeStore, "prepare_text", hold)
     response = upload(c, c.get("/quellen").text, "neustart.txt", ("Gutachten. " + STATEMENT).encode())
+    # the job must be inside the held step before the real functions come back (#171: otherwise it may run
+    # the real processing meanwhile, and the page rightly shows a text version)
+    assert held.wait(10)
     monkeypatch.undo()
     restarted = client(root)  # a new Redaktion: the job is gone
     old_job = restarted.get(response.headers["location"])
@@ -322,6 +329,7 @@ def test_after_a_restart_the_document_page_tells_what_is_missing(root, data, mon
     assert "Noch keine Textfassung" in page and "noch nicht verarbeitet" in page
     assert f'action="/quelle/{r.retrieval_id}/verarbeiten"' in page
     gate.set()
+    finish(c, response)  # the first Redaktion's job ends here, not in a later test
 
 
 def _multipart(name, content, csrf_token):
