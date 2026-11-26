@@ -706,3 +706,94 @@ def test_index_and_graph_writes_are_rolled_back_when_the_process_dies_inside_the
     assert not index.exists() or index.documents() == []
     graph = context(root, None).graph_path
     assert not graph.is_file() or EntityStore(graph, scope="public").dump()["sources"] == []
+
+
+# -- final review (#166): reports on identical bytes, failures while the original is deleted ----------
+
+def _report(base, name, retrievals):
+    """A stored report whose passage rests on the given retrievals (as the index recorded their captures)."""
+    (base / name).mkdir(parents=True)
+    (base / name / "report.json").write_text(json.dumps({"passages": [
+        {"sha256": retrievals[0].sha256, "captures": [service._capture(r) for r in retrievals]}]}))
+
+
+def test_a_report_on_identical_bytes_stays_while_a_permitted_copy_carries_it(root):
+    first = put_sec(root)
+    second = put_sec(root, content=SEC.read_bytes())          # the same bytes, retrieved again
+    other = put_sec(root, content=SEC.read_bytes() + b"\n<!-- anderes Original -->")
+    base = reports.directory(context(root, None))
+    _report(base, "beide", [first, second])                   # indexed with both captures
+    _report(base, "nur-erste", [first])                       # made before the second retrieval
+    _report(base, "anderes", [other])
+    before = (base / "anderes" / "report.json").read_bytes()
+    done = delete_original(context(root, None), EVERYTHING, first.retrieval_id, actor=ACTOR)
+    assert done.complete and done.scopes[0].still_stored
+    assert sorted(p.name for p in base.iterdir()) == ["anderes", "beide", "nur-erste"]  # the copy carries both
+    kept = json.loads((base / "beide" / "report.json").read_text())
+    assert [c["retrieval_id"] for c in kept["passages"][0]["captures"]] == [second.retrieval_id]
+    assert reports.prune(context(root, None), ACTOR)["removed"] == []  # and they hold for a later prune too
+    done = delete_original(context(root, None), EVERYTHING, second.retrieval_id, actor=ACTOR)
+    assert done.complete and not done.scopes[0].still_stored
+    assert sorted(p.name for p in base.iterdir()) == ["anderes"]   # the last permitted copy is gone
+    assert (base / "anderes" / "report.json").read_bytes() == before  # untouched
+
+
+def test_a_report_is_not_carried_by_a_copy_that_does_not_permit_it(root):
+    first = put_sec(root)
+    narrow = put_sec(root, content=SEC.read_bytes(), restrictions=SourceRestrictions(
+        "open-source-research", frozenset({Operation.READ, Operation.PERSIST, Operation.DELETE})))
+    base = reports.directory(context(root, None))
+    _report(base, "bericht", [first, narrow])
+    assert delete_original(context(root, None), EVERYTHING, first.retrieval_id, actor=ACTOR).complete
+    assert not (base / "bericht").exists()
+
+
+@pytest.mark.parametrize("committed", [True, False], ids=["record deleted, then a failure", "nothing deleted"])
+def test_a_failed_delete_with_a_failing_state_check_is_incomplete_kept_and_resumable(root, monkeypatch, capsys,
+                                                                                     committed):
+    original = put_sec(root)
+    use_everywhere(root, original)
+    store_type = type(context(root, None).originals())
+    real_delete = store_type.delete
+
+    def failing_delete(self, retrieval_id, *, authority):
+        if committed:
+            real_delete(self, retrieval_id, authority=authority)  # the record is gone ...
+        raise StoreError("store_unavailable", "database disk image is malformed")  # ... and then it fails
+
+    def failing_check(self, retrieval_id, *, authority):
+        raise OSError("input/output error")
+    monkeypatch.setattr(store_type, "delete", failing_delete)
+    monkeypatch.setattr(type(context(root, None)), "holds", failing_check)
+    capsys.readouterr()
+    assert cli("delete", original.retrieval_id, "--confirm", root=root) == acquisition_cli.FAILED
+    err = capsys.readouterr().err
+    assert "database disk image is malformed" in err and "input/output error" in err  # both are named
+    assert [e["retrieval_id"] for e in pending(root)] == [original.retrieval_id]  # unclear: the journal stays
+    monkeypatch.undo()
+    if committed:  # resuming finishes the deletion
+        assert cli("purge-derived", "--confirm", root=root) == 0
+        assert pending(root) == [] and all(clean(root, w, original.sha256) for w in (None, "alpha", "beta"))
+    else:  # resuming finds the original still stored: nothing derived is touched, the deletion can be repeated
+        assert cli("purge-derived", "--confirm", root=root) == acquisition_cli.FAILED
+        assert "still stored" in capsys.readouterr().err and pending(root) == []
+        assert derived_in(root, "alpha", original.sha256)["knowledge"]
+        assert cli("delete", original.retrieval_id, "--confirm", root=root) == 0
+        assert all(clean(root, w, original.sha256) for w in (None, "alpha", "beta"))
+
+
+def test_a_failing_state_check_during_a_resume_keeps_the_deletion_pending(root, monkeypatch, capsys):
+    original = put_sec(root)
+    use_everywhere(root, original)
+    monkeypatch.setattr(deletion, "_clean", lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt()))
+    with pytest.raises(KeyboardInterrupt):
+        delete_original(context(root, None), EVERYTHING, original.retrieval_id, actor=ACTOR)
+    monkeypatch.undo()
+    monkeypatch.setattr(type(context(root, None)), "holds",
+                        lambda self, *a, **k: (_ for _ in ()).throw(OSError("input/output error")))
+    capsys.readouterr()
+    assert cli("purge-derived", "--confirm", root=root) == acquisition_cli.FAILED
+    assert "input/output error" in capsys.readouterr().err and pending(root)
+    assert derived_in(root, "alpha", original.sha256)["knowledge"]  # nothing was decided on an unknown state
+    monkeypatch.undo()
+    assert cli("purge-derived", "--confirm", root=root) == 0 and pending(root) == []
