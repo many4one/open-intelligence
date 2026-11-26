@@ -1,6 +1,6 @@
 # Rechercheplaner: Konzept zur Prüfung
 
-Stand: 26.11.2026, dritte Fassung nach der zweiten Prüfung von PR #170 (Quellenqualität, mehrstufige Auswahl, Entscheidungen V1–V8). **Vorschlag, nicht angenommen.** Die
+Stand: 26.11.2026, Fassung nach der dritten Prüfung von PR #170 (Quellenqualität, mehrstufige Auswahl, Entscheidungen V1–V8 und E1–E5). **Vorschlag, nicht angenommen.** Die
 grundsätzliche Architektur ist befürwortet; diese Fassung arbeitet die geforderten Änderungen ein
 (durchgehende Recherche, vollständige Sicherheitsarchitektur, Budget und Wiederanlauf, Qualität statt
 Menge, Wiederverwendung, Löschung, Entscheidungen F1–F12). Verbindlich wird sie erst mit der Annahme von
@@ -773,7 +773,11 @@ Wissensspeichers. Er nennt:
   ermittelbar ist, ermittelt die Maschine ohne Modell. Semantische Kriterien (Studiendesign aus dem Text,
   Aussagekraft, Unsicherheiten) schlägt die KI mit Begründung und Belegstelle vor.
 - **Unbekannt statt erfunden:** Fehlt die Information, ist das Ergebnis „unbekannt“; passt das Kriterium
-  nicht zum Quellentyp oder zur Aussage, „nicht anwendbar“. Eine KI-Bewertung ohne Grundlage ist ungültig.
+  nicht zum Quellentyp oder zur Aussage, „nicht anwendbar“.
+- **Nicht belegte KI-Bewertungen wirken nicht:** Eine KI-Bewertung ohne überprüfbare Grundlage oder mit
+  einem Zitat, das die Zitatprüfung nicht bestätigt, bleibt als **nicht belegter Vorschlag** mit Modelllauf
+  nachvollziehbar, geht aber weder in Vorauswahl, Priorisierung noch Ablehnung ein. Für die Steuerung gilt
+  das Kriterium dann als „unbekannt“.
 - **Kein Gesamtwert:** keine Prozentwerte, keine Punktsumme, keine pauschale Note für eine Quelle. Das
   Schema hat dafür kein Feld.
 - **Merkmale sind keine Wahrheitsbeweise:** Begutachtungsstatus, Bekanntheit des Herausgebers,
@@ -1163,7 +1167,7 @@ kostenpflichtigen Modellaufrufe. Die Testkennungen verweisen auf 13.4.
 | Q2 | Das Schema hat kein Feld für Prozentwerte, Punktsummen oder eine Gesamtnote einer Quelle. |
 | Q3 | Eine Lobbyregister-Stellungnahme kann als Primärquelle mit Verwendung „Interessenposition“ eingeordnet werden und wird nicht wegen ihrer Interessenbindung ausgeschlossen. |
 | Q4 | Eine methodisch schwache Studie oder Minderheitenposition wird nicht automatisch ausgeschlossen; eine KI-Ablehnung hat Begründung und Modelllauf, erscheint in der Liste der verworfenen Kandidaten und lässt sich revidieren; technische und rechtliche Ausschlüsse sind getrennt ausgewiesen. |
-| Q5 | Eine KI-Bewertung mit Zitat aus dem Original wird zitatgeprüft; ein nicht verifizierbares Zitat kennzeichnet sie als „Grundlage nicht belegt“. |
+| Q5 | Eine KI-Bewertung mit Zitat aus dem Original wird zitatgeprüft; ein nicht verifizierbares Zitat kennzeichnet sie als „Grundlage nicht belegt“. Eine solche Bewertung ändert weder Vorauswahl, Priorität noch Ablehnung eines Kandidaten; die Steuerung behandelt das Kriterium als „unbekannt“. |
 | Q6 | Wiederverwendung: gleiche Fassung, gleiche Profilversion, vollständige Bewertung → keine neue Bewertung; neue Fassung, neue Profilversion, unvollständige Bewertung oder fällige Rücknahmeprüfung → neue Bewertung. Fragenbezogene Bewertungen werden für eine andere Frage nicht übernommen. |
 | Q7 | Keine Bewertung (auch bestätigt) macht eine Aussage verwendbar oder ersetzt einen Prüfvermerk. |
 | Q8 | „Begutachtet“, Herausgeber, Zitierhäufigkeit oder Institution setzen kein Ergebnis zu methodischer Qualität. |
@@ -1201,19 +1205,29 @@ Person bleiben immer nutzbar.
   nichts sagt. Der Datensatz dient einer Entscheidung über die KI-Auswahl; er ist **kein Goldstandard und
   kein Fortschrittsmaß** (`docs/eingefroren.md`, `docs/plan.md`) und wird nicht über das eingefrorene
   `evaluation/` gebaut.
+- **Getrennte Daten:** Der Datensatz wird vor jeder Entwicklung in einen **Entwicklungsteil** (zum
+  Einstellen von Profilen, Anweisungen und Modellwahl) und einen **Abnahmeteil** geteilt. Der Abnahmeteil
+  wird während der Entwicklung nicht angesehen und nur einmal für die abschließende Prüfung verwendet;
+  wird danach nachgebessert, braucht es neue Abnahmedaten.
+- **Kriterien vorher festlegen:** Messgrößen, Schwellen und die Entscheidungsregel werden vor dem
+  abschließenden Test im PR festgehalten und danach nicht geändert.
 - **Messgrößen:**
   - Anteil der wichtigen Quellen, die die Vorauswahl übersteht;
   - Anteil relevanter Quellen unter den ausgewählten Kandidaten;
-  - fälschlich verworfene wichtige Quellen (einzeln aufgeführt);
-  - Korrektheit und Belegbarkeit der Bewertungen (Stichprobe, Prüfung der Belegstellen);
+  - übersehene oder fälschlich verworfene wichtige Quellen (einzeln aufgeführt);
+  - Korrektheit und Belegbarkeit der Bewertungen (Stichprobe, Prüfung der Belegstellen) und Anteil
+    nicht belegter Bewertungen;
   - Erkennen von „unbekannt“ und „nicht anwendbar“;
   - Erhalt relevanter Gegenpositionen;
-  - Kosten, Laufzeit und tatsächliche Prüfzeit der Redaktion.
+  - Kosten, Laufzeit und tatsächliche Prüfzeit der Redaktion (gemessene Zeitersparnis gegenüber der
+    Grundlinie, nicht geschätzt).
 - **Vergleich:** technische Grundlinie (Stufe 2 ohne Modell) gegen KI-gestützte Auswahl, gegebenenfalls
   mit verschiedenen lokalen Modellen; gleiche Kandidaten, gleiche Budgets.
 - **Entscheidung:** Verbessert die KI-Auswahl Ergebnis oder Prüfaufwand nicht, bleibt die Grundlinie
   Voreinstellung; die KI-Auswahl bleibt abschaltbar. Verwirft sie wichtige Quellen oder Gegenpositionen
-  häufiger als die Grundlinie, wird sie nicht eingeschaltet.
+  häufiger als die Grundlinie, wird sie nicht eingeschaltet. **Schneller oder günstiger allein genügt
+  nicht:** Gehen wesentliche Quellen, Gegenpositionen oder Erkenntnisse verloren, wird sie nicht
+  aktiviert. Die technische Grundlinie bleibt jederzeit nutzbar.
 - **Bericht** kurz im jeweiligen PR (Datensatz, Modelle, Ergebnisse, Grenzen), ohne Ausführungsprotokolle
   im Repository (AGENTS.md). Läufe nur mit lokalen Modellen; keine kostenpflichtigen Aufrufe.
 
@@ -1277,12 +1291,15 @@ Erst mit der Annahme in `CONTEXT.md`:
 | V7 | Nicht speicherbare Suchantworten nur als Suchhinweise im zulässigen Umfang; keine Aussagen ohne gespeichertes Original | 9.1 |
 | V8 | Bereits gesendete Daten sind nicht rückholbar; dokumentierte Grenze | 12.2, 12.5 |
 
-### 15.3 Tatsächlich verbleibende Entscheidungen
+### 15.3 Entscheidungen E1–E5 (dritte Prüfung von #170)
 
-| # | Frage | Empfehlung |
+| # | Entscheidung | Wo umgesetzt |
 | --- | --- | --- |
-| E1 | Dateiformat und Ort der Bewertungsprofile | eine kleine TOML-Datei je Profil im Paket (Daten, keine Logik), Version im Dateinamen; Prüfung des Schemas beim Laden |
-| E2 | Welche Kriterien des Studienprofils sich an GRADE und Cochrane anlehnen, und in welcher Form zitiert wird | nach Prüfung der Originalquellen in R6 entscheiden; bis dahin keine Anlehnung behaupten |
-| E3 | Welche weitere Metadatenquelle für Rücknahmen (V4) zuerst | in R6 nach Quellenprüfung; zuerst prüfen, was Crossref selbst angibt |
-| E4 | Wer den Referenzdatensatz (13.5) bewertet und mit welchen Fragen | die Redaktion selbst, eine bis drei Fragen aus laufender Arbeit; zweite Person, wenn möglich |
-| E5 | Sperre für Netzlaufwerke und Serverbetrieb | mit Schritt D im Datenbanksystem; bis dahin nur lokale Dateisysteme |
+| E1 | Kleine versionierte TOML-Profildateien im Paket, ohne eigene Ausführungslogik | 8.7 |
+| E2 | Wissenschaftliche Bewertungsverfahren (GRADE, Cochrane) in R6 anhand der Originalreferenzen prüfen; bis dahin keine Anlehnung behaupten | 8.7, R6 |
+| E3 | Crossref zuerst prüfen; weitere Metadatenquellen für Korrekturen und Rücknahmen nur bei tatsächlichem Bedarf | 6.5, R6 |
+| E4 | Referenzdatensatz durch die Redaktion bewerten, nach Möglichkeit mit einer zweiten Person; Entwicklungs- und Abnahmedaten getrennt | 13.5 |
+| E5 | Serverbetrieb und verteilte Ausführungssperren erst mit Schritt D; bis dahin nur lokale Dateisysteme | 7.2 |
+
+Offene Architekturentscheidungen zum Rechercheplaner gibt es damit keine mehr; die Non-Decisions der
+ADR-073–075 werden in den jeweiligen Schritten entschieden.
