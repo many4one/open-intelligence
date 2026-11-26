@@ -84,7 +84,8 @@ src/open_intelligence/
   acquisition/lobby.py   lobby de|us|fara commands
   acquisition/sources.py trusted public sources: restrictions, terms, names
   acquisition/cli.py     research / acquire commands, parser of all source commands
-  acquisition/originals_cli.py originals / workspace commands (adapter of acquisition/imports.py)
+  acquisition/originals_cli.py originals / workspace commands (adapter of imports.py and deletion.py)
+  acquisition/deletion.py deleting an original with everything derived from it, in every affected scope
   acquisition/imports.py import core for a chosen file: rules, provenance, type by content
   ai/model.py            OpenAI-compatible chat adapter (kept for C2; no active caller today)
   ai/document.py         original -> text with a per-character map to original bytes

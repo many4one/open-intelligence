@@ -236,6 +236,9 @@ class OriginalStore:
         try:
             connection = sqlite3.connect(self.index, timeout=5, isolation_level=None)
             connection.execute("PRAGMA foreign_keys=ON")
+            # Deleted rows are overwritten in the database file itself, not left in free pages (#163;
+            # copies outside the file are not reached).
+            connection.execute("PRAGMA secure_delete=ON")
             connection.execute("PRAGMA synchronous=FULL")
             version = connection.execute("PRAGMA user_version").fetchone()[0]
             if version == 0 and create:
@@ -389,9 +392,15 @@ class OriginalStore:
             raise StoreError("invalid_record", "metadata too large")
         digest = sha256(record.content).hexdigest()
         with self._db(create=True) as db:
-            already, repaired = self._write_object(record.content, digest)
             rid, stored_at = uuid.uuid4().hex, self._now()
+            # The bytes are made durable under the store's write lock, so remove_unreferenced (same lock) can
+            # never remove a file that this retrieval is about to reference (#166).
             db.execute("BEGIN IMMEDIATE")
+            try:
+                already, repaired = self._write_object(record.content, digest)
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
             db.execute("INSERT OR IGNORE INTO objects(sha256, byte_length, first_stored_at) VALUES (?,?,?)",
                        (digest, len(record.content), stored_at))
             db.execute("INSERT INTO retrievals (retrieval_id, sha256, provider, record_kind, record_id, "
@@ -494,11 +503,34 @@ class OriginalStore:
                 db.execute("DELETE FROM objects WHERE sha256 = ?", (retrieval.sha256,))
             db.execute("COMMIT")
         if not remaining:
-            path = self._object_path(retrieval.sha256)
-            if path.is_file() and not path.is_symlink():
-                path.unlink()
+            self.remove_unreferenced(retrieval.sha256)
             return True
         return False
+
+    def remove_unreferenced(self, sha256: str) -> bool:
+        """Remove the object file of ``sha256`` if no retrieval of this partition references it any more.
+        ``delete`` commits before it removes the file, so a failure or a stopped process can leave the file
+        behind; calling this again (``acquisition/deletion.py`` does on every run) finishes it. Returns True
+        if no file of it is left."""
+        path = self._object_path(sha256)
+        with self._db() as db:
+            # Checked and removed under the store's write lock, the lock under which ``put`` writes the bytes
+            # and their reference: a retrieval stored meanwhile keeps its file (#166).
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                if db.execute("SELECT 1 FROM retrievals WHERE sha256 = ?", (sha256,)).fetchone():
+                    db.execute("ROLLBACK")
+                    return False
+                if path.is_symlink():
+                    raise StoreError("integrity_failed", "the object file is a symbolic link; not removed")
+                if path.is_file():
+                    path.unlink()
+                    self._fsync_dir(path.parent)
+                db.execute("COMMIT")
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+        return not path.exists()
 
     # -- data stored before scopes existed -------------------------------
     def unclassified_count(self) -> int:

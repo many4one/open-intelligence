@@ -162,6 +162,63 @@ uv run open-intelligence originals verify --actor "your-name"
 uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
 ```
 
+- **Deleting an original** (`originals delete ID --confirm`) works on three levels; keep them apart:
+  1. *Logical deletion of the original*: its retrieval is removed from the store, and its bytes too once
+     no other retrieval references them.
+  2. *Cleanup of derived content*, in every affected scope (where it was stored and, for an original of
+     the public area, every workspace):
+     - the document index (chunks, full-text index, embedding vectors);
+     - the knowledge layer: text versions, quotes, history snapshots and review notes are deleted, and
+       every repetition of a deleted quote of 20 characters or more in claims, articles, passages,
+       comments, notes and export records is replaced by `[gelöscht]`. A verbatim claim resting on it is
+       deleted with its source reference. A changed article version loses its approvals and passage
+       reviews;
+     - the entity store, analysis results, and stored reports that used this original (other reports
+       are not touched). A report that itself recorded another capture of the same bytes stays while that
+       capture is stored and permitted. Its provenance is not rewritten: `captures`, quotes, byte offsets
+       and the rendered pages stay as they were made, and the deleted capture is listed under
+       `withdrawn_captures`. A report that recorded only the deleted capture is removed; no other copy is
+       named as its source.
+     **Not deleted:** claims a person wrote in their own words on this source stay. Any quoted wording
+     in them is replaced, and they are hidden until a person releases their text (`claim release`),
+     but a paraphrase or summary of the source is still stored. Deleting such claims too is planned in
+     the security strand (`docs/plan.md`). The cleanup is therefore not a complete deletion of
+     everything that was ever said about the source.
+     Derived content stays only where another copy of the same bytes *backs* it: a copy in the same
+     partition (for an original of the public area also another public one) that permits reading,
+     processing and keeping it. A public copy never backs a workspace's own deletion. Deletions and every write of
+     derived content (indexing, a text version, a graph import, a report, an analysis) are serialized
+     across processes by one lock: a write checks under it that its original is still stored and commits
+     before any deletion can run, so nothing of a deleted original is stored again.
+  3. *Physical destruction* is kept apart, in two parts:
+     - inside the database files, SQLite `secure_delete` overwrites deleted rows (original store, document
+       index, knowledge layer, entity store), and the full-text index merges its segments after a removal;
+     - on the storage medium (journal files that were already deleted, file-system copies, SSD cells,
+       backups) nothing is guaranteed.
+
+  No partial cleanup is silent. Every failure is shown (`NOT CLEANED: …`), the command ends with exit
+  code 4, and the deletion stays pending in its journal (`<store>/deletions/`). `originals purge-derived
+  --confirm` finishes pending deletions, also after a stopped process or a restart, and can be run again
+  (`purge-derived ID [--sha256 SHA] --confirm` only one of them). It runs only for a deletion the journal
+  records, with that retrieval id, SHA-256 and scope, and never touches an original that is still
+  stored. Other `originals` commands warn while one is pending. While the cleanup is incomplete, nothing of the
+  original is shown: every read checks the original first.
+
+  **Not reached, and not reversible by this command** (besides claims in a person's own words, above):
+  - exported folders, case packages, compare pages and `report --out-dir` written outside the store;
+  - copies outside the database files: backups, Time Machine, file-system and SSD remnants, journals;
+  - content already sent to an external model provider (it cannot be recalled; ADR-039 records what was
+    sent).
+
+  **What remains as a tombstone:**
+  - the ground code, time and actor;
+  - in the knowledge layer: the SHA-256, size and page count of the text version, character positions,
+    the retrieval id and the Vorschrift labels of history references;
+  - in the journal, until the cleanup is complete: retrieval id, SHA-256, scope, time and actor;
+  - case members naming the original (label, note, address), which are reported, not removed.
+
+  This metadata is no content, but it can confirm that a known document was used. Quotes shorter than 20
+  characters are deleted with their evidence but not searched for elsewhere.
 - A name can match several companies. Candidates are listed, never chosen
   automatically; you acquire by LEI or CIK.
 - GLEIF: the LEI record plus direct and ultimate parent information. A

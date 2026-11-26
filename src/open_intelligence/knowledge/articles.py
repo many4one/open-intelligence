@@ -47,7 +47,8 @@ from open_intelligence.cases.report import markdown_blocks
 from open_intelligence.core.foundation import digest
 from open_intelligence.knowledge import marks
 from open_intelligence.knowledge.history_refs import canonical
-from open_intelligence.knowledge.store import ARTICLE_LABELS, ARTICLE_STATUSES, KnowledgeError, KnowledgeStore
+from open_intelligence.knowledge.store import (ARTICLE_LABELS, ARTICLE_STATUSES, MIN_REUSE_CHARS, KnowledgeError,
+                                              KnowledgeStore)
 
 PARSER = "article-passages-v2"
 KINDS = ("artikel", "dossier", "kapitel", "notiz")
@@ -67,7 +68,6 @@ CLAIM_MARK = re.compile(r"\[\[A(\d+)(?:\|[^\]]*)?\]\]")
 _SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 _FRONT_KEYS = {"titel": "title", "title": "title", "hilfsmittel": "tools", "autorin": "author", "autor": "author",
                "erstellt von": "author", "stand": "date", "geprüft durch": "reviewed_by", "kurzname": "slug"}
-MIN_REUSE_CHARS = 20  # shorter hidden texts are not searched for verbatim (too many false hits)
 # Moves a person may make; ``withdrawn`` is possible from every status but itself. An approved version
 # may be approved again for a further purpose.
 TRANSITIONS = {"draft": {"in_review"}, "in_review": {"draft", "approved"}, "approved": {"draft", "approved"}}

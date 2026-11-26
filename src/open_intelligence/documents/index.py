@@ -161,6 +161,9 @@ class DocumentIndex:
         db = sqlite3.connect(self.path, timeout=5, isolation_level=None)
         try:
             db.execute("PRAGMA foreign_keys=ON")
+            # Deleted rows are overwritten in the database file itself, not left in free pages (#163;
+            # copies outside the file are not reached).
+            db.execute("PRAGMA secure_delete=ON")
             db.execute("PRAGMA synchronous=FULL")
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version == 0:
@@ -241,6 +244,10 @@ class DocumentIndex:
                 if not db.execute("SELECT 1 FROM captures WHERE sha256 = ?", (sha,)).fetchone():
                     db.execute("DELETE FROM chunks WHERE sha256 = ?", (sha,))
                     documents += db.execute("DELETE FROM documents WHERE sha256 = ?", (sha,)).rowcount
+            if documents:
+                # FTS5 keeps deleted entries in its segments until they are merged: merge them now, so the
+                # removed text is gone from the full-text tables too (secure_delete overwrites the freed pages).
+                db.execute("INSERT INTO chunks_fts(chunks_fts) VALUES ('optimize')")
             db.execute("COMMIT")
         return {"captures": removed, "documents": documents}
 

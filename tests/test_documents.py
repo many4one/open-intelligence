@@ -524,12 +524,12 @@ def test_deleted_originals_disappear_from_results_and_index(root, capsys):
                                  "--store", str(root)])
     assert code == 0 and "document index" in capsys.readouterr().out
     assert DocumentIndex(root, scope="public").documents() == []          # removed from the public index
+    alpha = context(root, "alpha").document_index()
+    assert alpha.documents() == []  # and from every workspace index that used it (#163), not only withheld
     report = search(root, "Mueller", "alpha")
-    assert report["results"] == [] and report["coverage"]["withheld_results"] > 0  # stale workspace entry withheld
-    code, out = run(root, "status", workspace="alpha", capsys=capsys)
-    assert "STALE" in out
+    assert report["results"] == [] and report["coverage"]["withheld_results"] == 0
     code, out = run(root, "rebuild-index", "--json", workspace="alpha", capsys=capsys)
-    assert code == 0 and json.loads(out)["removed_documents"] == 1
+    assert code == 0 and json.loads(out)["removed_documents"] == 0  # nothing was left to clean
     alpha = context(root, "alpha")
     assert DocumentIndex(alpha.directory, scope=alpha.scope).documents() == []
 

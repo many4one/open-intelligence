@@ -46,6 +46,7 @@ from open_intelligence.comparison import run as comparison
 from open_intelligence.core.foundation import Operation, digest
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.protection import Way, authorize
+from open_intelligence.data.scope import deletion_lock
 from open_intelligence.documents import source_text
 from open_intelligence.knowledge import history_refs, texts
 
@@ -69,6 +70,16 @@ REASONS = {"source_withdrawn": "Quelle zurückgezogen", "permission_revoked": "B
            "legal_requirement": "Rechtliche Anforderung", "editorial_withdrawal": "Redaktioneller Rückzug",
            "other": "Sonstiger Grund"}
 DELETED = "[gelöscht]"
+# Hidden or deleted wording is searched for verbatim only from this length on (shorter texts give too many false
+# hits); the same bound decides what is hidden as repeated wording and what is erased on a deletion.
+MIN_REUSE_CHARS = 20
+# Every free text in the knowledge database that may repeat a source's wording (C1.0e, #163). On a deletion,
+# the deleted wording is replaced by DELETED in each of them, so no claim, article, comment, note or export
+# record keeps it, and nothing that repeats it becomes visible once the quote itself is gone.
+WORDING = (("claims", "text"), ("entries", "title"), ("links", "note"), ("assessments", "note"),
+           ("article_versions", "body"), ("passages", "text"), ("passages", "section"), ("passages", "table_head"),
+           ("passage_reviews", "note"), ("comments", "text"), ("comment_resolutions", "note"),
+           ("article_events", "note"), ("text_proposals", "text"), ("exports", "manifest"))
 _IDENTITY = re.compile(r"^([a-z-]+):(\S.*)$")
 _IN = lambda values: "(" + ", ".join(f"'{v}'" for v in values) + ")"  # noqa: E731
 
@@ -959,8 +970,12 @@ class KnowledgeStore:
             raise KnowledgeError(f"no text for {retrieval.sha256[:12]}: {error}") from None
         text = extracted["text"]
         sha = digest(text.encode("utf-8"))
-        self._write_text(text, sha)
-        with self._transaction() as db:
+        with deletion_lock(self.ctx.root, exclusive=False), self._transaction() as db:
+            # Between this check and the commit no deletion can run (#163). A process that stops after the
+            # file and before the commit leaves a file no row names; ``prune`` removes such files.
+            if not self.ctx.holds(retrieval.retrieval_id, authority=self.authority):
+                raise KnowledgeError("the original was deleted while its text was read; nothing of it was kept")
+            self._write_text(text, sha)
             key = (sha, retrieval.sha256, pointer or "")
             row = db.execute("SELECT * FROM text_versions WHERE sha256 = ? AND original_sha256 = ? AND pointer = ?",
                              key).fetchone()
@@ -1014,6 +1029,8 @@ class KnowledgeStore:
                       replaces: int | None) -> int:
         if direction not in DIRECTIONS:
             raise KnowledgeError(f"direction must be one of {', '.join(DIRECTIONS)}")
+        if self._block(db, "text_version", version["id"]):  # blocked or deleted since it was read (#163)
+            raise KnowledgeError(f"text version {version['id']} of this original is blocked")
         evidence = db.execute(
             "INSERT INTO evidence (claim, kind, direction, text_version, char_start, char_end, byte_start, byte_end, "
             "page, quote, quote_status, quote_method, replaces, added_at, added_by) "
@@ -1496,8 +1513,64 @@ class KnowledgeStore:
 
     # -- blocking and deletion ------------------------------------------------------------------
 
+    def _erase_wording(self, db, wordings) -> int:
+        """Replace every occurrence of these deleted wordings (white space and line-end hyphens tolerated, any
+        case) in every free text of the database (``WORDING``) by ``DELETED``. An article version or passage
+        whose text changes gets a new SHA-256, so its approvals and passage reviews no longer hold and nothing
+        is exported as approved before a person looks at it again. Returns the number of changed texts."""
+        patterns = []
+        for wording in {" ".join((w or "").split()) for w in wordings}:
+            if len(wording) >= MIN_REUSE_CHARS:
+                patterns.append(re.compile(source_text.quote_pattern(wording).pattern, re.IGNORECASE))
+        if not patterns:
+            return 0
+        tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+
+        def erase(value):
+            if isinstance(value, str):
+                for pattern in patterns:
+                    value = pattern.sub(DELETED, value)
+                return value
+            if isinstance(value, list):
+                return [erase(v) for v in value]
+            if isinstance(value, dict):
+                return {k: erase(v) for k, v in value.items()}
+            return value
+        changed = 0
+        for table, column in WORDING:
+            if table not in tables:
+                continue
+            for row in db.execute(f"SELECT rowid AS r, {column} AS v FROM {table}").fetchall():
+                value = row["v"]
+                if not value:
+                    continue
+                new = erase(value)
+                if column == "manifest":  # a JSON record: erase inside its strings (escaped text), keep valid JSON
+                    try:
+                        record = json.loads(value)
+                    except ValueError:
+                        record = None
+                    if record is not None and erase(record) != record:
+                        new = json.dumps(erase(record), sort_keys=True, ensure_ascii=False)
+                if new == value:
+                    continue
+                db.execute(f"UPDATE {table} SET {column} = ? WHERE rowid = ?", (new, row["r"]))
+                changed += 1
+                if table == "article_versions":
+                    db.execute("UPDATE article_versions SET sha256 = ? WHERE rowid = ?",
+                               (digest(new.encode("utf-8")), row["r"]))
+                elif table == "passages" and column == "text":
+                    passage = db.execute("SELECT kind, label FROM passages WHERE rowid = ?", (row["r"],)).fetchone()
+                    db.execute("UPDATE passages SET text_sha256 = ? WHERE rowid = ?",
+                               (digest(history_refs.canonical([passage["kind"], passage["label"], new]).encode()),
+                                row["r"]))
+        return changed
+
     def _forget(self, db, evidence_ids: list[int]) -> None:
-        """Remove the content of these pieces of evidence and of every review note that may quote them."""
+        """Remove the content of these pieces of evidence and of every review note that may quote them, and
+        every repetition of their quotes elsewhere in the database (``_erase_wording``)."""
+        quotes = [r["quote"] for e in evidence_ids
+                  for r in [db.execute("SELECT quote FROM evidence WHERE id = ?", (e,)).fetchone()] if r and r["quote"]]
         for evidence_id in evidence_ids:
             row = db.execute("SELECT * FROM evidence WHERE id = ?", (evidence_id,)).fetchone()
             db.execute("UPDATE evidence SET quote = '' WHERE id = ?", (evidence_id,))
@@ -1506,6 +1579,21 @@ class KnowledgeStore:
             for state in db.execute("SELECT id, evidence FROM evidence_states WHERE claim = ?", (row["claim"],)).fetchall():
                 if evidence_id in json.loads(state["evidence"]):
                     db.execute("UPDATE assessments SET note = ? WHERE state = ?", (DELETED, state["id"]))
+        self._erase_wording(db, quotes)
+
+    def _delete_claim(self, db, claim: int, reason: str, actor: str) -> None:
+        """Delete a claim's content (text, source reference, review notes, link notes, its wording elsewhere);
+        a tombstone with the ground code stays."""
+        row = db.execute("SELECT text FROM claims WHERE id = ?", (claim,)).fetchone()
+        if self._block(db, "claim", claim) != "deleted":
+            db.execute("INSERT INTO blocks (target_kind, target_id, mode, reason, at, actor) VALUES (?, ?, ?, ?, ?, ?)",
+                       ("claim", claim, "deleted", reason, _now(), actor))
+        self._forget(db, [r["id"] for r in db.execute("SELECT id FROM evidence WHERE claim = ?", (claim,))])
+        self._erase_wording(db, [row["text"]] if row else [])
+        db.execute("UPDATE claims SET text = '', attribution = NULL WHERE id = ?", (claim,))
+        db.execute("UPDATE assessments SET note = ? WHERE claim = ?", (DELETED, claim))
+        db.execute("UPDATE links SET note = '' WHERE (from_kind = 'claim' AND from_id = ?) OR "
+                   "(to_kind = 'claim' AND to_id = ?)", (str(claim), str(claim)))
 
     def block(self, kind: str, target: int, *, reason: str, actor: str, delete: bool = False) -> dict:
         """Block (or delete) a claim, a piece of evidence, a text version, a history reference or an
@@ -1541,11 +1629,17 @@ class KnowledgeStore:
             if delete:
                 self._forget(db, evidence)
                 if kind == "claim":
-                    db.execute("UPDATE claims SET text = '' WHERE id = ?", (target,))
-                    db.execute("UPDATE assessments SET note = ? WHERE claim = ?", (DELETED, target))
+                    self._delete_claim(db, target, reason, actor)
+                # A verbatim claim is the system's source reference and quote and nothing else: when the evidence
+                # it rests on is deleted, it is deleted too (with the document title in its reference).
+                for claim in affected:
+                    verbatim = db.execute("SELECT 1 FROM claims WHERE id = ? AND rendering = 'woertlich' AND "
+                                          "attribution IS NOT NULL", (claim,)).fetchone()
+                    if verbatim:
+                        self._delete_claim(db, claim, reason, actor)
                 if kind == "entry":
                     db.execute("UPDATE entries SET title = '' WHERE id = ?", (target,))
-                if kind in ("claim", "entry"):
+                if kind == "entry":
                     db.execute("UPDATE links SET note = '' WHERE (from_kind = ? AND from_id = ?) OR "
                                "(to_kind = ? AND to_id = ?)", (kind, str(target), kind, str(target)))
             for claim in affected:
@@ -1556,15 +1650,29 @@ class KnowledgeStore:
                 path.unlink()
         return {"kind": kind, "id": target, "mode": "deleted" if delete else "blocked", "claims": affected}
 
+    def _remove_unnamed_texts(self) -> None:
+        """Remove text files no text version names (left by a process that stopped before its commit)."""
+        if not self.texts.is_dir():
+            return
+        with self._transaction() as db:  # under the write lock, so no text version is being written meanwhile
+            named = {r[0] for r in db.execute("SELECT sha256 FROM text_versions")}
+            for path in self.texts.glob("*.txt"):
+                if path.stem not in named and not path.is_symlink():
+                    path.unlink()
+
     def _text_users(self, sha: str, except_id: int) -> list[int]:
         with self._db() as db:
             rows = db.execute("SELECT id FROM text_versions WHERE sha256 = ? AND id != ?", (sha, except_id)).fetchall()
             return [r["id"] for r in rows if self._block(db, "text_version", r["id"]) != "deleted"]
 
-    def prune(self, *, actor: str, apply: bool = False) -> list[dict]:
+    def prune(self, *, actor: str, apply: bool = False, original: str | None = None,
+              withdrawn: bool = False) -> list[dict]:
         """Text versions and history references resting on an original that is gone from this scope or
         may no longer be read or kept (ADR-040). Reading already withdraws the evidence; with
-        ``apply`` the derived content (text files, snapshots, quotes) is deleted as well."""
+        ``apply`` the derived content (text files, snapshots, quotes) is deleted as well. ``original``
+        (a SHA-256) limits this to what rests on that one original, as after its deletion; ``withdrawn`` says
+        that it is withdrawn here whatever another copy permits (the caller decided that no permitted copy
+        backs it in this scope, ``acquisition/deletion.py``)."""
         cache: dict = {}
         found = []
         with self._db() as db:
@@ -1572,21 +1680,32 @@ class KnowledgeStore:
                         if self._block(db, "text_version", r["id"]) != "deleted"]
             refs = [dict(r) for r in db.execute("SELECT * FROM history_refs ORDER BY id")
                     if self._block(db, "history_ref", r["id"]) != "deleted"]
+        if original is not None:
+            versions = [v for v in versions if v["original_sha256"] == original]
+            refs = [r for r in refs if any(i["sha256"] == original for i in json.loads(r["inputs"]))]
+        def permission(sha):
+            if withdrawn and sha == original:
+                return "withdrawn", "the original was deleted here and no permitted copy backs it"
+            return self._permission(sha, cache)
         for version in versions:
-            outcome, detail = self._permission(version["original_sha256"], cache)
+            outcome, detail = permission(version["original_sha256"])
             if outcome == "withdrawn":
                 found.append({"kind": "text_version", "id": version["id"], "original": version["original_sha256"],
                               "reason": detail})
         for ref in refs:
             for item in json.loads(ref["inputs"]):
-                outcome, detail = self._permission(item["sha256"], cache)
+                if original is not None and item["sha256"] != original:
+                    continue
+                outcome, detail = permission(item["sha256"])
                 if outcome == "withdrawn":
                     found.append({"kind": "history_ref", "id": ref["id"], "original": item["sha256"], "reason": detail})
                     break
         if apply:
+            self._remove_unnamed_texts()
             for item in found:
                 self.block(item["kind"], item["id"], actor=actor, delete=True,
-                           reason="source_withdrawn" if "no longer stored" in item["reason"] else "terms_changed")
+                           reason="source_withdrawn" if ("no longer stored" in item["reason"]
+                                                         or "deleted" in item["reason"]) else "terms_changed")
         return found
 
     # -- reading a claim in full ----------------------------------------------------------------

@@ -150,6 +150,9 @@ class EntityStore:
         db = sqlite3.connect(self.path, timeout=5, isolation_level=None)
         try:
             db.execute("PRAGMA foreign_keys=ON")
+            # Deleted rows are overwritten in the database file itself, not left in free pages (#163;
+            # copies outside the file are not reached).
+            db.execute("PRAGMA secure_delete=ON")
             db.execute("PRAGMA synchronous=FULL")
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version == 0:
@@ -263,6 +266,34 @@ class EntityStore:
         return [{"entity_id": other, "shared_names": sorted(mine & theirs),
                  "status": "hypothesis: same normalized name, not merged"}
                 for other, theirs in sorted(names.items()) if other != entity_id and mine & theirs]
+
+    def forget_capture(self, sha256_hex: str, retrieval_id: str, *, revoke: bool) -> dict:
+        """After one retrieval of an original was deleted: forget that capture. With ``revoke`` (the bytes
+        are no longer stored anywhere this scope may read), or when no capture is left, everything derived
+        from the original goes too (``revoke_source``). Returns the removed counts."""
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                captures = db.execute("DELETE FROM source_captures WHERE sha256 = ? AND retrieval_id = ?",
+                                      (sha256_hex, retrieval_id)).rowcount
+                left = db.execute("SELECT retrieval_id FROM source_captures WHERE sha256 = ? ORDER BY retrieval_id",
+                                  (sha256_hex,)).fetchone()
+                if left is not None:  # the source row names a capture that is still stored
+                    db.execute("UPDATE sources SET retrieval_id = ? WHERE sha256 = ? AND retrieval_id = ?",
+                               (left[0], sha256_hex, retrieval_id))
+                db.execute("COMMIT")
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+        if revoke or left is None:
+            known = self._known(sha256_hex)
+            removed = self.revoke_source(sha256_hex) if known else {"sources": 0}
+            return {**removed, "captures": captures + removed.get("captures", 0)}
+        return {"captures": captures}
+
+    def _known(self, sha256_hex: str) -> bool:
+        with self._db() as db:
+            return db.execute("SELECT 1 FROM sources WHERE sha256 = ?", (sha256_hex,)).fetchone() is not None
 
     def revoke_source(self, sha256_hex: str) -> dict:
         """Remove everything derived from one original (e.g. after it was deleted or its

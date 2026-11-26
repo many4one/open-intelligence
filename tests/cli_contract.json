@@ -1226,6 +1226,17 @@
      "required": false,
      "type": null
     },
+    "--sha256": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "sha256",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
     "--store": {
      "action": "_StoreAction",
      "choices": null,
@@ -1256,6 +1267,7 @@
       "export",
       "verify",
       "delete",
+      "purge-derived",
       "import",
       "legacy-list",
       "classify-public"

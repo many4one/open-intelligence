@@ -10,6 +10,8 @@ import sys
 
 import pytest
 
+from open_intelligence.cli_common import FAILED
+from open_intelligence.core.foundation import Operation
 from open_intelligence.reports import cli as report_cli, pipeline, render
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -686,3 +688,40 @@ def test_every_quotation_status_is_shown_the_same_way_in_markdown_html_and_json(
     assert "ohne eindeutige Stelle: 1" in md and "ohne eindeutige Stelle: 1" in page
     assert "Fundstelle: nicht eindeutig bestimmbar – found 2 times" in md
     assert not unlocated["evidence"]["verified"] and unlocated["evidence"]["found"]
+
+
+def test_a_report_whose_original_is_deleted_while_it_is_written_is_not_stored(setup, monkeypatch, capsys):
+    """#163/#166: the pipeline checks under the shared deletion lock that every original it used is still
+    stored before it writes; a deletion that ran after the model answered keeps the report from being stored."""
+    from open_intelligence.acquisition.deletion import delete_original
+    from open_intelligence.cli_common import context
+    from open_intelligence.data.original_store import OperatorAuthority
+    root, _ = setup
+    everything = OperatorAuthority("tester", "open-source-research", frozenset({
+        Operation.READ, Operation.PROCESS, Operation.PERSIST, Operation.DELETE}), "test")
+    used = [r for r in context(root, None).originals().list(authority=everything) if r.record_id == "antwort.html"]
+    real = report_cli._reports_dir
+
+    def delete_then_place(ctx):  # runs after the model answered, right before the report is written
+        delete_original(context(root, None), everything, used[0].retrieval_id, actor="tester")
+        return real(ctx)
+    monkeypatch.setattr(report_cli, "_reports_dir", delete_then_place)
+    assert run(root, QUESTION) == FAILED
+    assert "nothing was written" in capsys.readouterr().err
+    directory = context(root, None).directory / "reports"
+    assert not directory.exists() or list(directory.iterdir()) == []
+
+
+def test_a_stored_report_goes_when_its_original_is_deleted(setup):
+    from open_intelligence.acquisition.deletion import delete_original
+    from open_intelligence.cli_common import context
+    from open_intelligence.data.original_store import OperatorAuthority
+    root, _ = setup
+    everything = OperatorAuthority("tester", "open-source-research", frozenset({
+        Operation.READ, Operation.PROCESS, Operation.PERSIST, Operation.DELETE}), "test")
+    assert run(root, QUESTION) == 0
+    folder, record = written(root)
+    used = {p["sha256"] for p in record["passages"]}
+    original = next(r for r in context(root, None).originals().list(authority=everything) if r.sha256 in used)
+    done = delete_original(context(root, None), everything, original.retrieval_id, actor="tester")
+    assert done.complete and done.scopes[0].reports == [folder.name] and not folder.exists()

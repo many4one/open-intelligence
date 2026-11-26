@@ -31,7 +31,7 @@ from open_intelligence.cli_common import (
 )
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
-from open_intelligence.data.scope import ScopeContext, ScopeError
+from open_intelligence.data.scope import ScopeContext, ScopeError, deletion_lock
 from open_intelligence.graph import ftm
 from open_intelligence.graph.importers import ImportError_, import_analysis, import_original
 from open_intelligence.graph.store import EntityStore, Source
@@ -219,9 +219,14 @@ def main(argv) -> int:
         if args.action == "import":
             for retrieval_id in args.ids:
                 retrieval, content = _read(ctx, retrieval_id, authority)
-                with store.transaction() as writer:
-                    writer.source(source_of(retrieval))
-                    importer = import_original(writer, source_of(retrieval), content)
+                with deletion_lock(ctx.root, exclusive=False):
+                    if not ctx.holds(retrieval.retrieval_id, authority=authority):
+                        print(f"{retrieval.retrieval_id[:12]}: deleted while it was imported; nothing of it was kept",
+                              file=sys.stderr)
+                        return FAILED
+                    with store.transaction() as writer:
+                        writer.source(source_of(retrieval))
+                        importer = import_original(writer, source_of(retrieval), content)
                 r = writer.result
                 print(f"{retrieval.retrieval_id[:12]} {retrieval.provider} {retrieval.record_kind} via {importer}: "
                       f"{r.assertions_new} new assertion(s), {r.assertions_existing} already stored; "
@@ -232,9 +237,15 @@ def main(argv) -> int:
                 retrieval, content = _read(ctx, record["source"]["retrieval_id"], authority)
                 if retrieval.sha256 != record["source"].get("sha256"):
                     raise ImportError_(f"{Path(path).name}: the stored original does not match the analysed bytes")
-                with store.transaction() as writer:
-                    writer.source(source_of(retrieval))
-                    skipped = import_analysis(writer, source_of(retrieval), record, content, retrieval.content_type)
+                with deletion_lock(ctx.root, exclusive=False):
+                    if not ctx.holds(retrieval.retrieval_id, authority=authority):
+                        print(f"{Path(path).name}: its original was deleted while it was imported; nothing was kept",
+                              file=sys.stderr)
+                        return FAILED
+                    with store.transaction() as writer:
+                        writer.source(source_of(retrieval))
+                        skipped = import_analysis(writer, source_of(retrieval), record, content,
+                                                  retrieval.content_type)
                 r = writer.result
                 print(f"{Path(path).name}: {r.assertions_new} new, {r.assertions_existing} already stored; "
                       f"not imported: {skipped['malformed']} malformed finding(s), "

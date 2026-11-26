@@ -25,7 +25,7 @@ import time
 
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
-from open_intelligence.data.scope import ScopeContext
+from open_intelligence.data.scope import ScopeContext, deletion_lock
 from open_intelligence.documents.chunking import CHUNKER_VERSION, ChunkConfig, chunk, digest
 from open_intelligence.documents.embeddings import document_text, model_matches, pack, similarities
 from open_intelligence.documents.extract import EXTRACTOR_VERSION, ExtractionConfig, docling_version, extract
@@ -70,6 +70,9 @@ def _capture(retrieval) -> dict:
             "record_kind": retrieval.record_kind, "record_id": retrieval.record_id}
 
 
+DELETED_MEANWHILE = "the original was deleted while it was processed; nothing of it was kept"
+
+
 def process(ctx: ScopeContext, retrieval_id: str, *, authority, extraction: ExtractionConfig,
             chunking: ChunkConfig, force: bool = False, docling=None) -> ProcessOutcome:
     try:
@@ -83,20 +86,26 @@ def process(ctx: ScopeContext, retrieval_id: str, *, authority, extraction: Extr
     previous = index.current(retrieval.sha256)
     if previous and previous["processing_digest"] == configuration and previous["status"] in ("ok", "partial") \
             and not force:
-        added = index.add_capture(retrieval.sha256, _capture(retrieval))
+        with deletion_lock(ctx.root, exclusive=False):  # no deletion between this check and the write (#163)
+            if not ctx.holds(retrieval.retrieval_id, authority=authority):
+                return ProcessOutcome(retrieval.retrieval_id, "refused", DELETED_MEANWHILE)
+            added = index.add_capture(retrieval.sha256, _capture(retrieval))
         return ProcessOutcome(retrieval.retrieval_id, "capture_added" if added else "unchanged", sha256=retrieval.sha256,
                               chunks=previous["chunk_count"])
     started = time.monotonic()
     result = extract(content, retrieval.content_type, retrieval.record_id, config=extraction, docling=docling)
     pieces = chunk(result.blocks, source_sha256=retrieval.sha256, config=chunking, processing_digest=configuration)
     seconds = round(time.monotonic() - started, 3)
-    index.replace(retrieval.sha256, capture=_capture(retrieval), chunks=pieces, document={
-        "content_type": retrieval.content_type, "format": result.format, "engine": result.engine,
-        "engine_version": result.engine_version, "status": result.status, "warnings": result.warnings,
-        "byte_basis": result.byte_basis, "pages": result.pages, "processing_digest": configuration,
-        "configuration": {"extractor": EXTRACTOR_VERSION, "extraction": extraction.describe(),
-                          **chunking.describe(), **({"device": result.device} if result.device else {})},
-        "duration_seconds": seconds})
+    with deletion_lock(ctx.root, exclusive=False):  # no deletion between this check and the commit (#163)
+        if not ctx.holds(retrieval.retrieval_id, authority=authority):
+            return ProcessOutcome(retrieval.retrieval_id, "refused", DELETED_MEANWHILE)
+        index.replace(retrieval.sha256, capture=_capture(retrieval), chunks=pieces, document={
+            "content_type": retrieval.content_type, "format": result.format, "engine": result.engine,
+            "engine_version": result.engine_version, "status": result.status, "warnings": result.warnings,
+            "byte_basis": result.byte_basis, "pages": result.pages, "processing_digest": configuration,
+            "configuration": {"extractor": EXTRACTOR_VERSION, "extraction": extraction.describe(),
+                              **chunking.describe(), **({"device": result.device} if result.device else {})},
+            "duration_seconds": seconds})
     status = {"ok": "indexed", "partial": "indexed"}.get(result.status, result.status)
     return ProcessOutcome(retrieval.retrieval_id, status, "; ".join(result.warnings), retrieval.sha256, result.format,
                           result.engine, len(pieces), result.warnings, seconds, result.device)
