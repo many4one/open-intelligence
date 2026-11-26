@@ -180,7 +180,7 @@ Kennungen, Prüfaufwand nach Art der Wiedergabe), Plan in [c1-plan.md](c1-plan.m
 
 ### Strang Rechercheplaner (Vorschlag)
 
-**Vorschlag vom 26.11.2026, überarbeitet nach der Prüfung von #170; nicht freigegeben.** Die grundsätzliche
+**Vorschlag vom 26.11.2026, überarbeitet nach zwei Prüfungen von #170; nicht freigegeben.** Die grundsätzliche
 Architektur ist befürwortet. Konzept, Datenmodell, Freigabepunkte, Budgets, Abnahmetests und verbleibende
 Fragen: [rechercheplaner.md](rechercheplaner.md); Entscheidungen ADR-073 bis ADR-075 (Status Proposed).
 Bis zur Freigabe ändert dieser Abschnitt nichts an Reihenfolge oder Bausteinen oben.
@@ -191,8 +191,11 @@ die Vereinbarung (P1) und gibt das Recherchekonzept mit seiner Außenfreigabe fr
 Recherche alle Fragen durchgehend ab, beginnend mit der eigenen Wissensbasis, und sammelt Entscheidungen im
 Prüfkorb. Sie hält nur bei notwendiger Auftragsänderung, nicht auflösbarem Hindernis, erschöpftem
 Gesamtbudget, Frist oder Haltewunsch. Kein automatischer Abschluss ersetzt eine Aussageprüfung. Jeder
-Netzzugriff geht durch `authorize` (Quellzugriff), neue Schutzstufe `rein_lokal`. Durchsetzung im Code,
-kein Agenten-Framework.
+Netzzugriff geht durch `authorize` (Quellzugriff) mit ausdrücklicher Connector-Erlaubnis je Bereich, neue
+Schutzstufe `rein_lokal`. Quellenqualität wird bezogen auf Quellentyp, Frage und Aussage bewertet
+(Dokument, Belegeignung, Erkenntnisgrundlage), mit versionierten Bewertungsprofilen, ohne Gesamtnote; die
+Auswahl ist mehrstufig mit einer technischen Grundlinie, die immer nutzbar bleibt. Durchsetzung im Code,
+kein Agenten-Framework, keine Bewertungsplattform.
 
 **Reihenfolge (Entscheidung F5):** zuerst C1 abschließen (C1.2–C1.4); danach Strang R, verzahnt mit C2;
 gemeinsame Infrastruktur (Quellzugriff und Connector-Interface mit Monitoring-Schritt 2, dauerhafte
@@ -205,15 +208,15 @@ Hintergrundaufträge, lokale KI-Vorschläge, Sammlungen) nur einmal.
 | R2 | Projekt, Vereinbarung, Konzept mit Außenfreigabe ohne KI; P1/P2; ein Fall je Projekt | Ausführung ohne freigegebenes Konzept technisch verweigert; Löschung hat Vorrang |
 | R3 | Bestandsaufnahme: Vorhandenes, Veraltetes, Lücken, Analysevermerk | keine externe Aufgabe für Beantwortetes |
 | R4 | Ausführung ohne KI: Aktionszustände, Grenzen auf drei Ebenen, Ausführungssperre, Wiederanlauf, Kandidaten, Quellenfamilien, Prüfkorb | kein unkontrollierter Wiederholungsaufruf; kein zweiter Prozess |
-| R5 | Fortschritt und Abschluss ohne KI: drei Stände je Frage, Qualitätskriterien, Gegenbelegsuche, Recherchegrenzen | **Meilenstein: vollständiger Ablauf ohne Modell** an einer echten Finanzlobby-Frage |
-| R6 | OpenAlex und Crossref nach Quellenprüfung | wissenschaftliche Quellen, Volltext nur mit Lizenz |
-| R7 | Aussagenvorschläge im Projekt mit lokalem Modell (mit C2) | Vorschläge im Prüfkorb, manuelle Abnahme nach AGENTS.md |
+| R5 | Fortschritt und Abschluss ohne KI: drei Stände je Frage, Qualitätskriterien, Gegenbelegsuche, Recherchegrenzen; Bewertungseinträge (technisch, Person) mit allgemeinem Profil und Profilen für parlamentarische Dokumente und Lobbyregister; technische Grundlinie der Vorauswahl | **Meilenstein: vollständiger Ablauf ohne Modell** an einer echten Finanzlobby-Frage |
+| R6 | OpenAlex und Crossref nach Quellenprüfung; Studienprofil nach Prüfung der Referenzen | wissenschaftliche Quellen, Volltext nur mit Lizenz, Rücknahmen aus Anbieterangaben |
+| R7 | Aussagenvorschläge und Quellenbewertung mit lokalem Modell (mit C2) | Vorschläge im Prüfkorb, manuelle Abnahme nach AGENTS.md, empirische Prüfung der Bewertung an einem kleinen Referenzdatensatz |
 | R8 | Planungsgespräch und Konzeptvorschlag | Gespräch kann keine externe Suche auslösen; Vorschlag wirksam erst nach P2 |
-| R9 | Adaptive Steuerung mit Modell | Kanarienwort aus dem inneren Kontext erscheint in keiner Anfrage |
+| R9 | Adaptive Steuerung und KI-Vorauswahl mit Modell | Kanarienwort aus dem inneren Kontext erscheint in keiner Anfrage; KI-Vorauswahl nur eingeschaltet, wenn sie die technische Grundlinie empirisch übertrifft |
 | R10 | Publikationsplan und Manuskriptprüfung (mit Sammlungen aus C2) | Kapitel über Budget und Passagen ohne Fragenbezug werden gemeldet |
 
-Abnahmetests je Schritt (Sicherheit S1–S12, Budget B1–B8, Wiederanlauf W1–W5, Abschluss A1–A7,
-Wiederverwendung V1–V4, Löschung L1–L3): [rechercheplaner.md, Abschnitt 13](rechercheplaner.md#13-implementierungsplanung-und-abnahmetests).
+Abnahmetests je Schritt (Sicherheit S1–S13, Budget B1–B9, Wiederanlauf W1–W7, Abschluss A1–A8,
+Quellenbewertung Q1–Q9, Wiederverwendung V1–V4, Löschung L1–L4; empirische Prüfung 13.5): [rechercheplaner.md, Abschnitt 13](rechercheplaner.md#13-implementierungsplanung-und-abnahmetests).
 Keine kostenpflichtigen Modellaufrufe in der Testsuite.
 
 ### Strang Gesetzgebung

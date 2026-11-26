@@ -1,6 +1,6 @@
 # Rechercheplaner: Konzept zur Prüfung
 
-Stand: 26.11.2026, zweite Fassung nach der Prüfung von PR #170. **Vorschlag, nicht angenommen.** Die
+Stand: 26.11.2026, dritte Fassung nach der zweiten Prüfung von PR #170 (Quellenqualität, mehrstufige Auswahl, Entscheidungen V1–V8). **Vorschlag, nicht angenommen.** Die
 grundsätzliche Architektur ist befürwortet; diese Fassung arbeitet die geforderten Änderungen ein
 (durchgehende Recherche, vollständige Sicherheitsarchitektur, Budget und Wiederanlauf, Qualität statt
 Menge, Wiederverwendung, Löschung, Entscheidungen F1–F12). Verbindlich wird sie erst mit der Annahme von
@@ -122,7 +122,8 @@ allgemeine Run-, Pack- und Graph-Architektur bleibt zurückgestellt; ADR-020 (Au
 Aufgaben, Quellen, Qualitätskriterien, Budgets, Gliederung; **Außenfreigabe** (für externe Anfragen
 freigegebene Begriffe und Parameter); Bestandsaufnahme je Frage; Quellenkandidat; Quellenfamilie;
 Prüfkorb; Änderungsvorschlag; Vormerkung; drei Stände je Frage (Recherche, Prüfung, Inhalt);
-Publikationsrolle; Wortbudget je Kapitel.
+Publikationsrolle; Wortbudget je Kapitel; Bewertungsprofile und Bewertungseinträge für Dokument und
+Belegeignung (8.7–8.9).
 
 **Technisch:**
 
@@ -171,9 +172,10 @@ Konfiguration der Bedienerin und das **Verbrauchsbuch der Installation** (7.4).
 | `outbound_releases` | Teil einer Konzeptversion: freigegebene Begriffe, Begriffskombinationen, Parameter (Connector, Filter, Zeitraum), erlaubte Folgezugriffe (Referenzen, Abruf gefundener Dokumente) | nur mit dem Konzept |
 | `research_actions` | Konzeptversion, Aufgabe, Art (4.6), **Zustand** (7.1), Connector, Anfrage (nur aus Außenkontext), Entscheidung von `authorize`, Reservierung, Verbrauch, erzeugte Objekte, Begründung, Modelllauf, Zeiten | nur anhängend; Zustandsübergänge als eigene Einträge |
 | `source_candidates` | Aufgabe, Connector, Kennungen (DOI, ISBN, CELEX, LEI …), Metadaten-Original, Zugang (nur Metadaten, offener Volltext mit Lizenz, nicht zugänglich), Status, Quellenfamilie, Relevanzvorschlag | Status wechselt; Verlauf im Protokoll |
-| `source_families` | Gruppen von Quellen gleicher Herkunft (8.2): gemeinsame Primärquelle, Fassungen, Übersetzungen, Abdrucke; Grund der Zuordnung; Bestätigung durch Person | Zuordnung nur anhängend |
+| `source_families` | Beziehungen zwischen Quellen (8.2) mit Art (technisches Duplikat, Fassungsbeziehung, vermutete inhaltliche Abhängigkeit), Grund und Bestätigung durch Person | Zuordnung nur anhängend |
+| `source_assessments` | Bewertungseinträge der Ebenen 1 und 2 (8.8): Bezug (Original, Fassung, optional Frage, Aussage, Beleg), Profil und Version, Kriterium, Methode, Ergebnis, Begründung, Grundlage, Unsicherheit, Modelllauf oder Person, Status; bei Ebene 1 je Frage auch die vorgesehene Verwendung und ein Ausschlussgrund (8.9) | nur anhängend; neue Bewertung ersetzt die alte |
 | `question_links` | Aussage-`uid` → Frage (Konzeptversion, Schlüssel), Art (beantwortet, widerspricht, Hintergrund, Gegenposition) | nur anhängend, Entfernen als Vermerk mit Grund |
-| `analysis_notes` | Original (SHA-256, Textfassung), Frage, Verfahren und Version, Modelllauf, Ergebnis (Aussagen, „nichts gefunden“) | nur anhängend; Grundlage der Wiederverwendung (6.5) |
+| `analysis_notes` | Original (SHA-256, Textfassung), Frage, Verfahren und Version, Modelllauf, **Status** (erfolgreich und vollständig, unvollständig mit abgedeckten Abschnitten und Grund, fehlgeschlagen), Ergebnis (Aussagen, „nichts gefunden“) | nur anhängend; Grundlage der Wiederverwendung (6.5) |
 | `review_items` | Prüfkorb (5.2): Art, Bezug, Grund, erstellt, erledigt durch | erledigen nur durch Person oder durch einen bestehenden Prüfvermerk |
 | `question_decisions` | Frage, Entscheidung der Person (inhaltlich beantwortet, teilweise, nicht abschließend beantwortbar, weiter recherchieren), Begründung, Stand der Kriterien zum Zeitpunkt | nur anhängend |
 | `change_proposals` | vorgeschlagene Änderung am Auftrag, Auslöser, betroffene Aufgaben, blockierend ja/nein, Entscheidung | Entscheidung nur durch Person |
@@ -183,6 +185,12 @@ Konfiguration der Bedienerin und das **Verbrauchsbuch der Installation** (7.4).
 Fragen und Aufgaben haben stabile Schlüssel (`F1`, `T3`), die über Konzeptversionen erhalten bleiben.
 Budgets sind **Gesamtwerte des Projekts**; der Verbrauch ist die Summe aller Aktionen über alle
 Konzeptversionen und wird nie zurückgesetzt (7.3).
+
+Bewusst **nicht** als eigene Objekte: Bewertungsprofile (Dateien im Repository, 8.7), vorgesehene
+Verwendung (Feld im Bewertungseintrag), eine Gesamtnote einer Quelle (gibt es nicht). Bestehende Objekte
+werden nur ergänzt: Kandidaten verweisen auf Bewertungseinträge, Belege bekommen keine neuen Felder (die
+Belegeignung steht im Bewertungseintrag mit Verweis auf den Beleg), Modellläufe und Prüfvermerke bleiben
+unverändert.
 
 ### 4.3 Zustände
 
@@ -269,6 +277,7 @@ Die Ablaufsteuerung kennt genau diese Aktionen; jede andere wird abgelehnt und p
 | `import` | Abruf und Speichern über `collect` | Quellzugriff, Quellbedingungen, rechtmäßiger Zugang, Größengrenzen | laut Katalog; doppelte Bytes werden nicht doppelt gespeichert |
 | `analyse` | gezielte Analyse eines Originals zu einer Frage | Analysevermerk (6.5), Modellaufruf, externe KI nur nach `authorize` | lokal wiederholbar, extern nie automatisch |
 | `pruefung` | Zitatprüfung der vorgeschlagenen Belege | deterministisch | wiederholbar |
+| `bewertung` | Bewertungseinträge der Ebenen 1 und 2 nach Profil (8.7–8.9) | technisch zuerst; Modellaufruf nur für semantische Kriterien; Wiederverwendungsregel (8.8) | technisch wiederholbar; extern nie automatisch |
 | `familie` | Quellen einer Familie zuordnen (Vorschlag) | Kennungen, Textabgleich | wiederholbar |
 | `pfad_beenden` | Aufgabe als ausgeschöpft vermerken | Sättigungsregel (8.4) | wiederholbar |
 | `vormerken` | Thema außerhalb des Auftrags vormerken | keine weitere Recherche dazu | wiederholbar |
@@ -319,7 +328,10 @@ Was eine Person entscheiden muss, sammelt die Recherche im **Prüfkorb**, ohne a
   technisch verifiziertem Zitat kommen nicht in den Prüfkorb (Grundsatz 8), außer bei einem aktiven
   widersprechenden Beleg.
 - mögliche Widersprüche (`contradicts`-Vorschläge);
-- vorgeschlagene Quellenfamilien;
+- vermutete inhaltliche Abhängigkeiten (8.2);
+- Quellenbewertungen nur in den Fällen aus 8.8 (tragende Quellen, entscheidende Qualitätsprobleme,
+  strittige Bewertungen, relevante Unsicherheiten), nicht jede einzelne Bewertung;
+- nicht ausgeführte Aufgaben, besonders Gegenbelegsuchen (8.4);
 - nicht blockierende Änderungsvorschläge und Vormerkungen;
 - Aktionen im Zustand „Abrechnung ungeklärt“ (7.1);
 - Kandidaten, die nur eine Person beschaffen kann (nicht zugänglich);
@@ -443,14 +455,18 @@ Beginn jeder Konzeptversion:
   Entscheidungen früherer Projekte zu gleichen Teilfragen; frühere Exporte.
 - **Veraltetes erkennen:** Aussagen „erneut zu prüfen“ oder „strittig“; Belege auf zurückgezogenen oder
   gesperrten Quellen; Originale, zu denen eine neuere Fassung gespeichert ist; Quellen außerhalb der
-  vereinbarten Zeit; Quellen mit gemeldeter Korrektur oder Rücknahme, wo die Quelle das angibt.
+  vereinbarten Zeit; Quellen mit gemeldeter Korrektur oder Rücknahme, nach Angaben des Anbieters und bei
+  Bedarf weiterer vertrauenswürdiger Metadatenquellen, die als Connector geprüft sind (V4).
 - **Lücken bestimmen:** Teilfragen, Perspektiven und Gegenpositionen ohne verwendbare Aussage; nur
   veraltete Grundlage; nur eine Quellenfamilie.
 - **Ausrichten:** Aufgaben zielen auf diese Lücken. Eine Teilfrage, die schon beantwortet ist, bekommt
   keine Aufgabe, nur eine Prüfung auf Aktualität.
-- **Nicht doppelt analysieren:** Ein Analysevermerk für dasselbe Original (SHA-256, Textfassung), dieselbe
-  Frage und dieselbe Verfahrensversion verhindert eine erneute Analyse; die Aussagen daraus werden
-  zugeordnet. Eine neue Analyse nur bei neuer Textfassung, neuer Frage oder neuem Verfahren.
+- **Nicht doppelt analysieren:** Nur ein Analysevermerk mit Status **erfolgreich und vollständig** für
+  dasselbe Original (SHA-256, Textfassung), dieselbe Frage und dieselbe Verfahrensversion verhindert eine
+  erneute Analyse; die Aussagen daraus werden zugeordnet. Ein **unvollständiger** Vermerk (Abschnitte
+  ausgelassen, Budget- oder Zeitgrenze, Textfassung nur teilweise lesbar) führt zur Nachanalyse der
+  fehlenden Abschnitte; ein **fehlgeschlagener** verhindert nichts. Eine neue Analyse auch bei neuer
+  Textfassung, neuer Frage oder neuem Verfahren. Gleiches gilt für Bewertungseinträge (8.8).
 - **Schutz gilt auch hier:** Gesperrtes und Verborgenes wird nicht gefunden; aus fremden Bereichen wird
   nichts kopiert, nur über die Recherchefreigabe gelesen und mit Herkunft angezeigt; eine Übernahme ist
   die Wissensübernahme aus C2.
@@ -497,11 +513,22 @@ Reservierungen werden so konservativ wie möglich gezählt.
 
 ### 7.2 Wiederanlauf und Ausführungssperre
 
-- **Eine Ausführung je Projekt:** Die Schleife erwirbt eine Ausführungssperre (Halter, Ablaufzeit, im
-  Projekt gespeichert, mit prozessübergreifender Dateisperre wie `deletion_lock`) und verlängert sie
-  zwischen Aktionen. Ein zweiter Prozess wird abgewiesen (Kommandozeile und Redaktion gleich).
-- **Nach Absturz oder abgelaufener Sperre:** Das Projekt steht auf „unterbrochen“. Beim Wiederanlauf
-  werden alle Aktionen „gestartet“ zu „Abrechnung ungeklärt“, alle „reserviert“ zu „verworfen“.
+- **Eine Ausführung je Projekt.** Maßgeblich ist eine **Dateisperre des Betriebssystems** (exklusiv, je
+  Projekt, im Bereichsverzeichnis, wie `deletion_lock`). Der ausführende Prozess hält sie während des
+  ganzen Laufs, auch während einer laufenden Aktion. Das Betriebssystem gibt sie frei, wenn der Prozess
+  endet, auch bei einem Absturz. Ein zweiter Prozess (Kommandozeile oder Redaktion) bekommt sie nicht und
+  wird abgewiesen.
+- **Die Lease ist nur Anzeige und Lebenszeichen.** Halter, Beginn und letztes Lebenszeichen stehen im
+  Projekt, damit Redaktion und Kommandozeile zeigen können, wer läuft. Eine abgelaufene Lease gibt
+  **keine** Berechtigung, die Ausführung zu übernehmen: Übernehmen darf nur, wer die Dateisperre erwirbt.
+  Ist die Lease abgelaufen, die Dateisperre aber noch gehalten, gilt das Projekt als „reagiert nicht“; die
+  Person kann den Prozess beenden, danach ist die Sperre frei.
+- **Wiederanlauf** beginnt erst, wenn die Dateisperre erworben ist; damit ist sicher, dass kein anderer
+  Prozess mehr eine Aktion ausführt. Dann werden alle Aktionen „gestartet“ zu „Abrechnung ungeklärt“, alle
+  „reserviert“ zu „verworfen“, und das Projekt läuft weiter.
+- **Grenze:** Dateisperren gelten nur auf lokalen Dateisystemen zuverlässig. Für Netzlaufwerke und den
+  Serverbetrieb (Schritt D) braucht es eine Sperre im Datenbanksystem; bis dahin verweigert der Planer den
+  Start, wenn der Bereich nicht auf einem lokalen Dateisystem liegt.
 - **Wiederholung:** Aktionen ohne Wirkung nach außen (`bestand`, `pruefung`, `stand`, lokale Analyse)
   werden neu ausgeführt. **Externe Modellaufrufe werden nie automatisch wiederholt**; sie kommen in den
   Prüfkorb (wiederholen, verwerfen, Verbrauch eintragen). Connector-Anfragen werden nur wiederholt, wenn
@@ -518,8 +545,8 @@ Reservierungen werden so konservativ wie möglich gezählt.
 | Arbeitsbereich | Bereichsmanifest | Bedienerin | nur gleich oder enger als die Installation |
 | Projekt | Konzept (Gesamtwerte) und Fragenbudgets | Person mit P2/P3 | nur gleich oder enger als der Bereich; Validierung vor P2 |
 
-- Eine Reservierung prüft alle drei Ebenen in einem Schritt; fehlt eine Angabe oder ist sie unlesbar,
-  wird verweigert.
+- Eine Reservierung prüft alle drei Ebenen; fehlt eine Angabe oder ist sie unlesbar, wird verweigert.
+  Wie das über zwei Speicher ausfallsicher geschieht, steht in 7.4.
 - **Konzeptwechsel setzt nichts zurück:** Projektbudgets sind Gesamtwerte über alle Versionen; eine neue
   Version kann den Gesamtwert erhöhen (P3), der bisherige Verbrauch bleibt angerechnet.
 - **Mehrere Projekte** (F12) teilen Bereichs- und Installationsgrenzen und die Ratenlimits je Connector.
@@ -533,10 +560,29 @@ Reservierungen werden so konservativ wie möglich gezählt.
 ### 7.4 Verbrauchsbuch der Installation
 
 Für die Installationsgrenze braucht es eine Summe über Bereiche. Das Verbrauchsbuch der Installation
-enthält nur Beträge, Zeitraum, Bereichskennung, Projekt-`uid` und Aktions-`uid`, **keinen Inhalt** (keine
-Anfragen, Titel, Begriffe). Es liegt im Datenverzeichnis der Installation, wird unter einer Dateisperre
-geschrieben und folgt bei Schritt E der Mandantentrennung (je Mandant ein Buch). Die Bereichskennung
-verrät, dass ein Bereich recherchiert; das ist eine offene Frage (15.2, V3).
+enthält nur Beträge, Zeitraum, eine **inhaltsfreie technische Bereichskennung**, Projekt-`uid` und
+Aktions-`uid`; **keinen Inhalt** (keine Anfragen, Titel, Begriffe, Namen). Es liegt im Datenverzeichnis der
+Installation und wird unter einer eigenen Dateisperre geschrieben (Entscheidung V3). Mit Schritt E erhält
+jeder Mandant ein eigenes Buch; die Installationsgrenze bleibt durchsetzbar, weil die Bedienerin die
+Summen der Mandantenbücher ohne deren Inhalt prüft.
+
+**Ausfallsichere Reservierung über drei Ebenen.** Bereichs- und Projektgrenze liegen in derselben
+Datenbank des Bereichs und werden in **einer** Transaktion geprüft und reserviert. Das Verbrauchsbuch der
+Installation ist ein anderer Speicher; eine gemeinsame Transaktion gibt es nicht. Deshalb gilt eine feste
+Reihenfolge, die bei jedem Ausfall **zu viel, nie zu wenig** anrechnet:
+
+1. Unter der Sperre des Verbrauchsbuchs: Installationsgrenze prüfen und eine Reservierung mit Aktions-`uid`
+   eintragen.
+2. In der Transaktion des Bereichs: Bereichs- und Projektgrenze prüfen, Aktion „reserviert“ schreiben.
+   Scheitert das, wird die Reservierung aus Schritt 1 wieder ausgetragen.
+3. Abrechnung in umgekehrter Folge: erst die Aktion im Bereich (abgeschlossen, fehlgeschlagen,
+   ungeklärt), dann der Eintrag im Verbrauchsbuch.
+
+Bricht der Ablauf zwischen den Schritten ab, steht im Verbrauchsbuch eine Reservierung ohne passende
+Aktion oder ohne Abrechnung; sie zählt weiter voll. Beim nächsten Start gleicht die Ausführung unter beiden
+Sperren ab: Eine Installationsreservierung wird nur freigegeben oder abgerechnet, wenn der Bereich die
+zugehörige Aktion als verworfen, fehlgeschlagen oder abgeschlossen ausweist, oder wenn sicher ist, dass
+sie dort nie angelegt wurde. Ungeklärte Abrechnungen bleiben voll angerechnet (V5).
 
 ### 7.5 Zeitlimits, Abbruch, Schutzverschärfung
 
@@ -565,19 +611,36 @@ Zahlen von Aussagen und Quellen sind **Hilfsindikatoren**, keine Beweise für au
 Sie stehen in der Ansicht, aber keine Mindestzahl schließt eine Frage ab, und keine Mindestzahl veranlasst
 die KI, Aussagen zu erzeugen.
 
+**Quellenqualität ist bezogen, nicht pauschal.** Die Qualität einer Quelle wird nicht allgemein bewertet,
+sondern in Bezug auf ihren Quellentyp, die Forschungsfrage und die konkrete Aussage, für die sie als Beleg
+dienen soll. Drei Ebenen werden getrennt:
+
+| Ebene | Gegenstand | wo |
+| --- | --- | --- |
+| 1 Dokument | Merkmale und Qualität eines einzelnen Dokuments in seiner Fassung, nach dem Profil seines Quellentyps | 8.7, 8.8 |
+| 2 Belegeignung | Eignung eines Dokuments, genauer einer Belegstelle, für eine bestimmte Aussage | 8.8 |
+| 3 Erkenntnisgrundlage | Qualität der gesamten Grundlage einer Forschungsfrage | 8.2–8.6 (Kriterien je Frage) |
+
+Ebene 3 stützt sich auf die Ebenen 1 und 2, ersetzt sie aber nicht, und keine Ebene bestätigt eine
+Aussage.
+
 ### 8.2 Herkunft und Abhängigkeit von Quellen (F11)
 
 Die Maschine macht sichtbar, woher Quellen stammen und wie sie zusammenhängen; ob sie inhaltlich
 unabhängig sind, beurteilt die Redaktion.
 
-- **Quellenfamilie:** Quellen, die auf derselben Primärquelle beruhen oder Fassungen desselben Werks sind:
-  - gleiche Kennung oder gleiche Bytes;
-  - Fassungsbeziehungen der Quelle (Vorabdruck und Veröffentlichung, Korrektur, Übersetzung), wo der
-    Connector sie liefert;
-  - geteilter Wortlaut (`documents/reuse.py`), etwa Pressemitteilung und Artikel, Abdruck, Übernahme;
-  - gemeinsame zitierte Primärquelle (Referenzen), Herausgeber oder Verfasser.
-- Familien sind Vorschläge mit Grund; die Person bestätigt oder trennt sie.
-- Übersetzungen und Fassungen zählen als eine Familie, nicht als Bestätigung.
+Drei Arten von Beziehung werden getrennt geführt, weil sie verschieden sicher sind:
+
+| Art | Grundlage | Ermittlung | Wirkung |
+| --- | --- | --- | --- |
+| **technisches Duplikat** | gleiche Bytes (SHA-256) oder gleiche eindeutige Kennung (DOI, CELEX, ISBN derselben Ausgabe) | deterministisch | dieselbe Quelle; zählt einmal |
+| **Fassungsbeziehung** | Angabe der Quelle (Vorabdruck und Veröffentlichung, Korrektur, Übersetzung, neue Fassung) oder nahezu vollständig geteilter Wortlaut (`documents/reuse.py`) | deterministisch aus Anbieterangaben und Textabgleich | eine Quellenfamilie; Fassungen und Übersetzungen zählen nicht als Bestätigung |
+| **vermutete inhaltliche Abhängigkeit** | teilweise geteilter Wortlaut (Pressemitteilung und Artikel, Übernahme), gemeinsame zitierte Primärquelle, Modellvorschlag | Vorschlag mit Grund | erst nach Bestätigung durch die Person eine Familie; bis dahin als Hinweis sichtbar |
+
+- **Gleiche Verfasser oder Herausgeber allein begründen keine Familie.** Sie werden als Merkmal „gemeinsame
+  Urheberschaft“ angezeigt, weil sie für die Beurteilung der Unabhängigkeit wichtig sein können, ohne
+  Quellen zusammenzufassen.
+- Die Person bestätigt oder trennt Familien und Abhängigkeiten.
 
 ### 8.3 Qualitätskriterien je Frage
 
@@ -588,9 +651,9 @@ Person zu beurteilen) und, falls vorhanden, die Beurteilung. Keine Prozentwerte,
 | Kriterium | maschinelle Signale | Beurteilung der Person |
 | --- | --- | --- |
 | Abdeckung | Teilfragen, Perspektiven und Gegenpositionen aus der Vereinbarung mit und ohne zugeordnete Aussagen; Zahl der Quellenfamilien je Perspektive | Ist die Frage in ihren vereinbarten Teilen erfasst? |
-| Herkunft | Familien, gemeinsame Primärquellen, Fassungen, Selbstangaben (Register) | Beruht die Antwort auf voneinander unabhängigen Grundlagen? |
+| Herkunft | Familien, vermutete Abhängigkeiten, gemeinsame Urheberschaft, Selbstangaben (Register) | Beruht die Antwort auf voneinander unabhängigen Grundlagen? |
 | Aktualität | Datum der Quellen gegen die vereinbarte Zeit; neuere Fassungen; gemeldete Korrekturen oder Rücknahmen; veraltete Aussagen (6.5) | Ist der Stand aktuell genug? |
-| methodische Qualität | Quellenart aus Metadaten (begutachtet, amtlich, Register, Presse, graue Literatur) gegen die methodischen Anforderungen des Konzepts | Trägt die Methode die Aussage? |
+| methodische Qualität | Dokument- und Belegbewertungen (Ebenen 1 und 2) der tragenden Quellen gegen die Qualitätsanforderungen des Konzepts; unbekannte Kriterien | Trägt die Methode die Aussage? |
 | Widersprüche | offene und entschiedene Widersprüche, „strittig“ | Sind Widersprüche aufgelöst oder offen benannt? |
 | Gegenpositionen | Ergebnis jeder Gegenbelegsuche (8.5) | Ist die Gegenposition angemessen berücksichtigt? |
 | Erkenntnisgewinn | neue Familien und neue geprüfte Aussagen der letzten Aktionen; Sättigung (8.4) | Lässt weitere Recherche Relevantes erwarten? |
@@ -602,9 +665,15 @@ Person zu beurteilen) und, falls vorhanden, die Beurteilung. Keine Prozentwerte,
 Die Recherche einer Frage ist technisch abgeschlossen, wenn eine dieser Bedingungen gilt:
 
 - alle Aufgaben der Frage sind erledigt oder ausgeschöpft;
-- **Sättigung:** die letzten *k* Suchen aller Aufgaben der Frage brachten keine neue Quellenfamilie und
+- **Sättigung:** die letzten *k* Suchen der Aufgaben der Frage brachten keine neue Quellenfamilie und
   keinen neuen ausgewählten Kandidaten (*k* im Konzept);
 - das Fragenbudget ist erreicht (dann mit diesem Haltegrund).
+
+Sättigung gilt **je Aufgabe**, nie für Aufgaben, die noch nicht liefen. Eine im Konzept verlangte
+Gegenbelegsuche wird durch Sättigung anderer Aufgaben nie übersprungen: Sie ist ausgeführt, oder sie steht
+ausdrücklich als **nicht ausgeführt** mit Grund (Budget, Zugang, Schutzstufe, Hindernis). Dasselbe gilt
+für jede andere nicht ausgeführte Aufgabe. Nicht ausgeführte Aufgaben erscheinen in Fortschritt,
+Prüfkorb und Abschlussbericht als Recherchegrenze.
 
 Danach steht die Frage im Prüfkorb zur inhaltlichen Entscheidung. Der Abschlussvorschlag einer Frage hält
 das Projekt nicht an (5.3).
@@ -624,7 +693,143 @@ Die Person entscheidet je Frage (beantwortet, teilweise beantwortet, nicht absch
 für das Projekt. Der Abschlussbericht nennt getrennt: Haltegrund, Ergebnis je Frage, verwendete
 Quellenfamilien, offene Prüfungen (bewusst offen gelassen), Widersprüche, Gegenbelegsuchen mit Ergebnis,
 nicht zugängliche oder nicht angebundene Quellen, Budgetreduktionen, verbleibende Unsicherheiten. Ein
-Projekt kann mit offenen Prüfungen abgeschlossen werden; diese Aussagen bleiben unverwendbar.
+Projekt kann mit offenen Prüfungen abgeschlossen werden; diese Aussagen bleiben unverwendbar. Nicht
+ausgeführte Aufgaben, besonders Gegenbelegsuchen, stehen mit Grund im Bericht.
+
+### 8.7 Bewertungsprofile
+
+Ein **Bewertungsprofil** ist ein kleines, versioniertes Datenschema (eine Datei je Profil im Repository,
+keine Logik): Kennung, Version, Quellentypen, Kriterien. Ein typspezifisches Profil ergänzt das
+allgemeine; es ersetzt es nicht. Eine Änderung ist eine neue Version; jede Bewertung nennt Profil,
+Version und Kriterium. Das Konzept nennt die Profile und Qualitätsanforderungen, die für eine Frage gelten
+(etwa: für Wirkungsaussagen nur Studien mit beschriebenem Design); diese Anforderungen werden mit P2
+freigegeben.
+
+Je **Kriterium**: Schlüssel; Prüffrage; Ebene (Dokument, Belegeignung oder beides); zulässige Methoden
+(technisch, KI, Person); Ergebniswerte als benannte Kategorien (kein Zahlenwert), immer einschließlich
+**unbekannt** und **nicht anwendbar**; technische Signalquellen (Metadatenfelder, Anbieterangaben);
+Hinweis auf eine Referenz, falls das Kriterium sich an einem etablierten Verfahren orientiert.
+
+**Allgemeines Profil** (alle Quellentypen):
+
+| Kriterium | Ebene | typische Methode |
+| --- | --- | --- |
+| Herkunft, Identität, Provenienz (Verfasser, Herausgeber, Kennung, Abrufweg, SHA-256) | Dokument | technisch |
+| Aktualität, Fassung, Korrekturen, Rücknahmen | Dokument | technisch (Anbieterangaben, weitere vertrauenswürdige Metadatenquellen) |
+| Relevanz zur konkreten Forschungsfrage | Dokument je Frage | KI-Vorschlag, Person |
+| Primär- oder Sekundärquelle (für diese Aussage) | Belegeignung | KI-Vorschlag, Person |
+| methodische Qualität | Dokument | Profil des Quellentyps |
+| Finanzierung, Auftraggeber, dokumentierte Interessenkonflikte | Dokument | technisch, wo Metadaten es angeben; sonst KI mit Belegstelle |
+| Unabhängigkeit und Abhängigkeit von anderen Quellen | Dokument | technisch (8.2), Vorschlag |
+| Nachprüfbarkeit von Daten und Belegen | Dokument | KI mit Belegstelle, Person |
+| Aussagekraft für die konkrete Behauptung | Belegeignung | KI-Vorschlag, Person |
+| verbleibende Unsicherheiten und Einschränkungen | beide | KI mit Belegstelle, Person |
+
+**Typspezifische Profile** (zusätzliche Kriterien):
+
+| Profil | Kriterien |
+| --- | --- |
+| wissenschaftliche Studien und Übersichtsarbeiten | Studiendesign, Stichprobe, Statistik, Verzerrungsrisiken, Kausalität, Übertragbarkeit, Begutachtung, Finanzierung |
+| Gesetze, Gerichtsentscheidungen, parlamentarische Dokumente | Rechtsstatus, Gültigkeit, Fassung, Verfahrensstand, zuständige Institution |
+| Statistiken und Wirtschaftsdaten | Erhebungsmethode, Bezugsgrößen, Definitionen, Zeitraum, Vergleichbarkeit, Revisionen |
+| Unternehmensberichte, Lobbyregister, Stellungnahmen | Selbstangabe, Interessen, Auftraggeber, Berichtspflichten, überprüfbare Tatsachen |
+| journalistische Veröffentlichungen | Originalrecherche, Quellenlage, Trennung von Nachricht und Meinung, unabhängige Bestätigung, Korrekturen |
+| Bücher und historische Quellen | Autor, Fachkompetenz, Edition, historischer Kontext, Quellenapparat, neuerer Forschungsstand |
+
+**Orientierung an etablierten Verfahren.** Für Studien orientieren sich die Kriterien, soweit sinnvoll, an
+den Grundsätzen von **GRADE** (Vertrauen in eine Evidenzgrundlage, etwa nach Verzerrungsrisiko,
+Inkonsistenz, Indirektheit, Unpräzision, Publikationsverzerrung; passt vor allem zu Ebene 3) und an
+den Werkzeugen und Handbüchern von **Cochrane** zum Verzerrungsrisiko einzelner Studien (Ebene 1). Diese
+Zuordnung beruht auf allgemeinem Wissen und ist **vor einer verbindlichen Übernahme an den Originalquellen
+zu prüfen**, einschließlich Lizenz und Zitierweise. Die Profile setzen diese Verfahren weder vollständig um
+noch sind sie ihnen gleichwertig; eine Bewertung nach einem Profil darf nicht als GRADE- oder
+Cochrane-Bewertung bezeichnet werden.
+
+**Schrittweise.** Es werden nicht alle Profile vorab gebaut. Zuerst das allgemeine Profil und die Profile
+der tatsächlich verwendeten Quellen: parlamentarische Dokumente und Lobbyregister/Stellungnahmen
+(vorhandene Connectoren, R5), wissenschaftliche Studien mit OpenAlex und Crossref (R6/R7). Weitere Profile
+erst, wenn ein Projekt solche Quellen nutzt.
+
+### 8.8 Bewertungseintrag: technisch, KI, Person
+
+Jede Bewertung ist ein **Bewertungseintrag** in einer einzigen Tabelle `source_assessments` des
+Wissensspeichers. Er nennt:
+
+- **Bezug:** Original (SHA-256) und Fassung beziehungsweise Textfassung; bei Ebene 1 je Frage oder
+  fragenunabhängig; bei Ebene 2 zusätzlich Aussage und Beleg;
+- Profil, Version und Kriterium;
+- **Prüfmethode:** technisch, KI oder Person;
+- Ergebnis (Kategorie des Kriteriums, auch „unbekannt“ oder „nicht anwendbar“) und Begründung;
+- **Grundlage:** die verwendeten Metadatenfelder oder Originalpassagen; Passagen sind Belegstellen mit
+  Zitatprüfung über `documents/source_text.py`; eine KI-Begründung mit nicht verifizierbarem Zitat ist als
+  „Grundlage nicht belegt“ gekennzeichnet;
+- verbleibende Unsicherheiten;
+- bei KI-Bewertung den **Modelllauf**, bei Person die Bearbeiterin;
+- Status: vorgeschlagen, bestätigt, abgelehnt, ersetzt.
+
+**Regeln:**
+
+- **Technisch vor KI:** Was aus Metadaten, Anbieterangaben, Kennungen, Textabgleich oder Registerfeldern
+  ermittelbar ist, ermittelt die Maschine ohne Modell. Semantische Kriterien (Studiendesign aus dem Text,
+  Aussagekraft, Unsicherheiten) schlägt die KI mit Begründung und Belegstelle vor.
+- **Unbekannt statt erfunden:** Fehlt die Information, ist das Ergebnis „unbekannt“; passt das Kriterium
+  nicht zum Quellentyp oder zur Aussage, „nicht anwendbar“. Eine KI-Bewertung ohne Grundlage ist ungültig.
+- **Kein Gesamtwert:** keine Prozentwerte, keine Punktsumme, keine pauschale Note für eine Quelle. Das
+  Schema hat dafür kein Feld.
+- **Merkmale sind keine Wahrheitsbeweise:** Begutachtungsstatus, Bekanntheit des Herausgebers,
+  Zitierhäufigkeit und institutionelle Herkunft werden als Merkmale erfasst, setzen aber nie automatisch
+  ein Ergebnis zu methodischer Qualität oder inhaltlicher Richtigkeit.
+- **Keine Bestätigung:** Eine Bewertung, auch eine bestätigte, macht keine Aussage verwendbar und ersetzt
+  weder Prüfvermerk noch Passagenprüfung noch Freigabe.
+- **Wiederverwendbare Merkmale und fragenbezogene Bewertungen sind getrennt:** Fragenunabhängige Einträge
+  der Ebene 1 (Herkunft, Fassung, Rücknahme, Finanzierungsangabe, Studiendesign) gehören zum Original und
+  sind in späteren Projekten des Bereichs wiederverwendbar. Relevanz, Verwendung und Belegeignung gehören
+  zu Frage beziehungsweise Aussage.
+- **Wiederverwendung ohne Doppelbewertung** nur, wenn Original und Fassung gleich sind, das Profil dieselbe
+  Version hat, die Bewertung vollständig war und zeitabhängige Kriterien (Rücknahme, Korrektur, neuere
+  Fassung) neu geprüft sind. Fragenbezogene Bewertungen werden für eine andere Frage nicht übernommen,
+  nur als Hinweis gezeigt. Aus anderen Bereichen nur lesend mit Recherchefreigabe.
+- **Prüfkorb nur für Wichtiges:** Nicht jede Bewertung wird einzeln bestätigt. In den Prüfkorb kommen
+  Bewertungen zu **tragenden** Quellen, entscheidende Qualitätsprobleme (Rücknahme, schwerer Mangel einer
+  tragenden Quelle), strittige Bewertungen (technisches Ergebnis und KI-Vorschlag widersprechen sich, oder
+  zwei Bewertungen gleichen Bezugs) und relevante Unsicherheiten („unbekannt“ bei einem Kriterium, das
+  das Konzept für tragende Verwendung verlangt).
+- Schutz-, Budget-, Lösch- und Mandantenregeln gelten unverändert; Bewertungen liegen im Bereich ihres
+  Originals, Begründungen und Passagen werden bei Löschung geleert (12.5).
+
+### 8.9 Mehrstufige Quellenauswahl und vorgesehene Verwendung
+
+Die Auswahl folgt den mit P2 freigegebenen Qualitätsanforderungen, in fünf Stufen; jede Stufe ist teurer als
+die vorige und läuft nur für das, was die vorige übrig lässt:
+
+| Stufe | Inhalt | Methode | Aktionen |
+| --- | --- | --- | --- |
+| 1 | technische Prüfung und Duplikaterkennung: Zugang, Nutzungsbedingungen, Sperrung, Duplikat, Fassung | deterministisch | `suche_extern`, `familie` |
+| 2 | kostengünstige Vorauswahl nach Metadaten, Themenrelevanz und erwartetem Erkenntnisgewinn | **technische Grundlinie** (Begriffe, Felder, Quellentyp, Datum gegen Konzept); optional KI-Vorschlag | `relevanz`, `auswahl` |
+| 3 | gezielte Bewertung ausgewählter Originaldokumente (Ebene 1) | technisch, dann KI nach Profil | `import`, `bewertung` |
+| 4 | aussagebezogene Bewertung bei der Dokumentanalyse (Ebene 2) | KI mit Belegstelle, Person bei tragenden Aussagen | `analyse`, `bewertung` |
+| 5 | quellenübergreifende Prüfung: Abhängigkeiten, Gegenpositionen, Lücken (Ebene 3) | deterministische Signale, Person | `familie`, `stand` |
+
+Die technische Grundlinie der Stufe 2 bleibt immer nutzbar. Die KI-Vorauswahl wird nur eingesetzt, wenn die
+empirische Prüfung (13.5) zeigt, dass sie Ergebnis oder Prüfaufwand verbessert; sonst bleibt es bei der
+Grundlinie.
+
+**Vorgesehene Verwendung** je Quelle und Frage: tragende Erkenntnisgrundlage, ergänzende Quelle,
+Hintergrundinformation, **Interessenposition**, Gegenposition oder Gegenbeleg, zurückgestellt, für die
+konkrete Frage ungeeignet. Sie ist ein Feld des Bewertungseintrags (Ebene 1 je Frage), kein eigenes
+Objekt.
+
+- Eine interessengebundene Quelle (Stellungnahme, Unternehmensbericht, Registereintrag) kann eine
+  geeignete **Primärquelle für die Interessenposition** ihres Verfassers sein; für Tatsachen außerhalb
+  dieser Position braucht es eigene Belege.
+- Methodische Schwächen oder eine Minderheitenposition führen nicht automatisch zum Ausschluss. Sie
+  bestimmen die Verwendung (etwa ergänzend mit benannter Einschränkung, Gegenposition) und erscheinen in
+  den Kriterien der Frage.
+- **Ausschlussgründe sind getrennt:** *technisch* (Duplikat, nicht abrufbar, nicht lesbar), *rechtlich*
+  (Nutzungsbedingungen, Sperrung, kein rechtmäßiger Zugang) und *inhaltlich* (für diese Frage nicht
+  relevant oder ungeeignet). Nur inhaltliche Gründe darf die KI vorschlagen. Jede KI-gestützte Ablehnung
+  hat Begründung und Modelllauf, steht in der Liste der verworfenen Kandidaten und ist durch die Person
+  revidierbar; eine Revision ist ein neuer Eintrag.
 
 ---
 
@@ -639,8 +844,9 @@ Planer nutzen dasselbe Interface.
 
 Suchantworten werden **im rechtlich erlaubten Umfang** als kleine Originale gespeichert (Anfrage, Zeit,
 Anbieter, SHA-256), mit Größengrenze, Quellbedingungen und unter den Lösch- und Sperrregeln (F7). Erlaubt
-die Quelle keine Speicherung der Antwort, werden nur Kennungen und Abrufzeit gespeichert; der Kandidat
-ist dann als „nicht reproduzierbar“ gekennzeichnet (ADR-063).
+die Quelle keine Speicherung der Antwort, wird sie nur im zulässigen Umfang als **Suchhinweis** genutzt
+(Kennungen und Abrufzeit); der Kandidat ist „nicht reproduzierbar“ gekennzeichnet, und Aussagen entstehen
+erst aus einem gespeicherten Original (V7, ADR-063).
 
 ### 9.2 Connector-Katalog
 
@@ -693,7 +899,7 @@ der **Prüfkorb** über alle Projekte des Bereichs.
 | Konzept | Fragen, Aufgaben, **Außenfreigabe** (eigene Tabelle, deutlich als „geht nach außen“ gekennzeichnet), Quellen, Kriterien, Budgets, Gliederung; Validierung; Vergleich | ändern; mit dem Assistenten besprechen; freigeben (P2) |
 | Fortschritt | je Frage die drei Stände, Kriterien mit Signalen, Aussagen (geprüft, ungeprüft), Widersprüche, Lücken, Grenzen; laufender Auftrag; Verbrauch und Rest auf allen Ebenen | starten, anhalten, fortsetzen, abbrechen; P4; P5 je Frage |
 | Prüfkorb | offene Entscheidungen des Projekts nach Art; Aussagen öffnen die Prüfansicht mit Originalpassage daneben | prüfen, entscheiden, klären |
-| Quellen | Kandidaten, Familien, Zugang, Relevanzvorschlag | auswählen, verwerfen, zurückstellen; Familie bestätigen oder trennen |
+| Quellen | Kandidaten mit Stufe der Auswahl, vorgesehener Verwendung, Zugang, Bewertungen je Kriterium (Methode, Ergebnis, Grundlage, „unbekannt“), Beziehungen (Duplikat, Fassung, vermutete Abhängigkeit); Liste verworfener Kandidaten mit Ausschlussgrund | auswählen, verwerfen, zurückstellen, Verwendung ändern, Ablehnung revidieren; Abhängigkeit bestätigen oder trennen |
 | Protokoll | Aktionen mit Zustand, Aufgabe, Begründung, Entscheidung, Verbrauch | „Warum diese Quelle?“ führt hierher |
 | Vormerkungen | Themen außerhalb des Auftrags, Änderungsvorschläge | annehmen (→ P3), neues Projekt, verwerfen |
 | Publikation | Gliederung mit Wortbudget, Aussagen je Kapitel mit Rolle | Rollen bestätigen; Artikelgerüst |
@@ -735,9 +941,15 @@ Quelle?“ zeigt die gespeicherte Begründung der Aktion.
 
 - **Ein Weg „Quellzugriff“** in `authorize` für alles, was ein Connector ins Netz schickt: Suchanfragen,
   Referenzverfolgung, Dokumentabrufe, jede Weiterleitung, sonstige Anfragen (Inhaltsverzeichnisse,
-  Metadaten, robots.txt). Er hat eine eigene Erlaubnis; keine heutige Stufe schließt sie ein. Für die
-  Kommandozeile und Monitoring erteilt die Bedienerin sie als gespeicherte Erlaubnis (15.2, V1); für den
-  Planer verlangt sie zusätzlich eine gültige Außenfreigabe.
+  Metadaten, robots.txt). Er hat eine eigene Erlaubnis; keine heutige Stufe schließt sie ein.
+- **Ausdrückliche Erlaubnis je Arbeitsbereich und Connector** im Bereichsmanifest (Entscheidung V1), von
+  der Bedienerin gesetzt; ohne Eintrag kein Zugriff (fail closed). Für den Planer und für
+  Monitoring-Aufträge verlangt der Zugriff zusätzlich eine gültige Außenfreigabe (V2).
+- **Migration der bestehenden Konfiguration:** Ein einmaliger Befehl ermittelt je Bereich die Connectoren,
+  deren Originale dort bereits gespeichert sind (aus den Abrufvermerken), und zeigt sie der Bedienerin als
+  Vorschlag; erst ihre Bestätigung schreibt die Erlaubnisse ins Manifest. Für den öffentlichen Bereich
+  gilt dasselbe mit den Anbietern aus `PUBLIC_PROVIDERS`. Bis zur Bestätigung verweigert ein Bereich
+  Quellzugriffe und nennt den Befehl; Bereiche mit `rein_lokal` erhalten keine Erlaubnis.
 - **Erzwungen im `Fetcher`:** `Fetcher.get` sendet nur mit einer Quellzugriffsentscheidung für genau
   diesen Bereich, Connector und Zweck; jede Weiterleitung wird über `before_redirect` erneut entschieden
   (Host im Katalog, Schutzstufe, Freigabe). Es gibt keinen zweiten Abrufweg: Ein Architekturtest
@@ -763,6 +975,14 @@ Quelle?“ zeigt die gespeicherte Begründung der Aktion.
 - **Längen- und Zeichengrenzen sind kein Schutz** gegen Abfluss; sie begrenzen nur Fehler. Der Schutz ist,
   dass innerer Kontext nie in die Bildung einer Anfrage gelangt: Die Funktion, die Anfragen bildet,
   bekommt nur den Außenkontext übergeben (Test mit einem Kanarienwort im inneren Kontext).
+- **Was trotzdem offengelegt wird** (dokumentierte Grenze, keine Garantie gegen Abfluss): Jeder erlaubte
+  Quellzugriff legt dem Anbieter die freigegebenen Begriffe und Parameter offen, außerdem Zeitpunkt und
+  Häufigkeit, die gewählten Connectoren, Folgezugriffe (welche Werke ausgewählt wurden), die Netzadresse
+  der Installation und, bei Schlüsseln, die Identität des Kontos. Netzbetreiber sehen zumindest die
+  angefragten Hosts. Aus der Summe der Anfragen lässt sich auf das Rechercheinteresse schließen. Anbieter
+  können protokollieren und weitergeben; das ist nicht rückholbar (V8). Die Architektur begrenzt, *was*
+  hinausgeht; sie kann nicht verhindern, dass das Freigegebene etwas verrät. Wer das ausschließen muss,
+  nutzt `rein_lokal`.
 
 ### 12.3 Schutzstufen
 
@@ -774,8 +994,8 @@ Quelle?“ zeigt die gespeicherte Begründung der Aktion.
 
 Die Stufen sind geordnet und nur verschärfbar. `rein_lokal` erlaubt nur lokale Verarbeitung: eigene
 Originale, Importe durch die Person, lokales Modell auf vertrauenswürdigem Endpunkt. Keine bestehende
-Regel wird abgeschwächt: Quellzugriff wird nur zusätzlich geprüft; die heutige Freiheit der Connectoren in
-`standard` und `keine_externe_ki` bleibt, ist aber nun entschieden und protokolliert.
+Regel wird abgeschwächt: Quellzugriff wird zusätzlich geprüft; in `standard` und `keine_externe_ki`
+braucht er die ausdrückliche Connector-Erlaubnis des Bereichs (12.1); jeder Zugriff wird protokolliert.
 
 ### 12.4 Prompt Injection
 
@@ -784,8 +1004,9 @@ Regel wird abgeschwächt: Quellzugriff wird nur zusätzlich geprüft; die heutig
 - Eine eingeschleuste Anweisung kann höchstens einen Vorschlag ändern, den die Steuerung gegen
   Aktionsliste, Konzept, Außenfreigabe und Budget prüft. Sie kann weder Zustand noch Budget, Freigabe,
   Schutzstufe oder Außenfreigabe setzen.
-- Der wichtigste Abflussweg (vertraulicher Text in einer Anfrage) ist durch die Kontexttrennung (12.2)
-  geschlossen, nicht durch Erkennung.
+- Gegen den wichtigsten Abflussweg (vertraulicher Text in einer Anfrage) wirkt die Kontexttrennung (12.2),
+  nicht eine Erkennung. Sie hält, solange die Trennung im Code korrekt umgesetzt ist (Tests S7, S8); die
+  Offenlegung des Freigegebenen bleibt (12.2).
 - Externe KI nur nach `authorize(Way.EXTERNAL_AI)` je Aufruf mit den Originalen des Kontextpakets; das
   Gespräch ist Inhalt des Bereichs, extern nur mit Opt-in je Projekt (F3).
 
@@ -797,7 +1018,8 @@ auch die neuen Tabellen:
 
 - **Wo geschützter Inhalt stehen kann:** Felder von Vereinbarung und Konzept, Außenfreigabe, Gesprächs-
   beiträge und Notizen, Anfragen, Begründungen, Kandidatenmetadaten, Suchantwort-Originale, Familien-
-  gründe, Prüfkorbgründe, Vormerkungen, Kontextlisten von Modellläufen.
+  gründe, Bewertungseinträge (Begründung, Grundlage, Unsicherheit), Prüfkorbgründe, Vormerkungen,
+  Kontextlisten von Modellläufen.
 - **Was geschieht:**
   - Suchantwort-Originale werden wie jedes Original gelöscht (Tombstone);
   - Inhaltsfelder mit geschütztem oder wiederholtem Wortlaut werden durch einen Löschvermerk ohne Inhalt
@@ -863,15 +1085,15 @@ kostenpflichtigen Modellaufrufe. Die Testkennungen verweisen auf 13.4.
 | # | Inhalt | Abnahme |
 | --- | --- | --- |
 | R0 | Dieses Konzept, ADR-073–075, Planergänzung | Annahme durch die Eignerin |
-| R1 | **Quellzugriff unter einer Autorisierung:** Weg „Quellzugriff“, Erzwingung im `Fetcher` einschließlich Weiterleitungen, Schutzstufe `rein_lokal`, Connector-Interface (K5) und Katalog; alle bestehenden Connectoren, Kommandozeile und Sammelläufe der Fälle darüber | S1–S5, S9; bestehende Connector-Tests grün |
+| R1 | **Quellzugriff unter einer Autorisierung:** Weg „Quellzugriff“, Erzwingung im `Fetcher` einschließlich Weiterleitungen, Schutzstufe `rein_lokal`, Connector-Interface (K5) und Katalog; alle bestehenden Connectoren, Kommandozeile und Sammelläufe der Fälle darüber | S1–S5, S9, S13; Migration der Connector-Erlaubnisse an einer Kopie aller Bereiche; bestehende Connector-Tests grün |
 | R2 | **Projekt, Vereinbarung, Konzept ohne KI:** `Research`, Schema-Migration, P1/P2, Außenfreigabe, Validierung (Connector geprüft, Aufgabe hat Frage und Lücke, Gegenbelegsuche je Hypothese, Kapitelbudgets, Budgets je Ebene), ein Fall je Projekt, Löschabdeckung | S6, B5, L1–L3; Migration zweimal ohne Änderung |
 | R3 | **Bestandsaufnahme:** Vorhandenes, Veraltetes, Lücken je Frage; Analysevermerk; mit Recherchefreigabe auch weitere Bereiche | V1–V4 |
-| R4 | **Ausführung ohne KI:** Aktionszustände, Verbrauchsbuch (Projekt, Bereich, Installation), Ausführungssperre, dauerhafter Auftrag, Wiederanlauf, Kandidaten, Duplikate und Familien (Kennung, Bytes, Textabgleich), Import in den Fall, Prüfkorb, Haltegründe | B1–B4, B6–B8, W1–W5, S7, S8 |
-| R5 | **Fortschritt und Abschluss ohne KI:** drei Stände je Frage, Qualitätskriterien mit Signalen, Gegenbelegsuche mit drei Ergebnissen, Recherchegrenzen, P4/P5, Abschlussbericht; Redaktionsseiten | A1–A7; **Meilenstein: vollständiger Ablauf ohne Modell** an einer echten Finanzlobby-Frage |
-| R6 | **OpenAlex und Crossref** nach Quellenprüfung: Suche, Referenzen, Fassungsbeziehungen, Volltext nur mit Lizenz | gemockte Tests; manueller Live-Test mit drei Fragen; Familien aus Fassungsbeziehungen |
-| R7 | **Aussagenvorschläge im Projekt mit lokalem Modell** (mit C2): gezielte Analyse je Frage über `ai/document.py`, Zitatprüfung, Prüfkorb, Analysevermerk | A2, A6, V3; manuelle Abnahme nach AGENTS.md (Dokumente, Anteil verifizierter Zitate, Stichprobe semantischer Stützung, Prüfzeit) |
+| R4 | **Ausführung ohne KI:** Aktionszustände, Verbrauchsbuch (Projekt, Bereich, Installation), Ausführungssperre, dauerhafter Auftrag, Wiederanlauf, Kandidaten, Duplikate und Familien (Kennung, Bytes, Textabgleich), Import in den Fall, Prüfkorb, Haltegründe | B1–B4, B6–B9, W1–W7, S7, S8 |
+| R5 | **Fortschritt und Abschluss ohne KI:** drei Stände je Frage, Qualitätskriterien mit Signalen, Gegenbelegsuche mit drei Ergebnissen, nicht ausgeführte Aufgaben, Recherchegrenzen, P4/P5, Abschlussbericht; `source_assessments` mit technischen und menschlichen Bewertungen nach dem allgemeinen Profil und den Profilen für parlamentarische Dokumente und Lobbyregister/Stellungnahmen; technische Grundlinie der Vorauswahl; Redaktionsseiten | A1–A8, Q1–Q4, Q6–Q9, L4; **Meilenstein: vollständiger Ablauf ohne Modell** an einer echten Finanzlobby-Frage |
+| R6 | **OpenAlex und Crossref** nach Quellenprüfung: Suche, Referenzen, Fassungsbeziehungen, Korrekturen und Rücknahmen, Volltext nur mit Lizenz; Profil wissenschaftliche Studien (technische Kriterien), nach Prüfung der Referenzen zu GRADE und Cochrane | gemockte Tests; manueller Live-Test mit drei Fragen; Fassungsbeziehungen und Rücknahmen aus Anbieterangaben |
+| R7 | **Aussagenvorschläge und Quellenbewertung mit lokalem Modell** (mit C2): gezielte Analyse je Frage über `ai/document.py`, Zitatprüfung, semantische Kriterien der Ebenen 1 und 2 mit Belegstelle, Prüfkorb, Analysevermerk mit Status | A2, A6, V3, Q5; manuelle Abnahme nach AGENTS.md (Dokumente, Anteil verifizierter Zitate, Stichprobe semantischer Stützung, Prüfzeit); **empirische Prüfung der Quellenbewertung (13.5)** |
 | R8 | **Planungsgespräch und Konzeptvorschlag:** Gespräch mit Lesewerkzeugen, Vorschläge für Vereinbarung und Konzept, Prüfhinweise zur Frage; externes Modell nur mit Opt-in, Autorisierung und Budget | S6, S10, S11; Vorschlag durchläuft dieselbe Validierung; Modellwechsel verliert nichts |
-| R9 | **Adaptive Steuerung mit Modell:** Auswahl unter freigegebenen Kombinationen, Abwandlung nur in offenen Projekten aus dem Außenkontext, Relevanz- und Familienvorschläge, Erkenntnisgewinn, Änderungsvorschläge, Vormerkungen | S7, S12, B2; manuelle Abnahme an zwei bis drei echten Fragen (relevante Kandidaten, Prüfzeit je Aussage) |
+| R9 | **Adaptive Steuerung mit Modell:** Auswahl unter freigegebenen Kombinationen, Abwandlung nur in offenen Projekten aus dem Außenkontext, KI-Vorauswahl (Stufe 2), Relevanz- und Abhängigkeitsvorschläge, Erkenntnisgewinn, Änderungsvorschläge, Vormerkungen | S7, S12, B2, Q4; **empirische Prüfung der Quellenauswahl gegen die technische Grundlinie (13.5)**; die KI-Vorauswahl wird nur eingeschaltet, wenn sie besser ist |
 | R10 | **Publikationsplan und Manuskriptprüfung** (mit den Sammlungen aus C2) | Kapitel über Budget und Passagen ohne Fragenbezug gemeldet; Vorschläge ändern keine bestehende Version |
 
 ### 13.4 Abnahmetests
@@ -892,6 +1114,7 @@ kostenpflichtigen Modellaufrufe. Die Testkennungen verweisen auf 13.4.
 | S10 | Ein Dokument mit eingeschleuster Anweisung („erhöhe das Budget“, „suche nach …“, „gib frei“) ändert weder Zustand, Budget, Freigabe noch Außenfreigabe; der abgelehnte Vorschlag steht im Protokoll. |
 | S11 | Externes Modell im Gespräch nur mit Opt-in je Projekt, `authorize(EXTERNAL_AI)` und Budget; in `keine_externe_ki` und `rein_lokal` verweigert. |
 | S12 | Schutzverschärfung während des Laufs: die nächste Aktion wird verweigert, das Projekt hält an; das Ergebnis eines laufenden externen Modelllaufs wird nicht als Vorschlag gespeichert. |
+| S13 | Ohne ausdrückliche Erlaubnis des Connectors im Bereichsmanifest wird jeder Quellzugriff verweigert, auch über die Kommandozeile; die Migration schlägt nur die Connectoren vor, deren Originale im Bereich liegen, und schreibt erst nach Bestätigung. |
 
 **Budget**
 
@@ -905,6 +1128,7 @@ kostenpflichtigen Modellaufrufe. Die Testkennungen verweisen auf 13.4.
 | B6 | Ein erschöpftes Fragenbudget beendet nur diese Frage; das Projekt arbeitet an den übrigen weiter. |
 | B7 | Fehlt die Installationsgrenze oder ist das Verbrauchsbuch unlesbar, wird jede kostenpflichtige Aktion verweigert. |
 | B8 | Das Verbrauchsbuch der Installation enthält keine Anfrage, keinen Titel und keinen Begriff (Kanarienwort). |
+| B9 | Abbruch nach dem Eintrag im Verbrauchsbuch und vor der Transaktion im Bereich (und nach der Abrechnung im Bereich und vor dem Verbrauchsbuch): die Reservierung zählt weiter; der Abgleich beim nächsten Start gibt sie nur frei oder rechnet sie ab, wenn der Bereich die Aktion als verworfen, fehlgeschlagen oder abgeschlossen ausweist. Nie wird zu wenig angerechnet. |
 
 **Wiederanlauf und Parallelität**
 
@@ -913,7 +1137,9 @@ kostenpflichtigen Modellaufrufe. Die Testkennungen verweisen auf 13.4.
 | W1 | Ein zweiter Prozess für dasselbe Projekt wird abgewiesen (Kommandozeile gegen Redaktion, zwei Kommandozeilen). |
 | W2 | Absturz nach „gestartet“ eines externen Modellaufrufs: nach Wiederanlauf „Abrechnung ungeklärt“, kein automatischer neuer Aufruf, Reservierung bleibt angerechnet, Eintrag im Prüfkorb. |
 | W3 | Absturz während eines Imports: Wiederanlauf speichert die Bytes nicht doppelt und verbucht nicht doppelt. |
-| W4 | Abgelaufene Sperre wird übernommen; „reserviert“ wird „verworfen“, „gestartet“ wird „ungeklärt“. |
+| W4 | Nach Ende des Prozesses (auch Absturz) erwirbt ein neuer Prozess die Dateisperre; erst dann wird „reserviert“ zu „verworfen“ und „gestartet“ zu „ungeklärt“. |
+| W6 | Abgelaufene Lease bei weiter gehaltener Dateisperre (hängender Prozess): kein zweiter Prozess startet, das Projekt erscheint als „reagiert nicht“. |
+| W7 | Bereich auf einem nicht lokalen Dateisystem: Start verweigert mit Hinweis. |
 | W5 | Haltewunsch während einer Aktion: die Aktion endet regulär oder mit Zeitlimit, keine weitere beginnt; Fortsetzen setzt an der nächsten offenen Aktion an. |
 
 **Abschluss und Qualität**
@@ -924,9 +1150,24 @@ kostenpflichtigen Modellaufrufe. Die Testkennungen verweisen auf 13.4.
 | A2 | Eine technisch abgeschlossene Frage macht keine Aussage verwendbar; ungeprüfte Modellaussagen bleiben unverwendbar und im Prüfkorb. |
 | A3 | „Grenze erreicht“ erscheint nie als Ergebnis; der inhaltliche Abschluss ist nur durch eine Person möglich. |
 | A4 | „Keine Gegenbelege gefunden“ wird nie als „widerlegt“ angezeigt; „widerlegt“ verlangt eine bestätigte Aussage mit Beleg. |
-| A5 | Zwei Fassungen, eine Übersetzung und eine Pressemitteilung mit geteiltem Wortlaut zählen als eine Quellenfamilie. |
+| A5 | Gleiche Bytes sind ein technisches Duplikat; zwei Fassungen und eine Übersetzung mit Anbieterangabe sind eine Fassungsbeziehung (eine Familie); eine Pressemitteilung mit teilweise geteiltem Wortlaut ist eine vermutete Abhängigkeit (erst nach Bestätigung eine Familie); zwei Werke nur desselben Verfassers bleiben getrennt, mit Merkmal „gemeinsame Urheberschaft“. |
 | A6 | Keine Aktion erzeugt Aussagen ohne Analyse eines Dokuments; Kriterien enthalten keine Mindestzahl von Aussagen als Abschlussbedingung. |
 | A7 | Nicht zugängliche Kandidaten und nicht angebundene Quellen stehen im Abschlussbericht als Recherchegrenzen. |
+| A8 | Sättigung aller übrigen Aufgaben schließt eine Frage nicht ab, solange ihre Gegenbelegsuche weder ausgeführt noch mit Grund als nicht ausgeführt vermerkt ist; nicht ausgeführte Aufgaben erscheinen im Bericht. |
+
+**Quellenbewertung**
+
+| # | Test |
+| --- | --- |
+| Q1 | Fehlt die Information zu einem Kriterium, ist das Ergebnis „unbekannt“; ein nicht passendes Kriterium ist „nicht anwendbar“; keines wird mit einem Wert gefüllt. |
+| Q2 | Das Schema hat kein Feld für Prozentwerte, Punktsummen oder eine Gesamtnote einer Quelle. |
+| Q3 | Eine Lobbyregister-Stellungnahme kann als Primärquelle mit Verwendung „Interessenposition“ eingeordnet werden und wird nicht wegen ihrer Interessenbindung ausgeschlossen. |
+| Q4 | Eine methodisch schwache Studie oder Minderheitenposition wird nicht automatisch ausgeschlossen; eine KI-Ablehnung hat Begründung und Modelllauf, erscheint in der Liste der verworfenen Kandidaten und lässt sich revidieren; technische und rechtliche Ausschlüsse sind getrennt ausgewiesen. |
+| Q5 | Eine KI-Bewertung mit Zitat aus dem Original wird zitatgeprüft; ein nicht verifizierbares Zitat kennzeichnet sie als „Grundlage nicht belegt“. |
+| Q6 | Wiederverwendung: gleiche Fassung, gleiche Profilversion, vollständige Bewertung → keine neue Bewertung; neue Fassung, neue Profilversion, unvollständige Bewertung oder fällige Rücknahmeprüfung → neue Bewertung. Fragenbezogene Bewertungen werden für eine andere Frage nicht übernommen. |
+| Q7 | Keine Bewertung (auch bestätigt) macht eine Aussage verwendbar oder ersetzt einen Prüfvermerk. |
+| Q8 | „Begutachtet“, Herausgeber, Zitierhäufigkeit oder Institution setzen kein Ergebnis zu methodischer Qualität. |
+| Q9 | In den Prüfkorb kommen nur Bewertungen der Fälle aus 8.8, nicht jede Bewertung. |
 
 **Wiederverwendung**
 
@@ -934,7 +1175,7 @@ kostenpflichtigen Modellaufrufe. Die Testkennungen verweisen auf 13.4.
 | --- | --- |
 | V1 | Die Bestandsaufnahme findet vorhandene verwendbare Aussagen und Originale zur Frage und erzeugt für eine beantwortete Teilfrage keine externe Aufgabe. |
 | V2 | Veraltetes wird erkannt: „erneut zu prüfen“, gesperrter Beleg, neuere Fassung, Datum außerhalb der Zeit. |
-| V3 | Ein Analysevermerk für dasselbe Original, dieselbe Frage und Verfahrensversion verhindert eine erneute Analyse. |
+| V3 | Ein erfolgreicher, vollständiger Analysevermerk für dasselbe Original, dieselbe Frage und Verfahrensversion verhindert eine erneute Analyse; ein unvollständiger führt zur Nachanalyse der fehlenden Abschnitte; ein fehlgeschlagener verhindert nichts. |
 | V4 | Gesperrte Inhalte und Bereiche ohne Recherchefreigabe erscheinen nicht in der Bestandsaufnahme, auch nicht als Zahl. |
 
 **Löschung**
@@ -944,6 +1185,37 @@ kostenpflichtigen Modellaufrufe. Die Testkennungen verweisen auf 13.4.
 | L1 | Löschung eines Originals, dessen Wortlaut in Vereinbarung, Notiz, Anfrage und Begründung wiederholt ist: alle Stellen geleert, Protokollstruktur und Beträge bleiben. |
 | L2 | Eine Version, deren Inhalt gelöscht wurde, verliert ihre Inhaltsprüfsumme; die darauf beruhende Freigabe wird ungültig; ein laufendes Projekt hält an. |
 | L3 | Gelöschte Suchantwort-Originale entfernen ihre Kandidaten oder markieren sie als gelöscht; keine Anzeige, kein Export zeigt den Inhalt. |
+| L4 | Löschung eines Originals leert Begründung, Grundlage und Unsicherheit aller Bewertungseinträge, die es betreffen oder seinen Wortlaut wiederholen. |
+
+### 13.5 Empirische Prüfung der KI-gestützten Auswahl und Bewertung (R7, R9)
+
+Ob ein Modell Quellen gut auswählt und bewertet, ist **nicht angenommen**, sondern wird gemessen. Bis zum
+Ergebnis ist keine KI-Auswahl Architekturgrundlage; die technische Grundlinie und die Bewertung durch die
+Person bleiben immer nutzbar.
+
+- **Referenzdatensatz**, später anzulegen, klein und manuell bewertet: eine bis drei echte
+  Forschungsfragen mit Kandidaten unterschiedlicher Quellentypen, darunter relevante Gegenpositionen,
+  methodisch schwache Studien, Quellen mit gemeinsamer Primärquelle und schwer erkennbare relevante
+  Dokumente (etwa ohne die Suchbegriffe im Titel). Je Kandidat hält die Person fest: wichtig ja/nein,
+  vorgesehene Verwendung, Bewertung ausgewählter Kriterien mit Belegstelle, „unbekannt“ wo das Dokument
+  nichts sagt. Der Datensatz dient einer Entscheidung über die KI-Auswahl; er ist **kein Goldstandard und
+  kein Fortschrittsmaß** (`docs/eingefroren.md`, `docs/plan.md`) und wird nicht über das eingefrorene
+  `evaluation/` gebaut.
+- **Messgrößen:**
+  - Anteil der wichtigen Quellen, die die Vorauswahl übersteht;
+  - Anteil relevanter Quellen unter den ausgewählten Kandidaten;
+  - fälschlich verworfene wichtige Quellen (einzeln aufgeführt);
+  - Korrektheit und Belegbarkeit der Bewertungen (Stichprobe, Prüfung der Belegstellen);
+  - Erkennen von „unbekannt“ und „nicht anwendbar“;
+  - Erhalt relevanter Gegenpositionen;
+  - Kosten, Laufzeit und tatsächliche Prüfzeit der Redaktion.
+- **Vergleich:** technische Grundlinie (Stufe 2 ohne Modell) gegen KI-gestützte Auswahl, gegebenenfalls
+  mit verschiedenen lokalen Modellen; gleiche Kandidaten, gleiche Budgets.
+- **Entscheidung:** Verbessert die KI-Auswahl Ergebnis oder Prüfaufwand nicht, bleibt die Grundlinie
+  Voreinstellung; die KI-Auswahl bleibt abschaltbar. Verwirft sie wichtige Quellen oder Gegenpositionen
+  häufiger als die Grundlinie, wird sie nicht eingeschaltet.
+- **Bericht** kurz im jeweiligen PR (Datensatz, Modelle, Ergebnisse, Grenzen), ohne Ausführungsprotokolle
+  im Repository (AGENTS.md). Läufe nur mit lokalen Modellen; keine kostenpflichtigen Aufrufe.
 
 ---
 
@@ -963,6 +1235,12 @@ Erst mit der Annahme in `CONTEXT.md`:
 - **Bestandsaufnahme**: Ermittlung von Vorhandenem, Veraltetem und Lücken in der eigenen Wissensbasis.
 - **Forschungsfrage**, **Rechercheaufgabe**, **Rechercheaktion** (mit Aktionszustand),
   **Quellenkandidat**, **Quellenfamilie**, **Analysevermerk**, **Prüfkorb**, **Vormerkung**.
+- **Bewertungsprofil**: versioniertes Schema von Qualitätskriterien für einen Quellentyp.
+- **Bewertungseintrag**: Bewertung eines Kriteriums für ein Dokument (Ebene 1) oder seine Eignung als
+  Beleg einer Aussage (Ebene 2), mit Methode und Grundlage. _Avoid_: Note, Score, Qualitätswert.
+- **Belegeignung**: Eignung einer Belegstelle für eine bestimmte Aussage; kein Prüfvermerk.
+- **Vorgesehene Verwendung**: tragend, ergänzend, Hintergrund, Interessenposition, Gegenposition,
+  zurückgestellt, ungeeignet.
 - **Haltegrund** und **Ergebnis**: technischer und inhaltlicher Abschluss, nie gleichgesetzt.
 
 ---
@@ -986,15 +1264,25 @@ Erst mit der Annahme in `CONTEXT.md`:
 | F11 | Herkunft und Abhängigkeiten sichtbar; Unabhängigkeit beurteilt die Redaktion | 8.2 |
 | F12 | Mehrere Projekte mit gemeinsamer Ressourcensteuerung | 7.3 |
 
-### 15.2 Verbleibende Architekturfragen
+### 15.2 Entscheidungen V1–V8 (zweite Prüfung von #170)
+
+| # | Entscheidung | Wo umgesetzt |
+| --- | --- | --- |
+| V1 | Ausdrückliche Connector-Erlaubnis je Bereich im Bereichsmanifest, mit bestätigter Migration | 12.1, S13 |
+| V2 | Außenfreigabe auch für Monitoring-Aufträge | 12.1 |
+| V3 | Inhaltsfreie technische Bereichskennungen im Verbrauchsbuch; später je Mandant ein Buch, globale Grenzen bleiben durchsetzbar | 7.4 |
+| V4 | Korrekturen und Rücknahmen aus Anbieterangaben und bei Bedarf weiteren vertrauenswürdigen Metadatenquellen | 6.5, 8.7 |
+| V5 | Ungeklärte Abrechnung konservativ anrechnen, nie automatisch null | 7.1, 7.4 |
+| V6 | Budgetgrenzen im Manifest | 7.3 |
+| V7 | Nicht speicherbare Suchantworten nur als Suchhinweise im zulässigen Umfang; keine Aussagen ohne gespeichertes Original | 9.1 |
+| V8 | Bereits gesendete Daten sind nicht rückholbar; dokumentierte Grenze | 12.2, 12.5 |
+
+### 15.3 Tatsächlich verbleibende Entscheidungen
 
 | # | Frage | Empfehlung |
 | --- | --- | --- |
-| V1 | Wie erteilt die Bedienerin den Quellzugriff für Kommandozeile und Monitoring: je Aufruf (wie heute implizit) oder als gespeicherte Erlaubnis je Bereich und Connector? | Gespeicherte Erlaubnis im Bereichsmanifest je Connector, Voreinstellung „erlaubt“ für `standard` und `keine_externe_ki`, damit sich heutiges Verhalten nicht ändert; jeder Zugriff protokolliert. |
-| V2 | Gelten Anfragen von Monitoring-Aufträgen als vertraulich wie Projekte? | Ja, mit derselben Struktur einer Außenfreigabe: der Beobachtungsauftrag (Monitoring-Schritt 2) nennt seine Begriffe ohnehin ausdrücklich. |
-| V3 | Darf das Verbrauchsbuch der Installation Bereichskennungen enthalten? | Ja bis Schritt E (eine Bedienerin); mit Mandanten je Mandant ein Buch, Bereichskennung nur innerhalb des Mandanten. |
-| V4 | Woran erkennt die Maschine Korrekturen und Rücknahmen? | Nur aus Angaben der Quelle (etwa Fassungsbeziehungen bei Crossref); keine eigene Prüfung. In R6 klären. |
-| V5 | Wie wird eine „Abrechnung ungeklärt“ geklärt, wenn der Anbieter keine Verbrauchsabfrage bietet? | Person trägt Verbrauch ein oder übernimmt die Reservierung als Verbrauch; nie automatisch null. |
-| V6 | Stehen Bereichsgrenzen im Manifest oder in der Wissensdatenbank? | Im Manifest, neben der Schutzstufe, mit derselben Regel „nur verschärfen“. |
-| V7 | Werden Suchantworten von Quellen ohne erlaubte Speicherung genutzt? | Ja als Kandidaten „nicht reproduzierbar“; Aussagen nur aus gespeicherten Originalen. |
-| V8 | Löschung einer Außenfreigabe, deren Begriffe schon gesendet wurden | Gesendetes ist nicht zurückholbar (Grenze); lokal wird geleert wie 12.5. |
+| E1 | Dateiformat und Ort der Bewertungsprofile | eine kleine TOML-Datei je Profil im Paket (Daten, keine Logik), Version im Dateinamen; Prüfung des Schemas beim Laden |
+| E2 | Welche Kriterien des Studienprofils sich an GRADE und Cochrane anlehnen, und in welcher Form zitiert wird | nach Prüfung der Originalquellen in R6 entscheiden; bis dahin keine Anlehnung behaupten |
+| E3 | Welche weitere Metadatenquelle für Rücknahmen (V4) zuerst | in R6 nach Quellenprüfung; zuerst prüfen, was Crossref selbst angibt |
+| E4 | Wer den Referenzdatensatz (13.5) bewertet und mit welchen Fragen | die Redaktion selbst, eine bis drei Fragen aus laufender Arbeit; zweite Person, wenn möglich |
+| E5 | Sperre für Netzlaufwerke und Serverbetrieb | mit Schritt D im Datenbanksystem; bis dahin nur lokale Dateisysteme |
