@@ -114,7 +114,7 @@ def test_protected_content_cannot_be_changed_through_any_entry_point(root, data,
     # what protects or audits it stays possible
     k.verify(claim, actor="jutta")
     if how == "withdrawn":
-        k.release_text(claim, actor="jutta")  # a person decides the text repeats nothing withdrawn
+        k.release_text(claim, actor="jutta", note="eigene Worte")  # a person decides the text repeats nothing withdrawn
         k.assess(claim, decision="rejected", note="beruht auf zurückgezogenem Beleg", actor="jutta", state=state)
     assert k.block("claim", claim, reason="legal_requirement", actor="jutta", delete=True)["mode"] == "deleted"
 

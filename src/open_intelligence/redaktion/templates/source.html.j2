@@ -1,0 +1,23 @@
+{% extends "base.html.j2" %}
+{% block title %}{{ meta.title or retrieval.record_id }}{% endblock %}
+{% block body %}
+<p><a href="/quellen">Zurück zu den Quellen</a></p>
+<h1>{{ meta.title or retrieval.record_id }}</h1>
+<table>
+<tr><th>Verfasser</th><td>{{ meta.author or "–" }}</td></tr>
+<tr><th>Datum</th><td>{{ meta.date or "–" }}</td></tr>
+<tr><th>Datei</th><td>{{ meta.original_filename or retrieval.record_id }} · {{ retrieval.content_type or "unbekannt" }} · {{ "{:,}".format(retrieval.byte_length).replace(",", ".") }} Bytes</td></tr>
+<tr><th>Herkunft</th><td>{% if meta.public_url %}{{ meta.public_url }} <span class="muted">(angegeben, nicht geprüft)</span>{% else %}internes Dokument{% endif %}</td></tr>
+<tr><th>Externe KI</th><td>{{ "erlaubt (ausdrückliche Wahl beim Aufnehmen)" if external else "nicht erlaubt" }}{% if meta.external_ai and meta.external_ai.reason %}<br><span class="muted">{{ meta.external_ai.reason }}</span>{% endif %}</td></tr>
+{% if meta.full_text_disclosure == false %}<tr><th>Weitergabe</th><td>nie im Volltext: {{ meta.full_text_ban.reason }}</td></tr>{% endif %}
+<tr><th>SHA-256</th><td><code>{{ retrieval.sha256 }}</code></td></tr>
+<tr><th>Fälle</th><td>{% for c in cases %}<a href="/fall/{{ c }}">{{ c }}</a> {% else %}keinem zugeordnet{% endfor %}</td></tr>
+<tr><th>aufgenommen</th><td>{{ retrieval.stored_at[:19].replace("T", " ") }} von {{ meta.imported_by or retrieval.actor }}</td></tr>
+</table>
+<h2>Text</h2>
+{% if versions %}{% for v in versions %}<p><a href="/textfassung/{{ v.id }}">Textfassung T{{ v.id }}</a> · {{ v.chars }} Zeichen{% if v.pages %} · {{ v.pages }} Seiten{% endif %} · {{ v.tool }} {{ v.tool_version }}</p>{% endfor %}
+<p class="muted">Zitate aus diesem Dokument werden gegen diese gespeicherte Textfassung geprüft.</p>
+{% else %}<p class="fehler">Noch keine Textfassung. Bei einem gescannten PDF ohne Textebene entsteht keine; ein Zitat lässt sich dann nicht prüfen.</p>{% endif %}
+<p>Suche: {% if index %}{{ index.chunk_count }} Abschnitte im Suchindex{% else %}nicht im Suchindex{% endif %}</p>
+<p><a href="/original/{{ retrieval.retrieval_id }}">Original öffnen</a> <span class="muted">(PDF im Browser, alles andere als reiner Text)</span></p>
+{% endblock %}

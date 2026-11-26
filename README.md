@@ -243,7 +243,7 @@ uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
 ```sh
 uv run open-intelligence workspace create case-1 --protection standard --actor "your-name"
 uv run open-intelligence workspace protect case-1 --protection keine_externe_ki --actor "your-name"
-uv run open-intelligence originals import notes.pdf --workspace case-1 --actor "your-name"
+uv run open-intelligence originals import notes.pdf --title "Notes" --author "Team" --date 2026-11 --workspace case-1 --actor "your-name"
 uv run open-intelligence originals import paper.pdf --public-url https://example.org/paper.pdf --workspace case-1 --actor "your-name"
 uv run open-intelligence acquire sec <CIK> --workspace case-1 --actor "your-name"
 uv run open-intelligence analyze-original <ID> --workspace case-1 --actor "your-name"
@@ -765,7 +765,7 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
   withdraws the evidence at once (no `prune` needed): its quote and snapshot are no longer shown, the
   claim gets a new evidence state, and lifting the restriction later does not revive it. The claim's
   own text is hidden too, because it may repeat what the source says, until a person decides it does
-  not (`claim release N`). If a permission cannot be checked at all (store unreadable), the content
+  not (`claim release N --note REASON`). If a permission cannot be checked at all (store unreadable), the content
   is hidden and the claim not usable until a check succeeds; nothing is withdrawn or deleted for that.
 - **Knowledge entries** (`entry add --identity lobbyregister:R… | vorschrift:EStG § 10a | …`) and
   **links** (`link claim:3 concerns entry:…`, `contradicts` between claims) join claims across
@@ -915,6 +915,28 @@ opens it in the browser (`--no-browser` only prints it, `--port` fixes the port)
   a quote from a case document.
 - Forms do exactly what the `knowledge` commands do, with the same rules; who decides is the operator
   given at start, never a form field.
+
+**Quellen** (C1.1): import a document into the workspace. The upload uses the same import core as
+`originals import` and the same rules:
+- PDF with a text layer, HTML, Markdown or text up to 64 MB. The kind is decided from the content, not the
+  name; Word, PowerPoint, Excel, JSON and binary files are refused, because a quote from them could not be
+  verified yet.
+- Title, author and date are stored as you state them; so is an optional public address. Without an
+  address the document is internal and confidential.
+- External AI processing is allowed only if you choose it explicitly. A stated address never allows it by
+  itself (ADR-072); a website that forbids it, or the workspace level `keine_externe_ki`, refuses it.
+- Optionally the document becomes a confirmed member of a case, so a quote from it can be added to the
+  case's claims at once.
+- Its text version (for verified quotes) and its search index are made as a background job with a
+  progress page. The document page shows origin, rules, SHA-256, text version and index state, and opens
+  the original (a PDF in the browser, everything else as plain text).
+- Uploads stay in memory within the limit; a larger request is refused before it is read, and nothing is
+  written to a temporary file outside the workspace.
+- OCR is not offered: a scanned PDF without a text layer gets no text version, and the page says so.
+
+**Releasing a hidden claim's text**: a claim whose own text is hidden after its evidence was withdrawn can
+be released on its page, as `knowledge claim release N --note …` does: with an explicit confirmation and a
+reason, which is stored.
 
 The Redaktion has three areas: on the left a permanent navigation (Übersicht, Fälle, Quellen,
 Wissensbibliothek, Organisationen, Offene Prüfungen, Artikel, Dossiers, Buchprojekte, Exporte; areas not

@@ -32,6 +32,7 @@ from urllib.parse import urlsplit
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from starlette.applications import Starlette
+from starlette.formparsers import MultiPartParser
 from starlette.middleware import Middleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import Request
@@ -69,10 +70,15 @@ RENDERING_NAMES = {"woertlich": "wörtlich (vom System erzeugt)", "sinngemaess":
                    "zusammenfassung": "Zusammenfassung", "interpretation": "Interpretation, Schlussfolgerung oder Bewertung",
                    "quellenuebergreifend": "quellenübergreifende Analyse"}
 CONTEXT_CHARS = 600
+# The largest request the Redaktion reads (an upload with its form): the original store's own limit. A larger
+# body is refused before anything is read into memory beyond it.
+MAX_UPLOAD_BYTES = 64 * 1024 * 1024
+MAX_BODY_BYTES = MAX_UPLOAD_BYTES + 1024 * 1024
 # The permanent navigation (target picture of the editorial workplace). Entries without an address are
 # planned for phase C and shown as such, never as working links.
 NAV = (("Übersicht", "/", ("/",)), ("Fälle", "/faelle", ("/faelle", "/fall/", "/aussage/", "/textfassung/")),
-       ("Quellen", None, "Phase C"), ("Wissensbibliothek", None, "Phase C"), ("Organisationen", None, "Phase C"),
+       ("Quellen", "/quellen", ("/quellen", "/quelle/")), ("Wissensbibliothek", None, "Phase C"),
+       ("Organisationen", None, "Phase C"),
        ("Offene Prüfungen", "/pruefungen", ("/pruefungen",)), ("Artikel", "/artikel", ("/artikel",)),
        ("Dossiers", "/dossiers", ("/dossiers",)), ("Buchprojekte", None, "Phase C"),
        ("Exporte", "/exporte", ("/exporte",)))
@@ -218,7 +224,16 @@ class Guard:
                                       f"{urlsplit(referer).scheme}://{urlsplit(referer).netloc}" == own)):
                 return await _secure(PlainTextResponse("Anfrage von fremder Herkunft verweigert", 403))(
                     scope, receive, send)
-            body = await request.body()
+            declared = request.headers.get("content-length", "")
+            if declared.isdigit() and int(declared) > MAX_BODY_BYTES:
+                return await _secure(PlainTextResponse("Anfrage zu groß", 413))(scope, receive, send)
+            chunks, size = [], 0
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > MAX_BODY_BYTES:  # also without (or with a false) Content-Length
+                    return await _secure(PlainTextResponse("Anfrage zu groß", 413))(scope, receive, send)
+                chunks.append(chunk)
+            body = b"".join(chunks)
 
             async def replay():
                 return {"type": "http.request", "body": body, "more_body": False}
@@ -503,6 +518,21 @@ async def add_history(request: Request):
 
 
 @_guarded
+async def release_text(request: Request):
+    """A person's decision that a hidden claim's own text repeats nothing of its withdrawn or blocked evidence
+    (``KnowledgeStore.release_text``, as ``knowledge claim release``): explicit, with a reason."""
+    config: Config = request.app.state.config
+    _, _, knowledge = _stores(config)
+    claim_id = int(request.path_params["id"])
+    form = await request.form()
+    if form.get("bestaetigt") != "ja":
+        raise InputError("bitte ausdrücklich bestätigen, dass der Text nichts Geschütztes wiederholt")
+    released = knowledge.release_text(claim_id, actor=config.actor, note=str(form.get("note", "")))
+    kept = ", ".join(map(str, released["evidence"])) or "–"
+    return _back(f"/aussage/{claim_id}", f"Text freigegeben (Belege {kept} bleiben zurückgezogen oder gesperrt)")
+
+
+@_guarded
 async def set_protection(request: Request):
     """The operator sets the workspace's protection level: only stricter, recorded in its manifest."""
     config: Config = request.app.state.config
@@ -558,7 +588,10 @@ async def verify(request: Request):
 
 def create_app(config: Config) -> Starlette:
     """The Redaktion for one store, workspace and operator."""
+    from open_intelligence.redaktion.sources import routes as source_routes
     from open_intelligence.redaktion.writing import routes as writing_routes
+    # Uploads stay in memory up to the limit, never in a temporary file outside the workspace (C1.0c).
+    MultiPartParser.spool_max_size = MAX_BODY_BYTES
     routes = [Route("/", overview), Route("/faelle", home), Route("/fall/{name}", case_page), Route("/fall/{name}/aussage", add_claim, methods=["POST"]),
               Route("/aussage/{id:int}", claim_page), Route("/aussage/{id:int}/pruefen", assess, methods=["POST"]),
               Route("/aussage/{id:int}/beleg", add_evidence, methods=["POST"]),
@@ -568,6 +601,7 @@ def create_app(config: Config) -> Starlette:
               Route("/fall/{name}/verlaufsaussage", add_verbatim_finding, methods=["POST"]),
               Route("/original/{rid}", original_page), Route("/schutzstufe", set_protection, methods=["POST"]),
               Route("/aussage/{id:int}/verlauf", add_history, methods=["POST"]),
+              Route("/aussage/{id:int}/freigeben", release_text, methods=["POST"]), *source_routes(),
               Route("/textfassung/{id:int}", text_page), *writing_routes(),
               Mount("/kern", app=StaticFiles(directory=pages.KERN_DIR), name="kern")]
     app = Starlette(routes=routes, middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS),

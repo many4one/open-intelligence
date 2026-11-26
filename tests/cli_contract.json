@@ -1159,6 +1159,17 @@
      "required": false,
      "type": null
     },
+    "--author": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "",
+     "dest": "author",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
     "--confirm": {
      "action": "_StoreTrueAction",
      "choices": null,
@@ -1167,6 +1178,17 @@
      "dest": "confirm",
      "metavar": null,
      "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--date": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "",
+     "dest": "date",
+     "metavar": null,
+     "nargs": null,
      "required": false,
      "type": null
     },
@@ -1243,6 +1265,17 @@
      "const": null,
      "default": "open-intelligence-store",
      "dest": "store",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--title": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "",
+     "dest": "title",
      "metavar": null,
      "nargs": null,
      "required": false,
@@ -6658,6 +6691,17 @@
        "metavar": null,
        "nargs": 0,
        "required": false,
+       "type": null
+      },
+      "--note": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "note",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
        "type": null
       },
       "--store": {

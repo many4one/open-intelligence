@@ -19,7 +19,7 @@ from open_intelligence.core.foundation import Operation, SourceRestrictions
 from open_intelligence.data.original_store import OperatorAuthority, OriginalRecord
 from open_intelligence.data.scope import ScopeContext, WorkspaceRegistry
 from open_intelligence.knowledge import cli as knowledge_cli, history_refs, texts
-from open_intelligence.knowledge.store import KnowledgeError, KnowledgeStore, recompute_case
+from open_intelligence.knowledge.store import SCHEMA_VERSION, KnowledgeError, KnowledgeStore, recompute_case
 from test_cases import LAW_V1, LAW_V2
 
 AUTHORITY = OperatorAuthority("tester", "open-source-research",
@@ -281,7 +281,7 @@ def test_blocked_evidence_hides_its_quote_and_the_notes_that_judged_it(store, ro
     assert store.assessments(claim)[0]["note"] is None
     # The claim may repeat what the blocked source says: hidden until a person releases its text.
     assert store.claim(claim)["text"] is None
-    store.release_text(claim, actor="tester")
+    store.release_text(claim, actor="tester", note="wiederholt nichts")
     assert store.claim(claim)["text"]
     with pytest.raises(KnowledgeError, match="blocked"):
         store.read_text(evidence["text_version"])
@@ -654,7 +654,8 @@ def test_a_withdrawn_source_hides_the_claims_text_until_a_person_releases_it(roo
     ctx_cli = ["--actor", "tester", "--store", str(root), "--workspace", "fall"]
     knowledge_cli.main(["claim", "list", *ctx_cli])
     assert secret not in capsys.readouterr().out
-    released = store.release_text(claim, actor="tester")  # a person decides the text repeats nothing protected
+    # a person decides the text repeats nothing protected
+    released = store.release_text(claim, actor="tester", note="wiederholt nichts")
     assert released["evidence"] and store.claim(claim)["text"] == secret
     assert not store.status(claim)["usable"]  # the withdrawn evidence stays withdrawn
 
@@ -873,7 +874,7 @@ def test_a_second_opener_waits_for_the_migration_and_does_not_run_it_again(root)
     assert "error" not in outcome, outcome.get("error")  # not "duplicate column name: uid"
     assert outcome["claim"]["text"] == "Alt." and outcome["claim"]["uid"]
     after = table_digests(path)
-    assert after["version"] == 6 and after["tables"]["claims"]["missing_uid"] == 0
+    assert after["version"] == SCHEMA_VERSION and after["tables"]["claims"]["missing_uid"] == 0
 
 
 def test_the_migration_check_ends_with_a_message_on_damaged_data(root, capsys):

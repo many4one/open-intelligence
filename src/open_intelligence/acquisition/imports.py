@@ -23,6 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import PurePath
+import re
 import urllib.parse
 
 from open_intelligence.acquisition.common import (LOCAL_FILE, external_ai_for_url, private_file_restrictions,
@@ -39,11 +40,16 @@ CONTENT_TYPES = {"pdf": "application/pdf", "json": "application/json", "html": "
                  "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
 MAX_NAME = 255
 MAX_URL = 2048
+MAX_DESCRIPTION = 300
+# Formats whose text a quote can be verified in (``documents.source_text.text_of``: pdftotext, or the UTF-8
+# text). A Word, PowerPoint or Excel file, JSON or XML is refused where only these are wanted (C1.1).
+QUOTABLE = ("pdf", "html", "plain")
+_DATE = re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?$")
 
 
 class ImportRefused(ValueError):
     """The file is not stored; ``code`` says why (``public_area``, ``too_large``, ``protection``, ``name``,
-    ``url``, ``url_credentials``, ``forbidden_by_site``)."""
+    ``url``, ``url_credentials``, ``forbidden_by_site``, ``format``, ``description``)."""
 
     def __init__(self, code: str, message: str):
         super().__init__(message)
@@ -87,9 +93,30 @@ def _public_url(url: str) -> str:
     return url
 
 
+def _described(title: str, author: str, date: str) -> dict:
+    """Title, author and date as the person gives them (recorded as stated, not verified)."""
+    given = {}
+    for key, value in (("title", title), ("author", author)):
+        value = " ".join(str(value or "").split())
+        if len(value) > MAX_DESCRIPTION:
+            raise ImportRefused("description", f"{key} has more than {MAX_DESCRIPTION} characters")
+        if value:
+            given[key] = value
+    date = str(date or "").strip()
+    if date and not _DATE.match(date):
+        raise ImportRefused("description", "the date is YYYY, YYYY-MM or YYYY-MM-DD")
+    if date:
+        given["date"] = date
+    return given
+
+
 def import_original(ctx, authority, *, content: bytes, name: str, public_url: str | None = None,
-                    allow_external: bool = False, imported_by: str = "local operator file selection") -> ImportResult:
-    """Store ``content`` as an original of the private workspace ``ctx``. See the module for the rules."""
+                    allow_external: bool = False, imported_by: str = "local operator file selection",
+                    title: str = "", author: str = "", date: str = "",
+                    formats: tuple[str, ...] | None = None) -> ImportResult:
+    """Store ``content`` as an original of the private workspace ``ctx``. See the module for the rules.
+    ``title``, ``author`` and ``date`` are stored as stated; ``formats`` (e.g. ``QUOTABLE``) refuses any other
+    format, decided from the content."""
     if not ctx.is_private:
         raise ImportRefused("public_area", "files are imported only into a workspace: private files are never "
                                            "stored in the public area")
@@ -100,7 +127,11 @@ def import_original(ctx, authority, *, content: bytes, name: str, public_url: st
         raise ImportRefused("protection", f"{ctx.label} excludes external model processing (protection level "
                                           "keine_externe_ki)")
     name = _name(name)
-    metadata = {"original_filename": name, "imported_by": imported_by,
+    found = detect_format(content, None, None)
+    if formats is not None and found not in formats:
+        raise ImportRefused("format", f"a file of this kind ({found}) is not accepted here; accepted: "
+                                      f"{', '.join(formats)} (decided from the content, not the name)")
+    metadata = {"original_filename": name, "imported_by": imported_by, **_described(title, author, date),
                 "workspace_protection": ctx.protection or "unknown"}
     if public_url:
         source_url = _public_url(public_url)

@@ -79,7 +79,7 @@ MIN_REUSE_CHARS = 20
 WORDING = (("claims", "text"), ("entries", "title"), ("links", "note"), ("assessments", "note"),
            ("article_versions", "body"), ("passages", "text"), ("passages", "section"), ("passages", "table_head"),
            ("passage_reviews", "note"), ("comments", "text"), ("comment_resolutions", "note"),
-           ("article_events", "note"), ("text_proposals", "text"), ("exports", "manifest"))
+           ("article_events", "note"), ("text_proposals", "text"), ("exports", "manifest"), ("text_releases", "note"))
 _IDENTITY = re.compile(r"^([a-z-]+):(\S.*)$")
 _IN = lambda values: "(" + ", ".join(f"'{v}'" for v in values) + ")"  # noqa: E731
 
@@ -307,7 +307,12 @@ ALTER TABLE claims ADD COLUMN rendering TEXT CHECK (rendering IS NULL OR renderi
 ALTER TABLE claims ADD COLUMN attribution TEXT;
 PRAGMA user_version = 6;
 """
-SCHEMA_VERSION = 6
+# C1.1: a person's reason for releasing a claim's text is kept with the release.
+RELEASE_NOTE_SCHEMA = """
+ALTER TABLE text_releases ADD COLUMN note TEXT NOT NULL DEFAULT '';
+PRAGMA user_version = 7;
+"""
+SCHEMA_VERSION = 7
 
 
 class KnowledgeError(ValueError):
@@ -427,11 +432,11 @@ class KnowledgeStore:
         existing rows keep every value (v5 only adds and fills ``uid``). The version read before is only a
         hint: another process may be upgrading at the same moment, so it is read again once the write lock
         is held, and only the steps still missing run. An interruption leaves the database as it was."""
-        later = UID_SCHEMA + RENDERING_SCHEMA
+        later = UID_SCHEMA + RENDERING_SCHEMA + RELEASE_NOTE_SCHEMA
         steps = {0: SCHEMA + ARTICLE_SCHEMA + EXPORT_SCHEMA + BINDING_SCHEMA + later,
                  1: ARTICLE_SCHEMA + EXPORT_SCHEMA + BINDING_SCHEMA + later,  # B2: articles, exports
                  2: EXPORT_SCHEMA + BINDING_SCHEMA + later, 3: BINDING_SCHEMA + later,
-                 4: later, 5: RENDERING_SCHEMA}
+                 4: later, 5: RENDERING_SCHEMA + RELEASE_NOTE_SCHEMA, 6: RELEASE_NOTE_SCHEMA}
         if version not in steps:
             raise KnowledgeError(f"{self.path} has an unknown schema version {version}")
         db.execute("BEGIN IMMEDIATE")
@@ -882,10 +887,11 @@ class KnowledgeStore:
             return "rests on withdrawn or blocked evidence (text not released)"
         return None
 
-    def release_text(self, claim_id: int, *, actor: str) -> dict:
-        """A person's decision that the claim's own text repeats nothing protected of its withdrawn or
-        blocked evidence, so the text may be shown again. The evidence stays withdrawn or blocked and
-        the claim is not usable on it; a later withdrawal hides the text again."""
+    def release_text(self, claim_id: int, *, actor: str, note: str) -> dict:
+        """A person's decision, with its reason (``note``), that the claim's own text repeats nothing protected
+        of its withdrawn or blocked evidence, so the text may be shown again. The evidence stays withdrawn or
+        blocked and the claim is not usable on it; a later withdrawal hides the text again."""
+        note = _text(note, "the reason (note) of a text release")
         self._sweep([claim_id])
         with self._transaction() as db:
             claim = self._claim_row(db, claim_id)
@@ -895,8 +901,8 @@ class KnowledgeStore:
                             if self._hidden_evidence(db, dict(r)))
             if any(e in self._unverifiable for e in hidden):
                 raise KnowledgeError("the permission of a source cannot be checked now; try again later")
-            db.execute("INSERT INTO text_releases (claim, evidence, at, actor) VALUES (?, ?, ?, ?)",
-                       (claim_id, json.dumps(hidden), _now(), actor))
+            db.execute("INSERT INTO text_releases (claim, evidence, at, actor, note) VALUES (?, ?, ?, ?, ?)",
+                       (claim_id, json.dumps(hidden), _now(), actor, note))
         return {"claim": claim_id, "evidence": hidden}
 
     def claim(self, claim_id: int) -> dict:
@@ -991,6 +997,19 @@ class KnowledgeStore:
             if self._block(db, "text_version", row["id"]):
                 raise KnowledgeError(f"text version {row['id']} of this original is blocked")
         return dict(row), text
+
+    def prepare_text(self, sha256: str, *, actor: str, pointer: str = "") -> dict:
+        """Create (or find) the stored text version of an original, as the first quote would (C1.1: after an
+        import, so a quote can be verified at once). Returns the text version without its text."""
+        version, _ = self._text_version(sha256, pointer, actor=actor)
+        return version
+
+    def text_versions_of(self, sha256: str) -> list[dict]:
+        """The text versions of an original that are not blocked (without their text)."""
+        with self._db() as db:
+            rows = [dict(r) for r in db.execute("SELECT * FROM text_versions WHERE original_sha256 = ? ORDER BY id",
+                                                (sha256,))]
+            return [r for r in rows if not self._block(db, "text_version", r["id"])]
 
     def reextract(self, version_id: int) -> dict:
         """Extract the original again with today's tool: {same, tool_version, sha256}."""
@@ -1592,6 +1611,7 @@ class KnowledgeStore:
         self._erase_wording(db, [row["text"]] if row else [])
         db.execute("UPDATE claims SET text = '', attribution = NULL WHERE id = ?", (claim,))
         db.execute("UPDATE assessments SET note = ? WHERE claim = ?", (DELETED, claim))
+        db.execute("UPDATE text_releases SET note = ? WHERE claim = ?", (DELETED, claim))
         db.execute("UPDATE links SET note = '' WHERE (from_kind = 'claim' AND from_id = ?) OR "
                    "(to_kind = 'claim' AND to_id = ?)", (str(claim), str(claim)))
 

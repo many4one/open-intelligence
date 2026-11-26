@@ -242,10 +242,10 @@ def test_every_writing_form_needs_the_csrf_token(c, data):
 def test_every_page_has_the_navigation_with_planned_areas_marked_as_such(c, data):
     page = c.get("/artikel").text
     nav = page.split('<nav class="leiste"')[1].split("</nav>")[0]
-    for working in ('href="/"', 'href="/faelle"', 'href="/pruefungen"', 'href="/artikel"', 'href="/dossiers"',
-                    'href="/exporte"'):
+    for working in ('href="/"', 'href="/faelle"', 'href="/quellen"', 'href="/pruefungen"', 'href="/artikel"',
+                    'href="/dossiers"', 'href="/exporte"'):
         assert working in nav
-    for planned in ("Quellen", "Wissensbibliothek", "Organisationen", "Buchprojekte"):
+    for planned in ("Wissensbibliothek", "Organisationen", "Buchprojekte"):
         assert re.search(rf'<span class="geplant" aria-disabled="true">{planned} <span class="geplant-hinweis">Phase C',
                          nav), planned
     assert 'href="/artikel" aria-current="page"' in nav
