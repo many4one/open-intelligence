@@ -711,31 +711,41 @@ def test_index_and_graph_writes_are_rolled_back_when_the_process_dies_inside_the
 # -- final review (#166): reports on identical bytes, failures while the original is deleted ----------
 
 def _report(base, name, retrievals):
-    """A stored report whose passage rests on the given retrievals (as the index recorded their captures)."""
+    """A stored report whose passage rests on the given retrievals (as the index recorded their captures), with
+    its quote at byte offsets and its rendered pages."""
     (base / name).mkdir(parents=True)
     (base / name / "report.json").write_text(json.dumps({"passages": [
-        {"sha256": retrievals[0].sha256, "captures": [service._capture(r) for r in retrievals]}]}))
+        {"sha256": retrievals[0].sha256, "captures": [service._capture(r) for r in retrievals],
+         "quote": QUOTE, "byte_start": 3584, "byte_end": 3606}], "findings": [{"id": "F1", "quote": QUOTE}]}))
+    for page in ("report.md", "report.html"):
+        (base / name / page).write_text(f"{name}: {QUOTE}")
 
 
-def test_a_report_on_identical_bytes_stays_while_a_permitted_copy_carries_it(root):
+def test_a_report_on_identical_bytes_keeps_its_provenance_and_stays_only_on_a_copy_it_recorded(root):
     first = put_sec(root)
     second = put_sec(root, content=SEC.read_bytes())          # the same bytes, retrieved again
     other = put_sec(root, content=SEC.read_bytes() + b"\n<!-- anderes Original -->")
     base = reports.directory(context(root, None))
-    _report(base, "beide", [first, second])                   # indexed with both captures
-    _report(base, "nur-erste", [first])                       # made before the second retrieval
+    _report(base, "beide", [first, second])                   # indexed with both captures: it recorded both
+    _report(base, "nur-erste", [first])                       # made before the second retrieval existed
     _report(base, "anderes", [other])
-    before = (base / "anderes" / "report.json").read_bytes()
+    before = {f: (base / "beide" / f).read_bytes() for f in ("report.md", "report.html")}
+    recorded = json.loads((base / "beide" / "report.json").read_text())
+    untouched = (base / "anderes" / "report.json").read_bytes()
     done = delete_original(context(root, None), EVERYTHING, first.retrieval_id, actor=ACTOR)
     assert done.complete and done.scopes[0].still_stored
-    assert sorted(p.name for p in base.iterdir()) == ["anderes", "beide", "nur-erste"]  # the copy carries both
+    # the report that used only the deleted retrieval is removed: no other copy is named as its source
+    assert sorted(p.name for p in base.iterdir()) == ["anderes", "beide"]
     kept = json.loads((base / "beide" / "report.json").read_text())
-    assert [c["retrieval_id"] for c in kept["passages"][0]["captures"]] == [second.retrieval_id]
-    assert reports.prune(context(root, None), ACTOR)["removed"] == []  # and they hold for a later prune too
+    assert kept["passages"] == recorded["passages"] and kept["findings"] == recorded["findings"]  # provenance as made
+    assert kept["withdrawn_captures"] == [{"retrieval_id": first.retrieval_id, "sha256": first.sha256,
+                                           "reason": "original deleted"}]
+    assert {f: (base / "beide" / f).read_bytes() for f in ("report.md", "report.html")} == before
+    assert reports.prune(context(root, None), ACTOR)["removed"] == []  # a later prune keeps it on its own record
     done = delete_original(context(root, None), EVERYTHING, second.retrieval_id, actor=ACTOR)
     assert done.complete and not done.scopes[0].still_stored
-    assert sorted(p.name for p in base.iterdir()) == ["anderes"]   # the last permitted copy is gone
-    assert (base / "anderes" / "report.json").read_bytes() == before  # untouched
+    assert sorted(p.name for p in base.iterdir()) == ["anderes"]   # the last capture it recorded is gone
+    assert (base / "anderes" / "report.json").read_bytes() == untouched
 
 
 def test_a_report_is_not_carried_by_a_copy_that_does_not_permit_it(root):

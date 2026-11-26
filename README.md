@@ -174,7 +174,11 @@ uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
        deleted with its source reference. A changed article version loses its approvals and passage
        reviews;
      - the entity store, analysis results, and stored reports that used this original (other reports
-       are not touched).
+       are not touched). A report that itself recorded another capture of the same bytes stays while that
+       capture is stored and permitted. Its provenance is not rewritten: `captures`, quotes, byte offsets
+       and the rendered pages stay as they were made, and the deleted capture is listed under
+       `withdrawn_captures`. A report that recorded only the deleted capture is removed; no other copy is
+       named as its source.
      **Not deleted:** claims a person wrote in their own words on this source stay. Any quoted wording
      in them is replaced, and they are hidden until a person releases their text (`claim release`),
      but a paraphrase or summary of the source is still stored. Deleting such claims too is planned in

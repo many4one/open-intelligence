@@ -124,16 +124,14 @@ def _affected(ctx: ScopeContext, scope: str, result: Deletion) -> list[ScopeCont
     return contexts
 
 
-def _backed(scope_ctx: ScopeContext, authority, sha256: str, retrieval_id: str, deleted_scope: str) -> list:
+def _backed(scope_ctx: ScopeContext, authority, sha256: str, retrieval_id: str, deleted_scope: str) -> bool:
     """Whether another stored copy of the bytes backs derived content in this scope: in the scope's own
     partition, or (for an original deleted from the public area) also in the public area. The copy must be
     permitted for reading, processing and keeping by the store's own check (``OriginalStore.check``: the
-    operator's authority, the copy's stored restrictions and the source's current rules). Returns those copies
-    (empty: nothing backs it)."""
+    operator's authority, the copy's stored restrictions and the source's current rules)."""
     stores = [scope_ctx.originals()]
     if deleted_scope == "public" and scope_ctx.is_private:
         stores += [s for s in scope_ctx.readable() if s.scope == "public"]
-    carriers = []
     for store in stores:
         if not store.exists():
             continue
@@ -145,8 +143,8 @@ def _backed(scope_ctx: ScopeContext, authority, sha256: str, retrieval_id: str, 
                     store.check(copy, operation, authority=authority, configured=True)
             except StoreError:
                 continue
-            carriers.append(copy)
-    return carriers
+            return True
+    return False
 
 
 def _step(cleanup, what: str, action):
@@ -199,7 +197,7 @@ def _knowledge(scope_ctx: ScopeContext, authority, actor: str, sha256: str) -> l
     return KnowledgeStore(scope_ctx, authority).prune(actor=actor, apply=True, original=sha256, withdrawn=True)
 
 
-def _graph(scope_ctx: ScopeContext, sha256: str, retrieval_id: str, backed: list) -> dict:
+def _graph(scope_ctx: ScopeContext, sha256: str, retrieval_id: str, backed: bool) -> dict:
     if not scope_ctx.graph_path.is_file():
         return {}
     from open_intelligence.graph.store import EntityStore
@@ -207,12 +205,9 @@ def _graph(scope_ctx: ScopeContext, sha256: str, retrieval_id: str, backed: list
                                                                                    revoke=not backed)
 
 
-def _reports(scope_ctx: ScopeContext, cleanup: ScopeCleanup, actor: str, sha256: str, retrieval_id: str,
-             carriers: list) -> list[str]:
-    from open_intelligence.documents.service import _capture
+def _reports(scope_ctx: ScopeContext, cleanup: ScopeCleanup, actor: str, sha256: str, retrieval_id: str) -> list[str]:
     from open_intelligence.reports import store as reports
-    part = reports.prune(scope_ctx, actor, sha256=sha256, deleted=retrieval_id,
-                         carriers=[_capture(c) for c in carriers])
+    part = reports.prune(scope_ctx, actor, sha256=sha256, deleted=retrieval_id)
     for name, reason in part["skipped"]:
         cleanup.errors.append(f"report {name} not checked: {reason}")
     return [name for name, _ in part["removed"]]
@@ -233,8 +228,8 @@ def _clean(scope_ctx: ScopeContext, authority, actor: str, sha256: str, retrieva
     if not backed:
         cleanup.knowledge = _step(cleanup, "knowledge", lambda: _knowledge(scope_ctx, authority, actor, sha256)) or []
     cleanup.graph = _step(cleanup, "entity store", lambda: _graph(scope_ctx, sha256, retrieval_id, backed)) or {}
-    cleanup.reports = _step(cleanup, "reports", lambda: _reports(scope_ctx, cleanup, actor, sha256, retrieval_id,
-                                                                 backed)) or []
+    cleanup.reports = _step(cleanup, "reports", lambda: _reports(scope_ctx, cleanup, actor, sha256,
+                                                                 retrieval_id)) or []
     if not backed:
         cleanup.analyses = _step(cleanup, "analyses", lambda: _analyses(scope_ctx, sha256)) or []
     return cleanup
