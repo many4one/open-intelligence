@@ -74,7 +74,15 @@
 </form>
 {% endif %}
 <h2>Prüfung</h2>
-{% if claim.text_hidden %}<p class="fehler">Diese Aussage ist geschützt ({{ claim.text_hidden|de }}); sie kann weder geprüft noch geändert werden, auch nicht über die Kommandozeile, bis ihr Text freigegeben ist (<code>knowledge claim release</code>). Sperren und Löschen bleiben möglich.</p>
+{% if claim.text_hidden %}<p class="fehler">Diese Aussage ist geschützt ({{ claim.text_hidden|de }}); sie kann weder geprüft noch geändert werden, auch nicht über die Kommandozeile, bis ihr Text freigegeben ist. Sperren und Löschen bleiben möglich.</p>
+{% if not claim.hidden %}<form class="karte" method="post" action="/aussage/{{ claim.id }}/freigeben">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<strong>Text freigeben</strong>
+<p class="muted">Nur wenn Sie wissen, dass der Text dieser Aussage nichts von ihren zurückgezogenen oder gesperrten Belegen wiederholt (zum Beispiel, weil er in Ihren eigenen Worten etwas anderes sagt). Die Belege bleiben zurückgezogen; die Aussage ist darauf nicht verwendbar. Ihre Entscheidung wird mit Begründung gespeichert.</p>
+<label for="rnote">Begründung</label><textarea id="rnote" name="note" required></textarea>
+<label><input type="checkbox" name="bestaetigt" value="ja" required> Der Text wiederholt nichts Geschütztes.</label>
+<button type="submit">Text freigeben</button>
+</form>{% endif %}
 {% else %}
 <form class="karte" method="post" action="/aussage/{{ claim.id }}/pruefen">
 <input type="hidden" name="csrf" value="{{ csrf }}">

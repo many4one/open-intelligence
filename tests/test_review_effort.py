@@ -11,7 +11,7 @@ import pytest
 from fixed_rules import FixedRules
 from open_intelligence.data.scope import ScopeContext, WorkspaceRegistry
 from open_intelligence.knowledge.articles import Articles
-from open_intelligence.knowledge.store import KnowledgeError, KnowledgeStore, table_digests
+from open_intelligence.knowledge.store import SCHEMA_VERSION, KnowledgeError, KnowledgeStore, table_digests
 from test_knowledge import AUTHORITY, QUOTE, STATEMENT, no_network, put  # noqa: F401 - fixture
 
 
@@ -247,10 +247,11 @@ def test_the_migration_to_v6_keeps_claims_reviews_and_their_usability(store, roo
     with sqlite3.connect(path) as db:  # the database as C1.0b left it (version 5)
         db.execute("ALTER TABLE claims DROP COLUMN rendering")
         db.execute("ALTER TABLE claims DROP COLUMN attribution")
+        db.execute("ALTER TABLE text_releases DROP COLUMN note")  # added in v7 (C1.1)
         db.execute("PRAGMA user_version = 5")
     old = table_digests(path)
     report = KnowledgeStore(store.ctx, AUTHORITY).migrate()
-    assert (report["from"], report["to"], report["problems"]) == (5, 6, [])
+    assert (report["from"], report["to"], report["problems"]) == (5, SCHEMA_VERSION, [])
     again = KnowledgeStore(store.ctx, AUTHORITY)
     after = {c: again.status(c) for c in (claim, open_claim)}
     assert after[claim]["usable"] and after[claim]["rendering"] is None and after[claim]["needs_person"]

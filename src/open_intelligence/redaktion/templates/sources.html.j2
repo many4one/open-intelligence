@@ -1,0 +1,36 @@
+{% extends "base.html.j2" %}
+{% block title %}Quellen{% endblock %}
+{% block body %}
+<h1>Quellen</h1>
+{% if not private %}
+<p class="fehler">Dateien werden nur in einen Arbeitsbereich aufgenommen. Diese Redaktion arbeitet im öffentlichen Bereich; starten Sie sie mit <code>--workspace</code>.</p>
+{% else %}
+<form class="karte" method="post" action="/quellen" enctype="multipart/form-data">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<strong>Dokument aufnehmen</strong>
+<p class="muted">PDF mit Textebene, HTML, Markdown oder Text, höchstens {{ max_mb }} MB. Die Art wird am Inhalt erkannt, nicht am Namen. Nach dem Hochladen entstehen Textfassung und Suchindex im Hintergrund; nichts wird ausgeführt.</p>
+<label for="datei">Datei</label><input id="datei" type="file" name="datei" accept=".pdf,.html,.htm,.md,.markdown,.txt,application/pdf,text/html,text/markdown,text/plain" required>
+<label for="titel">Titel</label><input id="titel" type="text" name="titel" maxlength="300">
+<label for="verfasser">Verfasser oder herausgebende Organisation</label><input id="verfasser" type="text" name="verfasser" maxlength="300">
+<label for="datum">Datum (JJJJ, JJJJ-MM oder JJJJ-MM-TT)</label><input id="datum" type="text" name="datum" pattern="\d{4}(-\d{2}(-\d{2})?)?">
+<label for="adresse">Öffentliche Adresse, von der die Datei stammt (leer lassen: internes Dokument)</label><input id="adresse" type="url" name="adresse" maxlength="2048" placeholder="https://…">
+<p class="muted">Die Adresse wird als Herkunft gespeichert, so wie Sie sie angeben; sie wird nicht abgerufen und nicht geprüft. Ohne Adresse gilt die Datei als intern und vertraulich.</p>
+<label><input type="checkbox" name="extern" value="ja"> Externe KI-Verarbeitung erlauben (sonst nur lokal). Eine angegebene Adresse erlaubt sie nie von selbst; verbietet die Website KI, wird die Erlaubnis abgelehnt.{% if protection == "keine_externe_ki" %} <strong>In diesem Bereich nicht möglich (Schutzstufe keine_externe_ki).</strong>{% endif %}</label>
+{% if cases %}<label for="fall">Einem Fall zuordnen (optional)</label><select id="fall" name="fall"><option value="">– keinem –</option>{% for case in cases %}<option value="{{ case.name }}">{{ case.title }}</option>{% endfor %}</select>{% endif %}
+<button type="submit">Aufnehmen</button>
+</form>
+<h2>Aufgenommene Dokumente</h2>
+{% if rows %}
+<table>
+<tr><th>Dokument</th><th>Herkunft</th><th>Textfassung</th><th>Suche</th><th>aufgenommen</th></tr>
+{% for row in rows %}{% set r = row.retrieval %}{% set meta = r.metadata or {} %}
+<tr><td><a href="/quelle/{{ r.retrieval_id }}">{{ meta.title or r.record_id }}</a>{% if meta.author %}<br><span class="muted">{{ meta.author }}{% if meta.date %}, {{ meta.date }}{% endif %}</span>{% endif %}</td>
+<td>{{ "öffentliche Adresse (angegeben)" if meta.public_url else "intern" }}</td>
+<td>{% if row.versions %}{% for v in row.versions %}<a href="/textfassung/{{ v.id }}">T{{ v.id }}</a>{% if v.pages %}, {{ v.pages }} S.{% endif %} {% endfor %}{% else %}<span class="muted">noch keine</span>{% endif %}</td>
+<td>{{ row.index.label }}</td>
+<td>{{ r.stored_at[:16].replace("T", " ") }}</td></tr>
+{% endfor %}
+</table>
+{% else %}<p>In diesem Bereich wurden noch keine Dateien aufgenommen.</p>{% endif %}
+{% endif %}
+{% endblock %}

@@ -14,7 +14,7 @@ from open_intelligence.core.foundation import Operation, SourceRestrictions
 from open_intelligence.data.scope import ScopeContext, WorkspaceRegistry
 from open_intelligence.knowledge import cli as knowledge_cli
 from open_intelligence.knowledge.articles import Articles, read
-from open_intelligence.knowledge.store import SCHEMA, KnowledgeError, KnowledgeStore
+from open_intelligence.knowledge.store import SCHEMA, SCHEMA_VERSION, KnowledgeError, KnowledgeStore
 from test_knowledge import AUTHORITY, QUOTE, STATEMENT, put
 
 CLAIM_TEXT = "Der Verband fordert einen Kostendeckel von einem Prozentpunkt im Standarddepot."
@@ -113,7 +113,7 @@ def test_a_b2_knowledge_database_is_migrated_and_keeps_its_claims(root, rules):
     knowledge = KnowledgeStore(ctx, AUTHORITY)
     assert knowledge.claim(1)["text"] == "Alt."
     with sqlite3.connect(path) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 6
+        assert db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
     Articles(knowledge).create("neu", title="Neu", actor="tester")
 
 

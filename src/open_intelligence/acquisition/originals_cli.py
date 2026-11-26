@@ -43,6 +43,9 @@ def add_parsers(sub):
     p.add_argument("--public-url", metavar="URL",
                    help="import: the public web address the file was downloaded from; stored as its source (stated, "
                         "not verified). It never permits external model processing by itself (ADR-072)")
+    p.add_argument("--title", default="", help="import: the document's title (stored as stated)")
+    p.add_argument("--author", default="", help="import: its author or issuing organisation (stored as stated)")
+    p.add_argument("--date", default="", help="import: its date, YYYY, YYYY-MM or YYYY-MM-DD (stored as stated)")
     p.add_argument("--allow-external-processing", action="store_true",
                    help="import: permit sending this file's text to an external model service later; refused if "
                         "the workspace or the stated website forbids it")
@@ -75,7 +78,8 @@ def _import_file(args, ctx: ScopeContext, authority) -> int:
         raise SystemExit(f"file exceeds the store limit of {ctx.originals().max_bytes:,} bytes")
     try:
         done = import_original(ctx, authority, content=path.read_bytes(), name=path.name,
-                               public_url=args.public_url, allow_external=args.allow_external_processing)
+                               public_url=args.public_url, allow_external=args.allow_external_processing,
+                               title=args.title, author=args.author, date=args.date)
     except ImportRefused as refused:
         raise SystemExit(_REFUSED.get(refused.code, "originals import: {}").format(refused)) from None
     r = done.retrieval

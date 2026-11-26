@@ -101,6 +101,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = claim.add_parser("release", help="show a claim's text again: it repeats nothing of its withdrawn or "
                                          "blocked evidence (your decision, recorded)")
     p.add_argument("claim", type=int)
+    p.add_argument("--note", required=True, help="why the text repeats nothing protected (recorded)")
     _common(p)
     p = claim.add_parser("list", help="list claims with their status")
     p.add_argument("--case")
@@ -541,7 +542,7 @@ def main(argv=None) -> int:
                                     case=args.case, supersedes=args.supersedes)
             _print(args, {"claim": claim}, [f"Aussage {claim} angelegt (Belegstand 1, noch ohne Beleg)"])
         elif action == "claim release":
-            released = store.release_text(args.claim, actor=args.actor)
+            released = store.release_text(args.claim, actor=args.actor, note=args.note)
             _print(args, released, [f"Text von Aussage {args.claim} wieder sichtbar (Belege "
                                     f"{', '.join(map(str, released['evidence'])) or '–'} bleiben gesperrt)"])
         elif action == "claim list":

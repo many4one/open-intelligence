@@ -1,0 +1,10 @@
+{% extends "base.html.j2" %}
+{% block title %}Dokument wird aufbereitet{% endblock %}
+{% block refresh %}<meta http-equiv="refresh" content="2">{% endblock %}
+{% block body %}
+<p><a href="/quellen">Zurück zu den Quellen</a></p>
+<h1>Dokument wird aufbereitet</h1>
+<p class="meldung" role="status">{{ job.step }}{% if job.total %} ({{ job.done }} von {{ job.total }}){% endif %} · seit {{ job.seconds }} s</p>
+{% if job.total %}<progress max="{{ job.total }}" value="{{ job.done }}">{{ job.done }} von {{ job.total }}</progress>{% endif %}
+<p class="muted">Die Datei ist gespeichert. Jetzt entstehen die Textfassung (für geprüfte Zitate) und der Suchindex; bei großen PDF kann das eine Minute dauern. Diese Seite lädt sich alle zwei Sekunden neu.</p>
+{% endblock %}

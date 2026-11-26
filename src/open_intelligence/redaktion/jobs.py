@@ -76,6 +76,11 @@ class Jobs:
         with self._lock:
             return self._jobs.get(job_id)
 
+    def running(self, slug: str) -> Job | None:
+        """The job that is running for ``slug`` now, if any."""
+        with self._lock:
+            return next((j for j in self._jobs.values() if j.running and j.slug == slug), None)
+
     def _prune(self):
         now = time.monotonic()
         for job_id, job in list(self._jobs.items()):
