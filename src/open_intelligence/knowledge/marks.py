@@ -104,7 +104,7 @@ def resolve(knowledge, body: str, case: str | None) -> tuple[dict[str, dict], li
                         continue
                 extracted = extracted_by_key[key]
                 text = " ".join(quote.group(2).split())
-                found = source_text.quote_pattern(text).search(extracted["text"])
+                found = source_text.quote_pattern(text, extracted["representation"]).search(extracted["text"])
                 if found is None:
                     obstacles.append(f"[[{spec}]]: the quote is not in the text of {key}")
                     continue

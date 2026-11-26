@@ -743,7 +743,17 @@ uv run open-intelligence knowledge show 2 --verify --workspace fall-altersvorsor
 - **Evidence** is a quote looked up in the document's stored **text version** (`--doc S58` names
   the document as the case pages do), or a **history reference** to a finding of a Verlauf. The
   text version is stored as a file (`wissen/texte/`) with tool and tool version, so a quote check
-  repeats even when `pdftotext` has changed or is gone. A history reference keeps a stable key
+  repeats even when `pdftotext` has changed or is gone.
+- The text version of an **HTML page** is its visible text: markup removed, entities decoded, scripts,
+  styles, the page head and hidden content (`hidden`, inline `display: none` / `visibility: hidden`,
+  `template`, `svg`, embedded objects) left out, blocks separated by an empty line, `<br>` a line break.
+  A quote is verified there only as one contiguous passage of one block: one space or line break between
+  words, soft hyphens tolerated, never across two blocks, never with words or spaces added. Style sheets
+  are not evaluated (content hidden only by a CSS class stays; two elements set apart only by CSS stand
+  together, as in the markup). Text versions made before (the page source) stay as they are, with their
+  quotes, and are re-verified against that text; `knowledge text list SHA256` shows them as superseded,
+  `knowledge text prepare SHA256` (or the button on the document page in the Redaktion) makes the new
+  text version, with its own id and SHA-256. The stored original never changes. A history reference keeps a stable key
   (geänderte Vorschrift, or Vorschrift as the Fassung names it, plus the Fassung's SHA-256), the
   input hashes, the method versions and a snapshot of the finding.
 - **Only a computation by the store itself checks a finding.** `--recompute` computes the claim's

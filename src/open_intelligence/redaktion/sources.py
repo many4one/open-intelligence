@@ -92,8 +92,9 @@ def _state(request, ctx, knowledge, retrieval) -> dict:
     versions = knowledge.text_versions_of(retrieval.sha256)
     running = request.app.state.jobs.running(_slug(retrieval)) is not None
     index = _index_state(ctx.document_index().current(retrieval.sha256), running)
+    current = [v for v in versions if not v["superseded"]]
     return {"versions": versions, "index": index,
-            "missing": not running and (not versions or index["code"] in ("pending", "failed", "unsupported"))}
+            "missing": not running and (not current or index["code"] in ("pending", "failed", "unsupported"))}
 
 
 def _external_ai(ctx, config: Config, holder, retrieval) -> dict:

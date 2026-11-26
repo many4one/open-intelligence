@@ -5,8 +5,15 @@ One module for every caller that reads an original as text: cases, comparison or
 things and nothing else:
 
 - ``find_by_sha``: the stored retrieval of an original in a partition the scope context may read;
-- ``text_of``: its text as cases compare it (a JSON field, the UTF-8 text, or ``pdftotext`` for a PDF);
-- ``quote_pattern``: a quote as it may appear in such a text (white space and line-end hyphens tolerated).
+- ``text_of``: its text as cases compare it (a JSON field, ``pdftotext`` for a PDF, the visible text of an
+  HTML page, else the UTF-8 text);
+- ``quote_pattern``: a quote as it may appear in such a text (white space and line-end hyphens tolerated;
+  in the visible text of HTML only the spacing between words, and never across a block boundary).
+
+The visible text of HTML is the existing deterministic preparation (``ai.document.prepare`` with
+``visible=True``): markup removed, entities decoded, nothing hidden or not rendered, blocks separated by an
+empty line. Until C1.1 the text of an HTML original was its page source (``PAGE_SOURCE``); text versions
+made then stay as they are, and ``superseded`` says which they are.
 
 ``quote_pattern`` finds characters in an extracted **text**. It is not the byte-level check of
 ``ai/evidence.py``, which looks a quote up in the stored **original's bytes** at given byte offsets; the two
@@ -18,6 +25,12 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+
+from open_intelligence.ai.document import prepare
+
+HTML_VISIBLE = "visible text of the HTML page (markup removed, entities decoded, hidden content left out, " \
+               "blocks separated by an empty line)"
+PAGE_SOURCE = "UTF-8 text of the original"
 
 
 class OriginalError(ValueError):
@@ -41,7 +54,7 @@ def text_of(retrieval, content: bytes, pointer: str | None = None) -> tuple[str,
     """(text, representation) of a stored original. JSON: the string at ``pointer``
     (default ``/text``, the DIP full-text field); PDF: ``pdftotext`` in reading order
     (``-layout`` interleaves two-column pages), pages separated by form feeds; anything
-    else: UTF-8."""
+    else: UTF-8; HTML: its visible text (``HTML_VISIBLE``)."""
     kind = (retrieval.content_type or "").lower()
     if "json" in kind or pointer:
         pointer = pointer or "/text"
@@ -65,7 +78,16 @@ def text_of(retrieval, content: bytes, pointer: str | None = None) -> tuple[str,
             raise OriginalError(f"{retrieval.retrieval_id[:12]}: the PDF has no usable text layer (scanned?); "
                                 "store an OCR text of it and name that instead")
         return text, "pdftotext (reading order)"
-    return content.decode("utf-8"), "UTF-8 text of the original"
+    if "html" in kind:
+        return prepare(content, retrieval.content_type, mode="html", visible=True).text, HTML_VISIBLE
+    return content.decode("utf-8"), PAGE_SOURCE
+
+
+def superseded(representation: str, content_type: str | None) -> bool:
+    """Whether a text version was made the way that is no longer used for its original: the page source of
+    an HTML original, before its visible text was the text version. Such a version and every quote in it
+    stay valid as they are; a new quote is checked in the visible text (a text version of its own)."""
+    return representation == PAGE_SOURCE and "html" in (content_type or "").lower()
 
 
 def find_by_sha(ctx, authority, digest: str):
@@ -80,10 +102,17 @@ def find_by_sha(ctx, authority, digest: str):
     return max(hits, key=lambda hit: hit[1].retrieved_at)
 
 
-def quote_pattern(quote: str) -> re.Pattern:
+def quote_pattern(quote: str, representation: str = "") -> re.Pattern:
     """The quote as it may appear in text extracted from a PDF: any run of white space between
     words, and a word may be split at a line end by a hyphen, a soft hyphen (U+00AD) or the control
-    character U+0002 that some register texts carry in its place."""
+    character U+0002 that some register texts carry in its place.
+
+    In the visible text of HTML (``representation`` ``HTML_VISIBLE``) a page has no line-end hyphens and
+    its white space is already collapsed: between two words stands exactly one space or one line break
+    (``<br>``), never the empty line between two blocks, and a word may only carry soft hyphens. So a quote
+    is found there only as one contiguous passage of one block."""
     words = quote.split()
+    if representation == HTML_VISIBLE:
+        return re.compile("[ \n]".join("\u00ad?".join(re.escape(ch) for ch in word) for word in words))
     parts = ["(?:[-\\u00ad\\x02]\\s*)?".join(re.escape(ch) for ch in word) for word in words]
     return re.compile(r"\s+".join(parts))

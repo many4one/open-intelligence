@@ -1,10 +1,10 @@
 """Text versions: the text a piece of evidence is checked against, stored for good.
 
 The text of an original is produced the way cases compare it (``documents.source_text.text_of``): a JSON
-field, the UTF-8 text, or ``pdftotext`` for a PDF. For a PDF the result depends on the installed
-Poppler version, so the text itself is kept (ADR-068): a quote check against a stored text version
-can always be repeated, even when the tool is gone or has changed. Re-extracting with today's tool
-shows whether the text would still come out the same.
+field, ``pdftotext`` for a PDF, the visible text of an HTML page, else the UTF-8 text. For a PDF the
+result depends on the installed Poppler version, so the text itself is kept (ADR-068): a quote check
+against a stored text version can always be repeated, even when the tool is gone or has changed.
+Re-extracting with today's tool shows whether the text would still come out the same.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from functools import lru_cache
 from importlib import metadata
 import subprocess
 
+from open_intelligence.ai.document import VISIBLE_TEXT_REVISION
 from open_intelligence.documents import source_text
 
 
@@ -41,6 +42,8 @@ def extract(retrieval, content: bytes, pointer: str | None) -> dict:
         tool, version = "pdftotext", pdftotext_version()
     elif representation.startswith("JSON field"):
         tool, version = "json-pointer", software_version()
+    elif representation == source_text.HTML_VISIBLE:
+        tool, version = "html-visible-text", f"{software_version()}, visible text revision {VISIBLE_TEXT_REVISION}"
     else:
         tool, version = "utf-8", software_version()
     return {"text": text, "representation": representation, "tool": tool, "tool_version": version}

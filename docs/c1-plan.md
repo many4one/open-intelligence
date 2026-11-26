@@ -278,11 +278,12 @@ bleibt auch ohne JavaScript bedienbar.
 - Keine Mandanten, Benutzer oder Rollen (E); keine Serverspeicher (D).
 - OCR und Docling bleiben optional. Ohne sie gibt es für gescannte PDFs keinen Text, und das wird
   angezeigt.
-- Offen aus der C1.1-Abnahme: Die Textfassung eines HTML-Dokuments ist sein Quelltext
-  (`documents/source_text.text_of`). Ein Zitat innerhalb eines Elements wird verifiziert, eines über
-  Auszeichnungen hinweg (Linktext und folgender Text, Inline-Tags, Entities) nicht. Der Suchindex nutzt
-  dagegen die bereinigte Aufbereitung. Vor Webseiten mit Fließtext als Quelle: die Textfassung für HTML aus
-  der vorhandenen deterministischen Aufbereitung erzeugen, als neue Textfassung (bestehende bleiben gültig).
+- Aus der C1.1-Abnahme (umgesetzt vor C1.2): Die Textfassung eines HTML-Dokuments ist sein sichtbarer Text
+  aus der vorhandenen deterministischen Aufbereitung (`ai.document.prepare`, `visible=True`); ein Zitat wird
+  dort nur als zusammenhängende Stelle eines Blocks verifiziert. Frühere Textfassungen (Quelltext) bleiben mit
+  ihren Zitaten gültig und gelten als überholt; neu aufbereiten mit `knowledge text prepare` oder auf der
+  Dokumentseite. Der Suchindex nutzt für HTML weiter die bisherige Aufbereitung (ohne Ausblenden versteckter
+  Inhalte); ein Treffer dort ist kein Beleg.
 - Der Webseiten-Import holt keine Seiten aus dem Netz. Die Person lädt die Datei selbst herunter und nennt
   die Adresse.
 

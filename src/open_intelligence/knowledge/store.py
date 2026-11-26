@@ -1005,11 +1005,18 @@ class KnowledgeStore:
         return version
 
     def text_versions_of(self, sha256: str) -> list[dict]:
-        """The text versions of an original that are not blocked (without their text)."""
+        """The text versions of an original that are not blocked (without their text). ``superseded``: made
+        the way no longer used for this original (an HTML page source); it and its quotes stay valid."""
+        try:
+            _, retrieval = source_text.find_by_sha(self.ctx, self.authority, sha256)
+            content_type = retrieval.content_type
+        except source_text.OriginalError:
+            content_type = None
         with self._db() as db:
             rows = [dict(r) for r in db.execute("SELECT * FROM text_versions WHERE original_sha256 = ? ORDER BY id",
                                                 (sha256,))]
-            return [r for r in rows if not self._block(db, "text_version", r["id"])]
+            return [{**r, "superseded": source_text.superseded(r["representation"], content_type)}
+                    for r in rows if not self._block(db, "text_version", r["id"])]
 
     def reextract(self, version_id: int) -> dict:
         """Extract the original again with today's tool: {same, tool_version, sha256}."""
@@ -1022,22 +1029,24 @@ class KnowledgeStore:
     # -- evidence -------------------------------------------------------------------------------
 
     @staticmethod
-    def _check_quote(text: str, quote: str) -> dict:
+    def _check_quote(text: str, quote: str, representation: str = "") -> dict:
         quote = " ".join((quote or "").split())
         if len(quote) < 3:
             raise KnowledgeError("a quote needs at least three characters")
-        found = list(source_text.quote_pattern(quote).finditer(text))
+        found = list(source_text.quote_pattern(quote, representation).finditer(text))
         if not found:
             return {"quote": quote, "status": "not_found", "method": "not found in the text version"}
         start, end = found[0].span()
+        tolerated = "one space or line break between words, soft hyphens; within one block" \
+            if representation == source_text.HTML_VISIBLE else "white space and line-end hyphens tolerated"
         return {"quote": quote, "status": "verified", "start": start, "end": end,
-                "method": "found in the text version (white space and line-end hyphens tolerated)"
+                "method": f"found in the text version ({tolerated})"
                           + (f"; first of {len(found)} occurrences" if len(found) > 1 else "")}
 
     def _prepare_quote(self, item: dict, *, actor: str) -> tuple[dict, dict]:
         version, text = self._text_version(_text(item.get("sha256", ""), "sha256"), item.get("pointer", ""),
                                            actor=actor)
-        check = self._check_quote(text, item.get("quote", ""))
+        check = self._check_quote(text, item.get("quote", ""), version["representation"])
         if check["status"] == "verified":
             check["byte_start"] = len(text[:check["start"]].encode("utf-8"))
             check["byte_end"] = len(text[:check["end"]].encode("utf-8"))
@@ -1336,9 +1345,11 @@ class KnowledgeStore:
             return "unavailable", "the quote was not found when the evidence was added"
         try:
             text = self.read_text(row["text_version"])
+            representation = self.text_version(row["text_version"])["representation"]
         except KnowledgeError as error:
             return "unavailable", str(error)
-        if source_text.quote_pattern(row["quote"]).fullmatch(text[row["char_start"]:row["char_end"]]):
+        # checked as it was found: in the text of its own version, with that version's rule
+        if source_text.quote_pattern(row["quote"], representation).fullmatch(text[row["char_start"]:row["char_end"]]):
             return "ok", f"at characters {row['char_start']}–{row['char_end']} of text version {row['text_version']}"
         return "changed", "the quote no longer stands at the recorded place"
 
