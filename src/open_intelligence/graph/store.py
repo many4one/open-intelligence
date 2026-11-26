@@ -32,6 +32,7 @@ import sqlite3
 import unicodedata
 
 from open_intelligence.data import scope as scopes
+from open_intelligence.data.sqlite_schema import ensure, statements
 
 FORMAT_VERSION = 2
 _ID_PART = re.compile(r"[^0-9a-zA-Z.\-]+")
@@ -93,7 +94,6 @@ class Result:
 
 
 SCHEMA_SQL = """
-BEGIN IMMEDIATE;
 CREATE TABLE sources (
     sha256 TEXT PRIMARY KEY CHECK (length(sha256) = 64), retrieval_id TEXT NOT NULL,
     provider TEXT NOT NULL, record_kind TEXT NOT NULL, record_id TEXT NOT NULL,
@@ -121,21 +121,16 @@ CREATE TABLE source_captures (
     sha256 TEXT NOT NULL REFERENCES sources(sha256), retrieval_id TEXT NOT NULL, restrictions TEXT,
     PRIMARY KEY (sha256, retrieval_id));
 CREATE TABLE partition (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), scope TEXT NOT NULL);
-PRAGMA user_version = 2;
-COMMIT;
 """
 
 # Format 1 recorded only the first capture per SHA-256; keep it as a capture (nothing is lost or loosened).
 UPGRADE_V1_SQL = """
-BEGIN IMMEDIATE;
 CREATE TABLE source_captures (
     sha256 TEXT NOT NULL REFERENCES sources(sha256), retrieval_id TEXT NOT NULL, restrictions TEXT,
     PRIMARY KEY (sha256, retrieval_id));
 INSERT INTO source_captures SELECT sha256, retrieval_id, restrictions FROM sources;
 CREATE TABLE partition (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), scope TEXT NOT NULL);
 INSERT INTO partition VALUES (1, 'public');
-PRAGMA user_version = 2;
-COMMIT;
 """
 
 
@@ -154,25 +149,24 @@ class EntityStore:
             # copies outside the file are not reached).
             db.execute("PRAGMA secure_delete=ON")
             db.execute("PRAGMA synchronous=FULL")
-            version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version == 0:
-                # the scope is validated (public or private:<32 hex>), so it is safe inside the script;
-                # the partition row is created in the same transaction as the schema
-                db.executescript(SCHEMA_SQL.replace("PRAGMA user_version = 2;",
-                                                    f"INSERT INTO partition VALUES (1, '{self.scope}');\n"
-                                                    "PRAGMA user_version = 2;"))
-            elif version == 1:
-                if self.scope != scopes.PUBLIC:  # graphs from before scopes existed only in the public root
-                    raise scopes.ScopeError("this graph belongs to another scope")
-                db.executescript(UPGRADE_V1_SQL)
-            elif version != FORMAT_VERSION:
-                raise ValueError("unsupported entity store format")
+            # created or upgraded in one write transaction that reads the version itself (#171)
+            ensure(db, FORMAT_VERSION, self._plan)
             row = db.execute("SELECT scope FROM partition WHERE singleton = 1").fetchone()
             if row is None or row[0] != self.scope:
                 raise scopes.ScopeError("this graph belongs to another scope")
             yield db
         finally:
             db.close()
+
+    def _plan(self, version: int) -> list:
+        """Statements to FORMAT_VERSION; the partition row is created in the same transaction as the schema."""
+        if version == 0:
+            return [*statements(SCHEMA_SQL), ("INSERT INTO partition VALUES (1, ?)", (self.scope,))]
+        if version == 1:
+            if self.scope != scopes.PUBLIC:  # graphs from before scopes existed only in the public root
+                raise scopes.ScopeError("this graph belongs to another scope")
+            return statements(UPGRADE_V1_SQL)
+        raise ValueError("unsupported entity store format")
 
     @contextmanager
     def transaction(self):

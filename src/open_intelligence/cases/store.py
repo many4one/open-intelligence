@@ -13,6 +13,7 @@ import subprocess
 
 from open_intelligence.comparison import run as comparison
 from open_intelligence.data.original_store import StoreError
+from open_intelligence.data.sqlite_schema import ensure, statements
 from open_intelligence.documents import source_text
 
 ROLES = ("source", "target", "hint")
@@ -185,74 +186,33 @@ REVIEW_DECISIONS = ("confirmed", "rejected")
 # document is named without it.
 CANDIDATE_SUFFIX = " – Kandidat (Themenbegriff), zu bestätigen"
 SCHEMA = (f"{CASES_TABLE};\n{MEMBERS_TABLE};\n{ASSIGNMENTS_TABLE};\n{RELEASES_TABLE};\n{SEARCHES_TABLE};\n"
-          f"{REVIEWS_TABLE};\nPRAGMA user_version = 6;\n")
+          f"{REVIEWS_TABLE};\n")  # the version is set by ``sqlite_schema.ensure`` (CURRENT_VERSION)
 DECISIONS = ("same", "different")
 _V1_COLUMNS = ("id, case_name, sha256, retrieval_id, role, label, note, link, found_by, status, "
                "added_at, added_by")
 
 
-def _migrate_1_to_2(db: sqlite3.Connection) -> None:
-    """Version 1 had no ``pointer`` and allowed one member per original and role. The
-    members table is rebuilt in one transaction; ids and every value are kept."""
-    db.execute("BEGIN IMMEDIATE")
-    try:
-        db.execute("ALTER TABLE members RENAME TO members_v1")
-        db.execute(MEMBERS_TABLE)
-        db.execute(f"INSERT INTO members ({_V1_COLUMNS}) SELECT {_V1_COLUMNS} FROM members_v1")
-        db.execute("DROP TABLE members_v1")
-        db.execute("PRAGMA user_version = 2")
-        db.execute("COMMIT")
-    except BaseException:
-        db.execute("ROLLBACK")
-        raise
+# Steps from each older version, applied by ``sqlite_schema.ensure`` in one transaction that reads the version
+# under the write lock (#171). Version 1 had no ``pointer`` and allowed one member per original and role: its
+# members table is rebuilt, keeping ids and every value. Run on an already rebuilt table, the rebuild would copy
+# only the version-1 columns back and lose every pointer; reading the version under the lock prevents that.
+MIGRATIONS = {
+    1: ["ALTER TABLE members RENAME TO members_v1", MEMBERS_TABLE,
+        f"INSERT INTO members ({_V1_COLUMNS}) SELECT {_V1_COLUMNS} FROM members_v1", "DROP TABLE members_v1"],
+    2: [ASSIGNMENTS_TABLE],   # decisions on matches
+    3: [RELEASES_TABLE],      # packages given to a recipient
+    4: [SEARCHES_TABLE],      # searches run while collecting
+    5: [REVIEWS_TABLE],       # reviews
+}
+CURRENT_VERSION = 6
 
 
-def _migrate_2_to_3(db: sqlite3.Connection) -> None:
-    """Version 3 adds the table of decisions on matches; nothing else changes."""
-    db.execute("BEGIN IMMEDIATE")
-    try:
-        db.execute(ASSIGNMENTS_TABLE)
-        db.execute("PRAGMA user_version = 3")
-        db.execute("COMMIT")
-    except BaseException:
-        db.execute("ROLLBACK")
-        raise
-
-
-def _migrate_3_to_4(db: sqlite3.Connection) -> None:
-    """Version 4 adds the table of releases (packages given to a recipient); nothing else changes."""
-    db.execute("BEGIN IMMEDIATE")
-    try:
-        db.execute(RELEASES_TABLE)
-        db.execute("PRAGMA user_version = 4")
-        db.execute("COMMIT")
-    except BaseException:
-        db.execute("ROLLBACK")
-        raise
-
-
-def _migrate_4_to_5(db: sqlite3.Connection) -> None:
-    """Version 5 adds the table of searches run while collecting; nothing else changes."""
-    db.execute("BEGIN IMMEDIATE")
-    try:
-        db.execute(SEARCHES_TABLE)
-        db.execute("PRAGMA user_version = 5")
-        db.execute("COMMIT")
-    except BaseException:
-        db.execute("ROLLBACK")
-        raise
-
-
-def _migrate_5_to_6(db: sqlite3.Connection) -> None:
-    """Version 6 adds the table of reviews; nothing else changes."""
-    db.execute("BEGIN IMMEDIATE")
-    try:
-        db.execute(REVIEWS_TABLE)
-        db.execute("PRAGMA user_version = 6")
-        db.execute("COMMIT")
-    except BaseException:
-        db.execute("ROLLBACK")
-        raise
+def _plan(version: int) -> list[str]:
+    if version == 0:
+        return statements(SCHEMA)
+    if version in MIGRATIONS:
+        return [step for v in range(version, CURRENT_VERSION) for step in MIGRATIONS[v]]
+    raise CaseError(f"unknown schema version {version}")
 
 
 class CaseError(ValueError):
@@ -325,21 +285,11 @@ class CaseStore:
         try:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA foreign_keys=ON")
-            version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version == 0:
-                db.executescript(SCHEMA)
-            elif version in (1, 2, 3, 4, 5):
-                if version == 1:
-                    _migrate_1_to_2(db)
-                if version <= 2:
-                    _migrate_2_to_3(db)
-                if version <= 3:
-                    _migrate_3_to_4(db)
-                if version <= 4:
-                    _migrate_4_to_5(db)
-                _migrate_5_to_6(db)
-            elif version != 6:
-                raise CaseError(f"{self.path} has an unknown schema version {version}")
+            # created or migrated in one write transaction that reads the version itself (#171)
+            try:
+                ensure(db, CURRENT_VERSION, _plan)
+            except CaseError as error:
+                raise CaseError(f"{self.path} has an {error}") from None
             yield db
         finally:
             db.close()

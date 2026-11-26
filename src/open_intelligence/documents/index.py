@@ -21,14 +21,15 @@ import re
 import sqlite3
 
 from open_intelligence.data import scope as scopes
+from open_intelligence.data.sqlite_schema import ensure, statements
 from open_intelligence.documents.embeddings import checked_profile, model_matches
 
 FORMAT_VERSION = 2   # 2: embedding vectors (added to version-1 indexes on open)
 MAX_QUERY_CHARS = 500
 MAX_TERMS = 32
 
-# Each format step is a list of statements, applied by ``_initialize`` inside one write transaction that
-# also reads the version (#171): a script with its own BEGIN/COMMIT would let two connections both see an
+# Each format step is a list of statements, applied by ``sqlite_schema.ensure`` inside one write transaction
+# that also reads the version (#171): a script with its own BEGIN/COMMIT let two connections both see an
 # old version and both create the same tables.
 SCHEMA = """
 CREATE TABLE partition (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), scope TEXT NOT NULL);
@@ -66,21 +67,9 @@ CREATE TABLE embeddings (chunk INTEGER PRIMARY KEY REFERENCES chunks(id) ON DELE
 """
 
 
-def _statements(script: str) -> list[str]:
-    """The complete SQL statements of a script (a trigger body with inner semicolons stays one statement)."""
-    statements, current = [], ""
-    for line in script.splitlines(keepends=True):
-        current += line
-        if sqlite3.complete_statement(current):
-            statements.append(current.strip())
-            current = ""
-    if current.strip():
-        raise ValueError("incomplete statement in the document index schema")
-    return statements
-
-
-# (version reached, statements) in order; every step runs in the same transaction as the version check.
-STEPS = ((1, _statements(SCHEMA)), (2, _statements(EMBEDDING_SCHEMA)))
+# (version reached, statements) in order; ``sqlite_schema.ensure`` runs the missing ones in the one
+# transaction that also reads the version.
+STEPS = ((1, statements(SCHEMA)), (2, statements(EMBEDDING_SCHEMA)))
 
 
 # Function words dropped from any-term queries (otherwise "und", "the", ... match almost
@@ -179,8 +168,8 @@ class DocumentIndex:
             # copies outside the file are not reached).
             db.execute("PRAGMA secure_delete=ON")
             db.execute("PRAGMA synchronous=FULL")
-            if db.execute("PRAGMA user_version").fetchone()[0] != FORMAT_VERSION:
-                self._initialize(db)
+            # created or upgraded in one write transaction that reads the version itself (#171)
+            ensure(db, FORMAT_VERSION, self._plan)
             row = db.execute("SELECT scope FROM partition WHERE singleton = 1").fetchone()
             if row is None or row[0] != self.scope:
                 raise scopes.ScopeError("this document index belongs to another scope")
@@ -188,29 +177,17 @@ class DocumentIndex:
         finally:
             db.close()
 
-    def _initialize(self, db) -> None:
-        """Create or upgrade the schema in one write transaction that reads the version itself (#171).
-
-        Concurrent openers (two background jobs, a job and a page) wait for the write lock; the one that gets it
-        second reads the finished version and changes nothing. A failure rolls everything back, so no
-        half-created schema remains and the next open starts again from the stored version."""
-        db.execute("BEGIN IMMEDIATE")
-        try:
-            version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version > FORMAT_VERSION or version < 0:
-                raise ValueError("unsupported document index format")
-            for reached, statements in STEPS:
-                if version < reached:
-                    for statement in statements:
-                        db.execute(statement)
-                    if reached == 1:
-                        db.execute("INSERT INTO partition VALUES (1, ?)", (self.scope,))
-                    db.execute(f"PRAGMA user_version = {int(reached)}")
-                    version = reached
-            db.execute("COMMIT")
-        except BaseException:
-            db.execute("ROLLBACK")
-            raise
+    def _plan(self, version: int) -> list:
+        """The statements from ``version`` to FORMAT_VERSION; the partition row is written with the schema."""
+        if not 0 <= version < FORMAT_VERSION:
+            raise ValueError("unsupported document index format")
+        plan = []
+        for reached, step in STEPS:
+            if version < reached:
+                plan += step
+                if reached == 1:
+                    plan.append(("INSERT INTO partition VALUES (1, ?)", (self.scope,)))
+        return plan
 
     # -- writing -----------------------------------------------------------------------
     def current(self, sha256_hex: str) -> dict | None:

@@ -42,6 +42,7 @@ import uuid
 
 from open_intelligence.core.foundation import Operation, SourceRestrictions, nonempty
 from open_intelligence.data import scope as scopes
+from open_intelligence.data.sqlite_schema import ensure, statements
 
 FORMAT_VERSION = 2
 DEFAULT_MAX_BYTES = 64 * 1024 * 1024
@@ -240,35 +241,8 @@ class OriginalStore:
             # copies outside the file are not reached).
             connection.execute("PRAGMA secure_delete=ON")
             connection.execute("PRAGMA synchronous=FULL")
-            version = connection.execute("PRAGMA user_version").fetchone()[0]
-            if version == 0 and create:
-                connection.executescript(f"""
-                    BEGIN IMMEDIATE;
-                    CREATE TABLE objects (
-                        sha256 TEXT PRIMARY KEY CHECK (length(sha256) = 64),
-                        byte_length INTEGER NOT NULL CHECK (byte_length >= 0),
-                        first_stored_at TEXT NOT NULL);
-                    CREATE TABLE retrievals (
-                        retrieval_id TEXT PRIMARY KEY,
-                        sha256 TEXT NOT NULL REFERENCES objects(sha256),
-                        provider TEXT NOT NULL, record_kind TEXT NOT NULL, record_id TEXT NOT NULL,
-                        source_url TEXT NOT NULL, final_url TEXT NOT NULL,
-                        retrieved_at TEXT NOT NULL, stored_at TEXT NOT NULL,
-                        content_type TEXT, http_status INTEGER,
-                        restrictions TEXT NOT NULL, metadata TEXT NOT NULL,
-                        actor TEXT NOT NULL, purpose TEXT NOT NULL,
-                        scope TEXT NOT NULL {_SCOPE_CHECK});
-                    CREATE INDEX retrievals_record ON retrievals(provider, record_kind, record_id);
-                    CREATE INDEX retrievals_object ON retrievals(sha256);
-                    {_V2_TABLES}
-                    INSERT INTO partition VALUES (1, '{self.scope}', '{self._stamp()}', NULL);
-                    PRAGMA user_version = 2;
-                    COMMIT;
-                """)
-            elif version == 1:
-                self._upgrade_v1(connection)
-            elif version != FORMAT_VERSION:
-                raise StoreError("unsupported_format")
+            # created or upgraded in one write transaction that reads the version itself (#171)
+            ensure(connection, FORMAT_VERSION, lambda version: self._plan(version, create))
             row = connection.execute("SELECT scope FROM partition WHERE singleton = 1").fetchone()
             if row is None or row[0] != self.scope:
                 raise StoreError("scope_mismatch", "this store directory belongs to another scope")
@@ -279,23 +253,37 @@ class OriginalStore:
             if connection is not None:
                 connection.close()
 
-    def _upgrade_v1(self, connection):
-        """Format 1 had no scopes. Add them without touching bytes or metadata; every
-        existing retrieval becomes ``unclassified`` (never silently public)."""
-        if self.scope != scopes.PUBLIC:
-            raise StoreError("scope_mismatch", "a store from before scopes can only be opened as the public root")
-        connection.executescript(f"""
-            BEGIN IMMEDIATE;
-            ALTER TABLE retrievals ADD COLUMN scope TEXT NOT NULL DEFAULT 'unclassified' {_SCOPE_CHECK};
-            {_V2_TABLES}
-            INSERT INTO partition VALUES (1, 'public', '{self._stamp()}', 1);
-            PRAGMA user_version = 2;
-            COMMIT;
-        """)
-
-    def _stamp(self) -> str:
-        """Timestamp for use inside a schema script (the scope itself is validated)."""
-        return str(self._now()).replace("'", "''")
+    def _plan(self, version: int, create: bool) -> list:
+        """Statements to FORMAT_VERSION. Format 1 had no scopes: they are added without touching bytes or
+        metadata, and every existing retrieval becomes ``unclassified`` (never silently public)."""
+        if version == 0 and create:
+            return [*statements(f"""
+                CREATE TABLE objects (
+                    sha256 TEXT PRIMARY KEY CHECK (length(sha256) = 64),
+                    byte_length INTEGER NOT NULL CHECK (byte_length >= 0),
+                    first_stored_at TEXT NOT NULL);
+                CREATE TABLE retrievals (
+                    retrieval_id TEXT PRIMARY KEY,
+                    sha256 TEXT NOT NULL REFERENCES objects(sha256),
+                    provider TEXT NOT NULL, record_kind TEXT NOT NULL, record_id TEXT NOT NULL,
+                    source_url TEXT NOT NULL, final_url TEXT NOT NULL,
+                    retrieved_at TEXT NOT NULL, stored_at TEXT NOT NULL,
+                    content_type TEXT, http_status INTEGER,
+                    restrictions TEXT NOT NULL, metadata TEXT NOT NULL,
+                    actor TEXT NOT NULL, purpose TEXT NOT NULL,
+                    scope TEXT NOT NULL {_SCOPE_CHECK});
+                CREATE INDEX retrievals_record ON retrievals(provider, record_kind, record_id);
+                CREATE INDEX retrievals_object ON retrievals(sha256);
+                {_V2_TABLES}"""),
+                    ("INSERT INTO partition VALUES (1, ?, ?, NULL)", (self.scope, str(self._now())))]
+        if version == 1:
+            if self.scope != scopes.PUBLIC:
+                raise StoreError("scope_mismatch", "a store from before scopes can only be opened as the public root")
+            return [*statements(f"""
+                ALTER TABLE retrievals ADD COLUMN scope TEXT NOT NULL DEFAULT 'unclassified' {_SCOPE_CHECK};
+                {_V2_TABLES}"""),
+                    ("INSERT INTO partition VALUES (1, 'public', ?, 1)", (str(self._now()),))]
+        raise StoreError("unsupported_format")
 
     def initialize(self):
         """Create the partition (and record its scope) if it does not exist yet."""
