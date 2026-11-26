@@ -21,7 +21,7 @@ A refusal is an ``ImportRefused`` with a short code; nothing is stored then.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date as calendar_date, datetime, timezone
 from pathlib import PurePath
 import re
 import urllib.parse
@@ -93,6 +93,18 @@ def _public_url(url: str) -> str:
     return url
 
 
+def _calendar(date: str) -> bool:
+    """A year, a month of a year or a day that exists (no month 13, no 30 February)."""
+    if not _DATE.match(date):
+        return False
+    year, month, day = (date.split("-") + ["01", "01"])[:3]
+    try:
+        calendar_date(int(year), int(month), int(day))
+    except ValueError:
+        return False
+    return True
+
+
 def _described(title: str, author: str, date: str) -> dict:
     """Title, author and date as the person gives them (recorded as stated, not verified)."""
     given = {}
@@ -103,8 +115,8 @@ def _described(title: str, author: str, date: str) -> dict:
         if value:
             given[key] = value
     date = str(date or "").strip()
-    if date and not _DATE.match(date):
-        raise ImportRefused("description", "the date is YYYY, YYYY-MM or YYYY-MM-DD")
+    if date and not _calendar(date):
+        raise ImportRefused("description", "the date is a real calendar date: YYYY, YYYY-MM or YYYY-MM-DD")
     if date:
         given["date"] = date
     return given

@@ -192,6 +192,9 @@ async def _refused(request: Request, text: str, code: int = 400) -> Response:
     return _error(request, text, code, back=_back_path(request), kept=kept)
 
 
+FORM = "open_intelligence.form"  # scope key of the form checked by the guard
+
+
 class Guard:
     """Session, origin and CSRF checks around the application (pure ASGI, so static files are covered)."""
 
@@ -233,17 +236,25 @@ class Guard:
                 if size > MAX_BODY_BYTES:  # also without (or with a false) Content-Length
                     return await _secure(PlainTextResponse("Anfrage zu groß", 413))(scope, receive, send)
                 chunks.append(chunk)
-            body = b"".join(chunks)
+            body = [b"".join(chunks)]
+            del chunks
 
             async def replay():
-                return {"type": "http.request", "body": body, "more_body": False}
+                return {"type": "http.request", "body": body.pop() if body else b"", "more_body": False}
             try:
                 form = await Request(scope, replay).form()
             except Exception:  # noqa: BLE001 - any malformed body is refused, never a server error
                 return await _secure(PlainTextResponse("Formular nicht lesbar", 400))(scope, receive, send)
             if not hmac.compare_digest(str(form.get("csrf", "")), self.config.csrf):
+                await form.close()
                 return await _secure(PlainTextResponse("Formular ungültig (CSRF)", 403))(scope, receive, send)
-            return await self.app(scope, replay, send)
+            # The handler gets this checked form (``_guarded``), not a second copy parsed from the body: an
+            # upload is held once as the form's in-memory file, the raw body is already dropped.
+            scope[FORM] = form
+            try:
+                return await self.app(scope, replay, send)
+            finally:
+                await form.close()
         return await self.app(scope, receive, send)
 
 
@@ -266,6 +277,8 @@ def _number(form, name: str, *, required: bool = True) -> int | None:
 
 def _guarded(handler):
     async def wrapped(request: Request):
+        if FORM in request.scope:  # the form the guard read and checked (Starlette keeps it on the request)
+            request._form = request.scope[FORM]
         try:
             return await handler(request)
         except (KnowledgeError, CaseError, source_text.OriginalError, ScopeError) as error:
@@ -276,6 +289,7 @@ def _guarded(handler):
             return await _refused(request, f"Eingabe ungültig: {german(str(error))}")
         except StoreError as error:
             return await _refused(request, f"Speicher: {error}", 500)
+    wrapped.guarded = True
     return wrapped
 
 

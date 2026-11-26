@@ -188,9 +188,10 @@ class DocumentIndex:
         if not self.exists():
             return None
         with self._db() as db:
-            row = db.execute("SELECT processing_digest, status, chunk_count FROM documents WHERE sha256 = ?",
+            row = db.execute("SELECT processing_digest, status, chunk_count, warnings FROM documents WHERE sha256 = ?",
                              (sha256_hex,)).fetchone()
-        return None if row is None else {"processing_digest": row[0], "status": row[1], "chunk_count": row[2]}
+        return None if row is None else {"processing_digest": row[0], "status": row[1], "chunk_count": row[2],
+                                         "warnings": json.loads(row[3])}
 
     def add_capture(self, sha256_hex: str, capture: dict) -> bool:
         with self._db() as db:

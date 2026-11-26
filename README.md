@@ -922,7 +922,8 @@ opens it in the browser (`--no-browser` only prints it, `--port` fixes the port)
   name; Word, PowerPoint, Excel, JSON and binary files are refused, because a quote from them could not be
   verified yet.
 - Title, author and date are stored as you state them; so is an optional public address. Without an
-  address the document is internal and confidential.
+  address the document is internal and confidential. The date is a year, a month or a day that exists
+  (`2026`, `2026-11`, `2026-11-20`; no month 13, no 30 February), the same in `originals import --date`.
 - External AI processing is allowed only if you choose it explicitly. A stated address never allows it by
   itself (ADR-072); a website that forbids it, or the workspace level `keine_externe_ki`, refuses it.
 - Optionally the document becomes a confirmed member of a case, so a quote from it can be added to the
@@ -930,6 +931,13 @@ opens it in the browser (`--no-browser` only prints it, `--port` fixes the port)
 - Its text version (for verified quotes) and its search index are made as a background job with a
   progress page. The document page shows origin, rules, SHA-256, text version and index state, and opens
   the original (a PDF in the browser, everything else as plain text).
+- External AI on the document page is the decision that applies now (`data/protection.py`: the workspace
+  level and the stored and current rules of the original), not only what was allowed at import.
+- The index state is one of: not processed yet, processing, indexed, partly indexed, failed (also when no
+  section was found), format not supported (a PDF without Docling, see [docs/documents.md](docs/documents.md)).
+- Whatever is missing for a stored original (the job did not start, the Redaktion was restarted, the
+  case assignment failed, a text version without index) is shown on its page and caught up there with
+  „Textfassung und Suchindex nachholen“; both steps are repeatable. Jobs are not kept across a restart.
 - Uploads stay in memory within the limit; a larger request is refused before it is read, and nothing is
   written to a temporary file outside the workspace.
 - OCR is not offered: a scanned PDF without a text layer gets no text version, and the page says so.

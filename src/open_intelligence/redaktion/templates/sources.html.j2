@@ -27,7 +27,7 @@
 <tr><td><a href="/quelle/{{ r.retrieval_id }}">{{ meta.title or r.record_id }}</a>{% if meta.author %}<br><span class="muted">{{ meta.author }}{% if meta.date %}, {{ meta.date }}{% endif %}</span>{% endif %}</td>
 <td>{{ "öffentliche Adresse (angegeben)" if meta.public_url else "intern" }}</td>
 <td>{% if row.versions %}{% for v in row.versions %}<a href="/textfassung/{{ v.id }}">T{{ v.id }}</a>{% if v.pages %}, {{ v.pages }} S.{% endif %} {% endfor %}{% else %}<span class="muted">noch keine</span>{% endif %}</td>
-<td>{% if row.index %}{{ row.index.chunk_count }} Abschnitte{% else %}<span class="muted">nicht indexiert</span>{% endif %}</td>
+<td>{{ row.index.label }}</td>
 <td>{{ r.stored_at[:16].replace("T", " ") }}</td></tr>
 {% endfor %}
 </table>
