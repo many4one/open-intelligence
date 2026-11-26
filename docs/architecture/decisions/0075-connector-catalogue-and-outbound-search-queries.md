@@ -1,8 +1,8 @@
 # ADR-075: One Authorization for Every Outbound Source Access, Released Outbound Terms and the Level `rein_lokal`
 
-Status: Proposed
+Status: Accepted
 
-Decision context: Owner request of 26 November 2026 (Europe/Berlin), section 6 of the research planner brief, and the owner's two reviews of PR #170 (complete security architecture; decisions F2 and V1, V2, V4, V7, V8). Concept and tests: [docs/rechercheplaner.md](../../rechercheplaner.md), sections 9, 12 and 13.4 (S1–S12). Not accepted until the owner accepts it.
+Decision context: Owner request of 26 November 2026 (Europe/Berlin), section 6 of the research planner brief, and the owner's two reviews of PR #170 (complete security architecture; decisions F2 and V1, V2, V4, V7, V8). Concept and tests: [docs/rechercheplaner.md](../../rechercheplaner.md), sections 9, 12 and 13.4 (S1–S12). Accepted by the owner on 26 November 2026 (Europe/Berlin), explicitly, after the third review of PR #170. Accepted means binding for the steps that build it (Geltung „geplant“); nothing of it is implemented yet.
 
 Historical relationship: Makes the planned [ADR-063](0063-configurable-public-data-access.md) concrete for direct source access (mode C) and fully private operation (mode D): queries can reveal confidential research interests, and results used as evidence need a captured original. Extends [ADR-071](0071-workspace-protection-levels-and-one-authorization.md) by one way out and one protection level; weakens no existing rule. Carries out the audit item K5 (one connector interface, [plan.md](../../plan.md#architekturentscheidungen-aus-dem-audit-vom-25112026)) once for command line, monitoring and the research planner. Applies [ADR-035](0035-host-controlled-access-and-pack-restrictions.md), [ADR-037](0037-composable-retrieval-capabilities.md), [ADR-038](0038-retrieval-coverage-and-limitations.md), [ADR-040](0040-revocation-and-derived-information-lifecycle.md) and [ADR-059](0059-multimodal-assets-and-original-integrity.md).
 

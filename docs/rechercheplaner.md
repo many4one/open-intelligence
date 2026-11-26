@@ -1,20 +1,20 @@
-# Rechercheplaner: Konzept zur Prüfung
+# Rechercheplaner: Konzept
 
-Stand: 26.11.2026, Fassung nach der dritten Prüfung von PR #170 (Quellenqualität, mehrstufige Auswahl, Entscheidungen V1–V8 und E1–E5). **Vorschlag, nicht angenommen.** Die
-grundsätzliche Architektur ist befürwortet; diese Fassung arbeitet die geforderten Änderungen ein
-(durchgehende Recherche, vollständige Sicherheitsarchitektur, Budget und Wiederanlauf, Qualität statt
-Menge, Wiederverwendung, Löschung, Entscheidungen F1–F12). Verbindlich wird sie erst mit der Annahme von
-[ADR-073](architecture/decisions/0073-research-projects-and-approval-gates.md),
-[ADR-074](architecture/decisions/0074-bounded-adaptive-research-execution.md) und
-[ADR-075](architecture/decisions/0075-connector-catalogue-and-outbound-search-queries.md) und der Freigabe
-des Strangs R in [plan.md](plan.md#strang-rechercheplaner-vorschlag).
+Stand: 26.11.2026. **Architektur angenommen** von der Eignerin am 26.11.2026 nach drei Prüfungen von
+PR #170: [ADR-073](architecture/decisions/0073-research-projects-and-approval-gates.md),
+[ADR-074](architecture/decisions/0074-bounded-adaptive-research-execution.md),
+[ADR-075](architecture/decisions/0075-connector-catalogue-and-outbound-search-queries.md), Entscheidungen
+F1–F12, V1–V8 und E1–E5. **Nichts davon ist implementiert.** Das Dokument beschreibt die verbindliche
+Zielarchitektur für die Schritte R0–R10 ([plan.md](plan.md#strang-rechercheplaner)); was heute gebaut ist,
+steht in Abschnitt 2 und in [plan.md](plan.md#bausteine). Beginn erst nach Abschluss von C1, Behebung der
+bekannten Fehler und zuverlässig grüner CI.
 
 **Grundsatz:** Die Forschungsfrage steuert die Recherche. Das Publikationsziel begrenzt den Umfang. Nicht
 die Menge der verfügbaren Quellen.
 
 Begriffe aus [CONTEXT.md](../CONTEXT.md) gelten unverändert (Aussage, Beleg, Belegstand, Prüfvermerk, Fall,
 Fundweg, Arbeitsbereich, Freigabe, Export, Veröffentlichung, Sperrung, Löschung). Neue Begriffe stehen in
-Abschnitt 14; sie kommen erst mit der Annahme in `CONTEXT.md`.
+Abschnitt 14 und in `CONTEXT.md`.
 
 Inhalt:
 
@@ -31,7 +31,7 @@ Inhalt:
 11. [Wissensbasis und Publikation, Denkgut-Formate](#11-wissensbasis-und-publikation-denkgut-formate)
 12. [Sicherheit, Löschung, Nachvollziehbarkeit](#12-sicherheit-löschung-nachvollziehbarkeit)
 13. [Implementierungsplanung und Abnahmetests](#13-implementierungsplanung-und-abnahmetests)
-14. [Neue Begriffe (Vorschlag)](#14-neue-begriffe-vorschlag)
+14. [Neue Begriffe](#14-neue-begriffe)
 15. [Entscheidungen F1–F12 und verbleibende Fragen](#15-entscheidungen-f1f12-und-verbleibende-fragen)
 
 ---
@@ -1088,7 +1088,7 @@ kostenpflichtigen Modellaufrufe. Die Testkennungen verweisen auf 13.4.
 
 | # | Inhalt | Abnahme |
 | --- | --- | --- |
-| R0 | Dieses Konzept, ADR-073–075, Planergänzung | Annahme durch die Eignerin |
+| R0 | Dieses Konzept, ADR-073–075, Planergänzung | angenommen am 26.11.2026 (PR #170) |
 | R1 | **Quellzugriff unter einer Autorisierung:** Weg „Quellzugriff“, Erzwingung im `Fetcher` einschließlich Weiterleitungen, Schutzstufe `rein_lokal`, Connector-Interface (K5) und Katalog; alle bestehenden Connectoren, Kommandozeile und Sammelläufe der Fälle darüber | S1–S5, S9, S13; Migration der Connector-Erlaubnisse an einer Kopie aller Bereiche; bestehende Connector-Tests grün |
 | R2 | **Projekt, Vereinbarung, Konzept ohne KI:** `Research`, Schema-Migration, P1/P2, Außenfreigabe, Validierung (Connector geprüft, Aufgabe hat Frage und Lücke, Gegenbelegsuche je Hypothese, Kapitelbudgets, Budgets je Ebene), ein Fall je Projekt, Löschabdeckung | S6, B5, L1–L3; Migration zweimal ohne Änderung |
 | R3 | **Bestandsaufnahme:** Vorhandenes, Veraltetes, Lücken je Frage; Analysevermerk; mit Recherchefreigabe auch weitere Bereiche | V1–V4 |
@@ -1233,9 +1233,9 @@ Person bleiben immer nutzbar.
 
 ---
 
-## 14. Neue Begriffe (Vorschlag)
+## 14. Neue Begriffe
 
-Erst mit der Annahme in `CONTEXT.md`:
+Mit der Annahme in [CONTEXT.md](../CONTEXT.md) übernommen (Abschnitt „Recherche“):
 
 - **Rechercheprojekt**: Recherche zu einer Forschungsfrage mit Publikationsziel in einem Arbeitsbereich.
   _Avoid_: Run, Analyse-Lauf.

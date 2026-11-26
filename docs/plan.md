@@ -178,12 +178,12 @@ Kennungen, Prüfaufwand nach Art der Wiedergabe), Plan in [c1-plan.md](c1-plan.m
   Jinja2 mit HTMX (ADR-069); beide teilen keinen Code.
 - **K8c**, Archivierung des Gold-, Prüf- und Evaluationsstrangs: erst nach Abschluss von C1 neu bewerten.
 
-### Strang Rechercheplaner (Vorschlag)
+### Strang Rechercheplaner
 
-**Vorschlag vom 26.11.2026, überarbeitet nach zwei Prüfungen von #170; nicht freigegeben.** Die grundsätzliche
-Architektur ist befürwortet. Konzept, Datenmodell, Freigabepunkte, Budgets, Abnahmetests und verbleibende
-Fragen: [rechercheplaner.md](rechercheplaner.md); Entscheidungen ADR-073 bis ADR-075 (Status Proposed).
-Bis zur Freigabe ändert dieser Abschnitt nichts an Reihenfolge oder Bausteinen oben.
+**Architektur angenommen am 26.11.2026 (ADR-073 bis ADR-075, PR #170); nichts davon ist umgesetzt.** Konzept,
+Datenmodell, Freigabepunkte, Budgets und Abnahmetests: [rechercheplaner.md](rechercheplaner.md). Die
+Bausteine oben ändern sich erst, wenn ein Schritt R gebaut ist. **Beginn:** erst nachdem C1 abgeschlossen
+ist (C1.2–C1.4), die bekannten Fehler behoben sind und die CI wieder zuverlässig grün ist.
 
 Ziel: Ein dialogorientierter Rechercheplaner in der Redaktion, bei dem die Forschungsfrage die Recherche
 steuert und das Publikationsziel (Denkgut-Format, Wortbudget) ihren Umfang begrenzt. Eine Person bestätigt
@@ -203,7 +203,7 @@ Hintergrundaufträge, lokale KI-Vorschläge, Sammlungen) nur einmal.
 
 | # | Schritt | Ergebnis |
 | --- | --- | --- |
-| R0 | Konzept, ADR-073–075, dieser Abschnitt | angenommen oder geändert |
+| R0 | Konzept, ADR-073–075, dieser Abschnitt | angenommen am 26.11.2026 (PR #170) |
 | R1 | Quellzugriff unter einer Autorisierung, `rein_lokal`, Connector-Interface (K5) und Katalog; alle bestehenden Connectoren darüber | kein Netzzugriff ohne Entscheidung, auch nicht über die Kommandozeile oder Weiterleitungen |
 | R2 | Projekt, Vereinbarung, Konzept mit Außenfreigabe ohne KI; P1/P2; ein Fall je Projekt | Ausführung ohne freigegebenes Konzept technisch verweigert; Löschung hat Vorrang |
 | R3 | Bestandsaufnahme: Vorhandenes, Veraltetes, Lücken, Analysevermerk | keine externe Aufgabe für Beantwortetes |
@@ -311,7 +311,7 @@ löst und die dort verbindlich umgesetzt werden:
 - **Netzzugriffe der Connectoren ohne Autorisierung** (Befund aus der Planung des Rechercheplaners,
   26.11.2026): Abrufe über `acquisition/http.py` fragen `authorize` heute nicht, obwohl schon eine Anfrage
   Rechercheinteressen verrät (ADR-063). Vorschlag: jeder Netzzugriff als Weg „Quellzugriff“, erzwungen im
-  `Fetcher`, und die Schutzstufe `rein_lokal` (ADR-075, Proposed; Schritt R1).
+  `Fetcher`, und die Schutzstufe `rein_lokal` (ADR-075, angenommen, nicht umgesetzt; Schritt R1).
 - **Berechtigungsprüfung vor jedem externen Modellaufruf**, nicht erst beim Speichern des Ergebnisses:
   eine gemeinsame Stelle, über die jeder Aufruf nach außen geht und die Autorität, Quellbedingungen jedes
   beteiligten Originals und die Schutzstufe des Bereichs prüft, bevor Inhalt das Gerät verlässt
