@@ -180,33 +180,41 @@ Kennungen, Prüfaufwand nach Art der Wiedergabe), Plan in [c1-plan.md](c1-plan.m
 
 ### Strang Rechercheplaner (Vorschlag)
 
-**Vorschlag vom 26.11.2026, nicht freigegeben.** Konzept, Datenmodell, Freigabepunkte, Budgets und offene
+**Vorschlag vom 26.11.2026, überarbeitet nach der Prüfung von #170; nicht freigegeben.** Die grundsätzliche
+Architektur ist befürwortet. Konzept, Datenmodell, Freigabepunkte, Budgets, Abnahmetests und verbleibende
 Fragen: [rechercheplaner.md](rechercheplaner.md); Entscheidungen ADR-073 bis ADR-075 (Status Proposed).
 Bis zur Freigabe ändert dieser Abschnitt nichts an Reihenfolge oder Bausteinen oben.
 
 Ziel: Ein dialogorientierter Rechercheplaner in der Redaktion, bei dem die Forschungsfrage die Recherche
 steuert und das Publikationsziel (Denkgut-Format, Wortbudget) ihren Umfang begrenzt. Eine Person bestätigt
-die Vereinbarung (P1) und gibt das Recherchekonzept frei (P2), bevor eine automatisierte Recherche
-beginnt; jede Erweiterung, Budgeterhöhung und der Abschluss sind eigene Freigaben (P3–P5). Durchsetzung
-im Code (Zustände, Aktionsliste, Budgetreservierung, `authorize`), kein allgemeines Agenten-Framework.
+die Vereinbarung (P1) und gibt das Recherchekonzept mit seiner Außenfreigabe frei (P2). Danach arbeitet die
+Recherche alle Fragen durchgehend ab, beginnend mit der eigenen Wissensbasis, und sammelt Entscheidungen im
+Prüfkorb. Sie hält nur bei notwendiger Auftragsänderung, nicht auflösbarem Hindernis, erschöpftem
+Gesamtbudget, Frist oder Haltewunsch. Kein automatischer Abschluss ersetzt eine Aussageprüfung. Jeder
+Netzzugriff geht durch `authorize` (Quellzugriff), neue Schutzstufe `rein_lokal`. Durchsetzung im Code,
+kein Agenten-Framework.
+
+**Reihenfolge (Entscheidung F5):** zuerst C1 abschließen (C1.2–C1.4); danach Strang R, verzahnt mit C2;
+gemeinsame Infrastruktur (Quellzugriff und Connector-Interface mit Monitoring-Schritt 2, dauerhafte
+Hintergrundaufträge, lokale KI-Vorschläge, Sammlungen) nur einmal.
 
 | # | Schritt | Ergebnis |
 | --- | --- | --- |
 | R0 | Konzept, ADR-073–075, dieser Abschnitt | angenommen oder geändert |
-| R1 | Projekt und Vereinbarung ohne KI | bestätigte, unveränderliche Vereinbarung mit SHA-256 |
-| R2 | Recherchekonzept ohne KI, Validierung, Freigabe | Ausführung ohne freigegebenes Konzept technisch verweigert |
-| R3 | Connector-Interface (K5), Katalog, Suchanfrage als Weg nach außen | strenge Schutzstufe verweigert jede externe Anfrage |
-| R4 | Ausführung ohne KI: Aktionen, Kandidaten, Duplikate, Import, Budgets, Fortsetzen | jede Aktion einer Aufgabe zugeordnet; Grenze hält vor der Aktion an |
-| R5 | Fortschritt und Abschluss ohne KI | Grenze erreicht ≠ abgeschlossen; Kriterien ohne Prozentwerte |
-| R6 | OpenAlex und Crossref nach Quellenprüfung | erste wissenschaftliche Quellen, Volltext nur mit Lizenz |
-| R7 | Planungsgespräch mit lokalem Modell (mit C2) | Gespräch kann keine externe Suche auslösen |
-| R8 | Konzeptvorschlag durch das Modell | Vorschlag durchläuft dieselbe Validierung, wirksam erst nach P2 |
-| R9 | Adaptive Recherche mit Modell | manuelle Abnahme an echten Fragen nach AGENTS.md |
-| R10 | Publikationsplan und Manuskriptprüfung | Kapitel über Budget und Passagen ohne Fragenbezug werden gemeldet |
+| R1 | Quellzugriff unter einer Autorisierung, `rein_lokal`, Connector-Interface (K5) und Katalog; alle bestehenden Connectoren darüber | kein Netzzugriff ohne Entscheidung, auch nicht über die Kommandozeile oder Weiterleitungen |
+| R2 | Projekt, Vereinbarung, Konzept mit Außenfreigabe ohne KI; P1/P2; ein Fall je Projekt | Ausführung ohne freigegebenes Konzept technisch verweigert; Löschung hat Vorrang |
+| R3 | Bestandsaufnahme: Vorhandenes, Veraltetes, Lücken, Analysevermerk | keine externe Aufgabe für Beantwortetes |
+| R4 | Ausführung ohne KI: Aktionszustände, Grenzen auf drei Ebenen, Ausführungssperre, Wiederanlauf, Kandidaten, Quellenfamilien, Prüfkorb | kein unkontrollierter Wiederholungsaufruf; kein zweiter Prozess |
+| R5 | Fortschritt und Abschluss ohne KI: drei Stände je Frage, Qualitätskriterien, Gegenbelegsuche, Recherchegrenzen | **Meilenstein: vollständiger Ablauf ohne Modell** an einer echten Finanzlobby-Frage |
+| R6 | OpenAlex und Crossref nach Quellenprüfung | wissenschaftliche Quellen, Volltext nur mit Lizenz |
+| R7 | Aussagenvorschläge im Projekt mit lokalem Modell (mit C2) | Vorschläge im Prüfkorb, manuelle Abnahme nach AGENTS.md |
+| R8 | Planungsgespräch und Konzeptvorschlag | Gespräch kann keine externe Suche auslösen; Vorschlag wirksam erst nach P2 |
+| R9 | Adaptive Steuerung mit Modell | Kanarienwort aus dem inneren Kontext erscheint in keiner Anfrage |
+| R10 | Publikationsplan und Manuskriptprüfung (mit Sammlungen aus C2) | Kapitel über Budget und Passagen ohne Fragenbezug werden gemeldet |
 
-Einordnung (Empfehlung, offene Frage F5): R1–R2 neben C1.2–C1.4; R3 vor oder mit Monitoring-Schritt 2
-(ersetzt K5); R5 nach C1.3; R7–R9 gemeinsam mit den lokalen KI-Vorschlägen aus C2; R10 nach den
-Sammlungen (C2). Keine kostenpflichtigen Modellaufrufe in der Testsuite.
+Abnahmetests je Schritt (Sicherheit S1–S12, Budget B1–B8, Wiederanlauf W1–W5, Abschluss A1–A7,
+Wiederverwendung V1–V4, Löschung L1–L3): [rechercheplaner.md, Abschnitt 13](rechercheplaner.md#13-implementierungsplanung-und-abnahmetests).
+Keine kostenpflichtigen Modellaufrufe in der Testsuite.
 
 ### Strang Gesetzgebung
 
@@ -297,6 +305,10 @@ löst und die dort verbindlich umgesetzt werden:
   freigibt (`claim release`); gelöscht wird er nur, wenn die Aussage selbst gelöscht wird. Nötig ist ein
   Weg, der bei einer rechtlich erforderlichen Löschung auch den geschützten Inhalt abgeleiteter
   Aussagen, Artikelpassagen und Exporte entfernt.
+- **Netzzugriffe der Connectoren ohne Autorisierung** (Befund aus der Planung des Rechercheplaners,
+  26.11.2026): Abrufe über `acquisition/http.py` fragen `authorize` heute nicht, obwohl schon eine Anfrage
+  Rechercheinteressen verrät (ADR-063). Vorschlag: jeder Netzzugriff als Weg „Quellzugriff“, erzwungen im
+  `Fetcher`, und die Schutzstufe `rein_lokal` (ADR-075, Proposed; Schritt R1).
 - **Berechtigungsprüfung vor jedem externen Modellaufruf**, nicht erst beim Speichern des Ergebnisses:
   eine gemeinsame Stelle, über die jeder Aufruf nach außen geht und die Autorität, Quellbedingungen jedes
   beteiligten Originals und die Schutzstufe des Bereichs prüft, bevor Inhalt das Gerät verlässt
