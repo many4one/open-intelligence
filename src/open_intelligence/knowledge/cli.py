@@ -53,7 +53,7 @@ from open_intelligence.data.scope import ScopeError
 from open_intelligence.documents import source_text
 from open_intelligence.knowledge.articles import BASES, KINDS, Articles, front_matter
 from open_intelligence.knowledge.export import ExportError, Exporter
-from open_intelligence.knowledge.labels import state_name
+from open_intelligence.knowledge.labels import TODAY, state_name
 from open_intelligence.knowledge.store import (BLOCK_TARGETS, CLAIM_KINDS, DIRECTIONS, ENTRY_KINDS, READ_OPERATIONS,
                                                PERSON_RENDERINGS, REASONS, RELATIONS, STAGES, KnowledgeError,
                                                KnowledgeStore)
@@ -356,6 +356,9 @@ def _show(store, args) -> None:
             quote = HIDDEN if item["quote"] is None else f"„{item['quote']}“"
             lines.append(f"  Beleg {item['id']} ({item['direction']}, {state}): {quote} – "
                          f"{state_name(item['quote_status'])}, {where}{checked}")
+            today = data["status"]["quote_today"].get(item["id"]) if item["active"] else None
+            if today:
+                lines.append(f"    {TODAY[today['state']]} ({today['detail']})")
         else:
             ref = store.history_ref(item["history_ref"])
             finding = HIDDEN if ref["snapshot"] is None else (f"{ref['snapshot']['step'].get('state', '?')} in "

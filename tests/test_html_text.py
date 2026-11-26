@@ -58,7 +58,7 @@ def test_inline_elements_and_links_do_not_break_a_sentence(root):
 
 def test_entities_are_decoded(root):
     content = page("<p>Gr&uuml;&szlig;e &amp; Dank f&#252;r &#x201E;alles&#x201C; &ndash; Bundes&shy;tag</p>")
-    assert text(content) == "Grüße & Dank für „alles“ – Bundes­tag"
+    assert text(content) == "Grüße & Dank für „alles“ – Bundes\u00adtag"
     assert check(root, content, "Grüße & Dank für „alles“", "Bundestag") == ["verified", "verified"]
     assert check(root, content, "Gr&uuml;&szlig;e") == ["not_found"]  # the markup is no wording
 
@@ -227,7 +227,7 @@ def test_the_byte_level_preparation_is_unchanged(root):
 
 def test_the_html_quote_pattern_tolerates_only_spacing_and_soft_hyphens():
     pattern = source_text.quote_pattern("Wir fordern keine Steuer", source_text.HTML_TEXT)
-    assert pattern.search("Wir fordern keine Steuer") and pattern.search("Wir fordern\nkeine Steu­er")
+    assert pattern.search("Wir fordern keine Steuer") and pattern.search("Wir fordern\nkeine Steu\u00ader")
     for other in ("Wir fordern\n\nkeine Steuer", "Wir for-\ndern keine Steuer", "Wir fordern \nkeine Steuer",
                   "Wir fordern keine Ste-uer"):
         assert pattern.search(other) is None, other
@@ -239,7 +239,8 @@ def test_the_parser_runs_no_script_loads_nothing_and_stays_linear(root, monkeypa
     def no_network(*args, **kwargs):
         raise AssertionError("network access")
     monkeypatch.setattr(socket, "socket", no_network)
-    assert text(page("<p>a <Äb und </Ü c</p>")) == "a <Äb und </Ü c"  # no ASCII letter after "<": text
+    # no ASCII letter after "<": text; after "</" a browser reads a comment up to the next ">"
+    assert text(page("<p>a <Äb und </Ü c</p>")) == "a <Äb und"
     content = page('<img src="https://example.org/x.png"><link rel="stylesheet" href="https://example.org/s.css">'
                    '<iframe src="https://example.org/"></iframe><script src="https://example.org/a.js"></script>'
                    '<base href="https://example.org/"><p>Nur dieser Text.</p>')
@@ -407,3 +408,236 @@ def test_the_text_without_byte_map_is_the_same_text(html_text):
         mapped, bare = prepare(content, "text/html", html_text=html_text), \
             prepare(content, "text/html", html_text=html_text, byte_map=False)
         assert bare.text == mapped.text and len(bare.starts) == len(bare.ends) == 0
+
+
+# -- second review of PR #168: the current check of a historical quote fails closed; more parser edge cases ----
+
+from open_intelligence.knowledge import texts  # noqa: E402
+
+
+def _confirmed(root, monkeypatch, content, quote):
+    """A historical quote (page source) of a claim a person has confirmed: usable as long as nothing fails."""
+    knowledge, claim, retrieval, old = _old_quote(root, monkeypatch, content, quote)
+    knowledge.assess(claim, decision="confirmed", note="geprüft", actor="jutta",
+                     state=knowledge.status(claim)["state"])
+    assert knowledge.status(claim)["usable"]
+    return knowledge, claim, retrieval, old
+
+
+@pytest.mark.parametrize("error", [IndexError("array index out of range"), ValueError("not decodable"),
+                                   RecursionError("too deep"), OSError("read failed")])
+def test_a_historical_quote_whose_current_extraction_fails_is_not_usable(root, monkeypatch, error):
+    knowledge, claim, _, old = _confirmed(root, monkeypatch, page("<p>Der Verband <b>fordert</b> einen Deckel.</p>"),
+                                          "einen Deckel.")
+
+    def broken(*args, **kwargs):
+        raise error
+    monkeypatch.setattr(texts, "extract", broken)
+    status = knowledge.status(claim)
+    assert status["quote"] == "unavailable" and not status["evidenced"] and not status["usable"]
+    today = status["quote_today"][old["evidence"]]
+    assert today["state"] == "unavailable" and type(error).__name__ in today["detail"]
+    # still reproducible in its own, historical text version; nothing about the failure is stored
+    assert knowledge.verify(claim, actor="jutta")[0]["result"] == "ok"
+    monkeypatch.undo()
+    status = knowledge.status(claim)
+    assert status["quote"] == "verified" and status["usable"] and status["quote_today"] == {}
+
+
+def test_a_historical_quote_whose_original_bytes_are_missing_is_not_usable(root, monkeypatch):
+    knowledge, claim, retrieval, old = _confirmed(root, monkeypatch, page("<p>Der Verband fordert einen Deckel.</p>"),
+                                                  "einen Deckel.")
+    context(root, "fall").originals()._object_path(retrieval.sha256).unlink()  # the record stays, the bytes are gone
+    status = knowledge.status(claim)
+    assert status["quote"] == "unavailable" and not status["usable"]
+    assert status["quote_today"][old["evidence"]]["state"] == "unavailable"
+    assert knowledge.verify(claim, actor="jutta")[0]["result"] == "ok"  # the stored text version still holds it
+
+
+def test_not_there_any_more_and_not_checkable_are_told_apart(root, monkeypatch):
+    content = page("<p>Sichtbar.</p>", head="<title>Nur im Kopf</title>")
+    knowledge, claim, _, old = _old_quote(root, monkeypatch, content, "Nur im Kopf")
+    gone = knowledge.status(claim)
+    assert gone["quote"] == "recheck" and gone["quote_today"][old["evidence"]]["state"] == "recheck"
+    monkeypatch.setattr(texts, "extract", lambda *a, **k: (_ for _ in ()).throw(ValueError("kaputt")))
+    failed = knowledge.status(claim)
+    assert failed["quote"] == "unavailable" and failed["quote_today"][old["evidence"]]["state"] == "unavailable"
+    assert not gone["evidenced"] and not failed["evidenced"]
+
+
+def test_the_claim_page_and_the_command_line_show_why_a_historical_quote_waits(root, monkeypatch, capsys):
+    from test_redaktion import client
+    content = page("<p>Sichtbar.</p>", head="<title>Nur im Kopf</title>")
+    knowledge, claim, _, old = _old_quote(root, monkeypatch, content, "Nur im Kopf")
+    show = ["show", str(claim), "--workspace", "fall", "--actor", "jutta", "--store", str(root)]
+    shown = client(root).get(f"/aussage/{claim}").text
+    assert "neu zu belegen" in shown and "nicht im heutigen Text" in shown
+    assert knowledge_cli.main(show) == 0
+    assert "Neu zu belegen" in capsys.readouterr().out
+    monkeypatch.setattr(texts, "extract", lambda *a, **k: (_ for _ in ()).throw(ValueError("kaputt")))
+    shown = client(root).get(f"/aussage/{claim}").text
+    assert "Heutige Prüfung nicht möglich" in shown and "nicht verwendbar" in shown
+    assert knowledge_cli.main(show) == 0
+    assert "Heutige Prüfung nicht möglich" in capsys.readouterr().out
+
+
+def test_other_formats_are_not_read_for_the_current_check(root, monkeypatch):
+    retrieval = stored(root, b"Wir fordern keine Steuer.", name="a.txt")
+    knowledge = KnowledgeStore(context(root, "fall"), AUTHORITY)
+    claim = knowledge.add_claim("x", kind="quellenaussage", rendering="sinngemaess", actor="jutta")
+    knowledge.add_quote(claim, sha256=retrieval.sha256, quote="keine Steuer.", actor="jutta")
+    monkeypatch.setattr(texts, "extract", lambda *a, **k: (_ for _ in ()).throw(AssertionError("read")))
+    status = knowledge.status(claim)
+    assert status["quote"] == "verified" and status["quote_today"] == {}
+
+
+def shows(body: str, expected: str, *secrets: str):
+    assert hidden_from(page(body), *secrets) == expected, body
+
+
+def test_what_looks_like_a_tag_inside_an_attribute_value():
+    shows('<p title="</p><div hidden>">Sichtbar</p>', "Sichtbar")
+    shows('<a ="><div hidden title="x">Verborgen</div><p>Danach</p>', "Danach", "Verborgen")
+    shows("<div hidden title=</div>>Verborgen</div><p>Danach</p>", "Danach", "Verborgen")
+    shows('<div hidden><a title="</div>">Verborgen</a></div><p>Danach</p>', "Danach", "Verborgen")
+    shows("<p title='a>b' hidden>Verborgen</p><p>Danach</p>", "Danach", "Verborgen")
+    shows("<div style=a=b;display:none>Verborgen</div><p>Danach</p>", "Danach", "Verborgen")
+    shows("<div/hidden>Verborgen</div><p>Danach</p>", "Danach", "Verborgen")
+    shows("<DIV HIDDEN=until-found>Verborgen</DiV><p>Danach</p>", "Danach", "Verborgen")
+    shows('<div a="1"hidden>Verborgen</div><p>Danach</p>', "Danach", "Verborgen")
+    # as a browser reads them: "hidden" is here the value of a, or part of an attribute name
+    shows("<div a= hidden>Sichtbar</div>", "Sichtbar")
+    shows('<div x"hidden>Sichtbar</div>', "Sichtbar")
+    shows('<div hidden></div x=">">Sichtbar', "Sichtbar")
+    shows("<div hidden></div hidden>Sichtbar", "Sichtbar")
+
+
+def test_only_html_white_space_ends_a_tag_name():
+    shows("<div hidden>a</div\u00a0>Verborgen</div><p>Danach</p>", "Danach", "Verborgen")
+    shows("<script>x</script\u00a0>Verborgen</script><p>Danach</p>", "Danach", "Verborgen")
+    # "div" followed by an em space is another element's name: the first </div> closes the hidden one
+    shows("<div hidden><div\u2003>Verborgen</div>Sichtbar</div><p>Danach</p>", "Sichtbar\n\nDanach", "Verborgen")
+    shows("<div\fhidden>Verborgen</div><p>Danach</p>", "Danach", "Verborgen")
+    shows("<p>a</p><div\u00a0hidden>Sichtbar</div\u00a0hidden>", "a\n\nSichtbar")
+
+
+def test_comments_end_as_in_a_browser():
+    shows("<!--><div hidden>-->Verborgen</div><p>Danach</p>", "Danach", "Verborgen")
+    shows("<!---><div hidden>-->Verborgen</div><p>Danach</p>", "Danach", "Verborgen")
+    shows("<!-- a --!><div hidden>-->Verborgen</div><p>Danach</p>", "Danach", "Verborgen")
+    shows('<!x a="><div hidden>">Verborgen</div><p>Danach</p>', "Danach", "Verborgen")
+    shows("<?php ><div hidden> ?>Verborgen</div><p>Danach</p>", "Danach", "Verborgen")
+    shows("<![CDATA[ ><div hidden> ]]>Verborgen</div><p>Danach</p>", "Danach", "Verborgen")
+    shows("</ Verborgen><p>Danach</p>", "Danach", "Verborgen")
+    shows("<div hidden><!x </div> >Verborgen</div><p>Danach</p>", "Danach", "Verborgen")
+    shows("<div hidden></!</div>>Verborgen</div><p>Danach</p>", "Danach", "Verborgen")
+    shows("<div hidden><!-- </div> --!></div><p>Danach</p>", "Danach")
+    shows("<div hidden><!--></div>Sichtbar", "Sichtbar")
+    shows("<p>a</>b <3 und 1 < 2</p>", "ab <3 und 1 < 2")
+
+
+def test_scripts_and_raw_text_end_as_in_a_browser():
+    shows("<script><!--<script></script>Verborgen--></script><p>Danach</p>", "Danach", "Verborgen")
+    shows("<script><!--<script>x-->y</script><p>Danach</p>", "Danach")
+    shows("<script><!-->x</script><p>Danach</p>", "Danach")
+    shows("<script><!-- x </script><p>Danach</p>", "Danach")
+    shows("<div hidden><script><!--<script></script></div>--></script>Verborgen</div><p>Danach</p>", "Danach",
+          "Verborgen")
+    shows("<textarea><!--</textarea><div hidden>-->Verborgen</div><p>Danach</p>", "Danach", "Verborgen")
+    shows("<p>a</p><title>Verborgen</title><noembed>Verborgen</noembed><noframes>Verborgen</noframes>"
+          "<xmp>Verborgen</xmp><textarea>Verborgen</textarea><p>Danach</p>", "a\n\nDanach", "Verborgen")
+    shows("<p><ruby>漢<rp>(Verborgen</rp><rt>kan</rt><rp>)</rp></ruby></p>", "漢kan", "Verborgen")
+    shows("<div hidden><plaintext></div>Verborgen", "", "Verborgen")
+    shows("<p>a</p><plaintext><b>x</b>", "a")
+    # a page without <head>: its title is still no text
+    assert text(b"<!doctype html><title>Kopftitel</title><style>p{}</style><p>Sichtbar</p>") == "Sichtbar"
+    assert text(b"<!doctype html><html hidden><body><p>Verborgen</p></body></html>") == ""
+    assert text(b"<!doctype html><body hidden><p>Verborgen</p>") == ""
+
+
+def test_foreign_content_is_never_text_and_an_ambiguous_end_hides_the_rest():
+    shows('<p>Vor <svg><title>Symbol</title><path d="M0 0"/></svg> nach</p>', "Vor nach", "Symbol")
+    shows("<svg><style>.a{}</style><text>Grafik</text></svg><p>Danach</p>", "Danach", "Grafik")
+    shows("<p>Formel <math><mi>x</mi><annotation>Verborgen</annotation></math> Ende</p>", "Formel Ende", "Verborgen")
+    shows('<div hidden><svg/><script>"</div>"</script>Verborgen</div><p>Danach</p>', "Danach", "Verborgen")
+    # read as HTML and read as SVG/MathML these end at different places: nothing after them is shown
+    for body in ("<div hidden><svg><title><div></title></svg></div>Verborgen</div><p>Danach</p>",
+                 '<svg><title><a x="</title></svg>">Verborgen</svg><p>Danach</p>',
+                 "<math><style><div hidden></style>Verborgen</div><p>Danach</p>",
+                 "<svg><![CDATA[ > </svg> ]]>Verborgen</svg><p>Danach</p>",
+                 '<svg><p><script>var x = "</svg>Verborgen";</script></p></svg><p>Danach</p>'):
+        hidden_from(page("<p>Davor</p>" + body), "Verborgen")
+        assert text(page("<p>Davor</p>" + body)).startswith("Davor")
+
+
+def test_only_a_summary_that_is_the_first_element_of_closed_details_is_shown():
+    shows("<details><div><summary>Verborgen</summary></div>Auch</details><p>Danach</p>", "Danach", "Verborgen", "Auch")
+    shows("<details>Verborgen<!-- k --><summary>Zusammenfassung</summary>Auch</details>", "Zusammenfassung",
+          "Verborgen", "Auch")
+    shows("<details><p>Verborgen</p><summary>S</summary></details><p>Danach</p>", "Danach", "Verborgen")
+    shows("<details><summary hidden>Verborgen</summary>Auch</details><p>Danach</p>", "Danach", "Verborgen", "Auch")
+    shows("<details><summary>S <details><summary>T </summary> Verborgen </details> mehr </details><p>Danach</p>",
+          "S\n\nT\n\nmehr\n\nDanach", "Verborgen")
+    shows("<details><summary>S</details> nach <div hidden>Verborgen</div></summary><p>Danach</p>",
+          "S\n\nnach\n\nDanach", "Verborgen")
+
+
+def test_entities_are_decoded_as_a_browser_decodes_them():
+    shows("<p>&alpha &amp &notit; &ampx &#65 &copy 2026 &alpha; &unbekannt;</p>",
+          "&alpha & ¬it; &x A © 2026 α &unbekannt;")
+
+
+def test_a_tag_that_never_ends_shows_nothing_more():
+    shows("<p>Sichtbar</p><div hidden", "Sichtbar")
+    shows('<p>Sichtbar</p><a title="x>Verborgen</a><p>Auch</p>', "Sichtbar", "Verborgen", "Auch")
+    shows("<p>Sichtbar</p><div hidden><p>Verborgen</p><div>", "Sichtbar", "Verborgen")
+
+
+def test_nested_details_and_long_runs_stay_linear():
+    for hostile in ("<details><summary>" * 20_000, "<details><summary>x</summary>" * 20_000,
+                    "<svg><title>" * 20_000, '<a ="' * 50_000, "<!-->" * 100_000, "</ x" * 100_000,
+                    "<script><!--<script>" * 20_000, "<div hidden><svg></svg></div>" * 20_000,
+                    "<div hidden><td><table>" + "<div>" * 50_000 + "</td>" * 50_000,
+                    "<table hidden>" + "<table>" * 50_000 + "</td>" * 50_000,
+                    "<span hidden>" + "<p>" * 50_000 + "</div>" * 50_000 + "</span>" * 50_000,
+                    "<div hidden><template>" + "<td>" * 50_000 + "</table>" * 50_000 + "</template>" * 50_000):
+        started = time.monotonic()
+        text(page(hostile))
+        assert time.monotonic() - started < 10, hostile[:24]
+
+
+def test_an_end_tag_behind_a_table_cell_or_object_does_not_close_the_hidden_element():
+    # as a browser builds the tree: an end tag closes nothing across a table, a cell, a caption, an object or a
+    # template that was opened inside the element
+    shows("<div hidden><table><tr><td></div>Verborgen</td></tr></table>Auch</div><p>Danach</p>", "Danach",
+          "Verborgen", "Auch")
+    shows("<div hidden><table><caption></div>Verborgen</caption></table></div><p>Danach</p>", "Danach", "Verborgen")
+    shows("<div hidden><object></div>Verborgen</object>Auch</div><p>Danach</p>", "Danach", "Verborgen", "Auch")
+    shows("<b hidden><table><td></b>Verborgen</td></table>Auch</b><p>Danach</p>", "Danach", "Verborgen", "Auch")
+    shows("<div hidden><table><div></table>Verborgen</div><p>Danach</p>", "Danach", "Verborgen")
+    shows("<div hidden><table><tr><td>a</td></tr></table></div><p>Sichtbar</p>", "Sichtbar")
+    shows("<table hidden><tr><td><table><tr><td>a</td></tr></table>Verborgen</td></tr></table><p>Danach</p>",
+          "Danach", "Verborgen")
+    shows("<div hidden><table><tr><td></div>Verborgen", "", "Verborgen")
+
+
+def test_end_tags_a_browser_ignores_do_not_end_a_hidden_element():
+    # an inline or unknown element is not closed by its end tag while a block opened inside it is still open
+    shows("<span hidden><p></span>Verborgen</p>Auch</span><p>Danach</p>", "Danach", "Verborgen", "Auch")
+    shows("<my-box hidden><div></my-box>Verborgen</div></my-box><p>Danach</p>", "Danach", "Verborgen")
+    shows("<canvas><div></canvas>Verborgen</div></canvas><p>Danach</p>", "Danach", "Verborgen")
+    shows("<span hidden><table><tr><td></span>Verborgen</td></tr></table></span><p>Danach</p>", "Danach", "Verborgen")
+    shows("<span hidden><div><span>a</span></div></span><p>Sichtbar</p>", "Sichtbar")
+    # a paragraph is not closed across a button, a list item not across a list opened inside it
+    shows("<p hidden><button></p>Verborgen</button>Auch</p><p>Danach</p>", "Danach", "Verborgen", "Auch")
+    shows("<ul><li hidden><ul></li>Verborgen</ul>Auch</li></ul><p>Danach</p>", "Danach", "Verborgen", "Auch")
+    # </body> and </html> close nothing: what follows still belongs to the hidden body
+    assert text(b"<!doctype html><html><body hidden><p>Verborgen</p></body><p>Auch</p></html><p>Noch</p>") == ""
+    assert text(b'<!doctype html><html style="display:none"><body><p>Verborgen</p></body></html><p>Auch</p>') == ""
+    # a table closes its cells and rows, written out or not; a template closes what is open in it
+    shows("<div hidden><table><tr><td>a<td>b<tr><td>c</table></div><p>Sichtbar</p>", "Sichtbar")
+    shows("<div hidden><table><caption>a</table></div><p>Sichtbar</p>", "Sichtbar")
+    shows("<div hidden><template><table><td></template></div><p>Sichtbar</p>", "Sichtbar")
+    shows("<div hidden><table><td><template></table>Verborgen</template></td></table></div><p>Danach</p>", "Danach",
+          "Verborgen")
+    shows("<b hidden><div></b>Sichtbar</div>", "Sichtbar")

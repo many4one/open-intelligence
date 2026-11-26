@@ -1340,30 +1340,51 @@ class KnowledgeStore:
             ref[key] = json.loads(ref[key])
         return ref
 
-    def _recheck(self, quotes: list[dict]) -> set[int]:
-        """The quotes that rest on a superseded text version (the page source of an HTML original) and are
-        not in the text the original gives today: reproducible in their own version, but not usable for a new
-        publication until a person quotes again from the current text (``replaces``). Nothing is changed."""
-        found, current = set(), {}
-        for item in quotes:
-            version = self.text_version(item["text_version"])
-            if version["representation"] != source_text.PAGE_SOURCE:
-                continue  # only an older HTML text version can be superseded; nothing is read for the others
+    def _recheck(self, quotes: list[dict]) -> dict[int, dict]:
+        """Whether quotes that rest on a superseded text version (the page source of an HTML original) still
+        stand in the text the original gives today. Per evidence id that does not:
+
+        - ``recheck``: the quote is not in today's text (only in the page source, the head or hidden content);
+        - ``unavailable``: today's text could not be made or read (original not readable, extraction failed),
+          so whether the quote still stands is not known.
+
+        Both keep the claim from being used for a new publication until a person quotes again from the current
+        text (``replaces``) or, for ``unavailable``, the check works again. Fail closed: any failure of the
+        current check closes, it never passes. The quote stays reproducible in its own text version
+        (``verify``); nothing is stored or changed here."""
+        states, current = {}, {}
+
+        def today(version: dict) -> dict | None:
+            """Today's extraction of the version's original if it is an HTML original, else None; raises
+            whatever keeps it from being made (once per original, also for its other quotes)."""
             sha = version["original_sha256"]
-            try:
-                if sha not in current:
+            if sha not in current:
+                try:
                     _, retrieval = source_text.find_by_sha(self.ctx, self.authority, sha)
                     current[sha] = None
                     if source_text.superseded(version["representation"], retrieval.content_type):
                         retrieval, content = self._original(sha)
                         current[sha] = texts.extract(retrieval, content, version["pointer"] or None)
-                extracted = current[sha]
-            except (KnowledgeError, source_text.OriginalError, StoreError, ValueError, OSError):
-                continue  # not readable now: the sweep reports it as not checkable
-            if extracted is not None and not source_text.quote_pattern(
-                    item["quote"], extracted["representation"]).search(extracted["text"]):
-                found.add(item["id"])
-        return found
+                except Exception as error:  # noqa: BLE001 - kept, and raised for every quote of this original
+                    current[sha] = error
+            if isinstance(current[sha], Exception):
+                raise current[sha]
+            return current[sha]
+
+        for item in quotes:
+            try:
+                version = self.text_version(item["text_version"])
+                if version["representation"] != source_text.PAGE_SOURCE:
+                    continue  # only an older HTML text version can be superseded; nothing is read for the others
+                extracted = today(version)
+                if extracted is not None and not source_text.quote_pattern(
+                        item["quote"], extracted["representation"]).search(extracted["text"]):
+                    states[item["id"]] = {"state": "recheck", "detail": "the quote is not in today's text of the "
+                                                                        "original, only in its earlier text version"}
+            except Exception as error:  # noqa: BLE001 - whatever fails, the quote is never passed as usable
+                states[item["id"]] = {"state": "unavailable",
+                                      "detail": f"today's check is not possible ({type(error).__name__}: {error})"}
+        return states
 
     def _verify_quote(self, row: dict) -> tuple[str, str]:
         if row["quote_status"] != "verified":
@@ -1398,15 +1419,16 @@ class KnowledgeStore:
             assessments = self._assessment_rows(db, claim_id)
             superseded_by = [r["id"] for r in db.execute("SELECT id FROM claims WHERE supersedes = ?", (claim_id,))]
         supporting = [e for e in evidence if e["direction"] == "supports"]
-        recheck = self._recheck([e for e in supporting if e["kind"] == "quote" and e["quote_status"] == "verified"])
+        today = self._recheck([e for e in supporting if e["kind"] == "quote" and e["quote_status"] == "verified"
+                               and e["id"] not in self._unverifiable])
 
         def quote_state(e):
             if e["quote_status"] != "verified":
                 return "not_found"
             if e["id"] in self._unverifiable:
                 return "unavailable"
-            if e["id"] in recheck:
-                return "recheck"
+            if e["id"] in today:
+                return today[e["id"]]["state"]
             check = e["last_check"]
             return "unavailable" if check and check["result"] == "unavailable" else "verified"
 
@@ -1453,7 +1475,8 @@ class KnowledgeStore:
                 "rendering": claim.get("rendering") if claim.get("rendering") in RENDERINGS else None,
                 "wording": wording, "needs_person": wording != "technisch_geprueft",
                 "decided_by_wording": by_wording, "needs_decision": needs_decision,
-                "state": state["number"], "state_uid": state["uid"], "quote": quote, "finding": finding, "support": support,
+                "state": state["number"], "state_uid": state["uid"], "quote": quote, "quote_today": today,
+                "finding": finding, "support": support,
                 "corroboration": corroboration,
                 "contradicting_evidence": [e["id"] for e in evidence if e["direction"] == "contradicts"],
                 "superseded_by": superseded_by, "blocked": claim["hidden"], "text_hidden": claim["text_hidden"],
