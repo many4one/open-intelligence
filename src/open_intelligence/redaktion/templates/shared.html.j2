@@ -1,0 +1,23 @@
+{% extends "base.html.j2" %}
+{% block title %}Geteiltes Wissen{% endblock %}
+{% block body %}
+<h1>Geteiltes Wissen</h1>
+<p class="muted">{{ label }} · Aussagen, die andere Arbeitsbereiche mit diesem geteilt haben: jede einzeln, in genau einem Belegstand, für einen Zweck. Sie werden bei jedem Aufruf dort gelesen, wo sie liegen; hier ist nichts kopiert. Eine Teilung gilt nur, solange sie nicht widerrufen ist, die Aussage ihren Belegstand behält und sie dort verwendbar ist.</p>
+{% if not private %}<p>Mit dem öffentlichen Bereich wird nichts geteilt.</p>
+{% elif not items %}<p>Mit diesem Arbeitsbereich ist nichts geteilt.</p>{% endif %}
+{% for item in items %}
+<div class="passage {{ "ok" if item.status == "active" else "offen" }}">
+<p><strong>aus {{ item.source }}</strong> · geteilt von {{ item.shared_by }} am {{ item.shared_at[:10] }} · Zweck: {{ item.purpose }}
+{% if item.status == "active" %} · <span class="status status-ok">gültig</span>{% if item.protection == "keine_externe_ki" %} · <span class="status">keine externe KI</span>{% endif %}
+{% elif item.status == "revoked" %} · <span class="status status-nein">Teilung widerrufen</span>{% if item.revoked_at %} am {{ item.revoked_at[:10] }}{% endif %}
+{% elif item.status == "changed" %} · <span class="status status-offen">im Quellbereich geändert, erneut zu teilen</span>
+{% else %} · <span class="status status-nein">derzeit nicht verwendbar</span>{% endif %}</p>
+{% if item.status == "active" %}
+<p><strong>{{ item.claim.text }}</strong></p>
+<p class="muted">{{ item.claim.kind|kind }} · Prüfung: {{ item.claim.checks.support|label }}{% if item.claim.checks.decided_by_wording %} (Wortlaut technisch geprüft){% endif %} · Zitat: {{ item.claim.checks.quote|label }}</p>
+{% for e in item.evidence %}<p class="muted">Beleg{% if e.direction != "supports" %} ({{ e.direction|label }}){% endif %}: {{ e.title }}{% if e.page %}, S. {{ e.page }}{% endif %}{% if e.quote %}: „{{ e.quote }}“{% endif %}</p>{% endfor %}
+{% else %}<p class="muted">Kein Inhalt: Diese Aussage darf hier jetzt nicht gezeigt oder verwendet werden.</p>{% endif %}
+</div>
+{% endfor %}
+<p class="muted">Teilen ist weder Suchen noch Veröffentlichen: Eine Recherchefreigabe lässt eine Person lesen, eine Teilung macht eine einzelne Aussage in diesem Bereich sichtbar, eine Veröffentlichung ist ein eigener Schritt.</p>
+{% endblock %}

@@ -302,6 +302,26 @@ def build_parser() -> argparse.ArgumentParser:
                                      "is gone or not permitted")
     p.add_argument("--apply", action="store_true")
     _common(p)
+    share = sub.add_parser("share", help="share single claims of this workspace with one other workspace "
+                                         "(ADR-076): add, list, revoke").add_subparsers(dest="what", required=True)
+    p = share.add_parser("add", help="share the named claims, each in its current evidence state; the target "
+                                     "reads them here, nothing is copied")
+    p.add_argument("claims", nargs="+", type=int, metavar="CLAIM")
+    p.add_argument("--to", required=True, dest="target", help="label or id of the target workspace")
+    p.add_argument("--purpose", required=True, help="what the claims are shared for (recorded with each)")
+    p.add_argument("--carry-protection", action="store_true", dest="carry",
+                   help="the explicit decision that this workspace's stricter protection level goes with the "
+                        "claims (needed when the target is less strict)")
+    _common(p)
+    p = share.add_parser("list", help="the shares this workspace gave, with their state now")
+    p.add_argument("--claim", type=int)
+    _common(p)
+    p = share.add_parser("revoke", help="revoke a share (recorded; it holds at the target's next read)")
+    p.add_argument("share", help="share id or uid")
+    p.add_argument("--reason", required=True)
+    _common(p)
+    p = sub.add_parser("shared", help="the claims other workspaces shared with this one, read live")
+    _common(p)
     p = sub.add_parser("claim-index", help="build this scope's claim index anew from the claims usable now "
                                            "(derived search data; the search in claims uses it)")
     _common(p)
@@ -337,6 +357,42 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--topic", default="", help="only claims assigned to this topic (thema:<name> or <name>)")
     _common(p)
     return parser
+
+
+def _sharing(ctx, store, action: str, args) -> int:
+    """Shares given and received. The rules are ``KnowledgeStore.share``/``revoke_share`` and ``knowledge.shared``."""
+    from open_intelligence.data.scope import WorkspaceRegistry
+    from open_intelligence.knowledge import shared
+    names = {w.workspace_id: w.label for w in WorkspaceRegistry(args.store).list()[0]}
+    states = {"active": "gültig", "revoked": "widerrufen", "changed": "Belegstand geändert, erneut teilen",
+              "unavailable": "derzeit nicht verwendbar"}
+
+    def line(record: dict) -> str:
+        return (f"Teilung {record['id']} ({record['uid']}): Aussage {record['claim']}, Belegstand "
+                f"{record['state_number']}, an {names.get(record['target'], record['target'][:8])}, "
+                f"{states[record['status']]}; Zweck: {record['purpose']}")
+    if action == "share add":
+        made = store.share(args.claims, args.target, purpose=args.purpose, actor=args.actor, carry=args.carry)
+        _print(args, made, [line(r) for r in made] + ["Nichts wurde kopiert; der Zielbereich liest hier."])
+    elif action == "share list":
+        found = store.shares(args.claim)
+        _print(args, found, [line(r) for r in found] or [f"keine Teilungen in {ctx.label}"])
+    elif action == "share revoke":
+        ref = int(args.share) if args.share.isascii() and args.share.isdigit() else args.share
+        record = store.revoke_share(ref, reason=args.reason, actor=args.actor)
+        _print(args, record, ["widerrufen: " + line(record)])
+    else:
+        items = shared.received(ctx, store.authority)
+        lines = []
+        for item in items:
+            lines.append(f"aus {item['source']} ({states[item['status']]}), Zweck: {item['purpose']}")
+            if item["status"] == "active":
+                lines.append(f"    {item['claim']['text']}")
+                lines += [f"    Beleg: {e['title']}" + (f", S. {e['page']}" if e["page"] else "")
+                          + (f": „{e['quote']}“" if e["quote"] else "") for e in item["evidence"]]
+        _print(args, items, lines or [f"mit {ctx.label} ist nichts geteilt"])
+        return cli_common.OK if items else cli_common.NOTHING
+    return cli_common.OK
 
 
 def _research(ctx, args) -> int:
@@ -628,10 +684,17 @@ def main(argv=None) -> int:
         authority = cli_common.operator_authority(args.actor, operations)
         ctx = cli_common.context(args.store, args.workspace)
         store = KnowledgeStore(ctx, authority)
-        action = args.action if args.action not in ("entry", "claim", "evidence", "article", "text", "research") \
+        if args.action in ("share", "shared"):
+            operations.add(Operation.REFERENCE)  # quotes are passed on to (or shown from) another workspace
+            authority = cli_common.operator_authority(args.actor, operations)
+            store = KnowledgeStore(ctx, authority)
+        action = args.action if args.action not in ("entry", "claim", "evidence", "article", "text", "research",
+                                                    "share") \
             else f"{args.action} {args.what}"
         if args.action == "research":
             return _research(ctx, args)
+        if action in ("share add", "share list", "share revoke", "shared"):
+            return _sharing(ctx, store, action, args)
         if action == "claim-index":
             meta = store.rebuild_claim_index()
             _print(args, meta, [f"{ctx.label}: Aussagenindex neu aufgebaut, {meta['claims']} verwendbare Aussagen"])

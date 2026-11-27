@@ -1037,6 +1037,23 @@ and of the public area.
   NAME]`, with `--workspace` for the workspace the view is opened in.
 - A match shows where something is written or what was checked. It does not show that a statement is true.
 
+**Sharing single claims with another workspace** (C2.1, ADR-076). The common private library is an ordinary
+private workspace. A workspace shares a claim with it explicitly:
+- On a claim's page („Mit einem anderen Arbeitsbereich teilen“) or with `knowledge share add CLAIM… --to
+  WORKSPACE --purpose TEXT`: exactly this claim in its current evidence state, for one target workspace and a
+  stated purpose. Only a usable claim is shared; several claims are shared each on its own, never a whole
+  workspace. `knowledge share list` and `knowledge share revoke SHARE --reason TEXT` show and end shares.
+- Nothing is copied. The target workspace reads the claim where it is (page „Geteiltes Wissen“, `knowledge
+  shared`), and every read checks the share, the evidence state, whether the claim is usable in its own
+  workspace now, both protection levels and the target's own blocks. A revocation, a new evidence state, or a
+  block or deletion of a source ends the use at the next read; the share is then listed without content.
+- The stricter protection level goes with the claim: sharing from a stricter workspace into a less strict one
+  needs the explicit decision (`--carry-protection`, or the checkbox), and the strictest level applies to
+  whatever uses the claim.
+- Sharing is not searching and not publishing. A research release lets a person's view read several
+  workspaces; a share makes one claim visible in one workspace; neither includes the other.
+- In this step a shared claim can be read in the target workspace, not yet used in its own claims or articles.
+
 **Importing a document** (C1.1, „Dokument aufnehmen“ on the same page). The upload uses the same import core as
 `originals import` and the same rules:
 - PDF with a text layer, HTML, Markdown or text up to 64 MB. The kind is decided from the content, not the

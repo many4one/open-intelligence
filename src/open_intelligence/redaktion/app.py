@@ -78,7 +78,7 @@ MAX_BODY_BYTES = MAX_UPLOAD_BYTES + 1024 * 1024
 # planned for phase C and shown as such, never as working links.
 NAV = (("Übersicht", "/", ("/",)), ("Fälle", "/faelle", ("/faelle", "/fall/", "/aussage/", "/textfassung/")),
        ("Quellen", "/quellen", ("/quellen", "/quelle/")), ("Themen", "/themen", ("/themen", "/eintrag/")),
-       ("Recherche", "/recherche", ("/recherche",)),
+       ("Recherche", "/recherche", ("/recherche",)), ("Geteiltes Wissen", "/geteilt", ("/geteilt",)),
        ("Wissensbibliothek", None, "Phase C"),
        ("Organisationen", None, "Phase C"),
        ("Offene Prüfungen", "/pruefungen", ("/pruefungen",)), ("Artikel", "/artikel", ("/artikel",)),
@@ -360,6 +360,13 @@ def _excerpt(text: str, start: int, end: int) -> dict:
             "after": text[end:hi] + ("…" if hi < len(text) else "")}
 
 
+def _shares(config: Config, knowledge, claim_id: int) -> list[dict]:
+    """The shares of a claim with the label of each target workspace (C2.1)."""
+    labels = {w.workspace_id: w.label for w in WorkspaceRegistry(config.store).list()[0]}
+    return [{**share, "target_label": labels.get(share["target"], "nicht mehr vorhanden")}
+            for share in knowledge.shares(claim_id)]
+
+
 @_guarded
 async def claim_page(request: Request):
     ctx, cases, knowledge = _stores(request.app.state.config)
@@ -376,6 +383,7 @@ async def claim_page(request: Request):
                              and e["id"] not in assigned],
                  renderings=PERSON_RENDERINGS, rendering_names=RENDERING_NAMES,
                  assessments=knowledge.assessments(claim_id), decisions=DECISIONS, documents=documents,
+                 shares=_shares(request.app.state.config, knowledge, claim_id), private=ctx.is_private,
                  successors=[c for c in knowledge.claims(case=claim["case_name"]) if c["supersedes"] == claim_id])
 
 
@@ -623,6 +631,7 @@ def create_app(config: Config) -> Starlette:
     from open_intelligence.redaktion.sources import routes as source_routes
     from open_intelligence.redaktion.topics import routes as topic_routes
     from open_intelligence.redaktion.research import routes as research_routes
+    from open_intelligence.redaktion.sharing import routes as sharing_routes
     from open_intelligence.redaktion.writing import routes as writing_routes
     # Uploads stay in memory up to the limit, never in a temporary file outside the workspace (C1.0c).
     MultiPartParser.spool_max_size = MAX_BODY_BYTES
@@ -636,7 +645,7 @@ def create_app(config: Config) -> Starlette:
               Route("/original/{rid}", original_page), Route("/schutzstufe", set_protection, methods=["POST"]),
               Route("/aussage/{id:int}/verlauf", add_history, methods=["POST"]),
               Route("/aussage/{id:int}/freigeben", release_text, methods=["POST"]), *source_routes(),
-              Route("/textfassung/{id:int}", text_page), *writing_routes(), *topic_routes(), *research_routes(),
+              Route("/textfassung/{id:int}", text_page), *writing_routes(), *topic_routes(), *research_routes(), *sharing_routes(),
               Mount("/kern", app=StaticFiles(directory=pages.KERN_DIR), name="kern")]
     app = Starlette(routes=routes, middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS),
                                                           www_redirect=False),

@@ -133,6 +133,26 @@
 </form>
 {% endif %}
 {% endif %}
+{% if private and not claim.hidden %}
+<h2>Mit einem anderen Arbeitsbereich teilen</h2>
+<p class="muted">Eine Teilung gibt genau diese Aussage in ihrem jetzigen Belegstand ({{ status.state }}) einem anderen Arbeitsbereich zur Verwendung, für einen Zweck. Der andere Bereich liest sie hier; nichts wird kopiert. Ändert sich der Belegstand oder wird die Teilung widerrufen, ist die Aussage dort sofort nicht mehr verwendbar.</p>
+{% if shares %}<ul>{% for s in shares %}<li>an <strong>{{ s.target_label }}</strong>, Belegstand {{ s.state_number }}, von {{ s.created_by }} am {{ s.created_at[:10] }}: {{ s.purpose }} ·
+{% if s.status == "active" %}<span class="status status-ok">gültig</span>
+<details><summary>widerrufen</summary><form method="post" action="/teilung/{{ s.id }}/widerrufen"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label for="tg-{{ s.id }}">Grund</label><input id="tg-{{ s.id }}" type="text" name="grund" maxlength="500" required>
+<button type="submit">Teilung widerrufen</button></form></details>
+{% elif s.status == "revoked" %}<span class="status status-nein">widerrufen</span> am {{ s.revoked_at[:10] }} von {{ s.revoked_by }}: {{ s.revoked_reason }}
+{% else %}<span class="status status-offen">Belegstand geändert; gilt nicht mehr, erneut teilen</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
+{% if status.usable %}
+<form class="karte" method="post" action="/aussage/{{ claim.id }}/teilen">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<label for="zielbereich">Zielbereich <span class="muted">(Name des Arbeitsbereichs, etwa der gemeinsamen Bibliothek)</span></label><input id="zielbereich" type="text" name="zielbereich" maxlength="64" required>
+<label for="zweck">Zweck</label><input id="zweck" type="text" name="zweck" maxlength="500" required>
+<label><input type="checkbox" name="schutz_mitgeben" value="ja"> Die strengere Schutzstufe dieses Bereichs geht mit der Aussage mit <span class="muted">(nötig, wenn der Zielbereich weniger streng ist)</span></label>
+<button type="submit">Aussage teilen</button>
+</form>
+{% else %}<p class="muted">Geteilt wird nur eine verwendbare Aussage (belegt, entschieden, nicht ersetzt).</p>{% endif %}
+{% endif %}
 {% if not claim.hidden %}
 <h2>Sperren</h2>
 {{ sperren("claim", claim.id, "Aussage A" ~ claim.id ~ " sperren", "Die Aussage wird nirgends mehr gezeigt und ist nicht verwendbar; Artikelpassagen und Exporte, die sie zitieren, werden als betroffen markiert.") }}
