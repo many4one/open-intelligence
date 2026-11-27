@@ -66,11 +66,12 @@ def test_statement_quote_is_checked_now_and_mapped_to_its_chunk(root, indexed, t
     d = ReviewData(root, actor="tester", runs_dir=runs)
     run = d.run("claims.json")
     assert run["kind"] == "claims" and run["demo"] is True
-    good, wrong, missing = run["claims"]
+    # c3 names no stored original: it cannot be checked and is not shown, whatever the file's "demo" mark says
+    good, wrong = run["claims"]
+    assert run["withheld"] == 1
     assert good["evidence"]["verified"] and good["evidence"]["chunks"][0]["method"] == "original byte ranges overlap"
     assert "412.000 Euro" in d.chunk(good["evidence"]["chunks"][0]["chunk_id"])["chunk"]["text"]
     assert wrong["evidence"]["status"] == "not_found" and wrong["evidence"]["chunks"] == []
-    assert missing["evidence"]["status"] == "original_unavailable"
 
 
 def test_missing_documents_runs_and_chunks_are_errors_not_substitutes(root, indexed, tmp_path):

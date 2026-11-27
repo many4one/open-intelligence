@@ -690,7 +690,8 @@ def test_saved_claims_of_a_protected_original_show_nothing_of_it(root, data, tmp
     assert SECRET_STATEMENT not in shown and "Kapitalertragsteuer" not in shown
 
 
-def test_saved_claims_without_a_checkable_original_are_withheld_unless_synthetic(root, data, tmp_path, monkeypatch):
+def test_saved_claims_without_a_checkable_original_are_withheld_even_with_a_demo_mark(root, data, tmp_path,
+                                                                                   monkeypatch):
     target = secret_original(root)
     claims = [{"id": "c1", "statement": SECRET_STATEMENT, "quote": "irgendwas", "retrieval_id": "0" * 32}]
     runs = saved_run(tmp_path, "produktiv.json", {"format": CLAIMS_FORMAT, "claims": claims})
@@ -699,7 +700,8 @@ def test_saved_claims_without_a_checkable_original_are_withheld_unless_synthetic
     review = ReviewData(str(root), workspace="fall", actor="jutta", runs_dir=runs)
     assert SECRET_STATEMENT not in repr(review.run("produktiv.json"))  # not checkable: withheld
     demo = review.run("demo.json")
-    assert SECRET_STATEMENT in repr(demo)  # synthetic, references nothing stored: shown as such
+    assert SECRET_STATEMENT not in repr(demo) and demo["withheld"] == 1  # a mark in the file is no permission
+    assert "ECHTE-QUELLE" in repr(demo)  # what names a stored, permitted original is shown, demo or not
     refuse(monkeypatch, target.retrieval_id)
     assert "ECHTE-QUELLE" not in repr(review.run("demo.json"))  # "demo" unlocks nothing that is stored
 
@@ -797,3 +799,121 @@ def test_the_review_reports_a_search_stopped_for_changing_protection(root, data,
     monkeypatch.setattr(documents_service, "_ranked_words", ranked)
     with pytest.raises(ReviewError, match="changed"):
         ReviewData(str(root), workspace="fall", actor="jutta").search("Kapitalertragsteuer")
+
+
+# -- third final review: origin partition of saved results, "demo" unlocks nothing, overview, last check ----------
+
+SHARED_BYTES = "Die Kapitalertragsteuer, privat und öffentlich mit denselben Bytes gespeichert."
+
+
+def private_and_public_copy(root):
+    """The same bytes stored (and indexed) in the workspace and in the public area: two partitions."""
+    private = indexed(root, connector_original(root, name="geteilt", title="Privat", text=SHARED_BYTES))
+    public = put(root, SHARED_BYTES, "geteilt.txt", workspace=None)
+    assert public.sha256 == private.sha256 and public.retrieval_id != private.retrieval_id
+    return private, public
+
+
+def saved_search(tmp_path, root, name="suche.json"):
+    report = documents_service.search(context(root, "fall"), "Kapitalertragsteuer", authority=EVERYTHING,
+                                      own_only=True)
+    assert report["results"] and all(r["index_scope"].startswith("private:") for r in report["results"])
+    return saved_run(tmp_path, name, report), report
+
+
+def test_a_permitted_public_copy_never_releases_a_saved_result_of_a_private_copy(root, data, tmp_path, monkeypatch):
+    private, public = private_and_public_copy(root)
+    runs, report = saved_search(tmp_path, root)
+    saved_run(tmp_path, "vergleich.json", {"rankings": {"q": {"words": [
+        {"rank": 1, "chunk_id": r["chunk_id"], "sha256": r["source_sha256"],
+         "retrieval_id": r["sources"][0]["retrieval_id"], "text": r["text"]} for r in report["results"]]}}})
+    review = ReviewData(str(root), workspace="fall", actor="jutta", runs_dir=runs)
+    shown = review.run("suche.json")
+    [entry] = shown["queries"]["Kapitalertragsteuer"]["words"]
+    assert entry["index_scope"] == report["results"][0]["index_scope"] and entry["sources"]  # origin kept
+    refuse(monkeypatch, private.retrieval_id)  # the public copy still permits everything
+    for name in ("suche.json", "vergleich.json"):
+        assert "privat und öffentlich" not in repr(review.run(name)), name
+
+
+def test_saved_results_that_cannot_be_traced_to_a_partition_are_withheld(root, data, tmp_path):
+    target = secret_original(root)
+    runs = saved_run(tmp_path, "alt.json", {"rankings": {"q": {"words": [
+        {"rank": 1, "chunk_id": "c", "sha256": target.sha256, "text": "ALTDATEN-OHNE-HERKUNFT"}]}}})
+    saved_run(tmp_path, "alt-suche.json", {"query": "q", "results": [
+        {"rank": 1, "chunk_id": "c", "source_sha256": target.sha256, "text": "ALTDATEN-OHNE-HERKUNFT"}]})
+    review = ReviewData(str(root), workspace="fall", actor="jutta", runs_dir=runs)
+    for name in ("alt.json", "alt-suche.json"):
+        assert "ALTDATEN-OHNE-HERKUNFT" not in repr(review.run(name)), name
+
+
+def test_saved_results_of_a_deleted_original_are_withheld(root, data, tmp_path):
+    target = secret_original(root)
+    runs, _ = saved_search(tmp_path, root)
+    context(root, "fall").originals().delete(target.retrieval_id, authority=EVERYTHING)
+    shown = repr(ReviewData(str(root), workspace="fall", actor="jutta", runs_dir=runs).run("suche.json"))
+    assert "gespeichert analysiert" not in shown
+
+
+def test_a_demo_mark_in_a_productive_file_unlocks_nothing(root, data, tmp_path):
+    target = secret_original(root)
+    runs = saved_run(tmp_path, "markiert.json", {"format": CLAIMS_FORMAT, "demo": True, "claims": [
+        {"id": "c1", "statement": SECRET_STATEMENT, "quote": "x", "retrieval_id": "0" * 32}]})
+    saved_run(tmp_path, "markiert-suche.json", {"demo": True, "query": "q", "results": [
+        {"rank": 1, "chunk_id": "c", "source_sha256": "f" * 64, "index_scope": "public", "text": "FREMDER-TEXT",
+         "sources": [{"retrieval_id": "0" * 32}]}]})
+    review = ReviewData(str(root), workspace="fall", actor="jutta", runs_dir=runs)
+    assert SECRET_STATEMENT not in repr(review.run("markiert.json"))
+    assert "FREMDER-TEXT" not in repr(review.run("markiert-suche.json"))
+    assert target  # the workspace has stored originals; none of them is named
+
+
+def test_findings_check_the_scope_of_the_analysis_like_the_list(root, data):
+    target = secret_original(root)
+    analysis = stored_analysis(root, target)
+    path = context(root, "fall").analyses_dir / f"{analysis}.json"
+    record = json.loads(path.read_text())
+    record["scope"] = context(root, "anderer").scope  # an analysis of another scope, copied here
+    path.write_text(json.dumps(record))
+    review = ReviewData(str(root), workspace="fall", actor="jutta")
+    assert review.analyses() == []
+    assert SECRET_STATEMENT not in repr(review.findings(analysis))
+
+
+def test_the_overview_counts_only_documents_that_may_be_shown_now(root, data, monkeypatch):
+    shown = indexed(root, connector_original(root, name="zaehlen1", title="A", text="Erstes zählbares Dokument."))
+    withdrawn = indexed(root, connector_original(root, name="zaehlen2", title="B", text="Zweites zählbares Dokument."))
+    before = ReviewData(str(root), workspace="fall", actor="jutta").overview()
+    refuse(monkeypatch, withdrawn.retrieval_id)
+    after = ReviewData(str(root), workspace="fall", actor="jutta").overview()
+    assert after["documents"] == before["documents"] - 1 and after["chunks"] < before["chunks"]
+    assert shown
+
+
+def test_a_block_after_ranking_while_the_report_is_assembled_is_still_caught(root, data):
+    """The last check runs immediately before the report is returned: a block that lands while coverage and
+    diagnostics are computed (after ranking) still makes the search run again."""
+    target = indexed(root, connector_original(root, name="spaet", title="Spät",
+                                              text="Die Kapitalertragsteuer, spät gesperrt."))
+    ctx = context(root, "fall")
+    real_ranked, real_documents = documents_service._ranked_words, DocumentIndex.documents
+    state = {"ranked": 0, "blocked": False}
+
+    def ranked(*args, **kwargs):
+        hits = real_ranked(*args, **kwargs)
+        state["ranked"] += 1  # only now: the ranking itself may read the documents too
+        return hits
+
+    def documents(self, *args, **kwargs):
+        if state["ranked"] and not state["blocked"]:  # the coverage count, after the ranking
+            state["blocked"] = True
+            block(root, target)
+        return real_documents(self, *args, **kwargs)
+    documents_service._ranked_words, DocumentIndex.documents = ranked, documents
+    try:
+        report = documents_service.search(ctx, "Kapitalertragsteuer", authority=EVERYTHING, own_only=True,
+                                          diagnostics=True)
+    finally:
+        documents_service._ranked_words, DocumentIndex.documents = real_ranked, real_documents
+    assert state["blocked"] and state["ranked"] == 2
+    assert target.sha256 not in repr(report)

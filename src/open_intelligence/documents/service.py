@@ -317,15 +317,6 @@ def _search_once(ctx: ScopeContext, query: str, *, authority, phrase: bool = Fal
         ranked = [(e["scope"], e["hit"]) for e in order]
         for e in order:
             scores[e["hit"].chunk_id] = {"rrf": round(e["rrf"], 6), **e["detail"]}
-    # Checked again at the end, with the blocks read now and a new authorizer without cache: if a block, a
-    # withdrawn permission or a deletion happened while this search ranked, nothing computed here is returned
-    # (``search`` runs it again), so no count, rank, score or diagnostic can rest on an original that is no
-    # longer shown.
-    blocked_now = ctx.blocked_originals()
-    final = _Authorizer(ctx, authority, blocked=blocked_now)
-    if blocked_now != blocked or any(final.problems(hit.sha256, hit.captures)
-                                     for pool in (ranked, *pools.values()) for _, hit in pool):
-        return None
     indexed, unusable = 0, {"failed": 0, "unsupported": 0}
     for _, index in indexes:
         for d in index.documents():
@@ -384,6 +375,15 @@ def _search_once(ctx: ScopeContext, query: str, *, authority, phrase: bool = Fal
                            "semantic_index": "descending cosine, SQLite row id",
                            "merged_rankings": "score, source_sha256, chunk_id",
                            "fusion": "descending RRF, source_sha256, chunk_id"}}
+    # Checked again immediately before returning, with the blocks read now and a new authorizer without cache:
+    # if a block, a withdrawn permission or a deletion happened while this search ran, nothing computed here is
+    # returned (``search`` runs it again), so no count, rank, score or diagnostic can rest on an original that is
+    # no longer shown.
+    blocked_now = ctx.blocked_originals()
+    final = _Authorizer(ctx, authority, blocked=blocked_now)
+    if blocked_now != blocked or any(final.problems(hit.sha256, hit.captures)
+                                     for pool in (ranked, *pools.values()) for _, hit in pool):
+        return None
     return report
 
 

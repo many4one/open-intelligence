@@ -66,11 +66,6 @@ class ReviewData:
         self.runs_dir = Path(runs_dir) if runs_dir else None
 
     # -- overview ---------------------------------------------------------------------
-    def _blocked(self) -> frozenset[str]:
-        """The originals blocked for this scope in the knowledge layer, read now (``data.blocks``): nothing of
-        them is shown here, whatever their source rules say."""
-        return self.ctx.blocked_originals()
-
     def _withheld(self, sha256: str, captures: list) -> list[str]:
         """Why nothing of this original may be shown now (the search's disclosure check, asked anew every
         time): it is blocked, or a capture's stored or current source rules no longer permit reading and
@@ -93,34 +88,41 @@ class ReviewData:
         except StoreError as error:
             return None if error.code == "not_found" else [error.code]
 
-    def _bytes_withheld(self, sha256) -> list[str] | None:
-        """For stored content that names bytes (a saved ranking): [] if a readable partition stores them and every
-        copy there permits showing them now, the reasons otherwise, None if no readable partition stores them.
-        Partitions are decided separately, as in the search."""
+    def _result_withheld(self, sha256, *, index_scope=None, sources=None, retrieval_id=None) -> list[str] | None:
+        """For a saved search result: why it may not be shown now ([] if it may), decided in the partition it
+        came from and over the sources it names, never over another partition's copy of the same bytes (a
+        permitted public copy does not release a result of a private one). ``index_scope`` and ``sources``: as
+        ``documents search --json`` saves them; ``retrieval_id``: as ``scripts/compare_search.py`` saves it.
+        None if the result cannot be traced to a stored original of one partition (old data): never shown."""
         if not isinstance(sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", sha256):
             return None
-        reasons = []
-        for store in self.ctx.readable():
-            if not store.exists():
-                continue
-            try:
-                copies = self._copies(store, sha256)
-            except StoreError as error:
-                reasons.append(error.code)  # cannot be checked now: never "nothing stored"
-                continue
-            if copies:
-                problems = self._withheld(sha256, copies)
-                if not problems:
-                    return []
-                reasons += problems
-        return reasons or None
+        if retrieval_id is not None and not sources:
+            sources = [{"retrieval_id": retrieval_id}]
+        if not isinstance(sources, list) or not sources:
+            return None
+        try:
+            holders = set()
+            for source in sources:
+                rid = source.get("retrieval_id") if isinstance(source, dict) else None
+                if not isinstance(rid, str) or not HEX32.fullmatch(rid):
+                    return None
+                holder, retrieval = self.ctx.find_original(rid, authority=self.authority)
+                if retrieval.sha256 != sha256:
+                    return None
+                holders.add(holder.scope)
+            if len(holders) != 1 or (index_scope is not None and holders != {index_scope}):
+                return None  # not traceable to exactly the partition it says it came from
+        except StoreError as error:
+            return None if error.code == "not_found" else [error.code]
+        return self._withheld(sha256, sources)
 
     @staticmethod
-    def _shown(problems: list[str] | None, synthetic: bool) -> bool:
-        """Stored content is shown if its original permits it now. Content that names no stored original cannot
-        be checked: it is shown only from synthetic demo data, never from a productive run; "demo" unlocks
-        nothing that is stored."""
-        return problems == [] or (problems is None and synthetic)
+    def _shown(problems: list[str] | None) -> bool:
+        """Stored content is shown only if the original it names, in its partition, permits it now. Content that
+        names no stored original cannot be checked and is never shown; a "demo" mark inside a file is a label,
+        not a permission. Synthetic data comes from a trusted origin of its own: the ``review-demo`` workspace
+        (``scripts/review_demo.py``), whose fictional originals are stored and checked like any other."""
+        return problems == []
 
     def _indexed(self, sha256: str):
         """The chunks of a document as indexed, for every readable index whose record may be shown now (per
@@ -132,9 +134,10 @@ class ReviewData:
                 yield chunks
 
     def overview(self) -> dict:
-        blocked = self._blocked()
+        # counted only what may be shown now, per index record as the search decides (blocks included)
+        authorizer = service._Authorizer(self.ctx, self.authority)
         documents = [(scope, d) for scope, index in service.readable_indexes(self.ctx) for d in index.documents()
-                     if d["sha256"] not in blocked]
+                     if not authorizer.problems(d["sha256"], d.get("captures", []))]
         model = service.own_index(self.ctx).embedding_model() or {}
         return {"label": self.ctx.label, "scope": self.ctx.scope, "documents": len(documents),
                 "chunks": sum(d["chunk_count"] for _, d in documents), "analyses": len(self.analyses()),
@@ -284,7 +287,12 @@ class ReviewData:
         path = self.ctx.analyses_dir / f"{analysis_id}.json"
         if path.is_symlink() or not path.is_file():
             raise ReviewError(f"analysis {analysis_id[:12]}… not found in {self.ctx.label}")
-        record = json.loads(path.read_text(encoding="utf-8"))
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raise ReviewError(f"analysis {analysis_id[:12]}… cannot be read") from None
+        if not isinstance(record, dict) or record.get("scope") != self.ctx.scope:
+            return []  # an analysis of another scope, as in ``analyses``
         rid = (record.get("source") or {}).get("retrieval_id")
         if self._retrieval_withheld(rid) != []:
             return []  # statements, quotations and stored evidence repeat the original: shown only while it may be
@@ -318,22 +326,20 @@ class ReviewData:
             raise ReviewError(f"run {name} is not valid JSON") from None
         run_id = path.stem
         # A saved run repeats stored content (statements, quotations, ranked chunk texts). Each entry is checked
-        # now against the protection of the original it names; what may not be shown is left out (counted as
-        # withheld, a blocked original not even that). "demo" marks synthetic data: only entries naming nothing
-        # stored are shown because of it.
-        demo, withheld, decided = bool(data.get("demo")), [0], {}
+        # now against the protection of the original it names, in its own partition; what may not be shown, or
+        # cannot be traced, is left out (counted as withheld, a blocked original not even that). "demo" is shown
+        # as a label only (``_shown``).
+        demo, withheld = bool(data.get("demo")), [0]
 
         def keep(problems) -> bool:
-            if self._shown(problems, demo):
+            if self._shown(problems):
                 return True
             withheld[0] += not (problems and "blocked" in problems)
             return False
 
         def entry_shown(entry) -> bool:
-            sha = entry.get("sha256")
-            if sha not in decided:
-                decided[sha] = self._bytes_withheld(sha)
-            return keep(decided[sha])
+            return keep(self._result_withheld(entry.get("sha256"), index_scope=entry.get("index_scope"),
+                                              sources=entry.get("sources"), retrieval_id=entry.get("retrieval_id")))
         if data.get("format") == CLAIMS_FORMAT:
             claims = [{"id": c.get("id"), "statement": c.get("statement", ""), "quote": c.get("quote", ""),
                        "retrieval_id": c.get("retrieval_id"), "fact_id": c.get("fact_id"),
@@ -350,6 +356,7 @@ class ReviewData:
                     "withheld": withheld[0]}
         if isinstance(data.get("results"), list):             # documents search --json
             entries = [{"rank": r.get("rank"), "chunk_id": r.get("chunk_id"), "sha256": r.get("source_sha256"),
+                        "index_scope": r.get("index_scope"), "sources": r.get("sources"),
                         "text": r.get("text", "")} for r in data["results"] if isinstance(r, dict)]
             return {"run_id": run_id, "kind": "rankings", "model": data.get("embedding_model"),
                     "queries": {data.get("query", "query"): {data.get("mode", "words"): [
