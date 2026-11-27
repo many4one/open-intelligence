@@ -1,0 +1,78 @@
+"""Creating and migrating a SQLite database of the store, safe against several openers at once (#169).
+
+Every store keeps its schema version in ``PRAGMA user_version``. The version read when a database is opened
+is only a hint: another thread or process may be creating or migrating the same file at that moment. So
+``upgrade`` runs the steps in one write transaction (``BEGIN IMMEDIATE``, which waits for the other writer),
+reads the version **again inside it**, and runs only the steps still missing. A step therefore never runs
+twice, and an interruption or a failing step leaves the database as it was (the version is part of the
+transaction). ``executescript`` is never used for a schema: it would commit the transaction first.
+
+This is the procedure the knowledge store has used since its first migration; every store uses it now.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+
+
+def statements(script: str) -> list[str]:
+    """The statements of a schema script one by one (trigger bodies included), so that they run inside a
+    transaction the caller holds."""
+    found, buffer = [], ""
+    for line in script.splitlines(keepends=True):
+        buffer += line
+        if sqlite3.complete_statement(buffer):
+            found.append(buffer)
+            buffer = ""
+    if any(line.strip() and not line.strip().startswith("--") for line in buffer.splitlines()):
+        raise ValueError("a schema script ends in an incomplete statement")
+    return found
+
+
+def version(db: sqlite3.Connection) -> int:
+    return db.execute("PRAGMA user_version").fetchone()[0]
+
+
+def settled_version(db: sqlite3.Connection) -> int:
+    """The version once no other opener is writing: waits for a creation or migration that is under way
+    (for an opener that must not create the database itself and found it empty)."""
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        return version(db)
+    finally:
+        db.execute("ROLLBACK")
+
+
+def upgrade(db: sqlite3.Connection, target: int, steps: dict, *, unknown) -> None:
+    """Bring the database to version ``target``. ``steps``: per version, the script (statements ending in
+    ``PRAGMA user_version = N``) or the function of the connection that leads on from it; ``unknown(version)``
+    is the error for a version no step leads on from.
+
+    The connection must be in autocommit mode (``isolation_level=None``). Nothing is written, and no lock is
+    taken, when the database already is at ``target``."""
+    found = version(db)
+    if found == target:
+        return
+    if found not in steps:
+        raise unknown(found)
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        found = version(db)  # read again: whoever held the write lock before may have done the work
+        while found != target:
+            step = steps.get(found)
+            if step is None:
+                raise unknown(found)
+            if callable(step):
+                step(db)
+            else:
+                for statement in statements(step):
+                    db.execute(statement)
+            reached = version(db)
+            if reached == found:
+                raise RuntimeError(f"the schema step from version {found} did not change the version")
+            found = reached
+        db.execute("COMMIT")
+    except BaseException:
+        if db.in_transaction:
+            db.execute("ROLLBACK")
+        raise

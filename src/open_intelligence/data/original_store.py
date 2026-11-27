@@ -41,7 +41,7 @@ from typing import Protocol
 import uuid
 
 from open_intelligence.core.foundation import Operation, SourceRestrictions, nonempty
-from open_intelligence.data import scope as scopes
+from open_intelligence.data import scope as scopes, sqlite_schema
 
 FORMAT_VERSION = 2
 DEFAULT_MAX_BYTES = 64 * 1024 * 1024
@@ -240,10 +240,11 @@ class OriginalStore:
             # copies outside the file are not reached).
             connection.execute("PRAGMA secure_delete=ON")
             connection.execute("PRAGMA synchronous=FULL")
-            version = connection.execute("PRAGMA user_version").fetchone()[0]
-            if version == 0 and create:
-                connection.executescript(f"""
-                    BEGIN IMMEDIATE;
+            # Created or migrated in one write transaction, the version read again inside it, so several
+            # openers at once do it exactly once (#169).
+            steps = {1: self._upgrade_v1}
+            if create:
+                steps[0] = f"""
                     CREATE TABLE objects (
                         sha256 TEXT PRIMARY KEY CHECK (length(sha256) = 64),
                         byte_length INTEGER NOT NULL CHECK (byte_length >= 0),
@@ -263,12 +264,13 @@ class OriginalStore:
                     {_V2_TABLES}
                     INSERT INTO partition VALUES (1, '{self.scope}', '{self._stamp()}', NULL);
                     PRAGMA user_version = 2;
-                    COMMIT;
-                """)
-            elif version == 1:
-                self._upgrade_v1(connection)
-            elif version != FORMAT_VERSION:
-                raise StoreError("unsupported_format")
+                """
+            elif sqlite_schema.version(connection) == 0 and sqlite_schema.settled_version(connection) == 0:
+                # An empty file is no store. It may be one that another opener is creating right now: the
+                # version was looked at again once that opener's transaction was over, and it still is empty.
+                raise StoreError("missing_store", "no store at this location")
+            sqlite_schema.upgrade(connection, FORMAT_VERSION, steps,
+                                  unknown=lambda version: StoreError("unsupported_format"))
             row = connection.execute("SELECT scope FROM partition WHERE singleton = 1").fetchone()
             if row is None or row[0] != self.scope:
                 raise StoreError("scope_mismatch", "this store directory belongs to another scope")
@@ -284,14 +286,13 @@ class OriginalStore:
         existing retrieval becomes ``unclassified`` (never silently public)."""
         if self.scope != scopes.PUBLIC:
             raise StoreError("scope_mismatch", "a store from before scopes can only be opened as the public root")
-        connection.executescript(f"""
-            BEGIN IMMEDIATE;
+        for statement in sqlite_schema.statements(f"""
             ALTER TABLE retrievals ADD COLUMN scope TEXT NOT NULL DEFAULT 'unclassified' {_SCOPE_CHECK};
             {_V2_TABLES}
             INSERT INTO partition VALUES (1, 'public', '{self._stamp()}', 1);
             PRAGMA user_version = 2;
-            COMMIT;
-        """)
+        """):
+            connection.execute(statement)
 
     def _stamp(self) -> str:
         """Timestamp for use inside a schema script (the scope itself is validated)."""
