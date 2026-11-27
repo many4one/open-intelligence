@@ -12,7 +12,7 @@ from pathlib import Path
 from open_intelligence import cli_common
 from open_intelligence.comparison import history, references, structure
 from open_intelligence.documents import reuse
-from open_intelligence.documents.source_text import OriginalError, find_by_sha, text_of
+from open_intelligence.documents.source_text import OriginalError, read_permitted, text_of
 
 ORDER_FORMAT = "open-intelligence/comparison-order/v1"
 # What a target is in a law's procedure (optional; see CONTEXT.md). A Beschlussempfehlung is
@@ -237,8 +237,7 @@ def load(order: dict, *, store: str, actor: str, workspace: str | None = None,
         if role not in roles:
             continue
         for number, item in enumerate(order[role + "s"], 1):
-            holder, retrieval = find_by_sha(ctx, authority, item["sha256"])
-            retrieval, content = holder.read(retrieval.retrieval_id, authority=authority)
+            retrieval, content = read_permitted(ctx, authority, item["sha256"])
             text, representation = text_of(retrieval, content, item.get("json_pointer"))
             documents.append({"key": f"{prefix}{number}", "role": role, "label": item["label"].strip(),
                               "note": (item.get("note") or "").strip(), "link": item.get("link") or retrieval.source_url,

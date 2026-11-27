@@ -310,7 +310,7 @@ def test_the_command_line_import_is_an_adapter_of_the_core(root, strict, tmp_pat
 def test_the_text_of_an_original_has_one_module_and_order_errors_stay_their_own():
     assert issubclass(comparison.OrderError, source_text.OriginalError)
     # no second implementation: the comparison and the case report use the very same functions
-    assert comparison.text_of is source_text.text_of and comparison.find_by_sha is source_text.find_by_sha
+    assert comparison.text_of is source_text.text_of and comparison.read_permitted is source_text.read_permitted
     from open_intelligence.ai import evidence
     from open_intelligence.cases import report
     assert report.quote_pattern is source_text.quote_pattern

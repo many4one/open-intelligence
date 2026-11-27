@@ -158,8 +158,9 @@ def _external_ai(ctx, config: Config, holder, retrieval) -> dict:
     as for a run the operator opted in to (level of this workspace, stored and current rules)."""
     asking = cli_common.operator_authority(config.actor, {Operation.READ, Operation.EXTERNAL_PROCESS})
     stored = bool(retrieval.restrictions and Operation.EXTERNAL_PROCESS in retrieval.restrictions.allowed_operations)
-    try:
-        authorize(ctx, asking, Way.EXTERNAL_AI, originals=[(holder, retrieval)])
+    try:  # every copy of these bytes in the partition: one that forbids decides (ADR-036)
+        copies = holder.list(authority=asking, sha256=retrieval.sha256)
+        authorize(ctx, asking, Way.EXTERNAL_AI, originals=[(holder, copy) for copy in copies])
     except StoreError as error:
         return {"allowed": False, "reason": german(str(error.detail or error)), "stored": stored}
     return {"allowed": True, "reason": "", "stored": stored}
@@ -322,7 +323,9 @@ def _document(request: Request, *, reference: bool = False):
     ctx, cases, knowledge = _stores(config, reference=reference)
     try:
         store, retrieval = library.original(knowledge, request.path_params["rid"])
-    except StoreError:
+    except StoreError as error:
+        if error.code != "not_found":
+            raise  # e.g. block data that cannot be read: a store error, shown as such, nothing of the original
         raise InputError(NOT_SHOWN) from None
     return config, ctx, cases, knowledge, store, retrieval
 

@@ -67,8 +67,15 @@ class ReviewData:
         self.runs_dir = Path(runs_dir) if runs_dir else None
 
     # -- overview ---------------------------------------------------------------------
+    def _blocked(self) -> frozenset[str]:
+        """The originals blocked for this scope in the knowledge layer, read now (``data.blocks``): nothing of
+        them is shown here, whatever their source rules say."""
+        return self.ctx.blocked_originals()
+
     def overview(self) -> dict:
-        documents = [(scope, d) for scope, index in service.readable_indexes(self.ctx) for d in index.documents()]
+        blocked = self._blocked()
+        documents = [(scope, d) for scope, index in service.readable_indexes(self.ctx) for d in index.documents()
+                     if d["sha256"] not in blocked]
         model = service.own_index(self.ctx).embedding_model() or {}
         return {"label": self.ctx.label, "scope": self.ctx.scope, "documents": len(documents),
                 "chunks": sum(d["chunk_count"] for _, d in documents), "analyses": len(self.analyses()),
@@ -108,6 +115,8 @@ class ReviewData:
         ranges where the index has them, otherwise by finding the quotation in the chunk
         text (method stated with every result)."""
         out = []
+        if sha256 in self._blocked():
+            return out
         for _, index in service.readable_indexes(self.ctx):
             chunks = index.chunk_locations(sha256)
             if not chunks:
@@ -131,6 +140,8 @@ class ReviewData:
             raise ReviewError("invalid retrieval id")
         try:
             holder, retrieval = self.ctx.find_original(retrieval_id, authority=self.authority)
+            if retrieval.sha256 in self._blocked():
+                raise StoreError("blocked", "the text of this original is blocked")
             _, content = holder.read(retrieval_id, authority=self.authority)
         except StoreError as error:
             raise ReviewError(f"original {retrieval_id[:12]}… not available: {error.code}"
@@ -155,10 +166,13 @@ class ReviewData:
                 continue
             out += [r.describe() for r in candidates
                     if r.record_id == retrieval.record_id and r.retrieval_id != retrieval.retrieval_id]
-        return out
+        blocked = self._blocked()
+        return [r for r in out if r.get("sha256") not in blocked]
 
     def extracted_text(self, sha256: str) -> str | None:
         """The extracted text of a document as indexed (its chunks in order)."""
+        if sha256 in self._blocked():
+            return None
         for _, index in service.readable_indexes(self.ctx):
             chunks = index.chunk_locations(sha256)
             if chunks:

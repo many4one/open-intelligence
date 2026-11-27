@@ -303,11 +303,15 @@ bleibt auch ohne JavaScript bedienbar.
   die ein Arbeitsbereich lesen darf, stehen in der Bibliothek des öffentlichen Bereichs und sind über ihre
   Dokumentseite erreichbar. Ein JSON-Original ohne Textfeld `/text` (etwa ein Registereintrag) hat auf der
   Dokumentseite keine Textfassung; Zitate daraus laufen weiter über den Fall mit seinem Textfeld.
-- Aus C1.2 (behoben im selben PR): Die Suche (`documents.service.search`, also auch `documents search`,
-  die Berichtspipeline und die Prüfoberfläche) liest die Sperren der Wissensschicht jetzt selbst zur
-  Abfragezeit; ein Original mit gesperrter Textfassung ist in keinem Suchweg Treffer. Die eingefrorene
-  Prüfoberfläche (`review/`) zeigt Originale und extrahierten Text außerhalb der Suche weiterhin ohne diese
-  Sperren (kein Suchweg, nicht geändert).
+- Aus C1.2 (behoben im selben PR, #176): Sperren der Wissensschicht liest genau eine Stelle
+  (`data/blocks.py`, über `ScopeContext.blocked_originals`): die des eigenen Bereichs und die des
+  öffentlichen Bereichs. Danach richten sich Bibliothek, Dokumentseite, Originalabruf, Textfassungen,
+  Aussagen, Belege, jede Suche und die eingefrorene Prüfoberfläche. Nicht lesbare Sperrdaten schließen.
+- Aus C1.2: Dieselben Bytes mehrfach gespeichert: Innerhalb eines Bereichs entscheidet die strengste Kopie
+  (ADR-036), Bereiche werden getrennt entschieden (`ScopeContext.permitted_copies`). Das gilt jetzt auch in
+  der Wissensschicht, für Fälle und für externe KI; vorher genügte dort eine lesbare Kopie.
+- Bestehende Grenze: Der Fallvergleich (Verlauf) liest die Originale eines Falls, ohne die Sperren der
+  Wissensschicht zu kennen; eine Sperre wirkt dort erst über die Belege und Aussagen.
 - Der Webseiten-Import holt keine Seiten aus dem Netz. Die Person lädt die Datei selbst herunter und nennt
   die Adresse.
 

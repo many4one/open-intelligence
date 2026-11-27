@@ -112,19 +112,6 @@ def process(ctx: ScopeContext, retrieval_id: str, *, authority, extraction: Extr
                           result.engine, len(pieces), result.warnings, seconds, result.device)
 
 
-def blocked_originals(ctx: ScopeContext) -> frozenset[str]:
-    """SHA-256 of the originals no search or passage of this scope may show: blocked in the knowledge layer of
-    this scope, or of a partition this scope reads (a block in the public area holds for every workspace that
-    reads it; a workspace's own block holds in that workspace only). Read when asked, from the knowledge
-    databases themselves, never from a list a caller passes or an index keeps: a block holds at once, and
-    rebuilding an index changes nothing about it. Unreadable blocks raise (fail closed)."""
-    from open_intelligence.knowledge.store import blocked_originals as blocked_in  # that layer builds on this one
-    found = set(blocked_in(ctx.directory))
-    for _, index in ctx.readable_document_indexes():
-        found |= blocked_in(index.path.parent)
-    return frozenset(found)
-
-
 class _Authorizer:
     """Current disclosure (or processing) decision per index record (cached for one run).
 
@@ -139,7 +126,7 @@ class _Authorizer:
         self.blocked = blocked
 
     def problems(self, sha256_hex: str, captures: list) -> list[str]:
-        blocked = self.blocked if self.blocked is not None else blocked_originals(self.ctx)
+        blocked = self.blocked if self.blocked is not None else self.ctx.blocked_originals()
         if sha256_hex in blocked:  # blocked in the knowledge layer: no rule of a source lets it out
             return ["blocked"]
         key = (sha256_hex, json.dumps(captures, sort_keys=True, default=str))
@@ -213,9 +200,16 @@ def _ranked_semantic(ctx, authorizer, query, encoder, provider, limit, counts) -
         if not model_matches(model, encoder.info):
             counts["indexes_without_vectors"].append(scope)
             continue
-        if model["vectors"] < model["chunks"]:
-            counts["chunks_without_vectors"] += model["chunks"] - model["vectors"]
-        ids, blobs = index.vectors(provider)
+        only, excluded = counts["only"], counts["excluded"]
+
+        def searched(sha256: str) -> bool:
+            return sha256 not in excluded and (only is None or sha256 in only)
+        # Statistics and ranking over the documents this search may show and was asked for: an excluded
+        # (blocked) or unselected original is counted nowhere and takes no place before the scan limit.
+        counts["chunks_without_vectors"] += sum(n for sha256, n in index.vector_gaps().items() if searched(sha256))
+        ids, blobs, owners = index.vectors(provider)
+        kept = [position for position, sha256 in enumerate(owners) if searched(sha256)]
+        ids, blobs = [ids[position] for position in kept], [blobs[position] for position in kept]
         order = sorted(zip(similarities(vector, blobs), ids), key=lambda x: (-x[0], x[1]))
         # Authorize down the ranking until ``limit`` permitted results are found, as in the
         # full-text ranking: withheld results never push permitted ones out. Bounded by
@@ -248,8 +242,8 @@ def search(ctx: ScopeContext, query: str, *, authority, phrase: bool = False, pr
            only=None) -> dict:
     """Authorized results; raises ``QueryError`` for unusable queries.
 
-    Originals blocked in the knowledge layer (``blocked_originals``) are never results, in any mode, for any
-    caller: they are left out while ranking, so they take no place and appear in no count, snippet or
+    Originals blocked in the knowledge layer (``ScopeContext.blocked_originals``: this scope's blocks and those
+    of the public area it reads) are never results, in any mode, for any caller: they are left out while ranking, so they take no place and appear in no count, snippet or
     diagnostic. ``own_only``: search this scope's own index only (a workspace's library, C1.2), not also the
     public one. ``only``: search in these originals (SHA-256) alone, before ``limit`` is applied.
     ``excluded``: further originals that are no result here (a caller's own gate), treated like blocked ones.
@@ -262,7 +256,7 @@ def search(ctx: ScopeContext, query: str, *, authority, phrase: bool = False, pr
         raise ValueError("mode: words, semantic or hybrid; match: all or any")
     if mode != "words" and encoder is None:
         raise ValueError(f"{mode} search needs a local embedding model")
-    blocked = blocked_originals(ctx)  # read now, for this search
+    blocked = ctx.blocked_originals()  # read now, for this search (``data.blocks``: own scope and public area)
     authorizer = _Authorizer(ctx, authority, blocked=blocked)
     indexes = readable_indexes(ctx)[:1] if own_only else readable_indexes(ctx)
     counts = {"withheld": set(), "indexes_without_vectors": [], "chunks_without_vectors": 0, "scan_limited": [],

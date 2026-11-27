@@ -427,18 +427,27 @@ class DocumentIndex:
             db.execute("COMMIT")
         return added
 
-    def vectors(self, provider: str | None = None) -> tuple[list[int], list[bytes]]:
+    def vectors(self, provider: str | None = None) -> tuple[list[int], list[bytes], list[str]]:
+        """(chunk row ids, vectors, SHA-256 of each chunk's original), so that a caller can leave originals
+        out before it ranks."""
         if not self.exists():
-            return [], []
-        sql = "SELECT e.chunk, e.vector FROM embeddings e"
+            return [], [], []
+        sql = "SELECT e.chunk, e.vector, c.sha256 FROM embeddings e JOIN chunks c ON c.id = e.chunk"
         params: list = []
         if provider:
-            sql += (" JOIN chunks c ON c.id = e.chunk WHERE EXISTS (SELECT 1 FROM captures p "
-                    "WHERE p.sha256 = c.sha256 AND p.provider = ?)")
+            sql += " WHERE EXISTS (SELECT 1 FROM captures p WHERE p.sha256 = c.sha256 AND p.provider = ?)"
             params.append(provider)
         with self._db() as db:
             rows = db.execute(sql + " ORDER BY e.chunk", params).fetchall()
-        return [r[0] for r in rows], [r[1] for r in rows]
+        return [r[0] for r in rows], [r[1] for r in rows], [r[2] for r in rows]
+
+    def vector_gaps(self) -> dict[str, int]:
+        """Per original (SHA-256) the number of its chunks that have no vector yet."""
+        if not self.exists():
+            return {}
+        with self._db() as db:
+            return dict(db.execute("SELECT c.sha256, count(*) FROM chunks c LEFT JOIN embeddings e ON e.chunk = c.id "
+                                   "WHERE e.chunk IS NULL GROUP BY c.sha256").fetchall())
 
     def hits_for(self, row_ids: list[int], scores: list[float]) -> list[Hit]:
         """Hits for chunk row ids in the given order, with the given scores."""

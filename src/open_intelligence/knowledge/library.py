@@ -8,14 +8,16 @@ with its text, its passages and the forms that quote it, only if
   area has its own library), or, for a single page, in a partition this scope may read;
 - the operator and the stored and current source rules permit reading, processing and keeping derived text
   now (the knowledge layer's ``READ_OPERATIONS``) for **every copy of the same bytes in that partition**;
-- none of its text versions is blocked or deleted in the knowledge layer (``blocked_originals``).
+- its text is not blocked or deleted in the knowledge layer of this scope or of the public area it reads
+  (``ScopeContext.blocked_originals``, the one reading of the blocks for every module).
 
 Why every copy: what the library shows of a document is derived from its bytes (text version, passages,
 quotes), not from one retrieval, and derived content keeps the strictest restrictions of what it comes from
-(ADR-036; docs/plan.md „Beschränkungen gelten für alles Abgeleitete“). It is the rule the search has always
-applied to an index record („shown only if every capture … permits“, docs/documents.md), per partition: the
-same bytes in a workspace and in the public area are decided separately. ``visible`` is that one decision;
-the list, a single page, the stored original, the search and the forms all ask it.
+(ADR-036; docs/plan.md „Beschränkungen gelten für alles Abgeleitete“). Partitions are decided separately
+(ADR-059, docs/documents.md): the same bytes in a workspace and in the public area are different
+acquisitions. The knowledge store reads by the same rule (``ScopeContext.permitted_copies``), and so do the
+search (per index record) and the cases. ``visible`` is that one decision for a stored copy; the list, a
+single page, the stored original, the search and the forms all ask it.
 
 What does not pass is not listed, not counted, offers no filter value and is no search result. Nothing here
 writes; no model is called.

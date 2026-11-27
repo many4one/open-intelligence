@@ -959,8 +959,17 @@ without a case (uploads and what the connectors fetched into it); the public are
   entry point (`knowledge/library.py`): list, page, stored original, search and forms decide alike. The
   same bytes stored twice in the workspace are shown only if every copy may be read (what the library
   shows is derived from the bytes; the strictest copy decides).
-- Blocks hold in every search: `documents search` and every other caller of the search leave out an
-  original whose text version is blocked in the knowledge layer ([docs/documents.md](docs/documents.md)).
+- Blocks hold everywhere, by one reading (`data/blocks.py`): an original whose text version is blocked in
+  the knowledge layer is shown by no library page, text version, claim, evidence view, stored-original
+  view or search (`documents search` and every other caller, [docs/documents.md](docs/documents.md)), and
+  not by the review interface. A block set in the public area holds for every workspace that reads it; a
+  workspace's own block holds in that workspace. If block data cannot be read, nothing is shown.
+- The same bytes stored more than once: within a partition the strictest copy decides (ADR-036), in the
+  library, the knowledge layer (text versions, evidence, claims), the cases and for external AI; one
+  readable copy beside a forbidding one is not enough. A workspace's copies and the public area's are
+  decided separately. Evidence that is no longer permitted this way is withdrawn like any other (it and
+  the person's decisions stay stored); a permission that cannot be checked right now hides without
+  withdrawing.
 - The page of a document shows its metadata and rules, the beginning of its stored text version (and the
   whole one), the stored original, the places it is cited from (claim, quote, place in the text version)
   and search hits inside it.

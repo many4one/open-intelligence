@@ -484,8 +484,8 @@ async def original_page(request: Request):
         library.original(knowledge, request.path_params["rid"])
         retrieval, content = knowledge.read_original(request.path_params["rid"])
     except StoreError as error:
-        if error.code == "integrity_failed":
-            raise  # a damaged original is a store error, shown as such
+        if error.code in ("integrity_failed", "store_unavailable"):
+            raise  # a damaged original, or protection data that cannot be read: a store error, shown as such
         if error.code == "blocked":
             raise InputError("der Text dieses Originals ist hier gesperrt; das Original wird nicht angezeigt") from None
         raise InputError("dieses Original ist hier nicht gespeichert oder nicht lesbar") from None
