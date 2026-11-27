@@ -2,7 +2,8 @@
 
 Stand: 27.11.2026. C1 ist abgeschlossen ([c1-plan.md](c1-plan.md)). Die Aufteilung von C2 in vier Schritte und
 ihre Reihenfolge hat der Eigentümer am 27.11.2026 angenommen. Jeder Schritt ist ein eigener PR mit
-unabhängiger Codeprüfung. Begonnen ist nur C2.1.
+unabhängiger Codeprüfung. **C2.1 ist abgeschlossen** (#182, gemergt am 27.11.2026 nach mehreren unabhängigen
+Codeprüfungen; ADR-076 angenommen). C2.2 ist nicht begonnen und braucht eine gesonderte Freigabe.
 
 ## Grundsätze für alle Schritte
 
@@ -17,7 +18,7 @@ unabhängiger Codeprüfung. Begonnen ist nur C2.1.
 
 | # | Inhalt | Abnahme |
 | --- | --- | --- |
-| C2.1 | **Wissensübernahme in die gemeinsame Bibliothek** (umgesetzt, zur Prüfung; [ADR-076](architecture/decisions/0076-sharing-single-claims-between-workspaces.md)): eine verwendbare Aussage in genau einem Belegstand mit einem Zielbereich teilen, mit Zweck; widerrufen; im Zielbereich als Live-Sicht lesen | geteilte Aussage erscheint im Zielbereich mit Belegstand und Zitat, ohne Kopie; nicht verwendbare Aussage wird abgelehnt; nichts anderes des Quellbereichs ist erreichbar; Widerruf, geänderter Belegstand, Sperre oder Löschung des Originals wirken beim nächsten Lesen; strengste Schutzstufe geht mit |
+| C2.1 | **Wissensübernahme in die gemeinsame Bibliothek** (umgesetzt und abgeschlossen, #182; [ADR-076](architecture/decisions/0076-sharing-single-claims-between-workspaces.md)): eine verwendbare Aussage in genau einem Belegstand mit einem Zielbereich teilen, mit Zweck; widerrufen; im Zielbereich als Live-Sicht lesen | geteilte Aussage erscheint im Zielbereich mit Belegstand und Zitat, ohne Kopie; nicht verwendbare Aussage wird abgelehnt; nichts anderes des Quellbereichs ist erreichbar; Widerruf, geänderter Belegstand, Sperre oder Löschung des Originals wirken beim nächsten Lesen; strengste Schutzstufe geht mit |
 | C2.2 | **Arbeiten mit geteilten Aussagen:** eigene Einordnungen und Artikelpassagen im Zielbereich stützen sich auf eine geteilte Aussage (Verweis über die `uid` der Teilung); endet die Teilung, sind sie als betroffen markiert und nicht verwendbar | Passage mit geteilter Aussage ist nur freigebbar, solange die Teilung gilt; nach Widerruf als betroffen gemeldet; kein Text der Aussage bleibt im Zielbereich zurück, den die Regeln nicht erlauben |
 | C2.3 | **Sammlungen (Dossier, Buch):** geordnete Artikel mit eigener Version und Freigabe | dieselbe Passagenprüfung wie für Artikel; Sperrung und Löschung wirken in die Sammlung |
 | C2.4 | **Lokale KI-Vorschläge**, gemeinsam mit R7: Aussagenvorschläge mit geprüftem Zitat, nie bestätigt; Wortlaut automatisch geprüft, Inhalt durch die Person (Grundsatz 8) | manuelle Abnahme an echten Dokumenten nach AGENTS.md; Schutzstufe `keine_externe_ki` gilt auch für Geteiltes |
@@ -83,4 +84,20 @@ unabhängiger Codeprüfung. Begonnen ist nur C2.1.
   Bereich zu finden (nur die Tabelle `shares`). Für die heutige Zahl von Bereichen reicht das.
 - **Die Bestandsdatenprüfung #180** (nicht kanonische Kennungen in `links`) ist keine Abhängigkeit: Eine
   Teilung verweist auf Aussage und Belegstand über deren Zeilennummer und `uid`, nicht über `links`.
-- Die Abnahme lief mit Testdaten.
+- Die Abnahme lief mit Testdaten; dazu ein Offline-Durchlauf über die Kommandozeile und ein Browser-Smoke-Test
+  mit einem echten Dokument (BGH-Entscheidung `KORE600092017`), nicht mit mehreren.
+
+## Für Schritt D festgehalten (jetzt keine Infrastruktur)
+
+Aus den Prüfungen von C1.4 und C2.1, als Untersuchungsaufträge für Schritt D ([plan.md](plan.md)):
+
+- **Gemeinsame konsistente Sicherheitsprüfung über mehrere Speicher.** Heute lesen die Schlussprüfungen
+  einer bereichsübergreifenden Antwort nacheinander Speicher ohne gemeinsame Transaktion (Wissensdatenbank
+  und Originalspeicher des Quellbereichs, Sperren des öffentlichen Bereichs, Teilungen und Freigaben,
+  Manifeste). Die verbleibende zeitliche Grenze steht in ADR-076. Zu untersuchen: ob ein Serverspeicher
+  Prüfung und Ausgabe unter einem konsistenten Stand zusammenfassen kann.
+- **Skalierung der bereichsübergreifenden Leseoperationen.** Heute öffnet jedes Lesen von Geteiltem die
+  Wissensspeicher aller Arbeitsbereiche und fragt jeden Quellbereich je gültiger Teilung zweimal; die
+  Rechercheansicht liest je Aussagensuche den Fingerabdruck über ganze Tabellen. Für die heutige Zahl von
+  Bereichen reicht das. Zu untersuchen: Kosten bei vielen Bereichen und Teilungen, ohne die Prüfung bei jedem
+  Lesen aufzugeben.

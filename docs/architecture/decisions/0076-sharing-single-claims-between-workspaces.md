@@ -1,8 +1,10 @@
 # ADR-076: Sharing Single Claims Between Workspaces as a Controlled Live View
 
-Status: Proposed
+Status: Accepted
 
-Decision context: Owner brief „Freigabe C2 – Umsetzung C2.1“ of 27 November 2026 (Europe/Berlin), binding decisions 1–12. The text of this ADR is submitted with the pull request for C2.1; it becomes Accepted with the owner's acceptance. Plan and acceptance criteria: [docs/c2-plan.md](../../c2-plan.md).
+Decision context: Owner brief „Freigabe C2 – Umsetzung C2.1“ of 27 November 2026 (Europe/Berlin), binding decisions 1–12. Plan and acceptance criteria: [docs/c2-plan.md](../../c2-plan.md).
+
+Acceptance reference: Explicit project-owner acceptance on 27 November 2026 (Europe/Berlin), after the final independent code review of pull request #182 at commit `16f6fbc`, „einschließlich der dokumentierten zeitlichen Sicherheitsgrenzen“ (section „The time limit of the check“). Acceptance records the architectural decision; what is implemented is stated in the table „Geltungsstatus heute“.
 
 Historical relationship: Makes the release between workspaces of [ADR-062](0062-research-workspaces-and-purpose-bound-release.md) concrete for the knowledge layer of [ADR-068](0068-knowledge-layer-and-editorial-workplace.md), under the combination rule of [ADR-036](0036-purpose-bound-information-combination.md) and the isolation contract of [ADR-060](0060-workspace-and-tenant-isolation.md). It changes none of them.
 
