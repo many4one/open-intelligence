@@ -44,6 +44,7 @@ import uuid
 
 from open_intelligence.comparison import run as comparison
 from open_intelligence.core.foundation import Operation, digest
+from open_intelligence.data import sqlite_schema
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.protection import Way, authorize
 from open_intelligence.data.scope import deletion_lock
@@ -319,18 +320,7 @@ class KnowledgeError(ValueError):
     pass
 
 
-def _statements(script: str) -> list[str]:
-    """The statements of a schema script one by one (trigger bodies included), so that they run inside a
-    transaction this code holds; ``executescript`` would commit it first."""
-    statements, buffer = [], ""
-    for line in script.splitlines(keepends=True):
-        buffer += line
-        if sqlite3.complete_statement(buffer):
-            statements.append(buffer)
-            buffer = ""
-    if any(line.strip() and not line.strip().startswith("--") for line in buffer.splitlines()):
-        raise KnowledgeError("a schema script ends in an incomplete statement")
-    return statements
+_statements = sqlite_schema.statements  # the statements of a schema script one by one (now shared, #169)
 
 
 def table_digests(path: Path, columns: dict[str, list[str]] | None = None) -> dict:
@@ -420,38 +410,24 @@ class KnowledgeStore:
             db.execute("PRAGMA foreign_keys=ON")
             # Deleted content is overwritten in the database file itself (not in copies, see block()).
             db.execute("PRAGMA secure_delete=ON")
-            version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version != SCHEMA_VERSION:
-                self._upgrade(db, version)
+            self._upgrade(db)
             yield db
         finally:
             db.close()
 
-    def _upgrade(self, db, version: int) -> None:
-        """Bring the database to SCHEMA_VERSION in one transaction. Each step adds tables or columns;
-        existing rows keep every value (v5 only adds and fills ``uid``). The version read before is only a
-        hint: another process may be upgrading at the same moment, so it is read again once the write lock
-        is held, and only the steps still missing run. An interruption leaves the database as it was."""
+    def _upgrade(self, db) -> None:
+        """Bring the database to SCHEMA_VERSION in one transaction (``data.sqlite_schema.upgrade``). Each step adds
+        tables or columns; existing rows keep every value (v5 only adds and fills ``uid``). The version read
+        before is only a hint: another process may be upgrading at the same moment, so it is read again once
+        the write lock is held, and only the steps still missing run. An interruption leaves the database
+        as it was."""
         later = UID_SCHEMA + RENDERING_SCHEMA + RELEASE_NOTE_SCHEMA
         steps = {0: SCHEMA + ARTICLE_SCHEMA + EXPORT_SCHEMA + BINDING_SCHEMA + later,
                  1: ARTICLE_SCHEMA + EXPORT_SCHEMA + BINDING_SCHEMA + later,  # B2: articles, exports
                  2: EXPORT_SCHEMA + BINDING_SCHEMA + later, 3: BINDING_SCHEMA + later,
                  4: later, 5: RENDERING_SCHEMA + RELEASE_NOTE_SCHEMA, 6: RELEASE_NOTE_SCHEMA}
-        if version not in steps:
-            raise KnowledgeError(f"{self.path} has an unknown schema version {version}")
-        db.execute("BEGIN IMMEDIATE")
-        try:
-            version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version in steps:
-                for statement in _statements(steps[version]):
-                    db.execute(statement)
-            elif version != SCHEMA_VERSION:
-                raise KnowledgeError(f"{self.path} has an unknown schema version {version}")
-            db.execute("COMMIT")
-        except BaseException:
-            if db.in_transaction:
-                db.execute("ROLLBACK")
-            raise
+        sqlite_schema.upgrade(db, SCHEMA_VERSION, steps, unknown=lambda version: KnowledgeError(
+            f"{self.path} has an unknown schema version {version}"))
 
     def migrate(self) -> dict:
         """Bring this scope's knowledge database to the current schema and show that nothing was lost: row

@@ -20,15 +20,15 @@ from pathlib import Path
 import re
 import sqlite3
 
-from open_intelligence.data import scope as scopes
+from open_intelligence.data import scope as scopes, sqlite_schema
 from open_intelligence.documents.embeddings import checked_profile, model_matches
 
 FORMAT_VERSION = 2   # 2: embedding vectors (added to version-1 indexes on open)
 MAX_QUERY_CHARS = 500
 MAX_TERMS = 32
 
+# Schema scripts run inside the one write transaction of ``data.sqlite_schema.upgrade`` (#169): no BEGIN or COMMIT here.
 SCHEMA = """
-BEGIN IMMEDIATE;
 CREATE TABLE partition (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), scope TEXT NOT NULL);
 CREATE TABLE documents (
     sha256 TEXT PRIMARY KEY CHECK (length(sha256) = 64), content_type TEXT, format TEXT NOT NULL,
@@ -54,18 +54,15 @@ CREATE TRIGGER chunks_insert AFTER INSERT ON chunks BEGIN
 CREATE TRIGGER chunks_delete AFTER DELETE ON chunks BEGIN
     INSERT INTO chunks_fts(chunks_fts, rowid, text, heading_path) VALUES ('delete', old.id, old.text, old.heading_path); END;
 PRAGMA user_version = 1;
-COMMIT;
 """
 
 # Version 2: one embedding model per index and one normalized float32 vector per chunk.
 # Vectors are derived from chunks and disappear with them (re-processing, deletion).
 EMBEDDING_SCHEMA = """
-BEGIN IMMEDIATE;
 CREATE TABLE embedding_model (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), model TEXT NOT NULL,
     digest TEXT NOT NULL, dimensions INTEGER NOT NULL, description TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE embeddings (chunk INTEGER PRIMARY KEY REFERENCES chunks(id) ON DELETE CASCADE, vector BLOB NOT NULL);
 PRAGMA user_version = 2;
-COMMIT;
 """
 
 
@@ -165,17 +162,13 @@ class DocumentIndex:
             # copies outside the file are not reached).
             db.execute("PRAGMA secure_delete=ON")
             db.execute("PRAGMA synchronous=FULL")
-            version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version == 0:
-                # the scope is validated (public or private:<32 hex>), so it is safe inside the script
-                db.executescript(SCHEMA.replace("PRAGMA user_version = 1;",
-                                                f"INSERT INTO partition VALUES (1, '{self.scope}');\n"
-                                                "PRAGMA user_version = 1;"))
-                version = 1
-            if version == 1:
-                db.executescript(EMBEDDING_SCHEMA)
-            elif version != FORMAT_VERSION:
-                raise ValueError("unsupported document index format")
+            # Created or brought up to date in one write transaction, the version read again inside it, so
+            # several openers at once do each step exactly once (#169). The scope is validated (public or
+            # private:<32 hex>), so it is safe inside the script.
+            sqlite_schema.upgrade(db, FORMAT_VERSION, {
+                0: SCHEMA.replace("PRAGMA user_version = 1;", f"INSERT INTO partition VALUES (1, '{self.scope}');\n"
+                                                              "PRAGMA user_version = 1;"),
+                1: EMBEDDING_SCHEMA}, unknown=lambda version: ValueError("unsupported document index format"))
             row = db.execute("SELECT scope FROM partition WHERE singleton = 1").fetchone()
             if row is None or row[0] != self.scope:
                 raise scopes.ScopeError("this document index belongs to another scope")
