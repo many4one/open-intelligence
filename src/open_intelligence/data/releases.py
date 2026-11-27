@@ -138,9 +138,15 @@ class ResearchReleases:
 
     def create(self, workspaces: list[str], *, purpose: str, valid_until: str, actor: str,
                person: str | None = None) -> Release:
-        """Create a release for ``person`` (default: the operator who creates it). ``workspaces``: labels or ids
-        of at least two workspaces; each must exist and have a protection level (nothing leaves a workspace
-        without one). ``valid_until`` (``end_of``) must lie in the future."""
+        """Create a release for ``person`` (default: the operator who creates it): ``checked``, then ``save``."""
+        return self.save(self.checked(workspaces, purpose=purpose, valid_until=valid_until, actor=actor,
+                                      person=person))
+
+    def checked(self, workspaces: list[str], *, purpose: str, valid_until: str, actor: str,
+                person: str | None = None) -> Release:
+        """The release these values would make, checked but **not stored**: nothing holds until ``save``.
+        ``workspaces``: labels or ids of at least two workspaces; each must exist and have a protection level
+        (nothing leaves a workspace without one). ``valid_until`` (``end_of``) must lie in the future."""
         actor, person = (actor or "").strip(), (person or actor or "").strip()
         purpose = (purpose or "").strip()
         if not actor or not person:
@@ -164,9 +170,16 @@ class ResearchReleases:
             raise ReleaseError("a release includes at least two workspaces")
         if self.root.is_symlink() or self.directory.is_symlink():
             raise ReleaseError("store paths must not be symbolic links")
+        return Release(uuid.uuid4().hex, purpose, tuple(named), person, actor, _now().isoformat(), until)
+
+    def save(self, release: Release) -> Release:
+        """Store a ``checked`` release; from now on it holds."""
+        if self.root.is_symlink() or self.directory.is_symlink():
+            raise ReleaseError("store paths must not be symbolic links")
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        release = Release(uuid.uuid4().hex, purpose, tuple(named), person, actor, _now().isoformat(), until)
         with _locked(self.directory / LOCK):
+            if self._path(release.release_id).exists():
+                raise ReleaseError("this release exists already")
             self._write(release)
         return release
 

@@ -395,8 +395,22 @@ bleibt auch ohne JavaScript bedienbar.
 - Aus C1.4: Eine Recherchefreigabe (`data/releases.py`) nennt Zweck, mindestens zwei Arbeitsbereiche, die
   Person, deren Rechercheansicht sie gilt, Zeitpunkt und Gültigkeit; Anlegen und Widerruf stehen in der
   Freigabe selbst, gelöscht wird sie nie. Sie gilt für die Ansicht dieser Person in jedem der genannten
-  Bereiche. Die Person ist, wie überall, der beim Start genannte Name, keine Anmeldung. Protokolliert werden
-  Anlegen und Widerruf, nicht die einzelnen Suchanfragen.
+  Bereiche. Protokolliert werden Anlegen und Widerruf, nicht die einzelnen Suchanfragen.
+- Aus C1.4, Zugriffsgrenze: **Die Rechercheansicht** (`knowledge/research.py`, Seite „Recherche“) nennt
+  keinen Arbeitsbereich, den keine für diese Person gültige Freigabe nennt: nicht in Treffern, Zahlen,
+  Facetten oder der Themenliste, und auch keine widerrufene, abgelaufene oder fremde Freigabe. **Die
+  Verwaltung** (`knowledge/release_admin.py`) ist davon getrennt und nennt die anderen Arbeitsbereiche des
+  Speichers als mögliche Ziele sowie alle Freigaben des Bereichs. Sie gibt es nur dort, wo Verwalten gemeint
+  ist: auf der Kommandozeile (`knowledge research release | releases | revoke`, wie `workspace list`) und in
+  einer Redaktion, die mit `--manage-releases` gestartet wurde; sonst antwortet die Verwaltungsseite mit 403.
+- Aus C1.4, bestehende Einschränkung: **Personennamen sind nicht authentifiziert.** Die Person einer Freigabe
+  ist, wie der Akteur überall, der beim Start genannte Name (`--actor`). Wer auf diesem Speicher ein Kommando
+  oder eine Redaktion mit einem Namen starten kann, hat die Ansicht und die Verwaltungsrechte dieses Namens;
+  die Freigabe trennt Vorgänge und Zwecke, nicht Menschen. C1.4 führt keine Benutzerverwaltung ein; Benutzer
+  und Rollen kommen mit Schritt E in dieselbe Prüfung.
+- Aus C1.4: Eine Freigabe entsteht erst, nachdem der Aussagenindex jedes genannten Bereichs gebaut ist
+  (`release_admin.create`: prüfen, Indizes bauen, speichern). Scheitert ein Index, gibt es keine Freigabe;
+  ein schon gebauter Index bleibt (abgeleitete Daten seines Bereichs), ein neuer Versuch baut alle neu.
 - Aus C1.4: Die Rechercheansicht (`knowledge/research.py`) fragt jeden Bereich mit seinem eigenen Kontext:
   Originale über die Schranke seiner Bibliothek, Aussagen über seinen Wissensspeicher (verwendbar: belegt,
   entschieden, nicht ersetzt, Text nicht verborgen). Was im Bereich der Ansicht gesperrt ist, ist auch aus
@@ -405,14 +419,24 @@ bleibt auch ohne JavaScript bedienbar.
   (`sqlite_schema.reading_only`). Ein Bereich, dessen Speicher nicht auf aktuellem Schema-Stand sind oder
   gerade nicht lesbar sind, liefert nichts und wird als „nicht lesbar“ genannt, bis er einmal in sich
   geöffnet wurde.
+- Aus C1.4: Dokumenttreffer werden je Partition gesucht und geprüft (`library.search_partitions`): Ein Treffer
+  ist die Kopie der Partition, in deren Index er gefunden wurde, mit deren Metadaten und Adresse. Dieselben
+  Bytes im Arbeitsbereich und im öffentlichen Bereich sind zwei Treffer, einer oder keiner, jeder für sich;
+  eine Kopie, die in ihrer Partition nicht durch die Schranke kommt, wird nicht über die Kopie der anderen
+  gezeigt. Fälle stehen am Treffer nur, wenn eine Kopie dieser Partition Mitglied ist.
 - Aus C1.4: Der Aussagenindex je Bereich (`knowledge/claim_index.py`, Datei `aussagenindex.sqlite3`) ist
   abgeleitet und schlägt nur Kandidaten vor; gezeigt wird, was der Wissensspeicher im Augenblick der Suche
   zeigt. Er wird beim Anlegen einer Freigabe für die genannten Bereiche gebaut, in der Ansicht des eigenen
   Bereichs bei Bedarf nachgezogen, mit `knowledge claim-index` neu gebaut und bei jeder Sperre oder Löschung
   im Wissensspeicher entfernt. Der Index eines anderen Bereichs wird von der Ansicht nie gebaut: Fehlt er
   oder ist er älter als der Wissensstand, sagt die Ansicht das, und neuere Aussagen fehlen bis zum Neuaufbau
-  dort. Eine Suche nach Thema braucht keinen Index. Wird eine Aussage ohne Änderung in der Datenbank wieder
-  verwendbar (eine Quellregel erlaubt wieder), merkt das der Index erst beim nächsten Neuaufbau. Texte von
+  dort. Eine Suche nach Thema braucht keinen Index. „Älter als der Wissensstand“ erkennt ein Fingerabdruck
+  über jeden Wert jeder Zeile der Tabellen, aus denen die Verwendbarkeit berechnet wird (Aussagen, Belege,
+  Belegstände, Prüfungen, Entscheidungen, Sperren, Rückzüge, Textfreigaben), also auch geänderte Zeilen ohne
+  neue Zeile. Verbleibende Grenze, mit Test: Was sich außerhalb der Wissensdatenbank ändert (Quellregeln,
+  Sperren des öffentlichen Bereichs, Fallspeicher), ändert den Fingerabdruck nicht. Wird eine Aussage so
+  wieder verwendbar, findet die Wortsuche sie erst nach dem nächsten Neuaufbau, die Themensuche sofort; wird
+  sie so unverwendbar, wird sie nie gezeigt. Texte von
   Aussagen, deren Berechtigung ohne Sperre entzogen wurde, bleiben bis dahin im Index, werden aber nie
   gezeigt.
 - Aus C1.4: Treffer werden je Bereich in dessen eigener Rangfolge gezeigt, nicht über Bereiche hinweg

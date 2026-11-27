@@ -1014,10 +1014,16 @@ documents (full text; semantic if a local embedding model is set up) and the usa
 and of the public area.
 - Other workspaces are searched only with a **research release** (Recherchefreigabe): the operator's explicit
   decision that one person's research view may search the named workspaces together, for a stated purpose,
-  until a date. It is created, listed and revoked on the same page or with `knowledge research release
-  --workspaces A,B --purpose TEXT --valid-until YYYY-MM-DD`, `knowledge research releases` and `knowledge
-  research revoke ID --reason TEXT`. Without a valid release no other workspace is searched, counted or named;
-  a revocation or expiry holds at the next search.
+  until a date. Without a valid release no other workspace is searched, counted or named; a revocation or
+  expiry holds at the next search.
+- Releases are managed apart from the view: with `knowledge research release --workspaces A,B --purpose TEXT
+  --valid-until YYYY-MM-DD`, `knowledge research releases` and `knowledge research revoke ID --reason TEXT`,
+  or on the page „Recherchefreigaben verwalten“ of a Redaktion started with `--manage-releases`. Only there
+  are the other workspaces of the store listed as possible targets. A release is stored only after the claim
+  index of every named workspace was built.
+- The person of a release is the name given at start (`--actor`), not an authenticated user: whoever can
+  start a command or a Redaktion on this store under a name has that person's view. Releases separate
+  purposes and operations, not people; users and roles are a later step.
 - A release permits reading in the research view only. Nothing is copied or stored in another workspace, and
   it is neither a transfer of knowledge nor a publication.
 - Each workspace is asked with its own rules: a document that is blocked or may not be read there now, and a

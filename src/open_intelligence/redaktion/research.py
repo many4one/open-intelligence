@@ -1,10 +1,19 @@
-"""The research view in the Redaktion (C1.4, docs/c1-plan.md §6): search in the originals and the usable claims
-of this workspace, of the public area and of the workspaces a valid research release names; and the releases
-themselves (create, see, revoke).
+"""The research view in the Redaktion (C1.4, docs/c1-plan.md §6), and, apart from it, the management of research
+releases.
 
-Thin handlers: which scopes are searched, what each of them shows and that nothing is stored in another scope
-is decided by ``knowledge.research``; what a release must name and when it holds by ``data.releases``. The
-command line (``knowledge research …``) uses the same two modules.
+Two things with a line between them:
+
+- **The research view** (``/recherche``): search in the originals and the usable claims of this workspace, of
+  the public area and of the workspaces a valid release for this person names. It names no other workspace:
+  no list of workspaces, no release that is revoked, expired or someone else's. Which scopes are searched and
+  what each shows is decided by ``knowledge.research``.
+- **The management of releases** (``/recherche/freigaben``): see every release of this workspace, create one
+  (choosing among the other workspaces of the store), revoke one. It exists only in a Redaktion the operator
+  started with ``--manage-releases``; otherwise the address answers 403 and the command line is the place
+  (``knowledge research release | releases | revoke``). What may be seen and done there is
+  ``knowledge.release_admin`` and ``data.releases``.
+
+The person is the name the Redaktion was started with; it is not authentication (see ``release_admin``).
 
 A hit of another workspace is shown with its scope and case, but has no address here: this Redaktion opens
 pages of its own workspace and the public area only.
@@ -12,22 +21,19 @@ pages of its own workspace and the public area only.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import os
 
 from starlette.requests import Request
 from starlette.routing import Route
 
 from open_intelligence.data.releases import ResearchReleases
-from open_intelligence.data.scope import WorkspaceRegistry
 from open_intelligence.documents.embeddings import ENV_MODEL, Encoder
 from open_intelligence.documents.index import QueryError
-from open_intelligence.knowledge import research
-from open_intelligence.redaktion.app import Config, InputError, _back, _guarded, _page, _stores
+from open_intelligence.knowledge import release_admin, research
+from open_intelligence.redaktion.app import Config, InputError, _back, _error, _guarded, _page, _stores
 from open_intelligence.redaktion.messages import german
 
 MODES = {"worte": "words", "semantisch": "semantic", "hybrid": "hybrid"}
-STATE_NAMES = {"valid": "gültig", "expired": "abgelaufen", "revoked": "widerrufen"}
 ENCODER = None  # replaced in tests: callable(model_dir) -> encoder
 
 
@@ -41,17 +47,6 @@ def _encoder(request: Request):
     if getattr(state, "research_encoder", None) is None:
         state.research_encoder = (ENCODER or Encoder)(directory)
     return state.research_encoder
-
-
-def _releases(config: Config, own_id: str | None) -> list[dict]:
-    """Every release of this store that names this workspace, newest first, with its state now."""
-    releases = ResearchReleases(config.store)
-    names = {w.workspace_id: w.label for w in releases.registry.list()[0]}
-    now = datetime.now(timezone.utc)
-    return [{"release": r, "state": r.state(now), "state_name": STATE_NAMES[r.state(now)],
-             "mine": r.person == config.actor,
-             "workspaces": [names.get(w, "nicht mehr vorhanden") for w in r.workspaces]}
-            for r in releases.list()[0] if own_id in r.workspaces]
 
 
 @_guarded
@@ -75,20 +70,40 @@ async def research_page(request: Request):
             report = research.claims(ctx, knowledge.authority, query, person=config.actor, topic=topic)
     except QueryError as error:
         raise InputError(f"Suche: {german(str(error))}") from None
-    own_id = ctx.scope.split(":", 1)[1] if ctx.is_private else None
-    workspaces = [w for w in WorkspaceRegistry(config.store).list()[0]
-                  if w.workspace_id != own_id and w.protection is not None] if own_id else []
     return _page(request, "research.html.j2", label=ctx.label, private=ctx.is_private, query=query, what=what,
                  topic=topic, mode=mode, semantic=encoder is not None, report=report,
                  topics=research.topics(ctx, knowledge.authority, person=config.actor),
                  parts=[p for p in research.parts(ctx, person=config.actor) if p.kind == research.RELEASED],
-                 releases=_releases(config, own_id), workspaces=workspaces)
+                 manage=config.manage_releases)
+
+
+def _managing(request: Request):
+    """None in a Redaktion that manages releases; otherwise the refusal (403)."""
+    if request.app.state.config.manage_releases:
+        return None
+    return _error(request, "Recherchefreigaben werden in dieser Redaktion nicht verwaltet. Die Bedienerin startet "
+                           "sie dafür mit --manage-releases oder nutzt die Kommandozeile (knowledge research "
+                           "release, releases, revoke).", 403)
+
+
+@_guarded
+async def releases_page(request: Request):
+    config: Config = request.app.state.config
+    refused = _managing(request)
+    if refused is not None:
+        return refused
+    ctx, _, _ = _stores(config)
+    return _page(request, "releases.html.j2", label=ctx.label, private=ctx.is_private,
+                 releases=release_admin.overview(ctx, person=config.actor), workspaces=release_admin.targets(ctx))
 
 
 @_guarded
 async def create_release(request: Request):
     """The operator's decision: this person's research view, opened here, may also search the chosen workspaces."""
     config: Config = request.app.state.config
+    refused = _managing(request)
+    if refused is not None:
+        return refused
     ctx, _, knowledge = _stores(config)
     if not ctx.is_private:
         raise InputError("eine Recherchefreigabe verbindet Arbeitsbereiche; der öffentliche Bereich braucht keine")
@@ -96,16 +111,18 @@ async def create_release(request: Request):
     chosen = [str(value) for value in form.getlist("bereich")]
     if not chosen:
         raise InputError("mindestens einen weiteren Arbeitsbereich wählen")
-    release = ResearchReleases(config.store).create(
-        [ctx.scope.split(":", 1)[1], *chosen], purpose=str(form.get("zweck", "")),
-        valid_until=str(form.get("gueltig_bis", "")), actor=config.actor)
-    research.build_indexes(ctx, release, knowledge.authority)
-    return _back("/recherche", "Recherchefreigabe angelegt; sie erlaubt nur diese Rechercheansicht")
+    release_admin.create(ctx, knowledge.authority, [ctx.scope.split(":", 1)[1], *chosen],
+                         purpose=str(form.get("zweck", "")), valid_until=str(form.get("gueltig_bis", "")),
+                         actor=config.actor)
+    return _back("/recherche/freigaben", "Recherchefreigabe angelegt; sie erlaubt nur die Rechercheansicht")
 
 
 @_guarded
 async def revoke_release(request: Request):
     config: Config = request.app.state.config
+    refused = _managing(request)
+    if refused is not None:
+        return refused
     ctx, _, _ = _stores(config)
     form = await request.form()
     releases = ResearchReleases(config.store)
@@ -113,10 +130,10 @@ async def revoke_release(request: Request):
     if not ctx.is_private or ctx.scope.split(":", 1)[1] not in release.workspaces:
         raise InputError("diese Recherchefreigabe nennt diesen Arbeitsbereich nicht")
     releases.revoke(release.release_id, actor=config.actor, reason=str(form.get("grund", "")))
-    return _back("/recherche", "Recherchefreigabe widerrufen; sie gilt ab sofort nicht mehr")
+    return _back("/recherche/freigaben", "Recherchefreigabe widerrufen; sie gilt ab sofort nicht mehr")
 
 
 def routes() -> list[Route]:
-    return [Route("/recherche", research_page),
+    return [Route("/recherche", research_page), Route("/recherche/freigaben", releases_page),
             Route("/recherche/freigabe", create_release, methods=["POST"]),
             Route("/recherche/freigabe/{release}/widerrufen", revoke_release, methods=["POST"])]

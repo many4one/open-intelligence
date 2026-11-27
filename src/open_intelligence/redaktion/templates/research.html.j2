@@ -2,7 +2,7 @@
 {% block title %}Recherche{% endblock %}
 {% block body %}
 <h1>Recherche</h1>
-<p class="muted">{{ label }} · Durchsucht werden dieser Bereich{% if private %}, der öffentliche Bereich{% endif %}{% if parts %} und, über eine gültige Recherchefreigabe, {% for p in parts %}<strong>{{ p.label }}</strong>{{ ", " if not loop.last }}{% endfor %}{% endif %}. Ohne gültige Freigabe wird kein anderer Arbeitsbereich durchsucht, gezählt oder genannt. Die Ansicht liest nur: sie speichert und kopiert nichts.</p>
+<p class="muted">{{ label }} · Durchsucht werden dieser Bereich{% if private %}, der öffentliche Bereich{% endif %}{% if parts %} und, über eine gültige Recherchefreigabe, {% for p in parts %}<strong>{{ p.label }}</strong>{{ ", " if not loop.last }}{% endfor %}{% endif %}. Ohne gültige Freigabe wird kein weiterer Arbeitsbereich durchsucht, gezählt oder genannt. Die Ansicht liest nur: sie speichert und kopiert nichts.</p>
 <form class="karte" method="get" action="/recherche">
 <label for="q">Suchwörter</label><input id="q" type="text" name="q" value="{{ query }}" maxlength="500">
 <label for="was">Suchen in</label><select id="was" name="was">
@@ -39,31 +39,9 @@
 {% endif %}
 {% if private %}
 <h2>Recherchefreigaben</h2>
-<p class="muted">Eine Recherchefreigabe ist die ausdrückliche Entscheidung, dass die Rechercheansicht einer Person mehrere Arbeitsbereiche gemeinsam durchsuchen darf: für einen Zweck, bis zu einem Datum, jederzeit widerrufbar. Sie erlaubt nichts anderes: keine Übernahme von Wissen, keine Veröffentlichung.</p>
-{% if releases %}
-<table><tr><th>Stand</th><th>Zweck</th><th>Bereiche</th><th>für</th><th>gültig bis</th><th>angelegt</th><th></th></tr>
-{% for row in releases %}
-<tr><td><span class="status {{ "status-ok" if row.state == "valid" else "status-nein" }}">{{ row.state_name }}</span></td>
-<td>{{ row.release.purpose }}</td><td>{{ row.workspaces|join(", ") }}</td>
-<td>{{ row.release.person }}{% if not row.mine %} <span class="muted">(nicht Ihre Ansicht)</span>{% endif %}</td>
-<td>{{ row.release.valid_until[:10] }}</td><td>{{ row.release.created_at[:10] }} von {{ row.release.created_by }}</td>
-<td>{% if row.release.revoked %}widerrufen am {{ row.release.revoked.at[:10] }} von {{ row.release.revoked.by }}: {{ row.release.revoked.reason }}{% else %}
-<details><summary>widerrufen</summary><form method="post" action="/recherche/freigabe/{{ row.release.release_id }}/widerrufen"><input type="hidden" name="csrf" value="{{ csrf }}">
-<label for="g-{{ row.release.release_id }}">Grund</label><input id="g-{{ row.release.release_id }}" type="text" name="grund" maxlength="500" required>
-<button type="submit">Freigabe widerrufen</button></form></details>{% endif %}</td></tr>
-{% endfor %}
-</table>
-{% else %}<p>Für diesen Arbeitsbereich gibt es keine Recherchefreigabe.</p>{% endif %}
-{% if workspaces %}
-<form class="karte" method="post" action="/recherche/freigabe">
-<input type="hidden" name="csrf" value="{{ csrf }}">
-<strong>Recherchefreigabe anlegen</strong>
-<p class="muted">Für {{ actor }}, von diesem Arbeitsbereich aus. Gewählt werden können Arbeitsbereiche mit festgelegter Schutzstufe.</p>
-{% for w in workspaces %}<label><input type="checkbox" name="bereich" value="{{ w.workspace_id }}"> {{ w.label }}</label>{% endfor %}
-<label for="zweck">Zweck</label><input id="zweck" type="text" name="zweck" maxlength="500" required>
-<label for="gueltig_bis">Gültig bis</label><input id="gueltig_bis" type="date" name="gueltig_bis" required>
-<button type="submit">Freigabe anlegen</button>
-</form>
-{% else %}<p class="muted">Es gibt keinen weiteren Arbeitsbereich mit festgelegter Schutzstufe.</p>{% endif %}
+{% if parts %}<p>Für diese Ansicht gelten jetzt:</p>
+<ul>{% for p in parts %}{% for r in p.releases %}<li><strong>{{ p.label }}</strong>: {{ r.purpose }} (gültig bis {{ r.valid_until[:10] }})</li>{% endfor %}{% endfor %}</ul>
+{% else %}<p>Für diese Ansicht gilt jetzt keine Recherchefreigabe; durchsucht werden nur dieser und der öffentliche Bereich.</p>{% endif %}
+<p class="muted">Die Ansicht gehört zu dem Namen, mit dem die Redaktion gestartet wurde ({{ actor }}); das ist keine Anmeldung. Freigaben legt die Bedienerin an und widerruft sie{% if manage %}: <a href="/recherche/freigaben">Recherchefreigaben verwalten</a>{% else %} in einer dafür gestarteten Redaktion (--manage-releases) oder auf der Kommandozeile (knowledge research release){% endif %}.</p>
 {% endif %}
 {% endblock %}

@@ -95,15 +95,15 @@ def _title(retrieval) -> str:
     return str(meta.get("title") or meta.get("original_filename") or retrieval.record_id)
 
 
-def _cases_by_original(ctx: ScopeContext) -> dict[str, list[dict]]:
-    """Per original (SHA-256) the cases of this scope it is a member of (name and title)."""
+def _cases_by_retrieval(ctx: ScopeContext) -> dict[str, list[dict]]:
+    """Per stored copy (retrieval id) the cases of this scope it is a member of (name and title)."""
     store = CaseStore(ctx)
     found: dict[str, list[dict]] = {}
     if not store.path.exists():
         return found
     for case in store.list():
         for member in store.members(case["name"]):
-            cases = found.setdefault(member.sha256, [])
+            cases = found.setdefault(member.retrieval_id, [])
             if all(c["name"] != case["name"] for c in cases):
                 cases.append({"name": case["name"], "title": case["title"]})
     return found
@@ -127,27 +127,32 @@ def documents(ctx: ScopeContext, authority, query: str, *, person: str, mode: st
         try:
             with sqlite_schema.reading_only() if part.kind != OWN else _nothing():
                 knowledge = _knowledge(part, authority)
-                found = library.search(knowledge, query, phrase=phrase, limit=limit, mode=mode, encoder=encoder,
-                                       with_public=part.kind == OWN)
-                cases = _cases_by_original(part.ctx)
+                # One search per partition, each below its own gate (``library.search_partitions``): a hit is
+                # the copy of the partition it was found in, with that copy's metadata and address.
+                found = library.search_partitions(knowledge, query, public=part.kind == OWN, phrase=phrase,
+                                                  limit=limit, mode=mode, encoder=encoder)
+                cases = _cases_by_retrieval(part.ctx)
                 hits = []
-                for sha256, passages in found.hits.items():
-                    shown = library.of_sha(knowledge, sha256)
-                    # no longer shown since the search, or blocked in the scope the view is opened in (the
-                    # strictest rule holds for what is combined, ADR-036): no result
-                    if shown is None or sha256 in blocked_here:
+                for hit in found:
+                    # blocked in the scope the view is opened in (the strictest rule holds for what is
+                    # combined, ADR-036): no result
+                    if hit["sha256"] in blocked_here:
                         continue
-                    store, retrieval = shown
-                    public = store.scope == PUBLIC and part.ctx.is_private
-                    hits.append({"scope": PUBLIC_AREA if public else part.kind, "scope_key": store.scope,
+                    retrieval = hit["retrieval"]
+                    public = hit["scope"] == PUBLIC and part.ctx.is_private
+                    copies = {c.retrieval_id for c in hit["store"].list(authority=authority, sha256=hit["sha256"])}
+                    member_of = [case for rid in sorted(copies) for case in cases.get(rid, [])]
+                    hits.append({"scope": PUBLIC_AREA if public else part.kind, "scope_key": hit["scope"],
                                  "scope_label": "öffentlicher Bereich" if public else part.label,
-                                 "sha256": sha256, "title": _title(retrieval), "provider": retrieval.provider,
+                                 "sha256": hit["sha256"], "title": _title(retrieval),
+                                 "provider": retrieval.provider,
                                  "date": str((retrieval.metadata or {}).get("date") or ""),
                                  # an address of this Redaktion only for what this scope itself may open
                                  "retrieval_id": retrieval.retrieval_id if part.kind == OWN else None,
-                                 "cases": [] if public else cases.get(sha256, []),
-                                 "passages": [{"snippet": p["snippet"], "pages": p["pages"]} for p in passages]})
-                if found.more or found.incomplete:
+                                 "cases": [c for n, c in enumerate(member_of) if c not in member_of[:n]],
+                                 "passages": [{"snippet": p["snippet"], "pages": p["pages"]}
+                                              for p in hit["passages"]]})
+                if any(hit["more"] or hit["incomplete"] for hit in found):
                     part.notes.append("weitere Treffer möglich; die Suche enger fassen")
         except UNREADABLE:
             part.problem = "kann gerade nicht gelesen werden"
@@ -274,19 +279,6 @@ def claims(ctx: ScopeContext, authority, query: str = "", *, person: str, topic:
                        "case": _count(results, lambda r: [f"{r['scope_label']}: {r['case_title'] or r['case']}"]
                                       if r["case"] else []),
                        "topic": _count(results, lambda r: [t["title"] for t in r["topics"]])}}
-
-
-def build_indexes(ctx: ScopeContext, release, authority) -> dict[str, int]:
-    """Build the claim index of every workspace a release names, from the claims usable there now; returns the
-    number of indexed claims per workspace id. Part of **creating** a release (the operator's explicit act for
-    these workspaces), never of a search: the research view itself stores nothing in another scope."""
-    built = {}
-    for workspace_id in release.workspaces:
-        other = ScopeContext.workspace(ctx.root, workspace_id, rules=ctx.rules, public_providers=ctx.public_providers)
-        knowledge = KnowledgeStore(other, authority)
-        if knowledge.path.is_file():
-            built[workspace_id] = int(knowledge.rebuild_claim_index()["claims"])
-    return built
 
 
 class _nothing:

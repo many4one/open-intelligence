@@ -19,6 +19,7 @@ from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import OperatorAuthority, OriginalStore, StoreError
 from open_intelligence.data.releases import ReleaseError, ResearchReleases
 from open_intelligence.data.scope import WorkspaceRegistry
+from open_intelligence.documents import service as documents_service
 from open_intelligence.documents.index import QueryError
 from open_intelligence.knowledge import cli as knowledge_cli, research
 from open_intelligence.knowledge.store import KnowledgeError, KnowledgeStore
@@ -434,7 +435,7 @@ def test_creating_a_release_builds_the_claim_indexes_of_its_workspaces(root, thr
     for name in ("fall", "anderer"):
         context(root, name).claim_index().clear()
     made = release(root, "fall", "anderer")
-    built = research.build_indexes(context(root, "fall"), made, EVERYTHING)
+    built = release_admin.build_indexes(context(root, "fall"), made, EVERYTHING)
     assert sorted(built.values()) == [1, 1] and len(claims(root)["results"]) == 2
     assert context(root, "dritter").claim_index().meta()["built_at"]  # untouched: not named
 
@@ -494,49 +495,110 @@ def test_the_command_line_creates_lists_and_revokes_a_release_and_searches(root,
 
 # -- Redaktion -------------------------------------------------------------------------------------------------------
 
-from test_redaktion import client, post  # noqa: E402
+from test_redaktion import TOKEN, client, post  # noqa: E402
 from test_redaktion_library import shown  # noqa: E402
 from open_intelligence.redaktion import research as research_pages  # noqa: E402
+from open_intelligence.redaktion.app import Config, create_app  # noqa: E402
+
+ADMIN = "/recherche/freigaben"
+
+
+def managing(root, workspace="fall"):
+    """A Redaktion the operator started to manage releases as well (``--manage-releases``)."""
+    return client(root, workspace, app=create_app(Config(str(root), workspace, "jutta", TOKEN,
+                                                         manage_releases=True)))
 
 
 def test_the_research_page_searches_only_this_workspace_until_a_release_is_created_in_the_browser(root, three):
-    c = client(root)
+    c = managing(root)
     page = c.get("/recherche?q=Kostendeckel&was=aussagen").text
     assert "Aussage aus fall" in page and "Aussage aus anderer" not in page and "1 Treffer" in shown(page)
-    assert "Für diesen Arbeitsbereich gibt es keine Recherchefreigabe" in shown(page)
+    admin = c.get(ADMIN).text
+    assert "Für diesen Arbeitsbereich gibt es keine Recherchefreigabe" in shown(admin)
     ids = {w.label: w.workspace_id for w in WorkspaceRegistry(root).list()[0]}
     # creating needs a workspace, a purpose and a date
     for fields in ({"zweck": "Vergleich", "gueltig_bis": FUTURE},
                    {"bereich": ids["anderer"], "zweck": " ", "gueltig_bis": FUTURE},
                    {"bereich": ids["anderer"], "zweck": "Vergleich", "gueltig_bis": "2020-01-01"},
                    {"bereich": "0" * 32, "zweck": "Vergleich", "gueltig_bis": FUTURE}):
-        assert post(c, "/recherche/freigabe", page, **fields).status_code == 400
+        assert post(c, "/recherche/freigabe", admin, **fields).status_code == 400
     assert ResearchReleases(root).list() == ([], [])
-    made = post(c, "/recherche/freigabe", page, bereich=ids["anderer"], zweck="Vergleich der <b>Positionen</b>",
+    made = post(c, "/recherche/freigabe", admin, bereich=ids["anderer"], zweck="Vergleich der <b>Positionen</b>",
                 gueltig_bis=FUTURE)
-    assert made.status_code == 303
+    assert made.status_code == 303 and made.headers["location"].startswith(ADMIN)
     [release_], _ = ResearchReleases(root).list()
     assert release_.workspaces == (ids["fall"], ids["anderer"]) and release_.person == "jutta"
     page = c.get("/recherche?q=Kostendeckel&was=aussagen").text
     text = shown(page)
     assert "Aussage aus anderer" in text and "2 Treffer" in text and "Fall Reform (anderer)" in text
     assert "lehnt den Kostendeckel" in text and "Thema Kostendeckel" in text and "Prüfung: bestätigt" in text
-    assert "Vergleich der <b>Positionen</b>" not in page and "gültig" in text  # escaped
+    assert "Vergleich der <b>Positionen</b>" not in page and "gültig bis" in text  # escaped
     # a hit of this workspace has an address here, a hit of another workspace has none
     assert f'href="/aussage/{three["fall"]["claim"]}"' in page
     assert page.count('href="/aussage/') == 1
     found = c.get("/recherche?q=Kostendeckel").text
     assert "Stellungnahme anderer" in found and f'/quelle/{three["anderer"]["statement"].retrieval_id}' not in found
     assert f'href="/quelle/{three["fall"]["statement"].retrieval_id}"' in found
-    assert "dritter" not in shown(found).split("Recherchefreigaben")[0]
+    assert "dritter" not in found
     by_topic = shown(c.get("/recherche?was=aussagen&thema=thema:kostendeckel").text)
     assert "2 Treffer" in by_topic and "Themen: Kostendeckel (2)" in by_topic
     # revoking needs a reason and holds at once
-    assert post(c, f"/recherche/freigabe/{release_.release_id}/widerrufen", page, grund=" ").status_code == 400
-    assert post(c, f"/recherche/freigabe/{release_.release_id}/widerrufen", page, grund="beendet").status_code == 303
+    admin = c.get(ADMIN).text
+    assert post(c, f"/recherche/freigabe/{release_.release_id}/widerrufen", admin, grund=" ").status_code == 400
+    assert post(c, f"/recherche/freigabe/{release_.release_id}/widerrufen", admin, grund="beendet").status_code == 303
     page = c.get("/recherche?q=Kostendeckel&was=aussagen").text
-    assert "Aussage aus anderer" not in page and "1 Treffer" in shown(page)
-    assert "widerrufen am" in shown(page) and "beendet" in page
+    assert "Aussage aus anderer" not in page and "1 Treffer" in shown(page) and "anderer" not in page
+    admin = c.get(ADMIN).text
+    assert "widerrufen am" in shown(admin) and "beendet" in admin
+
+
+def test_the_research_view_names_no_workspace_that_no_valid_release_for_this_person_names(root, three):
+    """Other workspaces exist, and releases that do not hold for this view: one revoked, one expired, one for
+    another person, one between two other workspaces. The view (page, search, numbers, facets, topic list) says
+    nothing about any of them, in a Redaktion that manages releases as in one that does not."""
+    WorkspaceRegistry(root).create("geheimprojekt", actor="jutta", purpose="test", protection="standard")
+    revoked = release(root, "fall", "anderer")
+    ResearchReleases(root).revoke(revoked.release_id, actor="jutta", reason="Widerrufsgrund-X")
+    release(root, "fall", "dritter", person="kollegin")
+    release(root, "anderer", "dritter")
+    expired = release(root, "fall", "geheimprojekt")
+    path = root / "research_releases" / f"{expired.release_id}.json"
+    data = json.loads(path.read_text())
+    data["valid_until"] = "2020-01-01T00:00:00+00:00"
+    path.write_text(json.dumps(data))
+    for c in (client(root), managing(root)):
+        for address in ("/recherche", "/recherche?q=Kostendeckel", "/recherche?q=Kostendeckel&was=aussagen",
+                        "/recherche?was=aussagen&thema=thema:kostendeckel"):
+            page = c.get(address).text
+            for word in ("anderer", "dritter", "geheimprojekt", "kollegin", "Widerrufsgrund-X", revoked.purpose,
+                         revoked.release_id[:8]):
+                assert word not in page, (address, word)
+            assert 'name="bereich"' not in page
+        assert "keine Recherchefreigabe" in shown(c.get("/recherche").text)
+    # with a valid release for this person: exactly the workspace it names
+    release(root, "fall", "dritter")
+    page = client(root).get("/recherche?q=Kostendeckel&was=aussagen").text
+    assert "dritter" in page and "Aussage aus dritter" in page
+    for word in ("anderer", "geheimprojekt", "kollegin", "Widerrufsgrund-X"):
+        assert word not in page, word
+
+
+def test_releases_are_managed_only_in_a_redaktion_started_for_it(root, three):
+    made = release(root, "fall", "anderer")
+    ids = {w.label: w.workspace_id for w in WorkspaceRegistry(root).list()[0]}
+    c = client(root)  # an ordinary Redaktion: no list of workspaces, no list of releases, no change
+    page = c.get(ADMIN)
+    assert page.status_code == 403 and "dritter" not in page.text and "anderer" not in page.text
+    assert ADMIN not in c.get("/recherche").text and "--manage-releases" in c.get("/recherche").text
+    token = c.get("/themen").text
+    assert post(c, "/recherche/freigabe", token, bereich=ids["dritter"], zweck="x",
+                gueltig_bis=FUTURE).status_code == 403
+    assert post(c, f"/recherche/freigabe/{made.release_id}/widerrufen", token, grund="x").status_code == 403
+    assert len(ResearchReleases(root).list()[0]) == 1 and ResearchReleases(root).get(made.release_id).revoked is None
+    c = managing(root)  # the management names the possible targets and every release of this workspace
+    admin = c.get(ADMIN).text
+    assert c.get(ADMIN).status_code == 200 and f'value="{ids["dritter"]}"' in admin and "anderer" in admin
+    assert ADMIN in c.get("/recherche").text and "keine Anmeldung" in shown(admin)
 
 
 def test_the_research_page_refuses_what_it_cannot_search(root, three):
@@ -548,35 +610,35 @@ def test_the_research_page_refuses_what_it_cannot_search(root, three):
     assert "Recherche" in shown(c.get("/").text)  # in the navigation
 
 
-def test_the_forms_of_the_research_page_need_the_session_and_its_token(root, three):
+def test_the_forms_of_the_management_need_the_session_and_its_token(root, three):
     made = release(root, "fall", "anderer")
     assert client(root, login=False).get("/recherche").status_code in (303, 401, 403)
-    c = client(root)
+    c = managing(root)
     for address, fields in (("/recherche/freigabe", {"zweck": "x", "gueltig_bis": FUTURE}),
                             (f"/recherche/freigabe/{made.release_id}/widerrufen", {"grund": "x"})):
         assert c.post(address, data={**fields, "csrf": "falsch"}).status_code in (400, 403)
     assert ResearchReleases(root).get(made.release_id).revoked is None
 
 
-def test_a_release_is_revoked_only_from_a_workspace_it_names(root, three):
+def test_a_release_is_shown_and_revoked_only_from_a_workspace_it_names(root, three):
     made = release(root, "anderer", "dritter")
-    c = client(root)
-    page = c.get("/recherche").text
-    assert made.purpose not in page  # not shown here either
-    assert post(c, f"/recherche/freigabe/{made.release_id}/widerrufen", page, grund="x").status_code == 400
+    c = managing(root)
+    admin = c.get(ADMIN).text
+    assert made.purpose not in admin  # not a release of this workspace: not listed here either
+    assert post(c, f"/recherche/freigabe/{made.release_id}/widerrufen", admin, grund="x").status_code == 400
     assert ResearchReleases(root).get(made.release_id).revoked is None
 
 
 def test_the_public_area_has_a_research_page_without_releases(root, three):
-    c = client(root, workspace=None)
-    page = c.get("/recherche").text
-    assert c.get("/recherche").status_code == 200 and "Recherchefreigabe anlegen" not in page
+    c = managing(root, None)
+    assert c.get("/recherche").status_code == 200 and "Recherchefreigabe" not in c.get("/recherche").text
+    admin = c.get(ADMIN).text
+    assert 'name="bereich"' not in admin and "anderer" not in admin
     assert post(c, "/recherche/freigabe", c.get("/themen").text, zweck="x", gueltig_bis=FUTURE).status_code == 400
 
 
 def test_semantic_search_is_offered_only_with_a_local_model(root, three, monkeypatch):
     from test_embeddings import FakeEncoder
-    from open_intelligence.documents import service as documents_service
     c = client(root)
     assert 'name="art"' not in c.get("/recherche").text
     release(root, "fall", "anderer")
@@ -588,3 +650,187 @@ def test_semantic_search_is_offered_only_with_a_local_model(root, three, monkeyp
     for mode in ("semantisch", "hybrid"):
         page = shown(c.get(f"/recherche?q=Kostendeckel+Standarddepot&art={mode}").text)
         assert "Stellungnahme fall" in page and "Stellungnahme anderer" in page, mode
+
+
+# -- review of 6c9ba63 -----------------------------------------------------------------------------------------------
+# 1. document hits keep the partition they were found in
+
+from open_intelligence.acquisition.common import public_restrictions  # noqa: E402
+from open_intelligence.data.original_store import OriginalRecord  # noqa: E402
+
+BOTH = "Dasselbe Gutachten zum Kostendeckel liegt im Arbeitsbereich und im öffentlichen Bereich."
+
+
+def same_bytes(root, *, index=("fall", None)):
+    """Identical bytes stored in workspace ``fall`` (titled „Privater Titel“) and in the public area (titled
+    „Öffentlicher Titel“), each indexed only where ``index`` says."""
+    copies = {}
+    for workspace, title, provider in (("fall", "Privater Titel", "bundestag-anhoerung"),
+                                       (None, "Öffentlicher Titel", "sec")):
+        record = OriginalRecord(BOTH.encode(), provider, "document", "gutachten", "https://example.test/g",
+                                "https://example.test/g", "2026-11-20T10:00:00+00:00", "text/plain", 200,
+                                {"title": title})
+        copies[workspace] = context(root, workspace).originals().put(
+            record, restrictions=public_restrictions(), authority=EVERYTHING).retrieval
+        if workspace in index:
+            indexed(root, copies[workspace], workspace)
+    assert copies["fall"].sha256 == copies[None].sha256
+    return copies
+
+
+def refuse_operation(monkeypatch, retrieval_id, operation):
+    """The current source rules no longer permit ``operation`` for this retrieval (everything else stays)."""
+    real = OriginalStore.check
+
+    def check(self, retrieval, asked, **kwargs):
+        if retrieval.retrieval_id == retrieval_id and asked == operation:
+            raise StoreError("restricted", "not permitted any more")
+        return real(self, retrieval, asked, **kwargs)
+    monkeypatch.setattr(OriginalStore, "check", check)
+
+
+def gutachten_hits(root):
+    return sorted((r["scope"], r["title"], r["retrieval_id"]) for r in documents(root, "Gutachten")["results"])
+
+
+def test_a_hit_is_shown_as_the_copy_of_the_partition_it_was_found_in(root, three):
+    copies = same_bytes(root)
+    assert gutachten_hits(root) == [("own", "Privater Titel", copies["fall"].retrieval_id),
+                                    ("public", "Öffentlicher Titel", copies[None].retrieval_id)]
+    report = documents(root, "Gutachten")
+    assert next(p for p in report["parts"] if p["kind"] == "public")["results"] == 1
+    assert next(p for p in report["parts"] if p["kind"] == "own")["results"] == 1
+
+
+@pytest.mark.parametrize("index", [("fall",), (None,)])
+def test_a_copy_that_is_not_indexed_lends_nothing_to_the_hit_of_the_other_partition(root, three, index):
+    copies = same_bytes(root, index=index)
+    found = "fall" if index == ("fall",) else None
+    assert gutachten_hits(root) == [("own" if found else "public",
+                                     "Privater Titel" if found else "Öffentlicher Titel",
+                                     copies[found].retrieval_id)]
+
+
+@pytest.mark.parametrize("refused", ["fall", None])
+def test_a_copy_that_may_not_be_read_is_no_hit_and_names_nothing_of_the_other(root, three, monkeypatch, refused):
+    copies = same_bytes(root)
+    refuse(monkeypatch, copies[refused].retrieval_id)
+    shown_ = None if refused == "fall" else "fall"
+    assert gutachten_hits(root) == [("public" if refused == "fall" else "own",
+                                     "Öffentlicher Titel" if refused == "fall" else "Privater Titel",
+                                     copies[shown_].retrieval_id)]
+    text = json.dumps(documents(root, "Gutachten"), ensure_ascii=False)
+    assert ("Privater Titel" if refused == "fall" else "Öffentlicher Titel") not in text
+    assert copies[refused].retrieval_id not in text
+
+
+@pytest.mark.parametrize("gated", ["fall", None])
+def test_a_passage_of_a_partition_that_fails_the_library_gate_is_not_shown_through_the_other(
+        root, three, monkeypatch, gated):
+    """Only the copy of one partition is indexed, and exactly that copy fails the library's gate (it may be read
+    and quoted, but not processed): the copy of the other partition passes but has no passage. Nothing is a hit:
+    a passage is never shown on the strength of another partition's copy."""
+    copies = same_bytes(root, index=(gated,))
+    refuse_operation(monkeypatch, copies[gated].retrieval_id, Operation.PROCESS)
+    report = documents(root, "Gutachten")
+    assert report["results"] == [] and all(p["results"] == 0 for p in report["parts"])
+    assert "Titel" not in json.dumps(report, ensure_ascii=False)
+
+
+def test_a_released_workspace_contributes_only_its_own_partition(root, three):
+    """The public area is searched once, from the scope the view is opened in."""
+    release(root, "fall", "anderer")
+    copies = same_bytes(root, index=(None,))
+    hits = gutachten_hits(root)
+    assert hits == [("public", "Öffentlicher Titel", copies[None].retrieval_id)]
+
+
+# 3. a failing index build leaves no release
+
+from open_intelligence.knowledge import release_admin  # noqa: E402
+
+
+def test_a_release_whose_indexes_cannot_be_built_is_not_created_and_can_be_tried_again(root, three, monkeypatch):
+    for name in ("fall", "anderer"):
+        context(root, name).claim_index().clear()
+    real, calls = KnowledgeStore.rebuild_claim_index, []
+
+    def failing(self):
+        calls.append(self.ctx.label)
+        if len(calls) == 2:
+            raise sqlite3.OperationalError("disk I/O error")
+        return real(self)
+    monkeypatch.setattr(KnowledgeStore, "rebuild_claim_index", failing)
+    arguments = dict(purpose="Vergleich", valid_until=FUTURE, actor="jutta")
+    with pytest.raises(sqlite3.OperationalError):
+        release_admin.create(context(root, "fall"), EVERYTHING, ["fall", "anderer"], **arguments)
+    assert len(calls) == 2 and ResearchReleases(root).list() == ([], [])
+    assert not (root / "research_releases").exists() or list((root / "research_releases").glob("*.json")) == []
+    assert len(claims(root)["results"]) == 1  # nothing of the other workspace
+    assert cli(root, "research", "release", "--workspaces", "fall,anderer", "--purpose", "x", "--valid-until",
+               FUTURE) == 0  # the third and fourth call succeed
+    assert len(ResearchReleases(root).list()[0]) == 1 and len(claims(root)["results"]) == 2
+
+
+def test_a_release_that_would_be_refused_builds_no_index(root, three, monkeypatch):
+    calls = []
+    monkeypatch.setattr(KnowledgeStore, "rebuild_claim_index", lambda self: calls.append(1))
+    with pytest.raises(ReleaseError):
+        release_admin.create(context(root, "fall"), EVERYTHING, ["fall", "anderer"], purpose=" ",
+                             valid_until=FUTURE, actor="jutta")
+    assert calls == []
+
+
+# 4. the fingerprint of the claim index
+
+@pytest.mark.parametrize("change", [
+    "UPDATE claims SET text = text || ' (geändert)' WHERE id = 1",
+    "UPDATE assessments SET decision = 'rejected'",
+    "UPDATE evidence SET quote_status = 'not_found'",
+    "UPDATE evidence SET direction = 'context'",
+    "UPDATE invalidations SET cause = 'withdrawn'",
+    "UPDATE claims SET supersedes = NULL, kind = 'hypothese' WHERE id = 1",
+])
+def test_the_index_is_behind_after_a_change_of_an_existing_row(root, three, change):
+    """Not only new rows: a changed row (the same number of rows, the same newest id) makes the index behind."""
+    knowledge = store_of(root, "anderer")
+    assert knowledge.claim_index_state()["current"]
+    with sqlite3.connect(knowledge.path) as db:
+        db.execute("INSERT INTO invalidations (evidence, cause, detail, at, actor) SELECT 1, 'changed', '', '', '' "
+                   "WHERE NOT EXISTS (SELECT 1 FROM invalidations)") if "invalidations" in change else None
+    if "invalidations" in change:
+        knowledge.rebuild_claim_index()
+        assert knowledge.claim_index_state()["current"]
+    with sqlite3.connect(knowledge.path) as db:
+        assert db.execute(change).rowcount >= 1
+    assert not knowledge.claim_index_state()["current"]
+
+
+def test_reading_and_rebuilding_leave_the_index_current(root, three, monkeypatch):
+    """The fingerprint is taken from the state the index was built from: what the build itself records (a
+    withdrawn permission) does not make the fresh index look behind."""
+    knowledge = store_of(root, "anderer")
+    refuse(monkeypatch, three["anderer"]["statement"].retrieval_id)
+    assert knowledge.rebuild_claim_index()["claims"] == "0"
+    assert knowledge.claim_index_state()["current"]
+    knowledge.claims(), knowledge.status(three["anderer"]["claim"])
+    assert store_of(root, "anderer").claim_index_state()["current"]
+
+
+def test_what_changes_outside_the_database_does_not_show_in_the_fingerprint(root, three, monkeypatch):
+    """The remaining limit, on purpose: a source's rules are not in the knowledge database. A claim that was not
+    usable when the index was built and is usable again without any change there is found by its topic at once,
+    by words only after the index is built again; a claim that stopped being usable is never shown."""
+    release(root, "fall", "anderer")
+    with monkeypatch.context() as patch:
+        refuse_operation(patch, three["anderer"]["statement"].retrieval_id, Operation.READ)
+        reader = KnowledgeStore(context(root, "anderer"), EVERYTHING, read_only=True)
+        assert reader.usable_claims() == []
+        context(root, "anderer").claim_index().rebuild([], fingerprint=reader.claim_fingerprint(),
+                                                       protection="standard")
+    state = store_of(root, "anderer").claim_index_state()
+    assert state["current"] and state["meta"]["claims"] == "0"  # the index does not know that it is behind
+    assert [r["scope"] for r in claims(root)["results"]] == ["own"]
+    assert len(claims(root, "", topic="thema:kostendeckel")["results"]) == 2
+    store_of(root, "anderer").rebuild_claim_index()
+    assert len(claims(root)["results"]) == 2

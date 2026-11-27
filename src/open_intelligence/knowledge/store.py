@@ -33,6 +33,7 @@ Trust (review of #147):
 from __future__ import annotations
 
 import contextlib
+import hashlib
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
@@ -1090,25 +1091,44 @@ class KnowledgeStore:
                     for sha256 in self._sources(db, row)}
 
     def claim_fingerprint(self) -> str:
-        """A short digest of what the usability of claims is computed from in this database (how many rows
-        and the newest id of claims, evidence, states, checks, decisions, blocks, withdrawals and text
-        releases). The claim index records it when it is built; a different value now means it is behind.
-        Changes outside the database (a source's rules, a block of the public area) do not show here; the
-        search checks every hit against them anyway."""
+        """A digest of everything in this database the usability of claims is computed from: **every value of
+        every row** of claims, evidence, evidence states, checks, decisions, blocks, withdrawals and text
+        releases. The claim index records it when it is built; a different value now means it is behind, also
+        after a change of an existing row that adds none. Changes outside the database (a source's rules, a
+        block of the public area, the case store) do not show here; the search checks every hit against them
+        anyway."""
         tables = ("claims", "evidence", "evidence_states", "verifications", "assessments", "blocks",
                   "invalidations", "text_releases")
+        state = hashlib.sha256()
         with self._db() as db:
-            values = [tuple(db.execute(f"SELECT count(*), coalesce(max(rowid), 0) FROM {table}").fetchone())
-                      for table in tables]
-        return digest(json.dumps(values).encode())[:32]
+            db.execute("BEGIN")  # one snapshot of all tables
+            try:
+                for table in tables:
+                    state.update(f"\x00{table}\x00".encode())
+                    for row in db.execute(f"SELECT rowid, * FROM {table} ORDER BY rowid"):
+                        state.update(repr(tuple(row)).encode())
+            finally:
+                db.execute("ROLLBACK")
+        return state.hexdigest()[:32]
 
     def rebuild_claim_index(self) -> dict:
         """Build this scope's claim index anew from the claims usable now; returns what it says about itself
         (``ClaimIndex.meta``). Derived data of this scope: never called for a scope that is only read."""
         if self.read_only:
             raise KnowledgeError(f"{self.ctx.label} is only read here; nothing is stored in it")
+        # Finding the usable claims may itself record something (evidence whose permission was withdrawn):
+        # the fingerprint stored is the one of the state the claims were read from, taken again afterwards
+        # until it stands still, so a fresh index is never behind because of its own build, and a change by
+        # someone else during the build is not missed.
         fingerprint = self.claim_fingerprint()
-        usable = self.usable_claims()
+        for _ in range(3):
+            usable = self.usable_claims()
+            after = self.claim_fingerprint()
+            if after == fingerprint:
+                break
+            fingerprint = after
+        else:
+            fingerprint = ""  # still changing: stored as behind, the next search builds again
         return self.ctx.claim_index().rebuild([(c["id"], c["text"]) for c in usable], fingerprint=fingerprint,
                                               protection=self.ctx.protection)
 

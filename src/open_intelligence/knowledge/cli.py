@@ -352,10 +352,11 @@ def _research(ctx, args) -> int:
         return (f"{release.release_id[:12]}  {state:<10} bis {release.valid_until[:10]}  für {release.person}  "
                 f"Bereiche: {', '.join(names.get(w, w[:8]) for w in release.workspaces)}  Zweck: {release.purpose}")
     if args.what == "release":
-        release = releases.create([w.strip() for w in args.workspaces.split(",") if w.strip()],
-                                  purpose=args.purpose, valid_until=args.valid_until, actor=args.actor,
-                                  person=args.person)
-        built = research.build_indexes(ctx, release, cli_common.operator_authority(args.actor, READ_OPERATIONS))
+        from open_intelligence.knowledge import release_admin
+        release, built = release_admin.create(
+            ctx, cli_common.operator_authority(args.actor, READ_OPERATIONS),
+            [w.strip() for w in args.workspaces.split(",") if w.strip()], purpose=args.purpose,
+            valid_until=args.valid_until, actor=args.actor, person=args.person)
         _print(args, {**release.as_dict(), "claim_indexes": built},
                ["Recherchefreigabe angelegt: " + line(release),
                 "Sie erlaubt nur die persönliche Rechercheansicht; nichts wird kopiert oder übernommen."])
