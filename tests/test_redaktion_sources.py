@@ -123,7 +123,8 @@ def test_a_strict_workspace_refuses_external_ai_and_the_public_area_refuses_impo
     assert refused.status_code == 400 and "schließt externe KI aus" in refused.text
     public = client(root, workspace=None)
     page = public.get("/quellen").text
-    assert "nur in einen Arbeitsbereich" in page and "<form" not in page.split("<main")[-1].split("</main>")[0]
+    # no upload in the public area; its library and filter form are there since C1.2
+    assert "nur in einen Arbeitsbereich" in page and 'enctype="multipart/form-data"' not in page
     refused = upload(public, public.get("/artikel").text, "y.txt", b"Ein Text fur den offentlichen Bereich.")
     assert refused.status_code == 400 and "nie in den öffentlichen Bereich" in refused.text
 

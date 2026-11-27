@@ -1834,6 +1834,35 @@ class KnowledgeStore:
             found.append(entry)
         return found
 
+    def blocked_originals(self) -> set[str]:
+        """SHA-256 of the originals whose text is blocked or deleted here (any of their text versions: source
+        withdrawn, privacy, legal requirement …). They are shown nowhere, as ``read_original`` refuses them:
+        not in the library, its counts and filters, not in a search."""
+        with self._db() as db:
+            return {r["original_sha256"] for r in db.execute("SELECT id, original_sha256 FROM text_versions")
+                    if self._block(db, "text_version", r["id"])}
+
+    def quotes_from(self, sha256: str) -> list[dict]:
+        """The active quotes that claims take from an original, for its page in the library: claim, quote and
+        place in the stored text version. Nothing hidden is returned (a blocked claim, evidence or text
+        version, withdrawn evidence), and a claim whose own text is hidden comes without its text. Reads
+        only."""
+        found = []
+        with self._db() as db:
+            rows = [dict(r) for r in db.execute(
+                "SELECT e.* FROM evidence e JOIN text_versions t ON t.id = e.text_version "
+                "WHERE e.kind = 'quote' AND t.original_sha256 = ? ORDER BY e.id", (sha256,))]
+            for row in rows:
+                if self._hidden_evidence(db, row) or row["id"] not in self._active(db, row["claim"]):
+                    continue
+                claim = self._claim_row(db, row["claim"])
+                found.append({"evidence": row["id"], "claim": row["claim"], "claim_text": claim["text"],
+                              "case": claim["case_name"] or "", "quote": row["quote"],
+                              "status": row["quote_status"], "direction": row["direction"], "page": row["page"],
+                              "text_version": row["text_version"], "char_start": row["char_start"],
+                              "char_end": row["char_end"]})
+        return found
+
     def read_original(self, retrieval_id: str) -> tuple[object, bytes]:
         """The stored original (retrieval, bytes) for reading beside a claim. The original store's checks
         apply (authority, scope: own workspace and public only, stored and current rules, integrity), and the

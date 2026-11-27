@@ -5,9 +5,9 @@
 {% if not private %}
 <p class="fehler">Dateien werden nur in einen Arbeitsbereich aufgenommen. Diese Redaktion arbeitet im öffentlichen Bereich; starten Sie sie mit <code>--workspace</code>.</p>
 {% else %}
-<form class="karte" method="post" action="/quellen" enctype="multipart/form-data">
+<details class="karte"><summary><strong>Dokument aufnehmen</strong></summary>
+<form method="post" action="/quellen" enctype="multipart/form-data">
 <input type="hidden" name="csrf" value="{{ csrf }}">
-<strong>Dokument aufnehmen</strong>
 <p class="muted">PDF mit Textebene, HTML, Markdown oder Text, höchstens {{ max_mb }} MB. Die Art wird am Inhalt erkannt, nicht am Namen. Nach dem Hochladen entstehen Textfassung und Suchindex im Hintergrund; nichts wird ausgeführt.</p>
 <label for="datei">Datei</label><input id="datei" type="file" name="datei" accept=".pdf,.html,.htm,.md,.markdown,.txt,application/pdf,text/html,text/markdown,text/plain" required>
 <label for="titel">Titel</label><input id="titel" type="text" name="titel" maxlength="300">
@@ -18,19 +18,42 @@
 <label><input type="checkbox" name="extern" value="ja"> Externe KI-Verarbeitung erlauben (sonst nur lokal). Eine angegebene Adresse erlaubt sie nie von selbst; verbietet die Website KI, wird die Erlaubnis abgelehnt.{% if protection == "keine_externe_ki" %} <strong>In diesem Bereich nicht möglich (Schutzstufe keine_externe_ki).</strong>{% endif %}</label>
 {% if cases %}<label for="fall">Einem Fall zuordnen (optional)</label><select id="fall" name="fall"><option value="">– keinem –</option>{% for case in cases %}<option value="{{ case.name }}">{{ case.title }}</option>{% endfor %}</select>{% endif %}
 <button type="submit">Aufnehmen</button>
+</form></details>
+
+{% endif %}
+<h2>Bibliothek dieses Bereichs</h2>
+<p class="muted">Alle Originale dieses Bereichs, auch ohne Fall. Gezeigt wird nur, was hier jetzt gelesen werden darf und nicht gesperrt ist; das gilt auch für Zahlen, Filter und Suchtreffer. Die Suche bleibt in diesem Bereich.</p>
+<form class="karte" method="get" action="/quellen">
+<div class="zwei">
+<div><label for="q">Volltextsuche in den Dokumenten dieses Bereichs</label><input id="q" type="text" name="q" value="{{ chosen.q or "" }}" maxlength="500">
+<label for="titel">Titel, Verfasser oder Dateiname enthält</label><input id="titel" type="text" name="titel" value="{{ chosen.titel or "" }}" maxlength="200"></div>
+<div><label for="herkunft">Herkunft</label><select id="herkunft" name="herkunft"><option value="">alle</option>{% for value in options.herkunft %}<option value="{{ value }}"{% if chosen.herkunft == value %} selected{% endif %}>{{ "hochgeladene Dateien" if value == "local-file" else value }}</option>{% endfor %}</select>
+<label for="format">Format</label><select id="format" name="format"><option value="">alle</option>{% for value, name in options.format %}<option value="{{ value }}"{% if chosen.format == value %} selected{% endif %}>{{ name }}</option>{% endfor %}</select>
+<label for="ffall">Fall</label><select id="ffall" name="fall"><option value="">alle</option><option value="-"{% if chosen.fall == "-" %} selected{% endif %}>ohne Fall</option>{% for value, name in options.fall %}<option value="{{ value }}"{% if chosen.fall == value %} selected{% endif %}>{{ name }}</option>{% endfor %}</select>
+<label for="stand">Extraktionsstand</label><select id="stand" name="stand"><option value="">alle</option>{% for value, name in states %}<option value="{{ value }}"{% if chosen.stand == value %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>
+</div>
+<button type="submit">Filtern und suchen</button>{% if chosen %} <a href="/quellen">alle zeigen</a>{% endif %}
 </form>
-<h2>Aufgenommene Dokumente</h2>
+<p role="status"><strong>{{ found }} von {{ total }} Dokumenten</strong>{% if query %} mit Treffern für „{{ query }}“, beste zuerst{% endif %}{% if pages > 1 %} · Seite {{ page }} von {{ pages }}{% endif %}</p>
+{% if capped %}<p class="muted">Ausgewertet wurden die besten Fundstellen; es gibt weitere. Mit genaueren Suchwörtern oder einem Filter kommen auch die übrigen Dokumente in die Liste.</p>{% endif %}
 {% if rows %}
-<table>
-<tr><th>Dokument</th><th>Herkunft</th><th>Textfassung</th><th>Suche</th><th>aufgenommen</th></tr>
-{% for row in rows %}{% set r = row.retrieval %}{% set meta = r.metadata or {} %}
-<tr><td><a href="/quelle/{{ r.retrieval_id }}">{{ meta.title or r.record_id }}</a>{% if meta.author %}<br><span class="muted">{{ meta.author }}{% if meta.date %}, {{ meta.date }}{% endif %}</span>{% endif %}</td>
-<td>{{ "öffentliche Adresse (angegeben)" if meta.public_url else "intern" }}</td>
-<td>{% if row.versions %}{% for v in row.versions %}<a href="/textfassung/{{ v.id }}">T{{ v.id }}</a>{% if v.pages %}, {{ v.pages }} S.{% endif %} {% endfor %}{% else %}<span class="muted">noch keine</span>{% endif %}</td>
-<td>{{ row.index.label }}</td>
-<td>{{ r.stored_at[:16].replace("T", " ") }}</td></tr>
+<div style="overflow-x:auto">
+<table class="bibliothek">
+<tr><th>Dokument</th><th>Herkunft</th><th>Datum</th><th>SHA-256</th><th>Quellregeln und Schutzstufe</th><th>Extraktionsstand</th><th>Fälle</th><th>Themen <span class="muted">(ab C1.3)</span></th></tr>
+{% for row in rows %}{% set r = row.retrieval %}
+<tr><td><a href="/quelle/{{ r.retrieval_id }}{% if query %}?{{ {"q": query}|urlencode }}{% endif %}">{{ row.title }}</a>{% if row.author %}<br><span class="muted">{{ row.author }}</span>{% endif %}
+{% for hit in row.hits or [] %}<br><span class="muted">{% if hit.pages %}S. {{ hit.pages|join(", ") }}: {% endif %}{{ hit.snippet }}</span>{% endfor %}</td>
+<td>{{ row.origin }}<br><span class="muted">{{ row.format }}</span></td>
+<td>{{ row.date or "–" }}<br><span class="muted">aufgenommen {{ r.stored_at[:10] }}</span></td>
+<td><code title="{{ r.sha256 }}">{{ r.sha256[:12] }}…</code></td>
+<td>externe KI: {{ "erlaubt" if row.external.allowed else "nicht erlaubt" }}<br>Weitergabe: {{ row.passing_on }}<br>Schutzstufe: {{ row.level }}</td>
+<td>{% if row.versions %}{% for v in row.versions %}<a href="/textfassung/{{ v.id }}">Textfassung T{{ v.id }}</a>{% if v.pages %}, {{ v.pages }} S.{% endif %}{% if v.superseded %} <span class="muted">(früher)</span>{% endif %} {% endfor %}{% else %}<span class="muted">noch keine Textfassung</span>{% endif %}<br>Suche: {{ row.index.label }}</td>
+<td>{% for c in row.cases %}<a href="/fall/{{ c.name }}">{{ c.title }}</a>{% if c.status != "confirmed" %} <span class="muted">(vorgeschlagen)</span>{% endif %}{% if not loop.last %}, {% endif %}{% else %}<span class="muted">keinem Fall</span>{% endfor %}</td>
+<td><span class="muted">–</span></td></tr>
 {% endfor %}
 </table>
-{% else %}<p>In diesem Bereich wurden noch keine Dateien aufgenommen.</p>{% endif %}
-{% endif %}
+</div>
+{% if pages > 1 %}<p>{% if page > 1 %}<a href="{{ address }}seite={{ page - 1 }}">vorige Seite</a> {% endif %}{% if page < pages %}<a href="{{ address }}seite={{ page + 1 }}">nächste Seite</a>{% endif %}</p>{% endif %}
+{% elif total %}<p>Kein Dokument passt zu Filter und Suche.</p>
+{% else %}<p>In diesem Bereich sind noch keine Dokumente gespeichert.</p>{% endif %}
 {% endblock %}

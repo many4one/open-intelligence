@@ -1,4 +1,6 @@
-"""The Redaktion, C1.1: import a document (page „Quellen“) and follow its text version and search index.
+"""The Redaktion, C1.1 and C1.2: the page „Quellen“. Import a document and follow its text version and search
+index (C1.1); the library of the workspace with filters and full-text search, and the page of one document
+with its text, the places it is cited from and „Aussage aus diesem Dokument“, also without a case (C1.2).
 
 Every rule lives in the domain modules; this module only reads the form and shows the answer:
 
@@ -12,13 +14,22 @@ Every rule lives in the domain modules; this module only reads the form and show
   repeatable, so what is missing for a stored original (job not started, Redaktion restarted, index lost) is
   caught up on its page with the same job;
 - whether external AI may process it now: ``data.protection.authorize`` (workspace level and the stored and
-  current rules of the original), not the restrictions stored at import alone.
+  current rules of the original), not the restrictions stored at import alone;
+- which originals the library shows and what its search finds: ``knowledge.library`` (own partition, readable
+  now, text not blocked); what does not pass is not listed, counted or offered as a filter value;
+- a claim from a document and its evidence: ``KnowledgeStore.add_claim``, ``add_verbatim_claim`` and
+  ``add_quote``, with their rules (a claim of a case takes evidence only from that case's documents).
+
+The filters of the library (origin, format, case, state of text and index, words of the title) only narrow
+what the gate let through; they decide nothing about access.
 
 Uploads are read within ``MAX_UPLOAD_BYTES`` and kept in memory, never in a temporary file outside the
 workspace (C1.0c); ``app.Guard`` enforces the limit before a form is read.
 """
 
 from __future__ import annotations
+
+from urllib.parse import urlencode
 
 from starlette.requests import Request
 from starlette.responses import RedirectResponse
@@ -34,9 +45,12 @@ from open_intelligence.data.protection import Way, authorize
 from open_intelligence.documents import service
 from open_intelligence.documents.chunking import ChunkConfig
 from open_intelligence.documents.extract import ExtractionConfig
-from open_intelligence.knowledge.store import KnowledgeError, KnowledgeStore
-from open_intelligence.redaktion.app import (MAX_UPLOAD_BYTES, Config, InputError, _back, _error, _guarded, _page,
-                                             _secure, _stores)
+from open_intelligence.documents.index import QueryError
+from open_intelligence.knowledge import library
+from open_intelligence.knowledge.labels import state_name
+from open_intelligence.knowledge.store import PERSON_RENDERINGS, REGISTER_PROVIDERS, KnowledgeError, KnowledgeStore
+from open_intelligence.redaktion.app import (CLAIM_KINDS, MAX_UPLOAD_BYTES, RENDERING_NAMES, Config, InputError, _back,
+                                             _error, _guarded, _number, _page, _secure, _stores)
 from open_intelligence.redaktion.messages import german
 
 # How the import core's refusals read in the Redaktion (by code; the CLI has its own wording).
@@ -58,12 +72,47 @@ INDEX_NAMES = {"indexed": "im Suchindex", "unchanged": "im Suchindex", "capture_
                "refused": "nicht indexiert"}
 
 
-def _imported(ctx, authority) -> list:
-    """The files imported into this workspace, newest first (the library of all originals follows in C1.2)."""
-    store = ctx.originals()
-    if not store.exists():
-        return []
-    return sorted(store.list(authority=authority, provider=LOCAL_FILE), key=lambda r: r.stored_at, reverse=True)
+PAGE_SIZE = 50
+PREVIEW_CHARS = 1500
+FORMATS = {"application/pdf": "PDF", "text/html": "HTML", "text/plain": "Text", "text/markdown": "Markdown",
+           "application/json": "JSON", "application/xml": "XML", "text/xml": "XML"}
+LEVELS = {"standard": "Standard", "keine_externe_ki": "keine externe KI"}
+STATES = (("text", "mit Textfassung"), ("ohne-text", "ohne Textfassung"), ("index", "im Suchindex"),
+          ("offen", "nicht im Suchindex"))
+NOT_SHOWN = "dieses Original ist hier nicht gespeichert oder nicht lesbar"
+
+
+def _memberships(cases) -> dict[str, list[dict]]:
+    """Per original (SHA-256) the cases it is a member of, with the member's status."""
+    found: dict[str, list[dict]] = {}
+    for case in cases.list():
+        for member in cases.members(case["name"]):
+            entry = {"name": case["name"], "title": case["title"], "status": member.status}
+            if entry not in found.setdefault(member.sha256, []):
+                found[member.sha256].append(entry)
+    return found
+
+
+def _described(ctx, config: Config, store, retrieval) -> dict:
+    """What the stored data says about one original: title, author, date, origin, format and its rules."""
+    meta = retrieval.metadata or {}
+    dates = meta.get("dates") if isinstance(meta.get("dates"), dict) else {}
+    kind = (retrieval.content_type or "").split(";")[0].strip().lower()
+    if retrieval.provider == LOCAL_FILE:
+        origin = "hochgeladen, öffentliche Adresse angegeben" if meta.get("public_url") else "intern"
+    else:
+        origin = retrieval.provider
+    try:
+        disclosure = ctx.rules.disclosure(retrieval)
+        passing_on = "nie im Volltext" if disclosure.barred else "Volltext" if disclosure.full else "nur Auszüge"
+    except StoreError:
+        passing_on = "unbekannt"
+    return {"title": meta.get("title") or meta.get("original_filename") or retrieval.record_id,
+            "author": meta.get("author") or "", "date": meta.get("date") or next(iter(dates.values()), ""),
+            "origin": origin, "provider": retrieval.provider, "format": FORMATS.get(kind, kind or "unbekannt"),
+            "format_code": kind, "passing_on": passing_on,
+            "external": _external_ai(ctx, config, store, retrieval),
+            "level": LEVELS.get(ctx.protection, ctx.protection or "nicht festgelegt")}
 
 
 def _slug(retrieval) -> str:
@@ -133,13 +182,57 @@ def _start(request, config: Config, retrieval):
     return jobs.start("import", _slug(retrieval), "", 0, work)
 
 
+def _matches(row: dict, params) -> bool:
+    """Whether a library row passes the filters of the address (they narrow, they grant nothing)."""
+    words = " ".join(str(params.get("titel", "")).lower().split())
+    if words and words not in f"{row['title']} {row['author']} {row['retrieval'].record_id}".lower():
+        return False
+    if params.get("herkunft") and params["herkunft"] != row["provider"]:
+        return False
+    if params.get("format") and params["format"] != row["format_code"]:
+        return False
+    case = params.get("fall", "")
+    if case == "-" and row["cases"]:
+        return False
+    if case not in ("", "-") and case not in {c["name"] for c in row["cases"]}:
+        return False
+    current = any(not v["superseded"] for v in row["versions"])
+    in_index = row["index"]["code"] in ("indexed", "partial")
+    return {"": True, "text": current, "ohne-text": not current, "index": in_index,
+            "offen": not in_index}.get(params.get("stand", ""), False)
+
+
 @_guarded
 async def sources_page(request: Request):
+    """The library: every original of this scope that passes the gate of ``knowledge.library``, narrowed by the
+    filters and, with ``q``, to the originals the full-text search finds (best first, with the passages)."""
     config: Config = request.app.state.config
-    ctx, cases, knowledge = _stores(config)
-    rows = [{"retrieval": r, **_state(request, ctx, knowledge, r)} for r in _imported(ctx, knowledge.authority)] \
-        if ctx.is_private else []
-    return _page(request, "sources.html.j2", private=ctx.is_private, rows=rows, cases=cases.list(),
+    ctx, cases, knowledge = _stores(config, reference=True)  # a search shows excerpts, as ``documents search``
+    params = request.query_params
+    member_of = _memberships(cases)
+    rows = [{"retrieval": r, "cases": member_of.get(r.sha256, []), **_described(ctx, config, store, r),
+             **_state(request, ctx, knowledge, r)} for store, r in library.originals(knowledge)]
+    options = {"herkunft": sorted({row["provider"] for row in rows}),
+               "format": sorted({(row["format_code"], row["format"]) for row in rows}),
+               "fall": sorted({(c["name"], c["title"]) for row in rows for c in row["cases"]})}
+    query, capped = " ".join(str(params.get("q", "")).split()), False
+    found = [row for row in rows if _matches(row, params)]
+    if query:
+        try:
+            hits = library.search(knowledge, query)
+        except QueryError as error:
+            raise InputError(f"Suche: {german(str(error))}") from None
+        capped = sum(len(passages) for passages in hits.values()) >= library.SEARCH_LIMIT
+        found = sorted(({**row, "hits": hits[row["retrieval"].sha256][:3]} for row in found
+                        if row["retrieval"].sha256 in hits), key=lambda row: row["hits"][0]["rank"])
+    page = int(params.get("seite")) if str(params.get("seite", "")).isdigit() else 1
+    pages = max(1, -(-len(found) // PAGE_SIZE))
+    page = min(max(page, 1), pages)
+    kept = {k: params[k] for k in ("q", "titel", "herkunft", "format", "fall", "stand") if params.get(k)}
+    return _page(request, "sources.html.j2", private=ctx.is_private, cases=cases.list(), options=options,
+                 rows=found[(page - 1) * PAGE_SIZE:page * PAGE_SIZE], found=len(found), total=len(rows),
+                 states=STATES, chosen=kept, query=query, capped=capped, page=page, pages=pages,
+                 address="/quellen?" + urlencode(kept) + ("&" if kept else ""),
                  max_mb=MAX_UPLOAD_BYTES // 1_000_000)
 
 
@@ -187,12 +280,7 @@ async def upload(request: Request):
 @_guarded
 async def catch_up(request: Request):
     """Make what is missing for a stored original (text version, search index) with the same job."""
-    config: Config = request.app.state.config
-    ctx, _, knowledge = _stores(config)
-    try:
-        _, retrieval = ctx.find_original(request.path_params["rid"], authority=knowledge.authority)
-    except StoreError:
-        raise InputError("dieses Original ist hier nicht gespeichert oder nicht lesbar") from None
+    config, _, _, _, _, retrieval = _document(request)  # only what the library shows is processed from here
     try:
         job = _start(request, config, retrieval)
     except RuntimeError as error:
@@ -219,22 +307,105 @@ async def import_job(request: Request):
                                    f"Suche: {INDEX_NAMES.get(result['index'], result['index'])}")
 
 
+def _document(request: Request, *, reference: bool = False):
+    """(config, context, cases, knowledge, store, retrieval) of the original a document address names, if it
+    passes the library's gate; the same answer for every reason it does not."""
+    config: Config = request.app.state.config
+    ctx, cases, knowledge = _stores(config, reference=reference)
+    try:
+        store, retrieval = library.original(knowledge, request.path_params["rid"])
+    except StoreError:
+        raise InputError(NOT_SHOWN) from None
+    return config, ctx, cases, knowledge, store, retrieval
+
+
+def _own_cases(knowledge, member_of: list[dict], sha256: str) -> list[dict]:
+    """The cases whose confirmed document this original is: only there may a claim made from it be put."""
+    confirmed = []
+    for case in member_of:
+        try:
+            knowledge.check_case_document(case["name"], sha256)
+            confirmed.append(case)
+        except KnowledgeError:
+            pass
+    return confirmed
+
+
 @_guarded
 async def source_page(request: Request):
-    config: Config = request.app.state.config
-    ctx, cases, knowledge = _stores(config)
-    try:
-        holder, retrieval = ctx.find_original(request.path_params["rid"], authority=knowledge.authority)
-    except StoreError:
-        raise InputError("dieses Original ist hier nicht gespeichert oder nicht lesbar") from None
-    member_of = [c["name"] for c in cases.list()
-                 if any(m.sha256 == retrieval.sha256 for m in cases.members(c["name"]))]
-    return _page(request, "source.html.j2", retrieval=retrieval, meta=retrieval.metadata or {},
-                 external=_external_ai(ctx, config, holder, retrieval), cases=member_of,
-                 **_state(request, ctx, knowledge, retrieval))
+    config, ctx, cases, knowledge, store, retrieval = _document(request, reference=True)
+    member_of = _memberships(cases).get(retrieval.sha256, [])
+    state = _state(request, ctx, knowledge, retrieval)
+    preview, current = None, next((v for v in reversed(state["versions"]) if not v["superseded"]), None)
+    if current is not None:
+        try:
+            text = knowledge.read_text(current["id"])
+            preview = {"text": text[:PREVIEW_CHARS], "more": len(text) > PREVIEW_CHARS, "version": current}
+        except KnowledgeError:
+            preview = None
+    query, hits = " ".join(str(request.query_params.get("q", "")).split()), []
+    if query:
+        try:
+            hits = library.search(knowledge, query).get(retrieval.sha256, [])
+        except QueryError as error:
+            raise InputError(f"Suche: {german(str(error))}") from None
+    claim = str(request.query_params.get("aussage", ""))
+    return _page(request, "source.html.j2", retrieval=retrieval, cases=[c["name"] for c in member_of],
+                 meta=retrieval.metadata or {}, preview=preview, quotes=knowledge.quotes_from(retrieval.sha256),
+                 query=query, hits=hits, own_cases=_own_cases(knowledge, member_of, retrieval.sha256),
+                 kinds=CLAIM_KINDS, renderings=PERSON_RENDERINGS, rendering_names=RENDERING_NAMES,
+                 register=retrieval.provider in REGISTER_PROVIDERS, claim=claim if claim.isdigit() else "",
+                 **_described(ctx, config, store, retrieval), **state)
+
+
+@_guarded
+async def claim_from_document(request: Request):
+    """„Aussage aus diesem Dokument“ in a person's own words, with the quote that carries it; without a case
+    unless the document is a confirmed document of the case chosen (the knowledge store's rule)."""
+    config, _, _, knowledge, _, retrieval = _document(request)
+    form = await request.form()
+    case, quote = str(form.get("fall", "")).strip(), str(form.get("quote", ""))
+    if not quote.strip():
+        raise InputError("Zitat fehlt: eine Aussage aus einem Dokument nennt die Stelle, auf die sie sich stützt")
+    # Refused before anything is stored: a document that is none of the case's, or one without a text.
+    knowledge.check_case_document(case, retrieval.sha256)
+    knowledge.prepare_text(retrieval.sha256, actor=config.actor)
+    claim = knowledge.add_claim(str(form.get("text", "")), kind=str(form.get("kind", "")), actor=config.actor,
+                                rendering=str(form.get("rendering", "")), case=case)
+    added = knowledge.add_quote(claim, sha256=retrieval.sha256, quote=quote, actor=config.actor)
+    return _back(f"/aussage/{claim}",
+                 f"Aussage angelegt; Zitat {state_name(added['status'])}. Jetzt inhaltlich prüfen")
+
+
+@_guarded
+async def verbatim_from_document(request: Request):
+    """A verbatim claim from a quote of this document: the system writes its text (C1.0d)."""
+    config, _, _, knowledge, _, retrieval = _document(request)
+    form = await request.form()
+    made = knowledge.add_verbatim_claim(sha256=retrieval.sha256, quote=str(form.get("quote", "")),
+                                        actor=config.actor, case=str(form.get("fall", "")).strip(),
+                                        kind=str(form.get("kind", "quellenaussage")))
+    return _back(f"/aussage/{made['claim']}", "Wörtliche Aussage angelegt: Wortlaut technisch geprüft, keine "
+                                              "Wortlautprüfung nötig")
+
+
+@_guarded
+async def evidence_from_document(request: Request):
+    """A quote of this document as evidence of an existing claim; the knowledge store decides whether the claim
+    may take it (a claim of a case only from that case's documents)."""
+    config, _, _, knowledge, _, retrieval = _document(request)
+    form = await request.form()
+    claim_id = _number(form, "aussage")
+    knowledge.changeable(claim_id)
+    added = knowledge.add_quote(claim_id, sha256=retrieval.sha256, quote=str(form.get("quote", "")),
+                                actor=config.actor, direction=str(form.get("direction", "supports")))
+    return _back(f"/aussage/{claim_id}", "Beleg gespeichert: Zitat " + state_name(added["status"]))
 
 
 def routes() -> list[Route]:
     return [Route("/quellen", sources_page), Route("/quellen", upload, methods=["POST"]),
             Route("/quellen/auftrag/{id}", import_job), Route("/quelle/{rid}", source_page),
-            Route("/quelle/{rid}/verarbeiten", catch_up, methods=["POST"])]
+            Route("/quelle/{rid}/verarbeiten", catch_up, methods=["POST"]),
+            Route("/quelle/{rid}/aussage", claim_from_document, methods=["POST"]),
+            Route("/quelle/{rid}/woertlich", verbatim_from_document, methods=["POST"]),
+            Route("/quelle/{rid}/beleg", evidence_from_document, methods=["POST"])]

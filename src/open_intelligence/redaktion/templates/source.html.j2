@@ -1,18 +1,21 @@
 {% extends "base.html.j2" %}
-{% block title %}{{ meta.title or retrieval.record_id }}{% endblock %}
+{% block title %}{{ title }}{% endblock %}
 {% block body %}
-<p><a href="/quellen">Zurück zu den Quellen</a></p>
-<h1>{{ meta.title or retrieval.record_id }}</h1>
+<p><a href="/quellen">Zurück zur Bibliothek</a></p>
+<h1>{{ title }}</h1>
 <table>
-<tr><th>Verfasser</th><td>{{ meta.author or "–" }}</td></tr>
-<tr><th>Datum</th><td>{{ meta.date or "–" }}</td></tr>
+<tr><th>Verfasser</th><td>{{ author or "–" }}</td></tr>
+<tr><th>Datum</th><td>{{ date or "–" }}</td></tr>
 <tr><th>Datei</th><td>{{ meta.original_filename or retrieval.record_id }} · {{ retrieval.content_type or "unbekannt" }} · {{ "{:,}".format(retrieval.byte_length).replace(",", ".") }} Bytes</td></tr>
-<tr><th>Herkunft</th><td>{% if meta.public_url %}{{ meta.public_url }} <span class="muted">(angegeben, nicht geprüft)</span>{% else %}internes Dokument{% endif %}</td></tr>
+<tr><th>Herkunft</th><td>{% if meta.public_url %}{{ meta.public_url }} <span class="muted">(angegeben, nicht geprüft)</span>{% elif provider == "local-file" %}internes Dokument{% else %}{{ provider }} · {{ retrieval.source_url }} <span class="muted">(abgerufen {{ retrieval.retrieved_at[:10] }})</span>{% endif %}</td></tr>
 <tr><th>Externe KI</th><td>{% if external.allowed %}erlaubt (ausdrückliche Wahl beim Aufnehmen; ein Lauf braucht weiterhin die Erlaubnis für diesen Lauf){% else %}nicht erlaubt{% if external.reason %}: {{ external.reason }}{% endif %}{% endif %}
 {% if external.stored and not external.allowed %}<br><span class="muted">Beim Aufnehmen erlaubt; es gilt die Entscheidung von heute.</span>{% endif %}
 {% if meta.external_ai and meta.external_ai.reason %}<br><span class="muted">{{ meta.external_ai.reason }}</span>{% endif %}</td></tr>
 {% if meta.full_text_disclosure == false %}<tr><th>Weitergabe</th><td>nie im Volltext: {{ meta.full_text_ban.reason }}</td></tr>{% endif %}
+<tr><th>Weitergabe</th><td>{{ passing_on }}</td></tr>
+<tr><th>Schutzstufe</th><td>{{ level }}</td></tr>
 <tr><th>SHA-256</th><td><code>{{ retrieval.sha256 }}</code></td></tr>
+<tr><th>Themen</th><td><span class="muted">Zuordnung ab C1.3</span></td></tr>
 <tr><th>Fälle</th><td>{% for c in cases %}<a href="/fall/{{ c }}">{{ c }}</a> {% else %}keinem zugeordnet{% endfor %}</td></tr>
 <tr><th>aufgenommen</th><td>{{ retrieval.stored_at[:19].replace("T", " ") }} von {{ meta.imported_by or retrieval.actor }}</td></tr>
 </table>
@@ -27,4 +30,59 @@
 <button type="submit">Textfassung und Suchindex nachholen</button>
 </form>{% endif %}
 <p><a href="/original/{{ retrieval.retrieval_id }}">Original öffnen</a> <span class="muted">(PDF im Browser, alles andere als reiner Text)</span></p>
+{% if preview %}
+<div class="original" aria-label="Anfang der gespeicherten Textfassung">{{ preview.text }}{% if preview.more %}…{% endif %}</div>
+<p><a href="/textfassung/{{ preview.version.id }}">Ganze Textfassung T{{ preview.version.id }} lesen</a></p>
+{% endif %}
+
+<h2>Fundstellen</h2>
+<h3>Belegstellen</h3>
+{% if quotes %}
+<table>
+<tr><th>Aussage</th><th>Zitat</th><th>Stelle</th><th>Zitatprüfung</th></tr>
+{% for q in quotes %}
+<tr><td><a href="/aussage/{{ q.claim }}">A{{ q.claim }}</a>{% if q.case %} <span class="muted">(Fall {{ q.case }})</span>{% else %} <span class="muted">(ohne Fall)</span>{% endif %}<br>{{ q.claim_text if q.claim_text is not none else "[gesperrt]" }}</td>
+<td>„{{ q.quote }}“</td>
+<td>{% if q.status == "verified" %}<a href="/textfassung/{{ q.text_version }}?von={{ q.char_start }}&amp;bis={{ q.char_end }}#beleg">Textfassung T{{ q.text_version }}{% if q.page %}, Seite {{ q.page }}{% endif %}</a>{% else %}–{% endif %}</td>
+<td>{{ q.status|label }}</td></tr>
+{% endfor %}
+</table>
+{% else %}<p class="muted">Noch keine Aussage zitiert dieses Dokument.</p>{% endif %}
+<h3>Suchtreffer</h3>
+<form method="get" action="/quelle/{{ retrieval.retrieval_id }}"><label for="q">In diesem Dokument suchen</label><input id="q" type="text" name="q" value="{{ query }}" maxlength="500"> <button type="submit">Suchen</button></form>
+{% if query %}{% if hits %}<ul>{% for hit in hits %}<li>{% if hit.pages %}Seite {{ hit.pages|join(", ") }}: {% endif %}{{ hit.snippet }}</li>{% endfor %}</ul>
+{% else %}<p>Keine Treffer für „{{ query }}“ in diesem Dokument <span class="muted">(gesucht wird im Suchindex dieses Bereichs)</span>.</p>{% endif %}{% endif %}
+
+<h2 id="aussage">Aussage aus diesem Dokument</h2>
+<p class="muted">Auch ohne Fall. Das Zitat wird in der gespeicherten Textfassung geprüft (sie entsteht beim ersten Zitat, falls sie noch fehlt). Ein gefundenes Zitat zeigt, dass der Text dort steht, nicht, dass die Aussage daraus folgt oder stimmt.</p>
+<div class="zwei">
+<form class="karte" method="post" action="/quelle/{{ retrieval.retrieval_id }}/woertlich">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<strong>Wörtliche Aussage aus einem Zitat</strong>
+<p class="muted">Das System schreibt den Text selbst („Laut ‹Dokument›: „…““). Eine solche Aussage braucht keine Wortlautprüfung; sie sagt nur, was die Quelle sagt.</p>
+<label for="vquote">Wörtliches Zitat</label><textarea id="vquote" name="quote" rows="2" required></textarea>
+<label for="vkind">Art</label><select id="vkind" name="kind"><option value="quellenaussage">Quellenaussage</option>{% if register %}<option value="registerangabe">Registerangabe (Selbstangabe)</option>{% endif %}</select>
+{% if own_cases %}<label for="vfall">Fall (optional)</label><select id="vfall" name="fall"><option value="">– ohne Fall –</option>{% for c in own_cases %}<option value="{{ c.name }}">{{ c.title }}</option>{% endfor %}</select>{% endif %}
+<button type="submit">Wörtliche Aussage anlegen</button>
+</form>
+<form class="karte" method="post" action="/quelle/{{ retrieval.retrieval_id }}/aussage">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<strong>Eigene Aussage mit Beleg</strong>
+<p class="muted">Sinngemäße Wiedergaben, Zusammenfassungen und Interpretationen prüft eine Person ausdrücklich, auch wenn ihr Zitat stimmt.</p>
+<label for="text">Aussage (ein prüfbarer Satz)</label><textarea id="text" name="text" rows="2" required></textarea>
+<label for="rendering">Wiedergabe</label><select id="rendering" name="rendering" required><option value="" selected disabled>– wählen –</option>{% for r in renderings %}<option value="{{ r }}">{{ rendering_names[r] }}</option>{% endfor %}</select>
+<label for="kind">Art</label><select id="kind" name="kind" required><option value="" selected disabled>– Art wählen –</option>{% for k in kinds %}<option value="{{ k }}">{{ k|kind }}</option>{% endfor %}</select>
+<label for="quote">Wörtliches Zitat, auf das sie sich stützt</label><textarea id="quote" name="quote" rows="2" required></textarea>
+{% if own_cases %}<label for="fall">Fall (optional)</label><select id="fall" name="fall"><option value="">– ohne Fall –</option>{% for c in own_cases %}<option value="{{ c.name }}">{{ c.title }}</option>{% endfor %}</select>{% endif %}
+<button type="submit">Aussage anlegen</button>
+</form>
+</div>
+<form class="karte" id="beleg" method="post" action="/quelle/{{ retrieval.retrieval_id }}/beleg">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<strong>Zitat als Beleg einer vorhandenen Aussage</strong>
+<label for="aussagenr">Nummer der Aussage (A…)</label><input id="aussagenr" type="number" name="aussage" min="1" value="{{ claim }}" required>
+<label for="bquote">Wörtliches Zitat</label><textarea id="bquote" name="quote" rows="2" required></textarea>
+<label for="direction">Richtung</label><select id="direction" name="direction"><option value="supports">stützt</option><option value="contradicts">widerspricht</option><option value="context">ordnet ein</option></select>
+<button type="submit">Beleg speichern</button>
+</form>
 {% endblock %}

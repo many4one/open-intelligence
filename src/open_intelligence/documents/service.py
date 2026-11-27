@@ -149,7 +149,7 @@ CANDIDATES = 50       # per ranking, before fusion
 
 def _ranked_words(ctx, authorizer, expression, provider, limit, counts) -> list[tuple[str, object]]:
     hits, seen = [], set()
-    for scope, index in readable_indexes(ctx):
+    for scope, index in counts["indexes"]:
         # Page through the ranking until ``limit`` permitted results are found, so withheld
         # results ranked higher cannot push permitted ones out; bounded by SCAN_LIMIT rows.
         taken = scanned = 0
@@ -160,8 +160,8 @@ def _ranked_words(ctx, authorizer, expression, provider, limit, counts) -> list[
             scanned += len(page)
             for hit in page:
                 key = (hit.sha256, hit.chunk_id)
-                if key in seen:
-                    continue
+                if key in seen or hit.sha256 in counts["excluded"]:
+                    continue  # an excluded original is no result and is not counted, not even as withheld
                 if authorizer.problems(hit.sha256, hit.captures):
                     counts["withheld"].add(key)
                     continue
@@ -184,7 +184,7 @@ def _ranked_semantic(ctx, authorizer, query, encoder, provider, limit, counts) -
     vector, hits, seen = encoder.encode_query(query), [], set()
     if counts.get("diagnostics"):
         counts["query_vector_sha256"] = hashlib.sha256(pack(vector)).hexdigest()
-    for scope, index in readable_indexes(ctx):
+    for scope, index in counts["indexes"]:
         model = index.embedding_model()
         if model is None:
             continue
@@ -205,7 +205,7 @@ def _ranked_semantic(ctx, authorizer, query, encoder, provider, limit, counts) -
             scanned += len(batch)
             for hit in index.hits_for([i for _, i in batch], [score for score, _ in batch]):
                 key = (hit.sha256, hit.chunk_id)
-                if key in seen:
+                if key in seen or hit.sha256 in counts["excluded"]:
                     continue
                 if authorizer.problems(hit.sha256, hit.captures):
                     counts["withheld"].add(key)
@@ -221,8 +221,12 @@ def _ranked_semantic(ctx, authorizer, query, encoder, provider, limit, counts) -
 
 def search(ctx: ScopeContext, query: str, *, authority, phrase: bool = False, provider: str | None = None,
            limit: int = 10, mode: str = "words", match: str = "all", encoder=None,
-           diagnostics: bool = False) -> dict:
+           diagnostics: bool = False, own_only: bool = False, excluded: frozenset = frozenset()) -> dict:
     """Authorized results; raises ``QueryError`` for unusable queries.
+
+    ``own_only``: search this scope's own index only (a workspace's library, C1.2), not also the public one.
+    ``excluded``: SHA-256 of originals that are no result here whatever the source rules say (blocked in the
+    knowledge layer, say); they are passed over while ranking, so they neither take a place nor are counted.
 
     - ``words``: BM25 full-text ranking (``match`` all terms, or any term ranked by BM25).
     - ``semantic``: cosine similarity of embeddings (needs ``encoder`` and embedded indexes).
@@ -233,8 +237,9 @@ def search(ctx: ScopeContext, query: str, *, authority, phrase: bool = False, pr
     if mode != "words" and encoder is None:
         raise ValueError(f"{mode} search needs a local embedding model")
     authorizer = _Authorizer(ctx, authority)
+    indexes = readable_indexes(ctx)[:1] if own_only else readable_indexes(ctx)
     counts = {"withheld": set(), "indexes_without_vectors": [], "chunks_without_vectors": 0, "scan_limited": [],
-              "diagnostics": diagnostics}
+              "diagnostics": diagnostics, "indexes": indexes, "excluded": frozenset(excluded)}
     expression = fts_query(query, phrase=phrase, any_term=(match == "any" or mode == "hybrid"))
     scores: dict = {}
     pools = {}
@@ -264,8 +269,10 @@ def search(ctx: ScopeContext, query: str, *, authority, phrase: bool = False, pr
         for e in order:
             scores[e["hit"].chunk_id] = {"rrf": round(e["rrf"], 6), **e["detail"]}
     indexed, unusable = 0, {"failed": 0, "unsupported": 0}
-    for _, index in readable_indexes(ctx):
+    for _, index in indexes:
         for d in index.documents():
+            if d["sha256"] in counts["excluded"]:
+                continue
             indexed += d["status"] in ("ok", "partial")
             if d["status"] in unusable:
                 unusable[d["status"]] += 1
@@ -293,7 +300,7 @@ def search(ctx: ScopeContext, query: str, *, authority, phrase: bool = False, pr
                            "withheld_results": len(counts["withheld"]),
                            # indexes whose first SCAN_LIMIT ranked rows did not hold `limit` permitted results
                            "scan_limit_reached": sorted(set(counts["scan_limited"])),
-                           "searched_indexes": [scope for scope, index in readable_indexes(ctx) if index.exists()]},
+                           "searched_indexes": [scope for scope, index in indexes if index.exists()]},
               "limitations": limitations}
     if mode != "words":
         report["embedding_model"] = {k: encoder.info.get(k) for k in ("model", "revision", "digest", "dimensions")}
