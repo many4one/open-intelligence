@@ -245,10 +245,28 @@ def _ranked_semantic(ctx, authorizer, query, encoder, provider, limit, counts) -
     return hits[:limit]
 
 
-def search(ctx: ScopeContext, query: str, *, authority, phrase: bool = False, provider: str | None = None,
-           limit: int = 10, mode: str = "words", match: str = "all", encoder=None,
-           diagnostics: bool = False, own_only: bool = False, excluded: frozenset = frozenset(),
-           only=None) -> dict:
+SEARCH_ATTEMPTS = 2  # a search whose protection changed while it ran is run once more, then given up
+
+
+def search(ctx: ScopeContext, query: str, **options) -> dict:
+    """Authorized results (see ``_search_once``), computed entirely under one protection state.
+
+    Blocks, source rules and deletions may change while a search runs. Its report (results, scores and ranks,
+    coverage counts, diagnostics) is only returned if, checked again at its end, nothing it was computed from
+    changed: the blocks read anew are the same, and every original it returns or lists as a candidate is still
+    permitted. Otherwise the whole search runs again; if the protection changed again, it stops with
+    ``StoreError("changed")`` rather than return anything computed from a state that no longer holds."""
+    for _ in range(SEARCH_ATTEMPTS):
+        report = _search_once(ctx, query, **options)
+        if report is not None:
+            return report
+    raise StoreError("changed", "the protection of the searched originals changed while searching; search again")
+
+
+def _search_once(ctx: ScopeContext, query: str, *, authority, phrase: bool = False, provider: str | None = None,
+                 limit: int = 10, mode: str = "words", match: str = "all", encoder=None,
+                 diagnostics: bool = False, own_only: bool = False, excluded: frozenset = frozenset(),
+                 only=None) -> dict | None:
     """Authorized results; raises ``QueryError`` for unusable queries.
 
     Originals blocked in the knowledge layer (``ScopeContext.blocked_originals``: this scope's blocks and those
@@ -299,24 +317,15 @@ def search(ctx: ScopeContext, query: str, *, authority, phrase: bool = False, pr
         ranked = [(e["scope"], e["hit"]) for e in order]
         for e in order:
             scores[e["hit"].chunk_id] = {"rrf": round(e["rrf"], 6), **e["detail"]}
-    # Decided again at the end, with the blocks read now and a new authorizer without cache: a block, a withdrawn
-    # permission or a deletion that happened while this search ranked holds for what it returns. A block leaves
-    # no trace (not even "withheld"); anything else no longer permitted is counted as withheld.
+    # Checked again at the end, with the blocks read now and a new authorizer without cache: if a block, a
+    # withdrawn permission or a deletion happened while this search ranked, nothing computed here is returned
+    # (``search`` runs it again), so no count, rank, score or diagnostic can rest on an original that is no
+    # longer shown.
     blocked_now = ctx.blocked_originals()
     final = _Authorizer(ctx, authority, blocked=blocked_now)
-
-    def still(hit) -> bool:
-        if hit.sha256 in blocked_now:
-            return False
-        if final.problems(hit.sha256, hit.captures):
-            counts["withheld"].add((hit.sha256, hit.chunk_id))
-            return False
-        return True
-    decided = {}
-    ranked = [(scope, hit) for scope, hit in ranked if decided.setdefault(hit.chunk_id, still(hit))]
-    pools = {name: [(scope, hit) for scope, hit in pool if decided.setdefault(hit.chunk_id, still(hit))]
-             for name, pool in pools.items()}
-    counts["excluded"] = counts["excluded"] | blocked_now
+    if blocked_now != blocked or any(final.problems(hit.sha256, hit.captures)
+                                     for pool in (ranked, *pools.values()) for _, hit in pool):
+        return None
     indexed, unusable = 0, {"failed": 0, "unsupported": 0}
     for _, index in indexes:
         for d in index.documents():

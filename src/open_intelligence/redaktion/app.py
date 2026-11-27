@@ -289,7 +289,7 @@ def _guarded(handler):
         except ValueError as error:  # any other malformed input is the user's, not a server error
             return await _refused(request, f"Eingabe ungültig: {german(str(error))}")
         except StoreError as error:
-            return await _refused(request, f"Speicher: {error}", 500)
+            return await _refused(request, f"Speicher: {german(str(error))}", 500)
     wrapped.guarded = True
     return wrapped
 

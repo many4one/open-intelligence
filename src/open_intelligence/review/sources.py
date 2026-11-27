@@ -77,6 +77,51 @@ class ReviewData:
         passing on. ``captures``: every capture the shown content comes from; the strictest decides."""
         return service._Authorizer(self.ctx, self.authority).problems(sha256, captures)
 
+    def _copies(self, store, sha256: str) -> list[dict]:
+        """Every stored copy of these bytes in ``store``'s partition, as captures for ``_withheld``."""
+        return [{"retrieval_id": r.retrieval_id} for r in store.list(authority=self.authority, sha256=sha256)]
+
+    def _retrieval_withheld(self, retrieval_id) -> list[str] | None:
+        """For stored content that names one original: why it may not be shown now ([] if it may), or None if no
+        readable partition stores that original (nothing to check it against). Every copy of its bytes in its
+        partition decides, as for the original itself."""
+        if not isinstance(retrieval_id, str) or not HEX32.fullmatch(retrieval_id):
+            return None
+        try:
+            holder, retrieval = self.ctx.find_original(retrieval_id, authority=self.authority)
+            return self._withheld(retrieval.sha256, self._copies(holder, retrieval.sha256))
+        except StoreError as error:
+            return None if error.code == "not_found" else [error.code]
+
+    def _bytes_withheld(self, sha256) -> list[str] | None:
+        """For stored content that names bytes (a saved ranking): [] if a readable partition stores them and every
+        copy there permits showing them now, the reasons otherwise, None if no readable partition stores them.
+        Partitions are decided separately, as in the search."""
+        if not isinstance(sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", sha256):
+            return None
+        reasons = []
+        for store in self.ctx.readable():
+            if not store.exists():
+                continue
+            try:
+                copies = self._copies(store, sha256)
+            except StoreError as error:
+                reasons.append(error.code)  # cannot be checked now: never "nothing stored"
+                continue
+            if copies:
+                problems = self._withheld(sha256, copies)
+                if not problems:
+                    return []
+                reasons += problems
+        return reasons or None
+
+    @staticmethod
+    def _shown(problems: list[str] | None, synthetic: bool) -> bool:
+        """Stored content is shown if its original permits it now. Content that names no stored original cannot
+        be checked: it is shown only from synthetic demo data, never from a productive run; "demo" unlocks
+        nothing that is stored."""
+        return problems == [] or (problems is None and synthetic)
+
     def _indexed(self, sha256: str):
         """The chunks of a document as indexed, for every readable index whose record may be shown now (per
         index record, as the search decides); nothing if it is blocked or no longer permitted."""
@@ -99,7 +144,7 @@ class ReviewData:
     def search(self, query: str, *, match: str = "all", limit: int = 20) -> dict:
         try:
             return service.search(self.ctx, query, authority=self.authority, limit=limit, match=match)
-        except QueryError as error:
+        except (QueryError, StoreError) as error:  # StoreError: blocks unreadable, or protection kept changing
             raise ReviewError(str(error)) from None
 
     # -- chunks -----------------------------------------------------------------------
@@ -150,9 +195,7 @@ class ReviewData:
         try:
             holder, retrieval = self.ctx.find_original(retrieval_id, authority=self.authority)
             # every copy of these bytes in the partition asked for must permit now (the strictest decides)
-            copies = [{"retrieval_id": copy.retrieval_id}
-                      for copy in holder.list(authority=self.authority, sha256=retrieval.sha256)]
-            problems = self._withheld(retrieval.sha256, copies)
+            problems = self._withheld(retrieval.sha256, self._copies(holder, retrieval.sha256))
             if problems:
                 raise StoreError(problems[0], "the text of this original is blocked" if problems == ["blocked"]
                                  else "the source's rules do not permit showing it now")
@@ -171,17 +214,18 @@ class ReviewData:
                 "related": self.related(retrieval)}
 
     def related(self, retrieval) -> list[dict]:
-        """Other stored originals of the same source record (e.g. the PDF of a DIP text)."""
+        """Other stored originals of the same source record (e.g. the PDF of a DIP text), each only if it may be
+        shown now: not blocked, and every copy of its bytes in its partition permits (as for the original)."""
         out = []
         for store in self.ctx.readable():
             try:
                 candidates = store.list(authority=self.authority, provider=retrieval.provider)
+                out += [r.describe() for r in candidates
+                        if r.record_id == retrieval.record_id and r.retrieval_id != retrieval.retrieval_id
+                        and not self._withheld(r.sha256, self._copies(store, r.sha256))]
             except StoreError:
                 continue
-            out += [r.describe() for r in candidates
-                    if r.record_id == retrieval.record_id and r.retrieval_id != retrieval.retrieval_id]
-        blocked = self._blocked()
-        return [r for r in out if r.get("sha256") not in blocked]
+        return out
 
     def extracted_text(self, sha256: str) -> str | None:
         """The extracted text of a document as indexed (its chunks in order)."""
@@ -228,6 +272,8 @@ class ReviewData:
             if record.get("scope") != self.ctx.scope:
                 continue
             source = record.get("source") or {}
+            if self._retrieval_withheld(source.get("retrieval_id")) != []:
+                continue  # its original may not be shown now, or is gone: neither its metadata nor its count
             out.append({"analysis_id": path.stem, "source": source, "model": (record.get("model") or {}).get("model"),
                         "findings": len(record.get("findings") or [])})
         return out
@@ -240,6 +286,8 @@ class ReviewData:
             raise ReviewError(f"analysis {analysis_id[:12]}… not found in {self.ctx.label}")
         record = json.loads(path.read_text(encoding="utf-8"))
         rid = (record.get("source") or {}).get("retrieval_id")
+        if self._retrieval_withheld(rid) != []:
+            return []  # statements, quotations and stored evidence repeat the original: shown only while it may be
         out = []
         for f in record.get("findings") or []:
             content = f.get("content") or {}
@@ -269,21 +317,41 @@ class ReviewData:
         except ValueError:
             raise ReviewError(f"run {name} is not valid JSON") from None
         run_id = path.stem
+        # A saved run repeats stored content (statements, quotations, ranked chunk texts). Each entry is checked
+        # now against the protection of the original it names; what may not be shown is left out (counted as
+        # withheld, a blocked original not even that). "demo" marks synthetic data: only entries naming nothing
+        # stored are shown because of it.
+        demo, withheld, decided = bool(data.get("demo")), [0], {}
+
+        def keep(problems) -> bool:
+            if self._shown(problems, demo):
+                return True
+            withheld[0] += not (problems and "blocked" in problems)
+            return False
+
+        def entry_shown(entry) -> bool:
+            sha = entry.get("sha256")
+            if sha not in decided:
+                decided[sha] = self._bytes_withheld(sha)
+            return keep(decided[sha])
         if data.get("format") == CLAIMS_FORMAT:
             claims = [{"id": c.get("id"), "statement": c.get("statement", ""), "quote": c.get("quote", ""),
                        "retrieval_id": c.get("retrieval_id"), "fact_id": c.get("fact_id"),
                        "query_id": c.get("query_id"),
                        "evidence": self._evidence(c.get("retrieval_id"), c.get("quote", ""), None)}
-                      for c in data.get("claims") or []]
-            return {"run_id": run_id, "kind": "claims", "demo": bool(data.get("demo")), "label": data.get("label"),
-                    "claims": claims}
+                      for c in data.get("claims") or [] if keep(self._retrieval_withheld(c.get("retrieval_id")))]
+            return {"run_id": run_id, "kind": "claims", "demo": demo, "label": data.get("label"),
+                    "claims": claims, "withheld": withheld[0]}
         if isinstance(data.get("rankings"), dict):           # scripts/compare_search.py
-            queries = {qid: {mode: entries for mode, entries in modes.items() if isinstance(entries, list)}
-                       for qid, modes in data["rankings"].items()}
-            return {"run_id": run_id, "kind": "rankings", "model": data.get("model"), "queries": queries}
+            queries = {qid: {mode: [e for e in entries if isinstance(e, dict) and entry_shown(e)]
+                             for mode, entries in modes.items() if isinstance(entries, list)}
+                       for qid, modes in data["rankings"].items() if isinstance(modes, dict)}
+            return {"run_id": run_id, "kind": "rankings", "model": data.get("model"), "queries": queries,
+                    "withheld": withheld[0]}
         if isinstance(data.get("results"), list):             # documents search --json
             entries = [{"rank": r.get("rank"), "chunk_id": r.get("chunk_id"), "sha256": r.get("source_sha256"),
-                        "text": r.get("text", "")} for r in data["results"]]
+                        "text": r.get("text", "")} for r in data["results"] if isinstance(r, dict)]
             return {"run_id": run_id, "kind": "rankings", "model": data.get("embedding_model"),
-                    "queries": {data.get("query", "query"): {data.get("mode", "words"): entries}}}
+                    "queries": {data.get("query", "query"): {data.get("mode", "words"): [
+                        e for e in entries if entry_shown(e)]}}, "withheld": withheld[0]}
         raise ReviewError(f"run {name} has an unknown format")

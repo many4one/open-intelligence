@@ -111,6 +111,8 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^the source marks were not bound to a case at approval; approve again$",
      "Die Quellenmarken waren bei der Freigabe an keinen Fall gebunden; erneut freigeben."),
     (r"^the approval is bound to case (\S+), not (\S+)$", "Die Freigabe gilt für Fall \\1, nicht für \\2."),
+    (r"^changed: the protection of the searched originals changed while searching; search again$",
+     "Während der Suche haben sich Sperren oder Quellregeln geändert; bitte erneut suchen."),
     (r"^file missing: (.+)$", "Datei fehlt: \\1"),
     (r"^file changed: (.+)$", "Datei geändert: \\1"),
     (r"^file not in the manifest: (.+)$", "Datei nicht im Manifest: \\1"),
