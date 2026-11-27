@@ -199,6 +199,20 @@ prüfen**; widersprechen sich die jüngsten Vermerke, ist sie **strittig**. Best
 alle jüngsten Vermerke zum aktuellen Belegstand bestätigen.
 _Avoid_: Prüfvermerk allein, wo der Prüfvermerk zu Fallmitgliedern gemeint sein könnte
 
+**Thema**:
+Ein Wissenseintrag `thema:<kurzname>`, dem Dokumente, Aussagen und Fälle zugeordnet werden. Zugeordnet wird
+über Beziehungen, nie über Kopien; dasselbe Dokument kann zu mehreren Themen und Fällen gehören.
+
+**Themenzuordnung**:
+Die Beziehung eines Dokuments, einer Aussage oder eines Falls zu einem Thema. Entfernt wird sie nur mit
+Begründung, als Vermerk; die Zeile bleibt.
+_Avoid_: Zuordnung allein (meint im Strang Gesetzgebung die Zuordnung von Vorschriften über Fassungen)
+
+**Widerspruch**:
+Der Vermerk einer Person, dass zwei Aussagen einander widersprechen. Er ändert keinen Prüfstand; welche
+Aussage trägt, entscheidet eine Person. Nicht dasselbe wie **strittig** (die jüngsten Prüfvermerke zu einer
+Aussage widersprechen sich).
+
 **Private Bibliothek**:
 Ein eigener privater Arbeitsbereich für fallübergreifendes Wissen. Er erhält Aussagen aus Fällen nur
 durch **Teilen**: eine ausdrückliche, zweckgebundene und widerrufbare Entscheidung über eine Aussage in

@@ -81,6 +81,25 @@
 <button type="submit">Verlaufsbefund speichern</button>
 </form>
 {% endif %}
+<h2>Themen und Widersprüche</h2>
+<p>Themen: {% for t in topics %}<a href="/eintrag/{{ t.entry.id }}">{{ t.entry.title }}</a>{% if not loop.last %}, {% endif %}{% else %}<span class="muted">keinem zugeordnet</span>{% endfor %}</p>
+{% for w in contradictions %}<div class="karte"><p class="fehler">widerspricht <a href="/aussage/{{ w.other }}">A{{ w.other }}</a>{% if w.note %}: {{ w.note }}{% endif %}</p>
+<p class="muted">Vermerkt von {{ w.actor }} am {{ w.at[:10] }}. Ein Widerspruch ändert keinen Prüfstand; welche Aussage trägt, entscheidet eine Person.</p>
+<details><summary>Widerspruch entfernen</summary><form method="post" action="/zuordnung/{{ w.link }}/entfernen"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="zurueck" value="/aussage/{{ claim.id }}">
+<label for="wg-{{ w.link }}">Grund</label><input id="wg-{{ w.link }}" type="text" name="grund" maxlength="500" required><button type="submit">Entfernen</button></form></details></div>{% endfor %}
+{% if not claim.text_hidden %}
+<details class="karte"><summary>Thema zuordnen oder Widerspruch vermerken</summary>
+{% if all_topics %}<form method="post" action="/aussage/{{ claim.id }}/thema"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label for="thema">Thema</label><select id="thema" name="thema">{% for t in all_topics %}<option value="{{ t.id }}">{{ t.title }}</option>{% endfor %}</select>
+<button type="submit">Dem Thema zuordnen</button></form>{% else %}<p class="muted">Kein weiteres Thema vorhanden; <a href="/themen">Thema anlegen</a>.</p>{% endif %}
+{% for t in topics %}<form method="post" action="/zuordnung/{{ t.link }}/entfernen"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="zurueck" value="/aussage/{{ claim.id }}">
+<label for="tg-{{ t.link }}">Aus dem Thema „{{ t.entry.title }}“ entfernen, Grund</label><input id="tg-{{ t.link }}" type="text" name="grund" maxlength="500" required><button type="submit">Entfernen</button></form>{% endfor %}
+<form method="post" action="/aussage/{{ claim.id }}/widerspruch"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label for="andere">Widerspricht Aussage Nummer <span class="muted">(A…)</span></label><input id="andere" type="text" name="andere" inputmode="numeric" pattern="[0-9]+" required>
+<label for="wnote">Worin der Widerspruch besteht <span class="muted">(optional)</span></label><input id="wnote" type="text" name="note" maxlength="500">
+<button type="submit">Widerspruch vermerken</button></form>
+</details>
+{% endif %}
 <h2>Prüfung</h2>
 {% if claim.text_hidden %}<p class="fehler">Diese Aussage ist geschützt ({{ claim.text_hidden|de }}); sie kann weder geprüft noch geändert werden, auch nicht über die Kommandozeile, bis ihr Text freigegeben ist. Sperren und Löschen bleiben möglich.</p>
 {% if not claim.hidden %}<form class="karte" method="post" action="/aussage/{{ claim.id }}/freigeben">

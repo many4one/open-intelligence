@@ -94,7 +94,8 @@ def _memberships(cases) -> dict[str, list[dict]]:
     found: dict[str, list[dict]] = {}
     for case in cases.list():
         for member in cases.members(case["name"]):
-            entry = {"name": case["name"], "title": case["title"], "status": member.status}
+            entry = {"name": case["name"], "title": case["title"], "status": member.status, "member": member.id,
+                     "role": member.role}
             if entry not in found.setdefault(member.sha256, []):
                 found[member.sha256].append(entry)
     return found
@@ -199,6 +200,8 @@ def _matches(row: dict, params) -> bool:
         return False
     if params.get("format") and params["format"] != row["format_code"]:
         return False
+    if params.get("thema") and params["thema"] not in {str(t["id"]) for t in row["topics"]}:
+        return False
     case = params.get("fall", "")
     if case == "-" and row["cases"]:
         return False
@@ -217,12 +220,15 @@ async def sources_page(request: Request):
     config: Config = request.app.state.config
     ctx, cases, knowledge = _stores(config, reference=True)  # a search shows excerpts, as ``documents search``
     params = request.query_params
-    member_of = _memberships(cases)
-    rows = [{"retrieval": r, "cases": member_of.get(r.sha256, []), **_described(ctx, config, store, r),
+    member_of, topics = _memberships(cases), knowledge.topics_by_original()
+    rows = [{"retrieval": r, "cases": member_of.get(r.sha256, []), "topics": topics.get(r.sha256, []),
+             **_described(ctx, config, store, r),
              **_state(request, ctx, knowledge, r)} for store, r in library.originals(knowledge)]
     options = {"herkunft": sorted({row["provider"] for row in rows}),
                "format": sorted({(row["format_code"], row["format"]) for row in rows}),
-               "fall": sorted({(c["name"], c["title"]) for row in rows for c in row["cases"]})}
+               "fall": sorted({(c["name"], c["title"]) for row in rows for c in row["cases"]}),
+               "thema": sorted({(str(t["id"]), t["title"]) for row in rows for t in row["topics"]},
+                               key=lambda t: t[1])}
     query, result = " ".join(str(params.get("q", "")).split()), library.Found()
     found = [row for row in rows if _matches(row, params)]
     if query:
@@ -235,7 +241,7 @@ async def sources_page(request: Request):
                         if row["retrieval"].sha256 in hits), key=lambda row: row["hits"][0]["rank"])
     pages = max(1, -(-len(found) // PAGE_SIZE))
     page = min(max(_plain_number(params.get("seite")) or 1, 1), pages)
-    kept = {k: params[k] for k in ("q", "titel", "herkunft", "format", "fall", "stand") if params.get(k)}
+    kept = {k: params[k] for k in ("q", "titel", "herkunft", "format", "fall", "thema", "stand") if params.get(k)}
     return _page(request, "sources.html.j2", private=ctx.is_private, cases=cases.list(), options=options,
                  rows=found[(page - 1) * PAGE_SIZE:page * PAGE_SIZE], found=len(found), total=len(rows),
                  states=STATES, chosen=kept, query=query, more=result.more, incomplete=result.incomplete,
@@ -361,7 +367,12 @@ async def source_page(request: Request):
         except QueryError as error:
             raise InputError(f"Suche: {german(str(error))}") from None
     claim = _plain_number(request.query_params.get("aussage"))
-    return _page(request, "source.html.j2", retrieval=retrieval, cases=[c["name"] for c in member_of],
+    topics = knowledge.topics_of("original", retrieval.sha256)
+    assigned = {t["entry"]["id"] for t in topics}
+    return _page(request, "source.html.j2", retrieval=retrieval, cases=member_of, topics=topics,
+                 all_topics=[e for e in knowledge.entries() if e["kind"] == "thema" and not e["hidden"]
+                             and e["id"] not in assigned],
+                 all_cases=[c for c in (cases.list() if cases.path.exists() else [])],
                  meta=retrieval.metadata or {}, preview=preview, quotes=knowledge.quotes_from(retrieval.sha256),
                  query=query, hits=result.hits.get(retrieval.sha256, []), more=result.more,
                  incomplete=result.incomplete, own_cases=_own_cases(knowledge, member_of, retrieval.sha256),

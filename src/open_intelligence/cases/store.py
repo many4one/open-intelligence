@@ -185,8 +185,23 @@ REVIEW_DECISIONS = ("confirmed", "rejected")
 # Collections before reviews by project marked topic candidates in their label; a compared
 # document is named without it.
 CANDIDATE_SUFFIX = " – Kandidat (Themenbegriff), zu bestätigen"
+# The note left when a member is removed from a case (C1.3): which original in which role, why, who and when.
+# The member row itself goes, so the same original may become a member again; nothing of its label is kept.
+REMOVALS_TABLE = """CREATE TABLE IF NOT EXISTS member_removals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    case_name TEXT NOT NULL,
+    member_id INTEGER NOT NULL,
+    sha256 TEXT NOT NULL,
+    retrieval_id TEXT NOT NULL,
+    pointer TEXT NOT NULL DEFAULT '',
+    role TEXT NOT NULL,
+    method TEXT NOT NULL,
+    reason TEXT NOT NULL CHECK (length(trim(reason)) > 0),
+    removed_at TEXT NOT NULL,
+    removed_by TEXT NOT NULL
+)"""
 SCHEMA = (f"{CASES_TABLE};\n{MEMBERS_TABLE};\n{ASSIGNMENTS_TABLE};\n{RELEASES_TABLE};\n{SEARCHES_TABLE};\n"
-          f"{REVIEWS_TABLE};\nPRAGMA user_version = 6;\n")
+          f"{REVIEWS_TABLE};\n{REMOVALS_TABLE};\nPRAGMA user_version = 7;\n")
 DECISIONS = ("same", "different")
 _V1_COLUMNS = ("id, case_name, sha256, retrieval_id, role, label, note, link, found_by, status, "
                "added_at, added_by")
@@ -209,8 +224,9 @@ PRAGMA user_version = 2;
     3: f"{RELEASES_TABLE};\nPRAGMA user_version = 4;\n",     # releases (packages given to a recipient)
     4: f"{SEARCHES_TABLE};\nPRAGMA user_version = 5;\n",     # searches run while collecting
     5: f"{REVIEWS_TABLE};\nPRAGMA user_version = 6;\n",      # reviews
+    6: f"{REMOVALS_TABLE};\nPRAGMA user_version = 7;\n",    # notes of removed members (C1.3)
 }
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 
 class CaseError(ValueError):
@@ -397,10 +413,33 @@ class CaseStore:
                                     existing) from None
         return next(m for m in self.members(name) if m.id == cursor.lastrowid)
 
-    def remove(self, name: str, member_id: int) -> None:
+    def remove(self, name: str, member_id: int, *, reason: str, actor: str) -> None:
+        """Remove a member from a case, leaving a note with the reason (C1.3): the membership ends, the stored
+        original is not touched, and what was removed, why, by whom and when stays recorded (``removals``)."""
+        if not isinstance(reason, str) or not reason.strip():
+            raise CaseError("removing a member needs a reason")
         with self._db() as db:
-            if db.execute("DELETE FROM members WHERE case_name = ? AND id = ?", (name, member_id)).rowcount == 0:
-                raise CaseError(f"case {name} has no member {member_id}")
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                row = db.execute("SELECT * FROM members WHERE case_name = ? AND id = ?", (name, member_id)).fetchone()
+                if row is None:
+                    raise CaseError(f"case {name} has no member {member_id}")
+                db.execute("INSERT INTO member_removals (case_name, member_id, sha256, retrieval_id, pointer, role, "
+                           "method, reason, removed_at, removed_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                           (name, member_id, row["sha256"], row["retrieval_id"], row["pointer"], row["role"],
+                            json.loads(row["found_by"]).get("method", ""), reason.strip(), _now(), actor))
+                db.execute("DELETE FROM members WHERE id = ?", (member_id,))
+                db.execute("COMMIT")
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+
+    def removals(self, name: str) -> list[dict]:
+        """The notes of the members removed from a case, oldest first."""
+        self.get(name)
+        with self._db() as db:
+            return [dict(r) for r in db.execute("SELECT * FROM member_removals WHERE case_name = ? ORDER BY id",
+                                                (name,))]
 
     def delete(self, name: str) -> int:
         """Delete a case and its member list; the stored originals are not touched.
@@ -409,6 +448,7 @@ class CaseStore:
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
             count = db.execute("DELETE FROM members WHERE case_name = ?", (name,)).rowcount
+            db.execute("DELETE FROM member_removals WHERE case_name = ?", (name,))
             db.execute("DELETE FROM cases WHERE name = ?", (name,))
             db.execute("COMMIT")
         return count

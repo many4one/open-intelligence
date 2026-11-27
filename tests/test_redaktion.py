@@ -186,7 +186,7 @@ def test_the_document_chosen_for_evidence_is_bound_to_its_original(root, data):
     cases.add("altersvorsorge", other.sha256, role="source", label="Anderer", authority=AUTHORITY, actor="jutta",
               found_by=FoundBy.of("manual"))
     first = next(m for m in cases.members("altersvorsorge") if m.sha256 == data["statement"].sha256)
-    cases.remove("altersvorsorge", first.id)  # S1 now names the other paper
+    cases.remove("altersvorsorge", first.id, reason="Test", actor="jutta")  # S1 now names the other paper
     refused = post(c, f"/aussage/{data['claim']}/beleg", page, doc=chosen, quote="Positivliste um Aktienfonds")
     assert refused.status_code == 400 and "nicht (mehr) bestätigtes Mitglied" in refused.text
     forged = json.dumps({"sha256": other.sha256, "pointer": "", "key": "S7"})

@@ -98,6 +98,21 @@ def original(knowledge: KnowledgeStore, retrieval_id: str) -> tuple[object, obje
     return store, retrieval
 
 
+def of_sha(knowledge: KnowledgeStore, sha256: str, blocked=None) -> tuple[object, object] | None:
+    """(store, newest retrieval) of the original with these bytes in a partition this scope may read (its own
+    first, then the public area), if it passes the gate there; None otherwise, whatever the reason. For lists
+    that name originals by SHA-256 (the documents of a topic, C1.3)."""
+    blocked = knowledge.blocked_originals() if blocked is None else blocked
+    for store in knowledge.ctx.readable():
+        try:
+            copies = store.list(authority=knowledge.authority, sha256=sha256) if store.exists() else []
+        except StoreError:
+            continue
+        if visible(knowledge, store, copies, blocked):
+            return store, max(copies, key=lambda r: (r.stored_at, r.retrieval_id))
+    return None
+
+
 def search(knowledge: KnowledgeStore, query: str, *, only=None, phrase: bool = False,
            limit: int = SEARCH_LIMIT) -> Found:
     """Full-text hits in this scope's own originals. ``only``: search in these originals (SHA-256) alone; the

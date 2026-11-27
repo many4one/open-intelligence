@@ -77,7 +77,8 @@ MAX_BODY_BYTES = MAX_UPLOAD_BYTES + 1024 * 1024
 # The permanent navigation (target picture of the editorial workplace). Entries without an address are
 # planned for phase C and shown as such, never as working links.
 NAV = (("Übersicht", "/", ("/",)), ("Fälle", "/faelle", ("/faelle", "/fall/", "/aussage/", "/textfassung/")),
-       ("Quellen", "/quellen", ("/quellen", "/quelle/")), ("Wissensbibliothek", None, "Phase C"),
+       ("Quellen", "/quellen", ("/quellen", "/quelle/")), ("Themen", "/themen", ("/themen", "/eintrag/")),
+       ("Wissensbibliothek", None, "Phase C"),
        ("Organisationen", None, "Phase C"),
        ("Offene Prüfungen", "/pruefungen", ("/pruefungen",)), ("Artikel", "/artikel", ("/artikel",)),
        ("Dossiers", "/dossiers", ("/dossiers",)), ("Buchprojekte", None, "Phase C"),
@@ -340,6 +341,7 @@ async def case_page(request: Request):
     claims = [{**c, "status": knowledge.status(c["id"])} for c in knowledge.claims(case=name)]
     documents = _documents(ctx, name)
     return _page(request, "case.html.j2", case=case, members=members, claims=claims, kinds=CLAIM_KINDS, query=query,
+                 removals=cases.removals(name), topics=knowledge.topics_of("case", name),
                  renderings=PERSON_RENDERINGS, rendering_names=RENDERING_NAMES, documents=documents,
                  fassungen=[(key, d) for key, d in documents.items() if key.startswith("T")],
                  counts={"confirmed": sum(1 for m in members if m["status"] == "confirmed"),
@@ -360,7 +362,12 @@ async def claim_page(request: Request):
     status = knowledge.status(claim_id)
     evidence = knowledge.evidence_view(claim_id, context_chars=CONTEXT_CHARS)
     documents = _documents(ctx, claim["case_name"]) if claim["case_name"] else {}
+    topics = knowledge.topics_of("claim", str(claim_id))
+    assigned = {t["entry"]["id"] for t in topics}
     return _page(request, "claim.html.j2", claim=claim, status=status, evidence=evidence, kinds=CLAIM_KINDS,
+                 topics=topics, contradictions=knowledge.contradictions(claim_id),
+                 all_topics=[e for e in knowledge.entries() if e["kind"] == "thema" and not e["hidden"]
+                             and e["id"] not in assigned],
                  renderings=PERSON_RENDERINGS, rendering_names=RENDERING_NAMES,
                  assessments=knowledge.assessments(claim_id), decisions=DECISIONS, documents=documents,
                  successors=[c for c in knowledge.claims(case=claim["case_name"]) if c["supersedes"] == claim_id])
@@ -608,6 +615,7 @@ async def verify(request: Request):
 def create_app(config: Config) -> Starlette:
     """The Redaktion for one store, workspace and operator."""
     from open_intelligence.redaktion.sources import routes as source_routes
+    from open_intelligence.redaktion.topics import routes as topic_routes
     from open_intelligence.redaktion.writing import routes as writing_routes
     # Uploads stay in memory up to the limit, never in a temporary file outside the workspace (C1.0c).
     MultiPartParser.spool_max_size = MAX_BODY_BYTES
@@ -621,7 +629,7 @@ def create_app(config: Config) -> Starlette:
               Route("/original/{rid}", original_page), Route("/schutzstufe", set_protection, methods=["POST"]),
               Route("/aussage/{id:int}/verlauf", add_history, methods=["POST"]),
               Route("/aussage/{id:int}/freigeben", release_text, methods=["POST"]), *source_routes(),
-              Route("/textfassung/{id:int}", text_page), *writing_routes(),
+              Route("/textfassung/{id:int}", text_page), *writing_routes(), *topic_routes(),
               Mount("/kern", app=StaticFiles(directory=pages.KERN_DIR), name="kern")]
     app = Starlette(routes=routes, middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS),
                                                           www_redirect=False),

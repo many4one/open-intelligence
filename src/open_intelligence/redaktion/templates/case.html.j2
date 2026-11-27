@@ -6,6 +6,8 @@
 {% if case.question %}<p>{{ case.question }}</p>{% endif %}
 <p class="muted">Fall {{ case.name }}{% if case.anchor %} · Anker {{ case.anchor }}{% endif %} · {{ counts.confirmed }} bestätigte, {{ counts.proposed }} vorgeschlagene Mitglieder</p>
 
+{% if topics %}<p>Themen: {% for t in topics %}<a href="/eintrag/{{ t.entry.id }}">{{ t.entry.title }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+
 <h2 id="aussagen">Aussagen</h2>
 {% if claims %}
 <table>
@@ -60,4 +62,8 @@
 <td><span class="status {{ 'status-ok' if m.status == 'confirmed' else 'status-offen' }}">{{ "bestätigt" if m.status == "confirmed" else "Vorschlag" }}</span>{% if m.review %}<br><span class="muted">{{ m.review.decision }} von {{ m.review.decided_by }}</span>{% endif %}</td></tr>
 {% endfor %}
 </table>
+{% if removals %}
+<h2>Entfernte Dokumente</h2>
+<ul>{% for r in removals %}<li>{{ {"hint": "Hinweis", "source": "Stellungnahme", "target": "Fassung"}[r.role] }} (SHA-256 <code>{{ r.sha256[:12] }}…</code>) entfernt von {{ r.removed_by }} am {{ r.removed_at[:10] }}: {{ r.reason }}</li>{% endfor %}</ul>
+{% endif %}
 {% endblock %}

@@ -134,7 +134,7 @@ def check(root, kind: str, legacy: bool) -> None:
     from open_intelligence.cases.store import CaseStore
     from open_intelligence.documents.index import FORMAT_VERSION as INDEX_VERSION
     from open_intelligence.knowledge.store import SCHEMA_VERSION
-    target = {"index": INDEX_VERSION, "graph": 2, "originals": 2, "cases": 6, "knowledge": SCHEMA_VERSION}[kind]
+    target = {"index": INDEX_VERSION, "graph": 2, "originals": 2, "cases": 7, "knowledge": SCHEMA_VERSION}[kind]
     db = sqlite3.connect(path_of(root, kind, legacy))
     try:
         assert db.execute("PRAGMA user_version").fetchone()[0] == target

@@ -10,7 +10,7 @@
     open-intelligence case consultation NAME [URL] [--match-only]
     open-intelligence case projects NAME [--all]
     open-intelligence case project NAME RV… [--confirm | --reject] [--except SG… ...] [--note TEXT] [--yes]
-    open-intelligence case list | show NAME | remove NAME ID | delete NAME
+    open-intelligence case list | show NAME | remove NAME ID --reason TEXT | delete NAME
     open-intelligence case confirm NAME (ID ... | --role ROLE [--match printed-matter|title|topic])
     open-intelligence case order NAME [--output FILE]
     open-intelligence case compare NAME --out DIR [--replace]
@@ -93,6 +93,7 @@ def build_parser() -> argparse.ArgumentParser:
                      help="for a target: which version of the law it is (collected targets get it from DIP)")
     commands["import"].add_argument("order", help=f"comparison order (JSON, format {comparison.ORDER_FORMAT})")
     commands["remove"].add_argument("member", type=int, help="member id (see 'case show')")
+    commands["remove"].add_argument("--reason", required=True, help="why the member is removed (kept as a note)")
     confirm = commands["confirm"]
     confirm.add_argument("members", type=int, nargs="*", help="member ids (see 'case show')")
     confirm.add_argument("--role", choices=ROLES, help="confirm every proposed member with this role")
@@ -452,7 +453,7 @@ def main(argv=None) -> int:
             store.review(args.name, ids, "confirmed", actor=args.actor, note=args.note)
             print(f"{args.name}: {len(ids)} member(s) confirmed")
         elif args.action == "remove":
-            store.remove(args.name, args.member)
+            store.remove(args.name, args.member, reason=args.reason, actor=args.actor)
             print(f"member {args.member} of {args.name}: removed")
         elif args.action == "delete":
             count = store.delete(args.name)

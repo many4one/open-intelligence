@@ -15,10 +15,26 @@
 <tr><th>Weitergabe</th><td>{{ passing_on }}</td></tr>
 <tr><th>Schutzstufe</th><td>{{ level }}</td></tr>
 <tr><th>SHA-256</th><td><code>{{ retrieval.sha256 }}</code></td></tr>
-<tr><th>Themen</th><td><span class="muted">Zuordnung ab C1.3</span></td></tr>
-<tr><th>Fälle</th><td>{% for c in cases %}<a href="/fall/{{ c }}">{{ c }}</a> {% else %}keinem zugeordnet{% endfor %}</td></tr>
+<tr><th>Themen</th><td>{% for t in topics %}<a href="/eintrag/{{ t.entry.id }}">{{ t.entry.title }}</a>{% if not loop.last %}, {% endif %}{% else %}keinem zugeordnet{% endfor %}</td></tr>
+<tr><th>Fälle</th><td>{% for c in cases %}<a href="/fall/{{ c.name }}">{{ c.name }}</a> <span class="muted">({{ {"hint": "Hinweis", "source": "Stellungnahme", "target": "Fassung"}[c.role] }}{% if c.status != "confirmed" %}, vorgeschlagen{% endif %})</span>{% if not loop.last %}, {% endif %}{% else %}keinem zugeordnet{% endfor %}</td></tr>
 <tr><th>aufgenommen</th><td>{{ retrieval.stored_at[:19].replace("T", " ") }} von {{ meta.imported_by or retrieval.actor }}</td></tr>
 </table>
+<details class="karte" id="zuordnen"><summary>Themen und Fälle zuordnen <span class="muted">(ohne Kopie: dasselbe gespeicherte Original)</span></summary>
+{% if all_topics %}<form method="post" action="/quelle/{{ retrieval.retrieval_id }}/thema"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label for="thema">Thema</label><select id="thema" name="thema">{% for t in all_topics %}<option value="{{ t.id }}">{{ t.title }}</option>{% endfor %}</select>
+<button type="submit">Dem Thema zuordnen</button></form>
+{% else %}<p class="muted">Kein weiteres Thema vorhanden; <a href="/themen">Thema anlegen</a>.</p>{% endif %}
+{% for t in topics %}<form method="post" action="/zuordnung/{{ t.link }}/entfernen"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="zurueck" value="/quelle/{{ retrieval.retrieval_id }}">
+<label for="tg-{{ t.link }}">Aus dem Thema „{{ t.entry.title }}“ entfernen, Grund</label><input id="tg-{{ t.link }}" type="text" name="grund" maxlength="500" required>
+<button type="submit">Entfernen</button></form>{% endfor %}
+{% if all_cases %}<form method="post" action="/quelle/{{ retrieval.retrieval_id }}/fall"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label for="zfall">Fall</label><select id="zfall" name="zielfall">{% for c in all_cases %}<option value="{{ c.name }}">{{ c.title }}</option>{% endfor %}</select>
+<label for="rolle">Rolle im Fall</label><select id="rolle" name="rolle"><option value="hint">Hinweis</option><option value="source">Stellungnahme</option><option value="target">Fassung</option></select>
+<button type="submit">Dem Fall zuordnen</button></form>{% endif %}
+{% for c in cases %}<form method="post" action="/quelle/{{ retrieval.retrieval_id }}/fall-entfernen"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="mitgliedsfall" value="{{ c.name }}"><input type="hidden" name="mitglied" value="{{ c.member }}">
+<label for="fg-{{ c.member }}">Aus dem Fall „{{ c.title }}“ entfernen, Grund <span class="muted">(wird vermerkt)</span></label><input id="fg-{{ c.member }}" type="text" name="grund" maxlength="500" required>
+<button type="submit">Entfernen</button></form>{% endfor %}
+</details>
 <h2>Text</h2>
 {% if versions %}{% for v in versions %}<p><a href="/textfassung/{{ v.id }}">Textfassung T{{ v.id }}</a> · {{ v.chars }} Zeichen{% if v.pages %} · {{ v.pages }} Seiten{% endif %} · {{ v.tool }} {{ v.tool_version }}{% if v.superseded %}<br><span class="muted">Frühere Aufbereitung (Quelltext der Seite). Zitate darin bleiben gültig und werden gegen diese Fassung nachgeprüft; neue Zitate werden in der deterministischen HTML-Textextraktion geprüft. Ein Zitat, das dort nicht steht, ist für eine neue Veröffentlichung neu zu belegen.</span>{% endif %}</p>{% endfor %}
 <p class="muted">Zitate aus diesem Dokument werden gegen diese gespeicherte Textfassung geprüft.</p>

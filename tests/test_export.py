@@ -272,7 +272,7 @@ def test_an_approval_keeps_its_sources_when_the_case_order_or_the_case_changes(s
     s["cases"].add("f", other.sha256, role="source", label="Anderer Verband", authority=AUTHORITY, actor="jutta",
                    found_by=FoundBy.of("manual"))
     first = next(m for m in s["cases"].members("f") if m.sha256 == s["statement"].sha256)
-    s["cases"].remove("f", first.id)  # S1 now names the other paper
+    s["cases"].remove("f", first.id, reason="Test", actor="jutta")  # S1 now names the other paper
     check = s["exporter"].preflight("bericht", purpose=PURPOSE)
     assert any("[[S1]] means something else than at approval" in o for o in check["obstacles"])
     s["cases"].create("g", title="G", actor="jutta")
