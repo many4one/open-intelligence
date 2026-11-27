@@ -178,6 +178,47 @@ Kennungen, Prüfaufwand nach Art der Wiedergabe), Plan in [c1-plan.md](c1-plan.m
   Jinja2 mit HTMX (ADR-069); beide teilen keinen Code.
 - **K8c**, Archivierung des Gold-, Prüf- und Evaluationsstrangs: erst nach Abschluss von C1 neu bewerten.
 
+### Strang Rechercheplaner
+
+**Architektur angenommen am 26.11.2026 (ADR-073 bis ADR-075, PR #170); nichts davon ist umgesetzt.** Konzept,
+Datenmodell, Freigabepunkte, Budgets und Abnahmetests: [rechercheplaner.md](rechercheplaner.md). Die
+Bausteine oben ändern sich erst, wenn ein Schritt R gebaut ist. **Beginn:** erst nachdem C1 abgeschlossen
+ist (C1.2–C1.4), die bekannten Fehler behoben sind und die CI wieder zuverlässig grün ist.
+
+Ziel: Ein dialogorientierter Rechercheplaner in der Redaktion, bei dem die Forschungsfrage die Recherche
+steuert und das Publikationsziel (Denkgut-Format, Wortbudget) ihren Umfang begrenzt. Eine Person bestätigt
+die Vereinbarung (P1) und gibt das Recherchekonzept mit seiner Außenfreigabe frei (P2). Danach arbeitet die
+Recherche alle Fragen durchgehend ab, beginnend mit der eigenen Wissensbasis, und sammelt Entscheidungen im
+Prüfkorb. Sie hält nur bei notwendiger Auftragsänderung, nicht auflösbarem Hindernis, erschöpftem
+Gesamtbudget, Frist oder Haltewunsch. Kein automatischer Abschluss ersetzt eine Aussageprüfung. Jeder
+Netzzugriff geht durch `authorize` (Quellzugriff) mit ausdrücklicher Connector-Erlaubnis je Bereich, neue
+Schutzstufe `rein_lokal`. Quellenqualität wird bezogen auf Quellentyp, Frage und Aussage bewertet
+(Dokument, Belegeignung, Erkenntnisgrundlage), mit versionierten Bewertungsprofilen, ohne Gesamtnote; die
+Auswahl ist mehrstufig mit einer technischen Grundlinie, die immer nutzbar bleibt. Durchsetzung im Code,
+kein Agenten-Framework, keine Bewertungsplattform.
+
+**Reihenfolge (Entscheidung F5):** zuerst C1 abschließen (C1.2–C1.4); danach Strang R, verzahnt mit C2;
+gemeinsame Infrastruktur (Quellzugriff und Connector-Interface mit Monitoring-Schritt 2, dauerhafte
+Hintergrundaufträge, lokale KI-Vorschläge, Sammlungen) nur einmal.
+
+| # | Schritt | Ergebnis |
+| --- | --- | --- |
+| R0 | Konzept, ADR-073–075, dieser Abschnitt | angenommen am 26.11.2026 (PR #170) |
+| R1 | Quellzugriff unter einer Autorisierung, `rein_lokal`, Connector-Interface (K5) und Katalog; alle bestehenden Connectoren darüber | kein Netzzugriff ohne Entscheidung, auch nicht über die Kommandozeile oder Weiterleitungen |
+| R2 | Projekt, Vereinbarung, Konzept mit Außenfreigabe ohne KI; P1/P2; ein Fall je Projekt | Ausführung ohne freigegebenes Konzept technisch verweigert; Löschung hat Vorrang |
+| R3 | Bestandsaufnahme: Vorhandenes, Veraltetes, Lücken, Analysevermerk | keine externe Aufgabe für Beantwortetes |
+| R4 | Ausführung ohne KI: Aktionszustände, Grenzen auf drei Ebenen, Ausführungssperre, Wiederanlauf, Kandidaten, Quellenfamilien, Prüfkorb | kein unkontrollierter Wiederholungsaufruf; kein zweiter Prozess |
+| R5 | Fortschritt und Abschluss ohne KI: drei Stände je Frage, Qualitätskriterien, Gegenbelegsuche, Recherchegrenzen; Bewertungseinträge (technisch, Person) mit allgemeinem Profil und Profilen für parlamentarische Dokumente und Lobbyregister; technische Grundlinie der Vorauswahl | **Meilenstein: vollständiger Ablauf ohne Modell** an einer echten Finanzlobby-Frage |
+| R6 | OpenAlex und Crossref nach Quellenprüfung; Studienprofil nach Prüfung der Referenzen | wissenschaftliche Quellen, Volltext nur mit Lizenz, Rücknahmen aus Anbieterangaben |
+| R7 | Aussagenvorschläge und Quellenbewertung mit lokalem Modell (mit C2) | Vorschläge im Prüfkorb, manuelle Abnahme nach AGENTS.md, empirische Prüfung der Bewertung an einem kleinen Referenzdatensatz |
+| R8 | Planungsgespräch und Konzeptvorschlag | Gespräch kann keine externe Suche auslösen; Vorschlag wirksam erst nach P2 |
+| R9 | Adaptive Steuerung und KI-Vorauswahl mit Modell | Kanarienwort aus dem inneren Kontext erscheint in keiner Anfrage; KI-Vorauswahl nur eingeschaltet, wenn sie die technische Grundlinie empirisch übertrifft |
+| R10 | Publikationsplan und Manuskriptprüfung (mit Sammlungen aus C2) | Kapitel über Budget und Passagen ohne Fragenbezug werden gemeldet |
+
+Abnahmetests je Schritt (Sicherheit S1–S13, Budget B1–B9, Wiederanlauf W1–W7, Abschluss A1–A8,
+Quellenbewertung Q1–Q9, Wiederverwendung V1–V4, Löschung L1–L4; empirische Prüfung 13.5): [rechercheplaner.md, Abschnitt 13](rechercheplaner.md#13-implementierungsplanung-und-abnahmetests).
+Keine kostenpflichtigen Modellaufrufe in der Testsuite.
+
 ### Strang Gesetzgebung
 
 | # | Schritt | Ergebnis |
@@ -267,6 +308,10 @@ löst und die dort verbindlich umgesetzt werden:
   freigibt (`claim release`); gelöscht wird er nur, wenn die Aussage selbst gelöscht wird. Nötig ist ein
   Weg, der bei einer rechtlich erforderlichen Löschung auch den geschützten Inhalt abgeleiteter
   Aussagen, Artikelpassagen und Exporte entfernt.
+- **Netzzugriffe der Connectoren ohne Autorisierung** (Befund aus der Planung des Rechercheplaners,
+  26.11.2026): Abrufe über `acquisition/http.py` fragen `authorize` heute nicht, obwohl schon eine Anfrage
+  Rechercheinteressen verrät (ADR-063). Vorschlag: jeder Netzzugriff als Weg „Quellzugriff“, erzwungen im
+  `Fetcher`, und die Schutzstufe `rein_lokal` (ADR-075, angenommen, nicht umgesetzt; Schritt R1).
 - **Berechtigungsprüfung vor jedem externen Modellaufruf**, nicht erst beim Speichern des Ergebnisses:
   eine gemeinsame Stelle, über die jeder Aufruf nach außen geht und die Autorität, Quellbedingungen jedes
   beteiligten Originals und die Schutzstufe des Bereichs prüft, bevor Inhalt das Gerät verlässt

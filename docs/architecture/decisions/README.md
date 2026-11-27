@@ -2,6 +2,8 @@
 
 ## Geltungsstatus heute (Stand 25.11.2026)
 
+Ergänzt am 26.11.2026 um ADR-073 bis ADR-075 (Rechercheplaner, angenommen, nicht umgesetzt). Die Überschrift behält ihr Datum, weil andere Dokumente auf sie verweisen.
+
 **Diese Tabelle ist maßgeblich dafür, welche Entscheidung heute gilt.** Alle ADR-Dateien behalten ihren
 ursprünglichen Text und ihr historisches „Status: Accepted“; die folgenden Abschnitte dieser Datei sind die
 historischen Indizes der Architekturrevisionen v0.1–v0.10 und bleiben unverändert. „Accepted“ heißt dort
@@ -14,7 +16,7 @@ historischen Indizes der Architekturrevisionen v0.1–v0.10 und bleiben unverän
 | **zurückgestellt** | Gilt für eine Fähigkeit, die derzeit nicht geplant ist (Analysis Runs, Intelligence Packs, Community-Registry, Evaluationsgremien). | Nicht widersprechen, nicht vorab bauen. Erst wieder bewerten, wenn die Fähigkeit in `docs/plan.md` aufgenommen wird. |
 | **abgelöst** | Ein Teil (oder das Ganze) ist durch ein späteres ADR ersetzt. | Den ersetzenden Teil anwenden; der abgelöste Teil gilt nicht mehr. |
 
-Keine Entscheidung ist vollständig abgelöst (Stand mit ADR-072). Teilweise abgelöst sind die unten in der Spalte „abgelöst“ genannten Teile.
+Keine Entscheidung ist vollständig abgelöst (Stand mit ADR-075). Teilweise abgelöst sind die unten in der Spalte „abgelöst“ genannten Teile.
 
 | ADR | Titel (kurz) | Geltung | Heute umgesetzt in / Hinweis | abgelöst |
 | --- | --- | --- | --- | --- |
@@ -28,20 +30,20 @@ Keine Entscheidung ist vollständig abgelöst (Stand mit ADR-072). Teilweise abg
 | 008 | Entitätsauflösung umkehrbar | **aktiv** | `graph/` (nachvollziehbare Identitäten), Wissenseinträge `schema:wert` | – |
 | 009 | Analysis-Run-Semantik | zurückgestellt | keine Runs (Modellläufe in ADR-068 sind keine Runs) | teilweise durch 024 |
 | 010 | Ausführung als Abhängigkeitsgraph | zurückgestellt | – | teilweise durch 025 |
-| 011 | Hybride Planungsautorität | zurückgestellt | – | – |
+| 011 | Hybride Planungsautorität | zurückgestellt; Grundsätze **geplant** nur für Rechercheprojekte (ADR-073) | KI schlägt vor, Validierung deterministisch, Freigabe durch Person; nicht umgesetzt | – |
 | 012 | Nicht-destruktive Pack-Komposition | zurückgestellt | – | – |
 | 013 | Teilerfolg | zurückgestellt | – | – |
 | 014 | Retry und Rerun | zurückgestellt | – | – |
-| 015 | Budget als Laufzeitgrenze | zurückgestellt | nur im eingefrorenen `analyze-original` umgesetzt | verfeinert durch 028 |
+| 015 | Budget als Laufzeitgrenze | zurückgestellt; Grundsätze **geplant** nur für Rechercheprojekte (ADR-074) | nur im eingefrorenen `analyze-original` umgesetzt | verfeinert durch 028 |
 | 016 | Verpflichtende Provenienz | **aktiv** | SHA-256, Byte- und Zeichenbereiche, Werkzeug und Version, Modellläufe, `uid` (ADR-070) | – |
-| 017 | Kontrollierte Planerweiterung | zurückgestellt | – | teilweise durch 025 |
-| 018 | Menschlich bearbeitbare KI-Pläne | zurückgestellt | – | verfeinert durch 026 |
-| 019 | Eingriff während der Ausführung | zurückgestellt | – | teilweise durch 024 |
+| 017 | Kontrollierte Planerweiterung | zurückgestellt; Grundsätze **geplant** nur für Rechercheprojekte (ADR-074) | Erweiterung nur als Änderungsvorschlag mit Freigabe; nicht umgesetzt | teilweise durch 025 |
+| 018 | Menschlich bearbeitbare KI-Pläne | zurückgestellt; Grundsätze **geplant** nur für Rechercheprojekte (ADR-073) | Recherchekonzept bearbeitbar vor P2; nicht umgesetzt | verfeinert durch 026 |
+| 019 | Eingriff während der Ausführung | zurückgestellt; Grundsätze **geplant** nur für Rechercheprojekte (ADR-074) | anhalten, fortsetzen, abbrechen; nicht umgesetzt | teilweise durch 024 |
 | 020 | Policy-gesteuerte Autonomie | zurückgestellt | – | – |
 | 021 | Bewertungen getrennt von Befunden | **aktiv** | Prüfvermerke getrennt von Aussagen, nur anhängend | – |
 | 022 | Explizite Resolution, Autorität | zurückgestellt | mit mehreren prüfenden Personen (Schritt E) neu bewerten | – |
 | 023 | Einfach für Menschen, genau intern | **aktiv** | Grundsatz der Redaktion und der Meldungen | – |
-| 024–032, 034 | Runs, Mandate, Verträge, Teilinputs, Neuberechnung | zurückgestellt | keine Runs | 009/010/017/019 teilweise ersetzt (s. o.) |
+| 024–032, 034 | Runs, Mandate, Verträge, Teilinputs, Neuberechnung | zurückgestellt; Grundsätze von 024, 025, 026, 028 und 032 **geplant** nur für Rechercheprojekte (ADR-073/074) | keine Runs; Run-, Pack-, Graph- und Vertragsarchitektur bleibt zurückgestellt | 009/010/017/019 teilweise ersetzt (s. o.) |
 | 033 | Strukturierte Unsicherheit | **aktiv** | getrennte Prüfungen: Zitat, Verlaufsbefund, Stützung, Bestätigung, „derzeit nicht prüfbar“ | – |
 | 035 | Host-kontrollierter Zugriff | **aktiv** | `OperatorAuthority`, Quellregeln, `authorize` (ADR-071) | – |
 | 036 | Zweckgebundene Kombination | **aktiv** | Bereiche, strengste Regel bei Kombination; bereichsübergreifend erst mit Freigabe (C1.4) | – |
@@ -77,6 +79,9 @@ Keine Entscheidung ist vollständig abgelöst (Stand mit ADR-072). Teilweise abg
 | 070 | Dauerhafte Kennungen | **aktiv** | Schema v5+, `uid` | – |
 | 071 | Schutzstufen, eine Prüfstelle | **aktiv** | `data/protection.py` `authorize` | – |
 | 072 | Angegebene Adresse gibt keine externe KI frei | **aktiv** | Importkern `acquisition/imports.py`, aktuelle Regel in `acquisition/sources.py`: externe KI für eine importierte Datei nur mit ausdrücklichem Opt-in | – |
+| 073 | Rechercheprojekte, Vereinbarung, Freigabepunkte P1–P5, Prüfkorb | geplant (Strang R: R2, R5) | angenommen 26.11.2026; **nicht umgesetzt**, Beginn nach C1 ([rechercheplaner.md](../../rechercheplaner.md)) | – |
+| 074 | Begrenzte durchgehende Ausführung, Budgets, Quellenbewertung | geplant (R3, R4, R5, R7, R9) | angenommen 26.11.2026; **nicht umgesetzt**; KI-Auswahl erst nach empirischer Prüfung | – |
+| 075 | Quellzugriff für jeden Netzzugriff, Außenfreigabe, `rein_lokal` | geplant (R1, R6) | angenommen 26.11.2026; **nicht umgesetzt**: Connector-Abrufe gehen heute noch nicht durch `authorize`, `rein_lokal` gibt es noch nicht | – |
 
 ### Ältere Begriffe und ihre heutige Entsprechung
 
@@ -111,7 +116,7 @@ ADR-049 through ADR-057 record the nine explicitly accepted v0.10 decisions on E
 
 The architecture distinguishes three categories:
 
-1. **Accepted Architecture Decisions:** ADR-001 through ADR-072 and their stated current scope (current applicability: section „Geltungsstatus heute“ above), including the accepted storage and target architecture extensions indexed below; Proposed records are not accepted.
+1. **Accepted Architecture Decisions:** ADR-001 through ADR-075 and their stated current scope (current applicability: section „Geltungsstatus heute“ above), including the accepted storage and target architecture extensions indexed below; Proposed records are not accepted.
 2. **Current architectural model and constraints:** The architecture documents explain concepts, dependencies, and examples consistent with those decisions.
 3. **Explicit OPEN QUESTIONS:** Unresolved alternatives and details, not accepted decisions or implicit implementation assumptions.
 
@@ -239,7 +244,7 @@ Deployment and Storage Independence is consolidated into ADR-058: ADR-055 alread
 
 ## Accepted Target Architecture Extension
 
-The following records have **Status: Accepted** (ADR-062 to ADR-065 under explicit project-owner approval of N1=A, N2=A, N3=A, N4=A, F1=A, F2=A and F3=A on 26 October 2026 (Europe/Berlin), for documentation; ADR-066 to ADR-072 under the owner decisions named in the table). ADR-001 through ADR-061 remain unchanged and none is superseded. The [target architecture overview](../target-architecture.md) contains the decision evidence, boundaries, operating modes, conflicts and open questions. No implementation, infrastructure or network service is authorized, and the architecture revision is not renumbered.
+The following records have **Status: Accepted** (ADR-062 to ADR-065 under explicit project-owner approval of N1=A, N2=A, N3=A, N4=A, F1=A, F2=A and F3=A on 26 October 2026 (Europe/Berlin), for documentation; ADR-066 to ADR-075 under the owner decisions named in the table). ADR-001 through ADR-061 remain unchanged and none is superseded. The [target architecture overview](../target-architecture.md) contains the decision evidence, boundaries, operating modes, conflicts and open questions. No implementation, infrastructure or network service is authorized, and the architecture revision is not renumbered.
 
 | Accepted ADR | Owner decisions | Architectural responsibility | Earlier scope applied |
 | --- | --- | --- | --- |
@@ -254,6 +259,10 @@ The following records have **Status: Accepted** (ADR-062 to ADR-065 under explic
 | [ADR-070: Durable Identifiers for Knowledge Objects](0070-durable-identifiers-for-knowledge-objects.md) | Owner decisions 25.11.2026 (#156, C1.0b) | Random UUID `uid` for every row of the knowledge database, given and kept by triggers; schema v5 migration in one transaction, repeatable and checked by `knowledge migrate`; uids in export manifest v2; a uid is no permission | ADR-016/068 applied |
 | [ADR-071: Workspace Protection Levels and One Authorization for Every Way Out](0071-workspace-protection-levels-and-one-authorization.md) | Owner decisions 25.11.2026 (#156, C1.0c) | Level `standard` or `keine_externe_ki` in the workspace manifest, set by the operator, only stricter; unknown level lets nothing out; one `authorize` for export, external AI, upload, publication and network; no level permits upload or publication; no temporary copies outside the workspace | ADR-035/036/039/060/062/066/067 applied |
 | [ADR-072: A Stated Public Address Never Permits External AI Processing of an Imported File](0072-stated-addresses-never-permit-external-ai.md) | Owner instruction 25.11.2026 (review of #164) | An imported file's stated public URL is provenance only; external processing needs the explicit opt-in at import, refused if the website forbids it; the current rule withdraws it from earlier imports without an opt-in | Amends ADR-067 for imported files; ADR-035/039 applied |
+| [ADR-073: Research Projects with an Agreed Publication Goal and Deterministic Approval Gates](0073-research-projects-and-approval-gates.md) | Owner acceptance 26.11.2026 (PR #170, decisions F1–F12) | Research project in the workspace's knowledge store, one case per project, agreement and concept with checksums, gates P1–P5, three states per question, review queue, halting only for listed reasons, deletion takes precedence | Principles of ADR-011/018/024/026/032 taken over for research projects only |
+| [ADR-074: Bounded Adaptive Research Execution under an Approved Research Concept](0074-bounded-adaptive-research-execution.md) | Owner acceptance 26.11.2026 (PR #170, decisions V3, V5, V6, E1–E5) | Deterministic loop without agent framework, stock-taking first, action states, OS file lock per project, limits on three levels with over-counting reservation, quality criteria, relative source quality with versioned profiles, five-stage selection, empirical check before AI selection | Principles of ADR-015/017/019/025/028/032 for research projects only; ADR-048 applied |
+| [ADR-075: One Authorization for Every Outbound Source Access, Released Outbound Terms and the Level `rein_lokal`](0075-connector-catalogue-and-outbound-search-queries.md) | Owner acceptance 26.11.2026 (PR #170, decisions F2, V1, V2, V4, V7, V8) | Every network access of a connector is a way out decided by `authorize` and enforced in the fetcher; explicit connector permission per workspace with confirmed migration; internal and outbound context separate; documented remaining disclosure; level `rein_lokal`; one connector interface and catalogue | ADR-063 made concrete; ADR-071 extended without weakening; audit item K5 |
+
 
 **Numbering note:** The statement above that no ADR-062 is allocated or reserved referred to the provisional “Deployment and Storage Independence” record, which remains consolidated into ADR-058. Number 062 is now allocated to a different topic. ADR-058 and the historical storage review are not edited.
 
