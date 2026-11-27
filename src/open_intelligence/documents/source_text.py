@@ -109,9 +109,12 @@ def read_permitted(ctx, authority, digest: str, operations=(Operation.READ,)):
     """(retrieval, bytes) of the original whose SHA-256 starts with ``digest``, read through a copy this
     scope may use now: the newest copy among the partitions in which every copy of the bytes permits
     ``operations`` (``ScopeContext.permitted_copies``: the strictest copy of a partition decides, partitions
-    are decided separately). Raises ``OriginalError`` if it is not stored, ``StoreError`` if it is stored but
-    may not be read so."""
+    are decided separately). An original blocked for this scope in the knowledge layer is not read: case
+    texts and comparisons use nothing of it. Raises ``OriginalError`` if it is not stored or blocked,
+    ``StoreError`` if it is stored but may not be read so."""
     _, found = find_by_sha(ctx, authority, digest)
+    if found.sha256 in ctx.blocked_originals():  # the knowledge layer's blocks: here or in the public area
+        raise OriginalError(f"the text of original {found.sha256[:12]} is blocked here")
     copies = ctx.permitted_copies(found.sha256, operations, authority=authority)
     holder, retrieval = max(copies, key=lambda copy: copy[1].retrieved_at)
     return holder.read(retrieval.retrieval_id, authority=authority)

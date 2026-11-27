@@ -26,6 +26,10 @@ import sqlite3
 from open_intelligence.data.original_store import StoreError
 
 KNOWLEDGE_DATABASE = "wissen.sqlite3"
+# The originals a knowledge database blocks. The knowledge store runs the same statement in its own connection,
+# so a block set in a transaction that is still open counts there at once.
+BLOCKED_ORIGINALS = ("SELECT DISTINCT t.original_sha256 FROM text_versions t JOIN blocks b "
+                     "ON b.target_kind = 'text_version' AND b.target_id = t.id")
 
 
 def blocked_in(directory) -> set[str]:
@@ -40,9 +44,7 @@ def blocked_in(directory) -> set[str]:
             if db.execute("PRAGMA user_version").fetchone()[0] == 0 and not db.execute(
                     "SELECT 1 FROM sqlite_master LIMIT 1").fetchone():
                 return set()  # created but still empty: nothing can be blocked in it
-            return {row[0] for row in db.execute(
-                "SELECT DISTINCT t.original_sha256 FROM text_versions t JOIN blocks b "
-                "ON b.target_kind = 'text_version' AND b.target_id = t.id")}
+            return {row[0] for row in db.execute(BLOCKED_ORIGINALS)}
         finally:
             db.close()
     except sqlite3.Error as error:

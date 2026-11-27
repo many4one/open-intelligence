@@ -541,6 +541,19 @@ class KnowledgeStore:
         inputs = db.execute("SELECT inputs FROM history_refs WHERE id = ?", (row["history_ref"],)).fetchone()[0]
         return [item["sha256"] for item in json.loads(inputs)]
 
+    def _blocked_here(self, db) -> set[str]:
+        """SHA-256 of the originals blocked for this scope, as ``ScopeContext.blocked_originals`` gives them;
+        the scope's own blocks are read in ``db``, so one set in the open transaction counts already."""
+        found = {row[0] for row in db.execute(blocks.BLOCKED_ORIGINALS)}
+        if self.ctx.is_private:
+            found |= blocks.blocked_in(self.ctx.root)
+        return found
+
+    def _rests_on(self, db, row, originals) -> bool:
+        """Whether a piece of evidence rests on one of these originals: the original of a quote's text
+        version, or any Fassung a Verlauf finding was computed from (``_sources``)."""
+        return bool(originals) and any(sha in originals for sha in self._sources(db, row))
+
     def _sweep(self, claims: list[int], cache: dict | None = None) -> None:
         """Withdraw the evidence of these claims whose originals are gone or no longer permitted:
         recorded once, and the claim gets a new evidence state. Runs before every read."""
@@ -566,27 +579,26 @@ class KnowledgeStore:
                                (row["id"], detail, _now(), self.authority.actor, row["id"]))
                 for claim in {row["claim"] for row, _ in found}:
                     self._new_state(db, claim, "evidence withdrawn (original gone or no longer permitted)")
-        self._sweep_public_blocks(claims)
+        self._sweep_blocks(claims)
 
-    def _sweep_public_blocks(self, claims: list[int]) -> None:
-        """A block set in the public area takes evidence of this workspace's claims out of their current
-        evidence state, as the workspace's own block does when it is set: the claim gets a new state (the
-        person's earlier decision was for the old one). Nothing is deleted; the evidence rows stay."""
-        if not self.ctx.is_private:
-            return
-        outside = blocks.blocked_in(self.ctx.root)
-        if not outside:
-            return
+    def _sweep_blocks(self, claims: list[int]) -> None:
+        """Evidence that rests on a blocked original leaves the current evidence state of its claim: the
+        claim gets a new state (the person's earlier decision was for the old one). This covers what the
+        block itself could not reach when it was set: a block of the public area, seen from a workspace, and
+        the findings of a Verlauf that was computed from the blocked original (every original of the
+        evidence counts, ``_sources``). Nothing is deleted: evidence, findings and decisions stay."""
         with self._db() as db:
-            affected = {r["claim"] for claim in claims for r in db.execute(
-                "SELECT e.claim, t.original_sha256 FROM evidence e JOIN text_versions t ON t.id = e.text_version "
-                "WHERE e.claim = ?", (claim,)) if r["original_sha256"] in outside}
-            stale = [c for c in sorted(affected)
-                     if json.loads(self._current_state(db, c)["evidence"]) != self._active(db, c)]
+            blocked = self._blocked_here(db)
+            if not blocked:
+                return
+            stale = [claim for claim in sorted(set(claims))
+                     if any(self._rests_on(db, row, blocked) for row in db.execute(
+                         "SELECT * FROM evidence WHERE claim = ?", (claim,)).fetchall())
+                     and json.loads(self._current_state(db, claim)["evidence"]) != self._active(db, claim)]
         if stale:
             with self._transaction() as db:
                 for claim in stale:
-                    self._new_state(db, claim, "evidence blocked in the public area")
+                    self._new_state(db, claim, "evidence rests on a blocked original")
 
     # -- entries --------------------------------------------------------------------------------
 
@@ -1203,15 +1215,17 @@ class KnowledgeStore:
     # -- evidence states ------------------------------------------------------------------------
 
     def _active(self, db, claim: int) -> list[int]:
-        """Ids of a claim's active evidence: not replaced, blocked, invalidated, and neither its text
-        version nor its history reference blocked."""
+        """Ids of a claim's active evidence: not replaced, blocked, invalidated, neither its text version
+        nor its history reference blocked, and none of the originals it rests on blocked for this scope."""
         rows = db.execute("SELECT * FROM evidence WHERE claim = ? ORDER BY id", (claim,)).fetchall()
         replaced = {r["replaces"] for r in rows if r["replaces"] is not None}
         invalid = {r[0] for r in db.execute("SELECT evidence FROM invalidations")}
+        blocked = self._blocked_here(db)
         return [r["id"] for r in rows if r["id"] not in replaced and r["id"] not in invalid
                 and not self._block(db, "evidence", r["id"])
                 and not (r["text_version"] and self._block(db, "text_version", r["text_version"]))
-                and not (r["history_ref"] and self._block(db, "history_ref", r["history_ref"]))]
+                and not (r["history_ref"] and self._block(db, "history_ref", r["history_ref"]))
+                and not self._rests_on(db, r, blocked)]
 
     def _state_digest(self, db, evidence_ids: list[int]) -> str:
         items = []
@@ -1259,6 +1273,7 @@ class KnowledgeStore:
                     and "text version " + self._block(db, "text_version", row["text_version"]))
                 or (row["history_ref"] and self._block(db, "history_ref", row["history_ref"])
                     and "history reference " + self._block(db, "history_ref", row["history_ref"]))
+                or (self._rests_on(db, row, self._blocked_here(db)) and "original blocked")
                 or (db.execute("SELECT 1 FROM invalidations WHERE evidence = ? AND cause = 'withdrawn'",
                                (row["id"],)).fetchone() and "withdrawn")
                 or (row["id"] in self._unverifiable and "permission not checkable")
@@ -1937,9 +1952,16 @@ class KnowledgeStore:
         blocked or deleted here (source withdrawn, privacy, legal requirement …), is not shown, so a block
         cannot be gone round by opening the original. Nothing leaves the workspace."""
         store, retrieval = self.ctx.find_original(retrieval_id, authority=self.authority)
-        outcome, detail = self._permission(retrieval.sha256)
-        if outcome != "ok":
-            raise StoreError("restricted", f"the original may not be read here now ({detail})")
+        # The partition that was asked for decides: every copy of these bytes stored in it must permit
+        # (ADR-036). A permitted copy in another partition releases nothing here (ADR-059).
+        try:
+            for copy in store.list(authority=self.authority, sha256=retrieval.sha256):
+                for operation in READ_OPERATIONS:
+                    store.check(copy, operation, authority=self.authority)
+        except StoreError as error:
+            if error.code in ("store_unavailable", "integrity_failed"):
+                raise
+            raise StoreError("restricted", f"the original may not be read here now ({error.code})") from None
         if retrieval.sha256 in self.ctx.blocked_originals():  # here or in the public area this scope reads
             raise StoreError("blocked", "the text of this original is blocked here; the original is not shown")
         return store.read(retrieval.retrieval_id, authority=self.authority)

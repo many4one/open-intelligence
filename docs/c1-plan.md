@@ -310,8 +310,13 @@ bleibt auch ohne JavaScript bedienbar.
 - Aus C1.2: Dieselben Bytes mehrfach gespeichert: Innerhalb eines Bereichs entscheidet die strengste Kopie
   (ADR-036), Bereiche werden getrennt entschieden (`ScopeContext.permitted_copies`). Das gilt jetzt auch in
   der Wissensschicht, für Fälle und für externe KI; vorher genügte dort eine lesbare Kopie.
-- Bestehende Grenze: Der Fallvergleich (Verlauf) liest die Originale eines Falls, ohne die Sperren der
-  Wissensschicht zu kennen; eine Sperre wirkt dort erst über die Belege und Aussagen.
+- Aus C1.2: Die Sperren gelten auch für Falltexte und den Fallvergleich (Verlauf): `read_permitted` liest
+  kein gesperrtes Original. Ein Beleg zählt als gesperrt, sobald eines seiner Originale gesperrt ist, bei
+  einem Verlaufsbefund jede Fassung, aus der er berechnet wurde; die Aussage bekommt einen neuen Belegstand
+  und ist neu zu prüfen. Befunde und Prüfentscheidungen bleiben gespeichert.
+- Bestehende Grenze: Wird eine Textfassung gelöscht (nicht nur gesperrt), bleibt ein Verlaufsbefund, der aus
+  demselben Original berechnet wurde, verborgen gespeichert. Wer auch ihn entfernen will, löscht den
+  Verlaufsbeleg selbst.
 - Der Webseiten-Import holt keine Seiten aus dem Netz. Die Person lädt die Datei selbst herunter und nennt
   die Adresse.
 

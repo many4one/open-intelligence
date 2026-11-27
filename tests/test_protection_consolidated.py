@@ -346,3 +346,137 @@ def test_external_ai_needs_every_copy_of_the_partition(root, data):
                      adresse="https://ec.europa.eu/nur-frei.txt", extern="ja"))
     [alone] = [r for _, r in library.originals(knowledge) if r.record_id == "nur-frei.txt"]
     opted_in._external_permitted({"external": True, "inputs": [alone.sha256]}, [])  # every copy permits: accepted
+
+
+# -- last review of PR #175 -----------------------------------------------------------------------------------
+
+from open_intelligence.documents import source_text  # noqa: E402
+from open_intelligence.knowledge.articles import Articles  # noqa: E402
+from test_knowledge import LAW_V1, LAW_V2, case_with_versions  # noqa: E402
+
+
+def law_case(root):
+    """A case whose two Fassungen are public originals, and a usable claim that rests on a Verlauf finding."""
+    t1, t2 = put(root, LAW_V1, "v1.txt", None), put(root, LAW_V2, "v2.txt", None)
+    cases = case_with_versions(root, t1, t2)
+    knowledge = KnowledgeStore(context(root, "fall"), AUTHORITY)
+    claim = knowledge.add_claim("Die Vorschrift wurde im Verfahren geändert.", kind="tatsache",
+                                rendering="zusammenfassung", actor="jutta", case="f")
+    knowledge.add_history(claim, designation="§ 1", version="T2", actor="jutta")
+    knowledge.assess(claim, decision="confirmed", note="geprüft", actor="jutta", state=knowledge.status(claim)["state"])
+    assert knowledge.status(claim)["usable"]
+    return t1, t2, cases, claim
+
+
+# 1. case texts and comparisons
+
+@pytest.mark.parametrize("where", ["fall", None], ids=["private Sperre", "öffentliche Sperre"])
+def test_a_blocked_original_is_not_read_for_case_texts_or_comparisons(root, data, where):
+    t1, t2, cases, _ = law_case(root)
+    member = next(m for m in cases.members("f") if m.sha256 == t1.sha256)
+    knowledge = KnowledgeStore(context(root, "fall"), AUTHORITY)
+    assert "§ 1" in cases.text(member, authority=AUTHORITY)
+    assert source_text.read_permitted(context(root, "fall"), AUTHORITY, t1.sha256)[1]
+    assert knowledge.compute("f", "jutta")["history"]
+    block(root, t1, where)
+    with pytest.raises(source_text.OriginalError):
+        source_text.read_permitted(context(root, "fall"), AUTHORITY, t1.sha256)
+    with pytest.raises(Exception) as unreadable:
+        cases.text(member, authority=AUTHORITY)
+    assert "Unreadable" in type(unreadable.value).__name__ and "§ 1" not in str(unreadable.value)
+    with pytest.raises(Exception) as refused:  # no Verlauf is computed from a blocked Fassung
+        knowledge.compute("f", "jutta")
+    assert LAW_V1[:40] not in str(refused.value)
+    other = context(root, "anderer")  # a private block holds in its workspace only; a public one everywhere
+    if where is None:
+        with pytest.raises(source_text.OriginalError):
+            source_text.read_permitted(other, AUTHORITY, t1.sha256)
+    else:
+        assert source_text.read_permitted(other, AUTHORITY, t1.sha256)[1]
+
+
+# 2. history evidence
+
+@pytest.mark.parametrize("where", ["fall", None], ids=["private Sperre", "öffentliche Sperre"])
+def test_a_blocked_original_protects_the_history_findings_that_rest_on_it(root, data, where):
+    t1, t2, _, claim = law_case(root)
+    knowledge = KnowledgeStore(context(root, "fall"), AUTHORITY)
+    articles = Articles(knowledge)
+    articles.create("verlauf", title="Der Verlauf", actor="jutta")
+    articles.take_over("verlauf", claim, actor="jutta")
+    kept = {table: rows_of(root, table) for table in ("evidence", "history_refs", "assessments", "claims")}
+    block(root, t1, where)  # one of the Fassungen the finding was computed from
+    knowledge = KnowledgeStore(context(root, "fall"), AUTHORITY)
+    status = knowledge.status(claim)
+    assert not status["usable"] and not status["evidenced"] and status["finding"] == "none"
+    [evidence] = knowledge.evidence(claim)
+    assert evidence["hidden"] and not evidence["active"]
+    assert knowledge.claim(claim)["text"] is None  # it may repeat what the blocked Fassung said
+    assert knowledge.states(claim)[-1]["evidence"] == []
+    # in the article: the taken-over passage no longer counts as checked
+    blocked_in_article = str(Articles(knowledge).problems("verlauf"))
+    assert f"A{claim}" in blocked_in_article or str(claim) in blocked_in_article
+    # nothing stored was removed or rewritten: evidence, the finding's snapshot, the person's decision
+    assert {table: rows_of(root, table) for table in kept} == kept
+    # the other workspace: untouched by a private block
+    assert (t1.sha256 in context(root, "anderer").blocked_originals()) is (where is None)
+
+
+# 3. the frozen review interface and current source permissions
+
+def test_the_review_interface_respects_a_withdrawn_permission_without_a_block(root, data, monkeypatch):
+    visible = indexed(root, connector_original(root, name="offen", title="Offen", text=OPEN))
+    closed = indexed(root, connector_original(root, name="zu", title="Entzogen", text=SECRET))
+    review = ReviewData(str(root), workspace="fall", actor="jutta")
+    assert "Geheime" in review.extracted_text(closed.sha256) and review.original(closed.retrieval_id)
+    assert review.chunks_for(closed.sha256, quote="Geheime Steuer")
+    refuse(monkeypatch, closed.retrieval_id)  # the source's current rules no longer permit reading; no block
+    assert closed.sha256 not in context(root, "fall").blocked_originals()
+    assert review.extracted_text(closed.sha256) is None
+    assert review.chunks_for(closed.sha256, quote="Geheime Steuer") == []
+    with pytest.raises(ReviewError):
+        review.original(closed.retrieval_id)
+    assert review._evidence(closed.retrieval_id, "Geheime Steuer", None)["status"] == "original_unavailable"
+    assert "Offene Steuer" in review.extracted_text(visible.sha256) and review.original(visible.retrieval_id)
+
+
+def test_the_review_interface_applies_the_strictest_copy_of_a_partition(root, data, monkeypatch):
+    first, second = stored_twice(root)
+    # the index record names both captures; it is decided as a whole, as in the search
+    added = documents_service.process(context(root, "fall"), second.retrieval_id, authority=EVERYTHING,
+                                      extraction=documents_service.ExtractionConfig(),
+                                      chunking=documents_service.ChunkConfig())
+    assert added.status == "capture_added"
+    review = ReviewData(str(root), workspace="fall", actor="jutta")
+    assert review.original(first.retrieval_id) and review.extracted_text(first.sha256)
+    refuse(monkeypatch, second.retrieval_id)
+    for retrieval in (first, second):
+        with pytest.raises(ReviewError):
+            review.original(retrieval.retrieval_id)
+    assert review.extracted_text(first.sha256) is None and review.chunks_for(first.sha256, quote="Dasselbe") == []
+
+
+# 4. the stored original, asked for directly at the knowledge store
+
+@pytest.mark.parametrize("refused", ["own", "public"])
+def test_read_original_decides_by_the_partition_that_was_asked_for(root, data, monkeypatch, refused):
+    own, public = same_bytes_in_both_partitions(root)
+    knowledge = KnowledgeStore(context(root, "fall"), AUTHORITY)
+    assert knowledge.read_original(own.retrieval_id)[1] == knowledge.read_original(public.retrieval_id)[1]
+    closed, still_open = (own, public) if refused == "own" else (public, own)
+    refuse(monkeypatch, closed.retrieval_id)
+    with pytest.raises(StoreError) as denied:  # a permitted copy elsewhere releases nothing
+        knowledge.read_original(closed.retrieval_id)
+    assert denied.value.code == "restricted"
+    retrieval, content = knowledge.read_original(still_open.retrieval_id)
+    assert retrieval.retrieval_id == still_open.retrieval_id and content
+
+
+def test_read_original_needs_every_copy_of_the_partition_asked_for(root, data, monkeypatch):
+    first, second = stored_twice(root)
+    knowledge = KnowledgeStore(context(root, "fall"), AUTHORITY)
+    assert knowledge.read_original(first.retrieval_id)[1]
+    refuse(monkeypatch, second.retrieval_id)
+    for retrieval in (first, second):
+        with pytest.raises(StoreError):
+            knowledge.read_original(retrieval.retrieval_id)

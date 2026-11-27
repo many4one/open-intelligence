@@ -63,7 +63,6 @@ class ReviewData:
         self.ctx = context(store, workspace)
         self.actor = actor
         self.authority = operator_authority(actor, service.DISCLOSE)
-        self._authorizer = service._Authorizer(self.ctx, self.authority)   # the search's disclosure check
         self.runs_dir = Path(runs_dir) if runs_dir else None
 
     # -- overview ---------------------------------------------------------------------
@@ -71,6 +70,21 @@ class ReviewData:
         """The originals blocked for this scope in the knowledge layer, read now (``data.blocks``): nothing of
         them is shown here, whatever their source rules say."""
         return self.ctx.blocked_originals()
+
+    def _withheld(self, sha256: str, captures: list) -> list[str]:
+        """Why nothing of this original may be shown now (the search's disclosure check, asked anew every
+        time): it is blocked, or a capture's stored or current source rules no longer permit reading and
+        passing on. ``captures``: every capture the shown content comes from; the strictest decides."""
+        return service._Authorizer(self.ctx, self.authority).problems(sha256, captures)
+
+    def _indexed(self, sha256: str):
+        """The chunks of a document as indexed, for every readable index whose record may be shown now (per
+        index record, as the search decides); nothing if it is blocked or no longer permitted."""
+        for _, index in service.readable_indexes(self.ctx):
+            chunks = index.chunk_locations(sha256)
+            record = next((d for d in index.documents() if d["sha256"] == sha256), {}) if chunks else {}
+            if chunks and not self._withheld(sha256, record.get("captures", [])):
+                yield chunks
 
     def overview(self) -> dict:
         blocked = self._blocked()
@@ -97,7 +111,7 @@ class ReviewData:
             if window is None:
                 continue
             captures = window["document"].get("captures", [])
-            problems = self._authorizer.problems(window["chunk"]["sha256"], captures)
+            problems = self._withheld(window["chunk"]["sha256"], captures)
             if problems:
                 return {"chunk_id": chunk_id, "withheld": sorted(set(problems))}
             return {**window, "index_scope": scope, "sources": captures,
@@ -115,12 +129,7 @@ class ReviewData:
         ranges where the index has them, otherwise by finding the quotation in the chunk
         text (method stated with every result)."""
         out = []
-        if sha256 in self._blocked():
-            return out
-        for _, index in service.readable_indexes(self.ctx):
-            chunks = index.chunk_locations(sha256)
-            if not chunks:
-                continue
+        for chunks in self._indexed(sha256):
             if byte_range and all(c["byte_start"] is not None for c in chunks):
                 start, end = byte_range
                 out = [{"chunk_id": c["chunk_id"], "method": "original byte ranges overlap"}
@@ -140,8 +149,13 @@ class ReviewData:
             raise ReviewError("invalid retrieval id")
         try:
             holder, retrieval = self.ctx.find_original(retrieval_id, authority=self.authority)
-            if retrieval.sha256 in self._blocked():
-                raise StoreError("blocked", "the text of this original is blocked")
+            # every copy of these bytes in the partition asked for must permit now (the strictest decides)
+            copies = [{"retrieval_id": copy.retrieval_id}
+                      for copy in holder.list(authority=self.authority, sha256=retrieval.sha256)]
+            problems = self._withheld(retrieval.sha256, copies)
+            if problems:
+                raise StoreError(problems[0], "the text of this original is blocked" if problems == ["blocked"]
+                                 else "the source's rules do not permit showing it now")
             _, content = holder.read(retrieval_id, authority=self.authority)
         except StoreError as error:
             raise ReviewError(f"original {retrieval_id[:12]}… not available: {error.code}"
@@ -171,13 +185,8 @@ class ReviewData:
 
     def extracted_text(self, sha256: str) -> str | None:
         """The extracted text of a document as indexed (its chunks in order)."""
-        if sha256 in self._blocked():
-            return None
-        for _, index in service.readable_indexes(self.ctx):
-            chunks = index.chunk_locations(sha256)
-            if chunks:
-                return "\n\n".join(c["text"] for c in chunks)
-        return None
+        chunks = next(self._indexed(sha256), None)
+        return "\n\n".join(c["text"] for c in chunks) if chunks else None
 
     def _verifier(self, retrieval_id: str):
         original = self.original(retrieval_id)
