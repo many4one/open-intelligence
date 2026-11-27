@@ -1052,7 +1052,26 @@ private workspace. A workspace shares a claim with it explicitly:
   whatever uses the claim.
 - Sharing is not searching and not publishing. A research release lets a person's view read several
   workspaces; a share makes one claim visible in one workspace; neither includes the other.
-- In this step a shared claim can be read in the target workspace, not yet used in its own claims or articles.
+
+**Working with shared claims** (C2.2, ADR-077, proposed). What a workspace builds on a claim shared with it, it
+writes itself; the system stores a reference to the share, never a copy of the claim or its quotes:
+- An article passage cites a share with `[[G:<uid of the share>]]` (the page „Geteiltes Wissen“ and `knowledge
+  shared` show the mark). A text that repeats the shared claim's wording or one of its quotes is refused. The
+  passage review is bound to exactly this share in exactly this evidence state.
+- A claim of the workspace's own can name a share as its basis: on the claim's page („Grundlage: geteilte
+  Aussagen“) or with `knowledge basis add CLAIM SHARE`; `knowledge basis list CLAIM` and `knowledge basis end ID
+  --reason TEXT` show and end bases. A basis is a dependency, not evidence: the claim still needs evidence and a
+  review of its own, and it is not usable while its basis may not be used.
+- When a share ends (revoked, another evidence state, a block or deletion at its origin, a withdrawn source
+  permission, a missing protection level, unreadable share data), everything that rests on it is reported as
+  affected at the next read: the claim, the passages citing the share or the claim, the article's approval,
+  and exports already released. Nothing new is approved or released. Sharing again gives a new share; nothing
+  is rebound to it.
+- The strictest protection level of the shares involved goes with the claim, the passage, the article and
+  every share onward: an external model proposal for such an article is refused under `keine_externe_ki`.
+- An export names the share and its evidence state; it does not contain the shared claim or its quote. The
+  author's own wording stays as a version after a share ends, no longer approved or usable; exported files
+  that were handed on cannot be called back.
 
 **Importing a document** (C1.1, „Dokument aufnehmen“ on the same page). The upload uses the same import core as
 `originals import` and the same rules:

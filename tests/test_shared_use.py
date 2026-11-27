@@ -722,6 +722,7 @@ def test_bases_follow_the_same_rules_on_the_command_line_and_in_the_redaktion(ro
     assert "nicht verwendbar" in out and "Grundlage nicht mehr verwendbar" in out
     page = shown(c.get(f"/aussage/{claim}").text)
     assert "Teilung widerrufen" in page and "Grundlage nicht mehr verwendbar" in page
+    assert "Diese Aussage nennt eine geteilte Aussage als Grundlage" in page
     seen = c.get("/geteilt").text
     assert "Betroffen" in shown(seen) and f"A{claim}" in shown(seen) and not foreign(seen)
     assert "Grundlage" in shown(c.get("/artikel/einordnung").text)
