@@ -6,7 +6,9 @@ Rules, for every entry point (the Redaktion and the command line are adapters):
 
 - **Without a valid release, no other workspace.** The releases are asked anew at every search
   (``ResearchReleases.valid_for``): for this person, naming this workspace, not revoked, not expired. A
-  workspace no release names is not searched, not counted and not mentioned.
+  workspace no release names is not searched, not counted and not mentioned. They are asked **again
+  immediately before anything is given out** (``_still_valid``): what a release permitted when the search
+  began but no longer permits when it ends is not in the answer.
 - **Each scope is asked with its own context and its own checks.** A workspace's originals are searched
   through its own library gate (``library.search``: its blocks and those of the public area, every copy's
   source rules), its claims through its own knowledge store (``usable_claims``: evidenced, decided, not
@@ -158,26 +160,69 @@ def documents(ctx: ScopeContext, authority, query: str, *, person: str, mode: st
             part.problem = "kann gerade nicht gelesen werden"
             continue
         results += hits
+    searched, results = _still_valid(ctx, searched, results, person=person, now=now)
     return {"query": query, "mode": mode, "results": results, "parts": _report(searched, results),
             "facets": {"scope": _count(results, lambda r: [r["scope_label"]])}}
 
 
+def _still_valid(ctx: ScopeContext, searched: list[Part], results: list[dict], *, person: str,
+                 now=None) -> tuple[list[Part], list[dict]]:
+    """Asked immediately before anything of a search is given out: the releases, read anew. A workspace that no
+    valid release names any more (revoked, expired, unreadable, the workspace without a protection level) is
+    taken out, with every result it gave; it is then not counted and not named, as if it had never been
+    searched. A workspace another valid release still names stays, under the releases that hold now. So a
+    release that ends while a search runs gives nothing of that search."""
+    valid = {part.key: part for part in parts(ctx, person=person, now=now)}
+    kept = []
+    for part in searched:
+        if part.kind == RELEASED:
+            if part.key not in valid:
+                continue
+            part.releases = valid[part.key].releases
+        kept.append(part)
+    keys = {part.key for part in kept}
+    return kept, [result for result in results if result["scope_key"] in keys]
+
+
+def _usable(knowledge: KnowledgeStore, part: Part, ids: list[int], blocked_here) -> list[dict]:
+    """The claims among ``ids`` that are usable in their scope now and may be shown in this view. A claim of
+    another scope that rests on an original blocked in the scope the view is opened in is none (the strictest
+    rule holds for what is combined, ADR-036)."""
+    return [claim for claim in knowledge.usable_claims(ids)
+            if part.kind == OWN or not knowledge.claim_sources(claim["id"]) & blocked_here]
+
+
 def topics(ctx: ScopeContext, authority, *, person: str, now=None) -> list[dict]:
-    """The topics of the scopes of the view, one per identity (``thema:<name>``): the same topic in several
-    scopes is one topic here. Blocked entries are no topics."""
-    found: dict[str, dict] = {}
-    for part in parts(ctx, person=person, now=now):
+    """The topics the view offers for the search in claims, one per identity (``thema:<name>``): the same
+    topic in several scopes is one topic here. A topic is listed only if, in a scope of the view, it has at
+    least one claim that the search would show now (``_usable``). A topic whose claims are all unchecked,
+    rejected, blocked or resting on a source that is no longer permitted is not named, nor one that only has
+    documents or cases: what a scope does not show contributes to no topic (docs/c1-plan.md §6), and choosing
+    a listed topic always finds something."""
+    searched = parts(ctx, person=person, now=now)
+    blocked_here = ctx.blocked_originals()
+    found = []
+    for part in searched:
         try:
             with sqlite_schema.reading_only() if part.kind != OWN else _nothing():
                 knowledge = _knowledge(part, authority)
-                if part.kind != OWN and not knowledge.path.is_file():
+                if not knowledge.path.is_file():
                     continue
+                listed = []
                 for entry in knowledge.entries():
-                    if entry["kind"] == "thema" and not entry["hidden"]:
-                        found.setdefault(entry["identity"], {"identity": entry["identity"], "title": entry["title"]})
+                    if entry["kind"] != "thema" or entry["hidden"]:
+                        continue
+                    if _usable(knowledge, part, _claims_of_topic(knowledge, entry["identity"]), blocked_here):
+                        listed.append({"identity": entry["identity"], "title": entry["title"],
+                                       "scope_key": part.key})
         except UNREADABLE:
             continue
-    return sorted(found.values(), key=lambda t: (t["title"].lower(), t["identity"]))
+        found += listed
+    _, found = _still_valid(ctx, searched, found, person=person, now=now)
+    merged: dict[str, dict] = {}
+    for topic in found:
+        merged.setdefault(topic["identity"], {"identity": topic["identity"], "title": topic["title"]})
+    return sorted(merged.values(), key=lambda t: (t["title"].lower(), t["identity"]))
 
 
 def _claims_of_topic(knowledge: KnowledgeStore, identity: str) -> list[int]:
@@ -254,11 +299,7 @@ def claims(ctx: ScopeContext, authority, query: str = "", *, person: str, topic:
                 cases = {c["name"]: c["title"] for c in CaseStore(part.ctx).list()} \
                     if CaseStore(part.ctx).path.exists() else {}
                 hits = []
-                for claim in knowledge.usable_claims(ids[:limit]):
-                    # a claim of another scope that rests on an original blocked in the scope the view is
-                    # opened in is no result here (the strictest rule holds for what is combined, ADR-036)
-                    if part.kind != OWN and knowledge.claim_sources(claim["id"]) & blocked_here:
-                        continue
+                for claim in _usable(knowledge, part, ids[:limit], blocked_here):
                     status = claim["status"]
                     hits.append({
                         "scope": part.kind, "scope_key": part.key, "scope_label": part.label,
@@ -274,6 +315,7 @@ def claims(ctx: ScopeContext, authority, query: str = "", *, person: str, topic:
             part.problem = "kann gerade nicht gelesen werden"
             continue
         results += hits
+    searched, results = _still_valid(ctx, searched, results, person=person, now=now)
     return {"query": query, "topic": topic, "results": results, "parts": _report(searched, results),
             "facets": {"scope": _count(results, lambda r: [r["scope_label"]]),
                        "case": _count(results, lambda r: [f"{r['scope_label']}: {r['case_title'] or r['case']}"]

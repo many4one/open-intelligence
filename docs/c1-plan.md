@@ -395,7 +395,20 @@ bleibt auch ohne JavaScript bedienbar.
 - Aus C1.4: Eine Recherchefreigabe (`data/releases.py`) nennt Zweck, mindestens zwei Arbeitsbereiche, die
   Person, deren Rechercheansicht sie gilt, Zeitpunkt und Gültigkeit; Anlegen und Widerruf stehen in der
   Freigabe selbst, gelöscht wird sie nie. Sie gilt für die Ansicht dieser Person in jedem der genannten
-  Bereiche. Protokolliert werden Anlegen und Widerruf, nicht die einzelnen Suchanfragen.
+  Bereiche. Protokolliert werden Anlegen und Widerruf, nicht die einzelnen Suchanfragen. Jede Freigabe wird
+  beim Lesen und vor dem Speichern vollständig geprüft (`releases.validate`): Inhalt, Zeiten (angelegt nicht
+  in der Zukunft, gültig bis nach dem Anlegen) und Widerruf (wann, wer, warum; Zeitpunkt zwischen Anlegen und
+  jetzt). Eine Datei, die das nicht erfüllt, ist keine Freigabe. Die Dateien sind nicht signiert: Wer in den
+  Speicher schreiben kann, kann eine stimmige Freigabe anlegen, wie er einen Arbeitsbereich anlegen kann.
+- Aus C1.4: Die Freigaben werden zu Beginn einer Suche und **unmittelbar vor der Ausgabe erneut** gelesen.
+  Endet eine Freigabe während einer laufenden Suche (Widerruf, Ablauf, beschädigte Datei, Bereich ohne
+  Schutzstufe), enthält die Antwort nichts aus dem betroffenen Bereich und nennt ihn nicht. Zwischen dieser
+  letzten Prüfung und der Anzeige im Browser liegt nur noch die Ausgabe selbst; eine schon angezeigte Seite
+  wird nicht zurückgeholt.
+- Aus C1.4: Die Themenliste der Rechercheansicht nennt ein Thema nur, wenn es in einem Bereich der Ansicht
+  mindestens eine Aussage hat, die die Suche jetzt zeigen würde. Themen nur mit ungeprüften, verworfenen,
+  gesperrten oder nicht mehr erlaubten Aussagen, oder nur mit Dokumenten und Fällen, fehlen dort (auf der
+  Seite „Themen“ des eigenen Bereichs stehen sie weiter).
 - Aus C1.4, Zugriffsgrenze: **Die Rechercheansicht** (`knowledge/research.py`, Seite „Recherche“) nennt
   keinen Arbeitsbereich, den keine für diese Person gültige Freigabe nennt: nicht in Treffern, Zahlen,
   Facetten oder der Themenliste, und auch keine widerrufene, abgelaufene oder fremde Freigabe. **Die
@@ -436,7 +449,10 @@ bleibt auch ohne JavaScript bedienbar.
   neue Zeile. Verbleibende Grenze, mit Test: Was sich außerhalb der Wissensdatenbank ändert (Quellregeln,
   Sperren des öffentlichen Bereichs, Fallspeicher), ändert den Fingerabdruck nicht. Wird eine Aussage so
   wieder verwendbar, findet die Wortsuche sie erst nach dem nächsten Neuaufbau, die Themensuche sofort; wird
-  sie so unverwendbar, wird sie nie gezeigt. Texte von
+  sie so unverwendbar, wird sie nie gezeigt. Datenbank und Index sind zwei Dateien: Ein Schreibvorgang
+  zwischen dem letzten Lesen und dem Speichern des Index lässt sich nicht ausschließen. Er wird direkt nach
+  dem Speichern gesucht; dann sagt der Index von sich selbst, dass er veraltet ist. Unabhängig davon
+  vergleicht jede Suche den Fingerabdruck erneut mit der Datenbank. Texte von
   Aussagen, deren Berechtigung ohne Sperre entzogen wurde, bleiben bis dahin im Index, werden aber nie
   gezeigt.
 - Aus C1.4: Treffer werden je Bereich in dessen eigener Rangfolge gezeigt, nicht über Bereiche hinweg

@@ -91,6 +91,48 @@ def end_of(value: str) -> str:
         raise ReleaseError("valid until: a date (YYYY-MM-DD) or a date and time with a time zone") from None
 
 
+FIELDS = frozenset({"release_id", "purpose", "workspaces", "person", "created_by", "created_at", "valid_until",
+                    "revoked"})
+SKEW = 300  # seconds a recorded time may lie ahead of this machine's clock
+
+
+def _line(value, what: str) -> None:
+    if not isinstance(value, str) or not value.strip() or len(value) > MAX_PURPOSE or any(ord(c) < 32 for c in value):
+        raise ReleaseError(f"the release does not hold together ({what})")
+
+
+def validate(release: Release, *, now: datetime | None = None) -> None:
+    """The one check of what a release must be, for every release that is read and every one that is stored;
+    raises ``ReleaseError``. Content: an id, at least two different workspace ids, purpose, person and creator
+    as one line each. Time: created and valid until are moments with a time zone, created not in the future,
+    valid until after created. A revocation names exactly when, by whom and why; its moment lies between the
+    creation and now. A release that fails is no release: it permits nothing and is listed as unreadable."""
+    now = now or _now()
+    try:
+        if not (isinstance(release.release_id, str) and _ID.match(release.release_id)):
+            raise ReleaseError("the release does not hold together (id)")
+        workspaces = release.workspaces
+        if not (isinstance(workspaces, tuple) and all(isinstance(w, str) and _ID.match(w) for w in workspaces)
+                and len(set(workspaces)) == len(workspaces) >= 2):
+            raise ReleaseError("a release includes at least two workspaces")
+        for value, what in ((release.purpose, "purpose"), (release.person, "person"),
+                            (release.created_by, "created by")):
+            _line(value, what)
+        created, until = _moment(release.created_at), _moment(release.valid_until)
+        if created.timestamp() > now.timestamp() + SKEW or until <= created:
+            raise ReleaseError("the release does not hold together (times)")
+        if release.revoked is not None:
+            revoked = release.revoked
+            if not isinstance(revoked, dict) or set(revoked) != {"at", "by", "reason"}:
+                raise ReleaseError("the release does not hold together (revocation)")
+            _line(revoked["by"], "revoked by"), _line(revoked["reason"], "reason")
+            at = _moment(revoked["at"])
+            if at < created or at.timestamp() > now.timestamp() + SKEW:
+                raise ReleaseError("the release does not hold together (time of revocation)")
+    except (ValueError, TypeError, AttributeError):
+        raise ReleaseError("the release does not hold together") from None
+
+
 class ResearchReleases:
     """The research releases of one store."""
 
@@ -109,20 +151,17 @@ class ResearchReleases:
             raise ReleaseError("no such release")
         try:
             data = json.loads(path.read_text())
+            if not isinstance(data, dict) or set(data) != FIELDS | {"format"} or data["format"] != FORMAT:
+                raise ValueError("not a release of this format")
+            if not isinstance(data["workspaces"], list):
+                raise ValueError("workspaces must be a list")
             release = Release(data["release_id"], data["purpose"], tuple(data["workspaces"]), data["person"],
-                              data["created_by"], data["created_at"], data["valid_until"], data.get("revoked"))
-            _moment(release.created_at), _moment(release.valid_until)
-            sound = (data.get("format") == FORMAT and release.release_id == path.stem
-                     and all(isinstance(w, str) and _ID.match(w) for w in release.workspaces)
-                     and len(set(release.workspaces)) == len(release.workspaces) >= 2
-                     and all(isinstance(v, str) and v.strip() for v in (release.purpose, release.person,
-                                                                       release.created_by))
-                     and (release.revoked is None or (isinstance(release.revoked, dict) and all(
-                         isinstance(release.revoked.get(k), str) for k in ("at", "by", "reason")))))
+                              data["created_by"], data["created_at"], data["valid_until"], data["revoked"])
         except (OSError, ValueError, KeyError, TypeError):
             raise ReleaseError("the release cannot be read") from None
-        if not sound:
+        if release.release_id != path.stem:
             raise ReleaseError("the release does not hold together")
+        validate(release)
         return release
 
     def _write(self, release: Release) -> None:
@@ -170,10 +209,26 @@ class ResearchReleases:
             raise ReleaseError("a release includes at least two workspaces")
         if self.root.is_symlink() or self.directory.is_symlink():
             raise ReleaseError("store paths must not be symbolic links")
-        return Release(uuid.uuid4().hex, purpose, tuple(named), person, actor, _now().isoformat(), until)
+        release = Release(uuid.uuid4().hex, purpose, tuple(named), person, actor, _now().isoformat(), until)
+        validate(release)
+        return release
 
     def save(self, release: Release) -> Release:
-        """Store a ``checked`` release; from now on it holds."""
+        """Store a new release; from now on it holds. Whatever object is passed, it is checked here again in
+        full, as ``checked`` does: what a release must be (``validate``), that it is valid now (not revoked,
+        not expired), and that every workspace it names exists and has a protection level now. Time may have
+        passed and a workspace may have changed since ``checked``; and nothing is stored on the word of the
+        caller."""
+        validate(release)
+        if release.state(_now()) != "valid":
+            raise ReleaseError("only a release that is valid now is stored (not revoked, valid until in the future)")
+        for workspace_id in release.workspaces:
+            try:
+                workspace = self.registry._load(self.registry.path(workspace_id))
+            except ScopeError:
+                raise ReleaseError("a release names workspaces that exist") from None
+            if workspace.protection is None:
+                raise ReleaseError(f"workspace {workspace.label} has no protection level; nothing leaves it")
         if self.root.is_symlink() or self.directory.is_symlink():
             raise ReleaseError("store paths must not be symbolic links")
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -220,6 +275,7 @@ class ResearchReleases:
                 raise ReleaseError("this release is already revoked")
             revoked = Release(**{**release.__dict__, "revoked": {"at": _now().isoformat(), "by": actor,
                                                                   "reason": reason}})
+            validate(revoked)
             self._write(revoked)
         return revoked
 

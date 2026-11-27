@@ -1129,8 +1129,16 @@ class KnowledgeStore:
             fingerprint = after
         else:
             fingerprint = ""  # still changing: stored as behind, the next search builds again
-        return self.ctx.claim_index().rebuild([(c["id"], c["text"]) for c in usable], fingerprint=fingerprint,
-                                              protection=self.ctx.protection)
+        rows = [(c["id"], c["text"]) for c in usable]
+        index = self.ctx.claim_index()
+        meta = index.rebuild(rows, fingerprint=fingerprint, protection=self.ctx.protection)
+        # The database and the index are two files: a write between the last reading above and the stored
+        # index cannot be excluded. It is looked for right after storing; if there was one, the index says of
+        # itself that it is behind (no fingerprint), instead of naming a state it may not hold. Every search
+        # compares the fingerprint with the database again in any case (``claim_index_state``).
+        if fingerprint and self.claim_fingerprint() != fingerprint:
+            meta = index.rebuild(rows, fingerprint="", protection=self.ctx.protection)
+        return meta
 
     def claim_index_state(self) -> dict:
         """``built`` (is there an index of this scope), ``current`` (built from the database as it is now),

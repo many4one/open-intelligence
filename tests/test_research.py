@@ -834,3 +834,213 @@ def test_what_changes_outside_the_database_does_not_show_in_the_fingerprint(root
     assert len(claims(root, "", topic="thema:kostendeckel")["results"]) == 2
     store_of(root, "anderer").rebuild_claim_index()
     assert len(claims(root)["results"]) == 2
+
+
+# -- review of b4262e9 -----------------------------------------------------------------------------------------------
+# 1. a release is checked again before anything of a search is given out
+
+from open_intelligence.data.releases import Release  # noqa: E402
+from open_intelligence.knowledge import library  # noqa: E402
+from open_intelligence.knowledge.claim_index import ClaimIndex  # noqa: E402
+
+SEARCHES = {
+    "documents": (lambda root: documents(root), library, "search_partitions"),
+    "claims": (lambda root: claims(root), KnowledgeStore, "usable_claims"),
+    "claims of a topic": (lambda root: claims(root, "", topic="thema:kostendeckel"), KnowledgeStore, "usable_claims"),
+}
+
+
+def during(monkeypatch, target, name, act):
+    """Run ``act`` once, at the end of the first call of ``target.name`` that reads the workspace ``anderer``:
+    while a search is under way, after it read that workspace."""
+    real, done = getattr(target, name), []
+
+    def wrapped(*args, **kwargs):
+        result = real(*args, **kwargs)
+        store = args[0]
+        if not done and "anderer" in store.ctx.label:
+            done.append(True)
+            act()
+        return result
+    monkeypatch.setattr(target, name, wrapped)
+    return done
+
+
+@pytest.mark.parametrize("search", list(SEARCHES))
+@pytest.mark.parametrize("change", ["revoked", "damaged", "protection lost"])
+def test_a_release_that_ends_while_a_search_runs_gives_nothing_of_that_search(root, three, monkeypatch,
+                                                                               search, change):
+    made = release(root, "fall", "anderer")
+    run, target, name = SEARCHES[search]
+    assert len(run(root)["results"]) == 2
+    path = root / "research_releases" / f"{made.release_id}.json"
+
+    def end():
+        if change == "revoked":
+            ResearchReleases(root).revoke(made.release_id, actor="jutta", reason="sofort")
+        elif change == "damaged":
+            path.write_text("{")
+        else:
+            manifest = context(root, "anderer").directory / "workspace.json"
+            data = json.loads(manifest.read_text())
+            data.pop("protection")
+            manifest.write_text(json.dumps(data))
+    done = during(monkeypatch, target, name, end)
+    report = run(root)
+    assert done == [True]  # the other workspace had been read when the release ended
+    assert [r["scope"] for r in report["results"]] == ["own"]
+    text = json.dumps(report, ensure_ascii=False)
+    assert "anderer" not in text and "lehnt" not in text
+    assert [p["kind"] for p in report["parts"]] == ["own", "public"]
+    assert sum(f["count"] for f in report["facets"]["scope"]) == 1
+
+
+def test_a_workspace_still_named_by_another_valid_release_stays(root, three, monkeypatch):
+    first = release(root, "fall", "anderer")
+    release(root, "fall", "anderer", "dritter")
+    done = during(monkeypatch, KnowledgeStore, "usable_claims",
+                  lambda: ResearchReleases(root).revoke(first.release_id, actor="jutta", reason="sofort"))
+    report = claims(root)
+    assert done == [True] and len(report["results"]) == 3
+    other = next(p for p in report["parts"] if p["label"] == "anderer")
+    assert [r["release_id"] for r in other["releases"]] != [first.release_id] and len(other["releases"]) == 1
+
+
+def test_the_topic_list_names_nothing_of_a_release_that_ended_meanwhile(root, three, monkeypatch):
+    made = release(root, "fall", "anderer")
+    knowledge = store_of(root, "anderer")
+    only = knowledge.add_topic("nur-dort", title="Nur dort", actor="jutta")
+    knowledge.assign(only, "claim", str(three["anderer"]["claim"]), actor="jutta")
+    listed = lambda: [t["identity"] for t in research.topics(context(root, "fall"), EVERYTHING, person="jutta")]  # noqa: E731
+    assert listed() == ["thema:kostendeckel", "thema:nur-dort"]
+    done = during(monkeypatch, KnowledgeStore, "usable_claims",
+                  lambda: ResearchReleases(root).revoke(made.release_id, actor="jutta", reason="sofort"))
+    assert listed() == ["thema:kostendeckel"] and done == [True]
+
+
+# 3. the topics of the view are those with a usable claim
+
+def test_a_topic_without_a_usable_claim_is_not_in_the_topic_list(root, three, monkeypatch):
+    release(root, "fall", "anderer")
+    listed = lambda: [t["identity"] for t in research.topics(context(root, "fall"), EVERYTHING, person="jutta")]  # noqa: E731
+    knowledge, own = store_of(root, "anderer"), store_of(root, "fall")
+    secret = knowledge.add_topic("vertrauliches-vorhaben", title="Vertrauliches Vorhaben", actor="jutta")
+    assert listed() == ["thema:kostendeckel"]  # a topic without any claim
+    unchecked = knowledge.add_claim("Noch ungeprüft.", kind="einordnung", rendering="interpretation", actor="jutta")
+    knowledge.assign(secret, "claim", str(unchecked), actor="jutta")
+    own.assign(own.add_topic("leer", title="Leeres Thema", actor="jutta"), "original",
+               three["fall"]["statement"].sha256, actor="jutta")
+    assert listed() == ["thema:kostendeckel"]  # only an unchecked claim; in this workspace only a document
+    knowledge.assign(secret, "claim", str(three["anderer"]["claim"]), actor="jutta")
+    assert listed() == ["thema:kostendeckel", "thema:vertrauliches-vorhaben"]
+    # the claim stops being usable: blocked, or its source's permission withdrawn (nothing is recorded there)
+    refuse(monkeypatch, three["anderer"]["statement"].retrieval_id)
+    assert listed() == ["thema:kostendeckel"]
+    page = json.dumps(claims(root, "", topic="thema:vertrauliches-vorhaben"), ensure_ascii=False)
+    assert "Vertrauliches Vorhaben" not in page
+
+
+# 2. the claim index and writes during its build
+
+def test_a_write_between_the_last_check_and_the_stored_index_marks_the_index_as_behind(root, three, monkeypatch):
+    """The fingerprint and the claims are read from one state (read again until it stands still). A write after
+    that, before the index is stored, cannot be excluded across two files: it is found right after storing, the
+    index is marked as behind in itself, and every search compares again anyway."""
+    knowledge = store_of(root, "fall")
+    real, written = ClaimIndex.rebuild, []
+
+    def write_meanwhile(self, rows, **meta):
+        if written:
+            return real(self, rows, **meta)
+        written.append(True)
+        other = store_of(root, "fall")
+        new = other.add_claim_with_quote("Inzwischen bestätigte Aussage zum Standarddepot.", kind="quellenaussage",
+                                         rendering="sinngemaess", actor="jutta",
+                                         sha256=three["fall"]["statement"].sha256, quote=QUOTES["fall"])["claim"]
+        other.assess(new, decision="confirmed", note="ok", actor="jutta", state=other.status(new)["state"])
+        return real(self, rows, **meta)
+    monkeypatch.setattr(ClaimIndex, "rebuild", write_meanwhile)
+    meta = knowledge.rebuild_claim_index()
+    monkeypatch.setattr(ClaimIndex, "rebuild", real)
+    assert meta["claims"] == "1" and meta["fingerprint"] == ""          # says of itself that it is behind
+    assert context(root, "fall").claim_index().meta()["fingerprint"] == ""
+    assert not knowledge.claim_index_state()["current"]
+    assert len(claims(root, "Standarddepot")["results"]) == 1           # the next search builds it again
+    assert knowledge.claim_index_state()["current"] and context(root, "fall").claim_index().meta()["claims"] == "2"
+
+
+def test_a_write_while_the_usable_claims_are_read_is_not_missed(root, three, monkeypatch):
+    knowledge = store_of(root, "fall")
+    real, calls = KnowledgeStore.usable_claims, []
+
+    def write_meanwhile(self, ids=None):
+        found = real(self, ids)
+        if not calls:
+            calls.append(True)
+            other = store_of(root, "fall")
+            new = other.add_claim_with_quote("Währenddessen bestätigt: Standarddepot.", kind="quellenaussage",
+                                             rendering="sinngemaess", actor="jutta",
+                                             sha256=three["fall"]["statement"].sha256, quote=QUOTES["fall"])["claim"]
+            other.assess(new, decision="confirmed", note="ok", actor="jutta", state=other.status(new)["state"])
+        return found
+    monkeypatch.setattr(KnowledgeStore, "usable_claims", write_meanwhile)
+    meta = knowledge.rebuild_claim_index()
+    assert meta["claims"] == "2" and meta["fingerprint"] and knowledge.claim_index_state()["current"]
+
+
+# 4. a release is validated in full when it is read and when it is stored
+
+def stored_release(root, made, **changes):
+    path = root / "research_releases" / f"{made.release_id}.json"
+    data = json.loads(path.read_text())
+    data.update(changes)
+    path.write_text(json.dumps(data))
+    return path
+
+
+@pytest.mark.parametrize("changes", [
+    {"revoked": {"at": "irgendwann", "by": "jutta", "reason": "x"}},
+    {"revoked": {"at": "2026-01-01T00:00:00", "by": "jutta", "reason": "x"}},           # no time zone
+    {"revoked": {"at": "2000-01-01T00:00:00+00:00", "by": "jutta", "reason": "x"}},     # before it was created
+    {"revoked": {"at": "2999-01-01T00:00:00+00:00", "by": "jutta", "reason": "x"}},     # in the future
+    {"revoked": {"at": "2026-11-27T00:00:00+00:00", "by": " ", "reason": "x"}},
+    {"revoked": {"at": "2026-11-27T00:00:00+00:00", "by": "jutta", "reason": ""}},
+    {"revoked": {"at": "2026-11-27T00:00:00+00:00", "by": "jutta", "reason": "x", "undone": True}},
+    {"revoked": {}}, {"revoked": False},
+    {"valid_until": "2000-01-01T00:00:00+00:00"},                                       # before it was created
+    {"created_at": "2999-01-01T00:00:00+00:00", "valid_until": "2999-06-01T00:00:00+00:00"},  # created in the future
+    {"purpose": "zwei\nZeilen"}, {"purpose": "x" * 501}, {"person": "ju\ttta"}, {"created_by": 7},
+    {"workspaces": "fall,anderer"}, {"extra": "feld"},
+])
+def test_a_stored_release_that_does_not_hold_together_in_time_or_content_is_no_release(root, three, changes):
+    made = release(root, "fall", "anderer")
+    if "revoked" in changes and isinstance(changes["revoked"], dict) and changes["revoked"].get("at", "").startswith(
+            "2026-11-27"):
+        changes = {"revoked": {**changes["revoked"], "at": made.created_at}}
+    path = stored_release(root, made, **changes)
+    assert ResearchReleases(root).list() == ([], [path.name])
+    assert len(claims(root)["results"]) == 1
+    with pytest.raises(ReleaseError):
+        ResearchReleases(root).revoke(made.release_id, actor="jutta", reason="x")
+
+
+def test_a_release_is_validated_again_when_it_is_stored(root, three):
+    releases = ResearchReleases(root)
+    good = releases.checked(["fall", "anderer"], purpose="Zweck", valid_until=FUTURE, actor="jutta")
+    past = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    for change in ({"workspaces": good.workspaces[:1]}, {"workspaces": (good.workspaces[0], "0" * 32)},
+                   {"workspaces": (good.workspaces[0], "..")}, {"purpose": " "}, {"purpose": "a\nb"},
+                   {"valid_until": past}, {"valid_until": "bald"}, {"person": ""}, {"release_id": "../../x"},
+                   {"revoked": {"at": good.created_at, "by": "jutta", "reason": "x"}},
+                   {"created_at": "2999-01-01T00:00:00+00:00"}):
+        with pytest.raises(ReleaseError):
+            releases.save(Release(**{**good.__dict__, **change}))
+    WorkspaceRegistry(root).create("ohne", actor="jutta", purpose="test")
+    ohne = next(w.workspace_id for w in WorkspaceRegistry(root).list()[0] if w.label == "ohne")
+    with pytest.raises(ReleaseError, match="protection"):
+        releases.save(Release(**{**good.__dict__, "workspaces": (good.workspaces[0], ohne)}))
+    assert releases.list() == ([], []) and list((root / "research_releases").glob("*.json")) == [] \
+        if (root / "research_releases").exists() else True
+    assert releases.save(good) == good and releases.get(good.release_id) == good
+    with pytest.raises(ReleaseError, match="exists"):
+        releases.save(good)
