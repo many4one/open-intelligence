@@ -560,7 +560,13 @@ class Articles:
         states = {}
         for claim in sorted(claims):
             try:
-                states[str(claim)] = self.k.status(claim)["state"]
+                status = self.k.status(claim)
+                states[str(claim)] = status["state"]
+                # A claim on the basis of shares: the review is bound to those shares and their evidence
+                # states as well (``B:<claim>``). Ending a basis, a share that ends, or another basis in its
+                # place makes the passage reviewable again; nothing is carried over to a later share.
+                if status["bases"]:
+                    states[f"B:{claim}"] = [[b["share"], b["state_uid"], b["holds"]] for b in status["bases"]]
             except KnowledgeError:
                 states[str(claim)] = None
         if shares:
@@ -570,9 +576,17 @@ class Articles:
         return canonical(states)
 
     def _ended_shares(self, passages: list[dict]) -> list[str]:
-        """The shares these passages cite that may not be used here now (one reading, nothing written)."""
+        """The shares a version rests on that may not be used here now: those its passages cite, and those
+        that are the basis of a claim its passages cite (one reading each, nothing written: for the last check
+        inside a write transaction)."""
         standing = self._version_standing(passages)
-        return sorted(uid for uid, state in standing.items() if state["status"] != shared.ACTIVE)
+        ended = {uid for uid, state in standing.items() if state["status"] != shared.ACTIVE}
+        for claim in sorted({c for p in passages for c in p["claims"]}):
+            try:
+                ended |= {b["share"] for b in self.k._basis_now(claim)["bases"] if not b["holds"]}
+            except KnowledgeError:
+                continue
+        return sorted(ended)
 
     def protection(self, slug: str, number: int | None = None) -> str | None:
         """The protection level that holds for a version and everything derived from it: the strictest of
@@ -585,10 +599,20 @@ class Articles:
         if version is None or level not in PROTECTION_LEVELS:
             return None
         levels = [level]
-        for state in self._version_standing(self._raw_passages(version)).values():
+        passages = self._raw_passages(version)
+        for state in self._version_standing(passages).values():
             if state["status"] != shared.ACTIVE or state["protection"] not in PROTECTION_LEVELS:
                 return None
             levels.append(state["protection"])
+        for claim in sorted({c for p in passages for c in p["claims"]}):  # and through the claims it cites
+            try:
+                basis = self.k._basis_now(claim)
+            except KnowledgeError:
+                return None
+            if basis["state"] == "affected":
+                return None
+            if basis["state"] == "ok":
+                levels.append(basis["protection"])
         return max(levels, key=PROTECTION_LEVELS.index)
 
     def share_uses(self) -> dict[str, list[dict]]:
@@ -604,7 +628,30 @@ class Articles:
                 for uid in p["shares"]:
                     found.setdefault(uid, []).append({"slug": article["slug"], "title": version["title"],
                                                       "version": version["number"], "position": p["position"],
-                                                      "status": version["status"]})
+                                                      "status": version["status"], "via": None})
+        return found
+
+    def dependents(self) -> dict[str, dict]:
+        """Per share uid everything of this workspace that rests on it (ADR-077): ``claims`` (the claims
+        that name it as a basis) and ``passages`` (those that cite it, ``via`` None, and those that cite one
+        of these claims, ``via`` the claim), in the latest version of each article. For showing what a share
+        that ends affects; whether a share may be used is never read from here."""
+        found = {uid: {"claims": [], "passages": uses} for uid, uses in self.share_uses().items()}
+        based = self.k.basis_uses()
+        through = {}
+        for uid, claims in based.items():
+            found.setdefault(uid, {"claims": [], "passages": []})["claims"] = claims
+            for claim in claims:
+                through.setdefault(claim, []).append(uid)
+        if through:
+            for article in self.articles():
+                version = self._raw_version(article["slug"])
+                for p in self._raw_passages(version) if version is not None else []:
+                    for claim in p["claims"]:
+                        for uid in through.get(claim, []):
+                            found[uid]["passages"].append({
+                                "slug": article["slug"], "title": version["title"], "version": version["number"],
+                                "position": p["position"], "status": version["status"], "via": claim})
         return found
 
     def _version_standing(self, passages: list[dict]) -> dict[str, dict]:
@@ -859,8 +906,12 @@ class Articles:
                 if not status["usable"]:
                     found.append({"position": where, "code": "claim_unusable", "claim": claim,
                                   "support": status["support"], "quote": status["quote"],
-                                  "finding": status["finding"], "problem": f"claim A{claim} not usable (support "
-                                  f"{status['support']}, quote {status['quote']}, finding {status['finding']})"})
+                                  "finding": status["finding"], "basis": status["basis"],
+                                  "shares": [b["share"] for b in status["bases"] if not b["holds"]],
+                                  "problem": f"claim A{claim} not usable (support "
+                                  f"{status['support']}, quote {status['quote']}, finding {status['finding']}"
+                                  + (", the share it rests on may not be used" if status["basis"] == "affected"
+                                     else "") + ")"})
             review = valid[where]
             if review is None:
                 lapsed = p["text_sha256"] in reviewed

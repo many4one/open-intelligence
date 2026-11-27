@@ -32,6 +32,7 @@ one workspace use one claim, a publication is step F. None includes another.
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 import sqlite3
 
 from open_intelligence.cases.store import CaseError
@@ -57,8 +58,24 @@ def _record(workspace, row: dict) -> dict:
             "revoked_by": row["revoked_by"], "claim": None, "evidence": [], "protection": None}
 
 
+# The shares being read in this thread or task. A claim may rest on a share whose claim rests on a share …
+# (ADR-077); a chain that comes back to a share it is already reading is no basis for anything: that share is
+# unavailable (fail closed), and the reading ends.
+_READING: ContextVar[frozenset] = ContextVar("shares_being_read", default=frozenset())
+
+
 def _content(ctx: ScopeContext, authority, workspace, row: dict, blocked_here) -> dict:
     """The state and, if active, the content of one share, read in the sharing workspace (read-only there)."""
+    if row["uid"] in _READING.get():
+        return {"status": UNAVAILABLE}
+    token = _READING.set(_READING.get() | {row["uid"]})
+    try:
+        return _read_content(ctx, authority, workspace, row, blocked_here)
+    finally:
+        _READING.reset(token)
+
+
+def _read_content(ctx: ScopeContext, authority, workspace, row: dict, blocked_here) -> dict:
     own, source = ctx.protection, read_protection(ctx.root / "workspaces" / workspace.workspace_id)
     if own is None or source is None or row["source_protection"] not in PROTECTION_LEVELS:
         return {"status": UNAVAILABLE}  # nothing leaves a workspace without a protection level
@@ -71,8 +88,12 @@ def _content(ctx: ScopeContext, authority, workspace, row: dict, blocked_here) -
         return {"status": found["status"] if found["status"] in (REVOKED, CHANGED) else UNAVAILABLE}
     if set(found["sources"]) & blocked_here:
         return {"status": UNAVAILABLE}  # blocked in this workspace: the strictest rule holds (ADR-036)
+    inherited = found.get("inherited_protection")
+    if inherited is not None and inherited not in PROTECTION_LEVELS:
+        return {"status": UNAVAILABLE}
     return {"status": ACTIVE, "claim": found["claim"], "evidence": found["evidence"],
-            "protection": _strictest(own, source, row["source_protection"]), "_sources": set(found["sources"])}
+            "protection": _strictest(own, source, row["source_protection"], *([inherited] if inherited else [])),
+            "_sources": set(found["sources"]), "_inherited": inherited}
 
 
 def received(ctx: ScopeContext, authority) -> list[dict]:
@@ -153,7 +174,8 @@ def _settled(ctx: ScopeContext, authority, read: list[tuple]) -> list[dict]:
                 found = {"status": UNAVAILABLE}  # a level lost, or blocked here, while the checks ran
             if found["status"] == ACTIVE and same:
                 item.update(status=ACTIVE, claim=found["claim"], evidence=found["evidence"],
-                            protection=_strictest(own, source, record["source_protection"]))
+                            protection=_strictest(own, source, record["source_protection"],
+                                                  *([found["_inherited"]] if found["_inherited"] else [])))
             else:
                 item["status"] = found["status"] if found["status"] in (CHANGED, UNAVAILABLE) and same \
                     else UNAVAILABLE
@@ -173,7 +195,7 @@ def standing(ctx: ScopeContext, authority, uids) -> dict[str, dict]:
     gives no text and no quote, so it needs no permission to pass excerpts on."""
     wanted = {uid for uid in uids if isinstance(uid, str) and UID_PATTERN.fullmatch(uid)}
     found = {uid: {"status": UNAVAILABLE, "state_uid": None, "claim_uid": None, "protection": None,
-                   "source": None, "known": False} for uid in uids}
+                   "source": None, "source_id": None, "known": False} for uid in uids}
     if not wanted:
         return found
     try:
@@ -183,6 +205,7 @@ def standing(ctx: ScopeContext, authority, uids) -> dict[str, dict]:
     for item in items:
         active = item["status"] == ACTIVE
         found[item["share"]] = {"status": item["status"], "known": True, "source": item["source"],
+                                "source_id": item["source_id"],
                                 "state_uid": item["claim"]["state_uid"] if active else None,
                                 "claim_uid": item["claim"]["uid"] if active else None,
                                 "protection": item["protection"] if active else None}

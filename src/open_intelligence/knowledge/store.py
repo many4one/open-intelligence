@@ -91,7 +91,7 @@ WORDING = (("claims", "text"), ("entries", "title"), ("links", "note"), ("assess
            ("article_versions", "body"), ("passages", "text"), ("passages", "section"), ("passages", "table_head"),
            ("passage_reviews", "note"), ("comments", "text"), ("comment_resolutions", "note"),
            ("article_events", "note"), ("text_proposals", "text"), ("exports", "manifest"), ("text_releases", "note"),
-           ("shares", "purpose"), ("shares", "revoked_reason"),
+           ("shares", "purpose"), ("shares", "revoked_reason"), ("claim_bases", "ended_reason"),
            ("link_removals", "reason"))
 _IDENTITY = re.compile(r"^([a-z-]+):(\S.*)$")
 _IN = lambda values: "(" + ", ".join(f"'{v}'" for v in values) + ")"  # noqa: E731
@@ -373,7 +373,47 @@ def _passages_gain_shares(db) -> None:
     db.execute("PRAGMA user_version = 9")
 
 
-SCHEMA_VERSION = 9
+# Version 10 (C2.2, ADR-077): the bases of a claim. A claim of this workspace may name a share another
+# workspace gave it as its basis: exactly that share (its uid) in exactly the evidence state that was shared
+# (``state_uid``), from the workspace ``source``. A basis is a condition, not evidence: while a basis of a claim
+# may not be used (the share revoked, changed or unavailable), the claim is not usable; with it, the claim is
+# exactly as evidenced as its own evidence makes it. What a basis names never changes; it is ended with a
+# reason, once, and never deleted. It holds no content of the shared claim.
+UNIQUE_KEYS["claim_bases"] = [("id",), ("uid",)]
+BASIS_SCHEMA = f"""
+CREATE TABLE claim_bases (
+    id INTEGER PRIMARY KEY, uid TEXT, claim INTEGER NOT NULL REFERENCES claims(id),
+    share TEXT NOT NULL CHECK ({VALID_UID.format(v="share")}),
+    state_uid TEXT NOT NULL CHECK ({VALID_UID.format(v="state_uid")}),
+    source TEXT NOT NULL CHECK (length(source) = 32 AND source NOT GLOB '*[^0-9a-f]*'),
+    at TEXT NOT NULL, actor TEXT NOT NULL CHECK (length(trim(actor)) > 0),
+    ended_at TEXT, ended_by TEXT, ended_reason TEXT,
+    CHECK ((ended_at IS NULL) = (ended_by IS NULL) AND (ended_at IS NULL) = (ended_reason IS NULL)));
+CREATE UNIQUE INDEX claim_bases_uid ON claim_bases(uid);
+CREATE INDEX claim_bases_claim ON claim_bases(claim);
+CREATE INDEX claim_bases_share ON claim_bases(share);
+{_uid_triggers("claim_bases")}
+CREATE TRIGGER claim_bases_fixed BEFORE UPDATE ON claim_bases
+WHEN NEW.id IS NOT OLD.id OR NEW.claim IS NOT OLD.claim OR NEW.share IS NOT OLD.share
+  OR NEW.state_uid IS NOT OLD.state_uid OR NEW.source IS NOT OLD.source OR NEW.at IS NOT OLD.at
+  OR NEW.actor IS NOT OLD.actor
+  OR (OLD.ended_at IS NOT NULL AND (NEW.ended_at IS NOT OLD.ended_at OR NEW.ended_by IS NOT OLD.ended_by))
+BEGIN SELECT RAISE(ABORT, 'what a basis names never changes, and its end is never taken back'); END;
+CREATE TRIGGER claim_bases_kept BEFORE DELETE ON claim_bases
+BEGIN SELECT RAISE(ABORT, 'a basis is ended, never deleted'); END;
+""".replace("CREATE TABLE claim_bases", "CREATE TABLE IF NOT EXISTS claim_bases").replace(
+    "CREATE UNIQUE INDEX ", "CREATE UNIQUE INDEX IF NOT EXISTS ").replace(
+    "CREATE INDEX ", "CREATE INDEX IF NOT EXISTS ").replace("CREATE TRIGGER ", "CREATE TRIGGER IF NOT EXISTS ")
+
+
+def _claims_gain_bases(db) -> None:
+    """Version 9 to 10: the table of bases, created only where it is missing (the step can run again)."""
+    for statement in sqlite_schema.statements(BASIS_SCHEMA):
+        db.execute(statement)
+    db.execute("PRAGMA user_version = 10")
+
+
+SCHEMA_VERSION = 10
 
 
 class KnowledgeError(ValueError):
@@ -511,7 +551,8 @@ class KnowledgeStore:
                  2: EXPORT_SCHEMA + BINDING_SCHEMA + later, 3: BINDING_SCHEMA + later,
                  4: later, 5: RENDERING_SCHEMA + RELEASE_NOTE_SCHEMA + SHARE_SCHEMA,
                  6: RELEASE_NOTE_SCHEMA + SHARE_SCHEMA, 7: SHARE_SCHEMA,  # 7 -> 8: shares (C2.1)
-                 8: _passages_gain_shares}                                # 8 -> 9: passages cite shares (C2.2)
+                 8: _passages_gain_shares,                                # 8 -> 9: passages cite shares (C2.2)
+                 9: _claims_gain_bases}                                   # 9 -> 10: bases of claims (C2.2)
         sqlite_schema.upgrade(db, SCHEMA_VERSION, steps, unknown=lambda version: KnowledgeError(
             f"{self.path} has an unknown schema version {version}"))
 
@@ -540,7 +581,7 @@ class KnowledgeStore:
                 problems.append(f"table {name}: rows or values changed ({old['rows']} → {new['rows']} rows)")
             if old["uids"] is not None and old["missing_uid"] == 0 and old["uids"] != new["uids"]:
                 problems.append(f"table {name}: uids given before have changed")
-        for name in (*UID_TABLES, "shares"):
+        for name in (*UID_TABLES, "shares", "claim_bases"):
             new = after["tables"].get(name)
             if new is None or new["uids"] is None:
                 problems.append(f"table {name} has no uid")
@@ -1171,12 +1212,17 @@ class KnowledgeStore:
         registry = scopes.WorkspaceRegistry(self.ctx.root)
         directories = {own: registry.path(own), workspace.workspace_id: registry.path(workspace.workspace_id)}
 
-        def levels() -> tuple[str, bool]:
+        def levels(inherited=()) -> tuple[str, bool]:
             """(this workspace's level, whether it is stricter than the target's), read now; refuses unless
             both have a level and, where this one is stricter, the operator decided that it goes with the
             claim."""
             level = scopes.read_protection(directories[own])
             other = scopes.read_protection(directories[workspace.workspace_id])
+            if level is not None and all(extra in scopes.PROTECTION_LEVELS for extra in inherited):
+                # a claim on the basis of a share carries the level that came with that share (ADR-077)
+                level = max([level, *inherited], key=scopes.PROTECTION_LEVELS.index)
+            elif inherited:
+                level = None
             if level is None or other is None:
                 raise KnowledgeError("both workspaces need a protection level; nothing leaves a workspace "
                                      "without one")
@@ -1202,7 +1248,8 @@ class KnowledgeStore:
         with contextlib.ExitStack() as locks:
             for workspace_id in sorted(directories):
                 locks.enter_context(scopes._locked(directories[workspace_id] / scopes.LOCK, shared=True))
-            level, stricter_here = levels()
+            level, stricter_here = levels([usable[c]["status"]["basis_protection"] for c in ids
+                                           if usable[c]["status"]["basis"] != "none"])
             made = self._store_shares(ids, usable, workspace, level, stricter_here, purpose, actor)
         return [self.share_record(share) for share in made]
 
@@ -1333,7 +1380,112 @@ class KnowledgeStore:
                           "kind": state["effective_kind"], "rendering": state["rendering"],
                           "checks": {k: state[k] for k in ("support", "corroboration", "quote", "finding",
                                                            "wording", "decided_by_wording")}},
-                "evidence": evidence, "sources": sorted(sources)}
+                "evidence": evidence, "sources": sorted(sources),
+                # the level that came with the shares this claim itself rests on, if any (ADR-077)
+                "inherited_protection": state["basis_protection"]}
+
+    # -- bases: a claim of this workspace on a share another workspace gave it (C2.2, ADR-077) --
+
+    def _standing(self, uids) -> dict[str, dict]:
+        """Whether shares addressed to this workspace may be used now: ``knowledge.shared.standing``, the one
+        answer (imported here because that module reads through this one)."""
+        from open_intelligence.knowledge import shared
+        uids = sorted(set(uids))
+        return shared.standing(self.ctx, self.authority, uids) if uids else {}
+
+    def _basis_now(self, claim_id: int) -> dict:
+        """The bases of a claim that are not ended, each with whether it holds now, and what follows:
+        ``state`` ``none`` (no basis), ``ok`` (every basis is the share it names, usable, in the evidence
+        state it was bound to) or ``affected``; ``protection``: the strictest level that goes with the
+        shares, None without bases or when affected. Reads only."""
+        with self._db() as db:
+            rows = [dict(r) for r in db.execute(
+                "SELECT * FROM claim_bases WHERE claim = ? AND ended_at IS NULL ORDER BY id", (claim_id,))]
+        if not rows:
+            return {"state": "none", "protection": None, "bases": []}
+        standing = self._standing(row["share"] for row in rows)
+        bases, levels = [], []
+        for row in rows:
+            now = standing[row["share"]]
+            holds = now["status"] == "active" and now["state_uid"] == row["state_uid"] \
+                and now["protection"] in scopes.PROTECTION_LEVELS
+            bases.append({"basis": row["id"], "uid": row["uid"], "share": row["share"],
+                          "state_uid": row["state_uid"], "holds": holds,
+                          "status": now["status"] if now["status"] != "active" or holds else "changed"})
+            levels.append(now["protection"] if holds else None)
+        if not all(base["holds"] for base in bases):
+            return {"state": "affected", "protection": None, "bases": bases}
+        return {"state": "ok", "protection": max(levels, key=scopes.PROTECTION_LEVELS.index), "bases": bases}
+
+    def add_basis(self, claim: int, share_uid: str, *, actor: str) -> dict:
+        """Name a share another workspace gave this one as the basis of a claim of this workspace. The share
+        must be usable here now; the basis is bound to it and to the evidence state that was shared. It makes
+        the claim dependent on the share, not evidenced by it: the claim's own evidence and decisions count
+        as before, and while the basis may not be used the claim is not usable."""
+        self._sweep([claim])
+        if not isinstance(share_uid, str) or not UID_PATTERN.fullmatch(share_uid):
+            raise KnowledgeError("a basis names a share by its uid")
+        with self._transaction() as db:
+            self._changeable(db, claim)
+            # asked under the write lock, immediately before the basis is stored (it reads, nothing is written)
+            now = self._standing([share_uid])[share_uid]
+            if now["status"] != "active" or not now["known"]:
+                raise KnowledgeError(f"share {share_uid} may not be used here now; only a valid share is a basis")
+            # the claim is this workspace's own statement: nothing of the shared wording is taken over with it
+            from open_intelligence.knowledge import shared
+            own = " ".join((self._claim_row(db, claim)["text"] or "").split()).casefold()
+            for _, text in shared.wording(self.ctx, self.authority, [share_uid]):
+                text = " ".join(text.split()).casefold()
+                if len(text) >= MIN_REUSE_CHARS and text in own:
+                    raise KnowledgeError(f"claim {claim} repeats the wording of the shared claim of share "
+                                         f"{share_uid}; a claim on the basis of a share is written in your own "
+                                         "words, nothing of it is copied")
+            if db.execute("SELECT 1 FROM claim_bases WHERE claim = ? AND share = ? AND ended_at IS NULL",
+                          (claim, share_uid)).fetchone():
+                raise KnowledgeError(f"claim {claim} already has share {share_uid} as a basis")
+            basis = db.execute("INSERT INTO claim_bases (claim, share, state_uid, source, at, actor) "
+                               "VALUES (?, ?, ?, ?, ?, ?)", (claim, share_uid, now["state_uid"], now["source_id"],
+                                                             _now(), _text(actor, "who names the basis"))).lastrowid
+        return next(b for b in self.bases(claim) if b["id"] == basis)
+
+    def end_basis(self, basis: int, *, reason: str, actor: str) -> dict:
+        """End a basis, with who, when and why. It is recorded once and never taken back; the same share may
+        be named again as a new basis."""
+        reason = _text(reason, "the reason for ending a basis")
+        if len(reason) > 500 or any(ord(c) < 32 for c in reason):
+            raise KnowledgeError("the reason for ending a basis is one line of at most 500 characters")
+        with self._transaction() as db:
+            row = db.execute("SELECT * FROM claim_bases WHERE id = ?", (basis,)).fetchone()
+            if row is None:
+                raise KnowledgeError(f"no basis {basis} in {self.ctx.label}")
+            if row["ended_at"] is not None:
+                raise KnowledgeError(f"basis {basis} is already ended")
+            self._changeable(db, row["claim"])
+            db.execute("UPDATE claim_bases SET ended_at = ?, ended_by = ?, ended_reason = ? WHERE id = ?",
+                       (_now(), _text(actor, "who ends the basis"), reason, basis))
+        return next(b for b in self.bases(row["claim"]) if b["id"] == basis)
+
+    def bases(self, claim: int) -> list[dict]:
+        """The bases of a claim, oldest first, ended ones included, each with whether it holds now (``holds``)
+        and why not (``status``: ``ended``, ``revoked``, ``changed``, ``unavailable``)."""
+        with self._db() as db:
+            self._claim_row(db, claim)
+            rows = [dict(r) for r in db.execute("SELECT * FROM claim_bases WHERE claim = ? ORDER BY id", (claim,))]
+        now = {base["basis"]: base for base in self._basis_now(claim)["bases"]}
+        for row in rows:
+            live = now.get(row["id"])
+            row["holds"] = bool(live and live["holds"])
+            row["status"] = "ended" if row["ended_at"] is not None else live["status"] if live else "unavailable"
+        return rows
+
+    def basis_uses(self) -> dict[str, list[int]]:
+        """Per share uid the claims of this workspace that name it as a basis now (not ended). For showing
+        what depends on a share; whether it holds is asked from ``status``."""
+        found: dict[str, list[int]] = {}
+        with self._db() as db:
+            for row in db.execute("SELECT share, claim FROM claim_bases WHERE ended_at IS NULL ORDER BY claim"):
+                found.setdefault(row["share"], []).append(row["claim"])
+        return found
 
     def claim_sources(self, claim_id: int) -> set[str]:
         """SHA-256 of every original the evidence of a claim rests on (quotes and Verlauf findings)."""
@@ -1349,7 +1501,7 @@ class KnowledgeStore:
         block of the public area, the case store) do not show here; the search checks every hit against them
         anyway."""
         tables = ("claims", "evidence", "evidence_states", "verifications", "assessments", "blocks",
-                  "invalidations", "text_releases")
+                  "invalidations", "text_releases", "claim_bases")
         state = hashlib.sha256()
         with self._db() as db:
             db.execute("BEGIN")  # one snapshot of all tables
@@ -1972,7 +2124,13 @@ class KnowledgeStore:
         # A claim whose own text is hidden (blocked, or resting on withdrawn evidence and not released)
         # is never usable: an article must not repeat it.
         usable = evidenced and decided and not superseded_by and not claim["text_hidden"]
-        return {"claim": claim_id, "kind": claim["kind"], "effective_kind": effective, "origin": claim["origin"],
+        # A claim on the basis of a share (C2.2, ADR-077): a condition on top, never evidence. While a basis
+        # may not be used, the claim is not usable, whatever its own evidence and decisions say. Asked from the
+        # live view now; ``basis_protection`` is the strictest level that goes with its bases.
+        basis = self._basis_now(claim_id)
+        usable = usable and basis["state"] != "affected"
+        return {"basis": basis["state"], "basis_protection": basis["protection"], "bases": basis["bases"],
+                "claim": claim_id, "kind": claim["kind"], "effective_kind": effective, "origin": claim["origin"],
                 "rendering": claim.get("rendering") if claim.get("rendering") in RENDERINGS else None,
                 "wording": wording, "needs_person": wording != "technisch_geprueft",
                 "decided_by_wording": by_wording, "needs_decision": needs_decision,
@@ -2497,6 +2655,8 @@ class KnowledgeStore:
         # what was written about the claim when it was shared goes with it; the share itself stays as a record
         db.execute("UPDATE shares SET purpose = ? WHERE claim = ?", (DELETED, claim))
         db.execute("UPDATE shares SET revoked_reason = ? WHERE claim = ? AND revoked_reason IS NOT NULL",
+                   (DELETED, claim))
+        db.execute("UPDATE claim_bases SET ended_reason = ? WHERE claim = ? AND ended_reason IS NOT NULL",
                    (DELETED, claim))
         self._forget_link_texts(db, "claim", str(claim))
 

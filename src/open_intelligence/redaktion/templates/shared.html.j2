@@ -16,10 +16,12 @@
 <p><strong>{{ item.claim.text }}</strong></p>
 <p class="muted">{{ item.claim.kind|kind }} · Prüfung: {{ item.claim.checks.support|label }}{% if item.claim.checks.decided_by_wording %} (Wortlaut technisch geprüft){% endif %} · Zitat: {{ item.claim.checks.quote|label }}</p>
 {% for e in item.evidence %}<p class="muted">Beleg{% if e.direction != "supports" %} ({{ e.direction|label }}){% endif %}: {{ e.title }}{% if e.page %}, S. {{ e.page }}{% endif %}{% if e.quote %}: „{{ e.quote }}“{% endif %}</p>{% endfor %}
-<p class="muted">In einer eigenen Passage zitieren mit <code>[[G:{{ item.share }}]]</code>. Die Passage wird in eigenen Worten geschrieben; der Wortlaut oben wird nicht übernommen.</p>
+<p class="muted">In einer eigenen Passage zitieren mit <code>[[G:{{ item.share }}]]</code>, oder auf der Seite einer eigenen Aussage als Grundlage nennen (Kennung <code>{{ item.share }}</code>). Passage und eigene Aussage werden in eigenen Worten geschrieben; der Wortlaut oben wird nicht übernommen.</p>
 {% else %}<p class="muted">Kein Inhalt: Diese Aussage darf hier jetzt nicht gezeigt oder verwendet werden.</p>{% endif %}
+{% if item.based %}<p>{% if item.status == "active" %}Grundlage eigener Aussagen:{% else %}<strong>Betroffen</strong> (keine verwendbare Grundlage mehr):{% endif %}
+{% for c in item.based %}<a href="/aussage/{{ c }}">A{{ c }}</a>{{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
 {% if item.uses %}<p>{% if item.status == "active" %}Verwendet in:{% else %}<strong>Betroffen</strong> (nicht mehr freigegeben oder verwendbar):{% endif %}
-{% for u in item.uses %}<a href="/artikel/{{ u.slug }}">{{ u.title }}</a> ({{ u.slug }}, Version {{ u.version }}, Passage {{ u.position }}){{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
+{% for u in item.uses %}<a href="/artikel/{{ u.slug }}">{{ u.title }}</a> ({{ u.slug }}, Version {{ u.version }}, Passage {{ u.position }}{% if u.via %}, über Aussage A{{ u.via }}{% endif %}){{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
 </div>
 {% endfor %}
 <p class="muted">Teilen ist weder Suchen noch Veröffentlichen: Eine Recherchefreigabe lässt eine Person lesen, eine Teilung macht eine einzelne Aussage in diesem Bereich sichtbar, eine Veröffentlichung ist ein eigener Schritt.</p>

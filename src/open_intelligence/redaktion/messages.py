@@ -30,8 +30,12 @@ def problem_text(problem: dict) -> str:
     if code == "no_label":
         return "keine Kennzeichnung ({: .tatsache} … am Ende)"
     if code == "claim_unusable":
+        basis = ""
+        if problem.get("basis") == "affected":
+            basis = "; ihre Grundlage, die Teilung " + ", ".join(problem.get("shares") or []) + \
+                ", ist hier nicht mehr verwendbar"
         return (f"A{problem['claim']} nicht verwendbar (Stützung {_state(problem['support'])}, Zitat "
-                f"{_state(problem['quote'])}, Verlaufsbefund {_state(problem['finding'])})")
+                f"{_state(problem['quote'])}, Verlaufsbefund {_state(problem['finding'])}{basis})")
     if code == "change_requested":
         finding = problem.get("finding")
         return "Änderung verlangt" + (f": {FINDINGS.get(finding, finding)}" if finding else "")
@@ -136,6 +140,17 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^the text repeats the wording of the shared claim of share (\S+); .*$",
      "Der Text wiederholt den Wortlaut der geteilten Aussage (Teilung \\1). Eine Passage zu einer geteilten "
      "Aussage wird in eigenen Worten geschrieben; kopiert wird nichts."),
+    (r"^a basis names a share by its uid$", "Eine Grundlage nennt eine Teilung mit ihrer Kennung."),
+    (r"^share (\S+) may not be used here now; only a valid share is a basis$",
+     "Die Teilung \\1 ist hier jetzt nicht verwendbar. Grundlage wird nur eine gültige Teilung."),
+    (r"^claim (\d+) already has share (\S+) as a basis$", "Aussage \\1 nennt die Teilung \\2 bereits als Grundlage."),
+    (r"^claim (\d+) repeats the wording of the shared claim of share (\S+); .*$",
+     "Aussage \\1 wiederholt den Wortlaut der geteilten Aussage (Teilung \\2). Eine eigene Einordnung auf "
+     "Grundlage einer Teilung wird in eigenen Worten geschrieben; nichts wird übernommen."),
+    (r"^no basis (\d+) in .*$", "Diese Grundlage gibt es in diesem Arbeitsbereich nicht."),
+    (r"^basis (\d+) is already ended$", "Diese Grundlage ist bereits beendet."),
+    (r"^the reason for ending a basis .*$",
+     "Das Beenden einer Grundlage braucht einen Grund (eine Zeile, höchstens 500 Zeichen)."),
     (r"^cited shares may not be used here now: (.*)$", "Zitierte Teilungen sind hier jetzt nicht verwendbar: \\1"),
     (r"^cannot approve: share (\S+) may not be used here now$",
      "Keine Freigabe: Die Teilung \\1 ist hier jetzt nicht verwendbar."),

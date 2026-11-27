@@ -228,6 +228,8 @@ class Exporter:
                             sources.setdefault(item["sha256"], set()).add(f"A{claim}")
                 cited.append({"id": claim, "uid": row["uid"], "kind": row["kind"], "text": row["text"],
                               "state": status["state"], "state_uid": status["state_uid"],
+                              # the shares this claim rests on (ADR-077): which, and in which evidence state
+                              "bases": [{"share": b["share"], "state_uid": b["state_uid"]} for b in status["bases"]],
                               "rendering": status["rendering"] or "unknown",
                               # how its content was checked (C1.0d): a verbatim claim's wording by the machine,
                               # everything else by a person's decision on this evidence state
@@ -549,6 +551,11 @@ class Exporter:
                 now = self.articles._standing([s["share"] for s in check["shares"]])
                 ended = [s["share"] for s in check["shares"] if now[s["share"]]["status"] != shared.ACTIVE
                          or now[s["share"]]["state_uid"] != s["state_uid"]]
+                for claim in check["claims"]:  # and the bases of the cited claims, as the preflight saw them
+                    basis = self.k._basis_now(claim["id"])
+                    bound = [{"share": b["share"], "state_uid": b["state_uid"]} for b in basis["bases"]]
+                    if basis["state"] == "affected" or bound != claim.get("bases", []):
+                        ended += [b["share"] for b in claim.get("bases", [])] or [f"of claim A{claim['id']}"]
                 if ended:
                     raise ExportError([f"share {uid} may not be used here now" for uid in ended])
                 if out_dir.exists():
@@ -598,6 +605,12 @@ class Exporter:
                     # A claim confirmed again on other evidence does not make an old export valid again.
                     affected.append(f"claim A{claim['id']}: evidence state {claim['state']} at export, now "
                                     f"{status['state']}")
+                    claims_hit.add(claim["id"])
+                bound = [{"share": b["share"], "state_uid": b["state_uid"]} for b in status["bases"]]
+                if status["basis"] == "affected" or bound != (claim.get("bases") or []):
+                    # the shares the claim rested on at export: ended, or not the same ones any more
+                    affected.append(f"claim A{claim['id']}: the shares it rests on are not those of the export "
+                                    "or may no longer be used")
                     claims_hit.add(claim["id"])
             for source in manifest["sources"]:  # every contributing original, also those of a Verlauf
                 obstacle, _ = self._passable(source["sha256"])

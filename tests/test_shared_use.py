@@ -11,6 +11,7 @@ Part 2 (further down), claims of one's own on the basis of a share, and what dep
 import hashlib
 import json
 import sqlite3
+import uuid
 
 import pytest
 
@@ -20,7 +21,7 @@ from open_intelligence.data.scope import WorkspaceRegistry
 from open_intelligence.knowledge import cli as knowledge_cli, shared
 from open_intelligence.knowledge.articles import Articles, read
 from open_intelligence.knowledge.export import Exporter, ExportError
-from open_intelligence.knowledge.store import SCHEMA_VERSION, KnowledgeError, KnowledgeStore, table_digests
+from open_intelligence.knowledge.store import SCHEMA_VERSION, UID_PATTERN, KnowledgeError, KnowledgeStore, table_digests
 from test_library_protection import block, refuse
 from test_redaktion import client, post, root  # noqa: F401 - fixture
 from test_redaktion_library import EVERYTHING, shown
@@ -382,3 +383,350 @@ def test_the_command_line_and_the_redaktion_decide_as_the_functions_do(root, mad
     assert saved.status_code == 400 and library(root)[1].version("notiz")["number"] == 1
     assert hashlib.sha256(good.read_bytes()).hexdigest()
     assert TEXTS["fall"] and block
+
+
+# == part 2: own claims on the basis of a share, and what depends on them (ADR-077) ==================================
+
+OWN_TEXT = "Eigene Einordnung: Die Branche ist in der Frage der Kosten uneins."
+ON_CLAIM = "Wie unsere Einordnung zeigt, bleibt die Kostenfrage in der Branche strittig"
+
+
+def own_claim(root, workspace=LIBRARY, text=OWN_TEXT, source="anderer"):
+    """A usable claim of ``workspace`` in its own words, with its own evidence (a public statement it holds)."""
+    from test_research import connector_original, indexed
+    mark = hashlib.sha256(f"{workspace}:{text}".encode()).hexdigest()[:8]
+    held = indexed(root, connector_original(root, workspace, name=f"papier-eigen-{mark}",
+                                            title=f"Eigenes Papier {mark}",
+                                            text=f"{TEXTS['dritter']} (Papier {mark})"), workspace)
+    knowledge = store_of(root, workspace)
+    claim = knowledge.add_claim_with_quote(text, kind="einordnung", rendering="sinngemaess", actor="jutta",
+                                           sha256=held.sha256, quote=QUOTES["dritter"])["claim"]
+    knowledge.assess(claim, decision="confirmed", note="geprüft", actor="jutta", state=knowledge.status(claim)["state"])
+    assert knowledge.status(claim)["usable"]
+    return claim
+
+
+def based(root, made):
+    """The library's own usable claim, on the basis of the share of the claim of ``fall``."""
+    record = share(root, made["fall"]["claim"])
+    claim = own_claim(root)
+    basis = store_of(root, LIBRARY).add_basis(claim, record["uid"], actor="jutta")
+    return record, claim, basis
+
+
+def on_claim(root, claim, slug="einordnung"):
+    knowledge, articles = library(root)
+    articles.create(slug, title="Kostenfrage", actor="jutta")
+    articles.save(slug, f"# Kostenfrage\n\n{ON_CLAIM} [[A{claim}]]. {{: .einordnung}}\n", actor="jutta")
+    return articles
+
+
+def test_a_basis_binds_a_claim_to_a_share_and_its_evidence_state_and_copies_nothing(root, made):
+    record, claim, basis = based(root, made)
+    knowledge = store_of(root, LIBRARY)
+    assert (basis["claim"], basis["share"], basis["holds"], basis["status"]) == (claim, record["uid"], True, "active")
+    assert basis["state_uid"] == record["state_uid"] and basis["actor"] == "jutta" and basis["ended_at"] is None
+    assert UID_PATTERN.fullmatch(basis["uid"])
+    status = knowledge.status(claim)
+    assert (status["basis"], status["basis_protection"], status["usable"]) == ("ok", "standard", True)
+    assert [b["share"] for b in status["bases"]] == [record["uid"]]
+    assert not foreign(dump(knowledge.path))  # the reference, nothing of what the share says
+    with pytest.raises(sqlite3.DatabaseError):  # what a basis names is fixed
+        with sqlite3.connect(knowledge.path) as db:
+            db.execute("UPDATE claim_bases SET share = 'x'")
+    with pytest.raises(sqlite3.DatabaseError):
+        with sqlite3.connect(knowledge.path) as db:
+            db.execute("DELETE FROM claim_bases")
+
+
+def test_a_basis_is_not_evidence(root, made):
+    record = share(root, made["fall"]["claim"])
+    knowledge = store_of(root, LIBRARY)
+    bare = knowledge.add_claim("Eine Einordnung ganz ohne eigenen Beleg.", kind="einordnung",
+                               rendering="interpretation", actor="jutta")
+    before = knowledge.status(bare)
+    knowledge.add_basis(bare, record["uid"], actor="jutta")
+    after = knowledge.status(bare)
+    assert after["basis"] == "ok" and not after["usable"]  # the reference alone makes nothing usable
+    for key in ("state", "quote", "support", "corroboration", "finding", "effective_kind"):
+        assert after[key] == before[key], key
+    assert knowledge.evidence(bare) == []
+    with pytest.raises(KnowledgeError, match="not usable now"):  # and it is not shared onward as evidenced
+        knowledge.share([bare], "anderer", purpose=PURPOSE, actor="jutta")
+
+
+@pytest.mark.parametrize("which", ["unknown", "malformed", "other_target", "revoked", "twice", "wording"])
+def test_only_a_share_usable_here_now_is_a_basis_and_the_claim_is_in_own_words(root, made, which):
+    record = share(root, made["fall"]["claim"])
+    claim = own_claim(root)
+    knowledge = store_of(root, LIBRARY)
+    uid, match = record["uid"], "may not be used here now"
+    if which == "unknown":
+        uid = str(uuid.uuid4())
+    elif which == "malformed":
+        uid, match = "../x", "names a share by its uid"
+    elif which == "other_target":
+        uid = share(root, made["private"], target="anderer")["uid"]
+    elif which == "revoked":
+        revoke(root, record)
+    elif which == "twice":
+        knowledge.add_basis(claim, uid, actor="jutta")
+        match = "already has share"
+    else:
+        claim = own_claim(root, text=f"Der Verband {QUOTES['fall']}, sagen wir.")
+        match = "repeats the wording"
+    with pytest.raises(KnowledgeError, match=match):
+        knowledge.add_basis(claim, uid, actor="jutta")
+    assert len(rows(knowledge.path, "SELECT 1 FROM claim_bases")) == (1 if which == "twice" else 0)
+
+
+@pytest.mark.parametrize("how", [*ENDINGS, "source withdrawn", "share data unreadable", "level unset"])
+def test_when_the_share_ends_everything_that_rests_on_it_is_affected(root, made, monkeypatch, tmp_path, how):
+    """share -> own claim -> passage -> article -> export: each one is affected, by every way a share ends."""
+    record, claim, _ = based(root, made)
+    articles = approved(on_claim(root, claim), "einordnung")
+    knowledge = store_of(root, LIBRARY)
+    exporter = Exporter(articles)
+    out = exporter.export("einordnung", tmp_path / "aus", actor="jutta", purpose=RELEASE)
+    assert exporter.exports("einordnung")[0]["holds"]
+    assert not any(foreign(p.read_text(errors="replace")) for p in (tmp_path / "aus").rglob("*") if p.is_file()), out
+    onward = store_of(root, LIBRARY).share([claim], "anderer", purpose=PURPOSE, actor="jutta")[0]
+    assert shared.standing(context(root, "anderer"), EVERYTHING, [onward["uid"]])[onward["uid"]]["status"] == "active"
+    version = articles.version("einordnung")
+    if how in ENDINGS:
+        ENDINGS[how](root, made, record)
+    elif how == "source withdrawn":
+        refuse(monkeypatch, made["fall"]["statement"].retrieval_id)
+    elif how == "share data unreadable":
+        (context(root, "fall").directory / "wissen.sqlite3").write_bytes(b"kein SQLite " * 200)
+    else:  # the sharing workspace has no protection level any more: nothing leaves it
+        manifest = context(root, "fall").directory / "workspace.json"
+        data = json.loads(manifest.read_text())
+        data.pop("protection")
+        manifest.write_text(json.dumps(data))
+    knowledge, articles = library(root)
+    status = knowledge.status(claim)
+    assert status["basis"] == "affected" and not status["usable"] and status["basis_protection"] is None
+    assert status["quote"] == "verified" and status["support"] == "confirmed"  # its own checks are as they were
+    assert not knowledge.usable_claims([claim])
+    [problem] = [p for p in articles.problems("einordnung") if p["code"] == "claim_unusable"]
+    assert problem["basis"] == "affected" and problem["shares"] == [record["uid"]]
+    assert not articles.approval("einordnung")["holds"]
+    assert articles.protection("einordnung") is None
+    exporter = Exporter(articles)
+    assert any(f"A{claim}" in a for a in exporter.exports("einordnung")[0]["affected"])
+    assert exporter.preflight("einordnung", purpose=RELEASE)["obstacles"]
+    with pytest.raises(ExportError):
+        exporter.export("einordnung", tmp_path / "neu", actor="jutta", purpose=RELEASE)
+    assert not (tmp_path / "neu").exists() or not list((tmp_path / "neu").iterdir())
+    # the claim is no usable basis for anything onward: neither a new share nor the one already given
+    with pytest.raises(KnowledgeError, match="not usable now"):
+        knowledge.share([claim], "anderer", purpose="noch einmal", actor="jutta")
+    assert shared.standing(context(root, "anderer"), EVERYTHING, [onward["uid"]])[onward["uid"]]["status"] != "active"
+    # what the person wrote stays, as a version of its own, in the same words
+    kept = articles.version("einordnung")
+    assert (kept["number"], kept["body"]) == (version["number"], version["body"]) and ON_CLAIM in kept["body"]
+    assert knowledge.claim(claim)["text"] == OWN_TEXT
+    assert not foreign(dump(knowledge.path))
+    dependents = articles.dependents()[record["uid"]]
+    assert dependents["claims"] == [claim]
+    assert [(p["slug"], p["via"]) for p in dependents["passages"]] == [("einordnung", claim)]
+
+
+def test_ending_the_basis_frees_the_claim_but_reviews_and_exports_made_on_it_do_not_come_back(root, made, tmp_path):
+    record, claim, basis = based(root, made)
+    articles = approved(on_claim(root, claim), "einordnung")
+    exporter = Exporter(articles)
+    exporter.export("einordnung", tmp_path / "aus", actor="jutta", purpose=RELEASE)
+    revoke(root, record)
+    knowledge, articles = library(root)
+    with pytest.raises(KnowledgeError, match="must not be empty"):
+        knowledge.end_basis(basis["id"], reason="", actor="jutta")
+    with pytest.raises(KnowledgeError, match="one line"):
+        knowledge.end_basis(basis["id"], reason="zwei\nZeilen", actor="jutta")
+    ended = knowledge.end_basis(basis["id"], reason="Teilung widerrufen; die Einordnung steht für sich", actor="jutta")
+    assert ended["status"] == "ended" and ended["ended_by"] == "jutta" and not ended["holds"]
+    with pytest.raises(KnowledgeError, match="already ended"):
+        knowledge.end_basis(basis["id"], reason="noch einmal", actor="jutta")
+    status = knowledge.status(claim)
+    assert (status["basis"], status["usable"]) == ("none", True)  # on its own evidence, as before the basis
+    # the passage was reviewed for the claim on that basis: it is reviewed again, nothing comes back by itself
+    assert "review_lapsed" in {p["code"] for p in articles.problems("einordnung")}
+    assert not articles.approval("einordnung")["holds"]
+    assert not Exporter(articles).exports("einordnung")[0]["holds"]
+
+
+def test_sharing_again_makes_no_basis_of_the_new_share(root, made):
+    record, claim, basis = based(root, made)
+    articles = reviewed(on_claim(root, claim), "einordnung")
+    revoke(root, record)
+    again = share(root, made["fall"]["claim"])
+    assert again["uid"] != record["uid"]
+    knowledge, articles = library(root)
+    status = knowledge.status(claim)
+    assert status["basis"] == "affected" and [b["share"] for b in status["bases"]] == [record["uid"]]
+    assert "claim_unusable" in {p["code"] for p in articles.problems("einordnung")}
+    # a person names the new share: another basis, and the passage is reviewed again
+    knowledge.end_basis(basis["id"], reason="neu geteilt", actor="jutta")
+    new = knowledge.add_basis(claim, again["uid"], actor="jutta")
+    assert new["id"] != basis["id"] and knowledge.status(claim)["usable"]
+    assert {p["code"] for p in articles.problems("einordnung")} == {"review_lapsed"}
+    assert [b["status"] for b in knowledge.bases(claim)] == ["ended", "active"]
+
+
+@pytest.mark.parametrize("step", ["approval", "export"])
+def test_a_share_revoked_while_a_dependent_approval_or_export_is_made_stops_it(root, made, monkeypatch, tmp_path,
+                                                                                step):
+    record, claim, _ = based(root, made)
+    articles = reviewed(on_claim(root, claim), "einordnung")
+    articles.set_status("einordnung", "in_review", actor="jutta")
+    if step == "export":
+        articles.set_status("einordnung", "approved", actor="anna", purpose=RELEASE)
+    done = []
+    real = Articles.problems if step == "approval" else Exporter.preflight
+
+    def after_the_check(self, slug, *args, **options):  # the share is revoked after the checks before the write
+        found = real(self, slug, *args, **options)
+        if not done:
+            done.append(True)
+            revoke(root, record)
+        return found
+    monkeypatch.setattr(Articles if step == "approval" else Exporter, real.__name__, after_the_check)
+    if step == "approval":
+        with pytest.raises(KnowledgeError, match="may not be used here now"):
+            articles.set_status("einordnung", "approved", actor="anna", purpose=RELEASE)
+        assert articles.version("einordnung")["status"] == "in_review"
+    else:
+        with pytest.raises(ExportError):
+            Exporter(articles).export("einordnung", tmp_path / "aus", actor="jutta", purpose=RELEASE)
+        assert not (tmp_path / "aus").exists()
+        assert rows(library(root)[0].path, "SELECT count(*) FROM exports") == [(0,)]
+    assert done == [True]
+
+
+def test_the_level_of_the_share_goes_with_the_claim_its_passages_and_every_share_onward(root, made):
+    WorkspaceRegistry(root).set_protection("fall", "keine_externe_ki", actor="jutta")
+    record = share(root, made["fall"]["claim"], carry=True)
+    claim = own_claim(root)
+    knowledge = store_of(root, LIBRARY)
+    knowledge.add_basis(claim, record["uid"], actor="jutta")
+    assert context(root, LIBRARY).protection == "standard"
+    assert knowledge.status(claim)["basis_protection"] == "keine_externe_ki"
+    articles = reviewed(on_claim(root, claim), "einordnung")
+    assert articles.protection("einordnung") == "keine_externe_ki"  # through the claim, no share is cited
+    run = knowledge.propose({"provider": "lokal", "model": "m", "external": False}, [], actor="jutta")["run"]
+    with sqlite3.connect(knowledge.path) as db:
+        db.execute("UPDATE model_runs SET external = 1 WHERE id = ?", (run,))
+    with pytest.raises(KnowledgeError, match="external model processing is excluded"):
+        articles.propose("einordnung", 2, "Extern umformuliert. {: .einordnung}", actor="jutta", model_run=run)
+    # onward: the third workspace is standard as well, so the stricter level must be carried, and it arrives
+    with pytest.raises(KnowledgeError, match="less strict"):
+        knowledge.share([claim], "anderer", purpose=PURPOSE, actor="jutta")
+    onward = knowledge.share([claim], "anderer", purpose=PURPOSE, actor="jutta", carry=True)[0]
+    there = shared.standing(context(root, "anderer"), EVERYTHING, [onward["uid"]])[onward["uid"]]
+    assert (there["status"], there["protection"]) == ("active", "keine_externe_ki")
+    # one step further: a claim there on that basis, and its article
+    far = own_claim(root, "anderer", text="Dritte Einordnung in ganz eigenen Worten zur Kostenfrage.")
+    store_of(root, "anderer").add_basis(far, onward["uid"], actor="jutta")
+    assert store_of(root, "anderer").status(far)["basis_protection"] == "keine_externe_ki"
+    # a level made stricter later arrives the same way; revoking the first share ends the whole chain
+    revoke(root, record)
+    assert store_of(root, "anderer").status(far)["basis"] == "affected"
+    assert not store_of(root, "anderer").status(far)["usable"]
+
+
+def test_a_chain_of_shares_that_comes_back_to_itself_is_no_basis(root, made):
+    """library claim on a share of ``anderer``, whose claim is on a share of the library's claim: a circle."""
+    first = own_claim(root)                                             # the library's claim
+    out = store_of(root, LIBRARY).share([first], "anderer", purpose=PURPOSE, actor="jutta")[0]
+    there = own_claim(root, "anderer", text="Einordnung des anderen Bereichs in eigenen Worten.")
+    store_of(root, "anderer").add_basis(there, out["uid"], actor="jutta")
+    back = store_of(root, "anderer").share([there], LIBRARY, purpose=PURPOSE, actor="jutta")[0]
+    knowledge = store_of(root, LIBRARY)
+    knowledge.add_basis(first, back["uid"], actor="jutta")              # closes the circle
+    for workspace, claim in ((LIBRARY, first), ("anderer", there)):
+        status = store_of(root, workspace).status(claim)                # the reading ends, and fails closed
+        assert status["basis"] == "affected" and not status["usable"]
+    for workspace, uid in ((LIBRARY, back["uid"]), ("anderer", out["uid"])):
+        assert shared.standing(context(root, workspace), EVERYTHING, [uid])[uid]["status"] != "active"
+    basis = knowledge.bases(first)[0]
+    knowledge.end_basis(basis["id"], reason="Kreis aufgelöst", actor="jutta")
+    assert store_of(root, LIBRARY).status(first)["usable"] and store_of(root, "anderer").status(there)["usable"]
+
+
+def test_blocking_or_deleting_a_claim_with_a_basis_leaves_no_reason_text_and_ends_its_use(root, made):
+    record, claim, basis = based(root, made)
+    knowledge = store_of(root, LIBRARY)
+    knowledge.end_basis(basis["id"], reason="GEHEIMER GRUND", actor="jutta")
+    knowledge.add_basis(claim, record["uid"], actor="jutta")
+    knowledge.block("claim", claim, reason="privacy", actor="jutta", delete=True)
+    assert "GEHEIMER GRUND" not in dump(knowledge.path)
+    with pytest.raises(KnowledgeError):
+        knowledge.add_basis(claim, record["uid"], actor="jutta")
+    assert not store_of(root, LIBRARY).usable_claims([claim])
+
+
+def test_the_step_to_version_10_adds_the_table_keeps_every_row_and_uid_and_can_run_again(root, made):
+    record = share(root, made["fall"]["claim"])
+    articles = reviewed(article(root, record["uid"]))
+    knowledge = store_of(root, LIBRARY)
+    reviews = articles.reviews("notiz")
+    with sqlite3.connect(knowledge.path) as db:  # the database as the first part of C2.2 left it
+        for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'claim_bases'"
+                                  ).fetchall():
+            db.execute(f"DROP TRIGGER {name}")
+        db.execute("DROP TABLE claim_bases")
+        db.execute("PRAGMA user_version = 9")
+    before = table_digests(knowledge.path)
+    assert "claim_bases" not in before["tables"]
+    for _ in range(2):
+        report = store_of(root, LIBRARY).migrate()
+        assert (report["to"], report["problems"]) == (SCHEMA_VERSION, [])
+        after = table_digests(knowledge.path, {t: v["columns"] for t, v in before["tables"].items()})
+        for name, old in before["tables"].items():
+            assert (old["rows"], old["content"], old["uids"]) == tuple(
+                after["tables"][name][k] for k in ("rows", "content", "uids")), name
+        assert after["tables"]["claim_bases"]["rows"] == 0
+    again = Articles(store_of(root, LIBRARY))
+    assert again.reviews("notiz") == reviews and again.problems("notiz") == []
+    claim = own_claim(root)
+    made_basis = store_of(root, LIBRARY).add_basis(claim, record["uid"], actor="jutta")
+    with sqlite3.connect(knowledge.path) as db:  # once more over a database that has the table and a row
+        db.execute("PRAGMA user_version = 9")
+    assert store_of(root, LIBRARY).migrate()["problems"] == []
+    assert [b["uid"] for b in store_of(root, LIBRARY).bases(claim)] == [made_basis["uid"]]
+
+
+def test_bases_follow_the_same_rules_on_the_command_line_and_in_the_redaktion(root, made, capsys):
+    record = share(root, made["fall"]["claim"])
+    claim = own_claim(root)
+    copy = own_claim(root, text=f"Der Verband {QUOTES['fall']}, sagen wir.")
+    assert cli(root, "basis", "add", str(copy), record["uid"]) == 2
+    assert cli(root, "basis", "add", str(claim), str(uuid.uuid4())) == 2
+    assert cli(root, "basis", "add", str(claim), record["uid"]) == 0
+    assert cli(root, "basis", "list", str(claim)) == 0
+    out = capsys.readouterr().out
+    assert record["uid"] in out and "gültig" in out and "belegt ist sie dadurch nicht" in out
+    assert cli(root, "show", str(claim)) == 0 and "Grundlage: geteilte Aussage" in capsys.readouterr().out
+    on_claim(root, claim)
+    c = client(root, LIBRARY)
+    page = c.get(f"/aussage/{claim}").text
+    assert record["uid"] in page and "nicht belegt" in shown(page)
+    refused = post(c, f"/aussage/{copy}/grundlage", c.get(f"/aussage/{copy}").text, teilung=record["uid"])
+    assert refused.status_code == 400 and "eigenen Worten" in shown(refused.text)
+    seen = shown(c.get("/geteilt").text)
+    assert f"A{claim}" in seen and "über Aussage" in seen
+    revoke(root, record)
+    assert cli(root, "show", str(claim)) == 0
+    out = capsys.readouterr().out
+    assert "nicht verwendbar" in out and "Grundlage nicht mehr verwendbar" in out
+    page = shown(c.get(f"/aussage/{claim}").text)
+    assert "Teilung widerrufen" in page and "Grundlage nicht mehr verwendbar" in page
+    seen = c.get("/geteilt").text
+    assert "Betroffen" in shown(seen) and f"A{claim}" in shown(seen) and not foreign(seen)
+    assert "Grundlage" in shown(c.get("/artikel/einordnung").text)
+    [basis] = store_of(root, LIBRARY).bases(claim)
+    assert cli(root, "basis", "end", str(basis["id"]), "--reason", "") == 2
+    done = post(c, f"/grundlage/{basis['id']}/beenden", c.get(f"/aussage/{claim}").text, grund="Teilung widerrufen")
+    assert done.status_code in (200, 303) and store_of(root, LIBRARY).status(claim)["usable"]
+    assert cli(root, "basis", "end", str(basis["id"]), "--reason", "noch einmal") == 2

@@ -21,7 +21,7 @@
 <table>
 <tr><th>Wiedergabe</th><th>Zitat</th><th>Verlaufsbefund</th><th>Inhaltliche Prüfung</th><th>Unabhängige Bestätigung</th><th>Verwendbar</th></tr>
 <tr><td>{{ rendering_names[status.rendering] if status.rendering else "unbekannt" }}</td><td>{{ status.quote|label }}</td><td>{{ status.finding|label }}</td><td>{% if status.decided_by_wording %}nicht nötig (wörtlich){% else %}{{ status.support|label }}{% endif %}</td><td>{{ status.corroboration|label }}</td>
-<td>{{ "ja" if status.usable else "nein" }}{% if status.text_hidden %}<br><span class="muted">{{ status.text_hidden|de }}</span>{% endif %}</td></tr>
+<td>{{ "ja" if status.usable else "nein" }}{% if status.basis == "affected" %}<br><span class="muted">Grundlage nicht mehr verwendbar</span>{% endif %}{% if status.text_hidden %}<br><span class="muted">{{ status.text_hidden|de }}</span>{% endif %}</td></tr>
 </table>
 {% if status.superseded_by %}<p class="fehler">Ersetzt durch {% for s in status.superseded_by %}<a href="/aussage/{{ s }}">A{{ s }}</a> {% endfor %}</p>{% endif %}
 
@@ -134,6 +134,19 @@
 {% endif %}
 {% endif %}
 {% if private and not claim.hidden %}
+<h2>Grundlage: geteilte Aussagen</h2>
+<p class="muted">Eine eigene Einordnung kann eine Aussage, die ein anderer Arbeitsbereich mit diesem geteilt hat, als Grundlage nennen. Das macht sie von dieser Teilung abhängig, <strong>nicht belegt</strong>: Ihre eigenen Belege und Prüfungen zählen wie bisher. Wird die Teilung widerrufen oder ändert sich dort der Belegstand, ist diese Aussage nicht mehr verwendbar, bis die Grundlage beendet ist. Eine neue Teilung derselben Aussage wird nie von selbst zur Grundlage.</p>
+{% if bases %}<ul>{% for b in bases %}<li>Teilung <code>{{ b.share }}</code>, genannt von {{ b.actor }} am {{ b.at[:10] }} ·
+{% if b.status == "ended" %}<span class="status">beendet</span> am {{ b.ended_at[:10] }} von {{ b.ended_by }}: {{ b.ended_reason }}
+{% else %}{% if b.holds %}<span class="status status-ok">gültig</span>{% elif b.status == "revoked" %}<span class="status status-nein">Teilung widerrufen</span>{% elif b.status == "changed" %}<span class="status status-offen">im Quellbereich geändert</span>{% else %}<span class="status status-nein">derzeit nicht verwendbar</span>{% endif %}
+<details><summary>beenden</summary><form method="post" action="/grundlage/{{ b.id }}/beenden"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label for="gb-{{ b.id }}">Grund</label><input id="gb-{{ b.id }}" type="text" name="grund" maxlength="500" required>
+<button type="submit">Grundlage beenden</button></form></details>{% endif %}</li>{% endfor %}</ul>{% endif %}
+<form class="karte" method="post" action="/aussage/{{ claim.id }}/grundlage">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<label for="teilung">Kennung der Teilung <span class="muted">(steht unter <a href="/geteilt">Geteiltes Wissen</a>)</span></label><input id="teilung" type="text" name="teilung" maxlength="64" required>
+<button type="submit">Als Grundlage nennen</button>
+</form>
 <h2>Mit einem anderen Arbeitsbereich teilen</h2>
 <p class="muted">Eine Teilung gibt genau diese Aussage in ihrem jetzigen Belegstand ({{ status.state }}) einem anderen Arbeitsbereich zur Verwendung, für einen Zweck. Der andere Bereich liest sie hier; nichts wird kopiert. Ändert sich der Belegstand oder wird die Teilung widerrufen, ist die Aussage dort sofort nicht mehr verwendbar.</p>
 {% if shares %}<ul>{% for s in shares %}<li>an <strong>{{ s.target_label }}</strong>, Belegstand {{ s.state_number }}, von {{ s.created_by }} am {{ s.created_at[:10] }}: {{ s.purpose }} ·

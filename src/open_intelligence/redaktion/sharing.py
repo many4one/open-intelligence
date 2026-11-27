@@ -49,14 +49,38 @@ async def shared_page(request: Request):
     ctx, _, knowledge = _stores(config, reference=True)
     # Read in this order: what depends on shares here (this workspace's own data) first, the live view last,
     # so the page shows every share as it stands at the last reading (ADR-076, ADR-077).
-    uses = Articles(knowledge).share_uses()
+    uses = Articles(knowledge).dependents()
     items = shared.received(ctx, knowledge.authority)
     for item in items:
-        item["uses"] = uses.get(item["share"], [])
+        item["uses"] = uses.get(item["share"], {}).get("passages", [])
+        item["based"] = uses.get(item["share"], {}).get("claims", [])
     return _page(request, "shared.html.j2", label=ctx.label, private=ctx.is_private, items=items)
+
+
+@_guarded
+async def add_basis(request: Request):
+    config: Config = request.app.state.config
+    _, _, knowledge = _stores(config)
+    claim = int(request.path_params["id"])
+    form = await request.form()
+    knowledge.add_basis(claim, str(form.get("teilung", "")).strip(), actor=config.actor)
+    return _back(f"/aussage/{claim}", "Grundlage genannt; die Aussage hängt jetzt von dieser Teilung ab. Belegt "
+                                      "ist sie dadurch nicht")
+
+
+@_guarded
+async def end_basis(request: Request):
+    config: Config = request.app.state.config
+    _, _, knowledge = _stores(config)
+    form = await request.form()
+    record = knowledge.end_basis(_number(request.path_params, "basis"), reason=str(form.get("grund", "")),
+                                 actor=config.actor)
+    return _back(f"/aussage/{record['claim']}", "Grundlage beendet")
 
 
 def routes() -> list[Route]:
     return [Route("/geteilt", shared_page),
+            Route("/aussage/{id:int}/grundlage", add_basis, methods=["POST"]),
+            Route("/grundlage/{basis:int}/beenden", end_basis, methods=["POST"]),
             Route("/aussage/{id:int}/teilen", share_claim, methods=["POST"]),
             Route("/teilung/{share:int}/widerrufen", revoke_share, methods=["POST"])]
