@@ -1005,11 +1005,18 @@ class KnowledgeStore:
         return version
 
     def text_versions_of(self, sha256: str) -> list[dict]:
-        """The text versions of an original that are not blocked (without their text)."""
+        """The text versions of an original that are not blocked (without their text). ``superseded``: made
+        the way no longer used for this original (an HTML page source); it and its quotes stay valid."""
+        try:
+            _, retrieval = source_text.find_by_sha(self.ctx, self.authority, sha256)
+            content_type = retrieval.content_type
+        except source_text.OriginalError:
+            content_type = None
         with self._db() as db:
             rows = [dict(r) for r in db.execute("SELECT * FROM text_versions WHERE original_sha256 = ? ORDER BY id",
                                                 (sha256,))]
-            return [r for r in rows if not self._block(db, "text_version", r["id"])]
+            return [{**r, "superseded": source_text.superseded(r["representation"], content_type)}
+                    for r in rows if not self._block(db, "text_version", r["id"])]
 
     def reextract(self, version_id: int) -> dict:
         """Extract the original again with today's tool: {same, tool_version, sha256}."""
@@ -1022,22 +1029,24 @@ class KnowledgeStore:
     # -- evidence -------------------------------------------------------------------------------
 
     @staticmethod
-    def _check_quote(text: str, quote: str) -> dict:
+    def _check_quote(text: str, quote: str, representation: str = "") -> dict:
         quote = " ".join((quote or "").split())
         if len(quote) < 3:
             raise KnowledgeError("a quote needs at least three characters")
-        found = list(source_text.quote_pattern(quote).finditer(text))
+        found = list(source_text.quote_pattern(quote, representation).finditer(text))
         if not found:
             return {"quote": quote, "status": "not_found", "method": "not found in the text version"}
         start, end = found[0].span()
+        tolerated = "one space or line break between words, soft hyphens; within one block" \
+            if representation == source_text.HTML_TEXT else "white space and line-end hyphens tolerated"
         return {"quote": quote, "status": "verified", "start": start, "end": end,
-                "method": "found in the text version (white space and line-end hyphens tolerated)"
+                "method": f"found in the text version ({tolerated})"
                           + (f"; first of {len(found)} occurrences" if len(found) > 1 else "")}
 
     def _prepare_quote(self, item: dict, *, actor: str) -> tuple[dict, dict]:
         version, text = self._text_version(_text(item.get("sha256", ""), "sha256"), item.get("pointer", ""),
                                            actor=actor)
-        check = self._check_quote(text, item.get("quote", ""))
+        check = self._check_quote(text, item.get("quote", ""), version["representation"])
         if check["status"] == "verified":
             check["byte_start"] = len(text[:check["start"]].encode("utf-8"))
             check["byte_end"] = len(text[:check["end"]].encode("utf-8"))
@@ -1331,14 +1340,62 @@ class KnowledgeStore:
             ref[key] = json.loads(ref[key])
         return ref
 
+    def _recheck(self, quotes: list[dict]) -> dict[int, dict]:
+        """Whether quotes that rest on a superseded text version (the page source of an HTML original) still
+        stand in the text the original gives today. Per evidence id that does not:
+
+        - ``recheck``: the quote is not in today's text (only in the page source, the head or hidden content);
+        - ``unavailable``: today's text could not be made or read (original not readable, extraction failed),
+          so whether the quote still stands is not known.
+
+        Both keep the claim from being used for a new publication until a person quotes again from the current
+        text (``replaces``) or, for ``unavailable``, the check works again. Fail closed: any failure of the
+        current check closes, it never passes. The quote stays reproducible in its own text version
+        (``verify``); nothing is stored or changed here."""
+        states, current = {}, {}
+
+        def today(version: dict) -> dict | None:
+            """Today's extraction of the version's original if it is an HTML original, else None; raises
+            whatever keeps it from being made (once per original, also for its other quotes)."""
+            sha = version["original_sha256"]
+            if sha not in current:
+                try:
+                    _, retrieval = source_text.find_by_sha(self.ctx, self.authority, sha)
+                    current[sha] = None
+                    if source_text.superseded(version["representation"], retrieval.content_type):
+                        retrieval, content = self._original(sha)
+                        current[sha] = texts.extract(retrieval, content, version["pointer"] or None)
+                except Exception as error:  # noqa: BLE001 - kept, and raised for every quote of this original
+                    current[sha] = error
+            if isinstance(current[sha], Exception):
+                raise current[sha]
+            return current[sha]
+
+        for item in quotes:
+            try:
+                version = self.text_version(item["text_version"])
+                if version["representation"] != source_text.PAGE_SOURCE:
+                    continue  # only an older HTML text version can be superseded; nothing is read for the others
+                extracted = today(version)
+                if extracted is not None and not source_text.quote_pattern(
+                        item["quote"], extracted["representation"]).search(extracted["text"]):
+                    states[item["id"]] = {"state": "recheck", "detail": "the quote is not in today's text of the "
+                                                                        "original, only in its earlier text version"}
+            except Exception as error:  # noqa: BLE001 - whatever fails, the quote is never passed as usable
+                states[item["id"]] = {"state": "unavailable",
+                                      "detail": f"today's check is not possible ({type(error).__name__}: {error})"}
+        return states
+
     def _verify_quote(self, row: dict) -> tuple[str, str]:
         if row["quote_status"] != "verified":
             return "unavailable", "the quote was not found when the evidence was added"
         try:
             text = self.read_text(row["text_version"])
+            representation = self.text_version(row["text_version"])["representation"]
         except KnowledgeError as error:
             return "unavailable", str(error)
-        if source_text.quote_pattern(row["quote"]).fullmatch(text[row["char_start"]:row["char_end"]]):
+        # checked as it was found: in the text of its own version, with that version's rule
+        if source_text.quote_pattern(row["quote"], representation).fullmatch(text[row["char_start"]:row["char_end"]]):
             return "ok", f"at characters {row['char_start']}–{row['char_end']} of text version {row['text_version']}"
         return "changed", "the quote no longer stands at the recorded place"
 
@@ -1362,12 +1419,16 @@ class KnowledgeStore:
             assessments = self._assessment_rows(db, claim_id)
             superseded_by = [r["id"] for r in db.execute("SELECT id FROM claims WHERE supersedes = ?", (claim_id,))]
         supporting = [e for e in evidence if e["direction"] == "supports"]
+        today = self._recheck([e for e in supporting if e["kind"] == "quote" and e["quote_status"] == "verified"
+                               and e["id"] not in self._unverifiable])
 
         def quote_state(e):
             if e["quote_status"] != "verified":
                 return "not_found"
             if e["id"] in self._unverifiable:
                 return "unavailable"
+            if e["id"] in today:
+                return today[e["id"]]["state"]
             check = e["last_check"]
             return "unavailable" if check and check["result"] == "unavailable" else "verified"
 
@@ -1383,7 +1444,7 @@ class KnowledgeStore:
             if not items:
                 return "none"
             states = {state_of(e) for e in items}
-            for worst in ("not_found", "unchecked", "unavailable"):
+            for worst in ("not_found", "recheck", "unchecked", "unavailable"):
                 if worst in states:
                     return worst
             return "verified"
@@ -1414,7 +1475,8 @@ class KnowledgeStore:
                 "rendering": claim.get("rendering") if claim.get("rendering") in RENDERINGS else None,
                 "wording": wording, "needs_person": wording != "technisch_geprueft",
                 "decided_by_wording": by_wording, "needs_decision": needs_decision,
-                "state": state["number"], "state_uid": state["uid"], "quote": quote, "finding": finding, "support": support,
+                "state": state["number"], "state_uid": state["uid"], "quote": quote, "quote_today": today,
+                "finding": finding, "support": support,
                 "corroboration": corroboration,
                 "contradicting_evidence": [e["id"] for e in evidence if e["direction"] == "contradicts"],
                 "superseded_by": superseded_by, "blocked": claim["hidden"], "text_hidden": claim["text_hidden"],

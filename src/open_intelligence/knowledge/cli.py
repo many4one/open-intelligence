@@ -53,7 +53,7 @@ from open_intelligence.data.scope import ScopeError
 from open_intelligence.documents import source_text
 from open_intelligence.knowledge.articles import BASES, KINDS, Articles, front_matter
 from open_intelligence.knowledge.export import ExportError, Exporter
-from open_intelligence.knowledge.labels import state_name
+from open_intelligence.knowledge.labels import TODAY, state_name
 from open_intelligence.knowledge.store import (BLOCK_TARGETS, CLAIM_KINDS, DIRECTIONS, ENTRY_KINDS, READ_OPERATIONS,
                                                PERSON_RENDERINGS, REASONS, RELATIONS, STAGES, KnowledgeError,
                                                KnowledgeStore)
@@ -275,6 +275,17 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("migrate", help="bring the knowledge database to the current schema and check that "
                                        "no row or value was lost (row counts and checksums before and after)")
     _common(p)
+    text = sub.add_parser("text", help="text versions: the stored text a quote from an original is checked in") \
+        .add_subparsers(dest="what", required=True)
+    p = text.add_parser("list", help="the text versions of an original (superseded: made the way no longer used, "
+                                     "e.g. the page source of an HTML page; its quotes stay valid)")
+    p.add_argument("sha256", help="SHA-256 of the original (or an unambiguous prefix)")
+    _common(p)
+    p = text.add_parser("prepare", help="make (or find) the text version of an original as today's extraction gives "
+                                        "it; earlier versions and the quotes in them stay as they are")
+    p.add_argument("sha256", help="SHA-256 of the original (or an unambiguous prefix)")
+    p.add_argument("--pointer", default="", help="JSON pointer of the text field (JSON originals)")
+    _common(p)
     p = sub.add_parser("prune", help="list (or --apply: delete) text versions and history references whose original "
                                      "is gone or not permitted")
     p.add_argument("--apply", action="store_true")
@@ -345,6 +356,9 @@ def _show(store, args) -> None:
             quote = HIDDEN if item["quote"] is None else f"„{item['quote']}“"
             lines.append(f"  Beleg {item['id']} ({item['direction']}, {state}): {quote} – "
                          f"{state_name(item['quote_status'])}, {where}{checked}")
+            today = data["status"]["quote_today"].get(item["id"]) if item["active"] else None
+            if today:
+                lines.append(f"    {TODAY[today['state']]} ({today['detail']})")
         else:
             ref = store.history_ref(item["history_ref"])
             finding = HIDDEN if ref["snapshot"] is None else (f"{ref['snapshot']['step'].get('state', '?')} in "
@@ -507,7 +521,7 @@ def main(argv=None) -> int:
         authority = cli_common.operator_authority(args.actor, operations)
         ctx = cli_common.context(args.store, args.workspace)
         store = KnowledgeStore(ctx, authority)
-        action = args.action if args.action not in ("entry", "claim", "evidence", "article") \
+        action = args.action if args.action not in ("entry", "claim", "evidence", "article", "text") \
             else f"{args.action} {args.what}"
         if args.action == "article":
             return _article(Articles(store), action.split()[1], args)
@@ -545,6 +559,17 @@ def main(argv=None) -> int:
             released = store.release_text(args.claim, actor=args.actor, note=args.note)
             _print(args, released, [f"Text von Aussage {args.claim} wieder sichtbar (Belege "
                                     f"{', '.join(map(str, released['evidence'])) or '–'} bleiben gesperrt)"])
+        elif action in ("text list", "text prepare"):
+            prepared = store.prepare_text(args.sha256, actor=args.actor, pointer=args.pointer) \
+                if action == "text prepare" else None
+            sha256 = prepared["original_sha256"] if prepared else \
+                source_text.find_by_sha(ctx, authority, args.sha256)[1].sha256
+            versions = store.text_versions_of(sha256)
+            lines = [f"Textfassung T{prepared['id']} bereit ({prepared['representation']})"] if prepared else []
+            lines += [f"  T{v['id']}: {v['chars']} Zeichen, {v['tool']} {v['tool_version']}"
+                      + (" – frühere Aufbereitung; ihre Zitate bleiben gültig" if v["superseded"] else "")
+                      for v in versions] or [f"keine Textfassung von {sha256[:12]}"]
+            _print(args, {"prepared": prepared, "versions": versions} if prepared else versions, lines)
         elif action == "claim list":
             claims = [{**c, "status": store.status(c["id"])} for c in store.claims(case=args.case)]
             _print(args, claims, [f"{c['id']}: {c['text'] if c['text'] is not None else HIDDEN} – "

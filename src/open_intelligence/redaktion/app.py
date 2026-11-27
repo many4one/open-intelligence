@@ -48,7 +48,7 @@ from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import PROTECTION_LEVELS, ScopeError, WorkspaceRegistry
 from open_intelligence.documents import source_text
 from open_intelligence.knowledge import marks
-from open_intelligence.knowledge.labels import state_name
+from open_intelligence.knowledge.labels import TODAY, state_name
 from open_intelligence.knowledge.store import (CLAIM_KINDS, PERSON_RENDERINGS, READ_OPERATIONS, REASONS, FassungChanged,
                                               KnowledgeError, KnowledgeStore)
 from open_intelligence.redaktion.jobs import Jobs
@@ -85,6 +85,7 @@ NAV = (("Übersicht", "/", ("/",)), ("Fälle", "/faelle", ("/faelle", "/fall/", 
 _ENV = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"),
                    autoescape=select_autoescape(["html", "j2"]))
 _ENV.filters["label"] = state_name
+_ENV.globals["today_names"] = TODAY
 _ENV.filters["kind"] = lambda value: KIND_NAMES.get(value, value)
 _ENV.filters["de"] = german
 _ENV.filters["aussagen"] = lambda ids: [f"A{i}" for i in ids]
