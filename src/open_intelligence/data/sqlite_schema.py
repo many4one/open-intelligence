@@ -46,7 +46,10 @@ def settled_version(db: sqlite3.Connection) -> int:
 def upgrade(db: sqlite3.Connection, target: int, steps: dict, *, unknown) -> None:
     """Bring the database to version ``target``. ``steps``: per version, the script (statements ending in
     ``PRAGMA user_version = N``) or the function of the connection that leads on from it; ``unknown(version)``
-    is the error for a version no step leads on from.
+    is the error for a version no step leads on from (also one newer than ``target``).
+
+    Every step must raise the version and must not pass ``target``; a step that does not is an error, and
+    everything done in this call is rolled back. So the version only ever grows, by steps that ran once.
 
     The connection must be in autocommit mode (``isolation_level=None``). Nothing is written, and no lock is
     taken, when the database already is at ``target``."""
@@ -68,8 +71,11 @@ def upgrade(db: sqlite3.Connection, target: int, steps: dict, *, unknown) -> Non
                 for statement in statements(step):
                     db.execute(statement)
             reached = version(db)
-            if reached == found:
-                raise RuntimeError(f"the schema step from version {found} did not change the version")
+            if reached <= found:  # also a step that sets it back: the loop would never end, or run it again
+                raise RuntimeError(f"the schema step from version {found} did not raise the version (now {reached})")
+            if reached > target:
+                raise RuntimeError(f"the schema step from version {found} went beyond the target {target} "
+                                   f"(now {reached})")
             found = reached
         db.execute("COMMIT")
     except BaseException:

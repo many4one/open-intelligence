@@ -1,7 +1,8 @@
-"""#169: several threads or processes that open the same SQLite database at once create or migrate it exactly
-once. The schema version is read again inside the write transaction; no step runs twice; nobody fails."""
+"""#169: several threads that open the same SQLite database at once create or migrate it exactly once. The
+schema version is read again inside the write transaction; no step runs twice; nobody fails. Processes:
+``test_store_schema_processes``; the same with the write lock held from outside until every opener waits
+(taken over from PR #172): ``test_store_schema_concurrency`` and ``test_document_index_init``."""
 
-import multiprocessing
 import sqlite3
 import threading
 
@@ -10,10 +11,8 @@ import pytest
 from open_intelligence.cli_common import context
 from open_intelligence.data import sqlite_schema
 from open_intelligence.data.original_store import StoreError
-import schema_children
 from schema_children import KINDS, LEGACY, check, open_store, prepare
 
-SPAWN = multiprocessing.get_context("spawn")
 CASES = [(kind, False) for kind in KINDS] + [(kind, True) for kind in LEGACY]
 IDS = [f"{kind}-{'alt' if legacy else 'neu'}" for kind, legacy in CASES]
 
@@ -33,6 +32,7 @@ def together(count: int, action) -> list[str]:
         thread.start()
     for thread in threads:
         thread.join(60)
+    assert not any(thread.is_alive() for thread in threads)  # everyone has ended: no opener hangs
     return errors
 
 
@@ -44,28 +44,6 @@ def test_threads_opening_the_same_database_at_once(tmp_path, kind, legacy):
         assert together(6, lambda n: open_store(root, kind, legacy)) == []
         check(root, kind, legacy)
         open_store(root, kind, legacy)  # and again: nothing left to do, nothing changes
-        check(root, kind, legacy)
-
-
-def test_processes_opening_the_same_databases_at_once(tmp_path):
-    """Four processes; for every database they wait for each other and then open it at the same moment."""
-    tasks = []
-    for attempt in range(4):
-        for kind, legacy in CASES:
-            root = tmp_path / f"{kind}-{int(legacy)}-{attempt}"
-            prepare(root, kind, legacy)
-            tasks.append((root, kind, legacy))
-    count = 4
-    barrier, results = SPAWN.Barrier(count), SPAWN.Queue()
-    processes = [SPAWN.Process(target=schema_children.child, args=(tasks, barrier, results)) for _ in range(count)]
-    for process in processes:
-        process.start()
-    errors = [error for _ in processes for error in results.get(timeout=180)]
-    for process in processes:
-        process.join(30)
-        assert process.exitcode == 0
-    assert errors == []
-    for root, kind, legacy in tasks:
         check(root, kind, legacy)
 
 
@@ -114,6 +92,7 @@ def test_the_version_is_read_again_inside_the_write_transaction_and_no_step_runs
     go.set()
     for thread in threads:
         thread.join(30)
+    assert not any(thread.is_alive() for thread in threads)
     assert errors == [] and runs == ["create", "add"]  # each step once, by whoever held the lock
     assert sqlite_schema.version(second) == 2 and not first.in_transaction and not second.in_transaction
     first.close()
@@ -140,9 +119,24 @@ def test_an_unknown_version_and_a_step_that_does_not_advance_are_refused(tmp_pat
     with pytest.raises(ValueError, match="9"):
         sqlite_schema.upgrade(db, 2, {0: "PRAGMA user_version = 2;\n"}, unknown=lambda v: ValueError(f"unknown {v}"))
     db.execute("PRAGMA user_version = 0")
-    with pytest.raises(RuntimeError):
+    with pytest.raises(RuntimeError, match="did not raise"):
         sqlite_schema.upgrade(db, 2, {0: "CREATE TABLE a (x);\n"}, unknown=ValueError)
     assert sqlite_schema.version(db) == 0 and db.execute("SELECT count(*) FROM sqlite_master").fetchone()[0] == 0
+    db.close()
+
+
+@pytest.mark.parametrize("step,found", [("PRAGMA user_version = 1;\n", "did not raise"),  # lower: back from 2
+                                        ("PRAGMA user_version = 5;\n", "beyond"),          # past the target
+                                        ("CREATE TABLE b (x);\n", "did not raise")])        # unchanged
+def test_every_step_must_raise_the_version_and_never_pass_the_target(tmp_path, step, found):
+    db = _connect(tmp_path / "db.sqlite3")
+    sqlite_schema.upgrade(db, 2, {0: "CREATE TABLE a (x);\nPRAGMA user_version = 2;\n"}, unknown=ValueError)
+    with pytest.raises(RuntimeError, match=found):
+        sqlite_schema.upgrade(db, 4, {2: step}, unknown=ValueError)
+    assert sqlite_schema.version(db) == 2 and not db.in_transaction  # the step is undone, version included
+    assert [r[0] for r in db.execute("SELECT name FROM sqlite_master")] == ["a"]
+    sqlite_schema.upgrade(db, 4, {2: "PRAGMA user_version = 3;\n", 3: "PRAGMA user_version = 4;\n"}, unknown=ValueError)
+    assert sqlite_schema.version(db) == 4
     db.close()
 
 
