@@ -149,7 +149,7 @@ def test_version_3_database_gains_the_releases_table(root, case):
         db.execute("PRAGMA user_version = 3")
     assert CaseStore(context(root, "fall")).releases("f") == []
     with sqlite3.connect(path) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 6
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 9
 
 
 # --- reports (slices 2 and 3) ---------------------------------------------------------------

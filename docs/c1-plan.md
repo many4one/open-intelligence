@@ -216,7 +216,7 @@ effiziente Ein-Personen-Redaktion mit KI-Unterstützung, ohne automatisierbare P
 | C1.0d | **Prüfaufwand nach Art der Wiedergabe** (umgesetzt; Grundsatz 8, ADR-068): (1) neue Aussage-Eigenschaft **Wiedergabe** (`woertlich`, `sinngemaess`, `zusammenfassung`, `interpretation`, `quellenuebergreifend`); eine wörtliche Aussage entsteht nur aus einem verifizierten Zitat, ihren Text erzeugt das System aus Zitat und Quellenmetadaten („Laut ‹Dokumenttitel› (‹Verfasser›, ‹Datum›): „…““), nicht frei editierbar; sie hat immer die Art Quellenaussage (bzw. Registerangabe) und enthält keine zusätzliche Interpretation, Bewertung oder Tatsachenbehauptung; (2) Stand „Wortlaut technisch geprüft“ getrennt von „inhaltlich bestätigt“: wörtliche Aussagen, Registerwerte und Verlaufsbefunde in Systemwortlaut sind damit verwendbar, alle anderen nur nach ausdrücklicher Entscheidung; (3) Prüfansicht mit Originalpassage, Kontext, Dokumenttitel, Seite, Link zur Textfassung und zum Originaldokument (nur Bereich, Schutzregeln wie beim Lesen) neben jeder zu prüfenden Aussage, auch für Verlaufsbefunde (betroffene Textstellen); (4) Entscheidung **„weitere Recherche“** mit Notiz, Liste unter „Offene Prüfungen“; (5) **„Aussage übernehmen“** im Editor fügt Aussagetext und Marke ein; eine so übernommene, unveränderte Passage gilt bei gleichem Belegstand und gleichem Abschnittskontext als geprüft („übernommen“); (6) **Sammelprüfung** für Titel, Überschriften und als Meinung, Einordnung oder Überleitung gekennzeichnete Passagen ohne Aussagen: eine Liste, in der jede Passage **unentschieden** beginnt (keine Vorbelegung „nein“); gespeichert wird nur, was die Person je Passage ausdrücklich entschieden hat („behauptet eine Tatsache“ ja/nein); ohne Entscheidung bleibt die Passage ungeprüft. Ohne ausdrückliche Entscheidung gilt eine Passage nur durch eine **sichere Regel** als geprüft, und zwar ausschließlich: (i) sie erbt eine gültige Prüfung nach den bestehenden Bindungsregeln (gleicher Text, gleicher Kontext, gleiche Belegstände) oder (ii) sie ist eine unverändert übernommene, verwendbare Aussage nach (5). Eine Regel anhand von Kennzeichnung, Länge oder Passagenart (Überschrift, Meinung) ist keine sichere Regel | (a) Eine wörtliche Aussage mit verifiziertem Zitat ist ohne Prüfvermerk verwendbar, und zwar nur als Quellenaussage im Systemwortlaut ohne zusätzlichen Text; wird ihre Textfassung gesperrt oder ändert sich das Zitat, nicht mehr. Eine Wiedergabe mit zusätzlichem Wort, Bewertung oder Einordnung ist nicht ohne menschliche Entscheidung verwendbar (Test). (b) Eine sinngemäße, zusammenfassende, interpretierende oder quellenübergreifende Aussage ist trotz aller verifizierten Zitate ohne menschliche Entscheidung nicht verwendbar (Test). (c) Der Text einer wörtlichen Aussage lässt sich nicht frei ändern; eine Änderung erzeugt eine sinngemäße Aussage, die zu prüfen ist. (d) Die Prüfansicht zeigt für jede Aussage ohne Seitenwechsel Passage mit Kontext, Dokumenttitel, Seite und Links; für Verlaufsbefunde die betroffenen Stellen. (e) „Weitere Recherche“ setzt die Aussage auf offen mit Notiz und listet sie. (f) Eine übernommene Aussage braucht keine eigene Passagenprüfung; jede Textänderung, ein neuer Belegstand oder ein geänderter Abschnittskontext macht die Passage wieder prüfpflichtig (Test). (g) In der Sammelprüfung ist nichts vorbelegt: Eine Passage ohne ausdrückliche Entscheidung bleibt ungeprüft und verhindert die Freigabe (Test); eine unbelegte Tatsachenbehauptung wird nie durch eine Voreinstellung oder durch Kennzeichnung, Länge oder Passagenart freigegeben; als sicher gelten nur die beiden Regeln aus (6); die als Meinung gekennzeichnete Tatsache wird weiterhin gefunden, wenn die Person „behauptet eine Tatsache“ entscheidet; ohne Freigabe kein Export. (h) Messung am B7-Testartikel: Zahl der manuellen Prüfaktionen und Prüfzeit vorher/nachher; keine Aktion betrifft den Wortlaut eines technisch geprüften Zitats. (i) Schutz-, Quellen- und Löschregeln unverändert; volle Suite grün |
 | C1.1 | **Dokumentenimport in der Redaktion** (umgesetzt und stabilisiert, #167, #168, #173; Abnahme mit 11 echten Dokumenten und einem echten HTML-Dokument, PDF mit Docling, im PR #167). Seite „Quellen“: Datei hochladen (PDF, HTML, Markdown, Text; DOCX nur, wenn die vorhandene Extraktion es sicher kann); Herkunft (öffentliche Adresse oder intern), Titel, Verfasser, Datum. Quellregeln wie bei `originals import`, über denselben Importkern (`acquisition/imports.py`); intern standardmäßig vertraulich und ohne externe KI; externe KI nur mit ausdrücklicher Wahl, auch mit angegebener Adresse (ADR-072). **Aus C1.0e: Textfreigabe in der Redaktion** (umgesetzt). Eine Aussage, deren Text nach einem zurückgezogenen oder gesperrten Beleg verborgen ist, ließ sich bisher nur in der Kommandozeile freigeben (`knowledge claim release`). C1.1 bringt dafür eine Schaltfläche auf der Aussageseite, über `KnowledgeStore.release_text` mit ausdrücklicher Bestätigung; dafür bekommt `release_text` eine Begründung, die gespeichert wird (die Person entscheidet, dass der Text nichts Geschütztes wiederholt). Textfassung und Indexierung als Hintergrundauftrag mit Statusanzeige; OCR nur auf Wunsch und lokal (in C1.1 nicht angeboten: gescannte PDF bekommen keine Textfassung, die Seite sagt das) | 10 echte Dokumente verschiedener Art: Text lesbar, Zitat daraus verifiziert; Grenzen für Größe und Zeit, Dateityp nach Inhalt, sichere Parser, nichts wird ausgeführt |
 | C1.2 | **Bibliothek je Bereich** (umgesetzt und abgeschlossen, #175, #176; Abnahme mit 12 echten Dokumenten im PR #175): alle Originale des Bereichs, nicht nur Fallmitglieder, mit Titel, Herkunft, Datum, SHA-256, Quellregeln, Schutzstufe, Extraktionsstand, Fällen und Themen. Dokumentseite mit Text, Fundstellen und „Aussage aus diesem Dokument“ (auch ohne Fall); Filter und Volltextsuche im Bereich | Aussage aus einem importierten Gutachten ohne Fall angelegt, geprüft und in einem Artikel zitiert |
-| C1.3 | **Themen, Mehrfachzuordnung und Beziehungen:** Themen anlegen; Dokumente, Aussagen und Fälle zuordnen; Themenseite. **Oberfläche für Widersprüche und Beziehungen:** Aussagen als widersprechend verbinden, Wissenseintrag mit seinen Aussagen nebeneinander, „strittig“ sichtbar. Zuordnungen mit Grund entfernen | ein Dokument in zwei Themen und zwei Fällen ohne Kopie; Widerspruch im Browser angelegt und auf der Eintragsseite sichtbar |
+| C1.3 | **Themen, Mehrfachzuordnung und Beziehungen** (umgesetzt und abgeschlossen, #178, #179; Abnahme mit Testdaten): Themen anlegen; Dokumente, Aussagen und Fälle zuordnen; Themenseite. **Oberfläche für Widersprüche und Beziehungen:** Aussagen als widersprechend verbinden, Wissenseintrag mit seinen Aussagen nebeneinander, „strittig“ sichtbar. Zuordnungen mit Grund entfernen | ein Dokument in zwei Themen und zwei Fällen ohne Kopie; Widerspruch im Browser angelegt und auf der Eintragsseite sichtbar |
 | C1.4 | **Fallübergreifende Suche:** Recherchefreigabe anlegen, ansehen, widerrufen; (a) Volltext und semantisch in Originalen der freigegebenen Bereiche; (b) Suche nur in verwendbaren Aussagen über einen neuen, neu erzeugbaren Aussagenindex je Bereich, mit Status, Belegen, Fundstelle, Bereich und Fall | ohne Freigabe keine fremden Bereiche (auch keine Zahlen); mit Freigabe finden sich bestätigte Aussagen zu einem Thema in mehreren Fällen; gesperrte Quelle verschwindet aus Treffern, Zahlen und Facetten ohne Neuaufbau; Widerruf wirkt sofort |
 
 **Reihenfolge:** C1.0d vor C1.1, weil Dokumentenimport und KI-Vorschläge auf diesem Prüfmodell aufbauen.
@@ -249,6 +249,12 @@ Regressionstests:
 Offen und nicht blockierend für C1.3 bleiben die dokumentierten Punkte des Sicherheitsstrangs in
 [plan.md](plan.md) (darunter Netzzugriffe der Connectoren ohne Autorisierung, Schritt R1) und die unter
 „Grenzen“ genannten Einschränkungen.
+
+**Stand 27.11.2026: C1.3 ist abgeschlossen (#178, gemergt nach mehreren unabhängigen Codeprüfungen; behebt
+#179); als Nächstes folgt C1.4, noch nicht begonnen.** Die Abnahme lief mit Testdaten, nicht mit echten
+Dokumenten. Was C1.3 über Themen, Zuordnungen und Widersprüche hinaus festlegt (Schutz der Notizen und
+Entfernungsgründe, Fallmitgliedschaft, Identität gelöschter Fälle, wiederholbare Falllöschung, Fallspeicher
+Schema 9), steht mit seinen Einschränkungen unter „Grenzen“ („Aus C1.3“).
 
 **Präzisierung bei der Umsetzung von C1.0d:** Eine übernommene Aussage ist an ihren Text, an den Belegstand
 der *eigenen* Aussage und an ihren Abschnitt (Überschriften, Tabellenkopf) gebunden, nicht an die
@@ -335,6 +341,56 @@ bleibt auch ohne JavaScript bedienbar.
 - Bestehende Grenze: Wird eine Textfassung gelöscht (nicht nur gesperrt), bleibt ein Verlaufsbefund, der aus
   demselben Original berechnet wurde, verborgen gespeichert. Wer auch ihn entfernen will, löscht den
   Verlaufsbeleg selbst.
+- Aus C1.3: Ein Widerspruch zwischen zwei Aussagen ist ein Vermerk; er ändert weder Prüfstand noch
+  Verwendbarkeit. Die Zuordnung eines gelöschten Originals bleibt als Zeile mit seiner SHA-256 ohne Notiz
+  gespeichert und wird nirgends angezeigt. Der Vermerk über ein aus einem Fall entferntes Dokument nennt
+  SHA-256, Rolle, Fundweg und Grund, nicht die Beschriftung.
+- Aus C1.3: Notizen von Beziehungen und Gründe von Entfernungen (Zuordnung, Widerspruch, Fallmitglied) sind
+  freie Texte über das, was sie verbinden. Sie werden nur gezeigt, solange jedes Ende gezeigt werden darf
+  (`ScopeContext.may_show` für Originale: Sperren hier und im öffentlichen Bereich, jede Kopie; für Aussagen
+  auch, wenn ihr Text wegen eines Belegs verborgen ist). Beim Löschen eines Originals, einer Aussage oder
+  eines Eintrags werden sie geleert; wer, wann und welche Beziehung bleibt als Grabstein. Ein freier Text,
+  der Geschütztes in eigenen Worten an einer Beziehung ohne dieses Ende wiederholt, wird nicht erkannt
+  (Sicherheitsstrang).
+- Aus C1.3: Vor jeder Anzeige einer Beziehungsnotiz oder eines Entfernungsgrundes stellt der Wissensspeicher
+  die aktuellen Berechtigungen aller beteiligten Aussagen fest (`_sweep_ends`, wie `quotes_from` in C1.2), auch
+  der Aussage eines Widerspruchs, die nicht auf der Seite steht, und der Aussage einer entfernten Zuordnung.
+  Verlaufsbefunde (`history_ref`) gehören zur selben Prüfung: gesperrt, als Beleg verborgen oder aus einem
+  gesperrten oder nicht mehr erlaubten Original berechnet. Zwei Zustände werden unterschieden: dauerhaft
+  verborgen (Sperre, entzogene Berechtigung, gelöschtes Original) und `uncheckable` (ein Speicher ist gerade
+  nicht lesbar). Im zweiten Fall wird nichts gezeigt, nichts vermerkt und nichts verworfen; die Anzeige kehrt
+  zurück, sobald wieder geprüft werden kann.
+- Aus C1.3: Ein Grund wird nur gespeichert, solange er gezeigt werden dürfte. Wird eine Zuordnung oder ein
+  Fallmitglied entfernt, nachdem das Original gelöscht, gesperrt oder nicht mehr erlaubt ist, steht im Vermerk
+  „[gelöscht]“ statt des eingegebenen Grundes; wer, wann und was bleibt vermerkt. Ist die Berechtigung gerade
+  nicht prüfbar, wird die Entfernung abgelehnt („später erneut versuchen“). Entfernen und Löschen schließen
+  sich über die Löschsperre aus (`deletion_lock`). Wird eine Sperre später aufgehoben, ist ein während der
+  Sperre eingegebener Grund nicht mehr da.
+- Aus C1.3: `CaseStore.add` nimmt für jeden Zugang (Kommandozeile, Sammlung, Redaktion) nur ein Original auf,
+  das jetzt gezeigt werden darf (nicht gesperrt, gespeichert, jede Kopie erlaubt das Lesen), und hält die
+  Löschsperre von der Prüfung bis zum Speichern. Geprüft wird das Lesen; die strengere Prüfung der Bibliothek
+  (auch Verarbeiten und Ablegen) gilt weiter in der Redaktion. Mitglied wird eine Kopie aus einer Partition,
+  in der jede Kopie das Lesen erlaubt (`permitted_copies`), nie eine Kopie einer Partition, die es nicht
+  erlaubt, weil eine andere es erlaubt.
+- Aus C1.3: Die Regeln der Themenzuordnung prüft `KnowledgeStore.link` für jeden Zugang. Ein Fall wird in
+  zwei Schritten unter der Löschsperre gelöscht: erst verschwinden Fall und Mitglieder, und die Löschung wird
+  in `case_deletions` als nicht abgeschlossen vermerkt (Name, Zeitpunkt, höchste Aussagen- und
+  Beziehungsnummer, keine Inhalte); dann enden seine Themenzuordnungen mit dem Vermerk „Fall gelöscht“. Bricht
+  es dazwischen ab, ist der Fall gelöscht, `case list` nennt die unfertige Löschung, nichts zeigt seine
+  Beziehungen, ein Fall gleichen Namens kann nicht angelegt werden, und `case delete NAME` holt den zweiten
+  Schritt nach. Was für einen Fall geschrieben wird (Aussage, Vorschlag, Beziehung), hält die Löschsperre
+  geteilt: es entsteht vor der Löschung oder gar nicht. Jede solche Operation merkt sich zu Beginn, welcher
+  Fall des Namens besteht (`CaseStore.incarnation`: die Zahl der bisherigen Löschungen dieses Namens), und
+  vergleicht das unter der Sperre: was für einen Fall geprüft und vorbereitet wurde, der inzwischen gelöscht
+  und neu angelegt ist, wird abgelehnt und nie für den neuen Fall gespeichert. Die Nummern von Aussagen und
+  Verlaufsbefunden haben in Beziehungen eine Schreibweise („01“ ist Aussage 1).
+- Aus C1.3: Eine Aussage gehört nur zu dem Fall, für den sie angelegt wurde (`_case_presence`). Nach der
+  Löschung ihres Falls bleibt sie mit Text, Belegen und Prüfentscheidungen erhalten, gilt aber überall als
+  Aussage ohne Fall (`former_case` nennt den gelöschten): Aussageseite, Fallansicht, Belegregel, Verlauf. Ein
+  neuer Fall desselben Namens übernimmt nichts, auch nicht in derselben Sekunde. Ihre Belege werden dann wie
+  bei jeder Aussage ohne Fall nicht mehr an Falldokumente gebunden. Fälle, die vor Schema 8 gelöscht wurden,
+  haben keinen Eintrag in `case_deletions`; für sie gilt nur der Zeitvergleich. Themen gelten je Bereich; die
+  Zusammenführung gleicher Themen über Bereiche folgt mit der Recherchefreigabe (C1.4).
 - Der Webseiten-Import holt keine Seiten aus dem Netz. Die Person lädt die Datei selbst herunter und nennt
   die Adresse.
 

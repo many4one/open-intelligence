@@ -945,8 +945,7 @@ opens it in the browser (`--no-browser` only prints it, `--port` fixes the port)
 **Quellen: the library of the workspace** (C1.2). The page lists every original stored in the workspace, also
 without a case (uploads and what the connectors fetched into it); the public area has its own library.
 - Shown per document: title, author, origin, date, SHA-256, source rules (external AI now, passing on),
-  protection level, text version and search index, and the cases it belongs to. The column „Themen“ is
-  there; assigning topics follows in C1.3.
+  protection level, text version and search index, and the cases and topics it belongs to.
 - Filters: origin, format, case (or „ohne Fall“), state of text and index, words of title, author or file
   name. Full-text search in the documents of this workspace only (its own search index), best first, with
   the passages found. The filters restrict the documents that are searched, so the limit of 200 evaluated
@@ -979,6 +978,36 @@ without a case (uploads and what the connectors fetched into it); the public are
   claim in a person's words needs a person's confirmation, and a claim of a case takes evidence only from
   that case's confirmed documents. A claim without a case is reviewed under „Offene Prüfungen“ and taken
   over into an article like any other.
+
+**Themen: topics, assignments and contradictions** (C1.3). A topic is a knowledge entry `thema:<short name>`.
+- Documents, claims and cases are assigned to topics by relationships, never by copies: the same stored
+  original can belong to several topics and several cases. A document is assigned on its page in the library
+  (to a topic, or as a member of a further case), a claim on its page, a case on the topic's page. The
+  library shows the topics of each document and can be narrowed to one.
+- The page of an entry shows its claims side by side with their checks („strittig“ where people decided
+  differently), the contradictions between them, its documents and its cases. Two claims are marked as
+  contradicting each other on a claim's page; a contradiction changes no check, a person weighs it.
+- Removing an assignment or a contradiction needs a reason and leaves a note; nothing is deleted. Removing a
+  document from a case needs a reason too (`case remove NAME ID --reason TEXT`); the note is listed on the
+  case's page. A reason is stored only while it could be shown: for a document that is deleted, blocked or not
+  permitted now, the removal is recorded without the typed reason.
+  While a permission cannot be checked (a store is unreadable), notes and reasons are hidden and a removal is
+  refused; nothing is discarded.
+- Claims of a deleted case keep their text, evidence and decisions, but count as claims without a case
+  everywhere („früherer Fall …, gelöscht“); a new case of the same name starts without them and without the
+  deleted case's assignments. If `case delete` stops half way, `case list` names the unfinished deletion and
+  repeating `case delete NAME` finishes it.
+- `case add` (and every other way into a case) takes only a document that may be read now and is not blocked.
+- A topic's page lists and counts only documents that may be read now and are not blocked (the library's
+  gate); a claim whose text is hidden is listed without text, and the note of a relationship is hidden with
+  either of its ends. The same holds for the reason of a removal (of an assignment, a contradiction or a
+  case member): it is shown only while what it is about may be shown, by the one check of every reader
+  (`ScopeContext.may_show` for originals). When an original, a claim or an entry is deleted, the notes and
+  removal reasons of its relationships are erased; who removed what and when stays.
+- Deleting a case ends its assignments to topics with a note, so a new case of the same name inherits none.
+- Rules live in `KnowledgeStore` (`add_topic`, `assign`, `contradict`, `unlink`) and `CaseStore.remove`; the
+  Redaktion (`redaktion/topics.py`) and the command line (`knowledge entry add`, `knowledge link`, `knowledge
+  unlink`, `case remove`) are adapters.
 
 **Importing a document** (C1.1, „Dokument aufnehmen“ on the same page). The upload uses the same import core as
 `originals import` and the same rules:

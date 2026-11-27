@@ -1,6 +1,6 @@
 # Plan: Wissensplattform und Monitoring öffentlicher Quellen
 
-Stand: 27.11.2026 (C1.1 und C1.2 abgeschlossen, nächster Schritt C1.3: [c1-plan.md](c1-plan.md);
+Stand: 27.11.2026 (C1.1 bis C1.3 abgeschlossen, nächster Schritt C1.4: [c1-plan.md](c1-plan.md);
 26.11.2026 Rechercheplaner angenommen, Strang R unten; 25.11.2026 Architektur-Audit vor C1.1: C1.0e,
 Einstufung der Bausteine, Architekturentscheidungen unten; zuvor 24.11.2026 Wissensplattform ergänzt, [ADR-068](architecture/decisions/0068-knowledge-layer-and-editorial-workplace.md),
 Zielbild [wissensplattform.md](wissensplattform.md)). Ersetzt den Sanierungsplan vom 25.10.2026
@@ -184,7 +184,7 @@ Kennungen, Prüfaufwand nach Art der Wiedergabe), Plan in [c1-plan.md](c1-plan.m
 **Architektur angenommen am 26.11.2026 (ADR-073 bis ADR-075, PR #170); nichts davon ist umgesetzt.** Konzept,
 Datenmodell, Freigabepunkte, Budgets und Abnahmetests: [rechercheplaner.md](rechercheplaner.md). Die
 Bausteine oben ändern sich erst, wenn ein Schritt R gebaut ist. **Beginn:** erst nachdem C1 abgeschlossen
-ist (C1.3–C1.4), die bekannten Fehler behoben sind und die CI wieder zuverlässig grün ist.
+ist (offen: C1.4), die bekannten Fehler behoben sind und die CI wieder zuverlässig grün ist.
 
 Ziel: Ein dialogorientierter Rechercheplaner in der Redaktion, bei dem die Forschungsfrage die Recherche
 steuert und das Publikationsziel (Denkgut-Format, Wortbudget) ihren Umfang begrenzt. Eine Person bestätigt
@@ -198,7 +198,7 @@ Schutzstufe `rein_lokal`. Quellenqualität wird bezogen auf Quellentyp, Frage un
 Auswahl ist mehrstufig mit einer technischen Grundlinie, die immer nutzbar bleibt. Durchsetzung im Code,
 kein Agenten-Framework, keine Bewertungsplattform.
 
-**Reihenfolge (Entscheidung F5):** zuerst C1 abschließen (C1.3–C1.4; C1.2 ist abgeschlossen); danach Strang R, verzahnt mit C2;
+**Reihenfolge (Entscheidung F5):** zuerst C1 abschließen (offen: C1.4; C1.1 bis C1.3 sind abgeschlossen); danach Strang R, verzahnt mit C2;
 gemeinsame Infrastruktur (Quellzugriff und Connector-Interface mit Monitoring-Schritt 2, dauerhafte
 Hintergrundaufträge, lokale KI-Vorschläge, Sammlungen) nur einmal.
 

@@ -84,7 +84,7 @@ def test_every_original_of_the_workspace_is_listed_also_without_a_case(root, dat
         assert expected in connector_row, expected
     [case_row] = [r for r in listed if "stellungnahme.txt" in r]
     assert "Altersvorsorgereform" in case_row
-    assert "Themen" in page and "ab C1.3" in page  # the column is there; assigning topics follows in C1.3
+    assert "<th>Themen</th>" in page  # the column of the topics (assigned since C1.3)
     assert f'href="{document}"' in page and f'href="/quelle/{connector.retrieval_id}"' in page
     assert "3 von 3 Dokumenten" in shown(page)
 

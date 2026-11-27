@@ -1,0 +1,76 @@
+{% extends "base.html.j2" %}
+{% macro entfernen(link, was) %}
+<details><summary>{{ was }} entfernen</summary>
+<form method="post" action="/zuordnung/{{ link }}/entfernen"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="zurueck" value="/eintrag/{{ entry.id }}">
+<label for="g-{{ link }}">Grund <span class="muted">(wird vermerkt; nichts wird gelöscht)</span></label><input id="g-{{ link }}" type="text" name="grund" maxlength="500" required>
+<button type="submit">Entfernen</button></form></details>
+{% endmacro %}
+{% block title %}{{ entry.title }}{% endblock %}
+{% block body %}
+<p><a href="/themen">Zurück zu den Themen</a></p>
+<h1>{{ entry.title }}</h1>
+<p class="muted">{{ {"thema": "Thema", "organisation": "Organisation", "vorschrift": "Vorschrift", "regelungsvorhaben": "Regelungsvorhaben", "sonstiges": "Sonstiges"}[entry.kind] }} · {{ entry.identity }} · angelegt von {{ entry.created_by }} am {{ entry.created_at[:10] }}</p>
+
+<h2>Aussagen nebeneinander</h2>
+{% if claims %}
+<div class="nebeneinander">
+{% for c in claims %}
+<div class="passage {{ 'ok' if c.status.usable else 'offen' }}">
+<p><a href="/aussage/{{ c.id }}"><strong>A{{ c.id }}</strong></a> · {{ c.status.kind|kind }}{% if c.case_present %} · Fall <a href="/fall/{{ c.case_name }}">{{ c.case_name }}</a>{% endif %}</p>
+<p>{{ c.text if c.text is not none else "[gesperrt]" }}</p>
+<p class="muted">{% if c.status.support == "disputed" %}<strong class="fehler">strittig</strong>{% else %}{{ c.status.support|label }}{% endif %} · Zitat {{ c.status.quote|label }} · {{ "verwendbar" if c.status.usable else "nicht verwendbar" }}</p>
+{% for other in c.contradicts %}<p class="fehler">widerspricht <a href="/aussage/{{ other }}">A{{ other }}</a></p>{% endfor %}
+{% if c.assignment %}{{ entfernen(c.assignment.link, "Zuordnung von A" ~ c.id) }}{% endif %}
+</div>
+{% endfor %}
+</div>
+{% else %}<p>Noch keine Aussage zugeordnet.</p>{% endif %}
+
+<h2>Widersprüche</h2>
+{% if contradictions %}
+{% for w in contradictions %}<div class="karte"><p><a href="/aussage/{{ w.claims[0] }}">A{{ w.claims[0] }}</a> widerspricht <a href="/aussage/{{ w.claims[1] }}">A{{ w.claims[1] }}</a>{% if w.note %}: {{ w.note }}{% endif %} <span class="muted">(vermerkt von {{ w.actor }} am {{ w.at[:10] }})</span></p>
+<p class="muted">Ein Widerspruch ändert keinen Prüfstand; welche Aussage trägt, entscheidet eine Person.</p>
+{{ entfernen(w.link, "Widerspruch") }}</div>{% endfor %}
+{% else %}<p class="muted">Kein Widerspruch zwischen diesen Aussagen vermerkt. Er wird auf der Seite einer Aussage angelegt.</p>{% endif %}
+
+{% if is_topic %}
+<h2>Dokumente</h2>
+{% if documents %}
+<table>
+<tr><th>Dokument</th><th>Herkunft</th><th>Datum</th><th>SHA-256</th><th></th></tr>
+{% for d in documents %}
+<tr><td><a href="/quelle/{{ d.retrieval.retrieval_id }}">{{ d.title }}</a>{% if d.author %}<br><span class="muted">{{ d.author }}</span>{% endif %}{% if d.assignment and d.assignment.note %}<br><span class="muted">{{ d.assignment.note }}</span>{% endif %}</td>
+<td>{{ d.origin }}</td><td>{{ d.date or "–" }}</td><td><code>{{ d.retrieval.sha256[:12] }}…</code></td>
+<td>{% if d.assignment %}{{ entfernen(d.assignment.link, "Zuordnung") }}{% endif %}</td></tr>
+{% endfor %}
+</table>
+{% else %}<p>Noch kein Dokument zugeordnet. Ein Dokument wird auf seiner Seite in der <a href="/quellen">Bibliothek</a> einem Thema zugeordnet.</p>{% endif %}
+<p class="muted">Gezeigt wird nur, was hier jetzt gelesen werden darf und nicht gesperrt ist.</p>
+{% endif %}
+
+<h2>Fälle</h2>
+{% if cases %}<ul>{% for c in cases %}<li><a href="/fall/{{ c.name }}">{{ c.title }}</a>{% if c.assignment %} {{ entfernen(c.assignment.link, "Zuordnung des Falls") }}{% else %} <span class="muted">(über eine Aussage dieses Falls)</span>{% endif %}</li>{% endfor %}</ul>
+{% else %}<p>Noch kein Fall.</p>{% endif %}
+
+{% if is_topic %}
+<form class="karte" method="post" action="/eintrag/{{ entry.id }}/zuordnen">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="art" value="aussage">
+<strong>Aussage zuordnen</strong>
+<label for="wert-a">Nummer der Aussage <span class="muted">(A…)</span></label><input id="wert-a" type="text" name="wert" inputmode="numeric" pattern="[0-9]+" required>
+<button type="submit">Zuordnen</button>
+</form>
+{% if all_cases %}
+<form class="karte" method="post" action="/eintrag/{{ entry.id }}/zuordnen">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="art" value="fall">
+<strong>Fall zuordnen</strong>
+<label for="wert-f">Fall</label><select id="wert-f" name="wert">{% for c in all_cases %}<option value="{{ c.name }}">{{ c.title }}</option>{% endfor %}</select>
+<button type="submit">Zuordnen</button>
+</form>
+{% endif %}
+{% endif %}
+
+{% if removed %}
+<h2>Entfernte Zuordnungen</h2>
+<ul>{% for r in removed %}<li>{{ kind_names[r.kind] }} entfernt von {{ r.actor }} am {{ r.at[:10] }}: {{ (r.reason|de) if r.reason is not none else ("[derzeit nicht prüfbar]" if r.uncheckable else "[gesperrt]") }}</li>{% endfor %}</ul>
+{% endif %}
+{% endblock %}

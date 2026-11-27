@@ -417,8 +417,10 @@ def test_cli_add_list_confirm_remove(root, capsys):
     member = shown["members"][0]
     assert member["status"] == "proposed" and member["found_by"]["detail"] == "Hinweis aus Recherche"
     assert cli(root, "confirm", "f", str(member["id"])) == 0
-    assert cli(root, "remove", "f", str(member["id"])) == 0
-    assert cli(root, "remove", "f", str(member["id"])) != 0
+    with pytest.raises(SystemExit):  # a reason is needed (C1.3)
+        cli(root, "remove", "f", str(member["id"]))
+    assert cli(root, "remove", "f", str(member["id"]), "--reason", "falsch") == 0
+    assert cli(root, "remove", "f", str(member["id"]), "--reason", "falsch") != 0
     assert cli(root, "show", "nicht-da") != 0
 
 

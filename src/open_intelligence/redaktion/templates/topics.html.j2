@@ -1,0 +1,29 @@
+{% extends "base.html.j2" %}
+{% block title %}Themen{% endblock %}
+{% macro zeilen(rows) %}
+<table>
+<tr><th>Eintrag</th><th>Dokumente</th><th>Aussagen</th><th>Fälle</th><th>Widersprüche</th></tr>
+{% for row in rows %}
+<tr><td><a href="/eintrag/{{ row.entry.id }}">{{ row.entry.title }}</a><br><span class="muted">{{ row.entry.identity }}</span></td>
+<td>{{ row.documents }} {{ "Dokument" if row.documents == 1 else "Dokumente" }}</td>
+<td>{{ row.claims }}{% if row.disputed %} <span class="fehler">({{ row.disputed }} strittig)</span>{% endif %}</td>
+<td>{{ row.cases }}</td><td>{{ row.contradictions }}</td></tr>
+{% endfor %}
+</table>
+{% endmacro %}
+{% block body %}
+<h1>Themen</h1>
+<p class="muted">{{ label }} · Ein Thema sammelt Dokumente, Aussagen und Fälle über Zuordnungen, ohne Kopien: dasselbe Dokument kann zu mehreren Themen und Fällen gehören. Gezählt wird nur, was hier jetzt gezeigt werden darf.</p>
+{% if topics %}{{ zeilen(topics) }}{% else %}<p>In diesem Bereich gibt es noch kein Thema.</p>{% endif %}
+<form class="karte" method="post" action="/themen">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<strong>Thema anlegen</strong>
+<label for="titel">Titel</label><input id="titel" type="text" name="titel" maxlength="200" required>
+<label for="kurzname">Kurzname <span class="muted">(dauerhafte Kennung: Kleinbuchstaben, Ziffern, Bindestrich; z. B. altersvorsorge)</span></label><input id="kurzname" type="text" name="kurzname" maxlength="63" pattern="[a-z0-9][a-z0-9-]*" required>
+<button type="submit">Thema anlegen</button>
+</form>
+{% if others %}
+<h2>Weitere Wissenseinträge</h2>
+{{ zeilen(others) }}
+{% endif %}
+{% endblock %}
