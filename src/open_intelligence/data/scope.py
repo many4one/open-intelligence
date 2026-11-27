@@ -301,6 +301,15 @@ class ScopeContext:
         from open_intelligence.documents.index import DocumentIndex
         return DocumentIndex(self.directory, scope=self.scope)
 
+    def shares_received(self) -> list[tuple]:
+        """(sharing workspace, share record) of every share another workspace addressed to this one
+        (``data.shares``; C2.1): the records only, no content. Nothing for the public area, which is no
+        target of a share. Read anew at every call."""
+        if not self.is_private:
+            return []
+        from open_intelligence.data import shares
+        return shares.addressed_to(self.root, self.scope.split(":", 1)[1])
+
     def claim_index(self):
         """The claim index (derived search data over usable claims, C1.4) of this context's own partition."""
         from open_intelligence.knowledge.claim_index import ClaimIndex

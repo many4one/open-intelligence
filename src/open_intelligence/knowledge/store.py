@@ -50,6 +50,7 @@ from open_intelligence.data import sqlite_schema
 from open_intelligence.data import blocks
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.protection import Way, authorize
+from open_intelligence.data import scope as scopes
 from open_intelligence.data.scope import deletion_lock
 from open_intelligence.documents import source_text
 from open_intelligence.knowledge import history_refs, texts
@@ -90,6 +91,7 @@ WORDING = (("claims", "text"), ("entries", "title"), ("links", "note"), ("assess
            ("article_versions", "body"), ("passages", "text"), ("passages", "section"), ("passages", "table_head"),
            ("passage_reviews", "note"), ("comments", "text"), ("comment_resolutions", "note"),
            ("article_events", "note"), ("text_proposals", "text"), ("exports", "manifest"), ("text_releases", "note"),
+           ("shares", "purpose"), ("shares", "revoked_reason"),
            ("link_removals", "reason"))
 _IDENTITY = re.compile(r"^([a-z-]+):(\S.*)$")
 _IN = lambda values: "(" + ", ".join(f"'{v}'" for v in values) + ")"  # noqa: E731
@@ -323,7 +325,44 @@ RELEASE_NOTE_SCHEMA = """
 ALTER TABLE text_releases ADD COLUMN note TEXT NOT NULL DEFAULT '';
 PRAGMA user_version = 7;
 """
-SCHEMA_VERSION = 7
+# Version 8 (C2.1, ADR-076): shares. A share is the decision, made in the scope a claim belongs to, that one
+# other workspace may use exactly this claim in exactly this evidence state, for a stated purpose. It holds no
+# content: the target reads the claim live from here, and only while the share is not revoked and ``state`` is
+# still the claim's current state. What it names never changes (claim, state, target, who, when; triggers); a
+# revocation is recorded once and never taken back. ``source_protection``: the protection level of this
+# workspace when it shared; ``carried`` 1: the target was less strict then and the operator decided explicitly
+# that the stricter level goes with the claim. The purpose and the reason of a revocation are free text and are
+# erased with the claim.
+UNIQUE_KEYS["shares"] = [("id",), ("uid",)]
+SHARE_SCHEMA = f"""
+CREATE TABLE shares (
+    id INTEGER PRIMARY KEY, uid TEXT,
+    claim INTEGER NOT NULL REFERENCES claims(id), state INTEGER NOT NULL REFERENCES evidence_states(id),
+    target TEXT NOT NULL CHECK (length(target) = 32 AND target NOT GLOB '*[^0-9a-f]*'),
+    purpose TEXT NOT NULL CHECK (length(trim(purpose)) > 0),
+    source_protection TEXT NOT NULL CHECK (source_protection IN {_IN(scopes.PROTECTION_LEVELS)}),
+    carried INTEGER NOT NULL CHECK (carried IN (0, 1)),
+    created_at TEXT NOT NULL, created_by TEXT NOT NULL CHECK (length(trim(created_by)) > 0),
+    revoked_at TEXT, revoked_by TEXT, revoked_reason TEXT,
+    CHECK ((revoked_at IS NULL) = (revoked_by IS NULL) AND (revoked_at IS NULL) = (revoked_reason IS NULL)));
+CREATE UNIQUE INDEX shares_uid ON shares(uid);
+CREATE INDEX shares_target ON shares(target);
+{_uid_triggers("shares")}
+CREATE TRIGGER shares_fixed BEFORE UPDATE ON shares
+WHEN NEW.id IS NOT OLD.id OR NEW.claim IS NOT OLD.claim OR NEW.state IS NOT OLD.state OR NEW.target IS NOT OLD.target
+  OR NEW.source_protection IS NOT OLD.source_protection OR NEW.carried IS NOT OLD.carried
+  OR NEW.created_at IS NOT OLD.created_at OR NEW.created_by IS NOT OLD.created_by
+  OR (OLD.revoked_at IS NOT NULL AND (NEW.revoked_at IS NOT OLD.revoked_at OR NEW.revoked_by IS NOT OLD.revoked_by))
+BEGIN SELECT RAISE(ABORT, 'what a share names never changes, and a revocation is never taken back'); END;
+CREATE TRIGGER shares_kept BEFORE DELETE ON shares
+BEGIN SELECT RAISE(ABORT, 'a share is revoked, never deleted'); END;
+PRAGMA user_version = 8;
+""".replace("CREATE TABLE shares", "CREATE TABLE IF NOT EXISTS shares").replace(
+    "CREATE UNIQUE INDEX ", "CREATE UNIQUE INDEX IF NOT EXISTS ").replace(
+    "CREATE INDEX ", "CREATE INDEX IF NOT EXISTS ").replace("CREATE TRIGGER ", "CREATE TRIGGER IF NOT EXISTS ")
+# Repeatable: the step creates only what is missing, so a database that already has the table (and is brought
+# up from an older version number once more) is left as it is.
+SCHEMA_VERSION = 8
 
 
 class KnowledgeError(ValueError):
@@ -453,11 +492,12 @@ class KnowledgeStore:
         before is only a hint: another process may be upgrading at the same moment, so it is read again once
         the write lock is held, and only the steps still missing run. An interruption leaves the database
         as it was."""
-        later = UID_SCHEMA + RENDERING_SCHEMA + RELEASE_NOTE_SCHEMA
+        later = UID_SCHEMA + RENDERING_SCHEMA + RELEASE_NOTE_SCHEMA + SHARE_SCHEMA
         steps = {0: SCHEMA + ARTICLE_SCHEMA + EXPORT_SCHEMA + BINDING_SCHEMA + later,
                  1: ARTICLE_SCHEMA + EXPORT_SCHEMA + BINDING_SCHEMA + later,  # B2: articles, exports
                  2: EXPORT_SCHEMA + BINDING_SCHEMA + later, 3: BINDING_SCHEMA + later,
-                 4: later, 5: RENDERING_SCHEMA + RELEASE_NOTE_SCHEMA, 6: RELEASE_NOTE_SCHEMA}
+                 4: later, 5: RENDERING_SCHEMA + RELEASE_NOTE_SCHEMA + SHARE_SCHEMA,
+                 6: RELEASE_NOTE_SCHEMA + SHARE_SCHEMA, 7: SHARE_SCHEMA}  # 7 -> 8: shares (C2.1)
         sqlite_schema.upgrade(db, SCHEMA_VERSION, steps, unknown=lambda version: KnowledgeError(
             f"{self.path} has an unknown schema version {version}"))
 
@@ -486,7 +526,7 @@ class KnowledgeStore:
                 problems.append(f"table {name}: rows or values changed ({old['rows']} → {new['rows']} rows)")
             if old["uids"] is not None and old["missing_uid"] == 0 and old["uids"] != new["uids"]:
                 problems.append(f"table {name}: uids given before have changed")
-        for name in UID_TABLES:
+        for name in (*UID_TABLES, "shares"):
             new = after["tables"].get(name)
             if new is None or new["uids"] is None:
                 problems.append(f"table {name} has no uid")
@@ -1084,6 +1124,203 @@ class KnowledgeStore:
                 found.append({**claim, "status": status})
         return found
 
+    # -- shares (C2.1, ADR-076) -----------------------------------------------------------------
+
+    def share(self, claims: list[int], target: str, *, purpose: str, actor: str, carry: bool = False) -> list[dict]:
+        """Share claims of this workspace with one other workspace (``target``: its label or id), each as its
+        own share bound to the claim's **current evidence state**, for the stated purpose. All of them or none.
+
+        Never a whole workspace: ``claims`` are the ids the operator chose, each checked and recorded on its
+        own. A claim is shared only while it is usable now (evidenced, decided, not superseded, text not
+        hidden); a claim that is not is refused, and nothing is shared.
+
+        Protection: both workspaces must have a protection level. If the target is less strict than this
+        workspace, sharing needs the explicit decision ``carry=True`` that the stricter level goes with the
+        claim (recorded; whoever reads the share applies the strictest of the levels). Passing excerpts on
+        needs ``Operation.REFERENCE``. Nothing is copied: the share is the only thing stored, here."""
+        self.authority.require(Operation.REFERENCE)
+        purpose = _text(purpose, "the purpose of a share")
+        if len(purpose) > 500 or any(ord(c) < 32 for c in purpose):
+            raise KnowledgeError("the purpose of a share is one line of at most 500 characters")
+        ids = list(dict.fromkeys(int(c) for c in claims))
+        if not ids:
+            raise KnowledgeError("name the claims to share; a workspace is never shared as a whole")
+        if not self.ctx.is_private:
+            raise KnowledgeError("the public area is read by every workspace; nothing of it is shared")
+        own = self.ctx.scope.split(":", 1)[1]
+        try:
+            workspace = scopes.WorkspaceRegistry(self.ctx.root).resolve(target)
+        except scopes.ScopeError as error:
+            raise KnowledgeError(f"target workspace: {error}") from None
+        if workspace.workspace_id == own:
+            raise KnowledgeError("a claim is shared with another workspace, not with its own")
+        registry = scopes.WorkspaceRegistry(self.ctx.root)
+        directories = {own: registry.path(own), workspace.workspace_id: registry.path(workspace.workspace_id)}
+
+        def levels() -> tuple[str, bool]:
+            """(this workspace's level, whether it is stricter than the target's), read now; refuses unless
+            both have a level and, where this one is stricter, the operator decided that it goes with the
+            claim."""
+            level = scopes.read_protection(directories[own])
+            other = scopes.read_protection(directories[workspace.workspace_id])
+            if level is None or other is None:
+                raise KnowledgeError("both workspaces need a protection level; nothing leaves a workspace "
+                                     "without one")
+            stricter = scopes.PROTECTION_LEVELS.index(level) > scopes.PROTECTION_LEVELS.index(other)
+            if stricter and not carry:
+                raise KnowledgeError(
+                    f"workspace {workspace.label} is less strict ({other}) than this one ({level}); sharing "
+                    "needs the explicit decision that the stricter level goes with the claim")
+            return level, stricter
+        levels()  # refused early, before anything else is read
+        usable = {c["id"]: c for c in self.usable_claims(ids)}  # brings their evidence up to date first
+        for claim in ids:
+            if claim not in usable:
+                self.claim(claim)  # an unknown claim says so
+                raise KnowledgeError(f"claim {claim} is not usable now; only a usable claim is shared")
+        made = []
+        # The protection levels are read again immediately before the shares are stored, and cannot change
+        # until they are: both manifests are locked (shared) against ``set_protection``, which changes a level
+        # under the exclusive lock of its workspace. So the explicit decision to carry a stricter level is
+        # asked for the levels the share is stored under, never for levels read a moment earlier; a change
+        # waits and then applies to every read. Always in the same order (by id), so two shares in opposite
+        # directions cannot wait for each other.
+        with contextlib.ExitStack() as locks:
+            for workspace_id in sorted(directories):
+                locks.enter_context(scopes._locked(directories[workspace_id] / scopes.LOCK, shared=True))
+            level, stricter_here = levels()
+            made = self._store_shares(ids, usable, workspace, level, stricter_here, purpose, actor)
+        return [self.share_record(share) for share in made]
+
+    def _store_shares(self, ids, usable, workspace, level, stricter_here, purpose, actor) -> list[int]:
+        made = []
+        with self._transaction() as db:
+            # Checked again in full under the write lock of this database, immediately before anything is
+            # stored: no decision, successor, block or new evidence can be committed here until the shares are.
+            # A rejecting decision or a successor does not change the evidence state, so comparing the state
+            # alone would miss it. What lies outside this database (a source's rules, the public area's
+            # blocks) is read here once more as well.
+            for claim in ids:
+                self._changeable(db, claim)
+                state = self._current_state(db, claim)
+                now = self._status_now(claim)
+                sources = self.claim_sources(claim)
+                if (not now["usable"] or state["number"] != usable[claim]["status"]["state"]
+                        or sources & self._blocked_here(db)
+                        or any(self._permission(sha256)[0] != "ok" for sha256 in sources)):
+                    raise KnowledgeError(f"claim {claim} is not usable now; only a usable claim is shared")
+                if db.execute("SELECT 1 FROM shares WHERE claim = ? AND state = ? AND target = ? AND revoked_at "
+                              "IS NULL", (claim, state["id"], workspace.workspace_id)).fetchone():
+                    raise KnowledgeError(f"claim {claim} is already shared with {workspace.label} in this "
+                                         "evidence state")
+                share = db.execute(
+                    "INSERT INTO shares (claim, state, target, purpose, source_protection, carried, created_at, "
+                    "created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (claim, state["id"], workspace.workspace_id, purpose, level, 1 if stricter_here else 0,
+                     _now(), _text(actor, "who shares"))).lastrowid
+                made.append(share)
+        return made
+
+    def _share_row(self, db, ref) -> dict:
+        row = db.execute("SELECT * FROM shares WHERE uid = ?" if isinstance(ref, str) and UID_PATTERN.fullmatch(ref)
+                         else "SELECT * FROM shares WHERE id = ?", (ref,)).fetchone()
+        if row is None:
+            raise KnowledgeError(f"no share {ref} in {self.ctx.label}")
+        return dict(row)
+
+    def _share_state(self, db, row: dict) -> str:
+        """``revoked``; ``changed`` (the claim has another evidence state than the one shared: to be shared
+        again); or ``active``."""
+        if row["revoked_at"] is not None:
+            return "revoked"
+        return "active" if self._current_state(db, row["claim"])["id"] == row["state"] else "changed"
+
+    def share_record(self, ref) -> dict:
+        """One share of this workspace (by id or uid) with its ``status`` now and the uids of its claim and
+        evidence state. For the workspace that shared; the target reads through ``shared_content``."""
+        with self._db() as db:
+            row = self._share_row(db, ref)
+            row["status"] = self._share_state(db, row)
+            row["claim_uid"] = db.execute("SELECT uid FROM claims WHERE id = ?", (row["claim"],)).fetchone()[0]
+            state = db.execute("SELECT uid, number FROM evidence_states WHERE id = ?", (row["state"],)).fetchone()
+            row["state_uid"], row["state_number"] = state["uid"], state["number"]
+        return row
+
+    def shares(self, claim: int | None = None) -> list[dict]:
+        """The shares this workspace gave (of one claim, or all), oldest first, each with its status now."""
+        with self._db() as db:
+            ids = [r["id"] for r in db.execute(
+                "SELECT id FROM shares" + (" WHERE claim = ?" if claim is not None else "") + " ORDER BY id",
+                (claim,) if claim is not None else ())]
+        return [self.share_record(share) for share in ids]
+
+    def revoke_share(self, ref, *, reason: str, actor: str) -> dict:
+        """Revoke a share (by id or uid), with who, when and why. It holds for the very next read of the target;
+        a revoked share stays revoked and stays recorded."""
+        reason = _text(reason, "the reason of a revocation")
+        if len(reason) > 500 or any(ord(c) < 32 for c in reason):
+            raise KnowledgeError("the reason of a revocation is one line of at most 500 characters")
+        with self._transaction() as db:
+            row = self._share_row(db, ref)
+            if row["revoked_at"] is not None:
+                raise KnowledgeError(f"share {row['id']} is already revoked")
+            db.execute("UPDATE shares SET revoked_at = ?, revoked_by = ?, revoked_reason = ? WHERE id = ?",
+                       (_now(), _text(actor, "who revokes"), reason, row["id"]))
+        return self.share_record(row["id"])
+
+    def shared_content(self, share_uid: str, *, target: str) -> dict:
+        """What the workspace ``target`` (its id) may see of one share of this workspace, **now**. The one way
+        from a share to content; it gives the claim and its evidence of that share and nothing else of this
+        workspace.
+
+        ``{"status": ...}``: ``active`` with ``claim`` (text, kind, rendering, the checks) and ``evidence``
+        (quote, page, the document's name; or a Verlauf finding's label); or without any content ``revoked``,
+        ``changed`` (the claim has another evidence state than the one shared), ``unavailable`` (the claim is
+        not usable now: blocked, deleted, a source no longer permitted or not checkable, superseded) or
+        ``unknown`` (no such share for this target: the same answer whatever the reason).
+
+        The order matters: the content is read first, the share and the claim's evidence state are read
+        **again afterwards**, and the content is given only if the share is still active then. A revocation or
+        a new evidence state that comes while the content is read leaves nothing of it in the answer."""
+        def standing() -> tuple[dict | None, str, str | None]:
+            # one connection: the share, the uid of its evidence state, and last of all whether it stands
+            with self._db() as db:
+                row = db.execute("SELECT * FROM shares WHERE uid = ? AND target = ?", (share_uid, target)).fetchone()
+                if row is None:
+                    return None, "unknown", None
+                uid = db.execute("SELECT uid FROM evidence_states WHERE id = ?", (row["state"],)).fetchone()
+                return dict(row), self._share_state(db, dict(row)), uid["uid"] if uid else None
+        row, status, _ = standing()
+        if status != "active":
+            return {"status": status}
+        usable = self.usable_claims([row["claim"]])
+        if not usable:
+            return {"status": "unavailable"}
+        claim = usable[0]
+        evidence = []
+        for item in self.evidence_view(claim["id"], context_chars=0):
+            if not item["active"] or item["hidden"]:
+                continue
+            if item["kind"] == "quote" and item["quote"] is not None:
+                evidence.append({"kind": "quote", "direction": item["direction"], "quote": item["quote"],
+                                 "page": item["page"], "title": item.get("title") or "",
+                                 "status": item["quote_status"]})
+            elif item["kind"] == "history" and item.get("ref") and item["ref"]["snapshot"] is not None:
+                evidence.append({"kind": "history", "direction": item["direction"], "quote": None, "page": None,
+                                 "title": item.get("title") or "", "status": "history"})
+        sources = self.claim_sources(claim["id"])
+        state = claim["status"]
+        # Read last, and nothing is read after it: only what is still shared now is given out.
+        again, status, state_uid = standing()
+        if status != "active" or again != row or state_uid is None:
+            return {"status": "unknown" if again is None else status if status != "active" else "unavailable"}
+        return {"status": "active",
+                "claim": {"uid": claim["uid"], "state_uid": state_uid, "text": claim["text"],
+                          "kind": state["effective_kind"], "rendering": state["rendering"],
+                          "checks": {k: state[k] for k in ("support", "corroboration", "quote", "finding",
+                                                           "wording", "decided_by_wording")}},
+                "evidence": evidence, "sources": sorted(sources)}
+
     def claim_sources(self, claim_id: int) -> set[str]:
         """SHA-256 of every original the evidence of a claim rests on (quotes and Verlauf findings)."""
         with self._db() as db:
@@ -1652,6 +1889,11 @@ class KnowledgeStore:
         texts, ``finding`` computed findings of a Verlauf; ``support`` and ``corroboration`` are
         people's assessments."""
         self._sweep([claim_id])
+        return self._status_now(claim_id)
+
+    def _status_now(self, claim_id: int) -> dict:
+        """``status`` from what is recorded now, without bringing the evidence up to date first (``_sweep``,
+        which may write). For a check inside a write transaction of this store: it only reads."""
         with self._db() as db:
             claim = self._claim_row(db, claim_id)
             state = self._current_state(db, claim_id)
@@ -2238,6 +2480,10 @@ class KnowledgeStore:
         db.execute("UPDATE claims SET text = '', attribution = NULL WHERE id = ?", (claim,))
         db.execute("UPDATE assessments SET note = ? WHERE claim = ?", (DELETED, claim))
         db.execute("UPDATE text_releases SET note = ? WHERE claim = ?", (DELETED, claim))
+        # what was written about the claim when it was shared goes with it; the share itself stays as a record
+        db.execute("UPDATE shares SET purpose = ? WHERE claim = ?", (DELETED, claim))
+        db.execute("UPDATE shares SET revoked_reason = ? WHERE claim = ? AND revoked_reason IS NOT NULL",
+                   (DELETED, claim))
         self._forget_link_texts(db, "claim", str(claim))
 
     def block(self, kind: str, target: int, *, reason: str, actor: str, delete: bool = False) -> dict:

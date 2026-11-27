@@ -1,0 +1,56 @@
+"""Sharing claims with another workspace, and the claims shared with this one, in the Redaktion (C2.1, ADR-076).
+
+Thin handlers. Whether a claim may be shared, with whom, in which evidence state and under which protection
+level is decided by ``KnowledgeStore.share`` and ``revoke_share``; what this workspace may see of what others
+shared with it by ``knowledge.shared``. The command line (``knowledge share …``, ``knowledge shared``) uses the
+same functions.
+
+The target of a share is typed by its label: the Redaktion offers no list of the other workspaces of the store
+(C1.4: such a list belongs to management only).
+"""
+
+from __future__ import annotations
+
+from starlette.requests import Request
+from starlette.routing import Route
+
+from open_intelligence.knowledge import shared
+from open_intelligence.redaktion.app import Config, InputError, _back, _guarded, _number, _page, _stores
+
+
+@_guarded
+async def share_claim(request: Request):
+    config: Config = request.app.state.config
+    _, _, knowledge = _stores(config, reference=True)
+    claim = int(request.path_params["id"])
+    form = await request.form()
+    target = str(form.get("zielbereich", "")).strip()
+    if not target:
+        raise InputError("Zielbereich fehlt: den Namen des Arbeitsbereichs angeben")
+    knowledge.share([claim], target, purpose=str(form.get("zweck", "")), actor=config.actor,
+                    carry=form.get("schutz_mitgeben") == "ja")
+    return _back(f"/aussage/{claim}", "Geteilt; der andere Bereich liest die Aussage hier, nichts wurde kopiert")
+
+
+@_guarded
+async def revoke_share(request: Request):
+    config: Config = request.app.state.config
+    _, _, knowledge = _stores(config)
+    form = await request.form()
+    record = knowledge.revoke_share(_number(request.path_params, "share"), reason=str(form.get("grund", "")),
+                                    actor=config.actor)
+    return _back(f"/aussage/{record['claim']}", "Teilung widerrufen; sie gilt ab sofort nicht mehr")
+
+
+@_guarded
+async def shared_page(request: Request):
+    config: Config = request.app.state.config
+    ctx, _, knowledge = _stores(config, reference=True)
+    return _page(request, "shared.html.j2", label=ctx.label, private=ctx.is_private,
+                 items=shared.received(ctx, knowledge.authority))
+
+
+def routes() -> list[Route]:
+    return [Route("/geteilt", shared_page),
+            Route("/aussage/{id:int}/teilen", share_claim, methods=["POST"]),
+            Route("/teilung/{share:int}/widerrufen", revoke_share, methods=["POST"])]

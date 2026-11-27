@@ -22,7 +22,7 @@
 <h2>Zuletzt bearbeitete Artikel</h2>
 {% for a in articles|reverse %}{% if loop.index <= 5 %}<p><a href="/artikel/{{ a.slug }}">{{ a.title }}</a> <span class="muted">{{ a.kind }}{% if a.latest %}, Version {{ a.latest.number }}, {{ status_names.get(a.latest.status, a.latest.status) if status_names is defined else a.latest.status }}{% endif %}</span></p>{% endif %}{% else %}<p>Noch keine Artikel.</p>{% endfor %}
 <h2>Was noch kommt</h2>
-<p class="muted">Quellen, Wissensbibliothek, Organisationen und Buchprojekte sind in der Navigation als „Phase C“ markiert: allgemeiner Dokumentenimport (auch PDFs, Studien, Gutachten), fallunabhängige Recherche, thematische Wissenssammlungen und fallübergreifende Suche in bestätigten Erkenntnissen (siehe Entwicklungsplan).</p>
+<p class="muted">Wissensbibliothek, Organisationen und Buchprojekte sind in der Navigation als „Phase C“ markiert. Als Nächstes kommen das Arbeiten mit geteilten Aussagen in der gemeinsamen Bibliothek, Sammlungen (Dossier, Buch) und lokale KI-Vorschläge (siehe Entwicklungsplan). Dokumentenimport, Bibliothek je Bereich, Themen, die fallübergreifende Recherche und das Teilen einzelner Aussagen gibt es bereits.</p>
 {% endblock %}
 {% block context %}
 <h2>Arbeitsweise</h2>

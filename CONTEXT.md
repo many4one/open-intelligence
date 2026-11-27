@@ -219,6 +219,16 @@ einer Person mehrere Arbeitsbereiche gemeinsam durchsuchen darf, bis zu einem Da
 Lesen in der Rechercheansicht, keine Wissensübernahme und keine Veröffentlichung.
 _Avoid_: Freigabe allein (meint auch die Freigabe eines Artikels, eines Exports oder eines Aussagetexts)
 
+**Teilung**:
+Die ausdrückliche, widerrufbare Entscheidung im Quellbereich, dass ein anderer Arbeitsbereich genau eine
+Aussage in genau einem Belegstand für einen Zweck verwenden darf. Der Zielbereich liest die Aussage dort, wo
+sie liegt; kopiert wird nichts. Ändert sich der Belegstand, gilt die Teilung nicht mehr und die Aussage ist
+erneut zu teilen.
+_Avoid_: Freigabe (zu vieldeutig), Wissensübernahme als Kopie, Recherchefreigabe (die lässt nur lesen)
+
+**Geteiltes Wissen**:
+Die Aussagen, die andere Arbeitsbereiche mit einem Bereich geteilt haben, als Live-Sicht im Zielbereich.
+
 **Rechercheansicht**:
 Die persönliche Suche einer Person in den Originalen und den verwendbaren Aussagen ihres Bereichs, des
 öffentlichen Bereichs und der Bereiche einer gültigen Recherchefreigabe. Sie liest nur und speichert in

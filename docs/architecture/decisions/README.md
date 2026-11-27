@@ -68,7 +68,7 @@ Keine Entscheidung ist vollständig abgelöst (Stand mit ADR-075). Teilweise abg
 | 059 | Multimodale Originale, Integrität | **aktiv** | `data/original_store.py`, sicheres XML, Größen- und Zeitgrenzen | – |
 | 060 | Bereichs- und Mandantentrennung | **aktiv** (Bereiche) / geplant (Mandanten, Schritt E) | Arbeitsbereiche mit eigenem Speicher | – |
 | 061 | Persistenz, Sicherung, Löschung | **aktiv** | atomare Schreibvorgänge, Löschen mit Tombstone; Grenzen bei Sicherungen im Sicherheitsstrang | – |
-| 062 | Arbeitsbereiche, zweckgebundene Freigabe | **aktiv** (Arbeitsbereiche) / geplant (Freigabe zwischen Bereichen, C2) | – | – |
+| 062 | Arbeitsbereiche, zweckgebundene Freigabe | **aktiv** | Arbeitsbereiche; Freigabe zwischen Bereichen als Teilung einzelner Aussagen (C2.1, ADR-076) | – |
 | 063 | Konfigurierbarer öffentlicher Datenzugang | geplant | Monitoring nach Phase C; heute nur offizielle Schnittstellen | – |
 | 064 | Gemeinsame öffentliche Wissensbasis | geplant | Schritt F | – |
 | 065 | Engine und Pack | zurückgestellt | keine Packs | – |
@@ -82,6 +82,7 @@ Keine Entscheidung ist vollständig abgelöst (Stand mit ADR-075). Teilweise abg
 | 073 | Rechercheprojekte, Vereinbarung, Freigabepunkte P1–P5, Prüfkorb | geplant (Strang R: R2, R5) | angenommen 26.11.2026; **nicht umgesetzt**, Beginn nach C1 ([rechercheplaner.md](../../rechercheplaner.md)) | – |
 | 074 | Begrenzte durchgehende Ausführung, Budgets, Quellenbewertung | geplant (R3, R4, R5, R7, R9) | angenommen 26.11.2026; **nicht umgesetzt**; KI-Auswahl erst nach empirischer Prüfung | – |
 | 075 | Quellzugriff für jeden Netzzugriff, Außenfreigabe, `rein_lokal` | geplant (R1, R6) | angenommen 26.11.2026; **nicht umgesetzt**: Connector-Abrufe gehen heute noch nicht durch `authorize`, `rein_lokal` gibt es noch nicht | – |
+| 076 | Teilung einzelner Aussagen zwischen Arbeitsbereichen als Live-Sicht | **aktiv** | angenommen 27.11.2026, umgesetzt in C2.1 (#182): `KnowledgeStore.share`, `revoke_share`, `shared_content`, `knowledge/shared.py`, Tabelle `shares`. Das Arbeiten mit Geteiltem im Zielbereich ist C2.2 und nicht umgesetzt | – |
 
 ### Ältere Begriffe und ihre heutige Entsprechung
 

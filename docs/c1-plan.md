@@ -281,7 +281,7 @@ Passagenprüfungen bleibt die Bindung an die Nachbarn (ADR-068).
 Dokumentauswahl und Suche beim Tippen, Status von Hintergrundaufträgen, Zuordnen ohne Neuladen. Alles
 bleibt auch ohne JavaScript bedienbar.
 
-**Danach folgt C2:**
+**Danach folgt C2** (Schritte und Abnahmekriterien: [c2-plan.md](c2-plan.md)):
 - die gemeinsame private Bibliothek mit Wissensübernahme nach ADR-062/068;
 - lokale KI-Vorschläge, geprüft nach Grundsatz 8 (Wortlaut automatisch, Inhalt durch die Person);
 - Sammlungen (Dossier, Buch).
