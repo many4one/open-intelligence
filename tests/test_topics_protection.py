@@ -939,3 +939,153 @@ def test_the_command_line_names_an_unfinished_deletion_and_finishes_it(root, dat
     capsys.readouterr()
     assert cases_cli.main(["list", *common]) == 0
     assert "not finished" not in capsys.readouterr().out
+
+
+# -- review of 798a39d -----------------------------------------------------------------------------------------------
+# 1. the retrieval that becomes a member is one of the permitted copies
+
+from open_intelligence.cases import store as case_store_module  # noqa: E402
+from open_intelligence.documents import source_text  # noqa: E402
+from test_knowledge import LOCAL_FILE, OriginalRecord, private_file_restrictions, public_restrictions  # noqa: E402
+
+SAME = "Dieselben Bytes liegen öffentlich und im Arbeitsbereich."
+
+
+@pytest.mark.parametrize("refused", ["public", "private"])
+def test_a_case_member_is_a_copy_this_scope_may_read_not_another_copy_of_the_bytes(root, data, monkeypatch, refused):
+    """Identical bytes in the public area and in the workspace, only one of the copies may be read: the member
+    names that copy, whichever is newer."""
+    allowed = "private" if refused == "public" else "public"
+    copies = {}
+    for where, retrieved in ((allowed, "2026-11-24T10:00:00+00:00"), (refused, "2026-11-25T10:00:00+00:00")):
+        workspace = "fall" if where == "private" else None  # the refused copy is the newest of all
+        record = OriginalRecord(SAME.encode(), "sec" if workspace is None else LOCAL_FILE, "document", "gleich.txt",
+                                "https://example.test/gleich.txt", "https://example.test/gleich.txt", retrieved,
+                                "text/plain", 200, {})
+        restrictions = public_restrictions() if workspace is None else private_file_restrictions()
+        copies[where] = [context(root, workspace).originals().put(record, restrictions=restrictions,
+                                                                  authority=AUTHORITY).retrieval]
+    newest = source_text.find_by_sha(context(root, "fall"), EVERYTHING, copies[allowed][0].sha256)[1]
+    assert newest.retrieval_id == copies[refused][0].retrieval_id  # what a choice by SHA-256 alone would take
+    assert len({c.sha256 for group in copies.values() for c in group}) == 1
+    refuse(monkeypatch, *[c.retrieval_id for c in copies[refused]])
+    cases = CaseStore(context(root, "fall"))
+    member = cases.add("altersvorsorge", copies[allowed][0].sha256, role="hint", label="Gleich", authority=EVERYTHING,
+                       actor="jutta", found_by=FoundBy.of("manual"))
+    assert member.retrieval_id in {c.retrieval_id for c in copies[allowed]}
+    assert stored(cases.path, f"SELECT retrieval_id FROM members WHERE id = {member.id}") == [(member.retrieval_id,)]
+    # and with no permitted copy left there is no member
+    refuse(monkeypatch, *[c.retrieval_id for group in copies.values() for c in group])
+    with pytest.raises(CaseError):
+        cases.add("altersvorsorge", copies[allowed][0].sha256, role="source", label="Gleich", authority=EVERYTHING,
+                  actor="jutta", found_by=FoundBy.of("manual"))
+
+
+# 2. a case deleted and created again between the first check and the lock
+
+def swapped_once(root, monkeypatch, target, name):
+    """Before ``target.name`` runs the first time, case ``altersvorsorge`` is deleted and a new case of the name
+    is created: what an operation prepared for the earlier case meets when it comes to store."""
+    real = getattr(target, name)
+    done = []
+
+    def swapping(*args, **kwargs):
+        if not done:
+            done.append(True)
+            cases = CaseStore(context(root, "fall"))
+            cases.delete("altersvorsorge", authority=EVERYTHING, actor="jutta")
+            cases.create("altersvorsorge", title="Ein ganz anderer Fall", actor="jutta")
+        return real(*args, **kwargs)
+    monkeypatch.setattr(target, name, swapping)
+
+
+PREPARED = {
+    "claim": lambda root, data: store_of(root).add_claim(
+        "Für den früheren Fall.", kind="einordnung", rendering="interpretation", actor="jutta", case="altersvorsorge"),
+    "claim with quote": lambda root, data: store_of(root).add_claim_with_quote(
+        "Für den früheren Fall.", kind="quellenaussage", rendering="sinngemaess", actor="jutta",
+        sha256=data["statement"].sha256, quote=QUOTE, case="altersvorsorge"),
+    "verbatim claim": lambda root, data: store_of(root).add_verbatim_claim(
+        sha256=data["statement"].sha256, quote=QUOTE, actor="jutta", case="altersvorsorge"),
+    "proposal": lambda root, data: store_of(root).propose(
+        {"provider": "lokal", "model": "m", "external": False},
+        [{"text": "Vorschlag.", "kind": "hypothese", "case": "altersvorsorge",
+          "evidence": [{"sha256": data["statement"].sha256, "quote": QUOTE}]}], actor="jutta"),
+    "relationship": lambda root, data: store_of(root).assign(data["topic"], "case", "altersvorsorge", actor="jutta"),
+    "quote of a claim": lambda root, data: store_of(root).add_quote(
+        data["claim"], sha256=data["statement"].sha256, quote=QUOTE, actor="jutta", direction="context"),
+}
+
+
+@pytest.mark.parametrize("operation", list(PREPARED))
+def test_what_was_prepared_for_a_case_is_not_stored_for_a_new_case_of_the_name(root, data, monkeypatch, operation):
+    knowledge = store_of(root)
+    data["topic"] = knowledge.add_topic("rente", title="Rente", actor="jutta")
+    counts = "SELECT (SELECT count(*) FROM claims), (SELECT count(*) FROM links), (SELECT count(*) FROM evidence)"
+    before = stored(knowledge.path, counts)
+    swapped_once(root, monkeypatch, KnowledgeStore, "_transaction_for")
+    try:
+        outcome = PREPARED[operation](root, data)
+    except KnowledgeError as error:
+        outcome = error
+    assert isinstance(outcome, KnowledgeError) or outcome.get("outcome") == "failed", outcome
+    assert stored(knowledge.path, counts) == before
+    assert store_of(root).claims(case="altersvorsorge") == []  # the new case has nothing
+
+
+def test_a_member_prepared_for_a_case_is_not_added_to_a_new_case_of_the_name(root, data, monkeypatch):
+    target = paper(root)
+    cases = CaseStore(context(root, "fall"))
+    real, done = case_store_module.deletion_lock, []
+
+    def swapping(*args, **kwargs):
+        if not done and not kwargs.get("exclusive"):
+            done.append(True)
+            cases.delete("altersvorsorge", authority=EVERYTHING, actor="jutta")
+            cases.create("altersvorsorge", title="Ein ganz anderer Fall", actor="jutta")
+        return real(*args, **kwargs)
+    monkeypatch.setattr(case_store_module, "deletion_lock", swapping)
+    with pytest.raises(CaseError, match="deleted and created again"):
+        cases.add("altersvorsorge", target.sha256, role="hint", label="Papier", authority=EVERYTHING, actor="jutta",
+                  found_by=FoundBy.of("manual"))
+    assert cases.members("altersvorsorge") == []
+
+
+# 3. one spelling of a numeric id
+
+def test_a_claim_or_history_reference_has_one_id_however_it_is_written(root, data, capsys):
+    knowledge = store_of(root)
+    one = data["claim"]
+    two = knowledge.add_claim("Eine zweite Aussage.", kind="einordnung", rendering="interpretation", actor="jutta")
+    topic = knowledge.add_topic("rente", title="Rente", actor="jutta")
+    with pytest.raises(KnowledgeError, match="itself"):
+        knowledge.link(("claim", str(one)), "contradicts", ("claim", f"0{one}"), actor="jutta")
+    with pytest.raises(KnowledgeError, match="itself"):
+        knowledge.contradict(one, f"00{one}", actor="jutta")
+    knowledge.contradict(one, two, actor="jutta")
+    for first, second in ((f"0{one}", str(two)), (str(two), f"0{one}"), (f"00{one}", f"0{two}")):
+        with pytest.raises(KnowledgeError, match="already exists"):
+            knowledge.link(("claim", first), "contradicts", ("claim", second), actor="jutta")
+    knowledge.assign(topic, "claim", f"0{one}", actor="jutta")
+    with pytest.raises(KnowledgeError, match="already exists"):
+        knowledge.assign(topic, "claim", str(one), actor="jutta")
+    common = ["--actor", "jutta", "--store", str(root), "--workspace", "fall"]
+    assert knowledge_cli.main(["link", f"claim:0{one}", "concerns", "entry:thema:rente", *common]) != 0
+    assert knowledge_cli.main(["link", f"claim:0{two}", "contradicts", f"claim:{one}", *common]) != 0
+    assert knowledge_cli.main(["link", f"claim:0{two}", "concerns", "entry:thema:rente", *common]) == 0
+    assert knowledge_cli.main(["link", f"claim:{two}", "concerns", "entry:thema:rente", *common]) != 0
+    for bad in ("１", "²", "+1", " 1", "1.0"):  # not a number as an id is written
+        with pytest.raises(KnowledgeError):
+            knowledge.link(("claim", bad), "concerns", ("entry", str(topic)), actor="jutta")
+    assert stored(knowledge.path, "SELECT from_id, to_id FROM links WHERE from_kind = 'claim' ORDER BY id") == [
+        (str(one), str(two)), (str(one), str(topic)), (str(two), str(topic))]
+    assert [c["id"] for c in store_of(root).entry_view(topic)["claims"]] == [one, two]
+
+
+def test_a_history_reference_is_named_by_its_number_only(root, data):
+    made = history_reference(root, data)
+    knowledge = store_of(root)
+    with pytest.raises(KnowledgeError, match="already exists"):
+        knowledge.link(("claim", f"0{made['other']}"), "concerns", ("history_ref", f"0{made['ref']}"), actor="jutta")
+    assert stored(knowledge.path, "SELECT DISTINCT to_id FROM links WHERE to_kind = 'history_ref'") == [
+        (str(made["ref"]),)]

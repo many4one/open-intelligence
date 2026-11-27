@@ -670,17 +670,31 @@ class KnowledgeStore:
              1 if run.get("external") else 0, json.dumps(run.get("inputs") or [], sort_keys=True),
              run.get("prompt_sha256", ""), run.get("outcome", "ok"), run.get("detail", ""), _now(), actor)).lastrowid
 
+    def _seen(self, *cases: str) -> dict[str, int]:
+        """Which case of each name exists now (``CaseStore.incarnation``), taken when an operation that names
+        cases begins, before it checks or prepares anything; ``_transaction_for`` compares it under the lock."""
+        from open_intelligence.cases.store import CaseError, CaseStore
+        try:
+            return {case: CaseStore(self.ctx).incarnation(case) for case in cases if case}
+        except CaseError as error:
+            raise KnowledgeError(str(error)) from None
+
     @contextmanager
-    def _transaction_for(self, *cases: str):
-        """The write transaction of something that names cases (a claim of a case, a relationship to one): the
-        deletion lock is held shared from the check that each case exists to the commit. ``CaseStore.delete``
-        holds it exclusively, so what is written for a case is written before its deletion (and belongs to the
-        deleted case) or is refused, never in between."""
-        named = [case for case in cases if case]
-        with (deletion_lock(self.ctx.root, exclusive=False) if named else contextlib.nullcontext()), \
+    def _transaction_for(self, seen: dict[str, int], *, lock: bool = False):
+        """The write transaction of something that names cases (a claim of a case, a relationship to one):
+        the deletion lock is held shared until the commit, and under it each case must still be the case the
+        operation saw when it began (``_seen``). ``CaseStore.delete`` holds the lock exclusively, so what is
+        written for a case is written before its deletion (and belongs to the deleted case) or is refused; and
+        what was checked and prepared for a case that was deleted and created again meanwhile is refused too,
+        never stored for the new case. ``lock``: hold the lock also without a case (an original is involved)."""
+        from open_intelligence.cases.store import CaseError, CaseStore
+        with (deletion_lock(self.ctx.root, exclusive=False) if seen or lock else contextlib.nullcontext()), \
                 self._transaction() as db:
-            for case in named:
-                self._check_case(case)
+            try:
+                for case, number in seen.items():
+                    CaseStore(self.ctx).same_incarnation(case, number)
+            except CaseError as error:
+                raise KnowledgeError(str(error)) from None
             yield db
 
     def _check_case(self, case: str) -> str:
@@ -738,10 +752,10 @@ class KnowledgeStore:
         made only by ``add_verbatim_claim``. ``supersedes`` names the claim this one corrects; a claim that
         cannot be changed (blocked, or its text hidden) cannot be superseded either."""
         self._person_rendering(rendering)
-        case = self._check_case(case)
+        seen = self._seen(case)
         if supersedes is not None:
             self._sweep([supersedes])
-        with self._transaction_for(case) as db:
+        with self._transaction_for(seen) as db:
             if supersedes is not None and db.execute("SELECT 1 FROM claims WHERE id = ?", (supersedes,)).fetchone():
                 self._changeable(db, supersedes)
             return self._insert_claim(db, text=text, kind=kind, actor=actor, case=case, supersedes=supersedes,
@@ -764,10 +778,10 @@ class KnowledgeStore:
         text is stored as such, on purpose (``status`` ``not_found``): the claim then counts as a hypothesis
         until a found quote evidences it."""
         self._person_rendering(rendering)
-        case = self._check_case(case)
+        seen = self._seen(case)
         version, check = self._prepare_quote({"sha256": sha256, "pointer": pointer, "quote": quote}, actor=actor)
         self.check_case_document(case, version["original_sha256"], pointer)
-        with self._transaction_for(case) as db:
+        with self._transaction_for(seen) as db:
             claim = self._insert_claim(db, text=text, kind=kind, actor=actor, case=case, supersedes=None,
                                        origin="person", model_run=None, rendering=rendering)
             evidence = self._insert_quote(db, claim, version, check, "supports", actor, None)
@@ -804,7 +818,7 @@ class KnowledgeStore:
         human review of its wording. It is a source statement (or a register value), never a fact."""
         if kind not in ("quellenaussage", "registerangabe"):
             raise KnowledgeError("a verbatim claim is a source statement or a register value, never a fact")
-        case = self._check_case(case)
+        seen = self._seen(case)
         if kind == "registerangabe":
             _, retrieval = source_text.find_by_sha(self.ctx, self.authority, sha256)
             if retrieval.provider not in REGISTER_PROVIDERS:
@@ -816,7 +830,7 @@ class KnowledgeStore:
             raise KnowledgeError("the quote was not found verbatim in the stored text; a verbatim claim needs a "
                                  "verified quote")
         attribution = f"Laut {self._source_label(version['original_sha256'], pointer, case)}"
-        with self._transaction_for(case) as db:
+        with self._transaction_for(seen) as db:
             claim = self._insert_claim(db, text=self.verbatim_text(attribution, check["quote"]), kind=kind,
                                        actor=actor, case=case, supersedes=None, origin="person", model_run=None,
                                        rendering="woertlich", attribution=attribution)
@@ -827,13 +841,13 @@ class KnowledgeStore:
                              version_sha256: str | None = None) -> dict:
         """A verbatim claim from a history finding this store computes now: its text is the system's
         description of the finding, so it adds nothing and needs no human review of its wording."""
-        case = self._check_case(case)
         if not case:
             raise KnowledgeError("a finding belongs to a case")
+        seen = self._seen(case)
         record = self.compute(case, actor)  # this store's own computation: checked at once
         ref = self._located(record, designation, version, version_sha256)
         attribution = f"Laut Verlauf im Fall {case}"
-        with self._transaction_for(case) as db:
+        with self._transaction_for(seen) as db:
             claim = self._insert_claim(db, text=f"{attribution}: {history_refs.describe(ref)}.", kind="quellenaussage",
                                        actor=actor, case=case, supersedes=None, origin="person", model_run=None,
                                        rendering="woertlich", attribution=attribution)
@@ -870,6 +884,7 @@ class KnowledgeStore:
         failed; existing knowledge is never touched. Returns {run, claims, outcome}."""
         if run.get("outcome", "ok") == "ok":
             try:
+                seen = self._seen(*{p.get("case", "") for p in proposals})
                 self._external_permitted(run, proposals)
                 prepared = [(p, [self._prepare_quote(e, actor=actor) for e in p.get("evidence") or []])
                             for p in proposals]
@@ -877,7 +892,7 @@ class KnowledgeStore:
                     for item, (version, _) in zip(proposal.get("evidence") or [], evidence):
                         self.check_case_document(proposal.get("case", ""), version["original_sha256"],
                                             item.get("pointer", ""))
-                with self._transaction_for(*{p.get("case", "") for p in proposals}) as db:
+                with self._transaction_for(seen) as db:
                     run_id = self._insert_run(db, run, actor)
                     claims = []
                     for proposal, evidence in prepared:
@@ -1173,9 +1188,11 @@ class KnowledgeStore:
         """Evidence from a stored original: the quote is looked up in its stored text version. A quote
         that is not found is kept as such (the claim then counts as a hypothesis)."""
         row = self.claim(claim)
+        seen = self._seen(row["case_name"])
         version, check = self._prepare_quote({"sha256": sha256, "pointer": pointer, "quote": quote}, actor=actor)
         self.check_case_document(row["case_name"], version["original_sha256"], pointer)
-        with self._transaction() as db:
+        with self._transaction_for(seen) as db:
+            self._same_case(db, claim, row)
             self._replaceable(db, claim, replaces)
             evidence = self._insert_quote(db, claim, version, check, direction, actor, replaces)
         return {"evidence": evidence, "status": check["status"], "text_version": version["id"],
@@ -1193,14 +1210,22 @@ class KnowledgeStore:
         if direction not in DIRECTIONS:
             raise KnowledgeError(f"direction must be one of {', '.join(DIRECTIONS)}")
         claim_row = self.claim(claim)
+        seen = self._seen(claim_row["case_name"])
         computed = record is None
         if computed:
             if not claim_row["case_name"]:
                 raise KnowledgeError("a computed history reference needs a claim that belongs to a case")
             record = self.compute(claim_row["case_name"], actor)
         ref = self._located(record, designation, version, version_sha256)
-        with self._transaction() as db:
+        with self._transaction_for(seen) as db:
+            self._same_case(db, claim, claim_row)
             return self._insert_history(db, claim, ref, record, computed, direction, replaces, actor)
+
+    def _same_case(self, db, claim: int, read: dict) -> None:
+        """Under the deletion lock: the claim still has the case it had when evidence was checked for it (the
+        documents and the Verlauf of that case). Its case may have been deleted since it was read."""
+        if self._claim_row(db, claim)["case_name"] != read["case_name"]:
+            raise KnowledgeError(f"the case of claim {claim} was deleted meanwhile; nothing is stored")
 
     def _located(self, record: dict, designation: str, version: str, version_sha256: str | None) -> dict:
         try:
@@ -1600,6 +1625,8 @@ class KnowledgeStore:
         ``("case", "altersvorsorge")``, ``("original", sha256)``, ``("history_ref", "1")``)."""
         if relation not in RELATIONS:
             raise KnowledgeError(f"relation must be one of {', '.join(RELATIONS)}")
+        # which case of each name is meant, before anything is checked (``_transaction_for``)
+        seen = self._seen(*[str(ident) for kind, ident in (from_ref, to_ref) if kind == "case"])
         ends = [self._end(kind, str(ident)) for kind, ident in (from_ref, to_ref)]
         if relation == "contradicts" and not (from_ref[0] == to_ref[0] == "claim"):
             raise KnowledgeError("only claims contradict each other")
@@ -1612,10 +1639,7 @@ class KnowledgeStore:
         cases = [ident for kind, ident in ends if kind == "case"]
         # With an original or a case: no deletion (of the original, of the case) runs between the check that it
         # is still there and the commit (#163); both deletions hold this lock exclusively.
-        with (deletion_lock(self.ctx.root, exclusive=False) if originals or cases else contextlib.nullcontext()), \
-                self._transaction() as db:
-            for case in cases:  # again under the lock: ``_end`` looked before a deletion of the case could finish
-                self._check_case(case)
+        with self._transaction_for(seen, lock=bool(originals)) as db:
             if basis is not None and db.execute("SELECT id FROM claims WHERE id = ?", (basis,)).fetchone() is None:
                 raise KnowledgeError(f"no claim {basis} as basis")
             for claim in claims:  # nothing is related to protected content (C1.0e)
@@ -1658,8 +1682,12 @@ class KnowledgeStore:
     def _end(self, kind: str, ident: str) -> tuple[str, str]:
         if kind not in LINK_KINDS:
             raise KnowledgeError(f"kind must be one of {', '.join(LINK_KINDS)}")
-        if kind in ("claim", "history_ref") and not ident.isdigit():
-            raise KnowledgeError(f"{kind}:{ident}: the id of a {kind} is a number")
+        if kind in ("claim", "history_ref"):
+            if not (ident.isascii() and ident.isdigit()):
+                raise KnowledgeError(f"{kind}:{ident}: the id of a {kind} is a number")
+            # One spelling per id: "01" is claim 1. Relationships are compared and looked up by this text
+            # (the same relationship once, a claim not contradicting itself, ``links``).
+            ident = str(int(ident))
         if kind == "claim":
             self.claim(int(ident))
         elif kind == "entry":

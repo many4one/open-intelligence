@@ -345,7 +345,9 @@ bleibt auch ohne JavaScript bedienbar.
 - Aus C1.3: `CaseStore.add` nimmt für jeden Zugang (Kommandozeile, Sammlung, Redaktion) nur ein Original auf,
   das jetzt gezeigt werden darf (nicht gesperrt, gespeichert, jede Kopie erlaubt das Lesen), und hält die
   Löschsperre von der Prüfung bis zum Speichern. Geprüft wird das Lesen; die strengere Prüfung der Bibliothek
-  (auch Verarbeiten und Ablegen) gilt weiter in der Redaktion.
+  (auch Verarbeiten und Ablegen) gilt weiter in der Redaktion. Mitglied wird eine Kopie aus einer Partition,
+  in der jede Kopie das Lesen erlaubt (`permitted_copies`), nie eine Kopie einer Partition, die es nicht
+  erlaubt, weil eine andere es erlaubt.
 - Aus C1.3: Die Regeln der Themenzuordnung prüft `KnowledgeStore.link` für jeden Zugang. Ein Fall wird in
   zwei Schritten unter der Löschsperre gelöscht: erst verschwinden Fall und Mitglieder, und die Löschung wird
   in `case_deletions` als nicht abgeschlossen vermerkt (Name, Zeitpunkt, höchste Aussagen- und
@@ -353,7 +355,11 @@ bleibt auch ohne JavaScript bedienbar.
   es dazwischen ab, ist der Fall gelöscht, `case list` nennt die unfertige Löschung, nichts zeigt seine
   Beziehungen, ein Fall gleichen Namens kann nicht angelegt werden, und `case delete NAME` holt den zweiten
   Schritt nach. Was für einen Fall geschrieben wird (Aussage, Vorschlag, Beziehung), hält die Löschsperre
-  geteilt: es entsteht vor der Löschung oder gar nicht.
+  geteilt: es entsteht vor der Löschung oder gar nicht. Jede solche Operation merkt sich zu Beginn, welcher
+  Fall des Namens besteht (`CaseStore.incarnation`: die Zahl der bisherigen Löschungen dieses Namens), und
+  vergleicht das unter der Sperre: was für einen Fall geprüft und vorbereitet wurde, der inzwischen gelöscht
+  und neu angelegt ist, wird abgelehnt und nie für den neuen Fall gespeichert. Die Nummern von Aussagen und
+  Verlaufsbefunden haben in Beziehungen eine Schreibweise („01“ ist Aussage 1).
 - Aus C1.3: Eine Aussage gehört nur zu dem Fall, für den sie angelegt wurde (`_case_presence`). Nach der
   Löschung ihres Falls bleibt sie mit Text, Belegen und Prüfentscheidungen erhalten, gilt aber überall als
   Aussage ohne Fall (`former_case` nennt den gelöschten): Aussageseite, Fallansicht, Belegregel, Verlauf. Ein
