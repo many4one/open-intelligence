@@ -78,6 +78,7 @@ MAX_BODY_BYTES = MAX_UPLOAD_BYTES + 1024 * 1024
 # planned for phase C and shown as such, never as working links.
 NAV = (("Übersicht", "/", ("/",)), ("Fälle", "/faelle", ("/faelle", "/fall/", "/aussage/", "/textfassung/")),
        ("Quellen", "/quellen", ("/quellen", "/quelle/")), ("Themen", "/themen", ("/themen", "/eintrag/")),
+       ("Recherche", "/recherche", ("/recherche",)),
        ("Wissensbibliothek", None, "Phase C"),
        ("Organisationen", None, "Phase C"),
        ("Offene Prüfungen", "/pruefungen", ("/pruefungen",)), ("Artikel", "/artikel", ("/artikel",)),
@@ -616,6 +617,7 @@ def create_app(config: Config) -> Starlette:
     """The Redaktion for one store, workspace and operator."""
     from open_intelligence.redaktion.sources import routes as source_routes
     from open_intelligence.redaktion.topics import routes as topic_routes
+    from open_intelligence.redaktion.research import routes as research_routes
     from open_intelligence.redaktion.writing import routes as writing_routes
     # Uploads stay in memory up to the limit, never in a temporary file outside the workspace (C1.0c).
     MultiPartParser.spool_max_size = MAX_BODY_BYTES
@@ -629,7 +631,7 @@ def create_app(config: Config) -> Starlette:
               Route("/original/{rid}", original_page), Route("/schutzstufe", set_protection, methods=["POST"]),
               Route("/aussage/{id:int}/verlauf", add_history, methods=["POST"]),
               Route("/aussage/{id:int}/freigeben", release_text, methods=["POST"]), *source_routes(),
-              Route("/textfassung/{id:int}", text_page), *writing_routes(), *topic_routes(),
+              Route("/textfassung/{id:int}", text_page), *writing_routes(), *topic_routes(), *research_routes(),
               Mount("/kern", app=StaticFiles(directory=pages.KERN_DIR), name="kern")]
     app = Starlette(routes=routes, middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS),
                                                           www_redirect=False),

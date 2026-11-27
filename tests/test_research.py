@@ -1,0 +1,590 @@
+"""C1.4: research releases and the personal research view over several workspaces (docs/c1-plan.md §6).
+
+Acceptance: without a release no other workspace (not even numbers); with a release, confirmed claims on one
+topic are found in several cases; a blocked source vanishes from hits, numbers and facets without rebuilding;
+a revocation holds at once. And the view stores nothing in another scope.
+"""
+
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
+import sqlite3
+
+import pytest
+
+from open_intelligence.cases.store import CaseStore, FoundBy
+from open_intelligence.cli_common import context
+from open_intelligence.data import sqlite_schema
+from open_intelligence.core.foundation import Operation
+from open_intelligence.data.original_store import OperatorAuthority, OriginalStore, StoreError
+from open_intelligence.data.releases import ReleaseError, ResearchReleases
+from open_intelligence.data.scope import WorkspaceRegistry
+from open_intelligence.documents.index import QueryError
+from open_intelligence.knowledge import cli as knowledge_cli, research
+from open_intelligence.knowledge.store import KnowledgeError, KnowledgeStore
+from test_knowledge import put
+from test_library_protection import block, refuse
+from test_redaktion import root  # noqa: F401 - fixture
+from test_redaktion_library import EVERYTHING, connector_original, indexed
+
+FUTURE = (datetime.now(timezone.utc) + timedelta(days=30)).date().isoformat()
+TEXTS = {"fall": "Der Verband A fordert einen Kostendeckel von einem Prozent für das Standarddepot.",
+         "anderer": "Der Verband B lehnt den Kostendeckel für das Standarddepot ausdrücklich ab.",
+         "dritter": "Ein dritter Verband hält den Kostendeckel für das Standarddepot für zu niedrig."}
+QUOTES = {"fall": "fordert einen Kostendeckel von einem Prozent", "anderer": "lehnt den Kostendeckel",
+          "dritter": "hält den Kostendeckel"}
+
+
+def store_of(root, workspace):
+    return KnowledgeStore(context(root, workspace), EVERYTHING)
+
+
+def filled(root, workspace, *, confirm=True):
+    """A workspace with one indexed statement, a case, a claim quoting the statement (confirmed), and the topic
+    ``thema:kostendeckel`` with that claim."""
+    statement = indexed(root, connector_original(root, workspace, name=f"papier-{workspace}",
+                                                 title=f"Stellungnahme {workspace}", text=TEXTS[workspace]), workspace)
+    cases = CaseStore(context(root, workspace))
+    cases.create(f"reform-{workspace}", title=f"Reform ({workspace})", actor="jutta")
+    cases.add(f"reform-{workspace}", statement.sha256, role="source", label="Stellungnahme", authority=EVERYTHING,
+              actor="jutta", found_by=FoundBy.of("manual"))
+    knowledge = store_of(root, workspace)
+    made = knowledge.add_claim_with_quote(f"Aussage aus {workspace}: Position zum Kostendeckel.",
+                                          kind="quellenaussage", rendering="sinngemaess", actor="jutta",
+                                          sha256=statement.sha256, quote=QUOTES[workspace],
+                                          case=f"reform-{workspace}")
+    if confirm:
+        knowledge.assess(made["claim"], decision="confirmed", note="geprüft", actor="jutta",
+                         state=knowledge.status(made["claim"])["state"])
+    topic = knowledge.add_topic("kostendeckel", title="Kostendeckel", actor="jutta")
+    knowledge.assign(topic, "claim", str(made["claim"]), actor="jutta")
+    knowledge.rebuild_claim_index()
+    return {"statement": statement, "claim": made["claim"], "topic": topic}
+
+
+@pytest.fixture
+def three(root):
+    WorkspaceRegistry(root).create("dritter", actor="jutta", purpose="test", protection="standard")
+    return {name: filled(root, name) for name in ("fall", "anderer", "dritter")}
+
+
+def release(root, *workspaces, person="jutta", until=FUTURE):
+    return ResearchReleases(root).create(list(workspaces), purpose="Vergleich der Positionen zum Kostendeckel",
+                                         valid_until=until, actor="jutta", person=person)
+
+
+def documents(root, query="Kostendeckel", workspace="fall", person="jutta", **options):
+    return research.documents(context(root, workspace), EVERYTHING, query, person=person, **options)
+
+
+def claims(root, query="Kostendeckel", workspace="fall", person="jutta", **options):
+    return research.claims(context(root, workspace), EVERYTHING, query, person=person, **options)
+
+
+def labels(report):
+    return sorted({r["scope_label"] for r in report["results"]})
+
+
+def snapshot(directory):
+    """Every file below a directory with its content hash: what a reader must leave exactly as it was."""
+    return {str(p.relative_to(directory)): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(directory.rglob("*")) if p.is_file() and p.name != ".deletion.lock"}
+
+
+# -- releases --------------------------------------------------------------------------------------------------------
+
+def test_a_release_names_purpose_workspaces_person_time_and_validity(root, three):
+    made = release(root, "fall", "anderer")
+    stored = json.loads((root / "research_releases" / f"{made.release_id}.json").read_text())
+    ids = {w.label: w.workspace_id for w in WorkspaceRegistry(root).list()[0]}
+    assert stored["purpose"] == "Vergleich der Positionen zum Kostendeckel"
+    assert stored["workspaces"] == [ids["fall"], ids["anderer"]]
+    assert (stored["person"], stored["created_by"], stored["revoked"]) == ("jutta", "jutta", None)
+    assert stored["created_at"] and stored["valid_until"].startswith(FUTURE)
+    [listed], invalid = ResearchReleases(root).list()
+    assert listed == made and invalid == [] and listed.state(datetime.now(timezone.utc)) == "valid"
+
+
+@pytest.mark.parametrize("change, message", [
+    ({"workspaces": ["fall"]}, "at least two"), ({"workspaces": ["fall", "fall"]}, "at least two"),
+    ({"workspaces": ["fall", "gibt-es-nicht"]}, "no such workspace"), ({"purpose": " "}, "purpose"),
+    ({"purpose": "eine\nzweite Zeile"}, "purpose"), ({"valid_until": "2020-01-01"}, "future"),
+    ({"valid_until": "bald"}, "valid until"), ({"valid_until": ""}, "valid until"), ({"actor": " "}, "who")])
+def test_a_release_is_refused_unless_everything_it_must_name_is_there(root, three, change, message):
+    values = {"workspaces": ["fall", "anderer"], "purpose": "Zweck", "valid_until": FUTURE, "actor": "jutta"} | change
+    with pytest.raises(ReleaseError, match=message):
+        ResearchReleases(root).create(values.pop("workspaces"), **values)
+    assert ResearchReleases(root).list() == ([], [])
+
+
+def test_a_workspace_without_a_protection_level_is_in_no_release(root, three):
+    WorkspaceRegistry(root).create("ohne", actor="jutta", purpose="test")
+    with pytest.raises(ReleaseError, match="no protection level"):
+        release(root, "fall", "ohne")
+
+
+def test_a_revocation_is_recorded_and_final(root, three):
+    made = release(root, "fall", "anderer")
+    with pytest.raises(ReleaseError, match="reason"):
+        ResearchReleases(root).revoke(made.release_id, actor="jutta", reason=" ")
+    revoked = ResearchReleases(root).revoke(made.release_id[:8], actor="kollegin", reason="Recherche beendet")
+    assert revoked.revoked["by"] == "kollegin" and revoked.revoked["reason"] == "Recherche beendet"
+    assert revoked.state(datetime.now(timezone.utc)) == "revoked"
+    with pytest.raises(ReleaseError, match="already revoked"):
+        ResearchReleases(root).revoke(made.release_id, actor="jutta", reason="noch einmal")
+    assert ResearchReleases(root).get(made.release_id).purpose == made.purpose  # nothing of it is deleted
+
+
+# -- acceptance ------------------------------------------------------------------------------------------------------
+
+def test_without_a_release_no_other_workspace_is_searched_counted_or_named(root, three):
+    for report in (documents(root), claims(root), claims(root, "", topic="thema:kostendeckel")):
+        assert labels(report) == ["workspace fall (" + context(root, "fall").scope.split(":")[1][:8] + ")"]
+        assert len(report["results"]) == 1
+        text = json.dumps(report, ensure_ascii=False)
+        assert "anderer" not in text and "dritter" not in text and "Verband B" not in text
+        assert [p["kind"] for p in report["parts"]] == ["own", "public"]
+        assert sum(f["count"] for f in report["facets"]["scope"]) == 1
+    assert research.topics(context(root, "fall"), EVERYTHING, person="jutta") == [
+        {"identity": "thema:kostendeckel", "title": "Kostendeckel"}]
+
+
+def test_with_a_release_confirmed_claims_on_one_topic_are_found_in_several_cases(root, three):
+    release(root, "fall", "anderer")
+    for report in (claims(root), claims(root, "", topic="thema:kostendeckel"),
+                   claims(root, "Position", topic="thema:kostendeckel")):
+        assert {(r["scope_label"], r["case"], r["text"]) for r in report["results"]} == {
+            (context(root, "fall").label, "reform-fall", "Aussage aus fall: Position zum Kostendeckel."),
+            ("anderer", "reform-anderer", "Aussage aus anderer: Position zum Kostendeckel.")}
+        assert "dritter" not in json.dumps(report, ensure_ascii=False)  # the release does not name it
+        for hit in report["results"]:
+            assert hit["status"]["support"] == "confirmed" and hit["status"]["quote"] == "verified"
+            [evidence] = hit["evidence"]
+            assert evidence["quote"] in QUOTES.values() and evidence["title"]
+            assert hit["topics"] == [{"identity": "thema:kostendeckel", "title": "Kostendeckel"}]
+            assert hit["case_title"].startswith("Reform (")
+        assert {f["value"]: f["count"] for f in report["facets"]["topic"]} == {"Kostendeckel": 2}
+        assert len(report["facets"]["case"]) == 2 and len(report["facets"]["scope"]) == 2
+    found = documents(root)
+    assert {r["title"] for r in found["results"]} == {"Stellungnahme fall", "Stellungnahme anderer"}
+    other = next(r for r in found["results"] if r["title"] == "Stellungnahme anderer")
+    assert other["scope"] == "released" and other["retrieval_id"] is None  # no address of this Redaktion
+    assert other["cases"] == [{"name": "reform-anderer", "title": "Reform (anderer)"}]
+    assert "lehnt den" in other["passages"][0]["snippet"]
+
+
+def test_only_usable_claims_are_found(root, three):
+    release(root, "fall", "anderer")
+    knowledge = store_of(root, "anderer")
+    open_ = knowledge.add_claim("Noch nicht geprüfte Aussage zum Kostendeckel.", kind="einordnung",
+                                rendering="interpretation", actor="jutta")
+    rejected = filled_claim = knowledge.add_claim_with_quote(
+        "Verworfene Aussage zum Kostendeckel.", kind="quellenaussage", rendering="sinngemaess", actor="jutta",
+        sha256=three["anderer"]["statement"].sha256, quote=QUOTES["anderer"], case="reform-anderer")["claim"]
+    knowledge.assess(rejected, decision="rejected", note="falsch", actor="jutta",
+                     state=knowledge.status(rejected)["state"])
+    knowledge.rebuild_claim_index()
+    assert filled_claim and open_
+    assert [r["text"] for r in claims(root)["results"] if r["scope"] == "released"] == [
+        "Aussage aus anderer: Position zum Kostendeckel."]
+
+
+@pytest.mark.parametrize("change", ["block", "refuse", "block the claim", "new decision"])
+def test_a_source_blocked_afterwards_vanishes_from_hits_numbers_and_facets_without_rebuilding(
+        root, three, monkeypatch, change):
+    release(root, "fall", "anderer")
+    built = context(root, "anderer").claim_index().meta()
+    assert len(documents(root)["results"]) == 2 and len(claims(root)["results"]) == 2
+    if change == "block":
+        block(root, three["anderer"]["statement"], "anderer")
+    elif change == "refuse":
+        refuse(monkeypatch, three["anderer"]["statement"].retrieval_id)
+    elif change == "block the claim":
+        store_of(root, "anderer").block("claim", three["anderer"]["claim"], reason="privacy", actor="jutta")
+    else:
+        knowledge = store_of(root, "anderer")
+        knowledge.assess(three["anderer"]["claim"], decision="rejected", note="doch nicht", actor="kollegin",
+                         state=knowledge.status(three["anderer"]["claim"])["state"])
+    if change in ("refuse", "new decision"):  # nothing was rebuilt: the index is the one built before
+        assert context(root, "anderer").claim_index().meta() == built
+    for report in (claims(root), claims(root, "", topic="thema:kostendeckel")):
+        assert [r["scope"] for r in report["results"]] == ["own"]
+        text = json.dumps(report["results"], ensure_ascii=False) + json.dumps(report["facets"], ensure_ascii=False)
+        assert "anderer" not in text and "lehnt" not in text
+        assert [f["count"] for f in report["facets"]["scope"]] == [1]
+        assert next(p for p in report["parts"] if p["label"] == "anderer")["results"] == 0
+    found = documents(root)
+    if change in ("block", "refuse"):
+        assert [r["title"] for r in found["results"]] == ["Stellungnahme fall"]
+        assert "anderer" not in json.dumps(found["results"], ensure_ascii=False)
+    else:
+        assert len(found["results"]) == 2  # the document itself is still shown; only the claim is not usable
+
+
+def test_a_revocation_and_an_expiry_hold_at_the_next_search(root, three):
+    made = release(root, "fall", "anderer")
+    assert len(claims(root)["results"]) == 2 and len(documents(root)["results"]) == 2
+    later = datetime.now(timezone.utc) + timedelta(days=31)
+    for report in (claims(root, now=later), documents(root, now=later)):  # expired
+        assert len(report["results"]) == 1 and "anderer" not in json.dumps(report, ensure_ascii=False)
+    ResearchReleases(root).revoke(made.release_id, actor="jutta", reason="beendet")
+    for report in (claims(root), documents(root), claims(root, "", topic="thema:kostendeckel")):
+        assert len(report["results"]) == 1 and "anderer" not in json.dumps(report, ensure_ascii=False)
+
+
+# -- who a release is for, and what it does not open -----------------------------------------------------------------
+
+def test_a_release_is_for_one_person_and_the_workspaces_it_names(root, three):
+    release(root, "fall", "anderer")
+    assert len(claims(root, person="kollegin")["results"]) == 1          # not her release
+    assert len(claims(root, workspace="dritter")["results"]) == 1        # not named: sees nothing of the others
+    assert labels(claims(root, workspace="anderer")) == ["fall", context(root, "anderer").label]  # symmetric
+    release(root, "fall", "dritter", person="kollegin")
+    assert len(claims(root, person="kollegin")["results"]) == 2
+    assert "anderer" not in json.dumps(claims(root, person="kollegin"), ensure_ascii=False)
+
+
+def test_several_releases_add_up_and_a_workspace_is_searched_once(root, three):
+    release(root, "fall", "anderer")
+    release(root, "fall", "anderer", "dritter")
+    report = claims(root)
+    assert len(report["results"]) == 3
+    other = next(p for p in report["parts"] if p["label"] == "anderer")
+    assert other["results"] == 1 and len(other["releases"]) == 2
+
+
+def test_a_release_file_that_does_not_hold_together_opens_nothing(root, three):
+    made = release(root, "fall", "anderer")
+    path = root / "research_releases" / f"{made.release_id}.json"
+    original = path.read_text()
+    for damage in (lambda d: d.update(valid_until="immer"), lambda d: d.update(release_id="0" * 32),
+                   lambda d: d.update(workspaces=d["workspaces"][:1]), lambda d: d.update(format="x"),
+                   lambda d: d.update(revoked="nein"), lambda d: d.pop("person")):
+        data = json.loads(original)
+        damage(data)
+        path.write_text(json.dumps(data))
+        assert len(claims(root)["results"]) == 1, data
+        assert ResearchReleases(root).list() == ([], [path.name])
+    path.write_text("{")
+    assert len(claims(root)["results"]) == 1
+    path.write_text(original)
+    assert len(claims(root)["results"]) == 2
+
+
+def test_a_workspace_that_lost_its_protection_level_or_is_gone_is_left_out(root, three):
+    release(root, "fall", "anderer", "dritter")
+    manifest = context(root, "anderer").directory / "workspace.json"
+    data = json.loads(manifest.read_text())
+    data.pop("protection")
+    manifest.write_text(json.dumps(data))
+    report = claims(root)
+    assert sorted(p["label"] for p in report["parts"] if p["kind"] == "released") == ["dritter"]
+    assert len(report["results"]) == 2 and "anderer" not in json.dumps(report, ensure_ascii=False)
+
+
+def test_the_public_area_has_no_releases_and_searches_itself_only(root, three):
+    release(root, "fall", "anderer")
+    public = indexed(root, put(root, "Ein öffentliches Papier zum Kostendeckel.", "oeffentlich.txt", None), None)
+    report = research.documents(context(root, None), EVERYTHING, "Kostendeckel", person="jutta")
+    assert [r["title"] for r in report["results"]] == ["oeffentlich.txt"]
+    assert [p["kind"] for p in report["parts"]] == ["own"]
+    # a workspace finds the public original once, as the public area's
+    found = documents(root)
+    assert sorted((r["title"], r["scope"]) for r in found["results"]) == [
+        ("Stellungnahme anderer", "released"), ("Stellungnahme fall", "own"), ("oeffentlich.txt", "public")]
+    assert next(p for p in found["parts"] if p["kind"] == "public")["results"] == 1
+    assert public.sha256
+
+
+def test_what_this_workspace_blocked_is_no_result_from_another_scope_either(root, three):
+    """The same bytes are stored in ``anderer``; this workspace blocked them. The strictest rule holds for what
+    the view combines: neither the document nor a claim that rests on it is shown here."""
+    release(root, "fall", "anderer")
+    same = indexed(root, connector_original(root, "fall", name="papier-anderer", title="Stellungnahme anderer",
+                                            text=TEXTS["anderer"]), "fall")
+    assert same.sha256 == three["anderer"]["statement"].sha256
+    block(root, same, "fall")
+    assert [r["title"] for r in documents(root)["results"]] == ["Stellungnahme fall"]
+    assert [r["scope"] for r in claims(root)["results"]] == ["own"]
+    assert len(claims(root, workspace="anderer")["results"]) == 2  # there it is not blocked
+
+
+# -- reading only ----------------------------------------------------------------------------------------------------
+
+def test_the_view_stores_nothing_in_another_scope(root, three, monkeypatch):
+    release(root, "fall", "anderer")
+    other = context(root, "anderer").directory
+    before, public_before = snapshot(other), snapshot(root / "originals") if (root / "originals").exists() else {}
+    for _ in range(2):
+        documents(root), claims(root), claims(root, "", topic="thema:kostendeckel")
+        research.topics(context(root, "fall"), EVERYTHING, person="jutta")
+    assert snapshot(other) == before
+    # also when a permission was withdrawn there: its own store would record that, the view must not
+    refuse(monkeypatch, three["anderer"]["statement"].retrieval_id)
+    assert len(claims(root)["results"]) == 1 and len(documents(root)["results"]) == 1
+    assert snapshot(other) == before
+    assert not (root / "wissen.sqlite3").exists()  # no knowledge database appears in the public area
+    assert public_before == (snapshot(root / "originals") if (root / "originals").exists() else {})
+
+
+def test_a_read_only_knowledge_store_refuses_every_write_and_hides_what_it_cannot_record(root, three, monkeypatch):
+    reader = KnowledgeStore(context(root, "anderer"), EVERYTHING, read_only=True)
+    claim = three["anderer"]["claim"]
+    assert reader.status(claim)["usable"] and reader.claim(claim)["text"]
+    for write in (lambda: reader.add_claim("x", kind="einordnung", rendering="interpretation", actor="jutta"),
+                  lambda: reader.block("claim", claim, reason="privacy", actor="jutta"),
+                  lambda: reader.assess(claim, decision="rejected", note="x", actor="jutta", state=1),
+                  lambda: reader.rebuild_claim_index(), lambda: reader.add_topic("neu", title="Neu", actor="jutta")):
+        with pytest.raises(KnowledgeError):
+            write()
+    refuse(monkeypatch, three["anderer"]["statement"].retrieval_id)
+    assert reader.claim(claim)["text"] is None and not reader.status(claim)["usable"]
+    assert reader.usable_claims([claim]) == []
+    with sqlite3.connect(reader.path) as db:  # nothing was recorded
+        assert db.execute("SELECT count(*) FROM invalidations").fetchone() == (0,)
+    missing = KnowledgeStore(context(root, None), EVERYTHING, read_only=True)
+    with pytest.raises(KnowledgeError):
+        missing.claims()
+    assert not missing.path.exists()
+
+
+def test_a_store_behind_its_schema_is_not_migrated_by_the_view(root, three):
+    release(root, "fall", "anderer")
+    cases = CaseStore(context(root, "anderer"))
+    with sqlite3.connect(cases.path) as db:
+        db.execute("PRAGMA user_version = 8")
+    before = snapshot(context(root, "anderer").directory)
+    for report in (claims(root), documents(root)):
+        part = next(p for p in report["parts"] if p["label"] == "anderer")
+        assert part["problem"] and part["results"] == 0 and len(report["results"]) == 1
+    assert snapshot(context(root, "anderer").directory) == before
+    with pytest.raises(sqlite_schema.Behind), sqlite_schema.reading_only():
+        cases.list()
+    assert cases.list()  # opened in its own scope, it is brought up to date as before
+    assert len(claims(root)["results"]) == 2
+
+
+def test_a_scope_whose_originals_cannot_be_read_now_contributes_nothing(root, three, monkeypatch):
+    release(root, "fall", "anderer")
+    real = OriginalStore.list
+
+    def broken(self, **kwargs):
+        if self.scope == context(root, "anderer").scope:
+            raise StoreError("store_unavailable", "OperationalError")
+        return real(self, **kwargs)
+    monkeypatch.setattr(OriginalStore, "list", broken)
+    found = documents(root)
+    assert [r["scope"] for r in found["results"]] == ["own"]
+    assert next(p for p in found["parts"] if p["label"] == "anderer")["problem"]
+    assert [r["scope"] for r in claims(root)["results"]] == ["own"]  # its claim cannot be checked now
+
+
+# -- the claim index -------------------------------------------------------------------------------------------------
+
+def test_the_claim_index_is_derived_rebuilt_on_demand_and_says_what_it_is(root, three):
+    index = context(root, "fall").claim_index()
+    meta = index.meta()
+    assert meta["scope"] == context(root, "fall").scope and meta["protection"] == "standard"
+    assert meta["tool"] and meta["version"] == "1" and meta["claims"] == "1" and meta["built_at"]
+    knowledge = store_of(root, "fall")
+    assert knowledge.claim_index_state()["current"]
+    new = knowledge.add_claim_with_quote("Zweite Aussage zum Standarddepot.", kind="quellenaussage",
+                                         rendering="sinngemaess", actor="jutta",
+                                         sha256=three["fall"]["statement"].sha256, quote=QUOTES["fall"])["claim"]
+    knowledge.assess(new, decision="confirmed", note="ok", actor="jutta", state=knowledge.status(new)["state"])
+    assert not knowledge.claim_index_state()["current"]
+    # this scope's own index is brought up to date by its own search
+    assert [r["number"] for r in claims(root, "Standarddepot")["results"]] == [new]
+    assert knowledge.claim_index_state()["current"]
+    index.clear()
+    assert index.meta() is None and not index.path.exists()
+    assert len(claims(root, "Standarddepot")["results"]) == 1 and index.meta()["claims"] == "2"
+
+
+def test_another_scopes_index_is_used_as_it_is_and_reported_when_missing_or_behind(root, three):
+    release(root, "fall", "anderer")
+    knowledge = store_of(root, "anderer")
+    new = knowledge.add_claim_with_quote("Neue Aussage zum Kostendeckel.", kind="quellenaussage",
+                                         rendering="sinngemaess", actor="jutta",
+                                         sha256=three["anderer"]["statement"].sha256, quote=QUOTES["anderer"])["claim"]
+    knowledge.assess(new, decision="confirmed", note="ok", actor="jutta", state=knowledge.status(new)["state"])
+    report = claims(root)
+    part = next(p for p in report["parts"] if p["label"] == "anderer")
+    assert part["results"] == 1 and "nicht aktuell" in part["notes"][0]  # the new claim is not in the index yet
+    context(root, "anderer").claim_index().clear()
+    report = claims(root)
+    part = next(p for p in report["parts"] if p["label"] == "anderer")
+    assert part["results"] == 0 and "kein Aussagenindex" in part["notes"][0]
+    assert not context(root, "anderer").claim_index().path.exists()  # and it is not built from here
+    assert len(claims(root, "", topic="thema:kostendeckel")["results"]) == 2  # a topic needs no index
+    knowledge.rebuild_claim_index()
+    assert len(claims(root)["results"]) == 3
+
+
+def test_a_block_or_deletion_removes_the_claim_index(root, three):
+    index = context(root, "fall").claim_index()
+    assert index.search('"kostendeckel"', 10) == [three["fall"]["claim"]]
+    store_of(root, "fall").block("claim", three["fall"]["claim"], reason="privacy", actor="jutta", delete=True)
+    assert not index.path.exists()
+    assert claims(root)["results"] == [] and index.meta()["claims"] == "0"
+    assert "Kostendeckel" not in index.path.read_bytes().decode("latin-1")
+
+
+def test_creating_a_release_builds_the_claim_indexes_of_its_workspaces(root, three):
+    for name in ("fall", "anderer"):
+        context(root, name).claim_index().clear()
+    made = release(root, "fall", "anderer")
+    built = research.build_indexes(context(root, "fall"), made, EVERYTHING)
+    assert sorted(built.values()) == [1, 1] and len(claims(root)["results"]) == 2
+    assert context(root, "dritter").claim_index().meta()["built_at"]  # untouched: not named
+
+
+# -- queries ---------------------------------------------------------------------------------------------------------
+
+def test_a_query_that_cannot_be_searched_is_an_error_of_the_request(root, three):
+    for call in (lambda: documents(root, ""), lambda: documents(root, "?!"), lambda: claims(root, ""),
+                 lambda: claims(root, '"')):
+        with pytest.raises(QueryError):
+            call()
+
+
+def test_excerpts_need_the_permission_to_pass_them_on(root, three):
+    reading = OperatorAuthority("jutta", "open-source-research", frozenset(
+        {Operation.READ, Operation.PROCESS, Operation.PERSIST}), "test")
+    with pytest.raises(StoreError):
+        research.documents(context(root, "fall"), reading, "Kostendeckel", person="jutta")
+    with pytest.raises(StoreError):
+        research.claims(context(root, "fall"), reading, "Kostendeckel", person="jutta")
+
+
+# -- command line ----------------------------------------------------------------------------------------------------
+
+def cli(root, *arguments, actor="jutta", workspace="fall"):
+    return knowledge_cli.main([*arguments, "--actor", actor, "--store", str(root), "--workspace", workspace])
+
+
+def test_the_command_line_creates_lists_and_revokes_a_release_and_searches(root, three, capsys):
+    assert cli(root, "research", "claims", "Kostendeckel") == 0
+    assert "anderer" not in capsys.readouterr().out
+    assert cli(root, "research", "release", "--workspaces", "fall", "--purpose", "x", "--valid-until", FUTURE) == 2
+    assert cli(root, "research", "release", "--workspaces", "fall,anderer", "--purpose", "Vergleich",
+               "--valid-until", FUTURE) == 0
+    assert "nichts wird kopiert" in capsys.readouterr().out
+    [made], _ = ResearchReleases(root).list()
+    assert cli(root, "research", "releases") == 0
+    listed = capsys.readouterr().out
+    assert made.release_id[:12] in listed and "gültig" in listed and "fall, anderer" in listed
+    assert cli(root, "research", "claims", "--topic", "kostendeckel") == 0
+    out = capsys.readouterr().out
+    assert "anderer, Fall reform-anderer" in out and "Beleg: " in out and "durchsucht: anderer (1 Treffer)" in out
+    assert cli(root, "research", "documents", "Kostendeckel") == 0
+    assert "anderer: Stellungnahme anderer" in capsys.readouterr().out
+    assert cli(root, "research", "documents", "Kostendeckel", "--json") == 0
+    assert len(json.loads(capsys.readouterr().out)["results"]) == 2
+    assert cli(root, "research", "revoke", made.release_id[:8], "--reason", "beendet") == 0
+    capsys.readouterr()
+    assert cli(root, "research", "claims", "Kostendeckel") == 0
+    assert "anderer" not in capsys.readouterr().out
+    assert cli(root, "research", "releases") == 0
+    assert "widerrufen" in capsys.readouterr().out
+    assert cli(root, "research", "claims", "?!") == 2 and cli(root, "research", "claims") == 2
+    assert cli(root, "claim-index") == 0
+    assert "1 verwendbare Aussagen" in capsys.readouterr().out
+
+
+# -- Redaktion -------------------------------------------------------------------------------------------------------
+
+from test_redaktion import client, post  # noqa: E402
+from test_redaktion_library import shown  # noqa: E402
+from open_intelligence.redaktion import research as research_pages  # noqa: E402
+
+
+def test_the_research_page_searches_only_this_workspace_until_a_release_is_created_in_the_browser(root, three):
+    c = client(root)
+    page = c.get("/recherche?q=Kostendeckel&was=aussagen").text
+    assert "Aussage aus fall" in page and "Aussage aus anderer" not in page and "1 Treffer" in shown(page)
+    assert "Für diesen Arbeitsbereich gibt es keine Recherchefreigabe" in shown(page)
+    ids = {w.label: w.workspace_id for w in WorkspaceRegistry(root).list()[0]}
+    # creating needs a workspace, a purpose and a date
+    for fields in ({"zweck": "Vergleich", "gueltig_bis": FUTURE},
+                   {"bereich": ids["anderer"], "zweck": " ", "gueltig_bis": FUTURE},
+                   {"bereich": ids["anderer"], "zweck": "Vergleich", "gueltig_bis": "2020-01-01"},
+                   {"bereich": "0" * 32, "zweck": "Vergleich", "gueltig_bis": FUTURE}):
+        assert post(c, "/recherche/freigabe", page, **fields).status_code == 400
+    assert ResearchReleases(root).list() == ([], [])
+    made = post(c, "/recherche/freigabe", page, bereich=ids["anderer"], zweck="Vergleich der <b>Positionen</b>",
+                gueltig_bis=FUTURE)
+    assert made.status_code == 303
+    [release_], _ = ResearchReleases(root).list()
+    assert release_.workspaces == (ids["fall"], ids["anderer"]) and release_.person == "jutta"
+    page = c.get("/recherche?q=Kostendeckel&was=aussagen").text
+    text = shown(page)
+    assert "Aussage aus anderer" in text and "2 Treffer" in text and "Fall Reform (anderer)" in text
+    assert "lehnt den Kostendeckel" in text and "Thema Kostendeckel" in text and "Prüfung: bestätigt" in text
+    assert "Vergleich der <b>Positionen</b>" not in page and "gültig" in text  # escaped
+    # a hit of this workspace has an address here, a hit of another workspace has none
+    assert f'href="/aussage/{three["fall"]["claim"]}"' in page
+    assert page.count('href="/aussage/') == 1
+    found = c.get("/recherche?q=Kostendeckel").text
+    assert "Stellungnahme anderer" in found and f'/quelle/{three["anderer"]["statement"].retrieval_id}' not in found
+    assert f'href="/quelle/{three["fall"]["statement"].retrieval_id}"' in found
+    assert "dritter" not in shown(found).split("Recherchefreigaben")[0]
+    by_topic = shown(c.get("/recherche?was=aussagen&thema=thema:kostendeckel").text)
+    assert "2 Treffer" in by_topic and "Themen: Kostendeckel (2)" in by_topic
+    # revoking needs a reason and holds at once
+    assert post(c, f"/recherche/freigabe/{release_.release_id}/widerrufen", page, grund=" ").status_code == 400
+    assert post(c, f"/recherche/freigabe/{release_.release_id}/widerrufen", page, grund="beendet").status_code == 303
+    page = c.get("/recherche?q=Kostendeckel&was=aussagen").text
+    assert "Aussage aus anderer" not in page and "1 Treffer" in shown(page)
+    assert "widerrufen am" in shown(page) and "beendet" in page
+
+
+def test_the_research_page_refuses_what_it_cannot_search(root, three):
+    c = client(root)
+    for address in ("/recherche?q=%3F%21", "/recherche?q=x&was=alles", "/recherche?q=x&art=semantisch",
+                    "/recherche?q=x&art=unbekannt"):
+        assert c.get(address).status_code == 400, address
+    assert c.get("/recherche").status_code == 200 and c.get("/recherche?was=aussagen").status_code == 200
+    assert "Recherche" in shown(c.get("/").text)  # in the navigation
+
+
+def test_the_forms_of_the_research_page_need_the_session_and_its_token(root, three):
+    made = release(root, "fall", "anderer")
+    assert client(root, login=False).get("/recherche").status_code in (303, 401, 403)
+    c = client(root)
+    for address, fields in (("/recherche/freigabe", {"zweck": "x", "gueltig_bis": FUTURE}),
+                            (f"/recherche/freigabe/{made.release_id}/widerrufen", {"grund": "x"})):
+        assert c.post(address, data={**fields, "csrf": "falsch"}).status_code in (400, 403)
+    assert ResearchReleases(root).get(made.release_id).revoked is None
+
+
+def test_a_release_is_revoked_only_from_a_workspace_it_names(root, three):
+    made = release(root, "anderer", "dritter")
+    c = client(root)
+    page = c.get("/recherche").text
+    assert made.purpose not in page  # not shown here either
+    assert post(c, f"/recherche/freigabe/{made.release_id}/widerrufen", page, grund="x").status_code == 400
+    assert ResearchReleases(root).get(made.release_id).revoked is None
+
+
+def test_the_public_area_has_a_research_page_without_releases(root, three):
+    c = client(root, workspace=None)
+    page = c.get("/recherche").text
+    assert c.get("/recherche").status_code == 200 and "Recherchefreigabe anlegen" not in page
+    assert post(c, "/recherche/freigabe", c.get("/themen").text, zweck="x", gueltig_bis=FUTURE).status_code == 400
+
+
+def test_semantic_search_is_offered_only_with_a_local_model(root, three, monkeypatch):
+    from test_embeddings import FakeEncoder
+    from open_intelligence.documents import service as documents_service
+    c = client(root)
+    assert 'name="art"' not in c.get("/recherche").text
+    release(root, "fall", "anderer")
+    monkeypatch.setattr(research_pages, "ENCODER", lambda directory: FakeEncoder())
+    for name in ("fall", "anderer"):
+        documents_service.embed(context(root, name), authority=EVERYTHING, encoder=FakeEncoder())
+    c = client(root)
+    assert 'name="art"' in c.get("/recherche").text
+    for mode in ("semantisch", "hybrid"):
+        page = shown(c.get(f"/recherche?q=Kostendeckel+Standarddepot&art={mode}").text)
+        assert "Stellungnahme fall" in page and "Stellungnahme anderer" in page, mode

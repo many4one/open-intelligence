@@ -46,9 +46,9 @@ Keine Entscheidung ist vollständig abgelöst (Stand mit ADR-075). Teilweise abg
 | 024–032, 034 | Runs, Mandate, Verträge, Teilinputs, Neuberechnung | zurückgestellt; Grundsätze von 024, 025, 026, 028 und 032 **geplant** nur für Rechercheprojekte (ADR-073/074) | keine Runs; Run-, Pack-, Graph- und Vertragsarchitektur bleibt zurückgestellt | 009/010/017/019 teilweise ersetzt (s. o.) |
 | 033 | Strukturierte Unsicherheit | **aktiv** | getrennte Prüfungen: Zitat, Verlaufsbefund, Stützung, Bestätigung, „derzeit nicht prüfbar“ | – |
 | 035 | Host-kontrollierter Zugriff | **aktiv** | `OperatorAuthority`, Quellregeln, `authorize` (ADR-071) | – |
-| 036 | Zweckgebundene Kombination | **aktiv** | Bereiche, strengste Regel bei Kombination; bereichsübergreifend erst mit Freigabe (C1.4) | – |
+| 036 | Zweckgebundene Kombination | **aktiv** | Bereiche, strengste Regel bei Kombination; bereichsübergreifend nur mit Recherchefreigabe (C1.4, `data/releases.py`, `knowledge/research.py`) | – |
 | 037 | Zusammensetzbare Suche | **aktiv** | `documents/`: Volltext, semantisch, hybrid | – |
-| 038 | Suchabdeckung und Grenzen | **aktiv** | Suchergebnisse mit Abdeckung; fallübergreifende Suche geplant (C1.4) | – |
+| 038 | Suchabdeckung und Grenzen | **aktiv** | Suchergebnisse mit Abdeckung; fallübergreifende Suche nennt je Bereich Trefferzahl, fehlenden oder veralteten Aussagenindex und nicht lesbare Bereiche (C1.4) | – |
 | 039 | Kontrollierte externe KI | **aktiv** | Opt-in je Lauf, Quellregeln, Schutzstufe, Adapter `ai/model.py` | – |
 | 040 | Widerruf und abgeleitete Daten | **aktiv** | Prüfung bei jedem Lesen, Sperren, Löschen mit Tombstone; Löschen eines Originals bereinigt die abgeleiteten Speicher aller betroffenen Bereiche; Aussagen in eigenen Worten bleiben verborgen erhalten (Sicherheitsstrang) (`acquisition/deletion.py`, [Issue 163](https://github.com/many4one/open-intelligence/issues/163)) | – |
 | 041 | Erweiterbares Prüfmodell | **aktiv** | Aussagenprüfung, Passagenprüfung, Sammelprüfung (ADR-068) | – |
