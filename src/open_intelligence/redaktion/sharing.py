@@ -75,12 +75,25 @@ async def end_basis(request: Request):
     form = await request.form()
     record = knowledge.end_basis(_number(request.path_params, "basis"), reason=str(form.get("grund", "")),
                                  actor=config.actor)
-    return _back(f"/aussage/{record['claim']}", "Grundlage beendet")
+    return _back(f"/aussage/{record['claim']}", "Grundlage beendet. Die Aussage ist damit nicht wieder verwendbar; "
+                                                "das entscheiden Sie ausdrücklich")
+
+
+@_guarded
+async def release_from_bases(request: Request):
+    config: Config = request.app.state.config
+    _, _, knowledge = _stores(config)
+    claim = int(request.path_params["id"])
+    form = await request.form()
+    knowledge.release_from_bases(claim, reason=str(form.get("grund", "")), actor=config.actor)
+    return _back(f"/aussage/{claim}", "Entscheidung vermerkt: Die Aussage gilt ohne ihre frühere Grundlage. "
+                                      "Passagen, die sie zitieren, sind neu zu prüfen")
 
 
 def routes() -> list[Route]:
     return [Route("/geteilt", shared_page),
             Route("/aussage/{id:int}/grundlage", add_basis, methods=["POST"]),
             Route("/grundlage/{basis:int}/beenden", end_basis, methods=["POST"]),
+            Route("/aussage/{id:int}/grundlage/loesen", release_from_bases, methods=["POST"]),
             Route("/aussage/{id:int}/teilen", share_claim, methods=["POST"]),
             Route("/teilung/{share:int}/widerrufen", revoke_share, methods=["POST"])]

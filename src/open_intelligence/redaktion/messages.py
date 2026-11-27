@@ -31,6 +31,8 @@ def problem_text(problem: dict) -> str:
         return "keine Kennzeichnung ({: .tatsache} … am Ende)"
     if code == "claim_unusable":
         basis = ""
+        if problem.get("basis") == "ended":
+            basis = "; eine Grundlage wurde beendet, und noch hat keine Person entschieden, dass die Aussage ohne sie gilt"
         if problem.get("basis") == "affected":
             basis = "; ihre Grundlage, die Teilung " + ", ".join(problem.get("shares") or []) + \
                 ", ist hier nicht mehr verwendbar"
@@ -147,6 +149,19 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^claim (\d+) repeats the wording of the shared claim of share (\S+); .*$",
      "Aussage \\1 wiederholt den Wortlaut der geteilten Aussage (Teilung \\2). Eine eigene Einordnung auf "
      "Grundlage einer Teilung wird in eigenen Worten geschrieben; nichts wird übernommen."),
+    (r"^claim (\d+) has no ended basis a decision is open for$",
+     "Für Aussage \\1 ist keine Entscheidung über eine beendete Grundlage offen."),
+    (r"^claim (\d+) does not stand on its own: .*$",
+     "Aussage \\1 steht nicht für sich: Sie braucht eigene, geprüfte Belege und die Bestätigung einer Person "
+     "für ihren jetzigen Belegstand."),
+    (r"^claim (\d+) repeats the wording of the shared claim of share (\S+); it does not stand without it$",
+     "Aussage \\1 wiederholt den Wortlaut der geteilten Aussage (Teilung \\2); sie gilt nicht ohne sie."),
+    (r"^the reason for the decision .*$", "Die Entscheidung braucht eine Begründung (eine Zeile, höchstens 500 Zeichen)."),
+    (r"^cannot approve: claim A(\d+) is not usable now.*$",
+     "Keine Freigabe: Aussage A\\1 ist jetzt nicht verwendbar."),
+    (r"^cannot approve: what the review of passage (\d+) rests on changed meanwhile.*$",
+     "Keine Freigabe: Die Voraussetzungen der Prüfung von Passage \\1 haben sich inzwischen geändert "
+     "(Belege, eine Teilung oder die Grundlage einer zitierten Aussage). Bitte erneut ansehen."),
     (r"^no basis (\d+) in .*$", "Diese Grundlage gibt es in diesem Arbeitsbereich nicht."),
     (r"^basis (\d+) is already ended$", "Diese Grundlage ist bereits beendet."),
     (r"^the reason for ending a basis .*$",

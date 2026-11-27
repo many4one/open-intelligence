@@ -332,8 +332,14 @@ def build_parser() -> argparse.ArgumentParser:
     p = basis.add_parser("list", help="the bases of a claim, with whether each holds now")
     p.add_argument("claim", type=int)
     _common(p)
-    p = basis.add_parser("end", help="end a basis (recorded with the reason)")
+    p = basis.add_parser("end", help="end a basis (recorded with the reason); the claim is not usable again "
+                                     "until a person decides so (basis release)")
     p.add_argument("basis", type=int)
+    p.add_argument("--reason", required=True)
+    _common(p)
+    p = basis.add_parser("release", help="a person's decision that a claim stands without its ended bases, on "
+                                         "its own verified evidence and review (recorded with the reason)")
+    p.add_argument("claim", type=int)
     p.add_argument("--reason", required=True)
     _common(p)
     p = sub.add_parser("claim-index", help="build this scope's claim index anew from the claims usable now "
@@ -412,7 +418,8 @@ def _sharing(ctx, store, action: str, args) -> int:
 
 def _basis(ctx, store, action: str, args) -> int:
     """Bases of own claims. The rules are ``KnowledgeStore.add_basis``/``end_basis``/``bases``."""
-    states = {"ended": "beendet", "revoked": "Teilung widerrufen", "changed": "im Quellbereich geändert",
+    states = {"ended": "beendet, Entscheidung offen", "released": "beendet, Aussage gilt ohne sie",
+              "revoked": "Teilung widerrufen", "changed": "im Quellbereich geändert",
               "unavailable": "derzeit nicht verwendbar", "active": "gültig"}
 
     def line(b: dict) -> str:
@@ -424,7 +431,12 @@ def _basis(ctx, store, action: str, args) -> int:
         _print(args, made, [line(made), "Die Aussage hängt jetzt von dieser Teilung ab; belegt ist sie dadurch nicht."])
     elif action == "basis end":
         ended = store.end_basis(args.basis, reason=args.reason, actor=args.actor)
-        _print(args, ended, ["beendet: " + line(ended)])
+        _print(args, ended, ["beendet: " + line(ended), "Die Aussage ist damit nicht wieder verwendbar; das "
+                             "entscheidet eine Person (knowledge basis release)."])
+    elif action == "basis release":
+        freed = store.release_from_bases(args.claim, reason=args.reason, actor=args.actor)
+        _print(args, freed, [line(b) for b in freed] + ["Entscheidung vermerkt; Passagen, die die Aussage "
+                                                        "zitieren, sind neu zu prüfen."])
     else:
         found = store.bases(args.claim)
         _print(args, found, [line(b) for b in found] or [f"Aussage {args.claim} hat keine Grundlage"])
@@ -532,7 +544,9 @@ def _status_line(status: dict) -> str:
             f"Stützung {state_name(status['support'])}; "
             f"Bestätigung {state_name(status['corroboration'])}; Belegstand {status['state']}"
             + ("; verwendbar" if status["usable"] else "; nicht verwendbar")
-            + ({"ok": "; Grundlage: geteilte Aussage, gültig", "affected": "; Grundlage nicht mehr verwendbar"}
+            + ({"ok": "; Grundlage: geteilte Aussage, gültig", "affected": "; Grundlage nicht mehr verwendbar",
+                "ended": "; Grundlage beendet, Entscheidung einer Person offen",
+                "released": "; frühere Grundlage beendet, gilt nach Entscheidung ohne sie"}
                .get(status.get("basis"), ""))
             + (f"; ersetzt durch {', '.join(map(str, status['superseded_by']))}" if status["superseded_by"] else "")
             + (f"; {status['blocked']}" if status["blocked"] else ""))
@@ -733,7 +747,7 @@ def main(argv=None) -> int:
             return _research(ctx, args)
         if action in ("share add", "share list", "share revoke", "shared"):
             return _sharing(ctx, store, action, args)
-        if action in ("basis add", "basis list", "basis end"):
+        if action in ("basis add", "basis list", "basis end", "basis release"):
             return _basis(ctx, store, action, args)
         if action == "claim-index":
             meta = store.rebuild_claim_index()

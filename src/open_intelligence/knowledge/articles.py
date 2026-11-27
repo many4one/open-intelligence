@@ -48,7 +48,8 @@ from open_intelligence.core.foundation import digest
 from open_intelligence.knowledge import marks, shared
 from open_intelligence.data.scope import PROTECTION_LEVELS
 from open_intelligence.knowledge.history_refs import canonical
-from open_intelligence.knowledge.store import (ARTICLE_LABELS, ARTICLE_STATUSES, MIN_REUSE_CHARS, KnowledgeError,
+from open_intelligence.knowledge.store import (ARTICLE_LABELS, ARTICLE_STATUSES, BASIS_HOLDS, MIN_REUSE_CHARS,
+                                              KnowledgeError,
                                               KnowledgeStore)
 
 PARSER = "article-passages-v2"
@@ -275,16 +276,24 @@ class Articles:
             if p.get("malformed_share_marks"):
                 raise KnowledgeError(f"passage {p['position']}: a share is cited as [[G:<uid of the share>]]")
         cited = sorted({uid for p in passages for uid in p.get("shares", [])})
-        if not cited:
-            return
         standing = self._standing(cited)
         for p in passages:
             for uid in p.get("shares", []):
                 if standing[uid]["status"] != shared.ACTIVE:
                     raise KnowledgeError(f"passage {p['position']} cites share {uid}, which may not be used here "
                                          "now; only a valid share is cited")
+        # The same holds on the way share -> claim of this workspace -> passage: a text that cites a claim
+        # resting (now or earlier) on a share must not repeat that share's wording either.
+        through = set()
+        for claim in sorted({c for p in passages for c in p["claims"]}):
+            try:
+                through |= {b["share"] for b in self.k._basis_now(claim)["bases"]}
+            except KnowledgeError:
+                continue
+        if not cited and not through:
+            return
         whole = _norm(body)
-        for uid, text in shared.wording(self.k.ctx, self.k.authority, cited):
+        for uid, text in shared.wording(self.k.ctx, self.k.authority, sorted(set(cited) | through)):
             if len(_norm(text)) >= MIN_REUSE_CHARS and _norm(text) in whole:
                 raise KnowledgeError(f"the text repeats the wording of the shared claim of share {uid}; a passage "
                                      "on a shared claim is written in your own words, nothing of it is copied")
@@ -543,7 +552,8 @@ class Articles:
 
     # -- passages and their review --------------------------------------------------------------
 
-    def _states(self, passage: dict, passages: list[dict], *, own: bool = False, standing=None) -> str:
+    def _states(self, passage: dict, passages: list[dict], *, own: bool = False, standing=None,
+                recorded: bool = False) -> str:
         """What a review of a passage is bound to besides its text and context: the evidence states of the
         claims it and its neighbours cite (``own``: only its own), and, for every **share** they cite, the
         share and the evidence state that was shared (``G:<uid of the share>`` → uid of that state, or null
@@ -551,7 +561,8 @@ class Articles:
         share in exactly that evidence state: it lapses when the share is revoked, changed or unavailable, and
         a later share of the same claim (another uid) is another share. ``standing``: the answer of
         ``_standing`` for these shares, if the caller already asked for the whole version. A passage that
-        cites no share is bound exactly as before."""
+        cites no share is bound exactly as before. ``recorded``: read what is recorded now without bringing
+        evidence up to date first (nothing is written: for the last check inside a write transaction)."""
         by_position = {p["position"]: p for p in passages}
         claims, shares = set(passage["claims"]), set(passage.get("shares", []))
         for position in ([] if own else passage["neighbours"]):
@@ -560,13 +571,15 @@ class Articles:
         states = {}
         for claim in sorted(claims):
             try:
-                status = self.k.status(claim)
+                status = self.k._status_now(claim) if recorded else self.k.status(claim)
                 states[str(claim)] = status["state"]
-                # A claim on the basis of shares: the review is bound to those shares and their evidence
-                # states as well (``B:<claim>``). Ending a basis, a share that ends, or another basis in its
-                # place makes the passage reviewable again; nothing is carried over to a later share.
+                # A claim that has or had bases: the review is bound to every one of them, as it stands
+                # (``B:<claim>``: basis, share, evidence state, whether it holds, was ended, was released).
+                # A basis that ends or is ended, a decision after its end, a basis added, another in its
+                # place: each makes the passage reviewable again. Nothing is carried over.
                 if status["bases"]:
-                    states[f"B:{claim}"] = [[b["share"], b["state_uid"], b["holds"]] for b in status["bases"]]
+                    states[f"B:{claim}"] = [[b["uid"], b["share"], b["state_uid"], b["holds"], b["ended"],
+                                             b["released"]] for b in status["bases"]]
             except KnowledgeError:
                 states[str(claim)] = None
         if shares:
@@ -583,10 +596,36 @@ class Articles:
         ended = {uid for uid, state in standing.items() if state["status"] != shared.ACTIVE}
         for claim in sorted({c for p in passages for c in p["claims"]}):
             try:
-                ended |= {b["share"] for b in self.k._basis_now(claim)["bases"] if not b["holds"]}
+                ended |= {b["share"] for b in self.k._basis_now(claim)["bases"] if not b["ended"] and not b["holds"]}
             except KnowledgeError:
                 continue
         return sorted(ended)
+
+    def _changed_since(self, version: dict, reviews: dict[int, dict | None]) -> str | None:
+        """The last check before an approval is stored, inside its write transaction (nothing is written):
+        what the passage reviews of ``version`` rest on, read once more, against ``reviews`` (the valid
+        reviews the problems were computed from a moment ago). Returns why the approval must not be stored,
+        or None. It sees what changed in between: a share that ended, a claim that is not usable any more, an
+        evidence state, and a basis of a cited claim that was ended, added, replaced or decided on."""
+        passages = self._raw_passages(version)
+        ended = self._ended_shares(passages)
+        if ended:
+            return f"share {ended[0]} may not be used here now"
+        for claim in sorted({c for p in passages for c in p["claims"]}):
+            try:
+                status = self.k._status_now(claim)
+            except KnowledgeError:
+                return f"claim A{claim} is not usable now"
+            if not status["usable"]:
+                return f"claim A{claim} is not usable now" + (
+                    " (the share it rests on may not be used here now, or a basis was ended)"
+                    if status["basis"] not in BASIS_HOLDS else "")
+        now = self._valid_reviews(version, recorded=True)
+        for position, review in now.items():  # every passage needs a review that holds now, the one seen before
+            if review is None or review["id"] != (reviews.get(position) or {}).get("id"):
+                return (f"what the review of passage {position} rests on changed meanwhile (evidence, a share or "
+                        "the basis of a cited claim); look at it again")
+        return None
 
     def protection(self, slug: str, number: int | None = None) -> str | None:
         """The protection level that holds for a version and everything derived from it: the strictest of
@@ -609,9 +648,9 @@ class Articles:
                 basis = self.k._basis_now(claim)
             except KnowledgeError:
                 return None
-            if basis["state"] == "affected":
+            if basis["state"] == "affected" or (basis["state"] != "none" and basis["protection"] is None):
                 return None
-            if basis["state"] == "ok":
+            if basis["state"] != "none":  # also of a basis that ended: its level stays with what was written
                 levels.append(basis["protection"])
         return max(levels, key=PROTECTION_LEVELS.index)
 
@@ -658,7 +697,7 @@ class Articles:
         """One reading of the shares a whole version cites."""
         return self._standing({uid for p in passages for uid in p.get("shares", [])})
 
-    def _valid_reviews(self, version: dict) -> dict[int, dict | None]:
+    def _valid_reviews(self, version: dict, *, recorded: bool = False) -> dict[int, dict | None]:
         """The valid review of each passage of a version (by position), or None. A person's review holds for
         the same text, context (section and neighbours) and evidence states; a claim taken over unchanged
         (C1.0d) holds for the same text, section and evidence state: it stands on its own evidence, so a
@@ -668,7 +707,7 @@ class Articles:
         standing = self._version_standing(passages)
         with self.k._db() as db:
             for p in passages:
-                states = self._states(p, passages, standing=standing)
+                states = self._states(p, passages, standing=standing, recorded=recorded)
                 row = db.execute("SELECT * FROM passage_reviews WHERE article = ? AND text_sha256 = ? AND "
                                  "context_sha256 = ? AND states = ? ORDER BY id DESC LIMIT 1",
                                  (version["article"], p["text_sha256"], p["context_sha256"], states)).fetchone()
@@ -677,7 +716,8 @@ class Articles:
                                      "context_sha256 = ? AND states = ? AND finding = 'uebernommen' "
                                      "ORDER BY id DESC LIMIT 1",
                                      (version["article"], p["text_sha256"], _section_context(p),
-                                      self._states(p, passages, own=True, standing=standing))).fetchone()
+                                      self._states(p, passages, own=True, standing=standing,
+                                                   recorded=recorded))).fetchone()
                 found[p["position"]] = dict(row) if row else None
         return found
 
@@ -907,11 +947,13 @@ class Articles:
                     found.append({"position": where, "code": "claim_unusable", "claim": claim,
                                   "support": status["support"], "quote": status["quote"],
                                   "finding": status["finding"], "basis": status["basis"],
-                                  "shares": [b["share"] for b in status["bases"] if not b["holds"]],
+                                  "shares": [b["share"] for b in status["bases"] if not b["holds"]
+                                             and not b["released"]],
                                   "problem": f"claim A{claim} not usable (support "
                                   f"{status['support']}, quote {status['quote']}, finding {status['finding']}"
                                   + (", the share it rests on may not be used" if status["basis"] == "affected"
-                                     else "") + ")"})
+                                     else ", a basis was ended and no person decided that the claim stands "
+                                     "without it" if status["basis"] == "ended" else "") + ")"})
             review = valid[where]
             if review is None:
                 lapsed = p["text_sha256"] in reviewed
@@ -966,6 +1008,7 @@ class Articles:
             if problems:
                 raise KnowledgeError(f"cannot approve: {len(problems)} problems, e.g. passage "
                                      f"{problems[0]['position']}: {problems[0]['problem']}")
+            reviews = self._valid_reviews(version)  # what the approval rests on; compared again below
             binding = {}
             if marks.specs(version["body"]):
                 bound_case = self.case_of(version["body"], case)
@@ -986,9 +1029,11 @@ class Articles:
                 # Asked once more immediately before the approval is stored, under the write lock of this
                 # database: the shares the version rests on, as they stand now. The problems above were read
                 # a moment ago, and a share lives in another workspace (ADR-077, ADR-076 „time limit“).
-                ended = self._ended_shares(self._raw_passages(version))
-                if ended:
-                    raise KnowledgeError(f"cannot approve: share {ended[0]} may not be used here now")
+                # The same for the claims it cites and for what every passage review is bound to: a basis
+                # ended, added or replaced since the review, or since the problems were read, stops it.
+                changed = self._changed_since(version, reviews)
+                if changed:
+                    raise KnowledgeError(f"cannot approve: {changed}")
             db.execute("INSERT INTO article_events (version, status, note, purpose, version_sha256, binding, at, actor) "
                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (version["id"], status, note.strip(), purpose.strip(),
                                                            version["sha256"], json.dumps(binding if status == "approved"

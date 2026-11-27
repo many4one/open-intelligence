@@ -111,8 +111,23 @@ zweite Regel und keinen Zwischenspeicher; gespeichert sind nur Verweise.
   Belegstand der Aussage bleiben, wie sie sind; ohne eigenen Beleg ist sie weiter nicht verwendbar.
 - Solange eine Grundlage nicht verwendbar ist, ist die Aussage nicht verwendbar: nicht in Passagen, nicht in
   Exporten, nicht zum Weiterteilen, nicht im Aussagenindex.
-- Eine Grundlage wird nur beendet (wer, wann, warum), nie geändert. Danach gilt die Aussage wieder aus ihren
-  eigenen Belegen; Passagenprüfungen, die mit der Grundlage gemacht wurden, sind verfallen.
+- Eine Grundlage wird nur beendet (wer, wann, warum), nie geändert oder gelöscht; sie bleibt als Vermerk
+  stehen, worauf die Aussage beruhte. **Das Beenden gibt nichts frei:** Die Aussage ist danach nicht
+  verwendbar (Stand „Grundlage beendet, Entscheidung offen“).
+- **Entscheidung einer Person** (`release_from_bases`, `knowledge basis release CLAIM --reason`, Aussageseite):
+  „Die Aussage gilt ohne ihre frühere Grundlage.“ Sie ist nur zulässig, wenn (1) eine beendete Grundlage
+  ohne Entscheidung vorliegt und die Aussage nicht gesperrt ist, (2) die Aussage für sich verwendbar ist
+  (eigener, geprüfter Beleg; Bestätigung einer Person für den jetzigen Belegstand oder technisch geprüfter
+  Wortlaut; nicht ersetzt; Text nicht verborgen), (3) ihr Text den Wortlaut der Teilung nicht wiederholt,
+  soweit die Teilung noch lesbar ist, (4) eine Begründung angegeben ist. Vermerkt werden wer, wann, warum und
+  die `uid` des Belegstands; zurückgenommen wird die Entscheidung nicht.
+- Die Entscheidung holt nichts zurück: Passagenprüfungen und Freigaben aus der Zeit der Grundlage sind
+  verfallen, Exporte bleiben betroffen, die Schutzstufe der Teilung bleibt an der Aussage (als Stufe
+  vermerkt, solange sie Grundlage war; ohne Vermerk gilt die strengste). Eine noch nicht beendete Grundlage
+  muss weiter gelten. Auch wer nach dem Beenden eine andere Teilung nennt, braucht die Entscheidung.
+- **Wortlautsperre über die eigene Aussage:** Ein Artikeltext, der eine Aussage zitiert, die auf einer
+  Teilung beruht oder beruhte, darf deren Wortlaut und Zitate nicht wiederholen (Weg Teilung → eigene
+  Aussage → Passage), auf jedem Schreibweg.
 
 **Die Kette** Teilung → eigene Aussage → Passage → Artikel → Freigabe und Export wird bei jeder Verwendung
 durchlaufen: Artikelvorprüfung (`problems`), Freigabe (`set_status`), Exportvorprüfung, Export, Liste der
@@ -134,11 +149,13 @@ die Grundlage einer zitierten Aussage `keine_externe_ki` erbt; beim Weiterteilen
 **Export.** Er enthält die Worte der Autorin und je Teilung den Hinweis, dass sie zitiert ist, ihre `uid`
 und die `uid` des Belegstands, nicht Wortlaut oder Zitat der geteilten Aussage.
 
-**Bedienung.** Kommandozeile: `knowledge shared` (nennt die Marke), `knowledge basis add|list|end`,
+**Bedienung.** Kommandozeile: `knowledge shared` (nennt die Marke), `knowledge basis add|list|end|release`,
 `knowledge show` (Stand der Grundlage). Redaktion: „Geteiltes Wissen“ (Marke, Abhängiges, „Betroffen“),
 Aussageseite („Grundlage: geteilte Aussagen“), Artikelseite (Probleme).
 
-**Migration.** Schema 8 → 9 ergänzt `passages.shares` (Vorgabe `[]`), 9 → 10 legt `claim_bases` an. Beide
+**Migration.** Schema 8 → 9 ergänzt `passages.shares` (Vorgabe `[]`), 9 → 10 legt `claim_bases` an, 10 → 11
+ergänzt dort die Entscheidung nach dem Ende (`released_*`) und die vermerkte Schutzstufe (`level`) und
+ersetzt den Trigger, der eine Grundlage festschreibt. Alle
 Schritte laufen in der Transaktion von `sqlite_schema.upgrade`, sind wiederholbar und ändern keine
 Bestandszeile und keine `uid` (Tests mit Inhalts- und UID-Prüfsummen je Tabelle; früher gemachte
 Passagenprüfungen gelten weiter).
@@ -146,7 +163,11 @@ Passagenprüfungen gelten weiter).
 ## Grenzen und verbleibende Risiken von C2.2
 
 - **Zeitliche Grenzen** (genau in ADR-077, „Time“; ADR-076 gilt weiter): Freigabe und Export fragen die
-  Teilungen unmittelbar vor dem Schreiben erneut, unter der Schreibsperre der eigenen Wissensdatenbank. Eine
+  Teilungen unmittelbar vor dem Schreiben erneut, unter der Schreibsperre der eigenen Wissensdatenbank; die
+  Freigabe liest dort auch die Verwendbarkeit der zitierten Aussagen und die Voraussetzungen jeder
+  Passagenprüfung erneut (auch beendete, hinzugefügte oder ersetzte Grundlagen), der Export vergleicht die
+  Grundlagen mit dem Stand der Vorprüfung. Änderungen in der eigenen Datenbank sind nach dieser Lesung nicht
+  mehr möglich. Eine
   Teilung, die zwischen dieser letzten Lesung und dem Abschluss endet, wirkt erst beim nächsten Lesen; die
   Freigabe gilt dann nicht mehr, der Export ist betroffen. Ohne gemeinsame Transaktion über mehrere Speicher
   ist das nicht zu schließen (Schritt D).
@@ -168,8 +189,14 @@ Passagenprüfungen gelten weiter).
 - **Kosten.** Jede Verwendung von etwas, das auf einer Teilung beruht (Stand einer Aussage, Artikelprobleme,
   Exportliste, Aussagenindex), liest andere Arbeitsbereiche, je Teilung zweimal (C2.1). Bei Ketten von
   Teilungen wächst das mit der Länge der Kette.
+- **Die Entscheidung „gilt ohne die frühere Grundlage“ ist ein Urteil einer Person.** Das System prüft die
+  vier Bedingungen, nicht, ob die Aussage inhaltlich ohne die geteilte Aussage trägt. Der Name der Person
+  ist nicht authentifiziert; eine zweite Person wird nicht verlangt (Schritt E).
+- **Wortlautvergleich nach dem Ende einer Teilung:** Eine widerrufene oder nicht lesbare Teilung kann nicht
+  mehr verglichen werden; die Sperre greift dann nur noch über den Vergleich beim Nennen der Grundlage und
+  beim Speichern der Passagen zuvor.
 - **Ein Kreis von Teilungen** (A stützt sich auf B, B auf A) ist keine Grundlage: beide Aussagen sind nicht
-  verwendbar, bis eine Grundlage beendet ist. Das System verhindert das Anlegen nicht, es erkennt den Kreis
+  verwendbar, bis eine Grundlage beendet und über die Aussage entschieden ist. Das System verhindert das Anlegen nicht, es erkennt den Kreis
   beim Lesen.
 - **Externe Modellverarbeitung** wird dort geprüft, wo das System heute Text an ein Modell gibt oder einen
   Modelllauf zu einer Passage annimmt (`Articles.propose`). Neue Ausgabewege müssen `Articles.protection`

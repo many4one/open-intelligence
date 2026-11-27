@@ -49,7 +49,7 @@ from open_intelligence.data.protection import Way, authorize
 from open_intelligence.knowledge import marks as marks_module, texts
 from open_intelligence.knowledge import shared
 from open_intelligence.knowledge.articles import CLAIM_MARK, HIDDEN, LABEL, SHARE_MARK, Articles
-from open_intelligence.knowledge.store import KnowledgeError
+from open_intelligence.knowledge.store import BASIS_HOLDS, KnowledgeError
 
 DISCLOSE = (Operation.READ, Operation.REFERENCE)  # what passing excerpts on needs (documents/service.py)
 
@@ -64,6 +64,13 @@ _TOKEN = re.compile(r"\[\[.+?\]\]|\[[^\]\n]+\]\([^)\s]+\)|`[^`\n]+`")
 _QUOTE = re.compile(r'^(\w+)\s*>\s*["„“](.+?)["“”]$', re.S)
 _ENV = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"),
                    autoescape=select_autoescape(["html", "j2"]), keep_trailing_newline=True)
+
+
+def _bound(bases: list[dict]) -> list[dict]:
+    """What an export records of the bases of a cited claim, and compares later: every basis the claim has or
+    had, with its share, the shared evidence state, and whether it was ended and decided on."""
+    return [{"basis": b["uid"], "share": b["share"], "state_uid": b["state_uid"], "ended": b["ended"],
+             "released": b["released"]} for b in bases]
 
 
 class ExportError(KnowledgeError):
@@ -229,7 +236,7 @@ class Exporter:
                 cited.append({"id": claim, "uid": row["uid"], "kind": row["kind"], "text": row["text"],
                               "state": status["state"], "state_uid": status["state_uid"],
                               # the shares this claim rests on (ADR-077): which, and in which evidence state
-                              "bases": [{"share": b["share"], "state_uid": b["state_uid"]} for b in status["bases"]],
+                              "bases": _bound(status["bases"]),
                               "rendering": status["rendering"] or "unknown",
                               # how its content was checked (C1.0d): a verbatim claim's wording by the machine,
                               # everything else by a person's decision on this evidence state
@@ -553,9 +560,9 @@ class Exporter:
                          or now[s["share"]]["state_uid"] != s["state_uid"]]
                 for claim in check["claims"]:  # and the bases of the cited claims, as the preflight saw them
                     basis = self.k._basis_now(claim["id"])
-                    bound = [{"share": b["share"], "state_uid": b["state_uid"]} for b in basis["bases"]]
-                    if basis["state"] == "affected" or bound != claim.get("bases", []):
-                        ended += [b["share"] for b in claim.get("bases", [])] or [f"of claim A{claim['id']}"]
+                    bound = _bound(basis["bases"])
+                    if basis["state"] not in BASIS_HOLDS or bound != claim.get("bases", []):
+                        ended += [f"that is the basis of claim A{claim['id']} (or its basis changed)"]
                 if ended:
                     raise ExportError([f"share {uid} may not be used here now" for uid in ended])
                 if out_dir.exists():
@@ -606,8 +613,8 @@ class Exporter:
                     affected.append(f"claim A{claim['id']}: evidence state {claim['state']} at export, now "
                                     f"{status['state']}")
                     claims_hit.add(claim["id"])
-                bound = [{"share": b["share"], "state_uid": b["state_uid"]} for b in status["bases"]]
-                if status["basis"] == "affected" or bound != (claim.get("bases") or []):
+                bound = _bound(status["bases"])
+                if status["basis"] not in BASIS_HOLDS or bound != (claim.get("bases") or []):
                     # the shares the claim rested on at export: ended, or not the same ones any more
                     affected.append(f"claim A{claim['id']}: the shares it rests on are not those of the export "
                                     "or may no longer be used")

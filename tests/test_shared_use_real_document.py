@@ -138,6 +138,11 @@ def test_a_share_is_used_then_revoked_and_everything_that_rests_on_it_is_affecte
     assert "Hindernis" in refused and uid in refused
     run("knowledge", "share", "add", "1", "--to", "verfahren", "--purpose", "zurück", workspace="bibliothek",
         expect=2)                                                                    # no basis for anything onward
+    # ending the basis does not bring the claim back by itself; the earlier dependency stays on record
+    run("knowledge", "basis", "end", "1", "--reason", "Teilung widerrufen", workspace="bibliothek")
+    shown = run("knowledge", "show", "1", workspace="bibliothek")
+    assert "nicht verwendbar" in shown and "Entscheidung einer Person offen" in shown
+    assert uid in run("knowledge", "basis", "list", "1", workspace="bibliothek")
     holds_nothing_foreign(library)
     # the person's own wording stays as a version; sharing again gives another share and binds nothing to it
     assert OWN_PASSAGE in run("knowledge", "article", "show", "herausgabe", workspace="bibliothek")

@@ -232,7 +232,9 @@ Die Aussagen, die andere Arbeitsbereiche mit einem Bereich geteilt haben, als Li
 **Grundlage** (einer Aussage):
 Der ausdrückliche Verweis einer eigenen Aussage auf eine Teilung an den eigenen Bereich, in dem Belegstand,
 der geteilt wurde. Eine Abhängigkeit, kein Beleg: Ohne verwendbare Grundlage ist die Aussage nicht
-verwendbar; belegt und geprüft wird sie wie jede andere. Eine Grundlage wird beendet, nie geändert.
+verwendbar; belegt und geprüft wird sie wie jede andere. Eine Grundlage wird beendet, nie geändert oder
+gelöscht. Das Beenden gibt die Aussage nicht frei: Erst die vermerkte Entscheidung einer Person, dass die
+Aussage ohne ihre frühere Grundlage gilt, macht sie wieder verwendbar.
 _Avoid_: Beleg, Quelle, Übernahme
 
 **Betroffen**:

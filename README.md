@@ -1062,6 +1062,12 @@ writes itself; the system stores a reference to the share, never a copy of the c
   Aussagen“) or with `knowledge basis add CLAIM SHARE`; `knowledge basis list CLAIM` and `knowledge basis end ID
   --reason TEXT` show and end bases. A basis is a dependency, not evidence: the claim still needs evidence and a
   review of its own, and it is not usable while its basis may not be used.
+- Ending a basis frees nothing. The basis stays on record, and the claim is usable again only after a person
+  decides that it stands without it (`knowledge basis release CLAIM --reason TEXT`, or on the claim's page).
+  That is possible only for a claim with verified evidence and a person's confirmation of its own, whose text
+  does not repeat the shared wording; reviews, approvals and exports made with the basis do not come back, and
+  the protection level that came with the share stays with the claim.
+- An article text that cites such a claim must not repeat the shared claim's wording either.
 - When a share ends (revoked, another evidence state, a block or deletion at its origin, a withdrawn source
   permission, a missing protection level, unreadable share data), everything that rests on it is reported as
   affected at the next read: the claim, the passages citing the share or the claim, the article's approval,
