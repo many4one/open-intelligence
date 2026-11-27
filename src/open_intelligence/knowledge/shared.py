@@ -109,7 +109,13 @@ def _settled(ctx: ScopeContext, authority, read: list[tuple]) -> list[dict]:
     2. **The share records, read again** (``ScopeContext.shares_received``): a record that is gone is dropped;
        one that is revoked gives nothing; one that differs from the record the content was read under in
        anything the authorization rests on (``shares.AUTHORIZING``) gives nothing. What is shown of a share
-       (purpose, who, when, the sharing workspace's name) is what this last reading says."""
+       (purpose, who, when, the sharing workspace's name) is what this last reading says.
+    3. **This workspace's blocks and both protection levels, read again** after the loop of 1: a claim that
+       rests on an original blocked here meanwhile, or whose workspaces lost a level, gives nothing; the
+       level that goes with a claim is the strictest of the levels as they are at this reading.
+
+    The content is read twice per active share (once to have it, once in 1 to confirm it), never a third
+    time: 2 and 3 read records, manifests and blocks only."""
     blocked_here = ctx.blocked_originals()
     confirmed = []
     for workspace, row, found in read:
@@ -121,7 +127,10 @@ def _settled(ctx: ScopeContext, authority, read: list[tuple]) -> list[dict]:
             if again != found:
                 found = {"status": again["status"] if again["status"] != ACTIVE else UNAVAILABLE}
         confirmed.append((workspace, row, found))
+    # 2. and 3.: the final readings. They are cheap (records, two manifests per share, the blocks of this
+    # workspace) and read no content; nothing is read after them.
     last = {record["uid"]: (workspace, record) for workspace, record in ctx.shares_received()}
+    own, blocked_now = ctx.protection, ctx.blocked_originals()
     settled = []
     for workspace, row, found in confirmed:
         if row["uid"] not in last:
@@ -131,9 +140,12 @@ def _settled(ctx: ScopeContext, authority, read: list[tuple]) -> list[dict]:
         if item["status"] is None:  # not revoked
             same = (workspace_now.workspace_id == workspace.workspace_id
                     and all(record[field] == row[field] for field in share_records.AUTHORIZING))
+            source = read_protection(ctx.root / "workspaces" / workspace.workspace_id)
+            if found["status"] == ACTIVE and (own is None or source is None or found["_sources"] & blocked_now):
+                found = {"status": UNAVAILABLE}  # a level lost, or blocked here, while the checks ran
             if found["status"] == ACTIVE and same:
                 item.update(status=ACTIVE, claim=found["claim"], evidence=found["evidence"],
-                            protection=found["protection"])
+                            protection=_strictest(own, source, record["source_protection"]))
             else:
                 item["status"] = found["status"] if found["status"] in (CHANGED, UNAVAILABLE) and same \
                     else UNAVAILABLE

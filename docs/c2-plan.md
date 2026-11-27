@@ -64,8 +64,17 @@ unabhängiger Codeprüfung. Begonnen ist nur C2.1.
   Adresse zum Original.
 - **Jede Teilung wird je Lesen zweimal im Quellbereich geprüft** (lesen, dann bestätigen); das kostet Zeit,
   die mit der Zahl der Teilungen wächst.
-- **Nach der letzten Prüfung liegt nur noch die Ausgabe.** Eine Sperre oder ein Widerruf, der danach kommt,
-  wirkt beim nächsten Lesen; eine schon angezeigte Seite wird nicht zurückgeholt.
+- **Zeitliche Grenze der Prüfung** (genau in ADR-076, „The time limit of the check“): Die Schlussprüfungen
+  sind drei Lesungen in fester Reihenfolge (Quellbereich erneut, Teilungen erneut, Sperren des Zielbereichs
+  und beide Schutzstufen erneut), kein einzelner Augenblick, weil sie verschiedene Speicher ohne gemeinsame
+  Transaktion lesen. Was vor Beginn der Schlussprüfungen endete, steht nie in der Antwort. Was nach der
+  Lesung kommt, die es sehen würde, wirkt beim nächsten Lesen. Eine schon angezeigte Seite wird nicht
+  zurückgeholt.
+- **Schutzstufen beim Teilen:** Sie werden unmittelbar vor dem Eintrag erneut gelesen, während beide
+  Bereichsmanifeste gegen eine Änderung der Stufe gesperrt sind (die vorhandene Sperre von `set_protection`).
+  Die ausdrückliche Entscheidung zur Mitnahme gilt damit für die Stufen, unter denen die Teilung gespeichert
+  wird. Dabei kann im Zielbereich die leere Sperrdatei des Manifests entstehen; Inhalt wird dort nicht
+  gespeichert.
 - **Teilen prüft unter der Schreibsperre der Wissensdatenbank** des Quellbereichs alles erneut. Was außerhalb
   dieser Datenbank liegt (Quellregeln, Sperren des öffentlichen Bereichs), wird dort noch einmal gelesen, kann
   sich aber unmittelbar danach ändern; das fängt jedes Lesen im Zielbereich ab.

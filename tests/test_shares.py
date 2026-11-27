@@ -876,3 +876,141 @@ def test_an_incomplete_or_malformed_share_record_is_no_share(root, made, stateme
     items = received(root)
     assert all(i["claim"] is None for i in items) and "Aussage aus fall" not in json.dumps(items, ensure_ascii=False)
     assert items == [] or items[0]["status"] != "active"
+
+
+# -- review of 974dd7e: what is read after the second check of the sharing workspace --------------------------------
+
+def during_the_second_check(monkeypatch, act):
+    """Run ``act`` once, right after the sharing workspace was asked the **second** time for a share (the
+    confirming read of ``_settled``): the last content check is over, only the final readings follow."""
+    real, calls = shared._content, []
+
+    def reading(*args, **kwargs):
+        found = real(*args, **kwargs)
+        calls.append(found["status"])
+        if len(calls) == 2:
+            assert calls == ["active", "active"]
+            act()
+        return found
+    monkeypatch.setattr(shared, "_content", reading)
+    return calls
+
+
+def test_a_block_set_in_the_target_during_the_second_check_leaves_no_content(root, made, monkeypatch):
+    share(root, made["fall"]["claim"])
+    same = indexed(root, connector_original(root, LIBRARY, name="papier-fall", title="Stellungnahme fall",
+                                            text=__import__("test_research").TEXTS["fall"]), LIBRARY)
+    calls = during_the_second_check(monkeypatch, lambda: block(root, same, LIBRARY))
+    [item] = received(root)
+    assert len(calls) == 2 and item["status"] == "unavailable"
+    assert item["claim"] is None and item["evidence"] == [] and item["protection"] is None
+    assert "Kostendeckel" not in json.dumps(item, ensure_ascii=False).replace(PURPOSE, "")
+    page = client(root, LIBRARY).get("/geteilt").text
+    assert "Aussage aus fall" not in page and QUOTES["fall"] not in page
+
+
+@pytest.mark.parametrize("which", ["fall", LIBRARY])
+def test_a_protection_level_made_stricter_during_the_second_check_goes_with_the_claim(root, made, monkeypatch, which):
+    share(root, made["fall"]["claim"])
+    calls = during_the_second_check(
+        monkeypatch, lambda: WorkspaceRegistry(root).set_protection(which, "keine_externe_ki", actor="jutta"))
+    [item] = received(root)
+    assert len(calls) == 2 and item["status"] == "active"
+    assert item["protection"] == "keine_externe_ki"  # not the level read a moment earlier
+
+
+@pytest.mark.parametrize("which", ["fall", LIBRARY])
+def test_a_protection_level_lost_during_the_second_check_leaves_no_content(root, made, monkeypatch, which):
+    share(root, made["fall"]["claim"])
+
+    def lose():
+        manifest = context(root, which).directory / "workspace.json"
+        data = json.loads(manifest.read_text())
+        data.pop("protection")
+        manifest.write_text(json.dumps(data))
+    calls = during_the_second_check(monkeypatch, lose)
+    [item] = received(root)
+    assert len(calls) == 2 and item["status"] == "unavailable" and item["claim"] is None and item["evidence"] == []
+
+
+def test_the_final_readings_read_no_content_again(root, made, monkeypatch):
+    """No third reading of content: per active share the sharing workspace is asked twice, never more."""
+    share(root, made["fall"]["claim"])
+    share(root, made["anderer"]["claim"], workspace="anderer")
+    real, calls = KnowledgeStore.shared_content, []
+    monkeypatch.setattr(KnowledgeStore, "shared_content",
+                        lambda self, uid, **k: calls.append(uid) or real(self, uid, **k))
+    assert [i["status"] for i in received(root)] == ["active", "active"]
+    assert sorted(calls.count(uid) for uid in set(calls)) == [2, 2]
+
+
+# sharing: the protection levels immediately before the share is stored
+
+def test_a_level_made_stricter_while_a_claim_is_shared_needs_the_explicit_decision(root, made, monkeypatch):
+    """Both levels were ``standard`` at the first check. While the claim is checked, this workspace is made
+    stricter than the target: without the explicit decision nothing is shared, with it the share records the
+    level as it is when it is stored."""
+    knowledge = store_of(root, "fall")
+    claim = made["fall"]["claim"]
+    real, done = KnowledgeStore.usable_claims, []
+
+    def checked_first(self, ids=None):
+        found = real(self, ids)
+        if not done and ids == [claim]:
+            done.append(True)
+            WorkspaceRegistry(root).set_protection("fall", "keine_externe_ki", actor="kollegin")
+        return found
+    monkeypatch.setattr(KnowledgeStore, "usable_claims", checked_first)
+    with pytest.raises(KnowledgeError, match="less strict"):
+        knowledge.share([claim], LIBRARY, purpose=PURPOSE, actor="jutta")
+    assert done == [True] and rows(knowledge.path, "SELECT count(*) FROM shares") == [(0,)]
+    record = share(root, claim, carry=True)
+    assert (record["source_protection"], record["carried"]) == ("keine_externe_ki", 1)
+
+
+def test_a_level_lost_while_a_claim_is_shared_stops_the_share(root, made, monkeypatch):
+    knowledge = store_of(root, "fall")
+    claim = made["fall"]["claim"]
+    real, done = KnowledgeStore.usable_claims, []
+
+    def checked_first(self, ids=None):
+        found = real(self, ids)
+        if not done and ids == [claim]:
+            done.append(True)
+            manifest = context(root, LIBRARY).directory / "workspace.json"
+            data = json.loads(manifest.read_text())
+            data.pop("protection")
+            manifest.write_text(json.dumps(data))
+        return found
+    monkeypatch.setattr(KnowledgeStore, "usable_claims", checked_first)
+    with pytest.raises(KnowledgeError, match="protection level"):
+        knowledge.share([claim], LIBRARY, purpose=PURPOSE, actor="jutta")
+    assert done == [True] and rows(knowledge.path, "SELECT count(*) FROM shares") == [(0,)]
+
+
+def test_a_level_cannot_be_changed_between_the_last_check_and_the_stored_share(root, made, monkeypatch):
+    """The share is stored while both workspaces' manifests are locked against a change of the level: a change
+    waits until the share is stored (and then applies to every read), it never falls in between."""
+    knowledge = store_of(root, "fall")
+    claim = made["fall"]["claim"]
+    real, seen = KnowledgeStore._status_now, {}
+
+    real_store = KnowledgeStore._store_shares
+    monkeypatch.setattr(KnowledgeStore, "_store_shares",
+                        lambda self, *a: seen.update(storing=True) or real_store(self, *a))
+
+    def under_the_lock(self, claim_id):  # here: inside the write transaction of ``share``, both manifests locked
+        if seen.get("storing") and "thread" not in seen:
+            thread = threading.Thread(target=lambda: WorkspaceRegistry(root).set_protection(
+                "fall", "keine_externe_ki", actor="kollegin"))
+            thread.start()
+            thread.join(1.0)
+            seen["thread"], seen["waited"] = thread, thread.is_alive()
+        return real(self, claim_id)
+    monkeypatch.setattr(KnowledgeStore, "_status_now", under_the_lock)
+    record = knowledge.share([claim], LIBRARY, purpose=PURPOSE, actor="jutta")[0]
+    seen["thread"].join(20)
+    assert seen["waited"] and not seen["thread"].is_alive()
+    assert record["source_protection"] == "standard" and record["carried"] == 0  # stored under the level it saw
+    assert context(root, "fall").protection == "keine_externe_ki"                 # the change came right after
+    assert received(root)[0]["protection"] == "keine_externe_ki"                  # and every read applies it

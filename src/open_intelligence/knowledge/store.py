@@ -1154,18 +1154,45 @@ class KnowledgeStore:
             raise KnowledgeError(f"target workspace: {error}") from None
         if workspace.workspace_id == own:
             raise KnowledgeError("a claim is shared with another workspace, not with its own")
-        level, other = self.ctx.protection, workspace.protection
-        if level is None or other is None:
-            raise KnowledgeError("both workspaces need a protection level; nothing leaves a workspace without one")
-        stricter_here = scopes.PROTECTION_LEVELS.index(level) > scopes.PROTECTION_LEVELS.index(other)
-        if stricter_here and not carry:
-            raise KnowledgeError(f"workspace {workspace.label} is less strict ({other}) than this one ({level}); "
-                                 "sharing needs the explicit decision that the stricter level goes with the claim")
+        registry = scopes.WorkspaceRegistry(self.ctx.root)
+        directories = {own: registry.path(own), workspace.workspace_id: registry.path(workspace.workspace_id)}
+
+        def levels() -> tuple[str, bool]:
+            """(this workspace's level, whether it is stricter than the target's), read now; refuses unless
+            both have a level and, where this one is stricter, the operator decided that it goes with the
+            claim."""
+            level = scopes.read_protection(directories[own])
+            other = scopes.read_protection(directories[workspace.workspace_id])
+            if level is None or other is None:
+                raise KnowledgeError("both workspaces need a protection level; nothing leaves a workspace "
+                                     "without one")
+            stricter = scopes.PROTECTION_LEVELS.index(level) > scopes.PROTECTION_LEVELS.index(other)
+            if stricter and not carry:
+                raise KnowledgeError(
+                    f"workspace {workspace.label} is less strict ({other}) than this one ({level}); sharing "
+                    "needs the explicit decision that the stricter level goes with the claim")
+            return level, stricter
+        levels()  # refused early, before anything else is read
         usable = {c["id"]: c for c in self.usable_claims(ids)}  # brings their evidence up to date first
         for claim in ids:
             if claim not in usable:
                 self.claim(claim)  # an unknown claim says so
                 raise KnowledgeError(f"claim {claim} is not usable now; only a usable claim is shared")
+        made = []
+        # The protection levels are read again immediately before the shares are stored, and cannot change
+        # until they are: both manifests are locked (shared) against ``set_protection``, which changes a level
+        # under the exclusive lock of its workspace. So the explicit decision to carry a stricter level is
+        # asked for the levels the share is stored under, never for levels read a moment earlier; a change
+        # waits and then applies to every read. Always in the same order (by id), so two shares in opposite
+        # directions cannot wait for each other.
+        with contextlib.ExitStack() as locks:
+            for workspace_id in sorted(directories):
+                locks.enter_context(scopes._locked(directories[workspace_id] / scopes.LOCK, shared=True))
+            level, stricter_here = levels()
+            made = self._store_shares(ids, usable, workspace, level, stricter_here, purpose, actor)
+        return [self.share_record(share) for share in made]
+
+    def _store_shares(self, ids, usable, workspace, level, stricter_here, purpose, actor) -> list[int]:
         made = []
         with self._transaction() as db:
             # Checked again in full under the write lock of this database, immediately before anything is
@@ -1192,7 +1219,7 @@ class KnowledgeStore:
                     (claim, state["id"], workspace.workspace_id, purpose, level, 1 if stricter_here else 0,
                      _now(), _text(actor, "who shares"))).lastrowid
                 made.append(share)
-        return [self.share_record(share) for share in made]
+        return made
 
     def _share_row(self, db, ref) -> dict:
         row = db.execute("SELECT * FROM shares WHERE uid = ?" if isinstance(ref, str) and UID_PATTERN.fullmatch(ref)
