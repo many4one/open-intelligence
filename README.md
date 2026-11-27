@@ -1106,7 +1106,8 @@ docs/
 ## Documentation
 
 - [Plan](docs/plan.md): current goal, building blocks and order; [C1 plan](docs/c1-plan.md);
-  [knowledge platform](docs/wissensplattform.md) (target picture); [terms](CONTEXT.md).
+  [knowledge platform](docs/wissensplattform.md) (target picture); [terms](CONTEXT.md);
+  [research planner](docs/rechercheplaner.md) (architecture accepted, ADR-073–075; not implemented yet).
 - [Frozen components, parts without an active user, archive tags](docs/eingefroren.md).
 - [Lobbying registers](docs/lobby-registers.md) and the
   [Lobbyregister source-use requirements](docs/compliance/lobbyregister-source-use-and-reconciliation.md).

@@ -253,3 +253,62 @@ beides nicht.
 **Redaktion**:
 Die lokale Arbeitsoberfläche zum Recherchieren, Prüfen, Schreiben und Exportieren
 (`open-intelligence redaktion`). Die Plattform heißt Open Intelligence.
+
+## Recherche
+
+Angenommen in [ADR-073](docs/architecture/decisions/0073-research-projects-and-approval-gates.md) bis
+[ADR-075](docs/architecture/decisions/0075-connector-catalogue-and-outbound-search-queries.md) (26.11.2026);
+Konzept: [rechercheplaner.md](docs/rechercheplaner.md). **Noch nicht implementiert**; die Begriffe gelten für
+die Schritte R1–R10.
+
+**Rechercheprojekt**:
+Eine Recherche zu einer Forschungsfrage mit Publikationsziel in einem Arbeitsbereich, mit Zustand,
+Vereinbarung, Recherchekonzept und genau einem Fall als Dokumentensammlung.
+_Avoid_: Run, Analyse-Lauf
+
+**Planungsgespräch**:
+Die gespeicherten Beiträge von Person und Assistent zu einem Rechercheprojekt; nie maßgeblich.
+
+**Vereinbarung**:
+Die von der Person bestätigte Fassung des Publikationsziels (Forschungsfrage, Format, Umfang, Abgrenzung …).
+_Avoid_: Mandat
+
+**Recherchekonzept**:
+Die freigegebene Fassung von Forschungsfragen, Rechercheaufgaben, Außenfreigabe, Quellen, Kriterien, Budgets
+und Gliederung. Nur eine freigegebene Fassung startet eine automatisierte Recherche.
+_Avoid_: Plan (allein), Analysis Plan
+
+**Außenfreigabe**:
+Die im Recherchekonzept ausdrücklich für Anfragen nach außen freigegebenen Begriffe und Parameter. Nur sie
+formt Anfragen an externe Quellen.
+_Avoid_: Freigabe (allein)
+
+**Quellzugriff**:
+Jeder Netzzugriff eines Connectors (Suche, Referenzen, Abruf, Weiterleitung); ein Weg nach außen, den
+`authorize` entscheidet.
+
+**Bestandsaufnahme**:
+Die Ermittlung von Vorhandenem, Veraltetem und Lücken in der eigenen Wissensbasis vor jeder externen Recherche.
+
+**Forschungsfrage**, **Rechercheaufgabe**, **Rechercheaktion**:
+Frage des Konzepts mit Schlüssel und Kriterien; Aufgabe zu einer Frage mit erlaubten Connectoren; ein
+protokollierter Schritt der Ausführung mit Aktionszustand.
+
+**Quellenkandidat**:
+Eine gefundene, noch nicht oder nicht importierte Quelle mit Zugangsstatus.
+
+**Quellenfamilie**:
+Quellen, die technische Duplikate oder Fassungen desselben Werks sind, oder deren inhaltliche Abhängigkeit
+eine Person bestätigt hat. Gleiche Verfasser allein begründen keine Familie.
+
+**Bewertungsprofil**, **Bewertungseintrag**, **Belegeignung**:
+Versioniertes Schema von Qualitätskriterien je Quellentyp; Bewertung eines Kriteriums für ein Dokument oder
+seine Eignung als Beleg einer bestimmten Aussage, mit Methode (technisch, KI, Person) und Grundlage. Keine
+Gesamtnote; eine Bewertung bestätigt keine Aussage.
+_Avoid_: Note, Score, Qualitätswert
+
+**Prüfkorb**:
+Die gesammelten Entscheidungen, die eine Person während einer laufenden Recherche treffen muss.
+
+**Haltegrund**, **Ergebnis**:
+Technischer und inhaltlicher Abschluss einer Recherche; ein erreichtes Budget ist nie ein Ergebnis.
