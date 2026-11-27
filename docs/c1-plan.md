@@ -218,7 +218,7 @@ effiziente Ein-Personen-Redaktion mit KI-Unterstützung, ohne automatisierbare P
 | C1.1 | **Dokumentenimport in der Redaktion** (umgesetzt und stabilisiert, #167, #168, #173; Abnahme mit 11 echten Dokumenten und einem echten HTML-Dokument, PDF mit Docling, im PR #167). Seite „Quellen“: Datei hochladen (PDF, HTML, Markdown, Text; DOCX nur, wenn die vorhandene Extraktion es sicher kann); Herkunft (öffentliche Adresse oder intern), Titel, Verfasser, Datum. Quellregeln wie bei `originals import`, über denselben Importkern (`acquisition/imports.py`); intern standardmäßig vertraulich und ohne externe KI; externe KI nur mit ausdrücklicher Wahl, auch mit angegebener Adresse (ADR-072). **Aus C1.0e: Textfreigabe in der Redaktion** (umgesetzt). Eine Aussage, deren Text nach einem zurückgezogenen oder gesperrten Beleg verborgen ist, ließ sich bisher nur in der Kommandozeile freigeben (`knowledge claim release`). C1.1 bringt dafür eine Schaltfläche auf der Aussageseite, über `KnowledgeStore.release_text` mit ausdrücklicher Bestätigung; dafür bekommt `release_text` eine Begründung, die gespeichert wird (die Person entscheidet, dass der Text nichts Geschütztes wiederholt). Textfassung und Indexierung als Hintergrundauftrag mit Statusanzeige; OCR nur auf Wunsch und lokal (in C1.1 nicht angeboten: gescannte PDF bekommen keine Textfassung, die Seite sagt das) | 10 echte Dokumente verschiedener Art: Text lesbar, Zitat daraus verifiziert; Grenzen für Größe und Zeit, Dateityp nach Inhalt, sichere Parser, nichts wird ausgeführt |
 | C1.2 | **Bibliothek je Bereich** (umgesetzt und abgeschlossen, #175, #176; Abnahme mit 12 echten Dokumenten im PR #175): alle Originale des Bereichs, nicht nur Fallmitglieder, mit Titel, Herkunft, Datum, SHA-256, Quellregeln, Schutzstufe, Extraktionsstand, Fällen und Themen. Dokumentseite mit Text, Fundstellen und „Aussage aus diesem Dokument“ (auch ohne Fall); Filter und Volltextsuche im Bereich | Aussage aus einem importierten Gutachten ohne Fall angelegt, geprüft und in einem Artikel zitiert |
 | C1.3 | **Themen, Mehrfachzuordnung und Beziehungen** (umgesetzt und abgeschlossen, #178, #179; Abnahme mit Testdaten): Themen anlegen; Dokumente, Aussagen und Fälle zuordnen; Themenseite. **Oberfläche für Widersprüche und Beziehungen:** Aussagen als widersprechend verbinden, Wissenseintrag mit seinen Aussagen nebeneinander, „strittig“ sichtbar. Zuordnungen mit Grund entfernen | ein Dokument in zwei Themen und zwei Fällen ohne Kopie; Widerspruch im Browser angelegt und auf der Eintragsseite sichtbar |
-| C1.4 | **Fallübergreifende Suche** (umgesetzt, zur Prüfung): Recherchefreigabe anlegen, ansehen, widerrufen; (a) Volltext und semantisch in Originalen der freigegebenen Bereiche; (b) Suche nur in verwendbaren Aussagen über einen neuen, neu erzeugbaren Aussagenindex je Bereich, mit Status, Belegen, Fundstelle, Bereich und Fall | ohne Freigabe keine fremden Bereiche (auch keine Zahlen); mit Freigabe finden sich bestätigte Aussagen zu einem Thema in mehreren Fällen; gesperrte Quelle verschwindet aus Treffern, Zahlen und Facetten ohne Neuaufbau; Widerruf wirkt sofort |
+| C1.4 | **Fallübergreifende Suche** (umgesetzt und abgeschlossen, #181; Abnahme mit Testdaten): Recherchefreigabe anlegen, ansehen, widerrufen; (a) Volltext und semantisch in Originalen der freigegebenen Bereiche; (b) Suche nur in verwendbaren Aussagen über einen neuen, neu erzeugbaren Aussagenindex je Bereich, mit Status, Belegen, Fundstelle, Bereich und Fall | ohne Freigabe keine fremden Bereiche (auch keine Zahlen); mit Freigabe finden sich bestätigte Aussagen zu einem Thema in mehreren Fällen; gesperrte Quelle verschwindet aus Treffern, Zahlen und Facetten ohne Neuaufbau; Widerruf wirkt sofort |
 
 **Reihenfolge:** C1.0d vor C1.1, weil Dokumentenimport und KI-Vorschläge auf diesem Prüfmodell aufbauen.
 
@@ -256,6 +256,14 @@ Offen und nicht blockierend für C1.3 bleiben die dokumentierten Punkte des Sich
 Dokumenten. Was C1.3 über Themen, Zuordnungen und Widersprüche hinaus festlegt (Schutz der Notizen und
 Entfernungsgründe, Fallmitgliedschaft, Identität gelöschter Fälle, wiederholbare Falllöschung, Fallspeicher
 Schema 9), steht mit seinen Einschränkungen unter „Grenzen“ („Aus C1.3“).
+
+**Stand 27.11.2026: C1.4 ist abgeschlossen (#181, gemergt nach mehreren unabhängigen Codeprüfungen). Damit
+ist C1 abgeschlossen; als Nächstes folgt C2, noch nicht begonnen.** Die Abnahme lief mit Testdaten, nicht mit
+echten Dokumenten, und die semantische Suche nur mit dem Testmodell der Suite. Was C1.4 festlegt
+(Recherchefreigabe, Rechercheansicht und getrennte Verwaltung, Aussagenindex, Nur-Lesen in anderen Bereichen),
+steht mit seinen Einschränkungen unter „Grenzen“ („Aus C1.4“). Für den lokalen Einzelplatzbetrieb
+hingenommen und dort benannt: Personennamen sind nicht authentifiziert, Freigabedateien nicht signiert.
+Offen und getrennt geführt: die Prüfung der Bestandsdaten auf nicht kanonische Beziehungskennungen (#180).
 
 **Präzisierung bei der Umsetzung von C1.0d:** Eine übernommene Aussage ist an ihren Text, an den Belegstand
 der *eigenen* Aussage und an ihren Abschnitt (Überschriften, Tabellenkopf) gebunden, nicht an die
@@ -306,7 +314,9 @@ bleibt auch ohne JavaScript bedienbar.
   Grenzen bei Sicherungen und Datenträgern bleiben im Sicherheitsstrang ([plan.md](plan.md)).
 - **Bereichsgrenzen:** Nichts wird bereichsübergreifend gespeichert. Interne Uploads verlassen ihren
   Bereich nicht und werden nie im Volltext exportiert.
-- **Keine Modellaufrufe in C1,** weder extern noch lokal.
+- **Keine Modellaufrufe in C1,** weder extern noch lokal. Ausnahme seit C1.4: Die semantische Suche der
+  Rechercheansicht nutzt, wie `documents search`, ein lokal eingerichtetes Einbettungsmodell; ohne es gibt es
+  nur die Volltextsuche. Ein Sprachmodell wird nirgends aufgerufen.
 
 ## Grenzen
 
@@ -390,8 +400,8 @@ bleibt auch ohne JavaScript bedienbar.
   Aussage ohne Fall (`former_case` nennt den gelöschten): Aussageseite, Fallansicht, Belegregel, Verlauf. Ein
   neuer Fall desselben Namens übernimmt nichts, auch nicht in derselben Sekunde. Ihre Belege werden dann wie
   bei jeder Aussage ohne Fall nicht mehr an Falldokumente gebunden. Fälle, die vor Schema 8 gelöscht wurden,
-  haben keinen Eintrag in `case_deletions`; für sie gilt nur der Zeitvergleich. Themen gelten je Bereich; die
-  Zusammenführung gleicher Themen über Bereiche folgt mit der Recherchefreigabe (C1.4).
+  haben keinen Eintrag in `case_deletions`; für sie gilt nur der Zeitvergleich. Themen gelten je Bereich;
+  zusammengeführt werden gleiche Themen nur in der Rechercheansicht, über ihre Kennung (C1.4).
 - Aus C1.4: Eine Recherchefreigabe (`data/releases.py`) nennt Zweck, mindestens zwei Arbeitsbereiche, die
   Person, deren Rechercheansicht sie gilt, Zeitpunkt und Gültigkeit; Anlegen und Widerruf stehen in der
   Freigabe selbst, gelöscht wird sie nie. Sie gilt für die Ansicht dieser Person in jedem der genannten
