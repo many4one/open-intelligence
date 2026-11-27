@@ -368,14 +368,24 @@ class ScopeContext:
         with every copy permitting ``operations`` (``permitted_copies``). The one answer for free texts that hang
         on an original (notes of relationships, reasons of removals). Fail closed: whatever cannot be established
         (not stored any more, block data or a store unreadable) is False."""
+        return self.show_state(sha256, operations, authority=authority) == "ok"
+
+    def show_state(self, sha256: str, operations, *, authority) -> str:
+        """Why ``may_show`` answers as it does: ``ok``; ``blocked`` (in the knowledge layer, here or in the
+        public area); ``withdrawn`` (not stored any more, or a copy's rules do not permit ``operations``: this
+        stays so until someone changes it); ``unavailable`` (block data or a store cannot be read now: the
+        answer is open, nothing may be shown meanwhile, and nothing is to be decided or discarded on it)."""
+        import sqlite3
         from open_intelligence.data.original_store import StoreError
         try:
             if sha256 in self.blocked_originals():
-                return False
+                return "blocked"
             self.permitted_copies(sha256, operations, authority=authority)
-        except StoreError:
-            return False
-        return True
+        except StoreError as error:
+            return "unavailable" if error.code == "store_unavailable" else "withdrawn"
+        except (OSError, sqlite3.Error):
+            return "unavailable"
+        return "ok"
 
     @staticmethod
     def copies_permit(store, copies, operations, *, authority, configured: bool = False) -> None:

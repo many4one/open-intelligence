@@ -328,24 +328,39 @@ bleibt auch ohne JavaScript bedienbar.
   eines Eintrags werden sie geleert; wer, wann und welche Beziehung bleibt als Grabstein. Ein freier Text,
   der Geschütztes in eigenen Worten an einer Beziehung ohne dieses Ende wiederholt, wird nicht erkannt
   (Sicherheitsstrang).
+- Aus C1.3: Vor jeder Anzeige einer Beziehungsnotiz oder eines Entfernungsgrundes stellt der Wissensspeicher
+  die aktuellen Berechtigungen aller beteiligten Aussagen fest (`_sweep_ends`, wie `quotes_from` in C1.2), auch
+  der Aussage eines Widerspruchs, die nicht auf der Seite steht, und der Aussage einer entfernten Zuordnung.
+  Verlaufsbefunde (`history_ref`) gehören zur selben Prüfung: gesperrt, als Beleg verborgen oder aus einem
+  gesperrten oder nicht mehr erlaubten Original berechnet. Zwei Zustände werden unterschieden: dauerhaft
+  verborgen (Sperre, entzogene Berechtigung, gelöschtes Original) und `uncheckable` (ein Speicher ist gerade
+  nicht lesbar). Im zweiten Fall wird nichts gezeigt, nichts vermerkt und nichts verworfen; die Anzeige kehrt
+  zurück, sobald wieder geprüft werden kann.
 - Aus C1.3: Ein Grund wird nur gespeichert, solange er gezeigt werden dürfte. Wird eine Zuordnung oder ein
   Fallmitglied entfernt, nachdem das Original gelöscht, gesperrt oder nicht mehr erlaubt ist, steht im Vermerk
-  „[gelöscht]“ statt des eingegebenen Grundes; wer, wann und was bleibt vermerkt. Entfernen und Löschen
-  schließen sich über die Löschsperre aus (`deletion_lock`): eine Entfernung läuft ganz vor einer Löschung
-  (deren Bereinigung leert den Grund) oder ganz danach. Wird eine Sperre später aufgehoben, ist ein während
-  der Sperre eingegebener Grund nicht mehr da.
-- Aus C1.3: Die Regeln der Themenzuordnung prüft `KnowledgeStore.link` für jeden Zugang. Wird ein Fall
-  gelöscht (unter der Löschsperre, die `link` für Beziehungen zu einem Fall geteilt hält), enden seine
-  Themenzuordnungen mit dem Vermerk „Fall gelöscht“, und der Fallspeicher hält in `case_deletions` Name,
-  Zeitpunkt und die höchste Aussagen- und Beziehungsnummer dieses Augenblicks fest (keine Inhalte). Auf der
-  Eintragsseite zählt und verlinkt eine Aussage ihren Fall nur, wenn er besteht und sie nach dessen letzter
-  Löschung entstand; ein neuer Fall desselben Namens übernimmt dort nichts, auch nicht in derselben Sekunde.
-  Offen (Issue 179, bestand schon vor C1.3): außerhalb der Eintragsseite (Fallseite, Aussagenliste, Export)
-  tragen Aussagen eines gelöschten Falls weiter dessen Namen und erscheinen bei einem neuen Fall gleichen
-  Namens; und eine Aussage, die genau während der Löschung ihres Falls angelegt wird, nimmt die Löschsperre
-  nicht. Fälle, die vor dieser Fassung gelöscht wurden, haben keinen Eintrag in `case_deletions`; für sie gilt
-  nur der Zeitvergleich. Themen gelten je Bereich; die Zusammenführung gleicher Themen über Bereiche folgt mit
-  der Recherchefreigabe (C1.4).
+  „[gelöscht]“ statt des eingegebenen Grundes; wer, wann und was bleibt vermerkt. Ist die Berechtigung gerade
+  nicht prüfbar, wird die Entfernung abgelehnt („später erneut versuchen“). Entfernen und Löschen schließen
+  sich über die Löschsperre aus (`deletion_lock`). Wird eine Sperre später aufgehoben, ist ein während der
+  Sperre eingegebener Grund nicht mehr da.
+- Aus C1.3: `CaseStore.add` nimmt für jeden Zugang (Kommandozeile, Sammlung, Redaktion) nur ein Original auf,
+  das jetzt gezeigt werden darf (nicht gesperrt, gespeichert, jede Kopie erlaubt das Lesen), und hält die
+  Löschsperre von der Prüfung bis zum Speichern. Geprüft wird das Lesen; die strengere Prüfung der Bibliothek
+  (auch Verarbeiten und Ablegen) gilt weiter in der Redaktion.
+- Aus C1.3: Die Regeln der Themenzuordnung prüft `KnowledgeStore.link` für jeden Zugang. Ein Fall wird in
+  zwei Schritten unter der Löschsperre gelöscht: erst verschwinden Fall und Mitglieder, und die Löschung wird
+  in `case_deletions` als nicht abgeschlossen vermerkt (Name, Zeitpunkt, höchste Aussagen- und
+  Beziehungsnummer, keine Inhalte); dann enden seine Themenzuordnungen mit dem Vermerk „Fall gelöscht“. Bricht
+  es dazwischen ab, ist der Fall gelöscht, `case list` nennt die unfertige Löschung, nichts zeigt seine
+  Beziehungen, ein Fall gleichen Namens kann nicht angelegt werden, und `case delete NAME` holt den zweiten
+  Schritt nach. Was für einen Fall geschrieben wird (Aussage, Vorschlag, Beziehung), hält die Löschsperre
+  geteilt: es entsteht vor der Löschung oder gar nicht.
+- Aus C1.3: Eine Aussage gehört nur zu dem Fall, für den sie angelegt wurde (`_case_presence`). Nach der
+  Löschung ihres Falls bleibt sie mit Text, Belegen und Prüfentscheidungen erhalten, gilt aber überall als
+  Aussage ohne Fall (`former_case` nennt den gelöschten): Aussageseite, Fallansicht, Belegregel, Verlauf. Ein
+  neuer Fall desselben Namens übernimmt nichts, auch nicht in derselben Sekunde. Ihre Belege werden dann wie
+  bei jeder Aussage ohne Fall nicht mehr an Falldokumente gebunden. Fälle, die vor Schema 8 gelöscht wurden,
+  haben keinen Eintrag in `case_deletions`; für sie gilt nur der Zeitvergleich. Themen gelten je Bereich; die
+  Zusammenführung gleicher Themen über Bereiche folgt mit der Recherchefreigabe (C1.4).
 - Der Webseiten-Import holt keine Seiten aus dem Netz. Die Person lädt die Datei selbst herunter und nennt
   die Adresse.
 

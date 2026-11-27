@@ -670,6 +670,19 @@ class KnowledgeStore:
              1 if run.get("external") else 0, json.dumps(run.get("inputs") or [], sort_keys=True),
              run.get("prompt_sha256", ""), run.get("outcome", "ok"), run.get("detail", ""), _now(), actor)).lastrowid
 
+    @contextmanager
+    def _transaction_for(self, *cases: str):
+        """The write transaction of something that names cases (a claim of a case, a relationship to one): the
+        deletion lock is held shared from the check that each case exists to the commit. ``CaseStore.delete``
+        holds it exclusively, so what is written for a case is written before its deletion (and belongs to the
+        deleted case) or is refused, never in between."""
+        named = [case for case in cases if case]
+        with (deletion_lock(self.ctx.root, exclusive=False) if named else contextlib.nullcontext()), \
+                self._transaction() as db:
+            for case in named:
+                self._check_case(case)
+            yield db
+
     def _check_case(self, case: str) -> str:
         if case:
             from open_intelligence.cases.store import CaseError, CaseStore
@@ -728,7 +741,7 @@ class KnowledgeStore:
         case = self._check_case(case)
         if supersedes is not None:
             self._sweep([supersedes])
-        with self._transaction() as db:
+        with self._transaction_for(case) as db:
             if supersedes is not None and db.execute("SELECT 1 FROM claims WHERE id = ?", (supersedes,)).fetchone():
                 self._changeable(db, supersedes)
             return self._insert_claim(db, text=text, kind=kind, actor=actor, case=case, supersedes=supersedes,
@@ -754,7 +767,7 @@ class KnowledgeStore:
         case = self._check_case(case)
         version, check = self._prepare_quote({"sha256": sha256, "pointer": pointer, "quote": quote}, actor=actor)
         self.check_case_document(case, version["original_sha256"], pointer)
-        with self._transaction() as db:
+        with self._transaction_for(case) as db:
             claim = self._insert_claim(db, text=text, kind=kind, actor=actor, case=case, supersedes=None,
                                        origin="person", model_run=None, rendering=rendering)
             evidence = self._insert_quote(db, claim, version, check, "supports", actor, None)
@@ -803,7 +816,7 @@ class KnowledgeStore:
             raise KnowledgeError("the quote was not found verbatim in the stored text; a verbatim claim needs a "
                                  "verified quote")
         attribution = f"Laut {self._source_label(version['original_sha256'], pointer, case)}"
-        with self._transaction() as db:
+        with self._transaction_for(case) as db:
             claim = self._insert_claim(db, text=self.verbatim_text(attribution, check["quote"]), kind=kind,
                                        actor=actor, case=case, supersedes=None, origin="person", model_run=None,
                                        rendering="woertlich", attribution=attribution)
@@ -820,7 +833,7 @@ class KnowledgeStore:
         record = self.compute(case, actor)  # this store's own computation: checked at once
         ref = self._located(record, designation, version, version_sha256)
         attribution = f"Laut Verlauf im Fall {case}"
-        with self._transaction() as db:
+        with self._transaction_for(case) as db:
             claim = self._insert_claim(db, text=f"{attribution}: {history_refs.describe(ref)}.", kind="quellenaussage",
                                        actor=actor, case=case, supersedes=None, origin="person", model_run=None,
                                        rendering="woertlich", attribution=attribution)
@@ -864,7 +877,7 @@ class KnowledgeStore:
                     for item, (version, _) in zip(proposal.get("evidence") or [], evidence):
                         self.check_case_document(proposal.get("case", ""), version["original_sha256"],
                                             item.get("pointer", ""))
-                with self._transaction() as db:
+                with self._transaction_for(*{p.get("case", "") for p in proposals}) as db:
                     run_id = self._insert_run(db, run, actor)
                     claims = []
                     for proposal, evidence in prepared:
@@ -910,11 +923,19 @@ class KnowledgeStore:
         except StoreError as error:
             raise KnowledgeError(f"external processing not permitted: {error.detail or error}") from None
 
-    def _claim_row(self, db, claim_id: int) -> dict:
+    def _claim_row(self, db, claim_id: int, present=None) -> dict:
+        """A claim as every reader and every rule sees it. ``case_name`` is its case only while that is the
+        case it was made for (``_case_presence``); a claim of a case that was deleted keeps its text, evidence
+        and decisions, but has no case any more: ``case_name`` is empty and ``former_case`` names the deleted
+        one. So nothing treats it as a claim of a later case of the same name: not the case's page or list, not
+        the rule for its evidence (``check_case_document``), not a Verlauf computed for it."""
         row = db.execute("SELECT * FROM claims WHERE id = ?", (claim_id,)).fetchone()
         if row is None:
             raise KnowledgeError(f"no claim {claim_id} in {self.ctx.label}")
         claim = dict(row)
+        claim["former_case"] = ""
+        if claim["case_name"] and not (present or self._case_presence())(claim=claim):
+            claim["former_case"], claim["case_name"] = claim["case_name"], ""
         claim["hidden"] = self._block(db, "claim", claim_id)
         claim["text_hidden"] = claim["hidden"] and f"claim {claim['hidden']}" or self._derived_hidden(db, claim_id)
         if claim["text_hidden"]:
@@ -987,8 +1008,11 @@ class KnowledgeStore:
                 sql, args = sql + " WHERE case_name = ?", (case,)
             ids = [r["id"] for r in db.execute(sql + " ORDER BY id", args)]
         self._sweep(ids)
+        present = self._case_presence()
         with self._db() as db:
-            return [self._claim_row(db, claim_id) for claim_id in ids]
+            rows = [self._claim_row(db, claim_id, present) for claim_id in ids]
+        # the claims of a case are those of the case that exists now, not of a deleted one of the same name
+        return rows if case is None else [row for row in rows if row["case_name"] == case]
 
     # -- text versions --------------------------------------------------------------------------
 
@@ -1607,6 +1631,9 @@ class KnowledgeStore:
             for kind, ident in ends:
                 if kind == "entry" and self._block(db, "entry", int(ident)):
                     raise KnowledgeError(f"entry {ident} is blocked; nothing is related to it")
+                if kind == "history_ref" and self._ref_hidden(db, int(ident)):
+                    raise KnowledgeError(f"history reference {ident} is blocked or protected; nothing is "
+                                         "related to it")
             # The same relationship exists once; removed ones do not count, so it may be made again (C1.3).
             pairs = [ends] + ([ends[::-1]] if relation == "contradicts" else [])
             present = self._case_presence() if cases else None
@@ -1644,6 +1671,11 @@ class KnowledgeStore:
         elif kind == "history_ref":
             if not self._ref_exists(int(ident)):
                 raise KnowledgeError(f"no history reference {ident}")
+            self._sweep_ends([{"from_kind": kind, "from_id": ident, "to_kind": "", "to_id": ""}])
+            with self._db() as db:  # nothing is related to a hidden finding, as to a blocked claim or entry
+                if self._ref_hidden(db, int(ident)):
+                    raise KnowledgeError(f"history reference {ident} is blocked or protected; nothing is "
+                                         "related to it")
         elif kind == "case":
             self._check_case(ident)
         else:
@@ -1736,6 +1768,11 @@ class KnowledgeStore:
         The deletion lock is held from that check to the commit: a removal runs wholly before a deletion (whose
         cleanup erases its reason) or wholly after it."""
         reason = _text(reason, "reason")
+        with self._db() as db:
+            row = db.execute("SELECT * FROM links WHERE id = ?", (link_id,)).fetchone()
+        if row is None:
+            raise KnowledgeError(f"no link {link_id}")
+        self._sweep_ends([dict(row)])  # the current permission of every claim involved, before anything is decided
         with deletion_lock(self.ctx.root, exclusive=False), self._transaction() as db:
             row = db.execute("SELECT * FROM links WHERE id = ?", (link_id,)).fetchone()
             if row is None:
@@ -1749,6 +1786,10 @@ class KnowledgeStore:
                     raise KnowledgeError(f"entry {ident} is blocked; its relationships cannot be changed")
             shown = [dict(row)]
             self._hide_notes(db, shown)
+            if shown[0]["uncheckable"]:
+                # Whether the reason may be kept is open: nothing is decided on it and nothing is discarded.
+                raise KnowledgeError("the permission of a source of this relationship cannot be checked now; "
+                                     "try again later")
             try:
                 db.execute("INSERT INTO link_removals (link, reason, at, actor) VALUES (?, ?, ?, ?)",
                            (link_id, DELETED if shown[0].get("hidden") else reason, _now(), actor))
@@ -1761,8 +1802,51 @@ class KnowledgeStore:
             rows = [dict(r) for r in db.execute(
                 "SELECT * FROM links WHERE ((from_kind = ? AND from_id = ?) OR (to_kind = ? AND to_id = ?)) "
                 "AND id NOT IN (SELECT link FROM link_removals) ORDER BY id", (kind, ident, kind, ident))]
+        self._sweep_ends(rows)
+        with self._db() as db:
             self._hide_notes(db, rows)
         return self._with_present_cases(rows)
+
+    def _sweep_ends(self, rows: list[dict]) -> None:
+        """Bring the evidence of every claim at an end of these relationships up to date (``_sweep``: withdrawn
+        or uncheckable permissions of its originals), and of the claims a history reference at an end is
+        evidence of. ``_hide_notes`` decides on what this recorded, so it is called first, for **every** end:
+        also the claim of a contradiction that is not on the page, or of an assignment that was removed."""
+        claims, refs = set(), set()
+        for row in rows:
+            for kind, ident in ((row["from_kind"], row["from_id"]), (row["to_kind"], row["to_id"])):
+                if kind == "claim" and ident.isdigit():
+                    claims.add(int(ident))
+                elif kind == "history_ref" and ident.isdigit():
+                    refs.add(int(ident))
+        if refs:
+            with self._db() as db:
+                claims |= {r["claim"] for ref in refs for r in db.execute(
+                    "SELECT claim FROM evidence WHERE history_ref = ?", (ref,))}
+        if claims:
+            self._sweep(sorted(claims))
+
+    def _ref_hidden(self, db, ref_id: int) -> str | None:
+        """Why nothing about a history reference may be shown, or None: it is blocked; the evidence it is, or
+        that evidence's claim, is hidden (``_hidden_evidence``: blocks, a blocked or withdrawn original of the
+        Fassungen it was computed from); or one of those originals is blocked or not permitted now, also where
+        the reference is no evidence of any claim. ``permission not checkable`` when the only cause is that a
+        permission cannot be checked now. Call ``_sweep_ends`` first."""
+        if self._block(db, "history_ref", ref_id):
+            return "history reference blocked"
+        row = db.execute("SELECT inputs FROM history_refs WHERE id = ?", (ref_id,)).fetchone()
+        if row is None:
+            return None
+        causes = [self._hidden_evidence(db, dict(r))
+                  for r in db.execute("SELECT * FROM evidence WHERE history_ref = ?", (ref_id,)).fetchall()]
+        originals = [item["sha256"] for item in json.loads(row["inputs"])]
+        if set(originals) & self._blocked_here(db):
+            causes.append("original blocked")
+        outcomes = [self._permission(sha256)[0] for sha256 in originals]
+        causes += ["withdrawn" for outcome in outcomes if outcome == "withdrawn"]
+        causes += ["permission not checkable" for outcome in outcomes if outcome == "unavailable"]
+        causes = [cause for cause in causes if cause]
+        return next((cause for cause in causes if cause != "permission not checkable"), causes[0] if causes else None)
 
     def _case_presence(self):
         """The one rule for whether a relationship or a claim that names a case belongs to the case of that
@@ -1798,13 +1882,20 @@ class KnowledgeStore:
         present = self._case_presence()
         return [row for row in rows if present(link=row)]
 
+    def case_marks(self) -> dict:
+        """The highest claim and relationship id that exist now (``last_claim``, ``last_link``), which
+        ``CaseStore.delete`` records with a deletion: whatever names the case up to these ids belonged to the
+        deleted case, never to a later one of the same name."""
+        with self._db() as db:
+            last_claim, last_link = (db.execute(f"SELECT coalesce(max(id), 0) FROM {table}").fetchone()[0]
+                                     for table in ("claims", "links"))
+        return {"last_claim": last_claim, "last_link": last_link}
+
     def retire_case(self, name: str, *, actor: str) -> dict:
         """End every relationship of a case that is being deleted (its assignments to topics), each with the
-        note ``case deleted``. Returns ``ended`` (how many) and the highest claim and relationship id that exist
-        now (``last_claim``, ``last_link``), which ``CaseStore.delete`` records with the deletion: whatever names
-        the case up to these ids belonged to the deleted case, never to a later one of the same name. Called by
-        ``CaseStore.delete`` under the exclusive deletion lock (no relationship to the case is written
-        meanwhile, ``link``); it takes no lock itself."""
+        note ``case deleted``, and erase their notes. Returns ``ended`` (how many). The last step of
+        ``CaseStore.delete``, under its exclusive deletion lock (nothing is written for the case meanwhile); it
+        takes no lock itself and may be repeated: what is ended stays ended."""
         with self._transaction() as db:
             ids = [row["id"] for row in db.execute(
                 "SELECT id FROM links WHERE ((from_kind = 'case' AND from_id = ?) OR (to_kind = 'case' AND to_id = ?)) "
@@ -1815,9 +1906,7 @@ class KnowledgeStore:
             # the notes of these relationships were about the case that is gone
             db.execute("UPDATE links SET note = '' WHERE (from_kind = 'case' AND from_id = ?) OR "
                        "(to_kind = 'case' AND to_id = ?)", (name, name))
-            last_claim, last_link = (db.execute(f"SELECT coalesce(max(id), 0) FROM {table}").fetchone()[0]
-                                     for table in ("claims", "links"))
-        return {"ended": len(ids), "last_claim": last_claim, "last_link": last_link}
+        return {"ended": len(ids)}
 
     def _forget_link_texts(self, db, kind: str, ident: str) -> None:
         """Erase the free texts of the relationships of a thing that is deleted: their notes and the reasons of
@@ -1831,21 +1920,32 @@ class KnowledgeStore:
     def _hide_notes(self, db, rows: list[dict]) -> None:
         """A note, and the reason of a removal, may repeat what the ends of a relationship say: they are hidden
         when an end is a blocked claim or entry, a claim whose text is hidden (also because its evidence rests
-        on a withdrawn or blocked original), or an original that may not be shown here now
-        (``ScopeContext.may_show``: blocks here and in the public area, and every copy's source rules)."""
-        shown: dict[str, bool] = {}
+        on a withdrawn or blocked original), a history reference that is hidden (``_ref_hidden``), or an
+        original that may not be shown here now (``ScopeContext.show_state``: blocks here and in the public
+        area, and every copy's source rules). The rule of ``quotes_from`` (C1.2): the current permissions are
+        established first (``_sweep_ends``, by the caller, outside ``db``), then nothing hidden is given out."""
+        states: dict[str, str] = {}
+        open_ = "permission not checkable"
         for row in rows:
-            ends = ((row["from_kind"], row["from_id"]), (row["to_kind"], row["to_id"]))
-            hidden = any(k in ("claim", "entry") and i.isdigit()
-                         and (self._block(db, k, int(i)) or (k == "claim" and self._derived_hidden(db, int(i))))
-                         for k, i in ends)
-            for k, i in ends:
-                if not hidden and k == "original":  # the full check of every reader, not only the blocks
-                    if i not in shown:
-                        shown[i] = self.ctx.may_show(i, READ_OPERATIONS, authority=self.authority)
-                    hidden = not shown[i]
-            if hidden:
-                row["hidden"] = True
+            causes = []
+            for k, i in ((row["from_kind"], row["from_id"]), (row["to_kind"], row["to_id"])):
+                if k in ("claim", "entry") and i.isdigit():
+                    causes.append(self._block(db, k, int(i)))
+                    if k == "claim":
+                        derived = self._derived_hidden(db, int(i))
+                        causes.append(open_ if derived and "not checkable" in derived else derived)
+                elif k == "history_ref" and i.isdigit():
+                    causes.append(self._ref_hidden(db, int(i)))
+                elif k == "original":  # the full check of every reader, not only the blocks
+                    if i not in states:
+                        states[i] = self.ctx.show_state(i, READ_OPERATIONS, authority=self.authority)
+                    causes.append({"ok": None, "unavailable": open_}.get(states[i], states[i]))
+            causes = [cause for cause in causes if cause]
+            # ``uncheckable``: hidden only because a permission cannot be checked now (it may be shown again);
+            # anything else (a block, a withdrawn or deleted original) stays until a person changes it.
+            row["hidden"] = bool(causes)
+            row["uncheckable"] = bool(causes) and all(cause == open_ for cause in causes)
+            if causes:
                 for name in ("note", "reason"):
                     if name in row:
                         row[name] = None
@@ -1865,17 +1965,14 @@ class KnowledgeStore:
                 cases.add(other[1])
             elif other[0] == "original" and other[1] not in originals:
                 originals.append(other[1])
-        claims, present = [], None
+        claims = []
         for claim_id in dict.fromkeys(claim_ids):
             claim = self.claim(claim_id)
-            # The case a claim names counts (and is linked) only while it is the case the claim was made for.
-            if claim["case_name"]:
-                present = present or self._case_presence()
-                claim["case_present"] = present(claim=claim)
-                if claim["case_present"]:
-                    cases.add(claim["case_name"])
-            else:
-                claim["case_present"] = False
+            # The case a claim names counts (and is linked) only while it is the case the claim was made for
+            # (``_claim_row``: a claim of a deleted case has no case any more).
+            claim["case_present"] = bool(claim["case_name"])
+            if claim["case_present"]:
+                cases.add(claim["case_name"])
             claims.append({**claim, "status": self.status(claim_id)})
         contradictions, noted = [], []
         for claim_id in claim_ids:
@@ -1897,10 +1994,13 @@ class KnowledgeStore:
                 "l.from_id AS from_id, l.to_kind AS to_kind, l.to_id AS to_id FROM links l JOIN link_removals r "
                 "ON r.link = l.id WHERE (l.to_kind = 'entry' AND l.to_id = ?) OR (l.from_kind = 'entry' AND l.from_id = ?) "
                 "ORDER BY r.at, l.id", (str(entry["id"]),) * 3)]
-            # a reason is free text about what was removed: hidden by the same rule as a note
+        # a reason is free text about what was removed: hidden by the same rule as a note, on the current
+        # permissions of what was removed (it is no longer among the claims read above)
+        self._sweep_ends(removed)
+        with self._db() as db:
             self._hide_notes(db, removed)
         removed = [{k: v for k, v in r.items() if k not in ("from_kind", "from_id", "to_kind", "to_id")}
-                   | {"hidden": bool(r.get("hidden"))} for r in removed]
+                   for r in removed]
         return {"entry": entry, "claims": claims, "cases": sorted(cases), "contradictions": contradictions,
                 "contradiction_links": noted, "originals": originals, "assignments": assignments,
                 "removed": removed}
@@ -2033,8 +2133,8 @@ class KnowledgeStore:
                         self._delete_claim(db, claim, reason, actor)
                 if kind == "entry":
                     db.execute("UPDATE entries SET title = '' WHERE id = ?", (target,))
-                if kind == "entry":
-                    self._forget_link_texts(db, "entry", str(target))
+                if kind in ("entry", "history_ref"):  # what was noted at its relationships was about it
+                    self._forget_link_texts(db, kind, str(target))
             for claim in affected:
                 self._new_state(db, claim, f"{kind} {target} {'deleted' if delete else 'blocked'}")
         if kind == "text_version" and delete:
@@ -2109,6 +2209,8 @@ class KnowledgeStore:
                             f"SELECT DISTINCT claim FROM evidence WHERE text_version IN ({marks(versions)}) "
                             f"OR history_ref IN ({marks(refs)})", (*versions, *refs)).fetchall():
                         self._forget_link_texts(db, "claim", str(row["claim"]))
+                    for ref in refs:  # and the relationships of a Verlauf finding computed from it
+                        self._forget_link_texts(db, "history_ref", str(ref))
             for item in found:
                 self.block(item["kind"], item["id"], actor=actor, delete=True,
                            reason="source_withdrawn" if ("no longer stored" in item["reason"]

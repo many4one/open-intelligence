@@ -991,8 +991,13 @@ without a case (uploads and what the connectors fetched into it); the public are
   document from a case needs a reason too (`case remove NAME ID --reason TEXT`); the note is listed on the
   case's page. A reason is stored only while it could be shown: for a document that is deleted, blocked or not
   permitted now, the removal is recorded without the typed reason.
-- A deleted case is neither shown nor counted on an entry's page, also not through its claims; a new case of
-  the same name starts without the assignments and claims of the deleted one there.
+  While a permission cannot be checked (a store is unreadable), notes and reasons are hidden and a removal is
+  refused; nothing is discarded.
+- Claims of a deleted case keep their text, evidence and decisions, but count as claims without a case
+  everywhere („früherer Fall …, gelöscht“); a new case of the same name starts without them and without the
+  deleted case's assignments. If `case delete` stops half way, `case list` names the unfinished deletion and
+  repeating `case delete NAME` finishes it.
+- `case add` (and every other way into a case) takes only a document that may be read now and is not blocked.
 - A topic's page lists and counts only documents that may be read now and are not blocked (the library's
   gate); a claim whose text is hidden is listed without text, and the note of a relationship is hidden with
   either of its ends. The same holds for the reason of a removal (of an assignment, a contradiction or a

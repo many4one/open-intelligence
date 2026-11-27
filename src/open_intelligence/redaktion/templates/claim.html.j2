@@ -11,7 +11,7 @@
 {% endmacro %}
 {% block title %}Aussage A{{ claim.id }}{% endblock %}
 {% block body %}
-<p>{% if claim.case_name %}<a href="/fall/{{ claim.case_name }}#aussagen">Fall {{ claim.case_name }}</a>{% else %}Aussage ohne Fall · <a href="/quellen">Bibliothek</a>{% endif %}</p>
+<p>{% if claim.case_name %}<a href="/fall/{{ claim.case_name }}#aussagen">Fall {{ claim.case_name }}</a>{% else %}Aussage ohne Fall{% if claim.former_case %} (früherer Fall {{ claim.former_case }}, gelöscht){% endif %} · <a href="/quellen">Bibliothek</a>{% endif %}</p>
 <h1>Aussage A{{ claim.id }}</h1>
 <p><strong>{{ claim.text if claim.text is not none else "[gesperrt]" }}</strong></p>
 <p class="muted">{{ status.kind|kind }}{% if status.kind != status.effective_kind %} – ohne geprüften Beleg nur Hypothese{% endif %} · {{ "Modellvorschlag" if claim.origin == "model" else "von " ~ claim.created_by }} · Belegstand {{ status.state }}</p>

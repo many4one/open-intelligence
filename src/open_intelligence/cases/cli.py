@@ -437,6 +437,8 @@ def main(argv=None) -> int:
                 print(f"{case['name']}: {case['title']} ({counts})")
             if not cases and not args.json:
                 print(f"no cases in {ctx.label}")
+            for name in [] if args.json else store.unfinished_deletions():
+                print(f"{name}: deletion not finished; repeat it (case delete {name})")
         elif args.action == "show":
             _show(store, args.name, args.json)
         elif args.action == "confirm":

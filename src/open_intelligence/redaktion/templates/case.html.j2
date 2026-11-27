@@ -64,6 +64,6 @@
 </table>
 {% if removals %}
 <h2>Entfernte Dokumente</h2>
-<ul>{% for r in removals %}<li>{{ {"hint": "Hinweis", "source": "Stellungnahme", "target": "Fassung"}[r.role] }} (SHA-256 <code>{{ r.sha256[:12] }}…</code>) entfernt von {{ r.removed_by }} am {{ r.removed_at[:10] }}: {{ r.reason if r.reason is not none else "[gesperrt]" }}</li>{% endfor %}</ul>
+<ul>{% for r in removals %}<li>{{ {"hint": "Hinweis", "source": "Stellungnahme", "target": "Fassung"}[r.role] }} (SHA-256 <code>{{ r.sha256[:12] }}…</code>) entfernt von {{ r.removed_by }} am {{ r.removed_at[:10] }}: {{ r.reason if r.reason is not none else ("[derzeit nicht prüfbar]" if r.uncheckable else "[gesperrt]") }}</li>{% endfor %}</ul>
 {% endif %}
 {% endblock %}

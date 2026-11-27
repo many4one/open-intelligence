@@ -71,6 +71,6 @@
 
 {% if removed %}
 <h2>Entfernte Zuordnungen</h2>
-<ul>{% for r in removed %}<li>{{ kind_names[r.kind] }} entfernt von {{ r.actor }} am {{ r.at[:10] }}: {{ (r.reason|de) if r.reason is not none else "[gesperrt]" }}</li>{% endfor %}</ul>
+<ul>{% for r in removed %}<li>{{ kind_names[r.kind] }} entfernt von {{ r.actor }} am {{ r.at[:10] }}: {{ (r.reason|de) if r.reason is not none else ("[derzeit nicht prüfbar]" if r.uncheckable else "[gesperrt]") }}</li>{% endfor %}</ul>
 {% endif %}
 {% endblock %}

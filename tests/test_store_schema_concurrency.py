@@ -202,7 +202,7 @@ def test_case_store_is_created_once_by_parallel_openers(root):
         with CaseStore(ctx)._db(create=True):
             pass
     assert hold_and_open(store.path, lambda db: None, opener) == []
-    assert version(store.path) == 8
+    assert version(store.path) == 9
 
 
 def test_case_store_is_migrated_once_by_parallel_openers_and_keeps_its_cases(root):
@@ -219,7 +219,7 @@ def test_case_store_is_migrated_once_by_parallel_openers_and_keeps_its_cases(roo
         with CaseStore(ctx)._db():
             pass
     assert hold_and_open(store.path, version_2, opener) == []
-    assert version(store.path) == 8
+    assert version(store.path) == 9
     assert store.get("alt")["title"] == "Alt"
 
 
@@ -237,7 +237,7 @@ def test_a_failed_case_store_creation_leaves_no_half_created_schema(root, monkey
     monkeypatch.undo()
     with CaseStore(ctx)._db(create=True):
         pass
-    assert version(path) == 8
+    assert version(path) == 9
 
 
 V1_MEMBERS = """CREATE TABLE members (
@@ -297,4 +297,4 @@ def test_a_stale_case_store_version_never_migrates_an_already_migrated_table_aga
     assert errors == []
     with sqlite3.connect(path) as db:
         assert db.execute("SELECT pointer FROM members").fetchall() == [("/statements/0/text",)]
-    assert version(path) == 8
+    assert version(path) == 9
