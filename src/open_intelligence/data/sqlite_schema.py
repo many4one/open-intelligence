@@ -12,7 +12,28 @@ This is the procedure the knowledge store has used since its first migration; ev
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 import sqlite3
+
+# Set while something only reads a partition that is not its own (the research view over several workspaces,
+# C1.4): no store is created or migrated there. ``upgrade`` then raises ``Behind`` instead of changing anything.
+_READING_ONLY: ContextVar[bool] = ContextVar("reading_only", default=False)
+
+
+class Behind(RuntimeError):
+    """A database is not at the current schema version and must not be changed here (``reading_only``)."""
+
+
+@contextmanager
+def reading_only():
+    """Within this block (this thread or task), ``upgrade`` changes no database: one that is not at its target
+    version raises ``Behind``. For reading a partition in which the reader must store nothing."""
+    token = _READING_ONLY.set(True)
+    try:
+        yield
+    finally:
+        _READING_ONLY.reset(token)
 
 
 def statements(script: str) -> list[str]:
@@ -56,6 +77,8 @@ def upgrade(db: sqlite3.Connection, target: int, steps: dict, *, unknown) -> Non
     found = version(db)
     if found == target:
         return
+    if _READING_ONLY.get():
+        raise Behind(f"a database is at schema version {found}, not {target}; it is not changed while only reading")
     if found not in steps:
         raise unknown(found)
     db.execute("BEGIN IMMEDIATE")

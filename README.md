@@ -1009,6 +1009,34 @@ without a case (uploads and what the connectors fetched into it); the public are
   Redaktion (`redaktion/topics.py`) and the command line (`knowledge entry add`, `knowledge link`, `knowledge
   unlink`, `case remove`) are adapters.
 
+**Recherche: search across workspaces with a research release** (C1.4). The page „Recherche“ searches the
+documents (full text; semantic if a local embedding model is set up) and the usable claims of this workspace
+and of the public area.
+- Other workspaces are searched only with a **research release** (Recherchefreigabe): the operator's explicit
+  decision that one person's research view may search the named workspaces together, for a stated purpose,
+  until a date. Without a valid release no other workspace is searched, counted or named; a revocation or
+  expiry holds at the next search.
+- Releases are managed apart from the view: with `knowledge research release --workspaces A,B --purpose TEXT
+  --valid-until YYYY-MM-DD`, `knowledge research releases` and `knowledge research revoke ID --reason TEXT`,
+  or on the page „Recherchefreigaben verwalten“ of a Redaktion started with `--manage-releases`. Only there
+  are the other workspaces of the store listed as possible targets. A release is stored only after the claim
+  index of every named workspace was built.
+- The person of a release is the name given at start (`--actor`), not an authenticated user: whoever can
+  start a command or a Redaktion on this store under a name has that person's view. Releases separate
+  purposes and operations, not people; users and roles are a later step.
+- A release permits reading in the research view only. Nothing is copied or stored in another workspace, and
+  it is neither a transfer of knowledge nor a publication.
+- Each workspace is asked with its own rules: a document that is blocked or may not be read there now, and a
+  claim that is not usable there now (not evidenced, not decided, superseded, text hidden), is no hit and is
+  not counted, in any number, facet or topic. What this workspace blocked is no hit from another one either.
+- Claims are found through a claim index per workspace (derived data, `knowledge claim-index` rebuilds it);
+  every hit is checked again in its workspace at the moment of the search, so a block or a new decision
+  takes effect without rebuilding. A hit names workspace, case, the checks, the evidence with its place and
+  the topics; the same topic (`thema:<name>`) in several workspaces is one topic here.
+- On the command line: `knowledge research documents QUERY` and `knowledge research claims [QUERY] [--topic
+  NAME]`, with `--workspace` for the workspace the view is opened in.
+- A match shows where something is written or what was checked. It does not show that a statement is true.
+
 **Importing a document** (C1.1, „Dokument aufnehmen“ on the same page). The upload uses the same import core as
 `originals import` and the same rules:
 - PDF with a text layer, HTML, Markdown or text up to 64 MB. The kind is decided from the content, not the

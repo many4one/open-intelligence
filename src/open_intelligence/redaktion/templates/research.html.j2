@@ -1,0 +1,47 @@
+{% extends "base.html.j2" %}
+{% block title %}Recherche{% endblock %}
+{% block body %}
+<h1>Recherche</h1>
+<p class="muted">{{ label }} · Durchsucht werden dieser Bereich{% if private %}, der öffentliche Bereich{% endif %}{% if parts %} und, über eine gültige Recherchefreigabe, {% for p in parts %}<strong>{{ p.label }}</strong>{{ ", " if not loop.last }}{% endfor %}{% endif %}. Ohne gültige Freigabe wird kein weiterer Arbeitsbereich durchsucht, gezählt oder genannt. Die Ansicht liest nur: sie speichert und kopiert nichts.</p>
+<form class="karte" method="get" action="/recherche">
+<label for="q">Suchwörter</label><input id="q" type="text" name="q" value="{{ query }}" maxlength="500">
+<label for="was">Suchen in</label><select id="was" name="was">
+<option value="dokumente"{{ " selected" if what == "dokumente" }}>Dokumenten (Volltext)</option>
+<option value="aussagen"{{ " selected" if what == "aussagen" }}>verwendbaren Aussagen</option></select>
+<label for="thema">Thema <span class="muted">(nur für Aussagen; ohne Suchwörter: alle verwendbaren Aussagen des Themas)</span></label><select id="thema" name="thema">
+<option value="">alle Themen</option>{% for t in topics %}<option value="{{ t.identity }}"{{ " selected" if t.identity == topic }}>{{ t.title }}</option>{% endfor %}</select>
+{% if semantic %}<label for="art">Art der Dokumentsuche</label><select id="art" name="art">
+<option value="worte"{{ " selected" if mode == "worte" }}>Wörter (Volltext)</option>
+<option value="semantisch"{{ " selected" if mode == "semantisch" }}>semantisch (ähnliche Passagen)</option>
+<option value="hybrid"{{ " selected" if mode == "hybrid" }}>beides</option></select>{% endif %}
+<button type="submit">Suchen</button>
+</form>
+{% if report %}
+<h2>{{ report.results|length }} {{ "Treffer" }}</h2>
+<p class="muted">Durchsucht: {% for p in report.parts %}{{ p.label }} ({{ p.results }}){% if p.problem %} – {{ p.problem }}{% endif %}{% for note in p.notes %} – {{ note }}{% endfor %}{{ "; " if not loop.last }}{% endfor %}. Gezählt wird nur, was jetzt gezeigt werden darf.</p>
+{% if what == "aussagen" and report.results %}
+<p class="muted">{% if report.facets.case %}Fälle: {% for f in report.facets.case %}{{ f.value }} ({{ f.count }}){{ ", " if not loop.last }}{% endfor %}. {% endif %}{% if report.facets.topic %}Themen: {% for f in report.facets.topic %}{{ f.value }} ({{ f.count }}){{ ", " if not loop.last }}{% endfor %}.{% endif %}</p>
+{% endif %}
+{% if not report.results %}<p>Nichts gefunden.</p>{% endif %}
+{% for r in report.results %}
+<div class="passage ok">
+{% if what == "dokumente" %}
+<p><strong>{% if r.retrieval_id %}<a href="/quelle/{{ r.retrieval_id }}">{{ r.title }}</a>{% else %}{{ r.title }}{% endif %}</strong> · {{ r.scope_label }}{% for c in r.cases %} · Fall {{ c.title }}{% endfor %}{% if r.date %} · {{ r.date }}{% endif %} · {{ r.provider }}</p>
+{% for p in r.passages[:3] %}<p class="muted">{% if p.pages %}S. {{ p.pages|join(", ") }}: {% endif %}{{ p.snippet }}</p>{% endfor %}
+{% else %}
+<p>{% if r.claim %}<a href="/aussage/{{ r.claim }}"><strong>A{{ r.number }}</strong></a>{% else %}<strong>A{{ r.number }}</strong>{% endif %} · {{ r.scope_label }}{% if r.case %} · Fall {{ r.case_title or r.case }}{% endif %} · {{ r.kind|kind }} · Prüfung: {{ r.status.support|label }}{% if r.status.decided_by_wording %} (Wortlaut technisch geprüft){% endif %}{% for t in r.topics %} · Thema {{ t.title }}{% endfor %}</p>
+<p><strong>{{ r.text }}</strong></p>
+{% for e in r.evidence %}<p class="muted">Beleg{% if e.direction != "supports" %} ({{ e.direction|label }}){% endif %}: {{ e.title }}{% if e.page %}, S. {{ e.page }}{% endif %}{% if e.quote %}: „{{ e.quote }}“{% endif %}</p>{% endfor %}
+{% endif %}
+</div>
+{% endfor %}
+<p class="muted">Ein Treffer zeigt, wo etwas steht oder was geprüft wurde. Er belegt nicht, dass eine Aussage wahr ist. Treffer aus einem anderen Arbeitsbereich werden hier nur gelesen; übernommen wird nichts.</p>
+{% endif %}
+{% if private %}
+<h2>Recherchefreigaben</h2>
+{% if parts %}<p>Für diese Ansicht gelten jetzt:</p>
+<ul>{% for p in parts %}{% for r in p.releases %}<li><strong>{{ p.label }}</strong>: {{ r.purpose }} (gültig bis {{ r.valid_until[:10] }})</li>{% endfor %}{% endfor %}</ul>
+{% else %}<p>Für diese Ansicht gilt jetzt keine Recherchefreigabe; durchsucht werden nur dieser und der öffentliche Bereich.</p>{% endif %}
+<p class="muted">Die Ansicht gehört zu dem Namen, mit dem die Redaktion gestartet wurde ({{ actor }}); das ist keine Anmeldung. Freigaben legt die Bedienerin an und widerruft sie{% if manage %}: <a href="/recherche/freigaben">Recherchefreigaben verwalten</a>{% else %} in einer dafür gestarteten Redaktion (--manage-releases) oder auf der Kommandozeile (knowledge research release){% endif %}.</p>
+{% endif %}
+{% endblock %}

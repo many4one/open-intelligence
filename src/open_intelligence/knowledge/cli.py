@@ -31,15 +31,26 @@
     open-intelligence knowledge article preflight SLUG --purpose TEXT [--case NAME] [--version N]
     open-intelligence knowledge article release SLUG --purpose TEXT --out DIR [--case NAME] [--version N]
     open-intelligence knowledge article exports [SLUG]
+    open-intelligence knowledge claim-index
+    open-intelligence knowledge research release --workspaces A,B --purpose TEXT --valid-until YYYY-MM-DD [--person NAME]
+    open-intelligence knowledge research releases | revoke RELEASE --reason TEXT
+    open-intelligence knowledge research documents QUERY [--mode words|semantic|hybrid] [--phrase] [--model-dir D]
+    open-intelligence knowledge research claims [QUERY] [--topic NAME]
 
 ``--doc`` names a document as the case pages do (S1 … sources, T1 … versions, in the order of
 ``case order``). ``--state`` is the evidence state shown by ``show``: an assessment is accepted only
 for the current one. A history reference from ``--result`` is unchecked until ``show --verify``
 computes the case again and finds the same finding; ``--recompute`` computes it at once. Every command
 takes --actor, --store and --workspace.
+
+``research``: the personal research view (C1.4). It searches the workspace given with ``--workspace``, the
+public area and, only with a valid research release for ``--actor`` that names that workspace, the other
+workspaces of the release. A release is the operator's explicit decision; it permits reading in this view and
+nothing else. ``claim-index`` builds the derived index the search in claims uses.
 """
 
 import argparse
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import sys
@@ -51,6 +62,7 @@ from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeError
 from open_intelligence.documents import source_text
+from open_intelligence.documents.index import QueryError
 from open_intelligence.knowledge.articles import BASES, KINDS, Articles, front_matter
 from open_intelligence.knowledge.export import ExportError, Exporter
 from open_intelligence.knowledge.labels import TODAY, state_name
@@ -290,7 +302,102 @@ def build_parser() -> argparse.ArgumentParser:
                                      "is gone or not permitted")
     p.add_argument("--apply", action="store_true")
     _common(p)
+    p = sub.add_parser("claim-index", help="build this scope's claim index anew from the claims usable now "
+                                           "(derived search data; the search in claims uses it)")
+    _common(p)
+    research = sub.add_parser("research", help="research view over several workspaces: releases "
+                                               "(Recherchefreigaben) and the search they permit") \
+        .add_subparsers(dest="what", required=True)
+    p = research.add_parser("release", help="create a research release: this person's research view may search "
+                                            "the named workspaces together, for this purpose, until it expires "
+                                            "or is revoked; it copies and transfers nothing")
+    p.add_argument("--workspaces", required=True, help="labels or ids of at least two workspaces, comma-separated")
+    p.add_argument("--purpose", required=True, help="what the combined search is for (recorded)")
+    p.add_argument("--valid-until", required=True, dest="valid_until",
+                   help="YYYY-MM-DD (end of that day, UTC) or a date and time with a time zone")
+    p.add_argument("--person", help="whose research view it is for (default: --actor)")
+    _common(p)
+    p = research.add_parser("releases", help="list the research releases of this store and their state")
+    _common(p)
+    p = research.add_parser("revoke", help="revoke a research release (recorded; holds at the next search)")
+    p.add_argument("release", help="release id (at least 6 characters)")
+    p.add_argument("--reason", required=True)
+    _common(p)
+    p = research.add_parser("documents", help="search the originals of this workspace, the public area and the "
+                                              "workspaces a valid release names")
+    p.add_argument("query")
+    p.add_argument("--mode", choices=("words", "semantic", "hybrid"), default="words")
+    p.add_argument("--phrase", action="store_true", help="search the words as one phrase")
+    p.add_argument("--model-dir", dest="model_dir",
+                   help="local embedding model directory for semantic and hybrid (default: $OI_EMBEDDING_MODEL)")
+    _common(p)
+    p = research.add_parser("claims", help="search the usable claims of this workspace, the public area and the "
+                                           "workspaces a valid release names")
+    p.add_argument("query", nargs="?", default="")
+    p.add_argument("--topic", default="", help="only claims assigned to this topic (thema:<name> or <name>)")
+    _common(p)
     return parser
+
+
+def _research(ctx, args) -> int:
+    """Releases and the research view. The rules are those of ``data.releases`` and ``knowledge.research``."""
+    from open_intelligence.data.releases import ResearchReleases
+    from open_intelligence.knowledge import research
+    releases = ResearchReleases(args.store)
+    names = {w.workspace_id: w.label for w in releases.registry.list()[0]}
+    now = datetime.now(timezone.utc)
+
+    def line(release) -> str:
+        state = {"valid": "gültig", "expired": "abgelaufen", "revoked": "widerrufen"}[release.state(now)]
+        return (f"{release.release_id[:12]}  {state:<10} bis {release.valid_until[:10]}  für {release.person}  "
+                f"Bereiche: {', '.join(names.get(w, w[:8]) for w in release.workspaces)}  Zweck: {release.purpose}")
+    if args.what == "release":
+        from open_intelligence.knowledge import release_admin
+        release, built = release_admin.create(
+            ctx, cli_common.operator_authority(args.actor, READ_OPERATIONS),
+            [w.strip() for w in args.workspaces.split(",") if w.strip()], purpose=args.purpose,
+            valid_until=args.valid_until, actor=args.actor, person=args.person)
+        _print(args, {**release.as_dict(), "claim_indexes": built},
+               ["Recherchefreigabe angelegt: " + line(release),
+                "Sie erlaubt nur die persönliche Rechercheansicht; nichts wird kopiert oder übernommen."])
+        return cli_common.OK
+    if args.what == "releases":
+        found, invalid = releases.list()
+        _print(args, {"releases": [r.as_dict() | {"state": r.state(now)} for r in found], "unreadable": invalid},
+               [line(r) for r in found] + [f"NICHT LESBAR (gilt nicht): {name}" for name in invalid]
+               or ["keine Recherchefreigaben"])
+        return cli_common.OK if found else cli_common.NOTHING
+    if args.what == "revoke":
+        release = releases.revoke(args.release, actor=args.actor, reason=args.reason)
+        _print(args, release.as_dict(), ["Recherchefreigabe widerrufen: " + line(release)])
+        return cli_common.OK
+    authority = cli_common.operator_authority(args.actor, set(READ_OPERATIONS) | {Operation.REFERENCE})
+    if args.what == "documents":
+        encoder = None
+        if args.mode != "words":
+            import os
+            from open_intelligence.documents.embeddings import ENV_MODEL, Encoder
+            encoder = (ENCODER or Encoder)(args.model_dir or os.environ.get(ENV_MODEL, ""))
+        report = research.documents(ctx, authority, args.query, person=args.actor, mode=args.mode,
+                                    phrase=args.phrase, encoder=encoder)
+        lines = [f"{r['scope_label']}: {r['title']}" + (f" (S. {r['passages'][0]['pages']})"
+                                                        if r["passages"][0]["pages"] else "")
+                 + f"\n    {r['passages'][0]['snippet']}" for r in report["results"]]
+    else:
+        topic = args.topic if not args.topic or args.topic.startswith("thema:") else f"thema:{args.topic}"
+        report = research.claims(ctx, authority, args.query, person=args.actor, topic=topic)
+        lines = [f"{r['scope_label']}" + (f", Fall {r['case']}" if r["case"] else "") + f": A{r['number']} "
+                 f"({r['kind']}, Prüfung {r['status']['support']}) {r['text']}"
+                 + "".join(f"\n    Beleg: {e['title']}" + (f", S. {e['page']}" if e["page"] else "")
+                           + (f": „{e['quote']}“" if e["quote"] else "") for e in r["evidence"])
+                 for r in report["results"]]
+    lines += [f"durchsucht: {p['label']} ({p['results']} Treffer)" + (f"; {p['problem']}" if p["problem"] else "")
+              + "".join(f"; {note}" for note in p["notes"]) for p in report["parts"]]
+    _print(args, report, lines)
+    return cli_common.OK if report["results"] else cli_common.NOTHING
+
+
+ENCODER = None  # replaced in tests: callable(model_dir) -> encoder
 
 
 def _ref(value: str) -> tuple[str, str]:
@@ -521,8 +628,14 @@ def main(argv=None) -> int:
         authority = cli_common.operator_authority(args.actor, operations)
         ctx = cli_common.context(args.store, args.workspace)
         store = KnowledgeStore(ctx, authority)
-        action = args.action if args.action not in ("entry", "claim", "evidence", "article", "text") \
+        action = args.action if args.action not in ("entry", "claim", "evidence", "article", "text", "research") \
             else f"{args.action} {args.what}"
+        if args.action == "research":
+            return _research(ctx, args)
+        if action == "claim-index":
+            meta = store.rebuild_claim_index()
+            _print(args, meta, [f"{ctx.label}: Aussagenindex neu aufgebaut, {meta['claims']} verwendbare Aussagen"])
+            return cli_common.OK
         if args.action == "article":
             return _article(Articles(store), action.split()[1], args)
         if action == "migrate":
@@ -620,7 +733,7 @@ def main(argv=None) -> int:
             _print(args, found, [f"{f['kind']} {f['id']}: {f['reason']}" for f in found]
                    + [("gelöscht" if args.apply else "nur aufgelistet; mit --apply löschen") if found
                       else "nichts zu entfernen"])
-    except (KnowledgeError, CaseError, source_text.OriginalError, ScopeError) as error:
+    except (KnowledgeError, CaseError, source_text.OriginalError, ScopeError, QueryError) as error:
         print(f"error: {error}", file=sys.stderr)
         return cli_common.USAGE
     except (StoreError, OSError) as error:

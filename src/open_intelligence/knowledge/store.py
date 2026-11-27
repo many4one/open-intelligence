@@ -33,6 +33,7 @@ Trust (review of #147):
 from __future__ import annotations
 
 import contextlib
+import hashlib
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
@@ -403,10 +404,16 @@ class KnowledgeStore:
     ``compute(case, actor)`` returns the comparison result of a case computed now; by default
     ``recompute_case``. It is code, never data: no file can stand in for it."""
 
-    def __init__(self, ctx, authority, *, compute=None):
+    def __init__(self, ctx, authority, *, compute=None, read_only: bool = False):
         for operation in READ_OPERATIONS:
             authority.require(operation)
         self.ctx, self.authority = ctx, authority
+        # ``read_only``: for reading a scope in which the reader must store nothing (the research view over
+        # several workspaces, C1.4). The database is opened read-only and never created or migrated; every
+        # writing method fails; and what a reading would otherwise record (evidence whose original is gone or
+        # no longer permitted, ``_sweep``) is only held in memory for this object, with the same effect on
+        # what is shown: such evidence counts as not checkable, its claim is not usable and has no text.
+        self.read_only = read_only
         self.compute = compute or (lambda case, actor: recompute_case(ctx, case, actor))
         self.path = ctx.directory / "wissen.sqlite3"
         self.texts = ctx.directory / "wissen" / "texte"
@@ -418,14 +425,24 @@ class KnowledgeStore:
 
     @contextmanager
     def _db(self):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        db = sqlite3.connect(self.path, timeout=5, isolation_level=None)
+        if self.read_only:
+            if self.path.is_symlink() or not self.path.is_file():
+                raise KnowledgeError(f"no knowledge database in {self.ctx.label}")
+            db = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, timeout=5, isolation_level=None)
+        else:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            db = sqlite3.connect(self.path, timeout=5, isolation_level=None)
         try:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA foreign_keys=ON")
-            # Deleted content is overwritten in the database file itself (not in copies, see block()).
-            db.execute("PRAGMA secure_delete=ON")
-            self._upgrade(db)
+            if self.read_only:
+                if sqlite_schema.version(db) != SCHEMA_VERSION:
+                    raise KnowledgeError(f"the knowledge database of {self.ctx.label} is not at the current "
+                                         "schema version; it is not changed while only reading")
+            else:
+                # Deleted content is overwritten in the database file itself (not in copies, see block()).
+                db.execute("PRAGMA secure_delete=ON")
+                self._upgrade(db)
             yield db
         finally:
             db.close()
@@ -480,6 +497,8 @@ class KnowledgeStore:
 
     @contextmanager
     def _transaction(self):
+        if self.read_only:
+            raise KnowledgeError(f"{self.ctx.label} is only read here; nothing is stored in it")
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
             try:
@@ -585,6 +604,18 @@ class KnowledgeStore:
                     self._unverifiable.add(row["id"])  # fail closed, but keep everything
                     continue
                 self._unverifiable.discard(row["id"])
+        if self.read_only:
+            # Nothing is recorded in a scope that is only read: what would be withdrawn or would get a new
+            # evidence state counts, for this object, as not checkable (hidden, never usable).
+            self._unverifiable.update(row["id"] for row, _ in found)
+            with self._db() as db:
+                blocked = self._blocked_here(db)
+                if blocked:
+                    self._unverifiable.update(
+                        row["id"] for claim in claims for row in db.execute(
+                            "SELECT * FROM evidence WHERE claim = ?", (claim,)).fetchall()
+                        if self._rests_on(db, row, blocked))
+            return
         if found:
             with self._transaction() as db:
                 for row, detail in found:
@@ -1028,6 +1059,98 @@ class KnowledgeStore:
             rows = [self._claim_row(db, claim_id, present) for claim_id in ids]
         # the claims of a case are those of the case that exists now, not of a deleted one of the same name
         return rows if case is None else [row for row in rows if row["case_name"] == case]
+
+    # -- claim index (derived, C1.4) ------------------------------------------------------------
+
+    def usable_claims(self, ids: list[int] | None = None) -> list[dict]:
+        """The claims that may be used now (``status``: evidenced, decided, not superseded, text not hidden),
+        each with its ``status``; ``ids``: only among these (unknown ids are skipped). The one answer to
+        „what may a search in claims show“: asked at every search for every candidate."""
+        if ids is None:
+            rows = self.claims()
+        else:
+            rows = []
+            for claim_id in dict.fromkeys(ids):
+                try:
+                    rows.append(self.claim(claim_id))
+                except KnowledgeError:
+                    continue
+        found = []
+        for claim in rows:
+            if claim["hidden"] or claim["text_hidden"] or claim["text"] is None:
+                continue
+            status = self.status(claim["id"])
+            if status["usable"]:
+                found.append({**claim, "status": status})
+        return found
+
+    def claim_sources(self, claim_id: int) -> set[str]:
+        """SHA-256 of every original the evidence of a claim rests on (quotes and Verlauf findings)."""
+        with self._db() as db:
+            return {sha256 for row in db.execute("SELECT * FROM evidence WHERE claim = ?", (claim_id,)).fetchall()
+                    for sha256 in self._sources(db, row)}
+
+    def claim_fingerprint(self) -> str:
+        """A digest of everything in this database the usability of claims is computed from: **every value of
+        every row** of claims, evidence, evidence states, checks, decisions, blocks, withdrawals and text
+        releases. The claim index records it when it is built; a different value now means it is behind, also
+        after a change of an existing row that adds none. Changes outside the database (a source's rules, a
+        block of the public area, the case store) do not show here; the search checks every hit against them
+        anyway."""
+        tables = ("claims", "evidence", "evidence_states", "verifications", "assessments", "blocks",
+                  "invalidations", "text_releases")
+        state = hashlib.sha256()
+        with self._db() as db:
+            db.execute("BEGIN")  # one snapshot of all tables
+            try:
+                for table in tables:
+                    state.update(f"\x00{table}\x00".encode())
+                    for row in db.execute(f"SELECT rowid, * FROM {table} ORDER BY rowid"):
+                        state.update(repr(tuple(row)).encode())
+            finally:
+                db.execute("ROLLBACK")
+        return state.hexdigest()[:32]
+
+    def rebuild_claim_index(self) -> dict:
+        """Build this scope's claim index anew from the claims usable now; returns what it says about itself
+        (``ClaimIndex.meta``). Derived data of this scope: never called for a scope that is only read."""
+        if self.read_only:
+            raise KnowledgeError(f"{self.ctx.label} is only read here; nothing is stored in it")
+        # Finding the usable claims may itself record something (evidence whose permission was withdrawn):
+        # the fingerprint stored is the one of the state the claims were read from, taken again afterwards
+        # until it stands still, so a fresh index is never behind because of its own build, and a change by
+        # someone else during the build is not missed.
+        fingerprint = self.claim_fingerprint()
+        for _ in range(3):
+            usable = self.usable_claims()
+            after = self.claim_fingerprint()
+            if after == fingerprint:
+                break
+            fingerprint = after
+        else:
+            fingerprint = ""  # still changing: stored as behind, the next search builds again
+        rows = [(c["id"], c["text"]) for c in usable]
+        index = self.ctx.claim_index()
+        meta = index.rebuild(rows, fingerprint=fingerprint, protection=self.ctx.protection)
+        # The database and the index are two files: a write between the last reading above and the stored
+        # index cannot be excluded. It is looked for right after storing; if there was one, the index says of
+        # itself that it is behind (no fingerprint), instead of naming a state it may not hold. Every search
+        # compares the fingerprint with the database again in any case (``claim_index_state``).
+        if fingerprint and self.claim_fingerprint() != fingerprint:
+            meta = index.rebuild(rows, fingerprint="", protection=self.ctx.protection)
+        return meta
+
+    def claim_index_state(self) -> dict:
+        """``built`` (is there an index of this scope), ``current`` (built from the database as it is now),
+        and what the index says about itself (``meta``)."""
+        meta = self.ctx.claim_index().meta()
+        if meta is None:
+            return {"built": False, "current": False, "meta": None}
+        try:
+            current = meta.get("fingerprint") == self.claim_fingerprint()
+        except KnowledgeError:
+            current = False
+        return {"built": True, "current": current, "meta": meta}
 
     # -- text versions --------------------------------------------------------------------------
 
@@ -2165,6 +2288,9 @@ class KnowledgeStore:
                     self._forget_link_texts(db, kind, str(target))
             for claim in affected:
                 self._new_state(db, claim, f"{kind} {target} {'deleted' if delete else 'blocked'}")
+        # The claim index is derived from the texts of usable claims: after a block or a deletion it is removed
+        # and built again from what is usable then, so nothing blocked or deleted stays findable in it.
+        self.ctx.claim_index().clear()
         if kind == "text_version" and delete:
             path = self._text_path(row["sha256"])
             if not self._text_users(row["sha256"], target) and path.is_file() and not path.is_symlink():

@@ -78,6 +78,7 @@ MAX_BODY_BYTES = MAX_UPLOAD_BYTES + 1024 * 1024
 # planned for phase C and shown as such, never as working links.
 NAV = (("Übersicht", "/", ("/",)), ("Fälle", "/faelle", ("/faelle", "/fall/", "/aussage/", "/textfassung/")),
        ("Quellen", "/quellen", ("/quellen", "/quelle/")), ("Themen", "/themen", ("/themen", "/eintrag/")),
+       ("Recherche", "/recherche", ("/recherche",)),
        ("Wissensbibliothek", None, "Phase C"),
        ("Organisationen", None, "Phase C"),
        ("Offene Prüfungen", "/pruefungen", ("/pruefungen",)), ("Artikel", "/artikel", ("/artikel",)),
@@ -98,12 +99,17 @@ class Config:
     opens one session once; the session has a token of its own, so the start address cannot be used
     again (for example from the shell history or the browser history)."""
 
-    def __init__(self, store: str, workspace: str | None, actor: str, token: str, export_dir: str | None = None):
+    def __init__(self, store: str, workspace: str | None, actor: str, token: str, export_dir: str | None = None,
+                 manage_releases: bool = False):
         if not actor.strip():
             raise ValueError("the Redaktion needs the operator's name (--actor)")
         if len(token) < 32:
             raise ValueError("the start token must be long and random")
         self.store, self.workspace, self.actor, self.token = store, workspace, actor.strip(), token
+        # Whether this Redaktion also manages research releases (C1.4): chosen by the operator at start
+        # (``--manage-releases``). Only then is there a page that names other workspaces as possible targets
+        # and lists every release of this workspace; the research view itself never does.
+        self.manage_releases = bool(manage_releases)
         # Released exports go only into folders below this one, chosen at start (never a path from a form).
         self.export_dir = Path(export_dir).resolve() if export_dir else Path(store).resolve().parent / "exporte"
         self.session = secrets.token_urlsafe(32)
@@ -616,6 +622,7 @@ def create_app(config: Config) -> Starlette:
     """The Redaktion for one store, workspace and operator."""
     from open_intelligence.redaktion.sources import routes as source_routes
     from open_intelligence.redaktion.topics import routes as topic_routes
+    from open_intelligence.redaktion.research import routes as research_routes
     from open_intelligence.redaktion.writing import routes as writing_routes
     # Uploads stay in memory up to the limit, never in a temporary file outside the workspace (C1.0c).
     MultiPartParser.spool_max_size = MAX_BODY_BYTES
@@ -629,7 +636,7 @@ def create_app(config: Config) -> Starlette:
               Route("/original/{rid}", original_page), Route("/schutzstufe", set_protection, methods=["POST"]),
               Route("/aussage/{id:int}/verlauf", add_history, methods=["POST"]),
               Route("/aussage/{id:int}/freigeben", release_text, methods=["POST"]), *source_routes(),
-              Route("/textfassung/{id:int}", text_page), *writing_routes(), *topic_routes(),
+              Route("/textfassung/{id:int}", text_page), *writing_routes(), *topic_routes(), *research_routes(),
               Mount("/kern", app=StaticFiles(directory=pages.KERN_DIR), name="kern")]
     app = Starlette(routes=routes, middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS),
                                                           www_redirect=False),

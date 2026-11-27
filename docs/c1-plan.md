@@ -94,7 +94,8 @@ es gibt keine zweite Speicherlogik.
 ### 4. Speicherzugriff nur über die Speicherklassen
 
 Fachfunktionen und Handler nennen keine Dateipfade und kein SQL außerhalb von `OriginalStore`,
-`DocumentIndex`, `KnowledgeStore` und `Articles`. So bleibt der spätere Austausch gegen PostgreSQL und
+`DocumentIndex`, `KnowledgeStore`, `Articles` und, seit C1.4, `ClaimIndex` (Aussagenindex) und
+`ResearchReleases` (Recherchefreigaben, als Dateien wie die Bereichsmanifeste). So bleibt der spätere Austausch gegen PostgreSQL und
 einen Dokumentenspeicher möglich.
 
 ### 5. Bestandsdaten und neu erzeugbare Daten
@@ -217,7 +218,7 @@ effiziente Ein-Personen-Redaktion mit KI-Unterstützung, ohne automatisierbare P
 | C1.1 | **Dokumentenimport in der Redaktion** (umgesetzt und stabilisiert, #167, #168, #173; Abnahme mit 11 echten Dokumenten und einem echten HTML-Dokument, PDF mit Docling, im PR #167). Seite „Quellen“: Datei hochladen (PDF, HTML, Markdown, Text; DOCX nur, wenn die vorhandene Extraktion es sicher kann); Herkunft (öffentliche Adresse oder intern), Titel, Verfasser, Datum. Quellregeln wie bei `originals import`, über denselben Importkern (`acquisition/imports.py`); intern standardmäßig vertraulich und ohne externe KI; externe KI nur mit ausdrücklicher Wahl, auch mit angegebener Adresse (ADR-072). **Aus C1.0e: Textfreigabe in der Redaktion** (umgesetzt). Eine Aussage, deren Text nach einem zurückgezogenen oder gesperrten Beleg verborgen ist, ließ sich bisher nur in der Kommandozeile freigeben (`knowledge claim release`). C1.1 bringt dafür eine Schaltfläche auf der Aussageseite, über `KnowledgeStore.release_text` mit ausdrücklicher Bestätigung; dafür bekommt `release_text` eine Begründung, die gespeichert wird (die Person entscheidet, dass der Text nichts Geschütztes wiederholt). Textfassung und Indexierung als Hintergrundauftrag mit Statusanzeige; OCR nur auf Wunsch und lokal (in C1.1 nicht angeboten: gescannte PDF bekommen keine Textfassung, die Seite sagt das) | 10 echte Dokumente verschiedener Art: Text lesbar, Zitat daraus verifiziert; Grenzen für Größe und Zeit, Dateityp nach Inhalt, sichere Parser, nichts wird ausgeführt |
 | C1.2 | **Bibliothek je Bereich** (umgesetzt und abgeschlossen, #175, #176; Abnahme mit 12 echten Dokumenten im PR #175): alle Originale des Bereichs, nicht nur Fallmitglieder, mit Titel, Herkunft, Datum, SHA-256, Quellregeln, Schutzstufe, Extraktionsstand, Fällen und Themen. Dokumentseite mit Text, Fundstellen und „Aussage aus diesem Dokument“ (auch ohne Fall); Filter und Volltextsuche im Bereich | Aussage aus einem importierten Gutachten ohne Fall angelegt, geprüft und in einem Artikel zitiert |
 | C1.3 | **Themen, Mehrfachzuordnung und Beziehungen** (umgesetzt und abgeschlossen, #178, #179; Abnahme mit Testdaten): Themen anlegen; Dokumente, Aussagen und Fälle zuordnen; Themenseite. **Oberfläche für Widersprüche und Beziehungen:** Aussagen als widersprechend verbinden, Wissenseintrag mit seinen Aussagen nebeneinander, „strittig“ sichtbar. Zuordnungen mit Grund entfernen | ein Dokument in zwei Themen und zwei Fällen ohne Kopie; Widerspruch im Browser angelegt und auf der Eintragsseite sichtbar |
-| C1.4 | **Fallübergreifende Suche:** Recherchefreigabe anlegen, ansehen, widerrufen; (a) Volltext und semantisch in Originalen der freigegebenen Bereiche; (b) Suche nur in verwendbaren Aussagen über einen neuen, neu erzeugbaren Aussagenindex je Bereich, mit Status, Belegen, Fundstelle, Bereich und Fall | ohne Freigabe keine fremden Bereiche (auch keine Zahlen); mit Freigabe finden sich bestätigte Aussagen zu einem Thema in mehreren Fällen; gesperrte Quelle verschwindet aus Treffern, Zahlen und Facetten ohne Neuaufbau; Widerruf wirkt sofort |
+| C1.4 | **Fallübergreifende Suche** (umgesetzt und abgeschlossen, #181; Abnahme mit Testdaten): Recherchefreigabe anlegen, ansehen, widerrufen; (a) Volltext und semantisch in Originalen der freigegebenen Bereiche; (b) Suche nur in verwendbaren Aussagen über einen neuen, neu erzeugbaren Aussagenindex je Bereich, mit Status, Belegen, Fundstelle, Bereich und Fall | ohne Freigabe keine fremden Bereiche (auch keine Zahlen); mit Freigabe finden sich bestätigte Aussagen zu einem Thema in mehreren Fällen; gesperrte Quelle verschwindet aus Treffern, Zahlen und Facetten ohne Neuaufbau; Widerruf wirkt sofort |
 
 **Reihenfolge:** C1.0d vor C1.1, weil Dokumentenimport und KI-Vorschläge auf diesem Prüfmodell aufbauen.
 
@@ -255,6 +256,14 @@ Offen und nicht blockierend für C1.3 bleiben die dokumentierten Punkte des Sich
 Dokumenten. Was C1.3 über Themen, Zuordnungen und Widersprüche hinaus festlegt (Schutz der Notizen und
 Entfernungsgründe, Fallmitgliedschaft, Identität gelöschter Fälle, wiederholbare Falllöschung, Fallspeicher
 Schema 9), steht mit seinen Einschränkungen unter „Grenzen“ („Aus C1.3“).
+
+**Stand 27.11.2026: C1.4 ist abgeschlossen (#181, gemergt nach mehreren unabhängigen Codeprüfungen). Damit
+ist C1 abgeschlossen; als Nächstes folgt C2, noch nicht begonnen.** Die Abnahme lief mit Testdaten, nicht mit
+echten Dokumenten, und die semantische Suche nur mit dem Testmodell der Suite. Was C1.4 festlegt
+(Recherchefreigabe, Rechercheansicht und getrennte Verwaltung, Aussagenindex, Nur-Lesen in anderen Bereichen),
+steht mit seinen Einschränkungen unter „Grenzen“ („Aus C1.4“). Für den lokalen Einzelplatzbetrieb
+hingenommen und dort benannt: Personennamen sind nicht authentifiziert, Freigabedateien nicht signiert.
+Offen und getrennt geführt: die Prüfung der Bestandsdaten auf nicht kanonische Beziehungskennungen (#180).
 
 **Präzisierung bei der Umsetzung von C1.0d:** Eine übernommene Aussage ist an ihren Text, an den Belegstand
 der *eigenen* Aussage und an ihren Abschnitt (Überschriften, Tabellenkopf) gebunden, nicht an die
@@ -305,7 +314,9 @@ bleibt auch ohne JavaScript bedienbar.
   Grenzen bei Sicherungen und Datenträgern bleiben im Sicherheitsstrang ([plan.md](plan.md)).
 - **Bereichsgrenzen:** Nichts wird bereichsübergreifend gespeichert. Interne Uploads verlassen ihren
   Bereich nicht und werden nie im Volltext exportiert.
-- **Keine Modellaufrufe in C1,** weder extern noch lokal.
+- **Keine Modellaufrufe in C1,** weder extern noch lokal. Ausnahme seit C1.4: Die semantische Suche der
+  Rechercheansicht nutzt, wie `documents search`, ein lokal eingerichtetes Einbettungsmodell; ohne es gibt es
+  nur die Volltextsuche. Ein Sprachmodell wird nirgends aufgerufen.
 
 ## Grenzen
 
@@ -389,8 +400,80 @@ bleibt auch ohne JavaScript bedienbar.
   Aussage ohne Fall (`former_case` nennt den gelöschten): Aussageseite, Fallansicht, Belegregel, Verlauf. Ein
   neuer Fall desselben Namens übernimmt nichts, auch nicht in derselben Sekunde. Ihre Belege werden dann wie
   bei jeder Aussage ohne Fall nicht mehr an Falldokumente gebunden. Fälle, die vor Schema 8 gelöscht wurden,
-  haben keinen Eintrag in `case_deletions`; für sie gilt nur der Zeitvergleich. Themen gelten je Bereich; die
-  Zusammenführung gleicher Themen über Bereiche folgt mit der Recherchefreigabe (C1.4).
+  haben keinen Eintrag in `case_deletions`; für sie gilt nur der Zeitvergleich. Themen gelten je Bereich;
+  zusammengeführt werden gleiche Themen nur in der Rechercheansicht, über ihre Kennung (C1.4).
+- Aus C1.4: Eine Recherchefreigabe (`data/releases.py`) nennt Zweck, mindestens zwei Arbeitsbereiche, die
+  Person, deren Rechercheansicht sie gilt, Zeitpunkt und Gültigkeit; Anlegen und Widerruf stehen in der
+  Freigabe selbst, gelöscht wird sie nie. Sie gilt für die Ansicht dieser Person in jedem der genannten
+  Bereiche. Protokolliert werden Anlegen und Widerruf, nicht die einzelnen Suchanfragen. Jede Freigabe wird
+  beim Lesen und vor dem Speichern vollständig geprüft (`releases.validate`): Inhalt, Zeiten (angelegt nicht
+  in der Zukunft, gültig bis nach dem Anlegen) und Widerruf (wann, wer, warum; Zeitpunkt zwischen Anlegen und
+  jetzt). Eine Datei, die das nicht erfüllt, ist keine Freigabe. Die Dateien sind nicht signiert: Wer in den
+  Speicher schreiben kann, kann eine stimmige Freigabe anlegen, wie er einen Arbeitsbereich anlegen kann.
+- Aus C1.4: Die Freigaben werden zu Beginn einer Suche und **unmittelbar vor der Ausgabe erneut** gelesen.
+  Endet eine Freigabe während einer laufenden Suche (Widerruf, Ablauf, beschädigte Datei, Bereich ohne
+  Schutzstufe), enthält die Antwort nichts aus dem betroffenen Bereich und nennt ihn nicht. Eine Seite, die
+  mehr als die Suche zeigt (Suchergebnis, Themenliste, geltende Freigaben), beruht als Ganzes auf **einer**
+  letzten Lesung der Freigaben (`research.view`): Suche und Themen werden zuerst gelesen, die Freigaben
+  zuletzt, und alles wird auf das gekürzt, was diese Lesung nennt; danach wird nichts mehr gelesen. Zwischen
+  dieser Lesung und der Anzeige im Browser liegt nur noch das Erzeugen der Seite; eine schon angezeigte Seite
+  wird nicht zurückgeholt.
+- Aus C1.4: Die Themenliste der Rechercheansicht nennt ein Thema nur, wenn es in einem Bereich der Ansicht
+  mindestens eine Aussage hat, die die Suche jetzt zeigen würde. Themen nur mit ungeprüften, verworfenen,
+  gesperrten oder nicht mehr erlaubten Aussagen, oder nur mit Dokumenten und Fällen, fehlen dort (auf der
+  Seite „Themen“ des eigenen Bereichs stehen sie weiter).
+- Aus C1.4, Zugriffsgrenze: **Die Rechercheansicht** (`knowledge/research.py`, Seite „Recherche“) nennt
+  keinen Arbeitsbereich, den keine für diese Person gültige Freigabe nennt: nicht in Treffern, Zahlen,
+  Facetten oder der Themenliste, und auch keine widerrufene, abgelaufene oder fremde Freigabe. **Die
+  Verwaltung** (`knowledge/release_admin.py`) ist davon getrennt und nennt die anderen Arbeitsbereiche des
+  Speichers als mögliche Ziele sowie alle Freigaben des Bereichs. Sie gibt es nur dort, wo Verwalten gemeint
+  ist: auf der Kommandozeile (`knowledge research release | releases | revoke`, wie `workspace list`) und in
+  einer Redaktion, die mit `--manage-releases` gestartet wurde; sonst antwortet die Verwaltungsseite mit 403.
+- Aus C1.4, bestehende Einschränkung: **Personennamen sind nicht authentifiziert.** Die Person einer Freigabe
+  ist, wie der Akteur überall, der beim Start genannte Name (`--actor`). Wer auf diesem Speicher ein Kommando
+  oder eine Redaktion mit einem Namen starten kann, hat die Ansicht und die Verwaltungsrechte dieses Namens;
+  die Freigabe trennt Vorgänge und Zwecke, nicht Menschen. C1.4 führt keine Benutzerverwaltung ein; Benutzer
+  und Rollen kommen mit Schritt E in dieselbe Prüfung.
+- Aus C1.4: Eine Freigabe entsteht erst, nachdem der Aussagenindex jedes genannten Bereichs gebaut ist
+  (`release_admin.create`: prüfen, Indizes bauen, speichern). Scheitert ein Index, gibt es keine Freigabe;
+  ein schon gebauter Index bleibt (abgeleitete Daten seines Bereichs), ein neuer Versuch baut alle neu.
+- Aus C1.4: Die Rechercheansicht (`knowledge/research.py`) fragt jeden Bereich mit seinem eigenen Kontext:
+  Originale über die Schranke seiner Bibliothek, Aussagen über seinen Wissensspeicher (verwendbar: belegt,
+  entschieden, nicht ersetzt, Text nicht verborgen). Was im Bereich der Ansicht gesperrt ist, ist auch aus
+  einem anderen Bereich kein Treffer (strengste Regel, ADR-036). In einem anderen Bereich wird nichts
+  gespeichert: sein Wissensspeicher wird nur lesend geöffnet, kein Schema wird nachgezogen
+  (`sqlite_schema.reading_only`). Ein Bereich, dessen Speicher nicht auf aktuellem Schema-Stand sind oder
+  gerade nicht lesbar sind, liefert nichts und wird als „nicht lesbar“ genannt, bis er einmal in sich
+  geöffnet wurde.
+- Aus C1.4: Dokumenttreffer werden je Partition gesucht und geprüft (`library.search_partitions`): Ein Treffer
+  ist die Kopie der Partition, in deren Index er gefunden wurde, mit deren Metadaten und Adresse. Dieselben
+  Bytes im Arbeitsbereich und im öffentlichen Bereich sind zwei Treffer, einer oder keiner, jeder für sich;
+  eine Kopie, die in ihrer Partition nicht durch die Schranke kommt, wird nicht über die Kopie der anderen
+  gezeigt. Fälle stehen am Treffer nur, wenn eine Kopie dieser Partition Mitglied ist.
+- Aus C1.4: Der Aussagenindex je Bereich (`knowledge/claim_index.py`, Datei `aussagenindex.sqlite3`) ist
+  abgeleitet und schlägt nur Kandidaten vor; gezeigt wird, was der Wissensspeicher im Augenblick der Suche
+  zeigt. Er wird beim Anlegen einer Freigabe für die genannten Bereiche gebaut, in der Ansicht des eigenen
+  Bereichs bei Bedarf nachgezogen, mit `knowledge claim-index` neu gebaut und bei jeder Sperre oder Löschung
+  im Wissensspeicher entfernt. Der Index eines anderen Bereichs wird von der Ansicht nie gebaut: Fehlt er
+  oder ist er älter als der Wissensstand, sagt die Ansicht das, und neuere Aussagen fehlen bis zum Neuaufbau
+  dort. Eine Suche nach Thema braucht keinen Index. „Älter als der Wissensstand“ erkennt ein Fingerabdruck
+  über jeden Wert jeder Zeile der Tabellen, aus denen die Verwendbarkeit berechnet wird (Aussagen, Belege,
+  Belegstände, Prüfungen, Entscheidungen, Sperren, Rückzüge, Textfreigaben), also auch geänderte Zeilen ohne
+  neue Zeile. Verbleibende Grenze, mit Test: Was sich außerhalb der Wissensdatenbank ändert (Quellregeln,
+  Sperren des öffentlichen Bereichs, Fallspeicher), ändert den Fingerabdruck nicht. Wird eine Aussage so
+  wieder verwendbar, findet die Wortsuche sie erst nach dem nächsten Neuaufbau, die Themensuche sofort; wird
+  sie so unverwendbar, wird sie nie gezeigt. Datenbank und Index sind zwei Dateien: Ein Schreibvorgang
+  zwischen dem letzten Lesen und dem Speichern des Index lässt sich nicht ausschließen. Er wird direkt nach
+  dem Speichern gesucht; dann sagt der Index von sich selbst, dass er veraltet ist. Unabhängig davon
+  vergleicht jede Suche den Fingerabdruck erneut mit der Datenbank. Texte von
+  Aussagen, deren Berechtigung ohne Sperre entzogen wurde, bleiben bis dahin im Index, werden aber nie
+  gezeigt.
+- Aus C1.4: Treffer werden je Bereich in dessen eigener Rangfolge gezeigt, nicht über Bereiche hinweg
+  gereiht (die Werte verschiedener Indizes sind nicht vergleichbar). Treffer eines anderen Bereichs haben
+  in der Redaktion keine eigene Seite. Die semantische Suche steht nur zur Verfügung, wenn ein lokales
+  Modell eingerichtet ist (`OI_EMBEDDING_MODEL`) und die Bereiche damit eingebettet wurden. Dasselbe Thema
+  wird über seine Kennung `thema:<kurzname>` zusammengeführt; ein Abgleich verschieden benannter Themen
+  findet nicht statt. Die Abnahme lief mit Testdaten.
 - Der Webseiten-Import holt keine Seiten aus dem Netz. Die Person lädt die Datei selbst herunter und nennt
   die Adresse.
 

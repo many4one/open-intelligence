@@ -301,6 +301,11 @@ class ScopeContext:
         from open_intelligence.documents.index import DocumentIndex
         return DocumentIndex(self.directory, scope=self.scope)
 
+    def claim_index(self):
+        """The claim index (derived search data over usable claims, C1.4) of this context's own partition."""
+        from open_intelligence.knowledge.claim_index import ClaimIndex
+        return ClaimIndex(self.directory, scope=self.scope)
+
     def readable_document_indexes(self) -> list:
         """(scope, document index) this context may search, own partition first; a workspace also reads PUBLIC."""
         from open_intelligence.documents.index import DocumentIndex

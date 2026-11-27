@@ -213,6 +213,21 @@ Der Vermerk einer Person, dass zwei Aussagen einander widersprechen. Er ändert 
 Aussage trägt, entscheidet eine Person. Nicht dasselbe wie **strittig** (die jüngsten Prüfvermerke zu einer
 Aussage widersprechen sich).
 
+**Recherchefreigabe**:
+Die ausdrückliche, zweckgebundene und widerrufbare Entscheidung der Bedienerin, dass die Rechercheansicht
+einer Person mehrere Arbeitsbereiche gemeinsam durchsuchen darf, bis zu einem Datum. Sie erlaubt nur das
+Lesen in der Rechercheansicht, keine Wissensübernahme und keine Veröffentlichung.
+_Avoid_: Freigabe allein (meint auch die Freigabe eines Artikels, eines Exports oder eines Aussagetexts)
+
+**Rechercheansicht**:
+Die persönliche Suche einer Person in den Originalen und den verwendbaren Aussagen ihres Bereichs, des
+öffentlichen Bereichs und der Bereiche einer gültigen Recherchefreigabe. Sie liest nur und speichert in
+keinem anderen Bereich.
+
+**Aussagenindex**:
+Abgeleitete, jederzeit neu erzeugbare Suchdaten über die Texte der verwendbaren Aussagen eines Bereichs. Er
+schlägt Kandidaten vor; ob eine Aussage gezeigt wird, entscheidet der Wissensspeicher im Augenblick der Suche.
+
 **Private Bibliothek**:
 Ein eigener privater Arbeitsbereich für fallübergreifendes Wissen. Er erhält Aussagen aus Fällen nur
 durch **Teilen**: eine ausdrückliche, zweckgebundene und widerrufbare Entscheidung über eine Aussage in

@@ -113,6 +113,33 @@ def of_sha(knowledge: KnowledgeStore, sha256: str, blocked=None) -> tuple[object
     return None
 
 
+def _gated(knowledge: KnowledgeStore, store) -> tuple[dict[str, object], set[str]]:
+    """Of one partition: (per SHA-256 the newest retrieval of every original that passes the gate there,
+    SHA-256 of the originals that do not). Decided with this scope's authority and its blocks."""
+    if not store.exists():
+        return {}, set()
+    blocked = knowledge.blocked_originals()
+    copies: dict[str, list] = {}
+    for retrieval in store.list(authority=knowledge.authority):
+        copies.setdefault(retrieval.sha256, []).append(retrieval)
+    shown, hidden = {}, set()
+    for sha256, same in copies.items():
+        if visible(knowledge, store, same, blocked):
+            shown[sha256] = max(same, key=lambda r: (r.stored_at, r.retrieval_id))
+        else:
+            hidden.add(sha256)
+    return shown, hidden
+
+
+def _hits(report: dict) -> dict[str, list[dict]]:
+    found: dict[str, list[dict]] = {}
+    for result in report["results"]:
+        found.setdefault(result["source_sha256"], []).append(
+            {"rank": result["rank"], "snippet": result["snippet"], "pages": result["pages"],
+             "headings": result["headings"]})
+    return found
+
+
 def search(knowledge: KnowledgeStore, query: str, *, only=None, phrase: bool = False,
            limit: int = SEARCH_LIMIT) -> Found:
     """Full-text hits in this scope's own originals. ``only``: search in these originals (SHA-256) alone; the
@@ -127,9 +154,34 @@ def search(knowledge: KnowledgeStore, query: str, *, only=None, phrase: bool = F
         wanted &= set(only)
     report = service.search(knowledge.ctx, query, authority=knowledge.authority, phrase=phrase, limit=limit,
                             own_only=True, only=wanted, excluded=frozenset(hidden))
-    found = Found(more=len(report["results"]) >= limit, incomplete=bool(report["coverage"]["scan_limit_reached"]))
-    for result in report["results"]:
-        found.hits.setdefault(result["source_sha256"], []).append(
-            {"rank": result["rank"], "snippet": result["snippet"], "pages": result["pages"],
-             "headings": result["headings"]})
+    return Found(hits=_hits(report), more=len(report["results"]) >= limit,
+                 incomplete=bool(report["coverage"]["scan_limit_reached"]))
+
+
+def search_partitions(knowledge: KnowledgeStore, query: str, *, public: bool = False, phrase: bool = False,
+                      limit: int = SEARCH_LIMIT, mode: str = "words", encoder=None) -> list[dict]:
+    """Hits per partition this scope reads (the research view, C1.4): its own, and with ``public`` the public
+    area a workspace reads. One search **per partition**, each restricted to the originals that pass the gate
+    **in that partition**; a hit is the copy of the partition whose index it was found in and of no other:
+
+    ``{"scope", "store", "retrieval", "sha256", "passages", "more", "incomplete"}``, the partitions in order,
+    best first within each. ``retrieval`` is the newest copy of these bytes in that partition (every copy of
+    the partition passed the gate), so the metadata and the address shown are those of the copy that was
+    searched and permitted. Identical bytes in two partitions are two hits, or one, or none, each on its own.
+
+    ``mode``: ``words``, ``semantic`` or ``hybrid`` (these need ``encoder`` and embedded indexes)."""
+    knowledge.authority.require(Operation.REFERENCE)
+    found = []
+    for store in knowledge.ctx.readable()[:2 if public else 1]:
+        shown, hidden = _gated(knowledge, store)
+        if not shown:
+            continue
+        report = service.search(knowledge.ctx, query, authority=knowledge.authority, phrase=phrase, limit=limit,
+                                partition=store.scope, only=set(shown), excluded=frozenset(hidden), mode=mode,
+                                encoder=encoder)
+        more = len(report["results"]) >= limit
+        incomplete = bool(report["coverage"]["scan_limit_reached"])
+        for sha256, passages in _hits(report).items():
+            found.append({"scope": store.scope, "store": store, "retrieval": shown[sha256], "sha256": sha256,
+                          "passages": passages, "more": more, "incomplete": incomplete})
     return found

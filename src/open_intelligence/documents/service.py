@@ -266,7 +266,7 @@ def search(ctx: ScopeContext, query: str, **options) -> dict:
 def _search_once(ctx: ScopeContext, query: str, *, authority, phrase: bool = False, provider: str | None = None,
                  limit: int = 10, mode: str = "words", match: str = "all", encoder=None,
                  diagnostics: bool = False, own_only: bool = False, excluded: frozenset = frozenset(),
-                 only=None) -> dict | None:
+                 only=None, partition: str | None = None) -> dict | None:
     """Authorized results; raises ``QueryError`` for unusable queries.
 
     Originals blocked in the knowledge layer (``ScopeContext.blocked_originals``: this scope's blocks and those
@@ -274,6 +274,8 @@ def _search_once(ctx: ScopeContext, query: str, *, authority, phrase: bool = Fal
     diagnostic. ``own_only``: search this scope's own index only (a workspace's library, C1.2), not also the
     public one. ``only``: search in these originals (SHA-256) alone, before ``limit`` is applied.
     ``excluded``: further originals that are no result here (a caller's own gate), treated like blocked ones.
+    ``partition``: search the index of this one partition only (among those this scope reads), so that
+    ``only`` and ``excluded`` are a decision about the copies of that partition and of no other.
 
     - ``words``: BM25 full-text ranking (``match`` all terms, or any term ranked by BM25).
     - ``semantic``: cosine similarity of embeddings (needs ``encoder`` and embedded indexes).
@@ -286,6 +288,8 @@ def _search_once(ctx: ScopeContext, query: str, *, authority, phrase: bool = Fal
     blocked = ctx.blocked_originals()  # read now, for this search (``data.blocks``: own scope and public area)
     authorizer = _Authorizer(ctx, authority, blocked=blocked)
     indexes = readable_indexes(ctx)[:1] if own_only else readable_indexes(ctx)
+    if partition is not None:  # one partition this scope reads, by its scope name (the public area for a workspace)
+        indexes = [(scope, index) for scope, index in readable_indexes(ctx) if scope == partition]
     counts = {"withheld": set(), "indexes_without_vectors": [], "chunks_without_vectors": 0, "scan_limited": [],
               "diagnostics": diagnostics, "indexes": indexes, "excluded": blocked | frozenset(excluded),
               "only": None if only is None else frozenset(only)}
