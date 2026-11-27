@@ -235,7 +235,7 @@ def test_a_version_6_case_database_gains_the_removal_notes_and_keeps_its_members
         db.execute("PRAGMA user_version = 6")
     assert len(cases.members("altersvorsorge")) == 1 and cases.removals("altersvorsorge", authority=EVERYTHING) == []
     with sqlite3.connect(cases.path) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 7
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 8
 
 
 # -- protection ------------------------------------------------------------------------------------------------------
