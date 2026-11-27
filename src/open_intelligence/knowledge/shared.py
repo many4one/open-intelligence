@@ -82,11 +82,19 @@ def received(ctx: ScopeContext, authority) -> list[dict]:
     ``evidence`` (quote, page, document name) and the ``protection`` level that goes with it. Showing quotes
     of another workspace's sources needs ``Operation.REFERENCE``."""
     authority.require(Operation.REFERENCE)
+    return _view(ctx, authority)
+
+
+def _view(ctx: ScopeContext, authority, only=None) -> list[dict]:
+    """The one reading behind ``received``, ``standing`` and ``wording``: every share addressed to this
+    workspace (``only``: among these uids), each checked as the module says, the checks last."""
     if not ctx.is_private:
         return []
     blocked_here = ctx.blocked_originals()
     read = []
     for workspace, row in ctx.shares_received():
+        if only is not None and row["uid"] not in only:
+            continue
         found = {"status": REVOKED} if row["revoked_at"] is not None else None
         if found is None:
             try:
@@ -151,6 +159,47 @@ def _settled(ctx: ScopeContext, authority, read: list[tuple]) -> list[dict]:
                     else UNAVAILABLE
         settled.append(item)
     return settled
+
+
+def standing(ctx: ScopeContext, authority, uids) -> dict[str, dict]:
+    """Whether each of these shares may be used in this workspace **now**: per uid ``status`` (``active``,
+    ``revoked``, ``changed``, ``unavailable``; ``unavailable`` also for a uid that is no share addressed to
+    this workspace or cannot be read), and for an active one the uid of the shared evidence state
+    (``state_uid``), the uid of the claim (``claim_uid``) and the protection level that goes with it.
+
+    This is the **only** answer to „is this share usable“, for everything built on a share in this workspace
+    (an article passage, a claim of its own, an approval, an export; C2.2, ADR-077). It is the same reading
+    as ``received`` with the same checks in the same order, asked at every use; nothing of it is kept. It
+    gives no text and no quote, so it needs no permission to pass excerpts on."""
+    wanted = {uid for uid in uids if isinstance(uid, str) and UID_PATTERN.fullmatch(uid)}
+    found = {uid: {"status": UNAVAILABLE, "state_uid": None, "claim_uid": None, "protection": None,
+                   "source": None, "known": False} for uid in uids}
+    if not wanted:
+        return found
+    try:
+        items = _view(ctx, authority, wanted)
+    except UNREADABLE:  # the share records themselves cannot be read: nothing is usable (fail closed)
+        return found
+    for item in items:
+        active = item["status"] == ACTIVE
+        found[item["share"]] = {"status": item["status"], "known": True, "source": item["source"],
+                                "state_uid": item["claim"]["state_uid"] if active else None,
+                                "claim_uid": item["claim"]["uid"] if active else None,
+                                "protection": item["protection"] if active else None}
+    return found
+
+
+def wording(ctx: ScopeContext, authority, uids) -> list[tuple[str, str]]:
+    """(uid, text) of what the active shares among ``uids`` say in their own words: the claim's text and its
+    quotes. For one purpose only: refusing to **store** a passage that repeats them (``Articles``), so that
+    nothing of another workspace's wording is copied into this one. Never given out."""
+    wanted = {uid for uid in uids if isinstance(uid, str) and UID_PATTERN.fullmatch(uid)}
+    texts = []
+    for item in (_view(ctx, authority, wanted) if wanted else []):
+        if item["status"] == ACTIVE:
+            texts.append((item["share"], item["claim"]["text"] or ""))
+            texts += [(item["share"], e["quote"]) for e in item["evidence"] if e.get("quote")]
+    return texts
 
 
 def get(ctx: ScopeContext, authority, share_uid: str) -> dict:

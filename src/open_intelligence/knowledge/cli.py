@@ -387,6 +387,7 @@ def _sharing(ctx, store, action: str, args) -> int:
         for item in items:
             lines.append(f"aus {item['source']} ({states[item['status']]}), Zweck: {item['purpose']}")
             if item["status"] == "active":
+                lines.append(f"    zitieren mit [[G:{item['share']}]] (in eigenen Worten; nichts wird kopiert)")
                 lines.append(f"    {item['claim']['text']}")
                 lines += [f"    Beleg: {e['title']}" + (f", S. {e['page']}" if e["page"] else "")
                           + (f": „{e['quote']}“" if e["quote"] else "") for e in item["evidence"]]

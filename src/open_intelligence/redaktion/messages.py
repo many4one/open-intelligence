@@ -35,6 +35,10 @@ def problem_text(problem: dict) -> str:
     if code == "change_requested":
         finding = problem.get("finding")
         return "Änderung verlangt" + (f": {FINDINGS.get(finding, finding)}" if finding else "")
+    if code == "share_unusable":
+        why = {"revoked": "widerrufen", "changed": "im Quellbereich geändert, erneut zu teilen",
+               "unavailable": "derzeit nicht verwendbar"}.get(problem.get("state"), "derzeit nicht verwendbar")
+        return f"Teilung {problem.get('share', '')} ist hier nicht mehr verwendbar ({why})"
     if code == "hidden":
         return f"gesperrt: {german(problem.get('detail') or '')}"
     if code == "protected":
@@ -125,6 +129,25 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^this release is already revoked$", "Diese Recherchefreigabe ist bereits widerrufen."),
     (r"^no such release$", "Diese Recherchefreigabe gibt es nicht."),
     (r"^a search in claims needs words or a topic$", "Für die Suche in Aussagen Suchwörter eingeben oder ein Thema wählen."),
+    (r"^passage (\d+) cites share (\S+), which may not be used here now; only a valid share is cited$",
+     "Passage \\1 nennt die Teilung \\2, die hier jetzt nicht verwendbar ist. Zitiert wird nur eine gültige Teilung."),
+    (r"^passage (\d+): a share is cited as .*$",
+     "Passage \\1: Eine Teilung wird als [[G:<Kennung der Teilung>]] zitiert."),
+    (r"^the text repeats the wording of the shared claim of share (\S+); .*$",
+     "Der Text wiederholt den Wortlaut der geteilten Aussage (Teilung \\1). Eine Passage zu einer geteilten "
+     "Aussage wird in eigenen Worten geschrieben; kopiert wird nichts."),
+    (r"^cited shares may not be used here now: (.*)$", "Zitierte Teilungen sind hier jetzt nicht verwendbar: \\1"),
+    (r"^cannot approve: share (\S+) may not be used here now$",
+     "Keine Freigabe: Die Teilung \\1 ist hier jetzt nicht verwendbar."),
+    (r"^share (\S+) may not be used here now(?: \((\w+)\))?$", "Die Teilung \\1 ist hier jetzt nicht verwendbar."),
+    (r"^share (\S+) may no longer be used here \((\w+)\)$", "Die Teilung \\1 ist hier nicht mehr verwendbar."),
+    (r"^share (\S+): another evidence state than at export$",
+     "Die Teilung \\1 hat einen anderen Belegstand als beim Export."),
+    (r"^external model processing is excluded for this version: .*$",
+     "Externe KI ist für diese Fassung ausgeschlossen: Ihre Schutzstufe oder die einer geteilten Aussage, auf die "
+     "sie sich stützt, lässt sie nicht zu."),
+    (r"^belegt needs at least one cited claim .*$",
+     "„belegt“ braucht mindestens eine zitierte Aussage ([[A…]]) oder geteilte Aussage ([[G:…]]) in der Passage."),
     (r"^claim (\d+) is not usable now; only a usable claim is shared$",
      "A\\1 ist jetzt nicht verwendbar; geteilt wird nur eine verwendbare Aussage."),
     (r"^target workspace: .*$", "Diesen Zielbereich gibt es nicht."),

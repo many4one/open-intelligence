@@ -362,7 +362,18 @@ PRAGMA user_version = 8;
     "CREATE INDEX ", "CREATE INDEX IF NOT EXISTS ").replace("CREATE TRIGGER ", "CREATE TRIGGER IF NOT EXISTS ")
 # Repeatable: the step creates only what is missing, so a database that already has the table (and is brought
 # up from an older version number once more) is left as it is.
-SCHEMA_VERSION = 8
+
+
+def _passages_gain_shares(db) -> None:
+    """Version 8 to 9 (C2.2, ADR-077): a passage records the shares it cites (``[[G:<uid>]]``), as it records
+    the claims it cites: a JSON list of share uids. Every passage stored so far cites none. The column is
+    added only where it is missing, so the step can run again."""
+    if "shares" not in {row[1] for row in db.execute("PRAGMA table_info(passages)")}:
+        db.execute("ALTER TABLE passages ADD COLUMN shares TEXT NOT NULL DEFAULT '[]'")
+    db.execute("PRAGMA user_version = 9")
+
+
+SCHEMA_VERSION = 9
 
 
 class KnowledgeError(ValueError):
@@ -493,11 +504,14 @@ class KnowledgeStore:
         the write lock is held, and only the steps still missing run. An interruption leaves the database
         as it was."""
         later = UID_SCHEMA + RENDERING_SCHEMA + RELEASE_NOTE_SCHEMA + SHARE_SCHEMA
+        # Every script ends at version 8; the steps from 8 on are functions (``sqlite_schema.upgrade`` runs
+        # them one after the other in the same transaction).
         steps = {0: SCHEMA + ARTICLE_SCHEMA + EXPORT_SCHEMA + BINDING_SCHEMA + later,
                  1: ARTICLE_SCHEMA + EXPORT_SCHEMA + BINDING_SCHEMA + later,  # B2: articles, exports
                  2: EXPORT_SCHEMA + BINDING_SCHEMA + later, 3: BINDING_SCHEMA + later,
                  4: later, 5: RENDERING_SCHEMA + RELEASE_NOTE_SCHEMA + SHARE_SCHEMA,
-                 6: RELEASE_NOTE_SCHEMA + SHARE_SCHEMA, 7: SHARE_SCHEMA}  # 7 -> 8: shares (C2.1)
+                 6: RELEASE_NOTE_SCHEMA + SHARE_SCHEMA, 7: SHARE_SCHEMA,  # 7 -> 8: shares (C2.1)
+                 8: _passages_gain_shares}                                # 8 -> 9: passages cite shares (C2.2)
         sqlite_schema.upgrade(db, SCHEMA_VERSION, steps, unknown=lambda version: KnowledgeError(
             f"{self.path} has an unknown schema version {version}"))
 

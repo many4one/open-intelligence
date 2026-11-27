@@ -15,6 +15,7 @@ from starlette.requests import Request
 from starlette.routing import Route
 
 from open_intelligence.knowledge import shared
+from open_intelligence.knowledge.articles import Articles
 from open_intelligence.redaktion.app import Config, InputError, _back, _guarded, _number, _page, _stores
 
 
@@ -46,8 +47,13 @@ async def revoke_share(request: Request):
 async def shared_page(request: Request):
     config: Config = request.app.state.config
     ctx, _, knowledge = _stores(config, reference=True)
-    return _page(request, "shared.html.j2", label=ctx.label, private=ctx.is_private,
-                 items=shared.received(ctx, knowledge.authority))
+    # Read in this order: what depends on shares here (this workspace's own data) first, the live view last,
+    # so the page shows every share as it stands at the last reading (ADR-076, ADR-077).
+    uses = Articles(knowledge).share_uses()
+    items = shared.received(ctx, knowledge.authority)
+    for item in items:
+        item["uses"] = uses.get(item["share"], [])
+    return _page(request, "shared.html.j2", label=ctx.label, private=ctx.is_private, items=items)
 
 
 def routes() -> list[Route]:

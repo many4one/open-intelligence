@@ -47,7 +47,8 @@ from open_intelligence.core.foundation import Operation, digest
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.protection import Way, authorize
 from open_intelligence.knowledge import marks as marks_module, texts
-from open_intelligence.knowledge.articles import CLAIM_MARK, HIDDEN, LABEL, Articles
+from open_intelligence.knowledge import shared
+from open_intelligence.knowledge.articles import CLAIM_MARK, HIDDEN, LABEL, SHARE_MARK, Articles
 from open_intelligence.knowledge.store import KnowledgeError
 
 DISCLOSE = (Operation.READ, Operation.REFERENCE)  # what passing excerpts on needs (documents/service.py)
@@ -166,7 +167,7 @@ class Exporter:
             if error.code == "protection":
                 # Nothing may leave this workspace: stop at once, without the costly verification of evidence
                 # (which also records checks); there is nothing an export could be built on.
-                return {"version": raw, "approval": None, "claims": [], "marks": {}, "sources": [],
+                return {"version": raw, "approval": None, "claims": [], "marks": {}, "sources": [], "shares": [],
                         "obstacles": list(dict.fromkeys(obstacles + [error.detail]))}
         claims = sorted({int(c) for c in CLAIM_MARK.findall(raw["body"])})
         with self._one_computation():
@@ -263,8 +264,20 @@ class Exporter:
                 obstacles.append(obstacle)
                 continue
             described.append({**description, "label": labels.get(sha, ""), "used_by": sorted(sources[sha])})
+        # The shares the version cites, read last (ADR-077): each must be usable here now. What is recorded of
+        # a share is that it was cited and in which evidence state, never the shared claim or its quotes: the
+        # export carries the author's own words and no content of another workspace.
+        shares = []
+        standing = self.articles._standing(SHARE_MARK.findall(raw["body"]))
+        for uid in sorted(standing):
+            state = standing[uid]
+            if state["status"] != shared.ACTIVE:
+                obstacles.append(f"share {uid} may not be used here now ({state['status']})")
+                continue
+            shares.append({"share": uid, "claim_uid": state["claim_uid"], "state_uid": state["state_uid"],
+                           "protection": state["protection"]})
         return {"version": raw, "approval": granted, "claims": cited, "marks": resolved, "sources": described,
-                "obstacles": list(dict.fromkeys(obstacles))}
+                "shares": shares, "obstacles": list(dict.fromkeys(obstacles))}
 
     # -- rendering ------------------------------------------------------------------------------
 
@@ -323,6 +336,14 @@ class Exporter:
                 spec = spec.strip()
                 if re.fullmatch(r"A\d+", spec):
                     number = note_for(spec, lambda: claim_note(int(spec[1:])))
+                    shown_label = _e(shown_text.strip()) if shown_text.strip() else ""
+                elif spec.startswith("G:"):
+                    # a shared claim: the note names the share, never the claim's words or its quotes
+                    usable = spec[2:] in {s["share"] for s in check.get("shares", [])}
+                    number = note_for(spec, lambda: (
+                        f"Gestützt auf eine geteilte Aussage eines anderen Arbeitsbereichs (Teilung "
+                        f"{_e(spec[2:])})" + ("" if usable or preview else " <strong>(nicht verwendbar)</strong>")
+                        + ". Wortlaut und Belege liegen dort und werden hier nicht wiedergegeben."))
                     shown_label = _e(shown_text.strip()) if shown_text.strip() else ""
                 else:
                     number = note_for(spec, lambda: mark_note(spec))
@@ -493,9 +514,12 @@ class Exporter:
                 "every cited claim usable",
                 "every contributing original stored, permitted to be read and referenced now, its current rules "
                 "known, no internal upload (excerpts only, no full texts)",
-                "every source mark resolved against the case and unchanged since approval"],
+                "every source mark resolved against the case and unchanged since approval",
+                "every cited share usable in this workspace now (not revoked, same evidence state, its claim "
+                "usable where it lies); no content of a shared claim in this export"],
                 "bound_case": ((check["approval"] or {}).get("binding") or {}).get("case")},
             "claims": check["claims"], "marks": check["marks"], "sources": check["sources"],
+            "shares": check["shares"],
             "files": [{"path": str(p.relative_to(staging)), "sha256": digest(p.read_bytes()), "bytes": p.stat().st_size}
                       for p in files],
             "exported_at": _now(), "exported_by": actor if actor == raw["created_by"] else "recorded internally",
@@ -520,6 +544,13 @@ class Exporter:
                     authorize(self.k.ctx, self.k.authority, Way.EXPORT)
                 except StoreError as error:
                     raise ExportError([error.detail or str(error)]) from None
+                # And the shares the version cites, once more: each still usable, in the evidence state the
+                # preflight saw. A share revoked or changed during the preflight stops the export here.
+                now = self.articles._standing([s["share"] for s in check["shares"]])
+                ended = [s["share"] for s in check["shares"] if now[s["share"]]["status"] != shared.ACTIVE
+                         or now[s["share"]]["state_uid"] != s["state_uid"]]
+                if ended:
+                    raise ExportError([f"share {uid} may not be used here now" for uid in ended])
                 if out_dir.exists():
                     out_dir.rmdir()  # checked empty above
                 os.replace(staging, out_dir)  # the export exists only once it is complete and recorded
@@ -533,11 +564,12 @@ class Exporter:
 
     # -- existing exports -----------------------------------------------------------------------
 
-    def _affected_passages(self, slug: str, number: int, claims: set[int], marks: set[str]) -> list[dict]:
-        if not claims and not marks:
+    def _affected_passages(self, slug: str, number: int, claims: set[int], marks: set[str],
+                           shares: set[str] = frozenset()) -> list[dict]:
+        if not claims and not marks and not shares:
             return []
         try:
-            return _passages_hit(self.articles.passages(slug, number), claims, marks)
+            return _passages_hit(self.articles.passages(slug, number), claims, marks, shares)
         except KnowledgeError:
             return []
 
@@ -552,7 +584,7 @@ class Exporter:
                 (slug,) if slug else ())]
         for row in rows:
             manifest = json.loads(row.pop("manifest"))
-            affected, claims_hit, marks_hit = [], set(), set()
+            affected, claims_hit, marks_hit, shares_hit = [], set(), set(), set()
             approval = self.articles.approval(row["slug"], row["number"])
             granted = next((a for a in approval["approvals"] if a["purpose"] == row["purpose"]), None)
             if not granted or not granted["holds"]:
@@ -576,21 +608,33 @@ class Exporter:
                             claims_hit.add(int(user[1:]))
                         else:
                             marks_hit.add(user)
+            recorded = manifest.get("shares") or []  # exports made before C2.2 cite none
+            now = self.articles._standing([s["share"] for s in recorded])
+            for item in recorded:
+                state = now[item["share"]]
+                if state["status"] != shared.ACTIVE:
+                    affected.append(f"share {item['share']} may no longer be used here ({state['status']})")
+                    shares_hit.add(item["share"])
+                elif state["state_uid"] != item["state_uid"]:
+                    affected.append(f"share {item['share']}: another evidence state than at export")
+                    shares_hit.add(item["share"])
             affected += verify_files(Path(row["out_dir"]), manifest, row["manifest_sha256"])
             row["affected"] = affected
             row["holds"] = not affected
-            row["passages"] = self._affected_passages(row["slug"], row["number"], claims_hit, marks_hit)
+            row["passages"] = self._affected_passages(row["slug"], row["number"], claims_hit, marks_hit, shares_hit)
         return rows
 
 
-def _passages_hit(passages: list[dict], claims: set[int], marks: set[str]) -> list[dict]:
-    """The passages of an exported version that cite an affected claim or carry an affected source mark."""
+def _passages_hit(passages: list[dict], claims: set[int], marks: set[str], shares=frozenset()) -> list[dict]:
+    """The passages of an exported version that cite an affected claim or share or carry an affected source
+    mark."""
     found = []
     for p in passages:
         cited = sorted(c for c in p["claims"] if c in claims)
         carried = sorted(m for m in marks if p["text"] is not None and m in p["text"])
-        if cited or carried:
-            found.append({"position": p["position"], "claims": cited, "marks": carried})
+        shared_ = sorted(s for s in p.get("shares", []) if s in shares)
+        if cited or carried or shared_:
+            found.append({"position": p["position"], "claims": cited, "marks": carried, "shares": shared_})
     return found
 
 
