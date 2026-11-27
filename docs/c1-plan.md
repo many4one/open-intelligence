@@ -231,7 +231,7 @@ effiziente Ein-Personen-Redaktion mit KI-Unterstützung, ohne automatisierbare P
   die Schemaversion wird in der Schreibtransaktion erneut gelesen, kein Schritt läuft doppelt. Damit ist
   auch der gelegentlich fehlschlagende Test gleichzeitiger Uploads stabil.
 
-**Stand 27.11.2026: C1.2 ist abgeschlossen (#175, gemergt nach vier unabhängigen Codeprüfungen); als
+**Stand 27.11.2026: C1.2 ist abgeschlossen (#175, gemergt nach mehreren unabhängigen Codeprüfungen); als
 Nächstes folgt C1.3.** Über die Bibliothek hinaus hat C1.2 die Schutzregeln vereinheitlicht, jeweils mit
 Regressionstests:
 - **Eine Lesestelle für Sperren** (`data/blocks.py`, `ScopeContext.blocked_originals`), fail-closed auch
