@@ -33,6 +33,7 @@ from open_intelligence.documents.index import DocumentIndex, fts_query
 
 PROCESS = (Operation.READ, Operation.PROCESS)
 SCAN_LIMIT = 2000   # ranked rows examined per index and search
+MAX_SQL_SET = 500   # originals named in one query (``only``, blocked); a larger set is applied while paging
 DISCLOSE = (Operation.READ, Operation.REFERENCE)
 
 
@@ -118,14 +119,21 @@ class _Authorizer:
     the same bytes can be indexed in a workspace and in the public area with different
     captures and restrictions, and one decision must never stand in for the other."""
 
-    def __init__(self, ctx: ScopeContext, authority, operations=DISCLOSE):
+    def __init__(self, ctx: ScopeContext, authority, operations=DISCLOSE, *, blocked=None):
         self.ctx, self.authority, self.cache, self.operations = ctx, authority, {}, operations
+        # ``blocked``: the blocks as one search read them at its start. Without it they are read at every
+        # decision, so an authorizer that lives long (a review session) never works with old blocks.
+        self.blocked = blocked
 
     def problems(self, sha256_hex: str, captures: list) -> list[str]:
+        blocked = self.blocked if self.blocked is not None else self.ctx.blocked_originals()
+        if sha256_hex in blocked:  # blocked in the knowledge layer: no rule of a source lets it out
+            return ["blocked"]
         key = (sha256_hex, json.dumps(captures, sort_keys=True, default=str))
         if key in self.cache:
             return self.cache[key]
         problems = [] if captures else ["no recorded capture"]
+        holders = {}
         for capture in captures:
             rid = capture.get("retrieval_id")
             try:
@@ -134,8 +142,16 @@ class _Authorizer:
                 holder, retrieval = self.ctx.find_original(rid, authority=self.authority)
                 if retrieval.retrieval_id != rid or retrieval.sha256 != sha256_hex:
                     raise StoreError("not_found", "retrieval does not hold this original")
-                for operation in self.operations:
-                    holder.check(retrieval, operation, authority=self.authority, configured=True)
+                holders[holder.scope] = holder
+            except StoreError as error:
+                problems.append(error.code)
+        # Every stored copy of these bytes in each partition the record's captures come from, not only the
+        # indexed ones: a copy stored later, and not yet indexed, that forbids withholds the record too (the
+        # strictest copy of a partition decides, ADR-036; ``ScopeContext.copies_permit``, as in the library).
+        for holder in holders.values():
+            try:
+                copies = holder.list(authority=self.authority, sha256=sha256_hex)
+                self.ctx.copies_permit(holder, copies, self.operations, authority=self.authority, configured=True)
             except StoreError as error:
                 problems.append(error.code)
         self.cache[key] = problems
@@ -149,19 +165,21 @@ CANDIDATES = 50       # per ranking, before fusion
 
 def _ranked_words(ctx, authorizer, expression, provider, limit, counts) -> list[tuple[str, object]]:
     hits, seen = [], set()
-    for scope, index in readable_indexes(ctx):
+    for scope, index in counts["indexes"]:
         # Page through the ranking until ``limit`` permitted results are found, so withheld
         # results ranked higher cannot push permitted ones out; bounded by SCAN_LIMIT rows.
         taken = scanned = 0
         batch = max(3 * limit, 30)
+        only, excluded = counts["only"], counts["excluded"]
         while taken < limit and scanned < SCAN_LIMIT:
             page = index.search(expression, limit=min(batch, SCAN_LIMIT - scanned), provider=provider,
-                                offset=scanned)
+                                offset=scanned, only=only if only is not None and len(only) <= MAX_SQL_SET else None,
+                                without=excluded if len(excluded) <= MAX_SQL_SET else ())
             scanned += len(page)
             for hit in page:
                 key = (hit.sha256, hit.chunk_id)
-                if key in seen:
-                    continue
+                if key in seen or hit.sha256 in excluded or (only is not None and hit.sha256 not in only):
+                    continue  # no result, and not counted, not even as withheld
                 if authorizer.problems(hit.sha256, hit.captures):
                     counts["withheld"].add(key)
                     continue
@@ -184,16 +202,23 @@ def _ranked_semantic(ctx, authorizer, query, encoder, provider, limit, counts) -
     vector, hits, seen = encoder.encode_query(query), [], set()
     if counts.get("diagnostics"):
         counts["query_vector_sha256"] = hashlib.sha256(pack(vector)).hexdigest()
-    for scope, index in readable_indexes(ctx):
+    for scope, index in counts["indexes"]:
         model = index.embedding_model()
         if model is None:
             continue
         if not model_matches(model, encoder.info):
             counts["indexes_without_vectors"].append(scope)
             continue
-        if model["vectors"] < model["chunks"]:
-            counts["chunks_without_vectors"] += model["chunks"] - model["vectors"]
-        ids, blobs = index.vectors(provider)
+        only, excluded = counts["only"], counts["excluded"]
+
+        def searched(sha256: str) -> bool:
+            return sha256 not in excluded and (only is None or sha256 in only)
+        # Statistics and ranking over the documents this search may show and was asked for: an excluded
+        # (blocked) or unselected original is counted nowhere and takes no place before the scan limit.
+        counts["chunks_without_vectors"] += sum(n for sha256, n in index.vector_gaps().items() if searched(sha256))
+        ids, blobs, owners = index.vectors(provider)
+        kept = [position for position, sha256 in enumerate(owners) if searched(sha256)]
+        ids, blobs = [ids[position] for position in kept], [blobs[position] for position in kept]
         order = sorted(zip(similarities(vector, blobs), ids), key=lambda x: (-x[0], x[1]))
         # Authorize down the ranking until ``limit`` permitted results are found, as in the
         # full-text ranking: withheld results never push permitted ones out. Bounded by
@@ -205,7 +230,8 @@ def _ranked_semantic(ctx, authorizer, query, encoder, provider, limit, counts) -
             scanned += len(batch)
             for hit in index.hits_for([i for _, i in batch], [score for score, _ in batch]):
                 key = (hit.sha256, hit.chunk_id)
-                if key in seen:
+                if key in seen or hit.sha256 in counts["excluded"] or (
+                        counts["only"] is not None and hit.sha256 not in counts["only"]):
                     continue
                 if authorizer.problems(hit.sha256, hit.captures):
                     counts["withheld"].add(key)
@@ -219,10 +245,35 @@ def _ranked_semantic(ctx, authorizer, query, encoder, provider, limit, counts) -
     return hits[:limit]
 
 
-def search(ctx: ScopeContext, query: str, *, authority, phrase: bool = False, provider: str | None = None,
-           limit: int = 10, mode: str = "words", match: str = "all", encoder=None,
-           diagnostics: bool = False) -> dict:
+SEARCH_ATTEMPTS = 2  # a search whose protection changed while it ran is run once more, then given up
+
+
+def search(ctx: ScopeContext, query: str, **options) -> dict:
+    """Authorized results (see ``_search_once``), computed entirely under one protection state.
+
+    Blocks, source rules and deletions may change while a search runs. Its report (results, scores and ranks,
+    coverage counts, diagnostics) is only returned if, checked again at its end, nothing it was computed from
+    changed: the blocks read anew are the same, and every original it returns or lists as a candidate is still
+    permitted. Otherwise the whole search runs again; if the protection changed again, it stops with
+    ``StoreError("changed")`` rather than return anything computed from a state that no longer holds."""
+    for _ in range(SEARCH_ATTEMPTS):
+        report = _search_once(ctx, query, **options)
+        if report is not None:
+            return report
+    raise StoreError("changed", "the protection of the searched originals changed while searching; search again")
+
+
+def _search_once(ctx: ScopeContext, query: str, *, authority, phrase: bool = False, provider: str | None = None,
+                 limit: int = 10, mode: str = "words", match: str = "all", encoder=None,
+                 diagnostics: bool = False, own_only: bool = False, excluded: frozenset = frozenset(),
+                 only=None) -> dict | None:
     """Authorized results; raises ``QueryError`` for unusable queries.
+
+    Originals blocked in the knowledge layer (``ScopeContext.blocked_originals``: this scope's blocks and those
+    of the public area it reads) are never results, in any mode, for any caller: they are left out while ranking, so they take no place and appear in no count, snippet or
+    diagnostic. ``own_only``: search this scope's own index only (a workspace's library, C1.2), not also the
+    public one. ``only``: search in these originals (SHA-256) alone, before ``limit`` is applied.
+    ``excluded``: further originals that are no result here (a caller's own gate), treated like blocked ones.
 
     - ``words``: BM25 full-text ranking (``match`` all terms, or any term ranked by BM25).
     - ``semantic``: cosine similarity of embeddings (needs ``encoder`` and embedded indexes).
@@ -232,9 +283,12 @@ def search(ctx: ScopeContext, query: str, *, authority, phrase: bool = False, pr
         raise ValueError("mode: words, semantic or hybrid; match: all or any")
     if mode != "words" and encoder is None:
         raise ValueError(f"{mode} search needs a local embedding model")
-    authorizer = _Authorizer(ctx, authority)
+    blocked = ctx.blocked_originals()  # read now, for this search (``data.blocks``: own scope and public area)
+    authorizer = _Authorizer(ctx, authority, blocked=blocked)
+    indexes = readable_indexes(ctx)[:1] if own_only else readable_indexes(ctx)
     counts = {"withheld": set(), "indexes_without_vectors": [], "chunks_without_vectors": 0, "scan_limited": [],
-              "diagnostics": diagnostics}
+              "diagnostics": diagnostics, "indexes": indexes, "excluded": blocked | frozenset(excluded),
+              "only": None if only is None else frozenset(only)}
     expression = fts_query(query, phrase=phrase, any_term=(match == "any" or mode == "hybrid"))
     scores: dict = {}
     pools = {}
@@ -264,8 +318,10 @@ def search(ctx: ScopeContext, query: str, *, authority, phrase: bool = False, pr
         for e in order:
             scores[e["hit"].chunk_id] = {"rrf": round(e["rrf"], 6), **e["detail"]}
     indexed, unusable = 0, {"failed": 0, "unsupported": 0}
-    for _, index in readable_indexes(ctx):
+    for _, index in indexes:
         for d in index.documents():
+            if d["sha256"] in counts["excluded"] or (counts["only"] is not None and d["sha256"] not in counts["only"]):
+                continue
             indexed += d["status"] in ("ok", "partial")
             if d["status"] in unusable:
                 unusable[d["status"]] += 1
@@ -293,7 +349,7 @@ def search(ctx: ScopeContext, query: str, *, authority, phrase: bool = False, pr
                            "withheld_results": len(counts["withheld"]),
                            # indexes whose first SCAN_LIMIT ranked rows did not hold `limit` permitted results
                            "scan_limit_reached": sorted(set(counts["scan_limited"])),
-                           "searched_indexes": [scope for scope, index in readable_indexes(ctx) if index.exists()]},
+                           "searched_indexes": [scope for scope, index in indexes if index.exists()]},
               "limitations": limitations}
     if mode != "words":
         report["embedding_model"] = {k: encoder.info.get(k) for k in ("model", "revision", "digest", "dimensions")}
@@ -319,6 +375,15 @@ def search(ctx: ScopeContext, query: str, *, authority, phrase: bool = False, pr
                            "semantic_index": "descending cosine, SQLite row id",
                            "merged_rankings": "score, source_sha256, chunk_id",
                            "fusion": "descending RRF, source_sha256, chunk_id"}}
+    # Checked again immediately before returning, with the blocks read now and a new authorizer without cache:
+    # if a block, a withdrawn permission or a deletion happened while this search ran, nothing computed here is
+    # returned (``search`` runs it again), so no count, rank, score or diagnostic can rest on an original that is
+    # no longer shown.
+    blocked_now = ctx.blocked_originals()
+    final = _Authorizer(ctx, authority, blocked=blocked_now)
+    if blocked_now != blocked or any(final.problems(hit.sha256, hit.captures)
+                                     for pool in (ranked, *pools.values()) for _, hit in pool):
+        return None
     return report
 
 

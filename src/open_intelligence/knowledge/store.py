@@ -45,6 +45,7 @@ import uuid
 from open_intelligence.comparison import run as comparison
 from open_intelligence.core.foundation import Operation, digest
 from open_intelligence.data import sqlite_schema
+from open_intelligence.data import blocks
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.protection import Way, authorize
 from open_intelligence.data.scope import deletion_lock
@@ -475,10 +476,24 @@ class KnowledgeStore:
                 raise
 
     @staticmethod
-    def _block(db, kind: str, target) -> str | None:
+    def _own_block(db, kind: str, target) -> str | None:
         row = db.execute("SELECT mode FROM blocks WHERE target_kind = ? AND target_id = ? ORDER BY id DESC LIMIT 1",
                          (kind, target)).fetchone()
         return row["mode"] if row else None
+
+    def _block(self, db, kind: str, target) -> str | None:
+        """The mode of the block on a target (``blocked`` or ``deleted``), or None. A text version also counts
+        as blocked when the public area has blocked the text of its original: for a workspace that is exactly
+        as if it had blocked its own text version, in every view and check that asks here (text, evidence,
+        claims that rest on it). The workspace's own rows stay as they are."""
+        own = self._own_block(db, kind, target)
+        if own or kind != "text_version" or not self.ctx.is_private:
+            return own
+        outside = blocks.blocked_in(self.ctx.root)
+        if not outside:
+            return None
+        row = db.execute("SELECT original_sha256 FROM text_versions WHERE id = ?", (target,)).fetchone()
+        return "blocked" if row is not None and row[0] in outside else None
 
     # -- originals and their current permission -------------------------------------------------
 
@@ -488,36 +503,35 @@ class KnowledgeStore:
         reading, processing and keeping derived text."""
         if cache is not None and sha256 in cache:
             return cache[sha256]
-        stores = [s for s in self.ctx.readable() if s.exists()]
-        if not stores:
+        if not any(s.exists() for s in self.ctx.readable()):
             outcome = ("unavailable", "no original store readable here")
         else:
-            outcome = ("withdrawn", "the original is no longer stored here")
-            for holder in stores:
-                try:
-                    found = holder.list(authority=self.authority, sha256=sha256)
-                except (StoreError, OSError, sqlite3.Error) as error:
-                    outcome = ("unavailable", f"original store not readable ({type(error).__name__})")
-                    continue
-                for retrieval in found:
-                    try:
-                        for operation in READ_OPERATIONS:
-                            holder.check(retrieval, operation, authority=self.authority)
-                        outcome = ("ok", "")
-                        break
-                    except StoreError as error:
-                        outcome = ("withdrawn", f"not permitted any more ({error.code})")
-                if outcome[0] == "ok":
-                    break
+            # Every copy of the bytes in a partition must permit (the strictest copy decides, ADR-036);
+            # partitions are decided separately (``ScopeContext.permitted_copies``).
+            try:
+                self.ctx.permitted_copies(sha256, READ_OPERATIONS, authority=self.authority)
+                outcome = ("ok", "")
+            except StoreError as error:
+                if error.code == "not_found":
+                    outcome = ("withdrawn", "the original is no longer stored here")
+                elif error.code == "store_unavailable":
+                    outcome = ("unavailable", "original store not readable (StoreError)")
+                else:
+                    outcome = ("withdrawn", f"not permitted any more ({error.code})")
+            except (OSError, sqlite3.Error) as error:
+                outcome = ("unavailable", f"original store not readable ({type(error).__name__})")
         if cache is not None:
             cache[sha256] = outcome
         return outcome
 
     def _original(self, sha256: str):
-        holder, retrieval = source_text.find_by_sha(self.ctx, self.authority, sha256)
-        for operation in READ_OPERATIONS:
-            holder.check(retrieval, operation, authority=self.authority)
-        return holder.read(retrieval.retrieval_id, authority=self.authority)
+        """(retrieval, bytes) of an original for the knowledge layer: not blocked for this scope, and read
+        from a partition in which every copy of the bytes permits reading, processing and keeping derived
+        text (the newest such copy). ``sha256`` may be an unambiguous prefix."""
+        _, found = source_text.find_by_sha(self.ctx, self.authority, sha256)
+        if found.sha256 in self.ctx.blocked_originals():
+            raise KnowledgeError(f"the text of original {found.sha256[:12]} is blocked here")
+        return source_text.read_permitted(self.ctx, self.authority, found.sha256, READ_OPERATIONS)
 
     def _sources(self, db, row) -> list[str]:
         """The SHA-256 of every original a piece of evidence rests on."""
@@ -526,6 +540,19 @@ class KnowledgeStore:
                                (row["text_version"],)).fetchone()[0]]
         inputs = db.execute("SELECT inputs FROM history_refs WHERE id = ?", (row["history_ref"],)).fetchone()[0]
         return [item["sha256"] for item in json.loads(inputs)]
+
+    def _blocked_here(self, db) -> set[str]:
+        """SHA-256 of the originals blocked for this scope, as ``ScopeContext.blocked_originals`` gives them;
+        the scope's own blocks are read in ``db``, so one set in the open transaction counts already."""
+        found = {row[0] for row in db.execute(blocks.BLOCKED_ORIGINALS)}
+        if self.ctx.is_private:
+            found |= blocks.blocked_in(self.ctx.root)
+        return found
+
+    def _rests_on(self, db, row, originals) -> bool:
+        """Whether a piece of evidence rests on one of these originals: the original of a quote's text
+        version, or any Fassung a Verlauf finding was computed from (``_sources``)."""
+        return bool(originals) and any(sha in originals for sha in self._sources(db, row))
 
     def _sweep(self, claims: list[int], cache: dict | None = None) -> None:
         """Withdraw the evidence of these claims whose originals are gone or no longer permitted:
@@ -552,6 +579,26 @@ class KnowledgeStore:
                                (row["id"], detail, _now(), self.authority.actor, row["id"]))
                 for claim in {row["claim"] for row, _ in found}:
                     self._new_state(db, claim, "evidence withdrawn (original gone or no longer permitted)")
+        self._sweep_blocks(claims)
+
+    def _sweep_blocks(self, claims: list[int]) -> None:
+        """Evidence that rests on a blocked original leaves the current evidence state of its claim: the
+        claim gets a new state (the person's earlier decision was for the old one). This covers what the
+        block itself could not reach when it was set: a block of the public area, seen from a workspace, and
+        the findings of a Verlauf that was computed from the blocked original (every original of the
+        evidence counts, ``_sources``). Nothing is deleted: evidence, findings and decisions stay."""
+        with self._db() as db:
+            blocked = self._blocked_here(db)
+            if not blocked:
+                return
+            stale = [claim for claim in sorted(set(claims))
+                     if any(self._rests_on(db, row, blocked) for row in db.execute(
+                         "SELECT * FROM evidence WHERE claim = ?", (claim,)).fetchall())
+                     and json.loads(self._current_state(db, claim)["evidence"]) != self._active(db, claim)]
+        if stale:
+            with self._transaction() as db:
+                for claim in stale:
+                    self._new_state(db, claim, "evidence rests on a blocked original")
 
     # -- entries --------------------------------------------------------------------------------
 
@@ -653,12 +700,7 @@ class KnowledgeStore:
         later entry point. Every such claim needs a person's decision to become usable; a verbatim claim is
         made only by ``add_verbatim_claim``. ``supersedes`` names the claim this one corrects; a claim that
         cannot be changed (blocked, or its text hidden) cannot be superseded either."""
-        if rendering == "woertlich":
-            raise KnowledgeError("a verbatim claim is made only from verified evidence (add_verbatim_claim); "
-                                 "a text written by a person is a paraphrase or more")
-        if rendering not in PERSON_RENDERINGS:
-            raise KnowledgeError("say how the claim renders its source (rendering: "
-                                 f"{', '.join(PERSON_RENDERINGS)}); a verbatim claim is made from a quote")
+        self._person_rendering(rendering)
         case = self._check_case(case)
         if supersedes is not None:
             self._sweep([supersedes])
@@ -667,6 +709,33 @@ class KnowledgeStore:
                 self._changeable(db, supersedes)
             return self._insert_claim(db, text=text, kind=kind, actor=actor, case=case, supersedes=supersedes,
                                       origin="person", model_run=None, rendering=rendering)
+
+    @staticmethod
+    def _person_rendering(rendering: str) -> None:
+        if rendering == "woertlich":
+            raise KnowledgeError("a verbatim claim is made only from verified evidence (add_verbatim_claim); "
+                                 "a text written by a person is a paraphrase or more")
+        if rendering not in PERSON_RENDERINGS:
+            raise KnowledgeError("say how the claim renders its source (rendering: "
+                                 f"{', '.join(PERSON_RENDERINGS)}); a verbatim claim is made from a quote")
+
+    def add_claim_with_quote(self, text: str, *, kind: str, actor: str, rendering: str, sha256: str, quote: str,
+                             pointer: str = "", case: str = "") -> dict:
+        """A person's claim together with the quote it rests on („Aussage aus diesem Dokument“, C1.2), stored
+        in one transaction: both or nothing, so a failure never leaves a claim without the evidence it was
+        made with. The rules are those of ``add_claim`` and ``add_quote``. A quote that is not found in the
+        text is stored as such, on purpose (``status`` ``not_found``): the claim then counts as a hypothesis
+        until a found quote evidences it."""
+        self._person_rendering(rendering)
+        case = self._check_case(case)
+        version, check = self._prepare_quote({"sha256": sha256, "pointer": pointer, "quote": quote}, actor=actor)
+        self.check_case_document(case, version["original_sha256"], pointer)
+        with self._transaction() as db:
+            claim = self._insert_claim(db, text=text, kind=kind, actor=actor, case=case, supersedes=None,
+                                       origin="person", model_run=None, rendering=rendering)
+            evidence = self._insert_quote(db, claim, version, check, "supports", actor, None)
+        return {"claim": claim, "evidence": evidence, "status": check["status"], "text_version": version["id"],
+                "page": check.get("page")}
 
     # -- verbatim claims (C1.0d, ADR-068 „Editorial review principle“) ---------------------------
 
@@ -807,10 +876,11 @@ class KnowledgeStore:
                                                      for e in p.get("evidence") or []}
         pairs = []
         for sha in sorted(originals):
-            try:
-                pairs.append(source_text.find_by_sha(self.ctx, self.authority, sha))
-            except source_text.OriginalError as error:
-                raise KnowledgeError(f"external processing not permitted for {sha[:12]}: {error}") from None
+            try:  # every copy of the bytes in the partition that is read must permit it (ADR-036)
+                pairs += self.ctx.permitted_copies(sha, (Operation.EXTERNAL_PROCESS,), authority=self.authority)
+            except StoreError as error:
+                raise KnowledgeError(f"external processing not permitted for {sha[:12]}: "
+                                     f"{error.detail or error}") from None
         try:  # one decision for level, operator and every original (data/protection.py)
             authorize(self.ctx, self.authority, Way.EXTERNAL_AI, originals=pairs)
         except StoreError as error:
@@ -1145,15 +1215,17 @@ class KnowledgeStore:
     # -- evidence states ------------------------------------------------------------------------
 
     def _active(self, db, claim: int) -> list[int]:
-        """Ids of a claim's active evidence: not replaced, blocked, invalidated, and neither its text
-        version nor its history reference blocked."""
+        """Ids of a claim's active evidence: not replaced, blocked, invalidated, neither its text version
+        nor its history reference blocked, and none of the originals it rests on blocked for this scope."""
         rows = db.execute("SELECT * FROM evidence WHERE claim = ? ORDER BY id", (claim,)).fetchall()
         replaced = {r["replaces"] for r in rows if r["replaces"] is not None}
         invalid = {r[0] for r in db.execute("SELECT evidence FROM invalidations")}
+        blocked = self._blocked_here(db)
         return [r["id"] for r in rows if r["id"] not in replaced and r["id"] not in invalid
                 and not self._block(db, "evidence", r["id"])
                 and not (r["text_version"] and self._block(db, "text_version", r["text_version"]))
-                and not (r["history_ref"] and self._block(db, "history_ref", r["history_ref"]))]
+                and not (r["history_ref"] and self._block(db, "history_ref", r["history_ref"]))
+                and not self._rests_on(db, r, blocked)]
 
     def _state_digest(self, db, evidence_ids: list[int]) -> str:
         items = []
@@ -1201,6 +1273,7 @@ class KnowledgeStore:
                     and "text version " + self._block(db, "text_version", row["text_version"]))
                 or (row["history_ref"] and self._block(db, "history_ref", row["history_ref"])
                     and "history reference " + self._block(db, "history_ref", row["history_ref"]))
+                or (self._rests_on(db, row, self._blocked_here(db)) and "original blocked")
                 or (db.execute("SELECT 1 FROM invalidations WHERE evidence = ? AND cause = 'withdrawn'",
                                (row["id"],)).fetchone() and "withdrawn")
                 or (row["id"] in self._unverifiable and "permission not checkable")
@@ -1834,6 +1907,44 @@ class KnowledgeStore:
             found.append(entry)
         return found
 
+    def blocked_originals(self) -> set[str]:
+        """SHA-256 of the originals whose text is blocked or deleted here (any of their text versions: source
+        withdrawn, privacy, legal requirement …). They are shown nowhere, as ``read_original`` refuses them:
+        not in the library, its counts and filters, not in a search."""
+        return set(self.ctx.blocked_originals())
+
+    def quotes_from(self, sha256: str) -> list[dict]:
+        """The active quotes that claims take from an original, for its page in the library: claim, quote and
+        place in the stored text version.
+
+        The same current checks as every evidence view: the claims are swept first (evidence whose original
+        is gone or no longer permitted is withdrawn; a permission that cannot be checked now hides, without
+        withdrawing), then nothing hidden is returned (a blocked claim, evidence or text version, withdrawn
+        or uncheckable evidence), and a claim whose own text is hidden comes without its text: it may repeat
+        what **another** of its sources said, which this original's page must not disclose either."""
+        with self._db() as db:
+            claims = [r["claim"] for r in db.execute(
+                "SELECT DISTINCT e.claim FROM evidence e JOIN text_versions t ON t.id = e.text_version "
+                "WHERE e.kind = 'quote' AND t.original_sha256 = ?", (sha256,))]
+        self._sweep(claims)
+        found = []
+        with self._db() as db:
+            rows = [dict(r) for r in db.execute(
+                "SELECT e.* FROM evidence e JOIN text_versions t ON t.id = e.text_version "
+                "WHERE e.kind = 'quote' AND t.original_sha256 = ? ORDER BY e.id", (sha256,))]
+            for row in rows:
+                if self._hidden_evidence(db, row) or row["id"] not in self._active(db, row["claim"]):
+                    continue
+                claim = self._claim_row(db, row["claim"])
+                if claim["hidden"]:
+                    continue
+                found.append({"evidence": row["id"], "claim": row["claim"], "claim_text": claim["text"],
+                              "case": claim["case_name"] or "", "quote": row["quote"],
+                              "status": row["quote_status"], "direction": row["direction"], "page": row["page"],
+                              "text_version": row["text_version"], "char_start": row["char_start"],
+                              "char_end": row["char_end"]})
+        return found
+
     def read_original(self, retrieval_id: str) -> tuple[object, bytes]:
         """The stored original (retrieval, bytes) for reading beside a claim. The original store's checks
         apply (authority, scope: own workspace and public only, stored and current rules, integrity), and the
@@ -1841,13 +1952,17 @@ class KnowledgeStore:
         blocked or deleted here (source withdrawn, privacy, legal requirement …), is not shown, so a block
         cannot be gone round by opening the original. Nothing leaves the workspace."""
         store, retrieval = self.ctx.find_original(retrieval_id, authority=self.authority)
-        outcome, detail = self._permission(retrieval.sha256)
-        if outcome != "ok":
-            raise StoreError("restricted", f"the original may not be read here now ({detail})")
-        with self._db() as db:
-            blocked = [r["id"] for r in db.execute("SELECT id FROM text_versions WHERE original_sha256 = ?",
-                                                   (retrieval.sha256,)) if self._block(db, "text_version", r["id"])]
-        if blocked:
+        # The partition that was asked for decides: every copy of these bytes stored in it must permit
+        # (ADR-036). A permitted copy in another partition releases nothing here (ADR-059).
+        try:
+            for copy in store.list(authority=self.authority, sha256=retrieval.sha256):
+                for operation in READ_OPERATIONS:
+                    store.check(copy, operation, authority=self.authority)
+        except StoreError as error:
+            if error.code in ("store_unavailable", "integrity_failed"):
+                raise
+            raise StoreError("restricted", f"the original may not be read here now ({error.code})") from None
+        if retrieval.sha256 in self.ctx.blocked_originals():  # here or in the public area this scope reads
             raise StoreError("blocked", "the text of this original is blocked here; the original is not shown")
         return store.read(retrieval.retrieval_id, authority=self.authority)
 

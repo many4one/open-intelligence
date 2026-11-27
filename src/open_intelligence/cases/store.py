@@ -343,8 +343,8 @@ class CaseStore:
 
     def _read(self, member: Member, authority):
         try:
-            holder, retrieval = source_text.find_by_sha(self.ctx, authority, member.sha256)
-            return holder.read(retrieval.retrieval_id, authority=authority)
+            # through a partition in which every copy of the bytes permits reading (the knowledge layer's rule)
+            return source_text.read_permitted(self.ctx, authority, member.sha256)
         except (source_text.OriginalError, StoreError) as error:
             raise Unreadable(member, str(error)) from None
         except OSError as error:

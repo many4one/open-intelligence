@@ -11,7 +11,7 @@
 {% endmacro %}
 {% block title %}Aussage A{{ claim.id }}{% endblock %}
 {% block body %}
-<p>{% if claim.case_name %}<a href="/fall/{{ claim.case_name }}#aussagen">Fall {{ claim.case_name }}</a>{% else %}<a href="/faelle">Fälle</a>{% endif %}</p>
+<p>{% if claim.case_name %}<a href="/fall/{{ claim.case_name }}#aussagen">Fall {{ claim.case_name }}</a>{% else %}Aussage ohne Fall · <a href="/quellen">Bibliothek</a>{% endif %}</p>
 <h1>Aussage A{{ claim.id }}</h1>
 <p><strong>{{ claim.text if claim.text is not none else "[gesperrt]" }}</strong></p>
 <p class="muted">{{ status.kind|kind }}{% if status.kind != status.effective_kind %} – ohne geprüften Beleg nur Hypothese{% endif %} · {{ "Modellvorschlag" if claim.origin == "model" else "von " ~ claim.created_by }} · Belegstand {{ status.state }}</p>
@@ -62,6 +62,13 @@
 <label for="replaces">Ersetzt Beleg (optional)</label><select id="replaces" name="replaces"><option value="">–</option>{% for e in evidence if e.active %}<option value="{{ e.id }}">Beleg {{ e.id }}</option>{% endfor %}</select>
 <button type="submit">Beleg speichern</button>
 </form>
+{% endif %}
+
+{% if not claim.case_name and not claim.text_hidden %}
+<div class="karte"><strong>Beleg hinzufügen</strong>
+<p>Eine Aussage ohne Fall nimmt Belege aus jedem Dokument der Bibliothek, auf der Seite des Dokuments:
+{% for e in evidence if e.original %}<a href="/quelle/{{ e.original.retrieval_id }}?aussage={{ claim.id }}#beleg">{{ e.title or "Dokument" }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
+{% if evidence %}· {% endif %}<a href="/quellen">anderes Dokument in der Bibliothek wählen</a> (dort „Zitat als Beleg einer vorhandenen Aussage“, Aussage A{{ claim.id }}).</p></div>
 {% endif %}
 
 {% if documents and not claim.text_hidden %}

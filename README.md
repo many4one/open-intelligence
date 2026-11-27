@@ -942,7 +942,45 @@ opens it in the browser (`--no-browser` only prints it, `--port` fixes the port)
 - Forms do exactly what the `knowledge` commands do, with the same rules; who decides is the operator
   given at start, never a form field.
 
-**Quellen** (C1.1): import a document into the workspace. The upload uses the same import core as
+**Quellen: the library of the workspace** (C1.2). The page lists every original stored in the workspace, also
+without a case (uploads and what the connectors fetched into it); the public area has its own library.
+- Shown per document: title, author, origin, date, SHA-256, source rules (external AI now, passing on),
+  protection level, text version and search index, and the cases it belongs to. The column „Themen“ is
+  there; assigning topics follows in C1.3.
+- Filters: origin, format, case (or „ohne Fall“), state of text and index, words of title, author or file
+  name. Full-text search in the documents of this workspace only (its own search index), best first, with
+  the passages found. The filters restrict the documents that are searched, so the limit of 200 evaluated
+  passages counts passages of the filtered documents alone, and the page of a document searches in that
+  document; if more passages match than were evaluated, or the search could not look at every one, the
+  page says which.
+- Only what may be read now and is not blocked is listed: an original whose source rules no longer permit
+  reading, or whose text version is blocked or deleted in the knowledge layer, appears in no list, count,
+  filter value or search result, and its page answers like one that does not exist. One rule for every
+  entry point (`knowledge/library.py`): list, page, stored original, search and forms decide alike. The
+  same bytes stored twice in the workspace are shown only if every copy may be read (what the library
+  shows is derived from the bytes; the strictest copy decides).
+- Blocks hold everywhere, by one reading (`data/blocks.py`): an original whose text version is blocked in
+  the knowledge layer is shown by no library page, text version, claim, evidence view, stored-original
+  view or search (`documents search` and every other caller, [docs/documents.md](docs/documents.md)), and
+  not by the review interface. A block set in the public area holds for every workspace that reads it; a
+  workspace's own block holds in that workspace. If block data cannot be read, nothing is shown.
+- The same bytes stored more than once: within a partition the strictest copy decides (ADR-036), in the
+  library, the knowledge layer (text versions, evidence, claims), the cases and for external AI; one
+  readable copy beside a forbidding one is not enough. A workspace's copies and the public area's are
+  decided separately. Evidence that is no longer permitted this way is withdrawn like any other (it and
+  the person's decisions stay stored); a permission that cannot be checked right now hides without
+  withdrawing.
+- The page of a document shows its metadata and rules, the beginning of its stored text version (and the
+  whole one), the stored original, the places it is cited from (claim, quote, place in the text version)
+  and search hits inside it.
+- **„Aussage aus diesem Dokument“**, also without a case: a verbatim claim from a quote (the system writes
+  its text), or a claim in your own words with the quote that carries it; and a quote as evidence of an
+  existing claim. The same checks as everywhere: the quote is looked up in the stored text version, a
+  claim in a person's words needs a person's confirmation, and a claim of a case takes evidence only from
+  that case's confirmed documents. A claim without a case is reviewed under „Offene Prüfungen“ and taken
+  over into an article like any other.
+
+**Importing a document** (C1.1, „Dokument aufnehmen“ on the same page). The upload uses the same import core as
 `originals import` and the same rules:
 - PDF with a text layer, HTML, Markdown or text up to 64 MB. The kind is decided from the content, not the
   name; Word, PowerPoint, Excel, JSON and binary files are refused, because a quote from them could not be

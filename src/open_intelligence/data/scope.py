@@ -317,6 +317,61 @@ class ScopeContext:
             stores.append(OriginalStore(self.root, scope=PUBLIC, rules=self.rules))
         return stores
 
+    def blocked_originals(self) -> frozenset[str]:
+        """SHA-256 of the originals blocked for this scope in the knowledge layer: its own blocks and, for a
+        workspace, those of the public area it reads (``data.blocks``, the one reading for every module).
+        Whoever shows anything of an original asks here. Unreadable block data raises (fail closed)."""
+        from open_intelligence.data import blocks
+        return blocks.blocked_originals(self)
+
+    def permitted_copies(self, sha256: str, operations, *, authority) -> list[tuple]:
+        """(store, retrieval) of every stored copy of these bytes through which this scope may do
+        ``operations`` now: the copies of each partition it reads in which **every** copy of the bytes
+        permits them.
+
+        Within a partition the strictest copy decides (ADR-036: what is derived from the bytes must not
+        weaken a restriction of any contributor), so one permitting copy beside a forbidding one is not
+        enough. Partitions are decided separately (ADR-059: captures of identical bytes keep their own
+        origin and restrictions; docs/documents.md): a workspace's own copies and the public area's are
+        different acquisitions, and a partition whose every copy permits may be read.
+
+        Raises ``StoreError``: ``not_found`` if no readable partition stores the bytes; the refusal of the
+        copy that forbids (``restricted`` …) if they are stored but no partition permits; the error of a
+        store that could not be read if that left the answer open (the caller cannot check now)."""
+        from open_intelligence.data.original_store import StoreError
+        permitted, refusal, unreadable = [], None, None
+        for store in self.readable():
+            if not store.exists():
+                continue
+            try:
+                copies = store.list(authority=authority, sha256=sha256)
+            except StoreError as error:
+                unreadable = error
+                continue
+            try:
+                self.copies_permit(store, copies, operations, authority=authority)
+            except StoreError as error:
+                refusal = error
+                continue
+            permitted += [(store, retrieval) for retrieval in copies]
+        if permitted:
+            return permitted
+        if unreadable is not None:
+            raise unreadable
+        if refusal is not None:
+            raise refusal
+        raise StoreError("not_found", "no stored original with this SHA-256 in a readable partition")
+
+    @staticmethod
+    def copies_permit(store, copies, operations, *, authority, configured: bool = False) -> None:
+        """Raise the refusal of the first of ``copies`` (every stored copy of the same bytes in ``store``'s
+        partition) that does not permit ``operations`` now: within a partition the strictest copy decides
+        (ADR-036). ``configured``: also refuse a copy whose source has no current rules configured. The one
+        rule for every reader that decides over copies: ``permitted_copies``, the search and the review."""
+        for retrieval in copies:
+            for operation in operations:
+                store.check(retrieval, operation, authority=authority, configured=configured)
+
     def disclosure(self, sha256: str, *, authority):
         """Whether the original with this SHA-256 may be passed on in full (``original_store.Disclosure``),
         over every copy of it in a readable partition: a ban on any copy holds for all; it is passed on

@@ -318,10 +318,12 @@ class DocumentIndex:
                 "previous": [c for c in near if c["sequence"] < chunk["sequence"]],
                 "next": [c for c in near if c["sequence"] > chunk["sequence"]]}
 
-    def search(self, expression: str, *, limit: int, provider: str | None = None, offset: int = 0) -> list[Hit]:
+    def search(self, expression: str, *, limit: int, provider: str | None = None, offset: int = 0,
+               only=None, without=()) -> list[Hit]:
         """BM25-ranked chunks for a safe ``fts_query`` expression (most relevant first);
-        ``offset`` pages through the same deterministic order."""
-        if not self.exists():
+        ``offset`` pages through the same deterministic order. ``only``: rank the chunks of these originals
+        (SHA-256) alone; ``without``: leave these out. Both act in the query, before ``limit``."""
+        if not self.exists() or (only is not None and not only):
             return []
         sql = ("SELECT c.chunk_id, c.sha256, bm25(chunks_fts, 1.0, 0.5), "
                "snippet(chunks_fts, 0, '[', ']', ' … ', 18), c.text, c.headings, c.pages, c.kinds, "
@@ -331,6 +333,10 @@ class DocumentIndex:
         if provider:
             sql += " AND EXISTS (SELECT 1 FROM captures p WHERE p.sha256 = c.sha256 AND p.provider = ?)"
             params.append(provider)
+        for members, test in ((only, "IN"), (without or None, "NOT IN")):
+            if members is not None:
+                sql += f" AND c.sha256 {test} ({', '.join('?' * len(members))})"
+                params += sorted(members)
         sql += " ORDER BY bm25(chunks_fts, 1.0, 0.5), c.sha256, c.sequence LIMIT ? OFFSET ?"
         params += [limit, offset]
         with self._db() as db:
@@ -421,18 +427,27 @@ class DocumentIndex:
             db.execute("COMMIT")
         return added
 
-    def vectors(self, provider: str | None = None) -> tuple[list[int], list[bytes]]:
+    def vectors(self, provider: str | None = None) -> tuple[list[int], list[bytes], list[str]]:
+        """(chunk row ids, vectors, SHA-256 of each chunk's original), so that a caller can leave originals
+        out before it ranks."""
         if not self.exists():
-            return [], []
-        sql = "SELECT e.chunk, e.vector FROM embeddings e"
+            return [], [], []
+        sql = "SELECT e.chunk, e.vector, c.sha256 FROM embeddings e JOIN chunks c ON c.id = e.chunk"
         params: list = []
         if provider:
-            sql += (" JOIN chunks c ON c.id = e.chunk WHERE EXISTS (SELECT 1 FROM captures p "
-                    "WHERE p.sha256 = c.sha256 AND p.provider = ?)")
+            sql += " WHERE EXISTS (SELECT 1 FROM captures p WHERE p.sha256 = c.sha256 AND p.provider = ?)"
             params.append(provider)
         with self._db() as db:
             rows = db.execute(sql + " ORDER BY e.chunk", params).fetchall()
-        return [r[0] for r in rows], [r[1] for r in rows]
+        return [r[0] for r in rows], [r[1] for r in rows], [r[2] for r in rows]
+
+    def vector_gaps(self) -> dict[str, int]:
+        """Per original (SHA-256) the number of its chunks that have no vector yet."""
+        if not self.exists():
+            return {}
+        with self._db() as db:
+            return dict(db.execute("SELECT c.sha256, count(*) FROM chunks c LEFT JOIN embeddings e ON e.chunk = c.id "
+                                   "WHERE e.chunk IS NULL GROUP BY c.sha256").fetchall())
 
     def hits_for(self, row_ids: list[int], scores: list[float]) -> list[Hit]:
         """Hits for chunk row ids in the given order, with the given scores."""

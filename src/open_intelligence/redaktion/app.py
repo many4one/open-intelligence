@@ -289,7 +289,7 @@ def _guarded(handler):
         except ValueError as error:  # any other malformed input is the user's, not a server error
             return await _refused(request, f"Eingabe ungültig: {german(str(error))}")
         except StoreError as error:
-            return await _refused(request, f"Speicher: {error}", 500)
+            return await _refused(request, f"Speicher: {german(str(error))}", 500)
     wrapped.guarded = True
     return wrapped
 
@@ -476,12 +476,16 @@ async def add_verbatim_finding(request: Request):
 async def original_page(request: Request):
     """A stored original, to read beside a claim: a PDF opens in the browser (the page is given in the
     address), every other kind is shown as plain text, never as a web page."""
+    from open_intelligence.knowledge import library
     _, _, knowledge = _stores(request.app.state.config)
     try:
+        # the library's gate first (one decision for list, page, search and the stored original), then the
+        # knowledge store's own checks
+        library.original(knowledge, request.path_params["rid"])
         retrieval, content = knowledge.read_original(request.path_params["rid"])
     except StoreError as error:
-        if error.code == "integrity_failed":
-            raise  # a damaged original is a store error, shown as such
+        if error.code in ("integrity_failed", "store_unavailable"):
+            raise  # a damaged original, or protection data that cannot be read: a store error, shown as such
         if error.code == "blocked":
             raise InputError("der Text dieses Originals ist hier gesperrt; das Original wird nicht angezeigt") from None
         raise InputError("dieses Original ist hier nicht gespeichert oder nicht lesbar") from None
