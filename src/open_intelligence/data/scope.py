@@ -349,9 +349,7 @@ class ScopeContext:
                 unreadable = error
                 continue
             try:
-                for retrieval in copies:
-                    for operation in operations:
-                        store.check(retrieval, operation, authority=authority)
+                self.copies_permit(store, copies, operations, authority=authority)
             except StoreError as error:
                 refusal = error
                 continue
@@ -363,6 +361,16 @@ class ScopeContext:
         if refusal is not None:
             raise refusal
         raise StoreError("not_found", "no stored original with this SHA-256 in a readable partition")
+
+    @staticmethod
+    def copies_permit(store, copies, operations, *, authority, configured: bool = False) -> None:
+        """Raise the refusal of the first of ``copies`` (every stored copy of the same bytes in ``store``'s
+        partition) that does not permit ``operations`` now: within a partition the strictest copy decides
+        (ADR-036). ``configured``: also refuse a copy whose source has no current rules configured. The one
+        rule for every reader that decides over copies: ``permitted_copies``, the search and the review."""
+        for retrieval in copies:
+            for operation in operations:
+                store.check(retrieval, operation, authority=authority, configured=configured)
 
     def disclosure(self, sha256: str, *, authority):
         """Whether the original with this SHA-256 may be passed on in full (``original_store.Disclosure``),

@@ -480,3 +480,151 @@ def test_read_original_needs_every_copy_of_the_partition_asked_for(root, data, m
     for retrieval in (first, second):
         with pytest.raises(StoreError):
             knowledge.read_original(retrieval.retrieval_id)
+
+
+# -- final review: every stored copy in search and review, blocks fail closed, changes during a search ----------
+
+import os  # noqa: E402
+import threading  # noqa: E402
+
+from open_intelligence.data import blocks as blocks_module  # noqa: E402
+from open_intelligence.documents.index import DocumentIndex  # noqa: E402
+
+
+def test_search_withholds_an_original_whose_copy_outside_the_index_forbids(root, data, monkeypatch):
+    """Two copies of the same bytes in the workspace, only the first indexed: when the second no longer permits,
+    the strictest copy decides (ADR-036), in the search as in the library, not only the indexed captures."""
+    first, second = stored_twice(root)
+    ctx = context(root, "fall")
+    assert documents_service.search(ctx, "Kostendeckel", authority=EVERYTHING)["results"]
+    refuse(monkeypatch, second.retrieval_id)
+    knowledge = KnowledgeStore(ctx, EVERYTHING)
+    with pytest.raises(StoreError):
+        library.original(knowledge, first.retrieval_id)  # the library already decides over every copy
+    report = documents_service.search(ctx, "Kostendeckel", authority=EVERYTHING)
+    assert report["results"] == [] and report["coverage"]["withheld_results"] >= 1
+    assert library.search(knowledge, "Kostendeckel").hits == {}
+
+
+def test_review_withholds_an_original_whose_copy_outside_the_index_forbids(root, data, monkeypatch):
+    first, second = stored_twice(root)
+    review = ReviewData(str(root), workspace="fall", actor="jutta")
+    assert review.extracted_text(first.sha256)
+    [chunk] = [c["chunk_id"] for c in review.chunks_for(first.sha256, quote="Kostendeckel")]
+    refuse(monkeypatch, second.retrieval_id)
+    assert review.extracted_text(first.sha256) is None
+    assert review.chunks_for(first.sha256, quote="Kostendeckel") == []
+    assert "withheld" in review.chunk(chunk)
+
+
+def test_a_forbidding_copy_in_another_partition_withholds_nothing_here(root, data, monkeypatch):
+    """Partitions are decided separately (ADR-059): a public copy of the same bytes that forbids does not
+    withhold the workspace's own permitted copy."""
+    first, _ = stored_twice(root)
+    public = put(root, "Dasselbe Papier zum Kostendeckel, zweimal gespeichert.", "kopie.txt", workspace=None)
+    assert public.sha256 == first.sha256
+    refuse(monkeypatch, public.retrieval_id)
+    report = documents_service.search(context(root, "fall"), "Kostendeckel", authority=EVERYTHING, own_only=True)
+    assert [r["source_sha256"] for r in report["results"]] == [first.sha256]
+
+
+@pytest.mark.parametrize("make", ["directory", "dangling link", "link loop"])
+def test_blocks_fail_closed_when_the_knowledge_database_is_not_a_regular_file(root, data, make):
+    ctx = context(root, "fall")
+    path = ctx.directory / "wissen.sqlite3"
+    path.unlink(missing_ok=True)
+    if make == "directory":
+        path.mkdir()
+    elif make == "dangling link":
+        path.symlink_to(ctx.directory / "nicht-vorhanden.sqlite3")
+    else:
+        path.symlink_to(path)
+    with pytest.raises(StoreError) as refused:
+        ctx.blocked_originals()
+    assert refused.value.code == "store_unavailable"
+    with pytest.raises(StoreError):
+        documents_service.search(ctx, "Steuer", authority=EVERYTHING)
+
+
+@pytest.mark.parametrize("call", ["lstat", "stat"])
+def test_blocks_fail_closed_when_the_knowledge_database_cannot_be_examined(root, data, monkeypatch, call):
+    """An error while looking at the file (no permission to the directory, I/O error) is a store error too, never
+    an unhandled exception and never "nothing blocked" (``os.path.exists`` and ``lexists`` would say "missing")."""
+    ctx = context(root, "fall")
+    KnowledgeStore(ctx, EVERYTHING).blocked_originals()  # the database exists
+    if call == "lstat":
+        real = os.lstat
+
+        def lstat(path, *args, **kwargs):
+            if str(path).endswith("wissen.sqlite3"):
+                raise PermissionError(13, "Permission denied")
+            return real(path, *args, **kwargs)
+        monkeypatch.setattr(blocks_module.os, "lstat", lstat)
+    else:
+        real_stat = type(ctx.directory).stat
+
+        def stat(self, *args, **kwargs):
+            if self.name == "wissen.sqlite3":
+                raise PermissionError(13, "Permission denied")
+            return real_stat(self, *args, **kwargs)
+        monkeypatch.setattr(type(ctx.directory), "stat", stat)
+    with pytest.raises(StoreError) as refused:
+        blocks_module.blocked_in(ctx.directory)
+    assert refused.value.code == "store_unavailable"
+
+
+def _paused_search(root, during):
+    """Run a search that stops once its ranking is made and every hit in it authorized, run ``during``
+    meanwhile, then let it finish. Returns the search report."""
+    ctx = context(root, "fall")
+    real, paused, go = documents_service._ranked_words, threading.Event(), threading.Event()
+
+    def ranked(*args, **kwargs):
+        hits = real(*args, **kwargs)
+        paused.set()
+        assert go.wait(20)
+        return hits
+    report = {}
+    documents_service._ranked_words = ranked
+    try:
+        worker = threading.Thread(target=lambda: report.update(documents_service.search(
+            ctx, "Kapitalertragsteuer", authority=EVERYTHING, own_only=True)))
+        worker.start()
+        assert paused.wait(20)
+        during()
+        go.set()
+        worker.join(30)
+    finally:
+        documents_service._ranked_words = real
+    assert not worker.is_alive()
+    return report
+
+
+def test_a_block_set_while_a_search_runs_is_not_in_its_results(root, data):
+    """The search read the blocks at its start; a block committed before it returns must hold for what it
+    returns (the knowledge layer promises: shown nowhere)."""
+    visible, blocked = blocked_and_open(root)
+    target = indexed(root, connector_original(root, name="spaeter", title="Später gesperrt",
+                                              text="Die Kapitalertragsteuer wird später gesperrt."))
+    report = _paused_search(root, lambda: block(root, target))
+    assert target.sha256 not in {r["source_sha256"] for r in report["results"]}
+    assert "später gesperrt" not in repr(report)
+
+
+def test_a_permission_withdrawn_while_a_search_runs_is_not_in_its_results(root, data, monkeypatch):
+    target = indexed(root, connector_original(root, name="entzogen", title="Entzogen",
+                                              text="Die Kapitalertragsteuer, dann nicht mehr erlaubt."))
+    assert _paused_search(root, lambda: None)["results"]  # found when nothing changes meanwhile
+    report = _paused_search(root, lambda: refuse(monkeypatch, target.retrieval_id))
+    assert report["results"] == []
+    assert "nicht mehr erlaubt" not in repr(report)
+
+
+def test_an_original_deleted_while_a_search_runs_is_not_in_its_results(root, data):
+    target = indexed(root, connector_original(root, name="geloescht", title="Gelöscht",
+                                              text="Die Kapitalertragsteuer eines gelöschten Originals."))
+    store = context(root, "fall").originals()
+    assert _paused_search(root, lambda: None)["results"]  # found when nothing changes meanwhile
+    report = _paused_search(root, lambda: store.delete(target.retrieval_id, authority=EVERYTHING))
+    assert report["results"] == []
+    assert "gelöschten Originals" not in repr(report)

@@ -133,6 +133,7 @@ class _Authorizer:
         if key in self.cache:
             return self.cache[key]
         problems = [] if captures else ["no recorded capture"]
+        holders = {}
         for capture in captures:
             rid = capture.get("retrieval_id")
             try:
@@ -141,8 +142,16 @@ class _Authorizer:
                 holder, retrieval = self.ctx.find_original(rid, authority=self.authority)
                 if retrieval.retrieval_id != rid or retrieval.sha256 != sha256_hex:
                     raise StoreError("not_found", "retrieval does not hold this original")
-                for operation in self.operations:
-                    holder.check(retrieval, operation, authority=self.authority, configured=True)
+                holders[holder.scope] = holder
+            except StoreError as error:
+                problems.append(error.code)
+        # Every stored copy of these bytes in each partition the record's captures come from, not only the
+        # indexed ones: a copy stored later, and not yet indexed, that forbids withholds the record too (the
+        # strictest copy of a partition decides, ADR-036; ``ScopeContext.copies_permit``, as in the library).
+        for holder in holders.values():
+            try:
+                copies = holder.list(authority=self.authority, sha256=sha256_hex)
+                self.ctx.copies_permit(holder, copies, self.operations, authority=self.authority, configured=True)
             except StoreError as error:
                 problems.append(error.code)
         self.cache[key] = problems
@@ -290,6 +299,24 @@ def search(ctx: ScopeContext, query: str, *, authority, phrase: bool = False, pr
         ranked = [(e["scope"], e["hit"]) for e in order]
         for e in order:
             scores[e["hit"].chunk_id] = {"rrf": round(e["rrf"], 6), **e["detail"]}
+    # Decided again at the end, with the blocks read now and a new authorizer without cache: a block, a withdrawn
+    # permission or a deletion that happened while this search ranked holds for what it returns. A block leaves
+    # no trace (not even "withheld"); anything else no longer permitted is counted as withheld.
+    blocked_now = ctx.blocked_originals()
+    final = _Authorizer(ctx, authority, blocked=blocked_now)
+
+    def still(hit) -> bool:
+        if hit.sha256 in blocked_now:
+            return False
+        if final.problems(hit.sha256, hit.captures):
+            counts["withheld"].add((hit.sha256, hit.chunk_id))
+            return False
+        return True
+    decided = {}
+    ranked = [(scope, hit) for scope, hit in ranked if decided.setdefault(hit.chunk_id, still(hit))]
+    pools = {name: [(scope, hit) for scope, hit in pool if decided.setdefault(hit.chunk_id, still(hit))]
+             for name, pool in pools.items()}
+    counts["excluded"] = counts["excluded"] | blocked_now
     indexed, unusable = 0, {"failed": 0, "unsupported": 0}
     for _, index in indexes:
         for d in index.documents():

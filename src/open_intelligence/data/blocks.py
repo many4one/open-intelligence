@@ -14,12 +14,14 @@ Which blocks hold for a scope:
   public area has blocked is blocked for the workspace too (named by the bytes, SHA-256).
 
 Fail closed: a knowledge database that exists but cannot be read reliably (damaged, locked, its block tables
-missing) raises ``StoreError("store_unavailable")``. Nobody goes on as if nothing were blocked. No knowledge
-database, or one without a schema yet, has no blocks. Reading is read-only: nothing is created or migrated.
+missing), or anything at its path that is not a regular file (a directory, a dangling or looping link) or cannot
+be examined, raises ``StoreError("store_unavailable")``. Nobody goes on as if nothing were blocked. Nothing at
+the path, or a database without a schema yet, has no blocks. Reading is read-only: nothing is created or migrated.
 """
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import sqlite3
 
@@ -36,8 +38,19 @@ def blocked_in(directory) -> set[str]:
     """SHA-256 of the originals of which a text version is blocked or deleted in the knowledge database of the
     partition stored in ``directory``."""
     path = Path(directory) / KNOWLEDGE_DATABASE
-    if not path.is_file():
-        return set()
+    unavailable = f"the blocks of {path.parent.name or 'this scope'} cannot be read"
+    try:
+        # Only "nothing there at all" means no blocks. Anything else at this path that is not a readable regular
+        # file (a directory, a link to nothing or to itself, a path that cannot be examined) may hide blocks
+        # that exist: fail closed, as for a damaged database.
+        try:
+            os.lstat(path)
+        except FileNotFoundError:
+            return set()
+        if not path.is_file():
+            raise StoreError("store_unavailable", f"{unavailable} (not a regular file)")
+    except OSError as error:
+        raise StoreError("store_unavailable", f"{unavailable} ({type(error).__name__})") from None
     try:
         db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
         try:
@@ -48,8 +61,7 @@ def blocked_in(directory) -> set[str]:
         finally:
             db.close()
     except sqlite3.Error as error:
-        raise StoreError("store_unavailable", f"the blocks of {path.parent.name or 'this scope'} cannot be read "
-                                              f"({type(error).__name__})") from None
+        raise StoreError("store_unavailable", f"{unavailable} ({type(error).__name__})") from None
 
 
 def blocked_originals(ctx) -> frozenset[str]:
