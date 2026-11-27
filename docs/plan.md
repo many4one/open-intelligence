@@ -1,7 +1,8 @@
 # Plan: Wissensplattform und Monitoring öffentlicher Quellen
 
-Stand: 25.11.2026 (Architektur-Audit vor C1.1: C1.0e, Einstufung der Bausteine, Architekturentscheidungen
-unten; zuvor 24.11.2026 Wissensplattform ergänzt, [ADR-068](architecture/decisions/0068-knowledge-layer-and-editorial-workplace.md),
+Stand: 27.11.2026 (C1.1 abgeschlossen und stabilisiert, nächster Schritt C1.2: [c1-plan.md](c1-plan.md);
+26.11.2026 Rechercheplaner angenommen, Strang R unten; 25.11.2026 Architektur-Audit vor C1.1: C1.0e,
+Einstufung der Bausteine, Architekturentscheidungen unten; zuvor 24.11.2026 Wissensplattform ergänzt, [ADR-068](architecture/decisions/0068-knowledge-layer-and-editorial-workplace.md),
 Zielbild [wissensplattform.md](wissensplattform.md)). Ersetzt den Sanierungsplan vom 25.10.2026
 ([archiviert](archive/2026-11-dokumentanalyse/sanierungsplan.md)) als Arbeitsgrundlage.
 Begriffe wie Fassung, Vorschrift, Akteur und Übereinstimmung: [CONTEXT.md](../CONTEXT.md).
