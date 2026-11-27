@@ -26,7 +26,7 @@
 <form class="karte" method="get" action="/quellen">
 <div class="zwei">
 <div><label for="q">Volltextsuche in den Dokumenten dieses Bereichs</label><input id="q" type="text" name="q" value="{{ chosen.q or "" }}" maxlength="500">
-<label for="titel">Titel, Verfasser oder Dateiname enthält</label><input id="titel" type="text" name="titel" value="{{ chosen.titel or "" }}" maxlength="200"></div>
+<label for="ftitel">Titel, Verfasser oder Dateiname enthält</label><input id="ftitel" type="text" name="titel" value="{{ chosen.titel or "" }}" maxlength="200"></div>
 <div><label for="herkunft">Herkunft</label><select id="herkunft" name="herkunft"><option value="">alle</option>{% for value in options.herkunft %}<option value="{{ value }}"{% if chosen.herkunft == value %} selected{% endif %}>{{ "hochgeladene Dateien" if value == "local-file" else value }}</option>{% endfor %}</select>
 <label for="format">Format</label><select id="format" name="format"><option value="">alle</option>{% for value, name in options.format %}<option value="{{ value }}"{% if chosen.format == value %} selected{% endif %}>{{ name }}</option>{% endfor %}</select>
 <label for="ffall">Fall</label><select id="ffall" name="fall"><option value="">alle</option><option value="-"{% if chosen.fall == "-" %} selected{% endif %}>ohne Fall</option>{% for value, name in options.fall %}<option value="{{ value }}"{% if chosen.fall == value %} selected{% endif %}>{{ name }}</option>{% endfor %}</select>
@@ -35,7 +35,8 @@
 <button type="submit">Filtern und suchen</button>{% if chosen %} <a href="/quellen">alle zeigen</a>{% endif %}
 </form>
 <p role="status"><strong>{{ found }} von {{ total }} Dokumenten</strong>{% if query %} mit Treffern für „{{ query }}“, beste zuerst{% endif %}{% if pages > 1 %} · Seite {{ page }} von {{ pages }}{% endif %}</p>
-{% if capped %}<p class="muted">Ausgewertet wurden die besten Fundstellen; es gibt weitere. Mit genaueren Suchwörtern oder einem Filter kommen auch die übrigen Dokumente in die Liste.</p>{% endif %}
+{% if incomplete %}<p class="fehler">Die Suche hat nicht alle Fundstellen geprüft (zu viele Stellen passen zum Suchwort): Es können weitere Dokumente Treffer haben. Mit genaueren Suchwörtern oder einem Filter wird das Ergebnis vollständig.</p>
+{% elif more %}<p class="muted">Ausgewertet wurden die {{ limit }} besten Fundstellen in den durchsuchten Dokumenten; es gibt weitere Fundstellen, möglicherweise auch in weiteren Dokumenten. Mit genaueren Suchwörtern oder einem Filter kommen sie in die Liste.</p>{% endif %}
 {% if rows %}
 <div style="overflow-x:auto">
 <table class="bibliothek">

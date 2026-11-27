@@ -476,8 +476,12 @@ async def add_verbatim_finding(request: Request):
 async def original_page(request: Request):
     """A stored original, to read beside a claim: a PDF opens in the browser (the page is given in the
     address), every other kind is shown as plain text, never as a web page."""
+    from open_intelligence.knowledge import library
     _, _, knowledge = _stores(request.app.state.config)
     try:
+        # the library's gate first (one decision for list, page, search and the stored original), then the
+        # knowledge store's own checks
+        library.original(knowledge, request.path_params["rid"])
         retrieval, content = knowledge.read_original(request.path_params["rid"])
     except StoreError as error:
         if error.code == "integrity_failed":

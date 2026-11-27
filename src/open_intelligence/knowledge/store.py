@@ -323,6 +323,30 @@ class KnowledgeError(ValueError):
 _statements = sqlite_schema.statements  # the statements of a schema script one by one (now shared, #169)
 
 
+def blocked_originals(directory) -> set[str]:
+    """SHA-256 of the originals whose text is blocked or deleted in the knowledge database of the scope stored
+    in ``directory`` (any of their text versions: source withdrawn, privacy, legal requirement …).
+
+    Read from the one ``blocks`` table, read-only: nothing is created or migrated, so every reader may ask,
+    also the search of ``documents.service``, which has no knowledge store of its own. No database: no
+    blocks. A database that cannot be read raises ``StoreError("store_unavailable")``: whoever asks must
+    not go on as if nothing were blocked."""
+    path = Path(directory) / "wissen.sqlite3"
+    if not path.is_file():
+        return set()
+    try:
+        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            return {row[0] for row in db.execute(
+                "SELECT DISTINCT t.original_sha256 FROM text_versions t JOIN blocks b "
+                "ON b.target_kind = 'text_version' AND b.target_id = t.id")}
+        finally:
+            db.close()
+    except sqlite3.DatabaseError as error:
+        raise StoreError("store_unavailable", "the blocks of this scope cannot be read "
+                                              f"({type(error).__name__})") from None
+
+
 def table_digests(path: Path, columns: dict[str, list[str]] | None = None) -> dict:
     """Schema version, and per table the number of rows, a SHA-256 over every value except ``uid`` (in row
     order) and a SHA-256 over the uids, read without writing. It shows that a migration kept every row and
@@ -653,12 +677,7 @@ class KnowledgeStore:
         later entry point. Every such claim needs a person's decision to become usable; a verbatim claim is
         made only by ``add_verbatim_claim``. ``supersedes`` names the claim this one corrects; a claim that
         cannot be changed (blocked, or its text hidden) cannot be superseded either."""
-        if rendering == "woertlich":
-            raise KnowledgeError("a verbatim claim is made only from verified evidence (add_verbatim_claim); "
-                                 "a text written by a person is a paraphrase or more")
-        if rendering not in PERSON_RENDERINGS:
-            raise KnowledgeError("say how the claim renders its source (rendering: "
-                                 f"{', '.join(PERSON_RENDERINGS)}); a verbatim claim is made from a quote")
+        self._person_rendering(rendering)
         case = self._check_case(case)
         if supersedes is not None:
             self._sweep([supersedes])
@@ -667,6 +686,33 @@ class KnowledgeStore:
                 self._changeable(db, supersedes)
             return self._insert_claim(db, text=text, kind=kind, actor=actor, case=case, supersedes=supersedes,
                                       origin="person", model_run=None, rendering=rendering)
+
+    @staticmethod
+    def _person_rendering(rendering: str) -> None:
+        if rendering == "woertlich":
+            raise KnowledgeError("a verbatim claim is made only from verified evidence (add_verbatim_claim); "
+                                 "a text written by a person is a paraphrase or more")
+        if rendering not in PERSON_RENDERINGS:
+            raise KnowledgeError("say how the claim renders its source (rendering: "
+                                 f"{', '.join(PERSON_RENDERINGS)}); a verbatim claim is made from a quote")
+
+    def add_claim_with_quote(self, text: str, *, kind: str, actor: str, rendering: str, sha256: str, quote: str,
+                             pointer: str = "", case: str = "") -> dict:
+        """A person's claim together with the quote it rests on („Aussage aus diesem Dokument“, C1.2), stored
+        in one transaction: both or nothing, so a failure never leaves a claim without the evidence it was
+        made with. The rules are those of ``add_claim`` and ``add_quote``. A quote that is not found in the
+        text is stored as such, on purpose (``status`` ``not_found``): the claim then counts as a hypothesis
+        until a found quote evidences it."""
+        self._person_rendering(rendering)
+        case = self._check_case(case)
+        version, check = self._prepare_quote({"sha256": sha256, "pointer": pointer, "quote": quote}, actor=actor)
+        self.check_case_document(case, version["original_sha256"], pointer)
+        with self._transaction() as db:
+            claim = self._insert_claim(db, text=text, kind=kind, actor=actor, case=case, supersedes=None,
+                                       origin="person", model_run=None, rendering=rendering)
+            evidence = self._insert_quote(db, claim, version, check, "supports", actor, None)
+        return {"claim": claim, "evidence": evidence, "status": check["status"], "text_version": version["id"],
+                "page": check.get("page")}
 
     # -- verbatim claims (C1.0d, ADR-068 „Editorial review principle“) ---------------------------
 
@@ -1838,15 +1884,22 @@ class KnowledgeStore:
         """SHA-256 of the originals whose text is blocked or deleted here (any of their text versions: source
         withdrawn, privacy, legal requirement …). They are shown nowhere, as ``read_original`` refuses them:
         not in the library, its counts and filters, not in a search."""
-        with self._db() as db:
-            return {r["original_sha256"] for r in db.execute("SELECT id, original_sha256 FROM text_versions")
-                    if self._block(db, "text_version", r["id"])}
+        return blocked_originals(self.ctx.directory)
 
     def quotes_from(self, sha256: str) -> list[dict]:
         """The active quotes that claims take from an original, for its page in the library: claim, quote and
-        place in the stored text version. Nothing hidden is returned (a blocked claim, evidence or text
-        version, withdrawn evidence), and a claim whose own text is hidden comes without its text. Reads
-        only."""
+        place in the stored text version.
+
+        The same current checks as every evidence view: the claims are swept first (evidence whose original
+        is gone or no longer permitted is withdrawn; a permission that cannot be checked now hides, without
+        withdrawing), then nothing hidden is returned (a blocked claim, evidence or text version, withdrawn
+        or uncheckable evidence), and a claim whose own text is hidden comes without its text: it may repeat
+        what **another** of its sources said, which this original's page must not disclose either."""
+        with self._db() as db:
+            claims = [r["claim"] for r in db.execute(
+                "SELECT DISTINCT e.claim FROM evidence e JOIN text_versions t ON t.id = e.text_version "
+                "WHERE e.kind = 'quote' AND t.original_sha256 = ?", (sha256,))]
+        self._sweep(claims)
         found = []
         with self._db() as db:
             rows = [dict(r) for r in db.execute(
@@ -1856,6 +1909,8 @@ class KnowledgeStore:
                 if self._hidden_evidence(db, row) or row["id"] not in self._active(db, row["claim"]):
                     continue
                 claim = self._claim_row(db, row["claim"])
+                if claim["hidden"]:
+                    continue
                 found.append({"evidence": row["id"], "claim": row["claim"], "claim_text": claim["text"],
                               "case": claim["case_name"] or "", "quote": row["quote"],
                               "status": row["quote_status"], "direction": row["direction"], "page": row["page"],

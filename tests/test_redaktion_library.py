@@ -210,15 +210,15 @@ def test_the_library_gate_and_its_search_as_functions(root, data):
                     reason="source_withdrawn", actor="jutta")
     assert {r.retrieval_id for _, r in library.originals(knowledge)} == {visible.retrieval_id,
                                                                         data["statement"].retrieval_id}
-    hits = library.search(knowledge, "Zulage")
-    assert set(hits) == {visible.sha256} and hits[visible.sha256][0]["snippet"]
+    found = library.search(knowledge, "Zulage")
+    assert set(found.hits) == {visible.sha256} and found.hits[visible.sha256][0]["snippet"]
+    assert not found.more and not found.incomplete
     with pytest.raises(StoreError):
         library.original(knowledge, blocked.retrieval_id)
     with pytest.raises(StoreError):  # searching shows excerpts: the operator's permission to pass them on is needed
         library.search(KnowledgeStore(context(root, "fall"), AUTHORITY), "Zulage")
-    # the search of the documents module itself: excluded originals are neither results nor counted as withheld
-    report = documents_service.search(context(root, "fall"), "Zulage", authority=EVERYTHING, own_only=True,
-                                      excluded=frozenset({blocked.sha256}))
+    # the search of the documents module itself knows the block: neither a result nor counted as withheld
+    report = documents_service.search(context(root, "fall"), "Zulage", authority=EVERYTHING, own_only=True)
     assert [r["source_sha256"] for r in report["results"]] == [visible.sha256]
     assert report["coverage"]["withheld_results"] == 0 and report["coverage"]["searched_indexes"] == [
         context(root, "fall").scope]

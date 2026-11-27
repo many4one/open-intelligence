@@ -29,6 +29,7 @@ workspace (C1.0c); ``app.Guard`` enforces the limit before a form is read.
 
 from __future__ import annotations
 
+import re
 from urllib.parse import urlencode
 
 from starlette.requests import Request
@@ -80,6 +81,12 @@ LEVELS = {"standard": "Standard", "keine_externe_ki": "keine externe KI"}
 STATES = (("text", "mit Textfassung"), ("ohne-text", "ohne Textfassung"), ("index", "im Suchindex"),
           ("offen", "nicht im Suchindex"))
 NOT_SHOWN = "dieses Original ist hier nicht gespeichert oder nicht lesbar"
+_NUMBER = re.compile(r"[0-9]{1,9}")
+
+
+def _plain_number(value) -> int | None:
+    """A page or claim number from an address: plain ASCII digits, else nothing (never an error)."""
+    return int(value) if isinstance(value, str) and _NUMBER.fullmatch(value) else None
 
 
 def _memberships(cases) -> dict[str, list[dict]]:
@@ -215,24 +222,25 @@ async def sources_page(request: Request):
     options = {"herkunft": sorted({row["provider"] for row in rows}),
                "format": sorted({(row["format_code"], row["format"]) for row in rows}),
                "fall": sorted({(c["name"], c["title"]) for row in rows for c in row["cases"]})}
-    query, capped = " ".join(str(params.get("q", "")).split()), False
+    query, result = " ".join(str(params.get("q", "")).split()), library.Found()
     found = [row for row in rows if _matches(row, params)]
     if query:
-        try:
-            hits = library.search(knowledge, query)
+        try:  # in the documents the filters left, so the search's limit counts passages of these alone
+            result = library.search(knowledge, query, only={row["retrieval"].sha256 for row in found})
         except QueryError as error:
             raise InputError(f"Suche: {german(str(error))}") from None
-        capped = sum(len(passages) for passages in hits.values()) >= library.SEARCH_LIMIT
+        hits = result.hits
         found = sorted(({**row, "hits": hits[row["retrieval"].sha256][:3]} for row in found
                         if row["retrieval"].sha256 in hits), key=lambda row: row["hits"][0]["rank"])
-    page = int(params.get("seite")) if str(params.get("seite", "")).isdigit() else 1
     pages = max(1, -(-len(found) // PAGE_SIZE))
-    page = min(max(page, 1), pages)
+    page = min(max(_plain_number(params.get("seite")) or 1, 1), pages)
     kept = {k: params[k] for k in ("q", "titel", "herkunft", "format", "fall", "stand") if params.get(k)}
     return _page(request, "sources.html.j2", private=ctx.is_private, cases=cases.list(), options=options,
                  rows=found[(page - 1) * PAGE_SIZE:page * PAGE_SIZE], found=len(found), total=len(rows),
-                 states=STATES, chosen=kept, query=query, capped=capped, page=page, pages=pages,
+                 states=STATES, chosen=kept, query=query, more=result.more, incomplete=result.incomplete,
+                 page=page, pages=pages,
                  address="/quellen?" + urlencode(kept) + ("&" if kept else ""),
+                 limit=library.SEARCH_LIMIT,
                  max_mb=MAX_UPLOAD_BYTES // 1_000_000)
 
 
@@ -343,18 +351,19 @@ async def source_page(request: Request):
             preview = {"text": text[:PREVIEW_CHARS], "more": len(text) > PREVIEW_CHARS, "version": current}
         except KnowledgeError:
             preview = None
-    query, hits = " ".join(str(request.query_params.get("q", "")).split()), []
+    query, result = " ".join(str(request.query_params.get("q", "")).split()), library.Found()
     if query:
-        try:
-            hits = library.search(knowledge, query).get(retrieval.sha256, [])
+        try:  # in this document alone
+            result = library.search(knowledge, query, only={retrieval.sha256})
         except QueryError as error:
             raise InputError(f"Suche: {german(str(error))}") from None
-    claim = str(request.query_params.get("aussage", ""))
+    claim = _plain_number(request.query_params.get("aussage"))
     return _page(request, "source.html.j2", retrieval=retrieval, cases=[c["name"] for c in member_of],
                  meta=retrieval.metadata or {}, preview=preview, quotes=knowledge.quotes_from(retrieval.sha256),
-                 query=query, hits=hits, own_cases=_own_cases(knowledge, member_of, retrieval.sha256),
+                 query=query, hits=result.hits.get(retrieval.sha256, []), more=result.more,
+                 incomplete=result.incomplete, own_cases=_own_cases(knowledge, member_of, retrieval.sha256),
                  kinds=CLAIM_KINDS, renderings=PERSON_RENDERINGS, rendering_names=RENDERING_NAMES,
-                 register=retrieval.provider in REGISTER_PROVIDERS, claim=claim if claim.isdigit() else "",
+                 register=retrieval.provider in REGISTER_PROVIDERS, claim=claim or "",
                  **_described(ctx, config, store, retrieval), **state)
 
 
@@ -364,17 +373,19 @@ async def claim_from_document(request: Request):
     unless the document is a confirmed document of the case chosen (the knowledge store's rule)."""
     config, _, _, knowledge, _, retrieval = _document(request)
     form = await request.form()
-    case, quote = str(form.get("fall", "")).strip(), str(form.get("quote", ""))
+    quote = str(form.get("quote", ""))
     if not quote.strip():
         raise InputError("Zitat fehlt: eine Aussage aus einem Dokument nennt die Stelle, auf die sie sich stützt")
-    # Refused before anything is stored: a document that is none of the case's, or one without a text.
-    knowledge.check_case_document(case, retrieval.sha256)
-    knowledge.prepare_text(retrieval.sha256, actor=config.actor)
-    claim = knowledge.add_claim(str(form.get("text", "")), kind=str(form.get("kind", "")), actor=config.actor,
-                                rendering=str(form.get("rendering", "")), case=case)
-    added = knowledge.add_quote(claim, sha256=retrieval.sha256, quote=quote, actor=config.actor)
-    return _back(f"/aussage/{claim}",
-                 f"Aussage angelegt; Zitat {state_name(added['status'])}. Jetzt inhaltlich prüfen")
+    # One transaction in the knowledge store: the claim and its quote, or nothing.
+    made = knowledge.add_claim_with_quote(
+        str(form.get("text", "")), kind=str(form.get("kind", "")), actor=config.actor,
+        rendering=str(form.get("rendering", "")), sha256=retrieval.sha256, quote=quote,
+        case=str(form.get("fall", "")).strip())
+    if made["status"] != "verified":  # stored on purpose, and said: no evidence yet
+        return _back(f"/aussage/{made['claim']}",
+                     "Aussage angelegt, aber das Zitat steht so nicht im Text des Dokuments: Sie gilt als Hypothese, "
+                     "bis ein gefundenes Zitat sie belegt (Beleg ersetzen)")
+    return _back(f"/aussage/{made['claim']}", "Aussage angelegt; Zitat verifiziert. Jetzt inhaltlich prüfen")
 
 
 @_guarded

@@ -303,10 +303,11 @@ bleibt auch ohne JavaScript bedienbar.
   die ein Arbeitsbereich lesen darf, stehen in der Bibliothek des öffentlichen Bereichs und sind über ihre
   Dokumentseite erreichbar. Ein JSON-Original ohne Textfeld `/text` (etwa ein Registereintrag) hat auf der
   Dokumentseite keine Textfassung; Zitate daraus laufen weiter über den Fall mit seinem Textfeld.
-- Offen aus C1.2 (Befund, nicht Teil des Schritts): `documents search` auf der Kommandozeile kennt die
-  Sperren der Wissensschicht nicht und zeigt weiter Treffer aus einem Original, dessen Textfassung dort
-  gesperrt ist. Die Bibliothek und ihre Suche schließen solche Originale aus (`knowledge/library.py`).
-  Vorschlag: beim Sperren einer Textfassung die Abschnitte des Originals aus dem Suchindex nehmen.
+- Aus C1.2 (behoben im selben PR): Die Suche (`documents.service.search`, also auch `documents search`,
+  die Berichtspipeline und die Prüfoberfläche) liest die Sperren der Wissensschicht jetzt selbst zur
+  Abfragezeit; ein Original mit gesperrter Textfassung ist in keinem Suchweg Treffer. Die eingefrorene
+  Prüfoberfläche (`review/`) zeigt Originale und extrahierten Text außerhalb der Suche weiterhin ohne diese
+  Sperren (kein Suchweg, nicht geändert).
 - Der Webseiten-Import holt keine Seiten aus dem Netz. Die Person lädt die Datei selbst herunter und nennt
   die Adresse.
 

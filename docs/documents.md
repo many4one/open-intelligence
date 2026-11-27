@@ -40,6 +40,7 @@ uv run open-intelligence documents rebuild-index --actor NAME [--workspace W] [-
   - User input never reaches FTS5 as query syntax.
   - A result is shown only if every capture of its original is still stored and currently permits READ and REFERENCE. Anything else is counted as *withheld* and not shown.
     Each index record is checked on its own captures: the same bytes in a workspace and in the public area are decided separately.
+  - An original whose text version is blocked or deleted in the knowledge layer (`knowledge block text_version …`) is never a result, in any mode and for any caller. The search reads the blocks itself when it runs: those of the searching scope and of every partition whose index it reads (a block in the public area holds for every workspace, a workspace's block in that workspace). Such an original is left out while ranking, so it appears in no result, snippet, count (`withheld_results`, `indexed_documents`) or diagnostic, and rebuilding the index changes nothing about it. If the blocks cannot be read, the search fails instead of answering.
   - Withheld results never push permitted ones out: the ranking is read page by page until enough permitted results are found, up to 2,000 ranked rows per index. If that bound is reached, `coverage.scan_limit_reached` names the index.
   - A workspace searches its own index and the public index, never another workspace.
 - `embed`: computes missing vectors of this scope's index with a local model. Only chunks of

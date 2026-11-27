@@ -949,11 +949,18 @@ without a case (uploads and what the connectors fetched into it); the public are
   there; assigning topics follows in C1.3.
 - Filters: origin, format, case (or „ohne Fall“), state of text and index, words of title, author or file
   name. Full-text search in the documents of this workspace only (its own search index), best first, with
-  the passages found; at most the 200 best passages are evaluated.
+  the passages found. The filters restrict the documents that are searched, so the limit of 200 evaluated
+  passages counts passages of the filtered documents alone, and the page of a document searches in that
+  document; if more passages match than were evaluated, or the search could not look at every one, the
+  page says which.
 - Only what may be read now and is not blocked is listed: an original whose source rules no longer permit
   reading, or whose text version is blocked or deleted in the knowledge layer, appears in no list, count,
   filter value or search result, and its page answers like one that does not exist. One rule for every
-  entry point: `knowledge/library.py`.
+  entry point (`knowledge/library.py`): list, page, stored original, search and forms decide alike. The
+  same bytes stored twice in the workspace are shown only if every copy may be read (what the library
+  shows is derived from the bytes; the strictest copy decides).
+- Blocks hold in every search: `documents search` and every other caller of the search leave out an
+  original whose text version is blocked in the knowledge layer ([docs/documents.md](docs/documents.md)).
 - The page of a document shows its metadata and rules, the beginning of its stored text version (and the
   whole one), the stored original, the places it is cited from (claim, quote, place in the text version)
   and search hits inside it.

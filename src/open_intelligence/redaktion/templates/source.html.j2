@@ -10,7 +10,7 @@
 <tr><th>Herkunft</th><td>{% if meta.public_url %}{{ meta.public_url }} <span class="muted">(angegeben, nicht geprüft)</span>{% elif provider == "local-file" %}internes Dokument{% else %}{{ provider }} · {{ retrieval.source_url }} <span class="muted">(abgerufen {{ retrieval.retrieved_at[:10] }})</span>{% endif %}</td></tr>
 <tr><th>Externe KI</th><td>{% if external.allowed %}erlaubt (ausdrückliche Wahl beim Aufnehmen; ein Lauf braucht weiterhin die Erlaubnis für diesen Lauf){% else %}nicht erlaubt{% if external.reason %}: {{ external.reason }}{% endif %}{% endif %}
 {% if external.stored and not external.allowed %}<br><span class="muted">Beim Aufnehmen erlaubt; es gilt die Entscheidung von heute.</span>{% endif %}
-{% if meta.external_ai and meta.external_ai.reason %}<br><span class="muted">{{ meta.external_ai.reason }}</span>{% endif %}</td></tr>
+{% if meta.external_ai and meta.external_ai.reason %}<br><span class="muted">{{ meta.external_ai.reason|de }}</span>{% endif %}</td></tr>
 {% if meta.full_text_disclosure == false %}<tr><th>Weitergabe</th><td>nie im Volltext: {{ meta.full_text_ban.reason }}</td></tr>{% endif %}
 <tr><th>Weitergabe</th><td>{{ passing_on }}</td></tr>
 <tr><th>Schutzstufe</th><td>{{ level }}</td></tr>
@@ -51,7 +51,8 @@
 <h3>Suchtreffer</h3>
 <form method="get" action="/quelle/{{ retrieval.retrieval_id }}"><label for="q">In diesem Dokument suchen</label><input id="q" type="text" name="q" value="{{ query }}" maxlength="500"> <button type="submit">Suchen</button></form>
 {% if query %}{% if hits %}<ul>{% for hit in hits %}<li>{% if hit.pages %}Seite {{ hit.pages|join(", ") }}: {% endif %}{{ hit.snippet }}</li>{% endfor %}</ul>
-{% else %}<p>Keine Treffer für „{{ query }}“ in diesem Dokument <span class="muted">(gesucht wird im Suchindex dieses Bereichs)</span>.</p>{% endif %}{% endif %}
+{% else %}<p>Keine Treffer für „{{ query }}“ in diesem Dokument <span class="muted">(gesucht wird im Suchindex dieses Bereichs)</span>.</p>{% endif %}
+{% if incomplete %}<p class="fehler">Die Suche hat nicht alle Fundstellen geprüft; es kann weitere Treffer in diesem Dokument geben.</p>{% elif more %}<p class="muted">Gezeigt werden die besten Fundstellen; es gibt weitere Fundstellen in diesem Dokument.</p>{% endif %}{% endif %}
 
 <h2 id="aussage">Aussage aus diesem Dokument</h2>
 <p class="muted">Auch ohne Fall. Das Zitat wird in der gespeicherten Textfassung geprüft (sie entsteht beim ersten Zitat, falls sie noch fehlt). Ein gefundenes Zitat zeigt, dass der Text dort steht, nicht, dass die Aussage daraus folgt oder stimmt.</p>

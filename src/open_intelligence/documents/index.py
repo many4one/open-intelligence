@@ -318,10 +318,12 @@ class DocumentIndex:
                 "previous": [c for c in near if c["sequence"] < chunk["sequence"]],
                 "next": [c for c in near if c["sequence"] > chunk["sequence"]]}
 
-    def search(self, expression: str, *, limit: int, provider: str | None = None, offset: int = 0) -> list[Hit]:
+    def search(self, expression: str, *, limit: int, provider: str | None = None, offset: int = 0,
+               only=None, without=()) -> list[Hit]:
         """BM25-ranked chunks for a safe ``fts_query`` expression (most relevant first);
-        ``offset`` pages through the same deterministic order."""
-        if not self.exists():
+        ``offset`` pages through the same deterministic order. ``only``: rank the chunks of these originals
+        (SHA-256) alone; ``without``: leave these out. Both act in the query, before ``limit``."""
+        if not self.exists() or (only is not None and not only):
             return []
         sql = ("SELECT c.chunk_id, c.sha256, bm25(chunks_fts, 1.0, 0.5), "
                "snippet(chunks_fts, 0, '[', ']', ' … ', 18), c.text, c.headings, c.pages, c.kinds, "
@@ -331,6 +333,10 @@ class DocumentIndex:
         if provider:
             sql += " AND EXISTS (SELECT 1 FROM captures p WHERE p.sha256 = c.sha256 AND p.provider = ?)"
             params.append(provider)
+        for members, test in ((only, "IN"), (without or None, "NOT IN")):
+            if members is not None:
+                sql += f" AND c.sha256 {test} ({', '.join('?' * len(members))})"
+                params += sorted(members)
         sql += " ORDER BY bm25(chunks_fts, 1.0, 0.5), c.sha256, c.sequence LIMIT ? OFFSET ?"
         params += [limit, offset]
         with self._db() as db:
