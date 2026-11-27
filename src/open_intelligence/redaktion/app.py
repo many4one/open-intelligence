@@ -341,7 +341,7 @@ async def case_page(request: Request):
     claims = [{**c, "status": knowledge.status(c["id"])} for c in knowledge.claims(case=name)]
     documents = _documents(ctx, name)
     return _page(request, "case.html.j2", case=case, members=members, claims=claims, kinds=CLAIM_KINDS, query=query,
-                 removals=cases.removals(name), topics=knowledge.topics_of("case", name),
+                 removals=cases.removals(name, authority=knowledge.authority), topics=knowledge.topics_of("case", name),
                  renderings=PERSON_RENDERINGS, rendering_names=RENDERING_NAMES, documents=documents,
                  fassungen=[(key, d) for key, d in documents.items() if key.startswith("T")],
                  counts={"confirmed": sum(1 for m in members if m["status"] == "confirmed"),

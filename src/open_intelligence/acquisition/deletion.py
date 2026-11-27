@@ -190,6 +190,11 @@ def _case_members(scope_ctx: ScopeContext, sha256: str) -> list[str]:
         return sorted({r[0] for r in db.execute("SELECT case_name FROM members WHERE sha256 = ?", (sha256,))})
 
 
+def _case_removal_reasons(scope_ctx: ScopeContext, sha256: str) -> int:
+    from open_intelligence.cases.store import CaseStore
+    return CaseStore(scope_ctx).forget_removal_reasons(sha256)
+
+
 def _knowledge(scope_ctx: ScopeContext, authority, actor: str, sha256: str) -> list:
     if not (scope_ctx.directory / "wissen.sqlite3").is_file():
         return []
@@ -225,6 +230,9 @@ def _clean(scope_ctx: ScopeContext, authority, actor: str, sha256: str, retrieva
     if backed is None:  # whether a copy backs it is unknown: nothing else is decided, the deletion stays pending
         return cleanup
     cleanup.case_members = _step(cleanup, "case members", lambda: _case_members(scope_ctx, sha256)) or []
+    if not backed:
+        # the reasons of removal notes are free text about the original (C1.3); the notes stay as tombstones
+        _step(cleanup, "case removal notes", lambda: _case_removal_reasons(scope_ctx, sha256))
     if not backed:
         cleanup.knowledge = _step(cleanup, "knowledge", lambda: _knowledge(scope_ctx, authority, actor, sha256)) or []
     cleanup.graph = _step(cleanup, "entity store", lambda: _graph(scope_ctx, sha256, retrieval_id, backed)) or {}

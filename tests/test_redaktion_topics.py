@@ -200,18 +200,18 @@ def test_a_case_member_is_removed_with_a_reason_that_stays_recorded(root, data, 
     assert len(cases.members("altersvorsorge")) == 1
     cases.remove("altersvorsorge", member.id, reason="falsches Dokument", actor="jutta")
     assert cases.members("altersvorsorge") == []
-    [note] = cases.removals("altersvorsorge")
+    [note] = cases.removals("altersvorsorge", authority=EVERYTHING)
     assert (note["sha256"], note["role"], note["reason"], note["removed_by"]) == (
         member.sha256, "source", "falsches Dokument", "jutta")
     # the same original may become a member again; the note stays
     cases.add("altersvorsorge", member.sha256, role="source", label="wieder da", authority=AUTHORITY, actor="jutta",
               found_by=FoundBy.of("manual"))
-    assert len(cases.removals("altersvorsorge")) == 1
+    assert len(cases.removals("altersvorsorge", authority=EVERYTHING)) == 1
     [again] = cases.members("altersvorsorge")
     # the command line asks for the reason too
     assert cases_cli.main(["remove", "altersvorsorge", str(again.id), "--reason", "doch nicht", "--workspace",
                            "fall", "--store", str(root), "--actor", "jutta"]) == 0
-    assert [n["reason"] for n in cases.removals("altersvorsorge")] == ["falsches Dokument", "doch nicht"]
+    assert [n["reason"] for n in cases.removals("altersvorsorge", authority=EVERYTHING)] == ["falsches Dokument", "doch nicht"]
 
 
 def test_a_document_leaves_a_case_in_the_browser_with_a_reason(root, data):
@@ -224,7 +224,7 @@ def test_a_document_leaves_a_case_in_the_browser_with_a_reason(root, data):
     done = post(c, f"{page}/fall-entfernen", c.get(page).text, mitgliedsfall="altersvorsorge", mitglied=str(member.id),
                 grund="gehört in einen anderen Fall")
     assert done.status_code == 303 and cases.members("altersvorsorge") == []
-    assert cases.removals("altersvorsorge")[0]["reason"] == "gehört in einen anderen Fall"
+    assert cases.removals("altersvorsorge", authority=EVERYTHING)[0]["reason"] == "gehört in einen anderen Fall"
     assert "keinem zugeordnet" in shown(c.get(page).text)
 
 
@@ -233,7 +233,7 @@ def test_a_version_6_case_database_gains_the_removal_notes_and_keeps_its_members
     with sqlite3.connect(cases.path) as db:
         db.execute("DROP TABLE member_removals")
         db.execute("PRAGMA user_version = 6")
-    assert len(cases.members("altersvorsorge")) == 1 and cases.removals("altersvorsorge") == []
+    assert len(cases.members("altersvorsorge")) == 1 and cases.removals("altersvorsorge", authority=EVERYTHING) == []
     with sqlite3.connect(cases.path) as db:
         assert db.execute("PRAGMA user_version").fetchone()[0] == 7
 

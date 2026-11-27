@@ -320,7 +320,18 @@ bleibt auch ohne JavaScript bedienbar.
 - Aus C1.3: Ein Widerspruch zwischen zwei Aussagen ist ein Vermerk; er ändert weder Prüfstand noch
   Verwendbarkeit. Die Zuordnung eines gelöschten Originals bleibt als Zeile mit seiner SHA-256 ohne Notiz
   gespeichert und wird nirgends angezeigt. Der Vermerk über ein aus einem Fall entferntes Dokument nennt
-  SHA-256, Rolle, Fundweg und Grund, nicht die Beschriftung. Themen gelten je Bereich; die Zusammenführung
+  SHA-256, Rolle, Fundweg und Grund, nicht die Beschriftung.
+- Aus C1.3: Notizen von Beziehungen und Gründe von Entfernungen (Zuordnung, Widerspruch, Fallmitglied) sind
+  freie Texte über das, was sie verbinden. Sie werden nur gezeigt, solange jedes Ende gezeigt werden darf
+  (`ScopeContext.may_show` für Originale: Sperren hier und im öffentlichen Bereich, jede Kopie; für Aussagen
+  auch, wenn ihr Text wegen eines Belegs verborgen ist). Beim Löschen eines Originals, einer Aussage oder
+  eines Eintrags werden sie geleert; wer, wann und welche Beziehung bleibt als Grabstein. Ein freier Text,
+  der Geschütztes in eigenen Worten an einer Beziehung ohne dieses Ende wiederholt, wird nicht erkannt
+  (Sicherheitsstrang).
+- Aus C1.3: Die Regeln der Themenzuordnung prüft `KnowledgeStore.link` für jeden Zugang. Wird ein Fall
+  gelöscht, enden seine Themenzuordnungen mit dem Vermerk „Fall gelöscht“; ein neuer Fall desselben Namens
+  übernimmt nichts. Offen (bestand schon vor C1.3): Aussagen eines gelöschten Falls tragen weiter dessen
+  Namen und erscheinen bei einem neuen Fall gleichen Namens. Themen gelten je Bereich; die Zusammenführung
   gleicher Themen über Bereiche folgt mit der Recherchefreigabe (C1.4).
 - Der Webseiten-Import holt keine Seiten aus dem Netz. Die Person lädt die Datei selbst herunter und nennt
   die Adresse.

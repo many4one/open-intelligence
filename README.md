@@ -992,7 +992,11 @@ without a case (uploads and what the connectors fetched into it); the public are
   case's page.
 - A topic's page lists and counts only documents that may be read now and are not blocked (the library's
   gate); a claim whose text is hidden is listed without text, and the note of a relationship is hidden with
-  either of its ends. When an original is deleted, the notes of its assignments go with it.
+  either of its ends. The same holds for the reason of a removal (of an assignment, a contradiction or a
+  case member): it is shown only while what it is about may be shown, by the one check of every reader
+  (`ScopeContext.may_show` for originals). When an original, a claim or an entry is deleted, the notes and
+  removal reasons of its relationships are erased; who removed what and when stays.
+- Deleting a case ends its assignments to topics with a note, so a new case of the same name inherits none.
 - Rules live in `KnowledgeStore` (`add_topic`, `assign`, `contradict`, `unlink`) and `CaseStore.remove`; the
   Redaktion (`redaktion/topics.py`) and the command line (`knowledge entry add`, `knowledge link`, `knowledge
   unlink`, `case remove`) are adapters.

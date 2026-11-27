@@ -12,6 +12,7 @@ import sqlite3
 import subprocess
 
 from open_intelligence.comparison import run as comparison
+from open_intelligence.core.foundation import Operation
 from open_intelligence.data import sqlite_schema
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.documents import source_text
@@ -187,6 +188,7 @@ REVIEW_DECISIONS = ("confirmed", "rejected")
 CANDIDATE_SUFFIX = " – Kandidat (Themenbegriff), zu bestätigen"
 # The note left when a member is removed from a case (C1.3): which original in which role, why, who and when.
 # The member row itself goes, so the same original may become a member again; nothing of its label is kept.
+REASON_DELETED = "[gelöscht]"
 REMOVALS_TABLE = """CREATE TABLE IF NOT EXISTS member_removals (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     case_name TEXT NOT NULL,
@@ -434,17 +436,43 @@ class CaseStore:
                 db.execute("ROLLBACK")
                 raise
 
-    def removals(self, name: str) -> list[dict]:
-        """The notes of the members removed from a case, oldest first."""
+    def removals(self, name: str, *, authority) -> list[dict]:
+        """The notes of the members removed from a case, oldest first. The reason is free text about the
+        original: it is shown only while the original may be shown here now (``ScopeContext.may_show``: not
+        blocked, still stored, every copy's source rules permit reading); otherwise ``reason`` is None and
+        ``hidden`` is set. What was removed, by whom and when stays."""
         self.get(name)
         with self._db() as db:
-            return [dict(r) for r in db.execute("SELECT * FROM member_removals WHERE case_name = ? ORDER BY id",
-                                                (name,))]
+            notes = [dict(r) for r in db.execute("SELECT * FROM member_removals WHERE case_name = ? ORDER BY id",
+                                                 (name,))]
+        shown: dict[str, bool] = {}
+        for note in notes:
+            sha256 = note["sha256"]
+            if sha256 not in shown:
+                shown[sha256] = self.ctx.may_show(sha256, (Operation.READ,), authority=authority)
+            note["hidden"] = not shown[sha256]
+            if note["hidden"]:
+                note["reason"] = None
+        return notes
 
-    def delete(self, name: str) -> int:
+    def forget_removal_reasons(self, sha256: str) -> int:
+        """Erase the reasons of the removal notes of an original that is deleted; the notes stay as tombstones
+        (case, role, Fundweg, who, when, SHA-256). Returns how many were erased."""
+        if not self.path.exists():
+            return 0
+        with self._db() as db:
+            return db.execute("UPDATE member_removals SET reason = ? WHERE sha256 = ? AND reason != ?",
+                              (REASON_DELETED, sha256, REASON_DELETED)).rowcount
+
+    def delete(self, name: str, *, authority, actor: str) -> int:
         """Delete a case and its member list; the stored originals are not touched.
-        Returns the number of members removed."""
+        Returns the number of members removed. Its relationships in the knowledge layer (assignments to topics)
+        are ended first, each with a note, so a later case of the same name inherits none of them; should the
+        deletion stop in between, the case is still there and only its assignments are gone."""
         self.get(name)
+        if (self.ctx.directory / "wissen.sqlite3").is_file():
+            from open_intelligence.knowledge.store import KnowledgeStore
+            KnowledgeStore(self.ctx, authority).retire_case(name, actor=actor)
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
             count = db.execute("DELETE FROM members WHERE case_name = ?", (name,)).rowcount

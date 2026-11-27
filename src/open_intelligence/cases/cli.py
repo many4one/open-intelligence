@@ -456,7 +456,10 @@ def main(argv=None) -> int:
             store.remove(args.name, args.member, reason=args.reason, actor=args.actor)
             print(f"member {args.member} of {args.name}: removed")
         elif args.action == "delete":
-            count = store.delete(args.name)
+            # ending the case's relationships in the knowledge layer needs that layer's permissions
+            from open_intelligence.knowledge.store import READ_OPERATIONS
+            count = store.delete(args.name, authority=cli_common.operator_authority(args.actor, set(READ_OPERATIONS)),
+                                 actor=args.actor)
             print(f"case {args.name} deleted ({count} member(s)); the stored originals are kept")
         elif args.action == "collect":
             return _collect(store, args, authority)
