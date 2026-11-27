@@ -15,9 +15,11 @@ What every read checks, each time, for each share:
   level when it shared and this workspace's level goes with the claim (``protection``);
 - this workspace's own blocks: a claim that rests on an original blocked here is not shown here.
 
-**The shares are read last.** Content is read first; then the shares addressed to this workspace are read
-again, and whatever is no longer shared then is cut from the answer: a revocation that comes while the answer
-is put together leaves nothing of the claim in it (the error C1.4 had with releases).
+**The checks come last.** Content is read first. Then the sharing workspace is asked again whether the claim
+may still be given out and gives the same, and the shares addressed to this workspace are read again
+(``_settled``); nothing is read after that. Whatever is no longer shared, no longer usable or newly blocked
+then is not in the answer: a revocation, a block or a new decision that comes while the answer is put together
+leaves nothing of the claim in it (the error C1.4 had with releases).
 
 A share that does not give content is still listed, with its state and without content: ``revoked``,
 ``changed`` (to be shared again) or ``unavailable``. That a share exists is something the sharing workspace
@@ -34,7 +36,7 @@ import sqlite3
 
 from open_intelligence.cases.store import CaseError
 from open_intelligence.core.foundation import Operation
-from open_intelligence.data import sqlite_schema
+from open_intelligence.data import shares as share_records, sqlite_schema
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import PROTECTION_LEVELS, ScopeContext, ScopeError, read_protection
 from open_intelligence.knowledge.store import UID_PATTERN, KnowledgeError, KnowledgeStore
@@ -83,38 +85,58 @@ def received(ctx: ScopeContext, authority) -> list[dict]:
     if not ctx.is_private:
         return []
     blocked_here = ctx.blocked_originals()
-    items = []
+    read = []
     for workspace, row in ctx.shares_received():
-        item = _record(workspace, row)
-        if item["status"] is None:
+        found = {"status": REVOKED} if row["revoked_at"] is not None else None
+        if found is None:
             try:
-                item.update(_content(ctx, authority, workspace, row, blocked_here))
+                found = _content(ctx, authority, workspace, row, blocked_here)
             except UNREADABLE:
-                item["status"] = UNAVAILABLE
-        items.append(item)
-    return _settled(ctx, items)
+                found = {"status": UNAVAILABLE}
+        read.append((workspace, row, found))
+    return _settled(ctx, authority, read)
 
 
-def _settled(ctx: ScopeContext, items: list[dict]) -> list[dict]:
-    """The last reading: the shares addressed to this workspace, the protection levels and this workspace's
-    blocks, as they are now. A share that is gone is dropped; one that is revoked now, whose workspaces lost
-    their protection level, or whose claim rests on an original this workspace blocked meanwhile, keeps no
-    content. Nothing is read after this. (Whether the claim is usable in its own workspace was decided when
-    its content was read, within this same call.)"""
-    now = {row["uid"]: (workspace, row) for workspace, row in ctx.shares_received()}
-    own, blocked_here = ctx.protection, ctx.blocked_originals()
+def _settled(ctx: ScopeContext, authority, read: list[tuple]) -> list[dict]:
+    """The last checks, after which nothing is read. Content that was read is given out only if **all** of
+    them still hold; otherwise the share is listed without content.
+
+    1. **The sharing workspace, asked again** (``_content`` once more, with this workspace's blocks and both
+       protection levels as they are now): the share still stands, the claim is still usable there (its
+       evidence, the decisions on it, blocks there and in the public area, its sources' permissions), and what
+       it gives is exactly what was read. A block, a rejecting decision, a successor or a deletion that came
+       while the answer was put together is seen here.
+    2. **The share records, read again** (``ScopeContext.shares_received``): a record that is gone is dropped;
+       one that is revoked gives nothing; one that differs from the record the content was read under in
+       anything the authorization rests on (``shares.AUTHORIZING``) gives nothing. What is shown of a share
+       (purpose, who, when, the sharing workspace's name) is what this last reading says."""
+    blocked_here = ctx.blocked_originals()
+    confirmed = []
+    for workspace, row, found in read:
+        if found["status"] == ACTIVE:
+            try:
+                again = _content(ctx, authority, workspace, row, blocked_here)
+            except UNREADABLE:
+                again = {"status": UNAVAILABLE}
+            if again != found:
+                found = {"status": again["status"] if again["status"] != ACTIVE else UNAVAILABLE}
+        confirmed.append((workspace, row, found))
+    last = {record["uid"]: (workspace, record) for workspace, record in ctx.shares_received()}
     settled = []
-    for item in items:
-        if item["share"] not in now:
+    for workspace, row, found in confirmed:
+        if row["uid"] not in last:
             continue
-        workspace, row = now[item["share"]]
-        sources = item.pop("_sources", set())
-        if row["revoked_at"] is not None:
-            item = {**_record(workspace, row)}
-        elif item["status"] == ACTIVE and (
-                own is None or read_protection(ctx.root / "workspaces" / workspace.workspace_id) is None
-                or sources & blocked_here):
-            item = {**_record(workspace, row), "status": UNAVAILABLE}
+        workspace_now, record = last[row["uid"]]
+        item = _record(workspace_now, record)
+        if item["status"] is None:  # not revoked
+            same = (workspace_now.workspace_id == workspace.workspace_id
+                    and all(record[field] == row[field] for field in share_records.AUTHORIZING))
+            if found["status"] == ACTIVE and same:
+                item.update(status=ACTIVE, claim=found["claim"], evidence=found["evidence"],
+                            protection=found["protection"])
+            else:
+                item["status"] = found["status"] if found["status"] in (CHANGED, UNAVAILABLE) and same \
+                    else UNAVAILABLE
         settled.append(item)
     return settled
 

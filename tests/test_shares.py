@@ -262,9 +262,10 @@ def test_a_revocation_during_a_read_leaves_nothing_of_the_claim_in_the_answer(ro
 
         def reading(*args, **kwargs):
             found = real(*args, **kwargs)  # one share was read and checked completely
-            assert found["status"] == "active" and found["claim"]["text"]
-            done.append(True)
-            revoke()
+            if not done:
+                assert found["status"] == "active" and found["claim"]["text"]
+                done.append(True)
+                revoke()
             return found
         monkeypatch.setattr(shared, "_content", reading)
     [item] = received(root)
@@ -644,9 +645,10 @@ def test_a_block_set_in_the_library_while_it_reads_leaves_no_content(root, made,
 
     def reading(*args, **kwargs):
         found = real(*args, **kwargs)
-        assert found["status"] == "active"
-        done.append(True)
-        block(root, same, LIBRARY)  # after the share was read and checked completely
+        if not done:
+            assert found["status"] == "active"
+            done.append(True)
+            block(root, same, LIBRARY)  # after the share was read and checked completely
         return found
     monkeypatch.setattr(shared, "_content", reading)
     [item] = received(root)
@@ -660,3 +662,217 @@ def test_the_view_gives_no_internal_fields(root, made):
     assert set(item) == {"share", "status", "source", "source_id", "purpose", "shared_by", "shared_at", "revoked_at",
                          "revoked_by", "claim", "evidence", "protection"}
     assert set(item["claim"]) == {"uid", "state_uid", "text", "kind", "rendering", "checks"}
+
+
+# -- review of 196481f -----------------------------------------------------------------------------------------------
+# 1. the sharing workspace is asked again at the end: nothing protected there meanwhile stays in the answer
+
+def after_the_content_was_read(monkeypatch, act):
+    """Run ``act`` once, right after one share was read and checked completely (its content is in hand)."""
+    real, done = shared._content, []
+
+    def reading(*args, **kwargs):
+        found = real(*args, **kwargs)
+        if not done:
+            assert found["status"] == "active" and found["claim"]["text"]
+            done.append(True)
+            act()
+        return found
+    monkeypatch.setattr(shared, "_content", reading)
+    return done
+
+
+SOURCE_CHANGES = {
+    "block of the original": lambda root, made: block(root, made["fall"]["statement"], "fall"),
+    "block of the claim": lambda root, made: store_of(root, "fall").block(
+        "claim", made["fall"]["claim"], reason="privacy", actor="jutta"),
+    "deletion of the claim": lambda root, made: store_of(root, "fall").block(
+        "claim", made["fall"]["claim"], reason="privacy", actor="jutta", delete=True),
+    "block of the evidence": lambda root, made: store_of(root, "fall").block(
+        "evidence", store_of(root, "fall").evidence(made["fall"]["claim"])[0]["id"], reason="privacy", actor="jutta"),
+    "rejecting decision": lambda root, made: store_of(root, "fall").assess(
+        made["fall"]["claim"], decision="rejected", note="doch falsch", actor="kollegin",
+        state=store_of(root, "fall").status(made["fall"]["claim"])["state"]),
+    "successor": lambda root, made: store_of(root, "fall").add_claim(
+        "Korrigierte Fassung.", kind="einordnung", rendering="interpretation", actor="jutta",
+        supersedes=made["fall"]["claim"]),
+    "deletion of the original": lambda root, made: delete_original(
+        context(root, "fall"), EVERYTHING, made["fall"]["statement"].retrieval_id, actor="jutta"),
+    "revocation": lambda root, made: store_of(root, "fall").revoke_share(1, reason="sofort", actor="jutta"),
+}
+
+
+@pytest.mark.parametrize("change", list(SOURCE_CHANGES))
+def test_what_the_sharing_workspace_protects_while_an_answer_is_put_together_is_not_in_the_answer(
+        root, made, monkeypatch, change):
+    share(root, made["fall"]["claim"])
+    done = after_the_content_was_read(monkeypatch, lambda: SOURCE_CHANGES[change](root, made))
+    [item] = received(root)
+    assert done == [True] and item["status"] != "active", item
+    assert item["claim"] is None and item["evidence"] == [] and item["protection"] is None
+    text = json.dumps(item, ensure_ascii=False).replace(PURPOSE, "")
+    assert "Kostendeckel" not in text and "fordert" not in text
+
+
+@pytest.mark.parametrize("address", ["/geteilt"])
+def test_the_page_and_the_command_show_nothing_that_was_protected_while_they_were_put_together(
+        root, made, monkeypatch, capsys, address):
+    share(root, made["fall"]["claim"])
+    library = client(root, LIBRARY)
+    assert QUOTES["fall"] in shown(library.get(address).text)
+    done = after_the_content_was_read(monkeypatch, lambda: block(root, made["fall"]["statement"], "fall"))
+    page = library.get(address).text
+    assert done == [True] and "Aussage aus fall" not in page and QUOTES["fall"] not in page
+    assert cli(root, "shared", workspace=LIBRARY) == 0
+    out = capsys.readouterr().out
+    assert "Aussage aus fall" not in out and QUOTES["fall"] not in out
+
+
+def test_a_public_block_set_meanwhile_is_seen_by_the_last_check_too(root, made, monkeypatch):
+    """The claim's source lies in the public area as well; the public area blocks it while the answer is put
+    together. The sharing workspace reads the public area's blocks, so its last check sees it."""
+    from test_knowledge import put
+    record = share(root, made["fall"]["claim"])
+    import test_research
+    public = indexed(root, connector_original(root, "anderer", name="papier-fall", title="x",
+                                              text=test_research.TEXTS["fall"]), "anderer")
+    assert public.sha256 == made["fall"]["statement"].sha256 and put and record
+    done = after_the_content_was_read(monkeypatch, lambda: KnowledgeStore(context(root, None), EVERYTHING).block(
+        "text_version", _public_version(root, made), reason="source_withdrawn", actor="jutta"))
+    [item] = received(root)
+    assert done == [True] and item["status"] != "active" and item["claim"] is None
+
+
+def _public_version(root, made):
+    """A text version of the same bytes in the public area's knowledge database (to block there)."""
+    from test_knowledge import put
+    import test_research
+    stored = put(root, test_research.TEXTS["fall"], "papier-fall.txt", None)
+    assert stored.sha256 == made["fall"]["statement"].sha256
+    return KnowledgeStore(context(root, None), EVERYTHING).prepare_text(stored.sha256, actor="jutta")["id"]
+
+
+# 2. nothing is read after the last check of a share
+
+def test_the_last_thing_shared_content_reads_is_the_share_itself(root, made, monkeypatch):
+    record = share(root, made["fall"]["claim"])
+    ids = {w.label: w.workspace_id for w in WorkspaceRegistry(root).list()[0]}
+    reader = KnowledgeStore(context(root, "fall"), EVERYTHING, read_only=True)
+    events = []
+    real_db, real_state = KnowledgeStore._db, KnowledgeStore._share_state
+
+    def logged_db(self):
+        events.append("connection")
+        return real_db(self)
+
+    def logged_state(self, db, row):
+        events.append("share checked")
+        return real_state(self, db, row)
+    monkeypatch.setattr(KnowledgeStore, "_db", logged_db)
+    monkeypatch.setattr(KnowledgeStore, "_share_state", logged_state)
+    found = reader.shared_content(record["uid"], target=ids[LIBRARY])
+    assert found["status"] == "active" and found["claim"]["state_uid"] == record["state_uid"]
+    assert events.count("share checked") == 2
+    assert events[-2:] == ["connection", "share checked"], events[-6:]  # no connection after the last check
+
+
+# 3. sharing checks usability under the write lock
+
+@pytest.mark.parametrize("change", ["rejecting decision", "successor", "block of the claim"])
+def test_a_claim_that_stops_being_usable_while_it_is_shared_is_not_shared(root, made, monkeypatch, change):
+    """Between the first check and the write: a rejecting decision or a successor does not change the evidence
+    state, so only a full check under the write lock sees it."""
+    knowledge = store_of(root, "fall")
+    claim = made["fall"]["claim"]
+    state = knowledge.status(claim)["state"]
+    real, done = KnowledgeStore.usable_claims, []
+
+    def checked_first(self, ids=None):
+        found = real(self, ids)
+        if not done and ids == [claim]:
+            done.append(True)
+            SOURCE_CHANGES[change](root, made)
+        return found
+    monkeypatch.setattr(KnowledgeStore, "usable_claims", checked_first)
+    with pytest.raises(KnowledgeError, match="not usable|blocked|protected"):
+        knowledge.share([claim], LIBRARY, purpose=PURPOSE, actor="jutta")
+    monkeypatch.setattr(KnowledgeStore, "usable_claims", real)
+    assert done == [True] and rows(knowledge.path, "SELECT count(*) FROM shares") == [(0,)]
+    if change != "block of the claim":
+        assert store_of(root, "fall").status(claim)["state"] == state  # the evidence state did not change
+    assert received(root) == []
+
+
+def test_a_source_whose_permission_ends_while_its_claim_is_shared_is_not_shared(root, made, monkeypatch):
+    knowledge = store_of(root, "fall")
+    claim = made["fall"]["claim"]
+    real, done = KnowledgeStore.usable_claims, []
+
+    def checked_first(self, ids=None):
+        found = real(self, ids)
+        if not done and ids == [claim]:
+            done.append(True)
+            refuse(monkeypatch, made["fall"]["statement"].retrieval_id)
+        return found
+    monkeypatch.setattr(KnowledgeStore, "usable_claims", checked_first)
+    with pytest.raises(KnowledgeError, match="not usable"):
+        knowledge.share([claim], LIBRARY, purpose=PURPOSE, actor="jutta")
+    assert done == [True] and rows(knowledge.path, "SELECT count(*) FROM shares") == [(0,)]
+
+
+# 4. the share records read last are the ones that were authorized
+
+def tamper(root, statement):
+    """Change a stored share past the rules (the triggers that forbid it are removed first)."""
+    path = store_of(root, "fall").path
+    with sqlite3.connect(path) as db:
+        for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'shares'"
+                                  ).fetchall():
+            db.execute(f"DROP TRIGGER {name}")
+        db.execute(statement)
+
+
+@pytest.mark.parametrize("statement, shown_purpose", [
+    ("UPDATE shares SET state = (SELECT min(id) FROM evidence_states WHERE claim = shares.claim)", PURPOSE),
+    ("UPDATE shares SET claim = (SELECT max(id) FROM claims)", PURPOSE),
+    ("UPDATE shares SET source_protection = 'keine_externe_ki', carried = 1", PURPOSE),
+    ("UPDATE shares SET created_by = 'jemand anderes'", PURPOSE),
+    ("UPDATE shares SET created_at = '2020-01-01T00:00:00+00:00'", PURPOSE),
+    ("UPDATE shares SET purpose = 'ein anderer Zweck'", "ein anderer Zweck"),
+])
+def test_a_share_record_that_differs_at_the_last_reading_gives_no_content(root, made, monkeypatch, statement,
+                                                                           shown_purpose):
+    """What was authorized is one record. If the record read last is not that record in everything the
+    authorization rests on, there is no content; what is shown of the share is what the last reading says."""
+    share(root, made["fall"]["claim"])
+    done = after_the_content_was_read(monkeypatch, lambda: tamper(root, statement))
+    [item] = received(root)
+    assert done == [True] and item["purpose"] == shown_purpose
+    if shown_purpose == PURPOSE:
+        assert item["status"] != "active" and item["claim"] is None and item["evidence"] == []
+    else:  # the purpose is no part of the authorization; it is shown as it reads now
+        assert item["status"] == "active"
+
+
+@pytest.mark.parametrize("statement", [
+    "UPDATE shares SET uid = 'keine-uid'", "UPDATE shares SET uid = NULL", "UPDATE shares SET created_by = NULL",
+    "UPDATE shares SET created_at = NULL", "UPDATE shares SET claim = 'eins'", "UPDATE shares SET state = NULL",
+    "UPDATE shares SET source_protection = 'offen'", "UPDATE shares SET carried = 7", "UPDATE shares SET purpose = NULL",
+    "UPDATE shares SET revoked_at = 'irgendwann'", "UPDATE shares SET revoked_by = 'jutta'",
+    "UPDATE shares SET created_at = 'gestern'",
+])
+def test_an_incomplete_or_malformed_share_record_is_no_share(root, made, statement):
+    share(root, made["fall"]["claim"])
+    assert received(root)[0]["status"] == "active"
+    path = store_of(root, "fall").path
+    with sqlite3.connect(path) as db:  # a table without the constraints, holding the same row
+        for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'shares'"
+                                  ).fetchall():
+            db.execute(f"DROP TRIGGER {name}")
+        db.execute("CREATE TABLE loose AS SELECT * FROM shares")
+        db.execute("DROP TABLE shares")
+        db.execute("ALTER TABLE loose RENAME TO shares")
+        db.execute(statement)
+    items = received(root)
+    assert all(i["claim"] is None for i in items) and "Aussage aus fall" not in json.dumps(items, ensure_ascii=False)
+    assert items == [] or items[0]["status"] != "active"

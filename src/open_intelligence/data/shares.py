@@ -15,14 +15,18 @@ contributes no share, and it is not named, because naming it would say that it e
 
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
+import re
 import sqlite3
 
-from open_intelligence.data.scope import ScopeError, WorkspaceRegistry
+from open_intelligence.data.scope import PROTECTION_LEVELS, ScopeError, WorkspaceRegistry
 
 KNOWLEDGE_DATABASE = "wissen.sqlite3"
 FIELDS = ("uid", "id", "claim", "state", "target", "purpose", "source_protection", "carried", "created_at",
           "created_by", "revoked_at", "revoked_by")
+# What the authorization of a read rests on: a share read again later must be the same in all of these.
+AUTHORIZING = ("uid", "id", "claim", "state", "target", "source_protection", "carried", "created_at", "created_by")
 
 
 def addressed_to(root, workspace_id: str) -> list[tuple[object, dict]]:
@@ -49,5 +53,30 @@ def addressed_to(root, workspace_id: str) -> list[tuple[object, dict]]:
                 db.close()
         except (sqlite3.Error, OSError, ScopeError):
             continue
-        found += [(workspace, row) for row in rows if isinstance(row["uid"], str) and row["uid"]]
+        found += [(workspace, row) for row in rows if _sound(row, workspace_id)]
     return found
+
+
+_UID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+
+
+def _moment(value) -> bool:
+    try:
+        return isinstance(value, str) and datetime.fromisoformat(value).tzinfo is not None
+    except ValueError:
+        return False
+
+
+def _sound(row: dict, workspace_id: str) -> bool:
+    """Whether a stored row is a complete, well-formed share for this workspace. The table's own constraints
+    guarantee this for every row the knowledge store wrote; a row that does not hold together (a damaged or
+    hand-made table) is no share: it is not listed and gives nothing."""
+    line = lambda value: isinstance(value, str) and bool(value.strip())  # noqa: E731
+    number = lambda value: isinstance(value, int) and not isinstance(value, bool) and value > 0  # noqa: E731
+    revoked = (row["revoked_at"], row["revoked_by"])
+    return bool(
+        isinstance(row["uid"], str) and _UID.fullmatch(row["uid"]) and row["target"] == workspace_id
+        and number(row["id"]) and number(row["claim"]) and number(row["state"]) and line(row["purpose"])
+        and row["source_protection"] in PROTECTION_LEVELS and row["carried"] in (0, 1)
+        and not isinstance(row["carried"], bool) and _moment(row["created_at"]) and line(row["created_by"])
+        and (revoked == (None, None) or (_moment(revoked[0]) and line(revoked[1]))))

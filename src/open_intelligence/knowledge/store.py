@@ -1168,11 +1168,20 @@ class KnowledgeStore:
                 raise KnowledgeError(f"claim {claim} is not usable now; only a usable claim is shared")
         made = []
         with self._transaction() as db:
+            # Checked again in full under the write lock of this database, immediately before anything is
+            # stored: no decision, successor, block or new evidence can be committed here until the shares are.
+            # A rejecting decision or a successor does not change the evidence state, so comparing the state
+            # alone would miss it. What lies outside this database (a source's rules, the public area's
+            # blocks) is read here once more as well.
             for claim in ids:
                 self._changeable(db, claim)
                 state = self._current_state(db, claim)
-                if state["number"] != usable[claim]["status"]["state"]:
-                    raise KnowledgeError(f"the evidence of claim {claim} changed meanwhile; nothing is shared")
+                now = self._status_now(claim)
+                sources = self.claim_sources(claim)
+                if (not now["usable"] or state["number"] != usable[claim]["status"]["state"]
+                        or sources & self._blocked_here(db)
+                        or any(self._permission(sha256)[0] != "ok" for sha256 in sources)):
+                    raise KnowledgeError(f"claim {claim} is not usable now; only a usable claim is shared")
                 if db.execute("SELECT 1 FROM shares WHERE claim = ? AND state = ? AND target = ? AND revoked_at "
                               "IS NULL", (claim, state["id"], workspace.workspace_id)).fetchone():
                     raise KnowledgeError(f"claim {claim} is already shared with {workspace.label} in this "
@@ -1246,13 +1255,15 @@ class KnowledgeStore:
         The order matters: the content is read first, the share and the claim's evidence state are read
         **again afterwards**, and the content is given only if the share is still active then. A revocation or
         a new evidence state that comes while the content is read leaves nothing of it in the answer."""
-        def standing() -> tuple[dict | None, str]:
+        def standing() -> tuple[dict | None, str, str | None]:
+            # one connection: the share, the uid of its evidence state, and last of all whether it stands
             with self._db() as db:
                 row = db.execute("SELECT * FROM shares WHERE uid = ? AND target = ?", (share_uid, target)).fetchone()
                 if row is None:
-                    return None, "unknown"
-                return dict(row), self._share_state(db, dict(row))
-        row, status = standing()
+                    return None, "unknown", None
+                uid = db.execute("SELECT uid FROM evidence_states WHERE id = ?", (row["state"],)).fetchone()
+                return dict(row), self._share_state(db, dict(row)), uid["uid"] if uid else None
+        row, status, _ = standing()
         if status != "active":
             return {"status": status}
         usable = self.usable_claims([row["claim"]])
@@ -1271,12 +1282,11 @@ class KnowledgeStore:
                 evidence.append({"kind": "history", "direction": item["direction"], "quote": None, "page": None,
                                  "title": item.get("title") or "", "status": "history"})
         sources = self.claim_sources(claim["id"])
-        again, status = standing()  # read last: only what is still shared now is given out
-        if status != "active" or again["state"] != row["state"]:
-            return {"status": "unknown" if again is None else status}
         state = claim["status"]
-        with self._db() as db:
-            state_uid = db.execute("SELECT uid FROM evidence_states WHERE id = ?", (row["state"],)).fetchone()[0]
+        # Read last, and nothing is read after it: only what is still shared now is given out.
+        again, status, state_uid = standing()
+        if status != "active" or again != row or state_uid is None:
+            return {"status": "unknown" if again is None else status if status != "active" else "unavailable"}
         return {"status": "active",
                 "claim": {"uid": claim["uid"], "state_uid": state_uid, "text": claim["text"],
                           "kind": state["effective_kind"], "rendering": state["rendering"],
@@ -1852,6 +1862,11 @@ class KnowledgeStore:
         texts, ``finding`` computed findings of a Verlauf; ``support`` and ``corroboration`` are
         people's assessments."""
         self._sweep([claim_id])
+        return self._status_now(claim_id)
+
+    def _status_now(self, claim_id: int) -> dict:
+        """``status`` from what is recorded now, without bringing the evidence up to date first (``_sweep``,
+        which may write). For a check inside a write transaction of this store: it only reads."""
         with self._db() as db:
             claim = self._claim_row(db, claim_id)
             state = self._current_state(db, claim_id)

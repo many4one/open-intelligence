@@ -40,7 +40,11 @@ unabhängiger Codeprüfung. Begonnen ist nur C2.1.
   verwendbar; Inhalt nur bei „gültig“;
 - geprüft wird bei jedem Lesen: Teilung, Belegstand, Verwendbarkeit im Quellbereich, Schutzstufen beider
   Bereiche, Sperren des Zielbereichs;
-- erst der Inhalt, zuletzt die Teilungen: was am Ende nicht mehr geteilt ist, steht nicht in der Antwort.
+- erst der Inhalt, zuletzt die Prüfungen, danach wird nichts mehr gelesen: Der Quellbereich wird ein zweites
+  Mal gefragt (Teilung, Belegstand, Verwendbarkeit, Sperren dort und im öffentlichen Bereich) und muss
+  dasselbe liefern; dann werden die Teilungen an diesen Bereich erneut gelesen und mit dem Eintrag verglichen,
+  unter dem der Inhalt gelesen wurde. Was dann nicht mehr geteilt, nicht mehr verwendbar oder neu gesperrt
+  ist, steht nicht in der Antwort.
 
 ## Grenzen von C2.1
 
@@ -58,6 +62,13 @@ unabhängiger Codeprüfung. Begonnen ist nur C2.1.
   Geteilte nicht verfügbar; ist auch die Teilung nicht lesbar, wird sie nicht aufgeführt.
 - **Belege werden als Zitat mit Fundstelle gezeigt,** ohne den umgebenden Text der Textfassung und ohne
   Adresse zum Original.
+- **Jede Teilung wird je Lesen zweimal im Quellbereich geprüft** (lesen, dann bestätigen); das kostet Zeit,
+  die mit der Zahl der Teilungen wächst.
+- **Nach der letzten Prüfung liegt nur noch die Ausgabe.** Eine Sperre oder ein Widerruf, der danach kommt,
+  wirkt beim nächsten Lesen; eine schon angezeigte Seite wird nicht zurückgeholt.
+- **Teilen prüft unter der Schreibsperre der Wissensdatenbank** des Quellbereichs alles erneut. Was außerhalb
+  dieser Datenbank liegt (Quellregeln, Sperren des öffentlichen Bereichs), wird dort noch einmal gelesen, kann
+  sich aber unmittelbar danach ändern; das fängt jedes Lesen im Zielbereich ab.
 - **Kein Protokoll der Lesezugriffe** auf Geteiltes; vermerkt sind Teilung und Widerruf.
 - **Jedes Lesen öffnet die Wissensspeicher aller Arbeitsbereiche** des Speichers, um Teilungen an diesen
   Bereich zu finden (nur die Tabelle `shares`). Für die heutige Zahl von Bereichen reicht das.
