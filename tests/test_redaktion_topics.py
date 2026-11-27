@@ -196,9 +196,9 @@ def test_a_case_member_is_removed_with_a_reason_that_stays_recorded(root, data, 
     cases = CaseStore(context(root, "fall"))
     [member] = cases.members("altersvorsorge")
     with pytest.raises(CaseError, match="reason"):
-        cases.remove("altersvorsorge", member.id, reason=" ", actor="jutta")
+        cases.remove("altersvorsorge", member.id, reason=" ", actor="jutta", authority=EVERYTHING)
     assert len(cases.members("altersvorsorge")) == 1
-    cases.remove("altersvorsorge", member.id, reason="falsches Dokument", actor="jutta")
+    cases.remove("altersvorsorge", member.id, reason="falsches Dokument", actor="jutta", authority=EVERYTHING)
     assert cases.members("altersvorsorge") == []
     [note] = cases.removals("altersvorsorge", authority=EVERYTHING)
     assert (note["sha256"], note["role"], note["reason"], note["removed_by"]) == (

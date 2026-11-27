@@ -453,7 +453,8 @@ def main(argv=None) -> int:
             store.review(args.name, ids, "confirmed", actor=args.actor, note=args.note)
             print(f"{args.name}: {len(ids)} member(s) confirmed")
         elif args.action == "remove":
-            store.remove(args.name, args.member, reason=args.reason, actor=args.actor)
+            store.remove(args.name, args.member, reason=args.reason, actor=args.actor,
+                         authority=cli_common.operator_authority(args.actor, {Operation.READ}))
             print(f"member {args.member} of {args.name}: removed")
         elif args.action == "delete":
             # ending the case's relationships in the knowledge layer needs that layer's permissions

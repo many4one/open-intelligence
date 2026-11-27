@@ -512,7 +512,7 @@ def test_version_1_database_is_migrated_with_ids_and_values(root):
     cases = CaseStore(context(root, "fall"))
     [member] = cases.members("alt")
     assert (member.id, member.label, member.pointer, member.status) == (7, "Brief", "", "confirmed")
-    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == 7
+    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == 8
 
 
 def test_a_draft_bill_of_another_law_is_a_hint_not_a_version(root, server, monkeypatch, capsys):

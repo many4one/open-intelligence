@@ -328,11 +328,24 @@ bleibt auch ohne JavaScript bedienbar.
   eines Eintrags werden sie geleert; wer, wann und welche Beziehung bleibt als Grabstein. Ein freier Text,
   der Geschütztes in eigenen Worten an einer Beziehung ohne dieses Ende wiederholt, wird nicht erkannt
   (Sicherheitsstrang).
+- Aus C1.3: Ein Grund wird nur gespeichert, solange er gezeigt werden dürfte. Wird eine Zuordnung oder ein
+  Fallmitglied entfernt, nachdem das Original gelöscht, gesperrt oder nicht mehr erlaubt ist, steht im Vermerk
+  „[gelöscht]“ statt des eingegebenen Grundes; wer, wann und was bleibt vermerkt. Entfernen und Löschen
+  schließen sich über die Löschsperre aus (`deletion_lock`): eine Entfernung läuft ganz vor einer Löschung
+  (deren Bereinigung leert den Grund) oder ganz danach. Wird eine Sperre später aufgehoben, ist ein während
+  der Sperre eingegebener Grund nicht mehr da.
 - Aus C1.3: Die Regeln der Themenzuordnung prüft `KnowledgeStore.link` für jeden Zugang. Wird ein Fall
-  gelöscht, enden seine Themenzuordnungen mit dem Vermerk „Fall gelöscht“; ein neuer Fall desselben Namens
-  übernimmt nichts. Offen (bestand schon vor C1.3): Aussagen eines gelöschten Falls tragen weiter dessen
-  Namen und erscheinen bei einem neuen Fall gleichen Namens. Themen gelten je Bereich; die Zusammenführung
-  gleicher Themen über Bereiche folgt mit der Recherchefreigabe (C1.4).
+  gelöscht (unter der Löschsperre, die `link` für Beziehungen zu einem Fall geteilt hält), enden seine
+  Themenzuordnungen mit dem Vermerk „Fall gelöscht“, und der Fallspeicher hält in `case_deletions` Name,
+  Zeitpunkt und die höchste Aussagen- und Beziehungsnummer dieses Augenblicks fest (keine Inhalte). Auf der
+  Eintragsseite zählt und verlinkt eine Aussage ihren Fall nur, wenn er besteht und sie nach dessen letzter
+  Löschung entstand; ein neuer Fall desselben Namens übernimmt dort nichts, auch nicht in derselben Sekunde.
+  Offen (Issue 179, bestand schon vor C1.3): außerhalb der Eintragsseite (Fallseite, Aussagenliste, Export)
+  tragen Aussagen eines gelöschten Falls weiter dessen Namen und erscheinen bei einem neuen Fall gleichen
+  Namens; und eine Aussage, die genau während der Löschung ihres Falls angelegt wird, nimmt die Löschsperre
+  nicht. Fälle, die vor dieser Fassung gelöscht wurden, haben keinen Eintrag in `case_deletions`; für sie gilt
+  nur der Zeitvergleich. Themen gelten je Bereich; die Zusammenführung gleicher Themen über Bereiche folgt mit
+  der Recherchefreigabe (C1.4).
 - Der Webseiten-Import holt keine Seiten aus dem Netz. Die Person lädt die Datei selbst herunter und nennt
   die Adresse.
 

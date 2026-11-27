@@ -120,7 +120,7 @@ def test_deleted_wording_is_erased_from_removal_reasons_too(root, data):
 def test_the_reason_of_a_removed_case_member_is_hidden_with_its_original(root, data, monkeypatch, change):
     cases = CaseStore(context(root, "fall"))
     [member] = cases.members("altersvorsorge")
-    cases.remove("altersvorsorge", member.id, reason=SECRET, actor="jutta")
+    cases.remove("altersvorsorge", member.id, reason=SECRET, actor="jutta", authority=EVERYTHING)
     c = client(root)
     assert SECRET in shown(c.get("/fall/altersvorsorge").text)
     block(root, data["statement"]) if change == "block" else refuse(monkeypatch, data["statement"].retrieval_id)
@@ -132,7 +132,7 @@ def test_the_reason_of_a_removed_case_member_is_hidden_with_its_original(root, d
 def test_the_reason_of_a_removed_case_member_is_erased_with_its_original(root, data):
     cases = CaseStore(context(root, "fall"))
     [member] = cases.members("altersvorsorge")
-    cases.remove("altersvorsorge", member.id, reason=SECRET, actor="jutta")
+    cases.remove("altersvorsorge", member.id, reason=SECRET, actor="jutta", authority=EVERYTHING)
     done = delete_original(context(root, "fall"), EVERYTHING, data["statement"].retrieval_id, actor="jutta")
     assert not done.errors
     assert "VERTRAULICH" not in texts(cases.path, "member_removals", "reason")
@@ -298,3 +298,222 @@ def test_the_public_area_and_a_protected_workspace_keep_their_own_topics(root, d
     with pytest.raises(KnowledgeError):
         store_of(root).assign(store_of(root).add_topic("rente", title="R", actor="jutta"), "original", target.sha256,
                               actor="jutta")
+
+
+# -- final edge cases: reasons written after a deletion, deletions running at the same time, cases through claims ----
+
+import threading  # noqa: E402
+import time  # noqa: E402
+
+from open_intelligence.data.scope import deletion_lock  # noqa: E402
+
+
+def stored(path, statement):
+    with sqlite3.connect(path) as db:
+        return db.execute(statement).fetchall()
+
+
+def while_a_deletion_runs(root, call):
+    """Start ``call`` in a thread while the deletion lock is held, as a running deletion holds it; returns (thread,
+    release). The caller asserts that nothing was written, releases and joins."""
+    lock = deletion_lock(root, exclusive=True)
+    lock.__enter__()
+    outcome = {}
+
+    def run():
+        try:
+            outcome["result"] = call()
+        except Exception as error:  # noqa: BLE001 - asserted by the caller
+            outcome["error"] = error
+    thread = threading.Thread(target=run)
+    thread.start()
+    time.sleep(0.4)
+    return thread, outcome, lambda: lock.__exit__(None, None, None)
+
+
+@pytest.mark.parametrize("change", ["delete", "block"])
+def test_a_reason_given_after_the_original_is_gone_is_not_stored(root, data, change):
+    """The cleanup of a deletion ran already: a removal made afterwards must not bring free text about the
+    original back into the database."""
+    target = paper(root)
+    knowledge = store_of(root)
+    entry = knowledge.add_topic("rente", title="Rente", actor="jutta")
+    link = knowledge.assign(entry, "original", target.sha256, actor="jutta")
+    if change == "delete":
+        delete_original(context(root, "fall"), EVERYTHING, target.retrieval_id, actor="jutta")
+    else:
+        block(root, target)
+    store_of(root).unlink(link, reason=SECRET, actor="jutta")
+    assert "VERTRAULICH" not in texts(knowledge.path, "link_removals", "reason")
+    assert stored(knowledge.path, "SELECT link, actor FROM link_removals") == [(link, "jutta")]  # removed, and noted
+    assert store_of(root).entry_view(entry)["assignments"] == []
+
+
+@pytest.mark.parametrize("change", ["delete", "block"])
+def test_a_case_member_reason_given_after_the_original_is_gone_is_not_stored(root, data, change):
+    cases = CaseStore(context(root, "fall"))
+    [member] = cases.members("altersvorsorge")
+    if change == "delete":
+        delete_original(context(root, "fall"), EVERYTHING, data["statement"].retrieval_id, actor="jutta")
+    else:
+        block(root, data["statement"])
+    cases.remove("altersvorsorge", member.id, reason=SECRET, actor="jutta", authority=EVERYTHING)
+    assert "VERTRAULICH" not in texts(cases.path, "member_removals", "reason")
+    assert stored(cases.path, "SELECT member_id, sha256, removed_by FROM member_removals") == [
+        (member.id, data["statement"].sha256, "jutta")]
+    assert cases.members("altersvorsorge") == []
+
+
+def test_a_removal_waits_for_a_running_deletion(root, data):
+    """A removal with an original takes the deletion lock: it runs before a deletion (whose cleanup then erases its
+    reason) or after it (when the reason is not stored), never in between."""
+    target = paper(root)
+    knowledge = store_of(root)
+    entry = knowledge.add_topic("rente", title="Rente", actor="jutta")
+    link = knowledge.assign(entry, "original", target.sha256, actor="jutta")
+    cases = CaseStore(context(root, "fall"))
+    [member] = cases.members("altersvorsorge")
+    for path, table, call in (
+            (knowledge.path, "link_removals", lambda: store_of(root).unlink(link, reason=SECRET, actor="jutta")),
+            (cases.path, "member_removals", lambda: cases.remove("altersvorsorge", member.id, reason=SECRET,
+                                                                 actor="jutta", authority=EVERYTHING))):
+        thread, outcome, release = while_a_deletion_runs(root, call)
+        try:
+            assert thread.is_alive() and stored(path, f"SELECT count(*) FROM {table}") == [(0,)]
+        finally:
+            release()
+        thread.join(20)
+        assert not thread.is_alive() and "error" not in outcome, outcome
+        assert stored(path, f"SELECT count(*) FROM {table}") == [(1,)]
+
+
+def test_an_assignment_made_while_its_case_is_deleted_leaves_no_active_relationship(root, data):
+    knowledge = store_of(root)
+    topic = knowledge.add_topic("rente", title="Rente", actor="jutta")
+    cases = CaseStore(context(root, "fall"))
+    cases.create("kurz", title="Kurzer Fall", actor="jutta")
+    thread, outcome, release = while_a_deletion_runs(
+        root, lambda: store_of(root).assign(topic, "case", "kurz", actor="jutta"))
+    try:  # the deletion of the case, as ``CaseStore.delete`` does it under this lock
+        assert thread.is_alive()
+        knowledge.retire_case("kurz", actor="jutta")
+        with sqlite3.connect(cases.path) as db:
+            db.execute("DELETE FROM cases WHERE name = 'kurz'")
+    finally:
+        release()
+    thread.join(20)
+    assert isinstance(outcome.get("error"), KnowledgeError)  # the case is gone: nothing is assigned
+    assert stored(knowledge.path, "SELECT count(*) FROM links WHERE from_kind = 'case' AND id NOT IN "
+                                  "(SELECT link FROM link_removals)") == [(0,)]
+
+
+def test_deleting_a_case_holds_the_deletion_lock(root, data):
+    cases = CaseStore(context(root, "fall"))
+    cases.create("kurz", title="Kurzer Fall", actor="jutta")
+    thread, outcome, release = while_a_deletion_runs(
+        root, lambda: cases.delete("kurz", authority=EVERYTHING, actor="jutta"))
+    try:
+        assert thread.is_alive() and cases.get("kurz")
+    finally:
+        release()
+    thread.join(20)
+    assert "error" not in outcome and "kurz" not in {c["name"] for c in cases.list()}
+
+
+def test_a_stale_relationship_does_not_prevent_a_new_assignment(root, data):
+    """A relationship to a case that vanished behind the store's back is stale. It must not make a new assignment
+    to a later case of the name "already exist": it is ended with a note, then the new one is stored."""
+    knowledge = store_of(root)
+    topic = knowledge.add_topic("rente", title="Rente", actor="jutta")
+    cases = CaseStore(context(root, "fall"))
+    cases.create("alt", title="Alter Fall", actor="jutta")
+    old = knowledge.assign(topic, "case", "alt", actor="jutta")
+    with sqlite3.connect(cases.path) as db:
+        db.execute("DELETE FROM cases WHERE name = 'alt'")
+        db.execute("INSERT INTO cases (name, title, created_at, created_by) VALUES "
+                   "('alt', 'Neuer Fall', '2099-01-01T00:00:00+00:00', 'jutta')")
+    with sqlite3.connect(knowledge.path) as db:  # a relationship of the new case is later than the case
+        new = knowledge.assign(topic, "case", "alt", actor="jutta")
+        db.execute("UPDATE links SET at = '2099-01-02T00:00:00+00:00' WHERE id = ?", (new,))
+    assert stored(knowledge.path, "SELECT link, reason FROM link_removals") == [(old, "case deleted")]
+    assert knowledge.entry_view(topic)["cases"] == ["alt"]
+    assert [a["link"] for a in knowledge.entry_view(topic)["assignments"]] == [new]
+
+
+def test_a_new_case_of_the_name_inherits_nothing_even_within_the_same_second(root, data):
+    """Delete and create again at once (the stored times have a resolution of one second): the relationships and
+    claims of the deleted case are told from those of the new one by what existed when it was deleted."""
+    knowledge = store_of(root)
+    topic = knowledge.add_topic("rente", title="Rente", actor="jutta")
+    knowledge.assign(topic, "claim", str(data["claim"]), actor="jutta")  # a claim of case altersvorsorge
+    knowledge.assign(topic, "case", "altersvorsorge", actor="jutta")
+    cases = CaseStore(context(root, "fall"))
+    assert knowledge.entry_view(topic)["cases"] == ["altersvorsorge"]
+    cases.delete("altersvorsorge", authority=EVERYTHING, actor="jutta")
+    view = knowledge.entry_view(topic)
+    assert view["cases"] == [] and [c["id"] for c in view["claims"]] == [data["claim"]]
+    assert view["claims"][0]["case_present"] is False
+    c = client(root)
+    assert "0" in shown(c.get("/themen").text).split("Rente")[1].split()[4:8]  # no case counted for the topic
+    cases.create("altersvorsorge", title="Ein ganz anderer Fall", actor="jutta")  # in the same second
+    view = knowledge.entry_view(topic)
+    assert view["cases"] == [] and view["claims"][0]["case_present"] is False
+    page = c.get(f"/eintrag/{topic}").text
+    listed = page.split("<h2>Fälle</h2>")[1].split("<form")[0]
+    assert "Noch kein Fall" in listed and 'href="/fall/altersvorsorge"' not in page.split("<h2>Widersprüche</h2>")[0]
+    # what is made for the new case belongs to it
+    new_claim = knowledge.add_claim("Eine Aussage des neuen Falls.", kind="einordnung", rendering="interpretation",
+                                    actor="jutta", case="altersvorsorge")
+    knowledge.assign(topic, "claim", str(new_claim), actor="jutta")
+    knowledge.assign(topic, "case", "altersvorsorge", actor="jutta")
+    view = knowledge.entry_view(topic)
+    assert view["cases"] == ["altersvorsorge"]
+    assert {c["id"]: c["case_present"] for c in view["claims"]} == {data["claim"]: False, new_claim: True}
+    # stored: one tombstone of the deleted case with what existed then, no content
+    [(name, last_claim, last_link)] = stored(cases.path, "SELECT name, last_claim, last_link FROM case_deletions")
+    assert name == "altersvorsorge" and last_claim >= data["claim"] and last_link >= 2
+
+
+def test_a_case_database_of_the_previous_version_gains_the_table_of_deleted_cases(root, data):
+    """A database written by the previous state of this step (version 7, without ``case_deletions``) is brought
+    up to date when it is opened; nothing in it changes."""
+    cases = CaseStore(context(root, "fall"))
+    before = stored(cases.path, "SELECT name, title FROM cases")
+    with sqlite3.connect(cases.path) as db:
+        db.execute("DROP TABLE case_deletions")
+        db.execute("PRAGMA user_version = 7")
+    assert cases.deletions() == {}
+    assert stored(cases.path, "PRAGMA user_version") == [(8,)]
+    assert stored(cases.path, "SELECT name, title FROM cases") == before
+
+
+def test_deleting_a_case_while_it_is_assigned_leaves_no_relationship_without_a_case(root, data):
+    """The real deletion against real assignments, many times: whichever comes first, afterwards no active
+    relationship names a case that is gone."""
+    knowledge = store_of(root)
+    cases = CaseStore(context(root, "fall"))
+    topics = [knowledge.add_topic(f"thema-{n}", title=f"Thema {n}", actor="jutta") for n in range(4)]
+    for round_ in range(15):
+        name = f"kurz-{round_}"
+        cases.create(name, title="Kurzer Fall", actor="jutta")
+        errors = []
+
+        def assign(topic, name=name, errors=errors):
+            try:
+                store_of(root).assign(topic, "case", name, actor="jutta")
+            except KnowledgeError:
+                pass  # the case was gone already
+            except Exception as error:  # noqa: BLE001 - reported below
+                errors.append(error)
+        threads = [threading.Thread(target=assign, args=(topic,)) for topic in topics]
+        for thread in threads[:2]:
+            thread.start()
+        deleter = threading.Thread(target=lambda name=name: cases.delete(name, authority=EVERYTHING, actor="jutta"))
+        deleter.start()
+        for thread in threads[2:]:
+            thread.start()
+        for thread in [*threads, deleter]:
+            thread.join(30)
+        assert errors == []
+        assert stored(knowledge.path, "SELECT count(*) FROM links WHERE from_kind = 'case' AND id NOT IN "
+                                      "(SELECT link FROM link_removals)") == [(0,)]

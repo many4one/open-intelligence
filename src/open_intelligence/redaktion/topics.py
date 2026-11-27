@@ -175,7 +175,7 @@ async def add_to_case(request: Request):
 
 @_guarded
 async def remove_from_case(request: Request):
-    config, _, cases, _, _, retrieval = _document(request)
+    config, _, cases, knowledge, _, retrieval = _document(request)
     form = await request.form()
     name, member_id = str(form.get("mitgliedsfall", "")).strip(), _number(form, "mitglied")
     if not any(m.id == member_id and m.sha256 == retrieval.sha256 for m in cases.members(name)):
@@ -183,7 +183,7 @@ async def remove_from_case(request: Request):
     reason = str(form.get("grund", ""))
     if not reason.strip():
         raise InputError("Grund fehlt: ein Dokument wird nur mit Begründung aus einem Fall entfernt")
-    cases.remove(name, member_id, reason=reason, actor=config.actor)
+    cases.remove(name, member_id, reason=reason, actor=config.actor, authority=knowledge.authority)
     return _back(f"/quelle/{retrieval.retrieval_id}", "Aus dem Fall entfernt; der Grund ist vermerkt")
 
 

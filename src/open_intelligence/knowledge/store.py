@@ -77,6 +77,8 @@ REASONS = {"source_withdrawn": "Quelle zurückgezogen", "permission_revoked": "B
            "legal_requirement": "Rechtliche Anforderung", "editorial_withdrawal": "Redaktioneller Rückzug",
            "other": "Sonstiger Grund"}
 DELETED = "[gelöscht]"
+# the note of a relationship that ended because its case was deleted
+CASE_DELETED = "case deleted"
 # Hidden or deleted wording is searched for verbatim only from this length on (shorter texts give too many false
 # hits); the same bound decides what is hidden as repeated wording and what is erased on a deletion.
 MIN_REUSE_CHARS = 20
@@ -1583,9 +1585,13 @@ class KnowledgeStore:
         claims = [int(ident) for kind, ident in ends if kind == "claim"] + ([basis] if basis is not None else [])
         self._sweep(claims)
         originals = [ident for kind, ident in ends if kind == "original"]
-        # With an original: no deletion runs between the check that it may still be shown and the commit (#163).
-        with (deletion_lock(self.ctx.root, exclusive=False) if originals else contextlib.nullcontext()), \
+        cases = [ident for kind, ident in ends if kind == "case"]
+        # With an original or a case: no deletion (of the original, of the case) runs between the check that it
+        # is still there and the commit (#163); both deletions hold this lock exclusively.
+        with (deletion_lock(self.ctx.root, exclusive=False) if originals or cases else contextlib.nullcontext()), \
                 self._transaction() as db:
+            for case in cases:  # again under the lock: ``_end`` looked before a deletion of the case could finish
+                self._check_case(case)
             if basis is not None and db.execute("SELECT id FROM claims WHERE id = ?", (basis,)).fetchone() is None:
                 raise KnowledgeError(f"no claim {basis} as basis")
             for claim in claims:  # nothing is related to protected content (C1.0e)
@@ -1603,10 +1609,19 @@ class KnowledgeStore:
                     raise KnowledgeError(f"entry {ident} is blocked; nothing is related to it")
             # The same relationship exists once; removed ones do not count, so it may be made again (C1.3).
             pairs = [ends] + ([ends[::-1]] if relation == "contradicts" else [])
+            present = self._case_presence() if cases else None
             for (from_kind, from_id), (to_kind, to_id) in pairs:
-                if db.execute("SELECT 1 FROM links WHERE from_kind = ? AND from_id = ? AND relation = ? AND "
-                              "to_kind = ? AND to_id = ? AND id NOT IN (SELECT link FROM link_removals)",
-                              (from_kind, from_id, relation, to_kind, to_id)).fetchone():
+                for row in db.execute("SELECT * FROM links WHERE from_kind = ? AND from_id = ? AND relation = ? AND "
+                                      "to_kind = ? AND to_id = ? AND id NOT IN (SELECT link FROM link_removals)",
+                                      (from_kind, from_id, relation, to_kind, to_id)).fetchall():
+                    if present and not present(link=row):
+                        # A relationship of an earlier case of this name that the case store dropped without
+                        # ``retire_case``: it is ended with the note a deletion leaves, and does not stand in
+                        # the way of the same relationship to the case that exists now.
+                        db.execute("INSERT INTO link_removals (link, reason, at, actor) VALUES (?, ?, ?, ?)",
+                                   (row["id"], CASE_DELETED, _now(), actor))
+                        db.execute("UPDATE links SET note = '' WHERE id = ?", (row["id"],))
+                        continue
                     raise KnowledgeError(f"{from_kind} {from_id[:12]} {relation} {to_kind} {to_id[:12]}: this "
                                          "relationship already exists")
             return db.execute("INSERT INTO links (from_kind, from_id, relation, to_kind, to_id, basis, note, at, actor) "
@@ -1714,7 +1729,14 @@ class KnowledgeStore:
         return found
 
     def unlink(self, link_id: int, *, reason: str, actor: str) -> None:
-        with self._transaction() as db:
+        """End a relationship with a note: why, who, when. The reason is free text about what the relationship
+        connected. It is stored only while it could be shown (``_hide_notes``): if an end is an original that is
+        deleted, blocked or not permitted now, or a blocked entry or hidden claim, the removal is recorded with
+        ``DELETED`` in place of the reason, so nothing about deleted content comes back after its cleanup ran.
+        The deletion lock is held from that check to the commit: a removal runs wholly before a deletion (whose
+        cleanup erases its reason) or wholly after it."""
+        reason = _text(reason, "reason")
+        with deletion_lock(self.ctx.root, exclusive=False), self._transaction() as db:
             row = db.execute("SELECT * FROM links WHERE id = ?", (link_id,)).fetchone()
             if row is None:
                 raise KnowledgeError(f"no link {link_id}")
@@ -1725,9 +1747,11 @@ class KnowledgeStore:
                     self._changeable(db, int(ident))
                 elif kind == "entry" and self._block(db, "entry", int(ident)):
                     raise KnowledgeError(f"entry {ident} is blocked; its relationships cannot be changed")
+            shown = [dict(row)]
+            self._hide_notes(db, shown)
             try:
                 db.execute("INSERT INTO link_removals (link, reason, at, actor) VALUES (?, ?, ?, ?)",
-                           (link_id, _text(reason, "reason"), _now(), actor))
+                           (link_id, DELETED if shown[0].get("hidden") else reason, _now(), actor))
             except sqlite3.IntegrityError:
                 raise KnowledgeError(f"link {link_id} is already removed") from None
 
@@ -1740,38 +1764,60 @@ class KnowledgeStore:
             self._hide_notes(db, rows)
         return self._with_present_cases(rows)
 
-    def _with_present_cases(self, rows: list[dict]) -> list[dict]:
-        """Without relationships to a case that is not the case they were made for: one that no longer exists,
-        or one created after the relationship (a new case that took the name of a deleted one). ``retire_case``
-        ends them with a note when a case is deleted; this holds even if the case store changed without it."""
-        if not any("case" in (row["from_kind"], row["to_kind"]) for row in rows):
-            return rows
+    def _case_presence(self):
+        """The one rule for whether a relationship or a claim that names a case belongs to the case of that
+        name that exists *now*: ``present(link=row)`` / ``present(claim=row)``. It does when the case exists,
+        was not created after it, and it was made after the last deletion of a case of that name (the case
+        store keeps, per deletion, the highest claim and relationship id of that moment: stored times have a
+        resolution of one second, ids do not repeat). So a case that was deleted is neither shown nor counted,
+        and a new case that takes its name inherits nothing."""
         from open_intelligence.cases.store import CaseStore
         store = CaseStore(self.ctx)
         created = {case["name"]: case["created_at"] for case in store.list()} if store.path.exists() else {}
+        marks = store.deletions()
 
-        def present(row) -> bool:
-            for kind, ident in ((row["from_kind"], row["from_id"]), (row["to_kind"], row["to_id"])):
-                if kind == "case" and not (ident in created and _moment(created[ident]) <= _moment(row["at"])):
-                    return False
-            return True
-        return [row for row in rows if present(row)]
+        def of(name: str, row, made: str, mark: str) -> bool:
+            if name not in created or _moment(created[name]) > _moment(row[made]):
+                return False
+            return row["id"] > marks.get(name, {}).get(mark, 0)
 
-    def retire_case(self, name: str, *, actor: str) -> int:
+        def present(*, link=None, claim=None) -> bool:
+            if claim is not None:
+                return of(claim["case_name"], claim, "created_at", "last_claim")
+            return all(of(ident, link, "at", "last_link")
+                       for kind, ident in ((link["from_kind"], link["from_id"]), (link["to_kind"], link["to_id"]))
+                       if kind == "case")
+        return present
+
+    def _with_present_cases(self, rows: list[dict]) -> list[dict]:
+        """Without relationships to a case that is not the case they were made for (``_case_presence``).
+        ``retire_case`` ends them with a note when a case is deleted; this holds even if the case store changed
+        without it."""
+        if not any("case" in (row["from_kind"], row["to_kind"]) for row in rows):
+            return rows
+        present = self._case_presence()
+        return [row for row in rows if present(link=row)]
+
+    def retire_case(self, name: str, *, actor: str) -> dict:
         """End every relationship of a case that is being deleted (its assignments to topics), each with the
-        note ``case deleted``; returns how many. Called by ``CaseStore.delete`` before the case goes, so a later
-        case of the same name inherits nothing."""
+        note ``case deleted``. Returns ``ended`` (how many) and the highest claim and relationship id that exist
+        now (``last_claim``, ``last_link``), which ``CaseStore.delete`` records with the deletion: whatever names
+        the case up to these ids belonged to the deleted case, never to a later one of the same name. Called by
+        ``CaseStore.delete`` under the exclusive deletion lock (no relationship to the case is written
+        meanwhile, ``link``); it takes no lock itself."""
         with self._transaction() as db:
             ids = [row["id"] for row in db.execute(
                 "SELECT id FROM links WHERE ((from_kind = 'case' AND from_id = ?) OR (to_kind = 'case' AND to_id = ?)) "
                 "AND id NOT IN (SELECT link FROM link_removals)", (name, name))]
             for link_id in ids:
-                db.execute("INSERT INTO link_removals (link, reason, at, actor) VALUES (?, 'case deleted', ?, ?)",
-                           (link_id, _now(), actor))
+                db.execute("INSERT INTO link_removals (link, reason, at, actor) VALUES (?, ?, ?, ?)",
+                           (link_id, CASE_DELETED, _now(), actor))
             # the notes of these relationships were about the case that is gone
             db.execute("UPDATE links SET note = '' WHERE (from_kind = 'case' AND from_id = ?) OR "
                        "(to_kind = 'case' AND to_id = ?)", (name, name))
-        return len(ids)
+            last_claim, last_link = (db.execute(f"SELECT coalesce(max(id), 0) FROM {table}").fetchone()[0]
+                                     for table in ("claims", "links"))
+        return {"ended": len(ids), "last_claim": last_claim, "last_link": last_link}
 
     def _forget_link_texts(self, db, kind: str, ident: str) -> None:
         """Erase the free texts of the relationships of a thing that is deleted: their notes and the reasons of
@@ -1819,11 +1865,17 @@ class KnowledgeStore:
                 cases.add(other[1])
             elif other[0] == "original" and other[1] not in originals:
                 originals.append(other[1])
-        claims = []
+        claims, present = [], None
         for claim_id in dict.fromkeys(claim_ids):
             claim = self.claim(claim_id)
+            # The case a claim names counts (and is linked) only while it is the case the claim was made for.
             if claim["case_name"]:
-                cases.add(claim["case_name"])
+                present = present or self._case_presence()
+                claim["case_present"] = present(claim=claim)
+                if claim["case_present"]:
+                    cases.add(claim["case_name"])
+            else:
+                claim["case_present"] = False
             claims.append({**claim, "status": self.status(claim_id)})
         contradictions, noted = [], []
         for claim_id in claim_ids:
@@ -1836,7 +1888,7 @@ class KnowledgeStore:
                     noted.append({"link": link["id"], "claims": pair, "note": link["note"], "at": link["at"],
                                   "actor": link["actor"]})
         # ``originals`` are SHA-256 as assigned: whoever shows them asks the library's gate for each.
-        # ``case_names`` of the claims count as cases of the entry, as before; ``removed``: the notes of
+        # ``case_names`` of the claims count as cases of the entry while that case is present; ``removed``: the notes of
         # removed assignments (reason, who, when), without their own notes.
         with self._db() as db:
             removed = [dict(r) for r in db.execute(

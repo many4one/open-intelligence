@@ -15,6 +15,7 @@ from open_intelligence.comparison import run as comparison
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data import sqlite_schema
 from open_intelligence.data.original_store import StoreError
+from open_intelligence.data.scope import deletion_lock
 from open_intelligence.documents import source_text
 
 ROLES = ("source", "target", "hint")
@@ -202,8 +203,19 @@ REMOVALS_TABLE = """CREATE TABLE IF NOT EXISTS member_removals (
     removed_at TEXT NOT NULL,
     removed_by TEXT NOT NULL
 )"""
+# What is left of a deleted case (C1.3): its name, when, and the highest claim and relationship id the knowledge
+# layer had then. Whatever names the case up to these ids belonged to the deleted case, not to a later one of the
+# same name (``KnowledgeStore._case_presence``). No content.
+DELETIONS_TABLE = """CREATE TABLE IF NOT EXISTS case_deletions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    deleted_at TEXT NOT NULL,
+    deleted_by TEXT NOT NULL,
+    last_claim INTEGER NOT NULL,
+    last_link INTEGER NOT NULL
+)"""
 SCHEMA = (f"{CASES_TABLE};\n{MEMBERS_TABLE};\n{ASSIGNMENTS_TABLE};\n{RELEASES_TABLE};\n{SEARCHES_TABLE};\n"
-          f"{REVIEWS_TABLE};\n{REMOVALS_TABLE};\nPRAGMA user_version = 7;\n")
+          f"{REVIEWS_TABLE};\n{REMOVALS_TABLE};\n{DELETIONS_TABLE};\nPRAGMA user_version = 8;\n")
 DECISIONS = ("same", "different")
 _V1_COLUMNS = ("id, case_name, sha256, retrieval_id, role, label, note, link, found_by, status, "
                "added_at, added_by")
@@ -227,8 +239,9 @@ PRAGMA user_version = 2;
     4: f"{SEARCHES_TABLE};\nPRAGMA user_version = 5;\n",     # searches run while collecting
     5: f"{REVIEWS_TABLE};\nPRAGMA user_version = 6;\n",      # reviews
     6: f"{REMOVALS_TABLE};\nPRAGMA user_version = 7;\n",    # notes of removed members (C1.3)
+    7: f"{DELETIONS_TABLE};\nPRAGMA user_version = 8;\n",   # what is left of deleted cases (C1.3)
 }
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 
 class CaseError(ValueError):
@@ -415,17 +428,24 @@ class CaseStore:
                                     existing) from None
         return next(m for m in self.members(name) if m.id == cursor.lastrowid)
 
-    def remove(self, name: str, member_id: int, *, reason: str, actor: str) -> None:
+    def remove(self, name: str, member_id: int, *, reason: str, actor: str, authority) -> None:
         """Remove a member from a case, leaving a note with the reason (C1.3): the membership ends, the stored
-        original is not touched, and what was removed, why, by whom and when stays recorded (``removals``)."""
+        original is not touched, and what was removed, why, by whom and when stays recorded (``removals``).
+        The reason is free text about the original. It is stored only while the original may be shown here now
+        (``ScopeContext.may_show``, the rule ``removals`` shows it by); for an original that is deleted, blocked
+        or not permitted the note is kept with ``REASON_DELETED`` in its place, so nothing about deleted content
+        comes back after its cleanup ran. The deletion lock is held from that check to the commit: a removal
+        runs wholly before a deletion (whose cleanup erases its reason) or wholly after it."""
         if not isinstance(reason, str) or not reason.strip():
             raise CaseError("removing a member needs a reason")
-        with self._db() as db:
+        with deletion_lock(self.ctx.root, exclusive=False), self._db() as db:
             db.execute("BEGIN IMMEDIATE")
             try:
                 row = db.execute("SELECT * FROM members WHERE case_name = ? AND id = ?", (name, member_id)).fetchone()
                 if row is None:
                     raise CaseError(f"case {name} has no member {member_id}")
+                if not self.ctx.may_show(row["sha256"], (Operation.READ,), authority=authority):
+                    reason = REASON_DELETED
                 db.execute("INSERT INTO member_removals (case_name, member_id, sha256, retrieval_id, pointer, role, "
                            "method, reason, removed_at, removed_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                            (name, member_id, row["sha256"], row["retrieval_id"], row["pointer"], row["role"],
@@ -469,17 +489,37 @@ class CaseStore:
         Returns the number of members removed. Its relationships in the knowledge layer (assignments to topics)
         are ended first, each with a note, so a later case of the same name inherits none of them; should the
         deletion stop in between, the case is still there and only its assignments are gone."""
-        self.get(name)
-        if (self.ctx.directory / "wissen.sqlite3").is_file():
-            from open_intelligence.knowledge.store import KnowledgeStore
-            KnowledgeStore(self.ctx, authority).retire_case(name, actor=actor)
-        with self._db() as db:
-            db.execute("BEGIN IMMEDIATE")
-            count = db.execute("DELETE FROM members WHERE case_name = ?", (name,)).rowcount
-            db.execute("DELETE FROM member_removals WHERE case_name = ?", (name,))
-            db.execute("DELETE FROM cases WHERE name = ?", (name,))
-            db.execute("COMMIT")
+        # Exclusively under the deletion lock, as the deletion of an original: ``KnowledgeStore.link`` holds it
+        # shared from its check that the case exists to its commit, so no relationship to the case is written
+        # between ending its relationships and the case going (it would be left without a case).
+        with deletion_lock(self.ctx.root, exclusive=True):
+            self.get(name)
+            marks = {"last_claim": 0, "last_link": 0}
+            if (self.ctx.directory / "wissen.sqlite3").is_file():
+                from open_intelligence.knowledge.store import KnowledgeStore
+                marks = KnowledgeStore(self.ctx, authority).retire_case(name, actor=actor)
+            with self._db() as db:
+                db.execute("BEGIN IMMEDIATE")
+                try:
+                    count = db.execute("DELETE FROM members WHERE case_name = ?", (name,)).rowcount
+                    db.execute("DELETE FROM member_removals WHERE case_name = ?", (name,))
+                    db.execute("DELETE FROM cases WHERE name = ?", (name,))
+                    db.execute("INSERT INTO case_deletions (name, deleted_at, deleted_by, last_claim, last_link) "
+                               "VALUES (?, ?, ?, ?, ?)", (name, _now(), actor, marks["last_claim"], marks["last_link"]))
+                    db.execute("COMMIT")
+                except BaseException:
+                    db.execute("ROLLBACK")
+                    raise
         return count
+
+    def deletions(self) -> dict[str, dict]:
+        """Per name of a deleted case the highest claim and relationship id the knowledge layer had at its last
+        deletion (``last_claim``, ``last_link``); empty where no case was deleted."""
+        if not self.path.exists():
+            return {}
+        with self._db() as db:
+            return {row["name"]: {"last_claim": row["c"], "last_link": row["l"]} for row in db.execute(
+                "SELECT name, max(last_claim) AS c, max(last_link) AS l FROM case_deletions GROUP BY name")}
 
     def review(self, name: str, member_ids: list[int], decision: str, *, actor: str, project: str = "",
                note: str = "") -> None:

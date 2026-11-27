@@ -16,7 +16,7 @@
 <div class="nebeneinander">
 {% for c in claims %}
 <div class="passage {{ 'ok' if c.status.usable else 'offen' }}">
-<p><a href="/aussage/{{ c.id }}"><strong>A{{ c.id }}</strong></a> · {{ c.status.kind|kind }}{% if c.case_name %} · Fall <a href="/fall/{{ c.case_name }}">{{ c.case_name }}</a>{% endif %}</p>
+<p><a href="/aussage/{{ c.id }}"><strong>A{{ c.id }}</strong></a> · {{ c.status.kind|kind }}{% if c.case_present %} · Fall <a href="/fall/{{ c.case_name }}">{{ c.case_name }}</a>{% endif %}</p>
 <p>{{ c.text if c.text is not none else "[gesperrt]" }}</p>
 <p class="muted">{% if c.status.support == "disputed" %}<strong class="fehler">strittig</strong>{% else %}{{ c.status.support|label }}{% endif %} · Zitat {{ c.status.quote|label }} · {{ "verwendbar" if c.status.usable else "nicht verwendbar" }}</p>
 {% for other in c.contradicts %}<p class="fehler">widerspricht <a href="/aussage/{{ other }}">A{{ other }}</a></p>{% endfor %}

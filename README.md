@@ -989,7 +989,10 @@ without a case (uploads and what the connectors fetched into it); the public are
   contradicting each other on a claim's page; a contradiction changes no check, a person weighs it.
 - Removing an assignment or a contradiction needs a reason and leaves a note; nothing is deleted. Removing a
   document from a case needs a reason too (`case remove NAME ID --reason TEXT`); the note is listed on the
-  case's page.
+  case's page. A reason is stored only while it could be shown: for a document that is deleted, blocked or not
+  permitted now, the removal is recorded without the typed reason.
+- A deleted case is neither shown nor counted on an entry's page, also not through its claims; a new case of
+  the same name starts without the assignments and claims of the deleted one there.
 - A topic's page lists and counts only documents that may be read now and are not blocked (the library's
   gate); a claim whose text is hidden is listed without text, and the note of a relationship is hidden with
   either of its ends. The same holds for the reason of a removal (of an assignment, a contradiction or a
