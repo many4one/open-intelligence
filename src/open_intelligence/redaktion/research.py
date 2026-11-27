@@ -61,20 +61,17 @@ async def research_page(request: Request):
     encoder = _encoder(request)
     if mode != "worte" and encoder is None:
         raise InputError("für die semantische Suche ist kein lokales Modell eingerichtet (OI_EMBEDDING_MODEL)")
-    report = None
+    # One answer on one last reading of the releases (``research.view``): the search, the topic list and the
+    # released workspaces together. Nothing about another workspace is read here after it.
     try:
-        if what == "dokumente" and query:
-            report = research.documents(ctx, knowledge.authority, query, person=config.actor, mode=MODES[mode],
-                                        encoder=encoder if mode != "worte" else None)
-        elif what == "aussagen" and (query or topic):
-            report = research.claims(ctx, knowledge.authority, query, person=config.actor, topic=topic)
+        view = research.view(ctx, knowledge.authority, person=config.actor,
+                             what={"dokumente": "documents", "aussagen": "claims"}[what], query=query,
+                             topic=topic, mode=MODES[mode], encoder=encoder if mode != "worte" else None)
     except QueryError as error:
         raise InputError(f"Suche: {german(str(error))}") from None
     return _page(request, "research.html.j2", label=ctx.label, private=ctx.is_private, query=query, what=what,
-                 topic=topic, mode=mode, semantic=encoder is not None, report=report,
-                 topics=research.topics(ctx, knowledge.authority, person=config.actor),
-                 parts=[p for p in research.parts(ctx, person=config.actor) if p.kind == research.RELEASED],
-                 manage=config.manage_releases)
+                 topic=topic, mode=mode, semantic=encoder is not None, report=view["report"],
+                 topics=view["topics"], parts=view["released"], manage=config.manage_releases)
 
 
 def _managing(request: Request):

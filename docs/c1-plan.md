@@ -402,8 +402,11 @@ bleibt auch ohne JavaScript bedienbar.
   Speicher schreiben kann, kann eine stimmige Freigabe anlegen, wie er einen Arbeitsbereich anlegen kann.
 - Aus C1.4: Die Freigaben werden zu Beginn einer Suche und **unmittelbar vor der Ausgabe erneut** gelesen.
   Endet eine Freigabe während einer laufenden Suche (Widerruf, Ablauf, beschädigte Datei, Bereich ohne
-  Schutzstufe), enthält die Antwort nichts aus dem betroffenen Bereich und nennt ihn nicht. Zwischen dieser
-  letzten Prüfung und der Anzeige im Browser liegt nur noch die Ausgabe selbst; eine schon angezeigte Seite
+  Schutzstufe), enthält die Antwort nichts aus dem betroffenen Bereich und nennt ihn nicht. Eine Seite, die
+  mehr als die Suche zeigt (Suchergebnis, Themenliste, geltende Freigaben), beruht als Ganzes auf **einer**
+  letzten Lesung der Freigaben (`research.view`): Suche und Themen werden zuerst gelesen, die Freigaben
+  zuletzt, und alles wird auf das gekürzt, was diese Lesung nennt; danach wird nichts mehr gelesen. Zwischen
+  dieser Lesung und der Anzeige im Browser liegt nur noch das Erzeugen der Seite; eine schon angezeigte Seite
   wird nicht zurückgeholt.
 - Aus C1.4: Die Themenliste der Rechercheansicht nennt ein Thema nur, wenn es in einem Bereich der Ansicht
   mindestens eine Aussage hat, die die Suche jetzt zeigen würde. Themen nur mit ungeprüften, verworfenen,

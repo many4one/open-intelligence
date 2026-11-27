@@ -161,8 +161,8 @@ def documents(ctx: ScopeContext, authority, query: str, *, person: str, mode: st
             continue
         results += hits
     searched, results = _still_valid(ctx, searched, results, person=person, now=now)
-    return {"query": query, "mode": mode, "results": results, "parts": _report(searched, results),
-            "facets": {"scope": _count(results, lambda r: [r["scope_label"]])}}
+    return {"kind": "documents", "query": query, "mode": mode, "results": results,
+            "parts": _report(searched, results), "facets": _facets("documents", results)}
 
 
 def _still_valid(ctx: ScopeContext, searched: list[Part], results: list[dict], *, person: str,
@@ -192,14 +192,10 @@ def _usable(knowledge: KnowledgeStore, part: Part, ids: list[int], blocked_here)
             if part.kind == OWN or not knowledge.claim_sources(claim["id"]) & blocked_here]
 
 
-def topics(ctx: ScopeContext, authority, *, person: str, now=None) -> list[dict]:
-    """The topics the view offers for the search in claims, one per identity (``thema:<name>``): the same
-    topic in several scopes is one topic here. A topic is listed only if, in a scope of the view, it has at
-    least one claim that the search would show now (``_usable``). A topic whose claims are all unchecked,
-    rejected, blocked or resting on a source that is no longer permitted is not named, nor one that only has
-    documents or cases: what a scope does not show contributes to no topic (docs/c1-plan.md §6), and choosing
-    a listed topic always finds something."""
-    searched = parts(ctx, person=person, now=now)
+def _topics(ctx: ScopeContext, authority, searched: list[Part]) -> list[dict]:
+    """Per scope of ``searched`` the topics that have at least one claim the search would show now
+    (``_usable``): identity, title and the scope they were read in (``scope_key``). Not yet checked against
+    the releases as they are at the end; whoever gives them out does that (``topics``, ``view``)."""
     blocked_here = ctx.blocked_originals()
     found = []
     for part in searched:
@@ -218,11 +214,70 @@ def topics(ctx: ScopeContext, authority, *, person: str, now=None) -> list[dict]
         except UNREADABLE:
             continue
         found += listed
-    _, found = _still_valid(ctx, searched, found, person=person, now=now)
+    return found
+
+
+def _merged(listed: list[dict]) -> list[dict]:
     merged: dict[str, dict] = {}
-    for topic in found:
+    for topic in listed:
         merged.setdefault(topic["identity"], {"identity": topic["identity"], "title": topic["title"]})
     return sorted(merged.values(), key=lambda t: (t["title"].lower(), t["identity"]))
+
+
+def topics(ctx: ScopeContext, authority, *, person: str, now=None) -> list[dict]:
+    """The topics the view offers for the search in claims, one per identity (``thema:<name>``): the same
+    topic in several scopes is one topic here. A topic is listed only if, in a scope of the view, it has at
+    least one claim that the search would show now (``_usable``). A topic whose claims are all unchecked,
+    rejected, blocked or resting on a source that is no longer permitted is not named, nor one that only has
+    documents or cases: what a scope does not show contributes to no topic (docs/c1-plan.md §6), and choosing
+    a listed topic always finds something."""
+    searched = parts(ctx, person=person, now=now)
+    _, found = _still_valid(ctx, searched, _topics(ctx, authority, searched), person=person, now=now)
+    return _merged(found)
+
+
+def view(ctx: ScopeContext, authority, *, person: str, what: str | None = None, query: str = "",
+         topic: str = "", mode: str = "words", phrase: bool = False, encoder=None, now=None) -> dict:
+    """Everything one answer of the research view shows, on **one last reading of the releases**:
+
+    - ``report``: the search (``documents`` for ``what == "documents"`` with a query, ``claims`` for
+      ``what == "claims"`` with a query or a topic), or None;
+    - ``topics``: the topics offered for the search in claims;
+    - ``released``: the other workspaces the view may read now, each with the releases that name it
+      (``Part``).
+
+    The search and the topic list are read first; the releases are read **last**, and everything is then cut
+    to what that reading names: results, their numbers and facets, the list of searched scopes, the topics.
+    Nothing is read after it. So an answer never holds the results of a search that was checked a moment
+    earlier next to a list of releases read a moment later: a release that ended while the answer was put
+    together has left nothing in it. For every entry point that shows more than one of the three."""
+    report = None
+    if what == "documents" and (query or "").strip():
+        report = documents(ctx, authority, query, person=person, mode=mode, phrase=phrase, encoder=encoder, now=now)
+    elif what == "claims" and ((query or "").strip() or (topic or "").strip()):
+        report = claims(ctx, authority, query, person=person, topic=topic, now=now)
+    listed = _topics(ctx, authority, parts(ctx, person=person, now=now))
+    final = parts(ctx, person=person, now=now)  # the last reading; nothing below reads anything
+    keys = {part.key for part in final}
+    if report is not None:
+        report = _cut(report, final)
+    return {"report": report, "topics": _merged([t for t in listed if t["scope_key"] in keys]),
+            "released": [part for part in final if part.kind == RELEASED]}
+
+
+def _cut(report: dict, final: list[Part]) -> dict:
+    """A finished report, cut to the scopes ``final`` names: results, facets and the list of searched scopes
+    (with the releases that hold now)."""
+    by_key = {part.key: part for part in final}
+    results = [result for result in report["results"] if result["scope_key"] in by_key]
+    searched = []
+    for entry in report["parts"]:
+        part = by_key.get(entry["key"])
+        if part is None:
+            continue
+        searched.append({**entry, "results": sum(1 for r in results if r["scope_key"] == entry["key"]),
+                         "releases": _release_lines(part)})
+    return {**report, "results": results, "parts": searched, "facets": _facets(report["kind"], results)}
 
 
 def _claims_of_topic(knowledge: KnowledgeStore, identity: str) -> list[int]:
@@ -316,11 +371,8 @@ def claims(ctx: ScopeContext, authority, query: str = "", *, person: str, topic:
             continue
         results += hits
     searched, results = _still_valid(ctx, searched, results, person=person, now=now)
-    return {"query": query, "topic": topic, "results": results, "parts": _report(searched, results),
-            "facets": {"scope": _count(results, lambda r: [r["scope_label"]]),
-                       "case": _count(results, lambda r: [f"{r['scope_label']}: {r['case_title'] or r['case']}"]
-                                      if r["case"] else []),
-                       "topic": _count(results, lambda r: [t["title"] for t in r["topics"]])}}
+    return {"kind": "claims", "query": query, "topic": topic, "results": results,
+            "parts": _report(searched, results), "facets": _facets("claims", results)}
 
 
 class _nothing:
@@ -340,10 +392,23 @@ def _count(results: list[dict], values) -> list[dict]:
     return [{"value": value, "count": count} for value, count in sorted(counts.items(), key=lambda i: (-i[1], i[0]))]
 
 
+def _facets(kind: str, results: list[dict]) -> dict:
+    """The facets of a report of this kind, counted from the results it shows."""
+    facets = {"scope": _count(results, lambda r: [r["scope_label"]])}
+    if kind == "claims":
+        facets["case"] = _count(results, lambda r: [f"{r['scope_label']}: {r['case_title'] or r['case']}"]
+                                if r["case"] else [])
+        facets["topic"] = _count(results, lambda r: [t["title"] for t in r["topics"]])
+    return facets
+
+
+def _release_lines(part: Part) -> list[dict]:
+    return [{"release_id": r.release_id, "purpose": r.purpose, "valid_until": r.valid_until} for r in part.releases]
+
+
 def _report(searched: list[Part], results: list[dict]) -> list[dict]:
     """What was searched, for the page: every scope of the view by its label, how many results it gave, and
     what limits them. A scope outside the view is not in this list."""
-    return [{"kind": part.kind, "label": part.label, "problem": part.problem, "notes": part.notes,
-             "results": sum(1 for r in results if r["scope_key"] == part.key),
-             "releases": [{"release_id": r.release_id, "purpose": r.purpose, "valid_until": r.valid_until}
-                          for r in part.releases]} for part in searched]
+    return [{"kind": part.kind, "key": part.key, "label": part.label, "problem": part.problem,
+             "notes": part.notes, "results": sum(1 for r in results if r["scope_key"] == part.key),
+             "releases": _release_lines(part)} for part in searched]

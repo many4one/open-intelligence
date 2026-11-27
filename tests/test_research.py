@@ -1044,3 +1044,67 @@ def test_a_release_is_validated_again_when_it_is_stored(root, three):
     assert releases.save(good) == good and releases.get(good.release_id) == good
     with pytest.raises(ReleaseError, match="exists"):
         releases.save(good)
+
+
+# -- review of bb8c610: the whole answer of the page rests on one last reading of the releases ----------------------
+
+PAGES = ["/recherche?q=Kostendeckel&was=aussagen", "/recherche?q=Kostendeckel",
+         "/recherche?was=aussagen&thema=thema:kostendeckel", "/recherche"]
+
+
+@pytest.mark.parametrize("address", PAGES)
+@pytest.mark.parametrize("moment", ["after the search", "after the topic list"])
+def test_a_release_revoked_while_the_page_is_put_together_leaves_nothing_of_it_in_the_answer(
+        root, three, monkeypatch, address, moment):
+    """The search is finished and checked, then the page still reads the topics and the releases. A revocation
+    at that time must not leave the results of the finished search (or anything else of the workspace) in the
+    HTTP answer."""
+    made = release(root, "fall", "anderer")
+    knowledge = store_of(root, "anderer")
+    only = knowledge.add_topic("nur-dort", title="Nur-dort-Thema", actor="jutta")
+    knowledge.assign(only, "claim", str(three["anderer"]["claim"]), actor="jutta")
+    c = client(root)
+    before = c.get(address).text
+    assert "anderer" in before and "Nur-dort-Thema" in before
+    real, calls = research._topics, []
+
+    def wrapped(*args, **kwargs):
+        calls.append(True)
+        if moment == "after the search":  # the search report exists already; the topics are read next
+            ResearchReleases(root).revoke(made.release_id, actor="jutta", reason="sofort")
+            return real(*args, **kwargs)
+        found = real(*args, **kwargs)     # the topics of both workspaces were read as well
+        ResearchReleases(root).revoke(made.release_id, actor="jutta", reason="sofort")
+        return found
+    monkeypatch.setattr(research, "_topics", wrapped)
+    response = c.get(address)
+    assert response.status_code == 200 and calls
+    page = response.text
+    for word in ("anderer", "Aussage aus anderer", "Stellungnahme anderer", "lehnt den", "Nur-dort-Thema",
+                 "thema:nur-dort", made.purpose):
+        assert word not in page, word
+    text = shown(page)
+    assert "keine Recherchefreigabe" in text
+    if "q=" in address or "thema=" in address:
+        assert "1 Treffer" in text and "2 Treffer" not in text
+        assert "Aussage aus fall" in page or "Stellungnahme fall" in page
+
+
+def test_the_view_is_one_answer_on_one_last_reading_of_the_releases(root, three, monkeypatch):
+    """The same for every entry point: ``research.view`` gives report, topics and released workspaces together,
+    and nothing in it is of a workspace the last reading of the releases does not name."""
+    made = release(root, "fall", "anderer")
+    real = research._topics
+
+    def topics_then_revoke(*args, **kwargs):
+        found = real(*args, **kwargs)
+        ResearchReleases(root).revoke(made.release_id, actor="jutta", reason="sofort")
+        return found
+    monkeypatch.setattr(research, "_topics", topics_then_revoke)
+    view = research.view(context(root, "fall"), EVERYTHING, person="jutta", what="claims", query="Kostendeckel")
+    assert [r["scope"] for r in view["report"]["results"]] == ["own"]
+    assert [p["kind"] for p in view["report"]["parts"]] == ["own", "public"]
+    assert [f["count"] for f in view["report"]["facets"]["scope"]] == [1]
+    assert {f["value"]: f["count"] for f in view["report"]["facets"]["topic"]} == {"Kostendeckel": 1}
+    assert view["released"] == [] and "anderer" not in json.dumps(view["report"], ensure_ascii=False)
+    assert [t["identity"] for t in view["topics"]] == ["thema:kostendeckel"]
