@@ -11,7 +11,16 @@ STATES = {"verified": "verifiziert", "not_found": "nicht gefunden", "none": "kei
           "confirmed": "bestätigt", "corrected": "korrigiert", "rejected": "verworfen", "uncertain": "unsicher",
           "disputed": "strittig", "review_again": "erneut zu prüfen", "corroborated": "bestätigt durch Quellen",
           "unchecked": "ungeprüft", "unavailable": "derzeit nicht prüfbar", "changed": "geändert",
-          "research": "weitere Recherche verlangt"}
+          "research": "weitere Recherche verlangt",
+          "recheck": "neu zu belegen (Zitat steht nur in einer früheren Textfassung, nicht im heutigen Text)"}
+# A historical quote (``status()["quote_today"]``): why it waits, said the same way in every entry point.
+TODAY = {
+    "recheck": "Neu zu belegen: Das Zitat steht nur in der früheren Textfassung, nicht im heutigen Text des "
+               "Originals. Es bleibt dort nachprüfbar, ist aber für eine neue Veröffentlichung nicht verwendbar, "
+               "bis es aus der aktuellen Textfassung neu belegt ist.",
+    "unavailable": "Heutige Prüfung nicht möglich: Ob das Zitat im heutigen Text des Originals steht, ließ sich "
+                   "nicht feststellen. Es bleibt in seiner früheren Textfassung nachprüfbar, ist aber nicht "
+                   "verwendbar, bis die Prüfung wieder möglich ist."}
 
 
 def state_name(code) -> str:

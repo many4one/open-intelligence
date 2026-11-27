@@ -256,7 +256,7 @@ class Marks:
             doc = self.docs.get(key)
             if doc is None:
                 raise ReportError(f"{where}: unknown document {key} in [[{spec}]]")
-            found = quote_pattern(quote).search(doc["text"])
+            found = quote_pattern(quote, doc.get("representation", "")).search(doc["text"])
             if found is None:
                 raise ReportError(f"{where}: quote not found verbatim in {key}: „{quote[:80]}“")
             start, end = found.span()

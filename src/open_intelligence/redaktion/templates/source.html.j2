@@ -17,7 +17,7 @@
 <tr><th>aufgenommen</th><td>{{ retrieval.stored_at[:19].replace("T", " ") }} von {{ meta.imported_by or retrieval.actor }}</td></tr>
 </table>
 <h2>Text</h2>
-{% if versions %}{% for v in versions %}<p><a href="/textfassung/{{ v.id }}">Textfassung T{{ v.id }}</a> · {{ v.chars }} Zeichen{% if v.pages %} · {{ v.pages }} Seiten{% endif %} · {{ v.tool }} {{ v.tool_version }}</p>{% endfor %}
+{% if versions %}{% for v in versions %}<p><a href="/textfassung/{{ v.id }}">Textfassung T{{ v.id }}</a> · {{ v.chars }} Zeichen{% if v.pages %} · {{ v.pages }} Seiten{% endif %} · {{ v.tool }} {{ v.tool_version }}{% if v.superseded %}<br><span class="muted">Frühere Aufbereitung (Quelltext der Seite). Zitate darin bleiben gültig und werden gegen diese Fassung nachgeprüft; neue Zitate werden in der deterministischen HTML-Textextraktion geprüft. Ein Zitat, das dort nicht steht, ist für eine neue Veröffentlichung neu zu belegen.</span>{% endif %}</p>{% endfor %}
 <p class="muted">Zitate aus diesem Dokument werden gegen diese gespeicherte Textfassung geprüft.</p>
 {% else %}<p class="fehler">Noch keine Textfassung. Bei einem gescannten PDF ohne Textebene entsteht keine; ein Zitat lässt sich dann nicht prüfen.</p>{% endif %}
 <p>Suche: {{ index.label }}{% if index.warnings %} <span class="muted">({{ index.warnings|join("; ") }})</span>{% endif %}</p>
