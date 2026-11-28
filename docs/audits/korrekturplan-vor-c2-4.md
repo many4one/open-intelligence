@@ -4,7 +4,7 @@
 |---|---|
 | Grundlage | [Architektur- und Codeaudit II nach C2.3](architecture-audit-after-c2-3.md), Fassung 2, und die unabhängige Nachprüfung vom 28.11.2026 |
 | Geprüfter Stand | `main`, Commit `e29a6c6` |
-| Status | **Fassung 2.** Der Plan ist vom Eigentümer am 28.11.2026 grundsätzlich angenommen (Entscheidungen E1 bis E8, Abschnitt 6), vorbehaltlich der verbindlichen Ergänzungen 1 bis 7, die diese Fassung einarbeitet. Die zwei nötigen ADRs liegen mit Status Proposed vor: [ADR-079](../architecture/decisions/0079-one-decision-for-every-way-out-and-model-endpoint-classes.md) (K1) und [ADR-080](../architecture/decisions/0080-traceable-erasure-and-content-contract.md) (K2). Nichts ist umgesetzt. |
+| Status | **Fassung 3, angenommen.** Der Eigentümer hat die Planung am 28.11.2026 angenommen (Entscheidungen E1 bis E8, Abschnitt 6; verbindliche Ergänzungen 1 bis 7) und K0 freigegeben. Die zwei ADRs sind mit Auflagen für die Umsetzung angenommen (Accepted), aber nicht umgesetzt: [ADR-079](../architecture/decisions/0079-one-decision-for-every-way-out-and-model-endpoint-classes.md) (K1) und [ADR-080](../architecture/decisions/0080-traceable-erasure-and-content-contract.md) (K2). Nichts ist umgesetzt; K1 beginnt erst nach K0 und eigener Freigabe. |
 | Gilt bis | zur Freigabe von C2.4. C2.4 bleibt gesperrt. |
 
 ## 0. Grundsätze für alle Korrekturschritte
@@ -19,8 +19,9 @@
    Alle Tests zu Änderungen während eines Vorgangs (Wettläufe, Widerruf, Abbruch) bleiben unverändert und
    grün.
 4. **Keine neue Infrastruktur.** Keine neue Datenbank, kein neues Frontend, kein Agenten-Framework, keine neue
-   Schicht, keine neue Abhängigkeit. Versionsanhebungen vorhandener Pakete nur in K4 und nur, wenn sie eine
-   bekannte Schwachstelle beheben.
+   Schicht, keine neue Abhängigkeit. Versionsanhebungen vorhandener Pakete nur in K0 und K4 und nur, wenn
+   sie eine bekannte Schwachstelle beheben; was dabei an transitiven Abhängigkeiten mitgeht, wird vollständig
+   ausgewiesen.
 5. **Fail closed bleibt.** Was eine Prüfung nicht sicher feststellen kann, verweigert sie.
 6. **Architekturentscheidungen vorher.** Wo ein Schritt eine ADR braucht, wird sie als „Proposed“ vorgelegt
    und vom Eigentümer angenommen, bevor der Code entsteht. Änderungen an Transaktionsgrenzen nur nach
@@ -32,8 +33,8 @@
 | Schritt | Ziel | Befunde | Architekturentscheidung | Grobe Schätzung |
 |---|---|---|---|---|
 | K0 | Erreichbare Schwachstelle der optionalen Dokumentverarbeitung schließen | B-30 (Pillow, GHSA-78g4-xqwv-q3g8) | keine | 0,5 bis 1 Tag |
-| K1 | Schutzgrenzen und Modellverarbeitung | B-01, B-06, B-07, B-08, B-14 (Reste nach Abbruch), B-16 (Teil), B-22 | ADR-079 (Proposed) | 6 bis 9 Tage |
-| K2 | Löschung und Wiederanlauf | B-02, B-03, B-11, B-13, B-24 (Teil), B-25, B-29 | ADR-080 (Proposed) | 5 bis 7 Tage |
+| K1 | Schutzgrenzen und Modellverarbeitung | B-01, B-06, B-07, B-08, B-14 (Reste nach Abbruch), B-16 (Teil), B-22 | ADR-079 (angenommen, mit Auflagen) | 6 bis 9 Tage |
+| K2 | Löschung und Wiederanlauf | B-02, B-03, B-11, B-13, B-24 (Teil), B-25, B-29 | ADR-080 (angenommen, mit Auflagen) | 5 bis 7 Tage |
 | K3a | Performance ohne Änderung der Transaktionsgrenzen | B-04, B-05 (ohne Schritt 3), B-09 (Meldung), B-10, B-17, B-18, B-19 | keine; ein Schemaschritt nur für Indizes | 4 bis 6 Tage |
 | K3b | vorgangsbezogener Lesestand | B-05 (Schritt 3), B-15 | eigene ADR; mit dem Journal-Modus in D, **nur wenn K3a seine Abnahme besteht** (E7) | offen |
 | K4 | Abnahme | B-20, B-27, B-28, B-30 (Rest) und die Abnahme jedes Schritts | keine | je Schritt enthalten, dazu 1 bis 2 Tage |
@@ -43,7 +44,7 @@ Die Schätzungen sind Einschätzungen für eine Person mit KI-Unterstützung, ei
 **Reihenfolge: nacheinander, je ein Pull Request.** K0, dann K1, dann K2, dann K3a. K1 und K2 berühren beide
 `knowledge/store.py` und `knowledge/export.py`. Nacheinander entstehen keine Konflikte, und die Messungen von
 K3a gelten für den Stand nach K1 und K2. Jeder Schritt beginnt erst, wenn der vorige gemergt ist. Ein Schritt
-mit einer ADR beginnt erst, wenn die ADR angenommen ist.
+mit einer ADR beginnt erst, wenn die ADR angenommen ist (für K1 und K2 erfüllt).
 
 **K3b.** Besteht K3a seine Abnahme (4.3), wird K3b mit der Entscheidung über den Journal-Modus in Schritt D
 entschieden. Besteht K3a sie nicht, wird K3b vor C2.4 nötig; dann lege ich zuerst eine ADR zur Freigabe vor.
@@ -296,10 +297,25 @@ die neue Prüfstelle angebunden, ohne darüber hinausgehende funktionale Erweite
    steht.
 8. Die Szenarien `wege-hinaus`, `interner-upload` und `gesperrt-extern` aus `reproduce.py` sind als
    Regressionstests übernommen und zeigen Ablehnung.
-9. ADR-079 ist angenommen und in der Tabelle „Geltungsstatus heute“ eingetragen; ADR-071 und ADR-039 sind dort
-   als „abgelöst (in Teilen)“ vermerkt. Die Betriebsdokumentation enthält die verbindlichen Sicherungen aus 2.4
+9. **Auflagen des Eigentümers zu ADR-079 (Abschnitt 9 der ADR):**
+   - Tests versuchen, als regulärer Aufrufer einen selbst gebauten Gegenstand, unvollständige Tatsachen und
+     einen selbst erzeugten Bescheid einzuschleusen; alle drei werden abgelehnt.
+   - Ein Bescheid wird für einen anderen Bereich, eine andere Autorität, einen anderen Weg, ein anderes Ziel
+     oder einen anderen Vorgang abgelehnt.
+   - Wettlauftests zwischen letzter Prüfung und Ausgabe: Zielpfad und symbolischer Link werden nach der
+     Prüfung getauscht, eine bereitgestellte Datei wird nach der Prüfung geändert, der Endpunkt löst nach der
+     Prüfung anders auf, die tatsächlich verbundene Adresse weicht vom Bescheid ab. In jedem Fall geht nichts
+     hinaus. Die bestehenden Sperrtests bleiben unverändert grün.
+   - Die Dokumentation nennt die Vertrauensgrenze (Schutz gegen Programmierfehler, nicht gegen fremden Code im
+     selben Prozess).
+   - Chrome und Docling sind auf ausgehende Verbindungen und temporäre Dateien untersucht; das Ergebnis steht
+     in Anhang D. Was nicht untersucht ist, steht dort als nicht untersucht und nirgends als Zusicherung.
+   - Die Oberfläche (später, C2.4) unterscheidet „administrativ eingetragenes lokales Modell“ von „technisch
+     nachgewiesener Netzisolation“; K1 legt dafür die zwei getrennten Angaben im Protokoll eines Laufs an.
+10. In der Tabelle „Geltungsstatus heute“ wechselt ADR-079 von „geplant“ auf „aktiv“; ADR-071 und ADR-039 sind
+   dort als „abgelöst (in Teilen)“ vermerkt. Die Betriebsdokumentation enthält die verbindlichen Sicherungen aus 2.4
    und die Grenzen aus 2.5.
-10. Allgemeine Abnahme nach K4.
+11. Allgemeine Abnahme nach K4.
 
 ## 3. K2: Löschung und Wiederanlauf
 
@@ -464,7 +480,19 @@ Einordnung lässt den Test scheitern. Die Einordnung steht als Tabelle im Code n
    Falldatenbank.
 9. Die Szenarien `loeschung-textdatei`, `loeschung-freitext` und `falldatenbank` aus `reproduce.py` sind als
    Regressionstests übernommen.
-10. ADR-080 ist angenommen und eingetragen. Allgemeine Abnahme nach K4.
+10. **Auflagen des Eigentümers zu ADR-080 (Abschnitt 6 der ADR):**
+    - Mit offenem Vermerk wird eine Änderung der Zelle abgelehnt, die nicht genau die zulässige Bereinigung ist
+      (anderer neuer Wert, anderer Text als „alter Wert mit ersetztem Wortlaut“).
+    - Alle Vermerke einer Löschung werden in einer Transaktion geschrieben und angewendet. Ein Abbruch
+      mittendrin hinterlässt weder einen offenen Vermerk noch eine halb bereinigte Zeile; nach Abschluss ist
+      kein Vermerk offen oder wiederverwendbar.
+    - Hintergrundaufträge: Ein Import-, Index-, Vorprüf- oder Exportauftrag, der vor der Löschung begann,
+      schreibt danach nichts vom gelöschten Original in Speicher, Index oder Zwischenablage (Tests je Auftragsart
+      mit einer Löschung mitten im Auftrag).
+    - Die bestehenden Tests zu Löschsperren, Widerruf und zulässigen Kopien bleiben unverändert grün.
+    - Die Hash-Tests aus Punkt 6 decken ausdrücklich die Titeländerung ohne Änderung des Texthashes und die
+      Kontext-Hashes benachbarter Passagen ab.
+11. In der Tabelle „Geltungsstatus heute“ wechselt ADR-080 von „geplant“ auf „aktiv“. Allgemeine Abnahme nach K4.
 
 ## 4. K3: Performance ohne Verlust der Sicherheitsgarantien
 
@@ -631,11 +659,13 @@ Danach bleibt `reproduce.py` als Werkzeug für künftige Audits. Die Messskripte
 | E7 | K3b und Journal-Modus | gemeinsam mit D, sofern K3a ausreichende Performance erzielt |
 | E8 | Bericht vom 25.11.2026 | kein Blocker; wird nachgereicht, falls verfügbar |
 
-**Noch offen:** die Annahme von ADR-079 und ADR-080 sowie die Freigabe von K0 als erstem Umsetzungsschritt.
+**Am 28.11.2026 außerdem entschieden:** ADR-079 und ADR-080 sind mit Auflagen für die Umsetzung angenommen
+(in den ADRs und in den Abnahmekriterien 2.10 und 3.10 festgehalten). K0 ist freigegeben. K1 ist noch nicht
+freigegeben.
 
 ## 7. Was dieser Plan nicht ändert
 
 C2.4 bleibt bis zur erfolgreichen Korrektur und abschließenden Abnahme gesperrt. Kein Produktivcode ist
-geändert. Pull Request 185 enthält den Auditbericht, diesen Plan, die beiden ADRs mit Status Proposed, ihren
+geändert. Pull Request 185 enthält den Auditbericht, diesen Plan, die beiden angenommenen ADRs, ihren
 Eintrag in der Tabelle „Geltungsstatus heute“ und die Mess- und Nachstellungsskripte. Keine neue
 Infrastruktur und keine zusätzlichen fachlichen Funktionen.

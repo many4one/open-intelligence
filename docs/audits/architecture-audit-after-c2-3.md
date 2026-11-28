@@ -21,7 +21,7 @@ nachvollzogen hat:
   in Anhang E. Die Diagramme sind gerendert und durchgesehen; Diagramm 4.1 ist berichtigt.
 - Abschnitt 10 verweist auf den verbindlichen Korrekturplan mit den Umsetzungsaufträgen K0 bis K4.
 - Nach der Architekturfreigabe vom 28.11.: Anhang D um die Verantwortungsgrenzen und Anhang E um Schwere,
-  Erreichbarkeit und alle Kennungen ergänzt; ADR-079 und ADR-080 liegen mit Status Proposed vor.
+  Erreichbarkeit und alle Kennungen ergänzt; ADR-079 und ADR-080 sind am 28.11. mit Auflagen angenommen, aber nicht umgesetzt.
 - Die Noten in Abschnitt 12 sind als Einschätzungen gekennzeichnet, nicht als Messergebnisse.
 
 **Vorgehen.** Ich habe den Code aller aktiven Pakete, die Datenbankschemata, die Tests, die Workflows und
@@ -1909,7 +1909,7 @@ Abnahmekriterien. Die Zuordnung jedes Befundes steht in der Übersicht von Absch
 | K4 | Abnahme, Tests, Abhängigkeiten, Dokumentation | B-20, B-27, B-28, B-30 (Rest) | jeder Schritt; abschließend auf macOS und dem Zielgerät |
 
 Reihenfolge (Freigabe vom 28.11.): nacheinander K0, K1, K2, K3a, je ein Pull Request; K4 schließt jeden
-Schritt ab und zusätzlich alle zusammen. ADR-079 (K1) und ADR-080 (K2) liegen mit Status Proposed vor.
+Schritt ab und zusätzlich alle zusammen. ADR-079 (K1) und ADR-080 (K2) sind angenommen, aber nicht umgesetzt.
 
 ### 10.2 Später, mit dem jeweiligen Entwicklungsschritt
 

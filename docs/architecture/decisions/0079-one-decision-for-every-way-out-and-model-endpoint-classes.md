@@ -1,12 +1,12 @@
 # ADR-079: One Decision for Every Way Out, Bound to What Leaves, and Classes of Model Endpoints
 
-Status: Proposed
+Status: Accepted
 
 Decision context: Architecture and code audit II after C2.3 ([report](../../audits/architecture-audit-after-c2-3.md),
 findings B-01, B-06, B-07, B-08, B-14, B-16, B-22) and the owner's architecture approval of the correction plan
 on 28 November 2026 (decisions E1–E4, binding additions 1–3). Correction step K1 of
-[docs/audits/korrekturplan-vor-c2-4.md](../../audits/korrekturplan-vor-c2-4.md). It becomes Accepted with the
-owner's acceptance; no code is written for it before then.
+[docs/audits/korrekturplan-vor-c2-4.md](../../audits/korrekturplan-vor-c2-4.md). Accepted by the owner on 28 November 2026 with the
+implementation conditions in section 9. Accepted means decided, not built: the implementation is correction step K1.
 
 Historical relationship: Amends [ADR-071](0071-workspace-protection-levels-and-one-authorization.md) (one
 authorization for every way out) and [ADR-039](0039-controlled-external-ai-processing.md) (external AI processing). The
@@ -183,6 +183,31 @@ synchronised or publicly reachable directory before the last decision.
 | Operating system temporary directory | not used for content | – |
 | Logs | stderr only, no content beyond messages | where stderr goes |
 | Synchronisation and backup services | refuse synchronised targets for `keine_externe_ki` (heuristic) | which folders are synchronised; backups (step D) |
+
+### 9. Implementation conditions for K1 (owner, 28 November 2026)
+
+1. **No smuggled subjects, facts or permits.** A protocol and a frozen record do not by themselves keep a regular
+   caller from handing in an arbitrary subject, incomplete facts or a self-made permit. The implementation must
+   make these unavailable to regular callers: subjects are created only by the resolver functions of the owning
+   modules, facts are requested only by the decision, and a permit is accepted by enforcement only if this
+   decision issued it in this process for this operation (for example through a registry of issued permits held
+   by the decision, not through fields a caller can fill). Tests try each of the three and must be refused.
+2. **Trust boundary.** The resolvers are part of the trusted implementation. The architecture protects against
+   programming errors of callers, not against arbitrary foreign Python code in the same process, which can
+   replace any function. This limit is part of the documentation.
+3. **Binding of a permit.** Beyond content, version, sources, purpose and endpoint (section 2), a permit is bound
+   to the workspace, the authority, the way, the resolved target and the one operation it was issued for. It is
+   not accepted for another target or another operation, and not twice.
+4. **Races between the last check and the output.** The implementation considers what can change between the
+   last decision and the actual output and does not weaken existing lock guarantees: the target path and symbolic
+   links (checked again at the move, on the opened directory where the platform allows it), the staged files
+   (hashed after they are closed, moved as the files that were hashed), the resolved model endpoint and the
+   connection actually used (the address the socket is connected to is compared with the permit before the
+   request body is written).
+5. **User interface.** A later interface distinguishes an administratively registered local model from
+   technically proven network isolation, and never shows the first as the second.
+6. **Chrome and Docling.** K1 examines both for outbound connections and temporary files. A property that was not
+   examined is not presented as a guaranteed security property, neither in documentation nor in the interface.
 
 ## Consequences
 

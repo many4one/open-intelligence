@@ -9,6 +9,9 @@ Codeprüfungen; ADR-076 angenommen). **C2.2 ist abgeschlossen** (#183, gemergt a
 eine gesonderte Freigabe. **Vor C2.4** steht nach Vorgabe des Eigentümers vom 28.11.2026 ein übergreifender
 Architektur- und Codeaudit des Gesamtsystems (Sicherheit, Konsistenz, Datenbankabfragen, Skalierbarkeit,
 Codequalität, technische Schulden); bis dahin werden keine zusätzlichen Funktionen umgesetzt.
+Der Audit liegt vor ([Bericht](audits/architecture-audit-after-c2-3.md)). C2.4 bleibt gesperrt, bis die
+Korrekturschritte K0 bis K3a umgesetzt und abgenommen sind ([Korrekturplan](audits/korrekturplan-vor-c2-4.md),
+angenommen am 28.11.2026).
 
 ## Grundsätze für alle Schritte
 

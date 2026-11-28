@@ -1,12 +1,12 @@
 # ADR-080: Deletion Complete Only When Proven, Traceable Erasure of Historical Versions, and a Content Contract for Every Store
 
-Status: Proposed
+Status: Accepted
 
 Decision context: Architecture and code audit II after C2.3 ([report](../../audits/architecture-audit-after-c2-3.md),
 findings B-02, B-03, B-11, B-24, B-25, B-29) and the owner's architecture approval of the correction plan on
 28 November 2026 (decision E5, binding addition 4). Correction step K2 of
-[docs/audits/korrekturplan-vor-c2-4.md](../../audits/korrekturplan-vor-c2-4.md). It becomes Accepted with the
-owner's acceptance; no code is written for it before then.
+[docs/audits/korrekturplan-vor-c2-4.md](../../audits/korrekturplan-vor-c2-4.md). Accepted by the owner on 28 November 2026 with the
+implementation conditions in section 6. Accepted means decided, not built: the implementation is correction step K2.
 
 Historical relationship: Supplements [ADR-040](0040-revocation-and-derived-information-lifecycle.md) and
 [ADR-061](0061-persistence-backup-and-deletion-lifecycle.md) (deletion of derived data, #163) and
@@ -116,6 +116,25 @@ overwritten, after the commit; `secure_delete` overwrites freed pages in the dat
 file system, on SSDs, in backups or in Time Machine. All stores use the journal mode `DELETE`. If step D introduces
 WAL, deleted content stays in the `-wal` file until a checkpoint; that decision belongs to D and must add a
 `wal_checkpoint(TRUNCATE)` after every deletion.
+
+### 6. Implementation conditions for K2 (owner, 28 November 2026)
+
+1. **An open erasure record does not allow an arbitrary change.** The concrete change is bound to the permitted
+   erasure: the record fixes, before the update, what the cell must become (for a cell with a stored hash the
+   `after` hash; for every cell the rule that the new value is the old value with the deleted wording replaced by
+   the fixed marker), and the trigger or the erasure function refuses any other new value.
+2. **Complete and atomic.** All erasure records of one deletion in one database are written and applied in one
+   transaction. After a successful deletion no record is open and none can be used again; a test and
+   `knowledge verify` check that no open record exists outside a running transaction.
+3. **Running background jobs.** No job may write deleted content back into the store, an index or the staging
+   area after a deletion has completed. Every write of derived content, including text versions, document and
+   claim indexes and staged outputs, checks under the shared deletion lock that its original is still held (as
+   `ScopeContext.holds` does today for derived writes); jobs that started before the deletion fail at that check.
+4. **Existing guarantees stay.** The deletion locks, the revocation guarantees and the rules for copies that may
+   still be used are kept unchanged; their tests stay unchanged and green.
+5. **Hash rules fully tested.** The tests cover every rule of section 3 and the lapsing of affected approvals, in
+   particular a title change that leaves the article text hash unchanged, and the context hashes of the
+   neighbours of an erased passage.
 
 ## Consequences
 
