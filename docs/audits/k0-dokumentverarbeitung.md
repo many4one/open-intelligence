@@ -391,7 +391,15 @@ Tabellenerkennung.
   PR entstanden: die Tests der Seitenzahl-Regel (jetzt mit Position) und der Vergleich im Test mit echtem
   Docling (verschärft).
 - **Produktivcode:** nur `documents/extract.py`, die Regel aus 13.1.
-- **Suite und Workflows:** Tabelle folgt mit dem Commit, der sie misst (ERGEBNISSE_13).
+- **Suite und Workflows** auf Commit `7b24e4a` (Code und Tests dieser Runde; der Commit danach trägt nur diese
+  Tabelle nach):
+
+  | Prüfung | Ergebnis |
+  |---|---|
+  | Volle Suite ohne root, Python 3.12.14 | 2039 bestanden, 19 übersprungen |
+  | CI (`Python validation`), Lock-Prüfung | grün |
+  | Docling-Workflow (Linux, CPU, offline) | 2045 bestanden, 13 übersprungen; 20/15000 mit 80 Blöcken, 4 Tabellen, 30 Chunks |
+  | macOS-Workflow (Apple Silicon, Python 3.12.14) | 2045 bestanden, 13 übersprungen |
 
 ## 14. Abnahme auf dem Mac
 
