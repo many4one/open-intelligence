@@ -174,6 +174,8 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^the approval of the article version is for another text$",
      "Die Freigabe der Artikelfassung gilt für einen anderen Text."),
     (r"^the collection version is not approved for '(.*)'$", "Die Sammlung ist in dieser Fassung nicht für „\\1“ freigegeben."),
+    (r"^(?:part (\d+) \((\S+)\): )?the protection level changed while the export was made .*$",
+     "Die Schutzstufe hat sich während des Exports geändert. Es wurde nichts exportiert; bitte erneut exportieren."),
     (r"^nothing of this version may leave now .*$",
      "Von dieser Fassung darf jetzt nichts hinaus (keine Schutzstufe, oder eine zugrunde liegende Teilung ist "
      "nicht verwendbar)."),

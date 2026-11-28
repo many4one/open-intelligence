@@ -495,7 +495,8 @@ class Collections:
                     raise ExportError([changed])
                 for item in check["parts"]:
                     try:
-                        self.exporter._final_check(item["check"])
+                        self.exporter._final_check(item["check"], item["part"]["slug"],
+                                                   described[item["position"] - 1]["protection"])
                     except ExportError as error:
                         raise ExportError([f"part {item['position']} ({item['part']['slug']}): {o}"
                                            for o in error.obstacles]) from None

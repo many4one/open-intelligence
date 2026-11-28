@@ -268,10 +268,14 @@ Sammlung, jeder Teil und die Schlussprüfung jedes Teils erneut gelesen.
 Sammlung nichts. Jeder Export (auch der eines einzelnen Artikels) vermerkt je Artikelfassung die Stufe, unter
 der er hinausging; bei jedem Ansehen wird sie mit der jetzt geltenden verglichen. Eine strengere Stufe (des
 eigenen Bereichs, einer zitierten Teilung oder Grundlage) oder gar keine Stufe kennzeichnet den Export als
-betroffen.
+betroffen. Die Stufe im Manifest wird in der Transaktion, die den Export vermerkt, erneut gelesen; ist sie
+inzwischen eine andere, wird nichts exportiert.
 
-**Fassungsbindung der Bedienung.** Freigeben und Zurückziehen nennen die Fassung, die die Person gesehen hat,
-und werden abgelehnt, wenn die Sammlung inzwischen bei einer anderen steht. Die Seite einer Sammlung liest
+**Fassungsbindung der Bedienung.** Speichern, Freigeben und Zurückziehen können die Fassung nennen, die die
+Person gesehen hat, und werden dann abgelehnt, wenn die Sammlung inzwischen bei einer anderen steht. In der
+Redaktion ist das verbindlich (jedes Formular trägt die Fassung seiner Seite). Auf der Kommandozeile ist es
+ausdrücklich: mit `--basis-version N` gebunden, ohne die Option gilt die dann neueste Fassung, wie bei den
+Artikelkommandos. Die Seite einer Sammlung liest
 alles für die zuerst gelesene Fassung. Die Übersicht unterscheidet den vermerkten Status von einer Freigabe,
 die jetzt gilt.
 

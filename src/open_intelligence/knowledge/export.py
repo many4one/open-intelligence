@@ -562,7 +562,7 @@ class Exporter:
                                        "manifest, at, actor) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                                        (article["id"], raw["id"], purpose, str(out_dir), manifest_sha, text,
                                         manifest["exported_at"], actor)).lastrowid
-                self._final_check(check)
+                self._final_check(check, article["slug"], manifest.get("protection"))
                 if out_dir.exists():
                     out_dir.rmdir()  # checked empty above
                 os.replace(staging, out_dir)  # the export exists only once it is complete and recorded
@@ -574,9 +574,10 @@ class Exporter:
         return {"export": export_id, "out_dir": str(out_dir), "manifest_sha256": manifest_sha,
                 "files": len(files) + 1, "version": raw["number"], "purpose": purpose}
 
-    def _final_check(self, check: dict) -> None:
+    def _final_check(self, check: dict, slug: str, recorded: str | None) -> None:
         """The last check of an export, inside the write transaction that records it (it reads, nothing is
-        written); an ``ExportError`` stops the export. Also run for every part of a collection export."""
+        written); an ``ExportError`` stops the export. Also run for every part of a collection export.
+        ``recorded``: the protection level the manifest states for this article version."""
         # The final release: the protection level is read again right now, so a level made stricter
         # (or removed) while a long preflight or a background job ran stops the export here.
         try:
@@ -595,6 +596,16 @@ class Exporter:
                 ended += [f"that is the basis of claim A{claim['id']} (or its basis changed)"]
         if ended:
             raise ExportError([f"share {uid} may not be used here now" for uid in ended])
+        # The level the manifest states was read when the manifest was written. Read once more now: if it is
+        # another one (made stricter meanwhile, here or where a cited share comes from), the manifest would
+        # hand the version on under a level that does not hold. Nothing is exported; the person exports again.
+        try:
+            level = self.articles.protection(slug, check["version"]["number"])
+        except KnowledgeError:
+            level = None
+        if level != recorded or level not in PROTECTION_LEVELS:
+            raise ExportError([f"the protection level changed while the export was made (now {level or 'none'}, "
+                               f"in the manifest {recorded or 'none'}); export again"])
 
     # -- existing exports -----------------------------------------------------------------------
 

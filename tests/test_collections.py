@@ -779,3 +779,65 @@ def test_several_purposes_are_each_judged_from_one_reading_of_the_parts(root, ma
     # and the export for the purpose a part lacks is refused by that part's own preflight
     check = fresh(root).preflight("band", purpose=OTHER)
     assert check["obstacles"] and all(o.startswith("part 1 (geteilt") for o in check["obstacles"])
+
+
+# == second review of PR #184 (c53d5c8) ==============================================================================
+
+@pytest.mark.parametrize("stricter", ["the sharing workspace", "this workspace"])
+@pytest.mark.parametrize("what", ["article", "collection"])
+def test_a_level_made_stricter_while_an_export_is_written_stops_it(root, made, monkeypatch, tmp_path, what, stricter):
+    """The level in the manifest is read when the manifest is written. Made stricter after that and before the
+    export is recorded, the export must not go out with the earlier level in its manifest."""
+    record, claim, collections = book(root, made)
+    collections.approve("band", purpose=RELEASE, actor="anna")
+    real, done = Exporter._described, []
+
+    def then_the_level_changes(self, slug, raw, check, purpose):
+        found = real(self, slug, raw, check, purpose)
+        if not done:
+            done.append(found["protection"])
+            WorkspaceRegistry(root).set_protection("fall" if stricter == "the sharing workspace" else LIBRARY,
+                                                   "keine_externe_ki", actor="jutta")
+        return found
+    monkeypatch.setattr(Exporter, "_described", then_the_level_changes)
+    out = tmp_path / "aus"
+    with pytest.raises(ExportError, match="protection level changed"):
+        if what == "article":
+            Exporter(library(root)[1]).export("geteilt", out, purpose=RELEASE, actor="jutta")
+        else:
+            collections.export("band", out, purpose=RELEASE, actor="jutta")
+    monkeypatch.undo()
+    assert done == ["standard"] and not out.exists()
+    assert not [p for p in tmp_path.iterdir() if p.name.startswith(".")]
+    knowledge, articles = library(root)
+    assert rows(knowledge.path, "SELECT (SELECT count(*) FROM exports) + (SELECT count(*) FROM collection_exports)") \
+        == [(0,)]
+    # exported again, the manifest states the level that holds
+    if what == "article":
+        Exporter(articles).export("geteilt", out, purpose=RELEASE, actor="jutta")
+        assert json.loads((out / "manifest.json").read_text())["protection"] == "keine_externe_ki"
+        assert Exporter(articles).exports()[0]["holds"]
+    else:
+        fresh(root).export("band", out, purpose=RELEASE, actor="jutta")
+        levels = [p["protection"] for p in json.loads((out / "manifest.json").read_text())["parts"]]
+        assert levels == (["keine_externe_ki", "standard"] if stricter == "the sharing workspace"
+                          else ["keine_externe_ki", "keine_externe_ki"])
+        assert fresh(root).exports()[0]["holds"]
+
+
+def test_on_the_command_line_a_version_is_bound_when_it_is_named(root, made, capsys):
+    """ADR-078: ``--basis-version`` binds a command to the version named; without it the command acts on the
+    latest version, as the article commands do. The Redaktion always sends the version its page showed."""
+    record, claim, collections = book(root, made)
+    collections.save("band", [("eigen", 1)], actor="jutta")  # version 2
+    for command in (("approve", "--purpose", RELEASE), ("withdraw", "--note", "überholt"),
+                    ("save", "--part", "geteilt")):
+        assert cli(root, "collection", command[0], "band", *command[1:], "--basis-version", "1") == 2
+    assert [v["status"] for v in fresh(root).versions("band")] == ["draft", "draft"]
+    assert cli(root, "collection", "approve", "band", "--purpose", RELEASE, "--basis-version", "2") == 0
+    assert cli(root, "collection", "withdraw", "band", "--note", "überholt") == 0  # no version named: the latest
+    assert [v["status"] for v in fresh(root).versions("band")] == ["draft", "withdrawn"]
+    c = client(root, LIBRARY)
+    for path, fields in (("/sammlung/band/freigeben", {"purpose": RELEASE}), ("/sammlung/band/zurueckziehen",
+                                                                             {"note": "x"})):
+        assert post(c, path, c.get("/sammlung/band").text, **fields).status_code == 400  # no version: refused
