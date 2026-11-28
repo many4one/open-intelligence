@@ -159,7 +159,10 @@ uv run --locked --group documents python -c "from importlib.metadata import vers
 uv run --locked --group documents pytest -q
 ```
 
-Erwartet: `docling 2.154.0 pillow 13.0.0 soupsieve 4.1.3`, Suite grün. Die drei echten Docling-Tests laufen nur
+Erwartet: `docling 2.154.0 pillow 13.0.0 soupsieve 4.1.3`, Suite grün. Zwei Tests der Fallaufnahme
+(`test_bundestag_hearings.py`, `test_ministry_consultation.py`) brauchen `pdftotext`; ohne poppler
+(`brew install poppler`) melden sie „no text“ und scheitern. Das hat mit K0 nichts zu tun, fiel aber im ersten
+macOS-Lauf dieses PRs auf, weil der Workflow poppler nicht installierte (jetzt ergänzt). Die drei echten Docling-Tests laufen nur
 mit lokal vorhandenen Modellen (`OI_DOCLING_ARTIFACTS`, siehe `docs/documents.md`). Falls ältere Modelle
 vorhanden sind:
 
