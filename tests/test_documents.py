@@ -38,8 +38,26 @@ HTML = """<html><head><title>x</title><script>var secret = "hidden";</script></h
 # -- a fake Docling (same duck-typed surface as DoclingDocument / ConversionResult) ---------
 
 @dataclass
+class Box:
+    """A bounding box as Docling gives it: ``t`` and ``b`` measured from ``coord_origin``."""
+    t: float
+    b: float
+    coord_origin: str = "BOTTOMLEFT"
+
+
+@dataclass
 class Prov:
     page_no: int
+    bbox: Box | None = None
+
+
+@dataclass
+class Page:
+    height: float
+
+    @property
+    def size(self):
+        return type("Size", (), {"height": self.height, "width": 595.0})()
 
 
 @dataclass
@@ -54,10 +72,11 @@ class Item:
     page: int = 1
     level: int | None = None
     grid: list | None = None
+    box: Box | None = None
 
     @property
     def prov(self):
-        return [Prov(self.page)]
+        return [Prov(self.page, self.box)]
 
     @property
     def data(self):
@@ -177,6 +196,98 @@ def test_pdf_extraction_keeps_headings_paragraphs_tables_and_pages():
     assert all("confidential header" not in b.text for b in result.blocks)  # page headers are not content
     table = next(b for b in result.blocks if b.kind == "table")
     assert table.rows[0] == ("Shareholder", "Share") and all(b.byte_range is None for b in result.blocks)
+
+
+def _extracted(items):
+    return extract(b"%PDF-1.4 synthetic", "application/pdf", "x.pdf",
+                   docling=fake_docling(FakeResult(FakeDocument(items)))).blocks
+
+
+def test_a_word_broken_by_a_soft_hyphen_at_a_line_end_is_whole_again():
+    """Docling joins the lines of a block with a space and keeps the soft hyphen (U+00AD): the word would
+    read "Grün\u00ad den" and be found by no search and no quote."""
+    blocks = _extracted([
+        Item("text", "aus zwingenden Grün\u00ad den des Geheimschutzes; die Wirt\u00ad\nschaftspläne"),
+        Item("list_item", "der Haushaltsberatun\u00ad gen"),
+        Item("section_header", "Haushaltsgrundsätzemodernisie\u00ad rungsgesetz", level=1),
+        Item("table", grid=[["Dienst", "Stand"], ["BND", "vorzeitigen En\u00ad des der Wahlperiode"]]),
+        Item("text", "Kosten\u00adstelle ohne Umbruch; Ende des Blocks mit Trennstrich: Abtei\u00ad")])
+    assert [b.text for b in blocks[:3]] == ["aus zwingenden Gründen des Geheimschutzes; die Wirtschaftspläne",
+                                           "der Haushaltsberatungen", "Haushaltsgrundsätzemodernisierungsgesetz"]
+    assert blocks[3].rows[1] == ("BND", "vorzeitigen Endes der Wahlperiode") and "Endes" in blocks[3].text
+    assert blocks[4].text == "Kostenstelle ohne Umbruch; Ende des Blocks mit Trennstrich: Abtei"
+    assert not any("\u00ad" in b.text for b in blocks)
+
+
+def test_a_real_hyphen_and_a_dash_stay_as_they_are():
+    blocks = _extracted([Item("text", "Bund-Länder-Ausschuss - so der Bericht - und Ein- und Ausgaben")])
+    assert blocks[0].text == "Bund-Länder-Ausschuss - so der Bericht - und Ein- und Ausgaben"
+
+
+A4 = {n: Page(842.0) for n in range(1, 9)}
+HEAD, FOOT, BODY = Box(t=778, b=769), Box(t=45, b=36), Box(t=500, b=491)   # as measured on Bundestag print 20/15000
+
+
+def _around(number_item):
+    """A paragraph that runs from page 5 to page 6, with ``number_item`` between its halves."""
+    blocks = extract(b"%PDF-1.4 synthetic", "application/pdf", "x.pdf", docling=fake_docling(FakeResult(FakeDocument(
+        [Item("text", "Der Absatz beginnt auf Seite fünf", page=5), number_item,
+         Item("text", "und endet auf Seite sechs.", page=6)], pages=A4)))).blocks
+    return [(b.text, b.page) for b in blocks]
+
+
+WHOLE = [("Der Absatz beginnt auf Seite fünf", 5), ("und endet auf Seite sechs.", 6)]
+
+
+@pytest.mark.parametrize("number", ["- 6 -", "\u2013 6 \u2013", "-12-", "\u2212 3 \u2212", "\u2014 1204 \u2014"])
+@pytest.mark.parametrize("box", [HEAD, FOOT, Box(t=64, b=73, coord_origin="TOPLEFT"),
+                                 Box(t=797, b=806, coord_origin="TOPLEFT")])
+def test_a_page_number_between_dashes_in_the_margin_of_its_page_is_not_content(number, box):
+    """A layout model may label the page number of the running head as text. It would stand in the middle of
+    a paragraph that continues over the page, and add the next page to the chunk before it."""
+    assert _around(Item("text", number, page=6, box=box)) == WHOLE
+
+
+@pytest.mark.parametrize("box, why", [
+    (BODY, "in the body of the page"),
+    (Box(t=790, b=750), "reaches from the margin into the body"),
+    (Box(t=100, b=60), "reaches from the body into the bottom margin"),
+    (None, "Docling gives no box"),
+    (Box(t=778, b=769, coord_origin="CENTER"), "unknown origin of the coordinates"),
+    (Box(t=900, b=890), "box outside the page"),
+    (Box(t=-5, b=-14), "box outside the page"),
+])
+def test_a_page_number_between_dashes_stays_wherever_its_place_is_not_surely_the_margin(box, why):
+    """Content is never dropped on its wording alone: without a position, or with one that is not wholly in
+    the top or bottom margin, the paragraph stays a block."""
+    assert _around(Item("text", "- 6 -", page=6, box=box)) == [WHOLE[0], ("- 6 -", 6), WHOLE[1]], why
+
+
+def test_a_page_number_stays_when_the_page_has_no_size():
+    blocks = extract(b"%PDF-1.4 synthetic", "application/pdf", "x.pdf", docling=fake_docling(FakeResult(FakeDocument(
+        [Item("text", "- 6 -", page=2, box=HEAD)])))).blocks   # pages without a size, as the other tests here
+    assert [b.text for b in blocks] == ["- 6 -"]
+    blocks = extract(b"%PDF-1.4 synthetic", "application/pdf", "x.pdf", docling=fake_docling(FakeResult(FakeDocument(
+        [Item("text", "- 6 -", page=9, box=HEAD)], pages=A4)))).blocks   # a page the document does not list
+    assert [b.text for b in blocks] == ["- 6 -"]
+
+
+@pytest.mark.parametrize("text", ["- 6", "6 -", "6", "- 6 - Punkte", "- Kapitel 0414 -", "- 12345 -", "-5 °C bis -3 °C",
+                                  "2 - 3"])
+def test_text_in_the_margin_that_only_resembles_a_page_number_is_kept(text):
+    blocks = _extracted_on_a4([Item("text", text, box=HEAD)])
+    assert [b.text for b in blocks] == [text]
+
+
+def test_a_page_number_in_the_margin_is_kept_as_heading_list_item_and_table_cell():
+    blocks = _extracted_on_a4([Item("section_header", "- 6 -", level=1, box=HEAD), Item("list_item", "- 6 -", box=HEAD),
+                               Item("table", grid=[["- 6 -", "x"]], box=HEAD)])
+    assert [b.kind for b in blocks] == ["heading", "list_item", "table"] and blocks[2].rows == (("- 6 -", "x"),)
+
+
+def _extracted_on_a4(items):
+    return extract(b"%PDF-1.4 synthetic", "application/pdf", "x.pdf",
+                   docling=fake_docling(FakeResult(FakeDocument(items, pages=A4)))).blocks
 
 
 def test_docx_is_routed_to_docling_and_formats_are_detected():

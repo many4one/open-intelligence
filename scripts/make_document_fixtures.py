@@ -3,6 +3,8 @@
 - sample-report.pdf: born-digital, two pages, headings in larger bold type, body text
   and a ruled 3x3 table on page 2 (Helvetica, no embedded fonts, uncompressed).
 - sample-report.docx: Word document with Heading 1/2 paragraphs, body text and a table.
+- hyphenated-pages.pdf: two pages with a running head (page number between dashes), words split by a soft
+  hyphen at line ends and a paragraph that continues over the page break.
 
 All content is invented test text. Run: python scripts/make_document_fixtures.py
 """
@@ -44,7 +46,11 @@ def pdf() -> bytes:
         lines += f"{x} {top} m {x} {top - len(rows) * height} l S\n"
     page2 = (_pdf_text(72, 760, 14, "F2", "3 Ownership Table") + table + "0.5 w\n" + lines
              + _pdf_text(72, 600, 11, "F1", "Interest rate changes remain the main risk."))
-    contents = [page1.encode("latin-1"), page2.encode("latin-1")]
+    return _assemble([page1.encode("latin-1"), page2.encode("latin-1")])
+
+
+def _assemble(contents: list[bytes]) -> bytes:
+    """A two-page PDF from two content streams (Helvetica and Helvetica-Bold, WinAnsi, uncompressed)."""
     objects = [b"<< /Type /Catalog /Pages 2 0 R >>",
                b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>"]
     resources = b"<< /Font << /F1 5 0 R /F2 6 0 R >> >>"
@@ -64,6 +70,42 @@ def pdf() -> bytes:
     out += b"".join(f"{o:010d} 00000 n \n".encode() for o in offsets)
     out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
     return bytes(out)
+
+
+HYPHENATED_LINES = (
+    # (page, y, size, font, text). A line ending in a soft hyphen (U+00AD) continues its word on the next line,
+    # as typesetting programs write it; the running head carries the page number between dashes.
+    (1, 800, 9, "F1", "Report 99/1"), (1, 800, 9, "F1", "\u2013 1 \u2013"), (1, 800, 9, "F1", "Example Parliament"),
+    (1, 740, 18, "F2", "Budget Oversight Report"),
+    (1, 700, 13, "F2", "1 Legal Basis"),
+    (1, 676, 11, "F1", "The committee may approve confidential business plans for compel\u00ad"),
+    (1, 662, 11, "F1", "ling reasons. Its members are bound to secrecy and report to the par\u00ad"),
+    (1, 648, 11, "F1", "liament once in every electoral term."),
+    (1, 610, 13, "F2", "2 Meetings"),
+    (1, 586, 11, "F1", "The committee met thirteen times in the reporting period. The ser\u00ad"),
+    (1, 572, 11, "F1", "vices were represented by their presidents; the ministries were repre\u00ad"),
+    (1, 558, 11, "F1", "sented by the responsible state secretaries. The minister in charge of"),
+    (1, 544, 11, "F1", "coordination attended the last meeting and answered the questions of"),
+    (2, 800, 9, "F1", "Example Parliament"), (2, 800, 9, "F1", "\u2013 2 \u2013"), (2, 800, 9, "F1", "Report 99/1"),
+    (2, 760, 11, "F1", "the members on the budget of the coming year in detail."),
+    (2, 720, 13, "F2", "3 Findings"),
+    (2, 696, 11, "F1", "The audit office found no objections. The construction pro\u00ad"),
+    (2, 682, 11, "F1", "ject stays within the approved budget of forty million euro."),
+)
+
+
+def hyphenated_pdf() -> bytes:
+    """Two pages in the manner of a parliamentary print: running head with the page number, words split by a
+    soft hyphen at the end of a line, and one paragraph that continues on the next page."""
+    pages = {1: "", 2: ""}
+    head = {}
+    for page, y, size, font, text in HYPHENATED_LINES:
+        x = 72
+        if y == 800:   # running head: left, centre, right
+            x = (72, 280, 440)[head.get(page, 0)]
+            head[page] = head.get(page, 0) + 1
+        pages[page] += _pdf_text(x, y, size, font, text)
+    return _assemble([pages[1].encode("cp1252"), pages[2].encode("cp1252")])
 
 
 W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
@@ -121,4 +163,5 @@ if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "sample-report.pdf").write_bytes(pdf())
     (OUT / "sample-report.docx").write_bytes(docx())
+    (OUT / "hyphenated-pages.pdf").write_bytes(hyphenated_pdf())
     print("written", sorted(p.name for p in OUT.iterdir()))

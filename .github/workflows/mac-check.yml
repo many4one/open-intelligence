@@ -66,6 +66,9 @@ jobs:
           $R python scripts/fetch_embedding_model.py intfloat/multilingual-e5-small work/e5-small
           $R python scripts/fetch_embedding_model.py BAAI/bge-m3 work/bge-m3
 
+      - name: Install poppler (pdftotext for the PDF tests of the suite, as in ci.yml)
+        run: brew install --quiet poppler && pdftotext -v 2>&1 | head -1
+
       - name: Whole test suite (offline)
         env:
           HF_HUB_OFFLINE: '1'

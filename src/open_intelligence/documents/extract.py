@@ -376,6 +376,40 @@ _KINDS = {"title": "heading", "section_header": "heading", "list_item": "list_it
           "table": "table"}
 
 
+# A soft hyphen (U+00AD) marks where a word may be broken; it shows only at the end of a line. Docling joins
+# the lines of a block with a space and keeps the mark, so a word broken there arrives as "Grün\u00ad den".
+# The mark and the line break behind it are dropped: the word is whole again, as it reads in the document.
+_SOFT_HYPHEN = re.compile("\u00ad\\s*")
+# A printed page number standing alone between dashes ("- 6 -") is part of the running head or foot, which is
+# left out like page_header and page_footer; a layout model may label it as text. It is left out only where
+# Docling places it in the top or bottom margin of its page (``_in_margin``). Without a position, or anywhere
+# else on the page, it stays: content is never dropped on its wording alone.
+_PAGE_NUMBER = re.compile(r"[-\u2010-\u2015\u2212]\s*\d{1,4}\s*[-\u2010-\u2015\u2212]")
+_MARGIN = 0.10   # share of the page height at the top and at the bottom where running heads and feet stand
+
+
+def _in_margin(provenance, document) -> bool | None:
+    """Whether the box of an item lies wholly in the top or bottom margin of its page; ``None`` when Docling
+    gives no usable position (no box, no page size, unknown origin of the coordinates)."""
+    try:
+        box = provenance.bbox
+        height = float(document.pages[provenance.page_no].size.height)
+        first, second = float(box.t), float(box.b)
+        origin = str(getattr(box.coord_origin, "value", box.coord_origin)).upper()
+    except (AttributeError, KeyError, IndexError, TypeError, ValueError):
+        return None
+    if not height > 0 or origin not in ("TOPLEFT", "BOTTOMLEFT") or min(first, second) < 0 or max(first, second) > height:
+        return None
+    upper, lower = min(first, second), max(first, second)   # distances from the top edge of the page
+    if origin == "BOTTOMLEFT":
+        upper, lower = height - lower, height - upper
+    return lower <= height * _MARGIN or upper >= height * (1 - _MARGIN)
+
+
+def _plain(text) -> str:
+    return " ".join(_SOFT_HYPHEN.sub("", str(text or "")).split())
+
+
 def _docling_blocks(document):
     for item, depth in document.iterate_items():
         label = str(getattr(getattr(item, "label", None), "value", getattr(item, "label", ""))).lower()
@@ -389,8 +423,10 @@ def _docling_blocks(document):
             if rows:
                 yield Block("table", "\n".join(" | ".join(r) for r in rows), page=page, rows=rows)
             continue
-        text = " ".join(str(getattr(item, "text", "") or "").split())
+        text = _plain(getattr(item, "text", ""))
         if not text:
+            continue
+        if kind == "paragraph" and _PAGE_NUMBER.fullmatch(text) and provenance and _in_margin(provenance[0], document):
             continue
         level = None
         if kind == "heading":
@@ -403,4 +439,4 @@ def _table_rows(item, document) -> tuple[tuple[str, ...], ...]:
     grid = getattr(data, "grid", None) if data is not None else None
     if not grid:
         return ()
-    return tuple(tuple(" ".join(str(getattr(cell, "text", "") or "").split()) for cell in row) for row in grid)
+    return tuple(tuple(_plain(getattr(cell, "text", "")) for cell in row) for row in grid)

@@ -55,6 +55,8 @@ dem Zielgerät erfüllt oder begründet angepasst sind.
 
 ## 1a. K0: erreichbare Schwachstelle der Dokumentverarbeitung
 
+Umsetzung und Nachweise: [k0-dokumentverarbeitung.md](k0-dokumentverarbeitung.md) (PR #186, in Prüfung).
+
 - **Ziel:** Die wahrscheinlich erreichbare Schwachstelle GHSA-78g4-xqwv-q3g8 (Pillow 12.3.0, High) ist behoben,
   bevor weitere Schritte beginnen.
 - **Umfang:** Pillow auf 13.0.0 und Docling auf eine Version ab 2.132.0 in `uv.lock`; kein neues Paket, keine
