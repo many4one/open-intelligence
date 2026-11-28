@@ -7827,6 +7827,17 @@
        "required": true,
        "type": null
       },
+      "--basis-version": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "basis_version",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": "int"
+      },
       "--json": {
        "action": "_StoreTrueAction",
        "choices": null,

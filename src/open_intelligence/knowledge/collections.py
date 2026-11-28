@@ -96,6 +96,10 @@ class Collections:
                 if latest else None
             if latest:
                 row["title"] = latest["title"]
+                # The recorded status is not the answer to „is it approved now“: whether the approvals of an
+                # approved version hold is asked from ``approval`` (None for a version that is not approved).
+                row["latest"]["holds"] = self.approval(row["slug"], latest["number"])["holds"] \
+                    if latest["status"] == "approved" else None
         return rows
 
     def version(self, slug: str, number: int | None = None) -> dict | None:
@@ -343,12 +347,17 @@ class Collections:
                         json.dumps(binding, sort_keys=True), _now(), _line(actor, "who approves", 200)))
         return self.version(slug)
 
-    def withdraw(self, slug: str, *, note: str, actor: str) -> dict:
-        """Withdraw the latest version: its approvals end. Recorded with a note, never taken back."""
+    def withdraw(self, slug: str, *, note: str, actor: str, basis: int | None = None) -> dict:
+        """Withdraw the latest version: its approvals end. Recorded with a note, never taken back. ``basis``:
+        the version number the person saw; refused if the collection is at another, as for ``approve``, so a
+        page left open never withdraws a version saved since."""
         note = _line(note, "the note of a withdrawal")
         version = self.version(slug)
         if version is None:
             raise KnowledgeError(f"collection {slug} has no version")
+        if basis is not None and version["number"] != basis:
+            raise VersionConflict(f"the change was made on version {basis}, the collection is now at version "
+                                  f"{version['number']}; look at it again")
         if version["status"] == "withdrawn":
             raise KnowledgeError("this version is already withdrawn")
         with self.k._transaction() as db:

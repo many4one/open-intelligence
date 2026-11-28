@@ -46,6 +46,7 @@ from open_intelligence.comparison import pages
 from open_intelligence.core.foundation import Operation, digest
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.protection import Way, authorize
+from open_intelligence.data.scope import PROTECTION_LEVELS
 from open_intelligence.knowledge import marks as marks_module, texts
 from open_intelligence.knowledge import shared
 from open_intelligence.knowledge.articles import CLAIM_MARK, HIDDEN, LABEL, SHARE_MARK, Articles
@@ -542,7 +543,9 @@ class Exporter:
                 "usable where it lies); no content of a shared claim in this export"],
                 "bound_case": ((check["approval"] or {}).get("binding") or {}).get("case")},
             "claims": check["claims"], "marks": check["marks"], "sources": check["sources"],
-            "shares": check["shares"]}
+            "shares": check["shares"],
+            # the level this version is handed on under; compared again whenever the export is looked at
+            "protection": self.articles.protection(slug, raw["number"])}
 
     def _record(self, staging: Path, out_dir: Path, files: list, manifest: dict, article: dict, raw: dict,
                 check: dict, purpose: str, actor: str) -> dict:
@@ -624,49 +627,70 @@ class Exporter:
     def _affected(self, manifest: dict, slug: str, number: int, purpose: str) -> tuple[list[str], list[dict]]:
         """What changed for one exported article version since ``manifest`` was written, read now: (reasons,
         the passages they hit). The approval, every claim, every contributing original and every share are
-        checked again. Also asked for every part of a collection export."""
-        if True:
-            affected, claims_hit, marks_hit, shares_hit = [], set(), set(), set()
-            approval = self.articles.approval(slug, number)
-            granted = next((a for a in approval["approvals"] if a["purpose"] == purpose), None)
-            if not granted or not granted["holds"]:
-                affected.append("the approval for this purpose no longer holds")
-            for claim in manifest["claims"]:
-                status = self.k.status(claim["id"])
-                if not status["usable"]:
-                    affected.append(f"claim A{claim['id']} is no longer usable")
-                    claims_hit.add(claim["id"])
-                if status["state"] != claim["state"]:
-                    # A claim confirmed again on other evidence does not make an old export valid again.
-                    affected.append(f"claim A{claim['id']}: evidence state {claim['state']} at export, now "
-                                    f"{status['state']}")
-                    claims_hit.add(claim["id"])
-                bound = _bound(status["bases"])
-                if status["basis"] not in BASIS_HOLDS or bound != (claim.get("bases") or []):
-                    # the shares the claim rested on at export: ended, or not the same ones any more
-                    affected.append(f"claim A{claim['id']}: the shares it rests on are not those of the export "
-                                    "or may no longer be used")
-                    claims_hit.add(claim["id"])
-            for source in manifest["sources"]:  # every contributing original, also those of a Verlauf
-                obstacle, _ = self._passable(source["sha256"])
-                if obstacle:
-                    affected.append(obstacle)
-                    for user in source.get("used_by") or []:
-                        if re.fullmatch(r"A\d+", user):
-                            claims_hit.add(int(user[1:]))
-                        else:
-                            marks_hit.add(user)
-            recorded = manifest.get("shares") or []  # exports made before C2.2 cite none
-            now = self.articles._standing([s["share"] for s in recorded])
-            for item in recorded:
-                state = now[item["share"]]
-                if state["status"] != shared.ACTIVE:
-                    affected.append(f"share {item['share']} may no longer be used here ({state['status']})")
-                    shares_hit.add(item["share"])
-                elif state["state_uid"] != item["state_uid"]:
-                    affected.append(f"share {item['share']}: another evidence state than at export")
-                    shares_hit.add(item["share"])
-            return affected, self._affected_passages(slug, number, claims_hit, marks_hit, shares_hit)
+        checked again, and the protection level that holds for the version now is compared with the one the
+        export was made under (``Articles.protection``, the one answer for every way out). Also asked for
+        every part of a collection export."""
+        affected, claims_hit, marks_hit, shares_hit = [], set(), set(), set()
+        approval = self.articles.approval(slug, number)
+        granted = next((a for a in approval["approvals"] if a["purpose"] == purpose), None)
+        if not granted or not granted["holds"]:
+            affected.append("the approval for this purpose no longer holds")
+        # The level the export was handed on under, against the level that holds now. Stricter now (this
+        # workspace's level, or one that goes with a cited share or the basis of a cited claim), or no level
+        # at all: what was handed on is out under a level that no longer holds.
+        try:
+            level = self.articles.protection(slug, number)
+        except KnowledgeError:
+            level = None
+        recorded = manifest.get("protection")  # exports made before C2.3 record none
+        if level not in PROTECTION_LEVELS:
+            affected.append("nothing of this version may leave now (no protection level, or a share it rests on "
+                            "may not be used)")
+        elif recorded in PROTECTION_LEVELS and PROTECTION_LEVELS.index(level) > PROTECTION_LEVELS.index(recorded):
+            affected.append(f"the protection level is stricter now ({level}) than at export ({recorded})")
+        for claim in manifest["claims"]:
+            status = self.k.status(claim["id"])
+            if not status["usable"]:
+                affected.append(f"claim A{claim['id']} is no longer usable")
+                claims_hit.add(claim["id"])
+            if status["state"] != claim["state"]:
+                # A claim confirmed again on other evidence does not make an old export valid again.
+                affected.append(f"claim A{claim['id']}: evidence state {claim['state']} at export, now "
+                                f"{status['state']}")
+                claims_hit.add(claim["id"])
+            bound = _bound(status["bases"])
+            if status["basis"] not in BASIS_HOLDS or bound != (claim.get("bases") or []):
+                # the shares the claim rested on at export: ended, or not the same ones any more
+                affected.append(f"claim A{claim['id']}: the shares it rests on are not those of the export "
+                                "or may no longer be used")
+                claims_hit.add(claim["id"])
+        for source in manifest["sources"]:  # every contributing original, also those of a Verlauf
+            obstacle, _ = self._passable(source["sha256"])
+            if obstacle:
+                affected.append(obstacle)
+                for user in source.get("used_by") or []:
+                    if re.fullmatch(r"A\d+", user):
+                        claims_hit.add(int(user[1:]))
+                    else:
+                        marks_hit.add(user)
+        recorded = manifest.get("shares") or []  # exports made before C2.2 cite none
+        now = self.articles._standing([s["share"] for s in recorded])
+        for item in recorded:
+            state = now[item["share"]]
+            if state["status"] != shared.ACTIVE:
+                affected.append(f"share {item['share']} may no longer be used here ({state['status']})")
+                shares_hit.add(item["share"])
+            elif state["state_uid"] != item["state_uid"]:
+                affected.append(f"share {item['share']}: another evidence state than at export")
+                shares_hit.add(item["share"])
+            elif item.get("protection") in PROTECTION_LEVELS and (
+                    state["protection"] not in PROTECTION_LEVELS or PROTECTION_LEVELS.index(state["protection"])
+                    > PROTECTION_LEVELS.index(item["protection"])):
+                # the level that goes with this share was made stricter after the export
+                affected.append(f"share {item['share']}: a stricter protection level than at export "
+                                f"({state['protection']}, then {item['protection']})")
+                shares_hit.add(item["share"])
+        return affected, self._affected_passages(slug, number, claims_hit, marks_hit, shares_hit)
 
 
 def _passages_hit(passages: list[dict], claims: set[int], marks: set[str], shares=frozenset()) -> list[dict]:

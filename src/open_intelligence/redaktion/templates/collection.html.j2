@@ -25,7 +25,7 @@
 <label for="purpose">Zweck <span class="muted">(derselbe, für den die Artikelfassungen freigegeben sind)</span></label><input id="purpose" type="text" name="purpose" maxlength="500" required>
 <button type="submit">Sammlung freigeben</button>
 </form>
-<details><summary>Fassung zurückziehen</summary><form method="post" action="/sammlung/{{ collection.slug }}/zurueckziehen"><input type="hidden" name="csrf" value="{{ csrf }}">
+<details><summary>Fassung zurückziehen</summary><form method="post" action="/sammlung/{{ collection.slug }}/zurueckziehen"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}">
 <label for="znote">Grund</label><input id="znote" type="text" name="note" maxlength="500" required>
 <button type="submit">Zurückziehen</button></form></details>
 {% endif %}

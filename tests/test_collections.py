@@ -24,7 +24,6 @@ from test_shared_use import (ON_CLAIM, OWN, RELEASE, cli, dump, foreign, library
 from test_shares import LIBRARY, rows, share
 
 OTHER = "Veröffentlichung im Newsletter"
-READY = {}  # what the prepared store holds: the share and the library's own claim
 
 
 @pytest.fixture(scope="module")
@@ -44,8 +43,7 @@ def prepared(tmp_path_factory):
     claim = own_claim(ready)
     write(ready, "geteilt", f"{OWN} [[G:{record['uid']}]]. {{: .quellenaussage}}")
     write(ready, "eigen", f"{ON_CLAIM} [[A{claim}]]. {{: .einordnung}}")
-    READY.update(record=record, claim=claim)
-    return {"plain": plain, "ready": ready, "data": data}
+    return {"plain": plain, "ready": ready, "data": {**data, "ready": {"record": record, "claim": claim}}}
 
 
 @pytest.fixture
@@ -64,6 +62,8 @@ def plain_store():
 
 @pytest.fixture
 def made(prepared):
+    """The claims of ``fall`` and ``anderer`` and, under ``ready``, what the prepared store holds besides: the
+    share and the library's own claim."""
     return prepared["data"]
 
 
@@ -84,7 +84,7 @@ def write(root, slug, body, *, purposes=(RELEASE,), title=None):
 def setting(root, made):
     """What the prepared store holds: two approved articles of the library, ``geteilt`` cites a share of
     ``fall``, ``eigen`` a claim of the library's own. Returns (share record, own claim, Collections)."""
-    return READY["record"], READY["claim"], Collections(library(root)[1])
+    return made["ready"]["record"], made["ready"]["claim"], Collections(library(root)[1])
 
 
 def book(root, made, *, kind="buch"):
@@ -582,3 +582,200 @@ def test_the_command_line_and_the_redaktion_decide_as_the_functions_do(root, mad
     assert refused.status_code == 400 and not (c.app.state.config.export_dir / "band-neu").exists()
     assert cli(root, "collection", "withdraw", "band", "--note", "Teilung widerrufen") == 0
     assert fresh(root).version("band")["status"] == "withdrawn"
+
+
+# == review of PR #184 (c487f2c) =====================================================================================
+
+def test_a_withdrawal_is_bound_to_the_version_the_person_saw(root, made, capsys):
+    """Finding 1: a page left open (or a command with the version it was meant for) never withdraws a version
+    saved since. The same check as for an approval."""
+    record, claim, collections = book(root, made)
+    collections.approve("band", purpose=RELEASE, actor="anna")
+    c = client(root, LIBRARY)
+    stale = c.get("/sammlung/band").text                     # shows version 1
+    collections.save("band", [("eigen", 1)], actor="jutta")  # version 2, saved meanwhile
+    fresh(root).approve("band", purpose=RELEASE, actor="anna")
+    assert 'name="basis_version" value="1"' in stale.split("/zurueckziehen")[1].split("</form>")[0]
+    refused = post(c, "/sammlung/band/zurueckziehen", stale, note="überholt", basis_version="1")  # as the form sends
+    assert refused.status_code in (400, 409) and "Fassung 2" in shown(refused.text)
+    assert cli(root, "collection", "withdraw", "band", "--note", "überholt", "--basis-version", "1") == 2
+    with pytest.raises(KnowledgeError, match="look at it again"):
+        fresh(root).withdraw("band", note="überholt", actor="anna", basis=1)
+    assert [v["status"] for v in fresh(root).versions("band")] == ["approved", "approved"]  # nothing withdrawn
+    done = post(c, "/sammlung/band/zurueckziehen", c.get("/sammlung/band").text, note="überholt",
+                basis_version="2")
+    assert done.status_code in (200, 303)
+    assert [v["status"] for v in fresh(root).versions("band")] == ["approved", "withdrawn"]
+
+
+def test_the_page_of_a_collection_shows_one_version_throughout(root, made, monkeypatch):
+    """Finding 2: a version saved between the readings of the page does not mix into it."""
+    record, claim, collections = book(root, made)
+    collections.approve("band", purpose=RELEASE, actor="anna")
+    real, done = Collections.version, []
+
+    def then_another_is_saved(self, slug, number=None):
+        found = real(self, slug, number)
+        if not done:
+            done.append(True)
+            fresh(root).save(slug, [("eigen", 1)], actor="jutta", title="Nur noch ein Teil")  # version 2, a draft
+        return found
+    monkeypatch.setattr(Collections, "version", then_another_is_saved)
+    page = client(root, LIBRARY).get("/sammlung/band")
+    monkeypatch.undo()
+    text = shown(page.text)
+    assert done == [True] and page.status_code == 200
+    assert "Fassung 1" in text and "Kostenfragen" in text and "Nur noch ein Teil" not in text
+    # the approval, the parts and their state are those of version 1, not of the draft saved meanwhile
+    assert RELEASE in text and "Diese Fassung ist nicht freigegeben" not in text
+    assert text.count("freigegeben, ohne Hindernis") == 2
+    assert 'name="basis_version" value="1"' in page.text and 'name="basis_version" value="2"' not in page.text
+
+
+def test_the_overview_tells_the_recorded_status_from_an_approval_that_holds(root, made, capsys):
+    """Finding 3: a collection affected through one of its parts is not listed as approved without more."""
+    record, claim, collections = book(root, made)
+    collections.approve("band", purpose=RELEASE, actor="anna")
+    collections.create("kurz", title="Kurzdossier", kind="dossier", actor="jutta")
+    collections.save("kurz", [("eigen", 1)], actor="jutta")
+    collections.approve("kurz", purpose=RELEASE, actor="anna")
+    collections.create("entwurf", title="Entwurf", kind="dossier", actor="jutta")
+    collections.save("entwurf", [("eigen", 1)], actor="jutta")
+    c = client(root, LIBRARY)
+    assert shown(c.get("/sammlungen").text).count("freigegeben, Freigabe gilt") == 2
+    revoke(root, record)
+    listed = {x["slug"]: x["latest"] for x in fresh(root).collections()}
+    assert {k: (v["status"], v["holds"]) for k, v in listed.items()} == {
+        "band": ("approved", False), "kurz": ("approved", True), "entwurf": ("draft", None)}
+    text = shown(c.get("/sammlungen").text)
+    assert text.count("Freigabe gilt nicht mehr") == 1 and text.count("freigegeben, Freigabe gilt") == 1
+    capsys.readouterr()
+    assert cli(root, "collection", "list") == 0
+    out = capsys.readouterr().out
+    assert "band (buch)" in out and "approved (Freigabe gilt nicht mehr)" in out
+    assert "approved (Freigabe gilt)" in out and "draft, 1 Teile" in out
+
+
+@pytest.mark.parametrize("stricter", ["the sharing workspace", "this workspace", "no level any more"])
+def test_a_protection_level_made_stricter_marks_exports_of_articles_and_collections(root, made, tmp_path, stricter):
+    """Finding 4: what was handed on under a level that no longer holds is recognisably affected."""
+    record, claim, collections = book(root, made)
+    collections.approve("band", purpose=RELEASE, actor="anna")
+    collections.export("band", tmp_path / "band", purpose=RELEASE, actor="jutta")
+    _, articles = library(root)
+    for slug in ("geteilt", "eigen"):
+        Exporter(articles).export(slug, tmp_path / slug, purpose=RELEASE, actor="jutta")
+    manifest = json.loads((tmp_path / "band" / "manifest.json").read_text())
+    assert [p["protection"] for p in manifest["parts"]] == ["standard", "standard"]
+    assert json.loads((tmp_path / "eigen" / "manifest.json").read_text())["protection"] == "standard"
+    assert all(e["holds"] for e in Exporter(articles).exports()) and fresh(root).exports()[0]["holds"]
+    if stricter == "the sharing workspace":
+        WorkspaceRegistry(root).set_protection("fall", "keine_externe_ki", actor="jutta")
+    elif stricter == "this workspace":
+        WorkspaceRegistry(root).set_protection(LIBRARY, "keine_externe_ki", actor="jutta")
+    else:
+        manifest_file = context(root, LIBRARY).directory / "workspace.json"
+        data = json.loads(manifest_file.read_text())
+        data.pop("protection")
+        manifest_file.write_text(json.dumps(data))
+    _, articles = library(root)
+    single = {e["slug"]: e for e in Exporter(articles).exports()}
+    hit = {"the sharing workspace": {"geteilt"}}.get(stricter, {"geteilt", "eigen"})  # only what the share reaches
+    assert {slug for slug, e in single.items() if not e["holds"]} == hit
+    assert all("protection level" in " ".join(single[slug]["affected"]) for slug in hit)
+    [exported] = fresh(root).exports()
+    assert not exported["holds"]
+    assert {p["article"] for p in exported["parts"] if p["affected"]} == hit
+    assert "protection level" in " ".join(exported["affected"])
+    if stricter == "the sharing workspace":  # the passage that cites the share is named
+        assert single["geteilt"]["passages"] == [{"position": 2, "claims": [], "marks": [],
+                                                  "shares": [record["uid"]]}]
+    page = shown(client(root, LIBRARY).get("/sammlung/band").text)
+    assert "betroffen" in page and "Schutzstufe" in page
+
+
+# -- what the faster reading left out is still checked ---------------------------------------------------------------
+# In c487f2c three readings were dropped: the article's full approval per part in the export preflight (left to the
+# article's own preflight), the collection's full approval in the list of exports (left to each part's check), and
+# the repeated reading of a part per purpose. Each case below must be refused or marked as before.
+
+CASES = ["share revoked", "part withdrawn", "text of a part changed", "part approved for another purpose only",
+         "no protection level", "claim of a part not usable"]
+
+
+def spoil(root, made, case):
+    record, claim = made["ready"]["record"], made["ready"]["claim"]
+    knowledge = store_of(root, LIBRARY)
+    if case == "share revoked":
+        revoke(root, record)
+        return 1
+    if case == "part withdrawn":
+        library(root)[1].set_status("eigen", "withdrawn", actor="anna", note="überholt")
+    elif case == "text of a part changed":
+        with sqlite3.connect(knowledge.path) as db:  # as after a wording was erased from the stored version
+            db.execute("UPDATE article_versions SET sha256 = ? WHERE article = (SELECT id FROM articles WHERE "
+                       "slug = 'eigen')", ("f" * 64,))
+    elif case == "part approved for another purpose only":
+        with sqlite3.connect(knowledge.path) as db:  # the article's approval is for another purpose than recorded
+            db.execute("DROP TRIGGER IF EXISTS article_events_fixed")
+            db.execute("UPDATE article_events SET purpose = ? WHERE status = 'approved' AND version = (SELECT v.id "
+                       "FROM article_versions v JOIN articles a ON a.id = v.article WHERE a.slug = 'eigen')",
+                       (OTHER,))
+    elif case == "no protection level":
+        manifest_file = context(root, LIBRARY).directory / "workspace.json"
+        data = json.loads(manifest_file.read_text())
+        data.pop("protection")
+        manifest_file.write_text(json.dumps(data))
+        return None  # every part
+    else:
+        knowledge.block("claim", claim, reason="privacy", actor="jutta")
+    return 2
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_every_way_a_part_fails_still_stops_preflight_and_export_and_marks_exports(root, made, tmp_path, case):
+    record, claim, collections = book(root, made)
+    collections.approve("band", purpose=RELEASE, actor="anna")
+    collections.export("band", tmp_path / "vorher", purpose=RELEASE, actor="jutta")
+    position = spoil(root, made, case)
+    collections = fresh(root)
+    check = collections.preflight("band", purpose=RELEASE)
+    assert check["obstacles"]
+    if position:
+        assert all(o.startswith(f"part {position} (") for o in check["obstacles"]), check["obstacles"]
+    with pytest.raises(ExportError):
+        collections.export("band", tmp_path / "danach", purpose=RELEASE, actor="jutta")
+    assert not (tmp_path / "danach").exists() and not [p for p in tmp_path.iterdir() if p.name.startswith(".")]
+    assert len(rows(library(root)[0].path, "SELECT 1 FROM collection_exports")) == 1
+    [exported] = collections.exports("band")
+    assert not exported["holds"]
+    assert [p["position"] for p in exported["parts"] if p["affected"]] == ([position] if position else [1, 2])
+    if case != "no protection level":  # (the level is no matter of the approval; it stops every way out)
+        assert not collections.approval("band")["holds"]
+        assert {p["position"] for p in collections.problems("band", purpose=RELEASE)} == {position}
+
+
+def test_several_purposes_are_each_judged_from_one_reading_of_the_parts(root, made, monkeypatch):
+    """One reading of a part serves every purpose, and each purpose still gets its own answer."""
+    record, claim, collections = book(root, made)
+    _, articles = library(root)
+    articles.set_status("eigen", "approved", actor="anna", purpose=OTHER)  # only ``eigen`` has the second purpose
+    collections = fresh(root)
+    collections.approve("band", purpose=RELEASE, actor="anna")
+    knowledge, _ = library(root)
+    with sqlite3.connect(knowledge.path) as db:  # a second approval of the collection its parts do not carry
+        db.execute("INSERT INTO collection_events (version, status, purpose, version_sha256, at, actor) "
+                   "SELECT version, status, ?, version_sha256, at, actor FROM collection_events", (OTHER,))
+    read = []
+    real = Articles.approval
+    monkeypatch.setattr(Articles, "approval", lambda self, slug, number=None: read.append(slug) or real(
+        self, slug, number))
+    approval = fresh(root).approval("band")
+    monkeypatch.undo()
+    assert sorted(read) == ["eigen", "geteilt"]  # each part once, for both purposes
+    by_purpose = {a["purpose"]: a for a in approval["approvals"]}
+    assert by_purpose[RELEASE]["holds"] and not by_purpose[OTHER]["holds"] and not approval["holds"]
+    assert [(p["position"], p["code"]) for p in by_purpose[OTHER]["problems"]] == [(1, "part_other_purpose")]
+    # and the export for the purpose a part lacks is refused by that part's own preflight
+    check = fresh(root).preflight("band", purpose=OTHER)
+    assert check["obstacles"] and all(o.startswith("part 1 (geteilt") for o in check["obstacles"])

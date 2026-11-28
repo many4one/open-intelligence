@@ -265,7 +265,15 @@ den Prüfsummen aller Teile und Dateien. In der Transaktion, die den Export verm
 Sammlung, jeder Teil und die Schlussprüfung jedes Teils erneut gelesen.
 
 **Schutzstufe** (`protection`): die strengste der Teile; darf von einem Teil nichts hinaus, dann von der
-Sammlung nichts.
+Sammlung nichts. Jeder Export (auch der eines einzelnen Artikels) vermerkt je Artikelfassung die Stufe, unter
+der er hinausging; bei jedem Ansehen wird sie mit der jetzt geltenden verglichen. Eine strengere Stufe (des
+eigenen Bereichs, einer zitierten Teilung oder Grundlage) oder gar keine Stufe kennzeichnet den Export als
+betroffen.
+
+**Fassungsbindung der Bedienung.** Freigeben und Zurückziehen nennen die Fassung, die die Person gesehen hat,
+und werden abgelehnt, wenn die Sammlung inzwischen bei einer anderen steht. Die Seite einer Sammlung liest
+alles für die zuerst gelesene Fassung. Die Übersicht unterscheidet den vermerkten Status von einer Freigabe,
+die jetzt gilt.
 
 **Bedienung.** Kommandozeile: `knowledge collection create|save|list|show|problems|approval|approve|withdraw|
 preflight|release|exports`. Redaktion: „Sammlungen“ (Liste, Seite der Sammlung mit Teilen, Freigabe, Export
@@ -285,6 +293,11 @@ ohne eine Bestandszeile oder `uid` zu ändern (Test mit Prüfsummen je Tabelle).
   die Seite einer Sammlung prüft alle Teile und alle Exporte bei jedem Aufruf. Der Export einer Sammlung läuft
   in der Redaktion im Aufruf selbst, nicht als Hintergrundauftrag wie beim Artikel.
 - **Historische Exportdateien** sind nicht rückrufbar; im Bereich sind sie als betroffen erkennbar.
+- **Exporte aus der Zeit vor C2.3 vermerken keine eigene Schutzstufe.** Für sie wird nur die mit den zitierten
+  Teilungen vermerkte Stufe verglichen; eine spätere Verschärfung der Stufe des eigenen Bereichs kennzeichnet
+  sie nicht. Eine fehlende Stufe kennzeichnet jeden Export.
+- **Die Übersicht der Sammlungen** prüft für jede freigegebene Sammlung alle Teile; das kostet bei vielen
+  Sammlungen Zeit.
 - **Ein Zweck je Freigabe, wörtlich verglichen.** Die Freigabe der Sammlung verlangt bei jedem Teil eine
   Freigabe mit demselben Wortlaut des Zwecks.
 - **Die Reihenfolge der Belegmarken** eines Teils bleibt an den Fall gebunden, für den der Artikel freigegeben

@@ -174,6 +174,13 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^the approval of the article version is for another text$",
      "Die Freigabe der Artikelfassung gilt für einen anderen Text."),
     (r"^the collection version is not approved for '(.*)'$", "Die Sammlung ist in dieser Fassung nicht für „\\1“ freigegeben."),
+    (r"^nothing of this version may leave now .*$",
+     "Von dieser Fassung darf jetzt nichts hinaus (keine Schutzstufe, oder eine zugrunde liegende Teilung ist "
+     "nicht verwendbar)."),
+    (r"^the protection level is stricter now \((\w+)\) than at export \((\w+)\)$",
+     "Die Schutzstufe ist jetzt strenger (\\1) als beim Export (\\2)."),
+    (r"^share (\S+): a stricter protection level than at export .*$",
+     "Für die Teilung \\1 gilt jetzt eine strengere Schutzstufe als beim Export."),
     (r"^the approval of the collection for this purpose no longer holds$",
      "Die Freigabe der Sammlung für diesen Zweck gilt nicht mehr."),
     (r"^the status of the collection changed meanwhile; look at it again$",

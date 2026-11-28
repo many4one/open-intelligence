@@ -387,6 +387,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = collection.add_parser("withdraw", help="withdraw the latest version")
     p.add_argument("slug")
     p.add_argument("--note", required=True)
+    _seen(p)
     _common(p)
     for name, help_text in (("preflight", "check now whether a released export would be possible"),
                             ("release", "write the released export of an approved version, whole or not at all")):
@@ -496,8 +497,10 @@ def _collection(collections, what: str, args) -> int:
     elif what == "list":
         rows = collections.collections()
         _print(args, rows, [f"{r['slug']} ({r['kind']}): {r['title']}"
-                            + (f", Fassung {r['latest']['number']}, {r['latest']['status']}, "
-                               f"{r['latest']['parts']} Teile" if r["latest"] else ", noch keine Fassung")
+                            + (f", Fassung {r['latest']['number']}, {r['latest']['status']}"
+                               + {True: " (Freigabe gilt)", False: " (Freigabe gilt nicht mehr)"}.get(
+                                   r["latest"]["holds"], "")
+                               + f", {r['latest']['parts']} Teile" if r["latest"] else ", noch keine Fassung")
                             for r in rows] or ["keine Sammlungen"])
     elif what == "show":
         version = collections.version(args.slug, args.version)
@@ -530,7 +533,7 @@ def _collection(collections, what: str, args) -> int:
                                       basis=args.basis_version)
         _print(args, version, [f"Fassung {version['number']} von {args.slug} freigegeben für {args.purpose}"])
     elif what == "withdraw":
-        version = collections.withdraw(args.slug, note=args.note, actor=args.actor)
+        version = collections.withdraw(args.slug, note=args.note, actor=args.actor, basis=args.basis_version)
         _print(args, version, [f"Fassung {version['number']} von {args.slug} zurückgezogen"])
     elif what == "preflight":
         check = collections.preflight(args.slug, purpose=args.purpose, number=args.version)

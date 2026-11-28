@@ -61,14 +61,17 @@ async def collection_page(request: Request):
     config, collections = _collections(request, reference=True)
     slug = request.path_params["slug"]
     collection = collections.collection(slug)
+    # One version for the whole page: everything about a version is read for the number read first, so a
+    # version saved while the page is built cannot mix into it (its form carries this number as ``basis``).
     version = collections.version(slug)
-    problems = collections.problems(slug) if version else []
-    approval = collections.approval(slug) if version else None
-    newer = {n["position"]: n for n in collections.newer(slug)} if version else {}
+    number = version["number"] if version else None
+    problems = collections.problems(slug, number=number) if version else []
+    approval = collections.approval(slug, number) if version else None
+    newer = {n["position"]: n for n in collections.newer(slug, number)} if version else {}
     return _page(request, "collection.html.j2", collection=collection, version=version, approval=approval,
                  by_part={i: [p for p in problems if p["position"] == i]
                           for i in range(1, len(version["parts"]) + 1)} if version else {},
-                 newer=newer, protection_of=collections.protection(slug) if version else None,
+                 newer=newer, protection_of=collections.protection(slug, number) if version else None,
                  exports=collections.exports(slug), kind_names=KIND_NAMES, status_names=STATUS_NAMES,
                  export_dir=str(config.export_dir),
                  articles=[a for a in collections.articles.articles() if a["latest"]])
@@ -100,7 +103,8 @@ async def withdraw(request: Request):
     config, collections = _collections(request)
     slug = request.path_params["slug"]
     form = await request.form()
-    collections.withdraw(slug, note=str(form.get("note", "")), actor=config.actor)
+    collections.withdraw(slug, note=str(form.get("note", "")), actor=config.actor,
+                         basis=_number(form, "basis_version"))
     return _back(f"/sammlung/{slug}", "Fassung zurückgezogen")
 
 
