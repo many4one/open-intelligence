@@ -6,7 +6,21 @@
 | Durchgeführt | 28.11.2026, vor Beginn von C2.4 |
 | Vergleichsgrundlage | Audit vom 25.11.2026 vor C1.1 (Commit `f7c3067`) |
 | Art | reine Analyse: kein Produktivcode und kein bestehender Test wurde geändert |
-| Neu im Repository | dieser Bericht und drei Skripte unter `scripts/audit/` (Messung, Kennzahlen, Nachstellungen) |
+| Neu im Repository | dieser Bericht, der [Korrekturplan](korrekturplan-vor-c2-4.md) und drei Skripte unter `scripts/audit/` (Messung, Kennzahlen, Nachstellungen) |
+| Fassung | 2, 28.11.2026: nach der unabhängigen Nachprüfung überarbeitet (siehe unten) |
+
+**Änderungen in Fassung 2.** Nach der unabhängigen Nachprüfung, die die Ursachen von B-01 bis B-07 im Code
+nachvollzogen hat:
+
+- B-06 und B-07 sind von P2 auf P1 angehoben (unwiderrufliche Weitergabe geschützter Inhalte möglich).
+- Jeder Befund hat eine Art (Fehler, Abweichung, Messbefund, Risiko, geplante Erweiterung) und genau einen
+  Korrekturschritt oder späteren Entwicklungsschritt (Abschnitt 8).
+- Zwei Befunde sind neu: B-29 (Bereinigung ändert historische Fassungen ohne Vermerk) und B-30 (bekannte
+  Schwachstellen in optionalen Abhängigkeiten).
+- Die vollständige Bestandsaufnahme der Ausgabewege steht in Anhang D, die Abfrage bekannter Schwachstellen
+  in Anhang E. Die Diagramme sind gerendert und durchgesehen; Diagramm 4.1 ist berichtigt.
+- Abschnitt 10 verweist auf den verbindlichen Korrekturplan mit den Umsetzungsaufträgen K1 bis K4.
+- Die Noten in Abschnitt 12 sind als Einschätzungen gekennzeichnet, nicht als Messergebnisse.
 
 **Vorgehen.** Ich habe den Code aller aktiven Pakete, die Datenbankschemata, die Tests, die Workflows und
 die Architekturentscheidungen geprüft, in acht Teilprüfungen (Web-Sicherheit, Isolation und Wege nach außen,
@@ -34,11 +48,14 @@ gekennzeichnet.
 
 Anhänge: [A Messskripte und Messbedingungen](#anhang-a-messskripte-und-messbedingungen) ·
 [B Transaktionsgrenzen und Sperren](#anhang-b-transaktionsgrenzen-und-sperren) ·
-[C Zusicherungen und Tests](#anhang-c-zusicherungen-und-die-tests-die-sie-belegen)
+[C Zusicherungen und Tests](#anhang-c-zusicherungen-und-die-tests-die-sie-belegen) ·
+[D Wege aus einem Arbeitsbereich](#anhang-d-bestandsaufnahme-aller-wege-aus-einem-arbeitsbereich) ·
+[E Bekannte Schwachstellen](#anhang-e-bekannte-schwachstellen-der-abhängigkeiten-abfrage-vom-28112026)
 
 ## 1. Zusammenfassung für den Eigentümer
 
-**Gesamturteil.** Der fachliche Kern ist sorgfältig gebaut und hält, was er verspricht: Zitate werden am
+**Gesamturteil** (Einschätzung, gestützt auf die Befunde und Tests). Der fachliche Kern hält, was er
+verspricht: Zitate werden am
 gespeicherten Original geprüft, nichts wird ohne die Entscheidung einer Person verwendbar, Sperren,
 Widerrufe und Schutzstufen wirken bei jedem Lesen, und Freigaben sind an Fassung, Zweck und Prüfsummen
 gebunden. Es gibt keinen kritischen Sicherheitsfehler und keine überflüssige Infrastruktur. Das System hat
@@ -46,26 +63,24 @@ aber zwei Schwächen, die vor dem nächsten Schritt behoben sein sollten: An den
 zugesicherte Eigenschaften nicht vollständig, und die **Laufzeit** wächst mit dem gesamten Bestand eines
 Arbeitsbereichs so stark, dass schon mittlere Datenmengen die Redaktion lahmlegen.
 
-**Die fünf wichtigsten Befunde** (alle nachgestellt oder gemessen):
+**Die wichtigsten Befunde** (Priorität P1; alle nachgestellt oder gemessen):
 
-1. **Vier Wege nach außen prüfen die Schutzstufe nicht.** Fallpaket, Vergleichsseiten, Kopie eines Originals
-   und FtM-Export entstehen auch aus einem Arbeitsbereich ohne oder mit unbekannter Schutzstufe. Der
-   Artikelexport verweigert in derselben Lage. Ein interner Upload, den der Artikelexport ablehnt, geht im
-   Fallpaket in Ausschnitten mit (B-01).
+1. **Wege nach außen prüfen die Schutzstufe nicht.** Fallpaket, Vergleichsseiten, Kopie eines Originals,
+   FtM-Export und weitere Ausgaben (Anhang D) entstehen auch aus einem Arbeitsbereich ohne oder mit
+   unbekannter Schutzstufe. Der Artikelexport verweigert in derselben Lage. Ein interner Upload, den der
+   Artikelexport ablehnt, geht im Fallpaket in Ausschnitten mit (B-01).
 2. **Eine unterbrochene Löschung lässt den vollen Text liegen** und gilt trotzdem als abgeschlossen (B-02).
 3. **Gelöschter Wortlaut bleibt in sieben Freitextfeldern stehen**, etwa in Artikeltiteln, Freigabezwecken
    und Vermerken von Sammlungen (B-03).
 4. **Jede Statusprüfung liest alle Originale des Bereichs.** Mit 10.000 Dokumenten dauert sie zwanzigmal so
-   lange wie mit 100; eine Änderung an einer Funktion behebt es (B-04).
+   lange wie mit 100 (B-04).
 5. **Die Kosten jeder Seite wachsen mit allen Aussagen des Bereichs.** Die Übersicht braucht bei 500
    Aussagen rund 8 Sekunden, bei 5.000 Aussagen und 100 Artikeln über 4 Minuten. Über 80 % der
-   Datenbankabfragen einer Seite sind exakte Wiederholungen derselben Frage; für die häufigste Abfrage fehlt
-   ein Index (B-05).
-
-Dazu kommt ein Punkt, der eine **Entscheidung** verlangt: Ein Modellendpunkt, der in einer
-Umgebungsvariable als vertrauenswürdig eingetragen ist, wird nie geprüft, auch wenn er auf einer gemieteten
-Maschine liegt und der Arbeitsbereich externe KI ausschließt. Das System kann „lokal“ heute nicht von
-„entfernt“ unterscheiden (B-07). Für C2.4 ist das die Grundlage.
+   Datenbankabfragen einer Seite sind exakte Wiederholungen; für die häufigste Abfrage fehlt ein Index (B-05).
+6. **Der installierte, eingefrorene Modellweg übergeht Sperren**; der Text eines gesperrten Originals kann an
+   einen externen Anbieter gehen (B-06).
+7. **Ein als vertrauenswürdig eingetragener Modellendpunkt hebt jede Schutzstufe auf**, auch
+   `keine_externe_ki`; das System kann „lokal“ nicht von „entfernt“ unterscheiden (B-07).
 
 **Was gut ist.** Unbekannte Schutzstufe schließt, die Stufe vererbt sich entlang der ganzen Kette bis zur
 Sammlung, Teilungen werden nie kopiert, die Redaktion ist von außen nicht erreichbar und frei von Skripten,
@@ -74,21 +89,22 @@ Netz. 1.971 Testfälle belegen fast alle Zusicherungen, auch Wettläufe und Abbr
 Voraudits halten. SQLite ist nicht die Grenze: Die gemessenen Kosten entstehen im Zugriffsmuster, nicht in
 der Datenbank.
 
-**Empfehlung.** C2.4 noch nicht freigeben. Vorher drei Korrekturschritte von je ein bis drei Tagen und
-eine Entscheidung:
+**Empfehlung.** C2.4 noch nicht freigeben. Vorher die Korrekturschritte aus dem
+[Korrekturplan](korrekturplan-vor-c2-4.md), jeweils mit eigener Prüfung:
 
-| | Maßnahme | Befunde |
+| Schritt | Inhalt | P1-Befunde |
 |---|---|---|
-| M1 | Wege nach außen schließen | B-01 |
-| M2 | Löschung vervollständigen | B-02, B-03, B-11 |
-| M3 | Laufzeit: Suche über den Index, fehlende Indizes, eine Statusberechnung je Liste, Zitatmuster | B-04, B-05, B-10 |
-| M4 | Entscheidung: was „lokal“ heißt; eine Prüfstelle vor jedem Modellaufruf | B-06, B-07, B-08 |
+| K1 | Schutzgrenzen und Modellverarbeitung: eine Prüfstelle, die alle Schutzinformationen selbst ermittelt, für jeden Weg nach außen und jeden Modellaufruf | B-01, B-06, B-07 |
+| K2 | Löschung und Wiederanlauf: vollständige Löschkette, Schema-Vertrag für Textspalten, nachvollziehbare Bereinigung | B-02, B-03 |
+| K3a | Performance ohne Änderung der Transaktionsgrenzen: Index statt Volltabelle, Mengenabfragen, Pagination, Grenzen für Musterprüfungen | B-04, B-05 |
+| K3b | vorgangsbezogener Lesestand; erst nach gesonderter Architekturfreigabe | – |
+| K4 | Abnahme: Regressionstests aus allen Nachstellungen, Messung vorher und nachher, Abhängigkeiten, Dokumentation | – |
 
 Danach steht C2.4 aus Sicht dieses Audits nichts entgegen. Nicht empfohlen werden PostgreSQL, eine neue
 Schicht, ein neues Frontend, dauerhafte Caches für Berechtigungen oder zusätzliche Sperren; die Messungen
-geben dafür keinen Anlass (Abschnitt 10.5).
+geben dafür keinen Anlass (Abschnitt 10).
 
-**Bewertung** (1 bis 10, Begründungen in Abschnitt 12):
+**Einschätzung** (1 bis 10; eine begründete Einschätzung, kein Messergebnis; Begründungen in Abschnitt 12):
 
 | Architektur | Sicherheit | Datenintegrität | Reproduzierbarkeit | Wartbarkeit | Performance | Skalierbarkeit | Tests | Betrieb | Erweiterbarkeit |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -97,8 +113,9 @@ geben dafür keinen Anlass (Abschnitt 10.5).
 **Grenzen dieses Audits.** Gemessen wurde auf einer virtuellen Maschine, nicht auf dem Zielgerät; die
 Anweisungszahlen sind übertragbar, die Zeiten nicht. Der große Datensatz (50.000 Aussagen) ließ sich mit dem
 heutigen Code nicht aufbauen. Der Bericht des Voraudits lag nicht als Datei vor und wurde aus Pull Requests,
-Plan und dem damaligen Commit rekonstruiert. Bekannte Schwachstellen der Abhängigkeiten wurden nicht
-abgefragt.
+Plan und dem damaligen Commit rekonstruiert; einen gesonderten Bericht habe ich weder im Repository noch
+in Issues, Pull Requests oder ihren Kommentaren gefunden. Ob die bekannten Schwachstellen der optionalen
+Abhängigkeiten hier ausnutzbar sind, ist nicht geprüft.
 
 **Hinweis zur Unabhängigkeit.** Dieses Audit hat dieselbe KI-gestützte Arbeitsumgebung durchgeführt, die
 C2.2 und C2.3 umgesetzt hat. Vier Befunde betreffen auch Code aus diesen Schritten (die Sammlungsspalten in
@@ -267,7 +284,10 @@ behebbar.
 ihn aus drei Quellen rekonstruiert: den Pull Requests 164 und 165, dem Abschnitt „Architekturentscheidungen
 aus dem Audit vom 25.11.2026“ in `docs/plan.md` und dem damals geprüften Commit `f7c3067`, auf dem ich
 dieselben Kennzahlen mit demselben Skript neu berechnet habe. Wo der damalige Bericht mehr enthielt, als
-diese Quellen wiedergeben, fehlt es hier.
+diese Quellen wiedergeben, fehlt es hier. In der Nachprüfung vom 28.11. habe ich erneut gesucht: im
+Repository einschließlich aller Zweige und der Git-Geschichte, in Issues, Pull Requests und deren
+Kommentaren, in der Sitzungsgeschichte (sie beginnt am 26.11.). Ein Bericht vom 25.11. fand sich nicht. Liegt
+er beim Eigentümer vor, sollte er nachgereicht und dieser Abschnitt damit abgeglichen werden.
 
 ### 3.1 Stand der damaligen Punkte
 
@@ -359,10 +379,11 @@ flowchart TB
         CORE["core: Operation, Quellregeln"]
     end
     subgraph Eingefroren
-        AI["ai: Modelladapter, analyze-original"]
+        AIF["ai: Modelladapter, analyze-original"]
         REP["reports, review, evaluation"]
     end
-    CLI --> KNOW & CASES & COMP & ACQ & DOCS & GRAPH & AI & REP
+    AI["ai.document, ai.evidence (aktiv genutzt)"]
+    CLI --> KNOW & CASES & COMP & ACQ & DOCS & GRAPH & AIF & REP
     RED --> KNOW & CASES & DOCS & ACQ
     KNOW --> DATA & DOCS & CORE
     KNOW -->|"markdown_blocks, Seitengerüst"| CASES
@@ -373,7 +394,8 @@ flowchart TB
     DOCS --> DATA
     DOCS -->|"ai.document"| AI
     GRAPH --> DATA & AI
-    REP --> AI & DOCS & DATA
+    REP --> AIF & AI & DOCS & DATA
+    AIF --> AI & DATA
     DATA --> CORE
     DATA -.->|"verzögerte Importe"| DOCS
     DATA -.->|"verzögerte Importe"| KNOW
@@ -484,7 +506,8 @@ Bedienperson heraus, und die Redaktion ist von außen nicht erreichbar. Die zent
 (`data/protection.py:authorize`), die Live-Sicht auf Teilungen, die Sperren und die Schutzstufenvererbung
 arbeiten fail-closed und sind gut getestet.
 
-Es gibt aber **drei bestätigte Fehler der Stufe P1 in zugesicherten Eigenschaften**:
+Es gibt aber **fünf Befunde der Stufe P1 zu Schutz und Löschung** (B-06 und B-07 nach der Nachprüfung vom
+28.11. von P2 angehoben, weil sie eine unwiderrufliche Weitergabe geschützter Inhalte erlauben):
 
 1. Vier Wege nach außen fragen die zentrale Prüfstelle nicht. Aus einem Arbeitsbereich ohne oder mit
    unbekannter Schutzstufe entstehen Fallpaket, Vergleichsseiten und Originalkopie trotzdem (B-01).
@@ -493,14 +516,18 @@ Es gibt aber **drei bestätigte Fehler der Stufe P1 in zugesicherten Eigenschaft
 3. Gelöschter Wortlaut bleibt in sieben Freitextspalten stehen, darunter Artikeltitel, die die Redaktion
    weiter anzeigt (B-03).
 
-Dazu kommen zwei Punkte, die vor C2.4 entschieden sein müssen, weil C2.4 genau darauf aufbaut: Der
-eingefrorene Modellweg prüft Sperren nicht (B-06), und ein als „trusted“ gelisteter Endpunkt umgeht
-Schutzstufe und Quellregel, ohne dass „lokal“ technisch geprüft wird (B-07).
+4. Der eingefrorene, aber installierte Modellweg prüft Sperren und weitere Kopien nicht; der Text eines
+   gesperrten Originals kann an einen externen Anbieter gehen (B-06).
+5. Ein in `OI_TRUSTED_MODEL_ENDPOINTS` eingetragener Endpunkt umgeht Schutzstufe und Quellregel, auch bei
+   `keine_externe_ki`, ohne dass „lokal“ technisch geprüft wird (B-07).
 
 Alle fünf Punkte habe ich mit `scripts/audit/reproduce.py` nachgestellt; die Ausgaben stehen bei den
 Befunden.
 
 ### 5.2 Wege, auf denen Inhalte einen Arbeitsbereich verlassen können
+
+Die Tabelle fasst die wichtigsten Wege zusammen; die vollständige Bestandsaufnahme aus der Nachprüfung
+vom 28.11. steht in Anhang D.
 
 | Weg | Einstieg | Was geprüft wird | Schutzstufe geprüft | Befund |
 |---|---|---|---|---|
@@ -906,7 +933,7 @@ Prüfung auszulassen oder ein Ergebnis über das Ende des Vorgangs hinaus aufzub
   Weiteres mit `secure_delete` (gelöschter Inhalt bliebe bis zum Checkpoint in der `-wal`-Datei). Die
   Entscheidung gehört zu D.
 - **Wann SQLite nicht mehr reicht** (Kriterien, keine Empfehlung): mehrere gleichzeitig schreibende Benutzer
-  auf demselben Bereich mit gemessenen Wartezeiten über einer Sekunde, obwohl die Haltezeiten nach M3 und M5
+  auf demselben Bereich mit gemessenen Wartezeiten über einer Sekunde, obwohl die Haltezeiten nach K3a und K3b
   kurz sind; Zugriff mehrerer Rechner auf denselben Speicher; ein einzelner Bereich mit mehr als einigen
   Gigabyte Volltextindex. Keines davon liegt vor. **Eine Empfehlung für PostgreSQL gebe ich nicht ab**; es
   gibt dafür keinen Messwert.
@@ -919,7 +946,7 @@ nachdem ein Lauf an der Grenze abgebrochen worden war. Die Verteilung steht in A
 brauchen zwei Drittel der Zeit, die eingefrorenen Tests 2,7 %.
 
 - **Zuerst die Ursache**: Die langsamen Tests sind langsam, weil Freigabe, Export und Sammlungen so teuer
-  sind wie in 6.3 gemessen. M3 und M5 verkürzen die Suite, ohne einen Test zu ändern.
+  sind wie in 6.3 gemessen. K3a und K3b verkürzen die Suite, ohne einen Test zu ändern.
 - **Aufteilung, falls danach noch nötig**: ein Job für die schnellen Tests (reine Funktionen, Connectoren,
   Vertrag der Kommandozeile), einer für den Kern der Wissensebene, einer für Teilung, Recherche und
   Sammlungen, einer für die Redaktion, einer für Nebenläufigkeit und Löschung ohne Parallelisierung. Ein
@@ -929,19 +956,14 @@ brauchen zwei Drittel der Zeit, die eingefrorenen Tests 2,7 %.
 - **Nicht empfohlen**: die eingefrorenen Tests nur noch nach Pfad auszulösen. Der Gewinn ist 2,7 %, und
   aktive Tests prüfen eingefrorene Module mit.
 
-### 6.10 Nicht durchgeführt: Abfrage bekannter Schwachstellen
+### 6.10 Abfrage bekannter Schwachstellen (nachgeholt am 28.11.)
 
-Eine Abfrage der 117 gesperrten Pakete gegen eine Schwachstellendatenbank hätte ein zusätzliches Werkzeug
-aus dem Netz verlangt; dessen Ausführung war in dieser Sitzung nicht freigegeben. Der Eigentümer kann sie
-ohne Änderung am Projekt nachholen:
-
-```bash
-uv export --locked --all-groups --all-extras --no-emit-project --no-hashes -o /tmp/req.txt
-```
-
-```bash
-uvx pip-audit -r /tmp/req.txt --no-deps --disable-pip
-```
+In der ersten Fassung dieses Berichts fehlte die Abfrage. Nachgeholt wurde sie ohne zusätzliches Werkzeug:
+für jedes der 116 Pakete aus `uv export --locked --all-groups --all-extras` die JSON-Schnittstelle von PyPI,
+die je Version die Einträge der OSV-Datenbank mitliefert (die OSV-Schnittstelle selbst ist im Netz dieser
+Umgebung gesperrt). Ergebnis: Die Laufzeit- und Redaktionspakete haben keine Einträge; Einträge haben
+docling, docling-slim, pillow und soupsieve (Gruppe `documents`), transformers (Gruppe `embeddings`) und
+pytest (Gruppe `dev`). Einzelheiten in Anhang E, Bewertung in B-30.
 
 ## 7. Code- und Testkennzahlen
 
@@ -1106,38 +1128,44 @@ Erweiterung*. Aufwand: S bis ein Tag, M ein bis drei Tage, L mehr als drei Tage,
 KI-Unterstützung einschließlich Tests. Pfade sind relativ zu `src/open_intelligence/`. „Nachgestellt“
 verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `scripts/audit/measure.py`.
 
-**Übersicht.** P0: 0 · P1: 5 · P2: 16 · P3: 7.
+**Übersicht.** P0: 0 · P1: 7 · P2: 16 · P3: 7 (30 Befunde; B-29 und B-30 kamen bei der Nachprüfung vom 28.11. hinzu).
 
-| Nr. | Prio | Befund | Einordnung | Umsetzung |
-|---|---|---|---|---|
-| B-01 | P1 | Vier Wege nach außen fragen die zentrale Prüfstelle nicht | bestätigter Fehler | zwingend vor C2.4 |
-| B-02 | P1 | Textfassung bleibt nach unterbrochener Löschung liegen | bestätigter Fehler | zwingend vor C2.4 |
-| B-03 | P1 | Gelöschter Wortlaut bleibt in sieben Freitextspalten | bestätigter Fehler | zwingend vor C2.4 |
-| B-04 | P1 | Jede Statusberechnung liest alle Originale des Bereichs | bestätigter Fehler (gemessen) | zwingend vor C2.4 |
-| B-05 | P1 | Kosten je Vorgang wachsen mit allen Aussagen des Bereichs | bestätigter Fehler (gemessen) | zwingend vor C2.4 |
-| B-06 | P2 | `analyze-original` übergeht Sperren und die strengste Kopie | bestätigter Fehler, eingefroren | zwingend vor C2.4 |
-| B-07 | P2 | Gelisteter Endpunkt umgeht Schutzstufe; „lokal“ wird nicht geprüft | bestätigt, Entscheidung nötig | zwingend vor C2.4 |
-| B-08 | P2 | Stufenlogik an mehreren Stellen mit Literalen | bestätigt am Code | zwingend vor C2.4 (mit B-07) |
-| B-09 | P2 | Schreibsperre sekundenlang; zweiter Schreiber scheitert unbehandelt | bestätigt (gemessen) | Kern mit D, Meldung vor C2.4 |
-| B-10 | P2 | Zitatmuster mit exponentieller Laufzeit | bestätigter Fehler (gemessen) | zwingend vor C2.4 |
-| B-11 | P2 | `cases.sqlite3` ohne `secure_delete` | bestätigter Fehler | sinnvoll vor C2.4 |
-| B-12 | P2 | Exporte gelten nach einem Umzug als betroffen | bestätigter Fehler | mit D |
-| B-13 | P2 | Sicherungsanleitung lässt die Arbeitsbereiche aus | bestätigt (Dokumentation) | sinnvoll vor C2.4 |
-| B-14 | P2 | Drei Exportschreiber; Reste nach Abbruch | bestätigt am Code | mit F (K7) |
-| B-15 | P2 | Nachbarmodule arbeiten mit privaten Namen des Wissensspeichers | bestätigt (gemessen) | mit B-05, Rest mit D |
-| B-16 | P2 | Fachmodule bauen Bereich und Autorität selbst | bestätigt am Code | mit E, Teil mit B-01 |
-| B-17 | P2 | Artikelliste zeigt vermerkten statt geltenden Freigabestatus | bestätigter Fehler | sinnvoll vor C2.4 (nach B-05) |
-| B-18 | P2 | Sammlungsfreigabe und -export laufen synchron in der Anfrage | bestätigt (gemessen) | sinnvoll vor C2.4 |
-| B-19 | P2 | PDF-Textgewinnung ohne Grenze für Ausgabe und Speicher | Prüfverdacht | sinnvoll vor C2.4 |
-| B-20 | P2 | Lücken in Tests und CI | bestätigt | sinnvoll vor C2.4 |
-| B-21 | P2 | Voraussetzungen für lokale KI fehlen im Protokoll und in den Aufträgen | geplante Erweiterung | sinnvoll vor C2.4 (erster Abschnitt von C2.4) |
-| B-22 | P3 | Eingefrorene Bausteine: 15 % des Codes, Neubewertung fällig | technische Schuld | sinnvoll vor C2.4 |
-| B-23 | P3 | Seitengerüst, Statusvokabular, Meldungsübersetzung | technische Schuld | mit F (K6) |
-| B-24 | P3 | Unveränderlichkeit nur für neuere Tabellen per Trigger | technische Schuld | mit D |
-| B-25 | P3 | Kleinere Lücken bei Abbruch und Dauerhaftigkeit | teils bestätigt | mit D |
-| B-26 | P3 | Härtung der Redaktion | bestätigt (Probe der Teilprüfung) | mit F |
-| B-27 | P3 | Dokumentation weicht vom Code ab | bestätigt | sinnvoll vor C2.4 |
-| B-28 | P3 | Abhängigkeiten: kein Verfahren für bekannte Schwachstellen | bestätigt | mit F |
+**Art des Befundes.** *Fehler*: eine zugesicherte Eigenschaft gilt nachweislich nicht (nachgestellt, gemessen oder am Code eindeutig). *Abweichung*: Code oder Dokumentation weicht von einer Architekturentscheidung, einem Plan oder dem eigenen Anspruch ab, ohne dass schon ein falsches Ergebnis nachgewiesen ist. *Messbefund*: ein gemessenes Laufzeit- oder Skalierungsproblem mit gemessener Ursache. *Risiko*: noch nicht bestätigt (Prüfverdacht oder nicht nachgestellte Annahme). *Geplante Erweiterung*: fehlt, weil es erst später gebaut werden soll.
+
+**Zuordnung.** Jeder Befund gehört zu genau einem Schritt: den Korrekturschritten K1 (Schutzgrenzen und Modellverarbeitung), K2 (Löschung und Wiederanlauf), K3a (Performance ohne Änderung der Transaktionsgrenzen), K3b (vorgangsbezogener Lesestand, gesonderte Architekturfreigabe), K4 (Abnahme, Tests, Abhängigkeiten, Dokumentation) oder einem späteren Entwicklungsschritt (C2.4, D, E, F). Teile, die in einem anderen Schritt erledigt werden, stehen in der letzten Spalte. Die Umsetzungsaufträge stehen in [korrekturplan-vor-c2-4.md](korrekturplan-vor-c2-4.md).
+
+| Nr. | Prio | Art | Befund | Schritt | Teil in anderem Schritt |
+|---|---|---|---|---|---|
+| B-01 | P1 | Fehler | Vier Wege nach außen fragen die zentrale Prüfstelle nicht | K1 | – |
+| B-02 | P1 | Fehler | Textfassung bleibt nach unterbrochener Löschung liegen | K2 | – |
+| B-03 | P1 | Fehler | Gelöschter Wortlaut bleibt in sieben Freitextspalten | K2 | – |
+| B-04 | P1 | Messbefund | Jede Statusberechnung liest alle Originale des Bereichs | K3a | – |
+| B-05 | P1 | Messbefund | Kosten je Vorgang wachsen mit allen Aussagen des Bereichs | K3a | Schritt 3 (Lesung je Vorgang): K3b |
+| B-06 | P1 | Fehler | `analyze-original` übergeht Sperren und die strengste Kopie | K1 | – |
+| B-07 | P1 | Abweichung | Gelisteter Endpunkt umgeht Schutzstufe; „lokal“ wird nicht geprüft | K1 | – |
+| B-08 | P2 | Abweichung | Stufenlogik an mehreren Stellen mit Literalen | K1 | – |
+| B-09 | P2 | Messbefund | Schreibsperre sekundenlang; zweiter Schreiber scheitert unbehandelt | D | lesbare Meldung statt „database is locked“: K3a |
+| B-10 | P2 | Fehler | Zitatmuster mit exponentieller Laufzeit | K3a | – |
+| B-11 | P2 | Fehler | `cases.sqlite3` ohne `secure_delete` | K2 | – |
+| B-12 | P2 | Fehler | Exporte gelten nach einem Umzug als betroffen | D | Berichtigung von `deployment.md`: K2 |
+| B-13 | P2 | Abweichung | Sicherungsanleitung lässt die Arbeitsbereiche aus | K2 | – |
+| B-14 | P2 | Abweichung | Drei Exportschreiber; Reste nach Abbruch | K1 | ein gemeinsames Schreibmodul (K7): F |
+| B-15 | P2 | Abweichung | Nachbarmodule arbeiten mit privaten Namen des Wissensspeichers | K3b | Rest: D |
+| B-16 | P2 | Abweichung | Fachmodule bauen Bereich und Autorität selbst | K1 | Freigabeverwaltung und Autorität im Fachmodul: E |
+| B-17 | P2 | Fehler | Artikelliste zeigt vermerkten statt geltenden Freigabestatus | K3a | – |
+| B-18 | P2 | Messbefund | Sammlungsfreigabe und -export laufen synchron in der Anfrage | K3a | – |
+| B-19 | P2 | Risiko | PDF-Textgewinnung ohne Grenze für Ausgabe und Speicher | K3a | – |
+| B-20 | P2 | Abweichung | Lücken in Tests und CI | K4 | – |
+| B-21 | P2 | geplante Erweiterung | Voraussetzungen für lokale KI fehlen im Protokoll und in den Aufträgen | C2.4 | – |
+| B-22 | P3 | Abweichung | Eingefrorene Bausteine: 15 % des Codes, Neubewertung fällig | K1 | Archivierung des Rests: nach K4 |
+| B-23 | P3 | Abweichung | Seitengerüst, Statusvokabular, Meldungsübersetzung | F | – |
+| B-24 | P3 | Abweichung | Unveränderlichkeit nur für neuere Tabellen per Trigger | K2 | übrige Tabellen: D |
+| B-25 | P3 | Risiko | Kleinere Lücken bei Abbruch und Dauerhaftigkeit | K2 | dauerhafte Aufträge: D |
+| B-26 | P3 | Fehler | Härtung der Redaktion | F | – |
+| B-27 | P3 | Abweichung | Dokumentation weicht vom Code ab | K4 | – |
+| B-28 | P3 | Abweichung | Abhängigkeiten: kein Verfahren für bekannte Schwachstellen | K4 | festes Verfahren in der CI: F |
+| B-29 | P2 | Abweichung | Bereinigung ändert historische Fassungen ohne eigenen Vermerk | K2 | – |
+| B-30 | P2 | Risiko | Bekannte Schwachstellen in optionalen Abhängigkeiten der Dokumentverarbeitung | K4 | – |
 
 ### B-01 · P1 · Vier Wege nach außen fragen die zentrale Prüfstelle nicht
 
@@ -1181,6 +1209,10 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
   die Weitergabe an Empfänger gebaut ist. Jede neue, strengere Stufe (`rein_lokal`, ADR-075) wäre auf diesen
   Wegen wirkungslos. Es ist kein P0, weil jeder dieser Wege einen ausdrücklichen Befehl der Bedienperson
   mit Zielordner verlangt.
+- **Nachtrag der Nachprüfung (28.11.):** Die vollständige Bestandsaufnahme (Anhang D) fand weitere Wege
+  ohne zentrale Prüfung: `case coverage --out`, `case order --output`, `knowledge article … --out`
+  (Vorschau und Markdown-Arbeitsfassung), der Markdown-Download und die HTML-Vorschau der Redaktion sowie
+  der eingefrorene Berichtsexport. Sie gehören zum selben Befund und zum selben Korrekturschritt K1.
 - **Einfachste Lösung:** In allen vier Wegen vor dem ersten Schreiben `authorize(ctx, authority, Way.EXPORT)`
   aufrufen, mit einer Autorität, die `REFERENCE` trägt. Die Weitergaberegeln je Original, heute
   `Exporter._passable`, an eine Stelle legen, die Artikelexport, Fallpaket, Vergleichsseiten und FtM-Export
@@ -1191,8 +1223,7 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
   „ohne Stufe entsteht nichts“.
 - **Aufwand:** M.
 - **Abhängigkeiten:** K7 (ein Manifest-Modul) wird dadurch einfacher, ist aber nicht Voraussetzung.
-- **Umsetzung:** zwingend vor C2.4.
-
+- **Art:** Fehler. **Schritt:** K1.
 ### B-02 · P1 · Textfassung bleibt nach unterbrochener Löschung liegen
 
 - **Einordnung:** bestätigter Fehler (nachgestellt: `loeschung-textdatei`).
@@ -1217,8 +1248,7 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
   `tests/deletion_children.py` (Kindprozess endet an dieser Stelle).
 - **Aufwand:** S.
 - **Abhängigkeiten:** keine. In D gehört das Muster „Datei plus Zeile“ verallgemeinert (B-25).
-- **Umsetzung:** zwingend vor C2.4.
-
+- **Art:** Fehler. **Schritt:** K2.
 ### B-03 · P1 · Gelöschter Wortlaut bleibt in sieben Freitextspalten
 
 - **Einordnung:** bestätigter Fehler (nachgestellt: `loeschung-freitext`). Vier der sieben Spalten sind mit
@@ -1250,8 +1280,7 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
   neue Spalte nicht wieder vergessen wird, und ein Löschtest, der in jede Spalte Wortlaut pflanzt.
 - **Aufwand:** S bis M.
 - **Abhängigkeiten:** keine. Nicht erfasst bleibt sinngemäß wiederholter Inhalt; das ist dokumentiert offen.
-- **Umsetzung:** zwingend vor C2.4.
-
+- **Art:** Fehler. **Schritt:** K2.
 ### B-04 · P1 · Jede Statusberechnung liest alle Originale des Bereichs
 
 - **Einordnung:** bestätigter Fehler (gemessen, mit Gegenprobe).
@@ -1280,7 +1309,7 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
   den Präfixweg nur für Präfixe behalten. Das Ergebnis ist dasselbe; keine Prüfung entfällt.
 - **Aufwand:** S.
 - **Abhängigkeiten:** keine.
-- **Umsetzung:** zwingend vor C2.4.
+- **Art:** Messbefund. **Schritt:** K3a.
 
 
 ### B-05 · P1 · Kosten je Vorgang wachsen mit allen Aussagen des Bereichs
@@ -1355,9 +1384,8 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
 - **Aufwand:** Schritte 1, 2, 4 und 5 zusammen M, Schritt 3 L.
 - **Abhängigkeiten:** Schritt 3 bereitet D vor (ein konsistenter Lesestand je Vorgang) und sollte so
   geschnitten werden, dass D ihn übernimmt.
-- **Umsetzung:** Schritte 1, 2, 4 und 5 zwingend vor C2.4; Schritt 3 sinnvoll vor C2.4, spätestens mit D.
-
-### B-06 · P2 · `analyze-original` übergeht Sperren und die strengste Kopie
+- **Art:** Messbefund. **Schritt:** K3a; Schritt 3 (Lesung je Vorgang): K3b.
+### B-06 · P1 · `analyze-original` übergeht Sperren und die strengste Kopie
 
 - **Einordnung:** bestätigter Fehler in einem eingefrorenen, aber installierten Befehl (nachgestellt:
   `gesperrt-extern`, Teil a).
@@ -1373,17 +1401,18 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
   analyze-original --allow-external danach: Anfrage an models.example.net war fertig zum Senden; Wortlaut des Dokuments in der Anfrage: True
   ```
 - **Auswirkung:** Der Text eines gesperrten Originals kann an einen externen Anbieter gehen; das lässt sich
-  nicht zurückholen. P2 und nicht P1, weil der Weg eingefroren ist und zwei ausdrückliche Zustimmungen
-  verlangt (Erlaubnis beim Import, `--allow-external` beim Aufruf). Für C2.4 ist er trotzdem maßgeblich,
-  weil C2.4 denselben Adapter verwendet.
+  nicht zurückholen. **Priorität P1** (in der Nachprüfung vom 28.11. von P2 angehoben): Die Weitergabe an
+  einen externen Anbieter ist unwiderruflich, und der Befehl ist trotz Einfrierens installiert und aufrufbar.
+  Dass er zwei ausdrückliche Zustimmungen verlangt (Erlaubnis beim Import, `--allow-external` beim Aufruf),
+  mindert die Wahrscheinlichkeit, nicht die Folge: Keine der beiden Zustimmungen sagt etwas über eine später
+  gesetzte Sperre.
 - **Einfachste Lösung:** `authorize` bekommt den SHA-256 der beteiligten Originale und bestimmt Kopien und
   Sperren selbst (`ctx.permitted_copies`, `ctx.blocked_originals`), statt dass jeder Aufrufer Paare
   zusammenstellt. Damit entfällt auch die dritte Variante in `reports/`.
 - **Aufwand:** S bis M.
 - **Abhängigkeiten:** gemeinsam mit B-07 und B-08 umsetzen.
-- **Umsetzung:** zwingend vor C2.4.
-
-### B-07 · P2 · Gelisteter Endpunkt umgeht Schutzstufe und Quellregel; „lokal“ wird nicht geprüft
+- **Art:** Fehler. **Schritt:** K1.
+### B-07 · P1 · Gelisteter Endpunkt umgeht Schutzstufe und Quellregel; „lokal“ wird nicht geprüft
 
 - **Einordnung:** bestätigt (nachgestellt: `gesperrt-extern`, Teil b); dokumentiertes Verhalten, das der
   verbindlichen Zielvorgabe widerspricht. **Entscheidung des Eigentümers nötig.**
@@ -1402,7 +1431,10 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
 - **Auswirkung:** `docs/plan.md` verlangt eine Stufe, die externe KI „grundsätzlich und technisch
   verbindlich“ ausschließt. Heute hebt eine Umgebungsvariable diese Stufe für alle Bereiche auf. Für C2.4
   („lokale KI auch für vertrauliche Dokumente“) fehlt damit die Grundlage: Das System kann lokal und
-  entfernt nicht unterscheiden.
+  entfernt nicht unterscheiden. **Priorität P1** (in der Nachprüfung vom 28.11. von P2 angehoben): Ein
+  Eintrag in einer Umgebungsvariable genügt, damit Inhalte eines Bereichs mit `keine_externe_ki`
+  unwiderruflich an eine fremde Maschine gehen; dokumentiertes Verhalten ist kein Grund für eine niedrigere
+  Einstufung, wenn es einer verbindlichen Zielvorgabe widerspricht.
 - **Einfachste Lösung** (Vorschlag, keine Entscheidung):
   1. Jeder Modellaufruf, auch der lokale, geht über eine Stelle, die vor dem Senden `authorize` fragt, mit
      der vererbten Stufe der beteiligten Inhalte (Teilungen, Grundlagen) und den Originalen.
@@ -1413,8 +1445,7 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
   3. Das Merkmal „extern“ wird aus der Konfiguration abgeleitet und nicht vom Aufrufer gemeldet.
 - **Aufwand:** M.
 - **Abhängigkeiten:** B-06, B-08; Grundlage von C2.4.
-- **Umsetzung:** zwingend vor C2.4 (als erster Teil von C2.4 oder als eigener Schritt davor).
-
+- **Art:** Abweichung. **Schritt:** K1.
 ### B-08 · P2 · Stufenlogik an mehreren Stellen mit Literalen
 
 - **Einordnung:** bestätigt am Code; Risiko bei der nächsten Stufe.
@@ -1432,8 +1463,7 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
   oder neue Stufe lässt nichts zu, bis sie eingetragen ist.
 - **Aufwand:** S.
 - **Abhängigkeiten:** mit B-06 und B-07 in einer Änderung; Voraussetzung für R1.
-- **Umsetzung:** zwingend vor C2.4.
-
+- **Art:** Abweichung. **Schritt:** K1.
 ### B-09 · P2 · Schreibsperre sekundenlang; ein zweiter Schreiber scheitert unbehandelt
 
 - **Einordnung:** bestätigt (Haltezeiten gemessen; das Scheitern nach 5 s am Code und in der Teilprüfung
@@ -1467,8 +1497,7 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
   Speicher für die Schlussprüfung, gehört zu D.
 - **Aufwand:** Schritt 1 S.
 - **Abhängigkeiten:** B-05; D.
-- **Umsetzung:** Schritt 1 sinnvoll vor C2.4; Kern gemeinsam mit D.
-
+- **Art:** Messbefund. **Schritt:** D; lesbare Meldung statt „database is locked“: K3a.
 ### B-10 · P2 · Zitatmuster mit exponentieller Laufzeit
 
 - **Einordnung:** bestätigter Fehler (gemessen: `muster`).
@@ -1491,9 +1520,7 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
   Zeitgrenze, wie `tests/test_html_text.py::test_nested_details_and_long_runs_stay_linear`.
 - **Aufwand:** S.
 - **Abhängigkeiten:** keine.
-- **Umsetzung:** zwingend vor C2.4. Der Überschriften-Regex in `cases/report.py:165` hat kubische Laufzeit
-  (1.600 Leerzeichen: 3,7 s) und sollte mitkorrigiert werden.
-
+- **Art:** Fehler. **Schritt:** K3a.
 ### B-11 · P2 · `cases.sqlite3` ohne `secure_delete`
 
 - **Einordnung:** bestätigter Fehler in der festgelegten Laufzeitumgebung (nachgestellt: `falldatenbank`).
@@ -1512,7 +1539,7 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
 - **Einfachste Lösung:** `PRAGMA secure_delete=ON` in `CaseStore._db`; der Test
   `test_no_trace_of_the_text_is_left_inside_the_database_files` nimmt die Falldatenbank auf.
 - **Aufwand:** S.
-- **Umsetzung:** sinnvoll vor C2.4 (eine Zeile; mit B-02 und B-03 in einem Zug).
+- **Art:** Fehler. **Schritt:** K2.
 
 
 ### B-12 · P2 · Exporte gelten nach einem Umzug als betroffen
@@ -1538,8 +1565,7 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
   unterscheiden; die Dokumentation korrigieren.
 - **Aufwand:** M.
 - **Abhängigkeiten:** Sicherungs- und Migrationsformat.
-- **Umsetzung:** gemeinsam mit D; die Korrektur des Satzes in `deployment.md` sofort (B-27).
-
+- **Art:** Fehler. **Schritt:** D; Berichtigung von `deployment.md`: K2.
 ### B-13 · P2 · Sicherungsanleitung lässt die Arbeitsbereiche aus
 
 - **Einordnung:** bestätigt (Dokumentation gelesen).
@@ -1556,8 +1582,7 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
   kopieren, oder jede `*.sqlite3` mit `.backup` sichern; ein Abschnitt für den Mac; der Exportordner gehört
   dazu. Das eigentliche Sicherungsformat bleibt Schritt D.
 - **Aufwand:** S.
-- **Umsetzung:** sinnvoll vor C2.4.
-
+- **Art:** Abweichung. **Schritt:** K2.
 ### B-14 · P2 · Drei Exportschreiber; Reste nach Abbruch
 
 - **Einordnung:** bestätigt am Code (K7 des Voraudits, offen).
@@ -1579,8 +1604,7 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
   zwei vorhandenen Adaptern und einem dritten ist die Naht echt, nicht hypothetisch.
 - **Aufwand:** M.
 - **Abhängigkeiten:** B-01 legt die Weitergabeprüfung zusammen; K7 war „vor Schritt F“ vereinbart.
-- **Umsetzung:** gemeinsam mit F, früher, wenn B-01 ohnehin alle drei Wege anfasst.
-
+- **Art:** Abweichung. **Schritt:** K1; ein gemeinsames Schreibmodul (K7): F.
 ### B-15 · P2 · Nachbarmodule arbeiten mit privaten Namen des Wissensspeichers
 
 - **Einordnung:** bestätigt (gemessen: 107 Zugriffe in 15 Modulen, davon 63 innerhalb der Wissensebene).
@@ -1599,8 +1623,7 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
   diese. `store.py` nicht nach Zeilenzahl zerlegen; die Tiefe des Moduls ist gewollt.
 - **Aufwand:** L, in Schritten.
 - **Abhängigkeiten:** fällt mit B-05 Schritt 3 zusammen; D baut darauf.
-- **Umsetzung:** mit B-05 beginnen, Rest gemeinsam mit D.
-
+- **Art:** Abweichung. **Schritt:** K3b; Rest: D.
 ### B-16 · P2 · Fachmodule bauen Bereich und Autorität selbst
 
 - **Einordnung:** bestätigt am Code.
@@ -1617,8 +1640,7 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
 - **Einfachste Lösung:** `run(order, ctx, authority)` und `build(…, ctx, authority)`; Freigabeverwaltung mit
   `authority.require(…)` und Bereichsprüfung im Fachmodul.
 - **Aufwand:** M.
-- **Umsetzung:** gemeinsam mit E; der Teil für `comparison` und `cases` fällt bei B-01 mit an.
-
+- **Art:** Abweichung. **Schritt:** K1; Freigabeverwaltung und Autorität im Fachmodul: E.
 ### B-17 · P2 · Artikelliste zeigt den vermerkten statt des geltenden Freigabestatus
 
 - **Einordnung:** bestätigter Fehler (nachgestellt: `status-anzeige`).
@@ -1633,8 +1655,7 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
 - **Aufwand:** S.
 - **Abhängigkeiten:** erst nach B-05, weil die geltende Freigabe je Artikel heute rund 9.000 Anweisungen
   kostet.
-- **Umsetzung:** sinnvoll vor C2.4.
-
+- **Art:** Fehler. **Schritt:** K3a.
 ### B-18 · P2 · Sammlungsfreigabe und -export laufen synchron in der Anfrage
 
 - **Einordnung:** bestätigt (gemessen).
@@ -1646,8 +1667,7 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
 - **Einfachste Lösung:** Denselben Auftragsweg wie beim Artikelexport verwenden. Nach B-05 sinken die Zeiten
   deutlich; dann erneut bewerten.
 - **Aufwand:** S bis M.
-- **Umsetzung:** sinnvoll vor C2.4; dauerhafte, wiederaufnehmbare Aufträge gehören zu D.
-
+- **Art:** Messbefund. **Schritt:** K3a.
 ### B-19 · P2 · PDF-Textgewinnung ohne Grenze für Ausgabe und Speicher
 
 - **Einordnung:** Prüfverdacht (Code gelesen, nicht mit einer präparierten Datei getestet).
@@ -1660,8 +1680,7 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
 - **Einfachste Lösung:** Ausgabe mit Obergrenze lesen, Speicher- und Rechenzeitgrenze für den Kindprozess,
   Textgewinnung nur im Auftrag.
 - **Aufwand:** S bis M.
-- **Umsetzung:** sinnvoll vor C2.4.
-
+- **Art:** Risiko. **Schritt:** K3a.
 ### B-20 · P2 · Lücken in Tests und CI
 
 - **Einordnung:** bestätigt (Workflows und Tests gelesen; Laufzeiten gemessen).
@@ -1692,8 +1711,7 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
 - **Zur Aufteilung der CI:** Abschnitt 6.9. Kurz: Die vier langsamsten Dateien brauchen zwei Drittel der
   Zeit; die Ursache ist B-05. Zuerst die Ursache beheben, dann messen, erst dann aufteilen.
 - **Aufwand:** Punkte 1, 2, 3, 6 zusammen S; Punkt 7 M.
-- **Umsetzung:** Punkte 1 bis 4 und 6 sinnvoll vor C2.4; Punkt 7 und 8 später.
-
+- **Art:** Abweichung. **Schritt:** K4.
 ### B-21 · P2 · Voraussetzungen für lokale KI fehlen im Protokoll und in den Aufträgen
 
 - **Einordnung:** geplante Erweiterung; hier, weil C2.4 darauf aufbaut. Einordnung in den Abschnitten 10.2 und 12.
@@ -1708,8 +1726,7 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
 - **Positiv:** Die Trennung von Vorschlag und geprüftem Wissen ist im Schema angelegt: Ein Vorschlag eines
   Modells wird mit `origin = 'model'` gespeichert, ein Modell kann nichts Wörtliches anlegen und nichts
   ersetzen, und „verwendbar“ verlangt die Bestätigung einer Person.
-- **Umsetzung:** sinnvoll vor C2.4, als erster Abschnitt von C2.4 und nach B-06 bis B-08.
-
+- **Art:** geplante Erweiterung. **Schritt:** C2.4.
 ### B-22 · P3 · Eingefrorene Bausteine: 15 % des Codes, Neubewertung fällig
 
 - **Einordnung:** technische Schuld (K8c des Voraudits).
@@ -1721,8 +1738,7 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
   `ai/evidence.py`) und in `docs/plan.md` wieder aktiv führt; den Rest als `archive/*`-Tag ablegen und vom
   Hauptzweig nehmen. Das entfernt rund 3.000 Quellzeilen und 3.500 Testzeilen.
 - **Aufwand:** S bis M.
-- **Umsetzung:** sinnvoll vor C2.4.
-
+- **Art:** Abweichung. **Schritt:** K1; Archivierung des Rests: nach K4.
 ### B-23 · P3 · Seitengerüst, Statusvokabular, Meldungsübersetzung
 
 - **Einordnung:** technische Schuld (K6 des Voraudits, offen).
@@ -1735,8 +1751,7 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
 - **Einfachste Lösung:** Ein Jinja-Makro für den Status mit einer Wortliste; Fehlercodes statt Wortlaut als
   Schnittstelle, beginnend bei den Meldungen, die in der Redaktion erreichbar sind. Kein neues Frontend.
 - **Aufwand:** M.
-- **Umsetzung:** gemeinsam mit F, wie für K6 vereinbart.
-
+- **Art:** Abweichung. **Schritt:** F.
 ### B-24 · P3 · Unveränderlichkeit nur für neuere Tabellen per Trigger
 
 - **Einordnung:** technische Schuld.
@@ -1747,8 +1762,7 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
 - **Auswirkung:** Wer die Datei öffnen kann, kann ohnehin alles ändern; die Trigger schützen vor
   Programmierfehlern. Uneinheitlich ist, dass die Zusicherung „unveränderlich“ je Tabelle anders gedeckt
   ist.
-- **Umsetzung:** gemeinsam mit D, wenn das Integritätsmodell für Sicherung und Migration festgelegt wird.
-
+- **Art:** Abweichung. **Schritt:** K2; übrige Tabellen: D.
 ### B-25 · P3 · Kleinere Lücken bei Abbruch und Dauerhaftigkeit
 
 - **Einordnung:** teils bestätigt (Teilprüfung, mit nachgestelltem Fehlerfall für den ersten Punkt), teils
@@ -1763,8 +1777,7 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
 - `redaktion/jobs.py`: keine Gesamtgrenze für gleichzeitige Aufträge, kein Abbruch.
 - Lesende Seiten schreiben: `_sweep` vermerkt entzogene Belege beim Lesen und trägt die Bedienperson als
   Handelnde ein, obwohl das System feststellt.
-- **Umsetzung:** gemeinsam mit D (ein Muster für „Datei plus Zeile“ und für Aufträge).
-
+- **Art:** Risiko. **Schritt:** K2; dauerhafte Aufträge: D.
 ### B-26 · P3 · Härtung der Redaktion
 
 - **Einordnung:** bestätigt durch die Probe der Teilprüfung.
@@ -1775,8 +1788,7 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
   einen Link in einem importierten PDF.
 - Formularfelder sind auf 1 MiB begrenzt, der Artikelimport erlaubt 2 MB: Ein importierter Artikel von
   1,5 MB lässt sich im Editor nicht speichern.
-- **Umsetzung:** gemeinsam mit F.
-
+- **Art:** Fehler. **Schritt:** F.
 ### B-27 · P3 · Dokumentation weicht vom Code ab
 
 - **Einordnung:** bestätigt.
@@ -1786,8 +1798,7 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
 - ADR-071 nennt „every way out“, zählt aber nur vier Wege auf (B-01).
 - ADR-061: die Abschnitte zu Sicherung und Kontingenten haben keinen Code.
 - `ci.yml` nennt als Grund für Poppler die Gold-Tests; tatsächlich brauchen es aktive Tests.
-- **Umsetzung:** sinnvoll vor C2.4, zusammen mit den Korrekturen.
-
+- **Art:** Abweichung. **Schritt:** K4.
 ### B-28 · P3 · Abhängigkeiten: kein Verfahren für bekannte Schwachstellen
 
 - **Einordnung:** bestätigt.
@@ -1799,7 +1810,50 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
 - **Stand der Prüfung:** Eine Abfrage bekannter Schwachstellen habe ich in diesem Audit **nicht**
   durchgeführt: Sie hätte ein zusätzliches Werkzeug aus dem Netz verlangt, und dessen Ausführung war in
   dieser Sitzung nicht freigegeben. Der Eigentümer kann sie mit zwei Befehlen nachholen (Abschnitt 6.10).
-- **Umsetzung:** gemeinsam mit F als festes Verfahren; ein Prüflauf von Hand ist jederzeit möglich.
+- **Art:** Abweichung. **Schritt:** K4; festes Verfahren in der CI: F.
+### B-29 · P2 · Bereinigung ändert historische Fassungen ohne eigenen Vermerk
+
+- **Einordnung:** am Code bestätigt (Nachprüfung vom 28.11.), nicht nachgestellt.
+- **Ort:** `knowledge/store.py:_erase_wording:2910–2962`, aufgerufen aus `_forget:2976` und `_delete_claim:2986`.
+- **Beschreibung:** Beim Löschen ersetzt `_erase_wording` gelöschten Wortlaut in jeder Spalte von `WORDING`,
+  auch in `article_versions.body`, `passages.text` und in den Manifesten vermerkter Exporte. Für Artikelfassungen
+  und Passagen wird der SHA-256 neu berechnet; Freigaben und Passagenprüfungen, die an den alten Wert gebunden
+  sind, gelten dadurch nicht mehr. Das ist die richtige Wirkung. Es fehlt aber ein Vermerk, **welche**
+  Fassung, Passage oder welches Manifest wann und warum geändert wurde, mit dem alten und dem neuen
+  SHA-256. Festgehalten ist nur die Sperre (`blocks`), nicht ihre Folgen.
+- **Auswirkung:** Eine historische Fassung ändert sich, ohne dass Provenienz und Prüfspur das zeigen. Ein
+  vermerkter Export und sein Manifest stimmen danach nicht mehr überein; das System meldet den Export als
+  betroffen, kann aber nicht sagen, dass die Ursache eine Löschung war. Für die Löschgarantie ist das
+  Verhalten richtig, für die Nachvollziehbarkeit nicht.
+- **Zusammenhang:** Die Trigger der Sammlungstabellen verbieten Änderungen an `collection_versions.title` und
+  `collection_events.purpose`. Nähme man diese Spalten für B-03 einfach in `WORDING` auf, bräche jede
+  betroffene Löschung mit einem Triggerfehler ab. B-03, B-24 und B-29 brauchen deshalb eine gemeinsame Regel
+  (Korrekturplan, K2).
+- **Einfachste Lösung:** Jede Bereinigung schreibt je geänderter Zeile einen Vermerk (Tabelle, Kennung,
+  Spalte, alter und neuer SHA-256, Anlass, Zeitpunkt); Trigger lassen genau diese Bereinigung zu und sonst
+  keine Änderung.
+- **Aufwand:** M.
+- **Art:** Abweichung. **Schritt:** K2.
+
+### B-30 · P2 · Bekannte Schwachstellen in optionalen Abhängigkeiten der Dokumentverarbeitung
+
+- **Einordnung:** die Schwachstellen sind veröffentlicht (Abfrage vom 28.11., Anhang E); ob sie in diesem
+  System ausnutzbar sind, ist **nicht** geprüft.
+- **Ort:** `uv.lock`, Gruppen `documents` und `embeddings`; Gruppe `dev`.
+- **Beschreibung:** In der Gruppe `documents` haben docling 2.95.0 (11 Einträge, behoben ab 2.118.1 bis
+  2.132.0) und pillow 12.3.0 (über 40 Einträge, behoben in 13.0.0) bekannte Schwachstellen, darunter
+  Pufferüberläufe beim Lesen präparierter Bilder und TIFF-Dateien. In der Gruppe `embeddings` hat
+  transformers 5.8.1 zwei Einträge zu Dateischreibzugriffen. In der Gruppe `dev` hat pytest 8.3.5 einen
+  Eintrag zu vorhersagbaren Verzeichnissen unter `/tmp`. Die Laufzeitgruppen (jinja2, lxml, truststore,
+  starlette, uvicorn, python-multipart) haben keine Einträge.
+- **Auswirkung:** Docling verarbeitet importierte, also nicht vertrauenswürdige Dokumente, auch vertrauliche.
+  Mehrere Einträge betreffen Funktionen, die das Projekt ausdrücklich abschaltet (Nachladen aus dem Netz,
+  externe Plugins); andere (Bildformate in Pillow) können beim Verarbeiten eines präparierten PDF erreicht
+  werden. Ohne Prüfung der Aufrufwege ist das ein Risiko, kein bestätigter Fehler.
+- **Einfachste Lösung:** die betroffenen Pakete auf die behobenen Versionen heben, sofern die Tests und die
+  Docling-Messung grün bleiben; kein neues Paket. Die Abfrage als wiederholbares Skript festhalten.
+- **Aufwand:** S bis M (je nach Verträglichkeit der neuen Docling-Version).
+- **Art:** Risiko. **Schritt:** K4.
 
 ## 9. Bewertung der technischen Schulden
 
@@ -1834,64 +1888,48 @@ eine Testsuite, deren Laufzeit jede Änderung an der Wissensebene mit zwölf Min
 
 ## 10. Konkreter Maßnahmenplan
 
-Jede Maßnahme steht in genau einer Gruppe. Die Reihenfolge innerhalb einer Gruppe ist die empfohlene
-Reihenfolge der Umsetzung. Alle Maßnahmen sind Vorschläge; angenommen oder entschieden ist damit nichts.
+Der verbindliche Plan steht seit Fassung 2 in einem eigenen Dokument:
+[korrekturplan-vor-c2-4.md](korrekturplan-vor-c2-4.md). Er enthält je Korrekturschritt den
+Umsetzungsauftrag mit betroffenen Komponenten, nötigen Architekturentscheidungen, Risiken und
+Abnahmekriterien. Die Zuordnung jedes Befundes steht in der Übersicht von Abschnitt 8.
 
-### 10.1 Zwingend vor C2.4
+### 10.1 Korrekturschritte vor C2.4
 
-Drei kleine, getrennt prüfbare Änderungen und eine Entscheidung.
-
-| Nr. | Maßnahme | Befunde | Aufwand | Abnahme |
-|---|---|---|---|---|
-| M1 | **Wege nach außen schließen.** `authorize(Way.EXPORT)` in Fallpaket, Vergleichsseiten, FtM-Export; eine gemeinsame Weitergabeprüfung je Original; `compare` nimmt den Bereich nicht mehr aus der Auftragsdatei; Entscheidung zu `originals export`, Vorschau und Arbeitsfassung | B-01, Teil von B-16 | M | je Weg ein Test „ohne oder mit unbekannter Stufe entsteht nichts“; `reproduce.py wege-hinaus` und `interner-upload` zeigen Ablehnung |
-| M2 | **Löschung vervollständigen.** Textdatei nach Abbruch entfernen; fehlende Freitextspalten in `WORDING`; Test über alle Textspalten des Schemas; `secure_delete` für die Falldatenbank | B-02, B-03, B-11 | M | `reproduce.py loeschung-textdatei`, `loeschung-freitext`, `falldatenbank` zeigen keinen Rest |
-| M3 | **Laufzeit: die Ursachen mit dem größten Hebel.** Original über den Index suchen; neun fehlende Indizes; verborgene Wortlaute einmal je Vorgang; Status für Listen in einem Durchgang; Blättern auf `/quellen`; Zitatmuster ohne exponentielle Laufzeit | B-04, B-05 Schritte 1, 2, 4, 5, B-10 | M | `measure.py run` auf „klein“ und „mittel“: Anweisungszahl von `/`, `/pruefungen`, `/artikel` hängt nicht mehr an den nicht gezeigten Aussagen; „mittel“ ist bedienbar |
-| M4 | **Entscheidung und Umsetzung: eine Prüfstelle für jeden Modellaufruf.** Was „lokal“ heißt und wie es geprüft wird; `authorize` vor jedem Senden, auch lokal, mit vererbter Stufe, allen Kopien und Sperren; Stufentabelle an einer Stelle | B-06, B-07, B-08 | M | `reproduce.py gesperrt-extern` zeigt in beiden Teilen Ablehnung; Test „neue, unbekannte Stufe lässt nichts zu“ |
-
-Begründung für „zwingend“: M1 und M2 sind bestätigte Fehler in Eigenschaften, die die Dokumentation heute
-zusichert. M3 ist die Voraussetzung dafür, dass die Redaktion die Menge an Aussagen verkraftet, die ein
-Modell in Serie vorschlägt. M4 ist die Grundlage, auf der C2.4 „lokal“ überhaupt behaupten kann.
-
-### 10.2 Sinnvoll vor C2.4
-
-| Nr. | Maßnahme | Befunde | Aufwand |
+| Schritt | Ziel | Befunde | Vorbedingung |
 |---|---|---|---|
-| M5 | Eine Lesung je Vorgang für `Articles`, `Collections`, `Exporter`: eine Verbindung, jede Entscheidung höchstens einmal je Vorgang; die Nachbarn benutzen nur noch diese Schnittstelle | B-05 Schritt 3, B-15 | L |
-| M6 | „database is locked“ als lesbare Meldung statt HTTP 500 und Traceback | B-09 Schritt 1 | S |
-| M7 | CI: Lauf auf `main`, Laufzeiten je Test ausgeben, Zeitgrenze je Test, tote Auslöser streichen, macOS-Lauf kann scheitern, Netzriegel für die ganze Suite | B-20 Punkte 1 bis 3, 6 | S |
-| M8 | Geltenden Freigabestatus in Artikelliste und Übersicht zeigen; deutsche Statusnamen | B-17 | S (nach M3) |
-| M9 | Sammlungsfreigabe und -export als Auftrag | B-18 | S bis M |
-| M10 | Grenzen für die PDF-Textgewinnung | B-19 | S bis M |
-| M11 | Eingefrorenes neu bewerten: was C2.4 übernimmt, wird aktiv geführt; der Rest wird als Tag archiviert | B-22 | S bis M |
-| M12 | Dokumentation berichtigen: Sicherungsanleitung, „keine absoluten Pfade“, Tabelle der ADRs (069, 061, 071) | B-13, B-27 | S |
-| M13 | Protokoll der Modellläufe erweitern (Endpunkt, Dauer, Token, Kennung der Modelldatei, Seed, Kontextlänge, Fassung der Anweisung, Prüfsumme der Antwort); Aufträge mit Abbruch und Zeitgrenze | B-21 | M (erster Abschnitt von C2.4) |
+| K1 | Schutzgrenzen und Modellverarbeitung | B-01, B-06, B-07, B-08, B-14 (Reste nach Abbruch), B-16 (Teil), B-22 | Entscheidung über die ADR zu Modellendpunkten |
+| K2 | Löschung und Wiederanlauf | B-02, B-03, B-11, B-13, B-24 (Teil), B-25, B-29 | – |
+| K3a | Performance ohne Änderung der Transaktionsgrenzen | B-04, B-05 (Schritte 1, 2, 4, 5), B-09 (Meldung), B-10, B-17, B-18, B-19 | – |
+| K3b | Vorgangsbezogener Lesestand | B-05 (Schritt 3), B-15 | gesonderte Architekturfreigabe; nicht Voraussetzung für C2.4 |
+| K4 | Abnahme, Tests, Abhängigkeiten, Dokumentation | B-20, B-27, B-28, B-30 | nach K1 bis K3a |
 
-M5 ist die wichtigste Maßnahme dieser Gruppe. Sie ist größer als die anderen; wenn sie vor C2.4 nicht
-vollständig Platz findet, sollte C2.4 zumindest keine neuen Zugriffe auf private Namen des Wissensspeichers
-hinzufügen.
+Reihenfolge: K1 und K2 können parallel laufen; K3a danach, weil K1 die Prüfstelle ändert, die K3a schneller
+machen soll. K4 schließt jeden Schritt ab und zusätzlich alle zusammen.
 
-### 10.3 Gemeinsam mit D, E, F oder R umsetzen
+### 10.2 Später, mit dem jeweiligen Entwicklungsschritt
 
-| Schritt | Maßnahme | Befunde |
-|---|---|---|
-| D | Konsistenter Lesestand für Schlussprüfungen über mehrere Speicher; damit kurze Haltezeiten der Schreibsperre | B-09 Kern |
-| D | Ein Muster für „Datei plus Zeile“ und für dauerhafte Aufträge; Aufräumen beim Start | B-14 (Reste), B-25 |
-| D | Exportpfade relativ zu einem Exportordner; Sicherungs- und Wiederherstellungsverfahren mit Prüfung | B-12 |
-| D | Integritätsmodell: Trigger gegen Ändern und Löschen einheitlich; Entscheidung über den Journal-Modus | B-24 |
-| E | Kontext und Autorität werden in Fachmodule hineingereicht, nie dort gebaut; Freigabeverwaltung mit Berechtigung im Fachmodul | B-16 |
-| F | Ein Modul für das Schreiben von Exporten mit Manifest (K7); ein Seitengerüst (K6); öffentliche Felder des Manifests von internen trennen | B-14, B-23 |
-| F | Härtung der Redaktion; Verfahren für bekannte Schwachstellen; Basis-Images per Digest | B-26, B-28 |
-| R | Netzzugriffe der Connectoren über `authorize` als Weg „Quellzugriff“; Stufe `rein_lokal` über die Stufentabelle aus M4; Connector-Interface (K5) | geplante Erweiterung |
+| Schritt | Befunde |
+|---|---|
+| C2.4 | B-21 (Protokoll der Modellläufe, Aufträge mit Abbruch und Zeitgrenze) |
+| D | B-09 (konsistenter Lesestand über Speicher), B-12, B-15 (Rest), B-24 (übrige Tabellen), B-25 (dauerhafte Aufträge) |
+| E | B-16 (Freigabeverwaltung und Autorität im Fachmodul) |
+| F | B-14 (ein Schreibmodul, K7), B-23 (Seitengerüst, K6), B-26, B-28 (festes Verfahren) |
+| R | Netzzugriffe der Connectoren über die Prüfstelle; Stufe `rein_lokal` |
+
+### 10.3 Was die Korrekturschritte nicht tun
+
+Keine neue Datenbank, kein neues Frontend, kein Agenten-Framework, keine neue Schicht und keine allgemeine
+Neugestaltung. Jede Änderung an Transaktionsgrenzen braucht vorher eine Architekturfreigabe (K3b).
 
 ### 10.4 Spätere Optimierung bei nachgewiesenem Bedarf
 
 | Maßnahme | Wann |
 |---|---|
-| CI in parallele Gruppen teilen | erst nach M3 neu messen; die heutige Laufzeit hat eine Ursache, die M3 behebt |
+| CI in parallele Gruppen teilen | erst nach K3a neu messen; die heutige Laufzeit hat eine Ursache, die K3a behebt |
 | Journal-Modus WAL | erst mit D, zusammen mit `secure_delete` bewertet; heute gibt es einen Schreiber |
-| Volltextsuche: Prüfung der Treffer in einem Durchgang | wenn die Suche nach M3 bei 10.000 Dokumenten noch über einer Sekunde liegt (heute 4,9 s) |
-| Vorberechnete Zähler für die Übersicht | nur wenn die Übersicht nach M3 und M5 noch zu langsam ist, und nur mit nachgewiesener Invalidierung bei jeder Sperre, Löschung, Stufenänderung und jedem Widerruf |
-| Gemeinsame Erbauer für Tests, feste Altbestände für Migrationstests | nach M5, weil M5 dieselben Tests berührt |
+| Volltextsuche: Prüfung der Treffer in einem Durchgang | wenn die Suche nach K3a bei 10.000 Dokumenten noch über einer Sekunde liegt (heute 4,9 s) |
+| Vorberechnete Zähler für die Übersicht | nur wenn die Übersicht nach K3a und K3b noch zu langsam ist, und nur mit nachgewiesener Invalidierung bei jeder Sperre, Löschung, Stufenänderung und jedem Widerruf |
+| Gemeinsame Erbauer für Tests, feste Altbestände für Migrationstests | nach K3b, weil K3b dieselben Tests berührt |
 | PostgreSQL | nicht vor einem gemessenen Bedarf; Kriterien in Abschnitt 6.8 |
 
 ### 10.5 Nicht umsetzen
@@ -1925,7 +1963,7 @@ Einzelplatz vertretbar, solange sie nicht aus dem Blick geraten.
 | Sinngemäß wiederholter vertraulicher Inhalt in eigenen Worten | technisch nicht erkennbar; nur wörtliche Wiederholung ab 20 Zeichen wird erkannt | bleibt; Aufgabe der prüfenden Person |
 | Semantische Stützung einer Aussage durch ihr Zitat | wird von einer Person entschieden, nicht maschinell geprüft | bleibt, gewollt (drei getrennte Prüfungen) |
 | Suchanfragen an öffentliche Quellen verraten Rechercheinteresse | Connectoren fragen `authorize` nicht | R1 (ADR-075) |
-| Ein Schreiber je Wissensdatenbank; lange Vorgänge blockieren andere | SQLite mit Schreibsperre je Datei | D; für eine Person ausreichend, sobald M3 und M5 die Haltezeiten senken |
+| Ein Schreiber je Wissensdatenbank; lange Vorgänge blockieren andere | SQLite mit Schreibsperre je Datei | D; für eine Person ausreichend, sobald K3a und K3b die Haltezeiten senken |
 | Schlussprüfung liest andere Bereiche ohne gemeinsamen Lesestand | ein Widerruf im Quellbereich genau zwischen Prüfung und `COMMIT` wird erst beim nächsten Lesen sichtbar | D; die Folge ist begrenzt, weil jede spätere Lesung den Export als betroffen meldet |
 | Abhängigkeit von `pdftotext` (Poppler) und, für Docling und Einbettungen, von großen Fremdpaketen | Textgewinnung aus PDF ist darauf angewiesen | bleibt; Versionen sind festgelegt, Modelle werden nur lokal geladen |
 | Geschwindigkeit der Entwicklung | 7.560 Quellzeilen in drei Tagen; drei Prüfrunden je Schritt haben die Fehler innerhalb der Schritte gefunden, nicht die an den Rändern (B-01, B-03) | ein Audit wie dieses nach jedem größeren Schritt; Vollständigkeitstests für handgepflegte Listen |
@@ -1934,20 +1972,21 @@ Einzelplatz vertretbar, solange sie nicht aus dem Blick geraten.
 
 - Verhalten auf dem Zielgerät (MacBook mit Apple Silicon, 32 GB). Alle Zeiten stammen von einem
   Linux-Rechner mit vier Kernen; die Anweisungszahlen sind übertragbar, die Zeiten nicht.
-- Bekannte Schwachstellen der Abhängigkeiten (kein Werkzeuglauf, siehe B-28).
+- Ob die bekannten Schwachstellen der optionalen Abhängigkeiten (B-30) in diesem System ausnutzbar sind.
 - Docling und Einbettungsmodelle unter Last (die optionalen Gruppen waren nicht installiert).
 - Verhalten echter Browser mit PDF-Dateien, die Skripte oder Formulare enthalten.
 - Der große Datensatz mit 50.000 Aussagen, 1.000 Artikeln und 100 Sammlungen zu je 100 Teilen ließ sich mit
   dem heutigen Code nicht aufbauen (Abschnitt 6.2); die Werte dafür sind hochgerechnet und so
   gekennzeichnet.
 - Der Bericht des Voraudits lag nicht als Datei vor (Abschnitt 3).
-- Die Diagramme in Abschnitt 4 sind auf ihre Syntax durchgesehen, aber nicht gerendert worden.
+- Die Diagramme in Abschnitt 4 sind mit Mermaid 11.4.1 in Chromium gerendert und durchgesehen; wie die
+  Ansicht von GitHub sie darstellt, ist nicht geprüft.
 
 ## 12. Empfehlung zur Freigabe von C2.4
 
-**Empfehlung: C2.4 noch nicht freigeben.** Zuerst die vier Maßnahmen aus 10.1 umsetzen und mit den
-vorhandenen Skripten nachmessen. Das sind drei Korrekturen von je ein bis drei Tagen und eine Entscheidung
-des Eigentümers; danach steht C2.4 nichts aus diesem Audit entgegen.
+**Empfehlung: C2.4 noch nicht freigeben.** Zuerst die Korrekturschritte K1, K2 und K3a umsetzen, jeden mit
+Abnahme nach K4, und mit den vorhandenen Skripten nachmessen. K1 setzt eine Entscheidung des Eigentümers
+über die Behandlung von Modellendpunkten voraus. Danach steht C2.4 nichts aus diesem Audit entgegen.
 
 **Begründung.**
 
@@ -1957,7 +1996,7 @@ des Eigentümers; danach steht C2.4 nichts aus diesem Audit entgegen.
    auf einer gemieteten Maschine liegt, und der vorhandene Modellweg kennt die Sperren nicht.
 2. **C2.4 vervielfacht die Zahl der Aussagen, und die Kosten jeder Seite hängen an genau dieser Zahl.**
    Mit 500 Aussagen dauert die Übersicht 8 Sekunden, mit 5.000 Aussagen und 100 Artikeln über 4 Minuten
-   (B-05). Ohne M3 macht der erste größere Lauf eines Modells die Redaktion unbenutzbar.
+   (B-05). Ohne K3a macht der erste größere Lauf eines Modells die Redaktion unbenutzbar.
 3. **Ein Modell liefert ungeprüfte Zitate an eine Funktion mit exponentieller Laufzeit** (B-10).
 4. **Drei Zusicherungen, auf die sich eine Person bei vertraulichen Dokumenten verlässt, halten nicht
    vollständig** (B-01, B-02, B-03). Sie sollten stimmen, bevor mehr vertrauliches Material ins System
@@ -1967,17 +2006,10 @@ des Eigentümers; danach steht C2.4 nichts aus diesem Audit entgegen.
 geprüftem Wissen ist im Schema angelegt (ein Modell kann nichts Wörtliches anlegen und nichts ersetzen;
 verwendbar wird eine Aussage erst durch die Bestätigung einer Person). Die Schutzstufe wird entlang der
 ganzen Kette vererbt. Die Tests fangen Wettläufe und Abbrüche. Es gibt keine überflüssige Infrastruktur.
-C2.4 braucht deshalb keine neue Architektur, sondern die eine Prüfstelle aus M4 und ein vollständiges
-Protokoll der Läufe (M13).
+C2.4 braucht deshalb keine neue Architektur, sondern die eine Prüfstelle aus K1 und ein vollständiges
+Protokoll der Läufe (C2.4).
 
-**Vorschlag für die Reihenfolge.**
-
-| Schritt | Inhalt | Prüfung |
-|---|---|---|
-| 1 | M1 und M2 als ein Korrekturschritt „Wege nach außen und Löschung“ | unabhängige Codeprüfung; `reproduce.py` zeigt Ablehnung und keinen Rest |
-| 2 | M3 als Korrekturschritt „Laufzeit“ | `measure.py` vorher und nachher auf „klein“ und „mittel“; keine Prüfung entfällt |
-| 3 | Entscheidung des Eigentümers zu „lokal“ und zur Prüfstelle (M4); als ADR vorgelegt, nicht von mir angenommen | – |
-| 4 | C2.4, beginnend mit M4 und M13; M5 davor oder parallel | wie bisher: Umsetzungsauftrag, Prüfrunden, Messung |
+**Reihenfolge.** Siehe Abschnitt 10.1 und den [Korrekturplan](korrekturplan-vor-c2-4.md).
 
 **Bedingungen, die ich für C2.4 selbst empfehle** (Vorschläge für den Umsetzungsauftrag):
 
@@ -1993,8 +2025,10 @@ Protokoll der Läufe (M13).
   Wissensspeichers.
 - Die Messung aus Abschnitt 6 wird nach C2.4 wiederholt, mit Vorschlägen im Datensatz.
 
-### Bewertungen
+### Bewertungen (Einschätzung)
 
+Die Noten sind eine begründete Einschätzung, kein Messergebnis. Die Begründungen nennen die Befunde und
+Messungen, auf die sie sich stützen; andere Prüfer können bei denselben Befunden zu anderen Noten kommen.
 Skala 1 (unbrauchbar) bis 10 (vorbildlich), gemessen an den Architekturzielen des Auftrags: lokales
 Einzelplatzsystem, eine Person mit KI-Unterstützung, vertrauliche Arbeitsbereiche.
 
@@ -2190,3 +2224,72 @@ schieben an einer festgelegten Stelle eine Änderung ein und prüfen, dass die S
 ist für diese Art von Zusicherung der richtige Weg. Die Lücken liegen an den Rändern des Systems: Wege nach
 außen, die nicht zum Wissensexport gehören, und Vollständigkeit über Listen, die von Hand gepflegt werden
 (`WORDING`).
+
+## Anhang D: Bestandsaufnahme aller Wege aus einem Arbeitsbereich
+
+Erstellt in der Nachprüfung vom 28.11. aus einer Durchsicht aller Stellen im Paket, die Dateien schreiben
+(`write_text`, `write_bytes`, `open(…, "w")`, `os.replace`, `shutil.copy`), Prozesse starten, das Netz
+erreichen oder in der Redaktion Inhalte ausliefern, ergänzt um die Teilprüfungen. „Prüfstelle“ meint
+`data/protection.py:authorize`. Spalte „Stufe“: ob eine fehlende, unbekannte oder strengere Schutzstufe
+diesen Weg sperrt. Pfade relativ zu `src/open_intelligence/`.
+
+**Wege, auf denen Inhalte den Arbeitsbereich verlassen**
+
+| Weg | Einstieg | Was hinausgeht | Prüfstelle | Stufe | Sperren und Kopien | Abbruch, Reste | Befund, Schritt |
+|---|---|---|---|---|---|---|---|
+| Artikelexport | `knowledge/export.py:export`; CLI; Redaktion als Auftrag | HTML, Manifest | ja, Vorprüfung und Schlussprüfung | ja, vererbt | ja, alle Kopien | Zwischenordner bleibt nach Prozessende | B-14, K1 |
+| Sammlungsexport | `knowledge/collections.py:export`; CLI; Redaktion synchron | HTML je Teil, Manifest | ja, je Teil | ja, strengste der Teile | ja | wie oben | B-14, K1 |
+| Fallpaket | `cases/package.py:build`; `case package` | Seiten, vollständige amtliche Originale, Ausschnitte anderer, Berichte, Freigabevermerk | **nein** | **nein** | Leserecht und Volltextverbot; Weitergaberegel für interne Uploads fehlt | schreibt direkt ins Ziel; bei Ausnahme geleert | B-01, K1 |
+| Vergleichsseiten | `comparison/cli.py:execute`; `compare --out`, `case compare` | voller Text jeder Quelle | **nein** | **nein** | nur Leserecht; Volltextverbot nicht beachtet | direkt ins Ziel | B-01, K1 |
+| Kopie eines Originals | `acquisition/originals_cli.py:190–206`; `originals export` | Bytes des Originals | **nein** | **nein** | nur Leserecht | Zwischendatei, atomar | B-01, K1 |
+| FtM-Export | `graph/cli.py:264–273`; `graph export-ftm` | Entitäten aus Originalen | **nein** | **nein** | Quellregeln je Erfassung; Sperren der Wissensebene nicht | direkt ins Ziel | B-01, K1 |
+| Abdeckungsseite | `cases/cli.py:499`; `case coverage --out` | Namen von Organisationen, Suchen, Fallmitglieder | **nein** | **nein** | – | direkt | B-01, K1 |
+| Auftragsdatei | `cases/cli.py:509`; `case order --output` | Bezeichnungen, SHA-256, Links, Notizen der Mitglieder | **nein** | **nein** | – | direkt | B-01, K1 |
+| Vorschau, Arbeitsfassung (Kommandozeile) | `knowledge/cli.py:838`, `export.py:preview:450` | Artikeltext, wahlweise Kommentare | **nein** | **nein** | Sichtbarkeit (verborgene Passagen) | direkt | B-01, K1 (Entscheidung: prüfen oder ausdrücklich als intern) |
+| Vorschau, Markdown-Download (Redaktion) | `redaktion/writing.py:370, 378` | wie oben, als Download im Browser | **nein** | **nein** | Sichtbarkeit | – | B-01, K1 (wie oben) |
+| Teilung | `knowledge/store.py:share`, `knowledge/shared.py` | eine Aussage, live gelesen | ja (eigene Prüfung) | ja | ja | eine Transaktion | – |
+| Recherchefreigabe | `knowledge/research.py`, `data/releases.py` | Treffer aus freigegebenen Bereichen | ja (eigene Prüfung) | ja, Bereich ohne Stufe ausgeschlossen | ja | – | – |
+| Externer Modellaufruf, Endpunkt nicht gelistet | `ai/cli.py` (`analyze-original`), `reports/cli.py` (eingefroren) | Textausschnitte | ja, vor jeder Anfrage | ja | **eine Kopie, keine Sperren** (`analyze-original`) | Ergebnisdatei `.tmp` | B-06, K1 |
+| Modellaufruf, Endpunkt gelistet | `ai/cli.py:279, 395`, `reports/cli.py:211` | Textausschnitte | **nein** | **nein** | **nein** | wie oben | B-07, K1 |
+| Modellvorschläge speichern | `KnowledgeStore.propose`, `Articles.propose(model_run=…)` | nichts (Prüfung nach dem Lauf) | ja, nachträglich | teils (Literal) | ja | – | B-08, K1; Aufrufer erst in C2.4 |
+| Berichtsexport | `reports/cli.py` (`report --out-dir`, eingefroren) | Bericht mit Zitaten | **nein** (kein `Way.EXPORT`) | **nein** | Sperren beim Suchen | exklusives Anlegen | B-01, B-22, K1 |
+| Connector-Abrufe | `acquisition/http.py`, `case collect` | Suchbegriffe, Kennungen | **nein** | **nein** | – | – | geplant mit R1 (ADR-075) |
+| Git-Push der Bewertungen | `review/gitsync.py:172` (eingefroren) | Bewertungen des Goldkorpus | **nein** | – | – | – | B-22, K1 (Entscheidung zu eingefrorenen Wegen) |
+
+**Keine Wege nach außen, aber zu beachten**
+
+| Stelle | Was geschieht | Bewertung |
+|---|---|---|
+| Anzeige eines Originals in der Redaktion (`redaktion/app.py:517, 523`) | Bytes an den lokalen Browser, `Cache-Control: no-store` | Anzeige für die Bedienperson; der Browser kann speichern |
+| Hintergrundaufträge (`redaktion/jobs.py`) | Import, Vorprüfung, Artikelexport im selben Prozess | gleiche Prüfungen wie die Anfrage; ein abgebrochener Export hinterlässt seinen Zwischenordner |
+| `pdftotext` (`documents/source_text.py:74`) | PDF über die Standardeingabe | keine Kopie außerhalb des Bereichs |
+| Chrome für den PDF-Druck (`cases/report.py:428`) | temporäres Profil unter `/tmp`, Seite als `file://`-Adresse | **nicht geprüft**, ob Chrome Seiteninhalte im Profil oder Cache ablegt; Hintergrundnetz ist abgeschaltet, sonstiges Netz nicht |
+| Docling (`documents/extract.py`) | Verarbeitung im Prozess, offline | **nicht geprüft**, ob Docling bei DOCX, XLSX oder PPTX temporäre Dateien außerhalb des Bereichs anlegt |
+| Analyseergebnisse, Berichtsdatensätze | `.tmp`-Dateien im Bereich, danach `os.replace` | nach einem Abbruch erfasst eine Löschung sie nicht (B-25, K2) |
+| Goldkorpus-Zwischenspeicher (`review/gold.py:784–852`, eingefroren) | Originale des öffentlichen Goldkorpus aus einem eigenen Speicher | keine Inhalte eines Arbeitsbereichs |
+| Ausgabe auf dem Terminal (`--json`, Listen) | Inhalte auf stdout | lokal; die Bedienperson entscheidet über die Weiterleitung |
+| Protokolle | nur stderr, keine Datei | in Ordnung |
+
+**Ergebnis.** Von 18 Wegen nach außen fragen heute 4 eine Prüfstelle vollständig (Artikel- und
+Sammlungsexport, Teilung, Recherchefreigabe). 2 fragen sie unvollständig: der externe Modellaufruf
+(vollständig im Berichtsweg, in `analyze-original` nur mit einer Kopie und ohne Sperren) und das Speichern
+von Modellvorschlägen (erst nach dem Lauf). 12 fragen sie nicht. Davon sind die Connector-Abrufe
+ausdrücklich für R1 geplant, und der Git-Push der Bewertungen enthält keine Inhalte eines Arbeitsbereichs.
+
+## Anhang E: Bekannte Schwachstellen der Abhängigkeiten (Abfrage vom 28.11.2026)
+
+Quelle: JSON-Schnittstelle von PyPI je Paket und Version (`https://pypi.org/pypi/<name>/<version>/json`, Feld
+`vulnerabilities`, gespeist aus der OSV-Datenbank). Abgefragt: alle 116 Pakete aus
+`uv export --locked --all-groups --all-extras --no-emit-project`; alle Abfragen erfolgreich. Zurückgezogene Einträge sind nicht
+gezählt.
+
+| Paket | Version | Gruppe | Einträge | Behoben ab | Bemerkung |
+|---|---|---|---:|---|---|
+| docling, docling-slim | 2.95.0 | `documents` (optional) | 11 Schwachstellen (je als GHSA und PYSEC geführt) | 2.118.1 bis 2.132.0 | mehrere betreffen abgeschaltete Funktionen (Nachladen aus dem Netz, externe Plugins, gerenderte HTML-Seiten); andere betreffen Eingabeformate (METS-Archive, DoclingDocument-JSON, Tabellenspannen) |
+| pillow | 12.3.0 | `documents` (über docling) | über 40 | 13.0.0 | Pufferüberläufe und Endlosschleifen beim Lesen präparierter Bilder (TIFF, GIF, PDF, BMP, JPEG 2000) |
+| soupsieve | 3.0.4 | `documents` | 1 | 4.0.0 | Laufzeit bestimmter Selektoren |
+| transformers | 5.8.1 | `embeddings` (optional) | 2 | 5.10.0 bzw. noch keine | Dateischreibzugriffe beim Laden entfernter Dateien; das Projekt lädt nur lokal (`local_files_only`, `trust_remote_code=False`) |
+| pytest | 8.3.5 | `dev` | 1 | 9.0.3 | vorhersagbare Verzeichnisse unter `/tmp` auf Mehrbenutzersystemen |
+| jinja2, lxml, truststore, starlette, uvicorn, python-multipart | – | Laufzeit, Redaktion | 0 | – | – |
+
+Bewertung in B-30. Die Abfrage lässt sich ohne zusätzliches Werkzeug wiederholen; K4 hält sie als Skript fest.
