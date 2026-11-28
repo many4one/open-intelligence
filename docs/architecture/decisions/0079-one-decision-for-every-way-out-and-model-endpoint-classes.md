@@ -1,0 +1,227 @@
+# ADR-079: One Decision for Every Way Out, Bound to What Leaves, and Classes of Model Endpoints
+
+Status: Accepted
+
+Decision context: Architecture and code audit II after C2.3 ([report](../../audits/architecture-audit-after-c2-3.md),
+findings B-01, B-06, B-07, B-08, B-14, B-16, B-22) and the owner's architecture approval of the correction plan
+on 28 November 2026 (decisions E1–E4, binding additions 1–3). Correction step K1 of
+[docs/audits/korrekturplan-vor-c2-4.md](../../audits/korrekturplan-vor-c2-4.md). Accepted by the owner on 28 November 2026 with the
+implementation conditions in section 9. Accepted means decided, not built: the implementation is correction step K1.
+
+Historical relationship: Amends [ADR-071](0071-workspace-protection-levels-and-one-authorization.md) (one
+authorization for every way out) and [ADR-039](0039-controlled-external-ai-processing.md) (external AI processing). The
+protection levels, their fail-closed reading and "only stricter" stay as ADR-071 decided. Replaced are: the
+signature `authorize(ctx, authority, way, originals)`, in which the caller supplies the originals; the exemption of
+endpoints in `OI_TRUSTED_MODEL_ENDPOINTS`; and the caller's own statement whether a model run was external.
+[ADR-075](0075-connector-catalogue-and-outbound-search-queries.md) (connector requests, `rein_lokal`) stays planned
+for R1 and uses the decision defined here.
+
+## Context
+
+ADR-071 says that one place decides every way out. The audit found that this holds for the article and collection
+export, sharing and research releases, but not for 12 of 18 ways (audit, appendix D): the case package, the compare
+pages, the copy of an original, the FtM export, the coverage page, the order file, previews and working copies,
+the frozen report export, and model calls to listed endpoints. Where `authorize` is called, the caller hands it the
+originals to check; `analyze-original` hands it one copy and no blocks, so a blocked original can be sent to an
+external provider (B-06). An endpoint listed in `OI_TRUSTED_MODEL_ENDPOINTS` is never checked, even for a workspace
+at `keine_externe_ki` and even when it is a rented machine behind a tunnel (B-07). Which level excludes what is
+written as string literals in three places (B-08).
+
+The cause is the same each time: the caller decides what the decision sees.
+
+## Decision
+
+### 1. Three parts with separate responsibilities
+
+| Part | Responsibility | Where | Depends on |
+|---|---|---|---|
+| **Resolution** (fachliche Auflösung) | Turns a subject (an article version, a collection version, claims, a case, originals) into the facts that matter for protection: the exact content that will leave, the originals it rests on, the shares and bases it uses with their recorded levels, the approval it relies on. | In the module that owns the subject: `knowledge/` for versions, claims and shares; `cases/` for cases; `data/` for plain originals | its own stores and `data/` |
+| **Decision** (Schutzentscheidung) | Decides one way for one subject: reads the workspace level, all copies of every original and their stored and current rules, the blocks of every partition it reads, and asks the subject for its facts **at the moment of the decision**. Fail closed. | `data/protection.py` | `data/` only |
+| **Enforcement** (technische Durchsetzung) | Moves the content out only as the decision allows: a writer for files, a guard inside every model adapter. | `data/output.py` (files, new and small) and `ai/model.py` (models) | `data/protection.py` |
+
+**No cycle between `data/` and `knowledge/`.** The decision does not import the knowledge layer, neither at module
+level nor in a function. It defines a small protocol, a *subject*, that the owning modules implement:
+
+```
+class Subject(Protocol):
+    kind: str                       # "article_version", "collection_version", "claims", "case", "originals"
+    reference: str                  # stable identifier (uid and version number, or SHA-256 list)
+    def facts(self, ctx, authority) -> Facts: ...
+```
+
+`Facts` is a frozen record defined in `data/protection.py`. Only resolvers create subjects; adapters receive a
+subject from a resolver function of the owning module (for example `Articles.output_subject(slug, number)`) and
+pass it on unchanged. The decision calls `facts()` itself, so the facts are always read at the moment of the
+decision and never supplied by the caller. The knowledge layer depends on `data/`, as today; `data/` depends on
+nothing above it. Two resolvers in two packages already exist on day one (knowledge, cases), so the seam is real.
+
+**No overloaded central function.** The decision is one function per question, not one function with many modes:
+`decide_output(ctx, authority, subject, way, purpose)` for files and `decide_model_request(ctx, authority, subject,
+endpoint, request_sha256)` for model calls. The level table (section 4) and the copy and block rules are small
+helpers beside them.
+
+### 2. The decision is bound to what leaves
+
+`Facts` contains the **SHA-256 of the exact content** that will leave: for a file output the manifest of all files
+(path and SHA-256 of each) produced by the resolver from the subject; for a model request the SHA-256 of the
+request body. It also contains the version identifiers (uid, number, SHA-256 of the version), the SHA-256 of every
+original involved, the purpose, and, for a model call, the endpoint as resolved (section 5).
+
+The decision returns a **permit** (Bescheid) that carries all of this. Enforcement accepts only a permit, and only
+for exactly that content:
+
+- the file writer computes the SHA-256 of every staged file and refuses to move anything unless they equal the
+  permit's manifest;
+- the model guard computes the SHA-256 of the request it is about to send and refuses unless it equals the permit's
+  `request_sha256`, and it sends only to the endpoint named in the permit.
+
+A caller can therefore not have one subject checked and output another, nor change the content after the check. A
+permit is not stored as a permission: it is used once, and the next output or request is decided again.
+
+### 3. Every way out, including internal working outputs
+
+Every way listed in appendix D of the audit goes through the decision: released exports, the case package, compare
+pages, the copy of an original, the FtM export, the coverage page, the order file, previews and Markdown working
+copies (owner decision E3: a way of its own, kind `interne Arbeitsausgabe`, checked for level and blocks but not
+for passing-on rules), the frozen report export and the frozen model commands (owner decision E4: connected to the
+new decision, nothing else changed). Sharing and research releases keep their own checks and are listed in the same
+table of ways, so the list of ways stays in one place. Connector requests are listed as "not decided yet, R1".
+
+A test lists every caller of the decision and every module that writes outside the store or opens a network
+connection; a new one fails the test until it is added to the table of ways.
+
+### 4. One table of levels
+
+`data/protection.py` holds the only table that says, per level, which ways are allowed and how the levels are
+ordered. Import, decision and article proposals ask this table. A level that is not in the table allows nothing.
+An unknown, missing or unreadable level, of the workspace or of anything inherited, allows no way out.
+
+### 5. Classes of model endpoints
+
+The class is derived by the decision from the configuration and the connection, never stated by the caller:
+
+| Class | Meaning | `standard` | `keine_externe_ki` | unknown level |
+|---|---|---|---|---|
+| **extern** | any endpoint that is neither local nor administratively trusted | only with the operator's opt-in for the run and `EXTERNAL_PROCESS` of every original involved | refused | refused |
+| **administratively trusted** (administrativ vertrauenswürdig) | a remote endpoint the operator declares to be own infrastructure (today `OI_TRUSTED_MODEL_ENDPOINTS`, e.g. a rented GPU behind an SSH tunnel) | allowed without a per-run opt-in; `EXTERNAL_PROCESS` of every original involved **is required** (owner decision E2) | **refused** | refused |
+| **local** | the model runs on this machine, under the conditions below | allowed | allowed | refused |
+
+An entry in `OI_TRUSTED_MODEL_ENDPOINTS` never makes an endpoint local and never lifts a level. The class, the
+resolved address and the configuration are recorded with every model run.
+
+**Technical conditions for "local"** (all required): the connection goes to a loopback address (`127.0.0.0/8`,
+`::1`) or a Unix socket, checked on the resolved address, not on a name; no proxy is used for it (proxy variables are
+ignored for model connections) and redirects are not followed; the endpoint is registered for the workspace as a
+local model runtime (runtime, model, model file digest where the runtime reports one), with who registered it and
+when. Where the platform allows it, the process serving the port is compared with the registered runtime; this is a
+plausibility check, not proof.
+
+**What cannot be checked.** A loopback address and the operator's registration are no guarantee of local
+processing. A port on loopback can be forwarded to a remote machine (SSH tunnel, `socat`, a local proxy); the model
+runtime itself can pass requests on (cloud models, remote back ends); another process or user of the same machine can
+serve the port; and no check sees which connections the serving process opens in turn.
+
+**Required operational safeguards for protected processing.** A workspace at `keine_externe_ki` may use a model only
+when the operator keeps these safeguards, and the documentation for operators states them as binding:
+
+1. the model runtime has no network access while it serves requests (application firewall on macOS, own network
+   namespace on Linux); downloading a model is a separate, deliberate step;
+2. the runtime offers no cloud or remote models, and the registered model file is local with a recorded digest;
+3. no tunnel, proxy or port forwarding ends on the registered port;
+4. the machine is used by the operator alone (separation of users and tenants is step E).
+
+The system records the registration and the technical checks with every run; it cannot record whether the
+safeguards were kept. A stricter level that also enforces network isolation technically (`netzisoliert`, ADR-071
+"not covered yet") stays with steps E and R.
+
+### 6. Two moments of decision, and their limits
+
+The decision is asked at the start (preflight) and again at the last moment before content leaves: for files right
+before the staged content is moved into the target, for models right before every single request. A refusal at the
+last moment leaves nothing in the target.
+
+**Limits, stated and not promised away.** Once content has been moved into a target directory or a request has been
+sent, the system cannot take it back. A block, revocation or stricter level that takes effect after the last
+decision applies to the next output or request only; an output already written is then reported as affected, a run
+already sending stops before its next request. A request in flight is not cancelled by the system.
+
+### 7. Staging in controlled local storage
+
+Outputs are assembled in a staging directory **inside the store** (`<store>/ausgaben/<uid>/`), never in the target
+directory and never in the system temporary directory, so that confidential content is not in an external,
+synchronised or publicly reachable directory before the last decision.
+
+- **Same file system:** after the last decision the staged directory is renamed into place in one step.
+- **Different file system:** after the last decision the content is copied into a hidden directory next to the
+  target, synchronised to disk, then renamed into place. Content reaches the target file system only after the last
+  decision; an interruption during the copy leaves an incomplete hidden directory, which is reported and removed by
+  the next output (below).
+- **Symbolic links:** the target is resolved once; a target that is or lies under a symbolic link component chosen
+  after resolution, that lies inside the store, or that already exists is refused. Files are created exclusively
+  and without following links.
+- **Parallel outputs:** each output has its own staging directory and holds an exclusive lock on it while it runs;
+  two outputs to the same target are serialised by a lock on the resolved target path; the second one finds the
+  target existing and is refused.
+- **Interrupted processes and clean-up:** a staging directory whose lock can be taken without waiting belongs to a
+  process that has ended and is removed; one whose lock is held belongs to a running output and is left alone.
+  Clean-up never touches a running output.
+- **Synchronised targets:** if the target lies in a directory that the system recognises as synchronised (iCloud
+  Drive, Dropbox, OneDrive, Google Drive), an output from a workspace at `keine_externe_ki` is refused. The
+  recognition is heuristic; it does not replace the operator's choice of target.
+
+### 8. Responsibility boundaries
+
+| Area | Responsibility of the system | Responsibility of the operator |
+|---|---|---|
+| Store directory (originals, databases, text versions, staging) | protection levels, blocks, deletion, decisions | the store is not inside a synchronised or backed-up folder unless intended; disk encryption |
+| Target directories of outputs | the decision and the permit up to the moment of the move | everything after the move: copies, synchronisation, sharing, deletion |
+| Model endpoints | class, technical checks, decision before every request, record | operational safeguards (section 5) |
+| Terminal output (`--json`, lists) | prints only what the command shows; no decision | where the output goes (redirection, logs, screen sharing) |
+| Browser of the Redaktion | `Cache-Control: no-store`, CSP, no scripts; downloads are ways out and decided | what the browser keeps (downloads, history, extensions) |
+| Chrome for PDF printing | started with a temporary profile in the store's staging, background networking off | – (not verified whether Chrome stores page content in its profile; the profile is removed with the staging) |
+| Docling and other document libraries | run offline, in process, on content from the store | – (not verified whether they write temporary files outside the store; the documentation says so) |
+| Operating system temporary directory | not used for content | – |
+| Logs | stderr only, no content beyond messages | where stderr goes |
+| Synchronisation and backup services | refuse synchronised targets for `keine_externe_ki` (heuristic) | which folders are synchronised; backups (step D) |
+
+### 9. Implementation conditions for K1 (owner, 28 November 2026)
+
+1. **No smuggled subjects, facts or permits.** A protocol and a frozen record do not by themselves keep a regular
+   caller from handing in an arbitrary subject, incomplete facts or a self-made permit. The implementation must
+   make these unavailable to regular callers: subjects are created only by the resolver functions of the owning
+   modules, facts are requested only by the decision, and a permit is accepted by enforcement only if this
+   decision issued it in this process for this operation (for example through a registry of issued permits held
+   by the decision, not through fields a caller can fill). Tests try each of the three and must be refused.
+2. **Trust boundary.** The resolvers are part of the trusted implementation. The architecture protects against
+   programming errors of callers, not against arbitrary foreign Python code in the same process, which can
+   replace any function. This limit is part of the documentation.
+3. **Binding of a permit.** Beyond content, version, sources, purpose and endpoint (section 2), a permit is bound
+   to the workspace, the authority, the way, the resolved target and the one operation it was issued for. It is
+   not accepted for another target or another operation, and not twice.
+4. **Races between the last check and the output.** The implementation considers what can change between the
+   last decision and the actual output and does not weaken existing lock guarantees: the target path and symbolic
+   links (checked again at the move, on the opened directory where the platform allows it), the staged files
+   (hashed after they are closed, moved as the files that were hashed), the resolved model endpoint and the
+   connection actually used (the address the socket is connected to is compared with the permit before the
+   request body is written).
+5. **User interface.** A later interface distinguishes an administratively registered local model from
+   technically proven network isolation, and never shows the first as the second.
+6. **Chrome and Docling.** K1 examines both for outbound connections and temporary files. A property that was not
+   examined is not presented as a guaranteed security property, neither in documentation nor in the interface.
+
+## Consequences
+
+- Ways that were open become decided: a workspace without a level no longer produces case packages, compare pages,
+  copies, working copies or FtM files until the operator sets a level. This is the fail-closed default ADR-071
+  intended.
+- Users of a rented GPU lose model processing for `keine_externe_ki` workspaces; for `standard` they need
+  `EXTERNAL_PROCESS` from every original.
+- The CLI contract changes where commands are refused; each change is listed in the pull request of K1.
+- The frozen model commands are changed only to use the decision and the guarded adapter.
+- C2.4 builds its model calls on the guarded adapter; it cannot send without a permit.
+
+## Non-Decisions
+
+- Network access of connectors (R1, ADR-075) and the level `rein_lokal`.
+- A technically enforced `netzisoliert` level, users, roles and tenants (E).
+- A shared writer module for all export manifests (K7, step F); this ADR only defines staging, permit and move.
