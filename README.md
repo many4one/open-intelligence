@@ -1066,7 +1066,11 @@ writes itself; the system stores a reference to the share, never a copy of the c
   decides that it stands without it (`knowledge basis release CLAIM --reason TEXT`, or on the claim's page).
   That is possible only for a claim with verified evidence and a person's confirmation of its own, whose text
   does not repeat the shared wording; reviews, approvals and exports made with the basis do not come back, and
-  the protection level that came with the share stays with the claim.
+  the protection level that came with the share stays with the claim (the strictest one where it cannot be
+  told any more). The decision holds for the evidence state it was made for; after a change of the claim's
+  evidence a person decides again.
+- A corrected claim keeps the bases and the protection level of the claim it corrects, never a decision made
+  for it, and must not repeat the shared wording either.
 - An article text that cites such a claim must not repeat the shared claim's wording either.
 - When a share ends (revoked, another evidence state, a block or deletion at its origin, a withdrawn source
   permission, a missing protection level, unreadable share data), everything that rests on it is reported as

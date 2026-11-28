@@ -120,10 +120,22 @@ zweite Regel und keinen Zwischenspeicher; gespeichert sind nur Verweise.
   (eigener, geprüfter Beleg; Bestätigung einer Person für den jetzigen Belegstand oder technisch geprüfter
   Wortlaut; nicht ersetzt; Text nicht verborgen), (3) ihr Text den Wortlaut der Teilung nicht wiederholt,
   soweit die Teilung noch lesbar ist, (4) eine Begründung angegeben ist. Vermerkt werden wer, wann, warum und
-  die `uid` des Belegstands; zurückgenommen wird die Entscheidung nicht.
+  die `uid` des Belegstands, als eigene Zeile (`basis_releases`), die nie geändert oder gelöscht wird.
+- **Die Entscheidung gilt für genau den Belegstand, für den sie getroffen wurde.** Bekommt die Aussage einen
+  anderen Belegstand, zählt sie nicht mehr: Die Aussage ist nicht verwendbar, bis eine Person für den neuen
+  Belegstand neu entscheidet. Frühere Entscheidungen bleiben vermerkt.
+- **Korrigierte Aussagen** (`supersedes`): Eine korrigierte Fassung erhält die Grundlagen ihrer Vorgänger
+  über die ganze Korrekturkette als eigene Zeilen. Eine nicht beendete Grundlage muss auch für sie gelten,
+  eine beendete bleibt beendet. Eine Entscheidung für einen Vorgänger wird nie übernommen; die Korrektur
+  braucht eigenen Beleg, eigene Bestätigung und eigene Entscheidung. Ihr Text wird gegen den Wortlaut der
+  Teilungen der Vorgänger verglichen. Die geerbte Schutzstufe geht mit.
 - Die Entscheidung holt nichts zurück: Passagenprüfungen und Freigaben aus der Zeit der Grundlage sind
-  verfallen, Exporte bleiben betroffen, die Schutzstufe der Teilung bleibt an der Aussage (als Stufe
-  vermerkt, solange sie Grundlage war; ohne Vermerk gilt die strengste). Eine noch nicht beendete Grundlage
+  verfallen, Exporte bleiben betroffen, die Schutzstufe der Teilung bleibt an der Aussage. **Eine Stufe,
+  die einmal galt, bleibt:** Sie wird beim Nennen vermerkt und von keiner späteren Lesung unterschritten.
+  Beim Beenden wird die strengste aus Vermerk und jetziger Stufe festgehalten, wenn die Teilung dann in
+  ihrem Belegstand lesbar ist; ist sie es nicht (widerrufen, geändert, unlesbar), gilt die strengste Stufe.
+  Ohne Vermerk gilt die strengste. Beim Weiterteilen wird die geerbte Stufe unter der Schreibsperre erneut
+  gelesen; ist sie inzwischen strenger, wird nicht geteilt. Eine noch nicht beendete Grundlage
   muss weiter gelten. Auch wer nach dem Beenden eine andere Teilung nennt, braucht die Entscheidung.
 - **Wortlautsperre über die eigene Aussage:** Ein Artikeltext, der eine Aussage zitiert, die auf einer
   Teilung beruht oder beruhte, darf deren Wortlaut und Zitate nicht wiederholen (Weg Teilung → eigene
@@ -154,8 +166,9 @@ und die `uid` des Belegstands, nicht Wortlaut oder Zitat der geteilten Aussage.
 Aussageseite („Grundlage: geteilte Aussagen“), Artikelseite (Probleme).
 
 **Migration.** Schema 8 → 9 ergänzt `passages.shares` (Vorgabe `[]`), 9 → 10 legt `claim_bases` an, 10 → 11
-ergänzt dort die Entscheidung nach dem Ende (`released_*`) und die vermerkte Schutzstufe (`level`) und
-ersetzt den Trigger, der eine Grundlage festschreibt. Alle
+ergänzt dort die vermerkte Schutzstufe (`level`), 11 → 12 legt die Tabelle der Entscheidungen
+(`basis_releases`) an; eine Entscheidung aus einem Zwischenstand dieses PR (Spalten `released_*`) wird
+einmal unverändert übernommen. Alle
 Schritte laufen in der Transaktion von `sqlite_schema.upgrade`, sind wiederholbar und ändern keine
 Bestandszeile und keine `uid` (Tests mit Inhalts- und UID-Prüfsummen je Tabelle; früher gemachte
 Passagenprüfungen gelten weiter).
@@ -189,6 +202,12 @@ Passagenprüfungen gelten weiter).
 - **Kosten.** Jede Verwendung von etwas, das auf einer Teilung beruht (Stand einer Aussage, Artikelprobleme,
   Exportliste, Aussagenindex), liest andere Arbeitsbereiche, je Teilung zweimal (C2.1). Bei Ketten von
   Teilungen wächst das mit der Länge der Kette.
+- **Strengste Stufe im Zweifel:** Wird eine Grundlage beendet, nachdem die Teilung widerrufen oder unlesbar
+  wurde, trägt die Aussage dauerhaft `keine_externe_ki`, auch wenn nie eine strengere Stufe galt. Das ist
+  gewollt (fail closed) und lässt sich nicht zurücknehmen.
+- **Eine Korrektur aus der Zeit vor dieser Regel** ohne eigene Grundlagenzeilen ist nicht verwendbar, bis
+  eine Person die Grundlage für sie nennt oder entscheidet; das System legt die Zeilen nicht nachträglich
+  von sich aus an.
 - **Die Entscheidung „gilt ohne die frühere Grundlage“ ist ein Urteil einer Person.** Das System prüft die
   vier Bedingungen, nicht, ob die Aussage inhaltlich ohne die geteilte Aussage trägt. Der Name der Person
   ist nicht authentifiziert; eine zweite Person wird nicht verlangt (Schritt E).

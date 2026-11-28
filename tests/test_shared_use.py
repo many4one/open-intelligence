@@ -777,7 +777,7 @@ def test_ending_the_only_basis_does_not_make_the_claim_usable_again(root, made, 
     assert row["ended_reason"] == "nicht mehr gebraucht" and row["status"] == "ended" and row["released_at"] is None
     for statement in ("DELETE FROM claim_bases", "UPDATE claim_bases SET share = 'x'",
                       "UPDATE claim_bases SET ended_at = NULL, ended_by = NULL, ended_reason = NULL",
-                      "UPDATE claim_bases SET released_at = 'x'"):  # a decision without who, why and state
+                      "UPDATE claim_bases SET level = 'x'"):  # the level of an ended basis is fixed
         with pytest.raises(sqlite3.DatabaseError):
             with sqlite3.connect(knowledge.path) as db:
                 db.execute(statement)
@@ -825,10 +825,11 @@ def test_only_a_persons_decision_under_stated_conditions_releases_a_claim_from_a
     assert knowledge.status(claim)["usable"] and knowledge.status(claim)["basis"] == "released"
     with pytest.raises(KnowledgeError, match="no ended basis"):
         knowledge.release_from_bases(claim, reason="noch einmal", actor="anna")
-    with pytest.raises(sqlite3.DatabaseError):  # the decision is never taken back or rewritten
-        with sqlite3.connect(knowledge.path) as db:
-            db.execute("UPDATE claim_bases SET released_at = NULL, released_by = NULL, released_reason = NULL, "
-                       "released_state = NULL WHERE released_at IS NOT NULL")
+    for statement in ("DELETE FROM basis_releases", "UPDATE basis_releases SET actor = 'x'",
+                      "UPDATE basis_releases SET state_uid = (SELECT uid FROM evidence_states LIMIT 1)"):
+        with pytest.raises(sqlite3.DatabaseError):  # the decision is never taken back or rewritten
+            with sqlite3.connect(knowledge.path) as db:
+                db.execute(statement)
     # a basis that is not ended still has to hold: the decision frees from ended bases only
     again = knowledge.add_basis(claim, record["uid"], actor="jutta")
     assert knowledge.status(claim)["basis"] == "ok"
@@ -980,14 +981,26 @@ def test_a_basis_changed_between_preflight_and_export_stops_the_export(root, mad
     assert rows(library(root)[0].path, "SELECT count(*) FROM exports") == [(0,)]
 
 
-def test_the_step_to_version_11_keeps_every_basis_and_its_uid_and_can_run_again(root, made):
+@pytest.mark.parametrize("was", ["version 10", "interim state with a decision in columns"])
+def test_the_steps_to_version_12_keep_every_basis_and_decision_and_can_run_again(root, made, was):
     record, claim, basis = based(root, made)
     knowledge = store_of(root, LIBRARY)
-    with sqlite3.connect(knowledge.path) as db:  # the database as 4e2d71e left it: no decision, no level
-        db.execute("DROP TRIGGER claim_bases_fixed")
-        for column in ("level", "released_at", "released_by", "released_reason", "released_state"):
-            db.execute(f"ALTER TABLE claim_bases DROP COLUMN {column}")
-        db.execute("PRAGMA user_version = 10")
+    state_uid = knowledge.status(claim)["state_uid"]
+    with sqlite3.connect(knowledge.path) as db:
+        for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN "
+                                  "('claim_bases', 'basis_releases')").fetchall():
+            db.execute(f"DROP TRIGGER {name}")
+        db.execute("DROP TABLE basis_releases")
+        if was == "version 10":  # the database as 4e2d71e left it: no level, no decision
+            db.execute("ALTER TABLE claim_bases DROP COLUMN level")
+            db.execute("PRAGMA user_version = 10")
+        else:                    # as 83a89cf left it: one decision, kept in columns of the basis
+            for column in ("released_at", "released_by", "released_reason", "released_state"):
+                db.execute(f"ALTER TABLE claim_bases ADD COLUMN {column} TEXT")
+            db.execute("UPDATE claim_bases SET ended_at = '2026-11-27T10:00:00+00:00', ended_by = 'jutta', "
+                       "ended_reason = 'beendet', released_at = '2026-11-27T11:00:00+00:00', released_by = 'anna', "
+                       "released_reason = 'eigener Beleg', released_state = ?", (state_uid,))
+            db.execute("PRAGMA user_version = 11")
     before = table_digests(knowledge.path)
     for _ in range(2):
         report = store_of(root, LIBRARY).migrate()
@@ -998,11 +1011,274 @@ def test_the_step_to_version_11_keeps_every_basis_and_its_uid_and_can_run_again(
                 after["tables"][name][k] for k in ("rows", "content", "uids")), name
     knowledge = store_of(root, LIBRARY)
     [kept] = knowledge.bases(claim)
-    assert (kept["uid"], kept["share"], kept["holds"], kept["level"]) == (basis["uid"], record["uid"], True, None)
-    # a basis from before the step has no recorded level: once ended it counts as the strictest
-    knowledge.end_basis(kept["id"], reason="beendet", actor="jutta")
-    knowledge.release_from_bases(claim, reason="eigener Beleg", actor="anna")
-    assert knowledge.status(claim)["basis_protection"] == "keine_externe_ki"
+    assert (kept["uid"], kept["share"]) == (basis["uid"], record["uid"])
+    if was == "version 10":
+        assert kept["holds"] and kept["level"] is None
+        # a basis from before the step has no recorded level; the share can be read at its end: that level
+        knowledge.end_basis(kept["id"], reason="beendet", actor="jutta")
+        knowledge.release_from_bases(claim, reason="eigener Beleg", actor="anna")
+        assert knowledge.status(claim)["basis_protection"] == "standard"
+    else:  # the decision is taken over once, as it was recorded, and counts for the state it was made for
+        assert rows(knowledge.path, "SELECT basis, claim, state_uid, at, actor, reason FROM basis_releases") == [
+            (kept["id"], claim, state_uid, "2026-11-27T11:00:00+00:00", "anna", "eigener Beleg")]
+        assert kept["status"] == "released" and knowledge.status(claim)["usable"]
+        assert knowledge.status(claim)["basis_protection"] == "standard"  # the level recorded with the basis
     with pytest.raises(sqlite3.DatabaseError):
         with sqlite3.connect(knowledge.path) as db:
             db.execute("UPDATE claim_bases SET share = 'x'")
+
+
+# == second review of PR #183 (83a89cf): three further findings, each with a test that fails there ==================
+
+def corrected(root, claim, text="Korrigierte eigene Einordnung: Die Kostenfrage bleibt in der Branche offen.",
+              workspace=LIBRARY, confirm=True):
+    """A corrected version of ``claim`` (``supersedes``), with evidence of its own and a person's confirmation."""
+    knowledge = store_of(root, workspace)
+    [sha] = knowledge.claim_sources(claim)
+    new = knowledge.add_claim(text, kind="einordnung", rendering="sinngemaess", actor="jutta", supersedes=claim)
+    knowledge.add_quote(new, sha256=sha, quote=QUOTES["dritter"], actor="jutta")
+    if confirm:
+        knowledge.assess(new, decision="confirmed", note="geprüft", actor="anna",
+                         state=knowledge.status(new)["state"])
+    return new
+
+
+def test_a_corrected_claim_keeps_the_basis_of_the_claim_it_corrects(root, made, tmp_path):
+    """Finding 1: share -> claim -> corrected claim -> passage -> approval/export, then the share is revoked."""
+    record, claim, basis = based(root, made)
+    new = corrected(root, claim)
+    knowledge = store_of(root, LIBRARY)
+    [own] = knowledge.bases(new)
+    assert (own["share"], own["state_uid"], own["holds"], own["claim"]) == (record["uid"], record["state_uid"],
+                                                                           True, new)
+    assert own["id"] != basis["id"] and own["uid"] != basis["uid"]  # a row of its own, explicit and stable
+    status = knowledge.status(new)
+    assert (status["basis"], status["usable"]) == ("ok", True)
+    articles = approved(on_claim(root, new), "einordnung")
+    Exporter(articles).export("einordnung", tmp_path / "aus", actor="jutta", purpose=RELEASE)
+    onward = knowledge.share([new], "anderer", purpose=PURPOSE, actor="jutta")[0]
+    assert articles.dependents()[record["uid"]]["claims"] == [claim, new]
+    revoke(root, record)
+    knowledge, articles = library(root)
+    status = knowledge.status(new)
+    assert (status["basis"], status["usable"]) == ("affected", False)
+    [problem] = [p for p in articles.problems("einordnung") if p["code"] == "claim_unusable"]
+    assert problem["claim"] == new and problem["shares"] == [record["uid"]]
+    assert not articles.approval("einordnung")["holds"]
+    assert not Exporter(articles).exports("einordnung")[0]["holds"]
+    with pytest.raises(ExportError):
+        Exporter(articles).export("einordnung", tmp_path / "neu", actor="jutta", purpose=RELEASE)
+    with pytest.raises(KnowledgeError, match="not usable now"):
+        knowledge.share([new], "anderer", purpose="noch einmal", actor="jutta")
+    assert shared.standing(context(root, "anderer"), EVERYTHING, [onward["uid"]])[onward["uid"]]["status"] != "active"
+
+
+def test_a_corrected_claim_is_not_released_by_a_decision_made_for_its_predecessor(root, made):
+    """Finding 1: no automatic release along the chain, over more than one correction."""
+    record, claim, basis = based(root, made)
+    knowledge = store_of(root, LIBRARY)
+    knowledge.end_basis(basis["id"], reason="beendet", actor="jutta")
+    knowledge.release_from_bases(claim, reason="eigener Beleg", actor="anna")
+    assert knowledge.status(claim)["usable"]
+    second = corrected(root, claim)
+    for new in (second, lambda: corrected(root, second,
+                                          text="Nochmals korrigiert: Die Kostenfrage ist weiter strittig.")):
+        new = new() if callable(new) else new
+        third = new
+        status = knowledge.status(new)
+        assert status["usable_on_its_own"] and (status["basis"], status["usable"]) == ("ended", False), new
+        [row] = knowledge.bases(new)
+        assert (row["share"], row["status"], row["ended_by"], row["released_at"]) == (record["uid"], "ended",
+                                                                                      "jutta", None)
+    with pytest.raises(KnowledgeError, match="not usable now"):
+        knowledge.share([third], "anderer", purpose=PURPOSE, actor="jutta")
+    articles = on_claim(root, third)
+    assert "claim_unusable" in {p["code"] for p in articles.problems("einordnung")}
+    knowledge.release_from_bases(third, reason="auch die Korrektur trägt der eigene Beleg", actor="anna")
+    assert knowledge.status(third)["usable"] and not knowledge.status(second)["usable"]
+
+
+@pytest.mark.parametrize("copied", ["Aussage aus fall: Position zum Kostendeckel.", QUOTES["fall"]])
+@pytest.mark.parametrize("basis_is", ["active", "ended"])
+def test_a_corrected_claim_does_not_repeat_the_shared_wording(root, made, copied, basis_is):
+    """Finding 1: the wording lock on the way share -> claim -> corrected claim (and its passages)."""
+    record, claim, basis = based(root, made)
+    knowledge = store_of(root, LIBRARY)
+    if basis_is == "ended":
+        knowledge.end_basis(basis["id"], reason="beendet", actor="jutta")
+    count = len(knowledge.claims())
+    with pytest.raises(KnowledgeError, match="repeats the wording of the shared claim"):
+        knowledge.add_claim(f"Korrigiert: {copied}", kind="einordnung", rendering="sinngemaess", actor="jutta",
+                            supersedes=claim)
+    assert len(knowledge.claims()) == count and not foreign(dump(knowledge.path))
+    new = corrected(root, claim, confirm=False)
+    _, articles = library(root)
+    articles.create("korrektur", title="x", actor="jutta")
+    with pytest.raises(KnowledgeError, match="repeats the wording of the shared claim"):
+        articles.save("korrektur", f"# x\n\nDort heißt es: {copied} [[A{new}]] {{: .einordnung}}\n", actor="jutta")
+    assert not foreign(dump(knowledge.path))
+
+
+def test_the_protection_level_goes_along_a_chain_of_corrections(root, made):
+    """Finding 1: the inherited level through a corrected claim, for onward shares, articles and external AI."""
+    WorkspaceRegistry(root).set_protection("fall", "keine_externe_ki", actor="jutta")
+    record = share(root, made["fall"]["claim"], carry=True)
+    claim = own_claim(root)
+    knowledge = store_of(root, LIBRARY)
+    basis = knowledge.add_basis(claim, record["uid"], actor="jutta")
+    new = corrected(root, claim)
+    assert knowledge.status(new)["basis_protection"] == "keine_externe_ki"
+    with pytest.raises(KnowledgeError, match="less strict"):
+        knowledge.share([new], "anderer", purpose=PURPOSE, actor="jutta")
+    articles = reviewed(on_claim(root, new), "einordnung")
+    assert articles.protection("einordnung") == "keine_externe_ki"
+    run = knowledge.propose({"provider": "lokal", "model": "m", "external": False}, [], actor="jutta")["run"]
+    with sqlite3.connect(knowledge.path) as db:
+        db.execute("UPDATE model_runs SET external = 1 WHERE id = ?", (run,))
+    with pytest.raises(KnowledgeError, match="external model processing is excluded"):
+        articles.propose("einordnung", 2, "Extern umformuliert. {: .einordnung}", actor="jutta", model_run=run)
+    # the predecessor's basis is ended and decided on; a further correction still carries the level
+    knowledge.end_basis(basis["id"], reason="beendet", actor="jutta")
+    [own] = knowledge.bases(new)
+    knowledge.end_basis(own["id"], reason="beendet", actor="jutta")
+    knowledge.release_from_bases(new, reason="eigener Beleg", actor="anna")
+    third = corrected(root, new, text="Nochmals korrigiert: Die Kostenfrage ist weiter strittig.")
+    knowledge.release_from_bases(third, reason="eigener Beleg", actor="anna")
+    status = store_of(root, LIBRARY).status(third)
+    assert status["usable"] and status["basis_protection"] == "keine_externe_ki"
+    with pytest.raises(KnowledgeError, match="less strict"):
+        knowledge.share([third], "anderer", purpose=PURPOSE, actor="jutta")
+
+
+def test_a_claim_corrected_before_the_rule_does_not_lose_the_dependency(root, made):
+    """Finding 1: a corrected claim without rows of its own (made before bases were copied) fails closed."""
+    record, claim, basis = based(root, made)
+    new = corrected(root, claim)
+    knowledge = store_of(root, LIBRARY)
+    with sqlite3.connect(knowledge.path) as db:  # as it would be had the claim been corrected at 83a89cf
+        db.execute("DROP TRIGGER claim_bases_kept")
+        db.execute("DELETE FROM claim_bases WHERE claim = ?", (new,))
+    knowledge = store_of(root, LIBRARY)
+    knowledge.migrate()
+    status = knowledge.status(new)
+    assert (status["basis"], status["usable"], status["basis_protection"]) == ("ended", False, "keine_externe_ki")
+    [row] = knowledge.bases(new)
+    assert (row["status"], row["share"], row["of"]) == ("inherited", record["uid"], claim)
+    with pytest.raises(KnowledgeError, match="no ended basis"):  # nothing was ended: there is nothing to decide
+        knowledge.release_from_bases(new, reason="eigener Beleg", actor="anna")
+    assert not knowledge.status(new)["usable"]
+    knowledge.add_basis(new, record["uid"], actor="jutta")  # a person names the basis for the corrected claim
+    [row] = knowledge.bases(new)
+    assert (row["status"], row["share"], row["claim"]) == ("active", record["uid"], new)
+    assert knowledge.status(new)["basis"] == "ok" and knowledge.status(new)["usable"]
+
+
+@pytest.mark.parametrize("how", ["made stricter, then revoked", "revoked", "source unreadable", "evidence state changed"])
+def test_a_level_that_cannot_be_told_at_the_end_of_a_basis_is_the_strictest(root, made, how):
+    """Finding 2: a stricter level that held once is not lost when the share is revoked or unreadable."""
+    record, claim, basis = based(root, made)  # named while both workspaces are ``standard``
+    if how == "made stricter, then revoked":
+        WorkspaceRegistry(root).set_protection("fall", "keine_externe_ki", actor="jutta")
+        assert store_of(root, LIBRARY).status(claim)["basis_protection"] == "keine_externe_ki"
+        revoke(root, record)
+    elif how == "revoked":
+        revoke(root, record)
+    elif how == "source unreadable":
+        (context(root, "fall").directory / "wissen.sqlite3").write_bytes(b"kein SQLite " * 200)
+    else:
+        ENDINGS["evidence state changed"](root, made, record)
+    knowledge = store_of(root, LIBRARY)
+    ended = knowledge.end_basis(basis["id"], reason="beendet", actor="jutta")
+    assert ended["level"] == "keine_externe_ki"
+    knowledge.release_from_bases(claim, reason="eigener Beleg", actor="anna")
+    status = knowledge.status(claim)
+    assert status["usable"] and status["basis_protection"] == "keine_externe_ki"
+    with pytest.raises(KnowledgeError, match="less strict"):
+        knowledge.share([claim], "anderer", purpose=PURPOSE, actor="jutta")
+    articles = reviewed(on_claim(root, claim), "einordnung")
+    assert articles.protection("einordnung") == "keine_externe_ki"
+
+
+def test_a_level_read_reliably_at_the_end_of_a_basis_is_kept_and_never_undercut(root, made):
+    """Finding 2: no blanket strictness where the level can be told; and a recorded stricter level stays."""
+    record, claim, basis = based(root, made)
+    knowledge = store_of(root, LIBRARY)
+    assert knowledge.end_basis(basis["id"], reason="beendet", actor="jutta")["level"] == "standard"
+    again = knowledge.add_basis(claim, record["uid"], actor="jutta")
+    WorkspaceRegistry(root).set_protection("fall", "keine_externe_ki", actor="jutta")
+    assert knowledge.end_basis(again["id"], reason="beendet", actor="jutta")["level"] == "keine_externe_ki"
+    knowledge.release_from_bases(claim, reason="eigener Beleg", actor="anna")
+    assert knowledge.status(claim)["basis_protection"] == "keine_externe_ki"  # the strictest of all its bases
+
+
+def test_a_level_made_stricter_while_a_claim_is_shared_onward_is_not_undercut(root, made, monkeypatch):
+    """Finding 2: the inherited level between the check of the levels and the write of the share."""
+    record, claim, _ = based(root, made)
+    knowledge = store_of(root, LIBRARY)
+    real, done = KnowledgeStore._store_shares, []
+
+    def later(self, *arguments):
+        if not done:
+            done.append(True)
+            WorkspaceRegistry(root).set_protection("fall", "keine_externe_ki", actor="jutta")
+        return real(self, *arguments)
+    monkeypatch.setattr(KnowledgeStore, "_store_shares", later)
+    with pytest.raises(KnowledgeError, match="became stricter meanwhile"):
+        knowledge.share([claim], "anderer", purpose=PURPOSE, actor="jutta")
+    assert done == [True] and rows(knowledge.path, "SELECT count(*) FROM shares") == [(0,)]
+    with pytest.raises(KnowledgeError, match="less strict"):  # asked again: the explicit decision is needed
+        knowledge.share([claim], "anderer", purpose=PURPOSE, actor="jutta")
+    [onward] = knowledge.share([claim], "anderer", purpose=PURPOSE, actor="jutta", carry=True)
+    assert onward["source_protection"] == "keine_externe_ki"
+
+
+def test_the_decision_holds_for_the_evidence_state_it_was_made_for_and_no_other(root, made):
+    """Finding 3: ``released_state`` is evaluated. Another evidence state needs a new decision."""
+    record, claim, basis = based(root, made)
+    knowledge = store_of(root, LIBRARY)
+    knowledge.end_basis(basis["id"], reason="beendet", actor="jutta")
+    [first] = knowledge.release_from_bases(claim, reason="eigener Beleg trägt", actor="anna")
+    before = knowledge.status(claim)
+    assert before["usable"] and first["released_state"] == before["state_uid"]
+    articles = reviewed(on_claim(root, claim), "einordnung")
+    assert articles.problems("einordnung") == []
+    # the claim gets another evidence state, and a person confirms it for that state
+    [sha] = knowledge.claim_sources(claim)
+    knowledge.add_quote(claim, sha256=sha, quote="Standarddepot", actor="jutta", direction="context")
+    knowledge.assess(claim, decision="confirmed", note="erneut geprüft", actor="anna",
+                     state=knowledge.status(claim)["state"])
+    status = knowledge.status(claim)
+    assert status["state_uid"] != before["state_uid"] and status["usable_on_its_own"]
+    assert (status["basis"], status["usable"]) == ("ended", False)  # the decision was for the earlier state
+    [row] = knowledge.bases(claim)
+    assert row["status"] == "ended" and row["released_lapsed"] and row["released_state"] == before["state_uid"]
+    assert "claim_unusable" in {p["code"] for p in library(root)[1].problems("einordnung")}
+    with pytest.raises(KnowledgeError, match="not usable now"):
+        knowledge.share([claim], "anderer", purpose=PURPOSE, actor="jutta")
+    # a new decision, for the state the claim has now; the earlier one stays on record
+    [second] = knowledge.release_from_bases(claim, reason="auch mit dem weiteren Beleg", actor="anna")
+    assert second["released_state"] == status["state_uid"] and knowledge.status(claim)["usable"]
+    assert rows(knowledge.path, "SELECT state_uid, actor, reason FROM basis_releases ORDER BY id") == [
+        (before["state_uid"], "anna", "eigener Beleg trägt"), (status["state_uid"], "anna", "auch mit dem weiteren Beleg")]
+    with pytest.raises(KnowledgeError, match="no ended basis"):
+        knowledge.release_from_bases(claim, reason="noch einmal", actor="anna")
+
+
+def test_corrections_and_lapsed_decisions_show_on_the_command_line_and_in_the_redaktion(root, made, capsys):
+    record, claim, basis = based(root, made)
+    c = client(root, LIBRARY)
+    assert cli(root, "claim", "add", "--text", f"Korrigiert: {QUOTES['fall']}", "--kind", "einordnung",
+               "--rendering", "sinngemaess", "--supersedes", str(claim)) == 2
+    assert "repeats the wording" in capsys.readouterr().err
+    new = corrected(root, claim)
+    assert record["uid"] in c.get(f"/aussage/{new}").text
+    assert cli(root, "basis", "list", str(new)) == 0 and record["uid"] in capsys.readouterr().out
+    knowledge = store_of(root, LIBRARY)
+    [own] = knowledge.bases(new)
+    knowledge.end_basis(own["id"], reason="beendet", actor="jutta")
+    knowledge.release_from_bases(new, reason="eigener Beleg", actor="anna")
+    [sha] = knowledge.claim_sources(new)
+    knowledge.add_quote(new, sha256=sha, quote="Standarddepot", actor="jutta", direction="context")
+    page = shown(c.get(f"/aussage/{new}").text)
+    assert "galt für einen früheren Belegstand" in page and "Entscheidung offen" in page
+    assert cli(root, "show", str(new)) == 0 and "Entscheidung einer Person offen" in capsys.readouterr().out

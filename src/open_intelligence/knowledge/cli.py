@@ -419,11 +419,12 @@ def _sharing(ctx, store, action: str, args) -> int:
 def _basis(ctx, store, action: str, args) -> int:
     """Bases of own claims. The rules are ``KnowledgeStore.add_basis``/``end_basis``/``bases``."""
     states = {"ended": "beendet, Entscheidung offen", "released": "beendet, Aussage gilt ohne sie",
+              "inherited": "von der korrigierten Aussage übernommen, Entscheidung offen",
               "revoked": "Teilung widerrufen", "changed": "im Quellbereich geändert",
               "unavailable": "derzeit nicht verwendbar", "active": "gültig"}
 
     def line(b: dict) -> str:
-        return (f"Grundlage {b['id']}: Aussage {b['claim']} auf Teilung {b['share']}, "
+        return (f"Grundlage {b['id'] or '–'}: Aussage {b['claim']} auf Teilung {b['share']}, "
                 f"{'gültig' if b['holds'] else states[b['status']]}"
                 + (f" ({b['ended_reason']})" if b["ended_at"] else ""))
     if action == "basis add":

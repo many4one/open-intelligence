@@ -156,6 +156,12 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
      "für ihren jetzigen Belegstand."),
     (r"^claim (\d+) repeats the wording of the shared claim of share (\S+); it does not stand without it$",
      "Aussage \\1 wiederholt den Wortlaut der geteilten Aussage (Teilung \\2); sie gilt nicht ohne sie."),
+    (r"^the corrected claim repeats the wording of the shared claim of share (\S+), .*$",
+     "Die korrigierte Fassung wiederholt den Wortlaut der geteilten Aussage (Teilung \\1), auf der die "
+     "korrigierte Aussage beruht oder beruhte. Sie wird in eigenen Worten geschrieben; nichts wird übernommen."),
+    (r"^the protection level that goes with claim (\d+) through its basis became stricter meanwhile; .*$",
+     "Die Schutzstufe, die über die Grundlage mit Aussage \\1 mitgeht, ist inzwischen strenger geworden. "
+     "Bitte erneut teilen."),
     (r"^the reason for the decision .*$", "Die Entscheidung braucht eine Begründung (eine Zeile, höchstens 500 Zeichen)."),
     (r"^cannot approve: claim A(\d+) is not usable now.*$",
      "Keine Freigabe: Aussage A\\1 ist jetzt nicht verwendbar."),

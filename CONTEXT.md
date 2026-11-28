@@ -234,7 +234,9 @@ Der ausdrückliche Verweis einer eigenen Aussage auf eine Teilung an den eigenen
 der geteilt wurde. Eine Abhängigkeit, kein Beleg: Ohne verwendbare Grundlage ist die Aussage nicht
 verwendbar; belegt und geprüft wird sie wie jede andere. Eine Grundlage wird beendet, nie geändert oder
 gelöscht. Das Beenden gibt die Aussage nicht frei: Erst die vermerkte Entscheidung einer Person, dass die
-Aussage ohne ihre frühere Grundlage gilt, macht sie wieder verwendbar.
+Aussage ohne ihre frühere Grundlage gilt, macht sie wieder verwendbar, und nur für den Belegstand, für den
+sie getroffen wurde. Eine korrigierte Fassung übernimmt die Grundlagen ihrer Vorgänger, nie deren
+Entscheidung.
 _Avoid_: Beleg, Quelle, Übernahme
 
 **Betroffen**:

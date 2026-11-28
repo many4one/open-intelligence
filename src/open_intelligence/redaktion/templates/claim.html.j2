@@ -138,17 +138,17 @@
 {% if private and not claim.hidden %}
 <h2>Grundlage: geteilte Aussagen</h2>
 <p class="muted">Eine eigene Einordnung kann eine Aussage, die ein anderer Arbeitsbereich mit diesem geteilt hat, als Grundlage nennen. Das macht sie von dieser Teilung abhängig, <strong>nicht belegt</strong>: Ihre eigenen Belege und Prüfungen zählen wie bisher. Wird die Teilung widerrufen oder ändert sich dort der Belegstand, ist diese Aussage nicht mehr verwendbar. Auch das Beenden der Grundlage gibt sie nicht von selbst wieder frei; die Grundlage bleibt vermerkt. Eine neue Teilung derselben Aussage wird nie von selbst zur Grundlage.</p>
-{% if bases %}<ul>{% for b in bases %}<li>Teilung <code>{{ b.share }}</code>, genannt von {{ b.actor }} am {{ b.at[:10] }} ·
+{% if bases %}<ul>{% for b in bases %}<li>Teilung <code>{{ b.share }}</code>{% if b.status == "inherited" %}, Grundlage der korrigierten Aussage <a href="/aussage/{{ b.of }}">A{{ b.of }}</a> · <span class="status status-offen">übernommen, Entscheidung offen</span>{% else %}, genannt von {{ b.actor }} am {{ b.at[:10] }} ·
 {% if b.ended_at %}<span class="status">beendet</span> am {{ b.ended_at[:10] }} von {{ b.ended_by }}: {{ b.ended_reason }}
-{% if b.released_at %} · <span class="status status-ok">Aussage gilt ohne sie</span>, entschieden von {{ b.released_by }} am {{ b.released_at[:10] }}: {{ b.released_reason }}{% else %} · <span class="status status-offen">Entscheidung offen</span>{% endif %}
+{% if b.status == "released" %} · <span class="status status-ok">Aussage gilt ohne sie</span>, entschieden von {{ b.released_by }} am {{ b.released_at[:10] }} für den jetzigen Belegstand: {{ b.released_reason }}{% elif b.released_lapsed %} · <span class="status status-offen">Entscheidung offen</span> (die Entscheidung von {{ b.released_by }} am {{ b.released_at[:10] }} galt für einen früheren Belegstand){% else %} · <span class="status status-offen">Entscheidung offen</span>{% endif %}
 {% else %}{% if b.holds %}<span class="status status-ok">gültig</span>{% elif b.status == "revoked" %}<span class="status status-nein">Teilung widerrufen</span>{% elif b.status == "changed" %}<span class="status status-offen">im Quellbereich geändert</span>{% else %}<span class="status status-nein">derzeit nicht verwendbar</span>{% endif %}
 <details><summary>beenden</summary><form method="post" action="/grundlage/{{ b.id }}/beenden"><input type="hidden" name="csrf" value="{{ csrf }}">
 <label for="gb-{{ b.id }}">Grund</label><input id="gb-{{ b.id }}" type="text" name="grund" maxlength="500" required>
-<button type="submit">Grundlage beenden</button></form></details>{% endif %}</li>{% endfor %}</ul>{% endif %}
+<button type="submit">Grundlage beenden</button></form></details>{% endif %}{% endif %}</li>{% endfor %}</ul>{% endif %}
 {% if status.basis == "ended" %}
 <form class="karte" method="post" action="/aussage/{{ claim.id }}/grundlage/loesen">
 <input type="hidden" name="csrf" value="{{ csrf }}">
-<p><strong>Gilt diese Aussage ohne ihre frühere Grundlage?</strong> Das können Sie nur entscheiden, wenn die Aussage eigene, geprüfte Belege hat und für ihren jetzigen Belegstand von einer Person bestätigt ist, und wenn ihr Text nichts aus der geteilten Aussage wiederholt. Die Entscheidung wird mit Namen, Zeit und Begründung vermerkt und nicht zurückgenommen; die frühere Grundlage bleibt sichtbar. Passagen, die diese Aussage zitieren, sind danach neu zu prüfen; schon freigegebene Exporte bleiben betroffen.</p>
+<p><strong>Gilt diese Aussage ohne ihre frühere Grundlage?</strong> Das können Sie nur entscheiden, wenn die Aussage eigene, geprüfte Belege hat und für ihren jetzigen Belegstand von einer Person bestätigt ist, und wenn ihr Text nichts aus der geteilten Aussage wiederholt. Die Entscheidung gilt für den jetzigen Belegstand der Aussage; ändert er sich, ist neu zu entscheiden. Sie wird mit Namen, Zeit und Begründung vermerkt und nicht zurückgenommen; die frühere Grundlage bleibt sichtbar. Passagen, die diese Aussage zitieren, sind danach neu zu prüfen; schon freigegebene Exporte bleiben betroffen.</p>
 <label for="loesen-grund">Begründung</label><input id="loesen-grund" type="text" name="grund" maxlength="500" required>
 <button type="submit">Aussage gilt ohne die frühere Grundlage</button>
 </form>
