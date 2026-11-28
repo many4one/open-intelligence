@@ -384,6 +384,7 @@ async def claim_page(request: Request):
                  renderings=PERSON_RENDERINGS, rendering_names=RENDERING_NAMES,
                  assessments=knowledge.assessments(claim_id), decisions=DECISIONS, documents=documents,
                  shares=_shares(request.app.state.config, knowledge, claim_id), private=ctx.is_private,
+                 bases=knowledge.bases(claim_id) if ctx.is_private else [],
                  successors=[c for c in knowledge.claims(case=claim["case_name"]) if c["supersedes"] == claim_id])
 
 

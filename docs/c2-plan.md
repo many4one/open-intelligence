@@ -1,9 +1,11 @@
 # C2: Gemeinsame Bibliothek, Sammlungen, lokale KI-Vorschläge
 
-Stand: 27.11.2026. C1 ist abgeschlossen ([c1-plan.md](c1-plan.md)). Die Aufteilung von C2 in vier Schritte und
+Stand: 28.11.2026. C1 ist abgeschlossen ([c1-plan.md](c1-plan.md)). Die Aufteilung von C2 in vier Schritte und
 ihre Reihenfolge hat der Eigentümer am 27.11.2026 angenommen. Jeder Schritt ist ein eigener PR mit
 unabhängiger Codeprüfung. **C2.1 ist abgeschlossen** (#182, gemergt am 27.11.2026 nach mehreren unabhängigen
-Codeprüfungen; ADR-076 angenommen). C2.2 ist nicht begonnen und braucht eine gesonderte Freigabe.
+Codeprüfungen; ADR-076 angenommen). **C2.2 ist abgeschlossen** (#183, gemergt am
+28.11.2026 nach mehreren unabhängigen Codeprüfungen; ADR-077 angenommen). C2.3 ist nicht begonnen und braucht
+eine gesonderte Freigabe.
 
 ## Grundsätze für alle Schritte
 
@@ -19,7 +21,7 @@ Codeprüfungen; ADR-076 angenommen). C2.2 ist nicht begonnen und braucht eine ge
 | # | Inhalt | Abnahme |
 | --- | --- | --- |
 | C2.1 | **Wissensübernahme in die gemeinsame Bibliothek** (umgesetzt und abgeschlossen, #182; [ADR-076](architecture/decisions/0076-sharing-single-claims-between-workspaces.md)): eine verwendbare Aussage in genau einem Belegstand mit einem Zielbereich teilen, mit Zweck; widerrufen; im Zielbereich als Live-Sicht lesen | geteilte Aussage erscheint im Zielbereich mit Belegstand und Zitat, ohne Kopie; nicht verwendbare Aussage wird abgelehnt; nichts anderes des Quellbereichs ist erreichbar; Widerruf, geänderter Belegstand, Sperre oder Löschung des Originals wirken beim nächsten Lesen; strengste Schutzstufe geht mit |
-| C2.2 | **Arbeiten mit geteilten Aussagen:** eigene Einordnungen und Artikelpassagen im Zielbereich stützen sich auf eine geteilte Aussage (Verweis über die `uid` der Teilung); endet die Teilung, sind sie als betroffen markiert und nicht verwendbar | Passage mit geteilter Aussage ist nur freigebbar, solange die Teilung gilt; nach Widerruf als betroffen gemeldet; kein Text der Aussage bleibt im Zielbereich zurück, den die Regeln nicht erlauben |
+| C2.2 | **Arbeiten mit geteilten Aussagen** (umgesetzt und abgeschlossen, #183; [ADR-077](architecture/decisions/0077-working-with-shared-claims.md)): eigene Einordnungen und Artikelpassagen im Zielbereich stützen sich auf eine geteilte Aussage (Verweis über die `uid` der Teilung); endet die Teilung, sind sie als betroffen markiert und nicht verwendbar | Passage mit geteilter Aussage ist nur freigebbar, solange die Teilung gilt; nach Widerruf als betroffen gemeldet; kein Text der Aussage bleibt im Zielbereich zurück, den die Regeln nicht erlauben |
 | C2.3 | **Sammlungen (Dossier, Buch):** geordnete Artikel mit eigener Version und Freigabe | dieselbe Passagenprüfung wie für Artikel; Sperrung und Löschung wirken in die Sammlung |
 | C2.4 | **Lokale KI-Vorschläge**, gemeinsam mit R7: Aussagenvorschläge mit geprüftem Zitat, nie bestätigt; Wortlaut automatisch geprüft, Inhalt durch die Person (Grundsatz 8) | manuelle Abnahme an echten Dokumenten nach AGENTS.md; Schutzstufe `keine_externe_ki` gilt auch für Geteiltes |
 
@@ -49,8 +51,8 @@ Codeprüfungen; ADR-076 angenommen). C2.2 ist nicht begonnen und braucht eine ge
 
 ## Grenzen von C2.1
 
-- **Nur ansehen.** Im Zielbereich kann mit einer geteilten Aussage noch nichts gebaut werden (C2.2). Die Sicht
-  gibt dafür die `uid` der Teilung, der Aussage und des Belegstands.
+- **Nur ansehen** (Stand C2.1; das Arbeiten mit Geteiltem ist C2.2, unten). Die Sicht gibt dafür die `uid`
+  der Teilung, der Aussage und des Belegstands.
 - **Personennamen sind nicht authentifiziert** (wie in C1.4): Wer auf dem Speicher ein Kommando oder eine
   Redaktion mit einem Namen starten kann, teilt und liest als diese Person.
 - **Der Zielbereich wird mit seinem Namen eingegeben.** Die Redaktion bietet keine Liste der anderen
@@ -86,6 +88,144 @@ Codeprüfungen; ADR-076 angenommen). C2.2 ist nicht begonnen und braucht eine ge
   Teilung verweist auf Aussage und Belegstand über deren Zeilennummer und `uid`, nicht über `links`.
 - Die Abnahme lief mit Testdaten; dazu ein Offline-Durchlauf über die Kommandozeile und ein Browser-Smoke-Test
   mit einem echten Dokument (BGH-Entscheidung `KORE600092017`), nicht mit mehreren.
+
+## C2.2 im Einzelnen
+
+Entscheidungen des Eigentümers (27.11.2026): kein automatisch übernommener fremder Wortlaut; beide
+Anwendungsfälle (Artikelpassagen, eigene Einordnungen) in zwei getrennten Commits; ADR-077, angenommen am 28.11.2026.
+
+**Eine Quelle der Verwendbarkeit.** Ob eine Teilung hier jetzt verwendet werden darf, beantwortet allein die
+Live-Sicht aus C2.1 (`knowledge.shared.standing`, dieselbe Lesung wie „Geteiltes Wissen“). Es gibt keine
+zweite Regel und keinen Zwischenspeicher; gespeichert sind nur Verweise.
+
+**Artikelpassage auf einer Teilung** (`Articles`):
+- Die Passage ist selbst geschrieben und nennt die Teilung mit `[[G:<uid der Teilung>]]`; gespeichert wird
+  der Verweis (`passages.shares`, Wissensspeicher Schema 9), nichts vom Inhalt.
+- Ein Text, der den Wortlaut der geteilten Aussage oder eines ihrer Zitate wiederholt, wird nicht gespeichert.
+- Die Passagenprüfung bindet an genau diese Teilung und ihren Belegstand (`uid`). Endet die Teilung, ist die
+  Prüfung verfallen, die Passage als betroffen gemeldet (`share_unusable`), die Freigabe gilt nicht mehr.
+
+**Eigene Einordnung auf Grundlage einer Teilung** (`KnowledgeStore.add_basis`, `end_basis`, `bases`):
+- Eine Aussage des Bereichs nennt eine Teilung als Grundlage (Tabelle `claim_bases`, Schema 10), mit dem
+  Belegstand, der geteilt wurde. Die Grundlage ist eine Abhängigkeit, **kein Beleg**: Zitat, Prüfvermerk und
+  Belegstand der Aussage bleiben, wie sie sind; ohne eigenen Beleg ist sie weiter nicht verwendbar.
+- Solange eine Grundlage nicht verwendbar ist, ist die Aussage nicht verwendbar: nicht in Passagen, nicht in
+  Exporten, nicht zum Weiterteilen, nicht im Aussagenindex.
+- Eine Grundlage wird nur beendet (wer, wann, warum), nie geändert oder gelöscht; sie bleibt als Vermerk
+  stehen, worauf die Aussage beruhte. **Das Beenden gibt nichts frei:** Die Aussage ist danach nicht
+  verwendbar (Stand „Grundlage beendet, Entscheidung offen“).
+- **Entscheidung einer Person** (`release_from_bases`, `knowledge basis release CLAIM --reason`, Aussageseite):
+  „Die Aussage gilt ohne ihre frühere Grundlage.“ Sie ist nur zulässig, wenn (1) eine beendete Grundlage
+  ohne Entscheidung vorliegt und die Aussage nicht gesperrt ist, (2) die Aussage für sich verwendbar ist
+  (eigener, geprüfter Beleg; Bestätigung einer Person für den jetzigen Belegstand oder technisch geprüfter
+  Wortlaut; nicht ersetzt; Text nicht verborgen), (3) ihr Text den Wortlaut der Teilung nicht wiederholt,
+  soweit die Teilung noch lesbar ist, (4) eine Begründung angegeben ist. Vermerkt werden wer, wann, warum und
+  die `uid` des Belegstands, als eigene Zeile (`basis_releases`), die nie geändert oder gelöscht wird.
+- **Die Entscheidung gilt für genau den Belegstand, für den sie getroffen wurde.** Bekommt die Aussage einen
+  anderen Belegstand, zählt sie nicht mehr: Die Aussage ist nicht verwendbar, bis eine Person für den neuen
+  Belegstand neu entscheidet. Frühere Entscheidungen bleiben vermerkt.
+- **Korrigierte Aussagen** (`supersedes`): Eine korrigierte Fassung erhält die Grundlagen ihrer Vorgänger
+  über die ganze Korrekturkette als eigene Zeilen. Eine nicht beendete Grundlage muss auch für sie gelten,
+  eine beendete bleibt beendet. Eine Entscheidung für einen Vorgänger wird nie übernommen; die Korrektur
+  braucht eigenen Beleg, eigene Bestätigung und eigene Entscheidung. Ihr Text wird gegen den Wortlaut der
+  Teilungen der Vorgänger verglichen. Die geerbte Schutzstufe geht mit.
+- Die Entscheidung holt nichts zurück: Passagenprüfungen und Freigaben aus der Zeit der Grundlage sind
+  verfallen, Exporte bleiben betroffen, die Schutzstufe der Teilung bleibt an der Aussage. **Eine Stufe,
+  die einmal galt, bleibt:** Sie wird beim Nennen vermerkt und von keiner späteren Lesung unterschritten.
+  Beim Beenden wird die strengste aus Vermerk und jetziger Stufe festgehalten, wenn die Teilung dann in
+  ihrem Belegstand lesbar ist; ist sie es nicht (widerrufen, geändert, unlesbar), gilt die strengste Stufe.
+  Ohne Vermerk gilt die strengste, bei jeder Lesung (solange die Grundlage gilt, beim Beenden, bei der
+  Übernahme in eine Korrektur); die heutige Stufe tritt nie an ihre Stelle. Über eine Korrekturkette gilt
+  die strengste Stufe, die irgendein Vorgänger vermerkt hat. Beim Weiterteilen wird die geerbte Stufe unter der Schreibsperre erneut
+  gelesen; ist sie inzwischen strenger, wird nicht geteilt. Eine noch nicht beendete Grundlage
+  muss weiter gelten. Auch wer nach dem Beenden eine andere Teilung nennt, braucht die Entscheidung.
+- **Wortlautsperre über die eigene Aussage:** Ein Artikeltext, der eine Aussage zitiert, die auf einer
+  Teilung beruht oder beruhte, darf deren Wortlaut und Zitate nicht wiederholen (Weg Teilung → eigene
+  Aussage → Passage), auf jedem Schreibweg.
+
+**Die Kette** Teilung → eigene Aussage → Passage → Artikel → Freigabe und Export wird bei jeder Verwendung
+durchlaufen: Artikelvorprüfung (`problems`), Freigabe (`set_status`), Exportvorprüfung, Export, Liste der
+Exporte (`exports`, „betroffen“ mit den Passagen), Weiterteilen (`share`). „Geteiltes Wissen“ zeigt je
+Teilung, was im Bereich von ihr abhängt.
+
+**Was eine Teilung beendet:** Widerruf, anderer Belegstand, Sperre oder Löschung der Aussage oder eines
+Originals, entzogene oder nicht prüfbare Quellenerlaubnis, fehlende Schutzstufe, unlesbare oder
+widersprüchliche Teilungsdaten. Immer: keine Freigabe, keine Ausgabe.
+
+**Erneutes Teilen** gibt eine neue Teilung mit neuer `uid`. Nichts wird umgebunden oder wieder freigegeben;
+eine Person schreibt den neuen Verweis und prüft neu.
+
+**Schutzstufe.** Für eine Aussage mit Grundlage, eine Passage, eine Artikelfassung und jeden Weg hinaus gilt
+die strengste Stufe aus dem eigenen Bereich und den beteiligten Teilungen, auch über Zwischenobjekte: Ein
+externer Modellvorschlag zu einer Passage wird abgelehnt, wenn die Fassung über eine zitierte Teilung oder
+die Grundlage einer zitierten Aussage `keine_externe_ki` erbt; beim Weiterteilen geht die geerbte Stufe mit.
+
+**Export.** Er enthält die Worte der Autorin und je Teilung den Hinweis, dass sie zitiert ist, ihre `uid`
+und die `uid` des Belegstands, nicht Wortlaut oder Zitat der geteilten Aussage.
+
+**Bedienung.** Kommandozeile: `knowledge shared` (nennt die Marke), `knowledge basis add|list|end|release`,
+`knowledge show` (Stand der Grundlage). Redaktion: „Geteiltes Wissen“ (Marke, Abhängiges, „Betroffen“),
+Aussageseite („Grundlage: geteilte Aussagen“), Artikelseite (Probleme).
+
+**Migration.** Schema 8 → 9 ergänzt `passages.shares` (Vorgabe `[]`), 9 → 10 legt `claim_bases` an, 10 → 11
+ergänzt dort die vermerkte Schutzstufe (`level`), 11 → 12 legt die Tabelle der Entscheidungen
+(`basis_releases`) an; eine Entscheidung aus einem Zwischenstand dieses PR (Spalten `released_*`) wird
+einmal unverändert übernommen. Alle
+Schritte laufen in der Transaktion von `sqlite_schema.upgrade`, sind wiederholbar und ändern keine
+Bestandszeile und keine `uid` (Tests mit Inhalts- und UID-Prüfsummen je Tabelle; früher gemachte
+Passagenprüfungen gelten weiter).
+
+## Grenzen und verbleibende Risiken von C2.2
+
+- **Zeitliche Grenzen** (genau in ADR-077, „Time“; ADR-076 gilt weiter): Freigabe und Export fragen die
+  Teilungen unmittelbar vor dem Schreiben erneut, unter der Schreibsperre der eigenen Wissensdatenbank; die
+  Freigabe liest dort auch die Verwendbarkeit der zitierten Aussagen und die Voraussetzungen jeder
+  Passagenprüfung erneut (auch beendete, hinzugefügte oder ersetzte Grundlagen), der Export vergleicht die
+  Grundlagen mit dem Stand der Vorprüfung. Änderungen in der eigenen Datenbank sind nach dieser Lesung nicht
+  mehr möglich. Eine
+  Teilung, die zwischen dieser letzten Lesung und dem Abschluss endet, wirkt erst beim nächsten Lesen; die
+  Freigabe gilt dann nicht mehr, der Export ist betroffen. Ohne gemeinsame Transaktion über mehrere Speicher
+  ist das nicht zu schließen (Schritt D).
+- **Der Stand einer Aussage mit Grundlage** fragt die Live-Sicht nach den übrigen Teilen des Stands; es ist
+  keine einzelne Lesung.
+- **Historische Exportdateien** bleiben, wo sie hingegeben wurden. Der Export ist im Bereich als betroffen
+  erkennbar; zurückgerufen wird nichts.
+- **Wortlautvergleich ist wörtlich:** ohne Groß-/Kleinschreibung und Leerraum, ab 20 Zeichen. Eine nahe
+  Umschreibung oder ein kürzeres Zitat erkennt er nicht; dafür steht die Person, die schreibt und prüft.
+  Geprüft wird beim Speichern einer Passage und beim Nennen einer Grundlage gegen die dann zitierten
+  Teilungen, nicht gegen jede Teilung an den Bereich.
+- **Der Zweck einer Teilung wird nicht mit dem Zweck der Artikelfreigabe verglichen.** Beide sind vermerkt;
+  ob der eine den anderen deckt, entscheidet eine Person.
+- **Die eigene Formulierung bleibt** als Fassung gespeichert, auch nach dem Ende der Teilung. Was eine
+  Person aus der geteilten Aussage in eigenen Worten festgehalten hat, wird nicht gelöscht; eine eigene
+  Löschpflicht setzt die Sperrung oder Löschung der Passage oder Aussage um, wie bisher.
+- **Der Export nennt Teilung und Belegstand, nicht den Beleg.** Wer den Export liest, kann die Stelle im
+  Original nicht selbst nachschlagen.
+- **Kosten.** Jede Verwendung von etwas, das auf einer Teilung beruht (Stand einer Aussage, Artikelprobleme,
+  Exportliste, Aussagenindex), liest andere Arbeitsbereiche, je Teilung zweimal (C2.1). Bei Ketten von
+  Teilungen wächst das mit der Länge der Kette.
+- **Strengste Stufe im Zweifel:** Wird eine Grundlage beendet, nachdem die Teilung widerrufen oder unlesbar
+  wurde, trägt die Aussage dauerhaft `keine_externe_ki`, auch wenn nie eine strengere Stufe galt. Das ist
+  gewollt (fail closed) und lässt sich nicht zurücknehmen.
+- **Eine Korrektur aus der Zeit vor dieser Regel** ohne eigene Grundlagenzeilen ist nicht verwendbar, bis
+  eine Person die Grundlage für sie nennt oder entscheidet; das System legt die Zeilen nicht nachträglich
+  von sich aus an.
+- **Die Entscheidung „gilt ohne die frühere Grundlage“ ist ein Urteil einer Person.** Das System prüft die
+  vier Bedingungen, nicht, ob die Aussage inhaltlich ohne die geteilte Aussage trägt. Der Name der Person
+  ist nicht authentifiziert; eine zweite Person wird nicht verlangt (Schritt E).
+- **Wortlautvergleich nach dem Ende einer Teilung:** Eine widerrufene oder nicht lesbare Teilung kann nicht
+  mehr verglichen werden; die Sperre greift dann nur noch über den Vergleich beim Nennen der Grundlage und
+  beim Speichern der Passagen zuvor.
+- **Ein Kreis von Teilungen** (A stützt sich auf B, B auf A) ist keine Grundlage: beide Aussagen sind nicht
+  verwendbar, bis eine Grundlage beendet und über die Aussage entschieden ist. Das System verhindert das Anlegen nicht, es erkennt den Kreis
+  beim Lesen.
+- **Externe Modellverarbeitung** wird dort geprüft, wo das System heute Text an ein Modell gibt oder einen
+  Modelllauf zu einer Passage annimmt (`Articles.propose`). Neue Ausgabewege müssen `Articles.protection`
+  bzw. `status()["basis_protection"]` fragen; das erzwingt kein gemeinsamer Punkt.
+- **Personennamen sind nicht authentifiziert** (wie C1.4, C2.1).
+- Die Abnahme lief mit Testdaten und mit einem echten Dokument (BGH-Entscheidung `KORE600092017`, dazu ein
+  echter Auszug des Verzeichnisses von rechtsprechung-im-internet.de) über die Kommandozeile, als Test in der
+  Suite (`tests/test_shared_use_real_document.py`), nicht mit mehreren echten Dokumenten.
 
 ## Für Schritt D festgehalten (jetzt keine Infrastruktur)
 

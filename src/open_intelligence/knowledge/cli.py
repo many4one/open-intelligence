@@ -322,6 +322,26 @@ def build_parser() -> argparse.ArgumentParser:
     _common(p)
     p = sub.add_parser("shared", help="the claims other workspaces shared with this one, read live")
     _common(p)
+    basis = sub.add_parser("basis", help="a claim of this workspace on the basis of a claim shared with it "
+                                         "(ADR-077): add, list, end").add_subparsers(dest="what", required=True)
+    p = basis.add_parser("add", help="name a share as the basis of a claim: the claim depends on it, it is not "
+                                     "evidenced by it")
+    p.add_argument("claim", type=int)
+    p.add_argument("share", help="uid of a share addressed to this workspace (see: knowledge shared)")
+    _common(p)
+    p = basis.add_parser("list", help="the bases of a claim, with whether each holds now")
+    p.add_argument("claim", type=int)
+    _common(p)
+    p = basis.add_parser("end", help="end a basis (recorded with the reason); the claim is not usable again "
+                                     "until a person decides so (basis release)")
+    p.add_argument("basis", type=int)
+    p.add_argument("--reason", required=True)
+    _common(p)
+    p = basis.add_parser("release", help="a person's decision that a claim stands without its ended bases, on "
+                                         "its own verified evidence and review (recorded with the reason)")
+    p.add_argument("claim", type=int)
+    p.add_argument("--reason", required=True)
+    _common(p)
     p = sub.add_parser("claim-index", help="build this scope's claim index anew from the claims usable now "
                                            "(derived search data; the search in claims uses it)")
     _common(p)
@@ -387,11 +407,40 @@ def _sharing(ctx, store, action: str, args) -> int:
         for item in items:
             lines.append(f"aus {item['source']} ({states[item['status']]}), Zweck: {item['purpose']}")
             if item["status"] == "active":
+                lines.append(f"    zitieren mit [[G:{item['share']}]] (in eigenen Worten; nichts wird kopiert)")
                 lines.append(f"    {item['claim']['text']}")
                 lines += [f"    Beleg: {e['title']}" + (f", S. {e['page']}" if e["page"] else "")
                           + (f": „{e['quote']}“" if e["quote"] else "") for e in item["evidence"]]
         _print(args, items, lines or [f"mit {ctx.label} ist nichts geteilt"])
         return cli_common.OK if items else cli_common.NOTHING
+    return cli_common.OK
+
+
+def _basis(ctx, store, action: str, args) -> int:
+    """Bases of own claims. The rules are ``KnowledgeStore.add_basis``/``end_basis``/``bases``."""
+    states = {"ended": "beendet, Entscheidung offen", "released": "beendet, Aussage gilt ohne sie",
+              "inherited": "von der korrigierten Aussage übernommen, Entscheidung offen",
+              "revoked": "Teilung widerrufen", "changed": "im Quellbereich geändert",
+              "unavailable": "derzeit nicht verwendbar", "active": "gültig"}
+
+    def line(b: dict) -> str:
+        return (f"Grundlage {b['id'] or '–'}: Aussage {b['claim']} auf Teilung {b['share']}, "
+                f"{'gültig' if b['holds'] else states[b['status']]}"
+                + (f" ({b['ended_reason']})" if b["ended_at"] else ""))
+    if action == "basis add":
+        made = store.add_basis(args.claim, args.share, actor=args.actor)
+        _print(args, made, [line(made), "Die Aussage hängt jetzt von dieser Teilung ab; belegt ist sie dadurch nicht."])
+    elif action == "basis end":
+        ended = store.end_basis(args.basis, reason=args.reason, actor=args.actor)
+        _print(args, ended, ["beendet: " + line(ended), "Die Aussage ist damit nicht wieder verwendbar; das "
+                             "entscheidet eine Person (knowledge basis release)."])
+    elif action == "basis release":
+        freed = store.release_from_bases(args.claim, reason=args.reason, actor=args.actor)
+        _print(args, freed, [line(b) for b in freed] + ["Entscheidung vermerkt; Passagen, die die Aussage "
+                                                        "zitieren, sind neu zu prüfen."])
+    else:
+        found = store.bases(args.claim)
+        _print(args, found, [line(b) for b in found] or [f"Aussage {args.claim} hat keine Grundlage"])
     return cli_common.OK
 
 
@@ -496,6 +545,10 @@ def _status_line(status: dict) -> str:
             f"Stützung {state_name(status['support'])}; "
             f"Bestätigung {state_name(status['corroboration'])}; Belegstand {status['state']}"
             + ("; verwendbar" if status["usable"] else "; nicht verwendbar")
+            + ({"ok": "; Grundlage: geteilte Aussage, gültig", "affected": "; Grundlage nicht mehr verwendbar",
+                "ended": "; Grundlage beendet, Entscheidung einer Person offen",
+                "released": "; frühere Grundlage beendet, gilt nach Entscheidung ohne sie"}
+               .get(status.get("basis"), ""))
             + (f"; ersetzt durch {', '.join(map(str, status['superseded_by']))}" if status["superseded_by"] else "")
             + (f"; {status['blocked']}" if status["blocked"] else ""))
 
@@ -689,12 +742,14 @@ def main(argv=None) -> int:
             authority = cli_common.operator_authority(args.actor, operations)
             store = KnowledgeStore(ctx, authority)
         action = args.action if args.action not in ("entry", "claim", "evidence", "article", "text", "research",
-                                                    "share") \
+                                                    "share", "basis") \
             else f"{args.action} {args.what}"
         if args.action == "research":
             return _research(ctx, args)
         if action in ("share add", "share list", "share revoke", "shared"):
             return _sharing(ctx, store, action, args)
+        if action in ("basis add", "basis list", "basis end", "basis release"):
+            return _basis(ctx, store, action, args)
         if action == "claim-index":
             meta = store.rebuild_claim_index()
             _print(args, meta, [f"{ctx.label}: Aussagenindex neu aufgebaut, {meta['claims']} verwendbare Aussagen"])

@@ -229,6 +229,21 @@ _Avoid_: Freigabe (zu vieldeutig), Wissensübernahme als Kopie, Recherchefreigab
 **Geteiltes Wissen**:
 Die Aussagen, die andere Arbeitsbereiche mit einem Bereich geteilt haben, als Live-Sicht im Zielbereich.
 
+**Grundlage** (einer Aussage):
+Der ausdrückliche Verweis einer eigenen Aussage auf eine Teilung an den eigenen Bereich, in dem Belegstand,
+der geteilt wurde. Eine Abhängigkeit, kein Beleg: Ohne verwendbare Grundlage ist die Aussage nicht
+verwendbar; belegt und geprüft wird sie wie jede andere. Eine Grundlage wird beendet, nie geändert oder
+gelöscht. Das Beenden gibt die Aussage nicht frei: Erst die vermerkte Entscheidung einer Person, dass die
+Aussage ohne ihre frühere Grundlage gilt, macht sie wieder verwendbar, und nur für den Belegstand, für den
+sie getroffen wurde. Eine korrigierte Fassung übernimmt die Grundlagen ihrer Vorgänger, nie deren
+Entscheidung.
+_Avoid_: Beleg, Quelle, Übernahme
+
+**Betroffen**:
+Ein Objekt (Aussage, Passage, Artikelfassung, Export), dessen Voraussetzung nicht mehr gilt, etwa eine
+beendete Teilung oder ein geänderter Belegstand. Es bleibt gespeichert und wird nicht mehr als freigegeben
+oder verwendbar ausgegeben.
+
 **Rechercheansicht**:
 Die persönliche Suche einer Person in den Originalen und den verwendbaren Aussagen ihres Bereichs, des
 öffentlichen Bereichs und der Bereiche einer gültigen Recherchefreigabe. Sie liest nur und speichert in

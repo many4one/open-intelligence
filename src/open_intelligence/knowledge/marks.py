@@ -25,12 +25,14 @@ MARK = re.compile(r"\[\[(.+?)\]\]")
 QUOTE = re.compile(r'^(\w+)\s*>\s*["„“](.+?)["“”]$', re.S)
 DOC = re.compile(r"^[ST]\d+$")
 CLAIM = re.compile(r"^A\d+$")
+SHARE = re.compile(r"^G:")  # a share another workspace gave this one (C2.2); checked by ``knowledge.shared``
 
 
 def specs(body: str) -> list[str]:
-    """The source marks of a text (claim marks ``[[A7]]`` excluded), in order, without the shown text."""
+    """The source marks of a text (claim marks ``[[A7]]`` and share marks ``[[G:…]]`` excluded), in order,
+    without the shown text."""
     found = [m.group(1).partition("|")[0].strip() for m in MARK.finditer(body)]
-    return list(dict.fromkeys(s for s in found if not CLAIM.fullmatch(s)))
+    return list(dict.fromkeys(s for s in found if not CLAIM.fullmatch(s) and not SHARE.match(s)))
 
 
 def documents(ctx, case: str) -> dict[str, dict]:

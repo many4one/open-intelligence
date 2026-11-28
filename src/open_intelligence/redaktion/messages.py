@@ -30,11 +30,21 @@ def problem_text(problem: dict) -> str:
     if code == "no_label":
         return "keine Kennzeichnung ({: .tatsache} … am Ende)"
     if code == "claim_unusable":
+        basis = ""
+        if problem.get("basis") == "ended":
+            basis = "; eine Grundlage wurde beendet, und noch hat keine Person entschieden, dass die Aussage ohne sie gilt"
+        if problem.get("basis") == "affected":
+            basis = "; ihre Grundlage, die Teilung " + ", ".join(problem.get("shares") or []) + \
+                ", ist hier nicht mehr verwendbar"
         return (f"A{problem['claim']} nicht verwendbar (Stützung {_state(problem['support'])}, Zitat "
-                f"{_state(problem['quote'])}, Verlaufsbefund {_state(problem['finding'])})")
+                f"{_state(problem['quote'])}, Verlaufsbefund {_state(problem['finding'])}{basis})")
     if code == "change_requested":
         finding = problem.get("finding")
         return "Änderung verlangt" + (f": {FINDINGS.get(finding, finding)}" if finding else "")
+    if code == "share_unusable":
+        why = {"revoked": "widerrufen", "changed": "im Quellbereich geändert, erneut zu teilen",
+               "unavailable": "derzeit nicht verwendbar"}.get(problem.get("state"), "derzeit nicht verwendbar")
+        return f"Teilung {problem.get('share', '')} ist hier nicht mehr verwendbar ({why})"
     if code == "hidden":
         return f"gesperrt: {german(problem.get('detail') or '')}"
     if code == "protected":
@@ -125,6 +135,55 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^this release is already revoked$", "Diese Recherchefreigabe ist bereits widerrufen."),
     (r"^no such release$", "Diese Recherchefreigabe gibt es nicht."),
     (r"^a search in claims needs words or a topic$", "Für die Suche in Aussagen Suchwörter eingeben oder ein Thema wählen."),
+    (r"^passage (\d+) cites share (\S+), which may not be used here now; only a valid share is cited$",
+     "Passage \\1 nennt die Teilung \\2, die hier jetzt nicht verwendbar ist. Zitiert wird nur eine gültige Teilung."),
+    (r"^passage (\d+): a share is cited as .*$",
+     "Passage \\1: Eine Teilung wird als [[G:<Kennung der Teilung>]] zitiert."),
+    (r"^the text repeats the wording of the shared claim of share (\S+); .*$",
+     "Der Text wiederholt den Wortlaut der geteilten Aussage (Teilung \\1). Eine Passage zu einer geteilten "
+     "Aussage wird in eigenen Worten geschrieben; kopiert wird nichts."),
+    (r"^a basis names a share by its uid$", "Eine Grundlage nennt eine Teilung mit ihrer Kennung."),
+    (r"^share (\S+) may not be used here now; only a valid share is a basis$",
+     "Die Teilung \\1 ist hier jetzt nicht verwendbar. Grundlage wird nur eine gültige Teilung."),
+    (r"^claim (\d+) already has share (\S+) as a basis$", "Aussage \\1 nennt die Teilung \\2 bereits als Grundlage."),
+    (r"^claim (\d+) repeats the wording of the shared claim of share (\S+); .*$",
+     "Aussage \\1 wiederholt den Wortlaut der geteilten Aussage (Teilung \\2). Eine eigene Einordnung auf "
+     "Grundlage einer Teilung wird in eigenen Worten geschrieben; nichts wird übernommen."),
+    (r"^claim (\d+) has no ended basis a decision is open for$",
+     "Für Aussage \\1 ist keine Entscheidung über eine beendete Grundlage offen."),
+    (r"^claim (\d+) does not stand on its own: .*$",
+     "Aussage \\1 steht nicht für sich: Sie braucht eigene, geprüfte Belege und die Bestätigung einer Person "
+     "für ihren jetzigen Belegstand."),
+    (r"^claim (\d+) repeats the wording of the shared claim of share (\S+); it does not stand without it$",
+     "Aussage \\1 wiederholt den Wortlaut der geteilten Aussage (Teilung \\2); sie gilt nicht ohne sie."),
+    (r"^the corrected claim repeats the wording of the shared claim of share (\S+), .*$",
+     "Die korrigierte Fassung wiederholt den Wortlaut der geteilten Aussage (Teilung \\1), auf der die "
+     "korrigierte Aussage beruht oder beruhte. Sie wird in eigenen Worten geschrieben; nichts wird übernommen."),
+    (r"^the protection level that goes with claim (\d+) through its basis became stricter meanwhile; .*$",
+     "Die Schutzstufe, die über die Grundlage mit Aussage \\1 mitgeht, ist inzwischen strenger geworden. "
+     "Bitte erneut teilen."),
+    (r"^the reason for the decision .*$", "Die Entscheidung braucht eine Begründung (eine Zeile, höchstens 500 Zeichen)."),
+    (r"^cannot approve: claim A(\d+) is not usable now.*$",
+     "Keine Freigabe: Aussage A\\1 ist jetzt nicht verwendbar."),
+    (r"^cannot approve: what the review of passage (\d+) rests on changed meanwhile.*$",
+     "Keine Freigabe: Die Voraussetzungen der Prüfung von Passage \\1 haben sich inzwischen geändert "
+     "(Belege, eine Teilung oder die Grundlage einer zitierten Aussage). Bitte erneut ansehen."),
+    (r"^no basis (\d+) in .*$", "Diese Grundlage gibt es in diesem Arbeitsbereich nicht."),
+    (r"^basis (\d+) is already ended$", "Diese Grundlage ist bereits beendet."),
+    (r"^the reason for ending a basis .*$",
+     "Das Beenden einer Grundlage braucht einen Grund (eine Zeile, höchstens 500 Zeichen)."),
+    (r"^cited shares may not be used here now: (.*)$", "Zitierte Teilungen sind hier jetzt nicht verwendbar: \\1"),
+    (r"^cannot approve: share (\S+) may not be used here now$",
+     "Keine Freigabe: Die Teilung \\1 ist hier jetzt nicht verwendbar."),
+    (r"^share (\S+) may not be used here now(?: \((\w+)\))?$", "Die Teilung \\1 ist hier jetzt nicht verwendbar."),
+    (r"^share (\S+) may no longer be used here \((\w+)\)$", "Die Teilung \\1 ist hier nicht mehr verwendbar."),
+    (r"^share (\S+): another evidence state than at export$",
+     "Die Teilung \\1 hat einen anderen Belegstand als beim Export."),
+    (r"^external model processing is excluded for this version: .*$",
+     "Externe KI ist für diese Fassung ausgeschlossen: Ihre Schutzstufe oder die einer geteilten Aussage, auf die "
+     "sie sich stützt, lässt sie nicht zu."),
+    (r"^belegt needs at least one cited claim .*$",
+     "„belegt“ braucht mindestens eine zitierte Aussage ([[A…]]) oder geteilte Aussage ([[G:…]]) in der Passage."),
     (r"^claim (\d+) is not usable now; only a usable claim is shared$",
      "A\\1 ist jetzt nicht verwendbar; geteilt wird nur eine verwendbare Aussage."),
     (r"^target workspace: .*$", "Diesen Zielbereich gibt es nicht."),

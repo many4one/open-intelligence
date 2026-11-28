@@ -474,7 +474,7 @@ def test_a_database_of_the_previous_version_gains_the_shares_table_and_keeps_eve
     before = table_digests(knowledge.path)
     for _ in range(2):  # the migration, and again: nothing changes the second time
         report = store_of(root, "fall").migrate()
-        assert report["problems"] == [] and report["to"] == SCHEMA_VERSION == 8
+        assert report["problems"] == [] and report["to"] == SCHEMA_VERSION
         after = table_digests(knowledge.path, {t: v["columns"] for t, v in before["tables"].items()})
         for name, old in before["tables"].items():
             assert (old["rows"], old["content"], old["uids"]) == tuple(after["tables"][name][k] for k in (
@@ -507,7 +507,7 @@ def test_the_uid_of_a_share_and_what_it_names_are_stable_across_reopening_and_mi
 def test_a_new_database_is_created_at_the_current_version_with_the_shares_table(root):
     knowledge = store_of(root, "anderer")
     knowledge.entries()
-    assert rows(knowledge.path, "PRAGMA user_version") == [(8,)]
+    assert rows(knowledge.path, "PRAGMA user_version") == [(SCHEMA_VERSION,)]
     columns = {row[1] for row in rows(knowledge.path, "PRAGMA table_info(shares)")}
     assert {"uid", "claim", "state", "target", "purpose", "source_protection", "carried", "created_at", "created_by",
             "revoked_at", "revoked_by", "revoked_reason"} <= columns
@@ -626,7 +626,7 @@ def test_the_step_to_version_8_can_run_again_over_a_database_that_has_the_table(
                 before = table_digests(knowledge.path)
             db.execute(f"PRAGMA user_version = {version}")
         report = store_of(root, "fall").migrate()
-        assert (report["from"], report["to"], report["problems"]) == (version, 8, [])
+        assert (report["from"], report["to"], report["problems"]) == (version, SCHEMA_VERSION, [])
         after = table_digests(knowledge.path, {t: v["columns"] for t, v in before["tables"].items()})
         assert after["tables"]["shares"]["rows"] == 1
         for name, old in before["tables"].items():

@@ -1052,7 +1052,36 @@ private workspace. A workspace shares a claim with it explicitly:
   whatever uses the claim.
 - Sharing is not searching and not publishing. A research release lets a person's view read several
   workspaces; a share makes one claim visible in one workspace; neither includes the other.
-- In this step a shared claim can be read in the target workspace, not yet used in its own claims or articles.
+
+**Working with shared claims** (C2.2, ADR-077). What a workspace builds on a claim shared with it, it
+writes itself; the system stores a reference to the share, never a copy of the claim or its quotes:
+- An article passage cites a share with `[[G:<uid of the share>]]` (the page „Geteiltes Wissen“ and `knowledge
+  shared` show the mark). A text that repeats the shared claim's wording or one of its quotes is refused. The
+  passage review is bound to exactly this share in exactly this evidence state.
+- A claim of the workspace's own can name a share as its basis: on the claim's page („Grundlage: geteilte
+  Aussagen“) or with `knowledge basis add CLAIM SHARE`; `knowledge basis list CLAIM` and `knowledge basis end ID
+  --reason TEXT` show and end bases. A basis is a dependency, not evidence: the claim still needs evidence and a
+  review of its own, and it is not usable while its basis may not be used.
+- Ending a basis frees nothing. The basis stays on record, and the claim is usable again only after a person
+  decides that it stands without it (`knowledge basis release CLAIM --reason TEXT`, or on the claim's page).
+  That is possible only for a claim with verified evidence and a person's confirmation of its own, whose text
+  does not repeat the shared wording; reviews, approvals and exports made with the basis do not come back, and
+  the protection level that came with the share stays with the claim (the strictest one where it cannot be
+  told any more). The decision holds for the evidence state it was made for; after a change of the claim's
+  evidence a person decides again.
+- A corrected claim keeps the bases and the protection level of the claim it corrects, never a decision made
+  for it, and must not repeat the shared wording either.
+- An article text that cites such a claim must not repeat the shared claim's wording either.
+- When a share ends (revoked, another evidence state, a block or deletion at its origin, a withdrawn source
+  permission, a missing protection level, unreadable share data), everything that rests on it is reported as
+  affected at the next read: the claim, the passages citing the share or the claim, the article's approval,
+  and exports already released. Nothing new is approved or released. Sharing again gives a new share; nothing
+  is rebound to it.
+- The strictest protection level of the shares involved goes with the claim, the passage, the article and
+  every share onward: an external model proposal for such an article is refused under `keine_externe_ki`.
+- An export names the share and its evidence state; it does not contain the shared claim or its quote. The
+  author's own wording stays as a version after a share ends, no longer approved or usable; exported files
+  that were handed on cannot be called back.
 
 **Importing a document** (C1.1, „Dokument aufnehmen“ on the same page). The upload uses the same import core as
 `originals import` and the same rules:
