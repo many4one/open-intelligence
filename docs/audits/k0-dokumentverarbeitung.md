@@ -116,7 +116,26 @@ sind unberührt. Für die vier neuen Pakete meldet PyPI keine Einträge. Sie geh
 - **Extraktion vorher und nachher** mit echtem Docling, je in einer eigenen Umgebung (2.95.0 und 2.154.0), auf
   `fixtures/documents/sample-report.docx` und drei erzeugten Dateien (DOCX, PPTX, XLSX): Blöcke identisch, mit
   einer Ausnahme: Listenpunkte in DOCX sind jetzt `list_item` statt `paragraph` (Text und Reihenfolge gleich).
-  PDF braucht die Modelle und läuft im Workflow `documents-docling.yml`.
+- **PDF mit Modellen** im Workflow `documents-docling.yml` (CPU, offline nach dem Laden der Modelle, Lauf
+  46190288398 zu PR #186), verglichen mit dem letzten Lauf unter Docling 2.95.0 (PR #164):
+
+  | Datei | Blöcke vorher | Blöcke nachher | Tabellen | Chunks |
+  |---|---:|---:|---|---|
+  | sample-report.pdf | 9 | 8 | 1, gleich | 4, gleich |
+  | sample-report.docx | 7 | 7 | 1, gleich | 4, gleich |
+  | 2000001.pdf | 23 | 23 | 0, gleich | 2, gleich |
+  | 2015000.pdf | 80 | 87 | 4, gleich | 30, gleich |
+  | 2100001.pdf | 15 | 15 | 0, gleich | 2, gleich |
+
+  Zwei PDFs werden also anders in Blöcke geteilt (neues Layout-Modell in docling-ibm-models 4), bei gleicher
+  Zahl von Tabellen und Chunks. **Welche Blöcke sich unterscheiden, habe ich nicht verglichen**: Die Modelle
+  sind in der Entwicklungsumgebung nicht ladbar, und der Workflow gibt nur Zählwerte aus. Die echten
+  Docling-Tests (Überschriften, Tabelle, Seiten eines PDFs; Textfassung in der Redaktion) bestehen unverändert.
+  Folge für den Bestand: Ein bereits verarbeitetes PDF behält seine Blöcke; erst eine neue Verarbeitung teilt
+  anders. Zwei neue Hinweise von Docling (`force_full_page_ocr`, `generate_table_images` veraltet) kommen aus
+  Docling selbst, nicht aus unserem Aufruf.
+- **Volle Suite** ohne root unter Python 3.12.14: 1961 bestanden, 16 übersprungen. Im Workflow mit echtem
+  Docling: 1964 bestanden, 13 übersprungen.
 - **Offline:** dieselben vier Dateien mit gesperrtem Netz (jeder Verbindungsaufbau und jede Namensauflösung
   scheitert): keine Netzversuche, keine neuen Dateien im temporären Verzeichnis des Systems. Für PDF mit
   Modellen nicht lokal geprüft; der Workflow läuft dafür mit `HF_HUB_OFFLINE=1`.
