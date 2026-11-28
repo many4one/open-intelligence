@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Known vulnerabilities of every locked package, asked from PyPI (which carries the OSV entries per version).
 
     uv export --locked --all-groups --all-extras --no-emit-project --no-hashes -o /tmp/req.txt
@@ -31,8 +30,9 @@ def main() -> int:
     if len(sys.argv) != 2:
         print(__doc__, file=sys.stderr)
         return 2
-    packages = sorted({(m.group(1), m.group(2)) for line in open(sys.argv[1], encoding="utf-8")
-                       for m in [re.match(r"^([A-Za-z0-9_.\-]+)==([^\s;]+)", line.strip())] if m})
+    with open(sys.argv[1], encoding="utf-8") as handle:
+        packages = sorted({(m.group(1), m.group(2)) for line in handle
+                           for m in [re.match(r"^([A-Za-z0-9_.\-]+)==([^\s;]+)", line.strip())] if m})
     with ThreadPoolExecutor(8) as pool:
         results = list(pool.map(ask, packages))
     failed = [(n, v, e) for n, v, _, e in results if e]
