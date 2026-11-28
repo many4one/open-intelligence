@@ -376,6 +376,19 @@ _KINDS = {"title": "heading", "section_header": "heading", "list_item": "list_it
           "table": "table"}
 
 
+# A soft hyphen (U+00AD) marks where a word may be broken; it shows only at the end of a line. Docling joins
+# the lines of a block with a space and keeps the mark, so a word broken there arrives as "Grün\u00ad den".
+# The mark and the line break behind it are dropped: the word is whole again, as it reads in the document.
+_SOFT_HYPHEN = re.compile("\u00ad\\s*")
+# A printed page number standing alone between dashes ("- 6 -") is part of the running head, which is left
+# out like page_header and page_footer; a layout model may label it as text. Heuristic by form only.
+_PAGE_NUMBER = re.compile(r"[-\u2010-\u2015\u2212]\s*\d{1,4}\s*[-\u2010-\u2015\u2212]")
+
+
+def _plain(text) -> str:
+    return " ".join(_SOFT_HYPHEN.sub("", str(text or "")).split())
+
+
 def _docling_blocks(document):
     for item, depth in document.iterate_items():
         label = str(getattr(getattr(item, "label", None), "value", getattr(item, "label", ""))).lower()
@@ -389,8 +402,8 @@ def _docling_blocks(document):
             if rows:
                 yield Block("table", "\n".join(" | ".join(r) for r in rows), page=page, rows=rows)
             continue
-        text = " ".join(str(getattr(item, "text", "") or "").split())
-        if not text:
+        text = _plain(getattr(item, "text", ""))
+        if not text or (kind == "paragraph" and _PAGE_NUMBER.fullmatch(text)):
             continue
         level = None
         if kind == "heading":
@@ -403,4 +416,4 @@ def _table_rows(item, document) -> tuple[tuple[str, ...], ...]:
     grid = getattr(data, "grid", None) if data is not None else None
     if not grid:
         return ()
-    return tuple(tuple(" ".join(str(getattr(cell, "text", "") or "").split()) for cell in row) for row in grid)
+    return tuple(tuple(_plain(getattr(cell, "text", "")) for cell in row) for row in grid)

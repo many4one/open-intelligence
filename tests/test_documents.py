@@ -179,6 +179,54 @@ def test_pdf_extraction_keeps_headings_paragraphs_tables_and_pages():
     assert table.rows[0] == ("Shareholder", "Share") and all(b.byte_range is None for b in result.blocks)
 
 
+def _extracted(items):
+    return extract(b"%PDF-1.4 synthetic", "application/pdf", "x.pdf",
+                   docling=fake_docling(FakeResult(FakeDocument(items)))).blocks
+
+
+def test_a_word_broken_by_a_soft_hyphen_at_a_line_end_is_whole_again():
+    """Docling joins the lines of a block with a space and keeps the soft hyphen (U+00AD): the word would
+    read "Grün\u00ad den" and be found by no search and no quote."""
+    blocks = _extracted([
+        Item("text", "aus zwingenden Grün\u00ad den des Geheimschutzes; die Wirt\u00ad\nschaftspläne"),
+        Item("list_item", "der Haushaltsberatun\u00ad gen"),
+        Item("section_header", "Haushaltsgrundsätzemodernisie\u00ad rungsgesetz", level=1),
+        Item("table", grid=[["Dienst", "Stand"], ["BND", "vorzeitigen En\u00ad des der Wahlperiode"]]),
+        Item("text", "Kosten\u00adstelle ohne Umbruch; Ende des Blocks mit Trennstrich: Abtei\u00ad")])
+    assert [b.text for b in blocks[:3]] == ["aus zwingenden Gründen des Geheimschutzes; die Wirtschaftspläne",
+                                           "der Haushaltsberatungen", "Haushaltsgrundsätzemodernisierungsgesetz"]
+    assert blocks[3].rows[1] == ("BND", "vorzeitigen Endes der Wahlperiode") and "Endes" in blocks[3].text
+    assert blocks[4].text == "Kostenstelle ohne Umbruch; Ende des Blocks mit Trennstrich: Abtei"
+    assert not any("\u00ad" in b.text for b in blocks)
+
+
+def test_a_real_hyphen_and_a_dash_stay_as_they_are():
+    blocks = _extracted([Item("text", "Bund-Länder-Ausschuss - so der Bericht - und Ein- und Ausgaben")])
+    assert blocks[0].text == "Bund-Länder-Ausschuss - so der Bericht - und Ein- und Ausgaben"
+
+
+@pytest.mark.parametrize("number", ["- 6 -", "\u2013 6 \u2013", "-12-", "\u2212 3 \u2212", "\u2014 1204 \u2014"])
+def test_a_page_number_alone_between_dashes_is_not_content(number):
+    """A layout model may label the page number of the running head as text. It would stand in the middle of
+    a paragraph that continues over the page, and add the next page to the chunk before it."""
+    blocks = _extracted([Item("text", "Der Absatz beginnt auf Seite fünf", page=5), Item("text", number, page=6),
+                         Item("text", "und endet auf Seite sechs.", page=6)])
+    assert [(b.text, b.page) for b in blocks] == [("Der Absatz beginnt auf Seite fünf", 5),
+                                                  ("und endet auf Seite sechs.", 6)]
+
+
+@pytest.mark.parametrize("text", ["- 6", "6 -", "6", "- 6 - Punkte", "- Kapitel 0414 -", "- 12345 -", "-5 °C bis -3 °C",
+                                  "2 - 3"])
+def test_text_that_only_resembles_a_page_number_is_kept(text):
+    assert [b.text for b in _extracted([Item("text", text)])] == [text]
+
+
+def test_a_page_number_between_dashes_is_kept_as_heading_list_item_and_table_cell():
+    blocks = _extracted([Item("section_header", "- 6 -", level=1), Item("list_item", "- 6 -"),
+                         Item("table", grid=[["- 6 -", "x"]])])
+    assert [b.kind for b in blocks] == ["heading", "list_item", "table"] and blocks[2].rows == (("- 6 -", "x"),)
+
+
 def test_docx_is_routed_to_docling_and_formats_are_detected():
     assert detect_format(docx_bytes(), None, "x.docx") == "docx"
     result = extract(docx_bytes(), None, "x.docx", docling=fake_docling())

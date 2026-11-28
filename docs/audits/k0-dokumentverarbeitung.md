@@ -4,17 +4,32 @@
 |---|---|
 | Schritt | K0 des [Korrekturplans vor C2.4](korrekturplan-vor-c2-4.md), Befund B-30 des [Auditberichts](architecture-audit-after-c2-3.md) |
 | Prüfdatum | 28.11.2026 |
-| Ergebnis | Pillow 12.3.0 → 13.0.0, Docling 2.95.0 → 2.154.0, soupsieve 3.0.4 → 4.1.3. Für die Gruppe `documents` bleibt ein Paket mit bekannten Einträgen: transformers 5.8.1, nach der Konfiguration nicht erreichbar (unten). |
+| Ergebnis | Pillow 12.3.0 → 13.0.0, Docling 2.95.0 → 2.154.0, soupsieve 3.0.4 → 4.1.3. Für die Gruppe `documents` bleibt ein Paket mit bekannten Einträgen: transformers 5.8.1, nach der Konfiguration nicht erreichbar (Abschnitt 6). |
+| Stand | **Nicht abgeschlossen, zur Entscheidung vorgelegt.** Die Nachprüfung der PDF-Extraktion hat zwei Fehler der neuen Version bestätigt (Abschnitt 8). Beide sind behoben, dafür ist eine Stelle im Produktivcode geändert (Abschnitt 9). Über diese Änderung und über die verbleibenden Unterschiede entscheidet der Eigentümer. |
 
 ## 1. Was abgefragt wurde
 
-- **PyPI je Paket und Version** (OSV-Einträge) für alle gesperrten Pakete, vor und nach der Änderung:
-  `scripts/check_vulnerabilities.py` (neu, nur Standardbibliothek).
+- **PyPI je Paket und Version** (OSV-Einträge) für alle Pakete in `uv.lock`, vor und nach der Änderung:
+  `scripts/check_vulnerabilities.py` (nur Standardbibliothek, Abschnitt 11).
 - **Advisory-Listen auf GitHub vollständig**, jede Einzelseite gelesen: docling (43 Advisories auf 5 Seiten),
   docling-core (8), docling-parse (0), docling-ibm-models (0). Kein Advisory nennt eine behobene Version über
   2.154.0, keines ist ohne behobene Version.
 - **Pillow:** PyPI meldet für 12.3.0 58 Einträge, für 13.0.0 keinen. Die Advisory-Liste von Pillow wurde nur
   auf der ersten von sieben Seiten gelesen; maßgeblich ist hier die Abfrage je Version.
+
+**Grenzen der Datenquelle PyPI.** Die Abfrage zeigt nur, was die Datenbank der PyPA oder OSV diesem Paketnamen
+und dieser Version zugeordnet hat. Sie zeigt nicht:
+
+- Advisories, die nur auf GitHub oder beim Projekt stehen, noch nicht übernommen sind oder keine
+  Versionsbereiche nennen. Für Docling wurde deshalb zusätzlich die Liste auf GitHub gelesen;
+- die Schwere eines Eintrags und ob der betroffene Code hier erreichbar ist;
+- Pakete aus einem anderen Index: torch und torchvision in der Bauart `+cpu` kommen von download.pytorch.org
+  und werden unter ihrer öffentlichen Version bei PyPI abgefragt; die Bauart selbst ist damit nicht beurteilt;
+- Programme des Systems (pdftotext, Ghostscript), Modelldateien, den Python-Interpreter und uv;
+- Einträge, die erst nach der Abfrage erscheinen. Zurückgezogene Einträge werden genannt, zählen aber nicht.
+
+Ein Paket, das nicht beurteilt werden konnte (nicht erreichbar, ungültige Antwort, Antwort zu einer anderen
+Version), gilt nie als unauffällig: Der Lauf endet dann mit Fehler.
 
 ## 2. Wie Docling hier aufgerufen wird
 
@@ -116,36 +131,157 @@ sind unberührt. Für die vier neuen Pakete meldet PyPI keine Einträge. Sie geh
 - **Extraktion vorher und nachher** mit echtem Docling, je in einer eigenen Umgebung (2.95.0 und 2.154.0), auf
   `fixtures/documents/sample-report.docx` und drei erzeugten Dateien (DOCX, PPTX, XLSX): Blöcke identisch, mit
   einer Ausnahme: Listenpunkte in DOCX sind jetzt `list_item` statt `paragraph` (Text und Reihenfolge gleich).
-- **PDF mit Modellen** im Workflow `documents-docling.yml` (CPU, offline nach dem Laden der Modelle, Lauf
-  46190288398 zu PR #186), verglichen mit dem letzten Lauf unter Docling 2.95.0 (PR #164):
-
-  | Datei | Blöcke vorher | Blöcke nachher | Tabellen | Chunks |
-  |---|---:|---:|---|---|
-  | sample-report.pdf | 9 | 8 | 1, gleich | 4, gleich |
-  | sample-report.docx | 7 | 7 | 1, gleich | 4, gleich |
-  | 2000001.pdf | 23 | 23 | 0, gleich | 2, gleich |
-  | 2015000.pdf | 80 | 87 | 4, gleich | 30, gleich |
-  | 2100001.pdf | 15 | 15 | 0, gleich | 2, gleich |
-
-  Zwei PDFs werden also anders in Blöcke geteilt (neues Layout-Modell in docling-ibm-models 4), bei gleicher
-  Zahl von Tabellen und Chunks. **Welche Blöcke sich unterscheiden, habe ich nicht verglichen**: Die Modelle
-  sind in der Entwicklungsumgebung nicht ladbar, und der Workflow gibt nur Zählwerte aus. Die echten
-  Docling-Tests (Überschriften, Tabelle, Seiten eines PDFs; Textfassung in der Redaktion) bestehen unverändert.
-  Folge für den Bestand: Ein bereits verarbeitetes PDF behält seine Blöcke; erst eine neue Verarbeitung teilt
-  anders. Zwei neue Hinweise von Docling (`force_full_page_ocr`, `generate_table_images` veraltet) kommen aus
-  Docling selbst, nicht aus unserem Aufruf.
-- **Volle Suite** ohne root unter Python 3.12.14: 1961 bestanden, 16 übersprungen. Im Workflow mit echtem
-  Docling: 1964 bestanden, 13 übersprungen.
-- **Offline:** dieselben vier Dateien mit gesperrtem Netz (jeder Verbindungsaufbau und jede Namensauflösung
-  scheitert): keine Netzversuche, keine neuen Dateien im temporären Verzeichnis des Systems. Für PDF mit
-  Modellen nicht lokal geprüft; der Workflow läuft dafür mit `HF_HUB_OFFLINE=1`.
+- **PDF mit Modellen:** vollständiger Vergleich in Abschnitt 8; Zählwerte des Workflows
+  `documents-docling.yml` (CPU, offline nach dem Laden der Modelle) stimmen mit den lokalen Läufen überein.
+- **Volle Suite** ohne root unter Python 3.12.14 und die Workflows: Abschnitt 12.
+- **Offline:** DOCX, PPTX und XLSX mit gesperrtem Netz (jeder Verbindungsaufbau und jede Namensauflösung
+  scheitert): keine Netzversuche, keine neuen Dateien im temporären Verzeichnis. PDF mit Modellen: Abschnitt 10.
 - **macOS:** Für alle geänderten Pakete enthält `uv.lock` Wheels für macOS arm64 und Python 3.12. Lauf
   `mac-check.yml` auf macOS 15 (Apple Silicon, Python 3.12.14, Lauf zu PR #186): Installation beider Gruppen
   in Ordnung, Suite mit echtem Docling 1964 bestanden, 13 übersprungen; drei PDFs auf CPU und Apple-GPU mit
   gleichem Text und gleicher Zahl von Chunks wie unter Linux. Die Messung der Embeddings fiel dort aus, weil kein
   Korpus-Artefakt mehr vorliegt; das berührt K0 nicht. Der Lauf ersetzt nicht die Abnahme auf dem eigenen Mac.
 
-## 8. Abnahme auf dem Mac
+## 8. PDF-Extraktion: Docling 2.95.0 gegen 2.154.0
+
+**Verfahren.** Beide Versionen in getrennten Umgebungen mit ihren eigenen Modellen (`docling-tools models
+download layout tableformer`), dieselben fünf Dateien wie bisher: die zwei Fixtures und die
+Bundestagsdrucksachen 20/1, 20/15000 und 21/1. `scripts/compare_extraction.py` (neu) schreibt je Version alle
+Blöcke mit Art, Reihenfolge, Seite, Überschriftenebene und Tabellenzellen sowie alle Chunks mit Text, Seiten
+und Überschriften heraus und vergleicht sie. Unabhängiger Maßstab für Verlust und Seitenzuordnung ist der
+Seitentext von `pdftotext`. Verglichen wird ohne Leerraum, Trennstriche und Anführungszeichen, weil Docling
+Zeilen verbindet und typografische Zeichen durch einfache ersetzt.
+
+**Zwei bestätigte Fehler der neuen Version (behoben, Abschnitt 9).**
+
+| | Befund | Bedeutung für das Zitieren |
+|---|---|---|
+| F1 | **Weiche Trennstriche bleiben im Text.** Ein Wort, das im PDF mit einem weichen Trennstrich (U+00AD) am Zeilenende getrennt ist, kommt als »Grün­ den« an (Trennzeichen und Leerzeichen): 44 Stellen in 20/15000, 3 in 21/1, auch in Tabellenzellen. Mit 2.95.0 kamen diese Wörter in den Drucksachen ganz an. Der Fehler ist der Art nach nicht neu: In der neuen synthetischen Fixture zeigen ihn beide Versionen. | Suche und wörtliches Zitat finden »Gründen«, »Wirtschaftspläne«, »Bekanntmachung« nicht mehr. Ein Zitat aus der Textfassung enthielte ein unsichtbares Zeichen und ein falsches Leerzeichen. |
+| F2 | **Seitenzahlen der Kopfzeile als Absätze.** In 20/15000 kommt »- 2 -« bis »- 8 -« je als eigener Absatz an (7 Blöcke; daher 87 statt 80). Die übrige Kopfzeile wird weiter ausgelassen. | Die Zahl steht mitten im Text, wo ein Absatz über die Seite läuft. 5 von 30 Chunks nannten dadurch eine Seite zu viel (zum Beispiel Seiten 1–2, obwohl der Inhalt nur auf Seite 1 steht). |
+
+**Stand nach der Korrektur, je Dokument** (alt / neu):
+
+| Datei | Blöcke | Chunks | Text der Blöcke | Chunk-Texte | Überschriften |
+|---|---|---|---|---|---|
+| sample-report.pdf | 9 / 8 | 4 / 4 | gleich | gleich | 4 / 4, gleich |
+| sample-report.docx | 7 / 7 | 4 / 4 | gleich | identisch | 3 / 3, gleich |
+| 2000001.pdf (20/1) | 23 / 23 | 2 / 2 | 7 Unterschiede | 6 Unterschiede | 7 / 7, eine mit anderem Anführungszeichen |
+| 2015000.pdf (20/15000) | 80 / 80 | 30 / 30 | 19 Unterschiede | 19 Unterschiede | 23 / 23, gleich |
+| 2100001.pdf (21/1) | 15 / 15 | 2 / 2 | gleich | gleich | 4 / 4, gleich |
+
+»Gleich« heißt: gleich ohne Leerraum. Ebene und Seite jeder Überschrift sind in allen Dateien gleich; keine
+Überschrift ist hinzugekommen, entfallen oder anders eingestuft.
+
+**Jeder verbleibende Unterschied.**
+
+| | Unterschied | Wo | Bedeutung für das Zitieren |
+|---|---|---|---|
+| U1 | Tabellenzellen vollständiger: Die alte Version verlor in drei Zellen »Kein Abschluss« und »des vorzeitigen En(des)«; die neue hat den Wortlaut ganz. | 20/15000, Tabelle 4, Seite 6 | Verbesserung: Der Text der Zellen ist jetzt zitierbar. |
+| U2 | Absatz über den Seitenwechsel wird geteilt: alt ein Block mit Seite 4, dessen Ende auf Seite 5 steht; neu zwei Blöcke mit Seite 4 und Seite 5. Der Chunk nennt jetzt die Seiten 4 und 5 statt nur 4. | 20/15000, Seiten 4/5 | Verbesserung: Die Seitenangabe stimmt für beide Teile. Der Absatz ist dafür kein einzelner Block mehr. |
+| U3 | Absatznummer »(3)« bleibt erhalten; die alte Version ließ sie aus. | 20/1, § 126a | Verbesserung. Die Nummern »(1)«, »(2)«, »(4)« fehlen in beiden Versionen (Grenze G2). |
+| U4 | Verirrte »8« (Seitenzahl aus dem Inhaltsverzeichnis) als eigener Absatz entfällt. | 20/15000, Seite 1 | Verbesserung: kein Inhalt. |
+| U5 | Anführungszeichen: Das PDF hat deutsche Anführungszeichen („ “). Alt wurden sie zu `'`, neu zu `"`. 12 Stellen, eine davon in einer Überschrift (»§ 126a«). | 20/1, 20/15000 | Kein Verlust, aber anderer Wortlaut: Keine der beiden Fassungen gibt das Zeichen des PDFs wieder. Ein Zitat aus einer alten Textfassung mit `'` passt nicht wörtlich auf eine neue. |
+| U6 | Spiegelstriche: alt »-die Geschäftsordnung« (Strich klebt am Wort, Art Listenpunkt); neu in 20/1 »die Geschäftsordnung« als Listenpunkt ohne Strich, in 21/1 und 20/15000 »- die …« beziehungsweise »- Kapitel 0414 …« als Absatz mit Strich. | 20/1 (4 Stellen), 21/1 (5), 20/15000 (3) | Der Wortlaut nach dem Strich ist gleich. Die Art des Blocks wechselt zwischen Listenpunkt und Absatz; sie wird für Zitate nicht benutzt. |
+| U7 | Leerzeichen und Trennung: »40 %« statt »40%«, »Verschiedenes - BAMAD« statt »Verschiedenes-BAMAD«, »Haushaltsberatungen« statt »Haushaltsberatun- gen« in einer Zelle. | sample-report.pdf, 20/15000 | Näher am PDF. |
+| U8 | Zwei Zeilen desselben Absatzes werden zu einem Block statt zu zweien. | sample-report.pdf, Seite 1 | Keiner; der Chunk-Text ist gleich. |
+
+**Prüfung auf Verlust, Doppelung und falsche Seite (neue Version nach der Korrektur).**
+
+- **Verlust gegenüber der alten Version:** keiner. Jedes Wort der alten Blöcke steht in den neuen, bis auf die
+  verirrte »8« (U4); in 20/1 fehlen vier Spiegelstriche (U6), zwei getrennte Wortteile sind jetzt ein Wort (U7).
+- **Doppelung:** kein Block kommt doppelt vor, in keiner Datei und keiner Version.
+- **Seite:** Jeder Block steht auf der Seite, die er nennt (gegen `pdftotext`), mit einer Ausnahme, die in
+  beiden Versionen besteht (G3).
+- **Überschriften:** gleich (oben).
+
+**Grenzen, die beide Versionen haben** (nicht durch K0 entstanden, hier erstmals gemessen, nicht geändert):
+
+| | Grenze | Bedeutung |
+|---|---|---|
+| G1 | Das Inhaltsverzeichnis auf Seite 1 von 20/15000 kommt in keiner Version als Block an. | Seine Einträge stehen als Überschriften im Text; das Verzeichnis selbst ist nicht durchsuchbar und nicht zitierbar. |
+| G2 | Nummern und Buchstaben von Aufzählungen (»(1)«, »(2)«, »a)«) fehlen meist; Docling führt sie getrennt vom Text. | Ein Zitat »§ 126a Absatz 2« lässt sich am Text nicht an der Nummer festmachen. |
+| G3 | In Tabelle 4 von 20/15000 enthalten zwei Zellen zusätzlich den Text der Nachbarzeile (mehrzeilige Zellen). | Der Wortlaut ist vorhanden, die Zuordnung zur Zeile in diesen zwei Zellen nicht verlässlich. |
+| G4 | Ein Block nennt nur seine erste Seite. Läuft ein Absatz über die Seite und teilt Docling ihn nicht, steht sein Ende auf der Folgeseite (neue Fixture, beide Versionen; 20/15000 nur alt). | Die Seitenangabe eines Zitats aus dem Ende eines solchen Absatzes liegt eine Seite zu früh. |
+| G5 | Kopf- und Fußzeilen (»Drucksache 20/15000«, Impressum) werden ausgelassen. | So gewollt. |
+
+Nicht geprüft: gescannte PDFs und OCR, PPTX und XLSX mit echten Dokumenten, andere Dokumentarten als
+Bundestagsdrucksachen, die Wirkung auf den Suchindex und auf bereits gesetzte Quellenmarken. Fünf Dokumente
+sind eine Stichprobe.
+
+## 9. Änderung am Produktivcode
+
+Entgegen der ursprünglichen Absicht ist eine Stelle im Produktivcode geändert, weil F1 und F2 sonst mit der
+Anhebung in den Bestand kämen. `src/open_intelligence/documents/extract.py`, Übernahme von Docling-Text in
+Blöcke (`_docling_blocks`, `_table_rows`), zwei Regeln nach der Form, nicht nach einem Dokument:
+
+- **Weicher Trennstrich:** U+00AD und der Leerraum dahinter entfallen, in Absätzen, Überschriften,
+  Listenpunkten und Tabellenzellen. Ein weicher Trennstrich ist nur am Zeilenende sichtbar; ein echter
+  Bindestrich (»Bund-Länder-Ausschuss«, »Ein- und Ausgaben«) bleibt.
+- **Seitenzahl zwischen Strichen:** Ein Absatz, der nur aus einer Zahl mit höchstens vier Stellen zwischen zwei
+  Strichen besteht (»- 6 -«, »– 12 –«), wird wie Kopf- und Fußzeilen ausgelassen. Heuristik: Ein Absatz, der
+  wirklich nur so lautet, ginge verloren. Überschriften, Listenpunkte und Tabellenzellen bleiben.
+
+Sonst ist kein Produktivcode geändert. `EXTRACTOR_VERSION` bleibt: Der Verarbeitungsschlüssel enthält die
+Docling-Version, die sich ohnehin ändert. Wird die Änderung nicht gewünscht, lässt sie sich mit ihren Tests
+zurücknehmen; F1 und F2 bleiben dann bestehen.
+
+**Tests** (alle scheitern ohne die Änderung):
+
+- `tests/test_documents.py`, ohne Docling: Wort mit weichem Trennstrich in Absatz, Listenpunkt, Überschrift und
+  Tabellenzelle; echter Bindestrich bleibt; fünf Schreibweisen der Seitenzahl entfallen; acht ähnliche Texte
+  bleiben; Seitenzahl als Überschrift, Listenpunkt oder Zelle bleibt.
+- `tests/test_documents_docling.py`, mit echtem Docling: neue Fixture `fixtures/documents/hyphenated-pages.pdf`
+  (erzeugt von `scripts/make_document_fixtures.py`: zwei Seiten, Kopfzeile mit Seitenzahl, Wörter mit weichem
+  Trennstrich am Zeilenende, Absatz über den Seitenwechsel). Geprüft werden die Invarianten, nicht die Zahl der
+  Blöcke: kein Text einer Seite fehlt oder ist doppelt, jeder Block steht auf seiner Seite (ein Absatz darf auf
+  der Folgeseite enden, G4), kein weicher Trennstrich im Text, die Chunks tragen jeden Block mit dessen Seiten
+  und Überschriften, die Zeichenpositionen der Chunks treffen den Text. Derselbe Test läuft auf
+  `sample-report.pdf`. Er besteht mit 2.95.0 und mit 2.154.0.
+
+## 10. PDF-Extraktion ohne Netz
+
+Die fünf PDFs (zwei Fixtures, drei Drucksachen) mit Docling 2.154.0 und lokalen Modellen in einem eigenen
+Netzwerk-Namensraum ohne Schnittstelle (`unshare -n`: nur ein abgeschaltetes Loopback, keine Namensauflösung),
+alle Verbindungsaufrufe des Prozesses und seiner Kinder mit `strace` mitgeschrieben:
+
+- **Verbindungsversuche:** keiner zu einer Netzadresse. Die Spur enthält zwei Aufrufe an den lokalen
+  Namensdienst (`/var/run/nscd/socket`, eine Datei, kein Netz), sonst nichts.
+- **Ergebnis:** alle fünf `ok`; bei den vier Dateien, die auch mit Netz liefen, Blöcke und Text Zeichen für
+  Zeichen gleich.
+- **Modelle:** keine Datei im Modellverzeichnis, im Hugging-Face-Cache oder im Torch-Cache neu oder geändert;
+  während der Extraktion wird nichts geladen. Die Offline-Schalter setzt der Code selbst.
+- **Temporäre Dateien:** Im temporären Verzeichnis bleibt ein leeres Verzeichnis `torchinductor_<Benutzer>`
+  zurück, das PyTorch anlegt; mit 2.95.0 ebenso. Während des Laufs entsteht außerdem ein Semaphor unter
+  `/dev/shm`, der wieder verschwindet. Kein Dokumentinhalt in einer temporären Datei.
+
+Grenze: gemessen unter Linux; auf macOS gibt es diese Art der Sperre nicht, dort prüft der Test mit gesperrten
+Python-Verbindungen.
+
+## 11. Abfrageskript
+
+`scripts/check_vulnerabilities.py` liest jetzt `uv.lock` selbst (vorher eine exportierte Liste) und fragt jedes
+Paket darin ab, 119 von 120; das Projekt selbst wird genannt und nicht abgefragt. Ein Paket ohne Version (Git,
+Pfad) würde genannt und ließe den Lauf scheitern. Beide Bauarten von torch werden abgefragt, die vom
+PyTorch-Index mit Hinweis. Jede Antwort wird geprüft: JSON, Name und Version passen zur Frage, Liste der
+Einträge vorhanden, jeder Eintrag mit Kennung.
+
+Tests in `tests/test_check_vulnerabilities.py` (ohne Netz, 20 Fälle): zurückgezogener Eintrag wird genannt und
+zählt nicht; HTTP 503, HTTP 404, keine Verbindung und Zeitüberschreitung lassen den Lauf scheitern; neun
+ungültige Antworten (kein JSON, fehlende oder falsche Liste, Eintrag ohne Kennung, Antwort zu anderer Version
+oder anderem Paket) gelten nie als unauffällig; ein nicht beurteiltes Paket wiegt schwerer als ein Treffer;
+jedes Paket der echten `uv.lock` wird abgefragt.
+
+## 12. Abschlussprüfung
+
+- **Bestehende Tests:** keiner entfernt, abgeschwächt oder übersprungen; die Änderungen an Testdateien sind nur
+  Ergänzungen.
+- **Produktivcode:** nur die in Abschnitt 9 genannte Stelle.
+- **Suite und Workflows:** Die Ergebnisse der vollen Suite ohne root (Python 3.12.14), der CI, des
+  Docling-Workflows und des macOS-Workflows auf dem endgültigen Commit stehen in der Beschreibung von PR #186,
+  weil sie erst nach dem Commit vorliegen. Stand davor (Commit `9f87623`, ohne die Nachprüfung): Suite 1961
+  bestanden, 16 übersprungen; Docling-Workflow und macOS-Workflow je 1964 bestanden, 13 übersprungen.
+
+## 13. Abnahme auf dem Mac
 
 ```bash
 git fetch origin && git checkout claude/awesome-heisenberg-r3kgb3
@@ -166,7 +302,7 @@ uv run --locked --group documents pytest -q
 Erwartet: `docling 2.154.0 pillow 13.0.0 soupsieve 4.1.3`, Suite grün. Zwei Tests der Fallaufnahme
 (`test_bundestag_hearings.py`, `test_ministry_consultation.py`) brauchen `pdftotext`; ohne poppler
 (`brew install poppler`) melden sie „no text“ und scheitern. Das hat mit K0 nichts zu tun, fiel aber im ersten
-macOS-Lauf dieses PRs auf, weil der Workflow poppler nicht installierte (jetzt ergänzt). Die drei echten Docling-Tests laufen nur
+macOS-Lauf dieses PRs auf, weil der Workflow poppler nicht installierte (jetzt ergänzt). Die echten Docling-Tests laufen nur
 mit lokal vorhandenen Modellen (`OI_DOCLING_ARTIFACTS`, siehe `docs/documents.md`). Falls ältere Modelle
 vorhanden sind:
 
@@ -175,7 +311,13 @@ uv run --locked --group documents docling-tools models download layout tableform
 ```
 
 ```bash
-uv export --locked --all-groups --all-extras --no-emit-project --no-hashes -o /tmp/req.txt && uv run python scripts/check_vulnerabilities.py /tmp/req.txt
+uv run python scripts/check_vulnerabilities.py
 ```
 
-Erwartet: nur die Einträge zu transformers und pytest aus Abschnitt 6.
+Erwartet: nur die Einträge zu transformers und pytest aus Abschnitt 6 (Ende mit Code 1).
+
+Vergleich der Extraktion mit eigenen Dokumenten (schreibt nur die genannte Datei):
+
+```bash
+uv run --locked --group documents python scripts/compare_extraction.py export /tmp/neu.json fixtures/documents/sample-report.pdf fixtures/documents/hyphenated-pages.pdf
+```

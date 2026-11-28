@@ -1858,6 +1858,11 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
   Docling-Messung grün bleiben; kein neues Paket. Die Abfrage als wiederholbares Skript festhalten.
 - **Aufwand:** S bis M (je nach Verträglichkeit der neuen Docling-Version).
 - **Art:** Risiko. **Schritt:** K0 (Pillow und Docling); übrige Pakete K4.
+- **Stand K0 (28.11.2026, PR #186, nicht abgenommen):** Pillow 13.0.0, Docling 2.154.0, soupsieve 4.1.3. Die
+  Abfrage aller Advisories ergab mehr als hier genannt (43 zu Docling, sieben davon mit 2.95.0 erreichbar); die
+  vollständige Liste, der Vergleich der PDF-Extraktion beider Versionen, zwei dabei bestätigte und behobene
+  Fehler der neuen Version (weiche Trennstriche im Text, Seitenzahlen als Absätze) und die verbleibenden
+  Unterschiede stehen in [k0-dokumentverarbeitung.md](k0-dokumentverarbeitung.md).
 
 ## 9. Bewertung der technischen Schulden
 

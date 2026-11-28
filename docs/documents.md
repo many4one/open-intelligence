@@ -81,6 +81,7 @@ Locations are reported with the basis they actually have:
 
 - `location.extracted_text`: exact character offsets in the extracted text of the document (all block texts joined by newlines), so that the offsets select exactly the chunk text. `null` for a table part that repeats the header row, because such a part is not one contiguous piece of the extracted text.
 - `location.pages`: page references from Docling.
+- Text taken from Docling: page headers and footers are left out, also a page number that stands alone between dashes (`- 6 -`). A soft hyphen at the end of a line is removed, so the word is whole. Typographic quotation marks arrive as plain ones. A block names the first page it stands on: a paragraph that continues on the next page keeps the first page. Tables of contents and the numbers of enumerations (`(1)`, `a)`) can be missing. Measured on Bundestag prints in [audits/k0-dokumentverarbeitung.md](audits/k0-dokumentverarbeitung.md), section 8.
 - `location.original_bytes`: given only for deterministic formats. It is the byte range of the block(s) the chunk comes from, mapped through the text preparation. It is **not** a verified quotation location.
 
 Exact quotation verification against original bytes remains the job of `analyze-original` and the graph import (`ai/evidence.py`).
