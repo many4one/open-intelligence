@@ -172,8 +172,9 @@ class Collections:
 
     # -- what stands in the way -----------------------------------------------------------------
 
-    def _part_state(self, part: dict, purpose: str | None) -> list[dict]:
-        """The problems of one part now, asked from ``Articles`` for exactly the article version it names."""
+    def _part_identity(self, part: dict) -> list[dict]:
+        """Whether a part is still the article version that was taken in: there, the same version (uid) and
+        the same text (SHA-256). Reads this database only."""
         try:
             raw = self.articles._raw_version(part["slug"], part["version"])
         except KnowledgeError as error:
@@ -184,8 +185,22 @@ class Collections:
             # e.g. a wording was deleted from it for legal reasons: it is no longer the text that was taken in
             return [{"code": "part_changed", "problem": "the article version is no longer the text that was "
                                                         "taken into the collection"}]
+        return []
+
+    def _part_read(self, part: dict) -> tuple[list[dict], dict | None]:
+        """One reading of a part now: (what is wrong with its identity, its approval as ``Articles.approval``
+        gives it for exactly this article version, with its problems). Asked once per part and call, whatever
+        the number of purposes looked at."""
+        identity = self._part_identity(part)
+        return identity, None if identity else self.articles.approval(part["slug"], part["version"])
+
+    @staticmethod
+    def _part_state(part: dict, read: tuple, purpose: str | None) -> list[dict]:
+        """The problems of one part for ``purpose`` (None: for no particular one), from one reading of it."""
+        identity, approval = read
+        if identity:
+            return identity
         found = []
-        approval = self.articles.approval(part["slug"], part["version"])
         if approval["status"] != "approved":
             found.append({"code": "part_not_approved", "problem": f"the article version is {approval['status']}, "
                                                                   "not approved"})
@@ -203,6 +218,13 @@ class Collections:
                           "problem": f"passage {problem['position']}: {problem['problem']}"})
         return found
 
+    def _problems(self, version: dict, readings: list, purpose: str | None) -> list[dict]:
+        found = []
+        for position, (part, read) in enumerate(zip(version["parts"], readings), 1):
+            found += [{"position": position, "article": part["slug"], "version": part["version"], **problem}
+                      for problem in self._part_state(part, read, purpose)]
+        return found
+
     def problems(self, slug: str, *, purpose: str | None = None, number: int | None = None) -> list[dict]:
         """What stands in the way of approving a version (for ``purpose``, if given), read now: per part
         ``{"position", "article", "version", "code", "problem"}``. Codes: ``part_missing``, ``part_changed``,
@@ -212,11 +234,7 @@ class Collections:
         if version is None:
             return [{"position": 0, "article": None, "version": None, "code": "no_version",
                      "problem": "the collection has no version yet"}]
-        found = []
-        for position, part in enumerate(version["parts"], 1):
-            found += [{"position": position, "article": part["slug"], "version": part["version"], **problem}
-                      for problem in self._part_state(part, purpose)]
-        return found
+        return self._problems(version, [self._part_read(part) for part in version["parts"]], purpose)
 
     def newer(self, slug: str, number: int | None = None) -> list[dict]:
         """The parts for which the article has a later version now. Information only: it changes nothing and
@@ -259,8 +277,9 @@ class Collections:
         if version is None:
             raise KnowledgeError(f"collection {slug} has no version")
         approvals = []
-        for event in version["approvals"]:
-            problems = self.problems(slug, purpose=event["purpose"], number=version["number"])
+        readings = [self._part_read(part) for part in version["parts"]] if version["approvals"] else []
+        for event in version["approvals"]:  # every part is read once, whatever the number of purposes
+            problems = self._problems(version, readings, event["purpose"])
             approvals.append({"purpose": event["purpose"], "version_sha256": event["version_sha256"],
                               "at": event["at"], "actor": event["actor"], "uid": event["uid"],
                               "binding": event["binding"], "problems": problems,
@@ -367,10 +386,11 @@ class Collections:
             where = f"part {position} ({part['slug']}, version {part['version']})"
             if progress:
                 progress("Teile prüfen", position, len(version["parts"]))
-            state = [p for p in self._part_state(part, purpose) if p["code"] != "part_problem"]
-            if state:  # not the article version that was taken in, or not approved for this purpose
-                obstacles += [f"{where}: {p['problem']}" for p in state]
+            identity = self._part_identity(part)
+            if identity:  # not the article version that was taken in: nothing of it is checked or written
+                obstacles += [f"{where}: {p['problem']}" for p in identity]
                 continue
+            # approval for this purpose, passage reviews, claims, shares, bases, sources, level: the article's own
             check = self.exporter.preflight(part["slug"], purpose=purpose, number=part["version"])
             obstacles += [f"{where}: {o}" for o in check["obstacles"]]
             parts.append({"position": position, "part": part, "check": check})
@@ -495,10 +515,11 @@ class Collections:
         for row in rows:
             manifest = json.loads(row.pop("manifest"))
             affected, parts = [], []
-            approval = self.approval(row["slug"], row["number"])
-            granted = next((a for a in approval["approvals"] if a["purpose"] == row["purpose"]), None)
+            # The collection's own approval as recorded; what its parts are affected by is asked per part below.
+            version = self.version(row["slug"], row["number"])
+            granted = next((a for a in version["approvals"] if a["purpose"] == row["purpose"]), None)
             if granted is None or granted["version_sha256"] != manifest["version"]["sha256"] \
-                    or approval["status"] != "approved":
+                    or version["status"] != "approved":
                 affected.append("the approval of the collection for this purpose no longer holds")
             for part in manifest["parts"]:
                 slug_, number = part["article"]["slug"], part["version"]["number"]

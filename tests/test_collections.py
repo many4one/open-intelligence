@@ -15,13 +15,56 @@ from open_intelligence.knowledge.articles import Articles
 from open_intelligence.knowledge.collections import Collections
 from open_intelligence.knowledge.export import ExportError, Exporter
 from open_intelligence.knowledge.store import SCHEMA_VERSION, KnowledgeError, table_digests
-from test_redaktion import client, post, root  # noqa: F401 - fixture
+import shutil
+
+from test_redaktion import client, post
 from test_redaktion_library import shown
-from test_research import store_of
+from test_research import filled, store_of
 from test_shared_use import (ON_CLAIM, OWN, RELEASE, cli, dump, foreign, library, own_claim, reviewed, revoke)
-from test_shares import LIBRARY, made, rows, share  # noqa: F401 - fixture
+from test_shares import LIBRARY, rows, share
 
 OTHER = "Veröffentlichung im Newsletter"
+READY = {}  # what the prepared store holds: the share and the library's own claim
+
+
+@pytest.fixture(scope="module")
+def prepared(tmp_path_factory):
+    """Two stores built once for this module and copied for every test (building them anew for each test costs
+    most of its time): ``plain`` has the workspaces ``fall`` and ``anderer`` with a usable claim each and the
+    library; ``ready`` has in addition a share of the claim of ``fall`` with the library, a usable claim of the
+    library's own, and the two articles ``geteilt`` and ``eigen``, reviewed and approved for ``RELEASE``."""
+    plain = tmp_path_factory.mktemp("vorlage-leer") / "store"
+    for name in ("fall", "anderer"):
+        WorkspaceRegistry(plain).create(name, actor="jutta", purpose="test", protection="standard")
+    WorkspaceRegistry(plain).create(LIBRARY, actor="jutta", purpose="gemeinsame Bibliothek", protection="standard")
+    data = {name: filled(plain, name) for name in ("fall", "anderer")}
+    ready = tmp_path_factory.mktemp("vorlage-fertig") / "store"
+    shutil.copytree(plain, ready)
+    record = share(ready, data["fall"]["claim"])
+    claim = own_claim(ready)
+    write(ready, "geteilt", f"{OWN} [[G:{record['uid']}]]. {{: .quellenaussage}}")
+    write(ready, "eigen", f"{ON_CLAIM} [[A{claim}]]. {{: .einordnung}}")
+    READY.update(record=record, claim=claim)
+    return {"plain": plain, "ready": ready, "data": data}
+
+
+@pytest.fixture
+def root(tmp_path, prepared, request):
+    """A store of its own for the test, copied from ``ready`` (from ``plain`` for a test that asks for
+    ``plain_store``)."""
+    root = tmp_path / "store"
+    shutil.copytree(prepared["plain" if "plain_store" in request.fixturenames else "ready"], root)
+    return root
+
+
+@pytest.fixture
+def plain_store():
+    """Asked for by a test that builds its own shares and articles: its ``root`` is copied from ``plain``."""
+
+
+@pytest.fixture
+def made(prepared):
+    return prepared["data"]
 
 
 def write(root, slug, body, *, purposes=(RELEASE,), title=None):
@@ -38,18 +81,14 @@ def write(root, slug, body, *, purposes=(RELEASE,), title=None):
     return articles.version(slug)["number"]
 
 
-def setting(root, made, *, purposes=(RELEASE,)):
-    """Two approved articles of the library: ``geteilt`` cites a share of ``fall``, ``eigen`` a claim of the
-    library's own. Returns (share record, own claim, Collections)."""
-    record = share(root, made["fall"]["claim"])
-    claim = own_claim(root)
-    write(root, "geteilt", f"{OWN} [[G:{record['uid']}]]. {{: .quellenaussage}}", purposes=purposes)
-    write(root, "eigen", f"{ON_CLAIM} [[A{claim}]]. {{: .einordnung}}", purposes=purposes)
-    return record, claim, Collections(library(root)[1])
+def setting(root, made):
+    """What the prepared store holds: two approved articles of the library, ``geteilt`` cites a share of
+    ``fall``, ``eigen`` a claim of the library's own. Returns (share record, own claim, Collections)."""
+    return READY["record"], READY["claim"], Collections(library(root)[1])
 
 
-def book(root, made, *, kind="buch", purposes=(RELEASE,)):
-    record, claim, collections = setting(root, made, purposes=purposes)
+def book(root, made, *, kind="buch"):
+    record, claim, collections = setting(root, made)
     collections.create("band", title="Kostenfragen", kind=kind, actor="jutta")
     collections.save("band", [("geteilt", None), ("eigen", None)], actor="jutta")
     return record, claim, collections
@@ -158,7 +197,7 @@ def test_an_approval_is_bound_to_version_order_parts_and_purpose(root, made):
     assert collections.preflight("band", purpose=RELEASE)["obstacles"]
 
 
-def test_parts_approved_for_different_purposes_do_not_make_a_collection_approvable(root, made):
+def test_parts_approved_for_different_purposes_do_not_make_a_collection_approvable(plain_store, root, made):
     """A collection never has more rights than its parts: each part must be approved for the same purpose."""
     record = share(root, made["fall"]["claim"])
     claim = own_claim(root)
@@ -378,7 +417,7 @@ def test_the_same_article_in_several_collections_is_affected_in_each(root, made,
     assert hit == {"dossier-a": [1], "buch-b": [2], "dossier-c": []}
 
 
-def test_the_strictest_level_of_the_parts_holds_for_the_collection(root, made, tmp_path):
+def test_the_strictest_level_of_the_parts_holds_for_the_collection(plain_store, root, made, tmp_path):
     WorkspaceRegistry(root).set_protection("fall", "keine_externe_ki", actor="jutta")
     record = share(root, made["fall"]["claim"], carry=True)
     claim = own_claim(root)
