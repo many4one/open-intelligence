@@ -16,6 +16,7 @@ import pytest
 
 from open_intelligence.documents.chunking import ChunkConfig, chunk
 from open_intelligence.documents.extract import ExtractionConfig, docling_version, extract
+from reading_order import carried_in_order, pieces, reading_faults, squeeze
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures/documents"
 pytestmark = pytest.mark.skipif(not docling_version() or not os.environ.get("OI_DOCLING_ARTIFACTS"),
@@ -63,67 +64,57 @@ def test_real_docx_headings_and_table():
     assert table.rows[0] == ("Shareholder", "Share") and len(table.rows) == 3
 
 
-def _squeeze(text):
-    """Text without whitespace, hyphens, dashes and quotation marks: Docling replaces typographic characters by
-    plain ones and joins lines, pdftotext keeps both. What remains must be equal."""
-    return re.sub(r"[\s\u00ad\-\u2010-\u2015\u2212\"'\u2018-\u201f]", "", text)
-
-
 def _page_texts(path):
     done = subprocess.run(["pdftotext", "-raw", str(path), "-"], capture_output=True, timeout=60, check=True)
-    return [_squeeze(page) for page in done.stdout.decode("utf-8").split("\f")[:-1]]
+    return done.stdout.decode("utf-8").split("\f")[:-1]
 
 
 @pytest.mark.skipif(not shutil.which("pdftotext"), reason="pdftotext (poppler) reads the pages independently")
-@pytest.mark.parametrize("name, running_head", [
-    ("sample-report.pdf", ()),
-    ("hyphenated-pages.pdf", ("Report 99/1 \u2013 1 \u2013 Example Parliament", "Example Parliament \u2013 2 \u2013 Report 99/1")),
+@pytest.mark.parametrize("name, running_heads", [
+    ("sample-report.pdf", {}),
+    ("hyphenated-pages.pdf", {1: "Report 99/1 \u2013 1 \u2013 Example Parliament",
+                              2: "Example Parliament \u2013 2 \u2013 Report 99/1"}),
 ])
-def test_real_pdf_text_is_complete_on_its_page_and_whole_in_the_chunks(name, running_head):
-    """What citing needs from a PDF, whatever way a Docling version cuts the blocks: no text of a page is lost
-    or doubled, a block lies on the page it names, words are whole, and the chunks carry exactly the blocks.
-    The number of blocks and their kinds are not fixed."""
+def test_real_pdf_text_is_complete_in_order_on_its_page_and_whole_in_the_chunks(name, running_heads):
+    """What citing needs from a PDF, whatever way a Docling version cuts the blocks: the blocks carry the text
+    of the pages completely, once, in reading order and on the page they name; words are whole; the chunks
+    carry the blocks in the same order. The number of blocks and their kinds are not fixed.
+
+    The comparison (``reading_order.reading_faults``) walks through the page text of pdftotext with one cursor;
+    ``test_reading_order.py`` shows that passages in another order, twice, missing or on a wrong page fail."""
     path = FIXTURES / name
     result = extract(path.read_bytes(), "application/pdf", name)
     assert result.status == "ok", result.warnings
     pages = _page_texts(path)
     assert result.pages == len(pages)
-    pieces = {n: [] for n in range(1, len(pages) + 1)}
     for block in result.blocks:
         assert "\u00ad" not in block.text
         assert block.rows or block.text == " ".join(block.text.split())
-        assert block.page in pieces
-        for piece in ([cell for row in block.rows for cell in row if cell] if block.rows else [block.text]):
-            pieces[block.page].append(_squeeze(piece))
-    # 1. nothing invented, nothing on a wrong page: a block is on its page; only a paragraph that continues
-    #    over the page break may end on the next page (a block names its first page only: known limit)
-    for number, texts in pieces.items():
-        following = pages[number] if number < len(pages) else ""
-        for text in texts:
-            if text in pages[number - 1]:
-                continue
-            cut = next((n for n in range(len(text), 0, -1) if pages[number - 1].endswith(text[:n])), 0)
-            assert cut and text[cut:] in following, f"page {number}: {text[:80]!r} is not on its page"
-    # 2. nothing lost and nothing doubled: all blocks together are the text of the pages without the running head
-    expected = "".join(pages)
-    for part in running_head:
-        assert _squeeze(part) in expected
-        expected = expected.replace(_squeeze(part), "", 1)
-    carried = "".join(text for number in pieces for text in pieces[number])
-    assert sorted(carried) == sorted(expected), "the blocks do not carry exactly the text of the pages"
-    assert len({b.text for b in result.blocks if len(b.text) >= 20}) == sum(1 for b in result.blocks if len(b.text) >= 20)
-    # 3. the chunks carry every block once, with the pages and headings of their blocks
+    # 1. complete, once, in order, each block on the page it names (a paragraph may end on the next page)
+    assert reading_faults(result.blocks, pages, running_heads) == []
+    # 2. the chunks carry every block that is not a heading once and in the same order, at the positions they
+    #    name, with pages and headings that their blocks have
     chunks = chunk(result.blocks, source_sha256="0" * 64, config=ChunkConfig(), processing_digest="real")
+    assert [c.sequence for c in chunks] == list(range(len(chunks)))
     extracted_text = "\n".join(b.text for b in result.blocks)
+    starts = [c.text_start for c in chunks if c.text_start is not None]
+    assert starts == sorted(starts) and len(set(starts)) == len(starts)
     for piece in chunks:
         if piece.text_start is not None:
             assert extracted_text[piece.text_start:piece.text_end] == piece.text
-        assert set(piece.pages) <= {b.page for b in result.blocks if _squeeze(b.text)[:40] in _squeeze(piece.text)
-                                    or b.kind == "table"}
         assert all(any(h == b.text for b in result.blocks if b.kind == "heading") for h in piece.headings)
-    body = [b for b in result.blocks if b.kind != "heading"]
-    in_chunks = "".join(_squeeze(c.text) for c in chunks)
-    assert all(_squeeze(cell) in in_chunks for b in body for cell in ([c for r in b.rows for c in r] if b.rows else [b.text]))
+    body = [text for b in result.blocks if b.kind != "heading" for text in pieces(b)]
+    assert carried_in_order(body, "".join(squeeze(c.text) for c in chunks)) == []
+    texts, pages_carried, at, offset = [squeeze(c.text) for c in chunks], [set() for _ in chunks], 0, 0
+    for block in result.blocks:   # each block lies in one chunk, found by walking through the chunks in order
+        for text in ([] if block.kind == "heading" else pieces(block)):
+            while at < len(chunks) and texts[at].find(squeeze(text), offset) < 0:
+                at, offset = at + 1, 0
+            assert at < len(chunks), f"{text[:50]!r} is in no chunk at its place"
+            offset = texts[at].find(squeeze(text), offset) + len(squeeze(text))
+            pages_carried[at].add(block.page)
+    for piece, carried in zip(chunks, pages_carried, strict=True):   # a chunk names exactly the pages of its blocks
+        assert set(piece.pages) == carried, (piece.sequence, piece.pages, carried)
 
 
 def test_real_pdf_words_split_by_a_soft_hyphen_are_whole_and_the_running_head_is_left_out():

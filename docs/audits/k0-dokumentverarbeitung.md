@@ -5,7 +5,7 @@
 | Schritt | K0 des [Korrekturplans vor C2.4](korrekturplan-vor-c2-4.md), Befund B-30 des [Auditberichts](architecture-audit-after-c2-3.md) |
 | Prüfdatum | 28.11.2026 |
 | Ergebnis | Pillow 12.3.0 → 13.0.0, Docling 2.95.0 → 2.154.0, soupsieve 3.0.4 → 4.1.3. Für die Gruppe `documents` bleibt ein Paket mit bekannten Einträgen: transformers 5.8.1, nach der Konfiguration nicht erreichbar (Abschnitt 6). |
-| Stand | **Nicht abgeschlossen, zur Entscheidung vorgelegt.** Die Nachprüfung der PDF-Extraktion hat zwei Fehler der neuen Version bestätigt (Abschnitt 8). Beide sind behoben, dafür ist eine Stelle im Produktivcode geändert (Abschnitt 9). Über diese Änderung und über die verbleibenden Unterschiede entscheidet der Eigentümer. |
+| Stand | **Zur abschließenden Freigabe vorgelegt, nicht gemergt.** Die Nachprüfung der PDF-Extraktion hat zwei Fehler der neuen Version bestätigt (Abschnitt 8); beide sind behoben, dafür ist eine Stelle im Produktivcode geändert (Abschnitt 9; vom Eigentümer am 28.11.2026 grundsätzlich genehmigt). Die Korrekturrunde vor der Freigabe (Abschnitt 13) hat keinen weiteren Fehler gezeigt. |
 
 ## 1. Was abgefragt wurde
 
@@ -218,8 +218,9 @@ Blöcke (`_docling_blocks`, `_table_rows`), zwei Regeln nach der Form, nicht nac
   Listenpunkten und Tabellenzellen. Ein weicher Trennstrich ist nur am Zeilenende sichtbar; ein echter
   Bindestrich (»Bund-Länder-Ausschuss«, »Ein- und Ausgaben«) bleibt.
 - **Seitenzahl zwischen Strichen:** Ein Absatz, der nur aus einer Zahl mit höchstens vier Stellen zwischen zwei
-  Strichen besteht (»- 6 -«, »– 12 –«), wird wie Kopf- und Fußzeilen ausgelassen. Heuristik: Ein Absatz, der
-  wirklich nur so lautet, ginge verloren. Überschriften, Listenpunkte und Tabellenzellen bleiben.
+  Strichen besteht (»- 6 -«, »– 12 –«), wird wie Kopf- und Fußzeilen ausgelassen, **wenn Docling ihn ganz im
+  oberen oder unteren Zehntel seiner Seite verortet** (Abschnitt 13.1). Ohne Positionsangabe und an jeder anderen
+  Stelle der Seite bleibt er ein Block. Überschriften, Listenpunkte und Tabellenzellen bleiben immer.
 
 Sonst ist kein Produktivcode geändert. `EXTRACTOR_VERSION` bleibt: Der Verarbeitungsschlüssel enthält die
 Docling-Version, die sich ohnehin ändert. Wird die Änderung nicht gewünscht, lässt sie sich mit ihren Tests
@@ -228,15 +229,11 @@ zurücknehmen; F1 und F2 bleiben dann bestehen.
 **Tests** (alle scheitern ohne die Änderung):
 
 - `tests/test_documents.py`, ohne Docling: Wort mit weichem Trennstrich in Absatz, Listenpunkt, Überschrift und
-  Tabellenzelle; echter Bindestrich bleibt; fünf Schreibweisen der Seitenzahl entfallen; acht ähnliche Texte
-  bleiben; Seitenzahl als Überschrift, Listenpunkt oder Zelle bleibt.
+  Tabellenzelle; echter Bindestrich bleibt; Seitenzahl im Rand entfällt, sonst bleibt sie (Abschnitt 13.1).
 - `tests/test_documents_docling.py`, mit echtem Docling: neue Fixture `fixtures/documents/hyphenated-pages.pdf`
   (erzeugt von `scripts/make_document_fixtures.py`: zwei Seiten, Kopfzeile mit Seitenzahl, Wörter mit weichem
   Trennstrich am Zeilenende, Absatz über den Seitenwechsel). Geprüft werden die Invarianten, nicht die Zahl der
-  Blöcke: kein Text einer Seite fehlt oder ist doppelt, jeder Block steht auf seiner Seite (ein Absatz darf auf
-  der Folgeseite enden, G4), kein weicher Trennstrich im Text, die Chunks tragen jeden Block mit dessen Seiten
-  und Überschriften, die Zeichenpositionen der Chunks treffen den Text. Derselbe Test läuft auf
-  `sample-report.pdf`. Er besteht mit 2.95.0 und mit 2.154.0.
+  Blöcke (Abschnitt 13.3). Derselbe Test läuft auf `sample-report.pdf`. Er besteht mit 2.95.0 und mit 2.154.0.
 
 ## 10. PDF-Extraktion ohne Netz
 
@@ -276,12 +273,127 @@ jedes Paket der echten `uv.lock` wird abgefragt.
 - **Bestehende Tests:** keiner entfernt, abgeschwächt oder übersprungen; die Änderungen an Testdateien sind nur
   Ergänzungen.
 - **Produktivcode:** nur die in Abschnitt 9 genannte Stelle.
-- **Suite und Workflows:** Die Ergebnisse der vollen Suite ohne root (Python 3.12.14), der CI, des
-  Docling-Workflows und des macOS-Workflows auf dem endgültigen Commit stehen in der Beschreibung von PR #186,
-  weil sie erst nach dem Commit vorliegen. Stand davor (Commit `9f87623`, ohne die Nachprüfung): Suite 1961
-  bestanden, 16 übersprungen; Docling-Workflow und macOS-Workflow je 1964 bestanden, 13 übersprungen.
+- **Suite und Workflows** auf Commit `4b89528` (Stand der Nachprüfung, vor der Korrekturrunde aus Abschnitt 13):
 
-## 13. Abnahme auf dem Mac
+  | Prüfung | Ergebnis |
+  |---|---|
+  | Volle Suite ohne root, Python 3.12.14 | 1997 bestanden, 19 übersprungen |
+  | CI (`Python validation`), Lock-Prüfung | grün |
+  | Docling-Workflow (Linux, CPU, offline) | 2003 bestanden, 13 übersprungen |
+  | macOS-Workflow (Apple Silicon, Python 3.12.14) | 2003 bestanden, 13 übersprungen |
+
+  Davor (Commit `9f87623`, nur die Anhebung): Suite 1961 bestanden, 16 übersprungen; beide Workflows je 1964
+  bestanden, 13 übersprungen.
+
+## 13. Korrekturrunde vor der Freigabe
+
+### 13.1 Seitenzahl: Position statt Wortlaut
+
+Docling liefert für jeden Block einen Rahmen (`prov[].bbox` mit Ursprung der Koordinaten) und für jede Seite
+ihre Größe. Gemessen an 20/15000 mit 2.154.0: Alle sieben Seitenzahlen stehen mit der Unterkante 73 pt unter
+der Oberkante einer 842 pt hohen Seite, also in den oberen 8,7 Prozent. In den drei Drucksachen und den zwei
+PDF-Fixtures liegt sonst nur ein Block im oberen oder unteren Zehntel: die Überschrift »Deutscher Bundestag« der
+Titelseite (20/1 und 20/15000), also echter Inhalt. Die Position entscheidet deshalb nie allein: Ausgelassen
+wird nur, was zugleich ein Absatz ist, nur aus einer Zahl zwischen Strichen besteht und ganz im Rand liegt.
+
+Regel: Der Absatz entfällt nur, wenn sein Rahmen **ganz** im oberen oder unteren Zehntel der Seitenhöhe liegt.
+In allen anderen Fällen bleibt er als Block erhalten, nichts wird stillschweigend verworfen:
+
+| Fall | Ergebnis |
+|---|---|
+| Rahmen ganz im oberen oder unteren Zehntel (beide Koordinatenursprünge) | ausgelassen |
+| Rahmen im Textbereich der Seite | bleibt |
+| Rahmen reicht vom Rand in den Textbereich | bleibt |
+| kein Rahmen, keine Seitengröße, Seite nicht im Dokument, unbekannter Ursprung, Rahmen außerhalb der Seite | bleibt |
+| Text ähnelt nur einer Seitenzahl (»- 6«, »6«, »2 - 3«, »- 12345 -«) | bleibt |
+| Überschrift, Listenpunkt, Tabellenzelle mit diesem Wortlaut | bleibt |
+
+Das Zehntel ist eine Festlegung nach dieser einen Messung; andere Satzspiegel können Kopfzeilen tiefer setzen,
+dann bleibt die Seitenzahl als Block stehen (der sichere Fall). Ein Absatz, der im Rand steht und wirklich nur
+»- 6 -« lautet, entfiele; das halte ich für Seitenbeiwerk. 20/15000 hat mit der Regel weiter 80 Blöcke.
+
+### 13.2 Normalisierter Text und Zitatnachweis sind getrennt
+
+- `_plain()` wirkt nur auf Text, den Docling liefert, also auf Blöcke und daraus geschnittene Chunks im
+  Suchindex (`documents.sqlite3`). Diese Daten sind abgeleitet; sie nennen keine Stelle in den Bytes des
+  Originals (`byte_basis` »none«, keine Byte-Bereiche).
+- Das Original bleibt Byte für Byte im Originalspeicher. Nichts in K0 schreibt dort.
+- Ein Zitat wird nie im Indextext geprüft. `KnowledgeStore` prüft es in der **Textfassung** des Originals; für
+  ein PDF macht sie `pdftotext` (`documents/source_text.py`), Docling ist daran nicht beteiligt. Die Textfassung
+  wird mit Werkzeug, Version und SHA-256 gespeichert, ein Beleg nennt Textfassung und Zeichenpositionen.
+- **Keine Aussage über Originaltreue aus normalisiertem Text:** Der Indextext beweist nichts über den Wortlaut
+  des PDFs. Auch die Textfassung ist eine Lesart des PDFs und kein Abbild seiner Bytes: `pdftotext` verbindet
+  zum Beispiel in der neuen Fixture selbst getrennte Wörter, in den Drucksachen nicht. »Verifiziert« heißt: Das
+  Zitat steht an dieser Stelle dieser gespeicherten Textfassung (Leerraum und Trennung am Zeilenende
+  toleriert). Das stand so schon in `source_text.py` und ist durch K0 nicht geändert.
+- Folge der Normalisierung für ein Zitat, das jemand aus einem Suchtreffer übernimmt (getestet): Ein über das
+  Zeilenende verbundenes Wort wird in der Textfassung gefunden. Ein ersetztes Anführungszeichen (U5), eine
+  fehlende Absatznummer (G2) oder eine Passage über den Seitenwechsel wird **nicht gefunden und so gemeldet**;
+  die Aussage gilt dann als Hypothese. Nichts tritt an die Stelle des fehlenden Nachweises.
+
+### 13.3 Regressionstest: Reihenfolge und Position
+
+Der bisherige Vergleich der sortierten Zeichen hätte vertauschte Passagen nicht bemerkt. Er ist ersetzt durch
+`tests/reading_order.py`: Der Vergleich geht mit einem Zeiger durch den Seitentext von `pdftotext`; jeder Block
+muss genau dort beginnen, wo der vorige endet, und auf der Seite, die er nennt. Tabellenzellen zählen Zeile für
+Zeile. Für die Chunks: jeder Block einmal und in derselben Reihenfolge, aufsteigende Zeichenpositionen, und ein
+Chunk nennt genau die Seiten seiner Blöcke.
+
+`tests/test_reading_order.py` (ohne Docling, läuft überall) zeigt, dass jeder dieser Fehler den Vergleich
+scheitern lässt: zwei Passagen vertauscht (mit dem Nachweis, dass der alte Vergleich bestanden hätte), zwei
+Tabellenzeilen vertauscht, eine Passage doppelt (direkt, am Ende, eine Tabelle), eine Passage fehlt (Absatz,
+letzter Absatz, erste Überschrift, Ende eines Absatzes, Tabellenzeile), Block auf anderer Seite als genannt,
+erfundener Text, nicht erklärte Kopfzeile. Andere Schnitte desselben Textes (Absatz am Seitenwechsel geteilt,
+zwei Absätze als einer) bestehen: Blockzahlen sind nicht festgeschrieben.
+
+Der Test mit echtem Docling besteht mit 2.95.0 und 2.154.0 auf beiden Fixtures. Grenze: Auf den drei
+Drucksachen ordnen `pdftotext` und Docling Bildunterschriften, das Datum der Titelseite und Tabellenzellen
+verschieden an; der reihenfolgegenaue Vergleich meldet dort in beiden Versionen dieselben Abweichungen (20/15000:
+je 18). Für diese Dokumente gilt deshalb der Vergleich aus Abschnitt 8 (Verlust, Doppelung, Seite je Block).
+
+### 13.4 Dasselbe PDF erst mit der alten, dann mit der neuen Verarbeitungsversion
+
+Integrationstest `tests/test_documents_reprocessing.py`: Die Fixture wird mit dem Stand vor K0 verarbeitet
+(Docling 2.95.0, ohne die zwei Regeln); dann entstehen eine Aussage mit zwei Zitatbelegen und eine wörtliche
+Aussage; dann wird mit dem heutigen Stand erneut verarbeitet.
+
+| | Ergebnis |
+|---|---|
+| Belege und Quellenmarken | **bleiben reproduzierbar.** Dieselbe Textfassung (keine zweite entsteht), derselbe Text, dieselben Zeichenpositionen; die Prüfung des Speichers (`verify`) findet jedes Zitat wieder; `reextract` meldet dieselbe Textfassung. Sie hängen nicht an Docling. |
+| Suchindex | wird für das Original **als Ganzes ersetzt**: kein Chunk und keine Chunk-Kennung der alten Version bleibt, keine Mischung. Nichts aus dem alten Index wird dem neuen Text zugeordnet. Vorher fand die Suche »compelling« nicht, nachher ja. |
+| Erkennbarkeit | Der Eintrag trägt Docling-Version und Verarbeitungsschlüssel; vor der neuen Verarbeitung weicht der Schlüssel vom heutigen ab, und `process` verarbeitet neu statt »unverändert« zu melden. |
+| Original | dieselben Bytes. |
+
+Bekannte Lücke, nicht geändert: `documents status` zeigt nicht eigens an, welche Einträge mit einer früheren
+Docling-Version entstanden sind; die Version steht je Dokument im Eintrag. Nach dem Mergen behalten bereits
+verarbeitete PDFs ihre alten Chunks, bis sie neu verarbeitet werden (`documents rebuild --reprocess`). Die
+eingefrorene Prüfoberfläche (`review`) speichert Bewertungen zu Chunk-Kennungen; nach einer neuen Verarbeitung
+gibt es diese Kennungen nicht mehr. Beides ist eine Anzeige für einen späteren Schritt, kein stiller Fehler:
+Belege sind davon nicht berührt.
+
+### 13.5 Grenzen G2 bis G4: durch K0 nicht verschlimmert
+
+| | alt (2.95.0) | neu (2.154.0) |
+|---|---|---|
+| G2, Nummern von Aufzählungen in 20/1 (»a)«, »b)«, »c)«, »(1)« bis »(4)«) | alle 7 fehlen | 6 fehlen, »(3)« ist da |
+| G3, Tabelle 4 in 20/15000 | 2 Zellen mit Text der Nachbarzeile, dazu fehlende Wörter in 3 Zellen | 2 Zellen mit Text der Nachbarzeile, Wortlaut vollständig |
+| G4, Absatz über den Seitenwechsel mit nur einer Seite | 20/15000: 1; neue Fixture: 1 | 20/15000: 0 (wird geteilt); neue Fixture: 1 |
+
+G1 (Inhaltsverzeichnis) ist in beiden Versionen gleich. Keine der Grenzen ist durch K0 schlechter geworden,
+zwei sind etwas besser. Sie bleiben **bestehende Qualitätsgrenzen für einen späteren Schritt**; in K0 ist dazu
+nichts geändert. Was sie beheben würde, zur Einordnung: G1 und G2 brauchen die Übernahme weiterer Angaben von
+Docling (Verzeichnis als eigene Blockart, Aufzählungszeichen), G4 mehrere Seiten je Block, G3 liegt in Doclings
+Tabellenerkennung.
+
+### 13.6 Ergebnisse
+
+- **Bestehende Tests:** keiner entfernt, abgeschwächt oder übersprungen. Geändert sind nur Tests, die in diesem
+  PR entstanden: die Tests der Seitenzahl-Regel (jetzt mit Position) und der Vergleich im Test mit echtem
+  Docling (verschärft).
+- **Produktivcode:** nur `documents/extract.py`, die Regel aus 13.1.
+- **Suite und Workflows:** Tabelle folgt mit dem Commit, der sie misst (ERGEBNISSE_13).
+
+## 14. Abnahme auf dem Mac
 
 ```bash
 git fetch origin && git checkout claude/awesome-heisenberg-r3kgb3
