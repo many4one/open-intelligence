@@ -1,8 +1,10 @@
 # ADR-077: Working with Shared Claims: Dependencies, Review Binding and What Ends with a Share
 
-Status: Proposed
+Status: Accepted
 
-Decision context: Owner brief „Freigabe C2.2 – Arbeiten mit geteilten Aussagen“ of 27 November 2026 (Europe/Berlin), architecture decisions 1–3 and the binding additional requirements. Submitted with the pull request for C2.2; it becomes Accepted with the owner's acceptance. Plan and acceptance criteria: [docs/c2-plan.md](../../c2-plan.md).
+Decision context: Owner brief „Freigabe C2.2 – Arbeiten mit geteilten Aussagen“ of 27 November 2026 (Europe/Berlin), architecture decisions 1–3 and the binding additional requirements. Plan and acceptance criteria: [docs/c2-plan.md](../../c2-plan.md).
+
+Acceptance reference: Explicit project-owner acceptance on 28 November 2026 (Europe/Berlin), after the final independent code review of pull request #183 at commit `1ce37b3`, including the documented time limits (section „Time“) and the remaining risks listed in docs/c2-plan.md.
 
 Historical relationship: Builds on [ADR-076](0076-sharing-single-claims-between-workspaces.md) (sharing single claims as a controlled live view), which stays valid unchanged, including its section „The time limit of the check“. Applies the editorial review principle of [ADR-068](0068-knowledge-layer-and-editorial-workplace.md) and the combination rule of [ADR-036](0036-purpose-bound-information-combination.md) to what a workspace builds on a claim that was shared with it.
 

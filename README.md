@@ -1053,7 +1053,7 @@ private workspace. A workspace shares a claim with it explicitly:
 - Sharing is not searching and not publishing. A research release lets a person's view read several
   workspaces; a share makes one claim visible in one workspace; neither includes the other.
 
-**Working with shared claims** (C2.2, ADR-077, proposed). What a workspace builds on a claim shared with it, it
+**Working with shared claims** (C2.2, ADR-077). What a workspace builds on a claim shared with it, it
 writes itself; the system stores a reference to the share, never a copy of the claim or its quotes:
 - An article passage cites a share with `[[G:<uid of the share>]]` (the page „Geteiltes Wissen“ and `knowledge
   shared` show the mark). A text that repeats the shared claim's wording or one of its quotes is refused. The
