@@ -1083,6 +1083,22 @@ writes itself; the system stores a reference to the share, never a copy of the c
   author's own wording stays as a version after a share ends, no longer approved or usable; exported files
   that were handed on cannot be called back.
 
+**Collections: dossier and book** (C2.3, ADR-078). A collection is an ordered list of particular
+article versions of one workspace; it holds no text of its own and never has more rights than its parts:
+- Page „Sammlungen“, or `knowledge collection create SLUG --title TEXT --kind dossier|buch` and `knowledge
+  collection save SLUG --part ARTICLE[:VERSION] …` (the parts in their order; without a version the article's
+  latest now). Every change of title, parts or order is a new version; an article appears once in a collection.
+- `knowledge collection approve SLUG --purpose TEXT` approves the latest version for one purpose, and only if
+  every part is approved for the same purpose and that approval holds now. The approval is bound to the version,
+  the order and the SHA-256 of every part. `collection withdraw SLUG --note TEXT` withdraws a version.
+- A later version of an article changes no collection and ends no approval; the collection shows that it exists.
+  Taking it in is a new version of the collection and a new approval.
+- `knowledge collection preflight|release SLUG --purpose TEXT [--out DIR]` check and export. Every part goes
+  through the full export preflight of an article; the export is written whole or not at all: one page per part
+  in the collection's order, an index and one manifest with the checksums of all parts and files.
+- `knowledge collection show|problems|approval|exports` read the state now. A revoked share, a block, a deletion
+  or a withdrawn permission below any part shows on the collection, its approval and its exports, part by part.
+
 **Importing a document** (C1.1, „Dokument aufnehmen“ on the same page). The upload uses the same import core as
 `originals import` and the same rules:
 - PDF with a text layer, HTML, Markdown or text up to 64 MB. The kind is decided from the content, not the

@@ -4,8 +4,11 @@ Stand: 28.11.2026. C1 ist abgeschlossen ([c1-plan.md](c1-plan.md)). Die Aufteilu
 ihre Reihenfolge hat der Eigentümer am 27.11.2026 angenommen. Jeder Schritt ist ein eigener PR mit
 unabhängiger Codeprüfung. **C2.1 ist abgeschlossen** (#182, gemergt am 27.11.2026 nach mehreren unabhängigen
 Codeprüfungen; ADR-076 angenommen). **C2.2 ist abgeschlossen** (#183, gemergt am
-28.11.2026 nach mehreren unabhängigen Codeprüfungen; ADR-077 angenommen). C2.3 ist nicht begonnen und braucht
-eine gesonderte Freigabe.
+28.11.2026 nach mehreren unabhängigen Codeprüfungen; ADR-077 angenommen). **C2.3 ist abgeschlossen** (#184, gemergt am
+28.11.2026 nach drei unabhängigen Codeprüfungen; ADR-078 angenommen). C2.4 ist nicht begonnen und braucht
+eine gesonderte Freigabe. **Vor C2.4** steht nach Vorgabe des Eigentümers vom 28.11.2026 ein übergreifender
+Architektur- und Codeaudit des Gesamtsystems (Sicherheit, Konsistenz, Datenbankabfragen, Skalierbarkeit,
+Codequalität, technische Schulden); bis dahin werden keine zusätzlichen Funktionen umgesetzt.
 
 ## Grundsätze für alle Schritte
 
@@ -22,7 +25,7 @@ eine gesonderte Freigabe.
 | --- | --- | --- |
 | C2.1 | **Wissensübernahme in die gemeinsame Bibliothek** (umgesetzt und abgeschlossen, #182; [ADR-076](architecture/decisions/0076-sharing-single-claims-between-workspaces.md)): eine verwendbare Aussage in genau einem Belegstand mit einem Zielbereich teilen, mit Zweck; widerrufen; im Zielbereich als Live-Sicht lesen | geteilte Aussage erscheint im Zielbereich mit Belegstand und Zitat, ohne Kopie; nicht verwendbare Aussage wird abgelehnt; nichts anderes des Quellbereichs ist erreichbar; Widerruf, geänderter Belegstand, Sperre oder Löschung des Originals wirken beim nächsten Lesen; strengste Schutzstufe geht mit |
 | C2.2 | **Arbeiten mit geteilten Aussagen** (umgesetzt und abgeschlossen, #183; [ADR-077](architecture/decisions/0077-working-with-shared-claims.md)): eigene Einordnungen und Artikelpassagen im Zielbereich stützen sich auf eine geteilte Aussage (Verweis über die `uid` der Teilung); endet die Teilung, sind sie als betroffen markiert und nicht verwendbar | Passage mit geteilter Aussage ist nur freigebbar, solange die Teilung gilt; nach Widerruf als betroffen gemeldet; kein Text der Aussage bleibt im Zielbereich zurück, den die Regeln nicht erlauben |
-| C2.3 | **Sammlungen (Dossier, Buch):** geordnete Artikel mit eigener Version und Freigabe | dieselbe Passagenprüfung wie für Artikel; Sperrung und Löschung wirken in die Sammlung |
+| C2.3 | **Sammlungen (Dossier, Buch)** (umgesetzt und abgeschlossen, #184; [ADR-078](architecture/decisions/0078-collections-of-article-versions.md)): geordnete Artikelfassungen mit eigener Fassung und Freigabe | dieselbe Passagenprüfung wie für Artikel; Sperrung und Löschung wirken in die Sammlung |
 | C2.4 | **Lokale KI-Vorschläge**, gemeinsam mit R7: Aussagenvorschläge mit geprüftem Zitat, nie bestätigt; Wortlaut automatisch geprüft, Inhalt durch die Person (Grundsatz 8) | manuelle Abnahme an echten Dokumenten nach AGENTS.md; Schutzstufe `keine_externe_ki` gilt auch für Geteiltes |
 
 ## C2.1 im Einzelnen
@@ -226,6 +229,96 @@ Passagenprüfungen gelten weiter).
 - Die Abnahme lief mit Testdaten und mit einem echten Dokument (BGH-Entscheidung `KORE600092017`, dazu ein
   echter Auszug des Verzeichnisses von rechtsprechung-im-internet.de) über die Kommandozeile, als Test in der
   Suite (`tests/test_shared_use_real_document.py`), nicht mit mehreren echten Dokumenten.
+
+## C2.3 im Einzelnen
+
+Verbindliche Präzisierungen des Eigentümers (28.11.2026): Ein Buch ist zunächst eine geordnete Sammlung
+unveränderlicher Artikelfassungen; neue Artikelfassungen ändern nichts von selbst; die Freigabe bindet an
+Fassung, Reihenfolge, SHA-256 aller Teile und einen Zweck; eine Sammlung hat nie mehr Rechte als ihre Teile;
+Betroffenheit wird bei jedem Lesen ermittelt; ein Export entsteht ganz oder gar nicht; keine Freigabelogik in
+den Adaptern.
+
+**Sammlung** (`knowledge/collections.py`, Klasse `Collections`; Wissensspeicher Schema 13):
+- Arten `dossier` und `buch`. Eine Fassung ist eine geordnete Liste von Verweisen auf Artikelfassungen
+  desselben Bereichs (Artikel, Fassungsnummer, SHA-256). Kein Artikeltext wird kopiert.
+- Jede Änderung an Titel, Teilen oder Reihenfolge ist eine neue Fassung mit eigener SHA-256. Nichts wird
+  geändert oder gelöscht (Trigger).
+- Ein Artikel steht höchstens einmal in einer Sammlung, aber in beliebig vielen Sammlungen.
+- Eigene Buchbestandteile (Vorwort, mehrstufige Gliederung, Anhänge) kommen später.
+
+**Keine zweite Regel.** Ob ein Teil freigegeben ist, hinausgegeben oder verarbeitet werden darf, beantworten
+`Articles` (`approval`, `problems`, `protection`) und `Exporter` (`preflight`, Schlussprüfung, Betroffenheit
+eines Exports) für genau die genannte Artikelfassung. Teilungen, Grundlagen, Quellenerlaubnisse, Sperren,
+Löschungen und Schutzstufen wirken darüber in die Sammlung, ohne eigenen Code.
+
+**Spätere Artikelfassungen** ändern keine Sammlung und beenden keine Freigabe. Die Sammlung zeigt, dass es
+eine spätere Fassung gibt; sie aufzunehmen ist eine neue Fassung der Sammlung mit neuer Freigabe.
+
+**Freigabe** (`approve`): für die neueste Fassung und einen Zweck; nur wenn jeder Teil für denselben Zweck
+freigegeben ist und seine Freigabe jetzt gilt. Gebunden an die SHA-256 der Fassung (Art, Titel, Teile in
+ihrer Reihenfolge mit ihrer SHA-256) und den Zweck. `withdraw` zieht eine Fassung zurück.
+
+**Betroffenheit** wird bei jedem Lesen ermittelt: `problems`, `approval`, `preflight`, `exports` (je Teil mit
+Position, Gründen und betroffenen Passagen).
+
+**Export** (`export`): nach der vollständigen Exportvorprüfung jedes Teils; ein Hindernis, und nichts wird
+geschrieben. Jeder Teil als eigene Seite in der Reihenfolge der Sammlung, ein Verzeichnis, ein Manifest mit
+den Prüfsummen aller Teile und Dateien. In der Transaktion, die den Export vermerkt, werden Status der
+Sammlung, jeder Teil und die Schlussprüfung jedes Teils erneut gelesen.
+
+**Schutzstufe** (`protection`): die strengste der Teile; darf von einem Teil nichts hinaus, dann von der
+Sammlung nichts. Jeder Export (auch der eines einzelnen Artikels) vermerkt je Artikelfassung die Stufe, unter
+der er hinausging; bei jedem Ansehen wird sie mit der jetzt geltenden verglichen. Eine strengere Stufe (des
+eigenen Bereichs, einer zitierten Teilung oder Grundlage) oder gar keine Stufe kennzeichnet den Export als
+betroffen. Die Stufe im Manifest wird in der Transaktion, die den Export vermerkt, erneut gelesen; ist sie
+inzwischen eine andere, wird nichts exportiert.
+
+**Fassungsbindung der Bedienung.** Speichern, Freigeben und Zurückziehen können die Fassung nennen, die die
+Person gesehen hat, und werden dann abgelehnt, wenn die Sammlung inzwischen bei einer anderen steht. In der
+Redaktion ist das verbindlich (jedes Formular trägt die Fassung seiner Seite). Auf der Kommandozeile ist es
+ausdrücklich: mit `--basis-version N` gebunden, ohne die Option gilt die dann neueste Fassung, wie bei den
+Artikelkommandos. Die Seite einer Sammlung liest
+alles für die zuerst gelesene Fassung. Die Übersicht unterscheidet den vermerkten Status von einer Freigabe,
+die jetzt gilt.
+
+**Bedienung.** Kommandozeile: `knowledge collection create|save|list|show|problems|approval|approve|withdraw|
+preflight|release|exports`. Redaktion: „Sammlungen“ (Liste, Seite der Sammlung mit Teilen, Freigabe, Export
+und Zustand der Exporte).
+
+**Migration.** Schema 12 → 13 legt vier Tabellen an (`collections`, `collection_versions`,
+`collection_events`, `collection_exports`), in der Transaktion von `sqlite_schema.upgrade`, wiederholbar,
+ohne eine Bestandszeile oder `uid` zu ändern (Test mit Prüfsummen je Tabelle).
+
+## Grenzen und verbleibende Risiken von C2.3
+
+- **Zeitliche Grenzen** (ADR-078, „Time“; ADR-076 und ADR-077 gelten weiter): Freigabe und Export lesen
+  unmittelbar vor dem Schreiben, unter der Schreibsperre der Wissensdatenbank, die Sammlung und jeden Teil
+  erneut. Eine Teilung in einem anderen Bereich, die danach endet, wirkt erst beim nächsten Lesen. Die Teile
+  werden nacheinander gegen getrennte Speicher geprüft, ohne gemeinsame Transaktion (Schritt D).
+- **Kosten.** Freigabe, Exportvorprüfung und die Liste der Exporte kosten die Summe der Prüfungen aller Teile;
+  die Seite einer Sammlung prüft alle Teile und alle Exporte bei jedem Aufruf. Der Export einer Sammlung läuft
+  in der Redaktion im Aufruf selbst, nicht als Hintergrundauftrag wie beim Artikel.
+- **Historische Exportdateien** sind nicht rückrufbar; im Bereich sind sie als betroffen erkennbar.
+- **Exporte aus der Zeit vor C2.3 vermerken keine eigene Schutzstufe.** Für sie wird nur die mit den zitierten
+  Teilungen vermerkte Stufe verglichen; eine spätere Verschärfung der Stufe des eigenen Bereichs kennzeichnet
+  sie nicht. Eine fehlende Stufe kennzeichnet jeden Export.
+- **Die Übersicht der Sammlungen** prüft für jede freigegebene Sammlung alle Teile; das kostet bei vielen
+  Sammlungen Zeit.
+- **Ein Zweck je Freigabe, wörtlich verglichen.** Die Freigabe der Sammlung verlangt bei jedem Teil eine
+  Freigabe mit demselben Wortlaut des Zwecks.
+- **Die Reihenfolge der Belegmarken** eines Teils bleibt an den Fall gebunden, für den der Artikel freigegeben
+  wurde; die Sammlung bindet keinen eigenen Fall.
+- **Ein Artikel höchstens einmal je Sammlung;** zwei Fassungen desselben Artikels in einer Sammlung gibt es
+  nicht.
+- **Kein Löschen einer Sammlung.** Eine Fassung wird zurückgezogen; Titel und Verweise bleiben gespeichert.
+  Text enthält die Sammlung nicht; gelöschte Wortlaute werden auch aus den Manifesten der Sammlungsexporte
+  entfernt.
+- **Personennamen sind nicht authentifiziert** (wie bisher).
+- Die Abnahme lief mit Testdaten und mit einem echten Dokument (BGH-Entscheidung `KORE600092017`) über die
+  Kommandozeile, als Test in der Suite, nicht mit mehreren echten Dokumenten.
+- **Nebenbefund:** Eine Unveränderlichkeitsprüfung aus C2.2 (`tests/test_shared_use.py`) wählte einen
+  Belegstand ohne feste Reihenfolge und schlug dadurch gelegentlich fehl; der Test ist jetzt eindeutig. Am
+  Produkt war nichts falsch.
 
 ## Für Schritt D festgehalten (jetzt keine Infrastruktur)
 

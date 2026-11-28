@@ -82,7 +82,8 @@ NAV = (("Übersicht", "/", ("/",)), ("Fälle", "/faelle", ("/faelle", "/fall/", 
        ("Wissensbibliothek", None, "Phase C"),
        ("Organisationen", None, "Phase C"),
        ("Offene Prüfungen", "/pruefungen", ("/pruefungen",)), ("Artikel", "/artikel", ("/artikel",)),
-       ("Dossiers", "/dossiers", ("/dossiers",)), ("Buchprojekte", None, "Phase C"),
+       ("Dossiers", "/dossiers", ("/dossiers",)), ("Sammlungen", "/sammlungen", ("/sammlungen", "/sammlung/")),
+       ("Buchprojekte", None, "Phase C"),
        ("Exporte", "/exporte", ("/exporte",)))
 _ENV = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"),
                    autoescape=select_autoescape(["html", "j2"]))
@@ -633,6 +634,7 @@ def create_app(config: Config) -> Starlette:
     from open_intelligence.redaktion.topics import routes as topic_routes
     from open_intelligence.redaktion.research import routes as research_routes
     from open_intelligence.redaktion.sharing import routes as sharing_routes
+    from open_intelligence.redaktion.collections import routes as collection_routes
     from open_intelligence.redaktion.writing import routes as writing_routes
     # Uploads stay in memory up to the limit, never in a temporary file outside the workspace (C1.0c).
     MultiPartParser.spool_max_size = MAX_BODY_BYTES
@@ -646,7 +648,7 @@ def create_app(config: Config) -> Starlette:
               Route("/original/{rid}", original_page), Route("/schutzstufe", set_protection, methods=["POST"]),
               Route("/aussage/{id:int}/verlauf", add_history, methods=["POST"]),
               Route("/aussage/{id:int}/freigeben", release_text, methods=["POST"]), *source_routes(),
-              Route("/textfassung/{id:int}", text_page), *writing_routes(), *topic_routes(), *research_routes(), *sharing_routes(),
+              Route("/textfassung/{id:int}", text_page), *writing_routes(), *topic_routes(), *research_routes(), *sharing_routes(), *collection_routes(),
               Mount("/kern", app=StaticFiles(directory=pages.KERN_DIR), name="kern")]
     app = Starlette(routes=routes, middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS),
                                                           www_redirect=False),

@@ -152,3 +152,122 @@ def test_a_share_is_used_then_revoked_and_everything_that_rests_on_it_is_affecte
     problems = json.loads(run("knowledge", "article", "problems", "herausgabe", "--json", workspace="bibliothek",
                               expect=(0, 1, 4)))
     assert {(p["position"], p["code"]) for p in problems} >= {(2, "share_unusable"), (3, "claim_unusable")}
+
+
+def test_a_collection_with_a_part_on_a_share_is_affected_when_the_share_is_revoked(tmp_path, capsys):
+    """C2.3 acceptance (ADR-078): the same real decision and the same two workspaces. The library builds a book
+    of two approved articles, one on the share and one on its own claim, approves and exports it, also with an
+    earlier version of an article. Then the share is revoked: the article, the book, its approval and its export
+    are affected, part by part; nothing is exported again; nothing of the other workspace's wording is in the
+    library or in the export. Command line only, no network, no model."""
+    store = tmp_path / "store"
+
+    def run(command, *arguments, workspace, expect=0, actor="jutta"):
+        capsys.readouterr()
+        code = _dispatch(command, [*arguments, "--workspace", workspace, "--actor", actor, "--store", str(store)])
+        out = capsys.readouterr()
+        assert code in expect if isinstance(expect, tuple) else code == expect, (command, arguments, code, out.out,
+                                                                                 out.err)
+        return out.out + out.err
+
+    def holds_nothing_foreign(directory: Path):
+        for path in sorted(p for p in directory.rglob("*") if p.is_file()):
+            if path.suffix == ".sqlite3":
+                with sqlite3.connect(path) as db:
+                    text = "\n".join(db.iterdump())
+            else:
+                text = path.read_bytes().decode("utf-8", "replace")
+            for wording in FOREIGN:
+                assert wording not in text, (path.name, wording)
+
+    def article(slug, body, *reviews):
+        text = tmp_path / f"{slug}.md"
+        text.write_text(body)
+        if slug not in run("knowledge", "article", "list", workspace="bibliothek", expect=(0, 1)):
+            run("knowledge", "article", "create", slug, "--title", slug.capitalize(), workspace="bibliothek")
+        run("knowledge", "article", "save", slug, str(text), workspace="bibliothek")
+        run("knowledge", "article", "review", slug, "1", "--basis", "keine_tatsache", "--result", "ok",
+            workspace="bibliothek", actor="anna")
+        for position, options in enumerate(reviews, 2):
+            run("knowledge", "article", "review", slug, str(position), *options, "--result", "ok",
+                workspace="bibliothek", actor="anna")
+        run("knowledge", "article", "status", slug, "in_review", workspace="bibliothek")
+        run("knowledge", "article", "status", slug, "approved", "--purpose", PURPOSE, workspace="bibliothek",
+            actor="anna")
+
+    for name in ("verfahren", "bibliothek"):
+        assert _dispatch("workspace", ["create", name, "--protection", "standard", "--actor", "jutta",
+                                       "--store", str(store)]) == 0
+    sha, register = (hashlib.sha256(f.read_bytes()).hexdigest() for f in (DECISION, REGISTER))
+    run("originals", "import", str(DECISION), "--title", "BGH KORE600092017", workspace="verfahren")
+    run("originals", "import", str(REGISTER), "--title", "RII Inhaltsverzeichnis (Auszug)", "--public-url",
+        "https://www.rechtsprechung-im-internet.de/rii-toc.xml", workspace="bibliothek")
+    run("knowledge", "claim", "add", "--text", CLAIM, "--kind", "quellenaussage", "--rendering", "sinngemaess",
+        workspace="verfahren")
+    run("knowledge", "evidence", "add", "1", "--sha256", sha, "--quote", QUOTE, workspace="verfahren")
+    run("knowledge", "assess", "1", "--decision", "confirmed", "--note", "am Original geprüft", "--state", "2",
+        workspace="verfahren")
+    uid = json.loads(run("knowledge", "share", "add", "1", "--to", "bibliothek", "--purpose", "Rechtsprechung",
+                         "--json", workspace="verfahren"))[0]["uid"]
+    run("knowledge", "claim", "add", "--text", OWN_CLAIM, "--kind", "einordnung", "--rendering", "sinngemaess",
+        workspace="bibliothek")
+    run("knowledge", "evidence", "add", "1", "--sha256", register, "--quote", "9 B 3/09", workspace="bibliothek")
+    run("knowledge", "assess", "1", "--decision", "confirmed", "--note", "am Verzeichnis geprüft", "--state", "2",
+        workspace="bibliothek")
+
+    article("herausgabe", f"# Herausgabe\n\n{OWN_PASSAGE} [[G:{uid}]]. {{: .quellenaussage}}\n",
+            ("--asserts-fact", "--basis", "belegt"))
+    article("verzeichnis", f"# Verzeichnis\n\n{ON_OWN} [[A1]]. {{: .einordnung}}\n", ("--basis", "keine_tatsache"))
+    article("verzeichnis", f"# Verzeichnis\n\nEine spätere Fassung: {ON_OWN} [[A1]]. {{: .einordnung}}\n",
+            ("--basis", "keine_tatsache"))  # version 2; the book names version 1
+
+    run("knowledge", "collection", "create", "band", "--title", "Herausgabe von Unterlagen", "--kind", "buch",
+        workspace="bibliothek")
+    saved = run("knowledge", "collection", "save", "band", "--part", "herausgabe", "--part", "verzeichnis:1",
+                workspace="bibliothek")
+    assert "1. herausgabe Fassung 1" in saved and "2. verzeichnis Fassung 1" in saved
+    run("knowledge", "collection", "approve", "band", "--purpose", "ein anderer Zweck", workspace="bibliothek",
+        actor="anna", expect=2)  # never more than its parts
+    run("knowledge", "collection", "approve", "band", "--purpose", PURPOSE, workspace="bibliothek", actor="anna")
+    out = tmp_path / "band"
+    run("knowledge", "collection", "release", "band", "--purpose", PURPOSE, "--out", str(out), workspace="bibliothek")
+    manifest = json.loads((out / "manifest.json").read_text())
+    assert [(p["position"], p["article"]["slug"], p["version"]["number"]) for p in manifest["parts"]] == [
+        (1, "herausgabe", 1), (2, "verzeichnis", 1)]
+    assert manifest["parts"][0]["shares"][0]["share"] == uid
+    assert OWN_PASSAGE in (out / "01-herausgabe.html").read_text()
+    assert "Eine spätere Fassung" not in (out / "02-verzeichnis.html").read_text()
+    library = next(p.parent for p in (store / "workspaces").glob("*/workspace.json")
+                   if json.loads(p.read_text())["label"] == "bibliothek")
+    holds_nothing_foreign(out)
+    holds_nothing_foreign(library)
+    exports = json.loads(run("knowledge", "collection", "exports", "band", "--json", workspace="bibliothek"))
+    assert [e["holds"] for e in exports] == [True]
+    assert "gilt" in run("knowledge", "collection", "approval", "band", workspace="bibliothek")
+
+    run("knowledge", "share", "revoke", uid, "--reason", "Zweck erfüllt", workspace="verfahren")
+
+    problems = json.loads(run("knowledge", "collection", "problems", "band", "--purpose", PURPOSE, "--json",
+                              workspace="bibliothek"))
+    assert {(p["position"], p["article"], p["code"]) for p in problems} == {(1, "herausgabe", "part_problem")}
+    approval = json.loads(run("knowledge", "collection", "approval", "band", "--json", workspace="bibliothek"))
+    assert approval["holds"] is False and approval["status"] == "approved"
+    exports = json.loads(run("knowledge", "collection", "exports", "band", "--json", workspace="bibliothek"))
+    assert [e["holds"] for e in exports] == [False]
+    assert [bool(p["affected"]) for p in exports[0]["parts"]] == [True, False]
+    assert [q["position"] for q in exports[0]["parts"][0]["passages"]] == [2]
+    refused = run("knowledge", "collection", "preflight", "band", "--purpose", PURPOSE, workspace="bibliothek",
+                  expect=3)
+    assert "Hindernis: part 1 (herausgabe" in refused and uid in refused
+    run("knowledge", "collection", "release", "band", "--purpose", PURPOSE, "--out", str(tmp_path / "zweiter"),
+        workspace="bibliothek", expect=4)
+    assert not (tmp_path / "zweiter").exists()
+    holds_nothing_foreign(library)
+    # a collection without the affected part is a new version with its own approval, and can be exported
+    run("knowledge", "collection", "save", "band", "--part", "verzeichnis:1", workspace="bibliothek")
+    run("knowledge", "collection", "approve", "band", "--purpose", PURPOSE, workspace="bibliothek", actor="anna")
+    run("knowledge", "collection", "release", "band", "--purpose", PURPOSE, "--out", str(tmp_path / "ohne"),
+        workspace="bibliothek")
+    holds_nothing_foreign(tmp_path / "ohne")
+    exports = json.loads(run("knowledge", "collection", "exports", "band", "--json", workspace="bibliothek"))
+    assert [(e["number"], e["holds"]) for e in exports] == [(1, False), (2, True)]

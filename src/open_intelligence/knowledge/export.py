@@ -46,6 +46,7 @@ from open_intelligence.comparison import pages
 from open_intelligence.core.foundation import Operation, digest
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.protection import Way, authorize
+from open_intelligence.data.scope import PROTECTION_LEVELS
 from open_intelligence.knowledge import marks as marks_module, texts
 from open_intelligence.knowledge import shared
 from open_intelligence.knowledge.articles import CLAIM_MARK, HIDDEN, LABEL, SHARE_MARK, Articles
@@ -507,8 +508,22 @@ class Exporter:
         (staging / "index.html").write_text(page, encoding="utf-8")
         files = sorted(p for p in staging.rglob("*") if p.is_file())
         article = self.articles.article(slug)
-        approval = check["approval"]
         manifest = {
+            **self._described(slug, raw, check, purpose),
+            "files": [{"path": str(p.relative_to(staging)), "sha256": digest(p.read_bytes()), "bytes": p.stat().st_size}
+                      for p in files],
+            "exported_at": _now(), "exported_by": actor if actor == raw["created_by"] else "recorded internally",
+            "software": texts.software_version(),
+            "limits": "A source reporting something is not proof that it is true; quotes are excerpts, no full texts."}
+        return self._record(staging, out_dir, files, manifest, article, raw, check, purpose, actor)
+
+    def _described(self, slug: str, raw: dict, check: dict, purpose: str) -> dict:
+        """What a manifest says about one exported article version: the version, its approval for the purpose,
+        what the preflight checked, and the claims, marks, sources and shares it found (``check``). Also the
+        part of a collection export's manifest for each of its parts (``knowledge.collections``)."""
+        article = self.articles.article(slug)
+        approval = check["approval"]
+        return {
             "format": FORMAT, "kind": "released export (not a publication)",
             "article": {"slug": slug, "uid": article["uid"], "title": raw["title"], "kind": article["kind"]},
             "version": {"number": raw["number"], "uid": raw["uid"], "sha256": raw["sha256"], "created_at": raw["created_at"],
@@ -529,11 +544,11 @@ class Exporter:
                 "bound_case": ((check["approval"] or {}).get("binding") or {}).get("case")},
             "claims": check["claims"], "marks": check["marks"], "sources": check["sources"],
             "shares": check["shares"],
-            "files": [{"path": str(p.relative_to(staging)), "sha256": digest(p.read_bytes()), "bytes": p.stat().st_size}
-                      for p in files],
-            "exported_at": _now(), "exported_by": actor if actor == raw["created_by"] else "recorded internally",
-            "software": texts.software_version(),
-            "limits": "A source reporting something is not proof that it is true; quotes are excerpts, no full texts."}
+            # the level this version is handed on under; compared again whenever the export is looked at
+            "protection": self.articles.protection(slug, raw["number"])}
+
+    def _record(self, staging: Path, out_dir: Path, files: list, manifest: dict, article: dict, raw: dict,
+                check: dict, purpose: str, actor: str) -> dict:
         text = json.dumps(manifest, indent=1, ensure_ascii=False, sort_keys=True) + "\n"
         (staging / "manifest.json").write_text(text, encoding="utf-8")
         manifest_sha = digest(text.encode("utf-8"))
@@ -547,24 +562,7 @@ class Exporter:
                                        "manifest, at, actor) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                                        (article["id"], raw["id"], purpose, str(out_dir), manifest_sha, text,
                                         manifest["exported_at"], actor)).lastrowid
-                # The final release: the protection level is read again right now, so a level made stricter
-                # (or removed) while a long preflight or a background job ran stops the export here.
-                try:
-                    authorize(self.k.ctx, self.k.authority, Way.EXPORT)
-                except StoreError as error:
-                    raise ExportError([error.detail or str(error)]) from None
-                # And the shares the version cites, once more: each still usable, in the evidence state the
-                # preflight saw. A share revoked or changed during the preflight stops the export here.
-                now = self.articles._standing([s["share"] for s in check["shares"]])
-                ended = [s["share"] for s in check["shares"] if now[s["share"]]["status"] != shared.ACTIVE
-                         or now[s["share"]]["state_uid"] != s["state_uid"]]
-                for claim in check["claims"]:  # and the bases of the cited claims, as the preflight saw them
-                    basis = self.k._basis_now(claim["id"])
-                    bound = _bound(basis["bases"])
-                    if basis["state"] not in BASIS_HOLDS or bound != claim.get("bases", []):
-                        ended += [f"that is the basis of claim A{claim['id']} (or its basis changed)"]
-                if ended:
-                    raise ExportError([f"share {uid} may not be used here now" for uid in ended])
+                self._final_check(check, article["slug"], manifest.get("protection"))
                 if out_dir.exists():
                     out_dir.rmdir()  # checked empty above
                 os.replace(staging, out_dir)  # the export exists only once it is complete and recorded
@@ -575,6 +573,39 @@ class Exporter:
             raise
         return {"export": export_id, "out_dir": str(out_dir), "manifest_sha256": manifest_sha,
                 "files": len(files) + 1, "version": raw["number"], "purpose": purpose}
+
+    def _final_check(self, check: dict, slug: str, recorded: str | None) -> None:
+        """The last check of an export, inside the write transaction that records it (it reads, nothing is
+        written); an ``ExportError`` stops the export. Also run for every part of a collection export.
+        ``recorded``: the protection level the manifest states for this article version."""
+        # The final release: the protection level is read again right now, so a level made stricter
+        # (or removed) while a long preflight or a background job ran stops the export here.
+        try:
+            authorize(self.k.ctx, self.k.authority, Way.EXPORT)
+        except StoreError as error:
+            raise ExportError([error.detail or str(error)]) from None
+        # And the shares the version cites, once more: each still usable, in the evidence state the
+        # preflight saw. A share revoked or changed during the preflight stops the export here.
+        now = self.articles._standing([s["share"] for s in check["shares"]])
+        ended = [s["share"] for s in check["shares"] if now[s["share"]]["status"] != shared.ACTIVE
+                 or now[s["share"]]["state_uid"] != s["state_uid"]]
+        for claim in check["claims"]:  # and the bases of the cited claims, as the preflight saw them
+            basis = self.k._basis_now(claim["id"])
+            bound = _bound(basis["bases"])
+            if basis["state"] not in BASIS_HOLDS or bound != claim.get("bases", []):
+                ended += [f"that is the basis of claim A{claim['id']} (or its basis changed)"]
+        if ended:
+            raise ExportError([f"share {uid} may not be used here now" for uid in ended])
+        # The level the manifest states was read when the manifest was written. Read once more now: if it is
+        # another one (made stricter meanwhile, here or where a cited share comes from), the manifest would
+        # hand the version on under a level that does not hold. Nothing is exported; the person exports again.
+        try:
+            level = self.articles.protection(slug, check["version"]["number"])
+        except KnowledgeError:
+            level = None
+        if level != recorded or level not in PROTECTION_LEVELS:
+            raise ExportError([f"the protection level changed while the export was made (now {level or 'none'}, "
+                               f"in the manifest {recorded or 'none'}); export again"])
 
     # -- existing exports -----------------------------------------------------------------------
 
@@ -598,51 +629,79 @@ class Exporter:
                 (slug,) if slug else ())]
         for row in rows:
             manifest = json.loads(row.pop("manifest"))
-            affected, claims_hit, marks_hit, shares_hit = [], set(), set(), set()
-            approval = self.articles.approval(row["slug"], row["number"])
-            granted = next((a for a in approval["approvals"] if a["purpose"] == row["purpose"]), None)
-            if not granted or not granted["holds"]:
-                affected.append("the approval for this purpose no longer holds")
-            for claim in manifest["claims"]:
-                status = self.k.status(claim["id"])
-                if not status["usable"]:
-                    affected.append(f"claim A{claim['id']} is no longer usable")
-                    claims_hit.add(claim["id"])
-                if status["state"] != claim["state"]:
-                    # A claim confirmed again on other evidence does not make an old export valid again.
-                    affected.append(f"claim A{claim['id']}: evidence state {claim['state']} at export, now "
-                                    f"{status['state']}")
-                    claims_hit.add(claim["id"])
-                bound = _bound(status["bases"])
-                if status["basis"] not in BASIS_HOLDS or bound != (claim.get("bases") or []):
-                    # the shares the claim rested on at export: ended, or not the same ones any more
-                    affected.append(f"claim A{claim['id']}: the shares it rests on are not those of the export "
-                                    "or may no longer be used")
-                    claims_hit.add(claim["id"])
-            for source in manifest["sources"]:  # every contributing original, also those of a Verlauf
-                obstacle, _ = self._passable(source["sha256"])
-                if obstacle:
-                    affected.append(obstacle)
-                    for user in source.get("used_by") or []:
-                        if re.fullmatch(r"A\d+", user):
-                            claims_hit.add(int(user[1:]))
-                        else:
-                            marks_hit.add(user)
-            recorded = manifest.get("shares") or []  # exports made before C2.2 cite none
-            now = self.articles._standing([s["share"] for s in recorded])
-            for item in recorded:
-                state = now[item["share"]]
-                if state["status"] != shared.ACTIVE:
-                    affected.append(f"share {item['share']} may no longer be used here ({state['status']})")
-                    shares_hit.add(item["share"])
-                elif state["state_uid"] != item["state_uid"]:
-                    affected.append(f"share {item['share']}: another evidence state than at export")
-                    shares_hit.add(item["share"])
+            affected, row["passages"] = self._affected(manifest, row["slug"], row["number"], row["purpose"])
             affected += verify_files(Path(row["out_dir"]), manifest, row["manifest_sha256"])
             row["affected"] = affected
             row["holds"] = not affected
-            row["passages"] = self._affected_passages(row["slug"], row["number"], claims_hit, marks_hit, shares_hit)
         return rows
+
+    def _affected(self, manifest: dict, slug: str, number: int, purpose: str) -> tuple[list[str], list[dict]]:
+        """What changed for one exported article version since ``manifest`` was written, read now: (reasons,
+        the passages they hit). The approval, every claim, every contributing original and every share are
+        checked again, and the protection level that holds for the version now is compared with the one the
+        export was made under (``Articles.protection``, the one answer for every way out). Also asked for
+        every part of a collection export."""
+        affected, claims_hit, marks_hit, shares_hit = [], set(), set(), set()
+        approval = self.articles.approval(slug, number)
+        granted = next((a for a in approval["approvals"] if a["purpose"] == purpose), None)
+        if not granted or not granted["holds"]:
+            affected.append("the approval for this purpose no longer holds")
+        # The level the export was handed on under, against the level that holds now. Stricter now (this
+        # workspace's level, or one that goes with a cited share or the basis of a cited claim), or no level
+        # at all: what was handed on is out under a level that no longer holds.
+        try:
+            level = self.articles.protection(slug, number)
+        except KnowledgeError:
+            level = None
+        recorded = manifest.get("protection")  # exports made before C2.3 record none
+        if level not in PROTECTION_LEVELS:
+            affected.append("nothing of this version may leave now (no protection level, or a share it rests on "
+                            "may not be used)")
+        elif recorded in PROTECTION_LEVELS and PROTECTION_LEVELS.index(level) > PROTECTION_LEVELS.index(recorded):
+            affected.append(f"the protection level is stricter now ({level}) than at export ({recorded})")
+        for claim in manifest["claims"]:
+            status = self.k.status(claim["id"])
+            if not status["usable"]:
+                affected.append(f"claim A{claim['id']} is no longer usable")
+                claims_hit.add(claim["id"])
+            if status["state"] != claim["state"]:
+                # A claim confirmed again on other evidence does not make an old export valid again.
+                affected.append(f"claim A{claim['id']}: evidence state {claim['state']} at export, now "
+                                f"{status['state']}")
+                claims_hit.add(claim["id"])
+            bound = _bound(status["bases"])
+            if status["basis"] not in BASIS_HOLDS or bound != (claim.get("bases") or []):
+                # the shares the claim rested on at export: ended, or not the same ones any more
+                affected.append(f"claim A{claim['id']}: the shares it rests on are not those of the export "
+                                "or may no longer be used")
+                claims_hit.add(claim["id"])
+        for source in manifest["sources"]:  # every contributing original, also those of a Verlauf
+            obstacle, _ = self._passable(source["sha256"])
+            if obstacle:
+                affected.append(obstacle)
+                for user in source.get("used_by") or []:
+                    if re.fullmatch(r"A\d+", user):
+                        claims_hit.add(int(user[1:]))
+                    else:
+                        marks_hit.add(user)
+        recorded = manifest.get("shares") or []  # exports made before C2.2 cite none
+        now = self.articles._standing([s["share"] for s in recorded])
+        for item in recorded:
+            state = now[item["share"]]
+            if state["status"] != shared.ACTIVE:
+                affected.append(f"share {item['share']} may no longer be used here ({state['status']})")
+                shares_hit.add(item["share"])
+            elif state["state_uid"] != item["state_uid"]:
+                affected.append(f"share {item['share']}: another evidence state than at export")
+                shares_hit.add(item["share"])
+            elif item.get("protection") in PROTECTION_LEVELS and (
+                    state["protection"] not in PROTECTION_LEVELS or PROTECTION_LEVELS.index(state["protection"])
+                    > PROTECTION_LEVELS.index(item["protection"])):
+                # the level that goes with this share was made stricter after the export
+                affected.append(f"share {item['share']}: a stricter protection level than at export "
+                                f"({state['protection']}, then {item['protection']})")
+                shares_hit.add(item["share"])
+        return affected, self._affected_passages(slug, number, claims_hit, marks_hit, shares_hit)
 
 
 def _passages_hit(passages: list[dict], claims: set[int], marks: set[str], shares=frozenset()) -> list[dict]:

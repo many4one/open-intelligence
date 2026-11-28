@@ -239,8 +239,15 @@ sie getroffen wurde. Eine korrigierte Fassung übernimmt die Grundlagen ihrer Vo
 Entscheidung.
 _Avoid_: Beleg, Quelle, Übernahme
 
+**Sammlung** (Dossier, Buch):
+Eine geordnete Liste bestimmter, unveränderlicher Artikelfassungen eines Arbeitsbereichs, mit eigener Fassung
+und eigener Freigabe für einen Zweck. Sie enthält keinen eigenen Text und hat nie mehr Rechte als ihre Teile.
+Eine spätere Artikelfassung ändert sie nicht; sie aufzunehmen ist eine neue Fassung der Sammlung.
+_Avoid_: Fall (eine Zusammenstellung von Originalen zu einer Frage), Artikel der Art „dossier“ (ein einzelner
+Text), Veröffentlichung
+
 **Betroffen**:
-Ein Objekt (Aussage, Passage, Artikelfassung, Export), dessen Voraussetzung nicht mehr gilt, etwa eine
+Ein Objekt (Aussage, Passage, Artikelfassung, Sammlung, Export), dessen Voraussetzung nicht mehr gilt, etwa eine
 beendete Teilung oder ein geänderter Belegstand. Es bleibt gespeichert und wird nicht mehr als freigegeben
 oder verwendbar ausgegeben.
 
