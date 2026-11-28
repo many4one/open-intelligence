@@ -139,7 +139,11 @@ sind unberührt. Für die vier neuen Pakete meldet PyPI keine Einträge. Sie geh
 - **Offline:** dieselben vier Dateien mit gesperrtem Netz (jeder Verbindungsaufbau und jede Namensauflösung
   scheitert): keine Netzversuche, keine neuen Dateien im temporären Verzeichnis des Systems. Für PDF mit
   Modellen nicht lokal geprüft; der Workflow läuft dafür mit `HF_HUB_OFFLINE=1`.
-- **macOS:** Für alle geänderten Pakete enthält `uv.lock` Wheels für macOS arm64 und Python 3.12.
+- **macOS:** Für alle geänderten Pakete enthält `uv.lock` Wheels für macOS arm64 und Python 3.12. Lauf
+  `mac-check.yml` auf macOS 15 (Apple Silicon, Python 3.12.14, Lauf zu PR #186): Installation beider Gruppen
+  in Ordnung, Suite mit echtem Docling 1964 bestanden, 13 übersprungen; drei PDFs auf CPU und Apple-GPU mit
+  gleichem Text und gleicher Zahl von Chunks wie unter Linux. Die Messung der Embeddings fiel dort aus, weil kein
+  Korpus-Artefakt mehr vorliegt; das berührt K0 nicht. Der Lauf ersetzt nicht die Abnahme auf dem eigenen Mac.
 
 ## 8. Abnahme auf dem Mac
 
