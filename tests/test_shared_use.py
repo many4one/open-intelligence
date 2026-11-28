@@ -1014,10 +1014,11 @@ def test_the_steps_to_version_12_keep_every_basis_and_decision_and_can_run_again
     assert (kept["uid"], kept["share"]) == (basis["uid"], record["uid"])
     if was == "version 10":
         assert kept["holds"] and kept["level"] is None
-        # a basis from before the step has no recorded level; the share can be read at its end: that level
+        # a basis from before the step has no recorded level: the strictest counts, before and after its end
+        assert knowledge.status(claim)["basis_protection"] == "keine_externe_ki"
         knowledge.end_basis(kept["id"], reason="beendet", actor="jutta")
         knowledge.release_from_bases(claim, reason="eigener Beleg", actor="anna")
-        assert knowledge.status(claim)["basis_protection"] == "standard"
+        assert knowledge.status(claim)["basis_protection"] == "keine_externe_ki"
     else:  # the decision is taken over once, as it was recorded, and counts for the state it was made for
         assert rows(knowledge.path, "SELECT basis, claim, state_uid, at, actor, reason FROM basis_releases") == [
             (kept["id"], claim, state_uid, "2026-11-27T11:00:00+00:00", "anna", "eigener Beleg")]
@@ -1282,3 +1283,66 @@ def test_corrections_and_lapsed_decisions_show_on_the_command_line_and_in_the_re
     page = shown(c.get(f"/aussage/{new}").text)
     assert "galt für einen früheren Belegstand" in page and "Entscheidung offen" in page
     assert cli(root, "show", str(new)) == 0 and "Entscheidung einer Person offen" in capsys.readouterr().out
+
+
+# == third review of PR #183 (2e607b2): two narrow findings on the level that stays ==================================
+
+def test_merging_the_same_basis_along_a_chain_keeps_the_strictest_level_ever_recorded(root, made):
+    """Finding 1: an ended basis recorded a stricter level than the basis that is not ended for the same share
+    and evidence state. The corrected claim takes the one that is not ended, and the stricter level with it."""
+    record, claim, basis = based(root, made)
+    knowledge = store_of(root, LIBRARY)
+    with sqlite3.connect(knowledge.path) as db:  # an earlier, ended basis for the same share, stricter then
+        db.execute("INSERT INTO claim_bases (claim, share, state_uid, source, at, actor, level, ended_at, ended_by, "
+                   "ended_reason) SELECT claim, share, state_uid, source, at, actor, 'keine_externe_ki', "
+                   "'2026-11-27T10:00:00+00:00', 'jutta', 'beendet' FROM claim_bases WHERE id = ?", (basis["id"],))
+    knowledge.release_from_bases(claim, reason="eigener Beleg", actor="anna")
+    assert knowledge.status(claim)["basis_protection"] == "keine_externe_ki"
+    second = corrected(root, claim)
+    third = corrected(root, second, text="Nochmals korrigiert: Die Kostenfrage ist weiter strittig.")
+    knowledge = store_of(root, LIBRARY)
+    for new in (second, third):
+        [own] = knowledge.bases(new)
+        assert (own["status"], own["level"]) == ("active", "keine_externe_ki"), new  # not ended, and the level kept
+    status = knowledge.status(third)
+    assert status["usable"] and status["basis_protection"] == "keine_externe_ki"
+    with pytest.raises(KnowledgeError, match="less strict"):
+        knowledge.share([third], "anderer", purpose=PURPOSE, actor="jutta")
+    assert reviewed(on_claim(root, third), "einordnung").protection("einordnung") == "keine_externe_ki"
+
+
+def test_a_basis_named_anew_for_a_corrected_claim_does_not_undercut_its_predecessors_level(root, made):
+    """Finding 1: the corrected claim has a row of its own for the share (named by a person, at the level of
+    today), and the claim it corrects recorded a stricter one."""
+    record, claim, basis = based(root, made)
+    new = corrected(root, claim)
+    knowledge = store_of(root, LIBRARY)
+    with sqlite3.connect(knowledge.path) as db:
+        db.execute("UPDATE claim_bases SET level = 'keine_externe_ki' WHERE id = ?", (basis["id"],))
+        db.execute("DROP TRIGGER claim_bases_kept")  # the corrected claim as made before bases were copied
+        db.execute("DELETE FROM claim_bases WHERE claim = ?", (new,))
+    knowledge = store_of(root, LIBRARY)
+    knowledge.migrate()
+    named = knowledge.add_basis(new, record["uid"], actor="jutta")
+    assert named["level"] == "standard" and knowledge.status(new)["basis"] == "ok"
+    assert knowledge.status(new)["basis_protection"] == "keine_externe_ki"
+    with pytest.raises(KnowledgeError, match="less strict"):
+        knowledge.share([new], "anderer", purpose=PURPOSE, actor="jutta")
+
+
+def test_a_basis_without_a_recorded_level_counts_as_the_strictest_everywhere(root, made):
+    """Finding 2: no recorded level is never read as today's level: while the basis holds, when it is ended,
+    and when a corrected claim takes it over."""
+    record, claim, basis = based(root, made)
+    knowledge = store_of(root, LIBRARY)
+    with sqlite3.connect(knowledge.path) as db:  # a row as made before the level was recorded
+        db.execute("UPDATE claim_bases SET level = NULL WHERE id = ?", (basis["id"],))
+    status = knowledge.status(claim)
+    assert status["usable"] and status["basis_protection"] == "keine_externe_ki"
+    with pytest.raises(KnowledgeError, match="less strict"):
+        knowledge.share([claim], "anderer", purpose=PURPOSE, actor="jutta")
+    assert reviewed(on_claim(root, claim), "einordnung").protection("einordnung") == "keine_externe_ki"
+    new = corrected(root, claim)
+    [own] = knowledge.bases(new)
+    assert (own["status"], own["level"]) == ("active", "keine_externe_ki")
+    assert knowledge.end_basis(basis["id"], reason="beendet", actor="jutta")["level"] == "keine_externe_ki"

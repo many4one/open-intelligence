@@ -134,7 +134,9 @@ zweite Regel und keinen Zwischenspeicher; gespeichert sind nur Verweise.
   die einmal galt, bleibt:** Sie wird beim Nennen vermerkt und von keiner späteren Lesung unterschritten.
   Beim Beenden wird die strengste aus Vermerk und jetziger Stufe festgehalten, wenn die Teilung dann in
   ihrem Belegstand lesbar ist; ist sie es nicht (widerrufen, geändert, unlesbar), gilt die strengste Stufe.
-  Ohne Vermerk gilt die strengste. Beim Weiterteilen wird die geerbte Stufe unter der Schreibsperre erneut
+  Ohne Vermerk gilt die strengste, bei jeder Lesung (solange die Grundlage gilt, beim Beenden, bei der
+  Übernahme in eine Korrektur); die heutige Stufe tritt nie an ihre Stelle. Über eine Korrekturkette gilt
+  die strengste Stufe, die irgendein Vorgänger vermerkt hat. Beim Weiterteilen wird die geerbte Stufe unter der Schreibsperre erneut
   gelesen; ist sie inzwischen strenger, wird nicht geteilt. Eine noch nicht beendete Grundlage
   muss weiter gelten. Auch wer nach dem Beenden eine andere Teilung nennt, braucht die Entscheidung.
 - **Wortlautsperre über die eigene Aussage:** Ein Artikeltext, der eine Aussage zitiert, die auf einer

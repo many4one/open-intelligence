@@ -963,29 +963,38 @@ class KnowledgeStore:
             seen.add(current)
             rows += [dict(r) for r in db.execute("SELECT * FROM claim_bases WHERE claim = ? ORDER BY id", (current,))]
 
+    @staticmethod
+    def _level(recorded) -> str:
+        """The level a basis row records, fail closed: a missing or unknown one is the strictest (ADR-077)."""
+        return recorded if recorded in scopes.PROTECTION_LEVELS else scopes.PROTECTION_LEVELS[-1]
+
     def _uncovered(self, db, claim: int) -> list[dict]:
         """The dependencies of the predecessors of ``claim`` it has no basis row of its own for (one per share
-        and shared evidence state; a predecessor's basis that is not ended before an ended one)."""
+        and shared evidence state; a predecessor's basis that is not ended before an ended one). ``level`` of
+        each is the strictest any row for that share and state recorded along the whole chain, whichever row
+        is taken: choosing a basis that is not ended over an ended one never loses a level."""
         own = {(r["share"], r["state_uid"]) for r in db.execute(
             "SELECT share, state_uid FROM claim_bases WHERE claim = ?", (claim,))}
         found: dict[tuple, dict] = {}
+        levels: dict[tuple, list] = {}
         for row in self._predecessor_bases(db, claim):
             key = (row["share"], row["state_uid"])
-            if key not in own and (key not in found or (found[key]["ended_at"] is not None
-                                                        and row["ended_at"] is None)):
+            if key in own:
+                continue
+            levels.setdefault(key, []).append(self._level(row["level"]))
+            if key not in found or (found[key]["ended_at"] is not None and row["ended_at"] is None):
                 found[key] = row
-        return list(found.values())
+        return [{**row, "level": max(levels[key], key=scopes.PROTECTION_LEVELS.index)} for key, row in found.items()]
 
     def _inherit_bases(self, db, claim: int, actor: str) -> None:
         """Make the dependencies of the predecessors of ``claim`` its own: one basis row per share and shared
         evidence state it has none for yet. A basis that is not ended stays one (it has to hold for this claim
         too); an ended one stays ended, with its record, and **without** any decision: a decision made for a
         predecessor frees no corrected version. The level that went with the share goes along; where the
-        predecessor's record does not tell it, the strictest level counts."""
-        strictest = scopes.PROTECTION_LEVELS[-1]
+        predecessor's record does not tell it, the strictest level counts, whether the basis is ended or not,
+        and it is the strictest any predecessor recorded for that share (``_uncovered``)."""
         for row in self._uncovered(db, claim):
-            ended = row["ended_at"] is not None
-            level = row["level"] if row["level"] in scopes.PROTECTION_LEVELS else (strictest if ended else None)
+            level = self._level(row["level"])
             db.execute("INSERT INTO claim_bases (claim, share, state_uid, source, at, actor, level, ended_at, "
                        "ended_by, ended_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                        (claim, row["share"], row["state_uid"], row["source"], _now(),
@@ -1549,25 +1558,28 @@ class KnowledgeStore:
             inherited = self._uncovered(db, claim_id)
             if not rows and not inherited:
                 return {"state": "none", "protection": None, "bases": []}
+            # every level recorded along the chain of corrections, whether or not this claim has a row of its
+            # own for that share: a level that held for a predecessor holds for every claim that corrects it
+            history = [self._level(r["level"]) for r in self._predecessor_bases(db, claim_id)]
             state_uid = self._current_state(db, claim_id)["uid"]
             decided = {r["basis"] for r in db.execute(
                 "SELECT basis FROM basis_releases WHERE claim = ? AND state_uid = ?", (claim_id, state_uid))}
         standing = self._standing(row["share"] for row in rows if row["ended_at"] is None)
         strictest = scopes.PROTECTION_LEVELS[-1]
-        bases, levels = [], []
+        bases, levels = [], list(history)
         for row in rows:
             ended, released = row["ended_at"] is not None, row["id"] in decided
-            recorded = row["level"] if row["level"] in scopes.PROTECTION_LEVELS else None
+            recorded = self._level(row["level"])  # no record: the strictest, for an ended basis and any other
             if ended:
                 holds, status = False, "released" if released else "ended"
-                levels.append(recorded or strictest)
+                levels.append(recorded)
             else:
                 now = standing[row["share"]]
                 holds = now["status"] == "active" and now["state_uid"] == row["state_uid"] \
                     and now["protection"] in scopes.PROTECTION_LEVELS
                 status = now["status"] if now["status"] != "active" or holds else "changed"
-                levels.append(max([now["protection"], recorded or now["protection"]],
-                                  key=scopes.PROTECTION_LEVELS.index) if holds else None)
+                levels.append(max([now["protection"], recorded], key=scopes.PROTECTION_LEVELS.index)
+                              if holds else None)
             bases.append({"basis": row["id"], "uid": row["uid"], "share": row["share"],
                           "state_uid": row["state_uid"], "holds": holds, "status": status, "ended": ended,
                           "released": ended and released})
@@ -1646,8 +1658,7 @@ class KnowledgeStore:
             now = self._standing([row["share"]])[row["share"]]
             if now["status"] == "active" and now["state_uid"] == row["state_uid"] \
                     and now["protection"] in scopes.PROTECTION_LEVELS:
-                recorded = row["level"] if row["level"] in scopes.PROTECTION_LEVELS else now["protection"]
-                level = max([recorded, now["protection"]], key=scopes.PROTECTION_LEVELS.index)
+                level = max([self._level(row["level"]), now["protection"]], key=scopes.PROTECTION_LEVELS.index)
             else:
                 level = strictest
             db.execute("UPDATE claim_bases SET ended_at = ?, ended_by = ?, ended_reason = ?, level = ? WHERE id = ?",
