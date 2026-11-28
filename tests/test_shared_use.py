@@ -826,7 +826,8 @@ def test_only_a_persons_decision_under_stated_conditions_releases_a_claim_from_a
     with pytest.raises(KnowledgeError, match="no ended basis"):
         knowledge.release_from_bases(claim, reason="noch einmal", actor="anna")
     for statement in ("DELETE FROM basis_releases", "UPDATE basis_releases SET actor = 'x'",
-                      "UPDATE basis_releases SET state_uid = (SELECT uid FROM evidence_states LIMIT 1)"):
+                      "UPDATE basis_releases SET state_uid = (SELECT uid FROM evidence_states "
+                      "WHERE uid != basis_releases.state_uid LIMIT 1)"):  # certainly another state
         with pytest.raises(sqlite3.DatabaseError):  # the decision is never taken back or rewritten
             with sqlite3.connect(knowledge.path) as db:
                 db.execute(statement)

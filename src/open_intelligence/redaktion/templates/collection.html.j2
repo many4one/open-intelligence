@@ -1,0 +1,65 @@
+{% extends "base.html.j2" %}
+{% block title %}{{ (version or collection).title }}{% endblock %}
+{% block body %}
+<p><a href="/sammlungen">Sammlungen</a></p>
+<h1>{{ (version or collection).title }}</h1>
+<p class="muted">{{ kind_names[collection.kind] }} · {{ collection.slug }}{% if version %} · Fassung {{ version.number }} · {{ status_names[version.status] }}{% if version.status == "approved" and not approval.holds %} <span class="status status-nein">Freigabe gilt nicht mehr</span>{% endif %}{% if protection_of == "keine_externe_ki" %} · <span class="status">keine externe KI</span>{% elif protection_of is none %} · <span class="status status-nein">nichts darf hinaus</span>{% endif %}{% else %} · noch keine Fassung{% endif %}</p>
+{% if version %}
+<h2>Teile</h2>
+<table>
+<tr><th>Nr.</th><th>Artikelfassung</th><th>Zustand jetzt</th></tr>
+{% for p in version.parts %}
+<tr><td>{{ loop.index }}</td><td><a href="/artikel/{{ p.slug }}">{{ p.title or p.slug }}</a><br><span class="muted">{{ p.slug }}, Fassung {{ p.version }}, SHA-256 {{ p.sha256[:12] }}…</span></td>
+<td>{% if by_part[loop.index] %}<span class="status status-nein">betroffen</span><br><span class="muted">{% for x in by_part[loop.index] %}{{ x.problem|de }}{{ "; " if not loop.last }}{% endfor %}</span>{% else %}<span class="status status-ok">freigegeben, ohne Hindernis</span>{% endif %}
+{% if newer[loop.index] %}<br><span class="muted">Es gibt Fassung {{ newer[loop.index].latest }} ({{ status_names[newer[loop.index].latest_status] }}). Die Sammlung bleibt bei Fassung {{ p.version }}; eine Aktualisierung ist eine neue Fassung der Sammlung mit neuer Freigabe.</span>{% endif %}</td></tr>
+{% endfor %}
+</table>
+<h2>Freigabe</h2>
+<p class="muted">Eine Freigabe gilt für genau diese Fassung (Titel, Teile in dieser Reihenfolge mit ihren Prüfsummen, {{ version.sha256[:12] }}…) und einen Zweck. Sie setzt voraus, dass jeder Teil für denselben Zweck freigegeben ist und seine Freigabe jetzt gilt; das wird bei jedem Aufruf neu geprüft.</p>
+{% if approval.approvals %}<ul>{% for a in approval.approvals %}<li>freigegeben für <strong>{{ a.purpose }}</strong> am {{ a.at[:10] }} von {{ a.actor }} ·
+{% if a.holds %}<span class="status status-ok">gilt</span>{% else %}<span class="status status-nein">gilt nicht mehr</span> <span class="muted">({% for x in a.problems %}Teil {{ x.position }}: {{ x.problem|de }}{{ "; " if not loop.last }}{% endfor %})</span>{% endif %}</li>{% endfor %}</ul>
+{% elif version.status == "withdrawn" %}<p>Diese Fassung ist zurückgezogen.</p>{% else %}<p>Diese Fassung ist nicht freigegeben.</p>{% endif %}
+{% if version.status != "withdrawn" %}
+<form class="karte" method="post" action="/sammlung/{{ collection.slug }}/freigeben">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}">
+<label for="purpose">Zweck <span class="muted">(derselbe, für den die Artikelfassungen freigegeben sind)</span></label><input id="purpose" type="text" name="purpose" maxlength="500" required>
+<button type="submit">Sammlung freigeben</button>
+</form>
+<details><summary>Fassung zurückziehen</summary><form method="post" action="/sammlung/{{ collection.slug }}/zurueckziehen"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label for="znote">Grund</label><input id="znote" type="text" name="note" maxlength="500" required>
+<button type="submit">Zurückziehen</button></form></details>
+{% endif %}
+<h2>Freigegebener Export</h2>
+<p class="muted">Alle Teile werden unmittelbar vor dem Export erneut vollständig geprüft. Der Export entsteht ganz oder gar nicht, im Ordner {{ export_dir }}; er ist keine Veröffentlichung.</p>
+{% if approval.approvals %}
+<form class="karte" method="post" action="/sammlung/{{ collection.slug }}/export">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number }}">
+<label for="epurpose">Zweck</label><select id="epurpose" name="purpose">{% for a in approval.approvals %}<option>{{ a.purpose }}</option>{% endfor %}</select>
+<label for="folder">Ordnername</label><input id="folder" type="text" name="folder" maxlength="80" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,79}" required>
+<button type="submit">Prüfen und exportieren</button>
+</form>
+{% endif %}
+{% endif %}
+{% if exports %}
+<table>
+<tr><th>Nr.</th><th>Fassung</th><th>Zweck</th><th>Zeit</th><th>Zustand jetzt</th></tr>
+{% for e in exports %}
+<tr><td>{{ e.id }}</td><td>{{ e.number }}</td><td>{{ e.purpose }}</td><td>{{ e.at[:16]|replace("T", " ") }}</td>
+<td>{% if e.holds %}<span class="status status-ok">gilt</span>{% else %}<span class="status status-nein">betroffen</span>
+{% for p in e.parts %}{% if p.affected %}<br>Teil {{ p.position }} ({{ p.article }}, Fassung {{ p.version }}): <span class="muted">{{ p.affected|map("de")|join(" ") }}</span>{% if p.passages %} Betroffene Passagen: {% for q in p.passages %}{{ q.position }}{{ ", " if not loop.last }}{% endfor %}{% endif %}{% endif %}{% endfor %}
+{% for a in e.affected %}{% if not a.startswith("part ") %}<br><span class="muted">{{ a|de }}</span>{% endif %}{% endfor %}{% endif %}<br><span class="muted">{{ e.out_dir }}</span></td></tr>
+{% endfor %}
+</table>
+{% endif %}
+<h2>{{ "Neue Fassung" if version else "Erste Fassung" }}</h2>
+<form class="karte" method="post" action="/sammlung/{{ collection.slug }}/speichern">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="basis_version" value="{{ version.number if version else 0 }}">
+<label for="title">Titel</label><input id="title" type="text" name="title" maxlength="200" value="{{ (version or collection).title }}" required>
+<label for="teile">Teile in ihrer Reihenfolge <span class="muted">(je Zeile ein Artikel dieses Bereichs: kurzname oder kurzname:fassung; ohne Fassung die jetzt neueste. Ein Artikel steht höchstens einmal in einer Sammlung.)</span></label>
+<textarea id="teile" name="teile" rows="6" required>{% if version %}{% for p in version.parts %}{{ p.slug }}:{{ p.version }}
+{% endfor %}{% endif %}</textarea>
+<p class="muted">Artikel dieses Bereichs: {% for a in articles %}{{ a.slug }} (Fassung {{ a.latest.number }}, {{ status_names[a.latest.status] }}){{ ", " if not loop.last }}{% endfor %}</p>
+<button type="submit">Als neue Fassung speichern</button>
+</form>
+<p class="muted">Jede Änderung an Titel, Teilen oder Reihenfolge ist eine neue Fassung; frühere Fassungen und ihre Freigaben bleiben, wie sie waren. Eine neue Fassung ist nie von selbst freigegeben.</p>
+{% endblock %}

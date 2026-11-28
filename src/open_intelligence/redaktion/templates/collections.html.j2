@@ -1,0 +1,23 @@
+{% extends "base.html.j2" %}
+{% block title %}Sammlungen{% endblock %}
+{% block body %}
+<h1>Sammlungen</h1>
+<p class="muted">Ein Dossier oder ein Buch ist eine geordnete Liste bestimmter Artikelfassungen dieses Bereichs. Die Sammlung enthält keinen eigenen Text und darf nie mehr als ihre Teile: Freigabe, Schutzstufe, Quellen, Teilungen, Sperren und Löschungen werden für jeden Teil geprüft, wie beim einzelnen Artikel. Ein einzelner Artikel der Art „dossier“ steht unter <a href="/dossiers">Dossiers</a>.</p>
+{% if collections %}
+<table>
+<tr><th>Sammlung</th><th>Art</th><th>Fassung</th><th>Teile</th><th>Status</th></tr>
+{% for c in collections %}
+<tr><td><a href="/sammlung/{{ c.slug }}">{{ c.title }}</a><br><span class="muted">{{ c.slug }}</span></td><td>{{ kind_names[c.kind] }}</td>
+<td>{{ c.latest.number if c.latest else "–" }}</td><td>{{ c.latest.parts if c.latest else "–" }}</td><td>{{ status_names[c.latest.status] if c.latest else "noch keine Fassung" }}</td></tr>
+{% endfor %}
+</table>
+{% else %}<p>Noch keine Sammlungen.</p>{% endif %}
+<form class="karte" method="post" action="/sammlungen">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<strong>Neue Sammlung</strong>
+<label for="title">Titel</label><input id="title" type="text" name="title" maxlength="200" required>
+<label for="slug">Kurzname (Kleinbuchstaben, Ziffern, Bindestriche)</label><input id="slug" type="text" name="slug" required pattern="[a-z0-9][a-z0-9-]{0,63}">
+<label for="kind">Art</label><select id="kind" name="kind">{% for k in kinds %}<option value="{{ k }}">{{ kind_names[k] }}</option>{% endfor %}</select>
+<button type="submit">Anlegen</button>
+</form>
+{% endblock %}

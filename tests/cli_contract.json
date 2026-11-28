@@ -7063,6 +7063,828 @@
      "type": null
     }
    },
+   "collection": {
+    "<commands-required>": true,
+    "<commands>": {
+     "approval": {
+      "--actor": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "actor",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      },
+      "--json": {
+       "action": "_StoreTrueAction",
+       "choices": null,
+       "const": true,
+       "default": false,
+       "dest": "json",
+       "metavar": null,
+       "nargs": 0,
+       "required": false,
+       "type": null
+      },
+      "--store": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": "open-intelligence-store",
+       "dest": "store",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      },
+      "--version": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "version",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": "int"
+      },
+      "--workspace": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "workspace",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      },
+      "<slug>": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "slug",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      }
+     },
+     "approve": {
+      "--actor": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "actor",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      },
+      "--basis-version": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "basis_version",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": "int"
+      },
+      "--json": {
+       "action": "_StoreTrueAction",
+       "choices": null,
+       "const": true,
+       "default": false,
+       "dest": "json",
+       "metavar": null,
+       "nargs": 0,
+       "required": false,
+       "type": null
+      },
+      "--note": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": "",
+       "dest": "note",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      },
+      "--purpose": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "purpose",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      },
+      "--store": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": "open-intelligence-store",
+       "dest": "store",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      },
+      "--workspace": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "workspace",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      },
+      "<slug>": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "slug",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      }
+     },
+     "create": {
+      "--actor": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "actor",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      },
+      "--json": {
+       "action": "_StoreTrueAction",
+       "choices": null,
+       "const": true,
+       "default": false,
+       "dest": "json",
+       "metavar": null,
+       "nargs": 0,
+       "required": false,
+       "type": null
+      },
+      "--kind": {
+       "action": "_StoreAction",
+       "choices": [
+        "dossier",
+        "buch"
+       ],
+       "const": null,
+       "default": null,
+       "dest": "kind",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      },
+      "--store": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": "open-intelligence-store",
+       "dest": "store",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      },
+      "--title": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "title",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      },
+      "--workspace": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "workspace",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      },
+      "<slug>": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "slug",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      }
+     },
+     "exports": {
+      "--actor": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "actor",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      },
+      "--json": {
+       "action": "_StoreTrueAction",
+       "choices": null,
+       "const": true,
+       "default": false,
+       "dest": "json",
+       "metavar": null,
+       "nargs": 0,
+       "required": false,
+       "type": null
+      },
+      "--store": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": "open-intelligence-store",
+       "dest": "store",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      },
+      "--workspace": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "workspace",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      },
+      "<slug>": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "slug",
+       "metavar": null,
+       "nargs": "?",
+       "required": false,
+       "type": null
+      }
+     },
+     "list": {
+      "--actor": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "actor",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      },
+      "--json": {
+       "action": "_StoreTrueAction",
+       "choices": null,
+       "const": true,
+       "default": false,
+       "dest": "json",
+       "metavar": null,
+       "nargs": 0,
+       "required": false,
+       "type": null
+      },
+      "--store": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": "open-intelligence-store",
+       "dest": "store",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      },
+      "--workspace": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "workspace",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      }
+     },
+     "preflight": {
+      "--actor": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "actor",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      },
+      "--json": {
+       "action": "_StoreTrueAction",
+       "choices": null,
+       "const": true,
+       "default": false,
+       "dest": "json",
+       "metavar": null,
+       "nargs": 0,
+       "required": false,
+       "type": null
+      },
+      "--purpose": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "purpose",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      },
+      "--store": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": "open-intelligence-store",
+       "dest": "store",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      },
+      "--version": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "version",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": "int"
+      },
+      "--workspace": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "workspace",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      },
+      "<slug>": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "slug",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      }
+     },
+     "problems": {
+      "--actor": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "actor",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      },
+      "--json": {
+       "action": "_StoreTrueAction",
+       "choices": null,
+       "const": true,
+       "default": false,
+       "dest": "json",
+       "metavar": null,
+       "nargs": 0,
+       "required": false,
+       "type": null
+      },
+      "--purpose": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "purpose",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      },
+      "--store": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": "open-intelligence-store",
+       "dest": "store",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      },
+      "--version": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "version",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": "int"
+      },
+      "--workspace": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "workspace",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      },
+      "<slug>": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "slug",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      }
+     },
+     "release": {
+      "--actor": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "actor",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      },
+      "--json": {
+       "action": "_StoreTrueAction",
+       "choices": null,
+       "const": true,
+       "default": false,
+       "dest": "json",
+       "metavar": null,
+       "nargs": 0,
+       "required": false,
+       "type": null
+      },
+      "--out": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "out",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      },
+      "--purpose": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "purpose",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      },
+      "--store": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": "open-intelligence-store",
+       "dest": "store",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      },
+      "--version": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "version",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": "int"
+      },
+      "--workspace": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "workspace",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      },
+      "<slug>": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "slug",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      }
+     },
+     "save": {
+      "--actor": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "actor",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      },
+      "--basis-version": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "basis_version",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": "int"
+      },
+      "--json": {
+       "action": "_StoreTrueAction",
+       "choices": null,
+       "const": true,
+       "default": false,
+       "dest": "json",
+       "metavar": null,
+       "nargs": 0,
+       "required": false,
+       "type": null
+      },
+      "--part": {
+       "action": "_AppendAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "parts",
+       "metavar": "ARTICLE[:VERSION]",
+       "nargs": null,
+       "required": true,
+       "type": null
+      },
+      "--store": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": "open-intelligence-store",
+       "dest": "store",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      },
+      "--title": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "title",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      },
+      "--workspace": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "workspace",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      },
+      "<slug>": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "slug",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      }
+     },
+     "show": {
+      "--actor": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "actor",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      },
+      "--json": {
+       "action": "_StoreTrueAction",
+       "choices": null,
+       "const": true,
+       "default": false,
+       "dest": "json",
+       "metavar": null,
+       "nargs": 0,
+       "required": false,
+       "type": null
+      },
+      "--store": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": "open-intelligence-store",
+       "dest": "store",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      },
+      "--version": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "version",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": "int"
+      },
+      "--workspace": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "workspace",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      },
+      "<slug>": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "slug",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      }
+     },
+     "withdraw": {
+      "--actor": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "actor",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      },
+      "--json": {
+       "action": "_StoreTrueAction",
+       "choices": null,
+       "const": true,
+       "default": false,
+       "dest": "json",
+       "metavar": null,
+       "nargs": 0,
+       "required": false,
+       "type": null
+      },
+      "--note": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "note",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      },
+      "--store": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": "open-intelligence-store",
+       "dest": "store",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      },
+      "--workspace": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "workspace",
+       "metavar": null,
+       "nargs": null,
+       "required": false,
+       "type": null
+      },
+      "<slug>": {
+       "action": "_StoreAction",
+       "choices": null,
+       "const": null,
+       "default": null,
+       "dest": "slug",
+       "metavar": null,
+       "nargs": null,
+       "required": true,
+       "type": null
+      }
+     }
+    }
+   },
    "entry": {
     "<commands-required>": true,
     "<commands>": {

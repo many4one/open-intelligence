@@ -1,0 +1,518 @@
+"""Collections: a dossier or a book as an ordered list of immutable article versions (C2.3, ADR-078).
+
+A collection holds no text. Each of its versions is an ordered list of references to article versions of the
+same workspace, each with the SHA-256 of that article version. It never has more rights than its parts:
+
+- **No second set of rules.** Whether a part may be approved, passed on or processed is asked from ``Articles``
+  (``approval``, ``problems``, ``protection``) and ``Exporter`` (``preflight``, the final check, what an export
+  is affected by), for exactly the article version the collection names. Shares, bases, blocks, deletions,
+  source permissions and protection levels act on a collection through its parts, with no code of their own
+  here.
+- **A new article version changes nothing by itself.** A collection keeps naming the versions it was built
+  from; their approvals keep holding or not on their own. Taking a newer version in is a new version of the
+  collection and a new approval.
+- **An approval is bound** to the collection version (kind, title, the parts in their order with their SHA-256)
+  and to one purpose, and it needs every part to be approved for that same purpose, holding now.
+- **Affected is computed at every read:** of the approval, of the preflight, and of every recorded export.
+- **An export is written whole or not at all,** after the preflight of every part, with the checks repeated
+  inside the transaction that records it.
+
+The command line and the Redaktion are adapters over this class.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from open_intelligence.comparison import pages
+from open_intelligence.core.foundation import digest
+from open_intelligence.data.scope import PROTECTION_LEVELS
+from open_intelligence.knowledge import texts
+from open_intelligence.knowledge.articles import _SLUG, Articles, VersionConflict
+from open_intelligence.knowledge.export import ExportError, Exporter, _e, verify_files
+from open_intelligence.knowledge.store import COLLECTION_KINDS, KnowledgeError
+
+FORMAT = "open-intelligence/collection-export/v1"
+KIND_NAMES = {"dossier": "Dossier", "buch": "Buch"}
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _line(value: str, what: str, limit: int = 500) -> str:
+    value = (value or "").strip()
+    if not value or len(value) > limit or any(ord(c) < 32 for c in value):
+        raise KnowledgeError(f"{what} is one line of at most {limit} characters")
+    return value
+
+
+def _sha(kind: str, title: str, parts: list[dict]) -> str:
+    """The SHA-256 a version of a collection is known by: kind, title and the parts in their order, each by
+    the uid of its article, the number of the article version and that version's SHA-256."""
+    bound = {"kind": kind, "title": title,
+             "parts": [[p["article_uid"], p["version"], p["sha256"]] for p in parts]}
+    return digest(json.dumps(bound, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+
+
+class Collections:
+    """The collections of one scope, over its ``Articles`` (and the ``Exporter`` built on them)."""
+
+    def __init__(self, articles: Articles):
+        self.articles, self.k, self.exporter = articles, articles.k, Exporter(articles)
+
+    # -- collections and versions ---------------------------------------------------------------
+
+    def create(self, slug: str, *, title: str, kind: str, actor: str) -> int:
+        if not _SLUG.fullmatch(slug or ""):
+            raise KnowledgeError("collection name: lowercase letters, digits and hyphens, at most 64 characters")
+        if kind not in COLLECTION_KINDS:
+            raise KnowledgeError(f"kind of a collection must be one of {', '.join(COLLECTION_KINDS)}")
+        title = _line(title, "the title of a collection", 200)
+        with self.k._transaction() as db:
+            if db.execute("SELECT 1 FROM collections WHERE slug = ?", (slug,)).fetchone():
+                raise KnowledgeError(f"a collection {slug} already exists")
+            return db.execute("INSERT INTO collections (slug, kind, title, created_at, created_by) VALUES (?, ?, ?, ?, ?)",
+                              (slug, kind, title, _now(), _line(actor, "who creates the collection", 200))).lastrowid
+
+    def collection(self, slug: str) -> dict:
+        with self.k._db() as db:
+            row = db.execute("SELECT * FROM collections WHERE slug = ?", (slug,)).fetchone()
+        if row is None:
+            raise KnowledgeError(f"no collection {slug} in {self.k.ctx.label}")
+        return dict(row)
+
+    def collections(self) -> list[dict]:
+        with self.k._db() as db:
+            rows = [dict(r) for r in db.execute("SELECT * FROM collections ORDER BY id")]
+        for row in rows:
+            latest = self.version(row["slug"])
+            row["latest"] = {"number": latest["number"], "status": latest["status"], "parts": len(latest["parts"])} \
+                if latest else None
+            if latest:
+                row["title"] = latest["title"]
+        return rows
+
+    def version(self, slug: str, number: int | None = None) -> dict | None:
+        """A version of a collection (the latest, or ``number``) with its parts as stored, its status
+        (``draft``, ``approved``, ``withdrawn``) and its approvals since it last left the approved status."""
+        collection = self.collection(slug)
+        with self.k._db() as db:
+            sql = "SELECT * FROM collection_versions WHERE collection = ?" + (" AND number = ?" if number else "")
+            row = db.execute(sql + " ORDER BY number DESC LIMIT 1",
+                             (collection["id"], number) if number else (collection["id"],)).fetchone()
+            if row is None:
+                if number:
+                    raise KnowledgeError(f"collection {slug} has no version {number}")
+                return None
+            version = dict(row)
+            events = [dict(r) for r in db.execute("SELECT * FROM collection_events WHERE version = ? ORDER BY id",
+                                                  (version["id"],))]
+        for event in events:
+            event["binding"] = json.loads(event["binding"] or "{}")
+        version["parts"] = json.loads(version["parts"])
+        version["kind"], version["slug"] = collection["kind"], slug
+        version["status"] = events[-1]["status"] if events else "draft"
+        version["events"] = events
+        approvals: list[dict] = []
+        for event in events:
+            approvals = approvals + [event] if event["status"] == "approved" else []
+        version["approvals"] = approvals
+        return version
+
+    def versions(self, slug: str) -> list[dict]:
+        collection = self.collection(slug)
+        with self.k._db() as db:
+            numbers = [r[0] for r in db.execute("SELECT number FROM collection_versions WHERE collection = ? "
+                                                "ORDER BY number", (collection["id"],))]
+        return [self.version(slug, number) for number in numbers]
+
+    def save(self, slug: str, parts, *, actor: str, title: str | None = None, basis: int | None = None) -> dict:
+        """A new version of a collection: ``parts`` in their order, each ``(article slug, version number)``
+        (``None``: the article's latest version now). Every part is an article version of this workspace that
+        exists; an article appears at most once in a collection. Nothing is approved by saving. ``basis``: the
+        version number the person saw (0: none yet); refused if the collection is at another."""
+        collection = self.collection(slug)
+        wanted = list(parts or [])
+        if not wanted:
+            raise KnowledgeError("a collection names at least one article version")
+        listed, seen = [], set()
+        for position, (article_slug, number) in enumerate(wanted, 1):
+            article = self.articles.article(article_slug)
+            if article["id"] in seen:
+                raise KnowledgeError(f"part {position}: article {article_slug} is already in this collection; an "
+                                     "article appears once in a collection")
+            seen.add(article["id"])
+            raw = self.articles._raw_version(article_slug, number)
+            if raw is None:
+                raise KnowledgeError(f"part {position}: article {article_slug} has no version")
+            listed.append({"article_uid": article["uid"], "slug": article_slug, "version": raw["number"],
+                           "version_uid": raw["uid"], "sha256": raw["sha256"], "title": raw["title"]})
+        latest = self.version(slug)
+        title = _line(title if title is not None else (latest or collection)["title"], "the title of a collection", 200)
+        sha = _sha(collection["kind"], title, listed)
+        with self.k._transaction() as db:
+            now = db.execute("SELECT COALESCE(MAX(number), 0) FROM collection_versions WHERE collection = ?",
+                             (collection["id"],)).fetchone()[0]
+            if basis is not None and now != basis:
+                raise VersionConflict(f"the change was made on version {basis or '–'}, the collection is now at "
+                                      f"version {now}; look at it again")
+            if latest is not None and now == latest["number"] and latest["sha256"] == sha:
+                raise KnowledgeError("nothing changed: the collection already has these parts in this order")
+            db.execute("INSERT INTO collection_versions (collection, number, title, parts, sha256, created_at, "
+                       "created_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                       (collection["id"], now + 1, title, json.dumps(listed, sort_keys=True, ensure_ascii=False), sha,
+                        _now(), _line(actor, "who saves the collection", 200)))
+        return self.version(slug)
+
+    # -- what stands in the way -----------------------------------------------------------------
+
+    def _part_state(self, part: dict, purpose: str | None) -> list[dict]:
+        """The problems of one part now, asked from ``Articles`` for exactly the article version it names."""
+        try:
+            raw = self.articles._raw_version(part["slug"], part["version"])
+        except KnowledgeError as error:
+            return [{"code": "part_missing", "problem": f"the article version is not there any more ({error})"}]
+        if raw is None or raw["uid"] != part["version_uid"]:
+            return [{"code": "part_missing", "problem": "the article version is not there any more"}]
+        if raw["sha256"] != part["sha256"]:
+            # e.g. a wording was deleted from it for legal reasons: it is no longer the text that was taken in
+            return [{"code": "part_changed", "problem": "the article version is no longer the text that was "
+                                                        "taken into the collection"}]
+        found = []
+        approval = self.articles.approval(part["slug"], part["version"])
+        if approval["status"] != "approved":
+            found.append({"code": "part_not_approved", "problem": f"the article version is {approval['status']}, "
+                                                                  "not approved"})
+        elif purpose is not None:
+            granted = next((a for a in approval["approvals"] if a["purpose"] == purpose), None)
+            if granted is None:
+                found.append({"code": "part_other_purpose", "problem": "the article version is not approved for "
+                              f"{purpose!r} (approved for: "
+                              f"{', '.join(repr(a['purpose']) for a in approval['approvals']) or 'nothing'})"})
+            elif granted["version_sha256"] != part["sha256"]:
+                found.append({"code": "part_changed", "problem": "the approval of the article version is for "
+                                                                 "another text"})
+        for problem in approval["problems"]:
+            found.append({"code": "part_problem", "detail": problem,
+                          "problem": f"passage {problem['position']}: {problem['problem']}"})
+        return found
+
+    def problems(self, slug: str, *, purpose: str | None = None, number: int | None = None) -> list[dict]:
+        """What stands in the way of approving a version (for ``purpose``, if given), read now: per part
+        ``{"position", "article", "version", "code", "problem"}``. Codes: ``part_missing``, ``part_changed``,
+        ``part_not_approved``, ``part_other_purpose``, ``part_problem`` (a problem of the article version
+        itself, as ``Articles.problems`` reports it, in ``detail``), and ``no_version``."""
+        version = self.version(slug, number)
+        if version is None:
+            return [{"position": 0, "article": None, "version": None, "code": "no_version",
+                     "problem": "the collection has no version yet"}]
+        found = []
+        for position, part in enumerate(version["parts"], 1):
+            found += [{"position": position, "article": part["slug"], "version": part["version"], **problem}
+                      for problem in self._part_state(part, purpose)]
+        return found
+
+    def newer(self, slug: str, number: int | None = None) -> list[dict]:
+        """The parts for which the article has a later version now. Information only: it changes nothing and
+        invalidates nothing; taking a later version in is a new version of the collection."""
+        version = self.version(slug, number)
+        found = []
+        for position, part in enumerate(version["parts"] if version else [], 1):
+            try:
+                latest = self.articles._raw_version(part["slug"])
+            except KnowledgeError:
+                continue
+            if latest is not None and latest["number"] > part["version"]:
+                found.append({"position": position, "article": part["slug"], "version": part["version"],
+                              "latest": latest["number"], "latest_status": latest["status"]})
+        return found
+
+    def protection(self, slug: str, number: int | None = None) -> str | None:
+        """The strictest protection level of the parts (each as ``Articles.protection`` gives it now); None
+        if the collection has no version or any part has none, so nothing of it leaves."""
+        version = self.version(slug, number)
+        if version is None:
+            return None
+        levels = []
+        for part in version["parts"]:
+            try:
+                level = self.articles.protection(part["slug"], part["version"])
+            except KnowledgeError:
+                return None
+            if level not in PROTECTION_LEVELS:
+                return None
+            levels.append(level)
+        return max(levels, key=PROTECTION_LEVELS.index)
+
+    # -- approval -------------------------------------------------------------------------------
+
+    def approval(self, slug: str, number: int | None = None) -> dict:
+        """The approvals of a version (one per purpose) and whether each holds now: it is for this version's
+        SHA-256, and every part is approved for the same purpose without a problem, read at this call."""
+        version = self.version(slug, number)
+        if version is None:
+            raise KnowledgeError(f"collection {slug} has no version")
+        approvals = []
+        for event in version["approvals"]:
+            problems = self.problems(slug, purpose=event["purpose"], number=version["number"])
+            approvals.append({"purpose": event["purpose"], "version_sha256": event["version_sha256"],
+                              "at": event["at"], "actor": event["actor"], "uid": event["uid"],
+                              "binding": event["binding"], "problems": problems,
+                              "holds": version["status"] == "approved" and not problems
+                              and event["version_sha256"] == version["sha256"]})
+        return {"version": version["number"], "sha256": version["sha256"], "status": version["status"],
+                "approvals": approvals, "holds": bool(approvals) and all(a["holds"] for a in approvals)}
+
+    def _parts_now(self, version: dict, purpose: str) -> str | None:
+        """The last check before an approval or an export of a collection is recorded, inside the write
+        transaction (it reads only): every part is still the article version named, approved for ``purpose``
+        with that text, and what its passage reviews rest on is unchanged (``Articles._changed_since``).
+        Returns why not, or None."""
+        for position, part in enumerate(version["parts"], 1):
+            where = f"part {position} ({part['slug']}, version {part['version']})"
+            try:
+                raw = self.articles._raw_version(part["slug"], part["version"])
+            except KnowledgeError:
+                return f"{where}: the article version is not there any more"
+            if raw is None or raw["uid"] != part["version_uid"] or raw["sha256"] != part["sha256"]:
+                return f"{where}: the article version is no longer the text that was taken into the collection"
+            if raw["status"] != "approved" or not any(
+                    a["purpose"] == purpose and a["version_sha256"] == part["sha256"] for a in raw["approvals"]):
+                return f"{where}: the article version is not approved for {purpose!r} now"
+            changed = self.articles._changed_since(raw, self.articles._valid_reviews(raw, recorded=True))
+            if changed:
+                return f"{where}: {changed}"
+        return None
+
+    def approve(self, slug: str, *, purpose: str, actor: str, note: str = "", basis: int | None = None) -> dict:
+        """Approve the latest version for ``purpose``. Needs every part to be approved for the same purpose,
+        holding now. The approval is bound to the version's SHA-256 (kind, title, parts in their order with
+        their SHA-256) and the purpose; a further approval of an approved version adds a purpose."""
+        purpose = _line(purpose, "the purpose of an approval")
+        version = self.version(slug)
+        if version is None:
+            raise KnowledgeError(f"collection {slug} has no version")
+        if basis is not None and version["number"] != basis:
+            raise VersionConflict(f"the change was made on version {basis}, the collection is now at version "
+                                  f"{version['number']}; look at it again")
+        if version["status"] == "withdrawn":
+            raise KnowledgeError("a withdrawn version is not approved again; save a new version")
+        if any(a["purpose"] == purpose for a in version["approvals"]):
+            raise KnowledgeError(f"this version is already approved for {purpose!r}")
+        problems = self.problems(slug, purpose=purpose)
+        if problems:
+            first = problems[0]
+            raise KnowledgeError(f"cannot approve: {len(problems)} problems, e.g. part {first['position']} "
+                                 f"({first['article']}): {first['problem']}")
+        binding = {"parts": [{"article_uid": p["article_uid"], "slug": p["slug"], "version": p["version"],
+                              "sha256": p["sha256"]} for p in version["parts"]]}
+        with self.k._transaction() as db:
+            self._unchanged(db, version)
+            # Asked once more immediately before the approval is stored, under the write lock of this database.
+            changed = self._parts_now(version, purpose)
+            if changed:
+                raise KnowledgeError(f"cannot approve: {changed}")
+            db.execute("INSERT INTO collection_events (version, status, note, purpose, version_sha256, binding, at, "
+                       "actor) VALUES (?, 'approved', ?, ?, ?, ?, ?, ?)",
+                       (version["id"], (note or "").strip(), purpose, version["sha256"],
+                        json.dumps(binding, sort_keys=True), _now(), _line(actor, "who approves", 200)))
+        return self.version(slug)
+
+    def withdraw(self, slug: str, *, note: str, actor: str) -> dict:
+        """Withdraw the latest version: its approvals end. Recorded with a note, never taken back."""
+        note = _line(note, "the note of a withdrawal")
+        version = self.version(slug)
+        if version is None:
+            raise KnowledgeError(f"collection {slug} has no version")
+        if version["status"] == "withdrawn":
+            raise KnowledgeError("this version is already withdrawn")
+        with self.k._transaction() as db:
+            self._unchanged(db, version)
+            db.execute("INSERT INTO collection_events (version, status, note, version_sha256, at, actor) "
+                       "VALUES (?, 'withdrawn', ?, ?, ?, ?)",
+                       (version["id"], note, version["sha256"], _now(), _line(actor, "who withdraws", 200)))
+        return self.version(slug)
+
+    def _unchanged(self, db, version: dict) -> None:
+        """Inside a write transaction: the version is still the latest and its status is the one that was read."""
+        latest = db.execute("SELECT MAX(number) FROM collection_versions WHERE collection = ?",
+                            (version["collection"],)).fetchone()[0]
+        events = db.execute("SELECT COUNT(*) FROM collection_events WHERE version = ?", (version["id"],)).fetchone()[0]
+        if latest != version["number"] or events != len(version["events"]):
+            raise VersionConflict("the collection changed meanwhile; look at it again")
+
+    # -- export ---------------------------------------------------------------------------------
+
+    def preflight(self, slug: str, *, purpose: str, number: int | None = None, progress=None) -> dict:
+        """Everything an export of a version needs, checked now: the collection's approval for ``purpose``, and
+        for every part the full preflight of ``Exporter`` (approval, passage reviews, evidence verified again,
+        claims, shares, bases, sources, protection level). ``obstacles`` lists what stands in the way."""
+        version = self.version(slug, number)
+        if version is None:
+            raise KnowledgeError(f"collection {slug} has no version")
+        obstacles = []
+        granted = next((a for a in version["approvals"] if a["purpose"] == purpose), None)
+        if version["status"] != "approved" or granted is None:
+            obstacles.append(f"the collection version is not approved for {purpose!r}")
+        elif granted["version_sha256"] != version["sha256"]:
+            obstacles.append("the approval of the collection is for another version")
+        parts = []
+        for position, part in enumerate(version["parts"], 1):
+            where = f"part {position} ({part['slug']}, version {part['version']})"
+            if progress:
+                progress("Teile prüfen", position, len(version["parts"]))
+            state = [p for p in self._part_state(part, purpose) if p["code"] != "part_problem"]
+            if state:  # not the article version that was taken in, or not approved for this purpose
+                obstacles += [f"{where}: {p['problem']}" for p in state]
+                continue
+            check = self.exporter.preflight(part["slug"], purpose=purpose, number=part["version"])
+            obstacles += [f"{where}: {o}" for o in check["obstacles"]]
+            parts.append({"position": position, "part": part, "check": check})
+        return {"version": version, "approval": granted, "parts": parts, "obstacles": list(dict.fromkeys(obstacles))}
+
+    def export(self, slug: str, out_dir: Path, *, purpose: str, actor: str, number: int | None = None,
+               progress=None) -> dict:
+        """The released export of an approved version for ``purpose``: every part as its own page, in the
+        order of the collection, an index and one manifest. After the preflight of every part; any obstacle
+        and nothing is written. Written into a hidden folder and moved into place only when complete and
+        recorded, with the checks repeated inside the recording transaction: whole or not at all."""
+        out_dir = Path(out_dir).resolve()
+        store_root = Path(self.k.ctx.root).resolve()
+        if out_dir == store_root or store_root in out_dir.parents:
+            raise KnowledgeError("the export folder must lie outside the store")
+        if out_dir.exists() and (not out_dir.is_dir() or any(out_dir.iterdir())):
+            raise KnowledgeError(f"{out_dir} exists and is not an empty folder")
+        purpose = _line(purpose, "the purpose of an export")
+        check = self.preflight(slug, purpose=purpose, number=number, progress=progress)
+        if check["obstacles"]:
+            raise ExportError(check["obstacles"])
+        version, collection = check["version"], self.collection(slug)
+        out_dir.parent.mkdir(parents=True, exist_ok=True)
+        staging = out_dir.parent / f".{out_dir.name}.unfertig-{uuid.uuid4().hex[:8]}"
+        try:
+            staging.mkdir()
+            return self._write(staging, out_dir, collection, version, check, purpose, actor)
+        except BaseException:
+            shutil.rmtree(staging, ignore_errors=True)
+            raise
+
+    def _write(self, staging: Path, out_dir: Path, collection: dict, version: dict, check: dict, purpose: str,
+               actor: str) -> dict:
+        pages.write_assets(staging)
+        listed, described = [], []
+        for item in check["parts"]:
+            part, part_check = item["part"], item["check"]
+            raw = part_check["version"]
+            shown, _ = self.articles._shown(raw)
+            name = f"{item['position']:02d}-{part['slug']}.html"
+            (staging / name).write_text(self.exporter._page(raw, shown, part_check, preview=False), encoding="utf-8")
+            listed.append(f'<li><a href="{_e(name)}">{_e(shown["title"] or part["title"])}</a> '
+                          f'<span class="muted">(Fassung {part["version"]})</span></li>')
+            described.append({"position": item["position"], "file": name,
+                              **self.exporter._described(part["slug"], raw, part_check, purpose)})
+        body = (f"<h1>{_e(version['title'])}</h1><p class=\"muted\">{_e(KIND_NAMES[collection['kind']])} · Fassung "
+                f"{version['number']} · freigegeben für: {_e(purpose)}</p><ol>{''.join(listed)}</ol>"
+                "<p class=\"muted\">Freigegebener Export einer Sammlung, keine Veröffentlichung. Jeder Teil ist "
+                "eine unveränderliche, einzeln geprüfte und für diesen Zweck freigegebene Artikelfassung; das "
+                "Manifest (manifest.json) nennt die Prüfsummen aller Teile, Dateien und Quellen.</p>")
+        (staging / "index.html").write_text(pages._page(version["title"], body), encoding="utf-8")
+        files = sorted(p for p in staging.rglob("*") if p.is_file())
+        approval = check["approval"]
+        manifest = {
+            "format": FORMAT, "kind": "released export of a collection (not a publication)",
+            "collection": {"slug": collection["slug"], "uid": collection["uid"], "kind": collection["kind"],
+                           "title": version["title"]},
+            "version": {"number": version["number"], "uid": version["uid"], "sha256": version["sha256"],
+                        "created_at": version["created_at"]},
+            "approval": {"purpose": purpose, "uid": approval["uid"], "at": approval["at"],
+                         "version_sha256": approval["version_sha256"]},
+            "preflight": {"result": "no obstacles", "checks": [
+                "approval of the collection for this version and purpose",
+                "every part is the article version named (SHA-256), approved for the same purpose, holding now",
+                "the full export preflight of every part (see each part)"]},
+            "parts": described,
+            "files": [{"path": str(p.relative_to(staging)), "sha256": digest(p.read_bytes()), "bytes": p.stat().st_size}
+                      for p in files],
+            "exported_at": _now(), "exported_by": "recorded internally", "software": texts.software_version(),
+            "limits": "A source reporting something is not proof that it is true; quotes are excerpts, no full texts."}
+        text = json.dumps(manifest, indent=1, ensure_ascii=False, sort_keys=True) + "\n"
+        (staging / "manifest.json").write_text(text, encoding="utf-8")
+        manifest_sha = digest(text.encode("utf-8"))
+        for path in [*files, staging / "manifest.json"]:  # durable before the export is recorded
+            with open(path, "rb") as handle:
+                os.fsync(handle.fileno())
+        moved = False
+        try:
+            with self.k._transaction() as db:
+                export_id = db.execute(
+                    "INSERT INTO collection_exports (collection, version, purpose, out_dir, manifest_sha256, manifest, "
+                    "at, actor) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (collection["id"], version["id"], purpose, str(out_dir), manifest_sha, text,
+                     manifest["exported_at"], _line(actor, "who exports", 200))).lastrowid
+                # The final release, under the write lock of this database: the collection's approval, every
+                # part, and for every part what its own export checks last (protection level, shares, bases).
+                events = db.execute("SELECT COUNT(*) FROM collection_events WHERE version = ?",
+                                    (version["id"],)).fetchone()[0]
+                if events != len(version["events"]):
+                    raise ExportError(["the status of the collection changed meanwhile; look at it again"])
+                changed = self._parts_now(version, purpose)
+                if changed:
+                    raise ExportError([changed])
+                for item in check["parts"]:
+                    try:
+                        self.exporter._final_check(item["check"])
+                    except ExportError as error:
+                        raise ExportError([f"part {item['position']} ({item['part']['slug']}): {o}"
+                                           for o in error.obstacles]) from None
+                if out_dir.exists():
+                    out_dir.rmdir()  # checked empty above
+                os.replace(staging, out_dir)  # the export exists only once it is complete and recorded
+                moved = True
+        except BaseException:
+            if moved:  # the record was not committed: no unrecorded released export may remain
+                shutil.rmtree(out_dir, ignore_errors=True)
+            raise
+        return {"export": export_id, "out_dir": str(out_dir), "manifest_sha256": manifest_sha,
+                "files": len(files) + 1, "version": version["number"], "purpose": purpose,
+                "parts": len(described)}
+
+    def exports(self, slug: str | None = None) -> list[dict]:
+        """Recorded exports of collections with whether each still holds, read now. ``affected`` lists what
+        changed (for the collection, and per part with its position); ``parts`` gives for every part whether
+        it is affected and which of its passages. The files are checked against the manifest. Exported files
+        that were handed on cannot be called back."""
+        with self.k._db() as db:
+            rows = [dict(r) for r in db.execute(
+                "SELECT e.*, c.slug, v.number FROM collection_exports e JOIN collections c ON c.id = e.collection "
+                "JOIN collection_versions v ON v.id = e.version" + (" WHERE c.slug = ?" if slug else "")
+                + " ORDER BY e.id", (slug,) if slug else ())]
+        for row in rows:
+            manifest = json.loads(row.pop("manifest"))
+            affected, parts = [], []
+            approval = self.approval(row["slug"], row["number"])
+            granted = next((a for a in approval["approvals"] if a["purpose"] == row["purpose"]), None)
+            if granted is None or granted["version_sha256"] != manifest["version"]["sha256"] \
+                    or approval["status"] != "approved":
+                affected.append("the approval of the collection for this purpose no longer holds")
+            for part in manifest["parts"]:
+                slug_, number = part["article"]["slug"], part["version"]["number"]
+                try:
+                    raw = self.articles._raw_version(slug_, number)
+                    if raw is None or raw["sha256"] != part["version"]["sha256"]:
+                        reasons, passages = ["the article version is no longer the text that was exported"], []
+                    else:
+                        reasons, passages = self.exporter._affected(part, slug_, number, row["purpose"])
+                except KnowledgeError as error:
+                    reasons, passages = [f"the article version is not there any more ({error})"], []
+                parts.append({"position": part["position"], "article": slug_, "version": number,
+                              "affected": reasons, "passages": passages})
+                affected += [f"part {part['position']} ({slug_}, version {number}): {r}" for r in reasons]
+            affected += verify_files(Path(row["out_dir"]), manifest, row["manifest_sha256"])
+            row["affected"], row["parts"], row["holds"] = affected, parts, not affected
+        return rows

@@ -91,7 +91,7 @@ WORDING = (("claims", "text"), ("entries", "title"), ("links", "note"), ("assess
            ("article_versions", "body"), ("passages", "text"), ("passages", "section"), ("passages", "table_head"),
            ("passage_reviews", "note"), ("comments", "text"), ("comment_resolutions", "note"),
            ("article_events", "note"), ("text_proposals", "text"), ("exports", "manifest"), ("text_releases", "note"),
-           ("shares", "purpose"), ("shares", "revoked_reason"), ("claim_bases", "ended_reason"), ("basis_releases", "reason"),
+           ("shares", "purpose"), ("shares", "revoked_reason"), ("claim_bases", "ended_reason"), ("basis_releases", "reason"), ("collection_exports", "manifest"),
            ("link_removals", "reason"))
 _IDENTITY = re.compile(r"^([a-z-]+):(\S.*)$")
 _IN = lambda values: "(" + ", ".join(f"'{v}'" for v in values) + ")"  # noqa: E731
@@ -478,11 +478,78 @@ def _bases_gain_releases(db) -> None:
     db.execute("PRAGMA user_version = 12")
 
 
+# Version 13 (C2.3, ADR-078): collections. A collection (``dossier`` or ``buch``) is an ordered list of references
+# to immutable article versions of this workspace; it holds no text of its own. Every change is a new version
+# (``parts``: the ordered references with the SHA-256 of each article version; ``sha256``: of kind, title and
+# parts in their order). An approval is an event bound to that SHA-256 and a purpose. Nothing here is ever
+# changed or deleted.
+COLLECTION_KINDS = ("dossier", "buch")
+COLLECTION_TABLES = ("collections", "collection_versions", "collection_events", "collection_exports")
+UNIQUE_KEYS["collections"] = [("id",), ("uid",), ("slug",)]
+UNIQUE_KEYS["collection_versions"] = [("id",), ("uid",), ("collection", "number")]
+UNIQUE_KEYS["collection_events"] = [("id",), ("uid",)]
+UNIQUE_KEYS["collection_exports"] = [("id",), ("uid",)]
+COLLECTION_SCHEMA = f"""
+CREATE TABLE collections (
+    id INTEGER PRIMARY KEY, uid TEXT, slug TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL CHECK (kind IN ('dossier', 'buch')), title TEXT NOT NULL,
+    created_at TEXT NOT NULL, created_by TEXT NOT NULL);
+CREATE TABLE collection_versions (
+    id INTEGER PRIMARY KEY, uid TEXT, collection INTEGER NOT NULL REFERENCES collections(id),
+    number INTEGER NOT NULL, title TEXT NOT NULL, parts TEXT NOT NULL,
+    sha256 TEXT NOT NULL CHECK (length(sha256) = 64 AND sha256 NOT GLOB '*[^0-9a-f]*'),
+    created_at TEXT NOT NULL, created_by TEXT NOT NULL, UNIQUE (collection, number));
+CREATE TABLE collection_events (
+    id INTEGER PRIMARY KEY, uid TEXT, version INTEGER NOT NULL REFERENCES collection_versions(id),
+    status TEXT NOT NULL CHECK (status IN ('approved', 'withdrawn')), note TEXT NOT NULL DEFAULT '',
+    purpose TEXT NOT NULL DEFAULT '', version_sha256 TEXT NOT NULL, binding TEXT NOT NULL DEFAULT '{{}}',
+    at TEXT NOT NULL, actor TEXT NOT NULL,
+    CHECK ((status = 'approved') = (length(trim(purpose)) > 0)));
+CREATE TABLE collection_exports (
+    id INTEGER PRIMARY KEY, uid TEXT, collection INTEGER NOT NULL REFERENCES collections(id),
+    version INTEGER NOT NULL REFERENCES collection_versions(id), purpose TEXT NOT NULL, out_dir TEXT NOT NULL,
+    manifest_sha256 TEXT NOT NULL, manifest TEXT NOT NULL, at TEXT NOT NULL, actor TEXT NOT NULL);
+CREATE UNIQUE INDEX collections_uid ON collections(uid);
+CREATE UNIQUE INDEX collection_versions_uid ON collection_versions(uid);
+CREATE UNIQUE INDEX collection_events_uid ON collection_events(uid);
+CREATE UNIQUE INDEX collection_exports_uid ON collection_exports(uid);
+{"".join(_uid_triggers(t) for t in COLLECTION_TABLES)}
+CREATE TRIGGER collections_fixed BEFORE UPDATE OF id, slug, kind, created_at, created_by ON collections
+BEGIN SELECT RAISE(ABORT, 'a collection keeps its name and kind'); END;
+CREATE TRIGGER collection_versions_fixed BEFORE UPDATE OF id, collection, number, title, parts, sha256, created_at,
+    created_by ON collection_versions
+BEGIN SELECT RAISE(ABORT, 'a version of a collection never changes'); END;
+CREATE TRIGGER collection_events_fixed BEFORE UPDATE OF id, version, status, purpose, version_sha256, binding, at,
+    actor ON collection_events
+BEGIN SELECT RAISE(ABORT, 'an approval or withdrawal of a collection never changes'); END;
+CREATE TRIGGER collection_exports_fixed BEFORE UPDATE OF id, collection, version, purpose, out_dir, manifest_sha256,
+    at, actor ON collection_exports
+BEGIN SELECT RAISE(ABORT, 'a recorded export of a collection never changes'); END;
+CREATE TRIGGER collections_kept BEFORE DELETE ON collections
+BEGIN SELECT RAISE(ABORT, 'a collection is never deleted'); END;
+CREATE TRIGGER collection_versions_kept BEFORE DELETE ON collection_versions
+BEGIN SELECT RAISE(ABORT, 'a version of a collection is never deleted'); END;
+CREATE TRIGGER collection_events_kept BEFORE DELETE ON collection_events
+BEGIN SELECT RAISE(ABORT, 'an approval or withdrawal of a collection is never deleted'); END;
+CREATE TRIGGER collection_exports_kept BEFORE DELETE ON collection_exports
+BEGIN SELECT RAISE(ABORT, 'a recorded export of a collection is never deleted'); END;
+""".replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ").replace(
+    "CREATE UNIQUE INDEX ", "CREATE UNIQUE INDEX IF NOT EXISTS ").replace(
+    "CREATE TRIGGER ", "CREATE TRIGGER IF NOT EXISTS ")
+
+
+def _collections(db) -> None:
+    """Version 12 to 13: the tables of collections, created only where missing (the step can run again)."""
+    for statement in sqlite_schema.statements(COLLECTION_SCHEMA):
+        db.execute(statement)
+    db.execute("PRAGMA user_version = 13")
+
+
 # What ``status()["basis"]`` may be for a usable claim: no basis ever, every basis holds, or every basis ended
 # and a person released the claim from it. ``affected`` (a basis may not be used) and ``ended`` (a basis was
 # ended and no person decided yet) are not.
 BASIS_HOLDS = ("none", "ok", "released")
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 
 class KnowledgeError(ValueError):
@@ -623,7 +690,8 @@ class KnowledgeStore:
                  8: _passages_gain_shares,                                # 8 -> 9: passages cite shares (C2.2)
                  9: _claims_gain_bases,                                   # 9 -> 10: bases of claims (C2.2)
                  10: _bases_gain_level,                                   # 10 -> 11: the level that stays
-                 11: _bases_gain_releases}                                # 11 -> 12: decisions after a basis ended
+                 11: _bases_gain_releases,                                # 11 -> 12: decisions after a basis ended
+                 12: _collections}                                        # 12 -> 13: collections (C2.3)
         sqlite_schema.upgrade(db, SCHEMA_VERSION, steps, unknown=lambda version: KnowledgeError(
             f"{self.path} has an unknown schema version {version}"))
 
@@ -652,7 +720,7 @@ class KnowledgeStore:
                 problems.append(f"table {name}: rows or values changed ({old['rows']} → {new['rows']} rows)")
             if old["uids"] is not None and old["missing_uid"] == 0 and old["uids"] != new["uids"]:
                 problems.append(f"table {name}: uids given before have changed")
-        for name in (*UID_TABLES, "shares", "claim_bases", "basis_releases"):
+        for name in (*UID_TABLES, "shares", "claim_bases", "basis_releases", *COLLECTION_TABLES):
             new = after["tables"].get(name)
             if new is None or new["uids"] is None:
                 problems.append(f"table {name} has no uid")

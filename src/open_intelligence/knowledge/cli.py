@@ -31,6 +31,11 @@
     open-intelligence knowledge article preflight SLUG --purpose TEXT [--case NAME] [--version N]
     open-intelligence knowledge article release SLUG --purpose TEXT --out DIR [--case NAME] [--version N]
     open-intelligence knowledge article exports [SLUG]
+    open-intelligence knowledge collection create SLUG --title TEXT --kind dossier|buch
+    open-intelligence knowledge collection save SLUG --part ARTICLE[:VERSION] … | list | show SLUG | problems SLUG
+    open-intelligence knowledge collection approve SLUG --purpose TEXT | withdraw SLUG --note TEXT | approval SLUG
+    open-intelligence knowledge collection preflight SLUG --purpose TEXT | release SLUG --purpose TEXT --out DIR
+    open-intelligence knowledge collection exports [SLUG]
     open-intelligence knowledge claim-index
     open-intelligence knowledge research release --workspaces A,B --purpose TEXT --valid-until YYYY-MM-DD [--person NAME]
     open-intelligence knowledge research releases | revoke RELEASE --reason TEXT
@@ -64,9 +69,11 @@ from open_intelligence.data.scope import ScopeError
 from open_intelligence.documents import source_text
 from open_intelligence.documents.index import QueryError
 from open_intelligence.knowledge.articles import BASES, KINDS, Articles, front_matter
+from open_intelligence.knowledge.collections import Collections
 from open_intelligence.knowledge.export import ExportError, Exporter
 from open_intelligence.knowledge.labels import TODAY, state_name
-from open_intelligence.knowledge.store import (BLOCK_TARGETS, CLAIM_KINDS, DIRECTIONS, ENTRY_KINDS, READ_OPERATIONS,
+from open_intelligence.knowledge.store import (BLOCK_TARGETS, CLAIM_KINDS, COLLECTION_KINDS, DIRECTIONS, ENTRY_KINDS,
+                                               READ_OPERATIONS,
                                                PERSON_RENDERINGS, REASONS, RELATIONS, STAGES, KnowledgeError,
                                                KnowledgeStore)
 
@@ -342,6 +349,57 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("claim", type=int)
     p.add_argument("--reason", required=True)
     _common(p)
+    collection = sub.add_parser("collection", help="collections (dossier, buch): ordered, immutable article "
+                                                   "versions with their own version and approval (ADR-078)") \
+        .add_subparsers(dest="what", required=True)
+    p = collection.add_parser("create", help="create a collection")
+    p.add_argument("slug")
+    p.add_argument("--title", required=True)
+    p.add_argument("--kind", required=True, choices=COLLECTION_KINDS)
+    _common(p)
+    p = collection.add_parser("save", help="save a new version: the parts in their order")
+    p.add_argument("slug")
+    p.add_argument("--part", action="append", required=True, metavar="ARTICLE[:VERSION]", dest="parts",
+                   help="an article of this workspace and the number of its version (default: its latest now); "
+                        "repeat in the order of the collection")
+    p.add_argument("--title")
+    _seen(p)
+    _common(p)
+    _common(collection.add_parser("list", help="list collections"))
+    for name, help_text in (("show", "a version with its parts, their state now and later article versions"),
+                            ("approval", "the approvals of a version and whether they hold now")):
+        p = collection.add_parser(name, help=help_text)
+        p.add_argument("slug")
+        p.add_argument("--version", type=int)
+        _common(p)
+    p = collection.add_parser("problems", help="what stands in the way of an approval, read now")
+    p.add_argument("slug")
+    p.add_argument("--purpose")
+    p.add_argument("--version", type=int)
+    _common(p)
+    p = collection.add_parser("approve", help="approve the latest version for a purpose (every part must be "
+                                              "approved for the same purpose)")
+    p.add_argument("slug")
+    p.add_argument("--purpose", required=True)
+    p.add_argument("--note", default="")
+    _seen(p)
+    _common(p)
+    p = collection.add_parser("withdraw", help="withdraw the latest version")
+    p.add_argument("slug")
+    p.add_argument("--note", required=True)
+    _common(p)
+    for name, help_text in (("preflight", "check now whether a released export would be possible"),
+                            ("release", "write the released export of an approved version, whole or not at all")):
+        p = collection.add_parser(name, help=help_text)
+        p.add_argument("slug")
+        p.add_argument("--purpose", required=True)
+        p.add_argument("--version", type=int)
+        if name == "release":
+            p.add_argument("--out", required=True, help="new or empty folder outside the store")
+        _common(p)
+    p = collection.add_parser("exports", help="released exports of collections and whether they still hold")
+    p.add_argument("slug", nargs="?")
+    _common(p)
     p = sub.add_parser("claim-index", help="build this scope's claim index anew from the claims usable now "
                                            "(derived search data; the search in claims uses it)")
     _common(p)
@@ -413,6 +471,89 @@ def _sharing(ctx, store, action: str, args) -> int:
                           + (f": „{e['quote']}“" if e["quote"] else "") for e in item["evidence"]]
         _print(args, items, lines or [f"mit {ctx.label} ist nichts geteilt"])
         return cli_common.OK if items else cli_common.NOTHING
+    return cli_common.OK
+
+
+def _collection(collections, what: str, args) -> int:
+    """Collections. The rules are those of ``knowledge.collections.Collections``; nothing is decided here."""
+    def part(p: dict) -> str:
+        return f"{p['slug']} Fassung {p['version']} ({p['sha256'][:12]}…)"
+
+    if what == "create":
+        made = collections.create(args.slug, title=args.title, kind=args.kind, actor=args.actor)
+        _print(args, {"collection": made}, [f"Sammlung {args.slug} angelegt ({args.kind})"])
+    elif what == "save":
+        parts = []
+        for spec in args.parts:
+            slug, _, number = spec.partition(":")
+            if number and not (number.isascii() and number.isdigit() and int(number) > 0):
+                raise KnowledgeError(f"--part {spec}: ARTICLE or ARTICLE:VERSION")
+            parts.append((slug, int(number) if number else None))
+        version = collections.save(args.slug, parts, actor=args.actor, title=args.title, basis=args.basis_version)
+        _print(args, version, [f"Fassung {version['number']} von {args.slug}: {len(version['parts'])} Teile, "
+                               f"{version['sha256'][:16]}… (nicht freigegeben)"]
+               + [f"  {i}. {part(p)}" for i, p in enumerate(version["parts"], 1)])
+    elif what == "list":
+        rows = collections.collections()
+        _print(args, rows, [f"{r['slug']} ({r['kind']}): {r['title']}"
+                            + (f", Fassung {r['latest']['number']}, {r['latest']['status']}, "
+                               f"{r['latest']['parts']} Teile" if r["latest"] else ", noch keine Fassung")
+                            for r in rows] or ["keine Sammlungen"])
+    elif what == "show":
+        version = collections.version(args.slug, args.version)
+        if version is None:
+            raise KnowledgeError(f"collection {args.slug} has no version")
+        problems = collections.problems(args.slug, number=version["number"])
+        newer = {n["position"]: n for n in collections.newer(args.slug, version["number"])}
+        lines = [f"{version['title']} ({version['kind']}), Fassung {version['number']}: {version['status']}, "
+                 f"{version['sha256'][:16]}…"]
+        for i, p in enumerate(version["parts"], 1):
+            hit = [x["problem"] for x in problems if x["position"] == i]
+            lines.append(f"  {i}. {part(p)}" + (f" – betroffen: {'; '.join(hit)}" if hit else "")
+                         + (f" – es gibt Fassung {newer[i]['latest']} ({newer[i]['latest_status']}); die Sammlung "
+                            "bleibt bei ihrer Fassung" if i in newer else ""))
+        lines += [f"  freigegeben für {a['purpose']} am {a['at']} von {a['actor']}" for a in version["approvals"]]
+        _print(args, {"version": version, "problems": problems, "newer": list(newer.values())}, lines)
+    elif what == "problems":
+        problems = collections.problems(args.slug, purpose=args.purpose, number=args.version)
+        _print(args, problems, [f"Teil {p['position'] or '–'} ({p['article'] or '–'}): {p['problem']}"
+                                for p in problems] or ["keine Hindernisse für die Freigabe"])
+    elif what == "approval":
+        approval = collections.approval(args.slug, args.version)
+        _print(args, approval, [f"Fassung {approval['version']}: {approval['status']}; "
+                                + ("gilt" if approval["holds"] else "gilt nicht")]
+               + [f"  freigegeben für {a['purpose']} am {a['at']} von {a['actor']}: "
+                  + ("gilt" if a["holds"] else f"gilt nicht ({len(a['problems'])} Hindernisse)")
+                  for a in approval["approvals"]])
+    elif what == "approve":
+        version = collections.approve(args.slug, purpose=args.purpose, actor=args.actor, note=args.note,
+                                      basis=args.basis_version)
+        _print(args, version, [f"Fassung {version['number']} von {args.slug} freigegeben für {args.purpose}"])
+    elif what == "withdraw":
+        version = collections.withdraw(args.slug, note=args.note, actor=args.actor)
+        _print(args, version, [f"Fassung {version['number']} von {args.slug} zurückgezogen"])
+    elif what == "preflight":
+        check = collections.preflight(args.slug, purpose=args.purpose, number=args.version)
+        _print(args, {"obstacles": check["obstacles"], "version": check["version"]["number"],
+                      "parts": len(check["version"]["parts"])},
+               [f"Hindernis: {o}" for o in check["obstacles"]] or ["keine Hindernisse: freigegebener Export möglich"])
+        return cli_common.OK if not check["obstacles"] else cli_common.PARTIAL
+    elif what == "release":
+        try:
+            result = collections.export(args.slug, Path(args.out), purpose=args.purpose, actor=args.actor,
+                                        number=args.version)
+        except ExportError as error:
+            _print(args, {"obstacles": error.obstacles}, ["kein Export:"] + [f"  {o}" for o in error.obstacles])
+            return cli_common.FAILED
+        _print(args, result, [f"Freigegebener Export {result['export']} der Sammlung (Fassung {result['version']}, "
+                              f"{result['parts']} Teile, Zweck {result['purpose']}): {result['out_dir']}, "
+                              f"{result['files']} Dateien, Manifest {result['manifest_sha256'][:16]}… – keine "
+                              "Veröffentlichung"])
+    else:
+        rows = collections.exports(args.slug)
+        _print(args, rows, [f"{r['id']}: {r['slug']} Fassung {r['number']}, {r['purpose']}, {r['at']}: "
+                            + ("gilt" if r["holds"] else "betroffen – " + "; ".join(r["affected"])) for r in rows]
+               or ["keine Exporte"])
     return cli_common.OK
 
 
@@ -732,7 +873,8 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     try:
         operations = set(READ_OPERATIONS)
-        if args.action == "article" and getattr(args, "what", "") in ("preflight", "release", "exports"):
+        if args.action in ("article", "collection") and getattr(args, "what", "") in ("preflight", "release",
+                                                                                      "exports"):
             operations.add(Operation.REFERENCE)  # passing excerpts of sources on, in this run only
         authority = cli_common.operator_authority(args.actor, operations)
         ctx = cli_common.context(args.store, args.workspace)
@@ -742,7 +884,7 @@ def main(argv=None) -> int:
             authority = cli_common.operator_authority(args.actor, operations)
             store = KnowledgeStore(ctx, authority)
         action = args.action if args.action not in ("entry", "claim", "evidence", "article", "text", "research",
-                                                    "share", "basis") \
+                                                    "share", "basis", "collection") \
             else f"{args.action} {args.what}"
         if args.action == "research":
             return _research(ctx, args)
@@ -756,6 +898,8 @@ def main(argv=None) -> int:
             return cli_common.OK
         if args.action == "article":
             return _article(Articles(store), action.split()[1], args)
+        if args.action == "collection":
+            return _collection(Collections(Articles(store)), action.split()[1], args)
         if action == "migrate":
             report = store.migrate()
             if not report["exists"]:
