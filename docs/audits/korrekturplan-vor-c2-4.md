@@ -4,7 +4,7 @@
 |---|---|
 | Grundlage | [Architektur- und Codeaudit II nach C2.3](architecture-audit-after-c2-3.md), Fassung 2, und die unabhängige Nachprüfung vom 28.11.2026 |
 | Geprüfter Stand | `main`, Commit `e29a6c6` |
-| Status | **Vorschlag zur Architekturfreigabe.** Nichts davon ist umgesetzt oder angenommen; keine ADR ist angelegt. |
+| Status | **Fassung 2.** Der Plan ist vom Eigentümer am 28.11.2026 grundsätzlich angenommen (Entscheidungen E1 bis E8, Abschnitt 6), vorbehaltlich der verbindlichen Ergänzungen 1 bis 7, die diese Fassung einarbeitet. Die zwei nötigen ADRs liegen mit Status Proposed vor: [ADR-079](../architecture/decisions/0079-one-decision-for-every-way-out-and-model-endpoint-classes.md) (K1) und [ADR-080](../architecture/decisions/0080-traceable-erasure-and-content-contract.md) (K2). Nichts ist umgesetzt. |
 | Gilt bis | zur Freigabe von C2.4. C2.4 bleibt gesperrt. |
 
 ## 0. Grundsätze für alle Korrekturschritte
@@ -31,21 +31,42 @@
 
 | Schritt | Ziel | Befunde | Architekturentscheidung | Grobe Schätzung |
 |---|---|---|---|---|
-| K1 | Schutzgrenzen und Modellverarbeitung | B-01, B-06, B-07, B-08, B-14 (Reste nach Abbruch), B-16 (Teil), B-22 | ADR „Eine Prüfstelle für jeden Weg nach außen; Klassen von Modellendpunkten“ (neu, ändert ADR-071 und ADR-039) | 5 bis 8 Tage |
-| K2 | Löschung und Wiederanlauf | B-02, B-03, B-11, B-13, B-24 (Teil), B-25, B-29 | ADR „Bereinigung historischer Fassungen und Schema-Vertrag für Textspalten“ (neu, ergänzt ADR-040 und ADR-061) | 4 bis 6 Tage |
+| K0 | Erreichbare Schwachstelle der optionalen Dokumentverarbeitung schließen | B-30 (Pillow, GHSA-78g4-xqwv-q3g8) | keine | 0,5 bis 1 Tag |
+| K1 | Schutzgrenzen und Modellverarbeitung | B-01, B-06, B-07, B-08, B-14 (Reste nach Abbruch), B-16 (Teil), B-22 | ADR-079 (Proposed) | 6 bis 9 Tage |
+| K2 | Löschung und Wiederanlauf | B-02, B-03, B-11, B-13, B-24 (Teil), B-25, B-29 | ADR-080 (Proposed) | 5 bis 7 Tage |
 | K3a | Performance ohne Änderung der Transaktionsgrenzen | B-04, B-05 (ohne Schritt 3), B-09 (Meldung), B-10, B-17, B-18, B-19 | keine; ein Schemaschritt nur für Indizes | 4 bis 6 Tage |
-| K3b | vorgangsbezogener Lesestand | B-05 (Schritt 3), B-15 | ADR, nur nach gesonderter Freigabe; abhängig von der Entscheidung über den Journal-Modus (D) | offen |
-| K4 | Abnahme | B-20, B-27, B-28, B-30 und die Abnahme von K1 bis K3a | keine | je Schritt enthalten, dazu 1 bis 2 Tage |
+| K3b | vorgangsbezogener Lesestand | B-05 (Schritt 3), B-15 | eigene ADR; mit dem Journal-Modus in D, **nur wenn K3a seine Abnahme besteht** (E7) | offen |
+| K4 | Abnahme | B-20, B-27, B-28, B-30 (Rest) und die Abnahme jedes Schritts | keine | je Schritt enthalten, dazu 1 bis 2 Tage |
 
 Die Schätzungen sind Einschätzungen für eine Person mit KI-Unterstützung, einschließlich Tests und Prüfrunden.
 
-**Reihenfolge.** K1 und K2 können nebeneinander laufen; sie berühren verschiedene Module, gemeinsam nur
-`knowledge/store.py`. K3a folgt nach K1, weil K1 die Prüfstelle ändert, die K3a schneller machen soll; die
-Messungen von K3a gelten für den Stand nach K1. K3b ist keine Voraussetzung für C2.4. K4 schließt jeden
-Schritt ab und am Ende alle zusammen.
+**Reihenfolge: nacheinander, je ein Pull Request.** K0, dann K1, dann K2, dann K3a. K1 und K2 berühren beide
+`knowledge/store.py` und `knowledge/export.py`. Nacheinander entstehen keine Konflikte, und die Messungen von
+K3a gelten für den Stand nach K1 und K2. Jeder Schritt beginnt erst, wenn der vorige gemergt ist. Ein Schritt
+mit einer ADR beginnt erst, wenn die ADR angenommen ist.
 
-**Freigabe von C2.4** schlage ich vor, wenn K1, K2 und K3a abgenommen sind, die ADR zu Modellendpunkten
-angenommen ist und die Abnahmekriterien von K3a auf dem Zielgerät erfüllt oder begründet angepasst sind.
+**K3b.** Besteht K3a seine Abnahme (4.3), wird K3b mit der Entscheidung über den Journal-Modus in Schritt D
+entschieden. Besteht K3a sie nicht, wird K3b vor C2.4 nötig; dann lege ich zuerst eine ADR zur Freigabe vor.
+
+**Freigabe von C2.4** schlage ich vor, wenn K0 bis K3a umgesetzt und abgenommen sind (einschließlich der
+Abnahme auf macOS und dem Zielgerät, 5.1), ADR-079 und ADR-080 angenommen sind und die Zielwerte von K3a auf
+dem Zielgerät erfüllt oder begründet angepasst sind.
+
+## 1a. K0: erreichbare Schwachstelle der Dokumentverarbeitung
+
+- **Ziel:** Die wahrscheinlich erreichbare Schwachstelle GHSA-78g4-xqwv-q3g8 (Pillow 12.3.0, High) ist behoben,
+  bevor weitere Schritte beginnen.
+- **Umfang:** Pillow auf 13.0.0 und Docling auf eine Version ab 2.132.0 in `uv.lock`; kein neues Paket, keine
+  Codeänderung, solange die Tests grün bleiben. Erlaubt ist eine Anpassung der Docling-Aufrufe in
+  `documents/extract.py`, wenn die neue Version sie verlangt; sie wird einzeln begründet.
+- **Rückfall**, falls die Anhebung weitere Änderungen verlangt: Bis zur Anhebung nehmen `originals import` und
+  `documents process` keine DOCX-, PPTX- und XLSX-Dateien für Docling an. Das wird vorher vorgelegt.
+- **Abnahme:**
+  - vollständige Suite ohne root grün;
+  - Workflow `documents-docling.yml` grün, mit Messung auf den Beispieldokumenten;
+  - die Abfrage der Schwachstellen zeigt für Pillow und Docling keine offenen Einträge mehr aus Anhang E;
+  - Lauf auf macOS.
+- **Risiko:** Eine neue Docling-Version kann andere Blöcke liefern; die Docling-Tests und die Messung zeigen das.
 
 ## 2. K1: Schutzgrenzen und Modellverarbeitung
 
@@ -66,150 +87,155 @@ geprüft, geplant mit R1“ in der Prüfstelle geführt, damit die Liste vollst�
 |---|---|---|---|
 | Freigegebene Ausgaben | Artikelexport, Sammlungsexport | Prüfstelle, vererbte Stufe, Schlussprüfung | unverändert in der Wirkung, aber über die neue Schnittstelle |
 | Ausgaben an Dritte ohne Freigabeworkflow | Fallpaket, Vergleichsseiten (`compare`, `case compare`), Originalkopie, FtM-Export, Abdeckungsseite, Auftragsdatei | keine Prüfstelle | Prüfstelle wie beim Export; Weitergaberegeln je Original wie beim Artikelexport |
-| Interne Arbeitsausgaben | Vorschau und Markdown-Arbeitsfassung (Kommandozeile und Redaktion) | nur Sichtbarkeit | **Entscheidung des Eigentümers:** (a) als eigener Weg „interne Arbeitsausgabe“ mit Prüfung der Stufe und der Sperren, ohne Weitergaberegeln; oder (b) ausdrücklich als Anzeige behandeln und in der ADR so benennen. Empfehlung: (a), weil eine Datei auf der Platte von einer Anzeige nicht zu unterscheiden ist, sobald sie existiert |
+| Interne Arbeitsausgaben | Vorschau und Markdown-Arbeitsfassung (Kommandozeile und Redaktion) | nur Sichtbarkeit | eigener geprüfter Weg „interne Arbeitsausgabe“ (E3): Stufe und Sperren werden geprüft, Weitergaberegeln nicht |
 | Bereichsübergreifend im Speicher | Teilung, Recherchefreigabe | eigene, fail-closed Prüfungen | unverändert; sie werden in der Prüfstelle als Wege geführt, damit die Liste der Wege an einer Stelle steht |
 | Modellaufrufe | `analyze-original`, Berichtspipeline (beide eingefroren), künftig C2.4 | Prüfung nur für nicht gelistete Endpunkte, mit einer Kopie | Prüfung vor jeder Anfrage, für jeden Endpunkt, mit allen Kopien, Sperren und vererbten Stufen |
 | Eingefrorene Ausgaben | Berichtsexport, Git-Push der Bewertungen | keine | Berichtsexport über die Prüfstelle; Git-Push enthält keine Inhalte eines Arbeitsbereichs (Goldkorpus) und wird so dokumentiert |
 | Netz | Connector-Abrufe | keine | R1 |
 
-### 2.3 Architekturentscheidung: eine Prüfstelle, die selbst ermittelt
+### 2.3 Architekturentscheidung: Auflösung, Entscheidung, Durchsetzung (ADR-079, Abschnitte 1 bis 4)
 
-**Heute:** `authorize(ctx, authority, way, originals=[(store, retrieval), …])`. Der Aufrufer stellt die
-Paare zusammen, und die Prüfstelle prüft nur, was sie bekommt. `analyze-original` übergibt eine Kopie, der
-Export übergibt gar keine Originale und prüft sie getrennt (`Exporter._passable`). So entsteht B-06.
+**Heute:** `authorize(ctx, authority, way, originals=[(store, retrieval), …])`. Der Aufrufer stellt die Paare
+zusammen, und die Prüfstelle prüft nur, was sie bekommt. `analyze-original` übergibt eine Kopie, der Export
+übergibt gar keine Originale und prüft sie getrennt (`Exporter._passable`). So entsteht B-06.
 
-**Vorschlag:** Die Prüfstelle nimmt nur Kennungen entgegen und ermittelt alles Weitere selbst:
+**Drei Teile mit getrennter Verantwortung:**
 
-```
-decide(ctx, authority, way, subject, *, purpose=None, endpoint=None) -> Entscheidung
-```
+| Teil | Aufgabe | Ort | hängt ab von |
+|---|---|---|---|
+| Fachliche Auflösung | macht aus einem Gegenstand (Artikelfassung, Sammlungsfassung, Aussagen, Fall, Originale) die schutzrelevanten Tatsachen: genau der Inhalt, der hinausgeht, die Originale, Teilungen und Grundlagen mit ihren vermerkten Stufen, die Freigabe mit ihrem Zweck | im Modul, dem der Gegenstand gehört: `knowledge/`, `cases/`, `data/` | eigene Speicher und `data/` |
+| Zentrale Schutzentscheidung | entscheidet einen Weg für einen Gegenstand; liest Stufe, alle Kopien, Quellregeln und Sperren selbst und fragt den Gegenstand **im Moment der Entscheidung** nach seinen Tatsachen; fail closed | `data/protection.py` | nur `data/` |
+| Technische Durchsetzung | gibt Inhalt nur so hinaus, wie die Entscheidung es erlaubt: ein Schreiber für Dateien, ein Wächter in jedem Modelladapter | `data/output.py` (neu, klein), `ai/model.py` | `data/protection.py` |
 
-- `subject` ist eine Kennung, keine Liste von Prüfdaten: Originale (SHA-256), Aussagen (Kennungen), eine
-  Artikelfassung (Slug und Nummer), eine Sammlungsfassung (Slug und Nummer) oder ein Fall.
-- Die Prüfstelle löst die Kennung selbst auf. Bei einer Artikel- oder Sammlungsfassung gehören dazu die
-  zitierten Aussagen und Teilungen, die Grundlagen und die Originale aller Belege.
-- Für jedes beteiligte Original ermittelt sie **alle** Kopien in allen lesbaren Partitionen
-  (`ScopeContext.permitted_copies`), Sperren und Löschungen (`blocked_originals`, Sperren der Wissensebene),
-  die gespeicherten und die heutigen Quellregeln, die Weitergaberechte (`disclosure`) und die Regel für
-  interne Uploads.
-- Sie ermittelt die **aktuelle Stufe** des Bereichs und die **vererbten Stufen** aller Teilungen und
-  Grundlagen, mit derselben Regel wie heute `Articles.protection` (strengste Stufe; fehlend oder unbekannt
-  gilt als unbekannt und schließt).
-- Sie prüft den Stand von Teilungen und Recherchefreigaben (widerrufen, abgelaufen, geänderter Belegstand)
-  und bei freigegebenen Ausgaben die **Zweckbindung**: Es gibt eine Freigabe für genau diese Fassung und
-  diesen Zweck.
-- Bei Modellaufrufen prüft sie zusätzlich die Klasse des Endpunkts (2.4).
-- Sie gibt eine **Entscheidung** zurück: erlaubt oder abgelehnt, mit den Gründen und den Angaben, auf denen
-  sie beruht (Stufen, Kopien, Regeln). Diese Angaben werden mit dem Export, Paket oder Modelllauf
-  gespeichert. Sie sind Nachweis, kein Freibrief: Der nächste Schritt fragt erneut.
+**Keine zyklische Abhängigkeit.** `data/` importiert `knowledge/` weder auf Modulebene noch in einer Funktion.
+Die Entscheidung definiert ein kleines Protokoll („Gegenstand“ mit `facts(ctx, authority)`), das `knowledge/`
+und `cases/` umsetzen. Das ist Umkehrung der Abhängigkeit, keine neue Schicht: Es gibt von Anfang an zwei
+Umsetzungen in zwei Paketen. Ein Test über die Importe verlangt, dass kein Modul unter `data/` aus
+`knowledge/`, `cases/`, `comparison/` oder `redaktion/` importiert.
 
-**Was Aufrufer nicht mehr können:** Paare übergeben, Kopien auswählen, eine Stufe mitgeben, den Weg als
-„vertrauenswürdig“ markieren oder die Prüfung überspringen. Die heutige Signatur mit `originals=` entfällt.
-Ein Test stellt sicher, dass kein Modul außerhalb der Prüfstelle `Way` oder die alte Funktion benutzt.
+**Keine überladene zentrale Funktion.** Eine Funktion je Frage: `decide_output` für Dateiausgaben,
+`decide_model_request` für Modellanfragen. Stufentabelle, Kopienregel und Sperrregel sind kleine Helfer daneben.
 
-**Ort im Code.** Die Entscheidung bleibt in `data/protection.py`. Für Fassungen, Teilungen und Grundlagen
-braucht sie Wissen aus `knowledge/`. Vorschlag: Die Prüfstelle ruft eine Auflösungsfunktion der
-Wissensebene, die aus der Kennung die vollständige Liste der beteiligten Originale, Teilungen und
-vererbten Stufen liefert. Gerechnet wird mit denselben Funktionen wie heute (`Articles.protection`,
-`shared.standing`), nicht mit einer Kopie dieser Regeln. Ob die Funktion in `data/protection.py` mit
-verzögertem Import liegt oder in einem kleinen Modul der Wissensebene, entscheidet die ADR. Eine neue
-Schicht entsteht nicht.
+**Bindung an den ausgegebenen Inhalt.** Die Tatsachen enthalten den SHA-256 des genauen Inhalts, der
+hinausgeht: bei Dateien das Verzeichnis aller Dateien mit ihren Prüfsummen, bei Modellanfragen die Prüfsumme
+des Anfragekörpers. Dazu kommen die Kennung und der SHA-256 der geprüften Fassung, die SHA-256 aller Quellen,
+der Zweck und bei Modellaufrufen der aufgelöste Endpunkt. Die Entscheidung gibt einen **Bescheid** zurück, der
+das alles enthält:
+
+- Der Schreiber vergleicht vor dem Verschieben die Prüfsummen der bereitgestellten Dateien mit dem Bescheid.
+- Der Wächter vergleicht vor dem Senden die Prüfsumme der Anfrage und den Endpunkt mit dem Bescheid.
+
+Ein Aufrufer kann also nicht einen zulässigen Gegenstand prüfen lassen und danach einen anderen oder
+veränderten ausgeben. Ein Bescheid gilt einmal und wird nicht gespeichert, außer als Nachweis.
 
 **Stufen an einer Stelle (B-08).** Eine Tabelle in `data/protection.py` legt je Stufe fest, welche Wege
-erlaubt sind, und ordnet die Stufen. Import, Prüfstelle und `Articles.propose` fragen diese Tabelle statt
-der Literale `"keine_externe_ki"` oder `"standard"`. Eine Stufe, die nicht in der Tabelle steht, erlaubt
-nichts. So bleibt eine künftige Stufe (`rein_lokal`, ADR-075) fail-closed, bis sie eingetragen ist.
+erlaubt sind, und ordnet die Stufen. Import, Entscheidung und `Articles.propose` fragen diese Tabelle statt der
+Literale. Eine Stufe, die nicht in der Tabelle steht, erlaubt nichts. Fehlt die Stufe des Bereichs oder einer
+vererbten Quelle, ist sie unbekannt oder unlesbar, wird jeder Weg abgelehnt.
 
-**Unbekannte Stufe.** Für jeden Weg gilt: Fehlt die Stufe des Bereichs oder einer vererbten Quelle, ist sie
-unbekannt oder unlesbar, wird abgelehnt.
-
-### 2.4 Architekturentscheidung: Klassen von Modellendpunkten
-
-**Heute** gibt es zwei Klassen: Ein Endpunkt aus `OI_TRUSTED_MODEL_ENDPOINTS` gilt als nicht extern und wird
-nie geprüft. Jeder andere ist extern und braucht `--allow-external`, die Quellregel `EXTERNAL_PROCESS` und
-die Stufe `standard`.
-
-**Vorschlag: drei Klassen, die Klasse leitet die Prüfstelle ab, nicht der Aufrufer.**
+### 2.4 Architekturentscheidung: Klassen von Modellendpunkten (ADR-079, Abschnitt 5)
 
 | Klasse | Bedeutung | `standard` | `keine_externe_ki` | unbekannte Stufe |
 |---|---|---|---|---|
-| **extern** | jeder Endpunkt, der nicht nachweislich lokal und nicht administrativ freigegeben ist | nur mit Zustimmung für den Lauf und `EXTERNAL_PROCESS` jedes beteiligten Originals | abgelehnt | abgelehnt |
-| **administrativ vertrauenswürdig** | eine Entscheidung der Bedienperson, dass ein entfernter Endpunkt zur eigenen Infrastruktur gehört (heute `OI_TRUSTED_MODEL_ENDPOINTS`, etwa eine gemietete GPU hinter einem SSH-Tunnel) | erlaubt; die Quellregel `EXTERNAL_PROCESS` gilt (Empfehlung, Entscheidung des Eigentümers); keine Zustimmung je Lauf | **abgelehnt** | abgelehnt |
-| **lokal** | das Modell läuft nachweislich auf diesem Rechner, unter den Bedingungen unten | erlaubt | erlaubt | abgelehnt |
+| **extern** | weder lokal noch administrativ freigegeben | nur mit Zustimmung für den Lauf und `EXTERNAL_PROCESS` jedes Originals | abgelehnt | abgelehnt |
+| **administrativ vertrauenswürdig** | entfernter Endpunkt, den die Bedienperson zur eigenen Infrastruktur erklärt (heute `OI_TRUSTED_MODEL_ENDPOINTS`) | ohne Zustimmung je Lauf; `EXTERNAL_PROCESS` jedes Originals **erforderlich** (E2) | **abgelehnt** | abgelehnt |
+| **lokal** | das Modell läuft auf diesem Rechner, unter den technischen Bedingungen und betrieblichen Sicherungen unten | erlaubt | erlaubt | abgelehnt |
 
-Ein Eintrag in `OI_TRUSTED_MODEL_ENDPOINTS` macht einen Endpunkt nie „lokal“ und hebt keine Stufe auf. Die
-Klasse wird für jeden Lauf mit dem Endpunkt im Protokoll vermerkt. Ob ein Lauf extern war, meldet nicht mehr
-der Aufrufer (`run["external"]`); die Prüfstelle leitet es aus der Klasse ab.
+Die Klasse leitet die Entscheidung aus Konfiguration und Verbindung ab; der Aufrufer meldet sie nicht. Ein
+Eintrag in `OI_TRUSTED_MODEL_ENDPOINTS` macht einen Endpunkt nie lokal und hebt keine Stufe auf. Bei
+`keine_externe_ki` sind entfernte Endpunkte, externe Proxys und Tunnel ausgeschlossen, soweit das System sie
+erkennen kann.
 
-**Was „lokal“ technisch heißen kann.** Prüfbar ist:
+**Technische Bedingungen für „lokal“** (alle nötig):
 
-1. Die Verbindung geht an eine Schleifenadresse (`127.0.0.0/8`, `::1`) oder an einen Unix-Socket, und zwar
-   an die aufgelöste Adresse, nicht an einen Namen wie `localhost`, der umgebogen werden kann.
-2. Für diese Verbindung wird kein Proxy benutzt: Proxy-Variablen der Umgebung werden für Modellaufrufe
-   ignoriert. Weiterleitungen werden nicht befolgt (heute schon so).
-3. Der Endpunkt ist für den Arbeitsbereich ausdrücklich als lokaler Modellbetrieb eingetragen: welche
-   Laufzeit (zum Beispiel Ollama), welches Modell, mit welcher Prüfsumme der Modelldatei, wenn die Laufzeit
-   sie liefert. Eingetragen wird von der Bedienperson, mit Name und Zeitpunkt.
-4. Wahlweise: Der Prozess, der den Port bedient, gehört zur eingetragenen Laufzeit. Unter Linux ist das über
-   `/proc` feststellbar, unter macOS über `lsof`; beides ist eine Plausibilitätsprüfung, keine Garantie.
+- Die Verbindung geht an eine Schleifenadresse oder einen Unix-Socket, geprüft an der aufgelösten Adresse.
+- Für diese Verbindung wird kein Proxy benutzt, Weiterleitungen werden nicht befolgt.
+- Der Endpunkt ist für den Bereich als lokale Laufzeit eingetragen: Laufzeit, Modell, Prüfsumme der Modelldatei,
+  wer, wann.
+- Wo die Plattform es erlaubt, wird geprüft, ob der Prozess am Port zur eingetragenen Laufzeit gehört. Das ist
+  eine Plausibilitätsprüfung.
 
-**Was technisch nicht prüfbar ist.** Eine Schleifenadresse beweist keine lokale Verarbeitung:
+**Diese Bedingungen sind keine Garantie für lokale Verarbeitung.** Eine Schleifenadresse und die Erklärung der
+Bedienperson beweisen nichts. Ein Tunnel, `socat` oder ein lokaler Proxy kann den Port weiterreichen. Die
+Laufzeit selbst kann Anfragen an Cloud-Modelle oder entfernte Back-Ends weitergeben. Ein anderer Prozess kann
+den Port bedienen. Und keine Prüfung sieht, welche Verbindungen der bedienende Prozess seinerseits aufbaut.
 
-- Ein SSH-Tunnel, `socat` oder ein lokaler Proxy kann den Port an einen entfernten Rechner weiterreichen.
-- Die Modelllaufzeit selbst kann Anfragen weiterleiten, etwa an Cloud-Modelle des Anbieters oder an ein
-  entferntes Backend. Ob eine Laufzeit das tut, hängt von ihrer Konfiguration und dem gewählten Modell ab
-  und ist von außen nicht sichtbar.
-- Ein anderer Prozess oder Benutzer desselben Rechners kann den Port belegen.
-- Die Prozessprüfung (Punkt 4) zeigt nicht, wohin dieser Prozess seinerseits Verbindungen aufbaut.
+**Verbindliche betriebliche Sicherungen für geschützte Verarbeitung.** Ein Bereich mit `keine_externe_ki` darf
+ein Modell nur nutzen, wenn die Bedienperson diese Sicherungen einhält. Die Betriebsdokumentation nennt sie
+als verbindlich, mit einer Prüfliste für macOS und Linux:
 
-**Darum gehören betriebliche Sicherungen dazu**, und die ADR soll sie verbindlich benennen:
+1. Die Laufzeit hat beim Bedienen keinen Netzzugang (Anwendungs-Firewall unter macOS, eigener Netz-Namensraum
+   unter Linux); ein Modell herunterzuladen ist ein eigener, bewusster Schritt.
+2. Die Laufzeit bietet keine Cloud- oder Fernmodelle an; die eingetragene Modelldatei liegt lokal, mit
+   vermerkter Prüfsumme.
+3. Auf dem eingetragenen Port endet kein Tunnel, Proxy oder Portweiterleitung.
+4. Den Rechner benutzt nur die Bedienperson (Trennung von Benutzern und Mandanten ist Schritt E).
 
-- Die Modelllaufzeit hat keinen Netzzugang, oder nur zum einmaligen Laden des Modells. Unter macOS etwa über
-  eine Anwendungs-Firewall, unter Linux über einen eigenen Netz-Namensraum.
-- Keine Cloud- oder Fernmodelle in der Laufzeit; Modelldateien liegen lokal, mit Prüfsumme.
-- Die Eintragung „lokal“ (Punkt 3) ist eine Erklärung der Bedienperson. Das System prüft, was es prüfen kann,
-  und vermerkt die Erklärung im Protokoll jedes Laufs. Bis Schritt E gibt es nur eine Bedienperson; diese
-  Erklärung ist deshalb eine Selbstauskunft.
-- Eine Stufe, die auch das ausschließt (`netzisoliert`, ADR-071 „not covered yet“), bleibt Schritt E und R
-  vorbehalten.
+Das System vermerkt mit jedem Lauf die Eintragung und das Ergebnis der technischen Prüfungen. Ob die
+Sicherungen eingehalten wurden, kann es nicht vermerken. Eine Stufe, die Netzisolation technisch erzwingt,
+bleibt E und R.
 
-**Grenzen offen benennen.** Der Bericht und die Dokumentation sagen ausdrücklich: Bei `keine_externe_ki`
-schließt das System entfernte Endpunkte, Proxys und Weiterleitungen aus, die es erkennen kann. Ob ein
-lokaler Endpunkt intern weiterleitet, kann es nicht erkennen. Dafür steht die betriebliche Sicherung.
+### 2.5 Schlussprüfung, Zwischenablage, abgebrochene Ausgaben (ADR-079, Abschnitte 6 und 7)
 
-### 2.5 Änderungen während laufender Vorgänge, temporäre Dateien, abgebrochene Ausgaben
+- **Zwei Zeitpunkte.** Entschieden wird am Anfang und noch einmal im letzten Moment: bei Dateien unmittelbar
+  vor dem Verschieben in das Ziel, bei Modellen vor jeder einzelnen Anfrage. Der Wächter sitzt im Modelladapter;
+  ein Adapter ohne Bescheid kann nicht senden.
+- **Zwischenablage im kontrollierten lokalen Speicher.** Ausgaben entstehen in `<speicher>/ausgaben/<uid>/`,
+  nicht im Zielverzeichnis und nicht im temporären Verzeichnis des Systems. Vertrauliche Inhalte stehen also vor
+  der letzten Entscheidung in keinem externen, synchronisierten oder öffentlich erreichbaren Verzeichnis.
+  Voraussetzung ist, dass der Speicher selbst nicht in einem synchronisierten Ordner liegt. Das ist eine
+  betriebliche Anforderung; die Redaktion warnt, wenn sie einen bekannten Synchronisierungsordner erkennt.
+- **Gleiches Dateisystem:** nach der letzten Entscheidung ein Umbenennen in einem Schritt.
+- **Anderes Dateisystem:** nach der letzten Entscheidung Kopie in ein verborgenes Verzeichnis neben dem Ziel,
+  `fsync`, dann Umbenennen. Inhalt erreicht das Zieldateisystem erst nach der letzten Entscheidung. Ein Abbruch
+  während der Kopie hinterlässt ein unvollständiges verborgenes Verzeichnis, das die nächste Ausgabe meldet und
+  entfernt.
+- **Symbolische Links:** Das Ziel wird einmal aufgelöst. Ein Ziel, das existiert, im Speicher liegt oder über
+  einen nach der Auflösung eingefügten Link führt, wird abgelehnt. Dateien werden exklusiv und ohne Folgen von
+  Links angelegt.
+- **Parallele Ausgaben:** jede mit eigener Zwischenablage und exklusiver Sperre darauf. Zwei Ausgaben in dasselbe
+  Ziel werden über eine Sperre auf den aufgelösten Zielpfad nacheinander ausgeführt; die zweite findet das Ziel
+  vor und wird abgelehnt.
+- **Aufräumen ohne Schaden:** Eine Zwischenablage, deren Sperre sich ohne Warten nehmen lässt, gehört zu einem
+  beendeten Prozess und wird entfernt. Ist die Sperre gehalten, gehört sie zu einer laufenden Ausgabe und bleibt
+  unberührt.
+- **Synchronisierte Ziele:** Liegt das Ziel in einem erkannten Synchronisierungsordner (iCloud Drive, Dropbox,
+  OneDrive, Google Drive), wird eine Ausgabe aus einem Bereich mit `keine_externe_ki` abgelehnt. Die Erkennung
+  ist heuristisch und ersetzt nicht die Wahl des Ziels durch die Bedienperson.
+- **Vermerk und Verschieben.** Beim Export bleibt die Reihenfolge wie heute (Schlussprüfung unter der
+  Schreibsperre, Verschieben, `COMMIT`), weil eine Änderung der Transaktionsgrenze K3b vorbehalten ist. Ein
+  vermerkter Export ohne Ordner und ein Ordner ohne Vermerk werden beim Lesen der Exportliste gemeldet.
+- **Grenzen der Schlussprüfung, ausdrücklich dokumentiert:** Ist Inhalt einmal ins Ziel verschoben oder eine
+  Anfrage gesendet, kann das System ihn nicht zurückholen. Eine Sperre, ein Widerruf oder eine strengere Stufe
+  nach der letzten Entscheidung wirkt erst auf die nächste Ausgabe oder Anfrage. Eine laufende Übertragung wird
+  nicht zurückgenommen; der Bericht und die Dokumentation versprechen das nicht.
 
-- **Zwei Zeitpunkte.** Die Prüfstelle entscheidet am Anfang (Vorprüfung) und noch einmal im letzten Moment,
-  bevor Inhalt den Bereich verlässt:
-  - bei Dateien unmittelbar vor dem Verschieben des fertigen Ordners an seinen Platz, wie heute beim Export;
-  - bei Modellaufrufen vor jeder einzelnen Anfrage.
-  Die Prüfung vor jeder Anfrage sitzt im Modelladapter selbst, nicht beim Aufrufer: Ein Adapter ohne
-  Entscheidung kann nicht senden.
-- **Alle Dateiausgaben über einen Zwischenordner.** Auch Fallpaket, Vergleichsseiten, Originalkopie,
-  FtM-Export, Abdeckungsseite, Auftragsdatei und Arbeitsfassungen entstehen in einem Zwischenordner mit
-  erkennbarem Namen neben dem Ziel. Erst nach der zweiten Entscheidung werden sie an ihren Platz verschoben.
-  Eine Ablehnung im letzten Moment entfernt den Zwischenordner.
-- **Reste nach Prozessende** (B-14): Jeder Aufruf eines Ausgabewegs meldet und entfernt verwaiste
-  Zwischenordner im Zielverzeichnis, die von einem früheren Lauf stammen. Ein eigener Befehl zum Aufräumen
-  ist nicht nötig. Ein gemeinsames Schreibmodul für alle Ausgaben (K7) bleibt Schritt F; K1 legt nur die
-  Prüfung und die Zwischenordner gleich.
-- **Reihenfolge Vermerk und Verschieben.** Heute wird der Exportordner vor dem `COMMIT` verschoben. Das
-  bleibt unverändert, weil die Schlussprüfung unter der Schreibsperre zur Zusicherung aus ADR-077 und ADR-078
-  gehört und eine Änderung der Transaktionsgrenze K3b vorbehalten ist. Ein vermerkter Export ohne Ordner und
-  ein Ordner ohne Vermerk werden beim Lesen der Exportliste erkannt und gemeldet.
+### 2.5a Verantwortungsgrenzen (ADR-079, Abschnitt 8; Anhang D des Auditberichts)
 
-### 2.6 Eingefrorene Bausteine
+| Bereich | Verantwortung des Systems | Verantwortung der Bedienperson |
+|---|---|---|
+| Speicherverzeichnis mit Zwischenablage | Stufen, Sperren, Löschung, Entscheidungen | Speicher nicht in synchronisierten oder ungewollt gesicherten Ordnern; Festplattenverschlüsselung |
+| Zielverzeichnisse | Entscheidung und Bescheid bis zum Verschieben | alles danach |
+| Modellendpunkte | Klasse, technische Prüfung, Entscheidung vor jeder Anfrage, Protokoll | betriebliche Sicherungen (2.4) |
+| Terminal | zeigt, was der Befehl zeigt | Umleitung, Protokolle, Bildschirmfreigabe |
+| Browser der Redaktion | `no-store`, CSP, keine Skripte; Downloads sind entschiedene Wege | was der Browser behält |
+| Chrome-PDF-Druck | Profil in der Zwischenablage des Speichers, wird mit ihr entfernt; Hintergrundnetz aus | – (nicht geprüft, was Chrome im Profil ablegt) |
+| Docling und andere Dokumentbibliotheken | offline, im Prozess | – (nicht geprüft, ob sie temporäre Dateien außerhalb anlegen; dokumentiert) |
+| Temporäres Verzeichnis des Systems | wird für Inhalte nicht benutzt | – |
+| Protokolle | nur stderr, keine Inhalte außer Meldungen | wohin stderr geht |
+| Synchronisierungs- und Sicherungsdienste | lehnt synchronisierte Ziele bei `keine_externe_ki` ab (heuristisch), warnt bei synchronisiertem Speicher | welche Ordner synchronisiert werden; Sicherungen (D) |
+
+### 2.6 Eingefrorene Bausteine (E4)
 
 `analyze-original` und die Berichtspipeline senden heute Inhalte an Modelle. Nach `docs/eingefroren.md`
-dürfen eingefrorene Bausteine geändert werden, um die Sicherheit zu erhalten. Vorschlag:
+dürfen eingefrorene Bausteine geändert werden, um die Sicherheit zu erhalten. Entschieden (E4): Sie werden an
+die neue Prüfstelle angebunden, ohne darüber hinausgehende funktionale Erweiterung:
 
 - **`analyze-original` und Berichtspipeline:** Sie benutzen die neue Prüfstelle und den neuen Adapter.
   Mehr wird nicht geändert. C2.4 übernimmt den Adapter; in `docs/plan.md` wird er wieder als aktiv geführt.
 - **Berichtsexport (`report --out-dir`):** über die Prüfstelle wie jede Ausgabe.
 - **Git-Push der Bewertungen und Goldkorpus-Zwischenspeicher:** enthalten keine Inhalte eines Arbeitsbereichs;
   das wird in Anhang D und in `docs/eingefroren.md` vermerkt.
-- **Alternative**, falls der Eigentümer eingefrorenen Code nicht anfassen will: die Modellbefehle bis C2.4
-  deaktivieren. Sie fehlen dann in der Kommandozeile; der Vertrag der Kommandozeile ändert sich.
 
 ### 2.7 Weitere Teile
 
@@ -220,12 +246,12 @@ dürfen eingefrorene Bausteine geändert werden, um die Sicherheit zu erhalten. 
 
 ### 2.8 Betroffene Komponenten
 
-`data/protection.py`, `data/scope.py` (nur lesend benutzt), `knowledge/export.py`, `knowledge/collections.py`,
+`data/protection.py` (Entscheidung, Protokoll „Gegenstand“, Stufentabelle), `data/output.py` (neu: Zwischenablage, Bescheidprüfung, Verschieben), Auflöser in `knowledge/` (Artikel- und Sammlungsfassungen, Aussagen) und `cases/` (Fall), `data/scope.py` (nur lesend benutzt), `knowledge/export.py`, `knowledge/collections.py`,
 `knowledge/articles.py` (Stufenlogik), `knowledge/store.py` (`propose`, `_external_permitted`),
 `cases/package.py`, `cases/cli.py`, `comparison/cli.py`, `comparison/run.py`,
 `acquisition/originals_cli.py`, `acquisition/imports.py` (Stufentabelle), `graph/cli.py`, `ai/model.py`,
 `ai/cli.py`, `reports/cli.py`, `reports/pipeline.py`, `redaktion/writing.py`, `redaktion/sources.py`,
-`docs/architecture/decisions/` (neue ADR, Tabelle „Geltungsstatus heute“), `README.md`, `docs/reports.md`,
+`docs/architecture/decisions/` (ADR-079, Tabelle „Geltungsstatus heute“), `README.md`, `docs/reports.md`,
 `docs/eingefroren.md`, `tests/cli_contract.json`.
 
 ### 2.9 Risiken
@@ -236,28 +262,44 @@ dürfen eingefrorene Bausteine geändert werden, um die Sicherheit zu erhalten. 
 | Der Vertrag der Kommandozeile ändert sich (neue Ablehnungen, wegfallende Optionen) | Änderung von `tests/cli_contract.json` einzeln ausgewiesen und begründet |
 | Die Prüfstelle wird langsamer, weil sie mehr selbst ermittelt | K3a misst danach; keine Entscheidung wird zwischengespeichert |
 | Bedienpersonen mit gemieteter GPU verlieren bei `keine_externe_ki` die Modellnutzung | gewollt; in README und `docs/reports.md` erklärt |
-| Änderung an eingefrorenem Code | auf die Prüfstelle beschränkt; Alternative in 2.6 |
+| Änderung an eingefrorenem Code | auf die Anbindung an die Prüfstelle beschränkt (E4) |
 
 ### 2.10 Abnahmekriterien K1
 
-1. Für jeden der 18 Wege aus Anhang D gibt es einen Test, der zeigt: ohne Stufe, mit unbekannter Stufe und
-   (wo zutreffend) bei `keine_externe_ki` entsteht nichts und wird nichts gesendet. Jeder dieser Tests ist auf
+1. Für jeden der 18 Wege aus Anhang D gibt es einen Test, der zeigt: Ohne Stufe, mit unbekannter Stufe und (wo
+   zutreffend) bei `keine_externe_ki` entsteht nichts und wird nichts gesendet. Jeder dieser Tests ist auf
    `e29a6c6` rot, soweit der Weg dort ungeprüft war.
-2. Für jeden Weg an Dritte: gesperrtes Original, gelöschtes Original, Kopie mit verbietender Quellregel neben
-   einer erlaubenden, widerrufene Teilung, interner Upload ohne öffentliche Herkunft führen zur Ablehnung.
-3. Je Weg ein Test mit einer Änderung zwischen Vorprüfung und letzter Entscheidung (Sperre, Widerruf,
-   strengere Stufe): Nichts bleibt im Ziel, auch kein Zwischenordner.
-4. Modellaufrufe: Ein Endpunkt in `OI_TRUSTED_MODEL_ENDPOINTS` wird bei `keine_externe_ki` abgelehnt. Ein
-   Name, der auf eine Schleifenadresse zeigt, gilt nicht als lokal. Ein gesetzter Proxy wird nicht benutzt.
-   Ein gesperrtes Original wird nicht gesendet. Eine Stufenänderung zwischen zwei Anfragen eines Laufs stoppt
-   den Lauf.
-5. Ein Test stellt sicher, dass außer der Prüfstelle kein Modul Wege selbst entscheidet. Er listet alle
-   Aufrufer und lässt neue nicht unbemerkt zu.
-6. Die Szenarien `wege-hinaus`, `interner-upload` und `gesperrt-extern` aus `reproduce.py` sind als
+2. Für jeden Weg an Dritte führen zur Ablehnung: ein gesperrtes Original, ein gelöschtes Original, eine Kopie
+   mit verbietender Quellregel neben einer erlaubenden, eine widerrufene Teilung, ein interner Upload ohne
+   öffentliche Herkunft.
+3. **Bindung:** Ein Test lässt einen zulässigen Gegenstand entscheiden und versucht dann, andere oder
+   veränderte Dateien (oder eine andere Anfrage, einen anderen Endpunkt) mit diesem Bescheid auszugeben; das wird
+   abgelehnt. Ein Bescheid lässt sich nicht zweimal benutzen.
+4. **Änderung während des Vorgangs:** je Weg eine Sperre, ein Widerruf oder eine strengere Stufe zwischen
+   Vorprüfung und letzter Entscheidung. Danach liegt nichts im Ziel, auch keine Zwischenablage.
+5. **Zwischenablage:** Vor der letzten Entscheidung liegt kein Byte des Inhalts im Zielverzeichnis. Geprüft
+   wird das mit einem Ziel auf einem anderen Dateisystem (tmpfs) und mit einem Abbruch an jeder Stelle des
+   Schreibers (Kindprozesse). Ein Ziel mit symbolischem Link wird abgelehnt. Zwei parallele Ausgaben in dasselbe
+   Ziel: genau eine gelingt. Das Aufräumen entfernt die Zwischenablage eines beendeten Prozesses und lässt die
+   eines laufenden unberührt. Ein Ziel in einem erkannten Synchronisierungsordner wird bei `keine_externe_ki`
+   abgelehnt.
+6. **Modellaufrufe:**
+   - Ein Endpunkt aus `OI_TRUSTED_MODEL_ENDPOINTS` wird bei `keine_externe_ki` abgelehnt, bei `standard` nur
+     mit `EXTERNAL_PROCESS` jedes Originals zugelassen.
+   - Ein Name, der auf eine Schleifenadresse zeigt, gilt nicht als lokal; ein gesetzter Proxy wird nicht
+     benutzt.
+   - Ein gesperrtes Original oder eine andere Kopie mit verbietender Regel stoppt den Lauf.
+   - Eine Stufenänderung zwischen zwei Anfragen stoppt den Lauf vor der nächsten Anfrage.
+7. **Architektur:** Ein Test über die Importe verlangt, dass `data/` nichts aus den Fachmodulen importiert,
+   auch nicht verzögert. Ein Test listet alle Aufrufer der Entscheidung und alle Module, die außerhalb des
+   Speichers schreiben oder Netzverbindungen öffnen; ein neuer bricht den Test, bis er in der Tabelle der Wege
+   steht.
+8. Die Szenarien `wege-hinaus`, `interner-upload` und `gesperrt-extern` aus `reproduce.py` sind als
    Regressionstests übernommen und zeigen Ablehnung.
-7. Die ADR ist angenommen und in der Tabelle „Geltungsstatus heute“ eingetragen; ADR-071 und ADR-039 sind
-   dort als „abgelöst (in Teilen)“ vermerkt.
-8. Allgemeine Abnahme nach K4.
+9. ADR-079 ist angenommen und in der Tabelle „Geltungsstatus heute“ eingetragen; ADR-071 und ADR-039 sind dort
+   als „abgelöst (in Teilen)“ vermerkt. Die Betriebsdokumentation enthält die verbindlichen Sicherungen aus 2.4
+   und die Grenzen aus 2.5.
+10. Allgemeine Abnahme nach K4.
 
 ## 3. K2: Löschung und Wiederanlauf
 
@@ -283,7 +325,7 @@ ist. Jeder Abbruch lässt sich durch einen erneuten Lauf derselben Löschung bee
 | Exportordner, Fallpakete außerhalb des Speichers | – | nicht erreicht (dokumentiert) | Zwischenordner nach Abbruch (K1) | B-14 |
 | Journal | offen bis zum Abschluss | ja | „abgeschlossen“, obwohl die Textdatei fehlt | B-02 |
 
-### 3.3 Architekturentscheidung: Abschluss erst nach Nachweis
+### 3.3 Architekturentscheidung: Abschluss erst nach Nachweis (ADR-080, Abschnitt 1)
 
 - **Definition „abgeschlossen“.** Jede Löschung hat eine feste Liste von Schritten je betroffenem Bereich.
   Das Journal vermerkt jeden Schritt erst, wenn er nachgewiesen ist. Bei Dateien heißt das: Die Datei ist
@@ -299,38 +341,51 @@ ist. Jeder Abbruch lässt sich durch einen erneuten Lauf derselben Löschung bee
 - **Zulässige Kopien.** Die heutige Regel bleibt: Eine Kopie derselben Bytes, die in derselben Partition die
   Verarbeitung erlaubt, trägt die abgeleiteten Daten weiter. Die bestehenden Tests dazu bleiben unverändert.
 
-### 3.4 Architekturentscheidung: nachvollziehbare Bereinigung historischer Fassungen
+### 3.4 Architekturentscheidung: vermerkte Bereinigung historischer Fassungen (ADR-080, Abschnitte 2 und 3)
 
-- Jede Ersetzung gelöschten Wortlauts schreibt einen **Bereinigungsvermerk**: Tabelle, Kennung der Zeile,
-  Spalte, SHA-256 vorher und nachher, die auslösende Sperre oder Löschung, Zeitpunkt. Der gelöschte Wortlaut
-  selbst wird nicht vermerkt.
-- **Trigger** der Tabellen mit Fassungen (`article_versions`, `passages`, `passage_reviews`,
-  `article_events`, `collection_versions`, `collection_events`, Manifeste der Exporte) verbieten jede
-  Änderung, außer der Ersetzung in einer Spalte, für die im selben Vorgang ein Bereinigungsvermerk
-  geschrieben wurde. Damit ist die heutige Lücke bei Artikelfassungen geschlossen (B-24, Teil). Die
-  Sammlungsspalten aus B-03 lassen sich bereinigen, ohne den Trigger abzuschalten.
-- **Freigaben** werden zuverlässig ungültig. Bei Artikelfassungen und Passagen ist das heute schon so
-  (neuer SHA-256). Bei Sammlungsfassungen wird geprüft, ob der Titel in den SHA-256 der Fassung eingeht.
-  Wenn nicht, macht die Bereinigung die Freigabe ausdrücklich ungültig. Vermerkte Exporte melden die
-  Ursache: „betroffen durch Löschung“ statt nur „Manifest geändert“.
-- **Provenienz.** Der Bereinigungsvermerk ist Teil der Provenienz: Wer eine Fassung liest, sieht, dass und
-  wann sie bereinigt wurde.
+- **Bindung:** Jede Änderung einer historischen Zeile gehört zu genau einem Bereinigungsvermerk: die auslösende
+  Löschung (`uid` der Sperre mit Modus `deleted`), Tabelle, `uid` der Zeile, Spalte, Zustand vorher und nachher,
+  Zeitpunkt.
+- **Kein Wiederverwenden:** Trigger lassen eine Änderung nur zu, wenn für genau diese Zelle im selben Vorgang
+  ein offener Vermerk besteht. Ein Folgetrigger setzt ihn auf „angewendet“; zurückgesetzt wird er nie. Eine
+  zweite Änderung derselben Zelle braucht einen neuen Vermerk mit neuer Ursache. Die Trigger schützen vor
+  Programmfehlern, nicht vor jemandem, der die Datei bearbeiten kann. `knowledge verify` rechnet die heutigen
+  Prüfsummen bereinigter Zeilen nach und vergleicht sie mit dem letzten Vermerk.
+- **Welche Prüfsummen gespeichert werden:** Der Vermerk speichert nie den gelöschten Wortlaut. „Vorher“ ist nur
+  eine Prüfsumme, die schon gespeichert war (Fassung, Passage, Manifest); das verrät nichts Neues. Für Zellen
+  ohne gespeicherte Prüfsumme (Titel, Zweck, Vermerk) wird **keine** neue Prüfsumme des alten Werts gebildet:
+  Eine Prüfsumme eines kurzen Textes ließe sich durch Raten bestätigen. Die SHA-256 im Grabstein eines
+  gelöschten Originals bleibt eine dokumentierte Grenze.
+- **Eine Prüfsummenregel je Tabelle**, benutzt beim Speichern und beim Bereinigen; `_erase_wording` rechnet
+  nicht mehr selbst:
 
-### 3.5 Schema-Vertrag für Textspalten
+  | Tabelle | Regel heute | Folge einer Bereinigung |
+  |---|---|---|
+  | `article_versions` | `digest(body)`; der Titel gehört nicht dazu | bereinigter Text: neuer SHA-256. Bereinigter **Titel**: SHA-256 bleibt, die Freigaben der Fassung gelten über den Vermerk nicht mehr. Heute würde `_erase_wording` bei einem Titel `digest(new)` aus dem Titel bilden; das wird durch die Tabellenregel ausgeschlossen |
+  | `passages` | Text: `canonical([kind, label, text])`; Kontext aus den Prüfsummen der Nachbarn und, bei übernommenen Passagen, dem Abschnitt | bereinigter Text: neuer Text-Hash **und** neuer Kontext-Hash aller Nachbarn (heute nicht nachgerechnet); bereinigter Abschnitt oder Tabellenkopf: Kontext neu, wo er dazugehört |
+  | `collection_versions` | `_sha(kind, title, parts)`; der Titel gehört dazu | bereinigter Titel: neuer SHA-256, Freigaben auf den alten gelten nicht mehr; der heutige Trigger lässt das nur mit Vermerk zu |
+  | `exports`, `collection_exports` | Prüfsumme des Manifests | Manifest wird in seinen JSON-Zeichenketten bereinigt; der Export gilt als „betroffen durch Löschung“ |
 
-Ein automatischer Test liest die Schemata aller Datenbanken (`wissen.sqlite3`, `cases.sqlite3`,
-`documents.sqlite3`, `graph.sqlite3`, `index.sqlite3`, `aussagenindex.sqlite3`) und verlangt für **jede**
-Spalte vom Typ `TEXT` genau eine Einordnung:
+- **Freigaben** werden zuverlässig ungültig, und vermerkte Exporte nennen die Löschung als Ursache.
 
-| Einordnung | Bedeutung | Beispiel |
+### 3.5 Inhaltsvertrag für alle Speicher (ADR-080, Abschnitt 4)
+
+Ein Test liest die Schemata aller Datenbanken (`wissen.sqlite3`, `cases.sqlite3`, `documents.sqlite3`,
+`graph.sqlite3`, `index.sqlite3`, `aussagenindex.sqlite3`) und verlangt für **jede Spalte jedes Typs** genau eine
+Einordnung. Dazu gehören Spalten ohne Typ (Volltexttabellen und ihre Begriffstabellen `*_fts_idx.term`),
+BLOB-Spalten (Einbettungsvektoren, Indexdaten) und JSON in Textspalten (Manifeste, `history_refs.inputs` und
+`snapshot`, `model_runs.configuration` und `inputs`, Teilelisten von Sammlungen).
+
+| Einordnung | Bedeutung | Behandlung beim Löschen |
 |---|---|---|
-| Wortlaut | kann Wortlaut einer Quelle enthalten; wird bei einer Löschung bereinigt (`WORDING`) | `claims.text`, `articles.title` |
-| Inhalt mit der Zeile | Inhalt eines Originals; geht mit der Zeile oder wird geleert | `evidence.quote`, Abschnitte im Dokumentindex |
-| ohne Inhalt | Codes, Prüfsummen, Zeitpunkte, Kennungen, Namen der Bedienperson | `blocks.reason`, `*.sha256`, `*.at` |
-| Ausnahme | Freitext, der nicht bereinigt wird, mit schriftlicher Begründung | – |
+| Wortlaut | kann Wortlaut einer Quelle enthalten | bereinigt, bei JSON innerhalb der Zeichenketten |
+| Inhalt der Zeile | Inhalt eines Originals oder daraus abgeleitet (Zitate, Abschnitte, Momentaufnahmen, Vektoren, Indexdaten) | Zeile gelöscht oder geleert; Volltextindex danach optimiert |
+| ohne Inhalt | Codes, Prüfsummen, Zeitpunkte, Kennungen, Name der Bedienperson | bleibt |
+| Ausnahme | Freitext, der bleibt, mit schriftlicher Begründung | bleibt |
 
-Eine neue Textspalte ohne Einordnung lässt den Test scheitern. Die Einordnung steht als Tabelle im Code neben
-`WORDING`, nicht in einer Dokumentationsdatei.
+Derselbe Vertrag gilt für **Dateien** je Verzeichnis des Speichers: Objekte, Textfassungen, Analysen, Berichte,
+Journal, Bereichsmanifest, Recherchefreigaben, Zwischenablage der Ausgaben. Eine neue Spalte oder Dateiart ohne
+Einordnung lässt den Test scheitern. Die Einordnung steht als Tabelle im Code neben `WORDING`.
 
 ### 3.6 SQLite: Journal, `secure_delete` und ihre Grenzen
 
@@ -368,7 +423,7 @@ Eine neue Textspalte ohne Einordnung lässt den Test scheitern. Die Einordnung s
 `_erase_wording`, `WORDING`, Schema und Migration, neue Tabelle für Bereinigungsvermerke),
 `knowledge/claim_index.py`, `data/original_store.py`, `data/scope.py`, `data/releases.py`,
 `cases/store.py`, `reports/store.py`, `ai/cli.py` (`.tmp`-Dateien), `knowledge/export.py` und
-`knowledge/collections.py` (Ursache „betroffen durch Löschung“), `docs/deployment.md`, `README.md`, neue ADR.
+`knowledge/collections.py` (Ursache „betroffen durch Löschung“), `docs/deployment.md`, `README.md`, ADR-080.
 
 ### 3.9 Risiken
 
@@ -394,16 +449,22 @@ Eine neue Textspalte ohne Einordnung lässt den Test scheitern. Die Einordnung s
 2. Eine zweite und dritte Ausführung derselben Löschung ändert nichts und meldet „abgeschlossen“.
 3. Gemeinsam benutzte Textdatei: bleibt, solange eine Fassung sie braucht; geht mit der letzten.
 4. Eine zulässige Kopie trägt die abgeleiteten Daten weiter (bestehende Tests unverändert grün).
-5. Schema-Vertrag: Der Test scheitert, wenn eine Textspalte ohne Einordnung hinzukommt (Nachweis mit einer
-   Testspalte). Auf `e29a6c6` scheitert er an den sieben Spalten aus B-03.
-6. Bereinigung: Freigaben betroffener Artikel- und Sammlungsfassungen gelten nicht mehr; Exporte melden
-   „betroffen durch Löschung“; der Bereinigungsvermerk nennt beide Prüfsummen. Ohne Vermerk lehnen die
-   Trigger jede Änderung einer Fassung ab.
-7. `secure_delete=1` in jedem Speicher; Test unter dem Python 3.12.14 aus `uv`, auf `e29a6c6` rot für die
+5. **Inhaltsvertrag:** Der Test scheitert, wenn eine Spalte oder Dateiart ohne Einordnung hinzukommt (Nachweis
+   mit einer Testspalte, einer BLOB-Spalte und einer neuen Datei). Auf `e29a6c6` scheitert er an den sieben
+   Spalten aus B-03.
+6. **Prüfsummen:** Für jede Tabelle aus 3.4 ergeben Speichern und Bereinigen derselben Inhalte dieselbe
+   Prüfsumme. Für jede bereinigbare Spalte (auch `article_versions.title`, `passages.section`,
+   `collection_versions.title`) prüft ein Test: Die Fassungsprüfsumme ist richtig, die Kontextprüfsummen der
+   Nachbarn sind nachgerechnet, Freigaben gelten nicht mehr, und Exporte melden „betroffen durch Löschung“.
+7. **Vermerke:** Ohne offenen Vermerk lehnen die Trigger jede Änderung einer Fassung ab. Ein angewendeter
+   Vermerk lässt keine zweite Änderung zu. Ein Vermerk einer anderen Zelle oder einer Sperre ohne Löschung
+   lässt keine Änderung zu. Kein Vermerk enthält den gelöschten Wortlaut oder eine neue Prüfsumme eines Werts
+   ohne vorher gespeicherte Prüfsumme.
+8. `secure_delete=1` in jedem Speicher; Test unter dem Python 3.12.14 aus `uv`, auf `e29a6c6` rot für die
    Falldatenbank.
-8. Die Szenarien `loeschung-textdatei`, `loeschung-freitext` und `falldatenbank` aus `reproduce.py` sind als
+9. Die Szenarien `loeschung-textdatei`, `loeschung-freitext` und `falldatenbank` aus `reproduce.py` sind als
    Regressionstests übernommen.
-9. Die ADR ist angenommen und eingetragen. Allgemeine Abnahme nach K4.
+10. ADR-080 ist angenommen und eingetragen. Allgemeine Abnahme nach K4.
 
 ## 4. K3: Performance ohne Verlust der Sicherheitsgarantien
 
@@ -412,7 +473,7 @@ Eine neue Textspalte ohne Einordnung lässt den Test scheitern. Die Einordnung s
 | Maßnahme | Befund | Wirkung, gemessen oder erwartet | Garantie bleibt, weil |
 |---|---|---|---|
 | Suche nach einem vollständigen SHA-256 über den Index des Originalspeichers; Präfixe wie bisher | B-04 | Gegenprobe gemessen: `status()` bei 10.000 Dokumenten 0,237 s → 0,013 s | gleiches Ergebnis, gleiche Prüfung jeder Kopie |
-| Fehlende Indizes nach den Abfrageplänen (`blocks(target_kind, target_id)`, `text_releases(claim)`, `verifications(evidence)`, `claims(supersedes)`, `text_versions(original_sha256)`, `article_events(version)`, `collection_events(version)`, `shares(claim)`, `claims(case_name)`); ein Schemaschritt nur mit `CREATE INDEX` | B-05 | mit 10.000 Sperren: `Articles.version()` 1,47 s auf Grundlage der Messreihe; Ziel: unabhängig von der Zahl der Sperren | Indizes ändern keine Ergebnisse |
+| Fehlende Indizes nach den Abfrageplänen; Maßstab sind vollständige Durchläufe großer, wachsender Tabellen in punktuellen Abfragen, nicht jedes `SCAN` (`blocks(target_kind, target_id)`, `text_releases(claim)`, `verifications(evidence)`, `claims(supersedes)`, `text_versions(original_sha256)`, `article_events(version)`, `collection_events(version)`, `shares(claim)`, `claims(case_name)`); ein Schemaschritt nur mit `CREATE INDEX` | B-05 | mit 10.000 Sperren: `Articles.version()` 1,47 s auf Grundlage der Messreihe; Ziel: unabhängig von der Zahl der Sperren | Indizes ändern keine Ergebnisse |
 | Mengenabfragen statt Einzelabfragen: Status aller Aussagen einer Liste in einem Durchgang; die Übersicht zählt mit derselben Funktion | B-05 | `usable_claims()` heute 77 Anweisungen je Aussage | dieselben Regeln, einmal je Aussage statt mehrfach; jede Abfrage liest den heutigen Stand |
 | Verborgene Wortlaute einmal je Aufruf einer öffentlichen Methode berechnen und innerhalb dieses Aufrufs weiterreichen, nicht je Artikelfassung | B-05 | `Articles.version()` verbringt heute 80 % der Zeit darin | Ergebnis lebt nur für den Aufruf; der nächste Aufruf rechnet neu |
 | Blättern auf `/quellen`, Aussagenlisten, `/pruefungen`, Exportliste | B-05 | `/quellen` bei 10.000 Dokumenten: 234.578 Anweisungen | Sperren werden vor dem Begrenzen angewandt (wie heute in der Suche) |
@@ -437,25 +498,34 @@ Behandlung gelöschter Inhalte in der `-wal`-Datei (3.6). K3b ist deshalb mit de
 Journal-Modus in D zu verbinden und keine Voraussetzung für C2.4. Bis dahin gilt: C2.4 fügt keine neuen
 Zugriffe auf private Namen des Wissensspeichers hinzu.
 
-### 4.3 Abnahmekriterien K3a (vorläufig, auf dem Zielgerät zu prüfen)
+### 4.3 Abnahmekriterien K3a (vorläufig angenommen, E6; auf dem Zielgerät zu prüfen)
 
-Gemessen mit `scripts/audit/measure.py` vor und nach der Korrektur, auf demselben Rechner. Die Zeitziele
-gelten für das Zielgerät (MacBook mit Apple Silicon, 32 GB) ohne die Messeinrichtung, Median aus drei
-Läufen. Sie werden dort überprüft und bei sachlicher Notwendigkeit mit Begründung angepasst. Die Kriterien zu
-Anweisungen und Abfrageplänen sind rechnerunabhängig und werden als Tests in die Suite aufgenommen.
+**Messbedingungen.**
+- Vorher und nachher auf **identischen Datensätzen** und **identischer Hardware**, mit `scripts/audit/measure.py`.
+  Die Datensätze entstehen mit festem Startwert und werden als Datei aufbewahrt (nicht eingecheckt), damit
+  „vorher“ und „nachher“ dieselben Daten messen.
+- Die Datensätze enthalten Schutzinhalte, nicht nur Normalfälle: Bereiche mit `standard` und `keine_externe_ki`,
+  gesperrte und gelöschte Originale, Textfassungen und Aussagen (mindestens 1 % der Aussagen, dazu eine Reihe
+  mit 0, 1.000 und 10.000 Sperren), aktive, widerrufene und durch geänderten Belegstand beendete Teilungen,
+  Grundlagen mit freigegebener und beendeter Teilung, widerrufene und abgelaufene Recherchefreigaben, betroffene
+  Exporte. `measure.py` wird dafür erweitert; die Erweiterung ist Teil von K3a.
+- Die Zeitziele gelten für das Zielgerät (MacBook mit Apple Silicon, 32 GB), ohne die Messeinrichtung, Median
+  aus drei Läufen. Sie werden dort überprüft und bei sachlicher Notwendigkeit mit Begründung angepasst. Die
+  Kriterien zu Anweisungen und Abfrageplänen sind rechnerunabhängig und kommen als Tests in die Suite.
 
 | Nr. | Kriterium | Heute (Linux-VM) | Ziel |
 |---|---|---|---|
 | P1 | Jede Seite der Redaktion, Datensatz „klein“ | 0,16 bis 8,7 s | unter 1 s |
 | P2 | Gewöhnliche Seiten, Datensatz „mittel“: `/`, `/quellen`, `/aussage/<id>`, `/artikel`, `/artikel/<slug>`, `/geteilt`, `/themen`, `/recherche` | 1 bis 254 s | möglichst unter 2 s |
-| P3 | Seite, Freigabe und Export einer Sammlung mit 20 Teilen, Datensatz „mittel“ | 18 bis 45 s; Schreibsperre 14,5 s | Vorschlag: Seite unter 2 s; Freigabe und Export als Auftrag unter 10 s; Haltezeit der Schreibsperre unter 1 s |
-| P4 | Punktuelle Statusprüfung (`status()`, Stand einer Teilung, Weitergabeprüfung eines Originals): keine Abfrage liest eine ganze Tabelle; Zahl der Anweisungen unabhängig von der Zahl der Aussagen, Dokumente und Sperren im Bereich | 65 Anweisungen, aber Volltabelle in `blocks`, `claims`, `text_releases`, `verifications` und lineare Suche in Python | Test über die Abfragepläne (`EXPLAIN QUERY PLAN`) aller Abfragen dieser Vorgänge: kein `SCAN` einer Tabelle; Test, dass die Zahl der Anweisungen von 100 auf 2.000 Aussagen und von 100 auf 10.000 Dokumente gleich bleibt |
-| P5 | Keine seitenweise Mehrfachberechnung identischer Schutzentscheidungen | 80 bis über 99 % exakte Wiederholungen | in K3a: Anteil exakter Wiederholungen je Seite unter 20 %, gemessen; die Zahl der Anweisungen einer Seite hängt nicht von den Aussagen ab, die sie nicht zeigt. Vollständig (jede Entscheidung einmal je Vorgang) erst mit K3b |
-| P6 | Aufbau des vorgesehenen großen Datensatzes (10.000 Dokumente, 50.000 Aussagen, 50 Bereiche, 1.000 Artikel, 100 Sammlungen zu je 100 Teilen) über die Fachmodule | nicht möglich (13 h Restzeit allein für die Aussagen) | vollständig aufgebaut; Vorschlag: in unter 8 Stunden auf dem Zielgerät; Kosten je Aussage höchstens doppelt so hoch wie im kleinen Datensatz |
+| P3 | Seite, Freigabe und Export einer Sammlung mit 20 Teilen, Datensatz „mittel“ | 18 bis 45 s; Schreibsperre 14,5 s | Seite unter 2 s; Freigabe und Export als Auftrag unter 10 s; Haltezeit der Schreibsperre unter 1 s |
+| P4 | Punktuelle Statusprüfungen (`status()`, Stand einer Teilung, Weitergabeprüfung eines Originals) skalieren nicht mit dem Bestand | lineare Suche in Python über alle Originale; vollständige Durchläufe von `blocks`, `claims`, `text_releases`, `verifications` | (a) Test über die Abfragepläne: Keine dieser Abfragen durchläuft eine **große, mit dem Bestand wachsende** Tabelle vollständig. Erlaubt sind Index-Suchen, Index-Scans mit begrenztem Bereich und Scans kleiner Tabellen konstanter Größe (Liste im Test, mit Begründung). (b) Messreihe: Die Zahl der Anweisungen und die Laufzeit bleiben von 100 auf 2.000 Aussagen, von 100 auf 10.000 Dokumente und von 0 auf 10.000 Sperren im Rahmen der Messstreuung gleich |
+| P5 | Keine seitenweise Mehrfachberechnung identischer Schutzentscheidungen | 80 bis über 99 % exakte Wiederholungen | Anteil exakter Wiederholungen je Seite unter 20 %; die Zahl der Anweisungen einer Seite hängt nicht von den Aussagen ab, die sie nicht zeigt. Vollständig (jede Entscheidung einmal je Vorgang) erst mit K3b |
+| P6 | Aufbau des vorgesehenen großen Datensatzes (10.000 Dokumente, 50.000 Aussagen, 50 Bereiche, 1.000 Artikel, 100 Sammlungen zu je 100 Teilen, mit den Schutzinhalten oben) über die Fachmodule | nicht möglich (13 h Restzeit allein für die Aussagen) | vollständig aufgebaut, in unter 8 Stunden auf dem Zielgerät; Kosten je Aussage höchstens doppelt so hoch wie im kleinen Datensatz |
 | P7 | Zitat- und Markdown-Muster | exponentiell bzw. kubisch | linear; Test mit Eingaben von 10.000 Zeichen unter 100 ms |
 
 Zusätzlich gilt: Alle bisherigen Tests zu Änderungen während eines Vorgangs bestehen unverändert. Die
-Abnahme von K1 und K2 wird nach K3a wiederholt.
+Abnahme von K1 und K2 wird nach K3a wiederholt. **Besteht K3a diese Abnahme nicht**, wird K3b vor C2.4 nötig
+(Abschnitt 1).
 
 ### 4.4 Betroffene Komponenten K3a
 
@@ -509,38 +579,63 @@ Danach bleibt `reproduce.py` als Werkzeug für künftige Audits. Die Messskripte
 
 ### 5.3 Weitere Teile von K4
 
-- **Abhängigkeiten (B-30, B-28):** docling, pillow und soupsieve in der Gruppe `documents`, transformers in
-  der Gruppe `embeddings` und pytest in der Gruppe `dev` auf die behobenen Versionen heben, sofern Tests und
-  Docling-Messung grün bleiben. Kein neues Paket. Die Abfrage über die PyPI-Schnittstelle wird als Skript in
-  `scripts/` festgehalten und monatlich oder vor jedem größeren Schritt ausgeführt. Ein festes Verfahren in
-  der CI bleibt F.
+- **Abhängigkeiten (B-30, B-28).** Erreichbarkeit und Schwere sind am 28.11. geprüft (Anhang E des Auditberichts,
+  mit Kennungen, betroffenen und behobenen Versionen, Prüfdatum).
+  - Eine Schwachstelle ist wahrscheinlich erreichbar: Pillow GHSA-78g4-xqwv-q3g8 (High, Heap-Überlauf in der
+    mitgelieferten libopenjp2 beim Laden eines JPEG-2000-Bildes). Der Weg ist eine DOCX-, PPTX- oder XLSX-Datei
+    über `originals import` mit nachfolgendem `documents process`, mit installiertem Docling. Sie wird **nicht**
+    bis K4 aufgeschoben, sondern in **K0** vor K1 behoben: Pillow auf 13.0.0 und Docling auf eine Version ab
+    2.132.0, soweit Tests und Docling-Messung grün bleiben.
+  - Gelingt die Anhebung in K0 nicht ohne weitere Änderungen, nehmen `originals import` und `documents process`
+    bis zur Anhebung keine DOCX-, PPTX- und XLSX-Dateien für Docling an. Das ist eine Einschränkung, keine neue
+    Funktion; sie wird vorher vorgelegt.
+  - Die übrigen Einträge sind nach Konfiguration oder Nutzung nicht erreichbar (Anhang E) und werden in K4
+    angehoben: transformers, soupsieve, pytest und der Rest von docling.
+  - Die Abfrage über die PyPI-Schnittstelle kommt als Skript nach `scripts/` und läuft vor jedem größeren
+    Schritt. Ein festes Verfahren in der CI bleibt F.
 - **Tests und CI (B-20):**
   - Lauf auf `main` nach jedem Merge; tote Auslöser streichen.
-  - `--durations` und eine Zeitgrenze je Test (`faulthandler_timeout`).
-  - Der macOS-Lauf darf scheitern können.
+  - **Laufzeitgrenzen:** `faulthandler_timeout` dient nur der Diagnose (es schreibt Stapel, bricht aber nicht
+    ab). Verbindlich sind drei Grenzen:
+    1. je Test eine harte Grenze in `tests/conftest.py` über `signal.setitimer` und `SIGALRM` (Unix, keine neue
+       Abhängigkeit). Sie bricht den Test mit einem Fehler ab. Python prüft Signale auch in langen
+       Regex-Läufen, nicht aber in blockierenden C-Aufrufen;
+    2. eine Zeitgrenze für den Testschritt (`timeout` im Workflow);
+    3. die Zeitgrenze des Jobs (`timeout-minutes`).
+    Tests, die Kindprozesse starten, geben jedem Kindprozess eine eigene Zeitgrenze.
+  - Der macOS-Lauf darf scheitern können (heute `set +e`).
   - Ein Netzriegel für die ganze Suite in `tests/conftest.py`.
   - Der Test, der als root scheitert, prüft die Unlesbarkeit über eine Ausnahme statt über Dateirechte.
-  - Der Vertragstest der Kommandozeile wird auf die festgelegte Python-Version beschränkt oder robust gemacht.
+  - Der Vertragstest der Kommandozeile wird für die zulässigen Python-Versionen robust gemacht.
+- **Abschließende Abnahme auf macOS und dem Zielgerät ist verpflichtend:**
+  - der macOS-Lauf der CI grün;
+  - zusätzlich auf dem MacBook des Eigentümers: vollständige Testsuite, `reproduce.py` (alle Szenarien zeigen
+    Ablehnung bzw. keinen Rest) und `measure.py` für die Zielwerte P1 bis P7.
+  Ich bereite die Befehle als eine Liste zum Ausführen vor; die Ergebnisse kommen in die PR-Beschreibung.
 - **Dokumentation (B-27):** ADR-069 in der Tabelle „Geltungsstatus heute“ für HTMX als „geplant“, ADR-061
-  Sicherung als „geplant“, ADR-071 über die neue ADR abgelöst (in Teilen), README-Abschnitte zu Ausgaben,
-  Löschung und Modellen.
+  Sicherung als „geplant“, ADR-071 über ADR-079 abgelöst (in Teilen). Dazu die README-Abschnitte zu Ausgaben,
+  Löschung und Modellen und die Betriebsdokumentation mit den Sicherungen aus 2.4.
 - **Auditbericht:** Nach jedem Schritt wird die Spalte „Schritt“ in Abschnitt 8 um den Stand („behoben in
   PR …“) ergänzt; der Bericht selbst wird nicht umgeschrieben.
 
-## 6. Offene Entscheidungen des Eigentümers
+## 6. Entscheidungen des Eigentümers (28.11.2026)
 
-| Nr. | Frage | Empfehlung | Schritt |
-|---|---|---|---|
-| E1 | Annahme der ADR „Eine Prüfstelle für jeden Weg nach außen; Klassen von Modellendpunkten“ | annehmen, wie in 2.3 und 2.4 beschrieben | K1 |
-| E2 | Gilt für administrativ vertrauenswürdige Endpunkte die Quellregel `EXTERNAL_PROCESS`? | ja | K1 |
-| E3 | Vorschau und Arbeitsfassung: eigener geprüfter Weg oder ausdrücklich Anzeige? | eigener Weg mit Prüfung der Stufe und Sperren | K1 |
-| E4 | Eingefrorene Modellbefehle: über die neue Prüfstelle führen oder bis C2.4 abschalten? | über die Prüfstelle führen | K1 |
-| E5 | Annahme der ADR „Bereinigung historischer Fassungen und Schema-Vertrag“ | annehmen | K2 |
-| E6 | Vorläufige Zielwerte P1 bis P7 | als vorläufig annehmen, auf dem Zielgerät prüfen | K3a |
-| E7 | K3b und Journal-Modus gemeinsam mit D entscheiden | ja | K3b, D |
-| E8 | Liegt der Bericht vom 25.11.2026 vor? Wenn ja, nachreichen; Abschnitt 3 des Auditberichts wird abgeglichen | – | K4 |
+| Nr. | Frage | Entscheidung |
+|---|---|---|
+| E1 | Zentrale Prüfstelle und Klassen von Modellendpunkten | grundsätzlich angenommen; ADR-079 zur Freigabe vorgelegt |
+| E2 | `EXTERNAL_PROCESS` für administrativ vertrauenswürdige entfernte Endpunkte | gilt ausdrücklich |
+| E3 | Vorschau und Arbeitsfassung | eigener geprüfter Weg |
+| E4 | Eingefrorene Modellbefehle | an die neue Prüfstelle angebunden, keine darüber hinausgehende funktionale Erweiterung |
+| E5 | Bereinigung historischer Fassungen und Schema-Vertrag | grundsätzlich angenommen; ADR-080 zur Freigabe vorgelegt |
+| E6 | Zielwerte P1 bis P7 | vorläufig angenommen |
+| E7 | K3b und Journal-Modus | gemeinsam mit D, sofern K3a ausreichende Performance erzielt |
+| E8 | Bericht vom 25.11.2026 | kein Blocker; wird nachgereicht, falls verfügbar |
+
+**Noch offen:** die Annahme von ADR-079 und ADR-080 sowie die Freigabe von K0 als erstem Umsetzungsschritt.
 
 ## 7. Was dieser Plan nicht ändert
 
-C2.4 bleibt gesperrt. Kein Produktivcode ist geändert. Pull Request 185 enthält nur den Auditbericht, diesen
-Plan und die Mess- und Nachstellungsskripte.
+C2.4 bleibt bis zur erfolgreichen Korrektur und abschließenden Abnahme gesperrt. Kein Produktivcode ist
+geändert. Pull Request 185 enthält den Auditbericht, diesen Plan, die beiden ADRs mit Status Proposed, ihren
+Eintrag in der Tabelle „Geltungsstatus heute“ und die Mess- und Nachstellungsskripte. Keine neue
+Infrastruktur und keine zusätzlichen fachlichen Funktionen.

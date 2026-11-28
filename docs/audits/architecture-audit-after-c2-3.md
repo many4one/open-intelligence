@@ -19,7 +19,9 @@ nachvollzogen hat:
   Schwachstellen in optionalen Abhängigkeiten).
 - Die vollständige Bestandsaufnahme der Ausgabewege steht in Anhang D, die Abfrage bekannter Schwachstellen
   in Anhang E. Die Diagramme sind gerendert und durchgesehen; Diagramm 4.1 ist berichtigt.
-- Abschnitt 10 verweist auf den verbindlichen Korrekturplan mit den Umsetzungsaufträgen K1 bis K4.
+- Abschnitt 10 verweist auf den verbindlichen Korrekturplan mit den Umsetzungsaufträgen K0 bis K4.
+- Nach der Architekturfreigabe vom 28.11.: Anhang D um die Verantwortungsgrenzen und Anhang E um Schwere,
+  Erreichbarkeit und alle Kennungen ergänzt; ADR-079 und ADR-080 liegen mit Status Proposed vor.
 - Die Noten in Abschnitt 12 sind als Einschätzungen gekennzeichnet, nicht als Messergebnisse.
 
 **Vorgehen.** Ich habe den Code aller aktiven Pakete, die Datenbankschemata, die Tests, die Workflows und
@@ -94,6 +96,7 @@ der Datenbank.
 
 | Schritt | Inhalt | P1-Befunde |
 |---|---|---|
+| K0 | Erreichbare Schwachstelle in Pillow (über Docling) beheben | – (B-30, P2) |
 | K1 | Schutzgrenzen und Modellverarbeitung: eine Prüfstelle, die alle Schutzinformationen selbst ermittelt, für jeden Weg nach außen und jeden Modellaufruf | B-01, B-06, B-07 |
 | K2 | Löschung und Wiederanlauf: vollständige Löschkette, Schema-Vertrag für Textspalten, nachvollziehbare Bereinigung | B-02, B-03 |
 | K3a | Performance ohne Änderung der Transaktionsgrenzen: Index statt Volltabelle, Mengenabfragen, Pagination, Grenzen für Musterprüfungen | B-04, B-05 |
@@ -1132,7 +1135,7 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
 
 **Art des Befundes.** *Fehler*: eine zugesicherte Eigenschaft gilt nachweislich nicht (nachgestellt, gemessen oder am Code eindeutig). *Abweichung*: Code oder Dokumentation weicht von einer Architekturentscheidung, einem Plan oder dem eigenen Anspruch ab, ohne dass schon ein falsches Ergebnis nachgewiesen ist. *Messbefund*: ein gemessenes Laufzeit- oder Skalierungsproblem mit gemessener Ursache. *Risiko*: noch nicht bestätigt (Prüfverdacht oder nicht nachgestellte Annahme). *Geplante Erweiterung*: fehlt, weil es erst später gebaut werden soll.
 
-**Zuordnung.** Jeder Befund gehört zu genau einem Schritt: den Korrekturschritten K1 (Schutzgrenzen und Modellverarbeitung), K2 (Löschung und Wiederanlauf), K3a (Performance ohne Änderung der Transaktionsgrenzen), K3b (vorgangsbezogener Lesestand, gesonderte Architekturfreigabe), K4 (Abnahme, Tests, Abhängigkeiten, Dokumentation) oder einem späteren Entwicklungsschritt (C2.4, D, E, F). Teile, die in einem anderen Schritt erledigt werden, stehen in der letzten Spalte. Die Umsetzungsaufträge stehen in [korrekturplan-vor-c2-4.md](korrekturplan-vor-c2-4.md).
+**Zuordnung.** Jeder Befund gehört zu genau einem Schritt: den Korrekturschritten K0 (erreichbare Schwachstelle einer Abhängigkeit), K1 (Schutzgrenzen und Modellverarbeitung), K2 (Löschung und Wiederanlauf), K3a (Performance ohne Änderung der Transaktionsgrenzen), K3b (vorgangsbezogener Lesestand, gesonderte Architekturfreigabe), K4 (Abnahme, Tests, Abhängigkeiten, Dokumentation) oder einem späteren Entwicklungsschritt (C2.4, D, E, F). Teile, die in einem anderen Schritt erledigt werden, stehen in der letzten Spalte. Die Umsetzungsaufträge stehen in [korrekturplan-vor-c2-4.md](korrekturplan-vor-c2-4.md).
 
 | Nr. | Prio | Art | Befund | Schritt | Teil in anderem Schritt |
 |---|---|---|---|---|---|
@@ -1165,7 +1168,7 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
 | B-27 | P3 | Abweichung | Dokumentation weicht vom Code ab | K4 | – |
 | B-28 | P3 | Abweichung | Abhängigkeiten: kein Verfahren für bekannte Schwachstellen | K4 | festes Verfahren in der CI: F |
 | B-29 | P2 | Abweichung | Bereinigung ändert historische Fassungen ohne eigenen Vermerk | K2 | – |
-| B-30 | P2 | Risiko | Bekannte Schwachstellen in optionalen Abhängigkeiten der Dokumentverarbeitung | K4 | – |
+| B-30 | P2 | Risiko | Bekannte Schwachstellen in optionalen Abhängigkeiten der Dokumentverarbeitung | K0 | übrige Pakete: K4 |
 
 ### B-01 · P1 · Vier Wege nach außen fragen die zentrale Prüfstelle nicht
 
@@ -1837,8 +1840,9 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
 
 ### B-30 · P2 · Bekannte Schwachstellen in optionalen Abhängigkeiten der Dokumentverarbeitung
 
-- **Einordnung:** die Schwachstellen sind veröffentlicht (Abfrage vom 28.11., Anhang E); ob sie in diesem
-  System ausnutzbar sind, ist **nicht** geprüft.
+- **Einordnung:** die Schwachstellen sind veröffentlicht (Abfrage vom 28.11., Anhang E). Erreichbarkeit am Code
+  beurteilt, nicht ausgeführt: eine wahrscheinlich erreichbar (Pillow GHSA-78g4-xqwv-q3g8, High), die übrigen
+  nach der Konfiguration nicht.
 - **Ort:** `uv.lock`, Gruppen `documents` und `embeddings`; Gruppe `dev`.
 - **Beschreibung:** In der Gruppe `documents` haben docling 2.95.0 (11 Einträge, behoben ab 2.118.1 bis
   2.132.0) und pillow 12.3.0 (über 40 Einträge, behoben in 13.0.0) bekannte Schwachstellen, darunter
@@ -1853,7 +1857,7 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
 - **Einfachste Lösung:** die betroffenen Pakete auf die behobenen Versionen heben, sofern die Tests und die
   Docling-Messung grün bleiben; kein neues Paket. Die Abfrage als wiederholbares Skript festhalten.
 - **Aufwand:** S bis M (je nach Verträglichkeit der neuen Docling-Version).
-- **Art:** Risiko. **Schritt:** K4.
+- **Art:** Risiko. **Schritt:** K0 (Pillow und Docling); übrige Pakete K4.
 
 ## 9. Bewertung der technischen Schulden
 
@@ -1897,14 +1901,15 @@ Abnahmekriterien. Die Zuordnung jedes Befundes steht in der Übersicht von Absch
 
 | Schritt | Ziel | Befunde | Vorbedingung |
 |---|---|---|---|
-| K1 | Schutzgrenzen und Modellverarbeitung | B-01, B-06, B-07, B-08, B-14 (Reste nach Abbruch), B-16 (Teil), B-22 | Entscheidung über die ADR zu Modellendpunkten |
-| K2 | Löschung und Wiederanlauf | B-02, B-03, B-11, B-13, B-24 (Teil), B-25, B-29 | – |
+| K0 | Erreichbare Schwachstelle in Pillow (über Docling) | B-30 (Teil) | – |
+| K1 | Schutzgrenzen und Modellverarbeitung | B-01, B-06, B-07, B-08, B-14 (Reste nach Abbruch), B-16 (Teil), B-22 | Annahme von ADR-079 |
+| K2 | Löschung und Wiederanlauf | B-02, B-03, B-11, B-13, B-24 (Teil), B-25, B-29 | Annahme von ADR-080 |
 | K3a | Performance ohne Änderung der Transaktionsgrenzen | B-04, B-05 (Schritte 1, 2, 4, 5), B-09 (Meldung), B-10, B-17, B-18, B-19 | – |
-| K3b | Vorgangsbezogener Lesestand | B-05 (Schritt 3), B-15 | gesonderte Architekturfreigabe; nicht Voraussetzung für C2.4 |
-| K4 | Abnahme, Tests, Abhängigkeiten, Dokumentation | B-20, B-27, B-28, B-30 | nach K1 bis K3a |
+| K3b | Vorgangsbezogener Lesestand | B-05 (Schritt 3), B-15 | gesonderte Architekturfreigabe; mit D, wenn K3a seine Abnahme besteht, sonst vor C2.4 |
+| K4 | Abnahme, Tests, Abhängigkeiten, Dokumentation | B-20, B-27, B-28, B-30 (Rest) | jeder Schritt; abschließend auf macOS und dem Zielgerät |
 
-Reihenfolge: K1 und K2 können parallel laufen; K3a danach, weil K1 die Prüfstelle ändert, die K3a schneller
-machen soll. K4 schließt jeden Schritt ab und zusätzlich alle zusammen.
+Reihenfolge (Freigabe vom 28.11.): nacheinander K0, K1, K2, K3a, je ein Pull Request; K4 schließt jeden
+Schritt ab und zusätzlich alle zusammen. ADR-079 (K1) und ADR-080 (K2) liegen mit Status Proposed vor.
 
 ### 10.2 Später, mit dem jeweiligen Entwicklungsschritt
 
@@ -2270,6 +2275,22 @@ diesen Weg sperrt. Pfade relativ zu `src/open_intelligence/`.
 | Ausgabe auf dem Terminal (`--json`, Listen) | Inhalte auf stdout | lokal; die Bedienperson entscheidet über die Weiterleitung |
 | Protokolle | nur stderr, keine Datei | in Ordnung |
 
+**Verantwortungsgrenzen.** Ergänzt am 28.11. nach der Architekturfreigabe; verbindlich festgelegt in
+[ADR-079](../architecture/decisions/0079-one-decision-for-every-way-out-and-model-endpoint-classes.md), Abschnitt 8.
+
+| Bereich | Verantwortung des Systems | Verantwortung der Bedienperson |
+|---|---|---|
+| Speicherverzeichnis mit Zwischenablage | Stufen, Sperren, Löschung, Entscheidungen | Speicher nicht in synchronisierten oder ungewollt gesicherten Ordnern; Festplattenverschlüsselung |
+| Zielverzeichnisse von Ausgaben | Entscheidung und Bescheid bis zum Verschieben | alles danach: Kopien, Synchronisierung, Weitergabe, Löschung |
+| Modellendpunkte | Klasse, technische Prüfung, Entscheidung vor jeder Anfrage, Protokoll | die betrieblichen Sicherungen für lokale Verarbeitung; eine Schleifenadresse und eine Erklärung allein garantieren keine lokale Verarbeitung |
+| Terminal | zeigt, was der Befehl zeigt | Umleitung, Protokolle, Bildschirmfreigabe |
+| Browser der Redaktion | `no-store`, CSP, keine Skripte; Downloads sind entschiedene Wege | was der Browser behält |
+| Chrome-PDF-Druck | Profil in der Zwischenablage des Speichers, wird mit ihr entfernt; Hintergrundnetz aus | – (nicht geprüft, was Chrome im Profil ablegt) |
+| Docling und andere Dokumentbibliotheken | offline, im Prozess | – (nicht geprüft, ob sie temporäre Dateien außerhalb anlegen) |
+| Temporäres Verzeichnis des Systems | wird für Inhalte nicht benutzt (Ziel; heute benutzt es nur der Chrome-Druck) | – |
+| Protokolle | nur stderr, keine Inhalte außer Meldungen | wohin stderr geht |
+| Synchronisierungs- und Sicherungsdienste | lehnt erkannte synchronisierte Ziele bei `keine_externe_ki` ab, warnt bei synchronisiertem Speicher (beides heuristisch, Ziel nach K1) | welche Ordner synchronisiert werden; Sicherungen (D) |
+
 **Ergebnis.** Von 18 Wegen nach außen fragen heute 4 eine Prüfstelle vollständig (Artikel- und
 Sammlungsexport, Teilung, Recherchefreigabe). 2 fragen sie unvollständig: der externe Modellaufruf
 (vollständig im Berichtsweg, in `analyze-original` nur mit einer Kopie und ohne Sperren) und das Speichern
@@ -2278,18 +2299,96 @@ ausdrücklich für R1 geplant, und der Git-Push der Bewertungen enthält keine I
 
 ## Anhang E: Bekannte Schwachstellen der Abhängigkeiten (Abfrage vom 28.11.2026)
 
-Quelle: JSON-Schnittstelle von PyPI je Paket und Version (`https://pypi.org/pypi/<name>/<version>/json`, Feld
-`vulnerabilities`, gespeist aus der OSV-Datenbank). Abgefragt: alle 116 Pakete aus
-`uv export --locked --all-groups --all-extras --no-emit-project`; alle Abfragen erfolgreich. Zurückgezogene Einträge sind nicht
-gezählt.
+**Prüfdatum:** 28.11.2026. **Quelle der Einträge:** die JSON-Schnittstelle von PyPI je Paket und Version
+(`https://pypi.org/pypi/<name>/<version>/json`, Feld `vulnerabilities`, gespeist aus der OSV-Datenbank).
+Abgefragt wurden alle 116 Pakete aus
+`uv export --locked --all-groups --all-extras --no-emit-project`; alle Abfragen waren erfolgreich.
+Zurückgezogene Einträge sind nicht gezählt. **Quelle der Schwere:** die Advisory-Seiten auf GitHub (Einzelseiten
+der benannten Kennungen mit CVSS-Wert, sonst die erste Seite der Advisory-Liste des Projekts ohne CVSS-Wert).
+„nicht abgefragt“ heißt: Die Schwere wurde nicht nachgeschlagen.
 
-| Paket | Version | Gruppe | Einträge | Behoben ab | Bemerkung |
-|---|---|---|---:|---|---|
-| docling, docling-slim | 2.95.0 | `documents` (optional) | 11 Schwachstellen (je als GHSA und PYSEC geführt) | 2.118.1 bis 2.132.0 | mehrere betreffen abgeschaltete Funktionen (Nachladen aus dem Netz, externe Plugins, gerenderte HTML-Seiten); andere betreffen Eingabeformate (METS-Archive, DoclingDocument-JSON, Tabellenspannen) |
-| pillow | 12.3.0 | `documents` (über docling) | über 40 | 13.0.0 | Pufferüberläufe und Endlosschleifen beim Lesen präparierter Bilder (TIFF, GIF, PDF, BMP, JPEG 2000) |
-| soupsieve | 3.0.4 | `documents` | 1 | 4.0.0 | Laufzeit bestimmter Selektoren |
-| transformers | 5.8.1 | `embeddings` (optional) | 2 | 5.10.0 bzw. noch keine | Dateischreibzugriffe beim Laden entfernter Dateien; das Projekt lädt nur lokal (`local_files_only`, `trust_remote_code=False`) |
-| pytest | 8.3.5 | `dev` | 1 | 9.0.3 | vorhersagbare Verzeichnisse unter `/tmp` auf Mehrbenutzersystemen |
-| jinja2, lxml, truststore, starlette, uvicorn, python-multipart | – | Laufzeit, Redaktion | 0 | – | – |
+**Erreichbarkeit** ist am Code und an der Konfiguration beurteilt, nicht ausgeführt (Docling ist in dieser
+Umgebung nicht installiert). Grundlagen dieser Beurteilung:
+- Die Redaktion nimmt nur PDF, HTML und Text an (`QUOTABLE`). `originals import` nimmt auch DOCX, PPTX und XLSX
+  an, und `documents process` gibt PDF, DOCX, PPTX und XLSX an Docling, wenn es installiert ist.
+- Docling läuft mit abgeschalteten Fernzugriffen. HTML verarbeitet das Projekt mit einem eigenen Tokenizer, nicht
+  mit Docling.
+- Die Einbettungen laden nur lokal.
 
-Bewertung in B-30. Die Abfrage lässt sich ohne zusätzliches Werkzeug wiederholen; K4 hält sie als Skript fest.
+Die Laufzeit- und Redaktionspakete (jinja2, lxml, truststore, starlette, uvicorn, python-multipart) haben keine
+Einträge.
+
+| Paket | Version | Kennungen | CVE | behoben in | Schwere (GitHub) | erreichbar hier |
+|---|---|---|---|---|---|---|
+| docling | 2.95.0 | GHSA-p3fw-7699-7926, PYSEC-2026-4189 | CVE-2026-105742 | 2.132.0 | Low 3.7 | nein: braucht Nachladen aus dem Netz, abgeschaltet |
+| docling | 2.95.0 | GHSA-pc36-qwjq-x68c, PYSEC-2026-4190 | CVE-2026-105743 | 2.132.0 | Moderate 4.0 | nein: braucht Nachladen aus dem Netz, abgeschaltet |
+| docling | 2.95.0 | GHSA-x3q2-h9hx-4r4j, PYSEC-2026-4191 | CVE-2026-105744 | 2.132.0 | High 7.5 | nein: braucht LaTeX mit Tectonic, nicht benutzt |
+| docling | 2.95.0 | GHSA-9jxx-vjrv-h2rq, PYSEC-2026-4192 | CVE-2026-105745 | 2.131.0 | Moderate 6.7 | nein: braucht ein installiertes fremdes Docling-Plugin |
+| docling | 2.95.0 | PYSEC-2026-4193 | CVE-2026-105746 | 2.131.0 | nicht abgefragt | wie die gleichnamige Kennung von docling |
+| docling | 2.95.0 | GHSA-3cr3-8m4c-fpxw, PYSEC-2026-4194 | CVE-2026-105747 | 2.131.0 | Moderate 4.3 | nein: braucht ein gzip-tar; `detect_format` gibt es nicht an Docling |
+| docling | 2.95.0 | GHSA-p944-4xh2-x776, PYSEC-2026-4208 | CVE-2026-105748 | 2.131.0 | Moderate 4.3 | nein: braucht DoclingDocument-JSON; JSON geht nicht an Docling |
+| docling | 2.95.0 | GHSA-cgc7-9qp3-86m3, PYSEC-2026-4195 | CVE-2026-105749 | 2.131.0 | Moderate 6.5 | nein: betrifft HTML, JATS, ODS, BoxNote; Docling erhält nur PDF, DOCX, PPTX, XLSX |
+| docling | 2.95.0 | GHSA-q43m-vhcp-mhvm, PYSEC-2026-4196 | CVE-2026-105750 | 2.118.1 | Moderate 5.9 | nein: braucht gerendertes HTML (`render_page`), Docling verarbeitet hier kein HTML |
+| docling-slim | 2.95.0 | PYSEC-2026-4212 | CVE-2026-105742 | 2.132.0 | Low 3.7 | nein: braucht Nachladen aus dem Netz, abgeschaltet |
+| docling-slim | 2.95.0 | PYSEC-2026-4214 | CVE-2026-105743 | 2.132.0 | Moderate 4.0 | nein: braucht Nachladen aus dem Netz, abgeschaltet |
+| docling-slim | 2.95.0 | PYSEC-2026-4216 | CVE-2026-105744 | 2.132.0 | High 7.5 | nein: braucht LaTeX mit Tectonic, nicht benutzt |
+| docling-slim | 2.95.0 | PYSEC-2026-4210 | CVE-2026-105745 | 2.131.0 | Moderate 6.7 | nein: braucht ein installiertes fremdes Docling-Plugin |
+| docling-slim | 2.95.0 | PYSEC-2026-4209 | CVE-2026-105747 | 2.131.0 | Moderate 4.3 | nein: braucht ein gzip-tar; `detect_format` gibt es nicht an Docling |
+| docling-slim | 2.95.0 | PYSEC-2026-4213 | CVE-2026-105748 | 2.131.0 | Moderate 4.3 | nein: braucht DoclingDocument-JSON; JSON geht nicht an Docling |
+| docling-slim | 2.95.0 | PYSEC-2026-4211 | CVE-2026-105749 | 2.131.0 | Moderate 6.5 | nein: betrifft HTML, JATS, ODS, BoxNote; Docling erhält nur PDF, DOCX, PPTX, XLSX |
+| docling-slim | 2.95.0 | PYSEC-2026-4215 | CVE-2026-105750 | 2.118.1 | Moderate 5.9 | nein: braucht gerendertes HTML (`render_page`), Docling verarbeitet hier kein HTML |
+| pillow | 12.3.0 | GHSA-78g4-xqwv-q3g8 | – | 13.0.0 | High | **wahrscheinlich ja**: JPEG-2000-Bild in DOCX, PPTX oder XLSX über `originals import` und `documents process` mit installiertem Docling (am Code, nicht ausgeführt) |
+| pillow | 12.3.0 | GHSA-22hg-r758-rrw9 | CVE-2026-112390 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-254f-3936-288h | CVE-2026-112391 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-27h8-gf7j-v5hc, PYSEC-2026-4326 | CVE-2026-112392 | 13.0.0 | Moderate | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-332p-7hrc-92wf | CVE-2026-112393 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | PYSEC-2026-4327 | CVE-2026-112394 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-462x-pgg6-55fp | CVE-2026-112395 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-4rr5-89j8-mwwm, PYSEC-2026-4328 | CVE-2026-112396 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-58r4-6rv3-gfh8, PYSEC-2026-4329 | CVE-2026-112397 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-5x8w-8jj5-q52h, PYSEC-2026-4330 | CVE-2026-112398 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-5xm2-6676-qcp9 | CVE-2026-112399 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-65qm-jvmh-6pqg | CVE-2026-112400 | 13.0.0 | Low | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-74r2-7ff9-mjj2 | CVE-2026-112401 | 13.0.0 | Moderate | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-7mwm-ghpf-9vrm, PYSEC-2026-4331 | CVE-2026-112402 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | PYSEC-2026-4332 | CVE-2026-112403 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-c6hw-5grf-ff96 | CVE-2026-112404 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-cp9v-662q-vvx9, PYSEC-2026-4333 | CVE-2026-112405 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-f2g6-542v-9j58 | CVE-2026-112406 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-fc9g-5qg7-mf45 | CVE-2026-112891 | 13.0.0 | Moderate | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-gg2r-wvfm-q9rx | CVE-2026-112892 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-j4m9-6w36-pw47 | CVE-2026-112893 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-jg86-v3jv-hrpm | CVE-2026-112894 | 13.0.0 | Moderate | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-p4wg-p73j-c528 | CVE-2026-112895 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-pchr-8j38-3x4p, PYSEC-2026-4334 | CVE-2026-112896 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-q45j-58j2-45rg | CVE-2026-112897 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-vx6w-vv9f-6gvg | CVE-2026-112899 | 13.0.0 | Low | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-w889-685w-c8fh | CVE-2026-112900 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-xgh8-jp6q-p5x8, PYSEC-2026-4335 | CVE-2026-112901 | 13.0.0 | Moderate | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | PYSEC-2026-4363 | CVE-2026-112902 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-654x-cwwv-5j9c, PYSEC-2026-4336 | CVE-2026-114501 | 13.0.0 | Moderate | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-wqgw-9xfh-qf2g | CVE-2026-128066 | 13.0.0 | Moderate | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-xcvg-w56q-r89m | CVE-2026-128067 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-p8hx-v2p6-rp84, PYSEC-2026-4337 | CVE-2026-96636 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-g842-9rc4-69pw, PYSEC-2026-4338 | CVE-2026-96637 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-24rc-8hj2-v98c | CVE-2026-96638 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-v9pv-5gc8-w2m6, PYSEC-2026-4339 | CVE-2026-96639 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-mrfp-p49p-3hf2 | CVE-2026-96640 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-4rm8-3hmm-39fg, PYSEC-2026-4340 | CVE-2026-96641 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-3j72-p6qg-6xp7, PYSEC-2026-4341 | CVE-2026-96642 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-g4qv-2jxx-769h, PYSEC-2026-4342 | CVE-2026-96643 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-9v9v-9qvf-h2hj, PYSEC-2026-4343 | CVE-2026-96644 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pillow | 12.3.0 | GHSA-g7cr-3p24-7wf7 | CVE-2026-96778 | 13.0.0 | nicht abgefragt | nicht einzeln geprüft; Bildformate von Pillow sind über DOCX, PPTX, XLSX erreichbar (wie oben) |
+| pytest | 8.3.5 | GHSA-6w46-j5rx-g56g, PYSEC-2026-1845 | CVE-2025-71176 | 9.0.3 | Moderate 6.8 | nur Entwicklung und CI, Mehrbenutzersysteme |
+| soupsieve | 3.0.4 | GHSA-mmhr-3c5m-f64f | CVE-2026-126190 | 4.0.0 | High 7.5 | nicht festgestellt: kein CSS-Selektor im Projekt; ob Docling für DOCX, PPTX oder XLSX Selektoren benutzt, ist nicht geprüft |
+| transformers | 5.8.1 | GHSA-x9r9-c232-4q39, PYSEC-2026-4174 | CVE-2026-80047 | keine | High 7.8 | nein: braucht Laden entfernter Dateien; nur `local_files_only`, `trust_remote_code=False` |
+| transformers | 5.8.1 | GHSA-xrqw-3rrv-vx5w, PYSEC-2026-3929 | CVE-2026-9856 | 5.10.0 | High 7.1 | nein: `save_pretrained` wird nicht aufgerufen |
+
+**Ergebnis.** Eine Schwachstelle ist wahrscheinlich erreichbar und von hoher Schwere: GHSA-78g4-xqwv-q3g8 in
+Pillow 12.3.0, ein Heap-Überlauf in der mitgelieferten libopenjp2 beim Laden eines JPEG-2000-Bildes. Der Weg setzt
+die optionale Gruppe `documents` voraus und führt über eine DOCX-, PPTX- oder XLSX-Datei. Sie wird im
+Korrekturschritt K0 vor allen anderen behoben. Die weiteren Pillow-Einträge betreffen dieselben Bildformate und
+werden mit derselben Anhebung erledigt. Die übrigen Einträge sind nach der Konfiguration nicht erreichbar oder
+betreffen nur die Entwicklung; sie werden in K4 angehoben. Die Advisory-Liste von Docling enthält weitere
+Einträge (unter anderem GHSA-73f3-fm24-hwwp, High), die PyPI für Version 2.95.0 nicht meldet; sie sind hier nicht
+bewertet.
