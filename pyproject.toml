@@ -27,7 +27,7 @@ dev = [
 # Models are installed separately once (see docs/documents.md); nothing is downloaded during processing.
 # torch/torchvision are listed so that the CPU-only source below applies to them
 # (uv sources only apply to direct dependencies); their versions are pinned by uv.lock.
-documents = ["docling==2.95.0", "torch", "torchvision"]
+documents = ["docling==2.154.0", "torch", "torchvision"]
 # Optional local embeddings for semantic and hybrid search (CPU-only PyTorch as above):
 #   uv sync --locked --group embeddings
 # Models are fetched once with scripts/fetch_embedding_model.py; search and embedding run offline.
@@ -41,6 +41,10 @@ redaktion = [
 
 [tool.uv]
 default-groups = ["dev", "redaktion"]
+# Lower bounds for transitive packages of the optional documents group, so that a later re-lock cannot
+# go back to versions with known vulnerabilities (K0, 28.11.2026; docs/audits/k0-dokumentverarbeitung.md).
+# A constraint installs nothing by itself.
+constraint-dependencies = ["pillow>=13.0.0", "soupsieve>=4.0.0", "docling-core>=2.104.0"]
 
 [tool.uv.sources]
 # CPU-only PyTorch for the optional documents and embeddings groups on Linux (no CUDA, no GPU requirement).
