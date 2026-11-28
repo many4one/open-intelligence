@@ -1083,7 +1083,7 @@ writes itself; the system stores a reference to the share, never a copy of the c
   author's own wording stays as a version after a share ends, no longer approved or usable; exported files
   that were handed on cannot be called back.
 
-**Collections: dossier and book** (C2.3, ADR-078, proposed). A collection is an ordered list of particular
+**Collections: dossier and book** (C2.3, ADR-078). A collection is an ordered list of particular
 article versions of one workspace; it holds no text of its own and never has more rights than its parts:
 - Page „Sammlungen“, or `knowledge collection create SLUG --title TEXT --kind dossier|buch` and `knowledge
   collection save SLUG --part ARTICLE[:VERSION] …` (the parts in their order; without a version the article's

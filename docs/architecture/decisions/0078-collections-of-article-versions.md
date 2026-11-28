@@ -1,8 +1,10 @@
 # ADR-078: Collections (Dossier, Book) as Ordered Lists of Immutable Article Versions
 
-Status: Proposed
+Status: Accepted
 
-Decision context: Owner brief „Freigabe C2.3 – Sammlungen (Dossier, Buch)“ of 28 November 2026 (Europe/Berlin), binding clarifications 1–8, on the implementation brief presented with the completion of C2.2. Submitted with the pull request for C2.3; it becomes Accepted with the owner's acceptance. Plan and acceptance criteria: [docs/c2-plan.md](../../c2-plan.md).
+Decision context: Owner brief „Freigabe C2.3 – Sammlungen (Dossier, Buch)“ of 28 November 2026 (Europe/Berlin), binding clarifications 1–8, on the implementation brief presented with the completion of C2.2. Plan and acceptance criteria: [docs/c2-plan.md](../../c2-plan.md).
+
+Acceptance reference: Explicit project-owner acceptance on 28 November 2026 (Europe/Berlin), after the third independent code review of pull request #184 at commit `15893fb`, including the documented time limits (section „Time“), the accepted limit for exports made before a protection level was recorded, and the remaining risks listed in docs/c2-plan.md.
 
 Historical relationship: Builds on the editorial workplace of [ADR-068](0068-knowledge-layer-and-editorial-workplace.md) (articles, passage review, approval for a purpose, released export) and applies [ADR-076](0076-sharing-single-claims-between-workspaces.md) and [ADR-077](0077-working-with-shared-claims.md) unchanged to what a collection contains. Both stay valid as they are.
 
