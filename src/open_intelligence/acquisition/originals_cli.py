@@ -216,8 +216,9 @@ def originals(args) -> int:
             print("Export written but its SHA-256 does not match; do not use it.", file=sys.stderr)
             return INTEGRITY
         output_path = target
-        print(f"Exported {retrieval.byte_length:,} bytes to {output_path} (sha256 {retrieval.sha256}, verified); "
-              + ("a copy to hand on" if args.for_third_parties else "a personal working copy, not for passing on"))
+        kind = "a copy to hand on" if args.for_third_parties else "a personal working copy, not for passing on"
+        print(f"Exported {kind}: {retrieval.byte_length:,} bytes to {output_path} (sha256 {retrieval.sha256}, "
+              "verified)")
         return OK
     if action in ("delete", "purge-derived"):
         if not args.confirm:

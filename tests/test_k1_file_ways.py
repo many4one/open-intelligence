@@ -308,7 +308,17 @@ def article(tmp_path, level="standard"):
 
 
 def knowledge_cli_run(store, *arguments):
-    return rep.quiet(knowledge_cli.main, [*arguments, *rep.common(store, "offen")])
+    """(exit code, everything the command wrote): the whole text, since a message that begins with a long
+    path is cut off in the one line ``rep.quiet`` keeps."""
+    import contextlib
+    import io
+    written = io.StringIO()
+    with contextlib.redirect_stdout(written), contextlib.redirect_stderr(written):
+        try:
+            code = knowledge_cli.main([*arguments, *rep.common(store, "offen")])
+        except SystemExit as stop:
+            code = stop.code
+    return code, written.getvalue()
 
 
 @pytest.mark.parametrize("command, name", [("preview", "seite.html"), ("export", "fassung.md")])
