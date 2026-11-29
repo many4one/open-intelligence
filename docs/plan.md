@@ -320,7 +320,10 @@ löst und die dort verbindlich umgesetzt werden:
   Modelllaufzeit noch für Chrome beim PDF-Druck eines Berichts noch für Dokumentbibliotheken (ADR-079,
   Abschnitte 5, 10 und 12; Nicht-Entscheidungen). Eine erzwungene Isolation (etwa eine Stufe `netzisoliert`
   mit Mitteln des Betriebssystems) braucht eine eigene Architekturentscheidung. Bis dahin sagt kein Dokument
-  und kein Vermerk etwas anderes.
+  und kein Vermerk etwas anderes. **Sie muss vor dem produktiven Einsatz mit vertraulichen Dokumenten
+  verbindlich umgesetzt und abgenommen sein.** Ebenfalls dokumentierte Grenze: Wird der Prozess, der einen
+  Bericht druckt, mit `SIGKILL` beendet, läuft Chrome weiter, und der Port, an den seine Seitenanfragen
+  gerichtet sind, wird nicht mehr gehalten.
 - **Berechtigungsprüfung vor jedem externen Modellaufruf**, nicht erst beim Speichern des Ergebnisses:
   eine gemeinsame Stelle, über die jeder Aufruf nach außen geht und die Autorität, Quellbedingungen jedes
   beteiligten Originals und die Schutzstufe des Bereichs prüft, bevor Inhalt das Gerät verlässt

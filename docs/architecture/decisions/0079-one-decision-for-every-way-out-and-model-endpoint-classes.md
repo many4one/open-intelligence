@@ -363,9 +363,12 @@ implementation order said differently.
    the system can use the network in other ways, and nothing here prevents that. Examined, not enforced: see
    Anhang D for what was observed and on what.
 15. **A proof is kept or there is none; a used permit stands in one proof** (final review of `3cbdc84`).
-   After the proof is linked to its name, its directory is synchronized (and, if new, the one above). If that
-   fails, the entry is taken back and the run has no proof; if even that fails, the refusal says that a file
-   not known to be kept stands there, and nothing was stored on it by that run. `record_run` takes the used
+   After the proof is linked to its name, its directory and the one above are synchronized. **Until then it
+   is no proof for any reader:** the unfinished file it was written as stays beside it that long, and a
+   proof that has one is not read. If the synchronization fails, the entry is taken back and the run has no
+   proof. If even that fails, or the process ends in between, the file stays with its unfinished companion
+   and is no proof, now or later, and the permits of its requests stay used: where it is not certain what
+   became of a proof, nothing is recorded a second time. `record_run` takes the used
    permits out of the register one by one under its lock before anything is written, so a permit gets into
    the proof of one run only, also with two calls at once, and gives them back if the call fails. The mark
    of a used proof is synchronized with its directory before the commit that relies on it.
@@ -387,5 +390,8 @@ implementation order said differently.
 - A technically enforced `netzisoliert` level, users, roles and tenants (E). **Binding network isolation
   stays an open architecture requirement** (owner, final review of K1): for model runtimes registered as
   local, for Chrome printing a report, and for document libraries, K1 checks, directs and records, but
-  enforces no isolation. Until a decision on it, no document and no record may say otherwise.
+  enforces no isolation. Until a decision on it, no document and no record may say otherwise. **It must be
+  implemented and accepted before productive use with confidential documents** (owner, 29 November 2026).
+  A second documented limit: if the process that prints a report is killed, Chrome goes on running, and the
+  port its page requests are pointed at is no longer held.
 - A shared writer module for all export manifests (K7, step F); this ADR only defines staging, permit and move.

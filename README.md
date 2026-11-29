@@ -395,7 +395,9 @@ uv run open-intelligence workspace register-model-runtime fall-2 --base-url http
 
 A registration is your statement. "Local" says that the endpoint is registered and addressed on this
 machine; it is **not** proof that the runtime sends nothing on, and network isolation is not enforced: keep
-the runtime without network access while it serves protected content. A listing in
+the runtime without network access while it serves protected content. **Enforced network isolation is an
+open requirement: it has to be implemented and accepted before this is used productively with confidential
+documents** (`docs/plan.md`). A listing in
 `OI_TRUSTED_MODEL_ENDPOINTS` never makes an endpoint local. Every run leaves a proof in the workspace
 (`modell-laeufe/`): which requests were decided and sent, to which class of endpoint, with which checks; it
 holds digests, no text. Error messages and logs hold neither the text of a request nor a key.

@@ -38,7 +38,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.head_ref }}
+          # The commit of the pull request at the moment the label was set, not the branch name: a branch
+          # can move while this job runs, and the summary must name what was really checked.
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
         with:
@@ -156,10 +158,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set +e +o pipefail
           {
             echo "## macOS check (Apple silicon runner)"
+            echo; echo "Checked commit: \`$(git rev-parse HEAD)\` (head of the pull request when the label was set: \`$EXPECTED_SHA\`)"
             echo; echo '```'; cat work/versions.txt work/install.txt 2>/dev/null; echo '```'
             grep -q "exit 0," work/install.txt 2>/dev/null || { echo "Install log:"; echo '```'; tail -40 work/install-log.txt 2>/dev/null; echo '```'; }
             echo; cat work/other-fs.txt 2>/dev/null

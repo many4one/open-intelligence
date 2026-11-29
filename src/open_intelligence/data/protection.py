@@ -750,13 +750,16 @@ def record_run(ctx, authority, run: str, requests) -> dict:
     **A used permit stands in the proof of one run.** The permits are taken out of the register of used
     permits one by one, under its lock, before anything is written: of two calls at the same time that name
     the same permit, one gets it and the other is refused; a permit named twice in one call is refused. If
-    this call fails, whatever the reason, the permits it took go back, so the run can still be recorded."""
+    this call fails **and it is certain that no proof stands**, the permits it took go back, so the run can
+    still be recorded. Where that is not certain (the proof was linked to its name and neither confirmed as
+    kept nor taken back, also when the call is interrupted there), the permits stay out: their requests are
+    not recorded for another run."""
     reserved: dict = {}
     try:
         return _record_run(ctx, authority, run, requests, reserved)
     except BaseException:
         with _REGISTER:
-            for uid, entry in reserved.items():
+            for uid, entry in reserved.items():      # emptied by ``_record_run`` where the outcome is not certain
                 _REDEEMED.setdefault(uid, entry)
         raise
 
@@ -836,42 +839,63 @@ def _record_run(ctx, authority, run: str, requests, reserved: dict) -> dict:
     # the way (the directory, opening, writing, flushing, synchronizing, linking), nothing stands at the place
     # of the proof, the unfinished file is removed, and the caller gets a refusal, never half a proof. A file
     # system that cannot link (no hard links) is refused: there is no other step that is exclusive and whole.
+    #
+    # **The unfinished file is also the sign that the proof is not recorded yet.** It stays beside the proof
+    # until the directory is synchronized, and ``read_run`` takes no proof that has one. So no reader, in this
+    # process or another, uses a proof between the link and the synchronization; a run whose process ends
+    # there has no proof; and where the entry can be neither confirmed nor taken back, what is left is no
+    # proof either. In all those cases the permits stay out of the register (``reserved`` is emptied before
+    # the link): what is not certain is not recorded a second time.
     unfinished = path.with_name(f"{run}.{secrets.token_hex(8)}.unfertig")
-    linked = False
+    certain_none = True              # nothing stands at the name of the proof because of this call
     try:
-        new_directory = not path.parent.is_dir()
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         fd = os.open(unfinished, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
+        kept, certain_none = dict(reserved), False
+        reserved.clear()             # from here on the outcome is not certain until it is established below
         try:
             os.link(unfinished, path)
-        except FileExistsError:
-            raise refused("this run was recorded already") from None
-        linked = True
-        # The proof is kept only with its entry in the directory: the directory is synchronized (and, if it
-        # was made here, the one that holds it). Only then is the run recorded.
-        _sync_directory(path.parent)
-        if new_directory:
-            _sync_directory(path.parent.parent)
-    except OSError as error:
-        # Not known to be kept is not recorded: the entry made here is taken back. If even that fails, the
-        # refusal says that a file stands at the place of the proof; no result was stored on it by this run.
-        left = ""
-        if linked:
-            try:
-                path.unlink()
-            except OSError:
-                left = "; a file that is not known to be kept stands at the place of the proof"
-        raise refused("the proof of the run could not be written "
-                      f"({type(error).__name__}, errno {error.errno}){left}") from None
-    finally:
+        except BaseException as error:
+            if isinstance(error, OSError):               # the link was not made: certain again
+                reserved.update(kept)
+                certain_none = True
+            if isinstance(error, FileExistsError):
+                raise refused("this run was recorded already") from None
+            raise
+        # The proof is kept only with its entry in the directory: the directory is synchronized, and the one
+        # that holds it too (always: another first call may have made the directory a moment ago without
+        # having synchronized that yet). Only then is the run recorded, and only then is the proof one.
         try:
-            unfinished.unlink(missing_ok=True)
-        except OSError:
-            pass                         # it has another name than a proof and is never read as one
+            _sync_directory(path.parent)
+            _sync_directory(path.parent.parent)
+            os.unlink(unfinished)
+        except OSError as error:
+            # Not known to be kept is not recorded: the entry made here is taken back. If that works, it is
+            # certain that no proof stands, and the permits go back. If not, the file stays with its
+            # unfinished companion (no proof for any reader) and the permits stay out.
+            try:
+                os.unlink(path)
+            except OSError:
+                raise refused("the proof of the run could not be written "
+                              f"({type(error).__name__}, errno {error.errno}); a file that is not known to be "
+                              "kept stands at the place of the proof and is no proof; the requests of this "
+                              "run are not recorded again") from None
+            reserved.update(kept)
+            certain_none = True
+            raise
+    except OSError as error:
+        raise refused("the proof of the run could not be written "
+                      f"({type(error).__name__}, errno {error.errno})") from None
+    finally:
+        if certain_none:             # otherwise it stays: it marks what stands beside it as no proof
+            try:
+                os.unlink(unfinished)
+            except OSError:
+                pass                 # it has another name than a proof and is never read as one
     return {**proof, "proof_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
 
 
@@ -882,6 +906,9 @@ def read_run(ctx, run: str) -> dict:
     try:
         if path.is_symlink() or not path.is_file():
             raise ValueError("no file")
+        if any(path.parent.glob(f"{run}.*.unfertig")):
+            # still being recorded, or left by a run whose proof was never confirmed as kept: no proof
+            raise ValueError("not recorded")
         text = path.read_text(encoding="utf-8")
         proof = json.loads(text)
     except (OSError, ValueError):

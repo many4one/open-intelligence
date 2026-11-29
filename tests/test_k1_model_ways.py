@@ -1504,3 +1504,144 @@ def test_one_used_permit_is_not_named_twice_in_one_proof(root):
         protection.record_run(ctx, WITH_CONSENT, "a" * 32, [once, dict(once)])
     assert proofs(root) == []
     assert protection.record_run(ctx, WITH_CONSENT, "a" * 32, [once])["run"] == "a" * 32   # nothing was used up
+
+
+# == remaining work after the final review (``4a7a506``) ================================================
+# the proof of a run when it is not certain what became of it
+
+def _directory_sync(monkeypatch, at_sync):
+    """Call ``at_sync()`` whenever a directory is synchronized (``fsync`` of a directory)."""
+    import stat
+    real = os.fsync
+
+    def fsync(fd):
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            at_sync()
+        return real(fd)
+    monkeypatch.setattr(os, "fsync", fsync)
+
+
+def _the_proof_cannot_be_removed(monkeypatch, runs):
+    real = os.unlink
+
+    def unlink(path, *more, **options):
+        if str(path).startswith(str(runs)) and str(path).endswith(".json"):
+            raise PermissionError(1, "Operation not permitted")
+        return real(path, *more, **options)
+    monkeypatch.setattr(os, "unlink", unlink)
+
+
+def test_a_proof_whose_outcome_is_not_certain_is_no_proof_and_its_permits_stay_used(root, monkeypatch):
+    """Linked, then the directory cannot be synchronized, then the entry cannot be taken back either. On
+    ``4a7a506`` the file left there read as a proof, and the permits went back into the register, so the same
+    requests could be recorded once more for another run."""
+    original(root, "offen", TEXT)
+    ctx = context(root, "offen")
+    runs = ctx.directory / protection.RUNS
+    request = used_permit(ctx)
+
+    def fails():
+        raise OSError(5, "Input/output error")
+    with monkeypatch.context() as patch:
+        _directory_sync(patch, fails)
+        _the_proof_cannot_be_removed(patch, runs)
+        with pytest.raises(StoreError) as caught:
+            protection.record_run(ctx, WITH_CONSENT, "a" * 32, [request])
+    assert "not known to be kept" in str(caught.value.detail)
+    assert (runs / f"{'a' * 32}.json").exists(), "the file could not be removed"
+    with pytest.raises(StoreError):
+        protection.read_run(ctx, "a" * 32)                 # ... and is no proof for anyone
+    assert proofs(root) == []
+    with pytest.raises(StoreError):                        # the requests are not free for another run
+        protection.record_run(ctx, WITH_CONSENT, "b" * 32, [request])
+    with pytest.raises(StoreError):
+        protection.record_run(ctx, WITH_CONSENT, "a" * 32, [request])
+
+
+def test_a_proof_is_no_proof_for_a_reader_before_its_directory_is_synchronized(root, monkeypatch):
+    """Another reader (a second process that stores a result) looks at the proof between the link and the
+    synchronization of the directory. On ``4a7a506`` it read a proof there that was not yet known to be kept."""
+    original(root, "offen", TEXT)
+    ctx = context(root, "offen")
+    seen = []
+
+    def reads():
+        try:
+            protection.read_run(ctx, "a" * 32)
+            seen.append("read as a proof")
+        except StoreError:
+            seen.append("refused")
+        try:
+            protection.use_run(ctx, "a" * 32, "someone else")
+            seen.append("used")
+        except StoreError:
+            seen.append("refused")
+    _directory_sync(monkeypatch, reads)
+    proof = protection.record_run(ctx, WITH_CONSENT, "a" * 32, [used_permit(ctx)])
+    assert seen and set(seen) == {"refused"}, seen
+    assert protection.read_run(ctx, "a" * 32)["proof_sha256"] == proof["proof_sha256"]     # afterwards it is one
+
+
+def test_a_run_that_ended_while_its_proof_was_written_has_no_proof_and_its_permits_stay_used(root, monkeypatch):
+    """The process ends after the link and before the directory is synchronized. Nothing is cleaned up then
+    (here: an interruption nothing handles; ``record_run`` cleans up nothing on it, so the directory is as a
+    killed process leaves it). What stands there is no proof, now or for a later process."""
+    original(root, "offen", TEXT)
+    ctx = context(root, "offen")
+    runs = ctx.directory / protection.RUNS
+    request = used_permit(ctx)
+
+    def ends():
+        raise KeyboardInterrupt
+    with monkeypatch.context() as patch:
+        _directory_sync(patch, ends)
+        with pytest.raises(KeyboardInterrupt):
+            protection.record_run(ctx, WITH_CONSENT, "a" * 32, [request])
+    left = sorted(p.name for p in runs.iterdir())
+    assert len(left) == 2 and f"{'a' * 32}.json" in left and any(name.endswith(".unfertig") for name in left), left
+    with pytest.raises(StoreError):
+        protection.read_run(ctx, "a" * 32)
+    with pytest.raises(StoreError):
+        protection.record_run(ctx, WITH_CONSENT, "b" * 32, [request])
+
+
+def test_the_directory_above_is_synchronized_also_when_another_call_made_the_directory_of_the_proofs(root, monkeypatch):
+    """Two first calls at once: one makes the directory of the proofs, the other finds it there. On
+    ``4a7a506`` only the one that made it synchronized the directory above; the other one's proof then stood
+    in a directory whose own entry was not known to be kept."""
+    import stat
+    original(root, "offen", TEXT)
+    ctx = context(root, "offen")
+    runs = ctx.directory / protection.RUNS
+    runs.mkdir(mode=0o700)                                 # made by the other call, a moment ago
+    real, synced = os.fsync, []
+
+    def fsync(fd):
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            synced.append(os.fstat(fd).st_ino)
+        return real(fd)
+    monkeypatch.setattr(os, "fsync", fsync)
+    protection.record_run(ctx, WITH_CONSENT, "a" * 32, [used_permit(ctx)])
+    assert os.stat(runs).st_ino in synced and os.stat(runs.parent).st_ino in synced
+
+
+def test_two_first_proofs_at_once_are_both_recorded(root):
+    """The directory of the proofs does not exist yet; two runs record their proof at the same time."""
+    original(root, "offen", TEXT)
+    ctx = context(root, "offen")
+    requests = {letter * 32: used_permit(ctx) for letter in "ab"}
+    start, outcomes = threading.Barrier(2), {}
+
+    def record(run):
+        start.wait()
+        try:
+            outcomes[run] = protection.record_run(ctx, WITH_CONSENT, run, [requests[run]])["run"]
+        except StoreError as error:
+            outcomes[run] = error
+    threads = [threading.Thread(target=record, args=(run,)) for run in requests]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(30)
+    assert outcomes == {run: run for run in requests}, outcomes
+    assert sorted(p["run"] for p in proofs(root)) == sorted(requests)

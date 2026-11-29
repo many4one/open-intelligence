@@ -3215,6 +3215,50 @@ stützt; scheitert das, wird nichts gespeichert und der Nachweis bleibt verbrauc
 Ports 9 einen Port über 1023 und einen Verweis mit bis zu 30 Zeichen (der Name ist jetzt länger). Im Wegeinventar:
 `cases/report.py` mit einem gebundenen, nie benutzten Socket; `data/protection.py` mit sieben Schreibstellen.
 
+**Nachtrag K1, Restarbeiten nach der abschließenden Nachprüfung (29.11.2026).** Geprüfter Stand `4a7a506`. Die
+Korrektur der fünf Befunde ist bestätigt; der gehaltene Proxy-Port und die Synchronisation der
+Verwendungsmarkierung vor dem Commit sind angenommen. Vier eng begrenzte Restarbeiten.
+
+*1. Laufnachweis bei unklarem Ausgang.* Fünf neue Tests, vor den Änderungen gegen `4a7a506` ausgeführt: vier rot
+am Verhalten, einer grün.
+
+| Fall | Auf `4a7a506` | Jetzt |
+|---|---|---|
+| Verlinkt, Verzeichnis nicht synchronisierbar, Entfernen scheitert auch | **Bestätigt.** Die zurückgebliebene Datei war als Nachweis lesbar, und die Bescheide gingen zurück ins Register: Dieselben Anfragen ließen sich für einen zweiten Lauf noch einmal nachweisen | Die Datei bleibt mit ihrer unfertigen Begleitdatei stehen und ist für keinen Leser ein Nachweis. Die Bescheide bleiben verbraucht |
+| Konkurrierender Leser zwischen Verlinken und Synchronisation | **Bestätigt.** `read_run` las den Nachweis in diesem Fenster, `use_run` markierte ihn sogar als verwendet | Die unfertige Datei, als die der Nachweis geschrieben wurde, bleibt bis nach der Synchronisation neben ihm stehen; `read_run` nimmt keinen Nachweis, der eine solche Begleitdatei hat. Erst mit ihrem Entfernen ist der Nachweis einer |
+| Prozessende zwischen Verlinken und Synchronisation | **Bestätigt.** Bei einer nicht behandelten Unterbrechung räumte der Code die unfertige Datei weg und gab die Bescheide zurück; der Nachweis war lesbar, sein Verbleib ungewiss. (Bei einem getöteten Prozess wäre er ebenso lesbar gewesen) | Ab dem Verlinken wird bei einer Unterbrechung nichts aufgeräumt und nichts zurückgegeben: Der Zustand ist der eines getöteten Prozesses. Die Datei mit Begleitdatei ist kein Nachweis, auch für spätere Prozesse nicht |
+| Erstes Anlegen des Nachweisverzeichnisses durch zwei Aufrufe zugleich | **Teils bestätigt.** Beide Nachweise entstanden schon dort (Gegenbeleg: Test grün). Aber nur der Aufruf, der das Verzeichnis selbst anlegte, synchronisierte das Verzeichnis darüber; der andere schrieb in ein Verzeichnis, dessen eigener Eintrag noch nicht gesichert sein musste | Das Verzeichnis darüber wird immer synchronisiert |
+
+Die Regel, die daraus folgt und in `record_run` umgesetzt ist: **Bescheide gehen nur zurück, wenn sicher
+feststeht, dass kein Nachweis steht.** Ab dem Verlinken ist das erst wieder sicher, wenn der Eintrag erfolgreich
+zurückgenommen wurde. Die Tabelle des vorigen Nachtrags gilt mit dieser Änderung der vorletzten Zeile: Die
+stehengebliebene Datei ist **kein** Nachweis und die Bescheide sind **nicht** zurück im Register.
+
+Folgen, die bleiben: Nach einem solchen Fehler oder einem Prozessende an dieser Stelle bleiben zwei Dateien im
+Nachweisverzeichnis stehen (`<Lauf>.json` und `<Lauf>.<Zufall>.unfertig`); niemand räumt sie auf, und sie sind
+für niemanden ein Nachweis. Endet der Prozess **nach** der Synchronisation und **vor** dem Entfernen der
+Begleitdatei, ist der Nachweis dauerhaft gespeichert und trotzdem keiner: Der Befehl hatte seinen Erfolg noch
+nicht gemeldet, der Lauf gilt als ohne Nachweis beendet. »Prozessabbruch« ist hier durch eine Unterbrechung im
+selben Prozess nachgestellt, nach der nachweislich nichts aufgeräumt wird; ein eigener getöteter Prozess wurde an
+dieser Stelle nicht gestartet.
+
+*2. macOS-Workflow.* Der Checkout ist an `github.event.pull_request.head.sha` gebunden statt an den Namen des
+Zweigs; die Zusammenfassung nennt den tatsächlich ausgecheckten Commit (`git rev-parse HEAD`) neben dem des Pull
+Requests beim Setzen des Etiketts. Der Docling-Workflow checkt weiter über den Zweignamen aus; das war nicht
+beauftragt und ist unverändert.
+
+*3. Sporadischer Git-Test.* Als eigener Punkt außerhalb von K1 angelegt, Priorität P2:
+[Issue 191](https://github.com/many4one/open-intelligence/issues/191), mit beiden bekannten Fällen, den Läufen und
+den Reproduktionsversuchen. Am eingefrorenen Modul und am Test ist nichts geändert, es gibt keine Wiederholung.
+
+*4. Offene Sicherheitsgrenzen, verbindlich dokumentiert:*
+
+- **Keine erzwungene Netzisolation.** Weder für als lokal eingetragene Modelllaufzeiten noch für Chrome beim
+  PDF-Druck noch für Dokumentbibliotheken. **Sie muss vor dem produktiven Einsatz mit vertraulichen Dokumenten
+  verbindlich umgesetzt und abgenommen werden** (ADR-079, Nicht-Entscheidungen; `docs/plan.md`; README).
+- **Chrome bei `SIGKILL` des übergeordneten Prozesses:** Chrome läuft weiter, der Verweis unter `/tmp` bleibt
+  stehen, und der Port, an den die Seitenanfragen gerichtet sind, wird nicht mehr gehalten. Nicht behoben.
+
 *Vor der endgültigen Abnahme von K1 offen:* die abschließende unabhängige Code- und Architekturprüfung und die
 Abnahme auf dem MacBook des Eigentümers.
 
