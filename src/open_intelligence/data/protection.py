@@ -137,9 +137,10 @@ WAYS = (
                                                "review/__main__.py"), EXEMPT,
            "ratings and originals of the public gold corpus from a store of its own; no content of a workspace"),
     WayOut(19, "evaluation result file (frozen)", ("evaluation/__main__.py", "evaluation/comparable.py"), EXEMPT,
-           "reads a document index named by its path, outside any workspace context, and writes counts, the "
-           "index's scope and providers, digests over all chunks, documents and captures, and the parameters "
-           "of the run; no wording, no chunk or document identifiers (examined in K1, appendix D)"),
+           "reads document indexes named by their path, outside any workspace context, and takes indexes of the "
+           "public area only (both are checked; a workspace's index is refused); writes counts, provider names, "
+           "digests over everything and the checked parameters of the run into a new file; no wording, no "
+           "identifiers (examined in K1, appendix D)"),
 )
 
 
@@ -163,12 +164,14 @@ class Level:
     outputs: frozenset
     endpoints: frozenset
     synchronized_targets: bool                       # may an output go into a folder a sync service uploads
+    unverified_local_process: bool                   # may a local model be asked when the process at its port
+    #                                                  could not be checked (never when the check failed)
 
 
 # One table for every question about a level (B-08). A level that is not here allows nothing.
 LEVELS = {
-    "standard": Level(0, frozenset(Output), frozenset(Endpoint), True),
-    "keine_externe_ki": Level(1, frozenset(Output), frozenset({Endpoint.LOCAL}), False),
+    "standard": Level(0, frozenset(Output), frozenset(Endpoint), True, True),
+    "keine_externe_ki": Level(1, frozenset(Output), frozenset({Endpoint.LOCAL}), False, False),
 }
 
 
@@ -491,7 +494,8 @@ def decide_output(ctx, authority, subject, way: Output, purpose: str, *, files, 
 TRUSTED_ENDPOINTS = "OI_TRUSTED_MODEL_ENDPOINTS"
 # What the guard of the model adapter establishes about a local endpoint before every request (step 3 of K1
 # builds the guard; the decision demands the results already).
-LOCAL_CHECKS = ("connected address", "process at the port", "model identity")
+PROCESS_CHECK, MODEL_CHECK = "process at the port", "model identity"
+LOCAL_CHECKS = ("connected address", PROCESS_CHECK, MODEL_CHECK)
 MANDATORY_LOCAL_CHECKS = ("connected address",)   # where the socket is connected can always be established
 
 
@@ -572,8 +576,16 @@ def decide_model_request(ctx, authority, subject, endpoint: ModelEndpoint, reque
     - a check that is missing refuses (an adapter that does not check cannot ask a local model);
     - a check that failed refuses;
     - ``MANDATORY_LOCAL_CHECKS`` must have passed (they can always be made);
-    - any other may be "not checked", with the reason why it could not be made. The permit then says
-      "not verified" and names it. Nothing that was not checked is ever recorded as passed.
+    - the **process at the port** may be "not checked" (with the reason) only where the level allows it
+      (``Level.unverified_local_process``): ``standard`` does, ``keine_externe_ki`` does not and refuses;
+    - the **model identity** is a question of its own: a contradiction with the registration ("failed") always
+      refuses; a checksum that the runtime does not report, or that is not registered, is "not checked";
+    - whenever a check was not made, the permit says "not verified" and names it. Nothing that was not checked
+      is ever recorded as passed.
+
+    Even "verified" says only that the registered process answers at a local address with the registered
+    model. It does not say that this process sends nothing on: network isolation is not established here
+    (ADR-079: operational safeguards; a technically enforced level is outside K1).
 
     Each check is (name, "passed" | "failed" | "not checked", detail)."""
     if not _is_sha256(request_sha256) or not isinstance(operation, str) or not operation:
@@ -604,6 +616,10 @@ def decide_model_request(ctx, authority, subject, endpoint: ModelEndpoint, reque
                           + ", ".join(MANDATORY_LOCAL_CHECKS))
         if any(result == "not checked" and not detail.strip() for _, result, detail in checks):
             raise refused("a check that was not made names the reason")
+        if PROCESS_CHECK in open_checks and not LEVELS[level].unverified_local_process:
+            raise refused(f"{ctx.label} (protection level {level}) asks a local model only when the process at "
+                          f"its port was checked and is the registered runtime; that check could not be made "
+                          f"({dict((name, detail) for name, _, detail in checks)[PROCESS_CHECK]})")
         verification = "verified" if not open_checks else "not verified: " + ", ".join(open_checks)
         _sources(ctx, authority, facts, (Operation.READ, Operation.PROCESS), passing_on=False)
     else:

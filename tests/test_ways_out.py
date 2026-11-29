@@ -53,7 +53,7 @@ INVENTORY = {
     "data/blocks.py": {"database": 1},
     "data/claim_index.py": {"database": 2, "write": 1},
     "data/original_store.py": {"database": 1, "write": 7},
-    "data/output.py": {"write": 32},
+    "data/output.py": {"write": 34},
     "data/releases.py": {"write": 4},
     "data/scope.py": {"write": 7},
     "data/shares.py": {"database": 1},
@@ -213,6 +213,81 @@ def test_the_evaluation_result_holds_no_wording_and_no_identifier_of_a_chunk(tmp
     assert marker not in written and "Gutachten" not in written and made.sha256 not in written
     assert not any(chunk_id in written for chunk_id in chunk_ids) and made.retrieval_id not in written
     assert json.loads(written)[0]["scope"].startswith("private:")       # it does say whose index it was
+
+
+def _two_indexes(tmp_path):
+    from open_intelligence.cli_common import context
+    from open_intelligence.documents import service
+    from open_intelligence.documents.chunking import ChunkConfig
+    from open_intelligence.documents.extract import ExtractionConfig
+    from protection_fixtures import AUTHORITY, make_store, original
+    root = make_store(tmp_path)
+    page = b"<html><body><h1>Bericht</h1><p>Vertrauliche Angabe 4711 zum Verfahren.</p></body></html>"
+    found = {}
+    for workspace in (None, "streng"):
+        made = original(root, workspace, page, name="g.html")
+        ctx = context(root, workspace)
+        assert service.process(ctx, made.retrieval_id, authority=AUTHORITY, extraction=ExtractionConfig(),
+                               chunking=ChunkConfig()).status == "indexed"
+        found[workspace or "public"] = service.own_index(ctx).path
+    return found["public"], found["streng"]
+
+
+def _evaluation_inputs(tmp_path):
+    import json
+
+    from open_intelligence.evaluation import comparable
+    questions = tmp_path / "questions.json"
+    questions.write_text(json.dumps({"questions": [{"id": "q1", "question": "Vergaben"}]}))
+    gold = tmp_path / "gold"
+    gold.mkdir()
+    (gold / "candidates.jsonl").write_text("{}\n")
+    (gold / "MANIFEST.sha256").write_text(f"{comparable.file_sha256(gold / 'candidates.jsonl')}  candidates.jsonl\n")
+    return ["--baseline-role", "snapshot", "--questions", str(questions), "--gold", str(gold), "--limit", "50",
+            "--mode", "semantic", "--dimensions", "4"]
+
+
+def test_the_evaluation_takes_indexes_of_the_public_area_only(tmp_path, capsys):
+    """Way 19 has no protection decision, so it is limited to public corpora: every command that reads an index
+    refuses a workspace's, whichever of the two indexes it is, and writes nothing."""
+    from open_intelligence.evaluation import __main__ as cli, comparable
+    public, private = _two_indexes(tmp_path)
+    inputs, out = _evaluation_inputs(tmp_path), tmp_path / "ergebnis.json"
+    for command in (["snapshot", str(private)], ["coverage", str(private)],
+                    ["record-baseline", "--baseline", str(private), "--candidate", str(public), *inputs, "--commit", "abc", "--out", str(out)],
+                    ["record-baseline", "--baseline", str(public), "--candidate", str(private), *inputs, "--commit", "abc", "--out", str(out)],
+                    ["verify-comparable", "--baseline", str(public), "--candidate", str(private), *inputs, "--commit", "abc",
+                     "--expect", str(tmp_path / "questions.json"), "--out", str(out)]):
+        assert cli.main(command) == 2, command
+        printed = capsys.readouterr()
+        assert "not public" in printed.err and "4711" not in printed.out + printed.err and not out.exists()
+        assert "private:" not in printed.out                       # nothing about the private index was reported
+    with pytest.raises(comparable.ComparabilityError, match="not public"):
+        comparable.record(public, private, baseline_role="snapshot", questions=tmp_path / "questions.json",
+                          gold=tmp_path / "gold", limit=50, modes=["semantic"], commit="abc", dimensions=4)
+    assert cli.main(["snapshot", str(public)]) == 0 and '"scope": "public"' in capsys.readouterr().out
+    assert cli.main(["public-scope", str(private)]) == 1          # the check itself still answers for any index
+
+
+def test_the_evaluation_writes_only_checked_parameters_into_a_new_file(tmp_path, capsys):
+    from open_intelligence.evaluation import __main__ as cli
+    public, _ = _two_indexes(tmp_path)
+    inputs, out = _evaluation_inputs(tmp_path), tmp_path / "ergebnis.json"
+    run = ["record-baseline", "--baseline", str(public), "--candidate", str(public), *inputs]
+    for commit in ("Vertrauliche Angabe 4711", "abc; rm -rf", "g" * 8, "a" * 41):
+        assert cli.main([*run, "--commit", commit, "--out", str(out)]) == 2 and not out.exists(), commit
+        assert "hexadecimal" in capsys.readouterr().err
+    assert cli.main([*run[:-4], "--mode", "Vertrauliche Angabe", "--dimensions", "4", "--commit", "abc", "--out", str(out)]) == 2
+    assert "retrieval mode" in capsys.readouterr().err and not out.exists()
+    cli.main([*run, "--commit", "abc", "--out", str(out)])
+    first = out.read_text()
+    assert first and "4711" not in first
+    assert cli.main([*run, "--commit", "abc", "--out", str(out)]) == 2          # an existing file is not overwritten
+    assert "File exists" in capsys.readouterr().err and out.read_text() == first
+    (tmp_path / "ziel.json").write_text("bleibt")
+    (tmp_path / "link.json").symlink_to(tmp_path / "ziel.json")
+    assert cli.main([*run, "--commit", "abc", "--out", str(tmp_path / "link.json")]) == 2
+    assert (tmp_path / "ziel.json").read_text() == "bleibt"
 
 
 @pytest.mark.xfail(strict=True, reason="K1 is not finished: ways are still open or use the earlier interface. "

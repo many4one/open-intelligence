@@ -69,8 +69,10 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "snapshot":
+            comparable.require_public(args.index)
             result, ok = comparable.snapshot(args.index), True
         elif args.command == "coverage":
+            comparable.require_public(args.index)
             result = comparable.coverage(args.index, dimensions=args.dimensions)
             ok = result["complete"]
         elif args.command in ("record-baseline", "verify-comparable"):
@@ -111,7 +113,12 @@ def main(argv: list[str]) -> int:
         return 2
     text = json.dumps(result, indent=1, ensure_ascii=False)
     if getattr(args, "out", None):
-        Path(args.out).write_text(text + "\n", encoding="utf-8")
+        try:   # a new file only: nothing that exists is overwritten, and no link is followed
+            with open(args.out, "x", encoding="utf-8") as handle:
+                handle.write(text + "\n")
+        except OSError as error:
+            print(f"error: --out {args.out}: {error.strerror}", file=sys.stderr)
+            return 2
     print(text)
     return 0 if ok else 1
 

@@ -62,6 +62,8 @@ def test_one_table_knows_every_level_and_an_unknown_level_allows_nothing():
         assert protection.allows("standard", what)
         assert not protection.allows("streng_geheim", what) and not protection.allows(None, what)
     assert protection.allows("keine_externe_ki", Endpoint.LOCAL)
+    assert protection.LEVELS["standard"].unverified_local_process
+    assert not protection.LEVELS["keine_externe_ki"].unverified_local_process
     assert not protection.allows("keine_externe_ki", Endpoint.TRUSTED)
     assert not protection.allows("keine_externe_ki", Endpoint.EXTERNAL)
     assert protection.strictest(["standard", "keine_externe_ki"]) == "keine_externe_ki"
@@ -446,11 +448,12 @@ def test_the_class_local_alone_is_no_verification_every_check_must_be_handed_in(
 
 
 def test_a_check_that_could_not_be_made_is_never_a_pass(root):
-    r = original(root, "streng", TEXT)
-    register_local(root, "streng")
+    """Under ``standard`` a process check that could not be made is allowed, and the permit says so."""
+    r = original(root, "offen", TEXT)
+    register_local(root, "offen")
     not_made = (CHECKED[0], ("process at the port", "not checked", "lsof is not installed"),
                 ("model identity", "not checked", "the runtime reports no checksum"))
-    permit = ask(root, "streng", [r.sha256], LOCAL, checks=not_made)
+    permit = ask(root, "offen", [r.sha256], LOCAL, checks=not_made)
     assert permit.local_verification == "not verified: process at the port, model identity"
     record = permit.record()["endpoint"]
     assert record["local_verification"].startswith("not verified")
@@ -458,10 +461,41 @@ def test_a_check_that_could_not_be_made_is_never_a_pass(root):
     assert not any(c[0] == "process at the port" and c[1] == "passed" for c in record["checks"])
     protection.withdraw(permit)
     without_reason = (CHECKED[0], ("process at the port", "not checked", " "), CHECKED[2])
-    assert "names the reason" in refusal(lambda: ask(root, "streng", [r.sha256], LOCAL, checks=without_reason))
+    assert "names the reason" in refusal(lambda: ask(root, "offen", [r.sha256], LOCAL, checks=without_reason))
     # where the socket is connected can always be established: without that, nothing is asked
     unconnected = (("connected address", "not checked", "no socket yet"), CHECKED[1], CHECKED[2])
-    assert "have passed" in refusal(lambda: ask(root, "streng", [r.sha256], LOCAL, checks=unconnected))
+    assert "have passed" in refusal(lambda: ask(root, "offen", [r.sha256], LOCAL, checks=unconnected))
+
+
+def test_keine_externe_ki_asks_a_local_model_only_when_the_process_was_checked(root):
+    """The stricter level refuses when the process at the port could not be checked, whatever the reason."""
+    r = original(root, "streng", TEXT)
+    register_local(root, "streng")
+    for reason in ("lsof is not installed", "permission denied reading the process list", "the check timed out"):
+        unchecked = (CHECKED[0], ("process at the port", "not checked", reason), CHECKED[2])
+        text = refusal(lambda unchecked=unchecked: ask(root, "streng", [r.sha256], LOCAL, checks=unchecked))
+        assert "only when the process at its port was checked" in text and reason in text
+    # the model's checksum is another question: missing, it does not refuse, and it is not called verified
+    no_checksum = (CHECKED[0], CHECKED[1], ("model identity", "not checked", "the runtime reports no checksum"))
+    permit = ask(root, "streng", [r.sha256], LOCAL, checks=no_checksum)
+    assert permit.local_verification == "not verified: model identity"
+    protection.withdraw(permit)
+    # a model that contradicts the registration refuses at every level
+    for workspace in ("streng", "offen"):
+        register_local(root, workspace)
+        other = original(root, workspace, TEXT + workspace.encode())
+        wrong = (CHECKED[0], CHECKED[1], ("model identity", "failed", "the runtime reports another checksum"))
+        assert "is not what answers there" in refusal(
+            lambda workspace=workspace, other=other: ask(root, workspace, [other.sha256], LOCAL, checks=wrong))
+
+
+def test_an_inherited_stricter_level_also_demands_the_process_check(root, monkeypatch):
+    r = original(root, "offen", TEXT)
+    register_local(root, "offen")
+    monkeypatch.setattr(protection.OriginalsSubject, "facts", lambda self, ctx, authority: Facts(
+        ctx.scope, self.reference, (r.sha256,), True, levels=("keine_externe_ki",)))
+    unchecked = (CHECKED[0], ("process at the port", "not checked", "lsof is not installed"), CHECKED[2])
+    assert "only when the process" in refusal(lambda: ask(root, "offen", [r.sha256], LOCAL, checks=unchecked))
 
 
 def test_a_failed_check_of_a_local_runtime_refuses_and_an_unknown_result_is_no_pass(root):

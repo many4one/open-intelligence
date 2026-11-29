@@ -8,7 +8,8 @@ at the last moment, moved only as what the decision named.
 ``release`` does, in this order:
 
 1. **Seal.** Every staged file is read through the opened staging directory and written into new files that
-   only the writer created (``geprueft/``), hashed while it is copied. What the caller staged is not what
+   only the writer created (``geprueft/``), hashed while it is copied. Every byte is written (a write that
+   takes only part is continued), and the new file is read back: it must hold exactly what was read. What the caller staged is not what
    moves: a file handle the caller forgot to close, or a late write into its staging, changes nothing that
    goes out. The sealed files are read-only until they are placed, and their identity (device, inode, size,
    times of last change) is recorded.
@@ -49,10 +50,17 @@ in an order by one of a fixed number of lock files (``TARGET_LOCKS``), chosen by
 These files are created once and never removed, so every process locks the same file for the same target; two
 different targets may share a lock file and then simply wait for each other.
 
+**Across file systems** the copy next to the target is made and checked like the sealed files: new files,
+written completely and read back, read-only until placed, identity recorded, hashed against the permit,
+compared before and after placing, taken back on any difference.
+
 **Cleaning up** (``sweep``). A staging whose lock can be taken belongs to a process that ended and is removed;
 one whose lock is held belongs to a running output and is left alone. Of an interrupted copy onto another file
 system the hidden directory is removed only if it is still the very directory the writer made (device and
-inode as recorded in the store, reached without following a link, holding the operation's marker file).
+inode as recorded in the store, reached without following a link, holding the operation's marker file), and it
+is emptied through its opened descriptor; its name is removed last, with ``rmdir``, so a directory put there
+meanwhile is not touched. Nothing counts as removed that is not gone: what could not be removed is reported
+with the reason, and the record that names it stays until it is.
 
 Limits: once content is placed it cannot be taken back; a block, a revocation or a stricter level after the
 last decision applies to the next output.
@@ -61,13 +69,14 @@ last decision applies to the next output.
 from __future__ import annotations
 
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 import errno
 import fcntl
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path
-import shutil
 import stat
 import uuid
 
@@ -80,6 +89,7 @@ _CHUNK = 1024 * 1024
 _NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 _DIRECTORY = getattr(os, "O_DIRECTORY", 0)
 _READ_DIR = os.O_RDONLY | _DIRECTORY | _NOFOLLOW
+_LOG = logging.getLogger("open_intelligence.output")     # paths and reasons only, never content
 
 
 def _root(ctx) -> Path:
@@ -134,13 +144,23 @@ def _copy_tree(source_fd: int, target_fd: int, *, file_mode: int | None) -> list
                 if not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1:
                     raise refused(f"the staged output holds something that is no plain file ({name})")
                 mode = stat.S_IMODE(opened.st_mode) if file_mode is None else file_mode
-                written = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _NOFOLLOW, 0o600, dir_fd=target_fd)
+                written = os.open(name, os.O_RDWR | os.O_CREAT | os.O_EXCL | _NOFOLLOW, 0o600, dir_fd=target_fd)
                 try:
                     digest, size = hashlib.sha256(), 0
                     while chunk := os.read(source, _CHUNK):
                         digest.update(chunk)
                         size += len(chunk)
-                        os.write(written, chunk)
+                        _write_all(written, chunk)
+                    os.fsync(written)
+                    # what counts is what stands in the new file: it is read back and compared with what was read
+                    stored, stored_size = hashlib.sha256(), 0
+                    os.lseek(written, 0, os.SEEK_SET)
+                    while chunk := os.read(written, _CHUNK):
+                        stored.update(chunk)
+                        stored_size += len(chunk)
+                    if (stored.hexdigest(), stored_size) != (digest.hexdigest(), size) \
+                            or os.fstat(written).st_size != size:
+                        raise refused(f"{name} was not written completely; nothing was put out")
                     os.fchmod(written, mode)
                     os.fsync(written)
                 finally:
@@ -153,6 +173,16 @@ def _copy_tree(source_fd: int, target_fd: int, *, file_mode: int | None) -> list
     return copied
 
 
+def _write_all(fd: int, data: bytes) -> None:
+    """Write every byte: ``os.write`` may write fewer than it was given."""
+    view = memoryview(data)
+    while view:
+        written = os.write(fd, view)
+        if written <= 0:
+            raise OSError(errno.EIO, "nothing could be written")
+        view = view[written:]
+
+
 def _snapshot(directory_fd: int) -> dict[str, tuple]:
     """relative path -> identity of every file and directory below the opened directory (links refused)."""
     found = {}
@@ -163,27 +193,68 @@ def _snapshot(directory_fd: int) -> dict[str, tuple]:
     return found
 
 
+class NotRemoved(Exception):
+    """A directory that should have been removed is still there (the reason says why)."""
+
+
+def _empty(directory_fd: int) -> None:
+    """Remove everything below the opened directory, through that descriptor: nothing is reached by a path
+    that someone could have pointed elsewhere, and no link is followed."""
+    os.fchmod(directory_fd, 0o700)
+    for name in os.listdir(directory_fd):
+        info = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+        if stat.S_ISDIR(info.st_mode):
+            child = os.open(name, _READ_DIR, dir_fd=directory_fd)
+            try:
+                opened = os.fstat(child)
+                if (opened.st_dev, opened.st_ino) != (info.st_dev, info.st_ino):
+                    raise NotRemoved(f"{name} was exchanged while it was being removed")
+                _empty(child)
+            finally:
+                os.close(child)
+            os.rmdir(name, dir_fd=directory_fd)
+        else:
+            os.unlink(name, dir_fd=directory_fd)
+
+
 def _remove_tree(parent_fd: int, name: str, expected: tuple[int, int] | None = None) -> bool:
-    """Remove the directory ``name`` in the opened directory, reached without following a link, and only if it
-    is the directory with device and inode ``expected`` (when given). True if it was removed."""
+    """Remove the directory ``name`` in the opened directory. False: there is no such directory (nothing to
+    remove). True: it was the directory with device and inode ``expected`` (when given) and it is gone now.
+    Raises ``NotRemoved`` if a directory is there that is not the expected one, or if it could not be removed.
+
+    The directory is opened without following a link and compared with ``expected``; its content is removed
+    through that opened descriptor. Only then is the name removed, with ``rmdir``, which removes nothing but
+    an empty directory: if someone put another directory at the name meanwhile, it is left as it is (and
+    reported), unless it is empty too."""
     try:
         info = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
-    except OSError:
+    except FileNotFoundError:
         return False
-    if not stat.S_ISDIR(info.st_mode) or (expected is not None and (info.st_dev, info.st_ino) != tuple(expected)):
-        return False
-    fd = os.open(name, _READ_DIR, dir_fd=parent_fd)
+    except OSError as error:
+        raise NotRemoved(f"{name} cannot be examined ({error.strerror})") from None
+    if not stat.S_ISDIR(info.st_mode):
+        raise NotRemoved(f"{name} is no directory any more")
+    if expected is not None and (info.st_dev, info.st_ino) != tuple(expected):
+        raise NotRemoved(f"{name} is not the directory that was made here")
+    try:
+        fd = os.open(name, _READ_DIR, dir_fd=parent_fd)
+    except OSError as error:
+        raise NotRemoved(f"{name} cannot be opened ({error.strerror})") from None
     try:
         opened = os.fstat(fd)
         if (opened.st_dev, opened.st_ino) != (info.st_dev, info.st_ino):
-            return False
-        for path, directory_fd, child, child_info in _walk(fd):   # make everything below removable
-            if stat.S_ISDIR(child_info.st_mode):
-                os.chmod(child, 0o700, dir_fd=directory_fd)
-        os.fchmod(fd, 0o700)
+            raise NotRemoved(f"{name} was exchanged while it was being removed")
+        try:
+            _empty(fd)
+        except OSError as error:
+            raise NotRemoved(f"{name} could not be emptied ({error.strerror})") from None
     finally:
         os.close(fd)
-    shutil.rmtree(name, dir_fd=parent_fd, ignore_errors=True)
+    try:
+        os.rmdir(name, dir_fd=parent_fd)
+    except OSError as error:
+        raise NotRemoved(f"{name} was emptied but its name could not be removed ({error.strerror}); if another "
+                         "directory stands there now, it was not touched") from None
     return True
 
 
@@ -288,8 +359,11 @@ class Staging:
                 protection.withdraw(permit)
                 if sealed_fd is not None:
                     os.close(sealed_fd)
-                if not self.released:
-                    _remove_tree(own_fd, "geprueft")     # a refused release leaves no sealed copy behind
+                if not self.released:                    # a refused release leaves no sealed copy behind
+                    try:
+                        _remove_tree(own_fd, "geprueft")
+                    except NotRemoved as left:
+                        _LOG.warning("sealed copy of output %s not removed: %s", self.uid, left)
                 os.close(own_fd)
         self.discard()
         return {**permit.record(), "files": [{"path": path, "sha256": sha, "bytes": size}
@@ -307,73 +381,131 @@ class Staging:
                 raise refused(f"the folder {parent} for the output changed since it was checked")
             if info.st_dev != os.fstat(sealed_fd).st_dev:
                 self._copy_across(sealed_fd, parent, parent_fd, name, permit, single)
-            elif single is not None:
-                _place_file(sealed_fd, single, parent_fd, name)
-                now = os.stat(single, dir_fd=sealed_fd, follow_symlinks=False)
-                was = sealed[single]                     # device, inode, size, mtime, ctime, names, mode
-                if (now.st_dev, now.st_ino, now.st_size, now.st_mtime_ns, stat.S_IMODE(now.st_mode), now.st_nlink) \
-                        != (was[0], was[1], was[2], was[3], was[6], 2):      # the same file, with one more name
-                    os.unlink(name, dir_fd=parent_fd)
-                    raise refused("a checked file changed while it was put out; the output was removed again")
-                os.chmod(name, 0o644, dir_fd=parent_fd)
             else:
-                _place_directory(own_fd, "geprueft", parent_fd, name)
-                if _snapshot(sealed_fd) != sealed:       # the opened directory is the one that now is the target
-                    _remove_tree(parent_fd, name, (os.fstat(sealed_fd).st_dev, os.fstat(sealed_fd).st_ino))
-                    raise refused("a checked file changed while it was put out; the output was removed again")
-                _open_up(sealed_fd)
+                _place_checked(own_fd, "geprueft", sealed_fd, sealed, parent_fd, name, single)
             os.fsync(parent_fd)
         finally:
             os.close(parent_fd)
 
     def _copy_across(self, sealed_fd: int, parent: Path, parent_fd: int, name: str, permit, single) -> None:
-        """Target on another file system: copy from the sealed files into a hidden directory next to the
-        target, hashing what is written, and rename it into place only if it is what the permit names."""
+        """Target on another file system: the sealed files are copied into a hidden directory next to the
+        target and from there placed exactly as on one file system. The copy is made of new files that only
+        the writer created, written completely and read back, read-only until placed, with their identity
+        recorded; it must hash to what the permit names; it is compared before and after it is placed."""
         hidden = f".{name}.unfertig-{self.uid}"
         os.mkdir(hidden, 0o700, dir_fd=parent_fd)
         made = os.stat(hidden, dir_fd=parent_fd, follow_symlinks=False)
         mine = (made.st_dev, made.st_ino)
         # recorded in the store before any content is copied, so that ``sweep`` can remove exactly this
         # directory after an interruption: its place, its device and inode
-        (_root(self.ctx) / f"{self.uid}.ziel").write_text(json.dumps(
-            {"parent": str(parent), "name": hidden, "device": mine[0], "inode": mine[1]}), encoding="utf-8")
+        record = _root(self.ctx) / f"{self.uid}.ziel"
+        record.write_text(json.dumps({"parent": str(parent), "name": hidden, "device": mine[0], "inode": mine[1]}),
+                          encoding="utf-8")
         hidden_fd = os.open(hidden, _READ_DIR, dir_fd=parent_fd)
         try:
             if (os.fstat(hidden_fd).st_dev, os.fstat(hidden_fd).st_ino) != mine:
                 raise refused(f"the folder {parent} for the output changed since it was checked")
             os.close(os.open(f".oi-ausgabe-{self.uid}", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=hidden_fd))
-            os.mkdir("inhalt", 0o755, dir_fd=hidden_fd)
+            os.mkdir("inhalt", 0o700, dir_fd=hidden_fd)
             content_fd = os.open("inhalt", _READ_DIR, dir_fd=hidden_fd)
             try:
-                copied = _copy_tree(sealed_fd, content_fd, file_mode=0o644)
+                copied = _copy_tree(sealed_fd, content_fd, file_mode=0o400)
                 os.fsync(content_fd)
                 if protection.content_digest(copied) != permit.content_sha256:
                     raise refused("a checked file changed after the decision; nothing was put out")
-                if single is not None:
-                    _place_file(content_fd, single, parent_fd, name)
-                else:
-                    _place_directory(hidden_fd, "inhalt", parent_fd, name)
+                _place_checked(hidden_fd, "inhalt", content_fd, _snapshot(content_fd), parent_fd, name, single)
             finally:
                 os.close(content_fd)
         finally:
             os.close(hidden_fd)
-            _remove_tree(parent_fd, hidden, mine)     # ours alone: the directory made above, by device and inode
-        (_root(self.ctx) / f"{self.uid}.ziel").unlink(missing_ok=True)
+            try:   # ours alone: the directory made above, by device and inode; its record goes only with it
+                _remove_tree(parent_fd, hidden, mine)
+                record.unlink(missing_ok=True)
+            except NotRemoved as left:
+                _LOG.warning("hidden directory %s of output %s not removed: %s", parent / hidden, self.uid, left)
 
     def discard(self) -> None:
-        """Remove the staging (also after a release, when only the caller's own files are left in it)."""
+        """Remove the staging (also after a release, when only the caller's own files are left in it). The
+        lock file stays if anything of this output could not be removed, so that ``sweep`` finds it again."""
         root = _root(self.ctx)
         root_fd = os.open(root, _READ_DIR)
+        clean = True
         try:
             _remove_tree(root_fd, self.uid)
+        except NotRemoved as left:
+            clean = False
+            _LOG.warning("staging %s not removed: %s", self.uid, left)
         finally:
             os.close(root_fd)
-        (root / f"{self.uid}.ziel").unlink(missing_ok=True)
         if self._lock is not None:
-            (root / f"{self.uid}.lock").unlink(missing_ok=True)
+            if clean and not (root / f"{self.uid}.ziel").exists():
+                (root / f"{self.uid}.lock").unlink(missing_ok=True)
             fcntl.flock(self._lock, fcntl.LOCK_UN)
             os.close(self._lock)
             self._lock = None
+
+
+def _place_checked(holder_fd: int, holder_name: str, content_fd: int, expected: dict, parent_fd: int, name: str,
+                   single) -> None:
+    """Place the checked content (the opened directory ``content_fd``, named ``holder_name`` in the opened
+    ``holder_fd``) at ``name`` in the opened target directory. The same on one file system and across two.
+
+    Before: the content is listed again and must be exactly the recorded files. After: it is compared once
+    more through the descriptor that is still open, and what stands at ``name`` must be the very file or
+    directory that was placed. If not, the output is removed again; if that fails, the error says that it is
+    still there. Only then do the files get their usual permissions."""
+    if _snapshot(content_fd) != expected:
+        raise refused("a checked file changed after the decision; nothing was put out")
+    if single is not None:
+        _place_file(content_fd, single, parent_fd, name)
+        was = expected[single]                                   # device, inode, size, mtime, ctime, names, mode
+        now = os.stat(single, dir_fd=content_fd, follow_symlinks=False)
+        placed_fd = os.open(name, os.O_RDONLY | _NOFOLLOW, dir_fd=parent_fd)
+        try:
+            placed = os.fstat(placed_fd)
+            same = (placed.st_dev, placed.st_ino) == (was[0], was[1]) and (
+                now.st_dev, now.st_ino, now.st_size, now.st_mtime_ns, stat.S_IMODE(now.st_mode), now.st_nlink) == (
+                was[0], was[1], was[2], was[3], was[6], 2)      # the same file, with one more name
+            if not same:
+                _take_back(lambda: os.unlink(name, dir_fd=parent_fd) if (placed.st_dev, placed.st_ino) == (was[0], was[1])
+                           else _not_ours(name), name)
+            os.fchmod(placed_fd, 0o644)
+        finally:
+            os.close(placed_fd)
+        return
+    _place_directory(holder_fd, holder_name, parent_fd, name)
+    ours = os.fstat(content_fd)
+    try:
+        at_name = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+    except OSError:
+        at_name = None
+    if at_name is None or (at_name.st_dev, at_name.st_ino) != (ours.st_dev, ours.st_ino) \
+            or not _unchanged(content_fd, expected):
+        _take_back(lambda: _remove_tree(parent_fd, name, (ours.st_dev, ours.st_ino)), name)
+    _open_up(content_fd)
+
+
+def _unchanged(content_fd: int, expected: dict) -> bool:
+    """Whether the placed content is still exactly the recorded files. Anything that cannot be listed, or is
+    no plain file any more, counts as changed (the output is then taken back, not left where it is)."""
+    try:
+        return _snapshot(content_fd) == expected
+    except Exception:  # noqa: BLE001 - whatever stops the comparison means the content is not as checked
+        return False
+
+
+def _not_ours(name: str):
+    raise NotRemoved(f"what stands at {name} now is not what was placed")
+
+
+def _take_back(remove, name: str):
+    """A checked file changed while it was put out: remove the output again, and say what became of it."""
+    try:
+        remove()
+    except (NotRemoved, OSError) as left:
+        raise refused(f"a checked file changed while it was put out, and the output could NOT be removed again "
+                      f"({left}): look at {name} in the target folder") from None
+    raise refused("a checked file changed while it was put out; the output was removed again")
 
 
 def _open_up(directory_fd: int) -> None:
@@ -436,16 +568,27 @@ def staging(ctx):
         stage.discard()
 
 
-def sweep(ctx) -> list[str]:
+@dataclass
+class Swept:
+    """What ``sweep`` did: what it removed, and what of ended outputs is still there with the reason."""
+    removed: list = field(default_factory=list)
+    left: list = field(default_factory=list)      # (path or record, reason)
+
+
+def sweep(ctx) -> Swept:
     """Remove what outputs of ended processes left behind: their stagings in the store and, where a copy
     onto another file system was interrupted, the hidden directory made for exactly that operation.
 
     A staging whose lock is held belongs to a running output and is not touched. A hidden directory is removed
     only if its record in the store names it, its name carries the operation's id, it is reached without
-    following a link, it has the recorded device and inode and it holds the operation's marker file. Anything
-    else (another directory put in its place, a link, a changed record) is left alone and the record dropped.
-    Returns what was removed."""
-    root, removed = _root(ctx), []
+    following a link, it has the recorded device and inode and it holds the operation's marker file; it is
+    removed through its opened descriptor.
+
+    Nothing is reported as removed that is not gone. Whatever could not be removed, or is not the recorded
+    directory any more, is listed in ``left`` with the reason, and its record and lock file **stay**: the
+    record is the only trace of where content may still lie, and the next sweep tries again. A record goes
+    only when its directory was removed or nothing stands at its place."""
+    root, result = _root(ctx), Swept()
     root_fd = os.open(root, _READ_DIR)
     try:
         for lock in sorted(root.glob("*.lock")):
@@ -461,40 +604,64 @@ def sweep(ctx) -> list[str]:
                     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except OSError:
                     continue   # held: a running output
+                clean = True
                 record = root / f"{uid}.ziel"
-                if record.is_file() and not record.is_symlink():
-                    hidden = _remove_recorded(record, uid)
-                    if hidden:
-                        removed.append(hidden)
-                    record.unlink(missing_ok=True)
-                if _remove_tree(root_fd, uid):
-                    removed.append(str(root / uid))
-                lock.unlink(missing_ok=True)
+                if os.path.lexists(record):
+                    try:
+                        hidden = _remove_recorded(record, uid)
+                        if hidden:
+                            result.removed.append(hidden)
+                        record.unlink()
+                    except (NotRemoved, OSError) as left:
+                        clean = False
+                        result.left.append((str(record), str(left)))
+                try:
+                    if _remove_tree(root_fd, uid):
+                        result.removed.append(str(root / uid))
+                except NotRemoved as left:
+                    clean = False
+                    result.left.append((str(root / uid), str(left)))
+                if clean:
+                    lock.unlink(missing_ok=True)
             finally:
                 os.close(fd)
     finally:
         os.close(root_fd)
-    return removed
+    for path, reason in result.left:
+        _LOG.warning("left by an ended output, not removed: %s (%s)", path, reason)
+    return result
 
 
 def _remove_recorded(record: Path, uid: str) -> str | None:
-    """Remove the hidden directory an interrupted copy recorded, if it is still that very directory."""
+    """Remove the hidden directory an interrupted copy recorded. Returns its path if it was removed, None if
+    nothing stands at the recorded place. Raises ``NotRemoved`` if the record cannot be read, or if something
+    stands there that is not (or no longer) the directory this operation made, or if it could not be removed."""
     try:
+        if record.is_symlink() or not record.is_file():
+            raise ValueError("no plain file")
         data = json.loads(record.read_text(encoding="utf-8"))
         parent, name, expected = Path(data["parent"]), str(data["name"]), (int(data["device"]), int(data["inode"]))
     except (OSError, ValueError, KeyError, TypeError):
-        return None
-    if not name.endswith(f".unfertig-{uid}") or "/" in name or Path(os.path.realpath(parent)) != parent:
-        return None
+        raise NotRemoved("the record of an interrupted output cannot be read; where it copied to is unknown") from None
+    if not name.endswith(f".unfertig-{uid}") or "/" in name:
+        raise NotRemoved("the record of an interrupted output does not name a directory of that output")
+    if Path(os.path.realpath(parent)) != parent:
+        raise NotRemoved(f"the folder {parent} of an interrupted output is reached through a link now")
     try:
         parent_fd = os.open(parent, _READ_DIR)
-    except OSError:
+    except FileNotFoundError:
         return None
+    except OSError as error:
+        raise NotRemoved(f"the folder {parent} of an interrupted output cannot be opened ({error.strerror})") from None
     try:
+        try:
+            os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            return None
         try:
             os.stat(f"{name}/.oi-ausgabe-{uid}", dir_fd=parent_fd, follow_symlinks=False)
         except OSError:
-            return None                           # not (or no longer) the directory this operation made
+            raise NotRemoved(f"{parent / name} does not hold the marker of the output that recorded it") from None
         return str(parent / name) if _remove_tree(parent_fd, name, expected) else None
     finally:
         os.close(parent_fd)

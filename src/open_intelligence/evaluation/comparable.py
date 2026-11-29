@@ -87,6 +87,30 @@ def snapshot(path) -> dict:
             "documents_digest": digest(documents), "captures_digest": digest(captures)}
 
 
+def require_public(*indexes) -> None:
+    """Refuse an index that is not the public area's. This tool reads index files named by their path and
+    writes what it found without a protection decision (audit II, appendix D, way 19); that is acceptable for
+    public corpora only. An index of a workspace is not evaluated here."""
+    for path in indexes:
+        scope = snapshot(path)["scope"]
+        if scope != "public":
+            raise ComparabilityError(f"{Path(path).name}: scope {scope!r}, not public; the evaluation takes "
+                                     "indexes of the public area only")
+
+
+_COMMIT = re.compile(r"[0-9a-fA-F]{1,40}")
+_MODE = re.compile(r"[a-z][a-z-]{0,30}")
+
+
+def check_run_parameters(*, commit, modes) -> None:
+    """What the operator types and the result repeats: a commit is hexadecimal, a mode a short lower-case
+    word. Nothing else is written into a result from the command line."""
+    if not isinstance(commit, str) or not _COMMIT.fullmatch(commit):
+        raise ComparabilityError("--commit is a hexadecimal commit id (up to 40 characters)")
+    if not modes or any(not isinstance(mode, str) or not _MODE.fullmatch(mode) for mode in modes):
+        raise ComparabilityError("--mode is a retrieval mode such as words, semantic or hybrid")
+
+
 def scope_problems(path, providers=PUBLIC_PROVIDERS) -> list[str]:
     """An index that may be published: public scope, captures of allowed providers only."""
     snap = snapshot(path)
@@ -219,6 +243,8 @@ def _report(baseline, candidate, *, baseline_role, questions, gold, limit, modes
         raise ComparabilityError("questions, gold, modes, limit, commit and dimensions are all required")
     if not Path(questions).is_file():
         raise ComparabilityError("questions file not found")
+    check_run_parameters(commit=commit, modes=modes)
+    require_public(baseline, candidate)          # both indexes, before anything of them is reported
     manifest_sha256 = gold_manifest_sha256(gold)
     base, cand = snapshot(baseline), snapshot(candidate)
     checks = [{"check": key, "baseline": base[key], "candidate": cand[key], "equal": base[key] == cand[key]}

@@ -209,6 +209,28 @@ synchronised or publicly reachable directory before the last decision.
 6. **Chrome and Docling.** K1 examines both for outbound connections and temporary files. A property that was not
    examined is not presented as a guaranteed security property, neither in documentation nor in the interface.
 
+### 10. Precision for local model endpoints (proposed by the owner on 29 November 2026)
+
+Proposed as a binding precision of section 5 in the second code review of checkpoint 1 of K1; to be confirmed
+with the approval of checkpoint 3, which builds the guard. The decision (`data/protection.py`) already follows
+it; no caller exists yet.
+
+1. **The class "local" is no technical proof.** It says that an endpoint is registered for the workspace and
+   that the connection is addressed to this machine. The guard of the adapter hands the decision one result for
+   each check (connected address, process at the port, model identity); the decision never fills one in. A
+   missing result refuses.
+2. **`keine_externe_ki`: the process check must have passed.** The process that actually holds the connected
+   port must be established as the registered runtime. A process check that cannot be made (no tool, no
+   permission, a time-out) refuses the request.
+3. **`standard`:** a process check that cannot be made may be allowed; the permit and the record of the run say
+   "not verified" and name the check. It is never recorded as passed.
+4. **Model identity is a question of its own.** A checksum that the runtime does not report, or that is not
+   registered, is "not checked" and does not by itself refuse, at either level. An established contradiction
+   between the model the runtime reports and the registration always refuses.
+5. **No false assurance.** Even with every check passed, the result says only that the registered process
+   answers at a local address with the registered model. It does not say that this process sends nothing on.
+   Technical enforcement of network isolation stays outside K1 (section 5, operational safeguards; E and R).
+
 ## Consequences
 
 - Ways that were open become decided: a workspace without a level no longer produces case packages, compare pages,

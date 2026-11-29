@@ -2325,10 +2325,14 @@ Ergebnis gegenüber der Tabelle oben:
     Anbieter, je eine Prüfsumme über alle Chunks, alle Dokumente und alle Erfassungen, Angaben zu den Vektoren
     (Modellname, Dimension, Prüfsumme), die Prüfsummen der Fragen- und Golddateien, die Parameter des Laufs.
     Kein Wortlaut, keine Chunk- oder Dokumentkennung, kein SHA-256 eines Originals (Test).
-  - **Schutzprüfung:** keine. Der Weg ist als begründete Ausnahme geführt. Die Schutzentscheidung braucht einen
-    Arbeitsbereichskontext, den dieses Werkzeug nicht hat; eine Anbindung wäre eine funktionale Änderung eines
-    eingefrorenen Bausteins ohne Schutzgewinn, weil kein Inhalt hinausgeht. Verbleibend: Die Datei nennt die
-    Bereichskennung und die Anbieternamen eines privaten Index, wenn die Bedienperson einen solchen angibt.
+  - **Schutzprüfung:** keine Schutzentscheidung; dafür ist der Weg **auf öffentliche Korpora begrenzt**
+    (zweite Codeprüfung): Jeder Befehl, der einen Index liest, lehnt einen Index ab, dessen Bereich nicht der
+    öffentliche ist, und zwar für beide Eingangsindizes, bevor etwas berichtet wird. Was die Bedienperson
+    eintippt und das Ergebnis wiederholt, ist geprüft (`--commit` hexadezimal, `--mode` ein kurzes Wort);
+    `--out` legt nur eine neue Datei an, überschreibt nichts und folgt keinem Link. Eine Ausnahme für private
+    Arbeitsbereiche gibt es nicht. Der Befehl `public-scope`, der selbst die Prüfung ist, antwortet weiter für
+    jeden Index. `compare-rankings` liest keine Indizes, sondern zwei Ergebnisdateien, die die Bedienperson
+    übergibt, und schreibt nur auf die Standardausgabe.
 - `case compare` schreibt zusätzlich die Auftragsdatei `auftrag.json` in das Zielverzeichnis, bevor die
   Vergleichsseiten entstehen; das gehört zu Weg 4.
 - **Eine Abhängigkeit von `data/` nach oben bestand schon:** `ScopeContext.claim_index` band verzögert
@@ -2419,9 +2423,8 @@ keines ein:
 | Modellidentität | Ablehnung | Ablehnung | wie Prozess am Port | weiter |
 
 Ein Bescheid für einen lokalen Endpunkt trägt »verified« nur, wenn alle drei bestanden sind. Eine nicht
-durchgeführte Prüfung wird nie als bestanden vermerkt. Offen für die Entscheidung des Eigentümers vor
-Prüfpunkt 3: ob bei `keine_externe_ki` eine nicht durchführbare Prüfung des Prozesses am Port zur Ablehnung
-führen soll (strenger als ADR-079, das sie als Plausibilitätsprüfung führt).
+durchgeführte Prüfung wird nie als bestanden vermerkt. Die Frage, ob bei `keine_externe_ki` eine nicht
+durchführbare Prozessprüfung ablehnen soll, ist mit der zweiten Codeprüfung beantwortet (nächster Nachtrag).
 
 *Nicht bestätigte Vermutungen:*
 
@@ -2440,6 +2443,48 @@ führen soll (strenger als ADR-079, das sie als Plausibilitätsprüfung führt).
 - Der Scan ist statisch (oben).
 - Der Test mit einem zweiten Dateisystem läuft nur, wo `/dev/shm` beschreibbar ist, also nicht unter macOS; die
   übrigen Mehrprozess- und Dateisystemtests laufen dort.
+
+**Nachtrag K1, zweite Korrektur von Prüfpunkt 1 nach der Codeprüfung (29.11.2026).** Geprüfter Stand `d54acd1`.
+
+*Bestätigte Fehler, behoben, je mit Regressionstest und Nachweis auf `d54acd1`:*
+
+| Fehler in `d54acd1` | Behebung | Nachweis auf `d54acd1` |
+|---|---|---|
+| **Unvollständiges Schreiben:** `_copy_tree` beachtete den Rückgabewert von `os.write` nicht. Schrieb das System nur einen Teil, ging eine abgeschnittene Datei hinaus, während Bescheid und Vermerk den Hash der vollständigen nannten. | Es wird geschrieben, bis alle Bytes angenommen sind; danach wird die neue Datei über denselben Deskriptor zurückgelesen und ihr Hash und ihre Größe mit dem Gelesenen verglichen. | Test mit Teilschreibvorgängen: abgeschnittene Datei im Ziel. Tests mit vollem Datenträger, Schreiben ohne Fortschritt, anderen Bytes und zu kurzer Datei auf der Platte: Freigabe scheiterte nicht (6 Fälle). |
+| **Aufräumen meldete Erfolg ohne Erfolg:** `_remove_tree` gab »entfernt« zurück, auch wenn das Löschen scheiterte (`ignore_errors=True`); der Vermerk wurde dann trotzdem gelöscht. | Eigene Ausnahme für »nicht entfernt« mit Grund. Als entfernt gilt nur, was fort ist. Vermerk und Sperrdatei eines Vorgangs **bleiben**, solange etwas von ihm nicht entfernt werden konnte oder an der vermerkten Stelle etwas steht, das nicht das eigene Verzeichnis ist; `sweep` meldet es in `left` mit Grund und versucht es beim nächsten Mal wieder. Ein Vermerk geht nur, wenn sein Verzeichnis entfernt ist oder dort nichts mehr steht. | Eigener Lauf: »removed: True«, Datei noch vorhanden. |
+| **Austausch beim Aufräumen:** Das Verzeichnis wurde geprüft, der Deskriptor geschlossen und dann über den Namen gelöscht. Wurde dazwischen ein anderes Verzeichnis an den Namen gesetzt, wurde dieses gelöscht. | Der Inhalt wird über den geöffneten, geprüften Deskriptor entfernt (keine Pfade, keine Links). Der Name wird zuletzt mit `rmdir` entfernt, das nur ein leeres Verzeichnis entfernt: Ein inzwischen dort stehendes fremdes Verzeichnis bleibt unberührt und wird gemeldet. | Eigener Lauf: fremde Datei nach dem Austausch gelöscht. |
+| **Über Dateisystemgrenzen schwächer geschützt:** Die Kopie neben dem Ziel war beschreibbar, ihre Dateien wurden nicht festgehalten und vor wie nach dem Platzieren nicht verglichen. | Derselbe Ablauf wie auf einem Dateisystem (`_place_checked`): neue Dateien, vollständig geschrieben und zurückgelesen, bis zum Platzieren schreibgeschützt, Identität festgehalten, Hash gegen den Bescheid, Vergleich vor und nach dem Platzieren, Zurücknehmen bei Abweichung. | Tests mit Änderung der Kopie vor dem Platzieren: Ausgabe ging hinaus (5 Fälle). |
+| **Zurücknehmen konnte abbrechen:** (in der Korrektur selbst gefunden) Wurde eine Datei im Augenblick des Verschiebens durch einen Link ersetzt, brach der Nachvergleich mit einer Ablehnung ab und die Ausgabe blieb im Ziel. | Alles, was den Nachvergleich verhindert, gilt als Abweichung; die Ausgabe wird zurückgenommen. | Test für beide Wege. |
+
+*Fehler nach dem Platzieren:* Scheitert das Zurücknehmen einer Ausgabe, sagt die Fehlermeldung ausdrücklich,
+dass sie **nicht** entfernt werden konnte und wo sie liegt. Scheitert nach einer gelungenen Ausgabe nur das
+Entfernen des verborgenen Verzeichnisses, gelingt die Ausgabe; Vermerk und Sperrdatei bleiben, und das nächste
+Aufräumen meldet oder entfernt den Rest.
+
+*Lokale Modellendpunkte, Präzisierung (Vorschlag des Eigentümers, ADR-079 Abschnitt 10, in der Entscheidung
+umgesetzt, Bestätigung mit der Freigabe von Prüfpunkt 3):*
+
+| Prüfung | `keine_externe_ki` | `standard` |
+|---|---|---|
+| verbundene Adresse fehlt, gescheitert oder nicht durchführbar | Ablehnung | Ablehnung |
+| Prozess am Port gescheitert | Ablehnung | Ablehnung |
+| Prozess am Port nicht durchführbar | **Ablehnung** | zugelassen; Bescheid und Laufvermerk sagen »not verified« |
+| Modellidentität widerspricht der Eintragung | Ablehnung | Ablehnung |
+| Modellprüfsumme fehlt (nicht gemeldet oder nicht eingetragen) | zugelassen; »not verified: model identity« | ebenso |
+
+Auch »verified« sagt nur, dass der eingetragene Prozess an einer lokalen Adresse mit dem eingetragenen Modell
+antwortet. Es sagt nicht, dass dieser Prozess nichts weitergibt; Netzisolation wird in K1 nicht technisch
+durchgesetzt.
+
+*Weg 19:* auf öffentliche Korpora begrenzt (oben beim Weg beschrieben).
+
+*Bewusst akzeptierte Restrisiken, zusätzlich zu den oben genannten:*
+
+- Ein Vermerk, dessen Verzeichnis jemand an eine andere Stelle verschoben hat, bleibt mit seiner Sperrdatei im
+  Speicher, bis die Bedienperson ihn entfernt; `sweep` meldet ihn bei jeder Ausgabe. Das ist gewollt: Der Vermerk
+  ist die einzige Spur zu Inhalt, der noch irgendwo liegen kann.
+- Das Zurücklesen prüft, was das Dateisystem dem Prozess zurückgibt, nicht, was auf dem Datenträger steht.
+- Die Begrenzung von Weg 19 beruht auf der Bereichskennung, die im Index selbst steht.
 
 ## Anhang E: Bekannte Schwachstellen der Abhängigkeiten (Abfrage vom 28.11.2026)
 
