@@ -1218,6 +1218,7 @@ def test_a_run_that_ends_abruptly_before_its_proof_leaves_no_result_and_is_not_t
     assert code == 0 and len(net.posted) == 1, "the excerpt is asked again"
     assert again["analysis_id"] == left["analysis_id"] and "provisional" not in again
     assert [run.get("state") for run in again["runs"]] == ["ended without proof", "proven"]
+    assert again["runs"][0]["requests_sent"] == "unknown" and "not known" in said.err
     assert len(again["findings"]) == 1 and again["coverage"]["excerpts_analyzed"] == [1]
 
 
@@ -1297,3 +1298,124 @@ def test_the_mark_of_a_used_proof_is_not_set_when_nothing_is_stored_for_certain(
     assert refused_one["outcome"] == "failed"
     assert not (ctx.directory / protection.RUNS / f"{proof['run']}.verwendet").exists()
     assert store.propose(run, proposal(made.sha256), actor="tester")["outcome"] == "ok"
+
+
+# == acceptance of checkpoint 3: the two remaining conditions =========================================
+# 1: the proof is written under a name of its own, linked exclusively, and never by a step that could overwrite
+
+def used_permit(ctx):
+    subject = protection.originals_subject([hashlib.sha256(TEXT).hexdigest()])
+    endpoint = protection.ModelEndpoint(EXTERNAL, ("203.0.113.5",))
+    permit = protection.decide_model_request(ctx, WITH_CONSENT, subject, endpoint, "1" * 64, operation="op", env={})
+    protection.redeem(permit, ctx=ctx, authority=WITH_CONSENT, way=permit.way, operation="op",
+                      content_sha256="1" * 64, endpoint=endpoint)
+    return {"permit": permit, "transmission": "unknown"}
+
+
+def test_a_file_system_that_cannot_link_gets_no_proof(root, monkeypatch):
+    """Condition 1: on ``ca733a9`` a file system without hard links got the proof by a rename after a look
+    whether the name was free, which is not exclusive. Now it is refused, and nothing is left."""
+    import errno
+    original(root, "offen", TEXT)
+    ctx = context(root, "offen")
+
+    def no_links(source, target, **options):
+        raise OSError(errno.EPERM, "Operation not permitted")
+    monkeypatch.setattr(os, "link", no_links)
+    with pytest.raises(StoreError) as caught:
+        protection.record_run(ctx, WITH_CONSENT, "a" * 32, [used_permit(ctx)])
+    assert "could not be written" in str(caught.value.detail)
+    assert list((ctx.directory / protection.RUNS).iterdir()) == []
+
+
+def test_a_proof_is_never_overwritten_and_other_unfinished_files_are_left_alone(root):
+    """What stands at the name of a proof stays as it is, whatever it is; and a file another attempt left
+    unfinished is not this attempt's to remove (on ``ca733a9`` one fixed name was shared and removed)."""
+    original(root, "offen", TEXT)
+    ctx = context(root, "offen")
+    runs = ctx.directory / protection.RUNS
+    first = protection.record_run(ctx, WITH_CONSENT, "a" * 32, [used_permit(ctx)])
+    kept = (runs / f"{'a' * 32}.json").read_bytes()
+    (runs / f"{'a' * 32}.unfertig").write_text("of another attempt")
+    (runs / f"{'b' * 32}.json").write_text("something else stands here")
+    for run in ("a" * 32, "b" * 32):
+        with pytest.raises(StoreError) as caught:
+            protection.record_run(ctx, WITH_CONSENT, run, [used_permit(ctx)])
+        assert "recorded already" in str(caught.value.detail)
+    assert (runs / f"{'a' * 32}.json").read_bytes() == kept and hashlib.sha256(kept).hexdigest() == first["proof_sha256"]
+    assert (runs / f"{'b' * 32}.json").read_text() == "something else stands here"
+    assert sorted(p.name for p in runs.iterdir()) == [f"{'a' * 32}.json", f"{'a' * 32}.unfertig", f"{'b' * 32}.json"]
+
+
+# 2: a separate analysis process is killed before its proof, and the analysis is continued
+
+class Killing(http.server.BaseHTTPRequestHandler):
+    """A model runtime that answers the first chat request and, when the second one has arrived, kills the
+    process that sent it (SIGKILL: no handler, no cleanup runs there)."""
+    victim, posts, kill = None, [], True
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        body = json.dumps({"data": [{"id": "m"}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        import signal
+        data = self.rfile.read(int(self.headers["Content-Length"]))
+        type(self).posts.append(data)
+        if type(self).kill and len(type(self).posts) == 2:
+            os.kill(type(self).victim.pid, signal.SIGKILL)
+            return
+        body = chat(FOUND if b"Musterbank" in data else {"entities": [], "relationships": [], "claims": []})[2]
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def test_a_killed_analysis_process_leaves_no_result_and_its_transmissions_count_as_unknown(root):
+    """Condition 2, with a real second process: ``analyze-original`` runs as its own process against a server
+    on the loopback address, is killed while its second request is out (the first excerpt is answered and
+    saved, the proof is not written), and the analysis is then continued by another process."""
+    import subprocess
+    import sys
+    Killing.victim, Killing.posts, Killing.kill = None, [], True
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Killing)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{server.server_address[1]}/v1"
+        listeners, how = model_module._listeners(server.server_address[1])
+        names = sorted({name for _, name, _ in listeners or []})
+        register(root, "offen", base_url=url, runtime=(names or ["unbekannt"])[0])
+        text = ("Gutachten. Die Musterbank AG zahlte im Jahr 2025 eine Strafe. " + "Weiterer Text des Gutachtens. " * 200)
+        made = original(root, "offen", text.encode(), name="g.txt")
+        environment = {**{k: v for k, v in os.environ.items() if not k.startswith("OI_")},
+                       "OI_MODEL_BASE_URL": url, "OI_MODEL": "m"}
+        command = [sys.executable, "-m", "open_intelligence", "analyze-original", made.retrieval_id, "--max-chunks", "2",
+                   "--chunk-chars", "2000", "--actor", "tester", "--store", str(root), "--workspace", "offen"]
+        Killing.victim = subprocess.Popen(command, env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        out, err = Killing.victim.communicate(timeout=120)
+        assert Killing.victim.returncode < 0 and len(Killing.posts) == 2, (Killing.victim.returncode, err[-600:])
+        (path,) = (context(root, "offen").directory / "analyses").glob("*.json")
+        left = json.loads(path.read_text())
+        assert left["findings"] == [] and left["coverage"]["excerpts_analyzed"] == [] and "runs" in left
+        assert "not proven" in left["provisional"]["state"] and "unknown" in left["provisional"]["requests_sent"]
+        assert left["provisional"]["record"]["coverage"]["excerpts_analyzed"] == [1]      # answered, not proven
+        assert proofs(root) == []
+        Killing.kill, Killing.posts = False, []
+        done = subprocess.run([*command, "--resume"], env=environment, capture_output=True, timeout=120)
+        assert done.returncode == 0, done.stderr[-600:]
+        assert b"not known" in done.stderr and len(Killing.posts) == 2, "both excerpts are asked again"
+        again = json.loads(path.read_text())
+        assert "provisional" not in again and again["coverage"]["excerpts_analyzed"] == [1, 2]
+        assert [run.get("state") for run in again["runs"]] == ["ended without proof", "proven"]
+        assert again["runs"][0]["requests_sent"] == "unknown"
+        assert len(again["findings"]) == 1 and len(proofs(root)) == 1
+    finally:
+        server.shutdown()
+        server.server_close()

@@ -37,7 +37,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from enum import Enum
-import errno
 import hashlib
 import ipaddress
 import json
@@ -827,16 +826,15 @@ def record_run(ctx, authority, run: str, requests) -> dict:
                      "proof of network isolation. A request of unknown transmission was permitted and begun; "
                      "it may have reached its endpoint."}
     text = json.dumps(proof, indent=1, ensure_ascii=False, sort_keys=True) + "\n"
-    # The proof appears at its place only whole: it is written and synchronized under another name and then
-    # linked to its name (which fails if the name exists: a run is recorded once). Whatever fails on the way
-    # (the directory, opening, writing, flushing, synchronizing, linking), nothing stands at the place of the
-    # proof, the unfinished file is removed, and the caller gets a refusal, never half a proof.
-    unfinished = path.with_suffix(".unfertig")
+    # The proof appears at its place only whole: it is written and synchronized under a name of its own for
+    # this very attempt (a random one, created exclusively) and then linked to the name of the proof. A link
+    # fails if the name exists, so no proof is ever overwritten and a run is recorded once. Whatever fails on
+    # the way (the directory, opening, writing, flushing, synchronizing, linking), nothing stands at the place
+    # of the proof, the unfinished file is removed, and the caller gets a refusal, never half a proof. A file
+    # system that cannot link (no hard links) is refused: there is no other step that is exclusive and whole.
+    unfinished = path.with_name(f"{run}.{secrets.token_hex(8)}.unfertig")
     try:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if os.path.lexists(path):
-            raise refused("this run was recorded already")
-        unfinished.unlink(missing_ok=True)
         fd = os.open(unfinished, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(text)
@@ -846,12 +844,6 @@ def record_run(ctx, authority, run: str, requests) -> dict:
             os.link(unfinished, path)
         except FileExistsError:
             raise refused("this run was recorded already") from None
-        except OSError as error:
-            if error.errno not in (errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP):
-                raise
-            if os.path.lexists(path):     # a file system without hard links: the name of a run is a random id
-                raise refused("this run was recorded already") from None
-            os.rename(unfinished, path)
     except OSError as error:
         raise refused("the proof of the run could not be written "
                       f"({type(error).__name__}, errno {error.errno})") from None

@@ -376,8 +376,16 @@ def main(argv) -> int:
                             "Semantic support, where assessed, is a model judgment on the cited passage, not proof.",
                             "Findings are what the source reports, not verified facts; no independent corroboration."]}
     if isinstance(ended, dict):
+        # The process of that run ended before the proof: what it sent is recorded nowhere. Its saved state
+        # shows the excerpts that were answered, not the requests that were written; so the number of
+        # requests that may have reached the endpoint is said to be unknown, not counted.
         record["runs"].append({"started_at": ended.get("started_at"), "state": "ended without proof",
-                               "note": "this run ended before its proof was recorded; nothing of it is kept"})
+                               "requests_sent": "unknown",
+                               "note": "this run ended before its proof was recorded; nothing of it is kept. "
+                                       "How many of its requests reached the endpoint is not known"})
+        print("An earlier run of this analysis ended before its proof was recorded. Nothing of it is kept; how "
+              "many of its requests reached the endpoint is not known. Its excerpts are analysed again.",
+              file=sys.stderr)
     # ``proven``: the analysis as the runs before this one proved it. Until this run has its proof, that is
     # what the file says at its top level; what this run brings is written under "provisional" only.
     proven = copy.deepcopy(record)
@@ -406,6 +414,7 @@ def main(argv) -> int:
             final = {**derive(proven), "provisional": {
                 "state": "provisional: not proven. The run that brought this has no proof yet; nothing of it "
                          "is a result of the analysis",
+                "requests_sent": "unknown until the proof of the run is recorded",
                 "started_at": run["started_at"], "record": record}}
         if not _save(path, final, ctx, retrieval, authority):
             deleted.append(True)
