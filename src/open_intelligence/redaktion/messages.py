@@ -269,10 +269,31 @@ _FORMS: list[tuple[re.Pattern, str]] = [(re.compile(p), g) for p, g in (
     (r"^file missing: (.+)$", "Datei fehlt: \\1"),
     (r"^file changed: (.+)$", "Datei geändert: \\1"),
     (r"^file not in the manifest: (.+)$", "Datei nicht im Manifest: \\1"),
-    (r"^(.+): the protection level is not set or unknown, so no released export is allowed; .*$",
+    (r"^(.+): the protection level is not set or unknown, so no (?:released export|output to third parties) is "
+     r"allowed; .*$",
      "Vorprüfung abgebrochen: Für \\1 ist keine gültige Schutzstufe festgelegt (fehlt, unbekannt oder nicht "
      "lesbar). Ohne sie verlässt nichts den Bereich, also kein freigegebener Export. Die Stufe auf der Übersicht "
      "festlegen."),
+    # the protection decision at the last moment (K1, ADR-079)
+    (r"^(.+): the protection level is not set or unknown, so no internal working output is allowed; .*$",
+     "Für \\1 ist keine gültige Schutzstufe festgelegt (fehlt, unbekannt oder nicht lesbar). Ohne sie verlässt "
+     "nichts den Bereich, auch keine Vorschau und keine Arbeitsfassung. Die Stufe auf der Übersicht festlegen."),
+    (r"^no preview: (.+)$", "Keine Vorschau: {any:1}"),
+    (r"^no working copy: (.+)$", "Keine Arbeitsfassung: {any:1}"),
+    (r"^original (\w{12}) is blocked here$", "Original \\1 ist hier gesperrt."),
+    (r"^original (\w{12}) may not be used for this: (.+)$", "Original \\1 darf dafür nicht verwendet werden: {any:2}"),
+    (r"^original (\w{12}) cannot be read now, so nothing of it may leave$",
+     "Original \\1 ist derzeit nicht lesbar; nichts davon geht hinaus."),
+    (r"^passage (\d+) of (\S+) was hidden while the output was made \((.+)\); make it again$",
+     "Passage \\1 von \\2 wurde gesperrt, während die Ausgabe entstand ({any:3}). Bitte erneut erstellen."),
+    (r"^nothing of version (\d+) of (\S+) may leave now \(no protection level, or a share it rests on may not be "
+     r"used\)$",
+     "Von Version \\1 von \\2 darf jetzt nichts hinaus (keine Schutzstufe, oder eine zugrunde liegende Teilung "
+     "ist nicht verwendbar)."),
+    (r"^(.+) \(protection level (\w+)\) lets nothing out into a synchronized folder \((.+)\)$",
+     "\\1 (Schutzstufe \\2) gibt nichts in einen synchronisierten Ordner (\\3) aus."),
+    (r"^(.+) exists; an output overwrites nothing \(give a new name(?: or an empty folder)?\)$",
+     "\\1 gibt es schon. Eine Ausgabe überschreibt nichts; bitte einen neuen Namen wählen."),
     (r"^(.+) excludes external model processing \(protection level keine_externe_ki\).*$",
      "\\1 schließt externe KI-Verarbeitung aus (Schutzstufe „keine externe KI“), gleich was die Quellen erlauben."),
     (r"^source restrictions do not permit external-process for purpose '.+'$",

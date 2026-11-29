@@ -29,9 +29,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import html
-import os
 import shutil
-import uuid
 import json
 from pathlib import Path
 import re
@@ -44,8 +42,9 @@ from open_intelligence.cases.report import markdown_blocks
 from open_intelligence.cases.store import CaseError
 from open_intelligence.comparison import pages
 from open_intelligence.core.foundation import Operation, digest
+from open_intelligence.data import output, protection
 from open_intelligence.data.original_store import StoreError
-from open_intelligence.data.protection import Way, authorize
+from open_intelligence.data.protection import Output
 from open_intelligence.data.scope import PROTECTION_LEVELS
 from open_intelligence.knowledge import marks as marks_module, texts
 from open_intelligence.knowledge import shared
@@ -169,8 +168,8 @@ class Exporter:
             self.k.authority.require(Operation.REFERENCE)
         except StoreError:
             obstacles.append("the operator did not allow passing sources on (REFERENCE) for this run")
-        try:  # the workspace's protection level decides first (C1.0c)
-            authorize(self.k.ctx, self.k.authority, Way.EXPORT)
+        try:  # the workspace's protection level decides first (C1.0c); the output itself is decided at the end
+            protection.require_level(self.k.ctx, Output.THIRD_PARTY)
         except StoreError as error:
             if error.code == "protection":
                 # Nothing may leave this workspace: stop at once, without the costly verification of evidence
@@ -442,21 +441,50 @@ class Exporter:
     # -- preview and export ---------------------------------------------------------------------
 
     def preview(self, slug: str, out: Path, *, number: int | None = None) -> Path:
-        """The page of a version as it would look, marked as a preview, written to ``out`` with the KERN
-        files next to it; not recorded, not a release."""
+        """The page of a version as it would look, marked as a preview, written to the new file ``out`` with
+        the KERN files next to it; not recorded, not a release. An internal working output (ADR-079): decided
+        for the workspace's level and its blocks, and put out by the writer, which overwrites nothing."""
         out = Path(out)
+        subject = self.articles.output_subject(slug, number)
+        page = self._preview_page(subject, slug, number, "kern/")
         out.parent.mkdir(parents=True, exist_ok=True)
-        pages.write_assets(out.parent)
-        out.write_text(self.preview_html(slug, number=number), encoding="utf-8")
+        try:
+            with output.staging(self.k.ctx) as stage:
+                (stage.path / out.name).write_text(page, encoding="utf-8")
+                stage.release(self.k.authority, subject, Output.INTERNAL, "preview (not released)", out,
+                              single=out.name)
+        except StoreError as error:
+            if error.code != "protection":
+                raise
+            raise KnowledgeError(f"no preview: {error.detail or error}") from None
+        pages.write_assets(out.parent)   # the stylesheet and fonts of the software, no content of the workspace
         return out
 
     def preview_html(self, slug: str, *, number: int | None = None, assets: str = "kern/") -> str:
-        """The preview page itself (``assets``: where the KERN files are served). Hidden passages show as
-        ``[gesperrt]``; source marks are not checked; the review is stated as it stands."""
+        """The preview page itself (``assets``: where the KERN files are served), decided as an internal
+        working output for exactly the bytes returned (``preview_response``)."""
+        return self.preview_response(slug, number=number, assets=assets).decode("utf-8")
+
+    def preview_response(self, slug: str, *, number: int | None = None, assets: str = "kern/") -> bytes:
+        """The preview page as the bytes of a response to the operator's browser. The decision is made for
+        these bytes, after the page was built: a block or a stricter level set while it was built refuses."""
+        subject = self.articles.output_subject(slug, number)
+        body = self._preview_page(subject, slug, number, assets).encode("utf-8")
+        try:
+            return output.respond(self.k.ctx, self.k.authority, subject, Output.INTERNAL, "preview (not released)",
+                                  body)[0]
+        except StoreError as error:
+            if error.code != "protection":
+                raise
+            raise KnowledgeError(f"no preview: {error.detail or error}") from None
+
+    def _preview_page(self, subject, slug: str, number: int | None, assets: str) -> str:
+        """Hidden passages show as ``[gesperrt]``; source marks are not checked; the review is stated as it
+        stands. Made from what the subject shows, so the decision checks what was shown."""
         raw = self.articles._raw_version(slug, number)
         if raw is None:
             raise KnowledgeError(f"article {slug} has no version")
-        shown, _ = self.articles._shown(raw)
+        shown, _ = subject.shown()
         if shown["body"] is None:
             raise KnowledgeError(f"version {raw['number']} {shown['protected']}; no preview")
         cited = []
@@ -475,7 +503,12 @@ class Exporter:
     def export(self, slug: str, out_dir: Path, *, purpose: str, actor: str, number: int | None = None,
                case: str | None = None, progress=None) -> dict:
         """The released export of an approved version for ``purpose``, after the preflight; any obstacle
-        and nothing is written. ``out_dir`` must be empty or new and lie outside the store."""
+        and nothing is written. ``out_dir`` must be empty or new and lie outside the store.
+
+        The files are made in a staging inside the store. Inside the transaction that records the export, in
+        this order: the last checks, then the protection decision for exactly these files and their move into
+        ``out_dir`` (``data/output``), then the commit. A refusal moves nothing; a commit that fails after the
+        move removes the folder again."""
         out_dir = Path(out_dir).resolve()
         store_root = Path(self.k.ctx.root).resolve()
         if out_dir == store_root or store_root in out_dir.parents:
@@ -488,22 +521,16 @@ class Exporter:
         if progress:
             progress("Dateien schreiben", 1, 1)
         raw = check["version"]
-        shown, _ = self.articles._shown(raw)
+        subject = self.articles.output_subject(slug, raw["number"], purpose=purpose)
+        shown, _ = subject.shown()
         page = self._page(raw, shown, check, preview=False)  # assets in the folder's own kern/
-        # Written into a hidden folder next to the target and moved into place only when complete; a
-        # failure leaves neither a folder nor a recorded export.
         out_dir.parent.mkdir(parents=True, exist_ok=True)
-        staging = out_dir.parent / f".{out_dir.name}.unfertig-{uuid.uuid4().hex[:8]}"
-        try:
-            staging.mkdir()
-            result = self._write(staging, out_dir, slug, raw, page, check, purpose, actor)
-        except BaseException:
-            shutil.rmtree(staging, ignore_errors=True)
-            raise
-        return result
+        with output.staging(self.k.ctx) as stage:   # in the store; a failure leaves neither a folder nor a record
+            return self._write(stage, subject, out_dir, slug, raw, page, check, purpose, actor)
 
-    def _write(self, staging: Path, out_dir: Path, slug: str, raw: dict, page: str, check: dict, purpose: str,
+    def _write(self, stage, subject, out_dir: Path, slug: str, raw: dict, page: str, check: dict, purpose: str,
                actor: str) -> dict:
+        staging = stage.path
         pages.write_assets(staging)
         (staging / "index.html").write_text(page, encoding="utf-8")
         files = sorted(p for p in staging.rglob("*") if p.is_file())
@@ -515,7 +542,7 @@ class Exporter:
             "exported_at": _now(), "exported_by": actor if actor == raw["created_by"] else "recorded internally",
             "software": texts.software_version(),
             "limits": "A source reporting something is not proof that it is true; quotes are excerpts, no full texts."}
-        return self._record(staging, out_dir, files, manifest, article, raw, check, purpose, actor)
+        return self._record(stage, subject, out_dir, files, manifest, article, raw, check, purpose, actor)
 
     def _described(self, slug: str, raw: dict, check: dict, purpose: str) -> dict:
         """What a manifest says about one exported article version: the version, its approval for the purpose,
@@ -547,14 +574,11 @@ class Exporter:
             # the level this version is handed on under; compared again whenever the export is looked at
             "protection": self.articles.protection(slug, raw["number"])}
 
-    def _record(self, staging: Path, out_dir: Path, files: list, manifest: dict, article: dict, raw: dict,
+    def _record(self, stage, subject, out_dir: Path, files: list, manifest: dict, article: dict, raw: dict,
                 check: dict, purpose: str, actor: str) -> dict:
         text = json.dumps(manifest, indent=1, ensure_ascii=False, sort_keys=True) + "\n"
-        (staging / "manifest.json").write_text(text, encoding="utf-8")
+        (stage.path / "manifest.json").write_text(text, encoding="utf-8")
         manifest_sha = digest(text.encode("utf-8"))
-        for path in [*files, staging / "manifest.json"]:  # durable before the export is recorded
-            with open(path, "rb") as handle:
-                os.fsync(handle.fileno())
         moved = False
         try:
             with self.k._transaction() as db:
@@ -563,10 +587,8 @@ class Exporter:
                                        (article["id"], raw["id"], purpose, str(out_dir), manifest_sha, text,
                                         manifest["exported_at"], actor)).lastrowid
                 self._final_check(check, article["slug"], manifest.get("protection"))
-                if out_dir.exists():
-                    out_dir.rmdir()  # checked empty above
-                os.replace(staging, out_dir)  # the export exists only once it is complete and recorded
-                moved = True
+                release(stage, self.k.authority, subject, purpose, out_dir)  # decided now, then moved
+                moved = True  # the export exists only once it is complete and recorded
         except BaseException:
             if moved:  # the record was not committed: no unrecorded released export may remain
                 shutil.rmtree(out_dir, ignore_errors=True)
@@ -581,7 +603,7 @@ class Exporter:
         # The final release: the protection level is read again right now, so a level made stricter
         # (or removed) while a long preflight or a background job ran stops the export here.
         try:
-            authorize(self.k.ctx, self.k.authority, Way.EXPORT)
+            protection.require_level(self.k.ctx, Output.THIRD_PARTY)
         except StoreError as error:
             raise ExportError([error.detail or str(error)]) from None
         # And the shares the version cites, once more: each still usable, in the evidence state the
@@ -702,6 +724,18 @@ class Exporter:
                                 f"({state['protection']}, then {item['protection']})")
                 shares_hit.add(item["share"])
         return affected, self._affected_passages(slug, number, claims_hit, marks_hit, shares_hit)
+
+
+def release(stage, authority, subject, purpose: str, out_dir: Path) -> dict:
+    """The last step of a released export, inside the transaction that records it: the protection decision
+    for exactly the staged files and their move into ``out_dir`` (``data/output``). A refusal is an
+    ``ExportError`` and moves nothing; what became of the output is said in the message."""
+    try:
+        return stage.release(authority, subject, Output.THIRD_PARTY, purpose, out_dir)
+    except StoreError as error:
+        if error.code != "protection":
+            raise
+        raise ExportError([error.detail or str(error)]) from None
 
 
 def _passages_hit(passages: list[dict], claims: set[int], marks: set[str], shares=frozenset()) -> list[dict]:

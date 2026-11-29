@@ -377,8 +377,13 @@ def test_a_preview_states_the_review_as_it_is_and_is_not_recorded(setup, tmp_pat
     assert f"0 von {total} Passagen gültig fachlich geprüft, {total} offen" in page
     assert "wurde vor der Freigabe einzeln fachlich geprüft" not in page and "Jede Passage ist gekennzeichnet" not in page
     s["articles"].review("bericht", 1, asserts_fact=False, basis="keine_tatsache", result="ok", actor="jutta")
-    page = s["exporter"].preview("bericht", tmp_path / "vorschau" / "seite.html").read_text()
+    # K1 (ADR-079): an output overwrites nothing, so the second preview gets a new name (it wrote over the
+    # first until then); the first one is still what it was
+    page = s["exporter"].preview("bericht", tmp_path / "vorschau" / "seite-2.html").read_text()
     assert f"1 von {total} Passagen gültig fachlich geprüft" in page
+    with pytest.raises(KnowledgeError, match="overwrites nothing"):
+        s["exporter"].preview("bericht", tmp_path / "vorschau" / "seite.html")
+    assert f"0 von {total} Passagen" in (tmp_path / "vorschau" / "seite.html").read_text()
     assert s["exporter"].exports() == []
 
 

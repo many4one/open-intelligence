@@ -1,0 +1,232 @@
+"""What an article version, a collection version or a set of claims is for the protection decision (ADR-079,
+section 1: resolution).
+
+The decision (``data/protection``) asks a subject for its ``Facts`` at the moment it decides. The subjects are
+made here, by the resolver functions the stores offer (``Articles.output_subject``,
+``Collections.output_subject``, ``KnowledgeStore.output_subject``); the decision accepts no other object.
+
+What a subject answers is read **now** and **without writing**: a released export asks inside the write
+transaction that records it, so nothing here sweeps or records (``KnowledgeStore.rests_on``,
+``Articles._hidden(record=False)``, ``Articles.protection``).
+
+**Every basis that is used counts, cited or not:** of every claim a version cites, every original behind its
+active evidence of every direction (what supports, contradicts or only gives context) and every Fassung a
+Verlauf finding was computed from; of every source mark, the document or the Fassungen it was bound to at
+approval. The level is the strictest of the workspace's own and everything inherited (shares cited, bases of
+cited claims, also ended ones: ``Articles.protection``).
+
+**What was shown is what is checked.** The page or the Markdown that leaves is made from ``shown()`` of the
+subject, which remembers which passages were hidden then. If a passage that was shown is hidden when the
+decision asks (a block set in between), the subject says so and nothing leaves.
+
+An article version resolved without a purpose is a **working** subject: for a preview or a working copy.
+Source marks are not resolved for it (a preview does not check them), so its sources are not known
+completely; the decision lets it out as an internal working output only.
+"""
+
+from __future__ import annotations
+
+from open_intelligence.data import protection
+from open_intelligence.data.protection import Facts
+from open_intelligence.knowledge import marks as marks_module
+from open_intelligence.knowledge.store import BASIS_HOLDS, KnowledgeError
+
+_TOKEN = protection.resolver_token(__name__)
+
+
+def _mark_originals(entries: dict) -> set[str] | None:
+    """The originals the bound source marks of a version name; None if a binding names none it should."""
+    found = set()
+    for entry in (entries or {}).values():
+        named = [entry["sha256"]] if isinstance(entry, dict) and entry.get("sha256") else \
+            list(entry.get("inputs") or []) if isinstance(entry, dict) else []
+        if not named:
+            return None
+        found |= set(named)
+    return found
+
+
+class ArticleVersionSubject:
+    kind = "article_version"
+
+    def __init__(self, token, articles, slug: str, number: int | None, purpose: str | None):
+        if token is not _TOKEN:
+            raise protection.refused("a subject is made by its resolver (Articles.output_subject)")
+        raw = articles._raw_version(slug, number)
+        if raw is None:
+            raise KnowledgeError(f"article {slug} has no version")
+        self._articles, self._slug, self._number, self._purpose = articles, slug, raw["number"], purpose
+        self._sha256 = raw["sha256"]
+        self._shown_hidden: frozenset | None = None      # positions hidden when the content was made
+        self.reference = f"{articles.article(slug)['uid']}/{raw['number']}" + ("" if purpose else "/working")
+
+    def shown(self) -> tuple[dict, list[dict]]:
+        """The version and its passages as they may be shown now (``Articles._shown``); what leaves is made
+        from this, and the subject remembers what was hidden."""
+        raw = self._articles._raw_version(self._slug, self._number)
+        shown, passages = self._articles._shown(raw)
+        self._shown_hidden = frozenset(shown["hidden_passages"]) if shown["body"] is not None else None
+        return shown, passages
+
+    def facts(self, ctx, authority) -> Facts:
+        articles, k = self._articles, self._articles.k
+        raw = articles._raw_version(self._slug, self._number)
+        obstacles, complete = [], True
+        if raw is None or raw["sha256"] != self._sha256:
+            return Facts(k.ctx.scope, self.reference, (), False)
+        passages = articles._raw_passages(raw)
+        hidden, across = articles._hidden(raw["body"], passages, record=False)
+        if across or self._shown_hidden is None:
+            obstacles.append(f"version {raw['number']} of {self._slug} is hidden or was not prepared for this "
+                             "output")
+        else:
+            late = sorted(set(hidden) - self._shown_hidden)
+            if late:
+                obstacles.append(f"passage {late[0]} of {self._slug} was hidden while the output was made "
+                                 f"({hidden[late[0]]}); make it again")
+        visible = [p for p in passages if p["position"] not in (self._shown_hidden or frozenset())]
+        originals: set[str] = set()
+        for claim, state in k.rests_on({c for p in visible for c in p["claims"]}).items():
+            originals |= set(state["originals"])
+        levels = ()
+        try:
+            level = articles.protection(self._slug, self._number)
+        except KnowledgeError:
+            level = None
+        if level is None:
+            obstacles.append(f"nothing of version {raw['number']} of {self._slug} may leave now (no protection "
+                             "level, or a share it rests on may not be used)")
+        else:
+            levels = (level,)
+        granted = None
+        if self._purpose is not None:
+            granted = next((a for a in raw["approvals"] if a["purpose"] == self._purpose), None)
+            if raw["status"] != "approved" or granted is None or granted["version_sha256"] != raw["sha256"]:
+                obstacles.append(f"version {raw['number']} of {self._slug} is not approved for {self._purpose!r}")
+            if hidden:
+                obstacles.append(f"passage {min(hidden)} of {self._slug} is hidden; a released export shows "
+                                 "every passage")
+            for p in visible:      # the bases of the cited claims must hold, as the preflight demands
+                for claim in p["claims"]:
+                    try:
+                        if k._basis_now(claim)["state"] not in BASIS_HOLDS:
+                            obstacles.append(f"a share claim A{claim} rests on may not be used here now")
+                    except KnowledgeError:
+                        complete = False
+        if marks_module.specs(raw["body"]):
+            bound = _mark_originals(((granted or {}).get("binding") or {}).get("marks"))
+            if self._purpose is None:
+                # a working output: marks are not checked; what an earlier approval bound is listed, no more
+                for approval in raw["approvals"]:
+                    originals |= _mark_originals((approval.get("binding") or {}).get("marks")) or set()
+            elif bound is None or not ((granted or {}).get("binding") or {}).get("marks"):
+                complete = False       # source marks whose documents are not established
+            else:
+                originals |= bound
+        return Facts(k.ctx.scope, self.reference, tuple(sorted(originals)), complete, levels=levels,
+                     obstacles=tuple(dict.fromkeys(obstacles)), version_sha256=raw["sha256"],
+                     working=self._purpose is None)
+
+
+def article_version(articles, slug: str, number: int | None, purpose: str | None) -> ArticleVersionSubject:
+    if purpose is not None and (not isinstance(purpose, str) or not purpose.strip()):
+        raise protection.refused("a released export names its purpose")
+    return ArticleVersionSubject(_TOKEN, articles, slug, number, purpose)
+
+
+class CollectionVersionSubject:
+    """A version of a collection: nothing of its own, every part as the article version it names."""
+    kind = "collection_version"
+
+    def __init__(self, token, collections, slug: str, number: int | None, purpose: str):
+        if token is not _TOKEN:
+            raise protection.refused("a subject is made by its resolver (Collections.output_subject)")
+        version = collections.version(slug, number)
+        if version is None:
+            raise KnowledgeError(f"collection {slug} has no version")
+        self._collections, self._slug, self._number, self._purpose = collections, slug, version["number"], purpose
+        self._sha256, self._events = version["sha256"], len(version["events"])
+        self.reference = f"{collections.collection(slug)['uid']}/{version['number']}"
+        # one subject per part, for exactly the article version the collection names (also an older one)
+        self._parts = [article_version(collections.articles, part["slug"], part["version"], purpose)
+                       for part in version["parts"]]
+
+    def part(self, position: int) -> ArticleVersionSubject:
+        """The subject of the part at ``position`` (from 1): its page is made from its ``shown()``."""
+        return self._parts[position - 1]
+
+    def facts(self, ctx, authority) -> Facts:
+        collections = self._collections
+        k = collections.k
+        version = collections.version(self._slug, self._number)
+        if version is None or version["sha256"] != self._sha256 or len(version["parts"]) != len(self._parts):
+            return Facts(k.ctx.scope, self.reference, (), False)
+        obstacles, originals, levels, complete = [], set(), [], True
+        granted = next((a for a in version["approvals"] if a["purpose"] == self._purpose), None)
+        if version["status"] != "approved" or granted is None or granted["version_sha256"] != version["sha256"]:
+            obstacles.append(f"the collection version is not approved for {self._purpose!r}")
+        if len(version["events"]) != self._events:
+            obstacles.append("the status of the collection changed meanwhile; look at it again")
+        for position, (part, subject) in enumerate(zip(version["parts"], self._parts, strict=True), 1):
+            where = f"part {position} ({part['slug']}, version {part['version']})"
+            identity = collections._part_identity(part)
+            if identity or subject._sha256 != part["sha256"]:
+                obstacles.append(f"{where}: " + (identity[0]["problem"] if identity else "another text"))
+                continue
+            facts = subject.facts(ctx, authority)
+            originals |= set(facts.originals)
+            levels += list(facts.levels)
+            complete = complete and facts.complete
+            obstacles += [f"{where}: {text}" for text in facts.obstacles]
+        return Facts(k.ctx.scope, self.reference, tuple(sorted(originals)), complete, levels=tuple(levels),
+                     obstacles=tuple(dict.fromkeys(obstacles)), version_sha256=version["sha256"])
+
+
+def collection_version(collections, slug: str, number: int | None, purpose: str) -> CollectionVersionSubject:
+    if not isinstance(purpose, str) or not purpose.strip():
+        raise protection.refused("a released export names its purpose")
+    return CollectionVersionSubject(_TOKEN, collections, slug, number, purpose)
+
+
+class ClaimsSubject:
+    """Claims as such (their wording and their quotes), for example as the content of a request to a model."""
+    kind = "claims"
+
+    def __init__(self, token, knowledge, claims: tuple[int, ...]):
+        if token is not _TOKEN:
+            raise protection.refused("a subject is made by its resolver (KnowledgeStore.output_subject)")
+        self._k, self._claims = knowledge, claims
+        now = knowledge.rests_on(claims)
+        if not claims or any(state["uid"] is None for state in now.values()):
+            raise KnowledgeError("a claim named for an output does not exist")
+        self._states = {claim: state["state_uid"] for claim, state in now.items()}
+        self.reference = protection.digest_of(sorted([now[c]["uid"], now[c]["state_uid"]] for c in claims))
+
+    def facts(self, ctx, authority) -> Facts:
+        k = self._k
+        obstacles, originals, levels, complete = [], set(), [], True
+        for claim, state in k.rests_on(self._claims).items():
+            if state["state_uid"] != self._states.get(claim):
+                obstacles.append(f"the evidence of claim A{claim} changed meanwhile; look at it again")
+            if state["hidden"]:
+                obstacles.append(f"claim A{claim} may not be shown ({state['hidden']})")
+            originals |= set(state["originals"])
+            try:
+                basis = k._basis_now(claim)
+            except KnowledgeError:
+                complete = False
+                continue
+            if basis["state"] not in BASIS_HOLDS:
+                obstacles.append(f"a share claim A{claim} rests on may not be used here now")
+            elif basis["state"] != "none":
+                levels.append(basis["protection"])     # None (not known) refuses in the decision
+        return Facts(k.ctx.scope, self.reference, tuple(sorted(originals)), complete, levels=tuple(levels),
+                     obstacles=tuple(dict.fromkeys(obstacles)))
+
+
+def claims(knowledge, claim_ids) -> ClaimsSubject:
+    try:
+        wanted = tuple(sorted({int(claim) for claim in claim_ids}))
+    except (TypeError, ValueError):
+        raise protection.refused("claims are named by their numbers") from None
+    return ClaimsSubject(_TOKEN, knowledge, wanted)

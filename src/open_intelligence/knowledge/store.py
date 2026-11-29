@@ -821,6 +821,36 @@ class KnowledgeStore:
         version, or any Fassung a Verlauf finding was computed from (``_sources``)."""
         return bool(originals) and any(sha in originals for sha in self._sources(db, row))
 
+    def rests_on(self, claims) -> dict[int, dict]:
+        """Per claim what it rests on **now**, for the protection decision (ADR-079): ``uid``, ``state_uid``,
+        ``originals`` (the SHA-256 of every original behind its active evidence of every direction, also what
+        only contradicts or gives context, and every Fassung a Verlauf finding was computed from) and
+        ``hidden`` (why its wording or evidence must not be shown, or None).
+
+        Reads only: nothing is swept, recorded or changed, so it may be asked inside a write transaction of
+        this database. A permission that changed without having been recorded yet is not seen here; the
+        decision reads every stored copy of every original itself."""
+        found = {}
+        with self._db() as db:
+            for claim in sorted({int(c) for c in claims}):
+                row = db.execute("SELECT * FROM claims WHERE id = ?", (claim,)).fetchone()
+                if row is None:
+                    found[claim] = {"uid": None, "state_uid": None, "originals": [], "hidden": "does not exist"}
+                    continue
+                active = set(self._active(db, claim))
+                rows = [dict(r) for r in db.execute("SELECT * FROM evidence WHERE claim = ? ORDER BY id", (claim,))
+                        if r["id"] in active]
+                hidden = self._block(db, "claim", claim) or self._derived_hidden(db, claim)   # as ``claim()``
+                found[claim] = {"uid": row["uid"], "state_uid": self._current_state(db, claim)["uid"],
+                                "originals": sorted({sha for r in rows for sha in self._sources(db, r)}),
+                                "hidden": hidden}
+        return found
+
+    def output_subject(self, claims):
+        """The subject for claims that are to leave this scope (ADR-079): made here, asked by the decision."""
+        from open_intelligence.knowledge import subjects
+        return subjects.claims(self, claims)
+
     def _sweep(self, claims: list[int], cache: dict | None = None) -> None:
         """Withdraw the evidence of these claims whose originals are gone or no longer permitted:
         recorded once, and the claim gets a new evidence state. Runs before every read."""

@@ -670,14 +670,34 @@ class CaseStore:
     def record_release(self, name: str, note: dict, *, actor: str) -> int:
         """Record that a package was given to a recipient (ADR-046). ``note`` is the release
         note of the package; it names recipient, purpose and the SHA-256 of what it contains."""
+        with self.recording_release(name, note, actor=actor) as release_id:
+            return release_id
+
+    @contextmanager
+    def recording_release(self, name: str, note: dict, *, actor: str):
+        """The transaction that records a release: the row is written, then the block runs (the protection
+        decision and the move of the package into its target), then the commit. If the block raises, nothing
+        is recorded."""
         self.get(name)
         with self._db() as db:
-            cursor = db.execute(
-                "INSERT INTO releases (case_name, created_at, actor, recipient, purpose, manifest_sha256, note) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (name, note["created_at"], actor, note["recipient"], note["purpose"], note["manifest_sha256"],
-                 json.dumps(note, ensure_ascii=False, sort_keys=True)))
-            return cursor.lastrowid
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                cursor = db.execute(
+                    "INSERT INTO releases (case_name, created_at, actor, recipient, purpose, manifest_sha256, note) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (name, note["created_at"], actor, note["recipient"], note["purpose"], note["manifest_sha256"],
+                     json.dumps(note, ensure_ascii=False, sort_keys=True)))
+                yield cursor.lastrowid
+                db.execute("COMMIT")
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+
+    def output_subject(self, name: str, *, full_text=()):
+        """The subject for output made of this case (ADR-079): its package, its pages, its coverage page, its
+        order file. ``full_text``: the SHA-256 of the members that go out in full."""
+        from open_intelligence.cases import subjects
+        return subjects.case(self, name, full_text)
 
     def releases(self, name: str) -> list[dict]:
         self.get(name)

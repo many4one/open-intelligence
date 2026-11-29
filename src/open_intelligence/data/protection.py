@@ -106,7 +106,7 @@ class WayOut:
 
 
 DECIDED = "decided here (decide_output / decide_model_request)"
-EARLIER = "decided through the earlier interface (authorize), to be moved in K1"
+EARLIER = "decided through the earlier interface (authorize), to be moved in K1"   # no way is left here
 OWN_CHECK = "inside the store, with a fail-closed check of its own"
 OPEN = "not decided yet: to be connected in K1"
 EXEMPT = "not decided, for the reason noted"
@@ -115,16 +115,17 @@ EXEMPT = "not decided, for the reason noted"
 # connection or answers an HTTP request belongs to an entry here or to the list of places that stay inside
 # (tests/test_ways_out.py); a new one fails that test until it is entered.
 WAYS = (
-    WayOut(1, "article export", ("knowledge/export.py",), EARLIER),
-    WayOut(2, "collection export", ("knowledge/collections.py",), EARLIER),
+    WayOut(1, "article export", ("knowledge/export.py",), DECIDED),
+    WayOut(2, "collection export", ("knowledge/collections.py",), DECIDED),
     WayOut(3, "case package", ("cases/package.py",), OPEN),
     WayOut(4, "compare pages", ("comparison/pages.py", "cases/cli.py"), OPEN),
     WayOut(5, "copy of an original", ("acquisition/originals_cli.py",), OPEN),
     WayOut(6, "FtM export", ("graph/cli.py",), OPEN),
     WayOut(7, "coverage page", ("cases/cli.py",), OPEN),
     WayOut(8, "order file", ("cases/cli.py",), OPEN),
-    WayOut(9, "preview and working copy (command line)", ("knowledge/cli.py", "knowledge/export.py"), OPEN),
-    WayOut(10, "preview and working copy (Redaktion, download)", ("redaktion/writing.py",), OPEN),
+    WayOut(9, "preview and working copy (command line)", ("knowledge/export.py", "knowledge/articles.py"), DECIDED),
+    WayOut(10, "preview and working copy (Redaktion, download)", ("redaktion/writing.py",), DECIDED,
+           "the bytes of the response are decided in knowledge/export.py and knowledge/articles.py (output.respond)"),
     WayOut(11, "share", (), OWN_CHECK, "knowledge/store.py:share, knowledge/shared.py; nothing leaves the store"),
     WayOut(12, "research release", (), OWN_CHECK, "knowledge/research.py, data/releases.py; nothing leaves the store"),
     WayOut(13, "model request, endpoint not listed", ("ai/model.py",), OPEN),
@@ -207,12 +208,18 @@ class Facts:
     levels: tuple = ()                        # recorded levels of everything inherited (shares, bases, parts)
     obstacles: tuple[str, ...] = ()           # what the owning module finds in the way (approval, share, basis)
     version_sha256: str | None = None         # SHA-256 of the checked version, where the subject has one
+    working: bool = False                     # resolved for an internal working output only: sources that could
+    #                                           not be established are not listed, so nothing of it is passed on
 
 
 # kind -> (module, class): the only classes the decision accepts as subjects. A class is entered here in the
 # step that writes its resolver.
 RESOLVERS = {
     "originals": ("open_intelligence.data.protection", "OriginalsSubject"),
+    "article_version": ("open_intelligence.knowledge.subjects", "ArticleVersionSubject"),
+    "collection_version": ("open_intelligence.knowledge.subjects", "CollectionVersionSubject"),
+    "claims": ("open_intelligence.knowledge.subjects", "ClaimsSubject"),
+    "case": ("open_intelligence.cases.subjects", "CaseSubject"),
 }
 _RESOLVER = object()   # handed to subject classes by their module; a subject built without it is refused there
 
@@ -380,7 +387,7 @@ def _subject_facts(ctx, authority, subject) -> Facts:
              and (facts.version_sha256 is None or _is_sha256(facts.version_sha256)))
     if not sound:
         raise refused("the facts of this subject are incomplete or belong to another workspace")
-    if facts.complete is not True:
+    if facts.complete is not True or type(facts.working) is not bool:
         raise refused(f"the sources of this {kind} are not completely known, so nothing of it may leave")
     if facts.obstacles:
         raise refused("; ".join(facts.obstacles))
@@ -440,6 +447,13 @@ def _sources(ctx, authority, facts: Facts, operations, *, passing_on: bool) -> N
             raise refused(f"original {sha[:12]} cannot be read now, so nothing of it may leave") from None
 
 
+def require_level(ctx, what) -> str:
+    """The workspace's own level, if it is known and allows ``what`` (an ``Output`` or an ``Endpoint``); a
+    refusal otherwise. For a check before costly work begins: it sees the workspace's own level only, never
+    what a subject inherits, and it permits nothing. Every output is decided by ``decide_output``."""
+    return _workspace_level(ctx, Facts(ctx.scope, "-", (), True), what)
+
+
 SYNCHRONIZED = (   # folders a service uploads, by the path a target resolves to (heuristic; ADR-079, section 7)
     ("Library", "Mobile Documents"),        # iCloud Drive (also behind ~/Desktop and ~/Documents when enabled)
     ("Library", "CloudStorage"),            # macOS File Provider: Dropbox, OneDrive, Google Drive, Box
@@ -478,6 +492,9 @@ def decide_output(ctx, authority, subject, way: Output, purpose: str, *, files, 
     passing_on = way is Output.THIRD_PARTY
     authority.require(Operation.REFERENCE if passing_on else Operation.READ)
     facts = _subject_facts(ctx, authority, subject)
+    if facts.working and passing_on:
+        raise refused("this was resolved for an internal working output; nothing of it is passed on to third "
+                      "parties")
     level = _workspace_level(ctx, facts, way)
     if target is not None and not LEVELS[level].synchronized_targets:
         service = synchronized_folder(target)
@@ -592,6 +609,8 @@ def decide_model_request(ctx, authority, subject, endpoint: ModelEndpoint, reque
         raise refused("a model request is decided for its body (SHA-256) and its operation")
     authority.require(Operation.READ)
     facts = _subject_facts(ctx, authority, subject)
+    if facts.working:
+        raise refused("this was resolved for an internal working output; nothing of it is sent to a model")
     kind, registration = endpoint_class(ctx, endpoint, env=env)
     level = _workspace_level(ctx, facts, kind)
     try:

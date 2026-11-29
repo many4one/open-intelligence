@@ -23,18 +23,17 @@ The command line and the Redaktion are adapters over this class.
 from __future__ import annotations
 
 import json
-import os
 import shutil
-import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
 from open_intelligence.comparison import pages
 from open_intelligence.core.foundation import digest
+from open_intelligence.data import output
 from open_intelligence.data.scope import PROTECTION_LEVELS
 from open_intelligence.knowledge import texts
 from open_intelligence.knowledge.articles import _SLUG, Articles, VersionConflict
-from open_intelligence.knowledge.export import ExportError, Exporter, _e, verify_files
+from open_intelligence.knowledge.export import ExportError, Exporter, _e, release, verify_files
 from open_intelligence.knowledge.store import COLLECTION_KINDS, KnowledgeError
 
 FORMAT = "open-intelligence/collection-export/v1"
@@ -422,23 +421,26 @@ class Collections:
         if check["obstacles"]:
             raise ExportError(check["obstacles"])
         version, collection = check["version"], self.collection(slug)
+        subject = self.output_subject(slug, version["number"], purpose=purpose)
         out_dir.parent.mkdir(parents=True, exist_ok=True)
-        staging = out_dir.parent / f".{out_dir.name}.unfertig-{uuid.uuid4().hex[:8]}"
-        try:
-            staging.mkdir()
-            return self._write(staging, out_dir, collection, version, check, purpose, actor)
-        except BaseException:
-            shutil.rmtree(staging, ignore_errors=True)
-            raise
+        with output.staging(self.k.ctx) as stage:   # in the store; a failure leaves neither a folder nor a record
+            return self._write(stage, subject, out_dir, collection, version, check, purpose, actor)
 
-    def _write(self, staging: Path, out_dir: Path, collection: dict, version: dict, check: dict, purpose: str,
+    def output_subject(self, slug: str, number: int | None = None, *, purpose: str):
+        """The subject for one version of a collection that is to leave this scope (ADR-079): every part as
+        the article version the collection names, also where the article has newer ones."""
+        from open_intelligence.knowledge import subjects
+        return subjects.collection_version(self, slug, number, purpose)
+
+    def _write(self, stage, subject, out_dir: Path, collection: dict, version: dict, check: dict, purpose: str,
                actor: str) -> dict:
+        staging = stage.path
         pages.write_assets(staging)
         listed, described = [], []
         for item in check["parts"]:
             part, part_check = item["part"], item["check"]
             raw = part_check["version"]
-            shown, _ = self.articles._shown(raw)
+            shown, _ = subject.part(item["position"]).shown()   # what is shown is what the decision checks
             name = f"{item['position']:02d}-{part['slug']}.html"
             (staging / name).write_text(self.exporter._page(raw, shown, part_check, preview=False), encoding="utf-8")
             listed.append(f'<li><a href="{_e(name)}">{_e(shown["title"] or part["title"])}</a> '
@@ -473,9 +475,6 @@ class Collections:
         text = json.dumps(manifest, indent=1, ensure_ascii=False, sort_keys=True) + "\n"
         (staging / "manifest.json").write_text(text, encoding="utf-8")
         manifest_sha = digest(text.encode("utf-8"))
-        for path in [*files, staging / "manifest.json"]:  # durable before the export is recorded
-            with open(path, "rb") as handle:
-                os.fsync(handle.fileno())
         moved = False
         try:
             with self.k._transaction() as db:
@@ -500,10 +499,8 @@ class Collections:
                     except ExportError as error:
                         raise ExportError([f"part {item['position']} ({item['part']['slug']}): {o}"
                                            for o in error.obstacles]) from None
-                if out_dir.exists():
-                    out_dir.rmdir()  # checked empty above
-                os.replace(staging, out_dir)  # the export exists only once it is complete and recorded
-                moved = True
+                release(stage, self.k.authority, subject, purpose, out_dir)  # decided now, then moved
+                moved = True  # the export exists only once it is complete and recorded
         except BaseException:
             if moved:  # the record was not committed: no unrecorded released export may remain
                 shutil.rmtree(out_dir, ignore_errors=True)

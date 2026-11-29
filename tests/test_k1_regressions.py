@@ -69,8 +69,16 @@ WAYS = {
 }
 
 
-@not_connected
-@pytest.mark.parametrize("way", sorted(WAYS))
+# The file ways that are not connected to the decision yet: their refusal tests are expected to fail. A way is
+# taken out of this set in the commit that connects it; with checkpoint 2 of K1 the set is empty.
+NOT_CONNECTED: frozenset = frozenset({"case compare (4)", "case package (3)", "compare pages (4)", "copy of an original (5)", "coverage page (7)", "order file (8)"})
+
+
+def ways(names):
+    return [pytest.param(way, marks=not_connected) if way in NOT_CONNECTED else way for way in sorted(names)]
+
+
+@pytest.mark.parametrize("way", ways(WAYS))
 @pytest.mark.parametrize("level", [None, "rein_lokal"], ids=["no level", "unknown level"])
 def test_without_a_known_level_nothing_is_written(tmp_path, way, level):
     """Scenario ``wege-hinaus``: a workspace without a level, or with one this version does not know."""
@@ -97,8 +105,8 @@ def test_with_a_level_and_permitted_sources_every_way_still_works(tmp_path, way)
     assert out.is_file() or rep.files_of(out), f"{way}: nothing was written"
 
 
-@not_connected
-@pytest.mark.parametrize("way", ["case package (3)", "compare pages (4)", "case compare (4)", "copy of an original (5)"])
+@pytest.mark.parametrize("way", ways(["case package (3)", "compare pages (4)", "case compare (4)",
+                                      "copy of an original (5)"]))
 def test_an_internal_upload_without_a_public_origin_is_not_passed_on(tmp_path, way):
     """Scenario ``interner-upload``: the knowledge export refuses such a source; so does every other way to
     third parties."""
