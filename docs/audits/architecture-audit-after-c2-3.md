@@ -2537,6 +2537,144 @@ Erwartet: kein Test mit dem Grund »needs a second file system« übersprungen, 
 Ziel; bei Ausgaben mit eigenem Vermerk in einer Datenbank (Exporte, Prüfpunkt 2) entscheidet der Aufrufer, was
 daraus folgt. Die Werte der Profilbeschreibung eines öffentlichen Index werden ungeprüft wiederholt (oben).
 
+**Nachtrag K1, Prüfpunkt 2: Anbindung der Dateiwege (29.11.2026).** Prüfpunkt 1 ist in der vierten
+Codeprüfung angenommen (`8b88937`), ebenso Abschnitt 10 von ADR-079. Dieser Nachtrag beschreibt den Stand nach
+der Anbindung aller Dateiwege. Die Modellwege 13 bis 15 folgen in Prüfpunkt 3.
+
+*Die Wege und wie sie jetzt entschieden werden:*
+
+| Nr. | Weg | Stelle im Code | Gegenstand (Auflöser) | Art | Besonderheit |
+|---|---|---|---|---|---|
+| 1 | Artikelexport | `knowledge/export.py:Exporter.export` | Artikelfassung mit Zweck (`Articles.output_subject`) | an Dritte | Entscheidung und Verschieben in der Transaktion, die den Export vermerkt |
+| 2 | Sammlungsexport | `knowledge/collections.py:Collections.export` | Sammlungsfassung (`Collections.output_subject`), je Teil die genannte Artikelfassung | an Dritte | wie 1 |
+| 3 | Fallpaket | `cases/package.py:build` | Fall (`CaseStore.output_subject`) | an Dritte | Entscheidung und Verschieben in der Transaktion, die die Freigabe vermerkt |
+| 4 | Vergleichsseiten | `comparison/pages.py:put_out` (`compare`, `case compare`) | Originale bzw. Fall | an Dritte | Ausschnittsseiten für Dokumente, die nicht vollständig weitergegeben werden dürfen; Bereich nur aus der Kommandozeile |
+| 5 | Kopie eines Originals | `acquisition/originals_cli.py` | Originale | an Dritte | Volltextregel nicht angewandt (unten, offene Entscheidung) |
+| 6 | FtM-Export | `graph/cli.py` | Originale: jede Quelle der ausgegebenen Begleitdatei | an Dritte | – |
+| 7 | Abdeckungsseite | `cases/coverage.py:put_out` | Fall | an Dritte | – |
+| 8 | Auftragsdatei | `cases/package.py:put_out_order` | Fall | an Dritte | – |
+| 9 | Vorschau, Arbeitsfassung (Kommandozeile) | `Exporter.preview`, `Articles.write_markdown` | Artikelfassung ohne Zweck | interne Arbeitsausgabe | – |
+| 10 | Vorschau, Arbeitsfassung (Redaktion) | `Exporter.preview_response`, `Articles.markdown_response` | wie 9 | interne Arbeitsausgabe | gebunden an die gesendeten Bytes (`output.respond`), nichts auf der Platte |
+| 16 | Berichtsexport (eingefroren) | `reports/cli.py`, `--out-dir` | Originale: jedes Original einer gesammelten Passage, auch nicht zitierter | an Dritte | nur Anbindung (E4) |
+
+`authorize` hat für Dateiausgaben keinen Aufrufer mehr; es bleibt bis Prüfpunkt 3 für die Modellwege. Ein Test
+verlangt, dass jedes Modul eines entschiedenen Dateiwegs `data/output` benutzt und kein Dateiweg mehr offen ist.
+
+*Die Auflöser (`knowledge/subjects.py`, `cases/subjects.py`):*
+
+| Gegenstand | Grundlagen, die er nennt | Stufe | Hindernisse, die er selbst meldet |
+|---|---|---|---|
+| Artikelfassung | von jeder zitierten Aussage jedes Original hinter den aktiven Belegen jeder Richtung (auch widersprechende und Kontextbelege, die der Export nicht zitiert) und jede Fassung, aus der ein Verlaufsbefund berechnet wurde; von den Quellenmarken das Dokument oder die Fassungen, an die die Freigabe sie gebunden hat | `Articles.protection`: strengste aus Bereich, zitierten Teilungen und Grundlagen zitierter Aussagen, auch beendeter | keine Freigabe für den Zweck; eine gezeigte Passage ist inzwischen gesperrt; Grundlage einer Aussage nicht verwendbar; keine Stufe |
+| Sammlungsfassung | die Vereinigung ihrer Teile, je für genau die genannte Artikelfassung (auch eine ältere, wenn der Artikel neuere hat) | strengste der Teile | Freigabe der Sammlung; Teil nicht mehr die aufgenommene Fassung; Hindernisse der Teile |
+| Aussagen | wie bei der Artikelfassung je Aussage | über die Grundlagen der Aussagen | Aussage gesperrt; Belegstand geändert; Grundlage nicht verwendbar |
+| Fall | jedes Mitglied, bestätigt oder vorgeschlagen (die Abdeckung nennt und vergleicht auch vorgeschlagene) | die des Bereichs | ein vollständig ausgegebenes Dokument ist kein Mitglied mehr; Fall gelöscht und neu angelegt |
+
+Die Auflöser lesen nur (kein Nachführen von Rücknahmen, kein Vermerk), weil ein freigegebener Export sie in
+seiner Schreibtransaktion fragt; ein Test stellt das fest. Eine Rücknahme, die noch nicht vermerkt ist, sieht
+der Auflöser deshalb nicht; die Entscheidung liest jede gespeicherte Kopie jedes genannten Originals selbst.
+
+**Was gezeigt wurde, wird geprüft.** Seite und Markdown entstehen aus dem, was der Gegenstand selbst als
+zeigbar herausgibt (`shown()`); er merkt sich, welche Passagen dabei gesperrt waren. Ist bei der Entscheidung
+eine Passage gesperrt, die gezeigt wurde, geht nichts hinaus. Ein Gegenstand, aus dem nichts erstellt wurde,
+wird abgelehnt.
+
+**Arbeitsausgaben.** Eine Artikelfassung ohne Zweck ist ein Gegenstand für Vorschau und Arbeitsfassung. Eine
+Vorschau prüft keine Quellenmarken, ihre Grundlagen sind also nicht vollständig bekannt. Die Entscheidung lässt
+einen solchen Gegenstand nur als interne Arbeitsausgabe hinaus (neues Feld `Facts.working`, Ablehnung für
+Ausgaben an Dritte und Modellanfragen).
+
+*Reihenfolge von Entscheidung, Verschieben und Vermerk in der Datenbank:*
+
+| Weg | Reihenfolge | Bei Ablehnung | Wenn der Commit nach dem Verschieben scheitert |
+|---|---|---|---|
+| 1, 2 | Schreibtransaktion beginnt, Zeile des Exports, letzte Prüfungen (`_final_check`), Entscheidung für die versiegelten Dateien, Verschieben, Commit | nichts im Ziel, kein Vermerk | Ordner wird entfernt, kein Vermerk (bestehender Test, unverändert) |
+| 3 | Schreibtransaktion der Falldatenbank beginnt, Zeile der Freigabe, Entscheidung, Verschieben, Commit | nichts im Ziel, kein Vermerk | Ordner wird entfernt, kein Vermerk (neuer Test) |
+| 4 bis 9, 16 | kein Vermerk in einer Datenbank: Entscheidung, Verschieben | nichts im Ziel | – |
+| 10 | Antwort wird erstellt, dann für ihre Bytes entschieden, dann gesendet | keine Antwort mit Inhalt | – |
+
+Bis K1 schrieb das Fallpaket zuerst ins Ziel und vermerkte danach; ein Abbruch dazwischen hinterließ ein Paket
+ohne Vermerk.
+
+*Gewollte Änderungen des Verhaltens:*
+
+| Änderung | Grund |
+|---|---|
+| Ohne Stufe oder mit unbekannter Stufe schreiben Fallpaket, Vergleichsseiten, Kopie, FtM-Export, Abdeckungsseite, Auftragsdatei, Vorschau, Arbeitsfassung und Berichtsexport nichts | ADR-071, ADR-079 |
+| Interne Uploads ohne öffentliche Herkunft gehen nicht mehr in Ausgaben an Dritte; **das betrifft auch die Vergleichsseiten** (`compare`, `case compare`) eines Falls mit einem solchen Dokument | Auftrag, Abschnitt 7; Szenario `interner-upload` |
+| Vergleichsseiten zeigen von Dokumenten, die nach den Regeln ihrer Quelle nicht vollständig weitergegeben werden dürfen, Ausschnittsseiten wie das Fallpaket | Volltextregel für Weg 4 |
+| Nichts wird überschrieben: `--replace` bei `compare` und `case compare` entfällt; eine zweite Vorschau, Arbeitsfassung, Abdeckungsseite oder Auftragsdatei braucht einen neuen Namen; der FtM-Export braucht einen neuen oder leeren Ordner | Präzisierung 4 |
+| Eine Auftragsdatei, die einen anderen Bereich nennt als die Kommandozeile (oder einen Bereich, wenn die Kommandozeile keinen nennt), wird abgelehnt | B-16, A10 |
+| Der FtM-Export eines leeren Graphen wird abgelehnt (keine Grundlage benannt) | vollständige Herkunft |
+| Ein Bereich mit `keine_externe_ki` schreibt nichts in einen synchronisierten Ordner | ADR-079, Abschnitt 7 |
+
+*B-16 (Teil):* `comparison.run`, `comparison.load` und das Fallpaket arbeiten mit dem Kontext, den der Adapter
+übergibt (`ctx`, `authority`; das Fallpaket mit dem Kontext seines Fallspeichers), statt ihn aus Speicherpfad
+und Bereichsnamen selbst zu bilden. Die frühere Form mit `store` und `workspace` bleibt für Aufrufer im
+Speicher (`knowledge.recompute_case`) und für bestehende Tests; der Rest von B-16 gehört zu Schritt E.
+
+*Änderung am Kommandozeilenvertrag (`tests/cli_contract.json`):* nur der Wegfall von `--replace` bei `compare`
+und `case compare`.
+
+*Geänderte bestehende Tests, einzeln:*
+
+| Test | Änderung | Grund |
+|---|---|---|
+| `test_export.py::test_a_preview_states_the_review_as_it_is_and_is_not_recorded` | die zweite Vorschau bekommt einen neuen Dateinamen; zusätzlich wird geprüft, dass die erste nicht überschrieben wird | nichts wird überschrieben |
+| `test_comparison.py::test_cli_writes_pages_and_refuses_to_overwrite_without_replace` (jetzt `…_and_overwrites_nothing`) | erwartet die Ablehnung statt des Überschreibens mit `--replace`; prüft, dass die Seiten unverändert bleiben und die Option nicht mehr angenommen wird | wie oben |
+| `test_cases.py`: Hilfsfunktion `put` | Dokumente eines Arbeitsbereichs werden mit öffentlicher Herkunft gespeichert | acht Tests bauen Vergleichsseiten aus solchen Dokumenten; ohne Herkunft werden sie jetzt abgelehnt. Was die Tests prüfen (Struktur, Verlauf, Bezüge), ist unverändert |
+| `test_cases.py::test_cli_from_import_to_pages` | nur der Kommentar an der letzten Zeile | `--replace` gibt es nicht mehr |
+| `test_massgaben.py::test_renamed_chains_keep_their_pages_and_statements`, `…::test_a_comparison_reads_each_version_once` | der Aufruf von `comparison.run` nennt den Bereich (`workspace="fall"`) | der Bereich kommt vom Aufrufer, nicht mehr aus dem Auftrag (Plan 2.7, B-16) |
+| `test_output_writer.py` (in diesem PR entstanden) | zwei Ersatzfunktionen nehmen das neue Argument für die Zugriffsrechte an | Schreiber, unten |
+
+Kein Test wurde entfernt, übersprungen oder in seiner Aussage abgeschwächt.
+
+*Restpunkte aus der vierten Codeprüfung, mit diesem Stand erledigt:*
+
+| Punkt | Behebung | Nachweis |
+|---|---|---|
+| Fehler beim Aufräumen nach dem Platzieren wurden als `not placed` gemeldet | Liegt die Ausgabe geprüft im Ziel, gelingt die Freigabe auch dann, wenn die Zwischenablage nicht entfernt werden kann (sie bleibt für `sweep`); jeder andere Fehler nach dem Platzieren trägt `in target` | Test für drei Stellen und beide Wege, rot auf `8b88937` |
+| Weg 19: Beschreibung des Einbettungsprofils konnte freien Text enthalten | Ausgegeben werden nur bekannte Felder in geprüfter Form; die Vorsätze für Anfragen und Dokumente als SHA-256 ihres Textes; alles andere wird gezählt, nicht gezeigt | Test mit vertraulichem Wortlaut im Profil |
+| Der macOS-Workflow blieb bei gescheiterter Suite grün | Der Schritt endet mit dem Ergebnis der Suite; die folgenden Schritte und die Zusammenfassung laufen trotzdem (`if: always()`) | – (am Lauf sichtbar) |
+
+Die Abnahme auf dem MacBook des Eigentümers bleibt verbindlich vor dem endgültigen Merge von K1.
+
+Am Schreiber selbst ist sonst nur eines geändert: Platzierte Dateien bekommen die Zugriffsrechte, mit denen der
+Aufrufer sie bereitgestellt hat (höchstens 0755, für den Besitzer immer lesbar und schreibbar), statt fest 0644.
+Der Berichtsexport schreibt seine Dateien nur für die Bedienperson (0600); ein bestehender Test verlangt das.
+
+*Bekannte Grenzen dieses Stands:*
+
+- Vor der Entscheidung legen die Befehle höchstens den übergeordneten Ordner des Ziels an (leer); nach einer
+  Ablehnung bleibt ein so angelegter leerer Ordner stehen.
+- Die Vorschau schreibt die KERN-Dateien (Schriften und Stilvorlage der Software, kein Inhalt eines Bereichs)
+  nach der Freigabe neben die Seite, wie bisher ohne den Schreiber.
+- Eine Rücknahme wegen geänderter Quellregeln, die der Wissensspeicher noch nicht vermerkt hat, sieht der
+  Auflöser nicht; sie wird von der Entscheidung an den gespeicherten Kopien erkannt.
+- Die Auflöser nennen bei einer Arbeitsausgabe nur Grundlagen der gezeigten Passagen; Quellenmarken werden
+  dabei nicht aufgelöst.
+
+*Offene Entscheidungen des Eigentümers (nichts davon ist stillschweigend entschieden):*
+
+1. **Vergleichsseiten und interne Uploads.** Die lokale Ansicht eines Falls mit einem internen Upload ohne
+   öffentliche Herkunft lässt sich nicht mehr erzeugen. Das folgt aus der Einordnung von Weg 4 als Ausgabe an
+   Dritte. Soll die Ansicht für solche Fälle erhalten bleiben, wäre sie als interne Arbeitsausgabe einzuordnen
+   (dann ohne Weitergaberegeln, mit entsprechender Kennzeichnung der Seiten).
+2. **Kopie eines Originals (Weg 5) und Volltextregel.** Eine Kopie ist immer der volle Text. Die Regel der
+   Entscheidung für Volltexte lässt nur amtliche Quellen zu; angewandt würde sie jede Kopie eines anderen
+   Originals ablehnen, auch die einer Stellungnahme zum eigenen Lesen. Sie ist deshalb für Weg 5 nicht
+   angewandt (der Auftrag nennt sie nur für Weg 4). Folge: Auch ein Original, dessen Quelle die vollständige
+   Weitergabe untersagt, wird kopiert, wenn alle übrigen Regeln es erlauben.
+3. **Fallpaket mit `--full-text` (Erlaubnis der Bedienperson).** Dokumente, die das Paket auf eine vermerkte
+   Erlaubnis hin vollständig enthält, werden der Entscheidung nicht als »vollständig« gemeldet, weil ihre Regel
+   nur die Regel der Quelle kennt. Ein Verbot der Quelle lehnt das Paket weiter selbst ab.
+4. **`--replace`.** Entfällt. Soll es eine Möglichkeit geben, eine Ansicht zu erneuern, braucht sie eine eigene
+   Regel (zum Beispiel das Entfernen eines Ordners, den nachweislich dieselbe Ausgabe angelegt hat).
+
+*Nicht Teil von Prüfpunkt 2:* die Modellwege und der Wächter (Prüfpunkt 3); das Chrome-Profil für den PDF-Druck
+und die Untersuchung von Chrome, Docling und den Fehlerpfaden (Arbeitspaket 7); die Tabelle »Geltungsstatus
+heute« (Arbeitspaket 8). Chrome druckt im Fallpaket jetzt aus der Zwischenablage im Speicher; sein Profil liegt
+weiter dort, wo `cases/report.py` es anlegt.
+
 ## Anhang E: Bekannte Schwachstellen der Abhängigkeiten (Abfrage vom 28.11.2026)
 
 **Prüfdatum:** 28.11.2026. **Quelle der Einträge:** die JSON-Schnittstelle von PyPI je Paket und Version

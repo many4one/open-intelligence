@@ -320,20 +320,49 @@ vectors after a profile change or into a different chunk under a reused SQLite r
 ## Find shared wording between documents
 
 ```sh
-uv run open-intelligence compare examples/vergleich-jstg2007.json --out ANSICHT_DIR --actor "your-name" [--replace]
+uv run open-intelligence compare examples/vergleich-jstg2007.json --out NEW_DIR --workspace fall-jstg2007 --actor "your-name"
 ```
 
 A comparison order (JSON, format `open-intelligence/comparison-order/v1`) names source
 documents (for example lobby letters) and target documents (draft, committee report,
-enacted law) by the SHA-256 of their stored originals, plus the workspace to read from.
+enacted law) by the SHA-256 of their stored originals. The workspace is the one of the command line
+(`--workspace`); an order that names another one is refused.
 `compare` checks every source against every target and writes static pages to `--out`:
 `index.html` (a matrix of passages and shared words per pair), one side-by-side page per
 pair with matches (`paar-S1-T2.html`; differing words marked, page and character range
 on both sides, link to the original at that page) and `ergebnis.json` (all locations,
 parameters and the hash of the order). The pages need no server, network or JavaScript;
 open `index.html` in a browser. Passages made only of statute references (`§ 43 Abs. 1
-Satz 1 Nr. 1 …`) are counted separately and folded away. A non-empty `--out` is only
-overwritten with `--replace`.
+Satz 1 Nr. 1 …`) are counted separately and folded away.
+
+### What leaves a workspace as a file (ADR-079)
+
+Every command that writes content out of the store asks one decision first (`data/protection.py`) and
+writes through one writer (`data/output.py`): `compare`, `case compare`, `case package`, `case coverage
+--out`, `case order --output`, `originals export`, `graph export-ftm`, `report --out-dir`, the released
+exports of articles and collections, and the preview and Markdown working copy of an article (also as
+downloads in the Redaktion). What this means when you use them:
+
+- **A workspace needs a protection level.** Without one, or with one this version does not know, none of
+  these commands writes anything (`workspace protect`).
+- **Nothing is overwritten.** The target must be a new file, or a new or empty folder. `compare` and
+  `case compare` have no `--replace` any more; write a second run into a new folder. The same holds for
+  a preview, a working copy, a coverage page and an order file.
+- **The content is made inside the store** (`<store>/ausgaben/`), decided for exactly its files, and only
+  then moved to the target. A refusal leaves nothing in the target.
+- **Outputs to third parties** (everything above except preview and working copy) are refused if an
+  original they rest on is blocked, no longer stored, has a stored copy whose rules do not permit reading
+  and referencing, or is an internal upload without a public origin (import it with `--public-url` if it
+  comes from a public page). A case counts with all its members, also proposed ones.
+- **Compare pages show excerpts** of a document that may not be passed on in full under the rules of its
+  source (for example a statement from the Lobbyregister), as a package does; official documents are shown
+  in full. The stored original can be read in the Redaktion.
+- **Preview and working copy** are internal working outputs: the level and the blocks apply, the rules for
+  passing on do not. They are not for handing on.
+- A workspace at `keine_externe_ki` writes nothing into a folder a synchronization service uploads
+  (iCloud Drive, Dropbox, OneDrive, Google Drive and similar; recognized by the path, a heuristic).
+
+Once a file lies in its target, the system cannot take it back; what you do with it is yours to decide.
 
 ### Cases: collect documents under a question, generate the order
 

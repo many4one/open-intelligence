@@ -288,8 +288,8 @@ den Entwurf gelangt ist.
 ## Nachvollziehen
 
 ```bash
-uv run open-intelligence case compare verbraucherkredit --out ~/open-intelligence-data/cases/fall-verbraucherkredit/ansicht --replace --workspace fall-verbraucherkredit --actor NAME
+uv run open-intelligence case compare verbraucherkredit --out ~/open-intelligence-data/cases/fall-verbraucherkredit/ansicht-neu --workspace fall-verbraucherkredit --actor NAME
 ```
 
-Dann in `ansicht/verlauf.html` den Block „BGB“ → § 506 und „BDSG“ öffnen; die
+Dann in `ansicht-neu/verlauf.html` den Block „BGB“ → § 506 und „BDSG“ öffnen; die
 Maßgaben stehen auf den Seiten `geaendert-A….html` der geänderten Vorschriften.

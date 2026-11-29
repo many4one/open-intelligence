@@ -101,6 +101,29 @@ def test_every_such_module_belongs_to_a_way_or_stays_inside_the_store():
     assert all(reason.strip() for reason in INSIDE.values())
 
 
+def test_every_decided_file_way_goes_through_the_writer():
+    """A module of a way that is decided here puts content out through ``data/output`` (staging and release, or
+    a decided response), and no file way is left open or on the earlier interface."""
+    import ast
+    from pathlib import Path
+    import open_intelligence
+    package = Path(open_intelligence.__file__).parent
+    for way in protection.WAYS:
+        if way.number in (13, 14, 15):
+            continue                      # model requests: checkpoint 3 of K1
+        assert way.state in (protection.DECIDED, protection.OWN_CHECK, protection.EXEMPT), way
+        if way.state != protection.DECIDED or way.number == 10:   # 10: decided in the modules of way 9 (its note)
+            continue
+        for module in way.modules:
+            tree = ast.parse((package / module).read_text(encoding="utf-8"))
+            imported = {alias.name for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)
+                        and node.module == "open_intelligence.data" for alias in node.names}
+            assert "output" in imported, f"way {way.number}: {module} does not use data/output"
+    writing = (package / "redaktion/writing.py").read_text(encoding="utf-8")
+    assert "preview_response(" in writing and "markdown_response(" in writing
+    assert "preview_html(" not in writing and "export_markdown(" not in writing
+
+
 def test_the_list_of_ways_is_whole_and_says_how_each_is_decided():
     numbers = [way.number for way in protection.WAYS]
     assert numbers == list(range(1, len(numbers) + 1)) and len(numbers) >= 18
