@@ -28,7 +28,10 @@ docker compose run --rm oi analyze-original <ID> --model <model> --allow-externa
 - The root filesystem is read-only, all capabilities are dropped and no ports
   are published. To use your own model server (for example in your tailnet),
   list its exact base URL in `OI_TRUSTED_MODEL_ENDPOINTS`; any endpoint not
-  listed is treated as external and needs `--allow-external`.
+  listed is treated as external and needs `--allow-external`. A listed endpoint is
+  administratively trusted, not local: it gets content only of originals that permit external
+  processing, and a workspace at `keine_externe_ki` does not use it (README, "What is sent to a
+  model").
 - The image builds for linux/amd64 (and arm64). Dependencies are installed from
   `uv.lock`.
 

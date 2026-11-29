@@ -96,11 +96,18 @@ def test_the_level_is_set_by_the_operator_only_stricter_and_recorded(root):
 def test_an_external_model_run_is_refused_in_a_workspace_without_external_ai(root):
     public = put(root, "Amtlich: " + STATEMENT, "amtlich.txt", None)
     store = KnowledgeStore(context(root, "streng"), OUT)
-    result = store.propose({"provider": "x", "model": "y", "external": True, "inputs": [public.sha256]},
+    # K1 (ADR-079, way 15): the level refuses the request itself, so no proof of such a run exists, and a run
+    # that names originals is stored only with one. Until K1 the refusal came when the run was stored.
+    from model_runs import proven
+    run = {"provider": "x", "model": "y", "external": True, "inputs": [public.sha256]}
+    with pytest.raises(StoreError, match="keine_externe_ki"):
+        proven(store.ctx, OUT, run, [public.sha256], kind="external")
+    result = store.propose(run,
                            [{"text": "Der Verband fordert etwas.", "kind": "quellenaussage",
                              "evidence": [{"sha256": public.sha256, "quote": "Positivliste um Aktienfonds"}]}],
                            actor="tester")
-    assert result["outcome"] == "failed" and "keine_externe_ki" in store.model_run(result["run"])["detail"]
+    assert result["outcome"] == "failed" and store.claims() == []
+    assert "proof of the run" in store.model_run(result["run"])["detail"]
 
 
 def test_the_import_refuses_an_external_ai_opt_in_in_a_strict_workspace(root, tmp_path, capsys):

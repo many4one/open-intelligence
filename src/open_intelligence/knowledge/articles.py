@@ -47,7 +47,7 @@ import re
 from open_intelligence.cases.report import markdown_blocks
 from open_intelligence.core.foundation import digest
 from open_intelligence.knowledge import marks, shared
-from open_intelligence.data import output
+from open_intelligence.data import output, protection
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.protection import Output
 from open_intelligence.data.scope import PROTECTION_LEVELS
@@ -1204,7 +1204,7 @@ class Articles:
             # A proposal a model made from this article is derived from it. If the model ran outside this
             # machine, the level that holds for the version decides, including the level that came with a
             # shared claim: writing the passage oneself, or going through a proposal, does not lift it.
-            if run.get("external") and self.protection(slug) != "standard":
+            if run.get("external") and not protection.allows(self.protection(slug), protection.Endpoint.EXTERNAL):
                 raise KnowledgeError("external model processing is excluded for this version: its protection "
                                      "level, or that of a shared claim it cites, does not allow it")
         _, proposed = read(text)

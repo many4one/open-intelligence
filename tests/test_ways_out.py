@@ -23,6 +23,7 @@ INSIDE = {
     "data/claim_index.py": "the claim index, inside the store",
     "data/shares.py": "reads shares addressed to a workspace, inside the store",
     "data/original_store.py": "the original store itself",
+    "data/protection.py": "the proof of a model run, a file in the workspace's own directory (digests only)",
     "data/output.py": "the writer: the one place that moves content out, only with a permit",
     "data/releases.py": "research releases, inside the store",
     "data/scope.py": "workspace directories, manifests and locks, inside the store",
@@ -44,7 +45,7 @@ INVENTORY = {
     "acquisition/http.py": {"network": 3},
     "acquisition/originals_cli.py": {"write": 1},
     "ai/cli.py": {"write": 3},
-    "ai/model.py": {"network": 2},
+    "ai/model.py": {"network": 2, "process": 1},
     "cases/coverage.py": {"write": 1},
     "cases/package.py": {"write": 18},
     "cases/report.py": {"process": 1, "write": 1},
@@ -53,6 +54,7 @@ INVENTORY = {
     "data/blocks.py": {"database": 1},
     "data/claim_index.py": {"database": 2, "write": 1},
     "data/original_store.py": {"database": 1, "write": 7},
+    "data/protection.py": {"write": 3},
     "data/output.py": {"write": 35},
     "data/releases.py": {"write": 4},
     "data/scope.py": {"write": 7},
@@ -110,7 +112,7 @@ def test_every_decided_file_way_goes_through_the_writer():
     package = Path(open_intelligence.__file__).parent
     for way in protection.WAYS:
         if way.number in (13, 14, 15):
-            continue                      # model requests: checkpoint 3 of K1
+            continue                      # model requests: through the guard of the adapter (below)
         assert way.state in (protection.DECIDED, protection.OWN_CHECK, protection.EXEMPT), way
         if way.state != protection.DECIDED or way.number == 10:   # 10: decided in the modules of way 9 (its note)
             continue
@@ -119,6 +121,13 @@ def test_every_decided_file_way_goes_through_the_writer():
             imported = {alias.name for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)
                         and node.module == "open_intelligence.data" for alias in node.names}
             assert "output" in imported, f"way {way.number}: {module} does not use data/output"
+    # model requests: the adapter sends through the guard only, and the earlier interface has no caller left
+    model = (package / "ai/model.py").read_text(encoding="utf-8")
+    assert "post=_no_guard" in model and "urllib.request" not in model
+    for module in package.rglob("*.py"):
+        text = module.read_text(encoding="utf-8")
+        if module.name != "protection.py":
+            assert "authorize(" not in text.replace("authorize(d", ""), f"{module}: the earlier interface is used"
     writing = (package / "redaktion/writing.py").read_text(encoding="utf-8")
     assert "preview_response(" in writing and "markdown_response(" in writing
     assert "preview_html(" not in writing and "export_markdown(" not in writing
@@ -463,7 +472,5 @@ def test_free_text_in_an_embedding_profile_is_not_reported(tmp_path, capsys):
                         "document_prefix_sha256": hashlib.sha256(b"passage: ").hexdigest()}
 
 
-@pytest.mark.xfail(strict=True, reason="K1 is not finished: ways are still open or use the earlier interface. "
-                                       "This mark goes when the last way is connected.")
 def test_no_way_is_open_or_decided_through_the_earlier_interface():
     assert [way.number for way in protection.WAYS if way.state in (protection.OPEN, protection.EARLIER)] == []

@@ -199,7 +199,6 @@ def test_a_permitted_external_analysis_still_reaches_the_model(tmp_path, recordi
     assert analyse(root, "offen", made.retrieval_id, recording_model, "--allow-external") == ("sent", "models.example.net")
 
 
-@not_connected
 def test_a_blocked_original_is_not_sent_to_an_external_model(tmp_path, recording_model):
     """Scenario ``gesperrt-extern``, part a (B-06): the text version is blocked after the import."""
     root = tmp_path / "store"
@@ -221,7 +220,6 @@ def test_keine_externe_ki_refuses_an_endpoint_that_is_not_listed(tmp_path, recor
     assert analyse(root, "streng", inner.retrieval_id, recording_model, "--allow-external")[0] == "refused"
 
 
-@not_connected
 def test_keine_externe_ki_refuses_a_listed_remote_endpoint(tmp_path, recording_model, monkeypatch):
     """Scenario ``gesperrt-extern``, part b (B-07): the same call to an endpoint the operator listed."""
     root = tmp_path / "store"

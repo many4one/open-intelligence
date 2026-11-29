@@ -1497,6 +1497,17 @@
      "required": true,
      "type": null
     },
+    "--base-url": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "base_url",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
     "--json": {
      "action": "_StoreTrueAction",
      "choices": null,
@@ -1505,6 +1516,28 @@
      "dest": "json",
      "metavar": null,
      "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    "--model": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "model",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--model-digest": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": "",
+     "dest": "model_digest",
+     "metavar": null,
+     "nargs": null,
      "required": false,
      "type": null
     },
@@ -1517,6 +1550,17 @@
      "const": null,
      "default": null,
      "dest": "protection",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    "--runtime": {
+     "action": "_StoreAction",
+     "choices": null,
+     "const": null,
+     "default": null,
+     "dest": "runtime",
      "metavar": null,
      "nargs": null,
      "required": false,
@@ -1538,7 +1582,8 @@
      "choices": [
       "create",
       "list",
-      "protect"
+      "protect",
+      "register-model-runtime"
      ],
      "const": null,
      "default": null,
@@ -3008,6 +3053,17 @@
      "metavar": null,
      "nargs": null,
      "required": true,
+     "type": null
+    },
+    "--confirm-report-origin": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "confirm_report_origin",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
      "type": null
     },
     "--full-text": {

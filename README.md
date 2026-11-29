@@ -376,6 +376,30 @@ What this means when you use them:
 
 Once a file lies in its target, the system cannot take it back; what you do with it is yours to decide.
 
+### What is sent to a model (ADR-079)
+
+`analyze-original` and `report` send text to a chat model. Every single request, also a repeated one, is
+decided right before it is sent, for exactly its bytes and the address it goes to; the connection is made
+directly (no proxy, no redirect followed). Where a model runs decides what it may get:
+
+| Endpoint | How it is recognized | `standard` | `keine_externe_ki` |
+|---|---|---|---|
+| **local** | registered for the workspace with its literal loopback address, and before every request: connected to that address, the registered process holds the port, the registered model is served | allowed; if the process cannot be checked: sent and recorded as "not verified" | only if the process check passed |
+| **administratively trusted** | listed in `OI_TRUSTED_MODEL_ENDPOINTS` (your own remote machine, also behind a tunnel on `localhost`) | only originals that permit external processing | refused |
+| **external** | everything else | with `--allow-external`, and only originals that permit external processing | refused |
+
+```sh
+uv run open-intelligence workspace register-model-runtime fall-2 --base-url http://127.0.0.1:11434/v1 \
+  --runtime ollama --model qwen3.6:27b [--model-digest SHA256] --actor NAME
+```
+
+A registration is your statement. "Local" says that the endpoint is registered and addressed on this
+machine; it is **not** proof that the runtime sends nothing on, and network isolation is not enforced: keep
+the runtime without network access while it serves protected content. A listing in
+`OI_TRUSTED_MODEL_ENDPOINTS` never makes an endpoint local. Every run leaves a proof in the workspace
+(`modell-laeufe/`): which requests were decided and sent, to which class of endpoint, with which checks; it
+holds digests, no text. Error messages and logs hold neither the text of a request nor a key.
+
 ### Cases: collect documents under a question, generate the order
 
 Instead of writing the order by hand, collect the documents in a case. A case lives in
@@ -725,7 +749,12 @@ sent still lead to the same Vorschrift. A number used twice (§ 1 struck, later 
 two Vorschriften with two pages: they are told apart by the version each first appears in, and
 no old page name is given to two Vorschriften. The release note records what was kept and moved.
 
-With `--report BERICHT.md` (repeatable) the package gets reports written in Markdown. The
+With `--report BERICHT.md` (repeatable) the package gets reports written in Markdown. A report is a
+text from outside the store, so you confirm its origin expressly with `--confirm-report-origin`: that the
+reports are your texts, or texts of persons who allowed their use, and hold no content of another workspace
+and nothing that may not be passed on to the recipient. The statement is recorded in the release note.
+Without it no package with reports is built. The checks that run on a report (above) recognize hidden and
+shared wording, not paraphrases and not content of a workspace that shared nothing with this one. The
 first one becomes the start page (the case overview moves to `uebersicht.html`), each one is
 also printed as a PDF with the installed Google Chrome (`auswertung.pdf`, or the report's
 `Kurzname`; `--no-pdf` skips it, and without Chrome a print page is written instead). A report

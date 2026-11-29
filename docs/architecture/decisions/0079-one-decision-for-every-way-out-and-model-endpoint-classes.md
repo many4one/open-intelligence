@@ -277,6 +277,33 @@ implementation order said differently.
    **The limit:** what a person wrote in their own words about protected content is not recognized; the
    operator who hands a report in answers for its text.
 
+### 12. Precisions from the review of checkpoint 2 and for the model adapters (owner, 29 November 2026)
+
+1. **Reports of a package need the operator's express confirmation** of their origin and of the permission
+   to pass them on; it is recorded in the release note. The check of a report runs again right before the
+   decision. It recognizes a report's own statement, marks on claims and shares, and wording that is hidden in
+   the workspace or shared with it. It does not recognize content of a workspace that shared nothing, a
+   paraphrase, a translation or a summary; no semantic recognition is built.
+2. **Not finding a placed output is no proof that nothing went out.** If an output that was placed, or its
+   folder, is not found at its place when it should be taken back, its whereabouts are reported as unknown,
+   with the place it was put in; nothing is removed.
+3. **The guard.** Every request to a model is sent by one function of the adapter, which for every single
+   request (also a repeated one) resolves the host, connects directly to a resolved address (no proxy of the
+   environment, no redirect followed), makes the checks of a local endpoint, has the request decided for
+   exactly its bytes and endpoint, compares the connected address with the permit, uses the permit once and
+   then writes the body to that socket. An adapter without a guard sends nothing. A refusal carries the reason
+   of the decision, never the body of a request or a key.
+4. **Permit and proof of a run are two things.** The permit allows one request once and is gone. The proof of
+   a run is a file in the workspace, written once by the decision module from permits it issued and saw used
+   in that process, for that workspace and authority; it holds digests and decisions, no text. It is read only
+   in the workspace it was written for, under the run it was written for.
+5. **Way 15.** A model run that names originals (as inputs or as evidence of a proposal) is stored in the
+   knowledge layer only with the proof of the run: of this workspace, not used by a stored run before,
+   covering the answer the result was read from and every original that is named. Whether the run was external
+   is taken from the proof. A run that names no original stores nothing of one and is recorded as stated.
+6. **No enforced isolation.** Section 5 stands: "local" is a registration plus checks of address, process and
+   model. Nothing here enforces that a runtime has no network; the documentation and every record say so.
+
 ## Consequences
 
 - Ways that were open become decided: a workspace without a level no longer produces case packages, compare pages,

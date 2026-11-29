@@ -20,6 +20,8 @@ from open_intelligence.data.original_store import OperatorAuthority, OriginalRec
 from open_intelligence.data.scope import ScopeContext, WorkspaceRegistry
 from open_intelligence.knowledge import cli as knowledge_cli, history_refs, texts
 from open_intelligence.knowledge.store import SCHEMA_VERSION, KnowledgeError, KnowledgeStore, recompute_case
+from model_runs import proven
+from open_intelligence.data.original_store import StoreError  # noqa: F811
 from test_cases import LAW_V1, LAW_V2
 
 AUTHORITY = OperatorAuthority("tester", "open-source-research",
@@ -193,6 +195,8 @@ def test_a_model_may_not_write_an_einordnung_and_a_failed_run_stores_nothing(sto
     proposals = [{"text": "Der Verband fordert eine Ausweitung der Positivliste.", "kind": "quellenaussage",
                   "evidence": [{"sha256": original.sha256, "quote": "Positivliste um Aktienfonds"}]},
                  {"text": "Damit setzt sich die Branche durch.", "kind": "einordnung"}]
+    # K1 (ADR-079, way 15): a run that names originals is stored only with the proof of the run
+    run = proven(store.ctx, store.authority, run, [original.sha256])
     result = store.propose(run, proposals, actor="tester")
     assert result["outcome"] == "failed" and store.claims() == []
     assert "Einordnung" in store.model_run(result["run"])["detail"]
@@ -573,17 +577,26 @@ def test_an_external_model_run_is_stored_only_where_every_original_and_the_opera
     external = OperatorAuthority("tester", "open-source-research", AUTHORITY.operations
                                  | {Operation.EXTERNAL_PROCESS}, "test")
     store = KnowledgeStore(context(root, "fall"), external)
+    # K1 (ADR-079, way 15): whether a run may go to an external model is decided before every request, and a run
+    # is stored only with the proof of that. So the refusals of this test come where they now happen: the
+    # request is not decided (no proof), and without a proof nothing is stored. What it shows is unchanged.
+    with pytest.raises(StoreError, match="external-process"):
+        proven(store.ctx, external, run, [private.sha256], kind="external")
     result = store.propose({**run, "inputs": [private.sha256]}, proposal(private.sha256), actor="tester")
     assert result["outcome"] == "failed" and store.claims() == []
-    assert "external" in store.model_run(result["run"])["detail"]
+    assert "proof of the run" in store.model_run(result["run"])["detail"]
     # The operator did not opt in to external processing for this run.
     local_only = KnowledgeStore(context(root, "fall"), AUTHORITY)
+    with pytest.raises(StoreError):
+        proven(local_only.ctx, AUTHORITY, run, [public.sha256], kind="external")
     result = local_only.propose({**run, "inputs": [public.sha256]}, proposal(public.sha256), actor="tester")
     assert result["outcome"] == "failed" and local_only.claims() == []
-    # Whether a run left this machine must be stated, never assumed.
+    # Whether a run left this machine is taken from its proof, never from what the caller states.
     result = store.propose({"provider": "x", "model": "y", "inputs": []}, proposal(public.sha256), actor="tester")
     assert result["outcome"] == "failed"
-    result = store.propose({**run, "inputs": [public.sha256]}, proposal(public.sha256), actor="tester")
+    sent = proven(store.ctx, external, {**run, "external": False, "inputs": [public.sha256]}, [public.sha256],
+                  kind="external")
+    result = store.propose(sent, proposal(public.sha256), actor="tester")
     assert result["outcome"] == "ok" and store.model_run(result["run"])["external"] == 1
 
 

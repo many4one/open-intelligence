@@ -24,18 +24,26 @@ import uuid
 from open_intelligence.ai import analyze as engine
 from open_intelligence.ai import support
 from open_intelligence.ai.document import chunks, prepare
-from open_intelligence.ai.model import GuardedModel, ModelConfig, ModelError, OpenAICompatibleModel, parse_prices
+from open_intelligence.ai.model import (ModelConfig, ModelError, ModelGuard, OpenAICompatibleModel, guarded,
+                                        parse_prices)
 from open_intelligence.cli_common import (
     FAILED, INTEGRITY, OK, PARTIAL, USAGE, add_common, context, operator_authority,
 )
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import deletion_lock
-from open_intelligence.data.protection import Way, authorize
+from open_intelligence.data import protection
 from open_intelligence.data.scope import ScopeError
 
 FORMAT = "open-intelligence/analysis/v3"
 MODEL_FACTORY = OpenAICompatibleModel  # replaced in tests
+# How a record names the class of the endpoint its requests went to (ADR-079, section 5). "local" says where
+# the endpoint was registered and addressed, never that the runtime sends nothing on.
+ENDPOINT_TRUST = {
+    "external": "external service; transmission authorized by the operator (--allow-external)",
+    "administratively trusted": "trusted endpoint (OI_TRUSTED_MODEL_ENDPOINTS)",
+    "local": "local model runtime registered for this workspace (checked before every request; no proof of "
+             "network isolation)"}
 
 
 def build_parser():
@@ -276,16 +284,29 @@ def main(argv) -> int:
         store, retrieval = ctx.find_original(args.id, authority=authority)
         retrieval, content = store.read(retrieval.retrieval_id, authority=authority)
         store.check(retrieval, Operation.PROCESS, authority=authority)
-        if config is not None and not config.is_trusted and not args.dry_run:
-            if not args.allow_external:
-                return _fail(f"Not sent: {config.base_url} is not listed in OI_TRUSTED_MODEL_ENDPOINTS, so it "
-                             "counts as an external service and document text would leave your trust boundary. "
-                             "Re-run with --allow-external (or OI_ALLOW_EXTERNAL_MODEL=1) if that is intended, "
-                             "or list your own model server in OI_TRUSTED_MODEL_ENDPOINTS.", USAGE)
-            authorize(ctx, authority, Way.EXTERNAL_AI, originals=[(store, retrieval)])
+        guard, endpoint_kind = None, None
+        if config is not None and not args.dry_run:
+            # One guard for the run (ADR-079): every request, also to a listed endpoint and also a repeated
+            # one, is decided for its bytes and its endpoint. Asked here once before the work begins, so a
+            # refusal comes before anything is prepared; this permits nothing.
+            guard = ModelGuard(ctx, authority, protection.originals_subject([retrieval.sha256]),
+                               purpose="analysis of a stored original")
+            for asked in {c.base_url for c in (config, support_config) if c is not None}:
+                kind = protection.endpoint_class(ctx, protection.ModelEndpoint(asked))[0]
+                if kind is protection.Endpoint.EXTERNAL and not args.allow_external:
+                    return _fail(f"Not sent: {asked} is not listed in OI_TRUSTED_MODEL_ENDPOINTS and is no "
+                                 "registered local model runtime of this workspace, so it counts as an external "
+                                 "service and document text would leave your trust boundary. Re-run with "
+                                 "--allow-external (or OI_ALLOW_EXTERNAL_MODEL=1) if that is intended, or list "
+                                 "your own model server in OI_TRUSTED_MODEL_ENDPOINTS.", USAGE)
+                guard.examine(asked)
+            endpoint_kind = protection.endpoint_class(ctx, protection.ModelEndpoint(config.base_url))[0].value
     except StoreError as error:
         if error.code == "integrity_failed":
             return _fail("Stored original failed SHA-256 verification; not analyzed.", INTEGRITY)
+        if error.code == "protection" and "external-process" in str(error.detail):
+            return _fail("Not sent: the source restrictions of this original do not permit external model "
+                         f"processing ({error.detail}).", USAGE)
         if error.code == "protection":
             return _fail(f"Not sent: {error.detail}", USAGE)
         if error.code == "restricted" and "external" in str(error):
@@ -341,9 +362,9 @@ def main(argv) -> int:
                 "retrieved_at", "content_type")}, **source_scope, "integrity": "sha256 verified before every run"},
             "model": {**config.describe(), "prompt_version": engine.PROMPT_VERSION, "reported_models": []},
             "support_model": None,
-            "disclosure": {"external_transmission": not config.is_trusted,
-                           "endpoint_trust": "trusted endpoint (OI_TRUSTED_MODEL_ENDPOINTS)" if config.is_trusted
-                           else "external service; transmission authorized by the operator (--allow-external)",
+            "disclosure": {"external_transmission": endpoint_kind == protection.Endpoint.EXTERNAL.value,
+                           "endpoint_class": endpoint_kind,
+                           "endpoint_trust": ENDPOINT_TRUST[endpoint_kind],
                            "requests": 0, "characters_sent": 0},
             "preparation": {"method": prepared.method, "mode": prepared.mode, "encoding": prepared.encoding,
                             "transformations": list(prepared.transformations)},
@@ -383,20 +404,13 @@ def main(argv) -> int:
     progress = (lambda message: None) if args.json else (lambda message: print("  " + message, file=sys.stderr))
     if not args.json:
         print(f"Original {retrieval.retrieval_id[:12]} verified (SHA-256 {retrieval.sha256}). Model {config.model} "
-              f"at {config.host} ({'trusted endpoint' if config.is_trusted else 'external, authorized'})"
+              f"at {config.host} ({ENDPOINT_TRUST[endpoint_kind]})"
               + (f"; continuing analysis {record['analysis_id'][:12]}" if previous else "") + ".", file=sys.stderr)
     label = f"{retrieval.provider} {retrieval.record_kind} {retrieval.record_id}"
 
     def model_for(model_config):
-        """The model; an external one is authorized again right before every request (level read now)."""
-        model = MODEL_FACTORY(model_config)
-        if model_config.is_trusted:
-            return model
-        def guard():
-            if not ctx.holds(retrieval.retrieval_id, authority=authority):  # deleted: nothing more is sent
-                raise StoreError("not_found", "the original was deleted while it was analysed")
-            return authorize(ctx, authority, Way.EXTERNAL_AI, originals=[(store, retrieval)])
-        return GuardedModel(model, guard)
+        """The model of this run: every request goes through the guard (decided for its bytes and endpoint)."""
+        return guarded(model_config, guard, None if MODEL_FACTORY is OpenAICompatibleModel else MODEL_FACTORY)
     run["stop_reason"] = engine.run_excerpts(
         content, prepared, retrieval.content_type, model_for(config), config, label=label, ranges=ranges,
         indices=todo, budget=budget, findings=record["findings"],
@@ -411,6 +425,15 @@ def main(argv) -> int:
                                         usage=counter, progress=progress)
         record["disclosure"]["requests"] += counter["requests"] - before
     run["finished_at"] = engine.now()
+    try:
+        proof = guard.finish()       # the durable proof of what this run sent (digests and decisions only)
+    except StoreError as error:
+        proof = None
+        print(f"The proof of this run could not be recorded: {error.detail or error.code}", file=sys.stderr)
+    run["proof"] = None if proof is None else {
+        "run": proof["run"], "proof_sha256": proof["proof_sha256"], "requests": len(proof["requests"]),
+        "endpoint_classes": proof["endpoint_classes"], "external": proof["external"],
+        "local_verification": proof["local_verification"]}
     persist()
     if deleted:
         print("The original was deleted while it was analysed; the analysis result was not kept.", file=sys.stderr)

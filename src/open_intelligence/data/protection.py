@@ -26,7 +26,8 @@ permit used for something else). It does not protect against foreign Python code
 can replace any function here (ADR-079, section 9).
 
 ``authorize`` and ``Way`` are the earlier interface (ADR-071), in which the caller handed in the originals.
-They stay until the last caller is moved to the decision functions in correction step K1.
+No module of the package calls them any more (a test holds that); they are still here because existing tests
+of the level rules call ``authorize`` directly. Nothing new is built on them.
 
 Ways in (importing, local processing, local indexes) are not decided here; they stay inside the
 workspace, and the level travels with it (its manifest).
@@ -132,9 +133,13 @@ WAYS = (
            "the bytes of the response are decided in knowledge/export.py and knowledge/articles.py (output.respond)"),
     WayOut(11, "share", (), OWN_CHECK, "knowledge/store.py:share, knowledge/shared.py; nothing leaves the store"),
     WayOut(12, "research release", (), OWN_CHECK, "knowledge/research.py, data/releases.py; nothing leaves the store"),
-    WayOut(13, "model request, endpoint not listed", ("ai/model.py",), OPEN),
-    WayOut(14, "model request, endpoint listed", ("ai/model.py",), OPEN),
-    WayOut(15, "saving model proposals", (), OPEN, "no output itself: the proof of the run's permit (C2.4 calls it)"),
+    WayOut(13, "model request, endpoint not listed", ("ai/model.py",), DECIDED,
+           "decided before every request by the guard of the adapter (ModelGuard.post)"),
+    WayOut(14, "model request, endpoint listed", ("ai/model.py",), DECIDED,
+           "as 13: a listed endpoint is administratively trusted, never local, and is checked like any other"),
+    WayOut(15, "saving model proposals", (), DECIDED,
+           "no output itself: KnowledgeStore.propose takes a run that names originals only with the proof of the "
+           "run (record_run); C2.4 is its first caller"),
     WayOut(16, "report export (frozen)", ("reports/cli.py",), DECIDED),
     WayOut(17, "connector requests", ("acquisition/http.py", "tls.py"), EXEMPT,
            "search terms and identifiers to public sources; planned with R1 (ADR-075)"),
@@ -308,7 +313,9 @@ class Permit:
 
 
 PERMIT_SECONDS = 900        # an unused permit is dropped after this; no permit is kept beyond its operation
+RUN_SECONDS = 6 * 3600      # how long a used permit is remembered for the proof of the run it belongs to
 _ISSUED: dict[str, Permit] = {}
+_REDEEMED: dict[str, tuple] = {}   # uid -> (permit, when): used permits, until their run is recorded
 _REGISTER = threading.Lock()
 
 
@@ -356,20 +363,29 @@ def redeem(permit, *, ctx, authority, way, operation: str, content_sha256: str, 
     afterwards."""
     with _REGISTER:   # one holder at a time: of two uses of the same permit at most one finds it
         found = _ISSUED.pop(getattr(permit, "uid", None), None) if isinstance(permit, Permit) else None
+        if found is permit:
+            now = time.monotonic()
+            for uid in [uid for uid, (_, used) in _REDEEMED.items() if now - used > RUN_SECONDS]:
+                del _REDEEMED[uid]
+            _REDEEMED[permit.uid] = (permit, now)   # known as used, for the proof of its run (``record_run``)
     if found is None or found is not permit:
         raise refused("no valid permit for this operation (not issued by the protection decision here, or "
                       "already used)")
+    def spent(message: str):
+        with _REGISTER:
+            _REDEEMED.pop(permit.uid, None)          # a permit that was not valid for this use proves nothing
+        return refused(message)
     if time.monotonic() - permit.issued > PERMIT_SECONDS:
-        raise refused("the permit is too old; decide again")
+        raise spent("the permit is too old; decide again")
     way = getattr(way, "value", way)
     if authority is not permit.authority:   # the very authority the decision was made for, not one that equals it
-        raise refused("the permit was issued for another authority")
+        raise spent("the permit was issued for another authority")
     for name, mine, theirs in (("workspace", ctx.scope, permit.scope),
                                ("way", way, permit.way), ("operation", operation, permit.operation),
                                ("content", content_sha256, permit.content_sha256),
                                ("target", target, permit.target), ("endpoint", endpoint, permit.endpoint)):
         if mine != theirs:
-            raise refused(f"the permit was issued for another {name}")
+            raise spent(f"the permit was issued for another {name}")
     return permit
 
 
@@ -422,8 +438,13 @@ def _workspace_level(ctx, facts: Facts, what) -> str:
         raise refused(f"{ctx.label}: something this rests on has no known protection level, so no "
                       f"{what.value} is allowed")
     if not allows(level, what):
-        raise refused(f"{ctx.label} excludes {what.value} (protection level {level}), whatever its sources permit")
+        raise refused(f"{ctx.label} excludes {_NAMES.get(what, what.value)} (protection level {level}), whatever "
+                      "its sources permit")
     return level
+
+
+_NAMES = {Endpoint.EXTERNAL: "external model processing",
+          Endpoint.TRUSTED: "model processing at an administratively trusted (remote) endpoint"}
 
 
 def _sources(ctx, authority, facts: Facts, operations, *, passing_on: bool) -> None:
@@ -599,6 +620,45 @@ def endpoint_class(ctx, endpoint: ModelEndpoint, *, env=None) -> tuple[Endpoint,
     return Endpoint.EXTERNAL, None
 
 
+def _model_request(ctx, authority, subject, endpoint, env) -> tuple:
+    """What every model request is checked for before anything else: the subject's facts, the class of the
+    endpoint and the level. (facts, class, registration of a local endpoint, level)."""
+    authority.require(Operation.READ)
+    facts = _subject_facts(ctx, authority, subject)
+    if facts.working:
+        raise refused("this was resolved for an internal working output; nothing of it is sent to a model")
+    kind, registration = endpoint_class(ctx, endpoint, env=env)
+    return facts, kind, registration, _workspace_level(ctx, facts, kind)
+
+
+def _model_sources(ctx, authority, facts: Facts, kind: Endpoint) -> None:
+    """The originals of the request for an endpoint of this class: local needs READ and PROCESS; external the
+    operator's consent for the run and EXTERNAL_PROCESS of every stored copy; administratively trusted no
+    consent per run, but the same permission of every original (E2)."""
+    if kind is Endpoint.LOCAL:
+        _sources(ctx, authority, facts, (Operation.READ, Operation.PROCESS), passing_on=False)
+        return
+    if kind is Endpoint.EXTERNAL:
+        authority.require(Operation.EXTERNAL_PROCESS)       # the operator's consent for this run
+        holder_authority = authority
+    else:
+        holder_authority = replace(authority, operations=authority.operations | {Operation.EXTERNAL_PROCESS})
+    _sources(ctx, holder_authority, facts, (Operation.READ, Operation.EXTERNAL_PROCESS), passing_on=False)
+
+
+def examine_model_request(ctx, authority, subject, endpoint: ModelEndpoint, *, env=None) -> str:
+    """Whether a request with the content of ``subject`` could be sent to ``endpoint`` now, as far as that
+    can be said before a connection exists: the class of the endpoint, the level, the operator's consent and
+    every stored copy of every original. Returns the class; raises the refusal otherwise.
+
+    **It permits nothing.** No permit is issued, and for a local endpoint the checks of the guard (connected
+    address, process at the port, model identity) are still to come. For a refusal before costly work begins,
+    and for telling the operator in advance; every request is decided by ``decide_model_request``."""
+    facts, kind, _, _ = _model_request(ctx, authority, subject, endpoint, env)
+    _model_sources(ctx, authority, facts, kind)
+    return kind.value
+
+
 def decide_model_request(ctx, authority, subject, endpoint: ModelEndpoint, request_sha256: str, *,
                          operation: str, purpose: str = "model processing", checks=(), env=None) -> Permit:
     """Decide one request to a model: whether the content of ``subject`` may be sent to ``endpoint`` as the
@@ -632,12 +692,7 @@ def decide_model_request(ctx, authority, subject, endpoint: ModelEndpoint, reque
     Each check is (name, "passed" | "failed" | "not checked", detail)."""
     if not _is_sha256(request_sha256) or not isinstance(operation, str) or not operation:
         raise refused("a model request is decided for its body (SHA-256) and its operation")
-    authority.require(Operation.READ)
-    facts = _subject_facts(ctx, authority, subject)
-    if facts.working:
-        raise refused("this was resolved for an internal working output; nothing of it is sent to a model")
-    kind, registration = endpoint_class(ctx, endpoint, env=env)
-    level = _workspace_level(ctx, facts, kind)
+    facts, kind, registration, level = _model_request(ctx, authority, subject, endpoint, env)
     try:
         checks = tuple((str(name), str(result), str(detail)) for name, result, detail in checks)
     except (TypeError, ValueError):
@@ -665,17 +720,105 @@ def decide_model_request(ctx, authority, subject, endpoint: ModelEndpoint, reque
                           f"its port was checked and is the registered runtime; that check could not be made "
                           f"({dict((name, detail) for name, _, detail in checks)[PROCESS_CHECK]})")
         verification = "verified" if not open_checks else "not verified: " + ", ".join(open_checks)
-        _sources(ctx, authority, facts, (Operation.READ, Operation.PROCESS), passing_on=False)
-    else:
-        if kind is Endpoint.EXTERNAL:
-            authority.require(Operation.EXTERNAL_PROCESS)       # the operator's consent for this run
-            holder_authority = authority
-        else:   # no consent per run, but every original must permit it (E2)
-            holder_authority = replace(authority, operations=authority.operations | {Operation.EXTERNAL_PROCESS})
-        _sources(ctx, holder_authority, facts, (Operation.READ, Operation.EXTERNAL_PROCESS), passing_on=False)
+    _model_sources(ctx, authority, facts, kind)
     return _issue(Permit(secrets.token_hex(16), ctx.scope, authority, f"model request ({kind.value})",
                          purpose, operation, subject.kind, facts.reference, facts.version_sha256, facts.originals,
                          level, request_sha256, endpoint=endpoint, endpoint_class=kind.value,
                          endpoint_checks=checks + ((("registration", "registered", json.dumps(
                              registration, sort_keys=True)),) if registration else ()),
                          local_verification=verification, issued=time.monotonic()))
+
+
+# =====================================================================================================
+# ADR-079: the proof of a model run
+# =====================================================================================================
+# Two different things (owner's precision 3): a **permit** allows one request once, lives in this process and
+# is gone when it was used. The **proof of a run** is a file in the workspace that says, afterwards and for
+# good, which requests of one run were decided and sent: for what content, to which endpoint of which class,
+# with which checks, and which answers came back. A result of a model is taken into the knowledge layer only
+# with the proof of the run it came from (``KnowledgeStore.propose``).
+
+RUNS = "modell-laeufe"                  # <workspace directory>/modell-laeufe/<run>.json
+RUN_FORMAT = "open-intelligence/model-run-proof/v1"
+_RUN_UID = "0123456789abcdef"
+
+
+def _run_path(ctx, run: str) -> Path:
+    if not isinstance(run, str) or len(run) != 32 or any(c not in _RUN_UID for c in run):
+        raise refused("a model run is named by its id")
+    return Path(ctx.directory) / RUNS / f"{run}.json"
+
+
+def record_run(ctx, authority, run: str, requests) -> dict:
+    """Write the proof of one model run and return it. ``requests``: (permit, SHA-256 of the response) of every
+    request of the run, in order.
+
+    Only permits this module issued and saw used in this process, for this workspace and this very authority,
+    are taken: a caller cannot record a run whose requests were never decided. The file is created once
+    (a run is recorded once) inside the workspace's directory. Nothing of a request or a response is in it,
+    only their digests."""
+    path = _run_path(ctx, run)
+    entries, originals, classes = [], set(), set()
+    with _REGISTER:
+        known = dict(_REDEEMED)
+    for item in requests:
+        try:
+            permit, response_sha256 = item
+        except (TypeError, ValueError):
+            raise refused("a request of a run is (permit, SHA-256 of the response)") from None
+        used = known.get(getattr(permit, "uid", None), (None, 0))[0] if isinstance(permit, Permit) else None
+        if used is None or used is not permit or permit.endpoint is None or permit.scope != ctx.scope \
+                or permit.authority is not authority:
+            raise refused("the proof of a run names only requests that were decided and sent here, for this "
+                          "workspace and this authority")
+        if not _is_sha256(response_sha256):
+            raise refused("a request of a run is (permit, SHA-256 of the response)")
+        entries.append({**permit.record(), "request_sha256": permit.content_sha256,
+                        "response_sha256": response_sha256, "operation": permit.operation})
+        originals |= set(permit.originals)
+        classes.add(permit.endpoint_class)
+    if not entries:
+        raise refused("a run without a request has no proof")
+    proof = {"format": RUN_FORMAT, "run": run, "scope": ctx.scope, "actor": getattr(authority, "actor", ""),
+             "requests": entries, "originals": sorted(originals), "endpoint_classes": sorted(classes),
+             # derived, never stated by a caller: anything but a local endpoint left this machine by address
+             "external": classes != {Endpoint.LOCAL.value},
+             "local_verification": sorted({e["endpoint"]["local_verification"] for e in entries
+                                           if e["endpoint"]["local_verification"]}),
+             "note": "A local endpoint is one that was registered and addressed on this machine; this is no "
+                     "proof of network isolation."}
+    text = json.dumps(proof, indent=1, ensure_ascii=False, sort_keys=True) + "\n"
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    except FileExistsError:
+        raise refused("this run was recorded already") from None
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(text)
+        handle.flush()
+        os.fsync(handle.fileno())
+    with _REGISTER:
+        for entry in entries:
+            _REDEEMED.pop(entry["permit"], None)      # a request belongs to one run
+    return {**proof, "proof_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
+
+
+def read_run(ctx, run: str) -> dict:
+    """The proof of a run of **this** workspace, as stored; a refusal if there is none, if it is not a proof,
+    or if it was written for another workspace or another run (a file copied over from elsewhere)."""
+    path = _run_path(ctx, run)
+    try:
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("no file")
+        text = path.read_text(encoding="utf-8")
+        proof = json.loads(text)
+    except (OSError, ValueError):
+        raise refused("there is no proof of this model run in this workspace") from None
+    sound = (isinstance(proof, dict) and proof.get("format") == RUN_FORMAT and proof.get("run") == run
+             and proof.get("scope") == ctx.scope and isinstance(proof.get("requests"), list) and proof["requests"]
+             and all(isinstance(r, dict) and r.get("scope") == ctx.scope and _is_sha256(r.get("response_sha256"))
+                     and _is_sha256(r.get("request_sha256")) for r in proof["requests"])
+             and isinstance(proof.get("external"), bool) and isinstance(proof.get("originals"), list))
+    if not sound:
+        raise refused("the proof of this model run belongs to another workspace or another run, or is no proof")
+    return {**proof, "proof_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}

@@ -49,7 +49,7 @@ from open_intelligence.core.foundation import Operation, digest
 from open_intelligence.data import sqlite_schema
 from open_intelligence.data import blocks
 from open_intelligence.data.original_store import StoreError
-from open_intelligence.data.protection import Way, authorize
+from open_intelligence.data import protection
 from open_intelligence.data import scope as scopes
 from open_intelligence.data.scope import deletion_lock
 from open_intelligence.documents import source_text
@@ -1240,7 +1240,7 @@ class KnowledgeStore:
         if run.get("outcome", "ok") == "ok":
             try:
                 seen = self._seen(*{p.get("case", "") for p in proposals})
-                self._external_permitted(run, proposals)
+                run = self._external_permitted(run, proposals)
                 prepared = [(p, [self._prepare_quote(e, actor=actor) for e in p.get("evidence") or []])
                             for p in proposals]
                 for proposal, evidence in prepared:
@@ -1248,6 +1248,10 @@ class KnowledgeStore:
                         self.check_case_document(proposal.get("case", ""), version["original_sha256"],
                                             item.get("pointer", ""))
                 with self._transaction_for(seen) as db:
+                    proof = (run.get("configuration") or {}).get("run_proof")
+                    if proof and db.execute("SELECT 1 FROM model_runs WHERE outcome = 'ok' AND configuration LIKE ?",
+                                            (f'%"run": "{proof["run"]}"%',)).fetchone():
+                        raise KnowledgeError("the proof of this run was used for a stored run already")
                     run_id = self._insert_run(db, run, actor)
                     claims = []
                     for proposal, evidence in prepared:
@@ -1270,28 +1274,51 @@ class KnowledgeStore:
             run_id = self._insert_run(db, {**run, "outcome": "failed"}, actor)
         return {"run": run_id, "claims": [], "outcome": "failed"}
 
-    def _external_permitted(self, run: dict, proposals: list[dict]) -> None:
-        """A run must state whether its content left this machine. An external run is stored only if
-        the operator opted in (EXTERNAL_PROCESS in the authority) and every original it used or cites
-        permits external processing under its stored and current restrictions (ADR-039), and the
-        workspace's protection level allows it (C1.0c)."""
-        if not isinstance(run.get("external"), bool):
-            raise KnowledgeError("a model run must state whether it was external (external: true or false)")
-        if not run["external"]:
-            return
-        originals = set(run.get("inputs") or []) | {e.get("sha256", "") for p in proposals
-                                                     for e in p.get("evidence") or []}
-        pairs = []
-        for sha in sorted(originals):
-            try:  # every copy of the bytes in the partition that is read must permit it (ADR-036)
-                pairs += self.ctx.permitted_copies(sha, (Operation.EXTERNAL_PROCESS,), authority=self.authority)
-            except StoreError as error:
-                raise KnowledgeError(f"external processing not permitted for {sha[:12]}: "
-                                     f"{error.detail or error}") from None
-        try:  # one decision for level, operator and every original (data/protection.py)
-            authorize(self.ctx, self.authority, Way.EXTERNAL_AI, originals=pairs)
-        except StoreError as error:
-            raise KnowledgeError(f"external processing not permitted: {error.detail or error}") from None
+    def _external_permitted(self, run: dict, proposals: list[dict]) -> dict:
+        """What a model run must bring before anything of it is stored (ADR-079, way 15), and the run as it is
+        stored.
+
+        **A run that names originals needs the proof of the run**, whether as its inputs or as the evidence
+        of a proposal (``run["proof"]``: the id
+        under which the guard of the model adapter recorded it, ``data/protection.record_run``). The proof is
+        read from this workspace; a caller's statement, a proof of another workspace or of another run, and a
+        proof that was used before are refused. It must cover what is taken over: the result the proposals were
+        read from is an answer of that run (``run["result_sha256"]``), and every original the run names or a
+        proposal cites is among the originals its requests were decided for. Whether the run was external is
+        taken from the proof (the classes of the endpoints), never from the caller. The level is asked of the
+        one table again now: a class the workspace's level excludes today stores nothing.
+
+        A run that names no original (no inputs, no proposal with evidence) takes nothing of a stored original
+        over; it states ``external`` as before and is recorded as stated. A proof used by a run that was stored
+        counts as used; an attempt that stored nothing does not use it up."""
+        named = set(run.get("inputs") or []) | {e.get("sha256", "") for p in proposals
+                                                 for e in p.get("evidence") or []}
+        if not named and "proof" not in run:
+            if not isinstance(run.get("external"), bool):
+                raise KnowledgeError("a model run must state whether it was external (external: true or false)")
+            return run
+        try:
+            proof = protection.read_run(self.ctx, run.get("proof"))
+            for kind in proof["endpoint_classes"]:
+                protection.require_level(self.ctx, protection.Endpoint(kind))
+        except (StoreError, ValueError) as error:
+            raise KnowledgeError("a model run is stored only with the proof of the run: "
+                                 f"{getattr(error, 'detail', '') or error}") from None
+        if run.get("result_sha256") not in {r["response_sha256"] for r in proof["requests"]}:
+            raise KnowledgeError("the result is no answer of the run this proof was recorded for")
+        beyond = sorted(named - set(proof["originals"]))
+        if beyond:
+            raise KnowledgeError(f"original {beyond[0][:12]} was not among those the requests of this run were "
+                                 "decided for")
+        with self._db() as db:
+            if db.execute("SELECT 1 FROM model_runs WHERE outcome = 'ok' AND configuration LIKE ?",
+                          (f'%"run": "{proof["run"]}"%',)).fetchone():
+                raise KnowledgeError("the proof of this run was used for a stored run already")
+        return {**run, "external": proof["external"],
+                "configuration": {**(run.get("configuration") or {}), "run_proof": {
+                    "run": proof["run"], "proof_sha256": proof["proof_sha256"],
+                    "endpoint_classes": proof["endpoint_classes"], "result_sha256": run["result_sha256"],
+                    "local_verification": proof["local_verification"]}}}
 
     def _claim_row(self, db, claim_id: int, present=None) -> dict:
         """A claim as every reader and every rule sees it. ``case_name`` is its case only while that is the

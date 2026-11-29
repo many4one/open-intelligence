@@ -43,9 +43,24 @@ def test_fetcher_transport_uses_the_system_trust_store(monkeypatch):
 
 
 def test_model_adapter_uses_the_system_trust_store(monkeypatch):
-    seen, sentinel = _capture(monkeypatch, model)
-    try:
-        model._post("https://example.org/v1/chat/completions", b"{}", {}, 1.0)
-    except urllib.error.URLError:
-        pass
-    assert sentinel in seen
+    # K1 (ADR-079): the adapter no longer sends through urllib (which would use a proxy of the environment and
+    # needed its own handler against redirects). Its guard opens the connection itself; the TLS context of
+    # that connection is still the one of ``tls.context()``, the system's trust store.
+    seen = []
+
+    class Context:
+        def wrap_socket(self, sock, server_hostname):
+            seen.append((sock, server_hostname))
+            return sock
+
+    class Socket:
+        def getpeername(self):
+            return ("203.0.113.5", 443)
+
+        def close(self):
+            pass
+    plain = Socket()
+    monkeypatch.setattr(model.tls, "context", lambda: Context())
+    monkeypatch.setattr(model.socket, "create_connection", lambda address, timeout: plain)
+    connection = model._Connection("https", "example.org", 443, ("203.0.113.5",), 1.0)
+    assert seen == [(plain, "example.org")] and connection.peer == "203.0.113.5"

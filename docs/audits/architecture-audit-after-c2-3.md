@@ -2729,6 +2729,133 @@ unter macOS. **Die Ursache ist nicht geklärt.** Es wurde nichts am Test geände
 eingebaut. Die vollständigen Läufe ohne root schreiben seither die ganze Fehlerausgabe mit (`-rfE --tb=long`),
 damit sie bei einem erneuten Auftreten vorliegt.
 
+**Nachtrag K1, Restauflagen zu Prüfpunkt 2 und Prüfpunkt 3: Modelladapter (29.11.2026).** Prüfpunkt 2 ist mit
+Restauflagen angenommen (`aab3125`); die fachlichen Entscheidungen zu lokalen Vergleichsansichten, persönlichen
+Arbeitskopien, Volltextrechten und dem Wegfall von `--replace` sind bestätigt.
+
+*Restauflagen:*
+
+| Auflage | Umsetzung | Nachweis |
+|---|---|---|
+| 1. Zusätzliche Markdown-Berichte: ausdrückliche Bestätigung von Herkunft und Weitergabeberechtigung; Inhaltsprüfung unmittelbar vor der Entscheidung erneut; Grenzen dokumentieren; keine semantische Erkennung | `case package --report` verlangt `--confirm-report-origin`; die Erklärung der Bedienperson steht mit Namen im Freigabevermerk (`reports_confirmation`). Die Prüfung läuft vor dem Bau und nach dem Bau unmittelbar vor der Entscheidung, auf den eingebauten Bytes | Tests: ohne Bestätigung kein Paket; eine während des Baus gesperrte Aussage, deren Wortlaut der Bericht wiederholt, hält das Paket auf |
+| 2. `take_back()`: Nichtauffinden ist kein Beweis, dass nichts hinausging | Neuer Ausgang `whereabouts unknown`: Ist die platzierte Ausgabe oder ihr Ordner nicht mehr da, ein anderer Ordner an seiner Stelle, der Name leer oder anders belegt, meldet der Schreiber den unbekannten Verbleib mit dem Ort der Platzierung und entfernt nichts. `not placed` gibt es nur noch, wenn der Schreiber nie platziert oder selbst zurückgenommen hat | Test mit fünf Lagen, darunter das nach der Platzierung verschobene Zielverzeichnis; auf `aab3125` meldeten zwei davon `not placed` |
+| 3. MacBook-Abnahme | bleibt vor dem endgültigen Merge offen | – |
+
+*Was die Inhaltsprüfung eines Berichts erkennt und was nicht:*
+
+| Erkannt | Nicht erkannt |
+|---|---|
+| die eigene Angabe »interne Arbeitsfassung« (Kopf von `article export`) | derselbe Text ohne diesen Kopf, soweit er keine Marken auf Aussagen oder Teilungen enthält |
+| Marken auf Aussagen und Teilungen (`[[A…]]`, `[[G:…]]`) | – |
+| wörtlich wiederholter Wortlaut einer hier gesperrten Aussage oder eines gesperrten Zitats (ab der Mindestlänge für Wiederverwendung) | Umschreibung, Übersetzung, Zusammenfassung, einzelne Zahlen oder Namen daraus |
+| wörtlich wiederholter Wortlaut einer Aussage, die ein anderer Bereich **mit diesem geteilt** hat | Inhalt eines anderen Bereichs, der nichts geteilt hat: Dieser Bereich kann ihn nicht lesen und deshalb nicht vergleichen |
+| eine Datei, die im Speicher liegt | eine Kopie derselben Datei außerhalb des Speichers |
+
+Deshalb steht die Erklärung der Bedienperson am Anfang; die Prüfung ersetzt sie nicht.
+
+*Prüfpunkt 3, die Modellwege:*
+
+| Nr. | Weg | Stelle | Wie entschieden |
+|---|---|---|---|
+| 13 | Modellanfrage, Endpunkt nicht gelistet | `ai/model.py:ModelGuard.post` | vor jeder Anfrage: Klasse »extern«, Zustimmung der Bedienperson für den Lauf, `EXTERNAL_PROCESS` jeder gespeicherten Kopie jedes Originals, Sperren |
+| 14 | Modellanfrage, Endpunkt gelistet | wie 13 | Klasse »administrativ vertrauenswürdig«: keine Zustimmung je Lauf, aber `EXTERNAL_PROCESS` jedes Originals; bei `keine_externe_ki` abgelehnt. Eine Listung macht nie lokal |
+| – | Modellanfrage, lokale Laufzeit | wie 13 | Klasse »lokal«: eingetragen im Manifest und wörtliche Schleifenadresse; vor jeder Anfrage drei Prüfungen (unten) |
+| 15 | Modellvorschläge speichern | `knowledge/store.py:propose` | nur mit dem Laufnachweis, sobald der Lauf Originale nennt |
+
+*Der Wächter (`ModelGuard.post`), je einzelner Anfrage, auch bei einer Wiederholung:*
+
+1. Der Name wird aufgelöst; verbunden wird unmittelbar mit einer aufgelösten Adresse. Proxy-Angaben der Umgebung
+   werden nicht benutzt, einer Weiterleitung wird nicht gefolgt (die Antwort 3xx ist eine Antwort wie jede andere).
+2. Für eine lokale Laufzeit: verbundene Adresse, Prozess am Port, Modellidentität.
+3. `decide_model_request` für genau die Bytes des Anfragekörpers und den Endpunkt mit seinen Adressen.
+4. Die Adresse, mit der der Socket verbunden ist, muss eine des Bescheids sein. Der Bescheid wird eingelöst.
+5. Erst dann wird der Körper auf genau diesen Socket geschrieben.
+
+Ein Adapter ohne Wächter sendet nichts. Befehle, die ein Modell fragen (`analyze-original`, `report`), bilden je
+Lauf einen Wächter mit dem Gegenstand »alle Originale, die eine Anfrage enthalten kann« (bei Berichten jedes
+Original einer gesammelten Passage, zitiert oder nicht). Eine Ablehnung beginnt mit »not sent:« und nennt den
+Grund der Entscheidung, nie den Anfragekörper oder einen Schlüssel.
+
+*Die drei Prüfungen einer lokalen Laufzeit:*
+
+| Prüfung | Wie | »nicht geprüft«, wenn |
+|---|---|---|
+| verbundene Adresse | Adresse des Sockets ist eine Schleifenadresse und eine der aufgelösten | – (immer feststellbar) |
+| Prozess am Port | `lsof -nP -iTCP:<port> -sTCP:LISTEN` (macOS, Linux), sonst `ss -ltnp` (Linux): Name des lauschenden Prozesses gleich der eingetragenen Laufzeit | kein Werkzeug, Zeitüberschreitung, kein sichtbarer Prozess (fremder Benutzer, fehlende Berechtigung) |
+| Modellidentität | das angefragte Modell ist das eingetragene; die Laufzeit führt es unter `/models`; Prüfsumme gleich der eingetragenen | die Laufzeit nennt keine Liste oder keine Prüfsumme, oder es ist keine eingetragen |
+
+Das Ergebnis je Stufe steht im Nachtrag zur zweiten Korrektur von Prüfpunkt 1 (ADR-079, Abschnitt 10): Bei
+`keine_externe_ki` muss die Prozessprüfung bestanden sein. Nichts, was nicht geprüft wurde, wird als bestanden
+vermerkt. **Auch »verified« ist kein Nachweis von Netzisolation;** sie wird nicht technisch erzwungen, und jeder
+Laufnachweis, die Ausgabe der Eintragung und das README sagen das.
+
+Lokale Laufzeiten trägt `workspace register-model-runtime` ins Manifest ein (wörtliche Schleifenadresse mit
+Port, Prozessname, Modell, wahlweise Prüfsumme; wer und wann).
+
+*Sendeberechtigung und Laufnachweis:*
+
+| | Bescheid | Laufnachweis |
+|---|---|---|
+| Zweck | erlaubt eine Anfrage, einmal | sagt hinterher und dauerhaft, welche Anfragen eines Laufs entschieden und gesendet wurden |
+| Ort | nur in diesem Prozess (Register der Entscheidung) | Datei `modell-laeufe/<Lauf>.json` im Verzeichnis des Arbeitsbereichs |
+| Entsteht | durch `decide_model_request` | durch `record_run`, einmal je Lauf, nur aus Bescheiden, die in diesem Prozess ausgestellt und eingelöst wurden, für diesen Bereich und diese Autorität |
+| Inhalt | Bindung an Bytes, Endpunkt, Vorgang | Prüfsummen der Anfragen und Antworten, Klassen, Prüfergebnisse, Originale; kein Wortlaut |
+| Wiederverwendung | nein (einmalig) | nicht in einem anderen Bereich (Bereichskennung), nicht für einen anderen Lauf (Laufkennung), nicht für ein anderes Ergebnis (Prüfsumme der Antwort), nicht für einen zweiten gespeicherten Lauf |
+
+`KnowledgeStore.propose` speichert einen Lauf, der Originale nennt (als Eingaben oder als Beleg eines Vorschlags),
+nur mit diesem Nachweis. Ob der Lauf extern war, steht im Nachweis; die Angabe des Aufrufers zählt nicht. Die
+Stufe wird beim Speichern erneut an der einen Tabelle gefragt (B-08: die Literale in `knowledge/store.py`,
+`knowledge/articles.py` und `acquisition/imports.py` sind ersetzt). **Grenze des Vertrauensmodells:** Der Nachweis
+ist eine Datei im Speicher. Wer Dateien im Speicher von Hand anlegt, kann einen Nachweis fälschen; dagegen schützt
+K1 nicht (wie beim übrigen Speicher). Gegen Programmierfehler schützt es: Ohne ausgestellten und eingelösten
+Bescheid schreibt `record_run` nichts.
+
+*Abweichung vom Auftrag, zur Entscheidung vorgelegt:* Der Auftrag verlangt den Nachweis für `propose` ohne
+Einschränkung. Umgesetzt ist er für jeden Lauf, der ein Original nennt. Ein Lauf ohne Eingaben und ohne belegte
+Vorschläge übernimmt nichts aus einem gespeicherten Original; er wird wie bisher mit der Angabe des Aufrufers
+vermerkt. Grund: Für einen solchen Lauf gibt es keinen Gegenstand, für den eine Anfrage entschieden werden
+könnte, und mehrere bestehende Tests legen solche Läufe an (nur, um die Kennung eines Laufs zu erhalten). Die produktive Anbindung folgt in C2.4.
+
+*Geänderte bestehende Tests (Prüfpunkt 3 und Restauflagen), einzeln:*
+
+| Test | Änderung | Grund |
+|---|---|---|
+| `test_case_package.py`: vier Aufrufe mit `--report` | zusätzlich `--confirm-report-origin` | Restauflage 1 |
+| `test_knowledge.py::test_a_model_may_not_write_an_einordnung_…`, `test_topics_protection.py` (Fall »proposal«) | der Lauf bekommt den Laufnachweis (`tests/model_runs.py`) | Weg 15; was die Tests prüfen, ist unverändert |
+| `test_tls.py::test_model_adapter_uses_the_system_trust_store` | prüft den TLS-Kontext an der Verbindung des Wächters statt an der entfernten Funktion `_post` | der Adapter sendet nicht mehr über `urllib` |
+| `test_knowledge.py::test_an_external_model_run_is_stored_only_where_…`, `test_protection.py::test_an_external_model_run_is_refused_in_a_workspace_without_external_ai` | die Ablehnung wird dort erwartet, wo sie jetzt geschieht: Die Anfrage wird nicht entschieden (kein Nachweis), und ohne Nachweis wird nichts gespeichert | bis K1 wurde erst beim Speichern geprüft, nachdem der Lauf stattgefunden hatte (B-08) |
+| `test_protection_consolidated.py::test_external_ai_needs_every_copy_of_the_partition` | fragt die Entscheidung (`examine_model_request`) statt der privaten Methode des Wissensspeichers | dieselbe Regel, jetzt an der einen Stelle |
+| `test_reports.py::test_workspace_reports_use_own_and_public_documents_only` | die interne Datei wird mit der Erlaubnis zur externen Verarbeitung importiert | Entscheidung E2: Ein gelisteter Endpunkt bekommt nur Inhalt von Originalen mit dieser Erlaubnis |
+
+`test_review_effort.py::test_a_verbatim_claim_cannot_be_written_by_a_person_or_a_model` ist unverändert und
+besteht; sein Modelllauf nennt ein Original ohne Laufnachweis und scheitert jetzt schon daran, bevor die Regel
+»nie eine wörtliche Aussage« greift. Diese Regel prüft mit Laufnachweis ein neuer Test in
+`tests/test_k1_model_ways.py`.
+
+Kein Test wurde entfernt oder übersprungen. Die drei verbliebenen Markierungen »erwartet rot« sind mit der
+Anbindung der Modellwege entfallen; K1 hat keine mehr.
+
+*Kommandozeilenvertrag:* neue Aktion `workspace register-model-runtime` mit `--base-url`, `--runtime`, `--model`,
+`--model-digest`; neue Option `--confirm-report-origin` bei `case package`.
+
+*Bekannte Grenzen dieses Stands:*
+
+- `authorize` und `Way` stehen noch in `data/protection.py`: Kein Modul ruft sie mehr auf (Test), aber
+  bestehende Tests der Stufenregeln rufen `authorize` unmittelbar. Das Entfernen verlangt die Änderung dieser
+  Tests und ist deshalb nicht stillschweigend geschehen.
+- Der Wächter spricht HTTP über TCP; Laufzeiten an einem Unix-Socket kennt die Entscheidung, der Adapter
+  erreicht sie nicht.
+- Ein Ersatzmodell, das Tests anstelle des Adapters einsetzen, wird je Anfrage ebenso entschieden, hat aber
+  keine Verbindung; als lokale Laufzeit kann es deshalb nie gefragt werden.
+- Die Prüfsumme eines Modells nennen OpenAI-kompatible Laufzeiten in der Regel nicht; die Modellidentität bleibt
+  dann »nicht geprüft«.
+- Eine Anfrage, die schon gesendet ist, wird nicht zurückgeholt; eine strengere Stufe oder eine Sperre wirkt ab
+  der nächsten Anfrage.
+
+*Noch nicht Teil von K1 und vor der endgültigen Abnahme offen (Auftrag, Arbeitspakete 7 bis 9):* das
+Chrome-Profil für den PDF-Druck in der Zwischenablage und die Untersuchung von Chrome, Docling (Office-Formate)
+und den Fehlerpfaden; Messwerte vor und nach; die Abnahme auf dem MacBook des Eigentümers.
+
 ## Anhang E: Bekannte Schwachstellen der Abhängigkeiten (Abfrage vom 28.11.2026)
 
 **Prüfdatum:** 28.11.2026. **Quelle der Einträge:** die JSON-Schnittstelle von PyPI je Paket und Version

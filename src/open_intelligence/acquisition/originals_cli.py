@@ -52,8 +52,13 @@ def add_parsers(sub):
     add_common(p)
 
     p = sub.add_parser("workspace", help="create or list private research workspaces, or set a protection level")
-    p.add_argument("action", choices=("create", "list", "protect"))
-    p.add_argument("label", nargs="?", help="create, protect: short name of the workspace")
+    p.add_argument("action", choices=("create", "list", "protect", "register-model-runtime"))
+    p.add_argument("label", nargs="?", help="create, protect, register-model-runtime: short name of the workspace")
+    p.add_argument("--base-url", help="register-model-runtime: literal loopback address of the runtime, "
+                                      "e.g. http://127.0.0.1:11434/v1")
+    p.add_argument("--runtime", help="register-model-runtime: name of its process as the system shows it (ollama)")
+    p.add_argument("--model", help="register-model-runtime: the model it serves")
+    p.add_argument("--model-digest", default="", help="register-model-runtime: SHA-256 of the model file, if known")
     p.add_argument("--protection", choices=PROTECTION_LEVELS,
                    help="create (required), protect: protection level; it can only be made stricter. "
                         "keine_externe_ki excludes external model processing whatever a source permits")
@@ -282,6 +287,16 @@ def workspace(args) -> int:
         changed = registry.set_protection(args.label, args.protection, actor=args.actor)
         print(f"Workspace {changed.label}: protection level {changed.protection}. Nothing leaves a workspace "
               "without a set level; keine_externe_ki excludes external model processing.")
+        return OK
+    if args.action == "register-model-runtime":
+        if not (args.label and args.base_url and args.runtime and args.model):
+            raise SystemExit("workspace register-model-runtime needs a label, --base-url, --runtime and --model")
+        entry = registry.register_local_runtime(args.label, base_url=args.base_url, runtime=args.runtime,
+                                                model=args.model, model_digest=args.model_digest, actor=args.actor)
+        print(f"Workspace {args.label}: {entry['runtime']} with {entry['model']} at {entry['base_url']} registered "
+              "as a local model runtime. Before every request the address, the process at the port and the model "
+              "are checked. A registration is your statement, not proof that the runtime sends nothing on: keep "
+              "it without network access while it serves protected content.")
         return OK
     if args.action == "create":
         if not args.label:

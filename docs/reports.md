@@ -113,7 +113,11 @@ The report needs one OpenAI-compatible chat endpoint. Typical setups:
   GPU machine and reach it through an SSH tunnel, so the server is never exposed:
   `ssh -L 8000:localhost:8000 gpu-host`, then `OI_MODEL_BASE_URL=http://localhost:8000/v1`
   and the same URL in `OI_TRUSTED_MODEL_ENDPOINTS`. Listing it there is your decision to
-  treat the rented machine as your own infrastructure.
+  treat the rented machine as your own infrastructure. Such an endpoint is administratively
+  trusted, never local (K1, ADR-079): passages go to it only from originals whose restrictions
+  permit external processing, and not at all from a workspace at `keine_externe_ki`.
+- **A model on this machine** is registered for the workspace with its literal loopback address
+  (`workspace register-model-runtime`, README) and checked before every request.
 - Any endpoint not listed in `OI_TRUSTED_MODEL_ENDPOINTS` is external: passages are sent
   only with `--allow-external`, and only for originals whose restrictions permit external
   processing (private files imported into a workspace do not, unless allowed at import).

@@ -29,6 +29,7 @@ import urllib.parse
 from open_intelligence.acquisition.common import (LOCAL_FILE, external_ai_for_url, private_file_restrictions,
                                                   web_source_restrictions)
 from open_intelligence.acquisition.sources import no_full_text_for_url
+from open_intelligence.data import protection
 from open_intelligence.data.original_store import OriginalRecord
 from open_intelligence.documents.extract import detect_format
 
@@ -135,9 +136,11 @@ def import_original(ctx, authority, *, content: bytes, name: str, public_url: st
     store = ctx.originals()
     if len(content) > store.max_bytes:
         raise ImportRefused("too_large", f"file exceeds the store limit of {store.max_bytes:,} bytes")
-    if allow_external and ctx.protection == "keine_externe_ki":
+    # asked of the one table of levels (ADR-079, B-08): a known level that excludes external endpoints
+    if allow_external and ctx.protection in protection.LEVELS \
+            and not protection.allows(ctx.protection, protection.Endpoint.EXTERNAL):
         raise ImportRefused("protection", f"{ctx.label} excludes external model processing (protection level "
-                                          "keine_externe_ki)")
+                                          f"{ctx.protection})")
     name = _name(name)
     found = detect_format(content, None, None)
     if formats is not None and found not in formats:

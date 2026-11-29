@@ -6,6 +6,7 @@ import sqlite3
 
 import pytest
 
+from model_runs import proven
 from open_intelligence.acquisition.deletion import delete_original
 from open_intelligence.cases import cli as cases_cli
 from open_intelligence.cases.store import CaseStore, FoundBy
@@ -1007,8 +1008,10 @@ PREPARED = {
         sha256=data["statement"].sha256, quote=QUOTE, case="altersvorsorge"),
     "verbatim claim": lambda root, data: store_of(root).add_verbatim_claim(
         sha256=data["statement"].sha256, quote=QUOTE, actor="jutta", case="altersvorsorge"),
+    # K1 (ADR-079, way 15): a run that names an original is stored only with the proof of the run
     "proposal": lambda root, data: store_of(root).propose(
-        {"provider": "lokal", "model": "m", "external": False},
+        proven(store_of(root).ctx, store_of(root).authority, {"provider": "lokal", "model": "m", "external": False},
+               [data["statement"].sha256]),
         [{"text": "Vorschlag.", "kind": "hypothese", "case": "altersvorsorge",
           "evidence": [{"sha256": data["statement"].sha256, "quote": QUOTE}]}], actor="jutta"),
     "relationship": lambda root, data: store_of(root).assign(data["topic"], "case", "altersvorsorge", actor="jutta"),

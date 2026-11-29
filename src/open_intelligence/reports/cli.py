@@ -32,12 +32,11 @@ import sys
 from open_intelligence.acquisition.common import LOCAL_FILE
 from open_intelligence.acquisition.sources import TERMS
 from open_intelligence.ai import support
-from open_intelligence.ai.model import GuardedModel, ModelConfig, ModelError, OpenAICompatibleModel
+from open_intelligence.ai.model import ModelConfig, ModelError, ModelGuard, guarded
 from open_intelligence.cli_common import FAILED, NOTHING, OK, PARTIAL, USAGE, add_common, context, operator_authority
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data import output, protection
 from open_intelligence.data.original_store import StoreError
-from open_intelligence.data.protection import Way, authorize
 from open_intelligence.documents.device import DEVICES, DeviceError, resolve
 from open_intelligence.documents.embeddings import ENV_MODEL, Encoder, ModelError as EmbeddingError
 from open_intelligence.documents.index import QueryError
@@ -189,8 +188,8 @@ def main(argv) -> int:
     external = config is not None and not config.is_trusted
     try:
         ctx = context(args.store, args.workspace)
-        if external:  # level and operator first; each passage's original is checked when it is collected
-            authorize(ctx, authority, Way.EXTERNAL_AI)
+        if config is not None:   # the level and the class of the endpoint first, before anything is collected
+            protection.require_level(ctx, protection.endpoint_class(ctx, protection.ModelEndpoint(config.base_url))[0])
         mode, match, encoder = _encoder(args, args.mode)
         passages, search = pipeline.collect(ctx, args.question, authority=authority, mode=mode, match=match,
                                             limit=args.limit, provider=args.provider, encoder=encoder,
@@ -210,9 +209,16 @@ def main(argv) -> int:
               f"(search: {mode}). No model was contacted.")
         return OK
 
-    model = (MODEL_FACTORY or OpenAICompatibleModel)(config)
-    if external:  # authorized again right before every request: a level made stricter meanwhile stops it
-        model = GuardedModel(model, lambda: authorize(ctx, authority, Way.EXTERNAL_AI))
+    # One guard for the run (ADR-079; only the connection, E4): every request, also to a listed endpoint and
+    # also a repeated one, is decided for its bytes and its endpoint. What a request may hold is every
+    # passage that was collected, cited later or not: the originals of all of them are the subject.
+    guard = ModelGuard(ctx, authority, protection.originals_subject(sorted({p.sha256 for p in passages})),
+                       purpose="research report")
+    try:
+        endpoint_kind = guard.examine(config.base_url)
+    except StoreError as error:
+        return _fail(f"Not sent: {error.detail or error.code}", USAGE)
+    model = guarded(config, guard, MODEL_FACTORY)
     usage = {"requests": 0, "prompt_tokens": 0, "completion_tokens": 0}
     progress = (lambda message: print("  " + message, file=sys.stderr)) if not args.json else (lambda m: None)
     started = datetime.now(timezone.utc)
@@ -251,6 +257,14 @@ def main(argv) -> int:
                 failure = (f"No report text passed the checks ({len(quarantine)} block(s) withheld)"
                            + (f"; problems: {'; '.join(problems)}" if problems else ""), NOTHING)
     published = failure is None
+    try:
+        proof = guard.finish()       # the durable proof of what this run sent (digests and decisions only)
+    except StoreError as error:
+        proof = None
+        print(f"The proof of this run could not be recorded: {error.detail or error.code}", file=sys.stderr)
+    run_proof = None if proof is None else {
+        "run": proof["run"], "proof_sha256": proof["proof_sha256"], "requests": len(proof["requests"]),
+        "endpoint_classes": proof["endpoint_classes"], "local_verification": proof["local_verification"]}
     record = {
         "format": "open-intelligence-report/v2", "question": args.question, "created_at": started.isoformat(),
         "duration_seconds": round((datetime.now(timezone.utc) - started).total_seconds(), 1),
@@ -260,9 +274,10 @@ def main(argv) -> int:
         "prompt_versions": {"extract": pipeline.EXTRACT_VERSION, "compose": pipeline.COMPOSE_VERSION,
                             "support": support.PROMPT_VERSION if args.support_check else "not run",
                             "text_check": pipeline.TEXT_CHECK_VERSION if args.support_check else "not run"},
-        "disclosure": {"external_transmission": external,
+        "disclosure": {"external_transmission": external, "endpoint_class": endpoint_kind,
                        "basis": "endpoint listed in OI_TRUSTED_MODEL_ENDPOINTS" if not external
-                       else "external service; authorized by the operator (--allow-external)"},
+                       else "external service; authorized by the operator (--allow-external)",
+                       "run_proof": run_proof},
         "usage": usage, "report": report, "quarantine": quarantine, "issues": issues, "problems": problems,
         "passages": [{**p.__dict__} for p in passages], "findings": findings,
         "used_findings": [f["id"] for f in chosen], "diagnostics": diagnostics,
