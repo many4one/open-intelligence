@@ -296,12 +296,25 @@ implementation order said differently.
 4. **Permit and proof of a run are two things.** The permit allows one request once and is gone. The proof of
    a run is a file in the workspace, written once by the decision module from permits it issued and saw used
    in that process, for that workspace and authority; it holds digests and decisions, no text. It is read only
-   in the workspace it was written for, under the run it was written for.
-5. **Way 15.** A model run that names originals (as inputs or as evidence of a proposal) is stored in the
-   knowledge layer only with the proof of the run: of this workspace, not used by a stored run before,
-   covering the answer the result was read from and every original that is named. Whether the run was external
-   is taken from the proof. A run that names no original stores nothing of one and is recorded as stated.
-6. **No enforced isolation.** Section 5 stands: "local" is a registration plus checks of address, process and
+   in the workspace it was written for, under the run it was written for. **Every request the guard was
+   permitted to send is in it,** entered before the first byte is written: answered, or of unknown
+   transmission if no answer came. That no answer came is no proof that nothing was sent.
+5. **Way 15.** Proposals of a model, and a run that names originals, are stored in the knowledge layer only
+   with the proof of the run and the answer the proposals were read from: a proof of this workspace, not
+   used by a stored run before, not that of a stand-in for the adapter; an answer that an answered request of
+   that run received; proposals whose wording and quotes stand in that answer; originals that are among
+   those the requests were decided for. Whether the run was external is taken from the proof. That a run
+   names no original is no exception. Only a run without proposals and without inputs is a bare record.
+6. **The process at the port** passes only if exactly one process listens for the connected address at the
+   port and its full name is exactly the registered one. Several that could answer, a name that is only
+   similar or cut off, or one at another address: refused. Nothing established: not checked, never passed.
+7. **Nothing an endpoint says in an error leaves the adapter.** An error names its kind and the HTTP status.
+   The endpoint's text is read inside the adapter for the name of a parameter it does not take, and nowhere
+   else.
+8. **A stand-in for the adapter** (tests) is decided like the adapter, but the guard controls neither its
+   connection nor its bytes. No option, variable or configuration selects it; it is never asked as a local
+   endpoint; the proof of its run is marked synthetic and lets no result into the knowledge layer.
+9. **No enforced isolation.** Section 5 stands: "local" is a registration plus checks of address, process and
    model. Nothing here enforces that a runtime has no network; the documentation and every record say so.
 
 ## Consequences

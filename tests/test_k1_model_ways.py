@@ -29,13 +29,16 @@ KEY = "sk-geheimer-schluessel-0815"
 EXTERNAL = "https://models.example.net/v1"
 LOCAL = "http://127.0.0.1:11434/v1"
 MESSAGES = [{"role": "user", "content": SECRET}]
-ANSWER = json.dumps({"choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}], "model": "m"}).encode()
+SAID = json.dumps({"claims": [{"text": "Das Dokument enthält eine Aussage.", "quote": "Amtlicher Text"}]},
+                  ensure_ascii=False)                      # what the model answers: the proposals come from it
+ANSWER = json.dumps({"choices": [{"message": {"content": SAID}, "finish_reason": "stop"}], "model": "m"}).encode()
+ALONE = [("4711", "ollama", "127.0.0.1")]                  # one process, of the registered name, at the address
 
 
 class Net:
     """What the guard sees of the system: addresses, connections, the process at a port."""
 
-    def __init__(self, monkeypatch, *, addresses=("203.0.113.5",), peer=None, process=(["ollama"], "lsof"),
+    def __init__(self, monkeypatch, *, addresses=("203.0.113.5",), peer=None, process=(ALONE, "lsof"),
                  answers=None, models=None):
         self.addresses, self.peer, self.process = addresses, peer, process
         self.answers = list(answers or [])
@@ -55,13 +58,16 @@ class Net:
                         raise OSError("refused")
                     return 200, {}, json.dumps(net.models).encode()
                 net.posted.append((path, body, dict(headers)))
-                return net.answers.pop(0) if net.answers else (200, {}, ANSWER)
+                answer = net.answers.pop(0) if net.answers else (200, {}, ANSWER)
+                if isinstance(answer, BaseException):
+                    raise answer                           # the body was written; no answer came back
+                return answer
 
             def close(self):
                 pass
         monkeypatch.setattr(model_module, "_resolve", lambda host, port: net.addresses)
         monkeypatch.setattr(model_module, "_Connection", Connection)
-        monkeypatch.setattr(model_module, "_listening_process", lambda port: net.process)
+        monkeypatch.setattr(model_module, "_listeners", lambda port: net.process)
 
 
 @pytest.fixture
@@ -105,6 +111,8 @@ def test_a_request_is_sent_only_after_the_decision_and_the_proof_names_its_bytes
     (request,) = proof["requests"]
     assert request["request_sha256"] == hashlib.sha256(body).hexdigest()       # the very bytes that were sent
     assert request["response_sha256"] == hashlib.sha256(ANSWER).hexdigest() == reply.response_sha256
+    assert request["transmission"] == "answered" and request["answer_sha256"] == hashlib.sha256(SAID.encode()).hexdigest()
+    assert proof["synthetic"] is False and proof["unknown_transmissions"] == 0
     assert request["endpoint"]["class"] == "external" and proof["external"] is True and proof["originals"] == [sha]
     stored = (ctx.directory / protection.RUNS / f"{proof['run']}.json").read_text()
     assert SECRET not in stored and KEY not in stored and "4711" not in stored  # digests and decisions only
@@ -222,7 +230,8 @@ def test_a_registered_local_runtime_is_asked_after_its_checks_passed(root, monke
 def test_a_process_check_that_cannot_be_made_is_never_a_passed_one(root, monkeypatch, workspace, sent):
     """Section 10: ``keine_externe_ki`` demands the passed check; ``standard`` may go on, and says "not
     verified". In neither case is the check recorded as passed."""
-    net = Net(monkeypatch, addresses=("127.0.0.1",), process=(None, "neither lsof nor ss is installed"))
+    net = Net(monkeypatch, addresses=("127.0.0.1",), process=(None, "neither lsof nor ss is installed"),
+              models=OSError)
     register(root, workspace)
     sha = original(root, workspace, b"Interner Text.").sha256
     ctx, guard, model = a_model(root, workspace, AUTHORITY, [sha], url=LOCAL)
@@ -244,7 +253,7 @@ def test_a_failed_check_of_a_local_endpoint_refuses_at_every_level(root, monkeyp
     net = Net(monkeypatch, addresses=("127.0.0.1",))
     register(root, workspace, model_digest="ab" * 32 if what == "another checksum" else "")
     if what == "another process holds the port":
-        net.process = (["socat"], "lsof")
+        net.process = ([("99", "socat", "127.0.0.1")], "lsof")
     elif what == "the runtime does not list the model":
         net.models = {"data": [{"id": "anderes"}]}
     elif what == "another checksum":
@@ -378,7 +387,7 @@ def test_a_result_is_stored_with_the_proof_of_its_run_and_only_once(root, monkey
     ctx, made, proof, reply = a_run(root, "offen", monkeypatch)
     store = KnowledgeStore(ctx, WITH_CONSENT)
     run = {"provider": "extern", "model": "m", "external": False, "inputs": [made.sha256],     # "external: False" is
-           "proof": proof["run"], "result_sha256": reply.response_sha256}                      # what the caller states
+           "proof": proof["run"], "result": reply.text}                                        # what the caller states
     # a proof lets a result in; it does not change what a model may write (never a verbatim claim), and an
     # attempt that stored nothing does not use the proof up
     verbatim = store.propose(run, [{**proposal(made.sha256)[0], "rendering": "woertlich"}], actor="tester")
@@ -387,26 +396,36 @@ def test_a_result_is_stored_with_the_proof_of_its_run_and_only_once(root, monkey
     assert result["outcome"] == "ok"
     stored = store.model_run(result["run"])
     assert stored["external"] == 1                                         # taken from the proof, not from the caller
-    assert json.loads(stored["configuration"])["run_proof"]["proof_sha256"] == proof["proof_sha256"]
+    kept = json.loads(stored["configuration"])
+    assert kept["run_proof"]["proof_sha256"] == proof["proof_sha256"] and "result" not in kept and SAID not in stored["configuration"]
     again = store.propose(run, proposal(made.sha256), actor="tester")
     assert again["outcome"] == "failed" and "used for a stored run already" in store.model_run(again["run"])["detail"]
     assert len(store.claims()) == 1
 
 
 @pytest.mark.parametrize("what", ["no proof", "a made-up id", "another answer", "an original the run never had",
-                                  "the proof of another workspace", "a level that excludes it now"])
+                                  "the proof of another workspace", "a level that excludes it now",
+                                  "proposals the answer does not hold", "a quote the answer does not hold",
+                                  "no original named"])
 def test_a_result_without_the_proof_that_covers_it_is_not_stored(root, monkeypatch, what):
     ctx, made, proof, reply = a_run(root, "offen", monkeypatch)
     store = KnowledgeStore(ctx, WITH_CONSENT)
     run = {"provider": "extern", "model": "m", "external": False, "inputs": [made.sha256], "proof": proof["run"],
-           "result_sha256": reply.response_sha256}
+           "result": reply.text}
     proposals = proposal(made.sha256)
     if what == "no proof":
         run.pop("proof")
     elif what == "a made-up id":
         run["proof"] = "f" * 32
     elif what == "another answer":
-        run["result_sha256"] = hashlib.sha256(b"eine andere Antwort").hexdigest()
+        run["result"] = SAID.replace("Aussage", "Behauptung")
+    elif what == "proposals the answer does not hold":
+        proposals = [{**proposals[0], "text": "Der Verband hat das Gesetz geschrieben."}]
+    elif what == "a quote the answer does not hold":
+        proposals = [{**proposals[0], "evidence": [{"sha256": made.sha256, "quote": "einer Aussage dazu"}]}]
+    elif what == "no original named":
+        run.pop("proof")
+        run["inputs"], proposals = [], [{"text": "Eine Vermutung ohne Quelle.", "kind": "hypothese"}]
     elif what == "an original the run never had":
         other = original(root, "offen", b"Amtlicher Text eines anderen Dokuments.", name="anderes.txt")
         run["inputs"], proposals = [made.sha256, other.sha256], proposal(other.sha256)
@@ -499,7 +518,8 @@ def test_a_real_local_runtime_is_reached_directly_whatever_proxy_is_set(root, ru
     monkeypatch.delenv("NO_PROXY", raising=False)
     monkeypatch.delenv("no_proxy", raising=False)
     url = f"http://127.0.0.1:{runtime.server_address[1]}/v1"
-    names, how = model_module._listening_process(runtime.server_address[1])
+    listeners, how = model_module._listeners(runtime.server_address[1])
+    names = sorted({name for _, name, _ in listeners or []})
     register(root, "offen", base_url=url, runtime=(names or ["unbekannt"])[0])
     sha = original(root, "offen", b"Interner Text.").sha256
     ctx, guard, model = a_model(root, "offen", AUTHORITY, [sha], url=url)
@@ -509,7 +529,7 @@ def test_a_real_local_runtime_is_reached_directly_whatever_proxy_is_set(root, ru
     proof = guard.finish()
     checks = {name: result for name, result, _ in proof["requests"][0]["endpoint"]["checks"][:3]}
     assert checks["connected address"] == "passed"
-    assert checks["process at the port"] == ("passed" if names else "not checked")
+    assert checks["process at the port"] == ("passed" if len(names) == 1 else "not checked" if not names else "failed")
     assert proof["external"] is False and proof["requests"][0]["request_sha256"] == hashlib.sha256(data).hexdigest()
 
 
@@ -519,8 +539,8 @@ def test_a_redirect_is_not_followed(root, runtime, monkeypatch):
     try:
         Runtime.redirect = f"http://127.0.0.1:{other.server_address[1]}/v1/chat/completions"
         url = f"http://127.0.0.1:{runtime.server_address[1]}/v1"
-        names, _ = model_module._listening_process(runtime.server_address[1])
-        register(root, "offen", base_url=url, runtime=(names or ["unbekannt"])[0])
+        listeners, _ = model_module._listeners(runtime.server_address[1])
+        register(root, "offen", base_url=url, runtime=([name for _, name, _ in listeners or []] or ["unbekannt"])[0])
         sha = original(root, "offen", b"Interner Text.").sha256
         _, _, model = a_model(root, "offen", AUTHORITY, [sha], url=url)
         with pytest.raises(ModelError) as caught:
@@ -530,3 +550,166 @@ def test_a_redirect_is_not_followed(root, runtime, monkeypatch):
     finally:
         other.shutdown()
         other.server_close()
+
+
+# == preliminary review of ``000303c`` ================================================================
+
+@pytest.mark.parametrize("listeners, result", [
+    (ALONE, "passed"),
+    ([("4711", "ollama", "*")], "passed"),                                        # listens at every address
+    ([("4711", "ollama", "127.0.0.1"), ("99", "socat", "*")], "failed"),          # two could answer: not determined
+    ([("4711", "ollama", "127.0.0.1"), ("4712", "ollama", "127.0.0.1")], "failed"),   # two of the same name
+    ([("4711", "ollama", "192.168.1.5")], "failed"),                              # the registered one, elsewhere
+    ([("4711", "ollama-he", "127.0.0.1")], "failed"),                             # a name that only begins alike
+    ([("4711", "ollam", "127.0.0.1")], "failed"),                                 # or is cut off
+    (None, "not checked"),
+])
+def test_the_process_check_passes_only_for_one_process_of_exactly_the_registered_name(monkeypatch, listeners, result):
+    """Review, point 3: on ``000303c`` it was enough that one of the processes at the port had the expected
+    name, also a shortened one, whatever address it listened at."""
+    monkeypatch.setattr(model_module, "_listeners", lambda port: (listeners, "lsof" if listeners else "no tool"))
+    assert model_module._process_check("127.0.0.1", 11434, "ollama")[0] == result
+
+
+@pytest.mark.parametrize("workspace", ["offen", "streng"])
+def test_an_ambiguous_process_at_the_port_refuses_the_request(root, monkeypatch, workspace):
+    net = Net(monkeypatch, addresses=("127.0.0.1",), process=([("4711", "ollama", "127.0.0.1"), ("99", "socat", "*")], "lsof"))
+    register(root, workspace)
+    sha = original(root, workspace, b"Interner Text.").sha256
+    _, _, model = a_model(root, workspace, AUTHORITY, [sha], url=LOCAL)
+    assert "not determined" in refused(lambda: model.complete(MESSAGES)) and net.posted == []
+
+
+def test_what_lsof_and_ss_print_is_read_per_process_with_its_address(monkeypatch):
+    import subprocess
+
+    def run(text):
+        return lambda command, **options: subprocess.CompletedProcess(command, 0, text, "")
+    monkeypatch.setattr(model_module.subprocess, "run", run("p4711\ncollama\nn127.0.0.1:11434\np99\ncsocat\nn*:11434\n"))
+    assert model_module._listeners(11434) == ([("4711", "ollama", "127.0.0.1"), ("99", "socat", "*")], "lsof")
+    monkeypatch.setattr(model_module.subprocess, "run", run(""))
+    assert model_module._listeners(11434)[0] is None
+
+    def only_ss(command, **options):
+        if command[0] == "lsof":
+            raise FileNotFoundError
+        return subprocess.CompletedProcess(command, 0, 'LISTEN 0 4096 127.0.0.1:11434 0.0.0.0:* users:(("ollama",pid=4711,fd=3))\n', "")
+    monkeypatch.setattr(model_module.subprocess, "run", only_ss)
+    assert model_module._listeners(11434) == ([("4711", "ollama", "127.0.0.1")], "ss")
+
+    def hangs(command, **options):
+        raise subprocess.TimeoutExpired(command, 5)
+    monkeypatch.setattr(model_module.subprocess, "run", hangs)
+    assert model_module._listeners(11434)[0] is None
+
+
+@pytest.mark.parametrize("status", [400, 404, 429, 500])
+def test_nothing_an_endpoint_says_in_an_error_leaves_the_adapter(root, monkeypatch, status):
+    """Review, point 4: an endpoint may repeat the request in its error text. On ``000303c`` up to 300
+    characters of it went into the error (and from there into analysis records and reports), and the key was
+    removed only after the text was cut."""
+    echo = json.dumps({"error": {"message": f"invalid prompt: {SECRET} " + "x" * 280 + KEY}}).encode()
+    net = Net(monkeypatch, answers=[(status, {}, echo)] * 4)
+    sha = original(root, "offen", b"Amtlicher Text.").sha256
+    _, _, model = a_model(root, "offen", WITH_CONSENT, [sha])
+    with pytest.raises(ModelError) as caught:
+        model.complete(MESSAGES)
+    said = str(caught.value)
+    assert f"HTTP {status}" in said and SECRET not in said and "4711" not in said and KEY[:8] not in said and "x" * 20 not in said
+
+
+def test_the_adapter_still_learns_which_parameter_an_endpoint_does_not_take(root, monkeypatch):
+    refusing = json.dumps({"error": {"message": "Unsupported parameter: 'max_tokens'"}}).encode()
+    net = Net(monkeypatch, answers=[(400, {}, refusing)])
+    sha = original(root, "offen", b"Amtlicher Text.").sha256
+    _, _, model = a_model(root, "offen", WITH_CONSENT, [sha])
+    model.complete(MESSAGES)
+    assert b"max_completion_tokens" in net.posted[1][1] and b'"max_tokens"' not in net.posted[1][1]
+
+
+def test_a_request_without_an_answer_stays_in_the_proof_as_of_unknown_transmission(root, monkeypatch):
+    """Review, point 5: the body was written, then the connection timed out, three times (the adapter tries
+    again). The endpoint may have every one of them. On ``000303c`` none was in the proof, and a run of which
+    nothing came back left no proof at all."""
+    net = Net(monkeypatch, answers=[TimeoutError("timed out")] * 3)
+    sha = original(root, "offen", b"Amtlicher Text.").sha256
+    ctx, guard, model = a_model(root, "offen", WITH_CONSENT, [sha])
+    with pytest.raises(ModelError) as caught:
+        model.complete(MESSAGES)
+    assert caught.value.kind == "unavailable" and len(net.posted) == 3
+    proof = guard.finish()
+    assert proof is not None and proof["unknown_transmissions"] == 3 and "may have reached" in proof["note"]
+    for request, (_, body, _) in zip(proof["requests"], net.posted, strict=True):
+        assert request["transmission"] == "unknown" and request["response_sha256"] is None
+        assert request["request_sha256"] == hashlib.sha256(body).hexdigest()
+    assert len({request["permit"] for request in proof["requests"]}) == 3     # each was decided on its own
+    # an unanswered request is no answer: nothing can be stored on it
+    made = original(root, "offen", b"Amtlicher Text mit einer Aussage dazu.", name="b.txt")
+    store = KnowledgeStore(ctx, WITH_CONSENT)
+    result = store.propose({"provider": "x", "model": "m", "external": True, "inputs": [sha], "proof": proof["run"],
+                            "result": SAID}, [], actor="tester")
+    assert result["outcome"] == "failed" and "no answer of the run" in store.model_run(result["run"])["detail"]
+    assert made.sha256 != sha
+
+
+def test_a_stand_in_for_the_adapter_is_decided_but_proves_nothing(root, monkeypatch):
+    """Review, point 6: tests replace the adapter by an object that answers without a network. Its requests
+    are decided, but the guard controls neither its connection nor its bytes. The proof of such a run says so
+    (synthetic), and no result is stored on it. It is never asked as a local endpoint."""
+    from open_intelligence.ai.model import ModelReply, guarded
+
+    class StandIn:
+        def __init__(self, config):
+            self.config, self.calls = config, 0
+
+        def complete(self, messages):
+            self.calls += 1
+            return ModelReply(SAID, 1, 1, "m", "stop")
+    made = original(root, "offen", b"Amtlicher Text mit einer Aussage dazu.")
+    ctx = context(root, "offen")
+    guard = ModelGuard(ctx, WITH_CONSENT, protection.originals_subject([made.sha256]), env={})
+    model = guarded(ModelConfig(EXTERNAL, "m"), guard, StandIn)
+    assert model.complete(MESSAGES).text == SAID
+    proof = guard.finish()
+    assert proof["synthetic"] is True and proof["requests"][0]["transmission"] == "substitute"
+    assert proof["requests"][0]["response_sha256"] is None
+    store = KnowledgeStore(ctx, WITH_CONSENT)
+    result = store.propose({"provider": "x", "model": "m", "external": True, "inputs": [made.sha256],
+                            "proof": proof["run"], "result": SAID}, proposal(made.sha256), actor="tester")
+    assert result["outcome"] == "failed" and "stand-in" in store.model_run(result["run"])["detail"]
+    assert store.claims() == []
+    # as a local endpoint a stand-in is never asked: there is no connection whose address could be checked
+    register(root, "streng")
+    inner = original(root, "streng", b"Interner Text.")
+    local_guard = ModelGuard(context(root, "streng"), AUTHORITY, protection.originals_subject([inner.sha256]), env={})
+    stand_in = guarded(ModelConfig(LOCAL, "m", trusted_endpoints=(LOCAL,)), local_guard, StandIn)
+    assert "after these checks" in refused(lambda: stand_in.complete(MESSAGES)) and stand_in._model.calls == 0
+    # and the commands use it only where a test replaced the module attribute; no option or variable selects it
+    import inspect
+
+    from open_intelligence.ai import cli as ai_cli
+    from open_intelligence.reports import cli as report_cli
+    assert ai_cli.MODEL_FACTORY is OpenAICompatibleModel and report_cli.MODEL_FACTORY is None
+    for module in (ai_cli, report_cli):
+        assert "environ" not in inspect.getsource(module).split("MODEL_FACTORY", 1)[1].split("\n", 1)[0]
+
+
+def test_a_record_of_a_run_says_what_became_of_each_request(root, monkeypatch):
+    ctx, made, proof, _ = a_run(root, "offen", monkeypatch)
+    subject = protection.originals_subject([made.sha256])
+    endpoint = protection.ModelEndpoint(EXTERNAL, ("203.0.113.5",))
+
+    def used():
+        permit = protection.decide_model_request(ctx, WITH_CONSENT, subject, endpoint, "1" * 64, operation="op", env={})
+        protection.redeem(permit, ctx=ctx, authority=WITH_CONSENT, way=permit.way, operation="op",
+                          content_sha256="1" * 64, endpoint=endpoint)
+        return permit
+    for entry in ({"transmission": "sent"}, {"transmission": "answered"}, {"transmission": "unknown", "response_sha256": "0" * 64},
+                  {"transmission": "answered", "response_sha256": "0" * 64, "answer_sha256": "kein Hash"}, {}):
+        with pytest.raises(StoreError):
+            protection.record_run(ctx, WITH_CONSENT, "a" * 32, [{"permit": used(), **entry}])
+    mixed = protection.record_run(ctx, WITH_CONSENT, "b" * 32, [
+        {"permit": used(), "transmission": "unknown"},
+        {"permit": used(), "transmission": "answered", "response_sha256": "0" * 64, "answer_sha256": "2" * 64}])
+    assert [r["transmission"] for r in mixed["requests"]] == ["unknown", "answered"] and mixed["unknown_transmissions"] == 1
+    assert protection.read_run(ctx, "b" * 32)["proof_sha256"] == mixed["proof_sha256"]

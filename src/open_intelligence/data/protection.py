@@ -749,9 +749,20 @@ def _run_path(ctx, run: str) -> Path:
     return Path(ctx.directory) / RUNS / f"{run}.json"
 
 
+ANSWERED = "answered"        # the request was written and an answer was received
+UNKNOWN_TRANSMISSION = "unknown"   # the request was decided and writing began, no answer was received: it may
+#                                    have reached the endpoint in full, in part or not at all
+SUBSTITUTE = "substitute"    # decided for a stand-in of the adapter that has no connection (tests): nothing was
+#                              sent by this system, and nothing is proven about what the stand-in did
+TRANSMISSIONS = (ANSWERED, UNKNOWN_TRANSMISSION, SUBSTITUTE)
+
+
 def record_run(ctx, authority, run: str, requests) -> dict:
-    """Write the proof of one model run and return it. ``requests``: (permit, SHA-256 of the response) of every
-    request of the run, in order.
+    """Write the proof of one model run and return it. ``requests``: every request of the run the guard was
+    permitted to send, in order, each as ``{"permit", "transmission", "response_sha256", "answer_sha256"}``
+    (or ``(permit, SHA-256 of the response)`` for an answered one). ``transmission`` says what became of it
+    (``TRANSMISSIONS``): **a request without an answer is recorded too**, as of unknown transmission; that no
+    answer came is no proof that nothing was sent.
 
     Only permits this module issued and saw used in this process, for this workspace and this very authority,
     are taken: a caller cannot record a run whose requests were never decided. The file is created once
@@ -762,31 +773,44 @@ def record_run(ctx, authority, run: str, requests) -> dict:
     with _REGISTER:
         known = dict(_REDEEMED)
     for item in requests:
-        try:
-            permit, response_sha256 = item
-        except (TypeError, ValueError):
-            raise refused("a request of a run is (permit, SHA-256 of the response)") from None
+        if isinstance(item, dict):
+            permit, state = item.get("permit"), item.get("transmission")
+            response, answer = item.get("response_sha256"), item.get("answer_sha256")
+        else:
+            try:
+                permit, response = item
+            except (TypeError, ValueError):
+                raise refused("a request of a run names its permit and what became of it") from None
+            state, answer = ANSWERED, None
         used = known.get(getattr(permit, "uid", None), (None, 0))[0] if isinstance(permit, Permit) else None
         if used is None or used is not permit or permit.endpoint is None or permit.scope != ctx.scope \
                 or permit.authority is not authority:
             raise refused("the proof of a run names only requests that were decided and sent here, for this "
                           "workspace and this authority")
-        if not _is_sha256(response_sha256):
-            raise refused("a request of a run is (permit, SHA-256 of the response)")
-        entries.append({**permit.record(), "request_sha256": permit.content_sha256,
-                        "response_sha256": response_sha256, "operation": permit.operation})
+        if state not in TRANSMISSIONS or (state == ANSWERED) != _is_sha256(response) \
+                or (response is not None and not _is_sha256(response)) \
+                or (answer is not None and (state != ANSWERED and state != SUBSTITUTE or not _is_sha256(answer))):
+            raise refused("a request of a run says what became of it: answered (with the SHA-256 of the response), "
+                          "unknown, or decided for a substitute")
+        entries.append({**permit.record(), "request_sha256": permit.content_sha256, "transmission": state,
+                        "response_sha256": response, "answer_sha256": answer, "operation": permit.operation})
         originals |= set(permit.originals)
         classes.add(permit.endpoint_class)
     if not entries:
         raise refused("a run without a request has no proof")
+    states = {entry["transmission"] for entry in entries}
     proof = {"format": RUN_FORMAT, "run": run, "scope": ctx.scope, "actor": getattr(authority, "actor", ""),
              "requests": entries, "originals": sorted(originals), "endpoint_classes": sorted(classes),
              # derived, never stated by a caller: anything but a local endpoint left this machine by address
              "external": classes != {Endpoint.LOCAL.value},
+             # a run with a stand-in for the adapter proves no request that was really sent
+             "synthetic": SUBSTITUTE in states,
+             "unknown_transmissions": sum(1 for entry in entries if entry["transmission"] == UNKNOWN_TRANSMISSION),
              "local_verification": sorted({e["endpoint"]["local_verification"] for e in entries
                                            if e["endpoint"]["local_verification"]}),
              "note": "A local endpoint is one that was registered and addressed on this machine; this is no "
-                     "proof of network isolation."}
+                     "proof of network isolation. A request of unknown transmission was permitted and begun; "
+                     "it may have reached its endpoint."}
     text = json.dumps(proof, indent=1, ensure_ascii=False, sort_keys=True) + "\n"
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     try:
@@ -816,9 +840,11 @@ def read_run(ctx, run: str) -> dict:
         raise refused("there is no proof of this model run in this workspace") from None
     sound = (isinstance(proof, dict) and proof.get("format") == RUN_FORMAT and proof.get("run") == run
              and proof.get("scope") == ctx.scope and isinstance(proof.get("requests"), list) and proof["requests"]
-             and all(isinstance(r, dict) and r.get("scope") == ctx.scope and _is_sha256(r.get("response_sha256"))
+             and all(isinstance(r, dict) and r.get("scope") == ctx.scope and r.get("transmission") in TRANSMISSIONS
+                     and (r["transmission"] == ANSWERED) == _is_sha256(r.get("response_sha256"))
                      and _is_sha256(r.get("request_sha256")) for r in proof["requests"])
-             and isinstance(proof.get("external"), bool) and isinstance(proof.get("originals"), list))
+             and isinstance(proof.get("external"), bool) and isinstance(proof.get("synthetic"), bool)
+             and isinstance(proof.get("originals"), list))
     if not sound:
         raise refused("the proof of this model run belongs to another workspace or another run, or is no proof")
     return {**proof, "proof_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}

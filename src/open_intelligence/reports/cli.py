@@ -264,7 +264,8 @@ def main(argv) -> int:
         print(f"The proof of this run could not be recorded: {error.detail or error.code}", file=sys.stderr)
     run_proof = None if proof is None else {
         "run": proof["run"], "proof_sha256": proof["proof_sha256"], "requests": len(proof["requests"]),
-        "endpoint_classes": proof["endpoint_classes"], "local_verification": proof["local_verification"]}
+        "endpoint_classes": proof["endpoint_classes"], "unknown_transmissions": proof["unknown_transmissions"],
+        "synthetic": proof["synthetic"], "local_verification": proof["local_verification"]}
     record = {
         "format": "open-intelligence-report/v2", "question": args.question, "created_at": started.isoformat(),
         "duration_seconds": round((datetime.now(timezone.utc) - started).total_seconds(), 1),

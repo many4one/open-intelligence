@@ -2810,18 +2810,35 @@ ist eine Datei im Speicher. Wer Dateien im Speicher von Hand anlegt, kann einen 
 K1 nicht (wie beim übrigen Speicher). Gegen Programmierfehler schützt es: Ohne ausgestellten und eingelösten
 Bescheid schreibt `record_run` nichts.
 
-*Abweichung vom Auftrag, zur Entscheidung vorgelegt:* Der Auftrag verlangt den Nachweis für `propose` ohne
-Einschränkung. Umgesetzt ist er für jeden Lauf, der ein Original nennt. Ein Lauf ohne Eingaben und ohne belegte
-Vorschläge übernimmt nichts aus einem gespeicherten Original; er wird wie bisher mit der Angabe des Aufrufers
-vermerkt. Grund: Für einen solchen Lauf gibt es keinen Gegenstand, für den eine Anfrage entschieden werden
-könnte, und mehrere bestehende Tests legen solche Läufe an (nur, um die Kennung eines Laufs zu erhalten). Die produktive Anbindung folgt in C2.4.
+*Korrektur nach der vorläufigen Codeprüfung von `000303c`, je mit Regressionstest:*
+
+| Befund | Behebung | Auf `000303c` |
+|---|---|---|
+| 1. Der Laufnachweis war nicht an die übernommenen Vorschläge gebunden: Ein gültiger Antwort-Hash deckte beliebige Vorschläge | `propose` verlangt die Antwort selbst (`run["result"]`). Ihre Prüfsumme muss die einer beantworteten Anfrage des Nachweises sein, und der Wortlaut jedes Vorschlags und jedes Zitats muss in ihr stehen (im Text oder in einer Zeichenkette des JSON darin). Die Antwort wird nicht gespeichert | Vorschläge, die in der Antwort nicht stehen, wurden gespeichert |
+| 2. Ein Lauf ohne benannte Originale wurde ohne Nachweis gespeichert | Keine Ausnahme mehr: Vorschläge eines Modells werden nur mit Nachweis gespeichert, ob sie Originale nennen oder nicht. Ohne Nachweis bleibt allein der Lauf ohne Vorschläge und ohne Eingaben (ein bloßer Vermerk) | gespeichert |
+| 3. Prozessprüfung nicht eindeutig: ein Prozess mit dem Namen unter mehreren genügte, auch mit verkürztem Namen und an anderer Adresse | Bestanden nur, wenn genau ein Prozess für die verbundene Adresse am Port lauscht (an ihr oder an allen Adressen) und sein voller Name genau der eingetragene ist. Mehrere mögliche, ähnlicher oder abgeschnittener Name, andere Adresse: gescheitert. Nichts feststellbar: nicht geprüft | bestanden |
+| 4. Fehlermeldungen des Anbieters gingen bis 300 Zeichen in den Fehler (und von dort in Analysevermerke und Berichte); der Schlüssel wurde erst nach dem Kürzen entfernt | Ein Fehler nennt Art und HTTP-Status. Der Text des Anbieters wird nur im Adapter nach dem Namen eines nicht angenommenen Parameters durchsucht | Wortlaut der Anfrage im Fehler |
+| 5. Der Nachweis enthielt nur Anfragen mit Antwort; eine gesendete Anfrage mit Zeitüberschreitung fehlte | Jede Anfrage wird eingetragen, bevor das erste Byte geschrieben wird, als »unknown«; mit der Antwort wird sie »answered«. Der Nachweis zählt die Anfragen unbekannten Verbleibs und sagt, dass sie den Endpunkt erreicht haben können | drei gesendete Anfragen, kein Nachweis |
+| 6. Der Ersatz für Tests war ein zweiter Weg neben dem Wächter, und sein Nachweis sah aus wie ein echter | Der Nachweis eines solchen Laufs ist als synthetisch gekennzeichnet (`transmission: substitute`, keine Prüfsumme einer Antwort der Gegenstelle) und lässt kein Ergebnis in die Wissensschicht. Keine Option, Umgebungsvariable oder Konfiguration wählt den Ersatz; als lokale Laufzeit wird er nie gefragt | wie ein echter Nachweis verwendbar |
+
+Vier der neuen Tests scheitern auf `000303c` nur, weil die geprüfte Funktion dort anders heißt; der Befund selbst
+ist an den übrigen belegt.
+
+*Grenzen, die bleiben:*
+
+- »Der Wortlaut steht in der Antwort« bindet Vorschläge an die Antwort, beweist aber nicht, dass der Aufrufer
+  sie richtig zugeordnet hat (Art der Aussage, Fall, Richtung eines Belegs stammen vom Aufrufer).
+- Bricht der Prozess mitten in einem Lauf ab, gibt es keinen Nachweis; die Anfragen dieses Laufs sind dann
+  nirgends vermerkt außer in dem, was der Befehl bis dahin selbst geschrieben hat.
+- Ein Lauf ohne Vorschläge und ohne Eingaben wird weiter mit der Angabe des Aufrufers vermerkt; er übernimmt
+  keinen Inhalt eines Modells.
 
 *Geänderte bestehende Tests (Prüfpunkt 3 und Restauflagen), einzeln:*
 
 | Test | Änderung | Grund |
 |---|---|---|
 | `test_case_package.py`: vier Aufrufe mit `--report` | zusätzlich `--confirm-report-origin` | Restauflage 1 |
-| `test_knowledge.py::test_a_model_may_not_write_an_einordnung_…`, `test_topics_protection.py` (Fall »proposal«) | der Lauf bekommt den Laufnachweis (`tests/model_runs.py`) | Weg 15; was die Tests prüfen, ist unverändert |
+| `test_knowledge.py::test_a_model_may_not_write_an_einordnung_…`, `test_topics_protection.py` (Fall »proposal« und `test_a_claim_made_while_its_case_is_deleted_is_not_stored`) | der Lauf bekommt den Laufnachweis und die Antwort (`tests/model_runs.py`) | Weg 15; was die Tests prüfen, ist unverändert |
 | `test_tls.py::test_model_adapter_uses_the_system_trust_store` | prüft den TLS-Kontext an der Verbindung des Wächters statt an der entfernten Funktion `_post` | der Adapter sendet nicht mehr über `urllib` |
 | `test_knowledge.py::test_an_external_model_run_is_stored_only_where_…`, `test_protection.py::test_an_external_model_run_is_refused_in_a_workspace_without_external_ai` | die Ablehnung wird dort erwartet, wo sie jetzt geschieht: Die Anfrage wird nicht entschieden (kein Nachweis), und ohne Nachweis wird nichts gespeichert | bis K1 wurde erst beim Speichern geprüft, nachdem der Lauf stattgefunden hatte (B-08) |
 | `test_protection_consolidated.py::test_external_ai_needs_every_copy_of_the_partition` | fragt die Entscheidung (`examine_model_request`) statt der privaten Methode des Wissensspeichers | dieselbe Regel, jetzt an der einen Stelle |

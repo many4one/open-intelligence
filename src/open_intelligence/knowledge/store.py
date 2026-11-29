@@ -623,6 +623,34 @@ def recompute_case(ctx, case: str, actor: str) -> dict:
     return comparison.run(order, store=str(ctx.root), actor=actor, workspace=workspace).record
 
 
+def _answer_strings(result: str) -> list[str]:
+    """The texts an answer of a model holds, with whitespace normalized: the answer itself and, where it is
+    JSON (also JSON inside a string of it, or inside a fenced block), every string in it."""
+    found, queue = [], [result]
+    while queue and len(found) < 20000:
+        text = queue.pop()
+        found.append(" ".join(text.split()))
+        candidate = text.strip()
+        if candidate.startswith("```"):
+            candidate = candidate.strip("`").split("\n", 1)[-1] if "\n" in candidate else ""
+        if not candidate[:1] in ("{", "["):
+            continue
+        try:
+            parsed = json.loads(candidate)
+        except ValueError:
+            continue
+        pending = [parsed]
+        while pending:
+            value = pending.pop()
+            if isinstance(value, str):
+                queue.append(value)
+            elif isinstance(value, dict):
+                pending.extend(value.values())
+            elif isinstance(value, list):
+                pending.extend(value)
+    return found
+
+
 class KnowledgeStore:
     """Knowledge of one scope context, read and written with one operator's authority. Every method
     opens the database for one operation; changes that belong together are one transaction.
@@ -1278,22 +1306,28 @@ class KnowledgeStore:
         """What a model run must bring before anything of it is stored (ADR-079, way 15), and the run as it is
         stored.
 
-        **A run that names originals needs the proof of the run**, whether as its inputs or as the evidence
-        of a proposal (``run["proof"]``: the id
-        under which the guard of the model adapter recorded it, ``data/protection.record_run``). The proof is
-        read from this workspace; a caller's statement, a proof of another workspace or of another run, and a
-        proof that was used before are refused. It must cover what is taken over: the result the proposals were
-        read from is an answer of that run (``run["result_sha256"]``), and every original the run names or a
-        proposal cites is among the originals its requests were decided for. Whether the run was external is
-        taken from the proof (the classes of the endpoints), never from the caller. The level is asked of the
-        one table again now: a class the workspace's level excludes today stores nothing.
+        **A run that brings proposals, or names originals, needs the proof of the run** (``run["proof"]``: the
+        id under which the guard of the model adapter recorded it, ``data/protection.record_run``) **and the
+        answer the proposals were read from** (``run["result"]``, the text the model answered). That a run
+        names no original does not show that it processed none, so there is no exception for it.
 
-        A run that names no original (no inputs, no proposal with evidence) takes nothing of a stored original
-        over; it states ``external`` as before and is recorded as stated. A proof used by a run that was stored
-        counts as used; an attempt that stored nothing does not use it up."""
+        - The proof is read from this workspace. A caller's statement, a proof of another workspace or of
+          another run, a proof that a stored run used before, and the proof of a run with a stand-in for the
+          adapter (synthetic) are refused.
+        - The answer is one the run received: its SHA-256 is that of an answered request of the proof.
+        - **The proposals come from that answer:** the wording of every proposal and every quote of its
+          evidence stands in it (in the text, or in a string of the JSON it holds). A valid answer does not
+          cover proposals it does not contain.
+        - Every original the run names or a proposal cites is among the originals its requests were decided
+          for.
+        - Whether the run was external is taken from the proof (the classes of the endpoints), never from the
+          caller. The level is asked of the one table again now.
+
+        Only a run without proposals and without inputs stores no content of a model; it is a bare record,
+        states ``external`` as before and is recorded as stated."""
         named = set(run.get("inputs") or []) | {e.get("sha256", "") for p in proposals
                                                  for e in p.get("evidence") or []}
-        if not named and "proof" not in run:
+        if not named and not proposals and "proof" not in run:
             if not isinstance(run.get("external"), bool):
                 raise KnowledgeError("a model run must state whether it was external (external: true or false)")
             return run
@@ -1304,8 +1338,23 @@ class KnowledgeStore:
         except (StoreError, ValueError) as error:
             raise KnowledgeError("a model run is stored only with the proof of the run: "
                                  f"{getattr(error, 'detail', '') or error}") from None
-        if run.get("result_sha256") not in {r["response_sha256"] for r in proof["requests"]}:
+        if proof["synthetic"]:
+            raise KnowledgeError("the proof of this run is that of a stand-in for the model adapter; it proves no "
+                                 "request that was sent")
+        result = run.get("result")
+        if not isinstance(result, str) or not result.strip():
+            raise KnowledgeError("a model run is stored with the answer its proposals were read from (result)")
+        answer = hashlib.sha256(result.encode("utf-8")).hexdigest()
+        if answer not in {r.get("answer_sha256") for r in proof["requests"]
+                          if r["transmission"] == protection.ANSWERED}:
             raise KnowledgeError("the result is no answer of the run this proof was recorded for")
+        said = _answer_strings(result)
+        for position, proposal in enumerate(proposals, 1):
+            for what, wording in [("text", proposal.get("text"))] + [
+                    ("quote", e.get("quote")) for e in proposal.get("evidence") or []]:
+                wanted = " ".join(str(wording or "").split())
+                if not wanted or not any(wanted in text for text in said):
+                    raise KnowledgeError(f"proposal {position}: its {what} does not stand in the answer of the run")
         beyond = sorted(named - set(proof["originals"]))
         if beyond:
             raise KnowledgeError(f"original {beyond[0][:12]} was not among those the requests of this run were "
@@ -1314,10 +1363,12 @@ class KnowledgeStore:
             if db.execute("SELECT 1 FROM model_runs WHERE outcome = 'ok' AND configuration LIKE ?",
                           (f'%"run": "{proof["run"]}"%',)).fetchone():
                 raise KnowledgeError("the proof of this run was used for a stored run already")
-        return {**run, "external": proof["external"],
+        stored = {key: value for key, value in run.items() if key != "result"}     # the answer itself is not kept
+        return {**stored, "external": proof["external"],
                 "configuration": {**(run.get("configuration") or {}), "run_proof": {
                     "run": proof["run"], "proof_sha256": proof["proof_sha256"],
-                    "endpoint_classes": proof["endpoint_classes"], "result_sha256": run["result_sha256"],
+                    "endpoint_classes": proof["endpoint_classes"], "answer_sha256": answer,
+                    "unknown_transmissions": proof["unknown_transmissions"],
                     "local_verification": proof["local_verification"]}}}
 
     def _claim_row(self, db, claim_id: int, present=None) -> dict:

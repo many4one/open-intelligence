@@ -433,6 +433,7 @@ def main(argv) -> int:
     run["proof"] = None if proof is None else {
         "run": proof["run"], "proof_sha256": proof["proof_sha256"], "requests": len(proof["requests"]),
         "endpoint_classes": proof["endpoint_classes"], "external": proof["external"],
+        "unknown_transmissions": proof["unknown_transmissions"], "synthetic": proof["synthetic"],
         "local_verification": proof["local_verification"]}
     persist()
     if deleted:

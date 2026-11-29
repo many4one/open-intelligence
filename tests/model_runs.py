@@ -17,8 +17,12 @@ EXTERNAL_URL = "https://models.example.net/v1"
 PASSED = tuple((name, "passed", "as a guard reports it") for name in protection.LOCAL_CHECKS)
 
 
-def proven(ctx, authority, run: dict, originals, *, kind: str = "local", result: str = "Antwort des Modells") -> dict:
-    """``run`` with the proof of one decided request over ``originals`` and the digest of its answer."""
+def proven(ctx, authority, run: dict, originals, *, kind: str = "local", proposals=(), result: str | None = None) -> dict:
+    """``run`` with the proof of one decided and answered request over ``originals``, and the answer the
+    ``proposals`` are read from (by default the proposals as JSON, as a model would give them)."""
+    import json
+    if result is None:
+        result = json.dumps({"proposals": list(proposals)}, ensure_ascii=False)
     subject = protection.originals_subject(list(originals))
     if kind == "local":
         WorkspaceRegistry(ctx.root).register_local_runtime(ctx.scope.split(":", 1)[1], base_url=LOCAL_URL,
@@ -33,5 +37,7 @@ def proven(ctx, authority, run: dict, originals, *, kind: str = "local", result:
     protection.redeem(permit, ctx=ctx, authority=authority, way=permit.way, operation=operation,
                       content_sha256=body, endpoint=endpoint)
     answer = hashlib.sha256(result.encode()).hexdigest()
-    proof = protection.record_run(ctx, authority, uuid.uuid4().hex, [(permit, answer)])
-    return {**run, "proof": proof["run"], "result_sha256": answer}
+    proof = protection.record_run(ctx, authority, uuid.uuid4().hex, [{
+        "permit": permit, "transmission": protection.ANSWERED, "answer_sha256": answer,
+        "response_sha256": hashlib.sha256(b"response " + result.encode()).hexdigest()}])
+    return {**run, "proof": proof["run"], "result": result}

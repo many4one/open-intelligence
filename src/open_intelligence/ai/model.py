@@ -236,27 +236,76 @@ class _Connection:
             pass
 
 
-def _listening_process(port: int) -> tuple[list[str] | None, str]:
-    """The names of the processes that listen on TCP ``port`` of this machine, as the system shows them
-    (``lsof`` on macOS and Linux, ``ss`` on Linux without it), or (None, why it could not be established).
-    A tool that is missing, fails, takes too long or shows nothing counts as not established."""
-    for command, parse in (
-            (["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fc"],
-             lambda text: [line[1:] for line in text.splitlines() if line.startswith("c") and line[1:]]),
-            (["ss", "-H", "-ltnp", f"sport = :{port}"],
-             lambda text: [part.split('"')[1] for part in text.split("users:((")[1:] if '"' in part])):
-        try:
-            done = subprocess.run(command, capture_output=True, text=True, timeout=5, check=False)
-        except FileNotFoundError:
+_ANY_ADDRESS = ("*", "0.0.0.0", "::", "[::]")
+
+
+def _listeners(port: int) -> tuple[list[tuple[str, str, str]] | None, str]:
+    """(process id, full process name, local address) of everything that listens on TCP ``port`` of this
+    machine, as the system shows it (``lsof`` on macOS and Linux, ``ss`` on Linux without it), or (None, why
+    it could not be established). A tool that is missing, fails, takes too long, shows nothing or shows a
+    name it may have cut off counts as not established."""
+    try:
+        done = subprocess.run(["lsof", "+c", "0", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fpcn"],
+                              capture_output=True, text=True, timeout=5, check=False)
+    except FileNotFoundError:
+        done = None
+    except (subprocess.TimeoutExpired, OSError) as error:
+        return None, f"lsof did not answer ({type(error).__name__})"
+    if done is not None:
+        found, pid, name = [], "", ""
+        for line in done.stdout.splitlines():
+            if line.startswith("p"):
+                pid, name = line[1:], ""
+            elif line.startswith("c"):
+                name = line[1:]
+            elif line.startswith("n") and pid and name:
+                found.append((pid, name, line[1:].rsplit(":", 1)[0].strip("[]") or "*"))
+        if not found:
+            return None, (f"lsof shows no process listening on port {port} (it may belong to another user, or "
+                          "lsof lacks the permission or does not take +c 0)")
+        return found, "lsof"
+    try:
+        done = subprocess.run(["ss", "-H", "-ltnp", f"sport = :{port}"], capture_output=True, text=True, timeout=5,
+                              check=False)
+    except FileNotFoundError:
+        return None, "neither lsof nor ss is installed"
+    except (subprocess.TimeoutExpired, OSError) as error:
+        return None, f"ss did not answer ({type(error).__name__})"
+    found = []
+    for line in done.stdout.splitlines():
+        fields = line.split()
+        if len(fields) < 4:
             continue
-        except (subprocess.TimeoutExpired, OSError) as error:
-            return None, f"{command[0]} did not answer ({type(error).__name__})"
-        names = parse(done.stdout)
-        if names:
-            return list(dict.fromkeys(names)), command[0]
-        return None, (f"{command[0]} shows no process listening on port {port} (it may belong to another user, "
-                      "or the tool lacks the permission)")
-    return None, "neither lsof nor ss is installed"
+        address = fields[3].rsplit(":", 1)[0].strip("[]")
+        for part in line.split('("')[1:]:
+            name, _, rest = part.partition('"')
+            pid = rest.partition("pid=")[2].partition(",")[0]
+            if name and pid.isdigit():
+                found.append((pid, name, address or "*"))
+    if not found:
+        return None, f"ss shows no process listening on port {port} (it may belong to another user)"
+    return found, "ss"
+
+
+def _process_check(peer: str, port: int, registered: str) -> tuple[str, str]:
+    """(result, detail) of the check "process at the port": **passed** only if exactly one process listens for
+    the connected address at this port (at that address or at every address) and its full name is exactly the
+    registered one. Several processes that could answer there, or one of another name: **failed**. Nothing
+    established: **not checked**, with the reason. Never passed on a guess."""
+    listeners, how = _listeners(port)
+    if listeners is None:
+        return "not checked", how
+    here = {(pid, name) for pid, name, address in listeners
+            if address in _ANY_ADDRESS or _same_address(address, peer)}
+    if not here:
+        return "failed", f"no process listens for {peer} at port {port} ({how})"
+    if len(here) > 1:
+        return "failed", (f"{len(here)} processes listen for {peer} at port {port}; which of them answers is not "
+                          f"determined ({how})")
+    (pid, name), = here
+    if not registered or name != registered:
+        return "failed", f"port {port} is held by a process named {name[:40]!r}, registered is {registered[:40]!r}"
+    return "passed", f"process {pid} ({name}) alone listens for {peer} at port {port} ({how})"
 
 
 class ModelGuard:
@@ -294,10 +343,16 @@ class ModelGuard:
                 permit = self._decide(endpoint, connection, port, body, scheme, host, path, timeout)
             except StoreError as error:
                 raise ModelError("config", f"not sent: {error.detail or error.code}") from None
+            # Entered in the run before the first byte is written: if no answer comes (a time-out, a broken
+            # connection), the request stays in the proof as one of unknown transmission. It may have arrived.
+            entry = {"permit": permit, "transmission": protection.UNKNOWN_TRANSMISSION, "response_sha256": None,
+                     "answer_sha256": None}
+            self._sent.append(entry)
             answer = connection.request("POST", path, body, headers)      # the very bytes that were decided
+            entry.update(transmission=protection.ANSWERED, response_sha256=hashlib.sha256(answer[2]).hexdigest(),
+                         answer_sha256=_answer_digest(answer[2]))
         finally:
             connection.close()
-        self._sent.append((permit, hashlib.sha256(answer[2]).hexdigest()))
         return answer
 
     def _decide(self, endpoint, connection, port, body, scheme, host, path, timeout):
@@ -328,15 +383,7 @@ class ModelGuard:
         connected = ("connected address",
                      "passed" if protection._loopback(peer) and any(_same_address(peer, a) for a in endpoint.addresses)
                      else "failed", f"connected to {peer}")
-        names, how = _listening_process(port)
-        wanted = str(registration.get("runtime") or "")
-        if names is None:
-            process = (protection.PROCESS_CHECK, "not checked", how)
-        elif wanted and any(name == wanted or (len(name) >= 9 and wanted.startswith(name)) for name in names):
-            process = (protection.PROCESS_CHECK, "passed", f"{wanted} listens on port {port} ({how})")
-        else:
-            process = (protection.PROCESS_CHECK, "failed", f"port {port} is held by {', '.join(names)[:80]}, "
-                                                           f"registered is {wanted or 'no runtime'}")
+        process = (protection.PROCESS_CHECK, *_process_check(peer, port, str(registration.get("runtime") or "")))
         return connected, process, self._model_identity(registration, body, scheme, host, port, path, peer, timeout)
 
     def _model_identity(self, registration, body, scheme, host, port, path, peer, timeout) -> tuple:
@@ -395,12 +442,15 @@ class ModelGuard:
                 protection.withdraw(permit)
         except StoreError as error:
             raise ModelError("config", f"not sent: {error.detail or error.code}") from None
-        self._sent.append((permit, hashlib.sha256(b"").hexdigest()))
+        # marked as what it is: decided for a stand-in, nothing sent by this system. A run with such an entry
+        # is a synthetic one; its proof lets no result into the knowledge layer.
+        self._sent.append({"permit": permit, "transmission": protection.SUBSTITUTE, "response_sha256": None,
+                           "answer_sha256": None})
 
     def substitute_answered(self, text: str) -> str:
         """The digest of what a substitute answered, entered for its last request."""
         digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-        self._sent[-1] = (self._sent[-1][0], digest)
+        self._sent[-1]["answer_sha256"] = digest
         return digest
 
     # -- after the run -----------------------------------------------------------------------------
@@ -414,13 +464,26 @@ class ModelGuard:
         return protection.record_run(self.ctx, self.authority, self.run, sent)
 
 
+def _answer_digest(data: bytes) -> str | None:
+    """SHA-256 of the text the model answered (``choices[0].message.content``), if the answer has one: what a
+    result that is taken over later is compared with."""
+    try:
+        text = json.loads(data)["choices"][0]["message"]["content"]
+    except (ValueError, KeyError, IndexError, TypeError):
+        return None
+    return hashlib.sha256(text.encode("utf-8")).hexdigest() if isinstance(text, str) else None
+
+
 def _no_guard(url, body, headers, timeout):
     raise ModelError("config", "not sent: a model is asked through its guard only (ModelGuard.post)")
 
 
 class SubstituteModel:
-    """A model object handed in from outside this module (tests replace the adapter by one that answers
-    without a network). Each of its requests is decided by the guard first; see ``decide_for_substitute``."""
+    """A stand-in for the adapter, for tests: a model object that answers without a network. Each of its
+    requests is decided by the guard first (``decide_for_substitute``), but the guard controls neither its
+    connection nor its bytes. So it is no second adapter: no option, environment variable or configuration
+    selects it (a test replaces a module attribute), it is never asked as a local endpoint, and the proof of
+    its run is marked synthetic and lets no result into the knowledge layer."""
 
     def __init__(self, model, guard: ModelGuard):
         self._model, self._guard = model, guard
@@ -446,18 +509,17 @@ def guarded(config: "ModelConfig", guard: ModelGuard, factory=None):
     return SubstituteModel(factory(config), guard)
 
 
-def _provider_message(data: bytes, secret: str | None) -> str:
-    """Short provider error text, with any echoed secret removed."""
+def _provider_hint(data: bytes) -> str:
+    """What the endpoint's error text says, lower-cased, **for this adapter only**: it is searched for the
+    name of a parameter the endpoint does not take, and never shown, stored or raised. An endpoint may repeat
+    the request in its error text, so no part of it leaves this module."""
     try:
         parsed = json.loads(data)
         message = parsed.get("error", parsed)
         message = message.get("message", "") if isinstance(message, dict) else str(message)
     except (ValueError, AttributeError):
         message = ""
-    message = " ".join(str(message).split())[:300]
-    if secret:
-        message = message.replace(secret, "[redacted]")
-    return message
+    return str(message).lower()
 
 
 class OpenAICompatibleModel:
@@ -501,8 +563,7 @@ class OpenAICompatibleModel:
                                                 f"({type(error).__name__})") from None
             if status == 200:
                 break
-            message = _provider_message(data, self.config.api_key)
-            lowered = message.lower()
+            lowered = _provider_hint(data)      # read for parameter names only; never part of an error
             if status == 400 and adjustments < 4:
                 if "max_tokens" in lowered and self._token_param == "max_tokens":
                     self._token_param, adjustments = "max_completion_tokens", adjustments + 1
@@ -516,17 +577,17 @@ class OpenAICompatibleModel:
             if status in (401, 403):
                 raise ModelError("auth", f"model endpoint refused the credentials (HTTP {status})")
             if status == 404:
-                raise ModelError("not_found", f"model or endpoint not found (HTTP 404): {message}")
+                raise ModelError("not_found", "model or endpoint not found (HTTP 404)")
             if status in (429, 500, 502, 503, 504) and retries < 2:
                 retries += 1
                 wait = response_headers.get("retry-after", "")
                 self._sleep(min(30.0, float(wait)) if wait.replace(".", "", 1).isdigit() else 5.0 * retries)
                 continue
             if status == 429:
-                raise ModelError("rate_limited", f"model endpoint rate-limited the request (HTTP 429): {message}")
+                raise ModelError("rate_limited", "model endpoint rate-limited the request (HTTP 429)")
             if status >= 500:
                 raise ModelError("unavailable", f"model endpoint error (HTTP {status})")
-            raise ModelError("bad_request", f"model endpoint rejected the request (HTTP {status}): {message}")
+            raise ModelError("bad_request", f"model endpoint rejected the request (HTTP {status})")
         if len(data) > MAX_RESPONSE_BYTES:
             raise ModelError("invalid_response", "model response too large")
         try:

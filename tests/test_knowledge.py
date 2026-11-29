@@ -196,7 +196,7 @@ def test_a_model_may_not_write_an_einordnung_and_a_failed_run_stores_nothing(sto
                   "evidence": [{"sha256": original.sha256, "quote": "Positivliste um Aktienfonds"}]},
                  {"text": "Damit setzt sich die Branche durch.", "kind": "einordnung"}]
     # K1 (ADR-079, way 15): a run that names originals is stored only with the proof of the run
-    run = proven(store.ctx, store.authority, run, [original.sha256])
+    run = proven(store.ctx, store.authority, run, [original.sha256], proposals=proposals)
     result = store.propose(run, proposals, actor="tester")
     assert result["outcome"] == "failed" and store.claims() == []
     assert "Einordnung" in store.model_run(result["run"])["detail"]
@@ -595,7 +595,7 @@ def test_an_external_model_run_is_stored_only_where_every_original_and_the_opera
     result = store.propose({"provider": "x", "model": "y", "inputs": []}, proposal(public.sha256), actor="tester")
     assert result["outcome"] == "failed"
     sent = proven(store.ctx, external, {**run, "external": False, "inputs": [public.sha256]}, [public.sha256],
-                  kind="external")
+                  kind="external", proposals=proposal(public.sha256))
     result = store.propose(sent, proposal(public.sha256), actor="tester")
     assert result["outcome"] == "ok" and store.model_run(result["run"])["external"] == 1
 
