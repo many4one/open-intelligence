@@ -1219,3 +1219,69 @@ def test_an_error_of_cleaning_up_after_the_placing_is_not_reported_as_not_placed
         assert not os.path.lexists(target)
     swept = output.sweep(context(root, "offen"))          # what could not be removed then is removed now
     assert swept.left == [] and (step != "removing the staging" or swept.removed)
+
+
+# -- review of checkpoint 2 (B3): taking an output back, for a caller whose own record failed -----------------
+
+@pytest.mark.parametrize("single", [False, True], ids=["folder", "single file"])
+def test_take_back_removes_only_what_this_staging_placed(root, tmp_path, single):
+    ctx = context(root, "offen")
+    sha = original(root, "offen", TEXT).sha256
+    target = tmp_path / ("k.md" if single else "bericht")
+    with output.staging(ctx) as stage:
+        assert stage.take_back() == output.NOT_PLACED                      # nothing placed yet
+        (stage.path / "a.md").write_text("# Entwurf", encoding="utf-8")
+        stage.release(AUTHORITY, originals_subject([sha]), Output.THIRD_PARTY, PURPOSE, target,
+                      single="a.md" if single else None)
+        assert os.path.lexists(target)
+        assert stage.take_back() == output.TAKEN_BACK and not os.path.lexists(target)
+        assert stage.take_back() == output.NOT_PLACED                      # and nothing is there to take back twice
+    assert tree(tmp_path) == ["store"] or not [p for p in tmp_path.iterdir() if p.name != "store"]
+
+
+@pytest.mark.parametrize("what", ["another folder at the name", "another file at the name", "the folder was exchanged"])
+def test_take_back_touches_nothing_else_and_says_that_the_output_stays(root, tmp_path, what):
+    ctx = context(root, "offen")
+    sha = original(root, "offen", TEXT).sha256
+    (tmp_path / "ziel").mkdir()
+    target = tmp_path / "ziel" / "bericht"
+    with output.staging(ctx) as stage:
+        (stage.path / "a.md").write_text("# Entwurf", encoding="utf-8")
+        stage.release(AUTHORITY, originals_subject([sha]), Output.THIRD_PARTY, PURPOSE, target)
+        if what == "the folder was exchanged":
+            (tmp_path / "ziel").rename(tmp_path / "ziel-alt")
+            (tmp_path / "ziel" / "bericht").mkdir(parents=True)
+            (tmp_path / "ziel" / "bericht" / "fremd.txt").write_text("fremd")
+        else:
+            target.rename(tmp_path / "beiseite")
+            if what == "another folder at the name":
+                target.mkdir()
+                (target / "fremd.txt").write_text("fremd")
+            else:
+                target.write_text("fremd")
+        with pytest.raises(StoreError) as caught:
+            stage.take_back()
+        assert caught.value.output == output.IN_TARGET
+    foreign = target / "fremd.txt" if target.is_dir() else target
+    assert foreign.read_text() == "fremd"                                   # not ours: not touched
+    kept = tmp_path / "ziel-alt" / "bericht" if what == "the folder was exchanged" else tmp_path / "beiseite"
+    assert (kept / "a.md").read_text() == "# Entwurf"                       # and what was moved away is not followed
+
+
+def test_undo_lets_the_callers_error_go_on_or_says_that_the_output_could_not_be_removed(root, tmp_path):
+    ctx = context(root, "offen")
+    sha = original(root, "offen", TEXT).sha256
+    target, failure = tmp_path / "bericht", RuntimeError("the commit failed")
+    with output.staging(ctx) as stage:
+        (stage.path / "a.md").write_text("# Entwurf", encoding="utf-8")
+        stage.release(AUTHORITY, originals_subject([sha]), Output.THIRD_PARTY, PURPOSE, target)
+        output.undo(stage, failure)                                          # taken back: the caller raises its own error
+        assert failure.output == output.TAKEN_BACK and not target.exists()
+    with output.staging(ctx) as stage:
+        (stage.path / "a.md").write_text("# Entwurf", encoding="utf-8")
+        stage.release(AUTHORITY, originals_subject([sha]), Output.THIRD_PARTY, PURPOSE, target)
+        target.rename(tmp_path / "beiseite")
+        target.mkdir()
+        with pytest.raises(StoreError) as caught:
+            output.undo(stage, failure)
+        assert caught.value.output == output.IN_TARGET and caught.value.__cause__ is failure

@@ -118,8 +118,12 @@ WAYS = (
     WayOut(1, "article export", ("knowledge/export.py",), DECIDED),
     WayOut(2, "collection export", ("knowledge/collections.py",), DECIDED),
     WayOut(3, "case package", ("cases/package.py",), DECIDED),
-    WayOut(4, "compare pages", ("comparison/pages.py",), DECIDED),
-    WayOut(5, "copy of an original", ("acquisition/originals_cli.py",), DECIDED),
+    WayOut(4, "compare pages (the operator's local view)", ("comparison/pages.py",), DECIDED,
+           "an internal working output: full stored texts, level and blocks, marked as not for passing on; "
+           "what is handed on is a package (way 3)"),
+    WayOut(5, "copy of an original", ("acquisition/originals_cli.py",), DECIDED,
+           "named to the decision as a full text; two operations: a personal working copy (internal working "
+           "output) and, with --for-third-parties, a copy to hand on (rule for full texts)"),
     WayOut(6, "FtM export", ("graph/cli.py",), DECIDED),
     WayOut(7, "coverage page", ("cases/coverage.py",), DECIDED),
     WayOut(8, "order file", ("cases/package.py",), DECIDED),
@@ -205,6 +209,8 @@ class Facts:
     originals: tuple[str, ...]                # SHA-256 of every original whose content or wording is used
     complete: bool                            # the resolver could establish every source and every basis
     full_text: tuple[str, ...] = ()           # those of ``originals`` that go out in full
+    full_text_permitted: tuple = ()           # (SHA-256, permission): a permission the operator recorded for
+    #                                           passing one of ``full_text`` on in full; never lifts a ban
     levels: tuple = ()                        # recorded levels of everything inherited (shares, bases, parts)
     obstacles: tuple[str, ...] = ()           # what the owning module finds in the way (approval, share, basis)
     version_sha256: str | None = None         # SHA-256 of the checked version, where the subject has one
@@ -283,13 +289,18 @@ class Permit:
     endpoint_checks: tuple = ()               # what was and was not checked about a local endpoint
     local_verification: str | None = None     # for a local endpoint: "verified" or "not verified: …"
     issued: float = 0.0
+    full_text: tuple = ()                     # those of the originals that go out in full
+    full_text_permitted: tuple = ()           # (SHA-256, permission the operator recorded) among them
 
     def record(self) -> dict:
         """What is kept as evidence of the decision (no authority, no content)."""
         return {"permit": self.uid, "way": self.way, "purpose": self.purpose, "scope": self.scope,
                 "level": self.level, "subject": {"kind": self.subject_kind, "reference": self.subject_reference,
                                                  "version_sha256": self.version_sha256},
-                "originals": list(self.originals), "content_sha256": self.content_sha256,
+                "originals": list(self.originals), "full_text": list(self.full_text),
+                "full_text_permissions": [{"sha256": sha, "permission": text, "basis": "recorded by the operator"}
+                                          for sha, text in self.full_text_permitted],
+                "content_sha256": self.content_sha256,
                 "files": len(self.files), "target": self.target,
                 **({"endpoint": {"base_url": self.endpoint.base_url, "class": self.endpoint_class,
                                  "checks": list(self.endpoint_checks),
@@ -383,6 +394,11 @@ def _subject_facts(ctx, authority, subject) -> Facts:
              and all(isinstance(group, tuple) for group in (facts.originals, facts.full_text, facts.levels,
                                                              facts.obstacles))
              and all(_is_sha256(sha) for sha in facts.originals) and set(facts.full_text) <= set(facts.originals)
+             and isinstance(facts.full_text_permitted, tuple) and all(
+                 isinstance(item, tuple) and len(item) == 2 and item[0] in facts.full_text
+                 and isinstance(item[1], str) and item[1].strip() and len(item[1]) <= 500
+                 and not any(ord(c) < 32 for c in item[1]) for item in facts.full_text_permitted)
+             and len({item[0] for item in facts.full_text_permitted}) == len(facts.full_text_permitted)
              and all(isinstance(text, str) for text in facts.obstacles)
              and (facts.version_sha256 is None or _is_sha256(facts.version_sha256)))
     if not sound:
@@ -436,9 +452,17 @@ def _sources(ctx, authority, facts: Facts, operations, *, passing_on: bool) -> N
                     raise refused(f"original {sha[:12]} is an internal upload without a public origin; passing "
                                   "it on is not settled")
             if passing_on and sha in facts.full_text:
+                # The whole text goes to others. A ban of the source or of any stored copy always refuses; no
+                # permission lifts it. A source that is not official needs a permission the operator recorded
+                # for exactly this original; it is named in the permit, as the operator's statement.
                 disclosure = ctx.disclosure(sha, authority=authority)
-                if disclosure.barred or not disclosure.full:
-                    raise refused(f"original {sha[:12]} may not be passed on in full: {disclosure.reason}")
+                permission = dict(facts.full_text_permitted).get(sha)
+                if disclosure.barred:
+                    raise refused(f"original {sha[:12]} may not be passed on in full: {disclosure.reason}"
+                                  + (" (a recorded permission does not lift this ban)" if permission else ""))
+                if not disclosure.full and not permission:
+                    raise refused(f"original {sha[:12]} may not be passed on in full: {disclosure.reason}; it "
+                                  "needs a recorded permission")
         except StoreError as error:
             if error.code == "protection":
                 raise
@@ -505,7 +529,8 @@ def decide_output(ctx, authority, subject, way: Output, purpose: str, *, files, 
              passing_on=passing_on)
     return _issue(Permit(secrets.token_hex(16), ctx.scope, authority, way.value, purpose.strip(), operation,
                          subject.kind, facts.reference, facts.version_sha256, facts.originals, level,
-                         content_digest(files), files, target, issued=time.monotonic()))
+                         content_digest(files), files, target, issued=time.monotonic(), full_text=facts.full_text,
+                         full_text_permitted=facts.full_text_permitted if passing_on else ()))
 
 
 TRUSTED_ENDPOINTS = "OI_TRUSTED_MODEL_ENDPOINTS"

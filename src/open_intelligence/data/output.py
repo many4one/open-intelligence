@@ -285,6 +285,8 @@ class Staging:
         self.path = self.directory / "inhalt"           # what the caller writes into
         self.released = False
         self._placed = False        # the content lies in the target and was found as checked
+        self._target = None         # (folder, its device and inode, name, device and inode of what is placed)
+        self._in_target = False     # the placing call returned: what was placed stands (or stood) at the name
         self._modes: dict = {}
         try:
             fcntl.flock(self._lock, fcntl.LOCK_EX)
@@ -425,7 +427,10 @@ class Staging:
             if info.st_dev != os.fstat(sealed_fd).st_dev:
                 self._copy_across(sealed_fd, parent, parent_fd, name, permit, single)
             else:
-                _place_checked(own_fd, "geprueft", sealed_fd, sealed, parent_fd, name, single, self._modes)
+                self._placing(parent, identity, name, sealed[single][:2] if single is not None
+                              else (os.fstat(sealed_fd).st_dev, os.fstat(sealed_fd).st_ino))
+                _place_checked(own_fd, "geprueft", sealed_fd, sealed, parent_fd, name, single, self._modes,
+                               self._was_placed)
             _finish(lambda: os.fsync(parent_fd), name, "its entry in the folder may not be durable yet")
         finally:
             os.close(parent_fd)
@@ -456,8 +461,12 @@ class Staging:
                 os.fsync(content_fd)
                 if protection.content_digest(copied) != permit.content_sha256:
                     raise refused("a checked file changed after the decision; nothing was put out")
-                _place_checked(hidden_fd, "inhalt", content_fd, _snapshot(content_fd), parent_fd, name, single,
-                               self._modes)
+                copy = _snapshot(content_fd)
+                parent_info = os.fstat(parent_fd)
+                self._placing(parent, (parent_info.st_dev, parent_info.st_ino), name, copy[single][:2]
+                              if single is not None else (os.fstat(content_fd).st_dev, os.fstat(content_fd).st_ino))
+                _place_checked(hidden_fd, "inhalt", content_fd, copy, parent_fd, name, single, self._modes,
+                               self._was_placed)
             finally:
                 os.close(content_fd)
         finally:
@@ -467,6 +476,58 @@ class Staging:
                 record.unlink(missing_ok=True)
             except (NotRemoved, OSError) as left:   # cleaning up never turns a placed output into "not placed"
                 _LOG.warning("hidden directory %s of output %s not removed: %s", parent / hidden, self.uid, left)
+
+    def _placing(self, parent: Path, parent_identity: tuple, name: str, identity: tuple) -> None:
+        self._target, self._in_target = (parent, tuple(parent_identity), name, tuple(identity)), False
+
+    def _was_placed(self) -> None:
+        self._in_target = True
+
+    def take_back(self) -> str:
+        """Remove the output this staging placed, for a caller whose own record of it failed (the commit of a
+        database after the move). Returns ``NOT_PLACED`` if nothing of it was placed or nothing stands at its
+        name any more, ``TAKEN_BACK`` if it was removed.
+
+        Only the very file or directory that was placed is removed (its device and inode, in the very folder
+        it was placed in, reached without following a link), a directory through its opened descriptor. If
+        something else stands at the name, or the output cannot be removed, nothing is hidden: the error says
+        so and carries ``IN_TARGET``."""
+        if self._target is None or not self._in_target:
+            return NOT_PLACED
+        parent, parent_identity, name, identity = self._target
+        try:
+            parent_fd = os.open(parent, _READ_DIR)
+        except FileNotFoundError:
+            return NOT_PLACED
+        except OSError as error:
+            raise _failed(f"the output at {parent / name} could NOT be removed again: its folder cannot be opened "
+                          f"({error.strerror}); look at it there", IN_TARGET) from None
+        try:
+            info = os.fstat(parent_fd)
+            if (info.st_dev, info.st_ino) != parent_identity:
+                raise _failed(f"the folder {parent} is not the one the output was placed in any more; nothing "
+                              f"was removed, look for {name} where that folder went", IN_TARGET)
+            try:
+                at_name = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+            except FileNotFoundError:
+                self._in_target = False
+                return NOT_PLACED
+            if (at_name.st_dev, at_name.st_ino) != identity:
+                raise _failed(f"what stands at {parent / name} now is not the output that was placed; it was "
+                              "not touched, look at it there", IN_TARGET)
+            try:
+                if stat.S_ISDIR(at_name.st_mode):
+                    _remove_tree(parent_fd, name, identity)
+                else:
+                    _unlink_ours(parent_fd, name, identity)
+                os.fsync(parent_fd)
+            except (NotRemoved, OSError) as left:
+                raise _failed(f"the output at {parent / name} could NOT be removed again ({left}); look at it "
+                              "there", IN_TARGET) from None
+            self._in_target = self._placed = False
+            return TAKEN_BACK
+        finally:
+            os.close(parent_fd)
 
     def discard(self) -> None:
         """Remove the staging (also after a release, when only the caller's own files are left in it). The
@@ -490,7 +551,7 @@ class Staging:
 
 
 def _place_checked(holder_fd: int, holder_name: str, content_fd: int, expected: dict, parent_fd: int, name: str,
-                   single, modes: dict | None = None) -> None:
+                   single, modes: dict | None = None, placed=None) -> None:
     """Place the checked content (the opened directory ``content_fd``, named ``holder_name`` in the opened
     ``holder_fd``) at ``name`` in the opened target directory. The same on one file system and across two.
 
@@ -507,6 +568,8 @@ def _place_checked(holder_fd: int, holder_name: str, content_fd: int, expected: 
     if single is not None:
         was = expected[single]                                   # device, inode, size, mtime, ctime, names, mode
         _place_file(content_fd, single, parent_fd, name)
+        if placed is not None:
+            placed()                 # from here on the output stands at the name: the staging knows it
         placed_fd = None
         with _after_placing(name):
             try:
@@ -527,6 +590,8 @@ def _place_checked(holder_fd: int, holder_name: str, content_fd: int, expected: 
                     os.close(placed_fd)
         return
     _place_directory(holder_fd, holder_name, parent_fd, name)
+    if placed is not None:
+        placed()
     with _after_placing(name):
         ours = os.fstat(content_fd)
         try:
@@ -640,6 +705,27 @@ def _place_directory(source_fd: int, source: str, parent_fd: int, name: str) -> 
             except OSError:
                 pass
         raise _taken(error, name) from None
+
+
+def undo(stage: Staging, error: BaseException) -> None:
+    """For an output whose own record failed (an export or a release that was not committed): take the output
+    back through the writer and let ``error`` go on. Called in the handler of that failure, before it is raised
+    again. If the output cannot be taken back, that is said instead (``IN_TARGET``, with the place), with
+    ``error`` as its cause: an output without a record is never left behind unmentioned.
+
+    The limit that stays: the move and the commit of a database are two steps. A process that is killed
+    between them leaves the output in its target without a record; nothing here can undo that."""
+    try:
+        outcome = stage.take_back()
+    except Exception as left:
+        if getattr(left, "output", None) != IN_TARGET:
+            left = _failed(f"the output could NOT be removed again ({type(left).__name__}: {left})", IN_TARGET)
+        raise left from error
+    if outcome == TAKEN_BACK or getattr(error, "output", None) == IN_TARGET:
+        try:
+            error.output = outcome      # it was in the target and is gone (or nothing of it stands there now)
+        except AttributeError:
+            pass
 
 
 @contextmanager
