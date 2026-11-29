@@ -29,6 +29,8 @@ from open_intelligence import cli_common
 from open_intelligence.cases import coverage, report as report_mod
 from open_intelligence.comparison import pages, run as comparison
 from open_intelligence.core.foundation import Operation
+from open_intelligence.data import output
+from open_intelligence.data.protection import Output
 from open_intelligence.documents import source_text
 
 FORMAT = "open-intelligence/package-release/v1"
@@ -219,17 +221,27 @@ def build(store, name: str, out: Path, *, recipient: str, purpose: str, actor: s
         raise PackageError("two reports have the same Kurzname")
     previous = json.loads(Path(keep_names_from).read_bytes()) if keep_names_from else None
     order_bytes = (json.dumps(store.order(name, workspace=workspace), indent=1, ensure_ascii=False) + "\n").encode()
-    created = not out.exists()
-    out.mkdir(parents=True, exist_ok=True)
-    try:
-        return _build(store, name, out, order_bytes, recipient=recipient, purpose=purpose, actor=actor,
-                      store_root=store_root, workspace=workspace, full_text=full_text, hosting=hosting,
-                      reports=parsed, pdf=pdf, previous=previous)
-    except BaseException:
-        shutil.rmtree(out, ignore_errors=True)
-        if not created:
-            out.mkdir()
-        raise
+    out.parent.mkdir(parents=True, exist_ok=True)
+    # Made in a staging inside the store (ADR-079): nothing lies in ``out`` before the decision.
+    with output.staging(store.ctx) as stage:
+        note, full = _build(store, name, stage.path, order_bytes, recipient=recipient, purpose=purpose, actor=actor,
+                            store_root=store_root, workspace=workspace, full_text=full_text, hosting=hosting,
+                            reports=parsed, pdf=pdf, previous=previous)
+        # the operator's command, with recipient and purpose, is the consent to hand the package on (REFERENCE)
+        authority = cli_common.operator_authority(actor, {Operation.READ, Operation.REFERENCE, Operation.PROCESS})
+        subject = store.output_subject(name, full_text=full)
+        moved = False
+        try:
+            # In the transaction that records the release: the decision for exactly these files, their move
+            # into ``out``, then the commit. A refusal records nothing and moves nothing.
+            with store.recording_release(name, note, actor=actor):
+                stage.release(authority, subject, Output.THIRD_PARTY, f"package for {recipient}: {purpose}", out)
+                moved = True
+        except BaseException:
+            if moved:   # the record was not committed: no unrecorded package may remain
+                shutil.rmtree(out, ignore_errors=True)
+            raise
+    return note
 
 
 def _chain_key(chain: dict, versions: list[str]) -> str:
@@ -326,17 +338,20 @@ def _write_moved_pages(out: Path, record: dict, moved: dict) -> None:
 
 
 def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_root, workspace, full_text,
-           hosting, reports, pdf, previous=None) -> dict:
+           hosting, reports, pdf, previous=None) -> tuple[dict, list[str]]:
+    """Write the package into the staging ``out``; (release note, SHA-256 of the documents that go out in full
+    under the rules of their source)."""
     (out / "auftrag.json").write_bytes(order_bytes)
     order = comparison.load_order(out / "auftrag.json")
-    result = comparison.run(order, store=store_root, actor=actor, workspace=workspace)
+    # the context is the case store's, handed in by the adapter (B-16), not one made here from names
+    ctx = store.ctx
+    reader = cli_common.operator_authority(actor, {Operation.READ, Operation.PROCESS})
+    result = comparison.run(order, actor=actor, ctx=ctx, authority=reader)
     record, documents = result.record, result.documents
     keys = {d["key"] for d in documents}
     unknown = sorted(set(full_text) - keys)
     if unknown:
         raise PackageError(f"--full-text names unknown documents: {', '.join(unknown)} (known: {', '.join(sorted(keys))})")
-    ctx = cli_common.context(store_root, workspace)
-    reader = cli_common.operator_authority(actor, {Operation.READ, Operation.PROCESS})
     disclosure = {d["key"]: ctx.disclosure(d["sha256"], authority=reader) for d in documents}
     for key in sorted(full_text):
         if disclosure[key].barred:
@@ -362,8 +377,7 @@ def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_ro
     if kept:
         _write_moved_pages(out, record, kept["moved"])
 
-    authority = cli_common.operator_authority(actor, {Operation.READ, Operation.PROCESS})
-    ctx = cli_common.context(store_root, workspace)
+    authority = reader
     entries = []
     for doc in documents:
         entry = {"doc": doc}
@@ -411,5 +425,18 @@ def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_ro
     note["files"] = [{"path": p.relative_to(out).as_posix(), "sha256": _sha(p.read_bytes())} for p in files]
     note["manifest_sha256"] = _sha(json.dumps(note["files"], sort_keys=True).encode())
     (out / "freigabe.json").write_text(json.dumps(note, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    store.record_release(name, note, actor=actor)
-    return note
+    # Documents included in full under the operator's recorded permission (--full-text) are not named as
+    # "in full" to the decision: its rule for full texts knows the source's rule only, and the permission is
+    # the operator's own (recorded in the release note; a ban of the source refuses above).
+    return note, [e["doc"]["sha256"] for e in entries if e["included"] == "vollständig" and not e.get("permission")]
+
+
+def put_out_order(store, name: str, out, *, workspace: str | None, authority) -> dict:
+    """The comparison order of a case as the new file ``out``: an output to third parties (it names the
+    case's documents, their labels, notes and links), decided and put out by the writer."""
+    out = Path(out)
+    text = json.dumps(store.order(name, workspace=workspace), indent=1, ensure_ascii=False) + "\n"
+    with output.staging(store.ctx) as stage:
+        (stage.path / out.name).write_text(text, encoding="utf-8")
+        return stage.release(authority, store.output_subject(name), Output.THIRD_PARTY,
+                             f"comparison order of case {name}", out, single=out.name)

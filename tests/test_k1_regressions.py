@@ -71,7 +71,7 @@ WAYS = {
 
 # The file ways that are not connected to the decision yet: their refusal tests are expected to fail. A way is
 # taken out of this set in the commit that connects it; with checkpoint 2 of K1 the set is empty.
-NOT_CONNECTED: frozenset = frozenset({"case compare (4)", "case package (3)", "compare pages (4)", "copy of an original (5)", "coverage page (7)", "order file (8)"})
+NOT_CONNECTED: frozenset = frozenset({"copy of an original (5)"})
 
 
 def ways(names):

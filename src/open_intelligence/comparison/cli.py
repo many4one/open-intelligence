@@ -1,6 +1,6 @@
 """``compare``: run a comparison order and write its HTML pages and result data.
 
-    open-intelligence compare ORDER.json --out DIR --actor NAME [--workspace WS] [--store STORE] [--replace]
+    open-intelligence compare ORDER.json --out NEW_DIR --actor NAME [--workspace WS] [--store STORE]
 """
 
 import argparse
@@ -10,37 +10,36 @@ from pathlib import Path
 
 from open_intelligence import cli_common
 from open_intelligence.comparison import pages, run
+from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeError
+from open_intelligence.documents.source_text import OriginalError
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="open-intelligence compare", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("order", help=f"comparison order (JSON, format {run.ORDER_FORMAT})")
-    parser.add_argument("--out", required=True, help="directory for index.html, the pair pages and ergebnis.json")
-    parser.add_argument("--replace", action="store_true", help="overwrite the pages in a non-empty --out")
+    parser.add_argument("--out", required=True, help="new or empty directory for index.html, the pair pages and "
+                                                     "ergebnis.json (an output overwrites nothing)")
     cli_common.add_common(parser)
     return parser
 
 
-def out_is_free(out: Path, replace: bool) -> bool:
-    if out.exists() and any(out.iterdir()) and not replace:
-        print(f"{out} is not empty; use --replace to overwrite its pages", file=sys.stderr)
-        return False
-    return True
-
-
-def execute(order_path: Path, out: Path, *, store: str, actor: str, workspace: str | None,
-            as_json: bool) -> int:
-    """Run the order at ``order_path`` and write its pages to ``out``."""
+def execute(order: dict, out: Path, *, store: str, actor: str, workspace: str | None, as_json: bool,
+            subject=None, order_bytes: bytes | None = None) -> int:
+    """Run ``order`` and put its pages out into ``out`` (``pages.put_out``: decided, then moved)."""
     try:
-        order = run.load_order(order_path)
-        result = run.run(order, store=store, actor=actor, workspace=workspace)
-    except (run.OrderError, StoreError, ScopeError, OSError) as error:
+        # The context is the one of the command line (B-16). The operator's command is the consent to hand the
+        # pages on (REFERENCE); whether the content may leave is decided by ``data/protection``.
+        ctx = cli_common.context(store, workspace)
+        authority = cli_common.operator_authority(actor, {Operation.READ, Operation.REFERENCE, Operation.PROCESS})
+        result = run.run(order, actor=actor, ctx=ctx, authority=authority)
+        written = pages.put_out(ctx, authority, result, out, purpose=f"compare pages: {result.record['title']}",
+                                subject=subject, order=order_bytes)
+    except (OriginalError, StoreError, ScopeError, OSError) as error:   # also an original that cannot be read
         print(f"Comparison not possible: {error}", file=sys.stderr)
         return cli_common.USAGE if isinstance(error, (run.OrderError, ScopeError)) else cli_common.FAILED
-    written = pages.render(result, out)
     record = result.record
     if as_json:
         print(json.dumps({"out": str(out), "files": [str(p) for p in written],
@@ -58,8 +57,10 @@ def execute(order_path: Path, out: Path, *, store: str, actor: str, workspace: s
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
-    out = Path(args.out)
-    if not out_is_free(out, args.replace):
-        return cli_common.USAGE
-    return execute(Path(args.order), out, store=args.store, actor=args.actor, workspace=args.workspace,
+    try:
+        order = run.load_order(Path(args.order))
+    except (run.OrderError, OSError) as error:
+        print(f"Comparison not possible: {error}", file=sys.stderr)
+        return cli_common.USAGE if isinstance(error, run.OrderError) else cli_common.FAILED
+    return execute(order, Path(args.out), store=args.store, actor=args.actor, workspace=args.workspace,
                    as_json=args.json)

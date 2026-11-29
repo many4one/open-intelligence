@@ -467,3 +467,29 @@ def render(result, out_dir: Path, excerpts: frozenset[str] = frozenset(), cited:
             path.write_text(history_pages.chain_page(result, chain, docs, texts), encoding="utf-8")
             written.append(path)
     return written
+
+
+def put_out(ctx, authority, result, out, *, purpose: str, subject=None, order: bytes | None = None) -> list[Path]:
+    """Write the pages of a comparison into the new or empty folder ``out``: an output to third parties
+    (ADR-079), made in a staging inside the store, decided for exactly its files and moved by the writer.
+
+    A document that may not be passed on in full under the rules of its source (``ScopeContext.disclosure``)
+    gets an excerpt page, as in a package; the others go out in full and are named so to the decision.
+    ``subject``: called with the SHA-256 of the documents that go out in full, returns the subject (a case);
+    default: the documents as stored originals. ``order``: the order as ``auftrag.json`` next to the pages."""
+    from open_intelligence.data import output, protection
+    documents = result.documents
+    excerpts = frozenset(d["key"] for d in documents if not ctx.disclosure(d["sha256"], authority=authority).full)
+    for entry in result.record["documents"]:
+        if entry["key"] in excerpts:
+            entry["excerpt_only"] = True
+    full = [d["sha256"] for d in documents if d["key"] not in excerpts]
+    made = subject(full) if subject is not None else protection.originals_subject(
+        [d["sha256"] for d in documents], full_text=full)
+    out = Path(out)
+    with output.staging(ctx) as stage:
+        if order is not None:
+            (stage.path / "auftrag.json").write_bytes(order)
+        written = [path.relative_to(stage.path) for path in render(result, stage.path, excerpts=excerpts)]
+        stage.release(authority, made, protection.Output.THIRD_PARTY, purpose, out)
+    return [out / path for path in written]

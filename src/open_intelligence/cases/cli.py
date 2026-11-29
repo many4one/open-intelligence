@@ -13,7 +13,7 @@
     open-intelligence case list | show NAME | remove NAME ID --reason TEXT | delete NAME
     open-intelligence case confirm NAME (ID ... | --role ROLE [--match printed-matter|title|topic])
     open-intelligence case order NAME [--output FILE]
-    open-intelligence case compare NAME --out DIR [--replace]
+    open-intelligence case compare NAME --out NEW_DIR
     open-intelligence case package NAME --out DIR --recipient TEXT --purpose TEXT [--full-text KEY=REASON ...]
                                       [--report BERICHT.md ...] [--no-pdf]
     open-intelligence case matches NAME
@@ -138,7 +138,6 @@ def build_parser() -> argparse.ArgumentParser:
     commands["coverage"].add_argument("--out", help="also write the overview as an HTML page to this file")
     commands["order"].add_argument("--output", help="write the order to this file instead of printing it")
     commands["compare"].add_argument("--out", required=True, help="directory for the pages")
-    commands["compare"].add_argument("--replace", action="store_true", help="overwrite the pages in a non-empty --out")
     pack = commands["package"]
     pack.add_argument("--out", required=True, help="new or empty directory for the package")
     pack.add_argument("--recipient", required=True, help="who receives the package (recorded)")
@@ -162,6 +161,12 @@ def build_parser() -> argparse.ArgumentParser:
     decision.add_argument("--different", action="store_const", const="different", dest="decision",
                           help="the two are not the same Vorschrift")
     return parser
+
+
+def _handing_on(args):
+    """The authority for an output to third parties: the operator's command is the consent to hand it on
+    (REFERENCE); whether the content may leave is decided by ``data/protection``."""
+    return cli_common.operator_authority(args.actor, {Operation.READ, Operation.REFERENCE, Operation.PROCESS})
 
 
 def _versions(store: CaseStore, args) -> tuple[dict, list]:
@@ -496,7 +501,7 @@ def main(argv=None) -> int:
         elif args.action == "coverage":
             cov = coverage.build(store, args.name, authority)
             if args.out:
-                Path(args.out).write_text(coverage.page(cov), encoding="utf-8")
+                coverage.put_out(store, args.name, cov, Path(args.out), authority=_handing_on(args))
             if args.json:
                 print(json.dumps(cov, indent=1, ensure_ascii=False))
             else:
@@ -504,22 +509,19 @@ def main(argv=None) -> int:
                 if args.out:
                     print(f"page written to {args.out}")
         elif args.action == "order":
-            text = json.dumps(store.order(args.name, workspace=args.workspace), indent=1, ensure_ascii=False) + "\n"
             if args.output:
-                Path(args.output).write_text(text, encoding="utf-8")
+                package.put_out_order(store, args.name, Path(args.output), workspace=args.workspace,
+                                      authority=_handing_on(args))
                 print(f"order written to {args.output}")
             else:
-                print(text, end="")
+                print(json.dumps(store.order(args.name, workspace=args.workspace), indent=1, ensure_ascii=False))
         elif args.action == "compare":
-            out = Path(args.out)
-            order = store.order(args.name, workspace=args.workspace)
-            if not compare_cli.out_is_free(out, args.replace):
-                return cli_common.USAGE
-            out.mkdir(parents=True, exist_ok=True)
-            order_path = out / "auftrag.json"
-            order_path.write_text(json.dumps(order, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-            return compare_cli.execute(order_path, out, store=args.store, actor=args.actor,
-                                       workspace=args.workspace, as_json=args.json)
+            raw = (json.dumps(store.order(args.name, workspace=args.workspace), indent=1, ensure_ascii=False)
+                   + "\n").encode("utf-8")
+            return compare_cli.execute(
+                comparison.load_order_bytes(raw, "auftrag.json"), Path(args.out), store=args.store, actor=args.actor,
+                workspace=args.workspace, as_json=args.json, order_bytes=raw,
+                subject=lambda full: store.output_subject(args.name, full_text=full))
         elif args.action == "package":
             full_text = {}
             for item in args.full_text:

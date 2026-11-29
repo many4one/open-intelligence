@@ -230,3 +230,16 @@ def page(cov: dict) -> str:
     parts.append("<h2>Nicht abgedeckt</h2><p>Für diese Quellen gibt es noch keine Anbindung; was dort liegt, "
                  "ist ungeprüft:</p><ul>" + "".join(f"<li>{e(x)}</li>" for x in cov["not_covered"]) + "</ul>")
     return pages._page(f"Quellenabdeckung: {cov['title']}", "".join(parts))
+
+
+def put_out(store: CaseStore, name: str, cov: dict, out, *, authority) -> dict:
+    """The coverage page of a case as the new file ``out``: an output to third parties (it names the
+    organisations, their papers and the searches of the case), decided and put out by the writer."""
+    from pathlib import Path
+    from open_intelligence.data import output
+    from open_intelligence.data.protection import Output
+    out = Path(out)
+    with output.staging(store.ctx) as stage:
+        (stage.path / out.name).write_text(page(cov), encoding="utf-8")
+        return stage.release(authority, store.output_subject(name), Output.THIRD_PARTY,
+                             f"coverage page of case {name}", out, single=out.name)
