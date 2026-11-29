@@ -79,10 +79,8 @@ def test_standard_still_needs_the_operator_and_every_original(root):
     private = put(root, STATEMENT, "intern.txt", "offen")  # imported without the opt-in
     public = put(root, "Amtlich: " + STATEMENT, "amtlich.txt", None)
     ctx = context(root, "offen")
-    with pytest.raises(StoreError):
-        external_ai(ctx, AUTHORITY)  # the operator did not opt in
-    with pytest.raises(StoreError):
-        external_ai(ctx, AUTHORITY, public.sha256)  # ... also not for an original that permits it
+    with pytest.raises(StoreError, match="external-process"):
+        external_ai(ctx, AUTHORITY, public.sha256)  # the operator did not opt in, though the original permits it
     with pytest.raises(StoreError):
         external_ai(ctx, OUT, private.sha256)
     with pytest.raises(StoreError):
@@ -196,12 +194,13 @@ def _manifest(root, label):
 
 
 def test_the_level_is_read_at_every_decision_and_unreadable_counts_as_unknown(root):
+    public = put(root, "Amtlich: " + STATEMENT, "amtlich.txt", None).sha256
     ctx = context(root, "offen")  # built while the level is standard
     assert protection.require_level(ctx, Output.THIRD_PARTY) == "standard"
-    assert external_ai(ctx, OUT) == "external"
+    assert external_ai(ctx, OUT, public) == "external"
     WorkspaceRegistry(root).set_protection("offen", "keine_externe_ki", actor="jutta")
     with pytest.raises(StoreError, match="excludes external model processing"):
-        external_ai(ctx, OUT)  # the same, earlier context sees the stricter level
+        external_ai(ctx, OUT, public)  # the same, earlier context sees the stricter level
     path = _manifest(root, "offen")
     kept = path.read_bytes()
     for damage in (b"{not json", b""):
@@ -210,7 +209,7 @@ def test_the_level_is_read_at_every_decision_and_unreadable_counts_as_unknown(ro
         with pytest.raises(StoreError, match="not set or unknown"):
             protection.require_level(ctx, Output.THIRD_PARTY)
         with pytest.raises(StoreError, match="not set or unknown"):
-            external_ai(ctx, OUT)
+            external_ai(ctx, OUT, public)
     path.write_bytes(kept)
     path.chmod(0)
     try:
