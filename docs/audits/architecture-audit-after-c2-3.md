@@ -2486,6 +2486,57 @@ durchgesetzt.
 - Das Zurücklesen prüft, was das Dateisystem dem Prozess zurückgibt, nicht, was auf dem Datenträger steht.
 - Die Begrenzung von Weg 19 beruht auf der Bereichskennung, die im Index selbst steht.
 
+**Nachtrag K1, dritte Korrektur von Prüfpunkt 1 nach der Codeprüfung (29.11.2026).** Geprüfter Stand `e52db57`.
+
+*Bestätigte Fehler, behoben, je mit Regressionstest und Nachweis auf `e52db57`:*
+
+| Fehler in `e52db57` | Behebung | Nachweis auf `e52db57` |
+|---|---|---|
+| **Einzeldatei nach dem Platzieren:** Scheiterte nach dem Link ins Ziel der Blick auf die Datei (`os.stat`, `os.open`, `os.fstat`), verließ ein nackter Fehler die Freigabe und die Datei blieb im Ziel. | Wie beim Verzeichnis: Alles, was den Nachvergleich verhindert, gilt als Abweichung; die Datei wird wieder entfernt, und zwar nur, wenn sie die platzierte ist. | Eigener Lauf: `OSError`, Datei im Ziel vorhanden. |
+| **Kein eindeutiger Ausgang:** Der Aufrufer konnte einem Fehler nicht entnehmen, ob die Ausgabe im Ziel liegt. Ein Fehler in einem letzten Schritt nach dem Platzieren (Zugriffsrechte, `fsync` des Ordners) sah aus wie ein gescheitertes Platzieren. | Jeder Fehler aus `release` trägt den Ausgang als `error.output`: `not placed` (nichts hat das Ziel erreicht), `taken back` (platziert, als verändert oder nicht prüfbar erkannt, wieder entfernt), `in target` (liegt im Ziel: vollständig, aber ein letzter Schritt scheiterte, oder verändert und nicht entfernbar; die Meldung sagt, welches). | Tests für jeden Ausgang, für Einzeldatei und Verzeichnis. |
+| **Markierung ging zuerst:** Beim Entfernen eines verborgenen Verzeichnisses konnte die Markierungsdatei vor dem Inhalt gelöscht werden. Scheiterte danach das Löschen einer Inhaltsdatei, erkannte das nächste Aufräumen das Verzeichnis nicht mehr als eigenes und ließ die Reste für immer liegen. | Die Markierung wird zuletzt entfernt, erst wenn alles andere fort ist. | Test mit der ungünstigsten Reihenfolge: Markierung nach dem ersten, gescheiterten Versuch fort. |
+| **Weg 19, `--expect`:** `verify` übernahm Werte aus der übergebenen Datei unmittelbar in das Ergebnis, auch beliebigen Text und verschachtelte Objekte. | Ob ein vermerkter Wert dem Gefundenen gleicht, wird weiter am Wert selbst entschieden. **Wiederholt** wird er nur, wenn er die erwartete Form hat (Prüfsumme, Formatkennung, Commit; bei den Vektoren die vier bekannten Felder); sonst steht ein fester Hinweis. | Test mit vertraulichem Wortlaut an elf Stellen einer manipulierten Datei: Wortlaut auf der Standardausgabe. |
+
+*Herkunft der übrigen Angaben eines Evaluationsergebnisses, geprüft:*
+
+| Angabe | Herkunft | Behandlung |
+|---|---|---|
+| Zählwerte, Sammelprüfsummen, Prüfergebnisse | in diesem Lauf berechnet | unverändert |
+| Bereichskennung, Anbieternamen | Indexdatei (nur öffentlich) | müssen die Form einer Kennung haben; sonst wird der Index nicht ausgewertet |
+| Modellname, Modellprüfsumme | Einbettungsprofil in der Indexdatei | wie oben |
+| Beschreibung des Einbettungsprofils | Indexdatei | nur ein flaches Objekt mit Kennungen als Schlüsseln und Zahlen oder kurzen Zeichenketten als Werten; sonst keine Auswertung. **Grenze:** Die Werte selbst (zum Beispiel Vorsätze für Anfragen) sind freier Text aus dem öffentlichen Index und werden wiederholt |
+| Dateiname des Index | Pfad, den die Bedienperson nennt | nur wenn er die Form eines einfachen Dateinamens hat, sonst »(index)« |
+| Commit, Modi | Kommandozeile | geprüfte Form |
+| Fragen- und Moduskennungen bei `compare-rankings` | zwei übergebene Ergebnisdateien | nur Kennungen; sonst Ablehnung |
+| Fehlermeldungen | – | Eine nicht lesbare oder falsch aufgebaute Eingabedatei wird nur mit der Art des Fehlers gemeldet, weil die Meldung selbst Inhalt wiederholen kann |
+
+*Teilweise gescheitertes Aufräumen, geprüft:* Die Markierung bleibt bis zuletzt (oben). Vermerk und Sperrdatei
+bleiben, bis das Verzeichnis entfernt ist; ein zweiter Versuch führt das Entfernen zu Ende (Test).
+
+*Verbindlicher Abnahmepunkt vor dem endgültigen Merge von K1:* **Der Weg über Dateisystemgrenzen ist unter
+macOS zu prüfen.** Die Tests dafür brauchen ein Verzeichnis auf einem anderen Dateisystem als dem temporären;
+unter Linux ist das `/dev/shm`, sonst nennt es die Umgebungsvariable `OI_TEST_OTHER_FS`. Ein Test verlangt, dass
+es wirklich ein anderes Dateisystem ist. Der macOS-Workflow legt dafür eine RAM-Disk an; ob das dort gelingt,
+steht im Kommentar des Laufs. Unabhängig davon gehört der Lauf auf dem MacBook des Eigentümers zur Abnahme:
+
+```bash
+DEVICE=$(hdiutil attach -nomount ram://262144 | tr -d '[:space:]') && diskutil erasevolume HFS+ oi-ram "$DEVICE"
+```
+
+```bash
+OI_TEST_OTHER_FS=/Volumes/oi-ram uv run --locked pytest -q tests/test_output_writer.py -rs
+```
+
+```bash
+diskutil eject /Volumes/oi-ram
+```
+
+Erwartet: kein Test mit dem Grund »needs a second file system« übersprungen, alle bestanden.
+
+*Bewusst akzeptierte Restrisiken, zusätzlich:* Nach einem Fehler mit dem Ausgang `in target` liegt die Ausgabe im
+Ziel; bei Ausgaben mit eigenem Vermerk in einer Datenbank (Exporte, Prüfpunkt 2) entscheidet der Aufrufer, was
+daraus folgt. Die Werte der Profilbeschreibung eines öffentlichen Index werden ungeprüft wiederholt (oben).
+
 ## Anhang E: Bekannte Schwachstellen der Abhängigkeiten (Abfrage vom 28.11.2026)
 
 **Prüfdatum:** 28.11.2026. **Quelle der Einträge:** die JSON-Schnittstelle von PyPI je Paket und Version

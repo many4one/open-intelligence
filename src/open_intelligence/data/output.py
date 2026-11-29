@@ -193,15 +193,29 @@ def _snapshot(directory_fd: int) -> dict[str, tuple]:
     return found
 
 
+# What became of an output when ``release`` fails: every error it raises carries one of these as ``.output``.
+NOT_PLACED = "not placed"        # nothing reached the target
+TAKEN_BACK = "taken back"        # it was placed, found changed or unverifiable, and removed again
+IN_TARGET = "in target"          # it lies in the target (complete, or not removable): the message says which
+
+
+def _failed(message: str, output: str):
+    error = refused(message)
+    error.output = output
+    return error
+
+
 class NotRemoved(Exception):
     """A directory that should have been removed is still there (the reason says why)."""
 
 
-def _empty(directory_fd: int) -> None:
+def _empty(directory_fd: int, last: str | None = None) -> None:
     """Remove everything below the opened directory, through that descriptor: nothing is reached by a path
-    that someone could have pointed elsewhere, and no link is followed."""
+    that someone could have pointed elsewhere, and no link is followed. ``last``: an entry that is removed only
+    when everything else is gone (the marker by which an interrupted removal is recognized and continued)."""
     os.fchmod(directory_fd, 0o700)
-    for name in os.listdir(directory_fd):
+    names = sorted(os.listdir(directory_fd), key=lambda name: name == last)
+    for name in names:
         info = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
         if stat.S_ISDIR(info.st_mode):
             child = os.open(name, _READ_DIR, dir_fd=directory_fd)
@@ -217,7 +231,8 @@ def _empty(directory_fd: int) -> None:
             os.unlink(name, dir_fd=directory_fd)
 
 
-def _remove_tree(parent_fd: int, name: str, expected: tuple[int, int] | None = None) -> bool:
+def _remove_tree(parent_fd: int, name: str, expected: tuple[int, int] | None = None, *,
+                 last: str | None = None) -> bool:
     """Remove the directory ``name`` in the opened directory. False: there is no such directory (nothing to
     remove). True: it was the directory with device and inode ``expected`` (when given) and it is gone now.
     Raises ``NotRemoved`` if a directory is there that is not the expected one, or if it could not be removed.
@@ -245,7 +260,7 @@ def _remove_tree(parent_fd: int, name: str, expected: tuple[int, int] | None = N
         if (opened.st_dev, opened.st_ino) != (info.st_dev, info.st_ino):
             raise NotRemoved(f"{name} was exchanged while it was being removed")
         try:
-            _empty(fd)
+            _empty(fd, last)
         except OSError as error:
             raise NotRemoved(f"{name} could not be emptied ({error.strerror})") from None
     finally:
@@ -321,7 +336,20 @@ class Staging:
         """Decide now and move the staged content to ``target``; raises ``StoreError("protection", …)`` and
         moves nothing otherwise. ``single``: the name of the one staged file that becomes the file ``target``
         (default: the staged directory becomes the directory ``target``). Returns the record of the decision
-        with the files moved."""
+        with the files moved.
+
+        Every error raised here says what became of the output, as ``error.output``: ``NOT_PLACED`` (nothing
+        reached the target), ``TAKEN_BACK`` (placed, found changed or unverifiable, removed again) or
+        ``IN_TARGET`` (it lies in the target: either complete, with a last step that failed, or changed and not
+        removable; the message says which)."""
+        try:
+            return self._release(authority, subject, way, purpose, target, single)
+        except Exception as error:
+            if not hasattr(error, "output"):
+                error.output = NOT_PLACED            # whatever fails before the placing leaves the target as it was
+            raise
+
+    def _release(self, authority, subject, way: Output, purpose: str, target, single: str | None) -> dict:
         if self.released:
             raise refused("this staging was released already")
         parent, name, identity = self._resolve(target, single is not None)
@@ -355,6 +383,10 @@ class Staging:
                                   content_sha256=protection.content_digest(files), target=str(resolved))
                 self._move(own_fd, sealed_fd, sealed, parent, name, identity, permit, single)
                 self.released = True
+            except Exception as error:
+                if getattr(error, "output", None) == IN_TARGET:
+                    self.released = True             # it lies in the target: this staging is not released again
+                raise
             finally:
                 protection.withdraw(permit)
                 if sealed_fd is not None:
@@ -383,7 +415,7 @@ class Staging:
                 self._copy_across(sealed_fd, parent, parent_fd, name, permit, single)
             else:
                 _place_checked(own_fd, "geprueft", sealed_fd, sealed, parent_fd, name, single)
-            os.fsync(parent_fd)
+            _finish(lambda: os.fsync(parent_fd), name, "its entry in the folder may not be durable yet")
         finally:
             os.close(parent_fd)
 
@@ -419,7 +451,7 @@ class Staging:
         finally:
             os.close(hidden_fd)
             try:   # ours alone: the directory made above, by device and inode; its record goes only with it
-                _remove_tree(parent_fd, hidden, mine)
+                _remove_tree(parent_fd, hidden, mine, last=f".oi-ausgabe-{self.uid}")
                 record.unlink(missing_ok=True)
             except NotRemoved as left:
                 _LOG.warning("hidden directory %s of output %s not removed: %s", parent / hidden, self.uid, left)
@@ -452,37 +484,75 @@ def _place_checked(holder_fd: int, holder_name: str, content_fd: int, expected: 
 
     Before: the content is listed again and must be exactly the recorded files. After: it is compared once
     more through the descriptor that is still open, and what stands at ``name`` must be the very file or
-    directory that was placed. If not, the output is removed again; if that fails, the error says that it is
-    still there. Only then do the files get their usual permissions."""
+    directory that was placed. Whatever stops that comparison (an error of the file system included) counts
+    as a difference: the output is removed again. Only then do the files get their usual permissions.
+
+    Every error raised from the placing on says what became of the output (``.output``): taken back, or still
+    in the target, with the reason."""
     if _snapshot(content_fd) != expected:
         raise refused("a checked file changed after the decision; nothing was put out")
     if single is not None:
-        _place_file(content_fd, single, parent_fd, name)
         was = expected[single]                                   # device, inode, size, mtime, ctime, names, mode
-        now = os.stat(single, dir_fd=content_fd, follow_symlinks=False)
-        placed_fd = os.open(name, os.O_RDONLY | _NOFOLLOW, dir_fd=parent_fd)
+        _place_file(content_fd, single, parent_fd, name)
+        placed_fd = None
         try:
-            placed = os.fstat(placed_fd)
-            same = (placed.st_dev, placed.st_ino) == (was[0], was[1]) and (
-                now.st_dev, now.st_ino, now.st_size, now.st_mtime_ns, stat.S_IMODE(now.st_mode), now.st_nlink) == (
-                was[0], was[1], was[2], was[3], was[6], 2)      # the same file, with one more name
+            try:
+                now = os.stat(single, dir_fd=content_fd, follow_symlinks=False)
+                placed_fd = os.open(name, os.O_RDONLY | _NOFOLLOW, dir_fd=parent_fd)
+                placed = os.fstat(placed_fd)
+                same = (placed.st_dev, placed.st_ino) == (was[0], was[1]) and (
+                    now.st_dev, now.st_ino, now.st_size, now.st_mtime_ns, stat.S_IMODE(now.st_mode), now.st_nlink) == (
+                    was[0], was[1], was[2], was[3], was[6], 2)   # the same file, with one more name
+            except OSError:
+                same = False                                     # it cannot be examined: not as checked
             if not same:
-                _take_back(lambda: os.unlink(name, dir_fd=parent_fd) if (placed.st_dev, placed.st_ino) == (was[0], was[1])
-                           else _not_ours(name), name)
-            os.fchmod(placed_fd, 0o644)
+                _take_back(lambda: _unlink_ours(parent_fd, name, (was[0], was[1])), name)
+            _finish(lambda: os.fchmod(placed_fd, 0o644), name, "it is still read-only")
         finally:
-            os.close(placed_fd)
+            if placed_fd is not None:
+                os.close(placed_fd)
         return
     _place_directory(holder_fd, holder_name, parent_fd, name)
     ours = os.fstat(content_fd)
     try:
         at_name = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+        same = (at_name.st_dev, at_name.st_ino) == (ours.st_dev, ours.st_ino) and _unchanged(content_fd, expected)
     except OSError:
-        at_name = None
-    if at_name is None or (at_name.st_dev, at_name.st_ino) != (ours.st_dev, ours.st_ino) \
-            or not _unchanged(content_fd, expected):
+        same = False
+    if not same:
         _take_back(lambda: _remove_tree(parent_fd, name, (ours.st_dev, ours.st_ino)), name)
-    _open_up(content_fd)
+    _finish(lambda: _open_up(content_fd), name, "some of its files may still be read-only")
+
+
+def _unlink_ours(parent_fd: int, name: str, identity: tuple[int, int]) -> None:
+    """Remove the file at ``name`` only if it is the one that was placed."""
+    try:
+        info = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return
+    if (info.st_dev, info.st_ino) != identity:
+        raise NotRemoved(f"what stands at {name} now is not what was placed")
+    os.unlink(name, dir_fd=parent_fd)
+
+
+def _take_back(remove, name: str):
+    """The placed output is not as checked: remove it again, and say what became of it."""
+    try:
+        remove()
+    except (NotRemoved, OSError) as left:
+        raise _failed(f"a checked file changed while it was put out, and the output could NOT be removed again "
+                      f"({left}): look at {name} in the target folder", IN_TARGET) from None
+    raise _failed("a checked file changed while it was put out; the output was removed again", TAKEN_BACK)
+
+
+def _finish(step, name: str, consequence: str) -> None:
+    """A step after the output was placed and found as checked (permissions, durability). If it fails, the
+    output stays where it is, and the error says so."""
+    try:
+        step()
+    except OSError as error:
+        raise _failed(f"the output was put out and lies complete at {name} in the target folder, but a last step "
+                      f"failed ({error.strerror}): {consequence}", IN_TARGET) from None
 
 
 def _unchanged(content_fd: int, expected: dict) -> bool:
@@ -492,20 +562,6 @@ def _unchanged(content_fd: int, expected: dict) -> bool:
         return _snapshot(content_fd) == expected
     except Exception:  # noqa: BLE001 - whatever stops the comparison means the content is not as checked
         return False
-
-
-def _not_ours(name: str):
-    raise NotRemoved(f"what stands at {name} now is not what was placed")
-
-
-def _take_back(remove, name: str):
-    """A checked file changed while it was put out: remove the output again, and say what became of it."""
-    try:
-        remove()
-    except (NotRemoved, OSError) as left:
-        raise refused(f"a checked file changed while it was put out, and the output could NOT be removed again "
-                      f"({left}): look at {name} in the target folder") from None
-    raise refused("a checked file changed while it was put out; the output was removed again")
 
 
 def _open_up(directory_fd: int) -> None:
@@ -662,7 +718,7 @@ def _remove_recorded(record: Path, uid: str) -> str | None:
             os.stat(f"{name}/.oi-ausgabe-{uid}", dir_fd=parent_fd, follow_symlinks=False)
         except OSError:
             raise NotRemoved(f"{parent / name} does not hold the marker of the output that recorded it") from None
-        return str(parent / name) if _remove_tree(parent_fd, name, expected) else None
+        return str(parent / name) if _remove_tree(parent_fd, name, expected, last=f".oi-ausgabe-{uid}") else None
     finally:
         os.close(parent_fd)
 

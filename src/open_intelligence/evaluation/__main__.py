@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import sqlite3
 import sys
 
 from open_intelligence.evaluation import comparable
@@ -110,6 +111,11 @@ def main(argv: list[str]) -> int:
                 ok = result["identical"]
     except comparable.ComparabilityError as error:
         print(f"error: {error}", file=sys.stderr)
+        return 2
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, sqlite3.Error) as error:
+        # an input file that is missing, no JSON or not built as expected: named by its kind only, since the
+        # message of such an error can repeat what the file holds
+        print(f"error: an input file could not be read as expected ({type(error).__name__})", file=sys.stderr)
         return 2
     text = json.dumps(result, indent=1, ensure_ascii=False)
     if getattr(args, "out", None):

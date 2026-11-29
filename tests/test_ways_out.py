@@ -290,6 +290,127 @@ def test_the_evaluation_writes_only_checked_parameters_into_a_new_file(tmp_path,
     assert (tmp_path / "ziel.json").read_text() == "bleibt"
 
 
+SECRET = "Vertrauliche Angabe 4711 zum Verfahren"
+
+
+def _expect_with(tmp_path, public, inputs, capsys, **changes):
+    """A recorded report for the public index, then changed as a manipulated ``--expect`` file would be."""
+    import json
+
+    from open_intelligence.evaluation import __main__ as cli
+    recorded = tmp_path / f"recorded-{len(list(tmp_path.glob('recorded-*')))}.json"
+    assert cli.main(["record-baseline", "--baseline", str(public), "--candidate", str(public), *inputs, "--commit",
+                     "abc", "--out", str(recorded)]) in (0, 1)
+    capsys.readouterr()
+    data = json.loads(recorded.read_text())
+    data.update(changes)
+    recorded.write_text(json.dumps(data, ensure_ascii=False))
+    return recorded
+
+
+@pytest.mark.parametrize("field", ["format", "baseline", "shared_inputs", "retrieval", "retrieval digest",
+                                   "baseline_vectors", "implementation", "code_commit", "everything", "extra keys",
+                                   "not an object"])
+def test_wording_in_a_manipulated_expect_file_appears_nowhere(tmp_path, capsys, field):
+    """``--expect`` is a file handed in. What the result repeats of it is only a value of the expected form:
+    a text put where a digest, a format or a commit belongs is shown neither in the result file nor on the
+    terminal, whatever the comparison says."""
+    import json
+
+    from open_intelligence.evaluation import __main__ as cli
+    public, _ = _two_indexes(tmp_path)
+    inputs = _evaluation_inputs(tmp_path)
+    nested = {"text": SECRET, "more": [SECRET, {"deep": SECRET}]}
+    changes = {
+        "format": {"format": SECRET},
+        "baseline": {"baseline": {"chunks_digest": SECRET, "documents_digest": nested, "captures_digest": [SECRET]}},
+        "shared_inputs": {"shared_inputs": {"questions_sha256": SECRET, "gold_manifest_sha256": nested}},
+        "retrieval": {"retrieval": SECRET},
+        "retrieval digest": {"retrieval": {"digest": SECRET}},
+        "baseline_vectors": {"baseline_vectors": {"model": SECRET, "model_digest": nested, "dimensions": SECRET,
+                                                  "vectors_digest": SECRET, "note": SECRET}},
+        "implementation": {"implementation": {"digest": SECRET}},
+        "code_commit": {"code_commit": SECRET, "implementation": None},
+        "everything": {"format": SECRET, "baseline": SECRET, "shared_inputs": SECRET, "retrieval": {"digest": nested},
+                       "baseline_vectors": SECRET, "implementation": {"digest": nested}, "code_commit": nested},
+        "extra keys": {SECRET: SECRET, "kind": SECRET, "checks": [SECRET]},
+    }.get(field, {})
+    expect = _expect_with(tmp_path, public, inputs, capsys, **changes)
+    if field == "not an object":
+        expect.write_text(json.dumps([SECRET, {"format": SECRET}]))
+    out = tmp_path / "ergebnis.json"
+    for role in ("snapshot", "embedded"):
+        run = ["verify-comparable", "--baseline", str(public), "--candidate", str(public),
+               *[role if previous == "--baseline-role" else value for previous, value in zip([""] + inputs, inputs)],
+               "--commit", "abc", "--expect", str(expect), "--out", str(out)]
+        code = cli.main(run)
+        printed = capsys.readouterr()
+        written = out.read_text() if out.exists() else ""
+        for place, text in (("stdout", printed.out), ("stderr", printed.err), ("the result file", written)):
+            assert "4711" not in text and "Vertrauliche" not in text, f"{role}: wording of --expect in {place}"
+        assert code in (1, 2)                                    # and a manipulated record never passes the gate
+        out.unlink(missing_ok=True)
+
+
+def test_an_untouched_expect_file_is_still_repeated_and_passes(tmp_path, capsys):
+    """The other side: recorded values of the expected form are shown as before."""
+    import json
+
+    from open_intelligence.evaluation import __main__ as cli, comparable
+    public, _ = _two_indexes(tmp_path)
+    inputs = _evaluation_inputs(tmp_path)
+    expect = _expect_with(tmp_path, public, inputs, capsys)
+    recorded = json.loads(expect.read_text())
+    report = comparable.verify(public, public, expect=recorded, baseline_role="snapshot",
+                               questions=tmp_path / "questions.json", gold=tmp_path / "gold", limit=50,
+                               modes=["semantic"], commit="abc", dimensions=4)
+    by_check = {c["check"]: c for c in report["checks"]}
+    assert by_check["recorded_baseline_chunks_digest"]["baseline"] == recorded["baseline"]["chunks_digest"]
+    assert by_check["recorded_baseline_chunks_digest"]["equal"] and by_check["recorded_report_format"]["equal"]
+    assert report["implementation_compared"]["recorded_commit"] == "abc"
+    assert comparable.NOT_SHOWN not in json.dumps(report)
+
+
+def test_names_in_an_index_or_a_rankings_file_that_are_no_identifiers_are_not_repeated(tmp_path, capsys):
+    """The rest of what a result names comes from the index (providers, scope, embedding model) and, for
+    ``compare-rankings``, from two files handed in (question ids, modes). An index or a file that holds
+    something else there is refused, and what it holds is not printed."""
+    import json
+    import sqlite3
+
+    from open_intelligence.evaluation import __main__ as cli
+    public, _ = _two_indexes(tmp_path)
+    manipulated = tmp_path / "manipuliert.sqlite3"
+    manipulated.write_bytes(public.read_bytes())
+    with sqlite3.connect(manipulated) as db:
+        db.execute("UPDATE captures SET provider = ?", (SECRET,))
+    for command in (["snapshot", str(manipulated)], ["coverage", str(manipulated)], ["public-scope", str(manipulated)]):
+        assert cli.main(command) == 2
+        printed = capsys.readouterr()
+        assert "4711" not in printed.out + printed.err and "not of the expected form" in printed.err
+    odd_name = tmp_path / f"{SECRET}.sqlite3"
+    odd_name.write_bytes(public.read_bytes())
+    inputs = _evaluation_inputs(tmp_path)
+    cli.main(["record-baseline", "--baseline", str(odd_name), "--candidate", str(public), *inputs, "--commit", "abc"])
+    assert "4711" not in capsys.readouterr().out                  # the file's own name is not repeated either
+    ranking = {"rankings": {"q1": {"words": [{"chunk_id": "c1", "score": 1.0}]}}}
+    for saved, recomputed in (({"rankings": {SECRET: ranking["rankings"]["q1"]}}, ranking),
+                              ({"rankings": {"q1": {SECRET: []}}}, ranking),
+                              ({"rankings": {"q1": SECRET}}, ranking), ({"rankings": SECRET}, ranking)):
+        (tmp_path / "a.json").write_text(json.dumps(saved))
+        (tmp_path / "b.json").write_text(json.dumps(recomputed))
+        assert cli.main(["compare-rankings", str(tmp_path / "a.json"), str(tmp_path / "b.json")]) == 2
+        printed = capsys.readouterr()
+        assert "4711" not in printed.out + printed.err
+    (tmp_path / "a.json").write_text("{kein JSON " + SECRET)
+    assert cli.main(["compare-rankings", str(tmp_path / "a.json"), str(tmp_path / "b.json")]) == 2
+    assert "4711" not in "".join(capsys.readouterr())
+    (tmp_path / "a.json").write_text(json.dumps(ranking))
+    (tmp_path / "b.json").write_text(json.dumps(ranking))
+    assert cli.main(["compare-rankings", str(tmp_path / "a.json"), str(tmp_path / "b.json")]) in (0, 1)
+    assert "q1/words" in capsys.readouterr().out                   # identifiers are still named
+
+
 @pytest.mark.xfail(strict=True, reason="K1 is not finished: ways are still open or use the earlier interface. "
                                        "This mark goes when the last way is connected.")
 def test_no_way_is_open_or_decided_through_the_earlier_interface():

@@ -211,8 +211,9 @@ synchronised or publicly reachable directory before the last decision.
 
 ### 10. Precision for local model endpoints (proposed by the owner on 29 November 2026)
 
-Proposed as a binding precision of section 5 in the second code review of checkpoint 1 of K1; to be confirmed
-with the approval of checkpoint 3, which builds the guard. The decision (`data/protection.py`) already follows
+Proposed as a binding precision of section 5 in the second code review of checkpoint 1 of K1 and recommended
+for acceptance in the third; the owner's final confirmation follows at the latest with checkpoint 3, which
+builds the guard. Until then this section is a proposal. The decision (`data/protection.py`) already follows
 it; no caller exists yet.
 
 1. **The class "local" is no technical proof.** It says that an endpoint is registered for the workspace and

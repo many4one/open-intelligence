@@ -26,9 +26,18 @@ from protection_fixtures import AUTHORITY, PURPOSE, make_store, original, set_ma
 TEXT = b"Der Verband fordert einen Kostendeckel von zwoelf Promille. " * 3
 PAGE = "<h1>Bericht</h1><p>Kostendeckel</p>"
 TARGET_LOCK = re.compile(r"\.ziel-\d\d\.lock")
-OTHER_FS = Path("/dev/shm")
+# A directory on another file system than the test's temporary directory: /dev/shm on Linux, or what
+# OI_TEST_OTHER_FS names (on macOS a RAM disk or another volume; docs/audits, appendix D).
+OTHER_FS = Path(os.environ.get("OI_TEST_OTHER_FS") or "/dev/shm")
 other_file_system = pytest.mark.skipif(
-    not OTHER_FS.is_dir() or not os.access(OTHER_FS, os.W_OK), reason="needs a second file system (/dev/shm)")
+    not OTHER_FS.is_dir() or not os.access(OTHER_FS, os.W_OK),
+    reason="needs a second file system (/dev/shm, or OI_TEST_OTHER_FS)")
+
+
+def test_the_second_file_system_is_another_one(tmp_path):
+    if not OTHER_FS.is_dir() or not os.access(OTHER_FS, os.W_OK):
+        pytest.skip("needs a second file system (/dev/shm, or OI_TEST_OTHER_FS)")
+    assert os.stat(OTHER_FS).st_dev != os.stat(tmp_path).st_dev, "the tests across file systems would test nothing"
 
 
 @pytest.fixture
@@ -131,7 +140,7 @@ def _watch_the_decision(monkeypatch, seen):
 def test_no_byte_is_in_the_target_folder_when_the_decision_is_made(root, tmp_path, monkeypatch, place, request):
     if place == "other":
         if not OTHER_FS.is_dir():
-            pytest.skip("needs a second file system (/dev/shm)")
+            pytest.skip("needs a second file system (/dev/shm, or OI_TEST_OTHER_FS)")
         folder = request.getfixturevalue("shm")
     else:
         folder = tmp_path / "aus"
@@ -243,7 +252,7 @@ def _folder(place, tmp_path, request):
     if place == "same":
         return tmp_path
     if not OTHER_FS.is_dir():
-        pytest.skip("needs a second file system (/dev/shm)")
+        pytest.skip("needs a second file system (/dev/shm, or OI_TEST_OTHER_FS)")
     return request.getfixturevalue("shm")
 
 
@@ -784,8 +793,8 @@ def test_a_directory_exchanged_while_it_is_being_removed_is_not_touched(root, sh
     real = output._empty
     state = {"swapped": False}
 
-    def empty_then_swap(fd):
-        real(fd)
+    def empty_then_swap(fd, last=None):
+        real(fd, last)
         if not state["swapped"]:
             state["swapped"] = True
             hidden.rename(shm / "beiseite")                                 # ours, emptied, moved away
@@ -958,3 +967,173 @@ def test_an_output_that_cannot_be_taken_back_says_that_it_is_still_there(root, t
     monkeypatch.undo()
     os.chmod(tmp_path / "bericht", 0o700)
     shutil.rmtree(tmp_path / "bericht")
+
+
+# -- what became of the output, in every error after the placing ----------------------------------------
+
+def outcome(call):
+    with pytest.raises(StoreError) as caught:
+        call()
+    return caught.value.output, str(caught.value)
+
+
+def test_an_error_before_the_placing_says_that_nothing_was_placed(root, tmp_path):
+    assert outcome(lambda: put_out(root, "ohne", tmp_path / "aus"))[0] == output.NOT_PLACED
+    (tmp_path / "datei").write_text("bleibt")
+    assert outcome(lambda: put_out(root, "offen", tmp_path / "datei", files={"a": "x"}, single="a"))[0] == output.NOT_PLACED
+
+
+@pytest.mark.parametrize("failing", ["stat of the checked file", "opening the placed file", "stat of the placed file"])
+def test_a_single_file_that_cannot_be_examined_after_it_was_placed_is_taken_back(root, tmp_path, monkeypatch, failing):
+    """The link into the target has been made. Then the file system refuses the look at it. That counts as
+    "not as checked": the file is removed again, and the error says so."""
+    real_place, real_stat, real_open, real_fstat = output._place_file, os.stat, os.open, os.fstat
+    state = {"placed": False}
+
+    def place(source_fd, source, parent_fd, name):
+        real_place(source_fd, source, parent_fd, name)
+        state["placed"] = True
+
+    def stat_(path, *args, **kwargs):
+        if state["placed"] and failing == "stat of the checked file" and path == "a.md":
+            state["placed"] = False
+            raise OSError(errno.EIO, "Input/output error")
+        return real_stat(path, *args, **kwargs)
+
+    def open_(path, flags, *args, **kwargs):
+        if state["placed"] and failing == "opening the placed file" and path == "k.md":
+            state["placed"] = False
+            raise OSError(errno.EACCES, "Permission denied")
+        return real_open(path, flags, *args, **kwargs)
+
+    def fstat_(fd):
+        if state["placed"] and failing == "stat of the placed file" and state.get("opened") == fd:
+            state["placed"] = False
+            raise OSError(errno.EIO, "Input/output error")
+        return real_fstat(fd)
+
+    def open_recording(path, flags, *args, **kwargs):
+        fd = open_(path, flags, *args, **kwargs)
+        if state["placed"] and path == "k.md":
+            state["opened"] = fd
+        return fd
+    monkeypatch.setattr(output, "_place_file", place)
+    monkeypatch.setattr(output.os, "stat", stat_)
+    monkeypatch.setattr(output.os, "open", open_recording)
+    monkeypatch.setattr(output.os, "fstat", fstat_)
+    what, text = outcome(lambda: put_out(root, "offen", tmp_path / "k.md", files={"a.md": "# Entwurf"}, single="a.md"))
+    monkeypatch.undo()
+    assert what == output.TAKEN_BACK and "the output was removed again" in text
+    assert not (tmp_path / "k.md").exists()
+
+
+def test_a_single_file_that_cannot_be_examined_and_not_removed_is_said_to_be_still_there(root, tmp_path, monkeypatch):
+    real_place, real_open, real_unlink = output._place_file, os.open, os.unlink
+    state = {"placed": False}
+
+    def place(source_fd, source, parent_fd, name):
+        real_place(source_fd, source, parent_fd, name)
+        state["placed"] = True
+
+    def open_(path, flags, *args, **kwargs):
+        if state["placed"] and path == "k.md":
+            raise OSError(errno.EACCES, "Permission denied")
+        return real_open(path, flags, *args, **kwargs)
+
+    def unlink(path, **kwargs):
+        if state["placed"] and path == "k.md":
+            raise OSError(errno.EPERM, "Operation not permitted")
+        return real_unlink(path, **kwargs)
+    monkeypatch.setattr(output, "_place_file", place)
+    monkeypatch.setattr(output.os, "open", open_)
+    monkeypatch.setattr(output.os, "unlink", unlink)
+    what, text = outcome(lambda: put_out(root, "offen", tmp_path / "k.md", files={"a.md": "# Entwurf"}, single="a.md"))
+    monkeypatch.undo()
+    assert what == output.IN_TARGET and "could NOT be removed again" in text and "look at k.md" in text
+    assert (tmp_path / "k.md").read_text() == "# Entwurf"            # as the error says: it is there
+
+
+@pytest.mark.parametrize("step, single", [("fchmod", True), ("open up", False), ("fsync of the folder", True),
+                                          ("fsync of the folder", False)])
+def test_a_last_step_that_fails_leaves_the_complete_output_and_says_so(root, tmp_path, monkeypatch, step, single):
+    """The output was placed and found as checked. Giving it its usual permissions, or making its entry
+    durable, fails. It stays, complete, and the caller is told that it is in the target."""
+    real_place_file, real_place_dir, real_fchmod, real_fsync = (output._place_file, output._place_directory, os.fchmod,
+                                                                 os.fsync)
+    state = {"placed": False}
+
+    def placed(real):
+        def place(*args):
+            real(*args)
+            state["placed"] = True
+        return place
+
+    def fchmod(fd, mode):
+        if state["placed"] and step == "fchmod" and mode == 0o644:
+            raise OSError(errno.EPERM, "Operation not permitted")
+        return real_fchmod(fd, mode)
+
+    def open_up(fd):
+        raise OSError(errno.EPERM, "Operation not permitted")
+
+    def fsync(fd):
+        if state["placed"] and step == "fsync of the folder":
+            raise OSError(errno.EIO, "Input/output error")
+        return real_fsync(fd)
+    monkeypatch.setattr(output, "_place_file", placed(real_place_file))
+    monkeypatch.setattr(output, "_place_directory", placed(real_place_dir))
+    monkeypatch.setattr(output.os, "fchmod", fchmod)
+    monkeypatch.setattr(output.os, "fsync", fsync)
+    if step == "open up":
+        monkeypatch.setattr(output, "_open_up", open_up)
+    if single:
+        what, text = outcome(lambda: put_out(root, "offen", tmp_path / "k.md", files={"a.md": "# Entwurf"}, single="a.md"))
+    else:
+        what, text = outcome(lambda: put_out(root, "offen", tmp_path / "bericht"))
+    monkeypatch.undo()
+    assert what == output.IN_TARGET and "lies complete at" in text and "a last step failed" in text
+    if single:
+        assert (tmp_path / "k.md").read_text() == "# Entwurf"
+    else:
+        os.chmod(tmp_path / "bericht", 0o755)
+        assert (tmp_path / "bericht" / "index.html").read_text() == PAGE
+        for path in [tmp_path / "bericht", *(tmp_path / "bericht").rglob("*")]:
+            os.chmod(path, 0o755 if path.is_dir() else 0o644)
+    assert not [p for p in (root / output.STAGING).iterdir() if p.is_dir()]     # the staging is gone all the same
+
+
+def test_taking_back_and_refusing_say_what_became_of_a_directory(root, tmp_path, monkeypatch):
+    real = output._place_directory
+
+    def place(source_fd, source, parent_fd, name):
+        _tamper_sealed(root, "content", tmp_path)
+        real(source_fd, source, parent_fd, name)
+    monkeypatch.setattr(output, "_place_directory", place)
+    what, _ = outcome(lambda: put_out(root, "offen", tmp_path / "bericht"))
+    assert what == output.TAKEN_BACK and not (tmp_path / "bericht").exists()
+
+
+# -- the marker of an interrupted copy outlives a removal that fails half way -----------------------------
+
+@other_file_system
+def test_a_removal_that_fails_half_way_keeps_the_marker_for_the_next_attempt(root, shm, monkeypatch):
+    """The marker file is what tells the next sweep that the directory is the writer's. It goes last: if it
+    went first and the rest could not be removed, the remains would never be recognized again."""
+    record, hidden = _interrupted_copy(root, shm)
+    [marker] = list(hidden.glob(".oi-ausgabe-*"))
+    real_listdir, real_unlink = os.listdir, os.unlink
+
+    def listdir(fd):                                    # the worst order: the marker first
+        return sorted(real_listdir(fd), key=lambda name: not name.startswith(".oi-ausgabe-"))
+
+    def unlink(name, **kwargs):
+        if str(name).endswith(".html"):
+            raise PermissionError(13, "Permission denied")
+        return real_unlink(name, **kwargs)
+    monkeypatch.setattr(output.os, "listdir", listdir)
+    monkeypatch.setattr(output.os, "unlink", unlink)
+    swept = output.sweep(context(root, "offen"))
+    assert str(hidden) not in swept.removed and marker.is_file() and record.is_file()
+    monkeypatch.setattr(output.os, "unlink", real_unlink)          # the cause is gone; the order stays the worst
+    swept = output.sweep(context(root, "offen"))
+    assert str(hidden) in swept.removed and swept.left == [] and not hidden.exists() and not record.exists()
