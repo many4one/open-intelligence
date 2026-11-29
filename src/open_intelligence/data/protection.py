@@ -54,42 +54,8 @@ from open_intelligence.data.original_store import LOCAL_FILE, StoreError
 from open_intelligence.data.scope import PROTECTION_LEVELS, read_local_runtimes
 
 
-class Way(str, Enum):
-    EXPORT = "released export"
-    EXTERNAL_AI = "external model processing"
-    UPLOAD = "upload"
-    PUBLICATION = "publication"
-    NETWORK = "sending content over the network"
-
-
 def refused(message: str) -> StoreError:
     return StoreError("protection", message)
-
-
-def authorize(ctx, authority, way: Way, *, originals=()) -> dict:
-    """Allow ``way`` for this context and authority, or raise ``StoreError("protection", …)``.
-
-    ``originals``: (store, retrieval) pairs whose content would leave, checked for EXTERNAL_PROCESS under
-    their stored and current rules. Returns what was decided (way, level), for the record."""
-    level = getattr(ctx, "protection", None)
-    if level not in PROTECTION_LEVELS:
-        raise refused(f"{ctx.label}: the protection level is not set or unknown, so no {way.value} is "
-                      "allowed; set it with 'workspace protect' (only an explicit level lets content out)")
-    # ``ctx.protection`` is read from the manifest at this moment, never from a cache: a level made
-    # stricter, removed or made unreadable while a job runs applies here (fail closed).
-    if way is Way.EXPORT:
-        authority.require(Operation.REFERENCE)
-    elif way is Way.EXTERNAL_AI:
-        if level == "keine_externe_ki":
-            raise refused(f"{ctx.label} excludes external model processing (protection level "
-                          "keine_externe_ki), whatever its sources permit")
-        authority.require(Operation.EXTERNAL_PROCESS)
-        for store, retrieval in originals:
-            store.check(retrieval, Operation.EXTERNAL_PROCESS, authority=authority)
-    else:
-        raise refused(f"{way.value} is not set up and needs a permission of its own; the protection level "
-                      f"{level} is no such permission")
-    return {"way": way.value, "level": level, "scope": ctx.label}
 
 
 # =====================================================================================================
@@ -430,9 +396,15 @@ def _workspace_level(ctx, facts: Facts, what) -> str:
     """The level that applies: the strictest of the workspace's own and every inherited one; refused if any is
     missing or unknown, or if it does not allow ``what``."""
     own = getattr(ctx, "protection", None)
+    name = what.value if isinstance(what, (Output, Endpoint)) else str(what)[:60]
     if own not in LEVELS:
-        raise refused(f"{ctx.label}: the protection level is not set or unknown, so no {what.value} is "
+        raise refused(f"{ctx.label}: the protection level is not set or unknown, so no {name} is "
                       "allowed; set it with 'workspace protect' (only an explicit level lets content out)")
+    if not isinstance(what, (Output, Endpoint)):
+        # The decision knows two kinds of output and three classes of model endpoints. Anything else (an
+        # upload, a publication, sending content over the network) is not set up: no level permits it.
+        raise refused(f"{name} is not set up and needs a permission of its own; the protection level "
+                      f"{own} is no such permission")
     level = strictest([own, *facts.levels])
     if level is None:
         raise refused(f"{ctx.label}: something this rests on has no known protection level, so no "

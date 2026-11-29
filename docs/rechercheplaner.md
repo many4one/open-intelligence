@@ -1,5 +1,10 @@
 # Rechercheplaner: Konzept
 
+> **Stand K1 (29.11.2026, ADR-079):** `authorize`, `Way` und `GuardedModel` gibt es nicht mehr. An ihrer Stelle
+> entscheidet `data/protection.py` jeden Weg nach außen (`decide_output`, `decide_model_request`), und der Wächter
+> des Modelladapters (`ai/model.py: ModelGuard`) fragt vor jeder einzelnen Anfrage. Wo dieses Konzept die alten
+> Namen nennt, ist diese eine Entscheidung gemeint; ein Weg »Quellzugriff« ist dort noch nicht eingerichtet.
+
 Stand: 26.11.2026. **Architektur angenommen** von der Eignerin am 26.11.2026 nach drei Prüfungen von
 PR #170: [ADR-073](architecture/decisions/0073-research-projects-and-approval-gates.md),
 [ADR-074](architecture/decisions/0074-bounded-adaptive-research-execution.md),

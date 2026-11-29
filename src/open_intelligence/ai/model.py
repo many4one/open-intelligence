@@ -42,26 +42,6 @@ class ModelError(Exception):
         super().__init__(message)
 
 
-class GuardedModel:
-    """A model whose every request is preceded by ``check()`` (C1.0c). Kept for callers that wrap a model
-    with a check of their own; the model commands use ``ModelGuard`` (ADR-079), which decides every request
-    for its bytes and its endpoint."""
-
-    def __init__(self, model, check):
-        self._model, self._check = model, check
-        self.config = model.config
-
-    def __getattr__(self, name):
-        return getattr(self._model, name)
-
-    def complete(self, messages: list[dict]):
-        try:
-            self._check()
-        except Exception as error:  # noqa: BLE001 - any refusal or unreadable state stops sending (fail closed)
-            raise ModelError("config", f"not sent: {getattr(error, 'detail', '') or error}") from None
-        return self._model.complete(messages)
-
-
 def _origin(url: str) -> tuple[str, str, int, str]:
     """(scheme, host, port, path) of an http(s) URL; raises ModelError for anything else."""
     parts = urllib.parse.urlsplit((url or "").strip())

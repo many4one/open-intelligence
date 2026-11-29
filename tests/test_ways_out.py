@@ -54,7 +54,7 @@ INVENTORY = {
     "data/blocks.py": {"database": 1},
     "data/claim_index.py": {"database": 2, "write": 1},
     "data/original_store.py": {"database": 1, "write": 7},
-    "data/protection.py": {"write": 7},
+    "data/protection.py": {"write": 6},
     "data/output.py": {"write": 35},
     "data/releases.py": {"write": 4},
     "data/scope.py": {"write": 7},
@@ -126,8 +126,13 @@ def test_every_decided_file_way_goes_through_the_writer():
     assert "post=_no_guard" in model and "urllib.request" not in model
     for module in package.rglob("*.py"):
         text = module.read_text(encoding="utf-8")
-        if module.name != "protection.py":
-            assert "authorize(" not in text.replace("authorize(d", ""), f"{module}: the earlier interface is used"
+        assert "authorize(" not in text.replace("authorize(d", ""), f"{module}: the earlier interface is used"
+        assert "GuardedModel" not in text and "Way." not in text.replace("WayOut.", ""), module
+    # the earlier interfaces are gone: one decision, no second one beside it
+    from open_intelligence.ai import model as model_module
+    from open_intelligence.data import protection as decision
+    assert not hasattr(decision, "authorize") and not hasattr(decision, "Way")
+    assert not hasattr(model_module, "GuardedModel")
     writing = (package / "redaktion/writing.py").read_text(encoding="utf-8")
     assert "preview_response(" in writing and "markdown_response(" in writing
     assert "preview_html(" not in writing and "export_markdown(" not in writing

@@ -10,7 +10,8 @@ from open_intelligence.cli_common import context
 from open_intelligence.comparison import run as comparison
 from open_intelligence.core.foundation import Operation
 from open_intelligence.data.original_store import OperatorAuthority, StoreError
-from open_intelligence.data.protection import Way, authorize
+from open_intelligence.data import protection
+from open_intelligence.data.protection import Endpoint, Output
 from open_intelligence.data.scope import MANIFEST, ScopeError, WorkspaceRegistry
 from open_intelligence.knowledge.store import KnowledgeStore, recompute_case
 from test_cases import LAW_V1, LAW_V2
@@ -18,6 +19,17 @@ from test_knowledge import AUTHORITY, STATEMENT, case_with_versions, no_network,
 
 OUT = OperatorAuthority("tester", "open-source-research",
                         AUTHORITY.operations | {Operation.EXTERNAL_PROCESS, Operation.REFERENCE}, "test")
+# K1 (ADR-079): the level rules are asked at the one decision (``data/protection.py``): ``require_level`` for
+# a kind of output or a class of model endpoint, ``examine_model_request`` for originals and an endpoint. The
+# earlier interface (``authorize`` with a ``Way``) is removed; every check below is the same as before.
+EXTERNAL = protection.ModelEndpoint("https://models.example.net/v1")
+NOT_SET_UP = ["upload", "publication", "sending content over the network"]       # the earlier further ways
+
+
+def external_ai(ctx, authority, *sha256) -> str:
+    """Ask the decision whether these originals may go to an external model for this workspace and operator."""
+    return protection.examine_model_request(ctx, authority, protection.originals_subject(list(sha256)), EXTERNAL,
+                                            env={})
 
 
 @pytest.fixture
@@ -33,9 +45,9 @@ def root(tmp_path):
 def test_without_a_level_nothing_leaves_the_workspace(root):
     ctx = context(root, "ohne")
     assert ctx.protection is None
-    for way in Way:
+    for what in [*Output, *Endpoint, *NOT_SET_UP]:
         with pytest.raises(StoreError, match="protection level is not set or unknown"):
-            authorize(ctx, OUT, way)
+            protection.require_level(ctx, what)
 
 
 def test_an_unknown_level_in_the_manifest_counts_as_none(root):
@@ -46,34 +58,44 @@ def test_an_unknown_level_in_the_manifest_counts_as_none(root):
         path.write_text(json.dumps({**data, "protection": value}))
         assert context(root, "offen").protection is None
         with pytest.raises(StoreError, match="not set or unknown"):
-            authorize(context(root, "offen"), OUT, Way.EXPORT)
+            protection.require_level(context(root, "offen"), Output.THIRD_PARTY)
+        with pytest.raises(StoreError, match="not set or unknown"):
+            protection.require_level(context(root, "offen"), Endpoint.EXTERNAL)
 
 
 def test_keine_externe_ki_refuses_external_processing_whatever_a_source_permits(root):
     public = put(root, "Amtlich: " + STATEMENT, "amtlich.txt", None)  # a public original permits it
     ctx = context(root, "streng")
-    pair = source_text.find_by_sha(ctx, OUT, public.sha256)
+    assert source_text.find_by_sha(ctx, OUT, public.sha256)        # the workspace reads the public original
     with pytest.raises(StoreError, match="excludes external model processing"):
-        authorize(ctx, OUT, Way.EXTERNAL_AI, originals=[pair])
-    assert authorize(ctx, OUT, Way.EXPORT)["level"] == "keine_externe_ki"  # a local export is no external AI
-    assert authorize(context(root, "offen"), OUT, Way.EXTERNAL_AI,
-                     originals=[source_text.find_by_sha(context(root, "offen"), OUT, public.sha256)])
+        external_ai(ctx, OUT, public.sha256)
+    with pytest.raises(StoreError, match="excludes external model processing"):
+        protection.require_level(ctx, Endpoint.EXTERNAL)
+    assert protection.require_level(ctx, Output.THIRD_PARTY) == "keine_externe_ki"  # a local export is no external AI
+    assert external_ai(context(root, "offen"), OUT, public.sha256) == "external"
 
 
 def test_standard_still_needs_the_operator_and_every_original(root):
     private = put(root, STATEMENT, "intern.txt", "offen")  # imported without the opt-in
+    public = put(root, "Amtlich: " + STATEMENT, "amtlich.txt", None)
     ctx = context(root, "offen")
     with pytest.raises(StoreError):
-        authorize(ctx, AUTHORITY, Way.EXTERNAL_AI)  # the operator did not opt in
+        external_ai(ctx, AUTHORITY)  # the operator did not opt in
     with pytest.raises(StoreError):
-        authorize(ctx, OUT, Way.EXTERNAL_AI, originals=[source_text.find_by_sha(ctx, OUT, private.sha256)])
+        external_ai(ctx, AUTHORITY, public.sha256)  # ... also not for an original that permits it
+    with pytest.raises(StoreError):
+        external_ai(ctx, OUT, private.sha256)
+    with pytest.raises(StoreError):
+        external_ai(ctx, OUT, public.sha256, private.sha256)  # one original that permits it covers no other
+    assert external_ai(ctx, OUT, public.sha256) == "external"
 
 
-@pytest.mark.parametrize("way", [Way.UPLOAD, Way.PUBLICATION, Way.NETWORK])
+@pytest.mark.parametrize("way", NOT_SET_UP)
 @pytest.mark.parametrize("label", ["offen", "streng"])
 def test_no_level_is_a_permission_for_upload_publication_or_sending_content(root, way, label):
     with pytest.raises(StoreError, match="needs a permission of its own"):
-        authorize(context(root, label), OUT, way)
+        protection.require_level(context(root, label), way)
+    assert not protection.allows(context(root, label).protection, way)
 
 
 def test_the_public_area_has_the_standard_level(root):
@@ -175,17 +197,20 @@ def _manifest(root, label):
 
 def test_the_level_is_read_at_every_decision_and_unreadable_counts_as_unknown(root):
     ctx = context(root, "offen")  # built while the level is standard
-    assert authorize(ctx, OUT, Way.EXPORT)["level"] == "standard"
+    assert protection.require_level(ctx, Output.THIRD_PARTY) == "standard"
+    assert external_ai(ctx, OUT) == "external"
     WorkspaceRegistry(root).set_protection("offen", "keine_externe_ki", actor="jutta")
     with pytest.raises(StoreError, match="excludes external model processing"):
-        authorize(ctx, OUT, Way.EXTERNAL_AI)  # the same, earlier context sees the stricter level
+        external_ai(ctx, OUT)  # the same, earlier context sees the stricter level
     path = _manifest(root, "offen")
     kept = path.read_bytes()
     for damage in (b"{not json", b""):
         path.write_bytes(damage)
         assert ctx.protection is None
         with pytest.raises(StoreError, match="not set or unknown"):
-            authorize(ctx, OUT, Way.EXPORT)
+            protection.require_level(ctx, Output.THIRD_PARTY)
+        with pytest.raises(StoreError, match="not set or unknown"):
+            external_ai(ctx, OUT)
     path.write_bytes(kept)
     path.chmod(0)
     try:
@@ -195,25 +220,31 @@ def test_the_level_is_read_at_every_decision_and_unreadable_counts_as_unknown(ro
     assert ctx.protection == "keine_externe_ki"
 
 
-def test_a_level_made_stricter_during_an_analysis_stops_the_next_request(root):
-    from open_intelligence.ai.model import GuardedModel, ModelError
+def test_a_level_made_stricter_during_an_analysis_stops_the_next_request(root, monkeypatch):
+    """With the guard of the model adapter (ADR-079) instead of the earlier wrapper: every request is decided
+    right before it is sent, so a level made stricter while the first one is answered stops the second."""
+    from open_intelligence.ai import model as model_module
+    from open_intelligence.ai.model import ModelConfig, ModelError, ModelGuard, OpenAICompatibleModel
+    from test_k1_model_ways import Net
     public = put(root, "Amtlich: " + STATEMENT, "amtlich.txt", None)
     ctx = context(root, "offen")
-    pair = source_text.find_by_sha(ctx, OUT, public.sha256)
-    sent = []
+    net = Net(monkeypatch)
+    answered = model_module._Connection.request
 
-    class Model:
-        config = None
-
-        def complete(self, messages):
-            sent.append(messages)
+    def request(self, method, path, body, headers):
+        answer = answered(self, method, path, body, headers)
+        if method == "POST":
             WorkspaceRegistry(root).set_protection("offen", "keine_externe_ki", actor="jutta")  # meanwhile
-            return "reply"
-    model = GuardedModel(Model(), lambda: authorize(ctx, OUT, Way.EXTERNAL_AI, originals=[pair]))
-    assert model.complete([{"role": "user", "content": "erster Auszug"}]) == "reply"
+        return answer
+    monkeypatch.setattr(model_module._Connection, "request", request)
+    guard = ModelGuard(ctx, OUT, protection.originals_subject([public.sha256]), env={})
+    model = OpenAICompatibleModel(ModelConfig(EXTERNAL.base_url, "m", api_key="k"), post=guard.post,
+                                  sleep=lambda seconds: None)
+    assert model.complete([{"role": "user", "content": "erster Auszug"}]).text
     with pytest.raises(ModelError, match="not sent") as refused:
         model.complete([{"role": "user", "content": "zweiter Auszug"}])
-    assert refused.value.kind == "config" and len(sent) == 1  # the second excerpt never left
+    assert refused.value.kind == "config" and len(net.posted) == 1  # the second excerpt never left
+    assert "excludes external model processing" in str(refused.value)
 
 
 def test_parallel_level_changes_never_lose_the_stricter_level_or_history(root):
