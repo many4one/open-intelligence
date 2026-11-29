@@ -486,7 +486,9 @@ def test_only_frozen_modules_use_the_temporary_directory_of_the_system():
     temporary directory. The PDF print used it for Chrome's profile until K1. The two modules left are frozen
     (gold standard and its Git exchange, way 18)."""
     import ast
-    package = Path(__file__).resolve().parents[1] / "src/open_intelligence"
+    from pathlib import Path
+    import open_intelligence
+    package = Path(open_intelligence.__file__).parent
     using = set()
     for module in package.rglob("*.py"):
         tree = ast.parse(module.read_text(encoding="utf-8"))
