@@ -770,7 +770,7 @@ def test_taking_back_touches_nothing_that_is_not_the_output_and_says_so(setup, t
                           store_root=str(s["ctx"].root), workspace="fall", pdf=False)
     monkeypatch.undo()
     assert (out / "fremd.txt").read_text() == "gehört nicht zur Ausgabe"
-    assert getattr(raised.value, "output", None) == output.IN_TARGET and "not the output that was placed" in str(raised.value)
+    assert getattr(raised.value, "output", None) == output.UNKNOWN and "not known" in str(raised.value)
     assert isinstance(raised.value.__cause__, sqlite3.OperationalError)
     assert s["exporter"].exports() == [] and s["cases"].releases("f") == []
 
@@ -800,14 +800,14 @@ def test_a_refusal_keeps_saying_what_became_of_the_output(setup, tmp_path, monke
 REPORT_FACTS = "---\nAutorin: Jutta\nStand: 29.11.2026\nHilfsmittel: keine\nGeprüft durch: Anna\n---\n"
 
 
-def package_with(s, tmp_path, report_text=None, *, report_path=None, **options):
+def package_with(s, tmp_path, report_text=None, *, report_path=None, confirmed=True, **options):
     path = report_path
     if report_text is not None:
         path = tmp_path / "bericht.md"
         path.write_text(report_text, encoding="utf-8")
     return package.build(s["cases"], "f", tmp_path / "paket", recipient="E", purpose="W", actor="jutta",
                          store_root=str(s["ctx"].root), workspace="fall", pdf=False,
-                         reports=[path] if path else [], **options)
+                         reports=[path] if path else [], reports_confirmed=confirmed, **options)
 
 
 def test_a_report_in_the_persons_own_words_still_goes_into_a_package(setup, tmp_path):
@@ -945,3 +945,42 @@ def test_a_ban_on_full_texts_is_not_lifted_by_a_reason_someone_types(tmp_path):
 def case_cli_main():
     from open_intelligence.cases import cli
     return cli.main
+
+
+# remaining conditions of the review of ``aab3125``
+
+def test_a_package_with_reports_needs_the_operators_confirmation_of_their_origin(setup, tmp_path):
+    """No check recognizes every protected content in a text a person wrote. So the operator says expressly
+    that the reports are theirs to pass on; without that nothing is built, with it the statement is recorded."""
+    s = setup
+    text = REPORT_FACTS + "# Auswertung\n\nDer Verband äußert sich [[S1]].\n"
+    with pytest.raises(package.PackageError, match="needs the operator's confirmation"):
+        package_with(s, tmp_path, text, confirmed=False)
+    assert not (tmp_path / "paket").exists() and s["cases"].releases("f") == []
+    note = package_with(s, tmp_path, text)
+    assert note["reports_confirmation"] == {"by": "jutta", "statement": package.REPORT_CONFIRMATION}
+    assert json.loads((tmp_path / "paket" / "freigabe.json").read_text())["reports_confirmation"]["by"] == "jutta"
+    code, line = rep.quiet(case_cli_main(), ["package", "f", "--out", str(tmp_path / "p2"), "--recipient", "E",
+                                             "--purpose", "W", "--no-pdf", "--report", str(tmp_path / "bericht.md"),
+                                             "--actor", "jutta", "--store", str(s["ctx"].root), "--workspace", "fall"])
+    assert code != 0 and "--confirm-report-origin" in line and not (tmp_path / "p2").exists()
+    note = package_with(s, tmp_path / "ohne", None) if (tmp_path / "ohne").mkdir() is None else None
+    assert "reports_confirmation" not in note                    # a package without reports needs none
+
+
+def test_a_report_is_checked_again_right_before_the_decision(setup, tmp_path, monkeypatch):
+    """The report passed the check when the build began. While the pages are made, the claim whose wording it
+    repeats is blocked. The check runs again before the decision: nothing leaves, nothing is recorded."""
+    s = setup
+    wording = s["knowledge"].claim(s["claim"])["text"]
+    real, done = package._build, []
+
+    def build(*args, **options):
+        made = real(*args, **options)
+        done.append(True)
+        s["knowledge"].block("claim", s["claim"], reason="privacy", actor="jutta")
+        return made
+    monkeypatch.setattr(package, "_build", build)
+    with pytest.raises(package.PackageError, match="repeats the wording of hidden claim"):
+        package_with(s, tmp_path, REPORT_FACTS + f"# Auswertung\n\n{wording}\n")
+    assert done == [True] and not (tmp_path / "paket").exists() and s["cases"].releases("f") == []

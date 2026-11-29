@@ -1235,12 +1235,16 @@ def test_take_back_removes_only_what_this_staging_placed(root, tmp_path, single)
                       single="a.md" if single else None)
         assert os.path.lexists(target)
         assert stage.take_back() == output.TAKEN_BACK and not os.path.lexists(target)
-        assert stage.take_back() == output.NOT_PLACED                      # and nothing is there to take back twice
+        assert stage.take_back() == output.NOT_PLACED                      # taken back by the writer: nothing is out
     assert tree(tmp_path) == ["store"] or not [p for p in tmp_path.iterdir() if p.name != "store"]
 
 
-@pytest.mark.parametrize("what", ["another folder at the name", "another file at the name", "the folder was exchanged"])
-def test_take_back_touches_nothing_else_and_says_that_the_output_stays(root, tmp_path, what):
+@pytest.mark.parametrize("what", ["another folder at the name", "another file at the name", "the folder was exchanged",
+                                  "the folder was moved away", "nothing at the name"])
+def test_take_back_does_not_take_a_missing_output_for_one_that_never_went_out(root, tmp_path, what):
+    """Review of ``aab3125``: the output was placed, then it or its folder was moved. That it is not found is
+    no proof that nothing went out. ``take_back`` reported ``not placed`` for a folder that was gone and for a
+    name that was empty; now it says that the whereabouts are unknown, names the place, and removes nothing."""
     ctx = context(root, "offen")
     sha = original(root, "offen", TEXT).sha256
     (tmp_path / "ziel").mkdir()
@@ -1248,23 +1252,27 @@ def test_take_back_touches_nothing_else_and_says_that_the_output_stays(root, tmp
     with output.staging(ctx) as stage:
         (stage.path / "a.md").write_text("# Entwurf", encoding="utf-8")
         stage.release(AUTHORITY, originals_subject([sha]), Output.THIRD_PARTY, PURPOSE, target)
-        if what == "the folder was exchanged":
+        if what in ("the folder was exchanged", "the folder was moved away"):
             (tmp_path / "ziel").rename(tmp_path / "ziel-alt")
-            (tmp_path / "ziel" / "bericht").mkdir(parents=True)
-            (tmp_path / "ziel" / "bericht" / "fremd.txt").write_text("fremd")
+            if what == "the folder was exchanged":
+                (tmp_path / "ziel" / "bericht").mkdir(parents=True)
+                (tmp_path / "ziel" / "bericht" / "fremd.txt").write_text("fremd")
         else:
             target.rename(tmp_path / "beiseite")
             if what == "another folder at the name":
                 target.mkdir()
                 (target / "fremd.txt").write_text("fremd")
-            else:
+            elif what == "another file at the name":
                 target.write_text("fremd")
         with pytest.raises(StoreError) as caught:
             stage.take_back()
-        assert caught.value.output == output.IN_TARGET
-    foreign = target / "fremd.txt" if target.is_dir() else target
-    assert foreign.read_text() == "fremd"                                   # not ours: not touched
-    kept = tmp_path / "ziel-alt" / "bericht" if what == "the folder was exchanged" else tmp_path / "beiseite"
+        assert caught.value.output == output.UNKNOWN and "not known" in str(caught.value)
+        assert str(target) in str(caught.value)                             # the place it was put in is named
+    if what in ("another folder at the name", "the folder was exchanged"):
+        assert (target / "fremd.txt").read_text() == "fremd"                # not ours: not touched
+    elif what == "another file at the name":
+        assert target.read_text() == "fremd"
+    kept = tmp_path / "ziel-alt" / "bericht" if "folder was" in what else tmp_path / "beiseite"
     assert (kept / "a.md").read_text() == "# Entwurf"                       # and what was moved away is not followed
 
 
@@ -1284,4 +1292,4 @@ def test_undo_lets_the_callers_error_go_on_or_says_that_the_output_could_not_be_
         target.mkdir()
         with pytest.raises(StoreError) as caught:
             output.undo(stage, failure)
-        assert caught.value.output == output.IN_TARGET and caught.value.__cause__ is failure
+        assert caught.value.output == output.UNKNOWN and caught.value.__cause__ is failure

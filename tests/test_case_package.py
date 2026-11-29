@@ -198,9 +198,11 @@ def fake_pdf(monkeypatch):
     return printed
 
 
+# K1 (review of checkpoint 2, remaining condition 1): a package with reports needs the operator's express
+# confirmation of their origin, so the calls below give --confirm-report-origin; what they test is unchanged.
 def test_the_report_is_the_start_page_and_its_marks_lead_into_the_case(root, case, tmp_path, fake_pdf):
     out = tmp_path / "paket"
-    assert package(root, out, "--report", write_report(tmp_path)) == 0
+    assert package(root, out, "--confirm-report-origin", "--report", write_report(tmp_path)) == 0
     start = (out / "index.html").read_text()
     assert "Was der Verband wollte" in start and "Test Person" in start and "Claude (Anthropic)" in start
     assert 'href="#worum-es-geht"' in start and "<strong>fast</strong>" in start
@@ -228,7 +230,7 @@ def test_the_report_is_the_start_page_and_its_marks_lead_into_the_case(root, cas
 def test_a_second_report_gets_its_own_page_and_pdf(root, case, tmp_path, fake_pdf):
     long = REPORT.replace("---\n\n#", "Kurzname: langfassung\n---\n\n#").replace("Was der Verband wollte", "Langfassung")
     out = tmp_path / "paket"
-    assert package(root, out, "--report", write_report(tmp_path),
+    assert package(root, out, "--confirm-report-origin", "--report", write_report(tmp_path),
                    "--report", write_report(tmp_path, long, "lang.md")) == 0
     assert "Langfassung" in (out / "langfassung.html").read_text() and (out / "langfassung.pdf").exists()
     assert 'href="langfassung.html"' in (out / "index.html").read_text()
@@ -238,7 +240,7 @@ def test_without_chrome_the_print_version_is_offered(root, case, tmp_path, monke
     from open_intelligence.cases import report
     monkeypatch.setattr(report, "find_chrome", lambda: None)
     out = tmp_path / "paket"
-    assert package(root, out, "--report", write_report(tmp_path)) == 0
+    assert package(root, out, "--confirm-report-origin", "--report", write_report(tmp_path)) == 0
     assert not (out / "auswertung.pdf").exists() and 'href="auswertung-druck.html"' in (out / "index.html").read_text()
 
 
@@ -251,7 +253,7 @@ def test_without_chrome_the_print_version_is_offered(root, case, tmp_path, monke
 def test_a_report_with_an_unchecked_mark_or_missing_fact_stops_the_build(root, case, tmp_path, fake_pdf,
                                                                          capsys, change, message):
     out = tmp_path / "paket"
-    assert package(root, out, "--report", write_report(tmp_path, REPORT.replace(*change))) != 0
+    assert package(root, out, "--confirm-report-origin", "--report", write_report(tmp_path, REPORT.replace(*change))) != 0
     assert message in capsys.readouterr().err and not out.exists()
 
 

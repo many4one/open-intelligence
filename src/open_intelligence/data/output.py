@@ -197,6 +197,7 @@ def _snapshot(directory_fd: int) -> dict[str, tuple]:
 NOT_PLACED = "not placed"        # nothing reached the target
 TAKEN_BACK = "taken back"        # it was placed, found changed or unverifiable, and removed again
 IN_TARGET = "in target"          # it lies in the target (complete, or not removable): the message says which
+UNKNOWN = "whereabouts unknown"  # it was placed and is not found at its place any more: it may lie anywhere
 
 
 def _failed(message: str, output: str):
@@ -396,6 +397,8 @@ class Staging:
             except Exception as error:
                 if getattr(error, "output", None) == IN_TARGET:
                     self.released = True             # it lies in the target: this staging is not released again
+                elif getattr(error, "output", None) == TAKEN_BACK:
+                    self._in_target = False          # the writer removed it itself: nothing of it stands there
                 raise
             finally:
                 protection.withdraw(permit)
@@ -485,36 +488,37 @@ class Staging:
 
     def take_back(self) -> str:
         """Remove the output this staging placed, for a caller whose own record of it failed (the commit of a
-        database after the move). Returns ``NOT_PLACED`` if nothing of it was placed or nothing stands at its
-        name any more, ``TAKEN_BACK`` if it was removed.
+        database after the move). Returns ``NOT_PLACED`` if the writer never placed it (or took it back itself
+        already), ``TAKEN_BACK`` if it was removed now.
 
         Only the very file or directory that was placed is removed (its device and inode, in the very folder
-        it was placed in, reached without following a link), a directory through its opened descriptor. If
-        something else stands at the name, or the output cannot be removed, nothing is hidden: the error says
-        so and carries ``IN_TARGET``."""
+        it was placed in, reached without following a link), a directory through its opened descriptor.
+
+        **Not finding it is no proof that nothing went out.** If the output was placed and its folder is not
+        there any more, is another folder now, holds nothing at the name or holds something else there, the
+        output was moved or exchanged by someone: it may lie anywhere. That is said with ``UNKNOWN`` and the
+        place it was put in; nothing is removed. If it is found and cannot be removed: ``IN_TARGET``."""
         if self._target is None or not self._in_target:
             return NOT_PLACED
         parent, parent_identity, name, identity = self._target
+        gone = (f"the output was placed at {parent / name} and is not found there any more ({{}}); where it is "
+                "now is not known, and nothing was removed")
         try:
             parent_fd = os.open(parent, _READ_DIR)
         except FileNotFoundError:
-            return NOT_PLACED
+            raise _failed(gone.format("its folder is gone"), UNKNOWN) from None
         except OSError as error:
-            raise _failed(f"the output at {parent / name} could NOT be removed again: its folder cannot be opened "
-                          f"({error.strerror}); look at it there", IN_TARGET) from None
+            raise _failed(gone.format(f"its folder cannot be opened: {error.strerror}"), UNKNOWN) from None
         try:
             info = os.fstat(parent_fd)
             if (info.st_dev, info.st_ino) != parent_identity:
-                raise _failed(f"the folder {parent} is not the one the output was placed in any more; nothing "
-                              f"was removed, look for {name} where that folder went", IN_TARGET)
+                raise _failed(gone.format("another folder stands where its folder was"), UNKNOWN)
             try:
                 at_name = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
             except FileNotFoundError:
-                self._in_target = False
-                return NOT_PLACED
+                raise _failed(gone.format("nothing stands at its name"), UNKNOWN) from None
             if (at_name.st_dev, at_name.st_ino) != identity:
-                raise _failed(f"what stands at {parent / name} now is not the output that was placed; it was "
-                              "not touched, look at it there", IN_TARGET)
+                raise _failed(gone.format("something else stands at its name and was not touched"), UNKNOWN)
             try:
                 if stat.S_ISDIR(at_name.st_mode):
                     _remove_tree(parent_fd, name, identity)
@@ -710,15 +714,15 @@ def _place_directory(source_fd: int, source: str, parent_fd: int, name: str) -> 
 def undo(stage: Staging, error: BaseException) -> None:
     """For an output whose own record failed (an export or a release that was not committed): take the output
     back through the writer and let ``error`` go on. Called in the handler of that failure, before it is raised
-    again. If the output cannot be taken back, that is said instead (``IN_TARGET``, with the place), with
-    ``error`` as its cause: an output without a record is never left behind unmentioned.
+    again. If the output cannot be taken back, or is not found where it was placed, that is said instead
+    (``IN_TARGET`` or ``UNKNOWN``, with the place), with ``error`` as its cause: an output without a record is never left behind unmentioned.
 
     The limit that stays: the move and the commit of a database are two steps. A process that is killed
     between them leaves the output in its target without a record; nothing here can undo that."""
     try:
         outcome = stage.take_back()
     except Exception as left:
-        if getattr(left, "output", None) != IN_TARGET:
+        if getattr(left, "output", None) not in (IN_TARGET, UNKNOWN):
             left = _failed(f"the output could NOT be removed again ({type(left).__name__}: {left})", IN_TARGET)
         raise left from error
     if outcome == TAKEN_BACK or getattr(error, "output", None) == IN_TARGET:

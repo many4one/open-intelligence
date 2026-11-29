@@ -147,6 +147,8 @@ def build_parser() -> argparse.ArgumentParser:
     pack.add_argument("--report", action="append", default=[], metavar="BERICHT.md",
                       help="report in Markdown; the first one becomes the start page; each is also printed as PDF")
     pack.add_argument("--no-pdf", action="store_true", help="do not print the reports as PDF")
+    pack.add_argument("--confirm-report-origin", action="store_true",
+                      help="with --report: you confirm that " + package.REPORT_CONFIRMATION + " (recorded)")
     pack.add_argument("--hosting", default="", help="where the web version will be made available (recorded)")
     pack.add_argument("--keep-page-names", metavar="ERGEBNIS.json", default=None,
                       help="ergebnis.json of a package already handed out: every Vorschrift keeps its page name")
@@ -534,7 +536,8 @@ def main(argv=None) -> int:
             note = package.build(store, args.name, Path(args.out), recipient=args.recipient, purpose=args.purpose,
                                  actor=args.actor, store_root=args.store, workspace=args.workspace,
                                  full_text=full_text, hosting=args.hosting, reports=args.report,
-                                 pdf=not args.no_pdf, keep_names_from=args.keep_page_names)
+                                 pdf=not args.no_pdf, keep_names_from=args.keep_page_names,
+                                 reports_confirmed=args.confirm_report_origin)
             if args.json:
                 print(json.dumps(note, indent=1, ensure_ascii=False))
             else:

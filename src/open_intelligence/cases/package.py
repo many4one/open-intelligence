@@ -197,7 +197,8 @@ def _noindex(path: Path) -> None:
 
 def build(store, name: str, out: Path, *, recipient: str, purpose: str, actor: str, store_root: str,
           workspace: str | None, full_text: dict[str, str] | None = None, hosting: str = "",
-          reports: list[Path] = (), pdf: bool = True, keep_names_from: Path | None = None) -> dict:
+          reports: list[Path] = (), pdf: bool = True, keep_names_from: Path | None = None,
+          reports_confirmed: bool = False) -> dict:
     """Write the package for case ``name`` into the empty or missing folder ``out``, record the
     release in the case and return the release note. With ``reports`` (Markdown files) the first
     report becomes the start page and every report is also printed as a PDF (unless ``pdf`` is
@@ -217,6 +218,11 @@ def build(store, name: str, out: Path, *, recipient: str, purpose: str, actor: s
         raise PackageError(f"{out} is not empty; a package is always written into a new folder")
     # the operator's command, with recipient and purpose, is the consent to hand the package on (REFERENCE)
     authority = cli_common.operator_authority(actor, {Operation.READ, Operation.REFERENCE, Operation.PROCESS})
+    if reports and not reports_confirmed:
+        # A report is a text from outside the store. The operator says expressly where it comes from and that
+        # it may be passed on; the statement is recorded in the release note. No check here can replace it.
+        raise PackageError("a package with reports needs the operator's confirmation (--confirm-report-origin): "
+                           + REPORT_CONFIRMATION)
     parsed = []
     for number, path in enumerate(reports):
         raw = _report_bytes(store.ctx, authority, Path(path))
@@ -235,10 +241,17 @@ def build(store, name: str, out: Path, *, recipient: str, purpose: str, actor: s
     with output.staging(store.ctx) as stage:
         note, full, permitted = _build(store, name, stage.path, order_bytes, recipient=recipient, purpose=purpose,
                                        actor=actor, store_root=store_root, workspace=workspace, full_text=full_text,
-                                       hosting=hosting, reports=parsed, pdf=pdf, previous=previous)
+                                       hosting=hosting, reports=parsed, pdf=pdf, previous=previous,
+                                       confirmation={"by": actor, "statement": REPORT_CONFIRMATION} if parsed
+                                       else None)
         # every member counts (the coverage page reads them all); every document that goes out in full is named
         # so, with the permission the operator recorded where the source itself does not allow it
         subject.made_from(full_text=full, permissions=permitted)
+        if parsed:
+            # Checked once more, right before the decision: what was blocked, withdrawn or shared while the
+            # package was built counts (the same check as before the build, on the bytes that were built in).
+            for item in parsed:
+                _report_obstacles(store.ctx, authority, item.source, item.raw.decode("utf-8"))
         try:
             # In the transaction that records the release: the decision for exactly these files, their move
             # into ``out``, then the commit. A refusal records nothing and moves nothing.
@@ -253,6 +266,8 @@ def build(store, name: str, out: Path, *, recipient: str, purpose: str, actor: s
 
 
 _CHAIN_ID = re.compile(r"[VA][1-9][0-9]{0,5}")
+REPORT_CONFIRMATION = ("the reports are texts of the operator or of persons who allowed their use; they hold no "
+                       "content of another workspace and nothing that may not be passed on to the recipient")
 
 
 def _report_bytes(ctx, authority, path: Path) -> bytes:
@@ -274,14 +289,24 @@ def _report_bytes(ctx, authority, path: Path) -> bytes:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
         return raw                      # ``report.parse`` refuses it with its own message
+    _report_obstacles(ctx, authority, path.name, text)
+    return raw
+
+
+def _report_obstacles(ctx, authority, name: str, text: str) -> None:
+    """Refuse a report that carries protected content of this workspace, as far as that can be recognized:
+    by its own statement, by its marks, and by wording that is hidden here or shared with this workspace.
+
+    **What this does not recognize:** content of another workspace that was never shared with this one (this
+    workspace cannot read it, so it cannot compare), a paraphrase, a translation, a summary, numbers or names
+    taken from protected content. That is why the operator confirms the origin of every report."""
     from open_intelligence.knowledge.articles import foreign_text_obstacles   # the knowledge layer imports cases
     from open_intelligence.knowledge.store import READ_OPERATIONS
     reader = cli_common.operator_authority(authority.actor, set(READ_OPERATIONS) | {Operation.REFERENCE})
     obstacles = foreign_text_obstacles(ctx, reader, text)
     if obstacles:
-        raise PackageError(f"--report {path.name}: {obstacles[0]}"
+        raise PackageError(f"--report {name}: {obstacles[0]}"
                            + (f" (and {len(obstacles) - 1} more)" if len(obstacles) > 1 else ""))
-    return raw
 
 
 def _earlier_names(path: Path) -> dict:
@@ -398,7 +423,7 @@ def _write_moved_pages(out: Path, record: dict, moved: dict) -> None:
 
 
 def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_root, workspace, full_text,
-           hosting, reports, pdf, previous=None) -> tuple[dict, list[str], dict[str, str]]:
+           hosting, reports, pdf, previous=None, confirmation=None) -> tuple[dict, list[str], dict[str, str]]:
     """Write the package into the staging ``out``; (release note, SHA-256 of every document that goes out in
     full, and for those among them that go out on a recorded permission: SHA-256 -> the permission)."""
     (out / "auftrag.json").write_bytes(order_bytes)
@@ -477,6 +502,7 @@ def _build(store, name, out, order_bytes, *, recipient, purpose, actor, store_ro
                   '<a href="freigabe.html">Freigabevermerk</a></p>', 1),
         encoding="utf-8")
     if reports:
+        note["reports_confirmation"] = confirmation   # the operator's statement on origin and passing on
         note["reports"] = _write_reports(out, reports, marks, record, entries, note, pdf)
     (out / "freigabe.html").write_text(_release_page(note), encoding="utf-8")
     for page in out.glob("*.html"):
