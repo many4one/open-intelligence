@@ -4,7 +4,7 @@
 |---|---|
 | Grundlage | [Architektur- und Codeaudit II nach C2.3](architecture-audit-after-c2-3.md), Fassung 2, und die unabhängige Nachprüfung vom 28.11.2026 |
 | Geprüfter Stand | `main`, Commit `e29a6c6` |
-| Status | **Fassung 3, angenommen.** Der Eigentümer hat die Planung am 28.11.2026 angenommen (Entscheidungen E1 bis E8, Abschnitt 6; verbindliche Ergänzungen 1 bis 7) und K0 freigegeben. Die zwei ADRs sind mit Auflagen für die Umsetzung angenommen (Accepted), aber nicht umgesetzt: [ADR-079](../architecture/decisions/0079-one-decision-for-every-way-out-and-model-endpoint-classes.md) (K1) und [ADR-080](../architecture/decisions/0080-traceable-erasure-and-content-contract.md) (K2). Nichts ist umgesetzt; K1 beginnt erst nach K0 und eigener Freigabe. |
+| Status | **Fassung 3, angenommen.** Der Eigentümer hat die Planung am 28.11.2026 angenommen (Entscheidungen E1 bis E8, Abschnitt 6; verbindliche Ergänzungen 1 bis 7) und K0 freigegeben. Die zwei ADRs sind mit Auflagen für die Umsetzung angenommen (Accepted), aber nicht umgesetzt: [ADR-079](../architecture/decisions/0079-one-decision-for-every-way-out-and-model-endpoint-classes.md) (K1) und [ADR-080](../architecture/decisions/0080-traceable-erasure-and-content-contract.md) (K2). **K0 ist umgesetzt und technisch abgenommen** (PR #186, Merge-Commit `d519440` vom 28.11.2026; Abnahme am 29.11.2026; lokale Abnahme auf dem Mac noch ausstehend). K1 bis K4 sind nicht umgesetzt; K1 beginnt erst nach eigener Freigabe. |
 | Gilt bis | zur Freigabe von C2.4. C2.4 bleibt gesperrt. |
 
 ## 0. Grundsätze für alle Korrekturschritte
@@ -32,7 +32,7 @@
 
 | Schritt | Ziel | Befunde | Architekturentscheidung | Grobe Schätzung |
 |---|---|---|---|---|
-| K0 | Erreichbare Schwachstelle der optionalen Dokumentverarbeitung schließen | B-30 (Pillow, GHSA-78g4-xqwv-q3g8) | keine | 0,5 bis 1 Tag |
+| K0 | Erreichbare Schwachstelle der optionalen Dokumentverarbeitung schließen (**abgeschlossen**, PR #186) | B-30 (Pillow, GHSA-78g4-xqwv-q3g8) | keine | 0,5 bis 1 Tag |
 | K1 | Schutzgrenzen und Modellverarbeitung | B-01, B-06, B-07, B-08, B-14 (Reste nach Abbruch), B-16 (Teil), B-22 | ADR-079 (angenommen, mit Auflagen) | 6 bis 9 Tage |
 | K2 | Löschung und Wiederanlauf | B-02, B-03, B-11, B-13, B-24 (Teil), B-25, B-29 | ADR-080 (angenommen, mit Auflagen) | 5 bis 7 Tage |
 | K3a | Performance ohne Änderung der Transaktionsgrenzen | B-04, B-05 (ohne Schritt 3), B-09 (Meldung), B-10, B-17, B-18, B-19 | keine; ein Schemaschritt nur für Indizes | 4 bis 6 Tage |
@@ -55,7 +55,14 @@ dem Zielgerät erfüllt oder begründet angepasst sind.
 
 ## 1a. K0: erreichbare Schwachstelle der Dokumentverarbeitung
 
-Umsetzung und Nachweise: [k0-dokumentverarbeitung.md](k0-dokumentverarbeitung.md) (PR #186, in Prüfung).
+**Abgeschlossen.** Umsetzung und Nachweise: [k0-dokumentverarbeitung.md](k0-dokumentverarbeitung.md).
+PR #186, Merge-Commit `d519440` vom 28.11.2026; CI auf `main` für diesen Commit grün; technische Abnahme durch den Eigentümer am
+29.11.2026. Über den geplanten Umfang hinaus: Docling 2.154.0 statt einer Version ab 2.132.0 (jede frühere bringt
+eigene erreichbare Einträge mit), soupsieve 4.1.3, und zwei Regeln in `documents/extract.py` gegen zwei Fehler
+der neuen Docling-Version (weiche Trennstriche im Text, Seitenzahlen als Absätze), vom Eigentümer genehmigt.
+Noch offen: die lokale Abnahme auf dem Mac (wird gesondert nachgetragen). Nicht Teil von K0 und nicht begonnen:
+die Qualitätsgrenzen G1 bis G4 der PDF-Extraktion (Issue #187) und die Neuverarbeitung bereits verarbeiteter
+PDFs, die später kontrolliert erfolgt.
 
 - **Ziel:** Die wahrscheinlich erreichbare Schwachstelle GHSA-78g4-xqwv-q3g8 (Pillow 12.3.0, High) ist behoben,
   bevor weitere Schritte beginnen.
@@ -664,6 +671,10 @@ Danach bleibt `reproduce.py` als Werkzeug für künftige Audits. Die Messskripte
 **Am 28.11.2026 außerdem entschieden:** ADR-079 und ADR-080 sind mit Auflagen für die Umsetzung angenommen
 (in den ADRs und in den Abnahmekriterien 2.10 und 3.10 festgehalten). K0 ist freigegeben. K1 ist noch nicht
 freigegeben.
+
+**Am 29.11.2026:** K0 ist technisch abgenommen (PR #186, Merge-Commit `d519440`); die lokale Abnahme auf dem
+Mac steht aus. Für K1 wird der Umsetzungsauftrag zur Architekturfreigabe vorgelegt; K1 ist weiter nicht
+freigegeben, C2.4 bleibt gesperrt.
 
 ## 7. Was dieser Plan nicht ändert
 

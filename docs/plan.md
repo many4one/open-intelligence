@@ -1,7 +1,7 @@
 # Plan: Wissensplattform und Monitoring öffentlicher Quellen
 
-Stand: 28.11.2026 (C1 mit C1.1 bis C1.4 abgeschlossen: [c1-plan.md](c1-plan.md); C2 in vier Schritten,
-C2.1 bis C2.3 abgeschlossen: [c2-plan.md](c2-plan.md); C2.4 gesperrt, bis die Korrekturschritte K0 bis K3a aus dem [Architektur- und Codeaudit II](audits/architecture-audit-after-c2-3.md) umgesetzt und abgenommen sind: [Korrekturplan](audits/korrekturplan-vor-c2-4.md), ADR-079 und ADR-080 angenommen, nicht umgesetzt;
+Stand: 29.11.2026 (C1 mit C1.1 bis C1.4 abgeschlossen: [c1-plan.md](c1-plan.md); C2 in vier Schritten,
+C2.1 bis C2.3 abgeschlossen: [c2-plan.md](c2-plan.md); C2.4 gesperrt, bis die Korrekturschritte K0 bis K3a aus dem [Architektur- und Codeaudit II](audits/architecture-audit-after-c2-3.md) umgesetzt und abgenommen sind: [Korrekturplan](audits/korrekturplan-vor-c2-4.md), K0 abgeschlossen (PR #186, lokale Mac-Abnahme ausstehend), ADR-079 und ADR-080 angenommen, nicht umgesetzt;
 26.11.2026 Rechercheplaner angenommen, Strang R unten; 25.11.2026 Architektur-Audit vor C1.1: C1.0e,
 Einstufung der Bausteine, Architekturentscheidungen unten; zuvor 24.11.2026 Wissensplattform ergänzt, [ADR-068](architecture/decisions/0068-knowledge-layer-and-editorial-workplace.md),
 Zielbild [wissensplattform.md](wissensplattform.md)). Ersetzt den Sanierungsplan vom 25.10.2026

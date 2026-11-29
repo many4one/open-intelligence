@@ -11,7 +11,8 @@ Architektur- und Codeaudit des Gesamtsystems (Sicherheit, Konsistenz, Datenbanka
 Codequalität, technische Schulden); bis dahin werden keine zusätzlichen Funktionen umgesetzt.
 Der Audit liegt vor ([Bericht](audits/architecture-audit-after-c2-3.md)). C2.4 bleibt gesperrt, bis die
 Korrekturschritte K0 bis K3a umgesetzt und abgenommen sind ([Korrekturplan](audits/korrekturplan-vor-c2-4.md),
-angenommen am 28.11.2026).
+angenommen am 28.11.2026). K0 ist abgeschlossen ([Bericht](audits/k0-dokumentverarbeitung.md), PR #186); K1 bis
+K3a stehen aus.
 
 ## Grundsätze für alle Schritte
 
