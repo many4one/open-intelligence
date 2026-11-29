@@ -3167,7 +3167,7 @@ weiter gelten):
 - Die Messwerte stammen vom kleinen Datensatz auf einer virtuellen Maschine; Fallwege sind nicht gemessen.
 
 **Nachtrag K1, abschließende Nachprüfung (29.11.2026).** Geprüfter Stand `3cbdc84`. Fünf Punkte; die Architektur
-von K1 steht nicht erneut zur Diskussion. Elf neue Tests; die sieben zu den Punkten 1, 3 und 4 liefen vor den
+von K1 steht nicht erneut zur Diskussion. Acht neue Tests; die sieben zu den Punkten 1, 3 und 4 liefen vor den
 Änderungen gegen den Code von `3cbdc84` und waren dort alle am Verhalten rot. Punkt 2 ist mit einem echten Lauf
 nachgestellt.
 
