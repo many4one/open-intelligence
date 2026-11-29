@@ -169,7 +169,9 @@ def _write_reports(out: Path, reports, marks: dict, record: dict, entries: list[
         printed = out / f"{item.name}-druck.html"
         printed.write_text(report_mod.page(item, marks[item.name], mode="print", nav="", closing=closing,
                                            appendix=_appendix(note, entries)), encoding="utf-8")
-        made = pdf and report_mod.print_pdf(printed, out / f"{item.name}.pdf")
+        # ``out`` is the content of a staging; the staging itself (its parent) is where Chrome works, and it
+        # is removed with it: nothing of the browser's profile is part of the package
+        made = pdf and report_mod.print_pdf(printed, out / f"{item.name}.pdf", scratch=out.parent / "chrome")
         done.append({"name": item.name, "title": item.title, "source": item.source, "source_sha256": _sha(item.raw),
                      "facts": item.meta, "page": "index.html" if number == 0 else f"{item.name}.html",
                      "print_page": printed.name, "pdf": f"{item.name}.pdf" if made else None,

@@ -16,8 +16,8 @@ from ways_scan import data_imports, scan
 INSIDE = {
     "acquisition/deletion.py": "the deletion journal, inside the store",
     "ai/cli.py": "analysis records in the workspace's own directory (a .tmp file, then os.replace)",
-    "cases/report.py": "Chrome prints a case page to PDF with a temporary profile: K1 moves the profile into the "
-                       "staging of the store and examines Chrome (appendix D)",
+    "cases/report.py": "Chrome prints a case page to PDF; its profile, cache, crash data and temporary files lie in "
+                       "the staging of the store, reached by a short link (examined: appendix D)",
     "cases/store.py": "the case database's directory, inside the store",
     "data/blocks.py": "reads the blocks of a knowledge database, read-only, inside the store",
     "data/claim_index.py": "the claim index, inside the store",
@@ -48,7 +48,7 @@ INVENTORY = {
     "ai/model.py": {"network": 2, "process": 2},
     "cases/coverage.py": {"write": 1},
     "cases/package.py": {"write": 18},
-    "cases/report.py": {"process": 1, "write": 1},
+    "cases/report.py": {"process": 1, "write": 2},
     "cases/store.py": {"database": 1, "write": 1},
     "comparison/pages.py": {"write": 11},
     "data/blocks.py": {"database": 1},
@@ -479,3 +479,20 @@ def test_free_text_in_an_embedding_profile_is_not_reported(tmp_path, capsys):
 
 def test_no_way_is_open_or_decided_through_the_earlier_interface():
     assert [way.number for way in protection.WAYS if way.state in (protection.OPEN, protection.EARLIER)] == []
+
+
+def test_only_frozen_modules_use_the_temporary_directory_of_the_system():
+    """K1, work package 7 (R12): content is prepared in a staging inside the store, never in the system's
+    temporary directory. The PDF print used it for Chrome's profile until K1. The two modules left are frozen
+    (gold standard and its Git exchange, way 18)."""
+    import ast
+    package = Path(__file__).resolve().parents[1] / "src/open_intelligence"
+    using = set()
+    for module in package.rglob("*.py"):
+        tree = ast.parse(module.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            names = ([alias.name for alias in node.names] if isinstance(node, ast.Import)
+                     else [node.module or ""] if isinstance(node, ast.ImportFrom) else [])
+            if any(name == "tempfile" or name.startswith("tempfile.") for name in names):
+                using.add(module.relative_to(package).as_posix())
+    assert using == {"review/gold.py", "review/gitsync.py"}, using

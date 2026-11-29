@@ -3,6 +3,8 @@ the list of sources and the release note."""
 
 import hashlib
 import json
+import os
+from pathlib import Path
 import re
 import socket
 import sqlite3
@@ -190,7 +192,11 @@ def fake_pdf(monkeypatch):
     from open_intelligence.cases import report
     printed = []
 
-    def fake(page, pdf, chrome=None, timeout=180):
+    def fake(page, pdf, chrome=None, timeout=180, *, scratch):
+        # K1 (work package 7): the browser works in the staging, beside what goes out, never in it
+        assert scratch.parent == page.parent.parent and scratch.parent.name != "inhalt" and page.parent.name == "inhalt"
+        scratch.mkdir(parents=True, exist_ok=True)
+        (scratch / "History").write_text("what the browser kept of the page")
         printed.append(page.read_text())
         pdf.write_bytes(b"%PDF-1.7 fake")
         return True
@@ -496,3 +502,85 @@ def test_a_permission_never_overrides_a_stored_or_current_ban(root, tmp_path, ca
     assert package(root, out) == 0
     docs = {d["key"]: d for d in json.loads((out / "freigabe.json").read_text())["documents"]}
     assert docs["S1"]["included"] == "Ausschnitte" and "file" not in docs["S1"] and "permission" not in docs["S1"]
+
+
+# -- K1, work package 7: where Chrome works when a report is printed (Anhang D) ---------------------
+
+def test_what_the_browser_keeps_of_a_report_is_neither_in_the_package_nor_left_in_the_store(root, case, tmp_path,
+                                                                                         fake_pdf):
+    """The stand-in for Chrome leaves a file in its working directory, as Chrome leaves its history. It lies
+    in the staging beside the content (checked there), so it is no part of the package and goes with the
+    staging."""
+    from open_intelligence.data import output
+    out = tmp_path / "paket"
+    assert package(root, out, "--confirm-report-origin", "--report", write_report(tmp_path)) == 0
+    assert fake_pdf and not any(p.name in ("History", "chrome", "profil") for p in out.rglob("*"))
+    staging = root / output.STAGING
+    assert not staging.exists() or not any(p.is_dir() for p in staging.iterdir())
+    assert not list(root.rglob("History"))
+
+
+def _chrome_call(monkeypatch, outcome):
+    """Replace the start of Chrome; returns the list of (command, environment, what TMPDIR pointed to)."""
+    import subprocess
+    from open_intelligence.cases import report
+    calls = []
+
+    def run(command, **options):
+        environment = options["env"]
+        calls.append((command, environment, os.path.realpath(environment["TMPDIR"])))
+        if isinstance(outcome, BaseException):
+            raise outcome
+        target = next(a.split("=", 1)[1] for a in command if a.startswith("--print-to-pdf="))
+        Path(target).write_bytes(outcome)
+        return subprocess.CompletedProcess(command, 0, b"", b"")
+    monkeypatch.setattr(report.subprocess, "run", run)
+    return calls
+
+
+@pytest.mark.parametrize("outcome", ["printed", "nothing usable", "timeout", "cannot start"])
+def test_chrome_works_only_in_the_scratch_directory_also_when_it_fails(tmp_path, monkeypatch, outcome):
+    """Profile, disk cache, crash data, Chrome's own configuration and its temporary files lie in the scratch
+    directory of the staging; requests of the page are pointed at a closed local port; the short link to the
+    temporary directory is removed whatever happens; the system's temporary directory gets nothing."""
+    import subprocess
+    import tempfile
+    from open_intelligence.cases import report
+    result = {"printed": b"%PDF-1.7", "nothing usable": b"<html>",
+              "timeout": subprocess.TimeoutExpired("chrome", 1), "cannot start": OSError(8, "Exec format error")}[outcome]
+    calls = _chrome_call(monkeypatch, result)
+    scratch, page = tmp_path / "ablage" / "chrome", tmp_path / "ablage" / "inhalt" / "seite.html"
+    page.parent.mkdir(parents=True)
+    page.write_text("<p>Bericht</p>")
+    links_before = {p.name for p in Path("/tmp").glob("oi-*")}
+    system_before = set(os.listdir(tempfile.gettempdir()))
+    made = report.print_pdf(page, page.with_suffix(".pdf"), chrome="/usr/bin/chrome-stand-in", scratch=scratch)
+    assert made is (outcome == "printed")
+    [(command, environment, temporary)] = calls
+    inside = os.path.realpath(scratch)
+    for flag in ("--user-data-dir=", "--disk-cache-dir=", "--crash-dumps-dir="):
+        value = next(a.split("=", 1)[1] for a in command if a.startswith(flag))
+        assert os.path.realpath(value).startswith(inside + os.sep), flag
+    assert temporary.startswith(inside + os.sep) and len(environment["TMPDIR"]) < 20      # short: a socket lies there
+    assert os.path.realpath(environment["XDG_CONFIG_HOME"]).startswith(inside + os.sep)
+    assert os.path.realpath(environment["XDG_CACHE_HOME"]).startswith(inside + os.sep)
+    assert "--proxy-server=http://127.0.0.1:9" in command and "--proxy-bypass-list=<-loopback>" in command
+    assert "--disable-background-networking" in command and "--disable-breakpad" in command
+    assert {p.name for p in Path("/tmp").glob("oi-*")} == links_before, "the link is removed"
+    assert set(os.listdir(tempfile.gettempdir())) - system_before <= {p.name for p in Path("/tmp").glob("oi-*")}
+
+
+def test_a_real_chrome_prints_without_leaving_anything_outside_the_scratch_directory(tmp_path):
+    """With the Chrome of this machine, if it has one (the MacBook acceptance; skipped elsewhere). The page
+    names an image on the network; the PDF is made all the same."""
+    from open_intelligence.cases import report
+    if not report.find_chrome():
+        pytest.skip("no Chrome on this machine")
+    scratch, page = tmp_path / "ablage" / "chrome", tmp_path / "ablage" / "inhalt" / "seite.html"
+    page.parent.mkdir(parents=True)
+    page.write_text('<!doctype html><title>Bericht</title><h1>Bericht</h1><img src="http://192.0.2.1/pixel.png">')
+    before = {p.name for p in Path("/tmp").glob("oi-*")} | {p.name for p in Path("/tmp").glob("*org.chromium*")}
+    assert report.print_pdf(page, page.with_suffix(".pdf"), scratch=scratch, timeout=120)
+    assert page.with_suffix(".pdf").read_bytes().startswith(b"%PDF") and (scratch / "profil").is_dir()
+    after = {p.name for p in Path("/tmp").glob("oi-*")} | {p.name for p in Path("/tmp").glob("*org.chromium*")}
+    assert after == before

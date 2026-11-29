@@ -29,11 +29,12 @@ package). Everything else is shown as text; all text is escaped.
 
 from dataclasses import dataclass, field
 import html
+import os
 from pathlib import Path
 import re
+import secrets
 import shutil
 import subprocess
-import tempfile
 
 from open_intelligence.comparison import history_pages, pages
 from open_intelligence.documents import reuse
@@ -419,19 +420,49 @@ def find_chrome() -> str | None:
                  if (found := shutil.which(name))), None)
 
 
-def print_pdf(page_path: Path, pdf_path: Path, chrome: str | None = None, timeout: int = 180) -> bool:
+CHROME_FLAGS = (
+    "--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
+    "--disable-extensions", "--disable-component-update", "--disable-sync", "--disable-breakpad",
+    # A report page is a local file. What it names on the network (an image, a font, a style sheet) is not
+    # fetched: every request of the page is pointed at a closed port of this machine. This is a setting of
+    # the browser, examined on one version (Anhang D); it is no enforced network isolation.
+    "--proxy-server=http://127.0.0.1:9", "--proxy-bypass-list=<-loopback>",
+    "--no-pdf-header-footer", "--generate-pdf-document-outline")
+
+
+def print_pdf(page_path: Path, pdf_path: Path, chrome: str | None = None, timeout: int = 180, *,
+              scratch: Path) -> bool:
     """Print ``page_path`` to ``pdf_path`` with Chrome in headless mode (V1). False if no
-    Chrome is installed or it did not produce a PDF."""
+    Chrome is installed or it did not produce a PDF.
+
+    ``scratch``: a directory of the staging the page is made in (never the system's temporary directory, and
+    not part of what goes out). Chrome keeps the page in its profile (history, session), so the profile, the
+    disk cache, the place for crash data and Chrome's temporary files all lie there and are removed with the
+    staging, also when Chrome fails or is stopped. Chrome puts a socket into its temporary directory, whose
+    path must be short; so that directory is reached through a link with a short name (``/tmp/oi-…``), which
+    holds nothing itself and is removed here."""
     chrome = chrome or find_chrome()
     if not chrome:
         return False
-    with tempfile.TemporaryDirectory(prefix="oi-chrome-") as profile:
-        try:
-            subprocess.run([chrome, "--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
-                            "--disable-background-networking", "--disable-extensions", f"--user-data-dir={profile}",
-                            "--no-pdf-header-footer", "--generate-pdf-document-outline",
-                            f"--print-to-pdf={pdf_path}", Path(page_path).resolve().as_uri()],
-                           capture_output=True, timeout=timeout, check=False)
-        except (OSError, subprocess.TimeoutExpired):
-            return False
+    scratch = Path(scratch)
+    profile, temporary = scratch / "profil", scratch / "tmp"
+    link = None
+    try:
+        for directory in (profile, temporary):
+            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        environment = {**os.environ, "XDG_CONFIG_HOME": str(scratch / "xdg-config"),
+                       "XDG_CACHE_HOME": str(scratch / "xdg-cache")}
+        if Path("/tmp").is_dir():
+            link = Path("/tmp") / f"oi-{secrets.token_hex(4)}"
+            os.symlink(temporary.resolve(), link)                 # fails if the name exists; then nothing is printed
+            environment["TMPDIR"] = str(link)
+        subprocess.run([chrome, *CHROME_FLAGS, f"--user-data-dir={profile}", f"--disk-cache-dir={scratch / 'cache'}",
+                        f"--crash-dumps-dir={scratch / 'crash'}", f"--print-to-pdf={pdf_path}",
+                        Path(page_path).resolve().as_uri()],
+                       capture_output=True, timeout=timeout, check=False, env=environment)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    finally:
+        if link is not None and link.is_symlink():
+            link.unlink()
     return pdf_path.exists() and pdf_path.read_bytes()[:4] == b"%PDF"
