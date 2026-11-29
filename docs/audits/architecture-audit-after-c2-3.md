@@ -96,7 +96,7 @@ der Datenbank.
 
 | Schritt | Inhalt | P1-Befunde |
 |---|---|---|
-| K0 | Erreichbare Schwachstelle in Pillow (über Docling) beheben | – (B-30, P2) |
+| K0 | Erreichbare Schwachstelle in Pillow (über Docling) beheben. **Abgeschlossen** (PR #186, Merge-Commit `d519440`) | – (B-30, P2) |
 | K1 | Schutzgrenzen und Modellverarbeitung: eine Prüfstelle, die alle Schutzinformationen selbst ermittelt, für jeden Weg nach außen und jeden Modellaufruf | B-01, B-06, B-07 |
 | K2 | Löschung und Wiederanlauf: vollständige Löschkette, Schema-Vertrag für Textspalten, nachvollziehbare Bereinigung | B-02, B-03 |
 | K3a | Performance ohne Änderung der Transaktionsgrenzen: Index statt Volltabelle, Mengenabfragen, Pagination, Grenzen für Musterprüfungen | B-04, B-05 |
@@ -1858,7 +1858,9 @@ verweist auf ein Szenario von `scripts/audit/reproduce.py`, „gemessen“ auf `
   Docling-Messung grün bleiben; kein neues Paket. Die Abfrage als wiederholbares Skript festhalten.
 - **Aufwand:** S bis M (je nach Verträglichkeit der neuen Docling-Version).
 - **Art:** Risiko. **Schritt:** K0 (Pillow und Docling); übrige Pakete K4.
-- **Stand K0 (28.11.2026, PR #186, nicht abgenommen):** Pillow 13.0.0, Docling 2.154.0, soupsieve 4.1.3. Die
+- **Stand K0: abgeschlossen** (PR #186, Merge-Commit `d519440` vom 28.11.2026; CI auf `main` grün; technische Abnahme am 29.11.2026; lokale
+  Abnahme auf dem Mac noch ausstehend). Dabei gemessene, nicht durch K0 entstandene Qualitätsgrenzen der
+  PDF-Extraktion: Issue #187. Ergebnis: Pillow 13.0.0, Docling 2.154.0, soupsieve 4.1.3. Die
   Abfrage aller Advisories ergab mehr als hier genannt (43 zu Docling, sieben davon mit 2.95.0 erreichbar); die
   vollständige Liste, der Vergleich der PDF-Extraktion beider Versionen, zwei dabei bestätigte und behobene
   Fehler der neuen Version (weiche Trennstriche im Text, Seitenzahlen als Absätze) und die verbleibenden
@@ -1906,7 +1908,7 @@ Abnahmekriterien. Die Zuordnung jedes Befundes steht in der Übersicht von Absch
 
 | Schritt | Ziel | Befunde | Vorbedingung |
 |---|---|---|---|
-| K0 | Erreichbare Schwachstelle in Pillow (über Docling) | B-30 (Teil) | – |
+| K0 | Erreichbare Schwachstelle in Pillow (über Docling). **Abgeschlossen** (PR #186) | B-30 (Teil) | – |
 | K1 | Schutzgrenzen und Modellverarbeitung | B-01, B-06, B-07, B-08, B-14 (Reste nach Abbruch), B-16 (Teil), B-22 | Annahme von ADR-079 |
 | K2 | Löschung und Wiederanlauf | B-02, B-03, B-11, B-13, B-24 (Teil), B-25, B-29 | Annahme von ADR-080 |
 | K3a | Performance ohne Änderung der Transaktionsgrenzen | B-04, B-05 (Schritte 1, 2, 4, 5), B-09 (Meldung), B-10, B-17, B-18, B-19 | – |

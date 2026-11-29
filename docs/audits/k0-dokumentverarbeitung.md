@@ -5,7 +5,7 @@
 | Schritt | K0 des [Korrekturplans vor C2.4](korrekturplan-vor-c2-4.md), Befund B-30 des [Auditberichts](architecture-audit-after-c2-3.md) |
 | Prüfdatum | 28.11.2026 |
 | Ergebnis | Pillow 12.3.0 → 13.0.0, Docling 2.95.0 → 2.154.0, soupsieve 3.0.4 → 4.1.3. Für die Gruppe `documents` bleibt ein Paket mit bekannten Einträgen: transformers 5.8.1, nach der Konfiguration nicht erreichbar (Abschnitt 6). |
-| Stand | **Zur abschließenden Freigabe vorgelegt, nicht gemergt.** Die Nachprüfung der PDF-Extraktion hat zwei Fehler der neuen Version bestätigt (Abschnitt 8); beide sind behoben, dafür ist eine Stelle im Produktivcode geändert (Abschnitt 9; vom Eigentümer am 28.11.2026 grundsätzlich genehmigt). Die Korrekturrunde vor der Freigabe (Abschnitt 13) hat keinen weiteren Fehler gezeigt. |
+| Stand | **Technisch abgenommen und gemergt.** PR #186, Merge-Commit `d519440` auf `main` (28.11.2026); CI auf `main` für diesen Commit grün (`Python validation`, von Hand gestartet). Technische Abnahme durch den Eigentümer am 29.11.2026. **Die lokale Abnahme auf dem Mac steht noch aus** und wird gesondert nachgetragen (Abschnitt 14). Folgearbeiten: Abschnitt 15. |
 
 ## 1. Was abgefragt wurde
 
@@ -403,8 +403,12 @@ Tabellenerkennung.
 
 ## 14. Abnahme auf dem Mac
 
+**Stand: noch nicht durchgeführt.** Die folgenden Befehle sind für die lokale Abnahme auf dem Mac des Eigentümers
+bestimmt; ihr Ergebnis wird hier gesondert nachgetragen. Der macOS-Workflow auf GitHub (Abschnitt 13.6) ersetzt
+sie nicht. Der Zweig des PRs ist gemergt; die Abnahme läuft auf `main` ab Commit `d519440`.
+
 ```bash
-git fetch origin && git checkout claude/awesome-heisenberg-r3kgb3
+git fetch origin && git checkout main && git pull --ff-only
 ```
 
 ```bash
@@ -441,3 +445,26 @@ Vergleich der Extraktion mit eigenen Dokumenten (schreibt nur die genannte Datei
 ```bash
 uv run --locked --group documents python scripts/compare_extraction.py export /tmp/neu.json fixtures/documents/sample-report.pdf fixtures/documents/hyphenated-pages.pdf
 ```
+
+## 15. Nach dem Abschluss
+
+- **Offene Qualitätsgrenzen:** G1 bis G4 (Abschnitte 8 und 13.5) stehen in Issue #187. Sie werden in K0 und in
+  den Korrekturschritten K1 bis K3a nicht umgesetzt.
+- **Keine automatische Neuverarbeitung.** Bereits verarbeitete PDFs behalten ihre Chunks aus der früheren
+  Docling-Version. Eine Neuverarbeitung (`documents rebuild --reprocess`, oder `documents process` für ein
+  einzelnes Original) ersetzt alle Chunks eines Originals und damit ihre Kennungen; Bewertungen der
+  eingefrorenen Prüfoberfläche hängen an diesen Kennungen (Abschnitt 13.4). Sie erfolgt deshalb später,
+  kontrolliert und unter Berücksichtigung der vorhandenen Chunk-Bewertungen, nicht als Folge dieses Merges.
+  Zitatbelege und Quellenmarken sind davon nicht berührt.
+- **Netzwerkfreigaben der Cloud-Umgebung** `open-intelligence` (Entwicklungsumgebung für Agenten-Sitzungen, nicht
+  das Produkt; Stand 29.11.2026). Paketregister wie PyPI sind über die Grundeinstellung erreichbar. Zusätzlich
+  freigegeben sind genau zwei Hosts:
+
+  | Host | Zweck |
+  |---|---|
+  | `download.pytorch.org` | Index der CPU-Bauarten von PyTorch. `pyproject.toml` bezieht torch und torchvision für Linux von dort (`[tool.uv.sources]`); ohne den Host scheitern `uv lock` und die Installation der Gruppen `documents` und `embeddings`. |
+  | `download-r2.pytorch.org` | Speicherort, auf den dieser Index für die Paketdateien weiterleitet. |
+
+  Die für den PDF-Vergleich vorübergehend freigegebenen Hosts `huggingface.co`, `us.aws.cdn.hf.co` und
+  `dserver.bundestag.de` sind am 28.11.2026 wieder entfernt. Ein erneuter Vergleich mit echten Modellen und
+  Drucksachen (Abschnitt 8) braucht sie wieder. Die Anwendung selbst lädt zur Laufzeit nichts von diesen Hosts.
