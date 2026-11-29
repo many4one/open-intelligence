@@ -31,6 +31,7 @@ import sys
 
 from open_intelligence.acquisition.common import LOCAL_FILE
 from open_intelligence.acquisition.sources import TERMS
+from open_intelligence.ai import model as model_module
 from open_intelligence.ai import support
 from open_intelligence.ai.model import ModelConfig, ModelError, ModelGuard, guarded
 from open_intelligence.cli_common import FAILED, NOTHING, OK, PARTIAL, USAGE, add_common, context, operator_authority
@@ -178,18 +179,25 @@ def main(argv) -> int:
                                           max_output_tokens=args.max_output_tokens, timeout=args.timeout)
         except ModelError as error:
             return _fail(f"Model configuration: {error}", USAGE)
-        if not config.is_trusted and not args.allow_external:
-            return _fail(f"Not sent: {config.base_url} is not listed in OI_TRUSTED_MODEL_ENDPOINTS, so it counts "
-                         "as an external service and passages would leave your trust boundary. List your own "
-                         "model server (local or rented GPU) in OI_TRUSTED_MODEL_ENDPOINTS, or re-run with "
-                         "--allow-external if that is intended.", USAGE)
     if args.out_dir and os.path.lexists(args.out_dir):
         return _fail(f"--out-dir {args.out_dir} already exists; give a new directory", USAGE)
-    external = config is not None and not config.is_trusted
+    external, endpoint_kind = False, None
     try:
         ctx = context(args.store, args.workspace)
-        if config is not None:   # the level and the class of the endpoint first, before anything is collected
-            protection.require_level(ctx, protection.endpoint_class(ctx, protection.ModelEndpoint(config.base_url))[0])
+        if config is not None:
+            # The class of the endpoint is derived once, as the decision derives it (a registered local runtime
+            # of this workspace is local, a listed endpoint is trusted, everything else external). The check
+            # for --allow-external, what is collected, the record and the guard all use this one answer.
+            endpoint_kind = model_module.endpoint_kind(ctx, config.base_url)
+            external = endpoint_kind == protection.Endpoint.EXTERNAL.value
+            if external and not args.allow_external:
+                return _fail(f"Not sent: {config.base_url} is not listed in OI_TRUSTED_MODEL_ENDPOINTS and is no "
+                             "registered local model runtime of this workspace, so it counts as an external "
+                             "service and passages would leave your trust boundary. List your own model server "
+                             "(local or rented GPU) in OI_TRUSTED_MODEL_ENDPOINTS, or re-run with "
+                             "--allow-external if that is intended.", USAGE)
+            # the level of the workspace against that class, before anything is collected
+            protection.require_level(ctx, protection.Endpoint(endpoint_kind))
         mode, match, encoder = _encoder(args, args.mode)
         passages, search = pipeline.collect(ctx, args.question, authority=authority, mode=mode, match=match,
                                             limit=args.limit, provider=args.provider, encoder=encoder,
@@ -215,7 +223,7 @@ def main(argv) -> int:
     guard = ModelGuard(ctx, authority, protection.originals_subject(sorted({p.sha256 for p in passages})),
                        purpose="research report")
     try:
-        endpoint_kind = guard.examine(config.base_url)
+        guard.examine(config.base_url)
     except StoreError as error:
         return _fail(f"Not sent: {error.detail or error.code}", USAGE)
     model = guarded(config, guard, MODEL_FACTORY)
@@ -260,8 +268,13 @@ def main(argv) -> int:
     try:
         proof = guard.finish()       # the durable proof of what this run sent (digests and decisions only)
     except StoreError as error:
-        proof = None
-        print(f"The proof of this run could not be recorded: {error.detail or error.code}", file=sys.stderr)
+        # Without its proof this is no report (ADR-079, section 12): nothing is written and nothing exported.
+        # A request that is out cannot be called back, so it is said how many went out.
+        sent = guard.sent()
+        return _fail(f"The proof of this run could not be recorded: {error.detail or error.code}. "
+                     f"{sent['answered'] + sent['unknown']} request(s) of this run may have reached the endpoint "
+                     f"({sent['answered']} answered, {sent['unknown']} without a known outcome). No report was "
+                     "written and nothing was exported.", FAILED)
     run_proof = None if proof is None else {
         "run": proof["run"], "proof_sha256": proof["proof_sha256"], "requests": len(proof["requests"]),
         "endpoint_classes": proof["endpoint_classes"], "unknown_transmissions": proof["unknown_transmissions"],
@@ -276,8 +289,7 @@ def main(argv) -> int:
                             "support": support.PROMPT_VERSION if args.support_check else "not run",
                             "text_check": pipeline.TEXT_CHECK_VERSION if args.support_check else "not run"},
         "disclosure": {"external_transmission": external, "endpoint_class": endpoint_kind,
-                       "basis": "endpoint listed in OI_TRUSTED_MODEL_ENDPOINTS" if not external
-                       else "external service; authorized by the operator (--allow-external)",
+                       "basis": model_module.ENDPOINT_TRUST[endpoint_kind],
                        "run_proof": run_proof},
         "usage": usage, "report": report, "quarantine": quarantine, "issues": issues, "problems": problems,
         "passages": [{**p.__dict__} for p in passages], "findings": findings,

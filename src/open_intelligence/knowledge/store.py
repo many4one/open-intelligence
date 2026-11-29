@@ -623,32 +623,52 @@ def recompute_case(ctx, case: str, actor: str) -> dict:
     return comparison.run(order, store=str(ctx.root), actor=actor, workspace=workspace).record
 
 
-def _answer_strings(result: str) -> list[str]:
-    """The texts an answer of a model holds, with whitespace normalized: the answer itself and, where it is
-    JSON (also JSON inside a string of it, or inside a fenced block), every string in it."""
-    found, queue = [], [result]
-    while queue and len(found) < 20000:
-        text = queue.pop()
-        found.append(" ".join(text.split()))
-        candidate = text.strip()
+def _answer_proposals(result: str) -> list[dict]:
+    """The proposal objects an answer of a model holds: every JSON object with a ``text``, wherever it stands
+    in the answer (the answer itself, a fenced block, JSON inside a string of it). The form a model is asked
+    for when its proposals are to be stored (ADR-079, way 15)::
+
+        {"proposals": [{"text": …, "kind": …, "rendering": …,
+                        "evidence": [{"sha256": …, "quote": …, "direction": …, "pointer": …}]}]}
+    """
+    found, texts, seen = [], [result], 0
+    while texts and seen < 2000:
+        seen += 1
+        candidate = texts.pop().strip()
         if candidate.startswith("```"):
             candidate = candidate.strip("`").split("\n", 1)[-1] if "\n" in candidate else ""
-        if not candidate[:1] in ("{", "["):
+        if candidate[:1] not in ("{", "["):
             continue
         try:
-            parsed = json.loads(candidate)
+            pending = [json.loads(candidate)]
         except ValueError:
             continue
-        pending = [parsed]
         while pending:
             value = pending.pop()
             if isinstance(value, str):
-                queue.append(value)
-            elif isinstance(value, dict):
-                pending.extend(value.values())
+                texts.append(value)
             elif isinstance(value, list):
                 pending.extend(value)
+            elif isinstance(value, dict):
+                if isinstance(value.get("text"), str):
+                    found.append(value)
+                pending.extend(value.values())
     return found
+
+
+def _proposal_key(proposal) -> tuple | None:
+    """What binds a proposal to the answer it came from: wording, kind, rendering and the evidence as a whole.
+    None if it is no proposal object. What the caller adds on its own (the case it files a proposal under) is
+    no part of it."""
+    if not isinstance(proposal, dict) or not isinstance(proposal.get("text"), str):
+        return None
+    evidence = proposal.get("evidence") or []
+    if not isinstance(evidence, list) or any(not isinstance(item, dict) for item in evidence):
+        return None
+    return (" ".join(proposal["text"].split()), str(proposal.get("kind") or ""), str(proposal.get("rendering") or ""),
+            tuple(sorted((str(item.get("sha256") or ""), " ".join(str(item.get("quote") or "").split()),
+                          str(item.get("direction") or "supports"), str(item.get("pointer") or ""))
+                         for item in evidence)))
 
 
 class KnowledgeStore:
@@ -1275,11 +1295,7 @@ class KnowledgeStore:
                     for item, (version, _) in zip(proposal.get("evidence") or [], evidence):
                         self.check_case_document(proposal.get("case", ""), version["original_sha256"],
                                             item.get("pointer", ""))
-                with self._transaction_for(seen) as db:
-                    proof = (run.get("configuration") or {}).get("run_proof")
-                    if proof and db.execute("SELECT 1 FROM model_runs WHERE outcome = 'ok' AND configuration LIKE ?",
-                                            (f'%"run": "{proof["run"]}"%',)).fetchone():
-                        raise KnowledgeError("the proof of this run was used for a stored run already")
+                with self._using_proof(run), self._transaction_for(seen) as db:
                     run_id = self._insert_run(db, run, actor)
                     claims = []
                     for proposal, evidence in prepared:
@@ -1302,6 +1318,21 @@ class KnowledgeStore:
             run_id = self._insert_run(db, {**run, "outcome": "failed"}, actor)
         return {"run": run_id, "claims": [], "outcome": "failed"}
 
+    @contextlib.contextmanager
+    def _using_proof(self, run: dict):
+        """Around the transaction that stores a run with a proof: the proof is marked as used once
+        (``protection.use_run``, an exclusively created file: of any number of callers one succeeds), and the
+        mark is taken back if the transaction does not commit."""
+        used = ((run.get("configuration") or {}).get("run_proof") or {}).get("run")
+        if used:
+            protection.use_run(self.ctx, used, self.authority.actor)
+        try:
+            yield
+        except BaseException:
+            if used:
+                protection.release_run(self.ctx, used)
+            raise
+
     def _external_permitted(self, run: dict, proposals: list[dict]) -> dict:
         """What a model run must bring before anything of it is stored (ADR-079, way 15), and the run as it is
         stored.
@@ -1312,12 +1343,12 @@ class KnowledgeStore:
         names no original does not show that it processed none, so there is no exception for it.
 
         - The proof is read from this workspace. A caller's statement, a proof of another workspace or of
-          another run, a proof that a stored run used before, and the proof of a run with a stand-in for the
-          adapter (synthetic) are refused.
+          another run, and the proof of a run with a stand-in for the adapter (synthetic) are refused. A proof
+          is used once: that is held by ``_using_proof`` when the run is stored.
         - The answer is one the run received: its SHA-256 is that of an answered request of the proof.
-        - **The proposals come from that answer:** the wording of every proposal and every quote of its
-          evidence stands in it (in the text, or in a string of the JSON it holds). A valid answer does not
-          cover proposals it does not contain.
+        - **Each proposal is one the answer holds, whole:** a proposal object of the answer with the same
+          wording, kind, rendering and evidence (original, quote, direction). Strings that stand somewhere in
+          the answer on their own cover nothing, and one object of the answer covers one proposal.
         - Every original the run names or a proposal cites is among the originals its requests were decided
           for.
         - Whether the run was external is taken from the proof (the classes of the endpoints), never from the
@@ -1348,21 +1379,20 @@ class KnowledgeStore:
         if answer not in {r.get("answer_sha256") for r in proof["requests"]
                           if r["transmission"] == protection.ANSWERED}:
             raise KnowledgeError("the result is no answer of the run this proof was recorded for")
-        said = _answer_strings(result)
+        # Every proposal that is taken over is one proposal object of the answer, whole: its wording, its kind,
+        # its rendering and its evidence (which original, which quote, which direction) together. Each object
+        # of the answer covers one proposal, so the same proposal twice needs the answer to hold it twice.
+        offered = [_proposal_key(candidate) for candidate in _answer_proposals(result)]
         for position, proposal in enumerate(proposals, 1):
-            for what, wording in [("text", proposal.get("text"))] + [
-                    ("quote", e.get("quote")) for e in proposal.get("evidence") or []]:
-                wanted = " ".join(str(wording or "").split())
-                if not wanted or not any(wanted in text for text in said):
-                    raise KnowledgeError(f"proposal {position}: its {what} does not stand in the answer of the run")
+            key = _proposal_key(proposal)
+            if key is None or key not in offered:
+                raise KnowledgeError(f"proposal {position} is not taken over as the answer of the run holds it "
+                                     "(its wording, kind and evidence together)")
+            offered.remove(key)
         beyond = sorted(named - set(proof["originals"]))
         if beyond:
             raise KnowledgeError(f"original {beyond[0][:12]} was not among those the requests of this run were "
                                  "decided for")
-        with self._db() as db:
-            if db.execute("SELECT 1 FROM model_runs WHERE outcome = 'ok' AND configuration LIKE ?",
-                          (f'%"run": "{proof["run"]}"%',)).fetchone():
-                raise KnowledgeError("the proof of this run was used for a stored run already")
         stored = {key: value for key, value in run.items() if key != "result"}     # the answer itself is not kept
         return {**stored, "external": proof["external"],
                 "configuration": {**(run.get("configuration") or {}), "run_proof": {

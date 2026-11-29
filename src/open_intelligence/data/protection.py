@@ -660,7 +660,8 @@ def examine_model_request(ctx, authority, subject, endpoint: ModelEndpoint, *, e
 
 
 def decide_model_request(ctx, authority, subject, endpoint: ModelEndpoint, request_sha256: str, *,
-                         operation: str, purpose: str = "model processing", checks=(), env=None) -> Permit:
+                         operation: str, purpose: str = "model processing", checks=(), env=None,
+                         checked_against: dict | None = None) -> Permit:
     """Decide one request to a model: whether the content of ``subject`` may be sent to ``endpoint`` as the
     request body with ``request_sha256``, or raise ``StoreError("protection", …)``. Asked before every single
     request, also a repeated one.
@@ -693,6 +694,11 @@ def decide_model_request(ctx, authority, subject, endpoint: ModelEndpoint, reque
     if not _is_sha256(request_sha256) or not isinstance(operation, str) or not operation:
         raise refused("a model request is decided for its body (SHA-256) and its operation")
     facts, kind, registration, level = _model_request(ctx, authority, subject, endpoint, env)
+    if kind is Endpoint.LOCAL and checked_against is not None and checked_against != registration:
+        # ``checked_against``: the registration the guard compared the runtime with. The manifest is read again
+        # here; if it says something else now, the checks were made against another registration.
+        raise refused("the registration of this local model runtime changed while the endpoint was checked; "
+                      "nothing was sent")
     try:
         checks = tuple((str(name), str(result), str(detail)) for name, result, detail in checks)
     except (TypeError, ValueError):
@@ -773,9 +779,11 @@ def record_run(ctx, authority, run: str, requests) -> dict:
     with _REGISTER:
         known = dict(_REDEEMED)
     for item in requests:
+        after = None
         if isinstance(item, dict):
             permit, state = item.get("permit"), item.get("transmission")
             response, answer = item.get("response_sha256"), item.get("answer_sha256")
+            after = item.get("after")           # what a check after the request found (a process that changed)
         else:
             try:
                 permit, response = item
@@ -792,8 +800,14 @@ def record_run(ctx, authority, run: str, requests) -> dict:
                 or (answer is not None and (state != ANSWERED and state != SUBSTITUTE or not _is_sha256(answer))):
             raise refused("a request of a run says what became of it: answered (with the SHA-256 of the response), "
                           "unknown, or decided for a substitute")
-        entries.append({**permit.record(), "request_sha256": permit.content_sha256, "transmission": state,
-                        "response_sha256": response, "answer_sha256": answer, "operation": permit.operation})
+        if after is not None and (not isinstance(after, str) or not after.strip() or len(after) > 300):
+            raise refused("what a check after a request found is one short line")
+        recorded = permit.record()
+        if after is not None:   # the verification of before the request did not hold: never recorded as verified
+            recorded["endpoint"] = {**recorded["endpoint"], "local_verification": f"not verified: {after.strip()}"}
+        entries.append({**recorded, "request_sha256": permit.content_sha256, "transmission": state,
+                        "response_sha256": response, "answer_sha256": answer, "operation": permit.operation,
+                        "after": after})
         originals |= set(permit.originals)
         classes.add(permit.endpoint_class)
     if not entries:
@@ -848,3 +862,31 @@ def read_run(ctx, run: str) -> dict:
     if not sound:
         raise refused("the proof of this model run belongs to another workspace or another run, or is no proof")
     return {**proof, "proof_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
+
+
+def use_run(ctx, run: str, by: str) -> None:
+    """Mark the proof of a run as used by a stored result, **once**: a marker file next to the proof, created
+    exclusively. Of any number of callers at the same time, in this process or another, exactly one creates
+    it; every other one, and every later one, is refused. Called inside the transaction that stores the
+    result, before its commit; ``release_run`` takes the mark back if that transaction fails.
+
+    If the process ends between the mark and the commit, the mark stays and the proof cannot be used again:
+    nothing was stored on it, and nothing will be (fail closed)."""
+    read_run(ctx, run)                                   # there is such a proof, of this workspace
+    marker = _run_path(ctx, run).with_suffix(".verwendet")
+    try:
+        fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    except FileExistsError:
+        raise refused("the proof of this run was used for a stored run already") from None
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(json.dumps({"run": run, "used_by": str(by)[:200]}) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def release_run(ctx, run: str) -> None:
+    """Take back the mark of ``use_run`` after the transaction that set it failed."""
+    try:
+        _run_path(ctx, run).with_suffix(".verwendet").unlink(missing_ok=True)
+    except (OSError, StoreError):
+        pass

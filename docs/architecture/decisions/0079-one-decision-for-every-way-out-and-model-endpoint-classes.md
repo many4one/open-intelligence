@@ -302,12 +302,23 @@ implementation order said differently.
 5. **Way 15.** Proposals of a model, and a run that names originals, are stored in the knowledge layer only
    with the proof of the run and the answer the proposals were read from: a proof of this workspace, not
    used by a stored run before, not that of a stand-in for the adapter; an answer that an answered request of
-   that run received; proposals whose wording and quotes stand in that answer; originals that are among
-   those the requests were decided for. Whether the run was external is taken from the proof. That a run
+   that run received; **each proposal a proposal object of that answer, whole** (the same wording, kind,
+   rendering and evidence: original, quote, direction, pointer; strings that stand somewhere in the answer on
+   their own cover nothing, and one object of the answer covers one proposal); originals that are among
+   those the requests were decided for. **A proof is used once, structurally:** storing a run on it creates a
+   marker file next to the proof exclusively, inside the storing transaction; of any number of callers one
+   creates it. If the process ends between the mark and the commit, the proof stays used and nothing is
+   stored on it. Whether the run was external is taken from the proof. That a run
    names no original is no exception. Only a run without proposals and without inputs is a bare record.
 6. **The process at the port** passes only if exactly one process listens for the connected address at the
    port and its full name is exactly the registered one. Several that could answer, a name that is only
    similar or cut off, or one at another address: refused. Nothing established: not checked, never passed.
+   The check is made before the request and, where it passed, **once more after the answer**: if it is no
+   longer the same single process, the answer is not used and the proof says "not verified". The decision
+   reads the registration again and refuses if it is no longer the one the checks were made against.
+   **What this is and is not:** the listeners at the port are looked at twice; which process accepted this
+   very connection is not established, and a change between the two looks that is undone again is not seen.
+   A request that is out is not called back.
 7. **Nothing an endpoint says in an error leaves the adapter.** An error names its kind and the HTTP status.
    The endpoint's text is read inside the adapter for the name of a parameter it does not take, and nowhere
    else.
@@ -316,6 +327,15 @@ implementation order said differently.
    endpoint; the proof of its run is marked synthetic and lets no result into the knowledge layer.
 9. **No enforced isolation.** Section 5 stands: "local" is a registration plus checks of address, process and
    model. Nothing here enforces that a runtime has no network; the documentation and every record say so.
+10. **No result without the proof of its run.** If the proof cannot be recorded, the command fails: an
+   analysis keeps nothing of that run as a result and leaves its excerpts open, a report is neither written nor
+   exported. It says how many requests went out (answered, and without a known outcome): they may have
+   reached the endpoint.
+11. **One class of the endpoint.** Every command takes the class from the decision's own derivation
+   (`endpoint_class`): for the check before a run, for what is collected, for the record and for what the
+   operator is told. Plain HTTP is accepted for a listed endpoint and for a literal loopback address (the
+   connection ends on this machine); whether a loopback endpoint is local is still decided by its
+   registration alone.
 
 ## Consequences
 

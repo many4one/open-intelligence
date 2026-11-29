@@ -2874,6 +2874,66 @@ Anbindung der Modellwege entfallen; K1 hat keine mehr.
 - Eine Anfrage, die schon gesendet ist, wird nicht zurückgeholt; eine strengere Stufe oder eine Sperre wirkt ab
   der nächsten Anfrage.
 
+**Nachtrag K1, Korrektur von Prüfpunkt 3 nach der Codeprüfung (29.11.2026).** Geprüfter Stand `de689c0`.
+Prüfpunkt 3 ist nicht angenommen. Die fünf Punkte der Prüfung, je mit dem, was am Code von `de689c0` bestätigt
+oder widerlegt wurde. 17 neue Tests in `tests/test_k1_model_ways.py` (Abschnitt »review of `de689c0`«); sie
+wurden gegen den Code von `de689c0` ausgeführt, bevor etwas geändert war.
+
+| Punkt | Auf `de689c0` | Behebung |
+|---|---|---|
+| 1. Laufnachweis vor Ergebnis | **Bestätigt (Verhalten).** Konnte der Nachweis nicht geschrieben werden, gab `analyze-original` eine Zeile aus, speicherte den Lauf als analysiert und endete mit Erfolg; `report` schrieb den Bericht und exportierte ihn mit `--out-dir`, mit `run_proof: null`. `ModelGuard.finish()` vergaß außerdem die gesendeten Anfragen, bevor der Nachweis geschrieben war | Ohne Nachweis scheitert der Befehl. Die Analyse behält von diesem Lauf kein Ergebnis: seine Auszüge stehen als »no proof« (offen, werden beim nächsten Lauf erneut analysiert), seine Befunde entfallen, der Lauf trägt `state: "no proof"` und `requests_sent` (beantwortet, unbekannter Verbleib). Der Bericht wird weder geschrieben noch exportiert. Beide sagen, wie viele Anfragen den Endpunkt erreicht haben können. Der Wächter behält die gesendeten Anfragen, bis der Nachweis geschrieben ist |
+| 2. Antwort und übernommene Vorschläge | **Bestätigt (Verhalten)** für fünf Fälle: Wortlaut des einen Vorschlags mit dem Zitat eines anderen, andere Art, andere Richtung des Belegs, derselbe Vorschlag zweimal, Beleg weggelassen. Alle wurden gespeichert, weil jede Zeichenkette für sich in der Antwort gesucht wurde. **Gegenbeleg:** Ein Zitat, das die Antwort gar nicht enthält, wurde schon auf `de689c0` abgelehnt | Übernommen wird nur ein Vorschlagsobjekt der Antwort als Ganzes: Wortlaut, Art, Wiedergabe und Belege (Original, Zitat, Richtung, Fundstelle) zusammen müssen einem Objekt der Antwort gleichen. Jedes Objekt der Antwort deckt einen Vorschlag. Die Suche nach Zeichenketten ist entfernt. Der Fall, unter dem der Aufrufer einen Vorschlag ablegt, ist keine Angabe des Modells und nicht Teil des Vergleichs |
+| 3. Lokale Prozessidentität | **Bestätigt (Verhalten):** Die Prozessprüfung lief einmal vor der Anfrage; ein Wechsel des Prozesses während der Anfrage blieb unbemerkt, der Lauf galt als geprüft. Eine Eintragung, die zwischen den Prüfungen und der Entscheidung geändert wurde, blieb unbemerkt (die Prüfungen galten der alten, die Entscheidung der neuen). Mehrere Lauscher und ein Prozess mit nur ähnlichem Namen waren schon abgelehnt (Tests des vorigen Nachtrags, unverändert grün) | Die Prüfung läuft nach der Antwort noch einmal; ist es nicht mehr derselbe einzelne Prozess (Prozessnummer und Name), wird die Antwort verworfen, die Anfrage steht im Nachweis mit `after` und »not verified«. Die Entscheidung bekommt die Eintragung, gegen die geprüft wurde, und lehnt ab, wenn das Manifest inzwischen eine andere nennt. Kein neuer Mechanismus, dieselbe Prüfung zweimal |
+| 4. Endpunktklasse | **Bestätigt (Verhalten):** `report` leitete »extern« aus `OI_TRUSTED_MODEL_ENDPOINTS` ab, nicht aus der Klasse der Entscheidung. Eine eingetragene lokale Laufzeit galt in der Vorprüfung als extern (verlangte `--allow-external`), `pipeline.collect` schloss deshalb Passagen interner Dateien aus, und der Vermerk sagte »extern«. Davor scheiterte schon die Konfiguration: reines HTTP war nur für gelistete Endpunkte zugelassen, auch `analyze-original` erreichte eine eingetragene Laufzeit an `http://127.0.0.1` deshalb nicht | Beide Befehle fragen die Klasse an einer Stelle (`ai/model.py: endpoint_kind`, die Ableitung der Entscheidung) und verwenden sie für Vorprüfung, Sammlung, Vermerk (`endpoint_class`, `external_transmission`, `basis`) und Hinweis. Ein Wortlaut für alle (`ENDPOINT_TRUST`). Reines HTTP ist für eine wörtliche Loopback-Adresse zugelassen; ob sie lokal ist, entscheidet weiter allein die Eintragung |
+| 5. Einmaligkeit des Nachweises | **Teilweise widerlegt, teilweise bestätigt.** *Gegenbeleg:* Bei acht gleichzeitigen Übernahmen speicherte schon `de689c0` genau eine (die Prüfung stand in der Schreibtransaktion). *Bestätigt (Verhalten):* Die Textsuche `configuration LIKE` hielt einen Nachweis für verbraucht, sobald irgendein gespeicherter Lauf dessen Kennung in seiner Konfiguration nur erwähnte | Strukturelle Einmaligkeit ohne Schemaänderung: `protection.use_run` legt neben dem Nachweis eine Markierungsdatei exklusiv an (`O_EXCL`), innerhalb der speichernden Transaktion; von beliebig vielen Aufrufern gelingt das einem. Scheitert die Transaktion, wird die Markierung zurückgenommen. Beide `LIKE`-Abfragen sind entfernt |
+
+*Was der Lauf der 17 neuen Tests gegen `de689c0` zeigt und was nicht* (16 dort rot, einer grün):
+
+- Am **Verhalten** rot: Analyse und Bericht ohne Nachweis (2), die fünf genannten Kombinationen zu Punkt 2,
+  Prozesswechsel und geänderte Eintragung (2), Bericht mit lokaler Laufzeit in `standard` und
+  `keine_externe_ki` (2), Analyse mit lokaler Laufzeit (1), die bloße Erwähnung eines Nachweises (1).
+- Nur an der **Schnittstelle** rot, kein Verhaltensbeleg: `test_an_analysis_with_its_proof_says_so` (das Feld
+  `state` gab es nicht); der Fall »Zitat, das die Antwort nicht enthält« (schon abgelehnt, nur der Wortlaut der
+  Meldung ist neu); `test_of_many_at_once_one_stores_a_result_on_a_proof` (genau eine Übernahme gelang schon dort;
+  rot nur, weil es die Markierungsdatei nicht gab).
+- Dort grün: `test_proposals_exactly_as_the_answer_holds_them_are_taken_over`.
+
+*Lokale Prozessidentität: was technisch geprüft ist und was Annahme bleibt.*
+
+| | |
+|---|---|
+| Geprüft | Die Adresse, mit der der Socket verbunden ist, ist eine Loopback-Adresse und die des Bescheids. Vor der Anfrage und nach der Antwort lauscht genau ein Prozess für diese Adresse am Port; sein voller Name ist der eingetragene; es ist beide Male dieselbe Prozessnummer. Die Eintragung im Manifest ist bei der Entscheidung dieselbe wie bei den Prüfungen. Wo die Laufzeit es nennt: Modellname und Prüfsumme |
+| Nicht geprüft, Annahme | Dass der Prozess, der am Port lauscht, auch der ist, der **diese** Verbindung angenommen hat (das Betriebssystem ordnet einen verbundenen Socket der Gegenseite nicht über eine tragbare Schnittstelle einem Prozess zu). Dass zwischen den beiden Blicken nichts gewechselt und zurückgewechselt hat. Dass ein Prozess mit dem eingetragenen Namen das eingetragene Programm ist (der Name ist frei wählbar). Dass die Laufzeit nichts weiterleitet |
+| Nicht feststellbar | Ohne `lsof` oder `ss`, oder ohne Recht, fremde Prozesse zu sehen: »nicht geprüft«, nie »bestanden«; die Folge je Stufe steht in ADR-079, Abschnitt 10 |
+
+Weiter gilt: keine erzwungene Prozess- oder Netzisolation. Eine Zuordnung von Socket zu Prozess (etwa über
+Berechtigungsnachweise der Gegenseite an einem Unix-Socket) wäre ein neuer Mechanismus und ist nicht gebaut; sie
+bräuchte eine eigene Architekturentscheidung.
+
+*Geänderte bestehende Tests dieser Korrektur:*
+
+| Test | Änderung | Grund |
+|---|---|---|
+| `tests/test_k1_model_ways.py`: Konstante `SAID` (Antwort des Modells in den Tests aus Prüfpunkt 3) | die Antwort hat die Form von Vorschlagsobjekten (Wortlaut, Art, Belege), einmal zusätzlich als wörtliche Aussage | Punkt 2: Übernommen wird ein Objekt der Antwort. Der Test »nie eine wörtliche Aussage« prüft damit den strengeren Fall: Auch wenn das Modell selbst »wörtlich« sagt, wird es nicht so gespeichert |
+
+Kein Test wurde entfernt, übersprungen oder abgeschwächt. `authorize` und `Way` sind unverändert (eigener
+Bereinigungsschritt).
+
+*Grenzen, die nach dieser Korrektur bleiben:*
+
+- Die Bindung eines Vorschlags an die Antwort verlangt, dass die Antwort Vorschlagsobjekte in der genannten Form
+  enthält. Eine Antwort in freier Form deckt keinen Vorschlag; wer sie in Vorschläge umformt, bekommt sie nicht
+  als Modellvorschläge gespeichert.
+- Die Markierung »verwendet« ist eine Datei, der gespeicherte Lauf eine Zeile der Datenbank. Endet der Prozess
+  zwischen Markierung und Abschluss der Transaktion, bleibt der Nachweis verbraucht, ohne dass etwas gespeichert
+  wurde (geschlossen gescheitert; der Modelllauf müsste wiederholt werden). Wer Dateien im Speicher von Hand
+  löscht, kann die Markierung entfernen; dagegen schützt K1 nicht (wie beim Nachweis selbst).
+- Scheitert der Nachweis einer Analyse, sind die Anfragen dieses Laufs schon gesendet und in der Analysedatei
+  nur gezählt (`requests_sent`), nicht mit Prüfsummen belegt; die schrittweise gespeicherten Zwischenstände
+  dieses Laufs werden am Ende ersetzt. Bricht der Prozess vorher ab, bleiben sie stehen, ohne Nachweis und ohne
+  den Vermerk »no proof« (wie im vorigen Nachtrag: kein Nachweis bei Abbruch).
+- Die zweite Prozessprüfung findet einen Wechsel erst, nachdem die Anfrage gesendet ist.
+
 *Noch nicht Teil von K1 und vor der endgültigen Abnahme offen (Auftrag, Arbeitspakete 7 bis 9):* das
 Chrome-Profil für den PDF-Druck in der Zwischenablage und die Untersuchung von Chrome, Docling (Office-Formate)
 und den Fehlerpfaden; Messwerte vor und nach; die Abnahme auf dem MacBook des Eigentümers.

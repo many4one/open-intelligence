@@ -22,6 +22,7 @@ import sys
 import uuid
 
 from open_intelligence.ai import analyze as engine
+from open_intelligence.ai import model as model_module
 from open_intelligence.ai import support
 from open_intelligence.ai.document import chunks, prepare
 from open_intelligence.ai.model import (ModelConfig, ModelError, ModelGuard, OpenAICompatibleModel, guarded,
@@ -37,13 +38,7 @@ from open_intelligence.data.scope import ScopeError
 
 FORMAT = "open-intelligence/analysis/v3"
 MODEL_FACTORY = OpenAICompatibleModel  # replaced in tests
-# How a record names the class of the endpoint its requests went to (ADR-079, section 5). "local" says where
-# the endpoint was registered and addressed, never that the runtime sends nothing on.
-ENDPOINT_TRUST = {
-    "external": "external service; transmission authorized by the operator (--allow-external)",
-    "administratively trusted": "trusted endpoint (OI_TRUSTED_MODEL_ENDPOINTS)",
-    "local": "local model runtime registered for this workspace (checked before every request; no proof of "
-             "network isolation)"}
+ENDPOINT_TRUST = model_module.ENDPOINT_TRUST      # one wording for every command (ADR-079, section 5)
 
 
 def build_parser():
@@ -292,15 +287,15 @@ def main(argv) -> int:
             guard = ModelGuard(ctx, authority, protection.originals_subject([retrieval.sha256]),
                                purpose="analysis of a stored original")
             for asked in {c.base_url for c in (config, support_config) if c is not None}:
-                kind = protection.endpoint_class(ctx, protection.ModelEndpoint(asked))[0]
-                if kind is protection.Endpoint.EXTERNAL and not args.allow_external:
+                if (model_module.endpoint_kind(ctx, asked) == protection.Endpoint.EXTERNAL.value
+                        and not args.allow_external):
                     return _fail(f"Not sent: {asked} is not listed in OI_TRUSTED_MODEL_ENDPOINTS and is no "
                                  "registered local model runtime of this workspace, so it counts as an external "
                                  "service and document text would leave your trust boundary. Re-run with "
                                  "--allow-external (or OI_ALLOW_EXTERNAL_MODEL=1) if that is intended, or list "
                                  "your own model server in OI_TRUSTED_MODEL_ENDPOINTS.", USAGE)
                 guard.examine(asked)
-            endpoint_kind = protection.endpoint_class(ctx, protection.ModelEndpoint(config.base_url))[0].value
+            endpoint_kind = model_module.endpoint_kind(ctx, config.base_url)
     except StoreError as error:
         if error.code == "integrity_failed":
             return _fail("Stored original failed SHA-256 verification; not analyzed.", INTEGRITY)
@@ -330,7 +325,8 @@ def main(argv) -> int:
                 "characters_to_send": sent,
                 "coverage_percent": round(100 * sent / len(prepared.text), 1) if prepared.text else 0.0,
                 "model": config.describe() if config else None,
-                "external": None if config is None else not config.is_trusted}
+                "external": None if config is None else (
+                    model_module.endpoint_kind(ctx, config.base_url) == protection.Endpoint.EXTERNAL.value)}
         print(json.dumps(plan, indent=2) if args.json else "\n".join(f"{k}: {v}" for k, v in plan.items()))
         return OK
 
@@ -428,8 +424,25 @@ def main(argv) -> int:
     try:
         proof = guard.finish()       # the durable proof of what this run sent (digests and decisions only)
     except StoreError as error:
-        proof = None
-        print(f"The proof of this run could not be recorded: {error.detail or error.code}", file=sys.stderr)
+        # Without its proof this is no analysed run (ADR-079, section 12): what the requests of this run
+        # brought is not kept as a result, the excerpts of this run stay open, and the record says how many
+        # requests went out. A request that is out cannot be called back, so that is said, not hidden.
+        sent = guard.sent()
+        run.update(proof=None, state="no proof", requests_sent=sent,
+                   proof_error=str(error.detail or error.code)[:300])
+        mine = {str(i + 1) for i in todo}
+        for number in mine & set(record["excerpts"]):
+            record["excerpts"][number] = {
+                "chunk": int(number), "status": "no proof",
+                "error": "the proof of the run that analysed this excerpt could not be recorded"}
+        record["findings"][:] = [f for f in record["findings"] if str(f.get("chunk")) not in mine]
+        persist()
+        print(f"The proof of this run could not be recorded: {error.detail or error.code}. "
+              f"{sent['answered'] + sent['unknown']} request(s) of this run may have reached the endpoint "
+              f"({sent['answered']} answered, {sent['unknown']} without a known outcome). Nothing of this run is "
+              "kept as a result; the excerpts stay open.", file=sys.stderr)
+        return FAILED
+    run["state"] = "proven" if proof is not None else "nothing sent"
     run["proof"] = None if proof is None else {
         "run": proof["run"], "proof_sha256": proof["proof_sha256"], "requests": len(proof["requests"]),
         "endpoint_classes": proof["endpoint_classes"], "external": proof["external"],

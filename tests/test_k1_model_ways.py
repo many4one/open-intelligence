@@ -29,8 +29,12 @@ KEY = "sk-geheimer-schluessel-0815"
 EXTERNAL = "https://models.example.net/v1"
 LOCAL = "http://127.0.0.1:11434/v1"
 MESSAGES = [{"role": "user", "content": SECRET}]
-SAID = json.dumps({"claims": [{"text": "Das Dokument enthält eine Aussage.", "quote": "Amtlicher Text"}]},
-                  ensure_ascii=False)                      # what the model answers: the proposals come from it
+TEXT = b"Amtlicher Text mit einer Aussage dazu."
+# What the model answers: the proposals come from it, each whole (wording, kind, rendering, evidence). The second
+# one is the first as a verbatim claim: a model may say so, and it is still never stored as one.
+_GIVEN = {"text": "Das Dokument enthält eine Aussage.", "kind": "quellenaussage",
+          "evidence": [{"sha256": hashlib.sha256(TEXT).hexdigest(), "quote": "Amtlicher Text"}]}
+SAID = json.dumps({"proposals": [_GIVEN, {**_GIVEN, "rendering": "woertlich"}]}, ensure_ascii=False)
 ANSWER = json.dumps({"choices": [{"message": {"content": SAID}, "finish_reason": "stop"}], "model": "m"}).encode()
 ALONE = [("4711", "ollama", "127.0.0.1")]                  # one process, of the registered name, at the address
 
@@ -713,3 +717,270 @@ def test_a_record_of_a_run_says_what_became_of_each_request(root, monkeypatch):
         {"permit": used(), "transmission": "answered", "response_sha256": "0" * 64, "answer_sha256": "2" * 64}])
     assert [r["transmission"] for r in mixed["requests"]] == ["unknown", "answered"] and mixed["unknown_transmissions"] == 1
     assert protection.read_run(ctx, "b" * 32)["proof_sha256"] == mixed["proof_sha256"]
+
+
+# == review of ``de689c0`` ============================================================================
+# 1: no result without the proof of its run
+
+def analysis_run(root, monkeypatch, capsys, *extra):
+    from open_intelligence.ai import cli as ai_cli
+    net = Net(monkeypatch, answers=[(200, {}, json.dumps({"choices": [{"message": {"content": json.dumps(
+        {"findings": []})}, "finish_reason": "stop"}], "model": "m"}).encode())] * 3)
+    made = original(root, "offen", ("Gutachten. " + "Weiterer Text des Gutachtens. " * 30).encode(), name="g.txt")
+    for name, value in (("OI_MODEL_BASE_URL", EXTERNAL), ("OI_MODEL", "m"), ("OI_MODEL_API_KEY", KEY)):
+        monkeypatch.setenv(name, value)
+    code = ai_cli.main([made.retrieval_id, "--max-chunks", "1", "--actor", "tester", "--store", str(root),
+                        "--workspace", "offen", "--allow-external", *extra])
+    said = capsys.readouterr()
+    saved = [json.loads(p.read_text()) for p in (context(root, "offen").directory / "analyses").glob("*.json")]
+    return code, said, net, saved
+
+
+def proof_cannot_be_written(monkeypatch):
+    def record_run(*args, **options):
+        raise protection.refused("the proof of the run could not be written (disk full)")
+    monkeypatch.setattr(protection, "record_run", record_run)
+
+
+def test_an_analysis_whose_proof_cannot_be_recorded_is_no_successful_run(root, monkeypatch, capsys):
+    """Review of ``de689c0``, point 1: the request was sent and answered, then the proof of the run cannot be
+    written. On ``de689c0`` the command printed a line, saved the record as an analysed run and ended with
+    success. Now it fails, the record says that this run has no proof and how many requests went out, and the
+    excerpt of this run does not count as analysed."""
+    from open_intelligence.cli_common import FAILED
+    proof_cannot_be_written(monkeypatch)
+    code, said, net, saved = analysis_run(root, monkeypatch, capsys)
+    assert len(net.posted) == 1 and code == FAILED
+    assert "1 request" in said.err and "may have reached" in said.err and SECRET not in said.err
+    (record,) = saved
+    run = record["runs"][-1]
+    assert run["proof"] is None and run["state"] == "no proof" and run["requests_sent"] == {"answered": 1, "unknown": 0}
+    assert [e["status"] for e in record["excerpts"].values()] == ["no proof"] and record["findings"] == []
+    assert record["coverage"]["complete"] is False
+
+
+def test_an_analysis_with_its_proof_says_so(root, monkeypatch, capsys):
+    code, said, net, saved = analysis_run(root, monkeypatch, capsys)
+    (record,) = saved
+    assert code == 0 and record["runs"][-1]["state"] == "proven" and record["runs"][-1]["proof"]["requests"] == 1
+
+
+def test_a_report_whose_proof_cannot_be_recorded_is_neither_stored_as_one_nor_exported(tmp_path, monkeypatch, capsys):
+    """The same for ``report``: on ``de689c0`` the report was written and, with ``--out-dir``, exported, with
+    ``run_proof: null``."""
+    import test_reports
+    from test_documents import process, store
+    root = tmp_path / "store"
+    monkeypatch.setenv("OI_MODEL_BASE_URL", test_reports.LOCAL)
+    monkeypatch.setenv("OI_MODEL", "fake-27b")
+    monkeypatch.setenv("OI_TRUSTED_MODEL_ENDPOINTS", test_reports.LOCAL)
+    monkeypatch.delenv("OI_EMBEDDING_MODEL", raising=False)
+    models = []
+    monkeypatch.setattr(test_reports.report_cli, "MODEL_FACTORY",
+                        lambda config: models.append(test_reports.FakeModel(config)) or models[-1])
+    for content, name, kind in ((test_reports.HTML, "antwort.html", "text/html"),
+                                (test_reports.LDA, "filing.json", "application/json")):
+        assert process(root, store(root, None, content, name=name, content_type=kind).retrieval_id).status == "indexed"
+    proof_cannot_be_written(monkeypatch)
+    out = tmp_path / "export"
+    code = test_reports.run(root, test_reports.QUESTION, "--out-dir", str(out))
+    said = capsys.readouterr()
+    assert models and models[0].calls, "the model was asked"
+    assert code != 0 and not out.exists(), said.err
+    assert "proof of this run could not be recorded" in said.err and "may have reached" in said.err
+    reports = context(root, None).directory / "reports"
+    stored = [p.name for folder in reports.iterdir() for p in folder.iterdir()] if reports.exists() else []
+    assert "report.md" not in stored and "report.html" not in stored      # at most the record of what happened
+
+
+# 2: the proposal that is taken over is one the answer holds, with its own evidence
+
+def answered(root, monkeypatch, said: dict):
+    """A run whose model answered ``said`` (JSON), with its proof."""
+    body = json.dumps(said, ensure_ascii=False)
+    reply = json.dumps({"choices": [{"message": {"content": body}, "finish_reason": "stop"}], "model": "m"}).encode()
+    Net(monkeypatch, answers=[(200, {}, reply)])
+    one = original(root, "offen", b"Amtlicher Text mit einer Aussage dazu.", name="eins.txt")
+    two = original(root, "offen", b"Ein zweites Dokument mit einem anderen Satz.", name="zwei.txt")
+    ctx, guard, model = a_model(root, "offen", WITH_CONSENT, [one.sha256, two.sha256])
+    text = model.complete(MESSAGES).text
+    proof = guard.finish()
+    return KnowledgeStore(ctx, WITH_CONSENT), one, two, {
+        "provider": "extern", "model": "m", "external": True, "inputs": [one.sha256, two.sha256],
+        "proof": proof["run"], "result": text}
+
+
+def two_proposals(one, two):
+    return {"proposals": [
+        {"text": "Das erste Dokument enthält eine Aussage.", "kind": "quellenaussage",
+         "evidence": [{"sha256": one, "quote": "Amtlicher Text", "direction": "supports"}]},
+        {"text": "Das zweite Dokument sagt etwas anderes.", "kind": "hypothese",
+         "evidence": [{"sha256": two, "quote": "einem anderen Satz", "direction": "contradicts"}]}]}
+
+
+@pytest.mark.parametrize("what", ["the text of one with the quote of the other", "another kind", "another direction",
+                                  "the same proposal twice", "a quote of the right document it did not give",
+                                  "evidence left out"])
+def test_a_proposal_is_taken_over_only_as_the_answer_holds_it(root, monkeypatch, what):
+    """Review of ``de689c0``, point 2: the wording of a claim and a quote both stand in the answer, but in two
+    different proposals. On ``de689c0`` every such combination was stored, because each string was looked for
+    on its own."""
+    sha = {"one": hashlib.sha256(b"Amtlicher Text mit einer Aussage dazu.").hexdigest(),
+           "two": hashlib.sha256(b"Ein zweites Dokument mit einem anderen Satz.").hexdigest()}
+    said = two_proposals(sha["one"], sha["two"])
+    store, one, two, run = answered(root, monkeypatch, said)
+    first, second = (dict(p) for p in said["proposals"])
+    if what == "the text of one with the quote of the other":
+        proposals = [{**first, "evidence": second["evidence"]}]
+    elif what == "another kind":
+        proposals = [{**second, "kind": "quellenaussage"}]
+    elif what == "another direction":
+        proposals = [{**second, "evidence": [{**second["evidence"][0], "direction": "supports"}]}]
+    elif what == "the same proposal twice":
+        proposals = [first, dict(first)]
+    elif what == "a quote of the right document it did not give":
+        proposals = [{**first, "evidence": [{"sha256": one.sha256, "quote": "einer Aussage dazu", "direction": "supports"}]}]
+    else:
+        proposals = [{**first, "evidence": []}]
+    result = store.propose(run, proposals, actor="tester")
+    assert result["outcome"] == "failed" and store.claims() == [], what
+    assert "as the answer of the run holds it" in store.model_run(result["run"])["detail"]
+
+
+def test_proposals_exactly_as_the_answer_holds_them_are_taken_over(root, monkeypatch):
+    sha = {"one": hashlib.sha256(b"Amtlicher Text mit einer Aussage dazu.").hexdigest(),
+           "two": hashlib.sha256(b"Ein zweites Dokument mit einem anderen Satz.").hexdigest()}
+    said = two_proposals(sha["one"], sha["two"])
+    said["proposals"].append(dict(said["proposals"][0]))               # the model gave the first one twice
+    store, one, two, run = answered(root, monkeypatch, said)
+    # the caller's own additions are not the model's: the case a proposal is filed under
+    result = store.propose(run, [dict(p) for p in said["proposals"]], actor="tester")
+    assert result["outcome"] == "ok" and len(result["claims"]) == 3
+
+
+# 3: the process at the port, before and after the request; the registration the checks were made against
+
+def test_a_process_that_changes_while_the_request_is_answered_is_reported_and_the_answer_discarded(root, monkeypatch):
+    """Review of ``de689c0``, point 3: the check ran once, before the request. Another process of the same name
+    takes the port while the request is answered. On ``de689c0`` the run was recorded as verified. A request
+    that is sent cannot be called back; the answer is not used, and the proof says that the verification did
+    not hold."""
+    net = Net(monkeypatch, addresses=("127.0.0.1",))
+    register(root, "streng")
+    seen = []
+
+    def listeners(port):
+        seen.append(port)
+        return ([("4711" if len(seen) == 1 else "4712", "ollama", "127.0.0.1")], "lsof")
+    monkeypatch.setattr(model_module, "_listeners", listeners)
+    sha = original(root, "streng", b"Interner Text.").sha256
+    ctx, guard, model = a_model(root, "streng", AUTHORITY, [sha], url=LOCAL)
+    with pytest.raises(ModelError) as caught:
+        model.complete(MESSAGES)
+    assert "changed while the request was answered" in str(caught.value) and len(net.posted) == 1 and len(seen) == 2
+    proof = guard.finish()
+    (request,) = proof["requests"]
+    assert request["transmission"] == "answered" and request["answer_sha256"] is None
+    assert "process changed" in request["after"] and proof["local_verification"] == ["not verified: process changed after the request"]
+
+
+def test_a_registration_changed_while_the_endpoint_was_checked_refuses(root, monkeypatch):
+    """The checks compare the runtime with the registration the guard read. If the manifest names another
+    runtime when the decision reads it, the checks were made against something else: refused."""
+    net = Net(monkeypatch, addresses=("127.0.0.1",))
+    register(root, "streng")
+
+    def listeners(port):
+        register(root, "streng", runtime="vllm")          # the operator registers another runtime meanwhile
+        return (ALONE, "lsof")
+    monkeypatch.setattr(model_module, "_listeners", listeners)
+    sha = original(root, "streng", b"Interner Text.").sha256
+    _, _, model = a_model(root, "streng", AUTHORITY, [sha], url=LOCAL)
+    assert "registration" in refused(lambda: model.complete(MESSAGES)) and net.posted == []
+
+
+# 4: one class of the endpoint, for the checks before, the collection, the records and the decision
+
+@pytest.mark.parametrize("workspace", ["offen", "streng"])
+def test_a_registered_local_runtime_is_local_for_the_report_command_too(root, monkeypatch, capsys, workspace):
+    """Review of ``de689c0``, point 4: ``report`` took every endpoint that is not listed for an external
+    service. A registered local runtime needed ``--allow-external``, an internal file was left out of the
+    passages, and the record said "external". (Its plain-HTTP address was refused before that.)"""
+    from test_documents import process
+    from open_intelligence.reports import cli as report_cli
+    net = Net(monkeypatch, addresses=("127.0.0.1",))
+    register(root, workspace)
+    inner = original(root, workspace, b"<p>Interne Notiz zur Kapitalertragsteuer und ihrer Zeugin.</p>",
+                     name="notiz.html", provider="local-file")
+    assert process(root, inner.retrieval_id, workspace).status == "indexed"
+    monkeypatch.setenv("OI_MODEL_BASE_URL", LOCAL)
+    monkeypatch.setenv("OI_MODEL", "m")
+    monkeypatch.delenv("OI_EMBEDDING_MODEL", raising=False)
+    monkeypatch.setattr(report_cli, "MODEL_FACTORY", None)
+    code = report_cli.main(["Kapitalertragsteuer Zeugin", "--actor", "tester", "--store", str(root),
+                            "--workspace", workspace])
+    said = capsys.readouterr()
+    assert "external" not in said.err.lower() and "not sent" not in said.err.lower(), said.err
+    assert net.posted, "the passage of the internal file was sent to the local runtime"
+    assert b"Interne Notiz" in net.posted[0][1]
+    (folder,) = (context(root, workspace).directory / "reports").iterdir()
+    record = json.loads((folder / "report.json").read_text())
+    assert record["disclosure"]["endpoint_class"] == "local" and record["disclosure"]["external_transmission"] is False
+    assert "local model runtime" in record["disclosure"]["basis"]
+    assert record["search"]["not_sent_not_permitted"] == 0 and code is not None
+
+
+def test_the_analysis_names_a_local_runtime_as_local(root, monkeypatch, capsys):
+    from open_intelligence.ai import cli as ai_cli
+    net = Net(monkeypatch, addresses=("127.0.0.1",), answers=[(200, {}, json.dumps({"choices": [{"message": {
+        "content": json.dumps({"findings": []})}, "finish_reason": "stop"}], "model": "m"}).encode())])
+    register(root, "streng")
+    made = original(root, "streng", ("Interner Vermerk. " * 40).encode(), name="v.txt", provider="local-file")
+    monkeypatch.setenv("OI_MODEL_BASE_URL", LOCAL)
+    monkeypatch.setenv("OI_MODEL", "m")
+    code = ai_cli.main([made.retrieval_id, "--max-chunks", "1", "--json", "--actor", "tester", "--store", str(root),
+                        "--workspace", "streng"])
+    record = json.loads(capsys.readouterr().out)
+    assert code == 0 and len(net.posted) == 1
+    assert record["disclosure"]["endpoint_class"] == "local" and record["disclosure"]["external_transmission"] is False
+    assert record["runs"][-1]["proof"]["external"] is False
+
+
+# 5: the proof of a run is used once
+
+def test_of_many_at_once_one_stores_a_result_on_a_proof(root, monkeypatch):
+    """Review of ``de689c0``, point 5. Eight threads take the same proof at once; then once more afterwards."""
+    import threading
+    sha = hashlib.sha256(b"Amtlicher Text mit einer Aussage dazu.").hexdigest()
+    said = {"proposals": [{"text": "Das Dokument enthält eine Aussage.", "kind": "quellenaussage",
+                           "evidence": [{"sha256": sha, "quote": "Amtlicher Text", "direction": "supports"}]}]}
+    store, one, two, run = answered(root, monkeypatch, said)
+    start, outcomes = threading.Barrier(8), []
+
+    def take():
+        mine = KnowledgeStore(store.ctx, WITH_CONSENT)
+        start.wait()
+        outcomes.append(mine.propose(run, [dict(said["proposals"][0])], actor="tester")["outcome"])
+    threads = [threading.Thread(target=take) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(30)
+    assert sorted(outcomes) == ["failed"] * 7 + ["ok"] and len(store.claims()) == 1
+    again = store.propose(run, [dict(said["proposals"][0])], actor="tester")
+    assert again["outcome"] == "failed" and "used for a stored run already" in store.model_run(again["run"])["detail"]
+    assert (store.ctx.directory / protection.RUNS / f"{run['proof']}.verwendet").is_file()
+
+
+def test_a_configuration_that_only_mentions_a_proof_does_not_use_it_up(root, monkeypatch):
+    """The earlier check searched the stored configuration of every run for the id as text. A run that merely
+    carries that text (a caller's own configuration) must not make the proof count as used."""
+    sha = hashlib.sha256(b"Amtlicher Text mit einer Aussage dazu.").hexdigest()
+    said = {"proposals": [{"text": "Das Dokument enthält eine Aussage.", "kind": "quellenaussage",
+                           "evidence": [{"sha256": sha, "quote": "Amtlicher Text", "direction": "supports"}]}]}
+    store, one, two, run = answered(root, monkeypatch, said)
+    bare = store.propose({"provider": "x", "model": "m", "external": False,
+                          "configuration": {"note": {"run": run["proof"]}}}, [], actor="tester")
+    assert bare["outcome"] == "ok"
+    result = store.propose(run, [dict(said["proposals"][0])], actor="tester")
+    assert result["outcome"] == "ok", store.model_run(result["run"])["detail"]

@@ -400,6 +400,14 @@ the runtime without network access while it serves protected content. A listing 
 (`modell-laeufe/`): which requests were decided and sent, to which class of endpoint, with which checks; it
 holds digests, no text. Error messages and logs hold neither the text of a request nor a key.
 
+Both commands take the class of the endpoint from this one table: a registered local runtime needs no
+`--allow-external` and gets passages of internal files; its plain-HTTP loopback address is accepted. The
+process at the port is looked at before the request and again after the answer; if it changed, the answer is
+not used and the proof says "not verified" (the request itself is out by then). **Without the proof of its
+run there is no result:** if the proof cannot be recorded, the command fails, an analysis keeps nothing of
+that run and leaves its excerpts open, a report is neither written nor exported, and the message says how many
+requests may have reached the endpoint.
+
 ### Cases: collect documents under a question, generate the order
 
 Instead of writing the order by hand, collect the documents in a case. A case lives in

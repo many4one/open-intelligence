@@ -113,10 +113,14 @@ class ModelConfig:
     trusted_endpoints: tuple[str, ...] = ()     # explicit operator list, see is_trusted
 
     def __post_init__(self):
-        scheme = _origin(self.base_url)[0]
-        if scheme == "http" and not self.is_trusted:
+        scheme, host = _origin(self.base_url)[:2]
+        try:
+            on_this_machine = ipaddress.ip_address(host.strip("[]")).is_loopback   # a literal address, never a name
+        except ValueError:
+            on_this_machine = False
+        if scheme == "http" and not self.is_trusted and not on_this_machine:
             raise ModelError("config", "plain HTTP is only allowed for an endpoint listed in "
-                                       "OI_TRUSTED_MODEL_ENDPOINTS")
+                                       "OI_TRUSTED_MODEL_ENDPOINTS or at a literal loopback address")
         if not (self.model or "").strip() or len(self.model) > 200:
             raise ModelError("config", "a model name is required (--model or OI_MODEL)")
         if self.timeout <= 0 or not 1 <= self.max_output_tokens <= 200_000:
@@ -287,25 +291,25 @@ def _listeners(port: int) -> tuple[list[tuple[str, str, str]] | None, str]:
     return found, "ss"
 
 
-def _process_check(peer: str, port: int, registered: str) -> tuple[str, str]:
-    """(result, detail) of the check "process at the port": **passed** only if exactly one process listens for
+def _process_check(peer: str, port: int, registered: str) -> tuple[str, str, str | None]:
+    """(result, detail, process id) of the check "process at the port": **passed** only if exactly one process listens for
     the connected address at this port (at that address or at every address) and its full name is exactly the
     registered one. Several processes that could answer there, or one of another name: **failed**. Nothing
     established: **not checked**, with the reason. Never passed on a guess."""
     listeners, how = _listeners(port)
     if listeners is None:
-        return "not checked", how
+        return "not checked", how, None
     here = {(pid, name) for pid, name, address in listeners
             if address in _ANY_ADDRESS or _same_address(address, peer)}
     if not here:
-        return "failed", f"no process listens for {peer} at port {port} ({how})"
+        return "failed", f"no process listens for {peer} at port {port} ({how})", None
     if len(here) > 1:
         return "failed", (f"{len(here)} processes listen for {peer} at port {port}; which of them answers is not "
-                          f"determined ({how})")
+                          f"determined ({how})"), None
     (pid, name), = here
     if not registered or name != registered:
-        return "failed", f"port {port} is held by a process named {name[:40]!r}, registered is {registered[:40]!r}"
-    return "passed", f"process {pid} ({name}) alone listens for {peer} at port {port} ({how})"
+        return "failed", f"port {port} is held by a process named {name[:40]!r}, registered is {registered[:40]!r}", pid
+    return "passed", f"process {pid} ({name}) alone listens for {peer} at port {port} ({how})", pid
 
 
 class ModelGuard:
@@ -318,7 +322,8 @@ class ModelGuard:
     def __init__(self, ctx, authority, subject, *, purpose: str = "model processing", env=None):
         self.ctx, self.authority, self.subject, self.purpose, self._env = ctx, authority, subject, purpose, env
         self.run = uuid.uuid4().hex
-        self._sent: list[tuple] = []
+        self._sent: list[dict] = []
+        self._checked = None     # (address, port, registered name, process id) of the last passed process check
 
     # -- before a run ------------------------------------------------------------------------------
 
@@ -351,13 +356,33 @@ class ModelGuard:
             answer = connection.request("POST", path, body, headers)      # the very bytes that were decided
             entry.update(transmission=protection.ANSWERED, response_sha256=hashlib.sha256(answer[2]).hexdigest(),
                          answer_sha256=_answer_digest(answer[2]))
+            changed = self._process_changed()
+            if changed:
+                # The request is out and cannot be called back. Its answer is not used, and the run says that
+                # what was checked before the request did not hold until its end.
+                entry.update(answer_sha256=None, after=changed)
+                raise ModelError("config", "the answer is not used: the process at the port of the local model "
+                                           "runtime changed while the request was answered")
         finally:
             connection.close()
         return answer
 
+    def _process_changed(self) -> str | None:
+        """For a local endpoint whose process check passed before the request: the same check once more after
+        the answer. None if the same single process of the registered name still holds the port; else what was
+        found. (A request to a runtime whose process could not be checked before is not checked after.)"""
+        if self._checked is None or self._checked[3] is None:
+            return None
+        peer, port, registered, pid = self._checked
+        result, detail, now = _process_check(peer, port, registered)
+        if result == "passed" and now == pid:
+            return None
+        return ("process changed after the request" if result == "passed"
+                else f"process changed after the request ({result}: {detail})")[:300]
+
     def _decide(self, endpoint, connection, port, body, scheme, host, path, timeout):
         kind, registration = protection.endpoint_class(self.ctx, endpoint, env=self._env)
-        checks = ()
+        checks, self._checked = (), None
         if kind is protection.Endpoint.LOCAL:
             checks = self._local_checks(endpoint, connection.peer, port, registration, body, scheme, host, path,
                                         timeout)
@@ -365,7 +390,7 @@ class ModelGuard:
         digest = hashlib.sha256(body).hexdigest()
         permit = protection.decide_model_request(self.ctx, self.authority, self.subject, endpoint, digest,
                                                  operation=operation, purpose=self.purpose, checks=checks,
-                                                 env=self._env)
+                                                 env=self._env, checked_against=registration)
         try:
             # the address the socket is connected to is one the permit names (checked before the body is written)
             if not any(_same_address(connection.peer, address) for address in permit.endpoint.addresses):
@@ -383,7 +408,9 @@ class ModelGuard:
         connected = ("connected address",
                      "passed" if protection._loopback(peer) and any(_same_address(peer, a) for a in endpoint.addresses)
                      else "failed", f"connected to {peer}")
-        process = (protection.PROCESS_CHECK, *_process_check(peer, port, str(registration.get("runtime") or "")))
+        result, detail, pid = _process_check(peer, port, str(registration.get("runtime") or ""))
+        self._checked = (peer, port, str(registration.get("runtime") or ""), pid if result == "passed" else None)
+        process = (protection.PROCESS_CHECK, result, detail)
         return connected, process, self._model_identity(registration, body, scheme, host, port, path, peer, timeout)
 
     def _model_identity(self, registration, body, scheme, host, port, path, peer, timeout) -> tuple:
@@ -460,8 +487,16 @@ class ModelGuard:
         A guard is finished once."""
         if not self._sent:
             return None
-        sent, self._sent = self._sent, []
-        return protection.record_run(self.ctx, self.authority, self.run, sent)
+        proof = protection.record_run(self.ctx, self.authority, self.run, self._sent)
+        self._sent = []          # only now: if the proof cannot be written, what was sent is still known here
+        return proof
+
+    def sent(self) -> dict:
+        """How many requests of this run were written and answered, and how many were written without an
+        answer (they may have reached the endpoint). For saying so when the proof cannot be recorded."""
+        states = [entry["transmission"] for entry in self._sent]
+        return {"answered": states.count(protection.ANSWERED) + states.count(protection.SUBSTITUTE),
+                "unknown": states.count(protection.UNKNOWN_TRANSMISSION)}
 
 
 def _answer_digest(data: bytes) -> str | None:
@@ -472,6 +507,23 @@ def _answer_digest(data: bytes) -> str | None:
     except (ValueError, KeyError, IndexError, TypeError):
         return None
     return hashlib.sha256(text.encode("utf-8")).hexdigest() if isinstance(text, str) else None
+
+
+# How a record names the class of the endpoint its requests went to (ADR-079, section 5): one wording for every
+# command, taken from the class the decision derives. "local" says where the endpoint was registered and
+# addressed, never that the runtime sends nothing on.
+ENDPOINT_TRUST = {
+    "external": "external service; transmission authorized by the operator (--allow-external)",
+    "administratively trusted": "trusted endpoint (OI_TRUSTED_MODEL_ENDPOINTS)",
+    "local": "local model runtime registered for this workspace (checked before every request; no proof of "
+             "network isolation)"}
+
+
+def endpoint_kind(ctx, base_url: str, env=None) -> str:
+    """The class of the endpoint at ``base_url`` for this workspace, as the decision derives it
+    (``protection.endpoint_class``): the one answer for the checks before a run, for what is collected, for the
+    records and for what the operator is told."""
+    return protection.endpoint_class(ctx, protection.ModelEndpoint(base_url), env=env)[0].value
 
 
 def _no_guard(url, body, headers, timeout):
