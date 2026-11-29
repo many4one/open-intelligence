@@ -2821,9 +2821,13 @@ Bescheid schreibt `record_run` nichts.
 | 5. Der Nachweis enthielt nur Anfragen mit Antwort; eine gesendete Anfrage mit Zeitüberschreitung fehlte | Jede Anfrage wird eingetragen, bevor das erste Byte geschrieben wird, als »unknown«; mit der Antwort wird sie »answered«. Der Nachweis zählt die Anfragen unbekannten Verbleibs und sagt, dass sie den Endpunkt erreicht haben können | drei gesendete Anfragen, kein Nachweis |
 | 6. Der Ersatz für Tests war ein zweiter Weg neben dem Wächter, und sein Nachweis sah aus wie ein echter | Der Nachweis eines solchen Laufs ist als synthetisch gekennzeichnet (`transmission: substitute`, keine Prüfsumme einer Antwort der Gegenstelle) und lässt kein Ergebnis in die Wissensschicht. Keine Option, Umgebungsvariable oder Konfiguration wählt den Ersatz; als lokale Laufzeit wird er nie gefragt | wie ein echter Nachweis verwendbar |
 
-19 neue Tests sind gegen den Code von `000303c` rot. Ein Teil davon, darunter die Tests zum Prozess am Port,
-scheitert dort schon daran, dass die geprüfte Funktion anders heißt oder die Angaben des Nachweises fehlen; wie
-viele, ist nicht einzeln ausgezählt. Unmittelbar am Verhalten belegt sind die Befunde 1, 2, 4, 5 und 6.
+*Was der Lauf der neuen Tests gegen den Code von `000303c` zeigt und was nicht:* 19 sind dort rot. Am Verhalten
+belegt sind damit die Befunde 4 (Wortlaut der Anfrage im Fehler) und 5 (kein Nachweis für gesendete Anfragen ohne
+Antwort). Die Tests zu 3 und 6 scheitern dort schon daran, dass die geprüfte Funktion anders heißt oder die Angabe
+im Nachweis fehlt. **Die Tests zu 1 und 2 sind auf `000303c` nicht rot:** Der alte Code nahm eine Prüfsumme statt
+der Antwort entgegen und lehnt die neuen Aufrufe deshalb aus einem anderen Grund ab. Dass er die Befunde hatte,
+steht im geprüften Code (`_external_permitted`: Vergleich nur der Prüfsumme; Ausnahme für Läufe ohne Originale),
+nicht in einem roten Test.
 
 *Grenzen, die bleiben:*
 
