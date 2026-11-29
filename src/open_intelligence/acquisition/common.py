@@ -141,7 +141,7 @@ def web_source_restrictions(external_ai_permitted: bool) -> SourceRestrictions:
 
 # A file the operator imports into a private workspace. It is never a public source. Without a public
 # URL it is internal material: external model processing only with an explicit opt-in (ADR-067).
-LOCAL_FILE = "local-file"
+from open_intelligence.data.original_store import LOCAL_FILE  # noqa: E402,F401 (defined in data/, named here)
 PRIVATE_FILE_OPERATIONS = frozenset({Operation.READ, Operation.PROCESS, Operation.REFERENCE,
                                      Operation.PERSIST, Operation.DELETE})
 

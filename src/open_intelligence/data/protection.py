@@ -1,17 +1,32 @@
-"""One place that decides every way content leaves a workspace (C1.0c, docs/c1-plan.md).
+"""One place that decides every way content leaves a workspace (C1.0c; ADR-071, amended by ADR-079).
 
-Every way out asks ``authorize`` first, before any content moves: a released export, external model
-processing, and (not set up yet) upload, publication or sending content over the network. The decision
-uses the workspace's protection level, the operator's authority for this run and, for external model
-processing, the stored and current rules of every original involved.
+Three parts with separate responsibilities (ADR-079):
+
+- **resolution**: the module that owns a subject (an article version, a case, originals) turns it into the
+  facts that matter for protection (``Facts``). Subjects are made only by resolver functions of the owning
+  modules (``RESOLVERS``);
+- **decision** (this module): ``decide_output`` for content that leaves as files or as a response,
+  ``decide_model_request`` for one request to a model. The decision reads the workspace's level, every stored
+  copy of every original with its stored and current rules, and the blocks itself, and asks the subject for
+  its facts at the moment it decides. A caller supplies none of this;
+- **enforcement**: ``data/output.py`` (files, responses) and the guard of the model adapter move content out
+  only with a permit this module issued, for exactly what the permit names.
 
 Fail closed:
 
 - a workspace whose protection level is not set, not known or not readable lets nothing out; the level is
   read from the manifest at every decision, so a change while a job runs applies to its next way out;
-- ``keine_externe_ki`` refuses external model processing whatever a source permits;
-- no level is a permission for the other ways: upload, publication and sending content over the network
-  need a permission of their own, which does not exist yet (step F), so they are refused.
+- a level that is not in ``LEVELS`` allows nothing; so does an inherited level that is unknown;
+- a subject whose sources cannot be established completely is refused; so is a source that is blocked, not
+  stored, or has one stored copy whose rules forbid;
+- a permit is valid once, in this process, for one operation, one target and one content.
+
+What this protects against: programming errors of callers (a forgotten check, facts chosen by the caller, a
+permit used for something else). It does not protect against foreign Python code in the same process, which
+can replace any function here (ADR-079, section 9).
+
+``authorize`` and ``Way`` are the earlier interface (ADR-071), in which the caller handed in the originals.
+They stay until the last caller is moved to the decision functions in correction step K1.
 
 Ways in (importing, local processing, local indexes) are not decided here; they stay inside the
 workspace, and the level travels with it (its manifest).
@@ -19,11 +34,23 @@ workspace, and the level travels with it (its manifest).
 
 from __future__ import annotations
 
+from dataclasses import dataclass, replace
 from enum import Enum
+import hashlib
+import ipaddress
+import json
+import os
+from pathlib import Path
+import secrets
+import sqlite3
+import sys
+import threading
+import time
+from urllib.parse import urlsplit
 
 from open_intelligence.core.foundation import Operation
-from open_intelligence.data.original_store import StoreError
-from open_intelligence.data.scope import PROTECTION_LEVELS
+from open_intelligence.data.original_store import LOCAL_FILE, StoreError
+from open_intelligence.data.scope import PROTECTION_LEVELS, read_local_runtimes
 
 
 class Way(str, Enum):
@@ -62,3 +89,494 @@ def authorize(ctx, authority, way: Way, *, originals=()) -> dict:
         raise refused(f"{way.value} is not set up and needs a permission of its own; the protection level "
                       f"{level} is no such permission")
     return {"way": way.value, "level": level, "scope": ctx.label}
+
+
+# =====================================================================================================
+# ADR-079: the decision
+# =====================================================================================================
+
+@dataclass(frozen=True)
+class WayOut:
+    """One way content can leave a workspace, or a place that looks like one (audit II, appendix D)."""
+    number: int
+    name: str
+    modules: tuple[str, ...]          # where it starts (paths relative to the package)
+    state: str                        # DECIDED | EARLIER | OWN_CHECK | OPEN | EXEMPT
+    note: str = ""
+
+
+DECIDED = "decided here (decide_output / decide_model_request)"
+EARLIER = "decided through the earlier interface (authorize), to be moved in K1"
+OWN_CHECK = "inside the store, with a fail-closed check of its own"
+OPEN = "not decided yet: to be connected in K1"
+EXEMPT = "not decided, for the reason noted"
+
+# The list of ways in one place. A module that writes outside the store, starts a process, opens a network
+# connection or answers an HTTP request belongs to an entry here or to the list of places that stay inside
+# (tests/test_ways_out.py); a new one fails that test until it is entered.
+WAYS = (
+    WayOut(1, "article export", ("knowledge/export.py",), EARLIER),
+    WayOut(2, "collection export", ("knowledge/collections.py",), EARLIER),
+    WayOut(3, "case package", ("cases/package.py",), OPEN),
+    WayOut(4, "compare pages", ("comparison/pages.py", "cases/cli.py"), OPEN),
+    WayOut(5, "copy of an original", ("acquisition/originals_cli.py",), OPEN),
+    WayOut(6, "FtM export", ("graph/cli.py",), OPEN),
+    WayOut(7, "coverage page", ("cases/cli.py",), OPEN),
+    WayOut(8, "order file", ("cases/cli.py",), OPEN),
+    WayOut(9, "preview and working copy (command line)", ("knowledge/cli.py", "knowledge/export.py"), OPEN),
+    WayOut(10, "preview and working copy (Redaktion, download)", ("redaktion/writing.py",), OPEN),
+    WayOut(11, "share", (), OWN_CHECK, "knowledge/store.py:share, knowledge/shared.py; nothing leaves the store"),
+    WayOut(12, "research release", (), OWN_CHECK, "knowledge/research.py, data/releases.py; nothing leaves the store"),
+    WayOut(13, "model request, endpoint not listed", ("ai/model.py",), OPEN),
+    WayOut(14, "model request, endpoint listed", ("ai/model.py",), OPEN),
+    WayOut(15, "saving model proposals", (), OPEN, "no output itself: the proof of the run's permit (C2.4 calls it)"),
+    WayOut(16, "report export (frozen)", ("reports/cli.py",), OPEN),
+    WayOut(17, "connector requests", ("acquisition/http.py", "tls.py"), EXEMPT,
+           "search terms and identifiers to public sources; planned with R1 (ADR-075)"),
+    WayOut(18, "git push of ratings (frozen)", ("review/gitsync.py", "review/ratings.py", "review/gold.py",
+                                               "review/__main__.py"), EXEMPT,
+           "ratings and originals of the public gold corpus from a store of its own; no content of a workspace"),
+    WayOut(19, "evaluation result file (frozen)", ("evaluation/__main__.py",), OPEN,
+           "found in the inventory for K1, not in appendix D: to be examined"),
+)
+
+
+class Output(str, Enum):
+    """The two kinds of output a workspace knows."""
+    THIRD_PARTY = "output to third parties"          # leaves the operator's hands: rules for passing on apply
+    INTERNAL = "internal working output"             # a working copy for the operator: level and blocks apply
+
+
+class Endpoint(str, Enum):
+    """Where a model runs, as the decision derives it (never as a caller states it)."""
+    LOCAL = "local"                                  # on this machine, registered for the workspace
+    TRUSTED = "administratively trusted"             # remote, declared by the operator as own infrastructure
+    EXTERNAL = "external"                            # everything else
+
+
+@dataclass(frozen=True)
+class Level:
+    rank: int                                        # higher is stricter
+    outputs: frozenset
+    endpoints: frozenset
+    synchronized_targets: bool                       # may an output go into a folder a sync service uploads
+
+
+# One table for every question about a level (B-08). A level that is not here allows nothing.
+LEVELS = {
+    "standard": Level(0, frozenset(Output), frozenset(Endpoint), True),
+    "keine_externe_ki": Level(1, frozenset(Output), frozenset({Endpoint.LOCAL}), False),
+}
+
+
+def allows(level: str | None, what) -> bool:
+    """Whether ``level`` allows an ``Output`` or an ``Endpoint`` class. Unknown level: no."""
+    entry = LEVELS.get(level) if isinstance(level, str) else None
+    return entry is not None and (what in entry.outputs or what in entry.endpoints)
+
+
+def strictest(levels) -> str | None:
+    """The strictest of ``levels``; None if there is none or one of them is not a known level."""
+    levels = list(levels)
+    if not levels or any(not isinstance(name, str) or name not in LEVELS for name in levels):
+        return None
+    return max(levels, key=lambda name: LEVELS[name].rank)
+
+
+def stricter(level: str, than: str) -> bool:
+    """Whether ``level`` is stricter than ``than``; an unknown level counts as stricter than any known one."""
+    if level not in LEVELS:
+        return True
+    return than in LEVELS and LEVELS[level].rank > LEVELS[than].rank
+
+
+@dataclass(frozen=True)
+class Facts:
+    """What a subject is, for protection, at the moment it is asked. Made by resolvers only."""
+    scope: str                                # the partition the subject belongs to
+    reference: str                            # stable identifier of the subject (uid and number, SHA-256 list)
+    originals: tuple[str, ...]                # SHA-256 of every original whose content or wording is used
+    complete: bool                            # the resolver could establish every source and every basis
+    full_text: tuple[str, ...] = ()           # those of ``originals`` that go out in full
+    levels: tuple = ()                        # recorded levels of everything inherited (shares, bases, parts)
+    obstacles: tuple[str, ...] = ()           # what the owning module finds in the way (approval, share, basis)
+    version_sha256: str | None = None         # SHA-256 of the checked version, where the subject has one
+
+
+# kind -> (module, class): the only classes the decision accepts as subjects. A class is entered here in the
+# step that writes its resolver.
+RESOLVERS = {
+    "originals": ("open_intelligence.data.protection", "OriginalsSubject"),
+}
+_RESOLVER = object()   # handed to subject classes by their module; a subject built without it is refused there
+
+
+def resolver_token(module: str):
+    """The token a resolver's module needs to build subjects: only for modules entered in ``RESOLVERS``."""
+    if module not in {name for name, _ in RESOLVERS.values()}:
+        raise refused(f"{module} is no resolver of protection subjects")
+    return _RESOLVER
+
+
+class OriginalsSubject:
+    """Stored originals as such: a copy of one, pages made from their text, entities read from them."""
+    kind = "originals"
+
+    def __init__(self, token, sha256: tuple[str, ...], full_text: tuple[str, ...]):
+        if token is not _RESOLVER:
+            raise refused("a subject is made by its resolver (originals_subject)")
+        self._sha256, self._full_text = tuple(sha256), tuple(full_text)
+        self.reference = digest_of(sorted(self._sha256))
+
+    def facts(self, ctx, authority) -> Facts:
+        return Facts(ctx.scope, self.reference, self._sha256, bool(self._sha256), full_text=self._full_text)
+
+
+def originals_subject(sha256, *, full_text=()) -> OriginalsSubject:
+    """The subject for output made of stored originals; ``full_text``: those that go out in full."""
+    sha256, full_text = tuple(dict.fromkeys(sha256)), tuple(dict.fromkeys(full_text))
+    if any(not _is_sha256(value) for value in sha256) or not set(full_text) <= set(sha256):
+        raise refused("originals are named by their SHA-256; what goes out in full is one of them")
+    return OriginalsSubject(_RESOLVER, sha256, full_text)
+
+
+@dataclass(frozen=True)
+class ModelEndpoint:
+    """Where one request goes, as the guard of the adapter established it before asking."""
+    base_url: str
+    addresses: tuple[str, ...] = ()           # the addresses the host resolved to; the guard connects to these only
+    unix_socket: str | None = None
+
+
+@dataclass(frozen=True)
+class Permit:
+    """The decision for one operation. Valid once, only as the object this module issued (``redeem``)."""
+    uid: str
+    scope: str
+    authority: object
+    way: str
+    purpose: str
+    operation: str                            # the one operation it was issued for (set by the enforcement)
+    subject_kind: str
+    subject_reference: str
+    version_sha256: str | None
+    originals: tuple[str, ...]
+    level: str                                # the level that applied (strictest of workspace and inherited)
+    content_sha256: str                       # what leaves: digest of the file list, or of the request body
+    files: tuple = ()                         # (relative path, SHA-256, bytes) of every file
+    target: str | None = None                 # resolved target directory or file
+    endpoint: ModelEndpoint | None = None
+    endpoint_class: str | None = None
+    endpoint_checks: tuple = ()               # what was and was not checked about a local endpoint
+    issued: float = 0.0
+
+    def record(self) -> dict:
+        """What is kept as evidence of the decision (no authority, no content)."""
+        return {"permit": self.uid, "way": self.way, "purpose": self.purpose, "scope": self.scope,
+                "level": self.level, "subject": {"kind": self.subject_kind, "reference": self.subject_reference,
+                                                 "version_sha256": self.version_sha256},
+                "originals": list(self.originals), "content_sha256": self.content_sha256,
+                "files": len(self.files), "target": self.target,
+                **({"endpoint": {"base_url": self.endpoint.base_url, "class": self.endpoint_class,
+                                 "checks": list(self.endpoint_checks)}} if self.endpoint else {})}
+
+
+PERMIT_SECONDS = 900        # an unused permit is dropped after this; no permit is kept beyond its operation
+_ISSUED: dict[str, Permit] = {}
+_REGISTER = threading.Lock()
+
+
+def digest_of(value) -> str:
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def content_digest(files) -> str:
+    """The digest that binds a permit to a set of files: paths, SHA-256 and sizes, in path order."""
+    return digest_of(sorted([str(path), str(sha), int(size)] for path, sha, size in files))
+
+
+def _is_sha256(value) -> bool:
+    return isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
+
+
+def _issue(permit: Permit) -> Permit:
+    now = time.monotonic()
+    with _REGISTER:
+        for uid in [uid for uid, old in _ISSUED.items() if now - old.issued > PERMIT_SECONDS]:
+            del _ISSUED[uid]
+        _ISSUED[permit.uid] = permit
+    return permit
+
+
+def withdraw(permit) -> None:
+    """Drop a permit that will not be used (a refused or abandoned operation)."""
+    with _REGISTER:
+        if isinstance(permit, Permit) and _ISSUED.get(permit.uid) is permit:
+            del _ISSUED[permit.uid]
+
+
+def outstanding() -> int:
+    """How many issued permits are neither used nor withdrawn (for tests and diagnostics)."""
+    with _REGISTER:
+        return len(_ISSUED)
+
+
+def redeem(permit, *, ctx, authority, way, operation: str, content_sha256: str, target: str | None = None,
+           endpoint: ModelEndpoint | None = None) -> Permit:
+    """Use a permit, once: it must be the very object this module issued in this process and not used or
+    withdrawn since, and it must name this workspace, authority, way, operation, content, target and
+    endpoint. Whatever the outcome, the permit is gone from the register afterwards."""
+    with _REGISTER:   # one holder at a time: of two uses of the same permit at most one finds it
+        found = _ISSUED.pop(getattr(permit, "uid", None), None) if isinstance(permit, Permit) else None
+    if found is None or found is not permit:
+        raise refused("no valid permit for this operation (not issued by the protection decision here, or "
+                      "already used)")
+    if time.monotonic() - permit.issued > PERMIT_SECONDS:
+        raise refused("the permit is too old; decide again")
+    way = getattr(way, "value", way)
+    for name, mine, theirs in (("workspace", ctx.scope, permit.scope), ("authority", authority, permit.authority),
+                               ("way", way, permit.way), ("operation", operation, permit.operation),
+                               ("content", content_sha256, permit.content_sha256),
+                               ("target", target, permit.target), ("endpoint", endpoint, permit.endpoint)):
+        if mine != theirs:
+            raise refused(f"the permit was issued for another {name}")
+    return permit
+
+
+def _subject_facts(ctx, authority, subject) -> Facts:
+    """Ask a subject for its facts now. Only a subject of a class entered in ``RESOLVERS`` is asked; anything
+    it cannot establish refuses."""
+    kind = getattr(subject, "kind", None)
+    module, name = RESOLVERS.get(kind, (None, None)) if isinstance(kind, str) else (None, None)
+    cls = getattr(sys.modules.get(module), name, None) if module else None
+    if cls is None or type(subject) is not cls:
+        raise refused("this is no subject made by a resolver of the module that owns it")
+    try:
+        facts = subject.facts(ctx, authority)
+    except StoreError:
+        raise
+    except Exception as error:  # noqa: BLE001 - a resolver that fails has established nothing
+        raise refused(f"the sources of this {kind} could not be established ({type(error).__name__})") from None
+    if type(facts) is not Facts:
+        raise refused("a resolver answers with Facts")
+    sound = (facts.scope == ctx.scope and isinstance(facts.reference, str) and facts.reference
+             and facts.reference == getattr(subject, "reference", None)
+             and all(isinstance(group, tuple) for group in (facts.originals, facts.full_text, facts.levels,
+                                                             facts.obstacles))
+             and all(_is_sha256(sha) for sha in facts.originals) and set(facts.full_text) <= set(facts.originals)
+             and all(isinstance(text, str) for text in facts.obstacles)
+             and (facts.version_sha256 is None or _is_sha256(facts.version_sha256)))
+    if not sound:
+        raise refused("the facts of this subject are incomplete or belong to another workspace")
+    if facts.complete is not True:
+        raise refused(f"the sources of this {kind} are not completely known, so nothing of it may leave")
+    if facts.obstacles:
+        raise refused("; ".join(facts.obstacles))
+    return facts
+
+
+def _workspace_level(ctx, facts: Facts, what) -> str:
+    """The level that applies: the strictest of the workspace's own and every inherited one; refused if any is
+    missing or unknown, or if it does not allow ``what``."""
+    own = getattr(ctx, "protection", None)
+    if own not in LEVELS:
+        raise refused(f"{ctx.label}: the protection level is not set or unknown, so no {what.value} is "
+                      "allowed; set it with 'workspace protect' (only an explicit level lets content out)")
+    level = strictest([own, *facts.levels])
+    if level is None:
+        raise refused(f"{ctx.label}: something this rests on has no known protection level, so no "
+                      f"{what.value} is allowed")
+    if not allows(level, what):
+        raise refused(f"{ctx.label} excludes {what.value} (protection level {level}), whatever its sources permit")
+    return level
+
+
+def _sources(ctx, authority, facts: Facts, operations, *, passing_on: bool) -> None:
+    """Every original of the subject, read here and now: not blocked, stored, and **every** stored copy in
+    every partition this workspace reads permits ``operations`` under its stored and current rules, which
+    must be configured. ``passing_on``: also the rules for handing content to others (no internal upload
+    without a public origin; what goes out in full may be passed on in full)."""
+    try:
+        blocked = ctx.blocked_originals()
+    except (StoreError, OSError, sqlite3.Error):
+        raise refused("the blocks of this workspace cannot be read now, so nothing may leave") from None
+    for sha in facts.originals:
+        if sha in blocked:
+            raise refused(f"original {sha[:12]} is blocked here")
+        copies = []
+        try:
+            for holder in ctx.readable():
+                if holder.exists():
+                    copies += [(holder, retrieval) for retrieval in holder.list(authority=authority, sha256=sha)]
+            if not copies:
+                raise refused(f"original {sha[:12]} is no longer stored here")
+            for holder, retrieval in copies:
+                for operation in operations:
+                    holder.check(retrieval, operation, authority=authority, configured=True)
+                if passing_on and retrieval.provider == LOCAL_FILE and not retrieval.metadata.get("public_url"):
+                    raise refused(f"original {sha[:12]} is an internal upload without a public origin; passing "
+                                  "it on is not settled")
+            if passing_on and sha in facts.full_text:
+                disclosure = ctx.disclosure(sha, authority=authority)
+                if disclosure.barred or not disclosure.full:
+                    raise refused(f"original {sha[:12]} may not be passed on in full: {disclosure.reason}")
+        except StoreError as error:
+            if error.code == "protection":
+                raise
+            raise refused(f"original {sha[:12]} may not be used for this: {error.detail or error.code}") from None
+        except (OSError, sqlite3.Error):
+            raise refused(f"original {sha[:12]} cannot be read now, so nothing of it may leave") from None
+
+
+SYNCHRONIZED = (   # folders a service uploads, by the path a target resolves to (heuristic; ADR-079, section 7)
+    ("Library", "Mobile Documents"),        # iCloud Drive (also behind ~/Desktop and ~/Documents when enabled)
+    ("Library", "CloudStorage"),            # macOS File Provider: Dropbox, OneDrive, Google Drive, Box
+    ("Dropbox",), ("OneDrive",), ("Google Drive",), ("GoogleDrive",), ("iCloud Drive",), ("Nextcloud",),
+    ("ownCloud",), ("pCloudDrive",), ("Box",), ("MEGA",), ("Sync",),
+)
+
+
+def synchronized_folder(path) -> str | None:
+    """The name of the synchronization folder the resolved ``path`` lies in, if it matches a known pattern.
+    A heuristic by path names: it does not replace the operator's choice of the target."""
+    parts = Path(os.path.realpath(path)).parts
+    for pattern in SYNCHRONIZED:
+        for at in range(len(parts) - len(pattern) + 1):
+            window = parts[at:at + len(pattern)]
+            if all(part == wanted or (len(pattern) == 1 and part.startswith(wanted + " "))   # "OneDrive - Firma"
+                   or (len(pattern) == 1 and part.startswith(wanted + "-")) for part, wanted in zip(window, pattern, strict=True)):
+                return "/".join(pattern)
+    return None
+
+
+def decide_output(ctx, authority, subject, way: Output, purpose: str, *, files, target: str | None,
+                  operation: str) -> Permit:
+    """Decide whether ``subject`` may leave ``ctx`` as ``files`` (relative path, SHA-256, bytes) into
+    ``target`` (None: a response to the operator's browser), or raise ``StoreError("protection", …)``.
+
+    The permit names exactly these files, this target and this operation; the enforcement (``data/output``)
+    compares them with what it is about to move and redeems the permit once."""
+    if not isinstance(way, Output):
+        raise refused("an output is an output to third parties or an internal working output")
+    if not isinstance(purpose, str) or not purpose.strip() or not isinstance(operation, str) or not operation:
+        raise refused("an output names its purpose and the operation it is decided for")
+    files = tuple((str(path), str(sha), int(size)) for path, sha, size in files)
+    if not files or any(not _is_sha256(sha) or size < 0 for _, sha, size in files):
+        raise refused("an output is decided for the files that leave, named with their SHA-256")
+    passing_on = way is Output.THIRD_PARTY
+    authority.require(Operation.REFERENCE if passing_on else Operation.READ)
+    facts = _subject_facts(ctx, authority, subject)
+    level = _workspace_level(ctx, facts, way)
+    if target is not None and not LEVELS[level].synchronized_targets:
+        service = synchronized_folder(target)
+        if service:
+            raise refused(f"{ctx.label} (protection level {level}) lets nothing out into a synchronized folder "
+                          f"({service})")
+    _sources(ctx, authority, facts, (Operation.READ, Operation.REFERENCE) if passing_on else (Operation.READ,),
+             passing_on=passing_on)
+    return _issue(Permit(secrets.token_hex(16), ctx.scope, authority, way.value, purpose.strip(), operation,
+                         subject.kind, facts.reference, facts.version_sha256, facts.originals, level,
+                         content_digest(files), files, target, issued=time.monotonic()))
+
+
+TRUSTED_ENDPOINTS = "OI_TRUSTED_MODEL_ENDPOINTS"
+
+
+def _origin(url: str) -> tuple[str, str, int, str]:
+    parts = urlsplit(url if isinstance(url, str) else "")
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password \
+            or parts.query or parts.fragment:
+        raise refused("a model endpoint is an http(s) URL without credentials, query or fragment")
+    path = "/" + "/".join(segment for segment in parts.path.split("/") if segment)
+    return parts.scheme, parts.hostname.lower().rstrip("."), port or (443 if parts.scheme == "https" else 80), path
+
+
+def _same_endpoint(url: str, listed: str) -> bool:
+    """The exact scheme, host and port, with a path prefix of whole segments."""
+    scheme, host, port, path = _origin(url)
+    try:
+        l_scheme, l_host, l_port, l_path = _origin(listed)
+    except StoreError:
+        return False
+    return (scheme, host, port) == (l_scheme, l_host, l_port) and (
+        l_path == "/" or path == l_path or path.startswith(l_path + "/"))
+
+
+def _loopback(address: str) -> bool:
+    try:
+        return ipaddress.ip_address(address.strip("[]")).is_loopback
+    except ValueError:
+        return False
+
+
+def endpoint_class(ctx, endpoint: ModelEndpoint, *, env=None) -> tuple[Endpoint, dict | None]:
+    """The class of ``endpoint`` for ``ctx`` and, for a local one, its registration.
+
+    **Local** needs all of: the connection goes to a Unix socket or to a literal loopback address (a name
+    that resolves to one is not enough, and every resolved address must be loopback), and the endpoint is
+    registered as a local runtime in the workspace's manifest. This shows where the connection ends. It does
+    not show that the runtime processes locally: a tunnel, a proxy or the runtime itself can pass requests
+    on (ADR-079, section 5).
+    **Administratively trusted**: listed in ``OI_TRUSTED_MODEL_ENDPOINTS``. Such an entry never makes an
+    endpoint local.
+    **External**: everything else, also an unregistered loopback endpoint."""
+    if not isinstance(endpoint, ModelEndpoint):
+        raise refused("a model request names the endpoint the adapter established")
+    scheme, host, port, path = _origin(endpoint.base_url)
+    literal_loopback = _loopback(host) and all(_loopback(address) for address in endpoint.addresses)
+    if endpoint.unix_socket or literal_loopback:
+        for entry in read_local_runtimes(ctx.directory) if ctx.is_private else ():
+            if (endpoint.unix_socket and entry.get("unix_socket") == endpoint.unix_socket) or (
+                    not endpoint.unix_socket and isinstance(entry.get("base_url"), str)
+                    and _same_endpoint(endpoint.base_url, entry["base_url"])):
+                return Endpoint.LOCAL, entry
+    listed = (os.environ if env is None else env).get(TRUSTED_ENDPOINTS) or ""
+    if any(_same_endpoint(endpoint.base_url, entry.strip()) for entry in listed.split(",") if entry.strip()):
+        return Endpoint.TRUSTED, None
+    return Endpoint.EXTERNAL, None
+
+
+def decide_model_request(ctx, authority, subject, endpoint: ModelEndpoint, request_sha256: str, *,
+                         operation: str, purpose: str = "model processing", checks=(), env=None) -> Permit:
+    """Decide one request to a model: whether the content of ``subject`` may be sent to ``endpoint`` as the
+    request body with ``request_sha256``, or raise ``StoreError("protection", …)``. Asked before every single
+    request, also a repeated one.
+
+    By class of the endpoint (derived here): **external** needs the operator's consent for this run
+    (EXTERNAL_PROCESS in the authority) and EXTERNAL_PROCESS of every stored copy of every original;
+    **administratively trusted** needs no consent for the run but the same permission of every original;
+    **local** needs READ and PROCESS. The level decides first: ``keine_externe_ki`` allows local only.
+
+    ``checks``: what the guard established about a local endpoint (process at the port, model file), each
+    (name, "passed" | "failed" | "not checked", detail); a failed check refuses, and what was not checked is
+    kept as not checked, never as passed."""
+    if not _is_sha256(request_sha256) or not isinstance(operation, str) or not operation:
+        raise refused("a model request is decided for its body (SHA-256) and its operation")
+    authority.require(Operation.READ)
+    facts = _subject_facts(ctx, authority, subject)
+    kind, registration = endpoint_class(ctx, endpoint, env=env)
+    level = _workspace_level(ctx, facts, kind)
+    checks = tuple((str(name), str(result), str(detail)) for name, result, detail in checks)
+    if any(result not in ("passed", "failed", "not checked") for _, result, _ in checks):
+        raise refused("a check of a local endpoint is passed, failed or not checked")
+    if kind is Endpoint.LOCAL:
+        failed = [f"{name}: {detail}" for name, result, detail in checks if result == "failed"]
+        if failed:
+            raise refused("the registered local model runtime is not what answers there: " + "; ".join(failed))
+        _sources(ctx, authority, facts, (Operation.READ, Operation.PROCESS), passing_on=False)
+    else:
+        if kind is Endpoint.EXTERNAL:
+            authority.require(Operation.EXTERNAL_PROCESS)       # the operator's consent for this run
+            holder_authority = authority
+        else:   # no consent per run, but every original must permit it (E2)
+            holder_authority = replace(authority, operations=authority.operations | {Operation.EXTERNAL_PROCESS})
+        _sources(ctx, holder_authority, facts, (Operation.READ, Operation.EXTERNAL_PROCESS), passing_on=False)
+    return _issue(Permit(secrets.token_hex(16), ctx.scope, authority, f"model request ({kind.value})",
+                         purpose, operation, subject.kind, facts.reference, facts.version_sha256, facts.originals,
+                         level, request_sha256, endpoint=endpoint, endpoint_class=kind.value,
+                         endpoint_checks=checks + ((("registration", "registered", json.dumps(
+                             registration, sort_keys=True)),) if registration else ()), issued=time.monotonic()))

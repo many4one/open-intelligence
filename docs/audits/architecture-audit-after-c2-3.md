@@ -2304,6 +2304,42 @@ Sammlungsexport, Teilung, Recherchefreigabe). 2 fragen sie unvollständig: der e
 von Modellvorschlägen (erst nach dem Lauf). 12 fragen sie nicht. Davon sind die Connector-Abrufe
 ausdrücklich für R1 geplant, und der Git-Push der Bewertungen enthält keine Inhalte eines Arbeitsbereichs.
 
+**Nachtrag K1: Bestandsaufnahme am Code vom 29.11.2026** (Stand `main`, Commit `6056165`). Vor der Umsetzung
+von K1 wurde die Liste nicht aus dieser Tabelle, sondern aus dem Quelltext neu gewonnen: Ein Scan
+(`tests/ways_scan.py`) erfasst in jedem Modul des Pakets die Aufrufe, die Dateien schreiben, Prozesse starten,
+Netzmodule einbinden oder HTTP-Antworten erzeugen. 36 Module haben solche Aufrufe. Jedes ist entweder einem Weg
+in `data/protection.py:WAYS` zugeordnet oder mit Begründung als Stelle geführt, die im Speicher bleibt
+(`tests/test_ways_out.py`). Die Zahl der Aufrufe je Modul ist festgehalten: Ein neuer Aufrufer in einem schon
+bekannten Modul ändert die Zahl und lässt den Test scheitern, bis er eingeordnet ist.
+
+Ergebnis gegenüber der Tabelle oben:
+
+- Die 18 Wege bestehen alle weiter und an den genannten Stellen. Zeilenangaben haben sich teils verschoben.
+- **Ein weiterer Weg (19):** `evaluation … --out` (eingefroren, `evaluation/__main__.py`) schreibt das Ergebnis
+  eines Vergleichslaufs als Datei an einen frei gewählten Ort, ohne Prüfstelle. Was die Datei enthält
+  (Kennzahlen und Kennungen oder auch Wortlaut), ist noch nicht untersucht; der Weg ist in `WAYS` als offen
+  geführt und wird in K1 untersucht und angebunden oder begründet ausgenommen.
+- `case compare` schreibt zusätzlich die Auftragsdatei `auftrag.json` in das Zielverzeichnis, bevor die
+  Vergleichsseiten entstehen; das gehört zu Weg 4.
+- **Eine Abhängigkeit von `data/` nach oben bestand schon:** `ScopeContext.claim_index` band verzögert
+  `knowledge/claim_index.py` ein. Der Aussagenindex ist Speicher und hängt selbst nur von `data/` ab; die Datei
+  liegt jetzt unter `data/claim_index.py`, der alte Name bleibt als Verweis. Ein Test verlangt, dass `data/`
+  nichts aus `knowledge/`, `cases/`, `comparison/` oder `redaktion/` einbindet, auch nicht in einer Funktion.
+- Die Kennung interner Uploads (`LOCAL_FILE`) liegt jetzt in `data/original_store.py`, damit die Entscheidung
+  sie ohne Abhängigkeit nach oben kennt; `acquisition/common.py` führt den Namen weiter.
+- Netzmodule binden nur ein: `acquisition/http.py` und `tls.py` (Connector-Abrufe, Weg 17), `ai/model.py`
+  (Wege 13, 14) und `redaktion/cli.py` (prüft einen lokalen Port und öffnet den Browser der Bedienperson an der
+  lokalen Adresse). Prozesse starten nur: `pdftotext` (zweimal, über die Standardeingabe beziehungsweise für die
+  Versionsangabe), Chrome für den PDF-Druck und die eingefrorene Prüfoberfläche (Git, Streamlit).
+- HTTP-Antworten entstehen nur in der Redaktion (`app.py`, `sources.py`, `writing.py`); der einzige Download ist
+  die Arbeitsfassung (Weg 10), die Anzeige eines Originals steht oben unter den Stellen, die keine Wege nach
+  außen sind.
+
+Grenzen des Scans: Er sieht Aufrufe mit den üblichen Namen (`write_text`, `open(…, "w")`, `os.replace`,
+`subprocess.run`, Einbinden von `socket`, `urllib.request` und ähnlichen, `…Response(…)`). Einen Schreibzugriff
+über eine Bibliothek, die das selbst tut (SQLite, Docling, Chrome), oder über einen dynamisch gebildeten Namen
+sieht er nicht.
+
 ## Anhang E: Bekannte Schwachstellen der Abhängigkeiten (Abfrage vom 28.11.2026)
 
 **Prüfdatum:** 28.11.2026. **Quelle der Einträge:** die JSON-Schnittstelle von PyPI je Paket und Version

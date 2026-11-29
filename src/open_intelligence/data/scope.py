@@ -80,6 +80,23 @@ def read_protection(directory: Path) -> str | None:
         return None
 
 
+LOCAL_RUNTIMES = "local_model_runtimes"   # manifest key: model runtimes the operator registered as local (ADR-079)
+
+
+def read_local_runtimes(directory: Path) -> tuple[dict, ...]:
+    """The local model runtimes the workspace's manifest registers *now*: runtime, model, checksum of the model
+    file, base URL or Unix socket, who and when. () if none, or if the manifest cannot be read or does not
+    match its directory: then nothing counts as local (fail closed). Read anew at every call."""
+    try:
+        WorkspaceRegistry._load(Path(directory))
+        entries = json.loads((Path(directory) / MANIFEST).read_text()).get(LOCAL_RUNTIMES, [])
+    except (ScopeError, OSError, ValueError):
+        return ()
+    if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
+        return ()
+    return tuple(entries)
+
+
 class ScopeError(Exception):
     """Invalid, unknown or mismatching scope (safe message, no paths)."""
 
@@ -312,7 +329,7 @@ class ScopeContext:
 
     def claim_index(self):
         """The claim index (derived search data over usable claims, C1.4) of this context's own partition."""
-        from open_intelligence.knowledge.claim_index import ClaimIndex
+        from open_intelligence.data.claim_index import ClaimIndex
         return ClaimIndex(self.directory, scope=self.scope)
 
     def readable_document_indexes(self) -> list:
