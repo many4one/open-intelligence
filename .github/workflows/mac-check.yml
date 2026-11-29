@@ -89,10 +89,15 @@ jobs:
         run: |
           set +e
           uv run --locked --group documents --group embeddings pytest -q -rfE --tb=short > work/tests.txt 2>&1
-          echo "exit $?" >> work/tests.txt
+          code=$?
+          echo "exit $code" >> work/tests.txt
           tail -15 work/tests.txt
+          # A failing suite fails this step and the job. The steps below run all the same (if: always()), so
+          # the summary with the failures is still published.
+          exit "$code"
 
       - name: Real corpus (from the latest search comparison) and sample PDFs
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

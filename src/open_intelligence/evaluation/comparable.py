@@ -136,6 +136,32 @@ def _shown_vectors(value):
             (None if dimensions is None else NOT_SHOWN), "vectors_digest": shown(value.get("vectors_digest"), _HEX)}
 
 
+_PROFILE_FORMS = {"model": _MODEL, "revision": _MODEL, "digest": _HEX, "files_digest": _HEX, "profile_digest": _HEX}
+_PROFILE_NUMBERS = ("dimensions", "max_tokens")
+
+
+def _shown_profile(description):
+    """The embedding profile an index records, as it may be reported: the known fields in their forms. A
+    field that holds free text (the prefixes put before queries and documents) is reported as the SHA-256 of
+    its text, which is all a comparison needs; any other field is counted, not shown. Nothing a profile holds
+    is copied into a result as wording."""
+    if not isinstance(description, dict):
+        return None
+    reported = {key: shown(description[key], form) for key, form in _PROFILE_FORMS.items() if key in description}
+    for key in _PROFILE_NUMBERS:
+        if key in description:
+            value = description[key]
+            reported[key] = value if isinstance(value, int) and not isinstance(value, bool) else NOT_SHOWN
+    for key in ("query_prefix", "document_prefix"):
+        if key in description:
+            value = description[key]
+            reported[f"{key}_sha256"] = sha256(value.encode("utf-8")).hexdigest() if isinstance(value, str) \
+                else NOT_SHOWN
+    known = set(_PROFILE_FORMS) | set(_PROFILE_NUMBERS) | {"query_prefix", "document_prefix"}
+    reported["other_fields"] = len(set(description) - known)
+    return reported
+
+
 def _file_name(path) -> str:
     name = Path(path).name
     return name if _FILE_NAME.fullmatch(name) else "(index)"
@@ -272,7 +298,7 @@ def coverage(path, *, dimensions: int | None = None) -> dict:
         raise ComparabilityError("the index holds an embedding profile that is not of the expected form; it is not "
                                  "evaluated")
     return {"model": model[0] if model else None, "model_digest": model[1] if model else None,
-            "model_description": description, "dimensions": expected, "chunks": chunks, "vectors": len(rows),
+            "model_description": _shown_profile(description), "dimensions": expected, "chunks": chunks, "vectors": len(rows),
             "missing": missing, "orphans": orphans, "duplicates": per_chunk, "wrong_dimensions": wrong,
             "non_finite": non_finite, "not_normalized": bad_norm, "vectors_digest": h.hexdigest() if rows else None,
             "problems": problems, "complete": not problems}

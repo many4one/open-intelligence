@@ -284,6 +284,8 @@ class Staging:
         self.directory = root / self.uid
         self.path = self.directory / "inhalt"           # what the caller writes into
         self.released = False
+        self._placed = False        # the content lies in the target and was found as checked
+        self._modes: dict = {}
         try:
             fcntl.flock(self._lock, fcntl.LOCK_EX)
             os.rename(pending, root / f"{self.uid}.lock")   # visible to ``sweep`` only once it is held
@@ -346,7 +348,9 @@ class Staging:
             return self._release(authority, subject, way, purpose, target, single)
         except Exception as error:
             if not hasattr(error, "output"):
-                error.output = NOT_PLACED            # whatever fails before the placing leaves the target as it was
+                # whatever fails before the placing leaves the target as it was; once the content is placed
+                # and found as checked, an error of a later step never says "not placed"
+                error.output = IN_TARGET if self._placed else NOT_PLACED
             raise
 
     def _release(self, authority, subject, way: Output, purpose: str, target, single: str | None) -> dict:
@@ -362,6 +366,10 @@ class Staging:
                 # 1. seal: new files that only this writer created; the caller's files stay behind
                 stage_fd = os.open(self.path.name, _READ_DIR, dir_fd=own_fd)
                 try:
+                    # the permissions the caller gave its files (0600 for a report, say) are what the placed
+                    # files get in the end; nothing else of the caller's files is taken over
+                    self._modes = {path: (stat.S_IMODE(info.st_mode) & 0o755) | 0o600
+                                   for path, _, _, info in _walk(stage_fd) if stat.S_ISREG(info.st_mode)}
                     os.mkdir("geprueft", 0o700, dir_fd=own_fd)
                     sealed_fd = os.open("geprueft", _READ_DIR, dir_fd=own_fd)
                     files = _copy_tree(stage_fd, sealed_fd, file_mode=0o400)
@@ -382,7 +390,7 @@ class Staging:
                 protection.redeem(permit, ctx=self.ctx, authority=authority, way=way, operation=self.uid,
                                   content_sha256=protection.content_digest(files), target=str(resolved))
                 self._move(own_fd, sealed_fd, sealed, parent, name, identity, permit, single)
-                self.released = True
+                self.released = self._placed = True
             except Exception as error:
                 if getattr(error, "output", None) == IN_TARGET:
                     self.released = True             # it lies in the target: this staging is not released again
@@ -397,7 +405,10 @@ class Staging:
                     except NotRemoved as left:
                         _LOG.warning("sealed copy of output %s not removed: %s", self.uid, left)
                 os.close(own_fd)
-        self.discard()
+        try:
+            self.discard()     # the output is placed: a staging that cannot be removed now is left for ``sweep``
+        except OSError as left:
+            _LOG.warning("staging %s not removed after its output was placed: %s", self.uid, left)
         return {**permit.record(), "files": [{"path": path, "sha256": sha, "bytes": size}
                                              for path, sha, size in permit.files]}
 
@@ -414,7 +425,7 @@ class Staging:
             if info.st_dev != os.fstat(sealed_fd).st_dev:
                 self._copy_across(sealed_fd, parent, parent_fd, name, permit, single)
             else:
-                _place_checked(own_fd, "geprueft", sealed_fd, sealed, parent_fd, name, single)
+                _place_checked(own_fd, "geprueft", sealed_fd, sealed, parent_fd, name, single, self._modes)
             _finish(lambda: os.fsync(parent_fd), name, "its entry in the folder may not be durable yet")
         finally:
             os.close(parent_fd)
@@ -445,7 +456,8 @@ class Staging:
                 os.fsync(content_fd)
                 if protection.content_digest(copied) != permit.content_sha256:
                     raise refused("a checked file changed after the decision; nothing was put out")
-                _place_checked(hidden_fd, "inhalt", content_fd, _snapshot(content_fd), parent_fd, name, single)
+                _place_checked(hidden_fd, "inhalt", content_fd, _snapshot(content_fd), parent_fd, name, single,
+                               self._modes)
             finally:
                 os.close(content_fd)
         finally:
@@ -453,7 +465,7 @@ class Staging:
             try:   # ours alone: the directory made above, by device and inode; its record goes only with it
                 _remove_tree(parent_fd, hidden, mine, last=f".oi-ausgabe-{self.uid}")
                 record.unlink(missing_ok=True)
-            except NotRemoved as left:
+            except (NotRemoved, OSError) as left:   # cleaning up never turns a placed output into "not placed"
                 _LOG.warning("hidden directory %s of output %s not removed: %s", parent / hidden, self.uid, left)
 
     def discard(self) -> None:
@@ -464,7 +476,7 @@ class Staging:
         clean = True
         try:
             _remove_tree(root_fd, self.uid)
-        except NotRemoved as left:
+        except (NotRemoved, OSError) as left:   # left for ``sweep``; never an error of the output itself
             clean = False
             _LOG.warning("staging %s not removed: %s", self.uid, left)
         finally:
@@ -478,14 +490,15 @@ class Staging:
 
 
 def _place_checked(holder_fd: int, holder_name: str, content_fd: int, expected: dict, parent_fd: int, name: str,
-                   single) -> None:
+                   single, modes: dict | None = None) -> None:
     """Place the checked content (the opened directory ``content_fd``, named ``holder_name`` in the opened
     ``holder_fd``) at ``name`` in the opened target directory. The same on one file system and across two.
 
     Before: the content is listed again and must be exactly the recorded files. After: it is compared once
     more through the descriptor that is still open, and what stands at ``name`` must be the very file or
     directory that was placed. Whatever stops that comparison (an error of the file system included) counts
-    as a difference: the output is removed again. Only then do the files get their usual permissions.
+    as a difference: the output is removed again. Only then do the files get their final permissions
+    (``modes``: relative path -> permissions, as the caller staged them; 0644 where none is given).
 
     Every error raised from the placing on says what became of the output (``.output``): taken back, or still
     in the target, with the reason."""
@@ -495,33 +508,49 @@ def _place_checked(holder_fd: int, holder_name: str, content_fd: int, expected: 
         was = expected[single]                                   # device, inode, size, mtime, ctime, names, mode
         _place_file(content_fd, single, parent_fd, name)
         placed_fd = None
-        try:
+        with _after_placing(name):
             try:
-                now = os.stat(single, dir_fd=content_fd, follow_symlinks=False)
-                placed_fd = os.open(name, os.O_RDONLY | _NOFOLLOW, dir_fd=parent_fd)
-                placed = os.fstat(placed_fd)
-                same = (placed.st_dev, placed.st_ino) == (was[0], was[1]) and (
-                    now.st_dev, now.st_ino, now.st_size, now.st_mtime_ns, stat.S_IMODE(now.st_mode), now.st_nlink) == (
-                    was[0], was[1], was[2], was[3], was[6], 2)   # the same file, with one more name
-            except OSError:
-                same = False                                     # it cannot be examined: not as checked
-            if not same:
-                _take_back(lambda: _unlink_ours(parent_fd, name, (was[0], was[1])), name)
-            _finish(lambda: os.fchmod(placed_fd, 0o644), name, "it is still read-only")
-        finally:
-            if placed_fd is not None:
-                os.close(placed_fd)
+                try:
+                    now = os.stat(single, dir_fd=content_fd, follow_symlinks=False)
+                    placed_fd = os.open(name, os.O_RDONLY | _NOFOLLOW, dir_fd=parent_fd)
+                    placed = os.fstat(placed_fd)
+                    same = (placed.st_dev, placed.st_ino) == (was[0], was[1]) and (
+                        now.st_dev, now.st_ino, now.st_size, now.st_mtime_ns, stat.S_IMODE(now.st_mode),
+                        now.st_nlink) == (was[0], was[1], was[2], was[3], was[6], 2)   # the same file, one more name
+                except OSError:
+                    same = False                                     # it cannot be examined: not as checked
+                if not same:
+                    _take_back(lambda: _unlink_ours(parent_fd, name, (was[0], was[1])), name)
+                _finish(lambda: os.fchmod(placed_fd, (modes or {}).get(single, 0o644)), name, "it is still read-only")
+            finally:
+                if placed_fd is not None:
+                    os.close(placed_fd)
         return
     _place_directory(holder_fd, holder_name, parent_fd, name)
-    ours = os.fstat(content_fd)
+    with _after_placing(name):
+        ours = os.fstat(content_fd)
+        try:
+            at_name = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+            same = (at_name.st_dev, at_name.st_ino) == (ours.st_dev, ours.st_ino) and _unchanged(content_fd, expected)
+        except OSError:
+            same = False
+        if not same:
+            _take_back(lambda: _remove_tree(parent_fd, name, (ours.st_dev, ours.st_ino)), name)
+        _finish(lambda: _open_up(content_fd, modes or {}), name, "some of its files may still be read-only")
+
+
+@contextmanager
+def _after_placing(name: str):
+    """Whatever fails once the content was placed says where the output is: an error that does not say it
+    itself (taken back, or in the target) means the output lies in the target and a later step failed. It is
+    never reported as not placed."""
     try:
-        at_name = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
-        same = (at_name.st_dev, at_name.st_ino) == (ours.st_dev, ours.st_ino) and _unchanged(content_fd, expected)
-    except OSError:
-        same = False
-    if not same:
-        _take_back(lambda: _remove_tree(parent_fd, name, (ours.st_dev, ours.st_ino)), name)
-    _finish(lambda: _open_up(content_fd), name, "some of its files may still be read-only")
+        yield
+    except Exception as error:
+        if hasattr(error, "output"):
+            raise
+        raise _failed(f"the output was placed at {name} in the target folder, but a step after that failed "
+                      f"({type(error).__name__}: {error}); look at it there", IN_TARGET) from None
 
 
 def _unlink_ours(parent_fd: int, name: str, identity: tuple[int, int]) -> None:
@@ -564,11 +593,12 @@ def _unchanged(content_fd: int, expected: dict) -> bool:
         return False
 
 
-def _open_up(directory_fd: int) -> None:
-    """Give a placed directory the usual permissions (the sealed files were read-only until now)."""
+def _open_up(directory_fd: int, modes: dict | None = None) -> None:
+    """Give a placed directory its final permissions (the sealed files were read-only until now): directories
+    0755, files as ``modes`` says (the permissions they were staged with), else 0644."""
     os.fchmod(directory_fd, 0o755)
-    for _, parent_fd, name, info in _walk(directory_fd):
-        os.chmod(name, 0o755 if stat.S_ISDIR(info.st_mode) else 0o644, dir_fd=parent_fd)
+    for path, parent_fd, name, info in _walk(directory_fd):
+        os.chmod(name, 0o755 if stat.S_ISDIR(info.st_mode) else (modes or {}).get(path, 0o644), dir_fd=parent_fd)
 
 
 def _taken(error: OSError, name: str):

@@ -914,9 +914,9 @@ def test_the_copy_on_the_other_file_system_is_checked_like_the_sealed_files(root
     if moment == "before placing":
         real = output._place_checked
 
-        def place(holder_fd, holder_name, content_fd, expected, parent_fd, name, single):
+        def place(holder_fd, holder_name, content_fd, expected, parent_fd, name, single, *modes):
             _tamper_hidden(shm, change, tmp_path)
-            real(holder_fd, holder_name, content_fd, expected, parent_fd, name, single)
+            real(holder_fd, holder_name, content_fd, expected, parent_fd, name, single, *modes)
         monkeypatch.setattr(output, "_place_checked", place)
         wanted = ("changed after the decision", "no plain file")
     else:
@@ -937,11 +937,11 @@ def test_the_copy_on_the_other_file_system_is_read_only_until_it_is_placed(root,
     seen = {}
     real = output._place_checked
 
-    def place(holder_fd, holder_name, content_fd, expected, parent_fd, name, single):
+    def place(holder_fd, holder_name, content_fd, expected, parent_fd, name, single, *modes):
         [hidden] = [p for p in shm.iterdir() if p.name.startswith(".bericht.unfertig-")]
         seen["hidden"] = oct(hidden.stat().st_mode & 0o777)
         seen["files"] = sorted(oct(p.stat().st_mode & 0o777) for p in (hidden / "inhalt").rglob("*") if p.is_file())
-        real(holder_fd, holder_name, content_fd, expected, parent_fd, name, single)
+        real(holder_fd, holder_name, content_fd, expected, parent_fd, name, single, *modes)
     monkeypatch.setattr(output, "_place_checked", place)
     put_out(root, "offen", shm / "bericht")
     assert seen == {"hidden": "0o700", "files": ["0o400", "0o400"]}
@@ -1073,7 +1073,7 @@ def test_a_last_step_that_fails_leaves_the_complete_output_and_says_so(root, tmp
             raise OSError(errno.EPERM, "Operation not permitted")
         return real_fchmod(fd, mode)
 
-    def open_up(fd):
+    def open_up(fd, modes=None):
         raise OSError(errno.EPERM, "Operation not permitted")
 
     def fsync(fd):
@@ -1137,3 +1137,85 @@ def test_a_removal_that_fails_half_way_keeps_the_marker_for_the_next_attempt(roo
     monkeypatch.setattr(output.os, "unlink", real_unlink)          # the cause is gone; the order stays the worst
     swept = output.sweep(context(root, "offen"))
     assert str(hidden) in swept.removed and swept.left == [] and not hidden.exists() and not record.exists()
+
+
+# -- checkpoint 2: the permissions a caller staged its files with -----------------------------------------
+
+@pytest.mark.parametrize("single", [False, True], ids=["folder", "single file"])
+def test_placed_files_keep_the_permissions_they_were_staged_with(root, tmp_path, single):
+    """The frozen report export writes its files for the operator only (0600); the writer must not widen that.
+    Never more than 0755, and the owner can always read and write."""
+    sha = original(root, "offen", TEXT).sha256
+    with output.staging(context(root, "offen")) as stage:
+        for name, mode in (("privat.json", 0o600), ("seite.html", 0o644), ("weit.sh", 0o777)):
+            if single and name != "privat.json":
+                continue
+            (stage.path / name).write_text("x", encoding="utf-8")
+            os.chmod(stage.path / name, mode)
+        target = tmp_path / ("p.json" if single else "aus")
+        stage.release(AUTHORITY, originals_subject([sha]), Output.THIRD_PARTY, PURPOSE, target,
+                      single="privat.json" if single else None)
+    if single:
+        assert oct(target.stat().st_mode & 0o777) == "0o600"
+    else:
+        assert {p.name: oct(p.stat().st_mode & 0o777) for p in target.iterdir()} == {
+            "privat.json": "0o600", "seite.html": "0o644", "weit.sh": "0o755"}
+
+
+# -- fourth review: an error after the placing is never reported as "not placed" ------------------------------
+
+@pytest.mark.parametrize("single", [False, True], ids=["folder", "single file"])
+@pytest.mark.parametrize("step", ["removing the staging", "closing after the check", "withdrawing the permit"])
+def test_an_error_of_cleaning_up_after_the_placing_is_not_reported_as_not_placed(root, tmp_path, monkeypatch,
+                                                                              single, step):
+    """The output lies complete in the target; then a step of cleaning up fails. Either the release succeeds
+    (the staging is left for the next sweep) or its error says ``in target``. On ``8b88937`` the error of such
+    a step carried ``not placed``."""
+    target = tmp_path / ("k.md" if single else "bericht")
+    state = {"placed": False}
+    real_file, real_dir = output._place_file, output._place_directory
+
+    def placed(real):
+        def place(*args):
+            real(*args)
+            state["placed"] = True
+        return place
+    monkeypatch.setattr(output, "_place_file", placed(real_file))
+    monkeypatch.setattr(output, "_place_directory", placed(real_dir))
+    if step == "removing the staging":
+        real_remove = output._remove_tree
+
+        def remove(parent_fd, name, *args, **options):
+            if state["placed"] and name != "geprueft":
+                raise OSError(errno.EIO, "Input/output error")
+            return real_remove(parent_fd, name, *args, **options)
+        monkeypatch.setattr(output, "_remove_tree", remove)
+    elif step == "closing after the check":
+        real_fstat = output.os.fstat
+
+        def fstat(fd):
+            if state["placed"] and not state.get("raised"):
+                state["raised"] = True
+                raise RuntimeError("an error no step expects")
+            return real_fstat(fd)
+        monkeypatch.setattr(output.os, "fstat", fstat)
+    else:
+        def withdraw(permit):
+            if state["placed"]:
+                raise RuntimeError("an error no step expects")
+        monkeypatch.setattr(output.protection, "withdraw", withdraw)
+    try:
+        if single:
+            put_out(root, "offen", target, files={"a.md": "# Entwurf"}, single="a.md")
+        else:
+            put_out(root, "offen", target)
+        outcome_ = "released"
+    except Exception as error:  # noqa: BLE001 - whatever is raised must say where the output is
+        outcome_ = getattr(error, "output", "no outcome named")
+    monkeypatch.undo()
+    assert state["placed"] and os.path.lexists(target)
+    assert outcome_ in ("released", output.IN_TARGET, output.TAKEN_BACK), outcome_
+    if outcome_ == output.TAKEN_BACK:
+        assert not os.path.lexists(target)
+    swept = output.sweep(context(root, "offen"))          # what could not be removed then is removed now
+    assert swept.left == [] and (step != "removing the staging" or swept.removed)

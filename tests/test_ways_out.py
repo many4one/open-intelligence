@@ -411,6 +411,35 @@ def test_names_in_an_index_or_a_rankings_file_that_are_no_identifiers_are_not_re
     assert "q1/words" in capsys.readouterr().out                   # identifiers are still named
 
 
+def test_free_text_in_an_embedding_profile_is_not_reported(tmp_path, capsys):
+    """Fourth review of checkpoint 1: the description of the embedding profile is read from the index and may
+    hold strings of up to 300 characters. A result reports its known fields in their forms, the prefixes as
+    digests, and counts anything else; no text of the profile is copied."""
+    import hashlib
+    import json
+    import sqlite3
+
+    from open_intelligence.documents.index import EMBEDDING_SCHEMA
+    from open_intelligence.evaluation import __main__ as cli
+    public, _ = _two_indexes(tmp_path)
+    profile = {"model": "m-1", "dimensions": 4, "revision": "r1", "max_tokens": 512, "query_prefix": SECRET,
+               "document_prefix": "passage: ", "hinweis": SECRET, "files_digest": "ab" * 32}
+    with sqlite3.connect(public) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'embedding_model'").fetchone():
+            db.executescript(EMBEDDING_SCHEMA.replace("PRAGMA user_version = 2;", ""))
+        db.execute("DELETE FROM embedding_model")
+        db.execute("INSERT INTO embedding_model VALUES (1, 'm-1', ?, 4, ?, '2026-11-29T10:00:00+00:00')",
+                   ("ab" * 32, json.dumps(profile)))
+    cli.main(["coverage", str(public)])
+    printed = capsys.readouterr()
+    assert "4711" not in printed.out + printed.err and "Vertrauliche" not in printed.out + printed.err
+    reported = json.loads(printed.out)["model_description"]
+    assert reported == {"model": "m-1", "revision": "r1", "dimensions": 4, "max_tokens": 512,
+                        "files_digest": "ab" * 32, "other_fields": 1,
+                        "query_prefix_sha256": hashlib.sha256(SECRET.encode()).hexdigest(),
+                        "document_prefix_sha256": hashlib.sha256(b"passage: ").hexdigest()}
+
+
 @pytest.mark.xfail(strict=True, reason="K1 is not finished: ways are still open or use the earlier interface. "
                                        "This mark goes when the last way is connected.")
 def test_no_way_is_open_or_decided_through_the_earlier_interface():
