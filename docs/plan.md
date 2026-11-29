@@ -315,6 +315,12 @@ löst und die dort verbindlich umgesetzt werden:
   26.11.2026): Abrufe über `acquisition/http.py` fragen `authorize` heute nicht, obwohl schon eine Anfrage
   Rechercheinteressen verrät (ADR-063). Vorschlag: jeder Netzzugriff als Weg „Quellzugriff“, erzwungen im
   `Fetcher`, und die Schutzstufe `rein_lokal` (ADR-075, angenommen, nicht umgesetzt; Schritt R1).
+- **Verbindliche Netzisolation** (offene Architekturanforderung, Eigentümer, Abschlussprüfung K1, 29.11.2026):
+  K1 prüft, lenkt und protokolliert, erzwingt aber keine Isolation, weder für eine als lokal eingetragene
+  Modelllaufzeit noch für Chrome beim PDF-Druck eines Berichts noch für Dokumentbibliotheken (ADR-079,
+  Abschnitte 5, 10 und 12; Nicht-Entscheidungen). Eine erzwungene Isolation (etwa eine Stufe `netzisoliert`
+  mit Mitteln des Betriebssystems) braucht eine eigene Architekturentscheidung. Bis dahin sagt kein Dokument
+  und kein Vermerk etwas anderes.
 - **Berechtigungsprüfung vor jedem externen Modellaufruf**, nicht erst beim Speichern des Ergebnisses:
   eine gemeinsame Stelle, über die jeder Aufruf nach außen geht und die Autorität, Quellbedingungen jedes
   beteiligten Originals und die Schutzstufe des Bereichs prüft, bevor Inhalt das Gerät verlässt

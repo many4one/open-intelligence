@@ -179,7 +179,7 @@ synchronised or publicly reachable directory before the last decision.
 | Model endpoints | class, technical checks, decision before every request, record | operational safeguards (section 5) |
 | Terminal output (`--json`, lists) | prints only what the command shows; no decision | where the output goes (redirection, logs, screen sharing) |
 | Browser of the Redaktion | `Cache-Control: no-store`, CSP, no scripts; downloads are ways out and decided | what the browser keeps (downloads, history, extensions) |
-| Chrome for PDF printing | profile, disk cache, crash data and temporary files in the store's staging, removed with it; requests of the page to the network pointed at a closed local port; background networking off | – (examined on Linux with one Chrome version, section 12 and Anhang D; a browser setting, no enforced isolation; macOS: the acceptance on the owner's machine) |
+| Chrome for PDF printing | profile, disk cache, crash data and temporary files in the store's staging, removed with it; requests of the page to the network pointed at a local port the printing process holds without listening; background networking off | – (examined on Linux with one Chrome version, section 12 and Anhang D; a browser setting, no enforced isolation; macOS: the acceptance on the owner's machine) |
 | Docling and other document libraries | run offline, in process, on content from the store | – (examined for PDF in K0 and for DOCX, XLSX, PPTX in K1 on Linux: no connection, no file with content outside; other libraries and formats not examined) |
 | Operating system temporary directory | not used for content | – |
 | Logs | stderr only, no content beyond messages | where stderr goes |
@@ -354,8 +354,21 @@ implementation order said differently.
    a publication, sending content over the network) is refused by it: no level is a permission for it.
 14. **Chrome for the PDF of a report** works in a scratch directory of the staging: profile, disk cache, crash
    data, its own configuration and its temporary files (reached through a short link, because Chrome puts a
-   socket there whose path must be short). What a page names on the network is not fetched: its requests are
-   pointed at a closed local port. Examined, not enforced: see Anhang D for what was observed and on what.
+   socket there whose path must be short). Only a link the call made itself is removed, and only while it
+   still points where the call pointed it. What a page names on the network is not fetched: its requests are
+   pointed at a port of the loopback address that the call binds and never listens on while Chrome runs (a
+   connection is refused, and no other process can listen there meanwhile; a fixed port would be closed only
+   by assumption). **What this gives:** the requests Chrome makes for the page end at this machine, if Chrome
+   honours the setting. **What it does not give:** an enforced isolation. Chrome, a later version of it, or
+   the system can use the network in other ways, and nothing here prevents that. Examined, not enforced: see
+   Anhang D for what was observed and on what.
+15. **A proof is kept or there is none; a used permit stands in one proof** (final review of `3cbdc84`).
+   After the proof is linked to its name, its directory is synchronized (and, if new, the one above). If that
+   fails, the entry is taken back and the run has no proof; if even that fails, the refusal says that a file
+   not known to be kept stands there, and nothing was stored on it by that run. `record_run` takes the used
+   permits out of the register one by one under its lock before anything is written, so a permit gets into
+   the proof of one run only, also with two calls at once, and gives them back if the call fails. The mark
+   of a used proof is synchronized with its directory before the commit that relies on it.
 
 ## Consequences
 
@@ -371,5 +384,8 @@ implementation order said differently.
 ## Non-Decisions
 
 - Network access of connectors (R1, ADR-075) and the level `rein_lokal`.
-- A technically enforced `netzisoliert` level, users, roles and tenants (E).
+- A technically enforced `netzisoliert` level, users, roles and tenants (E). **Binding network isolation
+  stays an open architecture requirement** (owner, final review of K1): for model runtimes registered as
+  local, for Chrome printing a report, and for document libraries, K1 checks, directs and records, but
+  enforces no isolation. Until a decision on it, no document and no record may say otherwise.
 - A shared writer module for all export manifests (K7, step F); this ADR only defines staging, permit and move.

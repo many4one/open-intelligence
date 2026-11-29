@@ -735,7 +735,33 @@ SUBSTITUTE = "substitute"    # decided for a stand-in of the adapter that has no
 TRANSMISSIONS = (ANSWERED, UNKNOWN_TRANSMISSION, SUBSTITUTE)
 
 
+def _sync_directory(directory) -> None:
+    """Have the entries of ``directory`` kept (``fsync`` of the directory); an ``OSError`` if that fails."""
+    fd = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def record_run(ctx, authority, run: str, requests) -> dict:
+    """Write the proof of one model run and return it (see ``_record_run``).
+
+    **A used permit stands in the proof of one run.** The permits are taken out of the register of used
+    permits one by one, under its lock, before anything is written: of two calls at the same time that name
+    the same permit, one gets it and the other is refused; a permit named twice in one call is refused. If
+    this call fails, whatever the reason, the permits it took go back, so the run can still be recorded."""
+    reserved: dict = {}
+    try:
+        return _record_run(ctx, authority, run, requests, reserved)
+    except BaseException:
+        with _REGISTER:
+            for uid, entry in reserved.items():
+                _REDEEMED.setdefault(uid, entry)
+        raise
+
+
+def _record_run(ctx, authority, run: str, requests, reserved: dict) -> dict:
     """Write the proof of one model run and return it. ``requests``: every request of the run the guard was
     permitted to send, in order, each as ``{"permit", "transmission", "response_sha256", "answer_sha256"}``
     (or ``(permit, SHA-256 of the response)`` for an answered one). ``transmission`` says what became of it
@@ -748,8 +774,14 @@ def record_run(ctx, authority, run: str, requests) -> dict:
     only their digests."""
     path = _run_path(ctx, run)
     entries, originals, classes = [], set(), set()
-    with _REGISTER:
-        known = dict(_REDEEMED)
+
+    def take(permit):
+        """The used permit, taken out of the register for this call (atomic: under the lock)."""
+        with _REGISTER:
+            entry = _REDEEMED.pop(permit.uid, None)
+            if entry is not None:
+                reserved[permit.uid] = entry
+        return entry[0] if entry is not None else None
     for item in requests:
         after = None
         if isinstance(item, dict):
@@ -762,7 +794,7 @@ def record_run(ctx, authority, run: str, requests) -> dict:
             except (TypeError, ValueError):
                 raise refused("a request of a run names its permit and what became of it") from None
             state, answer = ANSWERED, None
-        used = known.get(getattr(permit, "uid", None), (None, 0))[0] if isinstance(permit, Permit) else None
+        used = take(permit) if isinstance(permit, Permit) else None
         if used is None or used is not permit or permit.endpoint is None or permit.scope != ctx.scope \
                 or permit.authority is not authority:
             raise refused("the proof of a run names only requests that were decided and sent here, for this "
@@ -805,7 +837,9 @@ def record_run(ctx, authority, run: str, requests) -> dict:
     # of the proof, the unfinished file is removed, and the caller gets a refusal, never half a proof. A file
     # system that cannot link (no hard links) is refused: there is no other step that is exclusive and whole.
     unfinished = path.with_name(f"{run}.{secrets.token_hex(8)}.unfertig")
+    linked = False
     try:
+        new_directory = not path.parent.is_dir()
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         fd = os.open(unfinished, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -816,17 +850,28 @@ def record_run(ctx, authority, run: str, requests) -> dict:
             os.link(unfinished, path)
         except FileExistsError:
             raise refused("this run was recorded already") from None
+        linked = True
+        # The proof is kept only with its entry in the directory: the directory is synchronized (and, if it
+        # was made here, the one that holds it). Only then is the run recorded.
+        _sync_directory(path.parent)
+        if new_directory:
+            _sync_directory(path.parent.parent)
     except OSError as error:
+        # Not known to be kept is not recorded: the entry made here is taken back. If even that fails, the
+        # refusal says that a file stands at the place of the proof; no result was stored on it by this run.
+        left = ""
+        if linked:
+            try:
+                path.unlink()
+            except OSError:
+                left = "; a file that is not known to be kept stands at the place of the proof"
         raise refused("the proof of the run could not be written "
-                      f"({type(error).__name__}, errno {error.errno})") from None
+                      f"({type(error).__name__}, errno {error.errno}){left}") from None
     finally:
         try:
             unfinished.unlink(missing_ok=True)
         except OSError:
             pass                         # it has another name than a proof and is never read as one
-    with _REGISTER:
-        for entry in entries:
-            _REDEEMED.pop(entry["permit"], None)      # a request belongs to one run
     return {**proof, "proof_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
 
 
@@ -881,3 +926,8 @@ def use_run(ctx, run: str, by: str) -> None:
             os.fsync(handle.fileno())
     except OSError:
         pass                                             # the mark stands; only its note is incomplete
+    try:
+        _sync_directory(marker.parent)                   # the mark is kept before the commit that relies on it
+    except OSError as error:
+        raise refused("the mark that the proof of the run is used is not known to be kept; nothing is stored "
+                      f"on it, and the proof stays used ({type(error).__name__}, errno {error.errno})") from None

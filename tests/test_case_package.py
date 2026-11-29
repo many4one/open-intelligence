@@ -561,10 +561,11 @@ def test_chrome_works_only_in_the_scratch_directory_also_when_it_fails(tmp_path,
     for flag in ("--user-data-dir=", "--disk-cache-dir=", "--crash-dumps-dir="):
         value = next(a.split("=", 1)[1] for a in command if a.startswith(flag))
         assert os.path.realpath(value).startswith(inside + os.sep), flag
-    assert temporary.startswith(inside + os.sep) and len(environment["TMPDIR"]) < 20      # short: a socket lies there
+    assert temporary.startswith(inside + os.sep) and len(environment["TMPDIR"]) < 30      # short: a socket lies there
     assert os.path.realpath(environment["XDG_CONFIG_HOME"]).startswith(inside + os.sep)
     assert os.path.realpath(environment["XDG_CACHE_HOME"]).startswith(inside + os.sep)
-    assert "--proxy-server=http://127.0.0.1:9" in command and "--proxy-bypass-list=<-loopback>" in command
+    proxy = next(a for a in command if a.startswith("--proxy-server=http://127.0.0.1:"))
+    assert "--proxy-bypass-list=<-loopback>" in command and int(proxy.rsplit(":", 1)[1]) > 1023
     assert "--disable-background-networking" in command and "--disable-breakpad" in command
     assert {p.name for p in Path("/tmp").glob("oi-*")} == links_before, "the link is removed"
     assert set(os.listdir(tempfile.gettempdir())) - system_before <= {p.name for p in Path("/tmp").glob("oi-*")}
@@ -584,3 +585,139 @@ def test_a_real_chrome_prints_without_leaving_anything_outside_the_scratch_direc
     assert page.with_suffix(".pdf").read_bytes().startswith(b"%PDF") and (scratch / "profil").is_dir()
     after = {p.name for p in Path("/tmp").glob("oi-*")} | {p.name for p in Path("/tmp").glob("*org.chromium*")}
     assert after == before
+
+
+# -- final review of K1 (``3cbdc84``), point 1: whose link it is ------------------------------------
+
+def _print(tmp_path, **options):
+    from open_intelligence.cases import report
+    scratch, page = tmp_path / "ablage" / "chrome", tmp_path / "ablage" / "inhalt" / "seite.html"
+    page.parent.mkdir(parents=True, exist_ok=True)
+    page.write_text("<p>Bericht</p>")
+    return report.print_pdf(page, page.with_suffix(".pdf"), chrome="/usr/bin/chrome-stand-in", scratch=scratch,
+                            **options)
+
+
+def _names(monkeypatch, *names):
+    """The random names ``print_pdf`` draws for its link, in order."""
+    from open_intelligence.cases import report
+    drawn = list(names)
+    monkeypatch.setattr(report.secrets, "token_hex", lambda size=8: drawn.pop(0))
+
+
+def test_a_link_of_someone_else_at_the_drawn_name_is_left_alone_and_another_name_is_taken(tmp_path, monkeypatch):
+    """On ``3cbdc84`` a name that was taken made the print fail, and the link standing there, which this code
+    had not made, was removed afterwards."""
+    elsewhere = tmp_path / "fremd"
+    elsewhere.mkdir()
+    foreign = Path("/tmp/oi-aaaaaaaaaaaaaaaa")
+    foreign.unlink(missing_ok=True)
+    os.symlink(elsewhere, foreign)
+    try:
+        _names(monkeypatch, "aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb")
+        calls = _chrome_call(monkeypatch, b"%PDF-1.7")
+        assert _print(tmp_path) is True
+        assert foreign.is_symlink() and os.readlink(foreign) == str(elsewhere), "the foreign link stands as it was"
+        [(command, environment, temporary)] = calls
+        assert environment["TMPDIR"] == "/tmp/oi-bbbbbbbbbbbbbbbb" and not Path("/tmp/oi-bbbbbbbbbbbbbbbb").exists()
+        assert list(elsewhere.iterdir()) == []
+    finally:
+        foreign.unlink(missing_ok=True)
+
+
+def test_without_a_free_name_nothing_is_printed_and_nothing_is_removed(tmp_path, monkeypatch):
+    taken = [Path(f"/tmp/oi-{letter * 16}") for letter in "cde"]
+    for link in taken:
+        link.unlink(missing_ok=True)
+        os.symlink(tmp_path, link)
+    try:
+        _names(monkeypatch, "c" * 16, "d" * 16, "e" * 16)
+        calls = _chrome_call(monkeypatch, b"%PDF-1.7")
+        assert _print(tmp_path) is False and calls == []       # Chrome is not started without its own link
+        assert all(link.is_symlink() and os.readlink(link) == str(tmp_path) for link in taken)
+    finally:
+        for link in taken:
+            link.unlink(missing_ok=True)
+
+
+def test_a_link_that_was_replaced_meanwhile_is_not_removed(tmp_path, monkeypatch):
+    """Someone replaces the link while Chrome runs: what stands there afterwards is not this code's."""
+    import subprocess
+    from open_intelligence.cases import report
+    other = tmp_path / "anderes"
+    other.mkdir()
+    _names(monkeypatch, "f" * 16)
+    link = Path("/tmp/oi-" + "f" * 16)
+    link.unlink(missing_ok=True)
+
+    def run(command, **options):
+        link.unlink()
+        os.symlink(other, link)
+        target = next(a.split("=", 1)[1] for a in command if a.startswith("--print-to-pdf="))
+        Path(target).write_bytes(b"%PDF-1.7")
+        return subprocess.CompletedProcess(command, 0, b"", b"")
+    monkeypatch.setattr(report.subprocess, "run", run)
+    try:
+        assert _print(tmp_path) is True
+        assert link.is_symlink() and os.readlink(link) == str(other)
+    finally:
+        link.unlink(missing_ok=True)
+
+
+def test_an_error_while_the_link_is_removed_does_not_change_the_result(tmp_path, monkeypatch):
+    """The PDF is made; removing the link fails. The result stands, and the link is left (it holds nothing)."""
+    _names(monkeypatch, "9" * 16)
+    link = Path("/tmp/oi-" + "9" * 16)
+    link.unlink(missing_ok=True)
+    _chrome_call(monkeypatch, b"%PDF-1.7")
+    real = os.unlink
+
+    def unlink(path, *more, **options):
+        if str(path) == str(link):
+            raise PermissionError(1, "Operation not permitted")
+        return real(path, *more, **options)
+    monkeypatch.setattr(os, "unlink", unlink)
+    try:
+        assert _print(tmp_path) is True
+        assert link.is_symlink()
+    finally:
+        monkeypatch.setattr(os, "unlink", real)
+        link.unlink(missing_ok=True)
+
+
+# -- final review of K1, point 2: where the requests of the page go ---------------------------------
+
+def test_the_port_the_page_is_pointed_at_refuses_and_cannot_be_taken_while_chrome_runs(tmp_path, monkeypatch):
+    """On ``3cbdc84`` the requests went to port 9 of this machine, on the assumption that nothing listens
+    there; a process that did received the addresses the page names. Now the port is one this call holds
+    without listening: a connection is refused and nobody else can listen on it while Chrome runs."""
+    import subprocess
+    from open_intelligence.cases import report
+    seen = {}
+
+    def run(command, **options):
+        port = int(next(a for a in command if a.startswith("--proxy-server=")).rsplit(":", 1)[1])
+        seen["port"] = port
+        probe = socket.socket()
+        probe.settimeout(2)
+        seen["connect"] = probe.connect_ex(("127.0.0.1", port))
+        probe.close()
+        other = socket.socket()
+        try:
+            other.bind(("127.0.0.1", port))
+            other.listen(1)
+            seen["taken"] = True
+        except OSError:
+            seen["taken"] = False
+        finally:
+            other.close()
+        target = next(a.split("=", 1)[1] for a in command if a.startswith("--print-to-pdf="))
+        Path(target).write_bytes(b"%PDF-1.7")
+        return subprocess.CompletedProcess(command, 0, b"", b"")
+    monkeypatch.setattr(report.subprocess, "run", run)
+    assert _print(tmp_path) is True
+    assert seen["port"] != 9 and seen["connect"] != 0, "a connection to the port is refused"
+    assert seen["taken"] is False, "no other process can listen on the port meanwhile"
+    free = socket.socket()                                      # afterwards the port is given back
+    free.bind(("127.0.0.1", seen["port"]))
+    free.close()

@@ -1419,3 +1419,88 @@ def test_a_killed_analysis_process_leaves_no_result_and_its_transmissions_count_
     finally:
         server.shutdown()
         server.server_close()
+
+
+# == final review of K1 (``3cbdc84``) ==================================================================
+# 3: the proof is kept, with its entry in the directory, or there is none
+
+def test_the_directory_of_the_proof_is_synchronized_and_a_failure_there_leaves_no_proof(root, monkeypatch):
+    """Point 3: on ``3cbdc84`` the file was synchronized, its entry in the directory was not. A proof whose
+    entry is not known to be kept is no proof: if the directory cannot be synchronized, the entry is taken back
+    and the caller gets a refusal."""
+    import stat
+    original(root, "offen", TEXT)
+    ctx = context(root, "offen")
+    runs = ctx.directory / protection.RUNS
+    real, synced, fail = os.fsync, [], []
+
+    def fsync(fd):
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            synced.append(os.fstat(fd).st_ino)
+            if fail:
+                raise OSError(5, "Input/output error")
+        return real(fd)
+    monkeypatch.setattr(os, "fsync", fsync)
+    proof = protection.record_run(ctx, WITH_CONSENT, "a" * 32, [used_permit(ctx)])
+    assert os.stat(runs).st_ino in synced, "the directory that holds the proof was synchronized"
+    assert os.stat(runs.parent).st_ino in synced, "and, as the directory was new, the one that holds it"
+    assert protection.read_run(ctx, "a" * 32)["proof_sha256"] == proof["proof_sha256"]
+    fail.append(True)
+    kept = used_permit(ctx)
+    with pytest.raises(StoreError) as caught:
+        protection.record_run(ctx, WITH_CONSENT, "b" * 32, [kept])
+    assert "could not be written" in str(caught.value.detail)
+    assert sorted(p.name for p in runs.iterdir()) == [f"{'a' * 32}.json"], "the entry of the second one is taken back"
+    with pytest.raises(StoreError):
+        protection.read_run(ctx, "b" * 32)
+    fail.clear()                                          # the requests are still known: the run can be recorded
+    assert protection.record_run(ctx, WITH_CONSENT, "b" * 32, [kept])["run"] == "b" * 32
+
+
+# 4: a used permit stands in the proof of one run
+
+def test_one_used_permit_does_not_get_into_the_proofs_of_two_runs_at_once(root, monkeypatch):
+    """Point 4: ``record_run`` read the register of used permits, wrote the proof and only then took the
+    permits out. Two calls at the same time, for two runs, both found the same permit. Here both are inside
+    ``record_run`` at once: each waits, where it writes, until the other one is there too."""
+    import stat
+    original(root, "offen", TEXT)
+    ctx = context(root, "offen")
+    shared = used_permit(ctx)
+    real, both = os.fsync, threading.Barrier(2)
+
+    def fsync(fd):
+        if not stat.S_ISDIR(os.fstat(fd).st_mode):
+            try:
+                both.wait(timeout=3)                       # the other call is writing too (or was refused before)
+            except threading.BrokenBarrierError:
+                pass
+        return real(fd)
+    monkeypatch.setattr(os, "fsync", fsync)
+    outcomes = {}
+
+    def record(run):
+        try:
+            outcomes[run] = protection.record_run(ctx, WITH_CONSENT, run, [shared])["run"]
+        except StoreError as error:
+            outcomes[run] = error
+    threads = [threading.Thread(target=record, args=(letter * 32,)) for letter in "ab"]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(30)
+    recorded = [run for run, outcome in outcomes.items() if outcome == run]
+    assert len(recorded) == 1, outcomes
+    assert len(proofs(root)) == 1 and proofs(root)[0]["run"] == recorded[0]
+    with pytest.raises(StoreError):                        # and never again, for a third run
+        protection.record_run(ctx, WITH_CONSENT, "c" * 32, [shared])
+
+
+def test_one_used_permit_is_not_named_twice_in_one_proof(root):
+    original(root, "offen", TEXT)
+    ctx = context(root, "offen")
+    once = used_permit(ctx)
+    with pytest.raises(StoreError):
+        protection.record_run(ctx, WITH_CONSENT, "a" * 32, [once, dict(once)])
+    assert proofs(root) == []
+    assert protection.record_run(ctx, WITH_CONSENT, "a" * 32, [once])["run"] == "a" * 32   # nothing was used up

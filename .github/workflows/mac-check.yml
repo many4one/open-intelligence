@@ -96,6 +96,26 @@ jobs:
           # the summary with the failures is still published.
           exit "$code"
 
+      - name: The PDF print with the Chrome of this runner (run or skipped, said explicitly)
+        if: always()
+        run: |
+          set +e
+          # K1: the test with a real Chrome is skipped where no Chrome is installed. The summary says which of
+          # the two happened here, with the path of the Chrome that was found, instead of leaving it to a count.
+          found=$(uv run --locked --group documents --group embeddings python -c "from open_intelligence.cases import report; print(report.find_chrome() or '')")
+          uv run --locked --group documents --group embeddings pytest -q -rs -p no:cacheprovider \
+              tests/test_case_package.py -k real_chrome > work/chrome-test.txt 2>&1
+          result=$(tail -1 work/chrome-test.txt)
+          if [ -z "$found" ]; then
+            echo "Chrome test: SKIPPED (no Chrome on this runner): $result" | tee work/chrome.txt
+          elif grep -q "1 passed" work/chrome-test.txt; then
+            echo "Chrome test: RUN and passed, with $found: $result" | tee work/chrome.txt
+          else
+            echo "Chrome test: RUN and NOT passed, with $found: $result" | tee work/chrome.txt
+            tail -30 work/chrome-test.txt
+            exit 1
+          fi
+
       - name: Real corpus (from the latest search comparison) and sample PDFs
         if: always()
         env:
@@ -143,6 +163,7 @@ jobs:
             echo; echo '```'; cat work/versions.txt work/install.txt 2>/dev/null; echo '```'
             grep -q "exit 0," work/install.txt 2>/dev/null || { echo "Install log:"; echo '```'; tail -40 work/install-log.txt 2>/dev/null; echo '```'; }
             echo; cat work/other-fs.txt 2>/dev/null
+            echo; cat work/chrome.txt 2>/dev/null
             echo; echo "### Tests (offline)"; echo '```'; grep -vE "^(PASSED|SKIPPED) " work/tests.txt 2>/dev/null | tail -40; echo '```'
             echo; echo "### Corpus"; echo '```'; tail -12 work/corpus.txt 2>/dev/null; echo '```'
             echo; cat work/measure.md 2>/dev/null || echo "not measured (see job log)"

@@ -33,6 +33,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import socket
 import shutil
 import subprocess
 
@@ -424,9 +425,10 @@ CHROME_FLAGS = (
     "--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
     "--disable-extensions", "--disable-component-update", "--disable-sync", "--disable-breakpad",
     # A report page is a local file. What it names on the network (an image, a font, a style sheet) is not
-    # fetched: every request of the page is pointed at a closed port of this machine. This is a setting of
-    # the browser, examined on one version (Anhang D); it is no enforced network isolation.
-    "--proxy-server=http://127.0.0.1:9", "--proxy-bypass-list=<-loopback>",
+    # fetched: every request of the page is pointed at a port of this machine that ``print_pdf`` holds and
+    # does not listen on (``--proxy-server``, added there). This is a setting of the browser, examined on one
+    # version (Anhang D); it is no enforced network isolation.
+    "--proxy-bypass-list=<-loopback>",
     "--no-pdf-header-footer", "--generate-pdf-document-outline")
 
 
@@ -440,29 +442,59 @@ def print_pdf(page_path: Path, pdf_path: Path, chrome: str | None = None, timeou
     disk cache, the place for crash data and Chrome's temporary files all lie there and are removed with the
     staging, also when Chrome fails or is stopped. Chrome puts a socket into its temporary directory, whose
     path must be short; so that directory is reached through a link with a short name (``/tmp/oi-…``), which
-    holds nothing itself and is removed here."""
+    holds nothing itself and is removed here.
+
+    **Where the page's requests go:** to a port on the loopback address that this call binds and never
+    listens on, for as long as Chrome runs. A connection to it is refused, and no other process can listen
+    there meanwhile. (A fixed port, as until the final review, is closed only if nothing happens to listen
+    on it; whoever did received the addresses the page names.) This directs what Chrome sends as requests of
+    the page, if Chrome honours the setting; it does not prevent Chrome or the system from using the network.
+
+    **Whose link it is:** only a link this call made itself is removed, and only while it still points where
+    this call pointed it. A name that is taken is left as it is and another one is drawn (three attempts;
+    without a link of its own Chrome is not started). An error while the link is removed changes nothing of
+    the result. If this process is killed, nobody removes the link: it stays in ``/tmp``, points into the
+    staging (which ``sweep`` removes later) and holds nothing."""
     chrome = chrome or find_chrome()
     if not chrome:
         return False
     scratch = Path(scratch)
     profile, temporary = scratch / "profil", scratch / "tmp"
-    link = None
+    link = holder = None
     try:
+        holder = socket.socket(socket.AF_INET, socket.SOCK_STREAM)    # bound, never listening: refuses, and is ours
+        holder.bind(("127.0.0.1", 0))
+        nowhere = f"--proxy-server=http://127.0.0.1:{holder.getsockname()[1]}"
         for directory in (profile, temporary):
             directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         environment = {**os.environ, "XDG_CONFIG_HOME": str(scratch / "xdg-config"),
                        "XDG_CACHE_HOME": str(scratch / "xdg-cache")}
+        target = str(temporary.resolve())
         if Path("/tmp").is_dir():
-            link = Path("/tmp") / f"oi-{secrets.token_hex(4)}"
-            os.symlink(temporary.resolve(), link)                 # fails if the name exists; then nothing is printed
+            for _ in range(3):
+                candidate = Path("/tmp") / f"oi-{secrets.token_hex(8)}"
+                try:
+                    os.symlink(target, candidate)                 # fails if the name exists: that one is not ours
+                except FileExistsError:
+                    continue
+                link = candidate                                  # made here, and only now known as ours
+                break
+            if link is None:
+                return False
             environment["TMPDIR"] = str(link)
-        subprocess.run([chrome, *CHROME_FLAGS, f"--user-data-dir={profile}", f"--disk-cache-dir={scratch / 'cache'}",
+        subprocess.run([chrome, *CHROME_FLAGS, nowhere, f"--user-data-dir={profile}", f"--disk-cache-dir={scratch / 'cache'}",
                         f"--crash-dumps-dir={scratch / 'crash'}", f"--print-to-pdf={pdf_path}",
                         Path(page_path).resolve().as_uri()],
                        capture_output=True, timeout=timeout, check=False, env=environment)
     except (OSError, subprocess.TimeoutExpired):
         return False
     finally:
-        if link is not None and link.is_symlink():
-            link.unlink()
+        if holder is not None:
+            holder.close()
+        if link is not None:
+            try:
+                if os.readlink(link) == target:                   # still the link made here
+                    os.unlink(link)
+            except OSError:
+                pass                                              # left behind: it holds nothing
     return pdf_path.exists() and pdf_path.read_bytes()[:4] == b"%PDF"

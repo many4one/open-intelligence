@@ -3040,7 +3040,7 @@ Text, ein Bild an einer IP-Adresse und ein Stylesheet an einem Namen im Netz nen
 |---|---|---|
 | Legt Chrome Seiteninhalt im Profil ab? | Ja: das Kennwort der Probeseite stand in `History`, in zwei Sitzungsdateien und in einer Datenbank des Profils | Das Profil liegt in der Zwischenablage neben dem Inhalt (nicht im Paket) und wird mit ihr entfernt, auch bei Fehler und Abbruch |
 | Dateien außerhalb des Profils? | `~/.config/…/Crash Reports/` (angelegt, hier ohne Absturz leer); fünf Dateien `.org.chromium.Chromium.*` und ein Verzeichnis mit Socket im temporären Verzeichnis des Systems, bei Erfolg sofort wieder entfernt; nach einem `SIGKILL` blieben das Socket-Verzeichnis und einmal eine dieser Dateien zurück (das Kennwort stand nicht darin) | Absturzdaten, Cache, Chromes eigene Konfiguration und sein temporäres Verzeichnis liegen in der Zwischenablage. Im Nachlauf mit `strace`: keine Datei außerhalb, nichts zurückgelassen |
-| Netzverbindungen? | Ja: `connect` zur IP-Adresse des Bildes und zum Proxy der Umgebung für das Stylesheet. »Hintergrundnetz aus« betrifft nur Chromes eigene Dienste, nicht was die Seite nennt | Alle Anfragen der Seite gehen an einen geschlossenen Port dieses Rechners (`--proxy-server=http://127.0.0.1:9`); beobachtet: nur `connect` zu `127.0.0.1:9`. Das PDF entsteht trotzdem |
+| Netzverbindungen? | Ja: `connect` zur IP-Adresse des Bildes und zum Proxy der Umgebung für das Stylesheet. »Hintergrundnetz aus« betrifft nur Chromes eigene Dienste, nicht was die Seite nennt | Alle Anfragen der Seite gehen an einen Port dieses Rechners; beobachtet: nur `connect` dorthin. Das PDF entsteht trotzdem. (Zunächst der feste Port 9, auf die Annahme hin, dass dort nichts lauscht; seit der abschließenden Nachprüfung ein vom druckenden Prozess gehaltener Port, siehe dort) |
 | Fehlerpfade | – | Start unmöglich, Zeitüberschreitung, kein brauchbares PDF: je Test; die Ausgabe von Chrome wird verworfen, nicht protokolliert |
 
 Ein Befund der Untersuchung bestimmt die Umsetzung: Chrome legt in seinem temporären Verzeichnis einen Socket an.
@@ -3165,6 +3165,55 @@ weiter gelten):
 - Ein Dateisystem ohne harte Verweise erhält keinen Laufnachweis; Modellläufe sind dort nicht speicherbar.
 - Der Dateiname eines ungültigen Dokuments erscheint in der Ausgabe von Docling auf dem Terminal.
 - Die Messwerte stammen vom kleinen Datensatz auf einer virtuellen Maschine; Fallwege sind nicht gemessen.
+
+**Nachtrag K1, abschließende Nachprüfung (29.11.2026).** Geprüfter Stand `3cbdc84`. Fünf Punkte; die Architektur
+von K1 steht nicht erneut zur Diskussion. Elf neue Tests; die sieben zu den Punkten 1, 3 und 4 liefen vor den
+Änderungen gegen den Code von `3cbdc84` und waren dort alle am Verhalten rot. Punkt 2 ist mit einem echten Lauf
+nachgestellt.
+
+| Punkt | Auf `3cbdc84` | Jetzt |
+|---|---|---|
+| 1. Eigentümerschaft des Chrome-Verweises | **Bestätigt.** War der gezogene Name unter `/tmp` schon vergeben, scheiterte das Anlegen, und beim Aufräumen wurde der dort stehende, fremde Verweis entfernt. Ein Fehler beim Entfernen des Verweises ging als Ausnahme durch und überdeckte das Ergebnis | Nur ein selbst erfolgreich angelegter Verweis wird entfernt, und nur solange er noch dorthin zeigt, wohin dieser Aufruf ihn gesetzt hat. Bei vergebenem Namen wird ein anderer gezogen (drei Versuche, 16 Hex-Zeichen); ohne eigenen Verweis wird Chrome nicht gestartet. Ein Fehler beim Entfernen ändert das Ergebnis nicht; der Verweis bleibt dann stehen |
+| 2. Chrome-Proxy | **Bestätigt (nachgestellt).** Ein Prozess, der auf `127.0.0.1:9` lauscht, erhielt bei einem echten Druck drei Anfragen: `GET http://192.0.2.1/pixel.png?fall=…` mit vollständiger Adresse samt Abfrageteil, und für HTTPS `CONNECT` mit Rechnername und Port. Die Einstellung schützte also nur, solange dort zufällig nichts lauscht | Der Port ist einer, den der Aufruf selbst an der Schleifenadresse bindet und auf dem er nie lauscht, solange Chrome läuft: Eine Verbindung wird abgewiesen, und kein anderer Prozess kann dort währenddessen lauschen (Test). Nachlauf mit `strace`: drei `connect`, alle zu diesem Port, PDF erstellt |
+| 3. Dauerhaftigkeit des Laufnachweises | **Bestätigt.** Die Datei wurde synchronisiert, ihr Verzeichniseintrag nicht; nach einem Stromausfall konnte ein als geschrieben gemeldeter Nachweis fehlen | Nach dem Verlinken wird das Verzeichnis synchronisiert, und wenn es neu angelegt wurde, auch das darüber. Erst dann gilt der Lauf als nachgewiesen |
+| 4. Derselbe Bescheid in zwei Nachweisen | **Bestätigt.** Zwei gleichzeitige Aufrufe von `record_run` für zwei Läufe schrieben beide einen Nachweis mit demselben eingelösten Bescheid; auch zweimal im selben Aufruf genannt wurde er angenommen | Die Bescheide werden einzeln unter der Sperre des Registers herausgenommen, bevor etwas geschrieben wird. Von zwei gleichzeitigen Aufrufen bekommt einer den Bescheid, der andere wird abgelehnt; zweimal im selben Aufruf: abgelehnt. Scheitert der Aufruf, gehen die Bescheide zurück ins Register |
+| 5. macOS-Workflow | Aus der Zahl der übersprungenen Tests war nicht zu ersehen, ob der Test mit echtem Chrome lief | Ein eigener Schritt führt den Test aus und schreibt in die Zusammenfassung »Chrome test: RUN and passed, with <Pfad>« oder »SKIPPED (no Chrome on this runner)«; läuft er und besteht nicht, scheitert der Workflow |
+
+*Zu Punkt 1, Verhalten bei `SIGKILL` des übergeordneten Prozesses:* Niemand entfernt dann den Verweis. Er bleibt
+unter `/tmp` stehen, zeigt in die Zwischenablage (die `sweep` beim nächsten Lauf entfernt, weil ihr Prozess nicht
+mehr lebt; danach zeigt er ins Leere) und enthält selbst nichts. `sweep` kennt den Verweis nicht und entfernt ihn
+nicht. Chrome ist ein Kindprozess und wird nicht mit beendet; es schreibt weiter in das Arbeitsverzeichnis der
+Zwischenablage, bis es fertig ist oder `sweep` sie entfernt. Der gehaltene Port wird mit dem Ende des Prozesses
+frei; ein laufendes Chrome richtet seine Anfragen weiter an diesen Port, auf dem dann ein anderer Prozess lauschen
+könnte. Das ist nicht behoben.
+
+*Zu Punkt 2, welche Sicherheit die Einstellung tatsächlich bietet:*
+
+| | |
+|---|---|
+| Gegeben (beobachtet, Chrome for Testing 158 unter Linux) | Was die Seite im Netz nennt (HTTP, HTTPS, Name oder IP-Adresse), fragt Chrome über den eingestellten Proxy an. Dort wird die Verbindung abgewiesen; nichts verlässt den Rechner, und kein anderer Prozess kann die Anfragen entgegennehmen, solange der druckende Prozess lebt |
+| Nicht gegeben | Eine erzwungene Netzisolation. Die Einstellung wirkt nur, soweit Chrome sie beachtet. Nicht untersucht sind andere Protokolle und Wege (etwa WebRTC, DNS-Vorabauflösung, QUIC), andere Versionen, Chrome unter macOS, und was Chrome außerhalb des Seitenladens von sich aus sendet (dagegen stehen nur die Schalter »Hintergrundnetz aus« und »keine Komponentenaktualisierung«) |
+| Folge | Die verbindliche Netzisolation bleibt eine **offene Architekturanforderung** (ADR-079, Nicht-Entscheidungen; `docs/plan.md`). Kein Dokument und kein Vermerk behauptet sie |
+
+*Zu Punkt 3, Fehlerverhalten und Verbleib des Nachweises, eindeutig:*
+
+| Fehler | Was am Ort des Nachweises steht | Ergebnis von `record_run` | Bescheide |
+|---|---|---|---|
+| vor dem Verlinken (Verzeichnis, Öffnen, Schreiben, Leeren, Synchronisieren der Datei) | nichts | Ablehnung | zurück im Register |
+| beim Verlinken: Name vergeben | was dort stand, unverändert | Ablehnung »recorded already« | zurück im Register |
+| beim Verlinken: Dateisystem kann nicht verlinken | nichts | Ablehnung | zurück im Register |
+| beim Synchronisieren des Verzeichnisses | nichts: der eben angelegte Eintrag wird zurückgenommen | Ablehnung | zurück im Register |
+| beim Synchronisieren des Verzeichnisses, und das Zurücknehmen scheitert auch | eine vollständige Datei, deren Verbleib nach einem Stromausfall ungewiss ist | Ablehnung, die genau das sagt; der Befehl speichert kein Ergebnis dieses Laufs | zurück im Register |
+| keiner | der Nachweis, mit synchronisiertem Verzeichniseintrag | der Nachweis | aus dem Register entfernt |
+
+Im vorletzten Fall kann die stehengebliebene Datei später als Nachweis gelesen werden, wenn jemand ihre Kennung
+kennt; der Befehl, der sie schrieb, hat sie verworfen und nennt sie nirgends. Die Markierung »verwendet« wird
+ebenfalls mit ihrem Verzeichnis synchronisiert, bevor die Transaktion abgeschlossen wird, die sich auf sie
+stützt; scheitert das, wird nichts gespeichert und der Nachweis bleibt verbraucht.
+
+*Geänderte bestehende Tests:* der Test der Chrome-Einstellungen aus dem vorigen Nachtrag erwartet statt des festen
+Ports 9 einen Port über 1023 und einen Verweis mit bis zu 30 Zeichen (der Name ist jetzt länger). Im Wegeinventar:
+`cases/report.py` mit einem gebundenen, nie benutzten Socket; `data/protection.py` mit sieben Schreibstellen.
 
 *Vor der endgültigen Abnahme von K1 offen:* die abschließende unabhängige Code- und Architekturprüfung und die
 Abnahme auf dem MacBook des Eigentümers.
