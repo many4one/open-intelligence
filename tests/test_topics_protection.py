@@ -793,7 +793,7 @@ def test_a_claim_made_while_its_case_is_deleted_is_not_stored(root, data):
     }
     # K1 (ADR-079, way 15): proposals of a model are stored only with the proof of the run they came from
     run = proven(knowledge.ctx, knowledge.authority, {"provider": "lokal", "model": "m", "external": False},
-                 [data["statement"].sha256], result='{"text": "Vorschlag."}')
+                 [data["statement"].sha256], proposals=[{"text": "Vorschlag.", "kind": "hypothese"}])
     threads = {name: while_a_deletion_runs(root, call) for name, call in list(calls.items())[:1]}
     thread, outcome, release = threads["add_claim"]
     second = threading.Thread(target=lambda: outcome.setdefault("propose", calls["propose"]()))
@@ -1013,7 +1013,8 @@ PREPARED = {
     # K1 (ADR-079, way 15): a run that names an original is stored only with the proof of the run
     "proposal": lambda root, data: store_of(root).propose(
         proven(store_of(root).ctx, store_of(root).authority, {"provider": "lokal", "model": "m", "external": False},
-               [data["statement"].sha256], result='{"text": "Vorschlag.", "quote": ' + __import__("json").dumps(QUOTE) + "}"),
+               [data["statement"].sha256], proposals=[{"text": "Vorschlag.", "kind": "hypothese", "evidence": [
+                   {"sha256": data["statement"].sha256, "quote": QUOTE}]}]),
         [{"text": "Vorschlag.", "kind": "hypothese", "case": "altersvorsorge",
           "evidence": [{"sha256": data["statement"].sha256, "quote": QUOTE}]}], actor="jutta"),
     "relationship": lambda root, data: store_of(root).assign(data["topic"], "case", "altersvorsorge", actor="jutta"),

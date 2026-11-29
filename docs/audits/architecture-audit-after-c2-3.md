@@ -2915,6 +2915,7 @@ bräuchte eine eigene Architekturentscheidung.
 | Test | Änderung | Grund |
 |---|---|---|
 | `tests/test_k1_model_ways.py`: Konstante `SAID` (Antwort des Modells in den Tests aus Prüfpunkt 3) | die Antwort hat die Form von Vorschlagsobjekten (Wortlaut, Art, Belege), einmal zusätzlich als wörtliche Aussage | Punkt 2: Übernommen wird ein Objekt der Antwort. Der Test »nie eine wörtliche Aussage« prüft damit den strengeren Fall: Auch wenn das Modell selbst »wörtlich« sagt, wird es nicht so gespeichert |
+| `test_topics_protection.py`: Fall »proposal« und `test_a_claim_made_while_its_case_is_deleted_is_not_stored` | die Antwort des Laufs (Testhilfe `proven`) hat die Form von Vorschlagsobjekten statt einer freien Zeichenkette | Punkt 2; was die Tests prüfen (Löschung und Neuanlage eines Falls während des Speicherns), ist unverändert. Mit der alten Antwort scheiterte `propose` schon vor der geprüften Stelle; im ersten vollständigen Lauf auf `47ccdb0` waren beide deshalb rot |
 
 Kein Test wurde entfernt, übersprungen oder abgeschwächt. `authorize` und `Way` sind unverändert (eigener
 Bereinigungsschritt).
