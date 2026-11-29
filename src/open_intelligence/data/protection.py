@@ -136,8 +136,10 @@ WAYS = (
     WayOut(18, "git push of ratings (frozen)", ("review/gitsync.py", "review/ratings.py", "review/gold.py",
                                                "review/__main__.py"), EXEMPT,
            "ratings and originals of the public gold corpus from a store of its own; no content of a workspace"),
-    WayOut(19, "evaluation result file (frozen)", ("evaluation/__main__.py",), OPEN,
-           "found in the inventory for K1, not in appendix D: to be examined"),
+    WayOut(19, "evaluation result file (frozen)", ("evaluation/__main__.py", "evaluation/comparable.py"), EXEMPT,
+           "reads a document index named by its path, outside any workspace context, and writes counts, the "
+           "index's scope and providers, digests over all chunks, documents and captures, and the parameters "
+           "of the run; no wording, no chunk or document identifiers (examined in K1, appendix D)"),
 )
 
 
@@ -148,8 +150,9 @@ class Output(str, Enum):
 
 
 class Endpoint(str, Enum):
-    """Where a model runs, as the decision derives it (never as a caller states it)."""
-    LOCAL = "local"                                  # on this machine, registered for the workspace
+    """Where a model runs, as the decision derives it (never as a caller states it). A class says where a
+    request is addressed and what the operator registered. It is no proof of how the request is processed."""
+    LOCAL = "local"                                  # addressed to this machine and registered for the workspace
     TRUSTED = "administratively trusted"             # remote, declared by the operator as own infrastructure
     EXTERNAL = "external"                            # everything else
 
@@ -268,6 +271,7 @@ class Permit:
     endpoint: ModelEndpoint | None = None
     endpoint_class: str | None = None
     endpoint_checks: tuple = ()               # what was and was not checked about a local endpoint
+    local_verification: str | None = None     # for a local endpoint: "verified" or "not verified: …"
     issued: float = 0.0
 
     def record(self) -> dict:
@@ -278,7 +282,8 @@ class Permit:
                 "originals": list(self.originals), "content_sha256": self.content_sha256,
                 "files": len(self.files), "target": self.target,
                 **({"endpoint": {"base_url": self.endpoint.base_url, "class": self.endpoint_class,
-                                 "checks": list(self.endpoint_checks)}} if self.endpoint else {})}
+                                 "checks": list(self.endpoint_checks),
+                                 "local_verification": self.local_verification}} if self.endpoint else {})}
 
 
 PERMIT_SECONDS = 900        # an unused permit is dropped after this; no permit is kept beyond its operation
@@ -324,8 +329,10 @@ def outstanding() -> int:
 def redeem(permit, *, ctx, authority, way, operation: str, content_sha256: str, target: str | None = None,
            endpoint: ModelEndpoint | None = None) -> Permit:
     """Use a permit, once: it must be the very object this module issued in this process and not used or
-    withdrawn since, and it must name this workspace, authority, way, operation, content, target and
-    endpoint. Whatever the outcome, the permit is gone from the register afterwards."""
+    withdrawn since, and it must name this workspace, way, operation, content, target and endpoint, and have
+    been issued for this very authority object: an authority that merely equals it (same actor, purpose and
+    operations, made anew) is another one. Whatever the outcome, the permit is gone from the register
+    afterwards."""
     with _REGISTER:   # one holder at a time: of two uses of the same permit at most one finds it
         found = _ISSUED.pop(getattr(permit, "uid", None), None) if isinstance(permit, Permit) else None
     if found is None or found is not permit:
@@ -334,7 +341,9 @@ def redeem(permit, *, ctx, authority, way, operation: str, content_sha256: str, 
     if time.monotonic() - permit.issued > PERMIT_SECONDS:
         raise refused("the permit is too old; decide again")
     way = getattr(way, "value", way)
-    for name, mine, theirs in (("workspace", ctx.scope, permit.scope), ("authority", authority, permit.authority),
+    if authority is not permit.authority:   # the very authority the decision was made for, not one that equals it
+        raise refused("the permit was issued for another authority")
+    for name, mine, theirs in (("workspace", ctx.scope, permit.scope),
                                ("way", way, permit.way), ("operation", operation, permit.operation),
                                ("content", content_sha256, permit.content_sha256),
                                ("target", target, permit.target), ("endpoint", endpoint, permit.endpoint)):
@@ -480,6 +489,10 @@ def decide_output(ctx, authority, subject, way: Output, purpose: str, *, files, 
 
 
 TRUSTED_ENDPOINTS = "OI_TRUSTED_MODEL_ENDPOINTS"
+# What the guard of the model adapter establishes about a local endpoint before every request (step 3 of K1
+# builds the guard; the decision demands the results already).
+LOCAL_CHECKS = ("connected address", "process at the port", "model identity")
+MANDATORY_LOCAL_CHECKS = ("connected address",)   # where the socket is connected can always be established
 
 
 def _origin(url: str) -> tuple[str, str, int, str]:
@@ -551,22 +564,47 @@ def decide_model_request(ctx, authority, subject, endpoint: ModelEndpoint, reque
     **administratively trusted** needs no consent for the run but the same permission of every original;
     **local** needs READ and PROCESS. The level decides first: ``keine_externe_ki`` allows local only.
 
-    ``checks``: what the guard established about a local endpoint (process at the port, model file), each
-    (name, "passed" | "failed" | "not checked", detail); a failed check refuses, and what was not checked is
-    kept as not checked, never as passed."""
+    **The class "local" is no technical proof.** It says that the endpoint is registered for the workspace and
+    that the connection is addressed to this machine. Whether the registered runtime answers there, and with
+    the registered model, is established by the guard of the adapter and handed in as ``checks``; the
+    decision demands a result for every name in ``LOCAL_CHECKS`` and never fills one in itself:
+
+    - a check that is missing refuses (an adapter that does not check cannot ask a local model);
+    - a check that failed refuses;
+    - ``MANDATORY_LOCAL_CHECKS`` must have passed (they can always be made);
+    - any other may be "not checked", with the reason why it could not be made. The permit then says
+      "not verified" and names it. Nothing that was not checked is ever recorded as passed.
+
+    Each check is (name, "passed" | "failed" | "not checked", detail)."""
     if not _is_sha256(request_sha256) or not isinstance(operation, str) or not operation:
         raise refused("a model request is decided for its body (SHA-256) and its operation")
     authority.require(Operation.READ)
     facts = _subject_facts(ctx, authority, subject)
     kind, registration = endpoint_class(ctx, endpoint, env=env)
     level = _workspace_level(ctx, facts, kind)
-    checks = tuple((str(name), str(result), str(detail)) for name, result, detail in checks)
+    try:
+        checks = tuple((str(name), str(result), str(detail)) for name, result, detail in checks)
+    except (TypeError, ValueError):
+        raise refused("a check of a local endpoint is (name, result, detail)") from None
     if any(result not in ("passed", "failed", "not checked") for _, result, _ in checks):
         raise refused("a check of a local endpoint is passed, failed or not checked")
+    verification = None
     if kind is Endpoint.LOCAL:
+        names = [name for name, _, _ in checks]
+        missing = [name for name in LOCAL_CHECKS if names.count(name) != 1]
+        if missing or len(names) != len(LOCAL_CHECKS):
+            raise refused("a local model endpoint is asked only after these checks, each made once: "
+                          + ", ".join(LOCAL_CHECKS) + (f" (missing or repeated: {', '.join(missing)})" if missing else ""))
         failed = [f"{name}: {detail}" for name, result, detail in checks if result == "failed"]
         if failed:
             raise refused("the registered local model runtime is not what answers there: " + "; ".join(failed))
+        open_checks = [name for name, result, _ in checks if result != "passed"]
+        if any(name in MANDATORY_LOCAL_CHECKS for name in open_checks):
+            raise refused("a local model endpoint is not asked before these checks have passed: "
+                          + ", ".join(MANDATORY_LOCAL_CHECKS))
+        if any(result == "not checked" and not detail.strip() for _, result, detail in checks):
+            raise refused("a check that was not made names the reason")
+        verification = "verified" if not open_checks else "not verified: " + ", ".join(open_checks)
         _sources(ctx, authority, facts, (Operation.READ, Operation.PROCESS), passing_on=False)
     else:
         if kind is Endpoint.EXTERNAL:
@@ -579,4 +617,5 @@ def decide_model_request(ctx, authority, subject, endpoint: ModelEndpoint, reque
                          purpose, operation, subject.kind, facts.reference, facts.version_sha256, facts.originals,
                          level, request_sha256, endpoint=endpoint, endpoint_class=kind.value,
                          endpoint_checks=checks + ((("registration", "registered", json.dumps(
-                             registration, sort_keys=True)),) if registration else ()), issued=time.monotonic()))
+                             registration, sort_keys=True)),) if registration else ()),
+                         local_verification=verification, issued=time.monotonic()))

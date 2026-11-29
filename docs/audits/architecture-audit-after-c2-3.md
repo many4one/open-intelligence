@@ -2307,7 +2307,8 @@ ausdrücklich für R1 geplant, und der Git-Push der Bewertungen enthält keine I
 **Nachtrag K1: Bestandsaufnahme am Code vom 29.11.2026** (Stand `main`, Commit `6056165`). Vor der Umsetzung
 von K1 wurde die Liste nicht aus dieser Tabelle, sondern aus dem Quelltext neu gewonnen: Ein Scan
 (`tests/ways_scan.py`) erfasst in jedem Modul des Pakets die Aufrufe, die Dateien schreiben, Prozesse starten,
-Netzmodule einbinden oder HTTP-Antworten erzeugen. 36 Module haben solche Aufrufe. Jedes ist entweder einem Weg
+Netzmodule einbinden, HTTP-Antworten erzeugen, eine Datenbank öffnen oder Code dynamisch erreichen. 39 Module
+haben solche Aufrufe. Jedes ist entweder einem Weg
 in `data/protection.py:WAYS` zugeordnet oder mit Begründung als Stelle geführt, die im Speicher bleibt
 (`tests/test_ways_out.py`). Die Zahl der Aufrufe je Modul ist festgehalten: Ein neuer Aufrufer in einem schon
 bekannten Modul ändert die Zahl und lässt den Test scheitern, bis er eingeordnet ist.
@@ -2316,9 +2317,18 @@ Ergebnis gegenüber der Tabelle oben:
 
 - Die 18 Wege bestehen alle weiter und an den genannten Stellen. Zeilenangaben haben sich teils verschoben.
 - **Ein weiterer Weg (19):** `evaluation … --out` (eingefroren, `evaluation/__main__.py`) schreibt das Ergebnis
-  eines Vergleichslaufs als Datei an einen frei gewählten Ort, ohne Prüfstelle. Was die Datei enthält
-  (Kennzahlen und Kennungen oder auch Wortlaut), ist noch nicht untersucht; der Weg ist in `WAYS` als offen
-  geführt und wird in K1 untersucht und angebunden oder begründet ausgenommen.
+  eines Vergleichslaufs als Datei an einen frei gewählten Ort, ohne Prüfstelle. Untersucht:
+  - **Herkunft:** eine Indexdatei der Dokumentverarbeitung, die die Bedienperson mit ihrem Pfad nennt
+    (`comparable.snapshot`, `comparable.coverage`; nur lesend). Das Werkzeug arbeitet außerhalb jedes
+    Arbeitsbereichskontexts; der Index kann der eines Arbeitsbereichs sein.
+  - **Inhalt:** Zahl der Chunks, Dokumente und Erfassungen, die Bereichskennung des Index, die Namen der
+    Anbieter, je eine Prüfsumme über alle Chunks, alle Dokumente und alle Erfassungen, Angaben zu den Vektoren
+    (Modellname, Dimension, Prüfsumme), die Prüfsummen der Fragen- und Golddateien, die Parameter des Laufs.
+    Kein Wortlaut, keine Chunk- oder Dokumentkennung, kein SHA-256 eines Originals (Test).
+  - **Schutzprüfung:** keine. Der Weg ist als begründete Ausnahme geführt. Die Schutzentscheidung braucht einen
+    Arbeitsbereichskontext, den dieses Werkzeug nicht hat; eine Anbindung wäre eine funktionale Änderung eines
+    eingefrorenen Bausteins ohne Schutzgewinn, weil kein Inhalt hinausgeht. Verbleibend: Die Datei nennt die
+    Bereichskennung und die Anbieternamen eines privaten Index, wenn die Bedienperson einen solchen angibt.
 - `case compare` schreibt zusätzlich die Auftragsdatei `auftrag.json` in das Zielverzeichnis, bevor die
   Vergleichsseiten entstehen; das gehört zu Weg 4.
 - **Eine Abhängigkeit von `data/` nach oben bestand schon:** `ScopeContext.claim_index` band verzögert
@@ -2335,10 +2345,101 @@ Ergebnis gegenüber der Tabelle oben:
   die Arbeitsfassung (Weg 10), die Anzeige eines Originals steht oben unter den Stellen, die keine Wege nach
   außen sind.
 
-Grenzen des Scans: Er sieht Aufrufe mit den üblichen Namen (`write_text`, `open(…, "w")`, `os.replace`,
-`subprocess.run`, Einbinden von `socket`, `urllib.request` und ähnlichen, `…Response(…)`). Einen Schreibzugriff
-über eine Bibliothek, die das selbst tut (SQLite, Docling, Chrome), oder über einen dynamisch gebildeten Namen
-sieht er nicht.
+**Was der Scan sieht und was nicht.** Er löst Namen über die Importe und einfachen Zuweisungen eines Moduls
+auf. Damit sieht er Alias-Importe (`import subprocess as sp`, `from os import replace as move`), einem Namen
+zugewiesene Funktionen (`run = subprocess.run`) und Funktionen, die ohne Aufruf weitergereicht werden
+(`pool.submit(subprocess.run, …)`). Erfasst sind Schreibzugriffe (auch `os.write`, `os.sendfile`, `shutil`,
+`tempfile`, Archive), das Öffnen von Datenbanken, das Starten von Prozessen (auch `os.posix_spawn`, `os.fork`,
+`multiprocessing`), das Einbinden von Netzmodulen (auch `uvicorn`) und, als eigene Kategorie, dynamisch
+erreichter Code (`importlib.import_module`, `importlib.util.spec_from_file_location`, `eval`, `exec`,
+`__import__`, `ctypes`). Davon gibt es im Paket genau eine Stelle: Die eingefrorene Prüfoberfläche
+(`review/gold.py`) lädt ein Skript des Repositorys über `importlib.util`.
+
+**Der Scan ist kein Beweis der Vollständigkeit.** Er sieht nicht: was eine Bibliothek von sich aus tut (das
+Journal von SQLite, temporäre Dateien von Docling, das Profil von Chrome); einen zur Laufzeit gebildeten Namen
+(`getattr(os, name)`); einen Schreibzugriff über ein Objekt, dessen Methode anders heißt als üblich
+(`handle.write`); `VACUUM INTO` oder `ATTACH` in einer SQL-Anweisung; Code außerhalb des Pakets. Ein Test hält
+diese Fälle ausdrücklich als nicht erkannt fest.
+
+**Nachtrag K1, Korrektur von Prüfpunkt 1 nach der Codeprüfung (29.11.2026).** Geprüfter Stand `b252d98`.
+
+*Bestätigte Fehler, behoben, je mit Regressionstest:*
+
+| Fehler in `b252d98` | Behebung | Nachweis |
+|---|---|---|
+| **Zielsperre:** Die Sperrdatei eines Ziels wurde vor dem Freigeben der Sperre gelöscht. Ein wartender Prozess sperrte danach die gelöschte Datei, der nächste legte eine neue an: zwei Halter für ein Ziel. | Eine feste Zahl von Sperrdateien (64), nach dem aufgelösten Zielpfad gewählt, einmal angelegt und nie gelöscht oder ersetzt. Zwei Ziele können sich eine Datei teilen und warten dann aufeinander. | Mehrprozess-Test mit drei Prozessen: A hält, B hat die Datei offen und wartet, A gibt frei, C darf die Sperre nicht bekommen. Auf `b252d98` rot (»a third process got the target«). |
+| **Aufräumen löschte, was der Vermerk nannte:** `sweep` entfernte das Verzeichnis, dessen Pfad im Vermerk stand, sofern der Name passte. Ein an dessen Stelle gesetztes fremdes Verzeichnis oder ein veränderter Vermerk führte zum Löschen fremder Daten. | Der Vermerk hält Ort, Gerät und Inode fest. Entfernt wird nur über den geöffneten Ordner, ohne einem Link zu folgen, und nur das Verzeichnis mit diesem Gerät und Inode, das die Markierungsdatei des Vorgangs enthält. | Sechs Fälle (anderes Verzeichnis, Link, Vermerk zeigt woandershin, Vermerk nennt ein anderes Verzeichnis, Markierung fehlt, Vermerk beschädigt). Auf `b252d98` mit einem eigenen Lauf nachgestellt: das fremde Verzeichnis wurde gelöscht. |
+| **Bindung an die Autorität nach Gleichheit:** Ein Bescheid galt für jede Autorität mit gleichen Feldern. | Vergleich nach Identität: nur das Autoritätsobjekt, für das entschieden wurde. | Test mit einer feldgleichen, neu erzeugten Autorität. |
+| **Lokaler Endpunkt ohne jede technische Prüfung zugelassen:** `decide_model_request` ließ einen eingetragenen lokalen Endpunkt auch dann zu, wenn kein Prüfergebnis übergeben wurde. | Für die Klasse »lokal« verlangt die Entscheidung zu jeder Prüfung in `LOCAL_CHECKS` genau ein Ergebnis; ein fehlendes lehnt ab (unten). | Tests für fehlende, doppelte, fremde, gescheiterte und nicht durchgeführte Prüfungen. |
+| **Scanner übersah Alias-Importe und weitergereichte Funktionen.** | Namensauflösung je Modul, weitere Operationen, eigene Kategorien für Datenbanken und dynamischen Code. | 29 Fälle; vier weitere halten fest, was der Scan nicht sieht. |
+
+*Lücke zwischen Prüfung und Verschieben (geprüfte Bytes gleich freigegebene Bytes).* In `b252d98` wurden die
+Dateien des Aufrufers gehasht und dann als Verzeichnis verschoben. Zwischen dem zweiten Hashen und dem
+Umbenennen konnte jeder, der die Dateien noch offen hatte oder ihren Pfad kannte, sie ändern. Jetzt:
+
+1. **Versiegeln:** Der Schreiber liest jede bereitgestellte Datei über das geöffnete Verzeichnis und schreibt sie
+   in neue Dateien, die nur er angelegt hat, und hasht dabei. Verschoben werden diese Dateien, nicht die des
+   Aufrufers. Sie sind bis zum Platzieren schreibgeschützt; Gerät, Inode, Größe und Änderungszeiten sind
+   festgehalten.
+2. **Vergleich vor dem Verschieben:** Das versiegelte Verzeichnis wird neu gelistet und jede Datei mit dem
+   Festgehaltenen verglichen.
+3. **Vergleich nach dem Verschieben** über das offen gehaltene Verzeichnis; bei einer Abweichung wird die Ausgabe
+   wieder entfernt und die Freigabe scheitert.
+4. Über Dateisystemgrenzen wird aus den versiegelten Dateien kopiert und das Geschriebene gehasht.
+
+| Konstellation | Ergebnis |
+|---|---|
+| Der eigene Code des Aufrufers schreibt nach der Prüfung weiter (offen gebliebene Datei, später Schreibzugriff, hinzugefügte oder gelöschte Datei, zweiter Thread) | **ausgeschlossen:** Er trifft Dateien, die nicht verschoben werden (Test, 8 Fälle) |
+| Symbolischer Link, Hardlink oder etwas anderes als Datei und Verzeichnis in der Ausgabe | **ausgeschlossen** (Ablehnung) |
+| Ein anderer Prozess ändert eine versiegelte Datei, ersetzt sie (auch durch eine mit gleichem Inhalt), fügt eine hinzu, löscht eine, ändert Rechte oder Zeiten, zwischen Entscheidung und Verschieben | **erkannt, Ausgabe abgelehnt:** jede solche Änderung ändert Inode oder Änderungszeit (Test, 8 Fälle je Dateisystem) |
+| Dasselbe im Augenblick zwischen dem letzten Vergleich und dem Umbenennen | **erkannt, Ausgabe wieder entfernt** (Test). Der Inhalt lag dann für einen Augenblick im Ziel; das ist Erkennung, keine Verhinderung |
+| Ein Prozess desselben Benutzers oder root ändert in diesem Augenblick eine versiegelte Datei gezielt und stellt ihre Zeiten über eine verstellte Systemuhr wieder her | **nicht ausgeschlossen, außerhalb des Vertrauensmodells:** Ein solcher Prozess kann den Speicher lesen und das Ziel nachträglich ändern |
+| Fremder Code im selben Prozess | **außerhalb des Vertrauensmodells** (ADR-079, Abschnitt 9): Er kann jede Funktion ersetzen |
+
+*Vorhandene leere Zielverzeichnisse, verbindlich festgelegt:* Ein Zielverzeichnis, das existiert und leer ist,
+wird benutzt (wie die Befehle es beschreiben: »neuer oder leerer Ordner«); eine vorhandene Datei, ein Link
+oder ein Verzeichnis mit Einträgen wird abgelehnt. `rename` eines Verzeichnisses auf einen vorhandenen Namen
+gelingt unter Linux und macOS nur, wenn dort ein leeres Verzeichnis liegt. Der Schreiber sorgt deshalb erst für
+ein leeres Verzeichnis (selbst angelegt oder leer vorgefunden) und benennt dann darauf um. Legt jemand
+dazwischen etwas hinein oder ersetzt das Ziel durch eine Datei oder einen Link, scheitert das Umbenennen und
+nichts wird ersetzt. Ersetzt jemand das leere Verzeichnis durch ein anderes leeres, wird ein leeres Verzeichnis
+ersetzt und nichts geht verloren. Dateien werden mit einem Link platziert, der an einem vorhandenen Namen
+scheitert. **Ersetzt wird also nie etwas, das Inhalt trägt.** Tests für jeden dieser Fälle; sie laufen im
+macOS-Lauf mit.
+
+*Lokale Modellendpunkte.* Die Klasse »lokal« sagt: Der Endpunkt ist für den Bereich eingetragen, und die
+Verbindung ist an diesen Rechner adressiert. **Sie ist keine technische Prüfung des Modellprozesses.** Die
+Entscheidung verlangt vom Wächter des Adapters (Prüfpunkt 3) für jede Prüfung ein Ergebnis und trägt selbst
+keines ein:
+
+| Prüfung | fehlt | gescheitert | nicht durchführbar | bestanden |
+|---|---|---|---|---|
+| verbundene Adresse | Ablehnung | Ablehnung | **Ablehnung** (immer durchführbar) | weiter |
+| Prozess am Port | Ablehnung | Ablehnung | zugelassen mit Grund; Bescheid sagt »not verified« und nennt die Prüfung | weiter |
+| Modellidentität | Ablehnung | Ablehnung | wie Prozess am Port | weiter |
+
+Ein Bescheid für einen lokalen Endpunkt trägt »verified« nur, wenn alle drei bestanden sind. Eine nicht
+durchgeführte Prüfung wird nie als bestanden vermerkt. Offen für die Entscheidung des Eigentümers vor
+Prüfpunkt 3: ob bei `keine_externe_ki` eine nicht durchführbare Prüfung des Prozesses am Port zur Ablehnung
+führen soll (strenger als ADR-079, das sie als Plausibilitätsprüfung führt).
+
+*Nicht bestätigte Vermutungen:*
+
+- Dass `os.rename` unter macOS ein nicht leeres Verzeichnis oder eine Datei ersetzen könnte: nicht bestätigt
+  (POSIX, und im macOS-Lauf getestet). Die Festlegung oben hängt davon nicht mehr ab.
+- Dass die Bindung des Bescheids an Ziel, Inhalt, Vorgang oder Bereich umgehbar wäre: nicht bestätigt; die
+  bestehenden Tests dazu sind unverändert grün.
+
+*Bewusst akzeptierte Restrisiken:*
+
+- Die zwei Konstellationen außerhalb des Vertrauensmodells in der Tabelle oben.
+- Nach einer erkannten Änderung im Augenblick des Umbenennens lag die Ausgabe kurz im Ziel, bevor sie entfernt
+  wurde.
+- Die Sperrdateien der Ziele bleiben im Speicher liegen (höchstens 64, leer).
+- Die Erkennung synchronisierter Ordner bleibt eine Heuristik nach Pfadmustern.
+- Der Scan ist statisch (oben).
+- Der Test mit einem zweiten Dateisystem läuft nur, wo `/dev/shm` beschreibbar ist, also nicht unter macOS; die
+  übrigen Mehrprozess- und Dateisystemtests laufen dort.
 
 ## Anhang E: Bekannte Schwachstellen der Abhängigkeiten (Abfrage vom 28.11.2026)
 

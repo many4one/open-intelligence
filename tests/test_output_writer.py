@@ -5,6 +5,7 @@ is removed, what a running one holds is not."""
 from hashlib import sha256
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import subprocess
@@ -23,6 +24,7 @@ from protection_fixtures import AUTHORITY, PURPOSE, make_store, original, set_ma
 
 TEXT = b"Der Verband fordert einen Kostendeckel von zwoelf Promille. " * 3
 PAGE = "<h1>Bericht</h1><p>Kostendeckel</p>"
+TARGET_LOCK = re.compile(r"\.ziel-\d\d\.lock")
 OTHER_FS = Path("/dev/shm")
 other_file_system = pytest.mark.skipif(
     not OTHER_FS.is_dir() or not os.access(OTHER_FS, os.W_OK), reason="needs a second file system (/dev/shm)")
@@ -45,7 +47,8 @@ def shm():
 def nothing_left(root):
     yield
     assert protection.outstanding() == 0, "a permit was left in the register"
-    left = [p.name for p in (root / output.STAGING).iterdir()] if (root / output.STAGING).exists() else []
+    left = [p.name for p in (root / output.STAGING).iterdir() if not TARGET_LOCK.fullmatch(p.name)] \
+        if (root / output.STAGING).exists() else []       # the lock files of targets stay, by design
     assert left == [], f"stagings left in the store: {left}"
 
 
@@ -230,32 +233,131 @@ def test_a_target_that_appears_after_the_check_is_not_replaced(root, tmp_path, m
 
 # -- the files that move are the files that were decided -----------------------------------------------
 
-def _staged(root):
+def _own(root, part):
     [directory] = [p for p in (root / output.STAGING).iterdir() if p.is_dir()]
-    return directory / "inhalt"
+    return directory / part
 
 
-@pytest.mark.parametrize("change", ["content", "added", "removed"])
+def _folder(place, tmp_path, request):
+    if place == "same":
+        return tmp_path
+    if not OTHER_FS.is_dir():
+        pytest.skip("needs a second file system (/dev/shm)")
+    return request.getfixturevalue("shm")
+
+
+@pytest.mark.parametrize("change", ["content", "added", "removed", "open handle"])
 @pytest.mark.parametrize("place", ["same", "other"])
-def test_a_staged_file_changed_after_the_decision_does_not_go_out(root, tmp_path, monkeypatch, change, place, request):
-    if place == "other":
-        if not OTHER_FS.is_dir():
-            pytest.skip("needs a second file system (/dev/shm)")
-        folder = request.getfixturevalue("shm")
-    else:
-        folder = tmp_path
+def test_what_the_caller_does_to_its_staging_after_the_check_changes_nothing_that_goes_out(
+        root, tmp_path, monkeypatch, change, place, request):
+    """The files that move are copies only the writer made. A late write, a forgotten open handle or a file
+    added by the caller's code after the check reaches the caller's own files, which stay behind."""
+    folder = _folder(place, tmp_path, request)
+    sha = original(root, "offen", TEXT).sha256
+    with output.staging(context(root, "offen")) as stage:
+        (stage.path / "kern").mkdir()
+        (stage.path / "kern" / "seite.css").write_text("body{}")
+        handle = open(stage.path / "index.html", "w")        # the caller writes and forgets to close
+        handle.write(PAGE)
+        handle.flush()
 
-    def tamper(target):
-        staged = _staged(root)
-        if change == "content":
-            (staged / "index.html").write_text("<p>etwas anderes, Geschütztes</p>")
-        elif change == "added":
-            (staged / "geheim.txt").write_text("nicht entschieden")
-        else:
-            (staged / "kern" / "seite.css").unlink()
-    _after_the_decision(monkeypatch, tamper)
-    assert "issued for another content" in refusal(lambda: put_out(root, "offen", folder / "bericht"))
-    assert tree(folder) == ([] if place == "other" else ["store"] + [f"store/{p}" for p in tree(root)])
+        def late(target):
+            staged = _own(root, "inhalt")
+            if change == "content":
+                (staged / "index.html").write_text("<p>etwas anderes, Geschütztes</p>")
+            elif change == "added":
+                (staged / "geheim.txt").write_text("nicht entschieden")
+            elif change == "removed":
+                (staged / "kern" / "seite.css").unlink()
+            else:
+                handle.write("<p>später angehängt, nicht entschieden</p>")
+                handle.flush()
+        _after_the_decision(monkeypatch, late)
+        record = stage.release(AUTHORITY, originals_subject([sha]), Output.THIRD_PARTY, PURPOSE, folder / "bericht")
+        handle.close()
+    assert (folder / "bericht" / "index.html").read_text() == PAGE            # what was decided, nothing else
+    assert sorted(p.name for p in (folder / "bericht").rglob("*") if p.is_file()) == ["index.html", "seite.css"]
+    assert [f["sha256"] for f in record["files"]] == [sha256(PAGE.encode()).hexdigest(), sha256(b"body{}").hexdigest()]
+
+
+def _tamper_sealed(root, change, tmp_path):
+    sealed = _own(root, "geprueft")
+    if change == "content":
+        os.chmod(sealed / "index.html", 0o600)
+        (sealed / "index.html").write_text("<p>etwas anderes, Geschütztes</p>")
+        os.chmod(sealed / "index.html", 0o400)
+    elif change == "same content, other file":                # replaced by a file that hashes the same
+        (sealed / "index.html").unlink()
+        (sealed / "index.html").write_text(PAGE)
+        os.chmod(sealed / "index.html", 0o400)
+    elif change == "replaced by a link":
+        (tmp_path / "geheim.txt").write_text("nicht für draußen")
+        (sealed / "index.html").unlink()
+        (sealed / "index.html").symlink_to(tmp_path / "geheim.txt")
+    elif change == "second name":
+        os.link(sealed / "index.html", tmp_path / "zweiter-name.html")
+    elif change == "added":
+        (sealed / "geheim.txt").write_text("nicht entschieden")
+    elif change == "removed":
+        (sealed / "kern" / "seite.css").unlink()
+    elif change == "permissions":
+        os.chmod(sealed / "index.html", 0o666)
+    elif change == "touched":
+        os.utime(sealed / "index.html", (1, 1))
+
+
+SEALED_CHANGES = ["content", "same content, other file", "replaced by a link", "second name", "added", "removed",
+                  "permissions", "touched"]
+
+
+@pytest.mark.parametrize("change", SEALED_CHANGES)
+@pytest.mark.parametrize("place", ["same", "other"])
+def test_a_checked_file_changed_after_the_decision_does_not_go_out(root, tmp_path, monkeypatch, change, place, request):
+    """Another process reaches into the store and changes the sealed copy between the decision and the move:
+    every such change alters the file's inode or its time of last change, and the output is refused."""
+    folder = _folder(place, tmp_path, request)
+    before = tree(folder)
+    _after_the_decision(monkeypatch, lambda target: _tamper_sealed(root, change, tmp_path))
+    text = refusal(lambda: put_out(root, "offen", folder / "bericht"))
+    assert "changed after the decision" in text or "no plain file" in text
+    assert not (folder / "bericht").exists()
+    assert [p for p in tree(folder) if p not in before and "geheim" not in p and "zweiter" not in p and "store" not in p] == []
+
+
+@pytest.mark.parametrize("change", ["content", "added", "same content, other file"])
+def test_a_checked_file_changed_at_the_very_move_is_taken_back(root, tmp_path, monkeypatch, change):
+    """The last comparison has passed and the rename is about to happen when the sealed copy is changed. The
+    writer compares once more after the rename, through the directory it holds open, and removes the output."""
+    real = output._place_directory
+
+    def place(source_fd, source, parent_fd, name):
+        _tamper_sealed(root, change, tmp_path)
+        real(source_fd, source, parent_fd, name)
+    monkeypatch.setattr(output, "_place_directory", place)
+    assert "the output was removed again" in refusal(lambda: put_out(root, "offen", tmp_path / "bericht"))
+    assert not (tmp_path / "bericht").exists()
+
+
+def test_a_single_checked_file_changed_at_the_very_move_is_taken_back(root, tmp_path, monkeypatch):
+    real = output._place_file
+
+    def place(source_fd, source, parent_fd, name):
+        _tamper_sealed(root, "content", tmp_path)
+        real(source_fd, source, parent_fd, name)
+    monkeypatch.setattr(output, "_place_file", place)
+    assert "the output was removed again" in refusal(lambda: put_out(
+        root, "offen", tmp_path / "k.html", files={"index.html": PAGE}, single="index.html"))
+    assert not (tmp_path / "k.html").exists()
+
+
+def test_what_goes_out_can_be_read_and_changed_by_its_owner_like_any_file(root, tmp_path):
+    """Sealed files are read-only only until they are placed."""
+    put_out(root, "offen", tmp_path / "bericht")
+    put_out(root, "offen", tmp_path / "a.md", files={"a.md": "# Entwurf"}, single="a.md")
+    for path, mode in ((tmp_path / "bericht", 0o755), (tmp_path / "bericht" / "kern", 0o755),
+                       (tmp_path / "bericht" / "index.html", 0o644), (tmp_path / "a.md", 0o644)):
+        assert oct(path.stat().st_mode & 0o777) == oct(mode), path
+    (tmp_path / "a.md").write_text("# weitergeschrieben")
 
 
 def test_links_in_the_staging_are_refused(root, tmp_path):
@@ -322,9 +424,13 @@ CHILD = textwrap.dedent("""
     elif point == "after-decision":
         protection.redeem = die
     elif point == "during-copy":
-        os.fsync = die
+        real_fchmod = os.fchmod
+        os.fchmod = lambda fd, mode: die() if mode == 0o644 else real_fchmod(fd, mode)   # the first file of the copy
     elif point == "before-place":
         output._place_directory = die
+    elif point == "while-sealing":
+        real_copy = output._copy_tree
+        output._copy_tree = lambda *a, **k: (real_copy(*a, **k), die())[1]
     stage = output.Staging(context(root, "offen"))
     (stage.path / "index.html").write_text("<p>vertraulicher Inhalt</p>")
     (stage.path / "zwei.html").write_text("<p>zweite Datei</p>")
@@ -343,7 +449,7 @@ def _child(root, target, sha, point, **options):
                             stdout=subprocess.PIPE, stdin=subprocess.PIPE, text=True, **options)
 
 
-@pytest.mark.parametrize("point", ["before-decision", "after-decision", "before-place"])
+@pytest.mark.parametrize("point", ["while-sealing", "before-decision", "after-decision", "before-place"])
 def test_a_process_that_ends_at_any_point_leaves_nothing_in_the_target(root, tmp_path, point):
     sha = original(root, "offen", TEXT).sha256
     folder = tmp_path / "aus"
@@ -431,3 +537,209 @@ def test_a_level_removed_between_building_a_response_and_sending_it_stops_it(roo
     set_manifest(root, workspace_id(root, "offen"), protection=None)
     assert "not set or unknown" in refusal(lambda: output.respond(ctx, AUTHORITY, originals_subject([sha]),
                                                                   Output.INTERNAL, PURPOSE, body))
+
+
+# -- the lock of a target ------------------------------------------------------------------------------
+
+LOCKER = textwrap.dedent("""
+    import fcntl, os, sys
+    sys.path.insert(0, {tests!r})
+    from pathlib import Path
+    from open_intelligence.cli_common import context
+    from open_intelligence.data import output
+    root, target, mode = sys.argv[1:4]
+    stage = output.Staging(context(root, "offen"))
+    real = fcntl.flock
+    def flock(fd, operation):
+        if mode == "try" and operation == fcntl.LOCK_EX:          # do not wait: say whether the target is free
+            try:
+                real(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                print("busy", flush=True)
+                os._exit(0)
+            return
+        if mode == "wait" and operation == fcntl.LOCK_EX:
+            print("opened", flush=True)                           # the lock file is open, now wait for it
+        real(fd, operation)
+    output.fcntl.flock = flock
+    with stage._target_lock(Path(target)):
+        print("holds", flush=True)
+        sys.stdin.readline()
+    print("released", flush=True)
+    sys.stdin.readline()
+    os._exit(0)
+""")
+
+
+def _locker(root, target, mode):
+    code = LOCKER.format(tests=str(Path(__file__).parent))
+    return subprocess.Popen([sys.executable, "-c", code, str(root), str(target), mode],
+                            stdout=subprocess.PIPE, stdin=subprocess.PIPE, text=True)
+
+
+def test_a_target_is_held_by_one_process_at_a_time_also_while_others_wait(root, tmp_path):
+    """A holds the target. B has opened the lock file and waits. A releases, B holds. C must find the target
+    held. With a lock file that is removed on release, B would hold the removed file while C creates and locks
+    a new one: two holders of one target."""
+    target = tmp_path / "ziel"
+    original(root, "offen", TEXT)
+    first, second, third = _locker(root, target, "hold"), None, None
+    try:
+        assert first.stdout.readline().strip() == "holds"
+        second = _locker(root, target, "wait")
+        assert second.stdout.readline().strip() == "opened"        # B has the lock file open and blocks on it
+        first.stdin.write("\n")
+        first.stdin.flush()
+        assert first.stdout.readline().strip() == "released"
+        assert second.stdout.readline().strip() == "holds"         # B got it once A let go
+        third = _locker(root, target, "try")
+        assert third.stdout.readline().strip() == "busy", "a third process got the target while the second holds it"
+    finally:
+        for child in (first, second, third):
+            if child is not None:
+                child.kill()
+                child.wait(timeout=30)
+    lock_files = sorted(p.name for p in (root / output.STAGING).glob(".ziel-*.lock"))
+    assert len(lock_files) == 1                                    # one stable file for this target, kept
+    output.sweep(context(root, "offen"))
+    assert sorted(p.name for p in (root / output.STAGING).glob(".ziel-*.lock")) == lock_files
+
+
+def test_the_lock_files_of_targets_are_a_fixed_number_and_sweeping_keeps_them(root, tmp_path):
+    sha = original(root, "offen", TEXT).sha256
+    for number in range(output.TARGET_LOCKS * 2):
+        put_out(root, "offen", tmp_path / f"k{number}.txt", sha=sha, files={"a": "x"}, single="a")
+    locks = [p for p in (root / output.STAGING).iterdir()]
+    assert all(TARGET_LOCK.fullmatch(p.name) for p in locks) and 1 < len(locks) <= output.TARGET_LOCKS
+    assert output.sweep(context(root, "offen")) == []
+    assert sorted((root / output.STAGING).iterdir()) == sorted(locks)
+
+
+# -- an existing empty directory as target --------------------------------------------------------------
+
+def test_an_existing_empty_directory_is_used_and_nothing_else_is_ever_replaced(root, tmp_path, monkeypatch):
+    """The decided behaviour: a target directory that exists and is empty is taken (as the commands document:
+    "new or empty folder"). The rename replaces an empty directory only; whatever appears in or at the target
+    after the check stops the output and stays as it is. The same on Linux and macOS."""
+    target = tmp_path / "ziel"
+    target.mkdir()
+    put_out(root, "offen", target)
+    assert (target / "index.html").read_text() == PAGE
+
+    cases = {
+        "a file put into the empty directory": lambda t: (t / "fremd.txt").write_text("von jemand anderem"),
+        "the empty directory replaced by a file": lambda t: (t.rmdir(), t.write_text("von jemand anderem")),
+        "the empty directory replaced by a link to a directory": lambda t: (t.rmdir(), t.symlink_to(tmp_path / "woanders")),
+        "the empty directory replaced by a link to nothing": lambda t: (t.rmdir(), t.symlink_to(tmp_path / "nichts")),
+    }
+    (tmp_path / "woanders").mkdir()
+    for number, (what, change) in enumerate(cases.items()):
+        target = tmp_path / f"ziel-{number}"
+        target.mkdir()
+        _after_the_decision(monkeypatch, change)
+        assert "overwrites nothing" in refusal(lambda target=target: put_out(root, "offen", target)), what
+        monkeypatch.undo()
+        if target.is_symlink():
+            assert os.readlink(target) in (str(tmp_path / "woanders"), str(tmp_path / "nichts")), what
+        elif target.is_dir():
+            assert tree(target) == ["fremd.txt"], what
+        else:
+            assert target.read_text() == "von jemand anderem", what
+    assert tree(tmp_path / "woanders") == []
+
+
+def test_an_empty_directory_swapped_for_another_empty_one_loses_nothing(root, tmp_path, monkeypatch):
+    target = tmp_path / "ziel"
+    target.mkdir()
+
+    def swap(t):
+        t.rmdir()
+        t.mkdir()
+    _after_the_decision(monkeypatch, swap)
+    put_out(root, "offen", target)                              # an empty directory was replaced: nothing lost
+    assert (target / "index.html").read_text() == PAGE
+
+
+def test_a_refused_placement_leaves_no_empty_directory_of_its_own(root, tmp_path, monkeypatch):
+    real = os.rename
+
+    def fail(source, name, **kwargs):
+        if source != "geprueft":
+            return real(source, name, **kwargs)
+        raise OSError(39, "Directory not empty")
+    monkeypatch.setattr(output.os, "rename", fail)
+    assert "overwrites nothing" in refusal(lambda: put_out(root, "offen", tmp_path / "ziel"))
+    assert not (tmp_path / "ziel").exists()
+
+
+# -- cleaning up removes only what the writer made -------------------------------------------------------
+
+def _interrupted_copy(root, shm):
+    sha = original(root, "offen", TEXT).sha256
+    child = _child(root, shm / "bericht", sha, "during-copy")
+    assert child.wait(timeout=60) == 9
+    [record] = list((root / output.STAGING).glob("*.ziel"))
+    [hidden] = [p for p in shm.iterdir() if p.name.startswith(".bericht.unfertig-")]
+    return record, hidden
+
+
+@other_file_system
+@pytest.mark.parametrize("swap", ["another directory in its place", "a link in its place", "the record points elsewhere",
+                                  "the record names another directory", "the marker is gone", "the record is damaged"])
+def test_cleaning_up_never_removes_a_directory_it_did_not_make(root, shm, tmp_path, swap):
+    import json
+    record, hidden = _interrupted_copy(root, shm)
+    precious = tmp_path / "fremd"
+    precious.mkdir()
+    (precious / "wichtig.txt").write_text("gehört jemand anderem")
+    if swap == "another directory in its place":
+        hidden.rename(shm / "beiseite")
+        hidden.mkdir()
+        (hidden / "wichtig.txt").write_text("gehört jemand anderem")
+        (hidden / hidden.name.replace(".bericht.unfertig-", ".oi-ausgabe-")).write_text("")   # even with a marker
+        precious = hidden
+    elif swap == "a link in its place":
+        hidden.rename(shm / "beiseite")
+        hidden.symlink_to(precious, target_is_directory=True)
+    elif swap == "the record points elsewhere":
+        data = json.loads(record.read_text())
+        (precious / hidden.name).mkdir()
+        (precious / hidden.name / "wichtig.txt").write_text("gehört jemand anderem")
+        record.write_text(json.dumps({**data, "parent": str(precious)}))
+    elif swap == "the record names another directory":
+        data = json.loads(record.read_text())
+        record.write_text(json.dumps({**data, "parent": str(precious.parent), "name": precious.name}))
+    elif swap == "the marker is gone":
+        for marker in hidden.glob(".oi-ausgabe-*"):
+            marker.unlink()
+        (hidden / "wichtig.txt").write_text("inzwischen von jemand anderem benutzt")
+    else:
+        record.write_text("{kaputt")
+    removed = output.sweep(context(root, "offen"))
+    assert all(output.STAGING in path for path in removed), removed       # only the staging in the store
+    assert (precious / "wichtig.txt").is_file() or (precious / hidden.name / "wichtig.txt").is_file()
+    if swap == "the marker is gone":
+        assert (hidden / "wichtig.txt").is_file()
+    assert not list((root / output.STAGING).glob("*.ziel"))               # the record is dropped either way
+
+
+@other_file_system
+def test_cleaning_up_removes_the_directory_it_made(root, shm):
+    record, hidden = _interrupted_copy(root, shm)
+    removed = output.sweep(context(root, "offen"))
+    assert str(hidden) in removed and not hidden.exists() and not record.exists()
+
+
+def test_a_staging_replaced_by_a_link_is_not_followed(root, tmp_path):
+    sha = original(root, "offen", TEXT).sha256
+    child = _child(root, tmp_path / "aus", sha, "before-decision")
+    assert child.wait(timeout=60) == 9
+    [staging_directory] = [p for p in (root / output.STAGING).iterdir() if p.is_dir()]
+    precious = tmp_path / "fremd"
+    precious.mkdir()
+    (precious / "wichtig.txt").write_text("gehört jemand anderem")
+    shutil.rmtree(staging_directory)
+    staging_directory.symlink_to(precious, target_is_directory=True)
+    output.sweep(context(root, "offen"))
+    assert (precious / "wichtig.txt").read_text() == "gehört jemand anderem"
+    staging_directory.unlink()

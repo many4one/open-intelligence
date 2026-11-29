@@ -1,7 +1,8 @@
 """K1, ADR-079 (acceptance criterion 2.10.7): the list of ways out is complete against the code.
 
-A scan of the package's source finds every module that writes files, starts processes, imports a network
-module or makes an HTTP response. Each such module is either named by a way in ``protection.WAYS`` or listed
+A scan of the package's source finds every module that writes files, opens a database, starts processes,
+imports a network module, makes an HTTP response or reaches code dynamically. The scan is static: what it
+cannot see is said in ``ways_scan.py`` and in appendix D of the audit report; this test does not claim more. Each such module is either named by a way in ``protection.WAYS`` or listed
 below as a place that stays inside the store (with the reason). The number of such calls per module is
 recorded: a new caller in a module that is already known changes the number and fails the test, until someone
 has looked at it and entered it."""
@@ -18,7 +19,9 @@ INSIDE = {
     "cases/report.py": "Chrome prints a case page to PDF with a temporary profile: K1 moves the profile into the "
                        "staging of the store and examines Chrome (appendix D)",
     "cases/store.py": "the case database's directory, inside the store",
+    "data/blocks.py": "reads the blocks of a knowledge database, read-only, inside the store",
     "data/claim_index.py": "the claim index, inside the store",
+    "data/shares.py": "reads shares addressed to a workspace, inside the store",
     "data/original_store.py": "the original store itself",
     "data/output.py": "the writer: the one place that moves content out, only with a permit",
     "data/releases.py": "research releases, inside the store",
@@ -30,25 +33,52 @@ INSIDE = {
     "knowledge/texts.py": "asks pdftotext for its version",
     "redaktion/app.py": "pages for the operator's own browser (no-store); the display of an original is noted "
                         "in appendix D as a responsibility of the operator's browser",
-    "redaktion/cli.py": "probes a local port and opens the operator's browser at the local address",
+    "redaktion/cli.py": "serves the Redaktion on the loopback address only (uvicorn), probes a local port and "
+                        "opens the operator's browser at that address",
     "redaktion/sources.py": "redirects after an upload",
     "reports/store.py": "report records in the workspace's own directory",
 }
 # module -> calls found. Change a number only after looking at the new call and entering it above or in WAYS.
 INVENTORY = {
-    "acquisition/deletion.py": {"write": 5}, "acquisition/http.py": {"network": 3},
-    "acquisition/originals_cli.py": {"write": 2}, "ai/cli.py": {"write": 3}, "ai/model.py": {"network": 2},
-    "cases/cli.py": {"write": 4}, "cases/package.py": {"write": 18}, "cases/report.py": {"process": 1, "write": 1},
-    "cases/store.py": {"write": 1}, "comparison/pages.py": {"write": 9}, "data/claim_index.py": {"write": 1},
-    "data/original_store.py": {"write": 6}, "data/output.py": {"write": 21}, "data/releases.py": {"write": 3},
-    "data/scope.py": {"write": 6}, "documents/index.py": {"write": 1}, "documents/source_text.py": {"process": 1},
-    "evaluation/__main__.py": {"write": 1}, "graph/cli.py": {"write": 3}, "graph/store.py": {"write": 1},
-    "knowledge/cli.py": {"write": 1}, "knowledge/collections.py": {"write": 6}, "knowledge/export.py": {"write": 7},
-    "knowledge/store.py": {"write": 4}, "knowledge/texts.py": {"process": 1}, "redaktion/app.py": {"response": 12},
-    "redaktion/cli.py": {"network": 2}, "redaktion/sources.py": {"response": 2},
-    "redaktion/writing.py": {"response": 3}, "reports/cli.py": {"write": 3}, "reports/store.py": {"write": 2},
-    "review/__main__.py": {"process": 1}, "review/gitsync.py": {"process": 2, "write": 4},
-    "review/gold.py": {"process": 1, "write": 10}, "review/ratings.py": {"write": 5}, "tls.py": {"network": 3},
+    "acquisition/deletion.py": {"database": 1, "write": 5},
+    "acquisition/http.py": {"network": 3},
+    "acquisition/originals_cli.py": {"write": 2},
+    "ai/cli.py": {"write": 3},
+    "ai/model.py": {"network": 2},
+    "cases/cli.py": {"write": 4},
+    "cases/package.py": {"write": 18},
+    "cases/report.py": {"process": 1, "write": 1},
+    "cases/store.py": {"database": 1, "write": 1},
+    "comparison/pages.py": {"write": 9},
+    "data/blocks.py": {"database": 1},
+    "data/claim_index.py": {"database": 2, "write": 1},
+    "data/original_store.py": {"database": 1, "write": 7},
+    "data/output.py": {"write": 32},
+    "data/releases.py": {"write": 4},
+    "data/scope.py": {"write": 7},
+    "data/shares.py": {"database": 1},
+    "documents/index.py": {"database": 1, "write": 1},
+    "documents/source_text.py": {"process": 1},
+    "evaluation/__main__.py": {"write": 1},
+    "evaluation/comparable.py": {"database": 1},
+    "graph/cli.py": {"write": 3},
+    "graph/store.py": {"database": 1, "write": 1},
+    "knowledge/cli.py": {"write": 1},
+    "knowledge/collections.py": {"write": 6},
+    "knowledge/export.py": {"write": 7},
+    "knowledge/store.py": {"database": 3, "write": 5},
+    "knowledge/texts.py": {"process": 1},
+    "redaktion/app.py": {"response": 12},
+    "redaktion/cli.py": {"network": 3},
+    "redaktion/sources.py": {"response": 2},
+    "redaktion/writing.py": {"response": 3},
+    "reports/cli.py": {"write": 4},
+    "reports/store.py": {"write": 2},
+    "review/__main__.py": {"process": 1},
+    "review/gitsync.py": {"process": 2, "write": 4},
+    "review/gold.py": {"dynamic": 1, "process": 1, "write": 10},
+    "review/ratings.py": {"write": 5},
+    "tls.py": {"network": 3},
 }
 
 
@@ -86,16 +116,103 @@ def test_data_imports_nothing_from_the_modules_above_it():
     assert data_imports() == []
 
 
-def test_the_scan_sees_what_it_is_there_to_see(tmp_path):
+def _scan_of(tmp_path, source: str) -> dict:
+    (tmp_path / "m.py").write_text(source)
+    return scan(tmp_path).get("m.py", {})
+
+
+@pytest.mark.parametrize("source, expected", [
+    # the plain forms
+    ("from pathlib import Path\ndef f(p):\n    Path(p).write_text('x')\n    open(p, 'wb')\n    open(p)\n", {"write": 2}),
+    ("import subprocess\nsubprocess.run(['x'])\n", {"process": 1}),
+    ("import socket\nfrom urllib.request import urlopen\n", {"network": 2}),
+    ("from starlette.responses import PlainTextResponse\ndef f():\n    return PlainTextResponse('x')\n", {"response": 1}),
+    ("import sqlite3\nsqlite3.connect('x')\n", {"database": 1}),
+    # aliases of modules and of functions
+    ("import subprocess as sp\nsp.run(['x'])\n", {"process": 1}),
+    ("from subprocess import run as start\nstart(['x'])\n", {"process": 1}),
+    ("from os import replace as move\nmove('a', 'b')\n", {"write": 1}),
+    ("import os as system\nsystem.replace('a', 'b')\nsystem.system('x')\n", {"process": 1, "write": 1}),
+    ("import shutil as sh\nsh.copyfile('a', 'b')\n", {"write": 1}),
+    ("import sqlite3 as db\ndb.connect('x')\n", {"database": 1}),
+    ("import urllib.request as web\n", {"network": 1}),
+    ("import io\nio.open('x', 'w')\n", {"write": 1}),
+    # a name assigned to a function, and that name assigned again
+    ("import subprocess\nrun = subprocess.run\nstart = run\nstart(['x'])\n", {"process": 3}),
+    ("import os\nmove = os.replace\nmove('a', 'b')\n", {"write": 2}),
+    # a function handed on without being called here
+    ("import subprocess\ndef f(pool):\n    pool.submit(subprocess.run, ['x'])\n", {"process": 1}),
+    ("import os, functools\nmove = functools.partial(os.replace, 'a')\n", {"write": 1}),
+    ("import shutil\nHANDLERS = {'copy': shutil.copy2}\n", {"write": 1}),
+    # further operations
+    ("import os\ndef f(fd):\n    os.write(fd, b'x')\n    os.sendfile(1, fd, 0, 9)\n", {"write": 2}),
+    ("import tempfile\ntempfile.mkdtemp()\n", {"write": 1}),
+    ("import os\nos.posix_spawn('x', [], {})\nos.fork()\n", {"process": 2}),
+    ("import multiprocessing\nmultiprocessing.Process(target=print)\n", {"process": 1}),
+    ("import tarfile, zipfile\ntarfile.open('x', 'w')\nzipfile.ZipFile('x', 'w')\nzipfile.ZipFile('x')\n", {"write": 2}),
+    ("def f(p, mode):\n    open(p, mode)\n    p.open('a')\n    p.replace(q)\n", {"write": 3}),   # unknown mode counts
+    ("import uvicorn\n", {"network": 1}),
+    # code reached dynamically is its own category: it has to be looked at by a person
+    ("import importlib\nimportlib.import_module('subprocess').run(['x'])\n", {"dynamic": 1}),
+    ("eval('1')\nexec('x = 1')\n__import__('os')\n", {"dynamic": 3}),
+    ("import ctypes\n", {"dynamic": 1}),
+    ("import importlib.util\nspec = importlib.util.spec_from_file_location('m', 'x.py')\n", {"dynamic": 1}),
+    # what is no such call
+    ("def f(text, archive, opener):\n    text.replace('a', 'b')\n    archive.open(text)\n    opener.open(text, timeout=3)\n"
+     "    open(text).read()\n    return text.rename\n", {}),
+])
+def test_the_scan_sees_aliases_indirect_use_and_further_operations(tmp_path, source, expected):
+    assert _scan_of(tmp_path, source) == expected
+
+
+def test_what_the_scan_does_not_see_is_known():
+    """Not a claim of completeness: these reach the file system or the network and the scan finds nothing.
+    A name built at run time, an object's own method, a library's own behaviour."""
+    import tempfile
+    from pathlib import Path
+    with tempfile.TemporaryDirectory() as work:
+        for source in ("import os\ndef f(name):\n    getattr(os, name)('a', 'b')\n",
+                       "def f(handle):\n    handle.write(b'x')\n",
+                       "def f(connection):\n    connection.execute('VACUUM INTO ?', ('copy.db',))\n",
+                       "def f(converter, source):\n    return converter.convert(source)\n"):
+            assert _scan_of(Path(work), source) == {}
+
+
+def test_the_scan_finds_imports_of_higher_modules_in_data_also_inside_functions(tmp_path):
     (tmp_path / "data").mkdir()
     (tmp_path / "data" / "x.py").write_text(
-        "def f():\n    from open_intelligence.knowledge.store import KnowledgeStore\n    return KnowledgeStore\n")
-    (tmp_path / "neu.py").write_text(
-        "import socket, subprocess\nfrom urllib.request import urlopen\nfrom pathlib import Path\n"
-        "def f(p):\n    Path(p).write_text('x')\n    open(p, 'wb').write(b'x')\n    open(p).read()\n"
-        "    subprocess.run(['x'])\n    return PlainTextResponse('x')\n")
-    assert scan(tmp_path) == {"neu.py": {"network": 2, "process": 1, "response": 1, "write": 2}}
-    assert data_imports(tmp_path) == ["x.py:2: open_intelligence.knowledge.store.KnowledgeStore"]
+        "import importlib\ndef f():\n    from open_intelligence.knowledge.store import KnowledgeStore\n"
+        "    import open_intelligence.cases.store\n    return importlib.import_module('open_intelligence.redaktion.app')\n")
+    assert data_imports(tmp_path) == ["x.py:3: open_intelligence.knowledge.store.KnowledgeStore",
+                                      "x.py:4: open_intelligence.cases.store",
+                                      "x.py:5: open_intelligence.redaktion.app"]
+
+
+def test_the_evaluation_result_holds_no_wording_and_no_identifier_of_a_chunk(tmp_path):
+    """Way 19 (frozen): what ``evaluation … --out`` writes comes from ``comparable.snapshot`` and
+    ``comparable.coverage`` of an index file named by path. It is counts, the scope, provider names and digests
+    over everything; no text, no chunk id, no SHA-256 of an original."""
+    import json
+
+    from open_intelligence.cli_common import context
+    from open_intelligence.documents import service
+    from open_intelligence.documents.chunking import ChunkConfig
+    from open_intelligence.documents.extract import ExtractionConfig
+    from open_intelligence.evaluation import comparable
+    from protection_fixtures import AUTHORITY, make_store, original
+    root = make_store(tmp_path)
+    marker = "Vertrauliche Angabe 4711 zum Verfahren"
+    made = original(root, "streng", f"<html><body><h1>Gutachten</h1><p>{marker}.</p></body></html>".encode(), name="g.html")
+    ctx = context(root, "streng")
+    assert service.process(ctx, made.retrieval_id, authority=AUTHORITY, extraction=ExtractionConfig(),
+                           chunking=ChunkConfig()).status == "indexed"
+    index = service.own_index(ctx)
+    chunk_ids = [c["chunk_id"] for c in index.chunks(made.sha256)]
+    written = json.dumps([comparable.snapshot(index.path), comparable.coverage(index.path)], ensure_ascii=False)
+    assert chunk_ids and marker in " ".join(c["text"] for c in index.chunks(made.sha256))
+    assert marker not in written and "Gutachten" not in written and made.sha256 not in written
+    assert not any(chunk_id in written for chunk_id in chunk_ids) and made.retrieval_id not in written
+    assert json.loads(written)[0]["scope"].startswith("private:")       # it does say whose index it was
 
 
 @pytest.mark.xfail(strict=True, reason="K1 is not finished: ways are still open or use the earlier interface. "

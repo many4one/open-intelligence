@@ -272,6 +272,7 @@ def test_a_self_made_or_copied_permit_is_refused(root):
 @pytest.mark.parametrize("name, changed", [
     ("workspace", lambda root: {"ctx": context(root, "streng")}),
     ("authority", lambda root: {"authority": WITH_CONSENT}),
+    ("authority", lambda root: {"authority": replace(AUTHORITY)}),          # equal in every field, made anew
     ("way", lambda root: {"way": Output.INTERNAL}),
     ("operation", lambda root: {"operation": "op-2"}),
     ("content", lambda root: {"content_sha256": protection.content_digest((("seite.html", "0" * 64, 5),))}),
@@ -345,7 +346,11 @@ RUNTIME = {"runtime": "llama.cpp", "model": "modell-q4", "model_sha256": "a" * 6
            "registered_by": "tester", "registered_at": "2026-11-29T10:00:00+00:00"}
 
 
-def ask(root, workspace, shas, endpoint, *, authority=AUTHORITY, env=ENV, checks=(), body=BODY, operation="req-1"):
+CHECKED = (("connected address", "passed", "127.0.0.1:11434"), ("process at the port", "passed", "llama-server, pid 4711"),
+           ("model identity", "passed", "a" * 64))
+
+
+def ask(root, workspace, shas, endpoint, *, authority=AUTHORITY, env=ENV, checks=CHECKED, body=BODY, operation="req-1"):
     return decide_model_request(context(root, workspace), authority, originals_subject(shas), endpoint, body,
                                 operation=operation, checks=checks, env=env)
 
@@ -419,24 +424,64 @@ def test_without_a_known_level_no_model_is_asked(root, workspace, endpoint):
 def test_a_registered_local_runtime_may_be_asked_also_under_keine_externe_ki(root):
     r = original(root, "streng", TEXT, provider=LOCAL_FILE)                  # even an internal upload
     register_local(root, "streng")
-    checks = (("process at the port", "not checked", "lsof is not installed"), ("model file", "passed", "a" * 64))
-    permit = ask(root, "streng", [r.sha256], LOCAL, checks=checks)
+    permit = ask(root, "streng", [r.sha256], LOCAL)
     assert permit.endpoint_class == "local" and permit.level == "keine_externe_ki"
+    assert permit.local_verification == "verified"
     record = permit.record()["endpoint"]
-    # what was not checked stays "not checked"; the registration is kept apart from the technical checks
-    assert ["process at the port", "not checked", "lsof is not installed"] in [list(c) for c in record["checks"]]
-    assert any(c[0] == "registration" and c[1] == "registered" for c in record["checks"])
-    assert not any(c[1] == "passed" and c[0] == "process at the port" for c in record["checks"])
+    assert record["local_verification"] == "verified"
+    assert any(c[0] == "registration" and c[1] == "registered" for c in record["checks"])   # kept apart from the checks
     protection.withdraw(permit)
+
+
+def test_the_class_local_alone_is_no_verification_every_check_must_be_handed_in(root):
+    """Being registered and addressed to this machine makes an endpoint local. It does not show that the
+    registered runtime answers there. An adapter that hands in no checks, or not all of them, cannot ask."""
+    r = original(root, "streng", TEXT)
+    register_local(root, "streng")
+    assert protection.endpoint_class(context(root, "streng"), LOCAL, env=ENV)[0] is Endpoint.LOCAL
+    for checks in ((), CHECKED[:1], CHECKED[:2], CHECKED[1:], CHECKED + CHECKED[:1],
+                   CHECKED[:2] + (("something else", "passed", ""),)):
+        assert "only after these checks" in refusal(lambda checks=checks: ask(root, "streng", [r.sha256], LOCAL, checks=checks))
+    assert "(name, result, detail)" in refusal(lambda: ask(root, "streng", [r.sha256], LOCAL, checks=("passed",)))
+
+
+def test_a_check_that_could_not_be_made_is_never_a_pass(root):
+    r = original(root, "streng", TEXT)
+    register_local(root, "streng")
+    not_made = (CHECKED[0], ("process at the port", "not checked", "lsof is not installed"),
+                ("model identity", "not checked", "the runtime reports no checksum"))
+    permit = ask(root, "streng", [r.sha256], LOCAL, checks=not_made)
+    assert permit.local_verification == "not verified: process at the port, model identity"
+    record = permit.record()["endpoint"]
+    assert record["local_verification"].startswith("not verified")
+    assert ["process at the port", "not checked", "lsof is not installed"] in [list(c) for c in record["checks"]]
+    assert not any(c[0] == "process at the port" and c[1] == "passed" for c in record["checks"])
+    protection.withdraw(permit)
+    without_reason = (CHECKED[0], ("process at the port", "not checked", " "), CHECKED[2])
+    assert "names the reason" in refusal(lambda: ask(root, "streng", [r.sha256], LOCAL, checks=without_reason))
+    # where the socket is connected can always be established: without that, nothing is asked
+    unconnected = (("connected address", "not checked", "no socket yet"), CHECKED[1], CHECKED[2])
+    assert "have passed" in refusal(lambda: ask(root, "streng", [r.sha256], LOCAL, checks=unconnected))
 
 
 def test_a_failed_check_of_a_local_runtime_refuses_and_an_unknown_result_is_no_pass(root):
     r = original(root, "streng", TEXT)
     register_local(root, "streng")
-    failed = (("process at the port", "failed", "another program listens there"),)
-    assert "is not what answers there" in refusal(lambda: ask(root, "streng", [r.sha256], LOCAL, checks=failed))
-    assert "passed, failed or not checked" in refusal(
-        lambda: ask(root, "streng", [r.sha256], LOCAL, checks=(("process at the port", "ok", ""),)))
+    for failing in range(3):
+        checks = tuple((name, "failed", "another program listens there") if n == failing else (name, result, detail)
+                       for n, (name, result, detail) in enumerate(CHECKED))
+        assert "is not what answers there" in refusal(lambda checks=checks: ask(root, "streng", [r.sha256], LOCAL, checks=checks))
+    for word in ("ok", "PASSED", "", "true"):
+        checks = (CHECKED[0], ("process at the port", word, ""), CHECKED[2])
+        assert "passed, failed or not checked" in refusal(
+            lambda checks=checks: ask(root, "streng", [r.sha256], LOCAL, checks=checks))
+
+
+def test_checks_do_not_make_a_remote_endpoint_local(root):
+    r = original(root, "streng", TEXT)
+    for endpoint in (REMOTE, RENTED):
+        assert "excludes" in refusal(lambda endpoint=endpoint: ask(root, "streng", [r.sha256], endpoint,
+                                                                   authority=WITH_CONSENT, checks=CHECKED))
 
 
 def test_a_blocked_or_deleted_original_stops_a_model_request_at_every_class(root):
