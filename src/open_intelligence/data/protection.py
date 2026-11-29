@@ -131,7 +131,7 @@ WAYS = (
     WayOut(13, "model request, endpoint not listed", ("ai/model.py",), OPEN),
     WayOut(14, "model request, endpoint listed", ("ai/model.py",), OPEN),
     WayOut(15, "saving model proposals", (), OPEN, "no output itself: the proof of the run's permit (C2.4 calls it)"),
-    WayOut(16, "report export (frozen)", ("reports/cli.py",), OPEN),
+    WayOut(16, "report export (frozen)", ("reports/cli.py",), DECIDED),
     WayOut(17, "connector requests", ("acquisition/http.py", "tls.py"), EXEMPT,
            "search terms and identifiers to public sources; planned with R1 (ADR-075)"),
     WayOut(18, "git push of ratings (frozen)", ("review/gitsync.py", "review/ratings.py", "review/gold.py",

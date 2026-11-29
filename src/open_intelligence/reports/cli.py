@@ -35,6 +35,7 @@ from open_intelligence.ai import support
 from open_intelligence.ai.model import GuardedModel, ModelConfig, ModelError, OpenAICompatibleModel
 from open_intelligence.cli_common import FAILED, NOTHING, OK, PARTIAL, USAGE, add_common, context, operator_authority
 from open_intelligence.core.foundation import Operation
+from open_intelligence.data import output, protection
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.protection import Way, authorize
 from open_intelligence.documents.device import DEVICES, DeviceError, resolve
@@ -92,14 +93,15 @@ def _slug(text: str) -> str:
     return slug[:50].strip("-") or "bericht"
 
 
-def _write(directory: Path, record: dict, *, only_record: bool = False) -> dict:
+def _write(directory: Path, record: dict, *, only_record: bool = False, staged: bool = False) -> dict:
     """Write into a directory that this call creates: no existing path, no symbolic link,
-    files created exclusively with mode 0600."""
-    if os.path.lexists(directory):
-        raise OSError(f"{directory} already exists; choose a new directory")
-    if not directory.parent.is_dir():
-        raise OSError(f"{directory.parent} is not a directory")
-    directory.mkdir(mode=0o700)
+    files created exclusively with mode 0600. ``staged``: into the (empty) staging of an output instead."""
+    if not staged:
+        if os.path.lexists(directory):
+            raise OSError(f"{directory} already exists; choose a new directory")
+        if not directory.parent.is_dir():
+            raise OSError(f"{directory.parent} is not a directory")
+        directory.mkdir(mode=0o700)
     # The record first, rendered pages after it: a folder left by a stopped process always holds the record
     # ``reports.prune`` checks.
     files = [("report.json", lambda: json.dumps(record, indent=1, ensure_ascii=False) + "\n")]
@@ -278,7 +280,19 @@ def main(argv) -> int:
             if reports._check(ctx, record, args.actor):
                 return _fail("an original the report used was deleted or restricted while it was written; "
                              "nothing was written", FAILED)
-            paths = _write(directory, record, only_record=not published)
+            if args.out_dir:
+                # An output to third parties (ADR-079): made in a staging inside the store, decided for exactly
+                # its files, moved by the writer. Every original a collected passage came from counts, also
+                # of passages no statement of the report cites: the record that goes out holds them all.
+                with output.staging(ctx) as stage:
+                    staged = _write(stage.path, record, only_record=not published, staged=True)
+                    stage.release(authority, protection.originals_subject([p.sha256 for p in passages]),
+                                  protection.Output.THIRD_PARTY, "report export", directory)
+                paths = {file: str(directory / file) for file in staged}
+            else:
+                paths = _write(directory, record, only_record=not published)
+    except StoreError as error:
+        return _fail(f"Could not write the report: {error}", FAILED)
     except OSError as error:
         return _fail(f"Could not write the report: {error}", FAILED)
     if args.out_dir:
