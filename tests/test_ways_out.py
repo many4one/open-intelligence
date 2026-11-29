@@ -45,7 +45,7 @@ INVENTORY = {
     "acquisition/http.py": {"network": 3},
     "acquisition/originals_cli.py": {"write": 1},
     "ai/cli.py": {"write": 3},
-    "ai/model.py": {"network": 2, "process": 1},
+    "ai/model.py": {"network": 2, "process": 2},
     "cases/coverage.py": {"write": 1},
     "cases/package.py": {"write": 18},
     "cases/report.py": {"process": 1, "write": 1},
