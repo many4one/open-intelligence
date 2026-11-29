@@ -8,12 +8,9 @@ page (recorded as stated, not verified); external model processing of any import
 with ``--allow-external-processing``, and refused if the stated website forbids it (ADR-072).
 """
 
-from hashlib import sha256
 import json
-import os
 from pathlib import Path
 import sys
-import uuid
 
 from open_intelligence.acquisition.common import LOCAL_FILE, RESEARCH_PURPOSE
 from open_intelligence.acquisition.deletion import (PURGE_OPERATIONS, delete_original, pending, purge_derived,
@@ -24,6 +21,7 @@ from open_intelligence.cli_common import (
     FAILED, INTEGRITY, NOTHING, OK, add_common, context, operator_authority,
 )
 from open_intelligence.core.foundation import Operation
+from open_intelligence.data import output, protection
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import PROTECTION_LEVELS, ScopeContext, WorkspaceRegistry
 
@@ -190,19 +188,25 @@ def originals(args) -> int:
     if action == "export":
         if not args.output:
             raise SystemExit("originals export needs --output FILE")
-        output = Path(args.output)
-        if output.exists() or output.is_symlink():
+        target = Path(args.output)
+        if target.exists() or target.is_symlink():
             raise SystemExit("output file already exists; choose a new path")
         holder, retrieval = ctx.find_original(args.id, authority=authority)
         retrieval, content = holder.read(retrieval.retrieval_id, authority=authority)
-        temp = output.parent / f".{output.name}.{uuid.uuid4().hex}.tmp"
-        with open(temp, "xb") as handle:
-            handle.write(content)
-        os.replace(temp, output)
-        if sha256(output.read_bytes()).hexdigest() != retrieval.sha256:
+        # An output to third parties (ADR-079): the operator's command is the consent to hand the copy on
+        # (REFERENCE); the decision reads the level, the blocks and every stored copy of the original, and the
+        # writer puts out exactly the bytes that were decided.
+        handing_on = operator_authority(args.actor, {Operation.READ, Operation.REFERENCE})
+        with output.staging(ctx) as stage:
+            (stage.path / target.name).write_bytes(content)
+            record = stage.release(handing_on, protection.originals_subject([retrieval.sha256]),
+                                   protection.Output.THIRD_PARTY, "copy of a stored original", target,
+                                   single=target.name)
+        if record["files"][0]["sha256"] != retrieval.sha256:
             print("Export written but its SHA-256 does not match; do not use it.", file=sys.stderr)
             return INTEGRITY
-        print(f"Exported {retrieval.byte_length:,} bytes to {output} (sha256 {retrieval.sha256}, verified)")
+        output_path = target
+        print(f"Exported {retrieval.byte_length:,} bytes to {output_path} (sha256 {retrieval.sha256}, verified)")
         return OK
     if action in ("delete", "purge-derived"):
         if not args.confirm:

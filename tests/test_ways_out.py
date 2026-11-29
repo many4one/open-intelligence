@@ -42,7 +42,7 @@ INSIDE = {
 INVENTORY = {
     "acquisition/deletion.py": {"database": 1, "write": 5},
     "acquisition/http.py": {"network": 3},
-    "acquisition/originals_cli.py": {"write": 2},
+    "acquisition/originals_cli.py": {"write": 1},
     "ai/cli.py": {"write": 3},
     "ai/model.py": {"network": 2},
     "cases/coverage.py": {"write": 1},
