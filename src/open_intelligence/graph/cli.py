@@ -30,6 +30,7 @@ from open_intelligence.cli_common import (
     FAILED, INTEGRITY, NOTHING, OK, USAGE, add_common, context, operator_authority,
 )
 from open_intelligence.core.foundation import Operation
+from open_intelligence.data import output, protection
 from open_intelligence.data.original_store import StoreError
 from open_intelligence.data.scope import ScopeContext, ScopeError, deletion_lock
 from open_intelligence.graph import ftm
@@ -267,11 +268,22 @@ def main(argv) -> int:
             entities, sidecar = ftm.export(store)
             sidecar["scope"] = ctx.scope
             problems = [p for e in entities for p in ftm.validate(e)]
-            output = Path(args.output)
-            output.mkdir(parents=True, exist_ok=True)
-            (output / "entities.ftm.json").write_text("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in entities))
-            (output / "oi-sidecar.json").write_text(json.dumps(sidecar, indent=1, ensure_ascii=False))
-            print(f"Wrote {len(entities)} FtM entities and the OI sidecar to {output}; "
+            target = Path(args.output)
+            # An output to third parties (ADR-079). Every original the exported entities, relationships and
+            # assertions were read from counts (the sources of the sidecar that goes out, which every
+            # assertion refers to), so an entity merged from several sources goes out only if all of them may.
+            used = sorted({source["sha256"] for source in sidecar["sources"].values()})
+            known = set(sidecar["sources"])
+            if any(a["source_document"] not in known for a in sidecar["assertions"].values()):
+                return _refuse(["an assertion names a source that is not in the export"], "exported")
+            handing_on = operator_authority(args.actor, {Operation.READ, Operation.REFERENCE})
+            with output.staging(ctx) as stage:
+                (stage.path / "entities.ftm.json").write_text(
+                    "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in entities))
+                (stage.path / "oi-sidecar.json").write_text(json.dumps(sidecar, indent=1, ensure_ascii=False))
+                stage.release(handing_on, protection.originals_subject(used), protection.Output.THIRD_PARTY,
+                              "FollowTheMoney export", target)
+            print(f"Wrote {len(entities)} FtM entities and the OI sidecar to {target}; "
                   f"schema problems: {len(problems)}")
             for p in problems:
                 print("  " + p)

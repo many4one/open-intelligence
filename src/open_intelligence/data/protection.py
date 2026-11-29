@@ -120,7 +120,7 @@ WAYS = (
     WayOut(3, "case package", ("cases/package.py",), DECIDED),
     WayOut(4, "compare pages", ("comparison/pages.py",), DECIDED),
     WayOut(5, "copy of an original", ("acquisition/originals_cli.py",), DECIDED),
-    WayOut(6, "FtM export", ("graph/cli.py",), OPEN),
+    WayOut(6, "FtM export", ("graph/cli.py",), DECIDED),
     WayOut(7, "coverage page", ("cases/coverage.py",), DECIDED),
     WayOut(8, "order file", ("cases/package.py",), DECIDED),
     WayOut(9, "preview and working copy (command line)", ("knowledge/export.py", "knowledge/articles.py"), DECIDED),

@@ -61,7 +61,7 @@ INVENTORY = {
     "documents/source_text.py": {"process": 1},
     "evaluation/__main__.py": {"write": 1},
     "evaluation/comparable.py": {"database": 1},
-    "graph/cli.py": {"write": 3},
+    "graph/cli.py": {"write": 2},
     "graph/store.py": {"database": 1, "write": 1},
     "knowledge/articles.py": {"write": 1},
     "knowledge/collections.py": {"write": 4},
