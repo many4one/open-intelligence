@@ -34,7 +34,9 @@ def add_parsers(sub):
                                       "legacy-list", "classify-public"))
     p.add_argument("id", nargs="?", help="retrieval id (at least 6 characters); import: path of a local file")
     p.add_argument("--provider", choices=tuple(TERMS) + (LOCAL_FILE,), help="list: only this provider")
-    p.add_argument("--output", help="export: new file to write")
+    p.add_argument("--output", help="export: new file to write (a personal working copy, not for passing on)")
+    p.add_argument("--for-third-parties", action="store_true",
+                   help="export: the copy is to be handed on; decided with the rules for passing on (full text)")
     p.add_argument("--confirm", action="store_true",
                    help="delete / purge-derived / classify-public: confirm the change")
     p.add_argument("--sha256", help="purge-derived ID: SHA-256 of the deleted original, checked against the journal")
@@ -193,20 +195,29 @@ def originals(args) -> int:
             raise SystemExit("output file already exists; choose a new path")
         holder, retrieval = ctx.find_original(args.id, authority=authority)
         retrieval, content = holder.read(retrieval.retrieval_id, authority=authority)
-        # An output to third parties (ADR-079): the operator's command is the consent to hand the copy on
-        # (REFERENCE); the decision reads the level, the blocks and every stored copy of the original, and the
-        # writer puts out exactly the bytes that were decided.
-        handing_on = operator_authority(args.actor, {Operation.READ, Operation.REFERENCE})
+        # A copy is the whole original, and the decision is told so (ADR-079, section 11). Two different
+        # operations: by default a **personal working copy** for the operator (an internal working output:
+        # level and blocks); with --for-third-parties a copy **to hand on** (the operator's consent to
+        # reference it, every stored copy's rules, no internal upload without a public origin, and the rule
+        # for full texts: a ban of the source is never passed by, and a source that is not official is not
+        # handed on in full here). A refused copy for third parties is never written as a working copy instead.
+        if args.for_third_parties:
+            asking, way = operator_authority(args.actor, {Operation.READ, Operation.REFERENCE}), protection.Output.THIRD_PARTY
+            purpose = "copy of a stored original, to hand on"
+        else:
+            asking, way = operator_authority(args.actor, {Operation.READ}), protection.Output.INTERNAL
+            purpose = "personal working copy of a stored original (not for passing on)"
         with output.staging(ctx) as stage:
             (stage.path / target.name).write_bytes(content)
-            record = stage.release(handing_on, protection.originals_subject([retrieval.sha256]),
-                                   protection.Output.THIRD_PARTY, "copy of a stored original", target,
-                                   single=target.name)
+            record = stage.release(asking, protection.originals_subject([retrieval.sha256],
+                                                                        full_text=[retrieval.sha256]),
+                                   way, purpose, target, single=target.name)
         if record["files"][0]["sha256"] != retrieval.sha256:
             print("Export written but its SHA-256 does not match; do not use it.", file=sys.stderr)
             return INTEGRITY
         output_path = target
-        print(f"Exported {retrieval.byte_length:,} bytes to {output_path} (sha256 {retrieval.sha256}, verified)")
+        print(f"Exported {retrieval.byte_length:,} bytes to {output_path} (sha256 {retrieval.sha256}, verified); "
+              + ("a copy to hand on" if args.for_third_parties else "a personal working copy, not for passing on"))
         return OK
     if action in ("delete", "purge-derived"):
         if not args.confirm:

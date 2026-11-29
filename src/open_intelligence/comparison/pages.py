@@ -469,27 +469,36 @@ def render(result, out_dir: Path, excerpts: frozenset[str] = frozenset(), cited:
     return written
 
 
-def put_out(ctx, authority, result, out, *, purpose: str, subject=None, order: bytes | None = None) -> list[Path]:
-    """Write the pages of a comparison into the new or empty folder ``out``: an output to third parties
-    (ADR-079), made in a staging inside the store, decided for exactly its files and moved by the writer.
+INTERNAL_NOTE = ("Interne Arbeitsansicht – nicht zur Weitergabe. Sie zeigt die gespeicherten Texte vollständig und "
+                 "wurde nur für die Schutzstufe und die Sperren des Arbeitsbereichs geprüft, nicht für die "
+                 "Weitergabe an Dritte. Für die Weitergabe ein Auswertungspaket erstellen (case package).")
 
-    A document that may not be passed on in full under the rules of its source (``ScopeContext.disclosure``)
-    gets an excerpt page, as in a package; the others go out in full and are named so to the decision.
-    ``subject``: called with the SHA-256 of the documents that go out in full, returns the subject (a case);
-    default: the documents as stored originals. ``order``: the order as ``auftrag.json`` next to the pages."""
+
+def put_out(ctx, authority, result, out, *, purpose: str, subject=None, order: bytes | None = None) -> list[Path]:
+    """Write the pages of a comparison into the new or empty folder ``out`` as the operator's **local view**:
+    an internal working output (ADR-079, section 11), made in a staging inside the store, decided for exactly
+    its files and moved by the writer.
+
+    The view shows the stored texts in full, also of internal uploads, and is decided for the workspace's
+    level and its blocks only. It is no output to third parties and is never turned into one: its pages and
+    its ``ergebnis.json`` say so, and handing a comparison on is what a package is for (``cases.package``,
+    decided with the rules for passing on). ``subject``: a case's subject, made before the comparison ran
+    (default: the documents as stored originals). ``order``: the order as ``auftrag.json`` next to the pages."""
     from open_intelligence.data import output, protection
     documents = result.documents
-    excerpts = frozenset(d["key"] for d in documents if not ctx.disclosure(d["sha256"], authority=authority).full)
-    for entry in result.record["documents"]:
-        if entry["key"] in excerpts:
-            entry["excerpt_only"] = True
-    full = [d["sha256"] for d in documents if d["key"] not in excerpts]
-    made = subject(full) if subject is not None else protection.originals_subject(
-        [d["sha256"] for d in documents], full_text=full)
+    used = [d["sha256"] for d in documents]
+    result.record["output"] = "internal working output (local view, not for passing on)"
+    if subject is None:
+        subject = protection.originals_subject(used, full_text=used)
+    else:
+        subject.made_from(used, full_text=used)
     out = Path(out)
     with output.staging(ctx) as stage:
         if order is not None:
             (stage.path / "auftrag.json").write_bytes(order)
-        written = [path.relative_to(stage.path) for path in render(result, stage.path, excerpts=excerpts)]
-        stage.release(authority, made, protection.Output.THIRD_PARTY, purpose, out)
+        written = [path.relative_to(stage.path) for path in render(result, stage.path)]
+        index = stage.path / "index.html"
+        index.write_text(index.read_text(encoding="utf-8").replace(
+            "<main>", f'<main><p class="note">{_e(INTERNAL_NOTE)}</p>', 1), encoding="utf-8")
+        stage.release(authority, subject, protection.Output.INTERNAL, purpose, out)
     return [out / path for path in written]

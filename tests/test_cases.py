@@ -31,14 +31,9 @@ def no_network(monkeypatch):
 
 
 def put(root, text, name, workspace=None):
-    # K1 (ADR-079): the pages of a comparison are an output to third parties, and an internal upload without a
-    # public origin is not passed on (tests/test_k1_regressions.py). The documents of these tests are files
-    # downloaded from a public page, as ``originals import --public-url`` records them; until K1 they were
-    # stored without that origin, which the compare pages did not look at.
-    metadata = {} if workspace is None else {"public_url": f"https://example.test/{name}"}
     record = OriginalRecord(text.encode(), "sec" if workspace is None else LOCAL_FILE, "document", name,
                             f"https://example.test/{name}", f"https://example.test/{name}",
-                            "2026-11-17T10:00:00+00:00", "text/plain", 200, metadata)
+                            "2026-11-17T10:00:00+00:00", "text/plain", 200, {})
     restrictions = public_restrictions() if workspace is None else private_file_restrictions()
     return context(root, workspace).originals().put(record, restrictions=restrictions,
                                                     authority=AUTHORITY).retrieval

@@ -23,7 +23,6 @@ The command line and the Redaktion are adapters over this class.
 from __future__ import annotations
 
 import json
-import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -33,7 +32,7 @@ from open_intelligence.data import output
 from open_intelligence.data.scope import PROTECTION_LEVELS
 from open_intelligence.knowledge import texts
 from open_intelligence.knowledge.articles import _SLUG, Articles, VersionConflict
-from open_intelligence.knowledge.export import ExportError, Exporter, _e, release, verify_files
+from open_intelligence.knowledge.export import ExportError, Exporter, _e, not_recorded, release, verify_files
 from open_intelligence.knowledge.store import COLLECTION_KINDS, KnowledgeError
 
 FORMAT = "open-intelligence/collection-export/v1"
@@ -475,7 +474,6 @@ class Collections:
         text = json.dumps(manifest, indent=1, ensure_ascii=False, sort_keys=True) + "\n"
         (staging / "manifest.json").write_text(text, encoding="utf-8")
         manifest_sha = digest(text.encode("utf-8"))
-        moved = False
         try:
             with self.k._transaction() as db:
                 export_id = db.execute(
@@ -500,10 +498,8 @@ class Collections:
                         raise ExportError([f"part {item['position']} ({item['part']['slug']}): {o}"
                                            for o in error.obstacles]) from None
                 release(stage, self.k.authority, subject, purpose, out_dir)  # decided now, then moved
-                moved = True  # the export exists only once it is complete and recorded
-        except BaseException:
-            if moved:  # the record was not committed: no unrecorded released export may remain
-                shutil.rmtree(out_dir, ignore_errors=True)
+        except BaseException as error:
+            not_recorded(stage, error)   # not recorded: the writer takes back what it placed, or says where it lies
             raise
         return {"export": export_id, "out_dir": str(out_dir), "manifest_sha256": manifest_sha,
                 "files": len(files) + 1, "version": version["number"], "purpose": purpose,

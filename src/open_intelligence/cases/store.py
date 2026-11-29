@@ -693,11 +693,12 @@ class CaseStore:
                 db.execute("ROLLBACK")
                 raise
 
-    def output_subject(self, name: str, *, full_text=()):
+    def output_subject(self, name: str):
         """The subject for output made of this case (ADR-079): its package, its pages, its coverage page, its
-        order file. ``full_text``: the SHA-256 of the members that go out in full."""
+        order file. Made **before** the content; the code that makes the content tells it what the content
+        holds (``made_from``), and the decision refuses if the case changed in between."""
         from open_intelligence.cases import subjects
-        return subjects.case(self, name, full_text)
+        return subjects.case(self, name)
 
     def releases(self, name: str) -> list[dict]:
         self.get(name)

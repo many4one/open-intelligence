@@ -1192,6 +1192,17 @@
      "required": false,
      "type": null
     },
+    "--for-third-parties": {
+     "action": "_StoreTrueAction",
+     "choices": null,
+     "const": true,
+     "default": false,
+     "dest": "for_third_parties",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
     "--json": {
      "action": "_StoreTrueAction",
      "choices": null,

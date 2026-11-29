@@ -20,22 +20,24 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="open-intelligence compare", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("order", help=f"comparison order (JSON, format {run.ORDER_FORMAT})")
-    parser.add_argument("--out", required=True, help="new or empty directory for index.html, the pair pages and "
-                                                     "ergebnis.json (an output overwrites nothing)")
+    parser.add_argument("--out", required=True, help="new or empty directory for the local view: index.html, the pair "
+                                                     "pages and ergebnis.json (nothing is overwritten; not for "
+                                                     "passing on)")
     cli_common.add_common(parser)
     return parser
 
 
 def execute(order: dict, out: Path, *, store: str, actor: str, workspace: str | None, as_json: bool,
             subject=None, order_bytes: bytes | None = None) -> int:
-    """Run ``order`` and put its pages out into ``out`` (``pages.put_out``: decided, then moved)."""
+    """Run ``order`` and put its pages out into ``out`` as the local view (``pages.put_out``: decided as an
+    internal working output, then moved). ``subject``: a case's subject, made before its order was read."""
     try:
-        # The context is the one of the command line (B-16). The operator's command is the consent to hand the
-        # pages on (REFERENCE); whether the content may leave is decided by ``data/protection``.
+        # The context is the one of the command line (B-16). The pages are the operator's local view: an
+        # internal working output, decided by ``data/protection`` for the level and the blocks.
         ctx = cli_common.context(store, workspace)
-        authority = cli_common.operator_authority(actor, {Operation.READ, Operation.REFERENCE, Operation.PROCESS})
+        authority = cli_common.operator_authority(actor, {Operation.READ, Operation.PROCESS})
         result = run.run(order, actor=actor, ctx=ctx, authority=authority)
-        written = pages.put_out(ctx, authority, result, out, purpose=f"compare pages: {result.record['title']}",
+        written = pages.put_out(ctx, authority, result, out, purpose=f"local compare view: {result.record['title']}",
                                 subject=subject, order=order_bytes)
     except (OriginalError, StoreError, ScopeError, OSError) as error:   # also an original that cannot be read
         print(f"Comparison not possible: {error}", file=sys.stderr)

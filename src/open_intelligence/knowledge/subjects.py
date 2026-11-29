@@ -58,6 +58,8 @@ class ArticleVersionSubject:
         self._articles, self._slug, self._number, self._purpose = articles, slug, raw["number"], purpose
         self._sha256 = raw["sha256"]
         self._shown_hidden: frozenset | None = None      # positions hidden when the content was made
+        self._shown_claims: dict = {}                    # claim -> (evidence state, originals) at that moment
+        self._shown_approval: str | None = None          # uid of the approval for the purpose at that moment
         self.reference = f"{articles.article(slug)['uid']}/{raw['number']}" + ("" if purpose else "/working")
 
     def shown(self) -> tuple[dict, list[dict]]:
@@ -66,6 +68,13 @@ class ArticleVersionSubject:
         raw = self._articles._raw_version(self._slug, self._number)
         shown, passages = self._articles._shown(raw)
         self._shown_hidden = frozenset(shown["hidden_passages"]) if shown["body"] is not None else None
+        # what the content is made from is bound now: the evidence state of every claim a shown passage cites,
+        # the originals behind it, and the approval the output relies on
+        cited = {c for p in passages if p["position"] not in shown["hidden_passages"] for c in p["claims"]}
+        self._shown_claims = {claim: (state["state_uid"], tuple(state["originals"]))
+                              for claim, state in self._articles.k.rests_on(cited).items()}
+        granted = next((a for a in raw["approvals"] if a["purpose"] == self._purpose), None)
+        self._shown_approval = granted["uid"] if granted else None
         return shown, passages
 
     def facts(self, ctx, authority) -> Facts:
@@ -88,6 +97,13 @@ class ArticleVersionSubject:
         originals: set[str] = set()
         for claim, state in k.rests_on({c for p in visible for c in p["claims"]}).items():
             originals |= set(state["originals"])
+            then = self._shown_claims.get(claim)
+            if then is not None:
+                # what the content was made from stays checked, also if the evidence was replaced since
+                originals |= set(then[1])
+                if then[0] != state["state_uid"]:
+                    obstacles.append(f"the evidence of claim A{claim} changed while the output was made; make "
+                                     "it again")
         levels = ()
         try:
             level = articles.protection(self._slug, self._number)
@@ -103,6 +119,9 @@ class ArticleVersionSubject:
             granted = next((a for a in raw["approvals"] if a["purpose"] == self._purpose), None)
             if raw["status"] != "approved" or granted is None or granted["version_sha256"] != raw["sha256"]:
                 obstacles.append(f"version {raw['number']} of {self._slug} is not approved for {self._purpose!r}")
+            elif self._shown_hidden is not None and granted["uid"] != self._shown_approval:
+                obstacles.append(f"the approval of version {raw['number']} of {self._slug} changed while the "
+                                 "output was made; make it again")
             if hidden:
                 obstacles.append(f"passage {min(hidden)} of {self._slug} is hidden; a released export shows "
                                  "every passage")

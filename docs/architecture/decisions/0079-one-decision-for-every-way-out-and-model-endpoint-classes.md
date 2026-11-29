@@ -83,7 +83,8 @@ permit is not stored as a permission: it is used once, and the next output or re
 Every way listed in appendix D of the audit goes through the decision: released exports, the case package, compare
 pages, the copy of an original, the FtM export, the coverage page, the order file, previews and Markdown working
 copies (owner decision E3: a way of its own, kind `interne Arbeitsausgabe`, checked for level and blocks but not
-for passing-on rules), the frozen report export and the frozen model commands (owner decision E4: connected to the
+for passing-on rules; by section 11 the local compare view and the personal working copy of an original are
+of this kind too), the frozen report export and the frozen model commands (owner decision E4: connected to the
 new decision, nothing else changed). Sharing and research releases keep their own checks and are listed in the same
 table of ways, so the list of ways stays in one place. Connector requests are listed as "not decided yet, R1".
 
@@ -209,12 +210,11 @@ synchronised or publicly reachable directory before the last decision.
 6. **Chrome and Docling.** K1 examines both for outbound connections and temporary files. A property that was not
    examined is not presented as a guaranteed security property, neither in documentation nor in the interface.
 
-### 10. Precision for local model endpoints (proposed by the owner on 29 November 2026)
+### 10. Precision for local model endpoints (owner, 29 November 2026)
 
-Proposed as a binding precision of section 5 in the second code review of checkpoint 1 of K1 and recommended
-for acceptance in the third; the owner's final confirmation follows at the latest with checkpoint 3, which
-builds the guard. Until then this section is a proposal. The decision (`data/protection.py`) already follows
-it; no caller exists yet.
+Proposed as a binding precision of section 5 in the second code review of checkpoint 1 of K1, recommended for
+acceptance in the third, and **accepted by the owner in the fourth** (29 November 2026). The decision
+(`data/protection.py`) follows it; the guard that calls it is built in checkpoint 3.
 
 1. **The class "local" is no technical proof.** It says that an endpoint is registered for the workspace and
    that the connection is addressed to this machine. The guard of the adapter hands the decision one result for
@@ -231,6 +231,51 @@ it; no caller exists yet.
 5. **No false assurance.** Even with every check passed, the result says only that the registered process
    answers at a local address with the registered model. It does not say that this process sends nothing on.
    Technical enforcement of network isolation stays outside K1 (section 5, operational safeguards; E and R).
+
+### 11. Precisions for file outputs (owner, review of checkpoint 2 of K1, 29 November 2026)
+
+Binding decisions of the owner on the ways of section 3. They replace what sections 3 and 7 and the
+implementation order said differently.
+
+1. **Two kinds of output, never one for the other.** An *output to third parties* is decided with the rules
+   for passing on (every stored copy's rules, no internal upload without a public origin, the rule for full
+   texts). An *internal working output* is the operator's own working material, decided for the workspace's
+   level and its blocks, and marked as not for passing on. Which of the two a command produces is fixed by the
+   command (or an explicit option of it). A refused output to third parties is never written as an internal
+   working output instead.
+2. **The local compare view stays** (`compare`, `case compare`): an internal working output that shows the
+   stored texts in full, also of internal uploads without a public origin. Its pages and its result file say
+   what it is. What is handed on is a package.
+3. **A copy of an original is a full text**, and is named so to the decision. Two operations: a personal
+   working copy (internal working output, the default of `originals export`) and a copy to hand on
+   (`--for-third-parties`, output to third parties with the rule for full texts).
+4. **Rule for full texts when passing on.** A ban of the source or of any stored copy on passing an original
+   on in full always refuses; no permission lifts it, and no reason someone types. An original of a source
+   that is not official goes out in full only with a permission the operator recorded for exactly this
+   original. Every original that goes out in full is in `Facts.full_text`, also one that goes out on such a
+   permission; the permission is in `Facts.full_text_permitted`, is checked as one (it belongs to a full text
+   of the output, is one line, is not empty) and is recorded in the permit as *recorded by the operator*.
+   The system does not verify that the permission was given.
+5. **Nothing is overwritten;** `--replace` is gone, and K1 adds no function to renew an output.
+6. **A subject is bound to what the output was made from.** A subject is made before the content. The code
+   that makes the content tells it what the content holds (a case: the originals, those in full, the
+   permissions; an article version: what was shown, the evidence state of every cited claim, the approval).
+   At the decision the facts name what the content was made from *and* what the subject is now; a case whose
+   members changed in between, a claim whose evidence changed, an approval given anew: nothing leaves, and the
+   output is made again.
+7. **Taking an output back is the writer's.** Where an output has a record of its own in a database (released
+   exports, packages), the record is written in one transaction around the decision and the move. If the
+   record is not committed, the writer takes the output back: only the very file or folder it placed, never
+   anything else that stands at its name, and never silently; if it cannot, the error says where the output
+   lies. **The limit:** the move and the commit are two steps, not one transaction. A process that is killed
+   between them leaves the output in its target without a record. The system does not promise otherwise; the
+   exports and releases it lists are those that were recorded.
+8. **Files handed in from outside** (Markdown reports of a package, the result file of an earlier package)
+   are no way around the checks. A report is refused if it lies inside the store, says of itself that it is an
+   internal working copy of an article, cites claims or shares, or repeats wording that is hidden in the
+   workspace or shared by another one; of an earlier result file only the page names are taken, in their form.
+   **The limit:** what a person wrote in their own words about protected content is not recognized; the
+   operator who hands a report in answers for its text.
 
 ## Consequences
 

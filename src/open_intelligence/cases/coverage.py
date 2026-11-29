@@ -232,14 +232,17 @@ def page(cov: dict) -> str:
     return pages._page(f"Quellenabdeckung: {cov['title']}", "".join(parts))
 
 
-def put_out(store: CaseStore, name: str, cov: dict, out, *, authority) -> dict:
+def put_out(store: CaseStore, name: str, cov: dict, out, *, authority, subject) -> dict:
     """The coverage page of a case as the new file ``out``: an output to third parties (it names the
-    organisations, their papers and the searches of the case), decided and put out by the writer."""
+    organisations, their papers and the searches of the case), decided and put out by the writer.
+    ``subject``: the case's subject, made **before** ``cov`` was computed, so that a member that left the case
+    in between stops the output."""
     from pathlib import Path
     from open_intelligence.data import output
     from open_intelligence.data.protection import Output
     out = Path(out)
+    subject.made_from()                     # the coverage reads every member, confirmed or proposed
     with output.staging(store.ctx) as stage:
         (stage.path / out.name).write_text(page(cov), encoding="utf-8")
-        return stage.release(authority, store.output_subject(name), Output.THIRD_PARTY,
-                             f"coverage page of case {name}", out, single=out.name)
+        return stage.release(authority, subject, Output.THIRD_PARTY, f"coverage page of case {name}", out,
+                             single=out.name)

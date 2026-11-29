@@ -2548,8 +2548,8 @@ der Anbindung aller Dateiwege. Die Modellwege 13 bis 15 folgen in Prüfpunkt 3.
 | 1 | Artikelexport | `knowledge/export.py:Exporter.export` | Artikelfassung mit Zweck (`Articles.output_subject`) | an Dritte | Entscheidung und Verschieben in der Transaktion, die den Export vermerkt |
 | 2 | Sammlungsexport | `knowledge/collections.py:Collections.export` | Sammlungsfassung (`Collections.output_subject`), je Teil die genannte Artikelfassung | an Dritte | wie 1 |
 | 3 | Fallpaket | `cases/package.py:build` | Fall (`CaseStore.output_subject`) | an Dritte | Entscheidung und Verschieben in der Transaktion, die die Freigabe vermerkt |
-| 4 | Vergleichsseiten | `comparison/pages.py:put_out` (`compare`, `case compare`) | Originale bzw. Fall | an Dritte | Ausschnittsseiten für Dokumente, die nicht vollständig weitergegeben werden dürfen; Bereich nur aus der Kommandozeile |
-| 5 | Kopie eines Originals | `acquisition/originals_cli.py` | Originale | an Dritte | Volltextregel nicht angewandt (unten, offene Entscheidung) |
+| 4 | Vergleichsseiten (lokale Ansicht) | `comparison/pages.py:put_out` (`compare`, `case compare`) | Originale bzw. Fall | **interne Arbeitsausgabe** (Entscheidung des Eigentümers, Korrektur unten) | volle gespeicherte Texte, als »nicht zur Weitergabe« gekennzeichnet; Bereich nur aus der Kommandozeile |
+| 5 | Kopie eines Originals | `acquisition/originals_cli.py` | Originale, als Volltext gemeldet | persönliche Arbeitskopie: interne Arbeitsausgabe; mit `--for-third-parties`: an Dritte | Volltextregel bei der Weitergabe (Korrektur unten) |
 | 6 | FtM-Export | `graph/cli.py` | Originale: jede Quelle der ausgegebenen Begleitdatei | an Dritte | – |
 | 7 | Abdeckungsseite | `cases/coverage.py:put_out` | Fall | an Dritte | – |
 | 8 | Auftragsdatei | `cases/package.py:put_out_order` | Fall | an Dritte | – |
@@ -2600,8 +2600,7 @@ ohne Vermerk.
 | Änderung | Grund |
 |---|---|
 | Ohne Stufe oder mit unbekannter Stufe schreiben Fallpaket, Vergleichsseiten, Kopie, FtM-Export, Abdeckungsseite, Auftragsdatei, Vorschau, Arbeitsfassung und Berichtsexport nichts | ADR-071, ADR-079 |
-| Interne Uploads ohne öffentliche Herkunft gehen nicht mehr in Ausgaben an Dritte; **das betrifft auch die Vergleichsseiten** (`compare`, `case compare`) eines Falls mit einem solchen Dokument | Auftrag, Abschnitt 7; Szenario `interner-upload` |
-| Vergleichsseiten zeigen von Dokumenten, die nach den Regeln ihrer Quelle nicht vollständig weitergegeben werden dürfen, Ausschnittsseiten wie das Fallpaket | Volltextregel für Weg 4 |
+| Interne Uploads ohne öffentliche Herkunft gehen nicht mehr in Ausgaben an Dritte (Fallpaket, Abdeckungsseite, Auftragsdatei, Kopie zur Weitergabe, FtM- und Berichtsexport). Die lokale Vergleichsansicht und die persönliche Arbeitskopie bleiben möglich | Auftrag, Abschnitt 7; Entscheidungen des Eigentümers in der Prüfung von Prüfpunkt 2 |
 | Nichts wird überschrieben: `--replace` bei `compare` und `case compare` entfällt; eine zweite Vorschau, Arbeitsfassung, Abdeckungsseite oder Auftragsdatei braucht einen neuen Namen; der FtM-Export braucht einen neuen oder leeren Ordner | Präzisierung 4 |
 | Eine Auftragsdatei, die einen anderen Bereich nennt als die Kommandozeile (oder einen Bereich, wenn die Kommandozeile keinen nennt), wird abgelehnt | B-16, A10 |
 | Der FtM-Export eines leeren Graphen wird abgelehnt (keine Grundlage benannt) | vollständige Herkunft |
@@ -2621,7 +2620,6 @@ und `case compare`.
 |---|---|---|
 | `test_export.py::test_a_preview_states_the_review_as_it_is_and_is_not_recorded` | die zweite Vorschau bekommt einen neuen Dateinamen; zusätzlich wird geprüft, dass die erste nicht überschrieben wird | nichts wird überschrieben |
 | `test_comparison.py::test_cli_writes_pages_and_refuses_to_overwrite_without_replace` (jetzt `…_and_overwrites_nothing`) | erwartet die Ablehnung statt des Überschreibens mit `--replace`; prüft, dass die Seiten unverändert bleiben und die Option nicht mehr angenommen wird | wie oben |
-| `test_cases.py`: Hilfsfunktion `put` | Dokumente eines Arbeitsbereichs werden mit öffentlicher Herkunft gespeichert | acht Tests bauen Vergleichsseiten aus solchen Dokumenten; ohne Herkunft werden sie jetzt abgelehnt. Was die Tests prüfen (Struktur, Verlauf, Bezüge), ist unverändert |
 | `test_cases.py::test_cli_from_import_to_pages` | nur der Kommentar an der letzten Zeile | `--replace` gibt es nicht mehr |
 | `test_massgaben.py::test_renamed_chains_keep_their_pages_and_statements`, `…::test_a_comparison_reads_each_version_once` | der Aufruf von `comparison.run` nennt den Bereich (`workspace="fall"`) | der Bereich kommt vom Aufrufer, nicht mehr aus dem Auftrag (Plan 2.7, B-16) |
 | `test_output_writer.py` (in diesem PR entstanden) | zwei Ersatzfunktionen nehmen das neue Argument für die Zugriffsrechte an | Schreiber, unten |
@@ -2653,27 +2651,83 @@ Der Berichtsexport schreibt seine Dateien nur für die Bedienperson (0600); ein 
 - Die Auflöser nennen bei einer Arbeitsausgabe nur Grundlagen der gezeigten Passagen; Quellenmarken werden
   dabei nicht aufgelöst.
 
-*Offene Entscheidungen des Eigentümers (nichts davon ist stillschweigend entschieden):*
-
-1. **Vergleichsseiten und interne Uploads.** Die lokale Ansicht eines Falls mit einem internen Upload ohne
-   öffentliche Herkunft lässt sich nicht mehr erzeugen. Das folgt aus der Einordnung von Weg 4 als Ausgabe an
-   Dritte. Soll die Ansicht für solche Fälle erhalten bleiben, wäre sie als interne Arbeitsausgabe einzuordnen
-   (dann ohne Weitergaberegeln, mit entsprechender Kennzeichnung der Seiten).
-2. **Kopie eines Originals (Weg 5) und Volltextregel.** Eine Kopie ist immer der volle Text. Die Regel der
-   Entscheidung für Volltexte lässt nur amtliche Quellen zu; angewandt würde sie jede Kopie eines anderen
-   Originals ablehnen, auch die einer Stellungnahme zum eigenen Lesen. Sie ist deshalb für Weg 5 nicht
-   angewandt (der Auftrag nennt sie nur für Weg 4). Folge: Auch ein Original, dessen Quelle die vollständige
-   Weitergabe untersagt, wird kopiert, wenn alle übrigen Regeln es erlauben.
-3. **Fallpaket mit `--full-text` (Erlaubnis der Bedienperson).** Dokumente, die das Paket auf eine vermerkte
-   Erlaubnis hin vollständig enthält, werden der Entscheidung nicht als »vollständig« gemeldet, weil ihre Regel
-   nur die Regel der Quelle kennt. Ein Verbot der Quelle lehnt das Paket weiter selbst ab.
-4. **`--replace`.** Entfällt. Soll es eine Möglichkeit geben, eine Ansicht zu erneuern, braucht sie eine eigene
-   Regel (zum Beispiel das Entfernen eines Ordners, den nachweislich dieselbe Ausgabe angelegt hat).
+*Die vier in diesem Nachtrag zunächst offen vorgelegten Fragen* (Vergleichsseiten und interne Uploads, Kopie
+und Volltextregel, Fallpaket mit `--full-text`, `--replace`) hat der Eigentümer in der Codeprüfung entschieden;
+die Entscheidungen und ihre Umsetzung stehen im folgenden Nachtrag.
 
 *Nicht Teil von Prüfpunkt 2:* die Modellwege und der Wächter (Prüfpunkt 3); das Chrome-Profil für den PDF-Druck
 und die Untersuchung von Chrome, Docling und den Fehlerpfaden (Arbeitspaket 7); die Tabelle »Geltungsstatus
 heute« (Arbeitspaket 8). Chrome druckt im Fallpaket jetzt aus der Zwischenablage im Speicher; sein Profil liegt
 weiter dort, wo `cases/report.py` es anlegt.
+
+**Nachtrag K1, Korrektur von Prüfpunkt 2 nach der Codeprüfung (29.11.2026).** Geprüfter Stand `9049c1e`. Die
+Anbindung der Fachmodule und die Architektur sind akzeptiert; Prüfpunkt 2 ist noch nicht freigegeben.
+
+*Fachliche Entscheidungen des Eigentümers, jetzt in ADR-079 (Abschnitt 11) und im Umsetzungsauftrag
+(Abschnitt 11):*
+
+| Entscheidung | Umsetzung |
+|---|---|
+| 1. Lokale Vergleichsansichten bleiben, auch für interne Uploads ohne öffentliche Herkunft. Interne Arbeitsausgabe und Ausgabe an Dritte werden ausdrücklich unterschieden; keine automatische Herabstufung | `compare` und `case compare` erzeugen die lokale Ansicht als interne Arbeitsausgabe (Stufe und Sperren), mit den vollen gespeicherten Texten wie vor K1. `index.html` trägt den Hinweis »Interne Arbeitsansicht – nicht zur Weitergabe«, `ergebnis.json` das Feld `output`. Die Weitergabe eines Vergleichs ist das Fallpaket. Kein Befehl schreibt nach einer Ablehnung an Dritte ersatzweise eine Arbeitsausgabe: Die Art steht mit dem Befehl fest |
+| 2. Die Kopie eines Originals wird als vollständiges Original gemeldet; Arbeitskopie und Weitergabe sind verschiedene Vorgänge; eine Volltextsperre wird bei der Weitergabe nicht umgangen | `originals export` meldet das Original in `Facts.full_text`. Ohne Option: persönliche Arbeitskopie (interne Arbeitsausgabe). Mit `--for-third-parties`: Ausgabe an Dritte mit der Volltextregel |
+| 3. Jedes vollständig ausgegebene Dokument eines Fallpakets steht in `Facts.full_text`, auch mit vermerkter Erlaubnis; die Erlaubnis wird als solche geprüft und dokumentiert; eine Sperre wird durch keinen eingegebenen Grund aufgehoben | Neues Feld `Facts.full_text_permitted` (SHA-256, Erlaubnis). Regel der Entscheidung unten. Der Bescheid führt `full_text` und `full_text_permissions` mit dem Vermerk »recorded by the operator« |
+| 4. `--replace` entfällt; keine neue Aktualisierungsfunktion in K1 | unverändert |
+
+*Volltextregel der Entscheidung bei Ausgaben an Dritte (für jedes Original in `Facts.full_text`):*
+
+| Lage | Ohne Erlaubnis | Mit vermerkter Erlaubnis |
+|---|---|---|
+| Quelle oder eine gespeicherte Kopie untersagt die vollständige Weitergabe | Ablehnung | **Ablehnung** (»a recorded permission does not lift this ban«) |
+| amtliche Quelle, kein Verbot | zugelassen | zugelassen |
+| nicht amtliche Quelle, kein Verbot | Ablehnung (»needs a recorded permission«) | zugelassen; die Erlaubnis steht im Bescheid als Angabe der Bedienperson |
+
+Eine Erlaubnis gehört zu genau einem vollständig ausgegebenen Original, ist eine Zeile von höchstens 500
+Zeichen und nicht leer. **Grenze:** Das System prüft nicht, ob die Erlaubnis tatsächlich erteilt wurde; es
+vermerkt, dass die Bedienperson sie angegeben hat. Bei internen Arbeitsausgaben gilt die Volltextregel nicht.
+
+*Sicherheitskorrekturen, je mit Regressionstest und Nachweis auf `9049c1e`:*
+
+| Befund | Behebung | Nachweis auf `9049c1e` |
+|---|---|---|
+| **B1: Der Fall-Gegenstand nannte die Mitglieder zum Zeitpunkt der Entscheidung**, nicht die Grundlagen der schon erzeugten Ausgabe. Ein zwischen Erstellung und Entscheidung entferntes oder ausgetauschtes Dokument wurde nicht mehr geprüft, sein Inhalt ging hinaus | Der Gegenstand wird **vor** dem Inhalt gebildet und hält die Mitglieder dieses Augenblicks fest. Der erzeugende Code meldet danach, woraus der Inhalt besteht (`made_from`: Originale, Volltexte, Erlaubnisse). Bei der Entscheidung müssen die Mitglieder dieselben sein; die Tatsachen nennen die verwendeten Originale **und** alle Mitglieder. Für alle vier Fallwege (Paket, lokale Ansicht, Abdeckungsseite, Auftragsdatei) | Test je Weg mit entferntem und mit ausgetauschtem Dokument: Ausgabe ging hinaus |
+| **B1, Artikel und Sammlungen:** Der Gegenstand las den Belegstand und die Freigabe zum Zeitpunkt der Entscheidung. Wurde ein Beleg nach dem Erstellen der Seite ersetzt, prüfte die Entscheidung das Original des neuen Belegs, die Seite zeigte den alten | Beim Erstellen (`shown()`) werden je gezeigter Aussage der Belegstand und die Originale dahinter sowie die Freigabe festgehalten. Bei der Entscheidung: anderer Belegstand oder andere Freigabe lehnt ab; die Originale von damals bleiben in den Tatsachen | Tests rot |
+| **B2: `moved = True` erst nach erfolgreicher Rückkehr des Schreibers.** Meldete der Schreiber nach dem Platzieren einen Fehler (`in target`), blieb der Ordner ohne Vermerk im Ziel. Die Umwandlung in `ExportError` verlor die Angabe zum Verbleib | Kein eigenes Merkmal mehr in den Fachmodulen: Der Schreiber weiß, ob er platziert hat. Scheitert der Vermerk aus welchem Grund auch immer, wird die Ausgabe über `output.undo` zurückgenommen. `ExportError` trägt den Verbleib (`.output`) weiter | Test für Artikel, Sammlung und Paket, je mit scheiterndem Commit und mit scheiterndem letztem Schritt: Ordner blieb liegen |
+| **B3: Rücknahme über `shutil.rmtree(..., ignore_errors=True)`** in drei Fachmodulen: löschte, was immer am Zielnamen stand, und verschwieg ein Scheitern | Entfernt. `Staging.take_back` entfernt nur die Datei oder den Ordner, den der Schreiber selbst platziert hat (Gerät und Inode, im selben Ordner, ohne einem Link zu folgen, Verzeichnisse über den geöffneten Deskriptor). Steht etwas anderes am Namen oder gelingt das Entfernen nicht, sagt der Fehler das und nennt den Ort (`in target`); die Ursache (zum Beispiel der gescheiterte Commit) hängt als Grund daran | Test: fremder Ordner am Zielnamen wurde gelöscht |
+| **B4: Zusätzliche Markdown-Berichte** eines Fallpakets wurden nur auf ihre Marken und Zitate geprüft. Die Arbeitsfassung eines Artikels (`article export`) erfüllt alle Pflichtangaben eines Berichts und gelangte so ohne Freigabe in ein Paket | Vor dem Bau geprüft (`knowledge.articles.foreign_text_obstacles`, vom Paket aufgerufen): Abgelehnt wird ein Bericht, der im Speicher liegt, sich selbst als interne Arbeitsfassung ausweist, Aussagen oder Teilungen zitiert (`[[A…]]`, `[[G:…]]`) oder den Wortlaut einer hier gesperrten Aussage, eines gesperrten Zitats oder einer geteilten Aussage wiederholt. Die Meldung nennt den Grund, nie den gefundenen Wortlaut | Tests rot |
+| **B4: weitere Zusatzdatei** `--keep-page-names` (Ergebnisdatei eines früheren Pakets): Die Kennungen der Vorschriften daraus wurden als Seitennamen und im Freigabevermerk übernommen | Übernommen wird nur, was die Form einer Kennung hat (`V1`, `A2`); sonst Ablehnung ohne Wiedergabe des Inhalts | Test rot |
+
+*Was bei B4 nicht erkannt wird:* was eine Person mit eigenen Worten über geschützten Inhalt schreibt. Ein Bericht
+ist der Text der Bedienperson; seine Marken und Zitate werden gegen die Dokumente des Falls geprüft, sein
+übriger Wortlaut nur gegen gesperrten und geteilten Wortlaut des Bereichs. Schutzstufen fremder Bereiche
+erreichen einen Bericht nur über geteilte Aussagen; deren Wortlaut wird abgelehnt.
+
+*Grenze zwischen Dateisystem und Datenbank (B3):* Entscheidung und Verschieben liegen in der Transaktion des
+Vermerks, vor dem Commit. Verschieben und Commit bleiben zwei Schritte. Scheitert der Commit, nimmt der
+Schreiber die Ausgabe zurück oder meldet, wo sie liegt. **Bricht der Prozess zwischen beiden ab (Absturz,
+`kill`, Stromausfall), liegt die Ausgabe ohne Vermerk im Ziel;** niemand nimmt sie zurück. Es gibt keine
+gemeinsame atomare Transaktion über Dateisystem und Datenbank, und das System sagt keine zu. Die Listen der
+Exporte und Freigaben nennen, was vermerkt wurde.
+
+*Geänderte bestehende Tests, Stand nach dieser Korrektur:* Die Hilfsfunktion `put` in `test_cases.py` ist wieder
+wie vor K1; die Tests der lokalen Vergleiche mit internen Uploads laufen unverändert. Es bleiben die Änderungen
+an `test_export.py` (Vorschau unter neuem Namen), `test_comparison.py` (kein `--replace`), `test_massgaben.py`
+(Bereich beim Aufruf) und ein Kommentar in `test_cases.py`. In `test_k1_regressions.py` (in diesem PR entstanden)
+erwartet das Szenario `interner-upload` die Ablehnung jetzt für das Fallpaket und die Kopie zur Weitergabe;
+für die lokale Ansicht und die Arbeitskopie verlangt ein neuer Test, dass sie möglich bleiben und
+gekennzeichnet sind.
+
+*Kommandozeilenvertrag:* zusätzlich zur ersten Fassung die neue Option `--for-third-parties` bei `originals`.
+
+*Sporadischer Fehlschlag in `test_gold_review.py`, offen dokumentiert:* Im ersten vollständigen Lauf ohne root
+auf `9049c1e` scheiterte
+`test_gold_review.py::test_refused_pushes_missing_permission_and_network_errors_fail_closed` einmal. Test und
+Modul (`review/`, eingefroren) sind in K1 unverändert. Der Test legt in einem Git-Archiv eine ausführbare
+Prüfdatei (`pre-receive`) an und ruft unmittelbar danach `git push` auf. Während jenes Laufs liefen auf
+derselben Maschine weitere Testläufe und Git-Vorgänge; die Fehlerausgabe wurde nicht gesichert. Danach bestand
+der Test einzeln, in 25 Wiederholungen unter paralleler Last, in jedem weiteren vollständigen Lauf, in der CI und
+unter macOS. **Die Ursache ist nicht geklärt.** Es wurde nichts am Test geändert und keine Wiederholung
+eingebaut. Die vollständigen Läufe ohne root schreiben seither die ganze Fehlerausgabe mit (`-rfE --tb=long`),
+damit sie bei einem erneuten Auftreten vorliegt.
 
 ## Anhang E: Bekannte Schwachstellen der Abhängigkeiten (Abfrage vom 28.11.2026)
 

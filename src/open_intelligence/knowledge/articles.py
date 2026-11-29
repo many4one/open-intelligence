@@ -192,6 +192,44 @@ def word_diff(old: str, new: str) -> list[dict]:
             for op, i1, i2, j1, j2 in SequenceMatcher(None, a, b, autojunk=False).get_opcodes() if op != "equal"]
 
 
+def foreign_text_obstacles(ctx, authority, text: str) -> list[str]:
+    """Why a text that was written outside the knowledge layer (a Markdown report handed to a package) must
+    not leave with the content of this workspace. Reasons only, never the wording that was found:
+
+    - it says of itself that it is an internal working copy (``Zweck: interne Arbeitsfassung …``, as
+      ``article export`` writes it): a working copy is released as an article, with its checks, not as a report;
+    - it cites claims or shares (``[[A7]]``, ``[[G:…]]``), which stand for protected content only the knowledge
+      layer resolves;
+    - it repeats the wording of a claim or a quote that is hidden here (blocked, withdrawn, resting on a
+      blocked original);
+    - it repeats the wording of a claim another workspace shared with this one (ADR-077: nothing of it is
+      copied).
+
+    Reads only. What a person writes in their own words about protected content cannot be recognized here."""
+    found = []
+    normalized = _norm(text)
+    if _norm(INTERNAL_EXPORT) in normalized:
+        found.append("it is an internal working copy of an article (not released, not for passing on); release "
+                     "the article instead")
+    if CLAIM_MARK.search(text) or ANY_SHARE_MARK.search(text):
+        found.append("it cites claims or shares of the knowledge layer ([[A…]], [[G:…]]), which a package does "
+                     "not resolve")
+    knowledge = KnowledgeStore(ctx, authority, read_only=True)
+    if knowledge.path.is_file() and not knowledge.path.is_symlink():
+        for what, wording in Articles(knowledge)._hidden_texts(record=False):
+            if wording in normalized:
+                found.append(f"it repeats {what}")
+    try:
+        uids = [item["share"] for item in shared.received(ctx, authority)] if ctx.is_private else []
+        for uid, wording in shared.wording(ctx, authority, uids) if uids else ():
+            if len(_norm(wording)) >= MIN_REUSE_CHARS and _norm(wording) in normalized:
+                found.append(f"it repeats the wording of the shared claim of share {uid}")
+    except shared.UNREADABLE:
+        found.append("the shares addressed to this workspace cannot be read now, so the text cannot be checked "
+                     "against them")
+    return list(dict.fromkeys(found))
+
+
 class VersionConflict(KnowledgeError):
     """Another version of the article was saved after the one a person acted on (C1.0e)."""
 

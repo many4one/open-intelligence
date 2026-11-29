@@ -9,6 +9,7 @@ cannot have one thing checked and put out another."""
 from contextlib import contextmanager
 import json
 import os
+import re
 import sqlite3
 
 import pytest
@@ -31,7 +32,7 @@ from open_intelligence.knowledge.export import ExportError, Exporter
 from open_intelligence.knowledge.store import KnowledgeError, KnowledgeStore
 from test_export import (AUTHORITY, OPEN, PURPOSE, no_network, review_and_approve, root, rules, setup,  # noqa: F401
                          store_original)
-from test_k1_regressions import WAYS, a_case, rep
+from test_k1_regressions import HANDED_ON, WAYS, a_case, rep
 
 NO_REFERENCE = SourceRestrictions(public_restrictions().purpose,
                                   frozenset(public_restrictions().allowed_operations) - {Operation.REFERENCE})
@@ -81,25 +82,48 @@ OBSTACLES = {
     "a copy that forbids next to one that allows": "may not be used for this",
     "internal upload": "internal upload",
 }
+# to third parties: the package, the coverage page, the order file, a copy to hand on; the operator's own
+# working outputs: the local compare view and the personal working copy (ADR-079, section 11)
+THIRD = {**{way: WAYS[way] for way in ("case package (3)", "coverage page (7)", "order file (8)")}, **{
+    way: call for way, call in HANDED_ON.items() if "(5)" in way}}
+WORKING = {way: WAYS[way] for way in ("compare pages (4)", "case compare (4)", "copy of an original (5)")}
 
 
-@pytest.mark.parametrize("way", sorted(WAYS))
-@pytest.mark.parametrize("obstacle", sorted(OBSTACLES))
-def test_a_source_that_may_not_be_passed_on_stops_every_way_to_third_parties(tmp_path, way, obstacle):
+def prepared(tmp_path, obstacle):
     store = workspace(tmp_path)
     ctx, letter, _, order = a_case(store, "offen", tmp_path, upload=obstacle == "internal upload")
     if obstacle == "blocked":
         block(ctx, letter, rep.SHARED[:60])
     elif obstacle.startswith("a copy"):
         second_copy(ctx, letter, rep.STATEMENT, NO_REFERENCE)
+    return store, letter, order
+
+
+@pytest.mark.parametrize("way", sorted(THIRD))
+@pytest.mark.parametrize("obstacle", sorted(OBSTACLES))
+def test_a_source_that_may_not_be_passed_on_stops_every_way_to_third_parties(tmp_path, way, obstacle):
+    store, letter, order = prepared(tmp_path, obstacle)
     out = tmp_path / "aus"
-    call, arguments = WAYS[way](store, "offen", out, letter, order)
-    code, line = rep.quiet(call, arguments)
+    code, line = rep.quiet(*THIRD[way](store, "offen", out, letter, order))
     nothing_left(store, tmp_path, out)
     assert code != 0, f"{way}: exit {code}, {line}"
-    if not (obstacle == "blocked" and "(5)" not in way and "(7)" not in way and "(8)" not in way):
-        # (a blocked document cannot even be read for the pages; the message is then the reader's)
+    if not (obstacle == "blocked" and "(3)" in way):   # (the package cannot even read a blocked document)
         assert OBSTACLES[obstacle] in line, f"{way}: {line}"
+
+
+@pytest.mark.parametrize("way", sorted(WORKING))
+@pytest.mark.parametrize("obstacle", sorted(OBSTACLES))
+def test_a_working_output_respects_blocks_and_not_the_rules_for_passing_on(tmp_path, way, obstacle):
+    """Owner's decisions 1 and 2: the local compare view and the personal working copy stay possible where
+    only passing on is not allowed; a block stops them as it stops everything."""
+    store, letter, order = prepared(tmp_path, obstacle)
+    out = tmp_path / "aus"
+    code, line = rep.quiet(*WORKING[way](store, "offen", out, letter, order))
+    if obstacle == "blocked":
+        nothing_left(store, tmp_path, out)
+        assert code != 0 and "blocked" in line, f"{way}: {line}"
+    else:
+        assert code == 0 and os.path.lexists(out), f"{way}: {line}"
 
 
 def test_an_original_that_was_deleted_stops_the_ways_of_its_case(tmp_path):
@@ -107,6 +131,7 @@ def test_an_original_that_was_deleted_stops_the_ways_of_its_case(tmp_path):
     ctx, letter, _, order = a_case(store, "offen", tmp_path)
     case = CaseStore(ctx)
     subject = case.output_subject("f")
+    subject.made_from()
     ctx.originals().delete(letter.retrieval_id, authority=rep.AUTH)
     with pytest.raises(StoreError, match="no longer stored"):
         protection.decide_output(ctx, AUTHORITY_OUT, subject, Output.THIRD_PARTY, "Weitergabe",
@@ -220,18 +245,24 @@ def test_an_order_that_names_another_workspace_is_refused(tmp_path):
     assert rep.quiet(comparison_cli.main, [str(path), "--out", str(tmp_path / "gut"), *rep.common(store, "offen")])[0] == 0
 
 
-def test_compare_pages_show_only_excerpts_of_a_document_that_may_not_go_out_in_full(tmp_path):
-    """The statement of the Lobbyregister may be quoted, not passed on in full: its page shows the passages
-    with shared wording, as in a package; the official document goes out in full."""
+def test_the_local_compare_view_shows_full_texts_and_says_what_it_is(tmp_path):
+    """Owner's decision 1: the local view stays as it was (full stored texts), as an internal working output.
+    Every page set says so; what is handed on is a package, which shows excerpts where it must."""
     store = workspace(tmp_path)
     _, letter, law, order = a_case(store, "offen", tmp_path)
     out = tmp_path / "aus"
     assert rep.quiet(comparison_cli.main, [str(order), "--out", str(out), *rep.common(store, "offen")])[0] == 0
     statement = (out / "text-S1.html").read_text()
-    assert "(Ausschnitte)" in statement and "(Ausschnitte)" not in (out / "text-T1.html").read_text()
+    assert "(Ausschnitte)" not in statement and "Einleitender Absatz über den Verband" in statement
+    assert "Interne Arbeitsansicht – nicht zur Weitergabe" in (out / "index.html").read_text()
     record = json.loads((out / "ergebnis.json").read_text())
-    assert [d.get("excerpt_only", False) for d in record["documents"]] == [True, False]
-    assert "Begründung." in (out / "text-T1.html").read_text()
+    assert record["output"] == "internal working output (local view, not for passing on)"
+    assert not any(d.get("excerpt_only") for d in record["documents"])
+    paket = tmp_path / "paket"            # the same case handed on: excerpts of the statement, no such note
+    assert rep.quiet(*WAYS["case package (3)"](store, "offen", paket, letter, order))[0] == 0
+    assert "(Ausschnitte)" in (paket / "text-S1.html").read_text()
+    assert "Interne Arbeitsansicht" not in (paket / "uebersicht.html").read_text() if (
+        paket / "uebersicht.html").exists() else "Interne Arbeitsansicht" not in (paket / "index.html").read_text()
 
 
 # == way 6: FtM export, every source of every entity =================================================
@@ -493,7 +524,7 @@ def test_subjects_are_made_by_their_resolvers_only(setup):
     for make in (lambda: subjects.ArticleVersionSubject(object(), s["articles"], "bericht", None, None),
                  lambda: subjects.ClaimsSubject(object(), s["knowledge"], (s["claim"],)),
                  lambda: subjects.CollectionVersionSubject(object(), None, "band", None, PURPOSE),
-                 lambda: case_subjects.CaseSubject(object(), s["cases"], "f", ())):
+                 lambda: case_subjects.CaseSubject(object(), s["cases"], "f")):
         with pytest.raises(StoreError, match="made by its resolver"):
             make()
 
@@ -512,12 +543,16 @@ def test_a_case_names_every_member_and_what_goes_out_in_full(setup):
     hint = store_original(s["ctx"], "Ein nur vorgeschlagenes Papier.", "vorschlag.txt")
     s["cases"].add("f", hint.sha256, role="source", label="Vorschlag", authority=AUTHORITY, actor="jutta",
                    found_by=FoundBy.of("manual"), status="proposed")
-    subject = s["cases"].output_subject("f", full_text=[s["t1"].sha256])
+    subject = s["cases"].output_subject("f")
+    assert any("nothing was prepared" in text for text in subject.facts(s["ctx"], AUTHORITY).obstacles)
+    subject.made_from([s["statement"].sha256, s["t1"].sha256], full_text=[s["t1"].sha256])
     facts = subject.facts(s["ctx"], AUTHORITY)
     assert set(facts.originals) == {s["statement"].sha256, s["t1"].sha256, s["t2"].sha256, hint.sha256}
-    assert facts.full_text == (s["t1"].sha256,) and facts.complete
-    gone = s["cases"].output_subject("f", full_text=["f" * 64])
-    assert gone.facts(s["ctx"], AUTHORITY).obstacles
+    assert facts.full_text == (s["t1"].sha256,) and facts.complete and facts.obstacles == ()
+    with pytest.raises(StoreError, match="no member of the case"):
+        s["cases"].output_subject("f").made_from(["f" * 64])
+    with pytest.raises(StoreError, match="no member of the case"):      # in full, but not in the output
+        s["cases"].output_subject("f").made_from([s["t1"].sha256], full_text=[s["t2"].sha256])
     # a case deleted and made again under the same name is another case: the subject of the first refuses
     from open_intelligence.knowledge.store import READ_OPERATIONS
     s["cases"].delete("f", authority=cli_common.operator_authority("jutta", set(READ_OPERATIONS)), actor="jutta")
@@ -534,3 +569,369 @@ def test_claims_as_a_subject_carry_their_sources_and_the_level_of_their_bases(se
     assert any("may not be shown" in text for text in subject.facts(s["ctx"], AUTHORITY).obstacles)
     with pytest.raises(KnowledgeError):
         s["knowledge"].output_subject([999])
+
+
+# == review of checkpoint 2 ===========================================================================
+# B1: the subject is bound to what the output was made from
+
+CASE_WAYS = ("case package (3)", "case compare (4)", "coverage page (7)", "order file (8)")
+
+
+@pytest.mark.parametrize("way", CASE_WAYS)
+@pytest.mark.parametrize("change", ["removed", "exchanged"])
+def test_a_document_that_leaves_the_case_while_the_output_is_made_stops_it(tmp_path, monkeypatch, way, change):
+    """The content was made from the case as it was; then a document is removed (or exchanged for another);
+    then the writer decides. On ``9049c1e`` the decision looked at the members of that moment only: the removed
+    document was no longer checked and its content went out."""
+    store = workspace(tmp_path)
+    ctx, letter, law, order = a_case(store, "offen", tmp_path)
+    cases = CaseStore(ctx)
+    other = rep.put(ctx, "Ein anderes Papier. " + rep.STATEMENT, "anderes.txt", "lobbyregister")
+    done = []
+
+    def the_case_changes():
+        if not done:
+            done.append(True)
+            member = next(m for m in cases.members("f") if m.sha256 == letter.sha256)
+            cases.remove("f", member.id, reason="gehört nicht zum Vorhaben", actor=rep.ACTOR,
+                         authority=cli_common.operator_authority(rep.ACTOR, {Operation.READ}))
+            if change == "exchanged":
+                cases.add("f", other.sha256, role="source", label="Anderes Papier", authority=rep.AUTH,
+                          actor=rep.ACTOR, found_by=FoundBy.of("manual"))
+    if "package" in way:
+        # the package decides inside the transaction that records the release, which keeps every other writer
+        # of the case out; the change comes after the pages were made and before that transaction begins
+        real_recording = CaseStore.recording_release
+
+        def recording(self, *args, **options):
+            the_case_changes()
+            return real_recording(self, *args, **options)
+        monkeypatch.setattr(CaseStore, "recording_release", recording)
+    else:
+        real = output.Staging.release
+
+        def release(self, *args, **options):
+            assert any(self.path.iterdir())
+            the_case_changes()
+            return real(self, *args, **options)
+        monkeypatch.setattr(output.Staging, "release", release)
+    out = tmp_path / "aus"
+    code, line = rep.quiet(*WAYS[way](store, "offen", out, letter, order))
+    monkeypatch.undo()
+    assert done == [True]
+    nothing_left(store, tmp_path, out)
+    assert code != 0 and "changed while the output was made" in line, f"{way}: {line}"
+    if "package" in way:
+        assert cases.releases("f") == []
+
+
+def test_a_removed_document_is_still_checked_by_the_decision(tmp_path):
+    """Not only refused for the change: what the output was made from stays in the facts, so the original
+    that left the case is among those the decision reads."""
+    store = workspace(tmp_path)
+    ctx, letter, law, order = a_case(store, "offen", tmp_path)
+    cases = CaseStore(ctx)
+    subject = cases.output_subject("f")
+    subject.made_from([letter.sha256, law.sha256])
+    member = next(m for m in cases.members("f") if m.sha256 == letter.sha256)
+    cases.remove("f", member.id, reason="falsch", actor=rep.ACTOR,
+                 authority=cli_common.operator_authority(rep.ACTOR, {Operation.READ}))
+    facts = subject.facts(ctx, AUTHORITY_OUT)
+    assert letter.sha256 in facts.originals and facts.obstacles
+
+
+def test_evidence_or_approval_that_changes_while_an_article_is_exported_stops_it(setup, tmp_path):
+    """The same for article and collection outputs: the page was made from one evidence state of each cited
+    claim and under one approval. If either is another one at the decision, nothing leaves, and the originals
+    the page was made from stay among those the decision checks."""
+    s = setup
+    review_and_approve(s)
+    subject = s["articles"].output_subject("bericht", purpose=PURPOSE)
+    subject.shown()
+    assert subject.facts(s["ctx"], AUTHORITY).obstacles == ()
+    # the quote the page shows is replaced by one from another document of the case
+    other = store_original(s["ctx"], "Ein zweites Papier: Der Verband fordert einen Kostendeckel.", "zweites.txt")
+    s["cases"].add("f", other.sha256, role="source", label="Zweites Papier", authority=AUTHORITY, actor="jutta",
+                   found_by=FoundBy.of("manual"))
+    evidence = next(e for e in s["knowledge"].evidence(s["claim"]) if e["active"])
+    s["knowledge"].add_quote(s["claim"], sha256=other.sha256, quote="Der Verband fordert einen Kostendeckel",
+                             actor="jutta", replaces=evidence["id"])
+    facts = subject.facts(s["ctx"], AUTHORITY)
+    assert any("evidence of claim" in text and "changed while the output was made" in text for text in facts.obstacles)
+    assert {s["statement"].sha256, other.sha256} <= set(facts.originals)      # the old source and the new one
+    # and through a collection that names the version
+    collections = Collections(s["articles"])
+    collections.create("band", title="Band", kind="dossier", actor="jutta")
+    collections.save("band", [("bericht", 1)], actor="jutta")
+    whole = collections.output_subject("band", purpose=PURPOSE)
+    whole.part(1)._shown_claims = dict(subject._shown_claims)      # as made before the evidence changed
+    whole.part(1)._shown_hidden = subject._shown_hidden
+    assert any("changed while the output was made" in text for text in whole.facts(s["ctx"], AUTHORITY).obstacles)
+
+
+def test_an_approval_given_anew_while_the_export_is_made_stops_it(setup):
+    s = setup
+    review_and_approve(s)
+    subject = s["articles"].output_subject("bericht", purpose=PURPOSE)
+    subject.shown()
+    s["articles"].set_status("bericht", "draft", actor="anna", note="noch einmal ansehen")
+    review_and_approve(s)                                   # approved again: another approval than the page saw
+    assert any("approval" in text and "changed while the output was made" in text
+               for text in subject.facts(s["ctx"], AUTHORITY).obstacles)
+
+
+# B2, B3: what became of the output when its record fails; taking back only through the writer
+
+def a_last_step_fails(monkeypatch):
+    """The output is placed and found as checked; then giving it its permissions fails (``IN_TARGET``)."""
+    def open_up(fd, modes=None):
+        raise OSError(13, "Permission denied")
+    monkeypatch.setattr(output, "_open_up", open_up)
+
+
+@pytest.mark.parametrize("failure", ["the commit fails", "a last step of the writer fails"])
+@pytest.mark.parametrize("kind", ["article", "collection", "package"])
+def test_an_output_that_is_not_recorded_is_taken_back_by_the_writer(setup, tmp_path, monkeypatch, kind, failure):
+    """Whether the writer returned or raised after placing: if the record is not committed, the output does
+    not stay. On ``9049c1e`` an error of the writer after the placing (``in target``) left the folder in the
+    target without a record, because only a successful return counted as moved."""
+    s = setup
+    review_and_approve(s)
+    out = tmp_path / "aus"
+    collections = Collections(s["articles"])
+    if kind == "collection":
+        collections.create("band", title="Band", kind="dossier", actor="jutta")
+        collections.save("band", [("bericht", 1)], actor="jutta")
+        collections.approve("band", purpose=PURPOSE, actor="anna")
+    if failure == "the commit fails":
+        owner, name = (CaseStore, "recording_release") if kind == "package" else (type(s["knowledge"]), "_transaction")
+        real = getattr(owner, name)
+
+        @contextmanager
+        def failing(self, *args, **options):
+            with real(self, *args, **options) as inner:
+                yield inner
+                if out.exists():
+                    raise sqlite3.OperationalError("disk I/O error")
+        monkeypatch.setattr(owner, name, failing)
+    else:
+        a_last_step_fails(monkeypatch)
+    with pytest.raises(Exception) as raised:
+        if kind == "article":
+            s["exporter"].export("bericht", out, purpose=PURPOSE, actor="jutta")
+        elif kind == "collection":
+            collections.export("band", out, purpose=PURPOSE, actor="jutta")
+        else:
+            package.build(s["cases"], "f", out, recipient="E", purpose="W", actor="jutta",
+                          store_root=str(s["ctx"].root), workspace="fall", pdf=False)
+    monkeypatch.undo()
+    assert not os.path.lexists(out), f"left without a record: {raised.value}"
+    assert getattr(raised.value, "output", None) == output.TAKEN_BACK
+    assert s["exporter"].exports() == [] and collections.exports() == [] and s["cases"].releases("f") == []
+    assert not [p.name for p in tmp_path.iterdir() if p.name.startswith(".")]
+
+
+@pytest.mark.parametrize("kind", ["article", "package"])
+def test_taking_back_touches_nothing_that_is_not_the_output_and_says_so(setup, tmp_path, monkeypatch, kind):
+    """The commit fails after the move, and meanwhile something else stands at the target's name. The direct
+    ``rmtree`` of ``9049c1e`` deleted whatever stood there and reported nothing. The writer removes only what
+    it placed: the foreign folder stays, and the error says that the output could not be taken back."""
+    s = setup
+    review_and_approve(s)
+    out, aside = tmp_path / "aus", tmp_path / "beiseite"
+    owner, name = (CaseStore, "recording_release") if kind == "package" else (type(s["knowledge"]), "_transaction")
+    real = getattr(owner, name)
+
+    @contextmanager
+    def failing(self, *args, **options):
+        with real(self, *args, **options) as inner:
+            yield inner
+            if out.exists():
+                out.rename(aside)                       # someone moves the output away …
+                out.mkdir()
+                (out / "fremd.txt").write_text("gehört nicht zur Ausgabe")     # … and puts something else there
+                raise sqlite3.OperationalError("disk I/O error")
+    monkeypatch.setattr(owner, name, failing)
+    with pytest.raises(Exception) as raised:
+        if kind == "article":
+            s["exporter"].export("bericht", out, purpose=PURPOSE, actor="jutta")
+        else:
+            package.build(s["cases"], "f", out, recipient="E", purpose="W", actor="jutta",
+                          store_root=str(s["ctx"].root), workspace="fall", pdf=False)
+    monkeypatch.undo()
+    assert (out / "fremd.txt").read_text() == "gehört nicht zur Ausgabe"
+    assert getattr(raised.value, "output", None) == output.IN_TARGET and "not the output that was placed" in str(raised.value)
+    assert isinstance(raised.value.__cause__, sqlite3.OperationalError)
+    assert s["exporter"].exports() == [] and s["cases"].releases("f") == []
+
+
+def test_a_refusal_keeps_saying_what_became_of_the_output(setup, tmp_path, monkeypatch):
+    """A refusal of the writer becomes an ``ExportError`` for the caller; what it says about the output must
+    not get lost on the way."""
+    s = setup
+    review_and_approve(s)
+    drop = WorkspaceRegistry(s["ctx"].root)
+    real = output.Staging.release
+
+    def release(self, *args, **options):
+        path = drop.path(drop.resolve("fall").workspace_id) / MANIFEST
+        data = json.loads(path.read_text())
+        data.pop("protection", None)
+        path.write_text(json.dumps(data))
+        return real(self, *args, **options)
+    monkeypatch.setattr(output.Staging, "release", release)
+    with pytest.raises(ExportError) as refused:
+        s["exporter"].export("bericht", tmp_path / "aus", purpose=PURPOSE, actor="jutta")
+    assert refused.value.output == output.NOT_PLACED and not (tmp_path / "aus").exists()
+
+
+# B4: reports and other files handed to a package
+
+REPORT_FACTS = "---\nAutorin: Jutta\nStand: 29.11.2026\nHilfsmittel: keine\nGeprüft durch: Anna\n---\n"
+
+
+def package_with(s, tmp_path, report_text=None, *, report_path=None, **options):
+    path = report_path
+    if report_text is not None:
+        path = tmp_path / "bericht.md"
+        path.write_text(report_text, encoding="utf-8")
+    return package.build(s["cases"], "f", tmp_path / "paket", recipient="E", purpose="W", actor="jutta",
+                         store_root=str(s["ctx"].root), workspace="fall", pdf=False,
+                         reports=[path] if path else [], **options)
+
+
+def test_a_report_in_the_persons_own_words_still_goes_into_a_package(setup, tmp_path):
+    note = package_with(setup, tmp_path, REPORT_FACTS + "# Auswertung\n\nDer Verband äußert sich [[S1]].\n")
+    assert note["reports"][0]["marks"] == 1 and (tmp_path / "paket" / "index.html").is_file()
+
+
+def test_a_working_copy_of_an_article_is_no_report(setup, tmp_path):
+    """``article export`` writes a Markdown file that has every fact a report needs. Handed to a package it
+    would carry an article past its approval. It says of itself that it is no release, and is refused."""
+    s = setup
+    copy = s["articles"].export_markdown("bericht")
+    assert "nicht zur Weitergabe" in copy
+    for text in (copy, re.sub(r"\[\[[^\]]*\]\]", "", copy)):          # also with its marks taken out
+        with pytest.raises(package.PackageError, match="internal working copy"):
+            package_with(s, tmp_path, text)
+    assert not (tmp_path / "paket").exists() and s["cases"].releases("f") == []
+
+
+def test_a_report_that_carries_protected_content_of_the_workspace_is_refused(setup, tmp_path):
+    s = setup
+    with pytest.raises(package.PackageError, match="cites claims or shares"):
+        package_with(s, tmp_path, REPORT_FACTS + f"# Auswertung\n\nDazu [[A{s['claim']}]].\n")
+    wording = s["knowledge"].claim(s["claim"])["text"]
+    s["knowledge"].block("claim", s["claim"], reason="privacy", actor="jutta")
+    with pytest.raises(package.PackageError) as refused:
+        package_with(s, tmp_path, REPORT_FACTS + f"# Auswertung\n\n{wording}\n")
+    assert "repeats the wording of hidden claim" in str(refused.value) and wording[:30] not in str(refused.value)
+    assert not (tmp_path / "paket").exists() and s["cases"].releases("f") == []
+
+
+def test_a_file_inside_the_store_is_no_report_and_page_names_are_only_names(setup, tmp_path):
+    s = setup
+    inside = s["ctx"].directory / "notiz.md"
+    inside.write_text(REPORT_FACTS + "# Auswertung\n\nText.\n", encoding="utf-8")
+    with pytest.raises(package.PackageError, match="inside the store"):
+        package_with(s, tmp_path, report_path=inside)
+    earlier = tmp_path / "ergebnis.json"
+    for content in ('{"history": {"chains": [{"id": "Vertrauliche Angabe 4711"}]}}', '{"kein": "Verlauf"}', "nicht json"):
+        earlier.write_text(content)
+        with pytest.raises(package.PackageError) as refused:
+            package_with(s, tmp_path, keep_names_from=earlier)
+        assert "--keep-page-names" in str(refused.value) and "4711" not in str(refused.value)
+    assert not (tmp_path / "paket").exists()
+
+
+# the owner's decisions 2 and 3: full texts, bans and recorded permissions
+
+def stored(ctx, text, name, provider, **metadata):
+    record = OriginalRecord(text.encode(), provider, "document", name, f"https://example.test/{name}",
+                            f"https://example.test/{name}", "2026-11-17T10:00:00+00:00", "text/plain", 200, metadata)
+    return ctx.originals().put(record, restrictions=public_restrictions(), authority=rep.AUTH).retrieval
+
+
+def copy_of(store, retrieval, out, *extra):
+    from open_intelligence.acquisition import cli as acquisition_cli
+    return rep.quiet(acquisition_cli.main, ["originals", "export", retrieval.retrieval_id, "--output", str(out),
+                                            *extra, *rep.common(store, "offen")])
+
+
+def test_a_copy_to_hand_on_is_a_full_text_and_a_ban_is_not_passed_by(tmp_path):
+    """Decision 2: a copy is the whole original. As a personal working copy it is written (level and blocks);
+    handed on, the rule for full texts applies: an official document goes out, a statement that may only be
+    quoted does not, and a document whose source forbids passing it on in full never does."""
+    store = workspace(tmp_path)
+    ctx = cli_common.context(str(store), "offen")
+    official = stored(ctx, rep.LAW, "drucksache.txt", "dip")
+    statement = stored(ctx, rep.STATEMENT, "stellungnahme.txt", "lobbyregister")
+    banned = stored(ctx, "Gesperrter Volltext. " + rep.LAW, "gesperrt.txt", "dip", full_text_disclosure=False)
+    for number, (retrieval, handed_on) in enumerate(((official, None), (statement, "needs a recorded permission"),
+                                                     (banned, "may not be passed on in full"))):
+        own, third = tmp_path / f"eigen-{number}.txt", tmp_path / f"weiter-{number}.txt"
+        code, line = copy_of(store, retrieval, own)
+        assert code == 0 and "personal working copy, not for passing on" in line and own.is_file()
+        code, line = copy_of(store, retrieval, third, "--for-third-parties")
+        if handed_on is None:
+            assert code == 0 and "a copy to hand on" in line and third.is_file()
+        else:
+            assert code != 0 and handed_on in line and not third.exists(), line     # and no working copy instead
+    assert sorted(p.name for p in tmp_path.iterdir() if p.name.startswith("weiter")) == ["weiter-0.txt"]
+
+
+def decide_case(ctx, cases, sha_full, permissions=None):
+    subject = cases.output_subject("f")
+    subject.made_from(full_text=sha_full, permissions=permissions)
+    permit = protection.decide_output(ctx, AUTHORITY_OUT, subject, Output.THIRD_PARTY, "Weitergabe",
+                                      files=[("a", "0" * 64, 1)], target=None, operation="op")
+    protection.withdraw(permit)
+    return permit.record()
+
+
+def test_every_full_text_of_a_package_is_named_and_a_permission_is_recorded_as_one(tmp_path):
+    """Decision 3: a document that goes out in full on the operator's recorded permission is named to the
+    decision as a full text, with the permission. Without one it is refused; with one it is allowed and the
+    permit says on whose word; a ban of the source is lifted by no reason."""
+    store = workspace(tmp_path)
+    ctx, letter, law, order = a_case(store, "offen", tmp_path)
+    cases = CaseStore(ctx)
+    with pytest.raises(StoreError, match="needs a recorded permission"):
+        decide_case(ctx, cases, [letter.sha256])
+    record = decide_case(ctx, cases, [letter.sha256, law.sha256], {letter.sha256: "Erlaubnis des Verbands vom 1.11.2026"})
+    assert sorted(record["full_text"]) == sorted([letter.sha256, law.sha256])
+    assert record["full_text_permissions"] == [{"sha256": letter.sha256, "basis": "recorded by the operator",
+                                                "permission": "Erlaubnis des Verbands vom 1.11.2026"}]
+    for bad in ({law.sha256: ""}, {letter.sha256: "x" * 501}, {letter.sha256: "Zeile\nzwei\x00"}):
+        with pytest.raises(StoreError):
+            decide_case(ctx, cases, [letter.sha256, law.sha256], bad)
+    out = tmp_path / "paket"                       # through the command: the package names both in full
+    code, line = rep.quiet(case_cli_main(), ["package", "f", "--out", str(out), "--recipient", "E", "--purpose", "W",
+                                             "--full-text", "S1=Erlaubnis des Verbands", "--no-pdf",
+                                             *rep.common(store, "offen")])
+    assert code == 0, line
+    note = json.loads((out / "freigabe.json").read_text())
+    assert [(d["included"], d.get("permission")) for d in note["documents"]] == [
+        ("vollständig", "Erlaubnis des Verbands"), ("vollständig", None)]
+
+
+def test_a_ban_on_full_texts_is_not_lifted_by_a_reason_someone_types(tmp_path):
+    store = workspace(tmp_path)
+    ctx = cli_common.context(str(store), "offen")
+    banned = stored(ctx, rep.STATEMENT, "stellungnahme.txt", "lobbyregister", full_text_disclosure=False)
+    law = rep.put(ctx, rep.LAW, "drucksache.txt", "dip")
+    order = rep.order_file(tmp_path, banned.sha256, law.sha256)
+    assert rep.quiet(case_cli_main(), ["import", "f", str(order), *rep.common(store, "offen")])[0] == 0
+    cases = CaseStore(ctx)
+    with pytest.raises(StoreError, match="a recorded permission does not lift this ban"):
+        decide_case(ctx, cases, [banned.sha256], {banned.sha256: "Der Verband hat es mündlich erlaubt"})
+    out = tmp_path / "paket"
+    code, line = rep.quiet(case_cli_main(), ["package", "f", "--out", str(out), "--recipient", "E", "--purpose", "W",
+                                             "--full-text", "S1=Der Verband hat es erlaubt", "--no-pdf",
+                                             *rep.common(store, "offen")])
+    assert code != 0 and not out.exists() and cases.releases("f") == [], line
+
+
+def case_cli_main():
+    from open_intelligence.cases import cli
+    return cli.main

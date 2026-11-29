@@ -29,7 +29,6 @@ from __future__ import annotations
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import html
-import shutil
 import json
 from pathlib import Path
 import re
@@ -579,7 +578,6 @@ class Exporter:
         text = json.dumps(manifest, indent=1, ensure_ascii=False, sort_keys=True) + "\n"
         (stage.path / "manifest.json").write_text(text, encoding="utf-8")
         manifest_sha = digest(text.encode("utf-8"))
-        moved = False
         try:
             with self.k._transaction() as db:
                 export_id = db.execute("INSERT INTO exports (article, version, purpose, out_dir, manifest_sha256, "
@@ -588,10 +586,10 @@ class Exporter:
                                         manifest["exported_at"], actor)).lastrowid
                 self._final_check(check, article["slug"], manifest.get("protection"))
                 release(stage, self.k.authority, subject, purpose, out_dir)  # decided now, then moved
-                moved = True  # the export exists only once it is complete and recorded
-        except BaseException:
-            if moved:  # the record was not committed: no unrecorded released export may remain
-                shutil.rmtree(out_dir, ignore_errors=True)
+        except BaseException as error:
+            # The export was not recorded. Whatever of it reached the target is taken back by the writer (only
+            # what it placed itself); if that is not possible, the error says where it lies.
+            not_recorded(stage, error)
             raise
         return {"export": export_id, "out_dir": str(out_dir), "manifest_sha256": manifest_sha,
                 "files": len(files) + 1, "version": raw["number"], "purpose": purpose}
@@ -735,7 +733,22 @@ def release(stage, authority, subject, purpose: str, out_dir: Path) -> dict:
     except StoreError as error:
         if error.code != "protection":
             raise
-        raise ExportError([error.detail or str(error)]) from None
+        refusal = ExportError([error.detail or str(error)])
+        refusal.output = getattr(error, "output", None)     # what became of the output stays with the error
+        raise refusal from None
+
+
+def not_recorded(stage, error: BaseException) -> None:
+    """An export whose record was not committed: its output is taken back through the writer
+    (``data/output.undo``). If it cannot be taken back, an ``ExportError`` says so and where it lies, with
+    ``error`` as its cause; it is never left behind unmentioned."""
+    try:
+        output.undo(stage, error)
+    except StoreError as left:
+        refusal = ExportError([f"the export was NOT recorded, and its files could not be removed again: "
+                               f"{left.detail or left}"])
+        refusal.output = getattr(left, "output", None)
+        raise refusal from error
 
 
 def _passages_hit(passages: list[dict], claims: set[int], marks: set[str], shares=frozenset()) -> list[dict]:

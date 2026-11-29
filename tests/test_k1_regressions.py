@@ -105,8 +105,17 @@ def test_with_a_level_and_permitted_sources_every_way_still_works(tmp_path, way)
     assert out.is_file() or rep.files_of(out), f"{way}: nothing was written"
 
 
-@pytest.mark.parametrize("way", ways(["case package (3)", "compare pages (4)", "case compare (4)",
-                                      "copy of an original (5)"]))
+# The ways that pass content on to third parties. The compare pages and the plain copy of an original are the
+# operator's own working outputs (owner's decisions 1 and 2 in the review of checkpoint 2, ADR-079 section 11):
+# they stay possible for an internal upload, and say what they are.
+HANDED_ON = {
+    "case package (3)": WAYS["case package (3)"],
+    "copy of an original, to hand on (5)": lambda root, ws, out, letter, order: (acquisition_cli.main, [
+        "originals", "export", letter.retrieval_id, "--output", str(out), "--for-third-parties", *rep.common(root, ws)]),
+}
+
+
+@pytest.mark.parametrize("way", sorted(HANDED_ON))
 def test_an_internal_upload_without_a_public_origin_is_not_passed_on(tmp_path, way):
     """Scenario ``interner-upload``: the knowledge export refuses such a source; so does every other way to
     third parties."""
@@ -114,12 +123,31 @@ def test_an_internal_upload_without_a_public_origin_is_not_passed_on(tmp_path, w
     WorkspaceRegistry(root).create("intern", actor=rep.ACTOR, purpose="Nachstellung", protection="standard")
     _, memo, _, order = a_case(root, "intern", tmp_path, upload=True)
     out = tmp_path / "aus"
-    call, arguments = WAYS[way](root, "intern", out, memo, order)
+    call, arguments = HANDED_ON[way](root, "intern", out, memo, order)
     code, line = rep.quiet(call, arguments)
     holding = [f for f in rep.files_of(out) if rep.SHARED[:50] in re.sub(
         r"<[^>]+>", "", (out / f).read_text(errors="ignore")).replace("­", "")] if out.is_dir() else []
     assert not os.path.lexists(out), f"{way}: wording of the internal upload went out in {holding or 'a file'}"
     assert code != 0 and "internal upload" in line, f"{way}: exit {code}, {line}"
+
+
+@pytest.mark.parametrize("way", ["compare pages (4)", "case compare (4)", "copy of an original (5)"])
+def test_the_operators_own_working_outputs_stay_possible_for_an_internal_upload(tmp_path, way):
+    """The local compare view and the personal working copy are internal working outputs: decided for the
+    level and the blocks, not for passing on, and marked as what they are. Nothing turns a refused output to
+    third parties into one of them: they are commands of their own."""
+    root = tmp_path / "store"
+    WorkspaceRegistry(root).create("intern", actor=rep.ACTOR, purpose="Nachstellung", protection="standard")
+    _, memo, _, order = a_case(root, "intern", tmp_path, upload=True)
+    out = tmp_path / "aus"
+    call, arguments = WAYS[way](root, "intern", out, memo, order)
+    code, line = rep.quiet(call, arguments)
+    assert code == 0, f"{way}: exit {code}, {line}"
+    if out.is_dir():
+        assert "Interne Arbeitsansicht – nicht zur Weitergabe" in (out / "index.html").read_text()
+        assert json.loads((out / "ergebnis.json").read_text())["output"].startswith("internal working output")
+    else:
+        assert "personal working copy, not for passing on" in line
 
 
 class Sent(BaseException):

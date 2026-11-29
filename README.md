@@ -157,7 +157,7 @@ uv run open-intelligence acquire sec <CIK> --form 10-K --max-filings 2 --actor "
 # 3. Work with stored originals
 uv run open-intelligence originals list --actor "your-name"
 uv run open-intelligence originals show <ID> --actor "your-name"
-uv run open-intelligence originals export <ID> --output copy.htm --actor "your-name"
+uv run open-intelligence originals export <ID> --output copy.htm --actor "your-name"   # a personal working copy
 uv run open-intelligence originals verify --actor "your-name"
 uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
 ```
@@ -338,10 +338,15 @@ Satz 1 Nr. 1 …`) are counted separately and folded away.
 ### What leaves a workspace as a file (ADR-079)
 
 Every command that writes content out of the store asks one decision first (`data/protection.py`) and
-writes through one writer (`data/output.py`): `compare`, `case compare`, `case package`, `case coverage
---out`, `case order --output`, `originals export`, `graph export-ftm`, `report --out-dir`, the released
-exports of articles and collections, and the preview and Markdown working copy of an article (also as
-downloads in the Redaktion). What this means when you use them:
+writes through one writer (`data/output.py`). There are two kinds of output, and a command produces one of
+them, never the other instead:
+
+| Kind | Commands | Decided for |
+|---|---|---|
+| **Internal working output** (yours, not for passing on) | `compare`, `case compare` (the local view), `originals export` (a personal working copy), the preview and the Markdown working copy of an article (also as downloads in the Redaktion) | the workspace's level and its blocks |
+| **Output to third parties** | `case package`, `case coverage --out`, `case order --output`, `originals export --for-third-parties`, `graph export-ftm`, `report --out-dir`, the released exports of articles and collections | the same, and the rules for passing on |
+
+What this means when you use them:
 
 - **A workspace needs a protection level.** Without one, or with one this version does not know, none of
   these commands writes anything (`workspace protect`).
@@ -350,15 +355,22 @@ downloads in the Redaktion). What this means when you use them:
   a preview, a working copy, a coverage page and an order file.
 - **The content is made inside the store** (`<store>/ausgaben/`), decided for exactly its files, and only
   then moved to the target. A refusal leaves nothing in the target.
-- **Outputs to third parties** (everything above except preview and working copy) are refused if an
-  original they rest on is blocked, no longer stored, has a stored copy whose rules do not permit reading
-  and referencing, or is an internal upload without a public origin (import it with `--public-url` if it
-  comes from a public page). A case counts with all its members, also proposed ones.
-- **Compare pages show excerpts** of a document that may not be passed on in full under the rules of its
-  source (for example a statement from the Lobbyregister), as a package does; official documents are shown
-  in full. The stored original can be read in the Redaktion.
-- **Preview and working copy** are internal working outputs: the level and the blocks apply, the rules for
-  passing on do not. They are not for handing on.
+- **Outputs to third parties** are refused if an original they rest on is blocked, no longer stored, has a
+  stored copy whose rules do not permit reading and referencing, or is an internal upload without a public
+  origin (import it with `--public-url` if it comes from a public page). A case counts with all its
+  members, also proposed ones, and must not change while its output is made.
+- **Full texts handed on.** An original goes to third parties in full only if its source is official, or
+  with a permission you recorded for it (`case package --full-text KEY=REASON`; the release note and the
+  decision name it as your statement). A ban of the source on passing its documents on in full is never
+  lifted by a reason. `originals export --for-third-parties` hands on official documents only.
+- **The local compare view** shows the stored texts in full, also of internal uploads. Its start page and
+  its `ergebnis.json` say that it is an internal working view. To hand a comparison on, build a package.
+- **Reports in a package** (`--report`) are your own text. A file inside the store, a working copy of an
+  article, a text that cites claims or shares, and a text that repeats wording that is blocked here or
+  shared by another workspace are refused. What you write in your own words is not checked.
+- If recording a released export or a package fails after its files were moved, the files are removed
+  again (only what was placed, nothing else at that name), or the error says where they lie. A process
+  killed between the move and the record leaves files without a record; check the target then.
 - A workspace at `keine_externe_ki` writes nothing into a folder a synchronization service uploads
   (iCloud Drive, Dropbox, OneDrive, Google Drive and similar; recognized by the path, a heuristic).
 
