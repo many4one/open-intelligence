@@ -2,6 +2,7 @@
 Nothing lies in the target before that decision; nothing existing is overwritten; what an ended process left
 is removed, what a running one holds is not."""
 
+import errno
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -666,7 +667,7 @@ def test_a_refused_placement_leaves_no_empty_directory_of_its_own(root, tmp_path
     def fail(source, name, **kwargs):
         if source != "geprueft":
             return real(source, name, **kwargs)
-        raise OSError(39, "Directory not empty")
+        raise OSError(errno.ENOTEMPTY, "Directory not empty")     # the number differs between Linux and macOS
     monkeypatch.setattr(output.os, "rename", fail)
     assert "overwrites nothing" in refusal(lambda: put_out(root, "offen", tmp_path / "ziel"))
     assert not (tmp_path / "ziel").exists()
