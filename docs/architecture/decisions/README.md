@@ -77,7 +77,7 @@ Keine Entscheidung ist vollständig abgelöst (Stand mit ADR-075). Teilweise abg
 | 068 | Wissensebene und Redaktion | **aktiv** | `knowledge/`, `redaktion/`; Prüfgrundsatz (C1.0d) | – |
 | 069 | Jinja2 und HTMX; Denkgut.eu getrennt | **aktiv** (Redaktion) / geplant (JSON-API `/api/v1`, Denkgut.eu mit Astro) | Die öffentliche Seite liest nur einen freigegebenen Export und teilt keinen Code mit der Redaktion. | – |
 | 070 | Dauerhafte Kennungen | **aktiv** | Schema v5+, `uid` | – |
-| 071 | Schutzstufen, eine Prüfstelle | **abgelöst (in Teilen)** | weiter gültig: die Stufen, ihr Lesen bei jeder Entscheidung, „nur strenger“, Ablehnung ohne bekannte Stufe. Abgelöst durch 079: die Signatur `authorize(ctx, authority, way, originals)`; kein Modul ruft sie mehr auf | 079 |
+| 071 | Schutzstufen, eine Prüfstelle | **abgelöst (in Teilen)** | weiter gültig: die Stufen, ihr Lesen bei jeder Entscheidung, „nur strenger“, Ablehnung ohne bekannte Stufe. Abgelöst durch 079: die Signatur `authorize(ctx, authority, way, originals)` und der Wrapper `GuardedModel`; beide sind mit K1 entfernt | 079 |
 | 072 | Angegebene Adresse gibt keine externe KI frei | **aktiv** | Importkern `acquisition/imports.py`, aktuelle Regel in `acquisition/sources.py`: externe KI für eine importierte Datei nur mit ausdrücklichem Opt-in | – |
 | 073 | Rechercheprojekte, Vereinbarung, Freigabepunkte P1–P5, Prüfkorb | geplant (Strang R: R2, R5) | angenommen 26.11.2026; **nicht umgesetzt**, Beginn nach C1 ([rechercheplaner.md](../../rechercheplaner.md)) | – |
 | 074 | Begrenzte durchgehende Ausführung, Budgets, Quellenbewertung | geplant (R3, R4, R5, R7, R9) | angenommen 26.11.2026; **nicht umgesetzt**; KI-Auswahl erst nach empirischer Prüfung | – |

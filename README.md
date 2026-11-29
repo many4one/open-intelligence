@@ -767,7 +767,9 @@ Without it no package with reports is built. The checks that run on a report (ab
 shared wording, not paraphrases and not content of a workspace that shared nothing with this one. The
 first one becomes the start page (the case overview moves to `uebersicht.html`), each one is
 also printed as a PDF with the installed Google Chrome (`auswertung.pdf`, or the report's
-`Kurzname`; `--no-pdf` skips it, and without Chrome a print page is written instead). A report
+`Kurzname`; `--no-pdf` skips it, and without Chrome a print page is written instead). Chrome works in the
+staging of the store (profile, cache, temporary files), which is removed afterwards; what a report names on
+the network (an image, a font) is not fetched for the PDF. A report
 starts with the facts `Autorin`, `Stand`, `Hilfsmittel` and `Geprüft durch`; they appear in a
 box on top, and a section "Wie dieser Bericht entstanden ist" is added at the end. Marks tie
 the text to the case and are checked strictly: `[[S16]]` (a document), `[[S16 > "wörtliches

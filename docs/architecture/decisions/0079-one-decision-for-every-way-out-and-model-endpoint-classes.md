@@ -179,8 +179,8 @@ synchronised or publicly reachable directory before the last decision.
 | Model endpoints | class, technical checks, decision before every request, record | operational safeguards (section 5) |
 | Terminal output (`--json`, lists) | prints only what the command shows; no decision | where the output goes (redirection, logs, screen sharing) |
 | Browser of the Redaktion | `Cache-Control: no-store`, CSP, no scripts; downloads are ways out and decided | what the browser keeps (downloads, history, extensions) |
-| Chrome for PDF printing | started with a temporary profile in the store's staging, background networking off | – (not verified whether Chrome stores page content in its profile; the profile is removed with the staging) |
-| Docling and other document libraries | run offline, in process, on content from the store | – (not verified whether they write temporary files outside the store; the documentation says so) |
+| Chrome for PDF printing | profile, disk cache, crash data and temporary files in the store's staging, removed with it; requests of the page to the network pointed at a closed local port; background networking off | – (examined on Linux with one Chrome version, section 12 and Anhang D; a browser setting, no enforced isolation; macOS: the acceptance on the owner's machine) |
+| Docling and other document libraries | run offline, in process, on content from the store | – (examined for PDF in K0 and for DOCX, XLSX, PPTX in K1 on Linux: no connection, no file with content outside; other libraries and formats not examined) |
 | Operating system temporary directory | not used for content | – |
 | Logs | stderr only, no content beyond messages | where stderr goes |
 | Synchronisation and backup services | refuse synchronised targets for `keine_externe_ki` (heuristic) | which folders are synchronised; backups (step D) |
@@ -334,7 +334,9 @@ implementation order said differently.
    exported. It says how many requests went out (answered, and without a known outcome): they may have
    reached the endpoint. This holds for a refusal of the decision module and for every error of the file
    system alike. **A proof stands at its place only whole:** it is written and synchronized under another
-   name and then linked to its name; whatever fails on the way, nothing stands at the place of the proof.
+   name of its own for that attempt and then linked to its name, which fails if the name exists; whatever fails
+   on the way, nothing stands at the place of the proof, and nothing that stands there is overwritten. A file
+   system that cannot link is refused (owner, acceptance of checkpoint 3): there is no fallback.
 11. **One class of the endpoint.** Every command takes the class from the decision's own derivation
    (`endpoint_class`): for the check before a run, for what is collected, for the record and for what the
    operator is told. Plain HTTP is accepted for a listed endpoint and for a literal loopback address (the
@@ -345,7 +347,15 @@ implementation order said differently.
    marked as not proven, from its first save on. With the proof the state of the run becomes the analysis.
    Without it (the proof fails, or the process ends before it) nothing of the run is kept: not its excerpts,
    not its findings, not its assessments of findings of earlier runs. A continuation drops `provisional`,
-   notes that a run ended without proof, and asks again.
+   notes that a run ended without proof, and asks again. How many requests of a run that ended this way
+   reached the endpoint is recorded as **unknown**, never counted from what the run had saved.
+13. **The earlier interfaces are removed** (owner, acceptance of checkpoint 3): `authorize`, `Way` and the
+   wrapper `GuardedModel` no longer exist. A kind of output or endpoint the decision does not know (an upload,
+   a publication, sending content over the network) is refused by it: no level is a permission for it.
+14. **Chrome for the PDF of a report** works in a scratch directory of the staging: profile, disk cache, crash
+   data, its own configuration and its temporary files (reached through a short link, because Chrome puts a
+   socket there whose path must be short). What a page names on the network is not fetched: its requests are
+   pointed at a closed local port. Examined, not enforced: see Anhang D for what was observed and on what.
 
 ## Consequences
 

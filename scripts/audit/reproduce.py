@@ -42,7 +42,7 @@ from open_intelligence.comparison import cli as comparison_cli  # noqa: E402
 from open_intelligence.comparison import run as comparison  # noqa: E402
 from open_intelligence.core.foundation import Operation  # noqa: E402
 from open_intelligence.data.original_store import OriginalRecord, StoreError  # noqa: E402
-from open_intelligence.data.protection import Way, authorize  # noqa: E402
+from open_intelligence.data import protection  # noqa: E402
 from open_intelligence.data.scope import WorkspaceRegistry  # noqa: E402
 from open_intelligence.documents import source_text  # noqa: E402
 from open_intelligence.knowledge.articles import Articles  # noqa: E402
@@ -101,7 +101,7 @@ def files_of(folder: Path) -> list[str]:
     return sorted(str(p.relative_to(folder)) for p in folder.rglob("*") if p.is_file()) if folder.exists() else []
 
 
-# -- 1: ways out that do not ask data/protection.authorize ------------------------------------------------------
+# -- 1: ways out that did not ask the decision in data/protection (K1: authorize is require_level) ------------------------------------------------------
 
 def ways_out(work: Path) -> None:
     root = work / "store"
@@ -109,10 +109,10 @@ def ways_out(work: Path) -> None:
     ctx = cli_common.context(str(root), "ohne-stufe")
     say(f"Arbeitsbereich „ohne-stufe“, Schutzstufe laut Manifest: {ctx.protection!r}")
     try:
-        authorize(ctx, AUTH, Way.EXPORT)
-        say("authorize(Way.EXPORT): erlaubt")
+        protection.require_level(ctx, protection.Output.THIRD_PARTY)   # until K1: authorize(ctx, AUTH, Way.EXPORT)
+        say("Ausgabe an Dritte (Entscheidung): erlaubt")
     except StoreError as refusal:
-        say(f"authorize(Way.EXPORT): abgelehnt – {refusal}")
+        say(f"Ausgabe an Dritte (Entscheidung): abgelehnt – {refusal}")
     letter, law = put(ctx, STATEMENT, "stellungnahme.txt", "lobbyregister"), put(ctx, LAW, "drucksache.txt", "dip")
     order = order_file(work, letter.sha256, law.sha256)
     say(f"case import: {quiet(case_cli.main, ['import', 'f', str(order), *common(root, 'ohne-stufe')])}")

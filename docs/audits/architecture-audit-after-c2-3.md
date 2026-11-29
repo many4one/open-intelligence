@@ -2292,9 +2292,9 @@ diesen Weg sperrt. Pfade relativ zu `src/open_intelligence/`.
 | Modellendpunkte | Klasse, technische Prüfung, Entscheidung vor jeder Anfrage, Protokoll | die betrieblichen Sicherungen für lokale Verarbeitung; eine Schleifenadresse und eine Erklärung allein garantieren keine lokale Verarbeitung |
 | Terminal | zeigt, was der Befehl zeigt | Umleitung, Protokolle, Bildschirmfreigabe |
 | Browser der Redaktion | `no-store`, CSP, keine Skripte; Downloads sind entschiedene Wege | was der Browser behält |
-| Chrome-PDF-Druck | Profil in der Zwischenablage des Speichers, wird mit ihr entfernt; Hintergrundnetz aus | – (nicht geprüft, was Chrome im Profil ablegt) |
-| Docling und andere Dokumentbibliotheken | offline, im Prozess | – (nicht geprüft, ob sie temporäre Dateien außerhalb anlegen) |
-| Temporäres Verzeichnis des Systems | wird für Inhalte nicht benutzt (Ziel; heute benutzt es nur der Chrome-Druck) | – |
+| Chrome-PDF-Druck | Profil, Cache, Absturzdaten und temporäre Dateien in der Zwischenablage des Speichers, werden mit ihr entfernt; Netzanfragen der Seite auf einen geschlossenen lokalen Port gelenkt | – (untersucht unter Linux mit einer Chrome-Version, Nachtrag »Annahme von Prüfpunkt 3 … Abschlussarbeiten«; Browsereinstellung, keine erzwungene Isolation) |
+| Docling und andere Dokumentbibliotheken | offline, im Prozess | – (untersucht für PDF in K0, für DOCX, XLSX, PPTX in K1 unter Linux; andere Bibliotheken und Formate nicht) |
+| Temporäres Verzeichnis des Systems | wird für Inhalte nicht benutzt (seit K1 auch nicht mehr vom Chrome-Druck; nur noch eingefrorene Module, Test) | – |
 | Protokolle | nur stderr, keine Inhalte außer Meldungen | wohin stderr geht |
 | Synchronisierungs- und Sicherungsdienste | lehnt erkannte synchronisierte Ziele bei `keine_externe_ki` ab, warnt bei synchronisiertem Speicher (beides heuristisch, Ziel nach K1) | welche Ordner synchronisiert werden; Sicherungen (D) |
 
@@ -2862,9 +2862,8 @@ Anbindung der Modellwege entfallen; K1 hat keine mehr.
 
 *Bekannte Grenzen dieses Stands:*
 
-- `authorize` und `Way` stehen noch in `data/protection.py`: Kein Modul ruft sie mehr auf (Test), aber
-  bestehende Tests der Stufenregeln rufen `authorize` unmittelbar. Das Entfernen verlangt die Änderung dieser
-  Tests und ist deshalb nicht stillschweigend geschehen.
+- `authorize` und `Way` standen zu diesem Zeitpunkt noch in `data/protection.py`; sie sind mit der Annahme von
+  Prüfpunkt 3 entfernt (Nachtrag »Annahme von Prüfpunkt 3 … Abschlussarbeiten«).
 - Der Wächter spricht HTTP über TCP; Laufzeiten an einem Unix-Socket kennt die Entscheidung, der Adapter
   erreicht sie nicht.
 - Ein Ersatzmodell, das Tests anstelle des Adapters einsetzen, wird je Anfrage ebenso entschieden, hat aber
@@ -2946,7 +2945,7 @@ von `aed2ea9` ausgeführt: 12 rot, 3 grün.
 
 | Rest | Auf `aed2ea9` | Behebung |
 |---|---|---|
-| R1 Dateisystemfehler beim Laufnachweis | **Bestätigt (Verhalten).** `record_run` ließ jeden Fehler des Dateisystems (`mkdir`, `open`, `write`, `flush`, `fsync`) als `OSError` durch; die Befehle fingen nur die Ablehnung der Entscheidung. `analyze-original` und `report` endeten mit einer unbehandelten Ausnahme; die Analysedatei behielt den Auszug als analysiert. Der Nachweis wurde unmittelbar unter seinem Namen geschrieben: Nach einem gescheiterten `fsync` stand dort eine vollständige, nach einem abgebrochenen Schreiben eine halbe Datei. **Gegenbeleg:** Eine halbe Nachweisdatei wurde schon auf `aed2ea9` nicht als Nachweis gelesen (`read_run` verlangt gültiges JSON mit allen Feldern) | Der Nachweis wird unter einem anderen Namen (`<Lauf>.unfertig`) geschrieben und synchronisiert und erst dann unter seinen Namen verlinkt (schlägt fehl, wenn es den Namen gibt). Scheitert ein Schritt, steht am Ort des Nachweises nichts, die unfertige Datei wird entfernt, und `record_run` gibt eine Ablehnung zurück, die beide Befehle wie jede andere behandeln: gescheitert, kein Ergebnis, Zahl der gesendeten Anfragen genannt. Auf einem Dateisystem ohne harte Verweise wird nach einer Existenzprüfung umbenannt |
+| R1 Dateisystemfehler beim Laufnachweis | **Bestätigt (Verhalten).** `record_run` ließ jeden Fehler des Dateisystems (`mkdir`, `open`, `write`, `flush`, `fsync`) als `OSError` durch; die Befehle fingen nur die Ablehnung der Entscheidung. `analyze-original` und `report` endeten mit einer unbehandelten Ausnahme; die Analysedatei behielt den Auszug als analysiert. Der Nachweis wurde unmittelbar unter seinem Namen geschrieben: Nach einem gescheiterten `fsync` stand dort eine vollständige, nach einem abgebrochenen Schreiben eine halbe Datei. **Gegenbeleg:** Eine halbe Nachweisdatei wurde schon auf `aed2ea9` nicht als Nachweis gelesen (`read_run` verlangt gültiges JSON mit allen Feldern) | Der Nachweis wird unter einem anderen Namen (`<Lauf>.unfertig`) geschrieben und synchronisiert und erst dann unter seinen Namen verlinkt (schlägt fehl, wenn es den Namen gibt). Scheitert ein Schritt, steht am Ort des Nachweises nichts, die unfertige Datei wird entfernt, und `record_run` gibt eine Ablehnung zurück, die beide Befehle wie jede andere behandeln: gescheitert, kein Ergebnis, Zahl der gesendeten Anfragen genannt. (Der Ersatzweg für Dateisysteme ohne harte Verweise, eine Umbenennung nach Existenzprüfung, ist mit der Annahme von Prüfpunkt 3 entfallen: nächster Nachtrag) |
 | R2 Bewertungen früherer Befunde | **Bestätigt (Verhalten).** Lauf 1 extrahiert einen Befund (nachgewiesen). Lauf 2 setzt fort und bewertet ihn; sein Nachweis scheitert. Die Bewertung aus Lauf 2 blieb im Befund aus Lauf 1 stehen (die Korrektur des vorigen Nachtrags verwarf nur Auszüge und Befunde des laufenden Laufs) | Zu Beginn eines Laufs wird der nachgewiesene Stand festgehalten. Scheitert der Nachweis, wird genau dieser Stand gespeichert, ergänzt um den Vermerk des Laufs (`state: "no proof"`, `requests_sent`) und die Auszüge des Laufs als »no proof«. Befunde, Bewertungen, Verbrauch und Angaben zur Übermittlung früherer Läufe bleiben unverändert (Test mit drei Läufen: nachgewiesen, ohne Nachweis, erneut mit Nachweis) |
 | R3 Abbruch und Wiederaufnahme | **Bestätigt (Verhalten).** Jede Zwischenspeicherung zeigte den Auszug als analysiert, ununterscheidbar von einem abgeschlossenen Lauf. Endete der Prozess nach der Antwort und vor dem Nachweis, blieb das so stehen; die Wiederaufnahme hielt den Auszug für erledigt und fragte nicht mehr. **Gegenbeleg:** Bewertungen eines abgebrochenen Laufs standen auch auf `aed2ea9` nicht in der Datei (sie wurden erst nach dem Nachweis gespeichert) | Solange ein Lauf keinen Nachweis hat, steht auf der obersten Ebene der Analysedatei nur, was frühere Läufe nachgewiesen haben; was der laufende Lauf bringt, steht ab der ersten Speicherung unter `provisional` mit dem Vermerk »provisional: not proven«. Mit dem Nachweis wird der Stand des Laufs zur Analyse. Die Wiederaufnahme verwirft `provisional`, vermerkt »ended without proof« und fragt die Auszüge erneut. Andere Leser der Analysedateien (`graph import`, Prüfoberfläche) lesen die oberste Ebene und sehen damit nur Nachgewiesenes |
 | R4 Einmaligkeit bei unklarem Ausgang | **Bestätigt (Verhalten):** Die Markierung wurde nach jedem Fehler zurückgenommen, auch nach einem Fehler **nach** erfolgreichem Commit; der Nachweis war dann wieder frei, obwohl ein Lauf auf ihm gespeichert war. Der Test »Fehler beim Commit« ist auf `aed2ea9` ebenfalls rot, belegt aber nur die geänderte Regel (dort wurde nach dem Zurückrollen freigegeben), keinen Fehler | Die Markierung wird **nie** zurückgenommen (`release_run` ist entfernt). Sie wird als letzter Schritt in der speichernden Transaktion gesetzt, wenn nur noch der Commit aussteht. Fehler davor: sicher zurückgerollt, keine Markierung. Ab diesem Schritt: gespeichert oder Ausgang ungewiss, die Markierung bleibt |
@@ -2988,9 +2987,187 @@ anderen Namen geschrieben und ersetzt die alte in einem Schritt.
   unmittelbar danach kann ihn kosten. Dann fehlt er, und ohne ihn wird nichts gespeichert.
 - Analysedateien aus der Zeit vor dieser Korrektur tragen keinen Vermerk; sie gelten wie bisher.
 
-*Noch nicht Teil von K1 und vor der endgültigen Abnahme offen (Auftrag, Arbeitspakete 7 bis 9):* das
-Chrome-Profil für den PDF-Druck in der Zwischenablage und die Untersuchung von Chrome, Docling (Office-Formate)
-und den Fehlerpfaden; Messwerte vor und nach; die Abnahme auf dem MacBook des Eigentümers.
+**Nachtrag K1, Annahme von Prüfpunkt 3 mit Restauflagen und Abschlussarbeiten (29.11.2026).** Geprüfter Stand
+`ca733a9`. Prüfpunkt 3 ist mit zwei Restauflagen angenommen; R2 und R4 sind abgeschlossen. Freigegeben wurden
+außerdem: das Entfernen von `authorize` und `Way`, die Arbeitspakete 7 und 9 und die Vorbereitung der Abnahme auf
+dem MacBook. Dieser Nachtrag ersetzt die früheren Vermerke »noch offen« zu diesen Punkten.
+
+*Restauflage 1: Laufnachweis ohne nicht exklusiven Schritt.*
+
+| Auf `ca733a9` | Jetzt |
+|---|---|
+| Auf einem Dateisystem ohne harte Verweise wurde der Nachweis nach einer Existenzprüfung umbenannt; zwischen Prüfung und Umbenennen ist das nicht exklusiv und könnte eine vorhandene Datei ersetzen | Kein Ersatzweg mehr: Kann das Dateisystem nicht verlinken, wird abgelehnt, es entsteht kein Nachweis und damit kein Ergebnis (Test mit `EPERM` beim Verlinken; dort rot: der Nachweis wurde geschrieben) |
+| Die unfertige Datei hatte einen festen Namen je Lauf (`<Lauf>.unfertig`) und wurde vor dem Schreiben entfernt, auch wenn sie von einem anderen Versuch stammte | Jeder Schreibvorgang hat einen eigenen, zufälligen Namen (`<Lauf>.<Zufall>.unfertig`), exklusiv angelegt; nur diese eine Datei wird am Ende entfernt (Test; dort rot: die Datei des anderen Versuchs war weg) |
+| – | Was am Namen eines Nachweises steht, wird nie überschrieben, was immer es ist (Test; schon dort grün) |
+
+*Restauflage 2: tatsächlicher Abbruch eines Analyseprozesses.*
+`test_a_killed_analysis_process_leaves_no_result_and_its_transmissions_count_as_unknown` startet
+`analyze-original` als eigenen Prozess gegen einen Server auf der Schleifenadresse. Der Server beantwortet die
+erste Anfrage und tötet den Prozess mit `SIGKILL`, sobald die zweite eingegangen ist: Der erste Auszug ist
+beantwortet und zwischengespeichert, die zweite Anfrage ist gesendet, der Nachweis nicht geschrieben. Danach:
+keine Befunde und kein analysierter Auszug auf der obersten Ebene der Datei, der Zwischenstand unter
+`provisional`, kein Nachweis. Ein zweiter Prozess setzt fort (`--resume`), fragt beide Auszüge erneut, endet mit
+Nachweis; die Datei vermerkt den abgebrochenen Lauf als »ended without proof«.
+**Zahl der Übertragungen:** Sie ist für einen so beendeten Lauf nirgends vermerkt und aus dem Zwischenstand nicht
+ableitbar (im Test zeigt er einen beantworteten Auszug, gesendet waren zwei Anfragen). Deshalb steht dort
+ausdrücklich `requests_sent: "unknown"`, im Zwischenstand von der ersten Speicherung an und im Vermerk des Laufs
+nach der Wiederaufnahme; der Befehl sagt es beim Fortsetzen. Auf `ca733a9` fehlte diese Angabe (beide Tests dort
+rot an diesem Feld; das Verhalten bei Abbruch selbst war dort schon richtig).
+
+*Entfernte Schnittstellen.* `authorize`, `Way` und der Wrapper `GuardedModel` sind entfernt; kein Modul rief sie
+mehr auf. Ein Architekturtest hält fest, dass es sie nicht mehr gibt und kein Modul sie nennt. Umgestellte
+bestehende Tests, je mit derselben Prüfung an der zentralen Entscheidung:
+
+| Test | Bisher | Jetzt |
+|---|---|---|
+| `test_protection.py::test_without_a_level_nothing_leaves_the_workspace` | `authorize` für jeden `Way` | `require_level` für jede Ausgabeart, jede Endpunktklasse und die drei früheren weiteren Wege (Upload, Veröffentlichung, Inhalt über das Netz senden) |
+| `…::test_an_unknown_level_in_the_manifest_counts_as_none` | `authorize(…, Way.EXPORT)` | `require_level` für Ausgabe an Dritte und zusätzlich für einen externen Endpunkt |
+| `…::test_keine_externe_ki_refuses_external_processing_whatever_a_source_permits` | `authorize(…, Way.EXTERNAL_AI, originals)` | `examine_model_request` für das Original und einen externen Endpunkt, zusätzlich `require_level`; Gegenprobe im offenen Bereich unverändert |
+| `…::test_standard_still_needs_the_operator_and_every_original` | zwei Ablehnungen | dieselben zwei, dazu: fehlende Zustimmung auch bei einem Original, das es erlaubt; ein erlaubendes Original deckt kein anderes; Gegenprobe erlaubt |
+| `…::test_no_level_is_a_permission_for_upload_publication_or_sending_content` | `authorize` für drei `Way` | `require_level` mit denselben drei Wegen; die Entscheidung lehnt jede Art ab, die sie nicht kennt (dafür eine Zeile in `_workspace_level`) |
+| `…::test_the_level_is_read_at_every_decision_and_unreadable_counts_as_unknown` | `authorize` | `require_level` und `examine_model_request`, dieselben Schritte |
+| `…::test_a_level_made_stricter_during_an_analysis_stops_the_next_request` | `GuardedModel` mit `authorize` | der Wächter des Modelladapters mit dem echten Adapter: erste Anfrage gesendet, zweite nach verschärfter Stufe nicht |
+| `test_shared_rules.py` (zwei Tests zur externen KI bei interner Datei mit öffentlicher Adresse) | `authorize(…, Way.EXTERNAL_AI, originals)` | `examine_model_request` für das Original und einen externen Endpunkt |
+
+Keine Prüfung ist entfallen; vier Tests prüfen mehr als zuvor. Das Nachstellungsskript des Audits (`scripts/audit/reproduce.py`, Szenario 1) fragt statt
+`authorize` jetzt `require_level` für eine Ausgabe an Dritte; die Tests, die es laden, sind unverändert.
+
+*Arbeitspaket 7: Chrome für den PDF-Druck.* Untersucht mit `strace` (Dateizugriffe und `connect`) an einem
+echten Headless-Druck, Chrome for Testing 158.0.8127.36 unter Linux, mit einer Probeseite, die ein Kennwort im
+Text, ein Bild an einer IP-Adresse und ein Stylesheet an einem Namen im Netz nennt.
+
+| Frage | Beobachtet mit den Einstellungen vor K1 | Jetzt |
+|---|---|---|
+| Legt Chrome Seiteninhalt im Profil ab? | Ja: das Kennwort der Probeseite stand in `History`, in zwei Sitzungsdateien und in einer Datenbank des Profils | Das Profil liegt in der Zwischenablage neben dem Inhalt (nicht im Paket) und wird mit ihr entfernt, auch bei Fehler und Abbruch |
+| Dateien außerhalb des Profils? | `~/.config/…/Crash Reports/` (angelegt, hier ohne Absturz leer); fünf Dateien `.org.chromium.Chromium.*` und ein Verzeichnis mit Socket im temporären Verzeichnis des Systems, bei Erfolg sofort wieder entfernt; nach einem `SIGKILL` blieben das Socket-Verzeichnis und einmal eine dieser Dateien zurück (das Kennwort stand nicht darin) | Absturzdaten, Cache, Chromes eigene Konfiguration und sein temporäres Verzeichnis liegen in der Zwischenablage. Im Nachlauf mit `strace`: keine Datei außerhalb, nichts zurückgelassen |
+| Netzverbindungen? | Ja: `connect` zur IP-Adresse des Bildes und zum Proxy der Umgebung für das Stylesheet. »Hintergrundnetz aus« betrifft nur Chromes eigene Dienste, nicht was die Seite nennt | Alle Anfragen der Seite gehen an einen geschlossenen Port dieses Rechners (`--proxy-server=http://127.0.0.1:9`); beobachtet: nur `connect` zu `127.0.0.1:9`. Das PDF entsteht trotzdem |
+| Fehlerpfade | – | Start unmöglich, Zeitüberschreitung, kein brauchbares PDF: je Test; die Ausgabe von Chrome wird verworfen, nicht protokolliert |
+
+Ein Befund der Untersuchung bestimmt die Umsetzung: Chrome legt in seinem temporären Verzeichnis einen Socket an.
+Liegt dieses Verzeichnis unmittelbar in der Zwischenablage, wird der Pfad zu lang und Chrome bricht ab
+(»Socket path too long«). Deshalb erreicht Chrome es über einen Verweis mit kurzem Namen (`/tmp/oi-<Zufall>`),
+der selbst nichts enthält und nach dem Druck entfernt wird.
+
+**Nicht untersucht und deshalb keine Zusage:** Chrome unter macOS (dort greifen `XDG_CONFIG_HOME` und
+`XDG_CACHE_HOME` nicht; ob Chrome dort außerhalb des Profils schreibt, zeigt erst die Abnahme auf dem MacBook);
+andere Chrome-Versionen; der Fall eines tatsächlichen Absturzes mit Speicherabbild; ob der kurze Verweis unter
+macOS genügt (dort ist die Grenze für Socket-Pfade niedriger). Die Umlenkung der Anfragen ist eine Einstellung
+des Browsers, keine erzwungene Netzisolation.
+
+*Arbeitspaket 7: Docling für Office-Formate.* Untersucht mit `strace` an Docling 2.154.0 unter Linux (optionale
+Gruppe `documents` in einer getrennten Umgebung), je DOCX, XLSX und PPTX: unbeschädigt, abgeschnitten und mit
+einem zerstörten XML-Teil, in dem das Kennwort als Elementname steht.
+
+| Frage | Beobachtet |
+|---|---|
+| Netzverbindungen | keine (`connect` kam nicht vor) |
+| Dateien außerhalb | keine mit Inhalt. Eine leere temporäre Datei beim Import des Pakets `dill`, sofort entfernt, bevor ein Dokument gelesen ist. Sonst nur Bytecode-Dateien der Pakete in der Python-Umgebung |
+| Fehlerpfade | abgeschnitten: als Format nicht erkannt, »unsupported«; zerstörtes XML: »failed« mit dem Namen des Docling-Moduls und der Prüfsumme des Dokuments. Kein Dokumentinhalt in den Warnungen oder in der Ausgabe von Docling |
+| Was Docling ausgibt | bei einem ungültigen Dokument eine Zeile mit dem **Dateinamen** auf stderr (»Input document vermerk.docx is not valid«). Der Name ist kein Inhalt, kann aber sprechend sein; er bleibt auf dem Terminal der Bedienperson (Verantwortungsgrenze) |
+
+Als Test festgehalten (`tests/test_documents_docling.py`, neun Fälle; läuft, wo Docling installiert ist, also im
+macOS-Workflow). **Nicht untersucht:** ältere Office-Formate, eingebettete Objekte und Bilder in Office-Dateien,
+OCR, andere Dokumentbibliotheken.
+
+*Arbeitspaket 7: temporäre Dateien und Fehlerpfade des Pakets.*
+
+- **Temporäres Verzeichnis des Systems:** Nach K1 benutzen es nur noch die zwei eingefrorenen Module des
+  Goldstandards (`review/gold.py`, `review/gitsync.py`, Weg 18); ein Architekturtest hält das fest.
+- **Protokolle:** Das Paket protokolliert an fünf Stellen, alle im Schreiber (`data/output.py`): Pfade und
+  Gründe nicht entfernter Reste, kein Inhalt. Es gibt keine Protokolldatei und keine Ausgabe von
+  Programmabläufen (kein `traceback`).
+- **Fehlermeldungen der Modellanbieter** verlassen den Adapter nicht (Prüfpunkt 3, Tests dort); Ablehnungen der
+  Entscheidung nennen Gründe, nie Anfragekörper oder Schlüssel (Tests dort).
+- **`.tmp`-Dateien der Analysen und Berichte** im Bereich: unverändert, B-25, K2 (so im Auftrag).
+- **Nicht untersucht:** jede einzelne Fehlermeldung des Pakets auf mittelbar enthaltene Dokumentinhalte (etwa
+  ein Titel in einer Meldung). Geprüft sind die genannten Stellen; eine Zusage für alle Meldungen gibt es nicht.
+
+*Arbeitspaket 9: Messwerte vor und nach K1.* Gemessen mit `scripts/audit/measure.py` (Anhang A), kleiner
+Datensatz, je ein frisch gebauter Speicher mit dem Code vor K1 (`6056165`) und nach K1, drei Wiederholungen, ein
+Messprozess ohne weitere Last, dieselbe virtuelle Maschine wie in Anhang A (nicht das Zielgerät). Von 48
+gemessenen Vorgängen haben 45 dieselbe Zahl von Anweisungen wie vorher. Geändert:
+
+| Vorgang | Zeit vor | Zeit nach | Anweisungen vor | Anweisungen nach | Schreibsperre vor | nach |
+|---|---:|---:|---:|---:|---:|---:|
+| Artikel: Export | 0,93 s | 1,17 s | 18.579 | 25.250 (+36 %) | 0,05 s | 0,17 s |
+| Sammlung: Export | 7,24 s | 7,73 s | 103.649 | 137.389 (+33 %) | 2,31 s | 2,67 s |
+| Seite `/quellen` | 0,49 s | 0,82 s | 2.263 | 2.443 (+8 %) | – | – |
+
+Der Zuwachs bei den Exporten ist die zweite Auflösung des Gegenstands durch die Entscheidung in der
+Schreibtransaktion (ADR-079: Der Aufrufer liefert die Grundlagen nicht mehr selbst). Die Vorprüfungen, Freigaben
+und alle lesenden Vorgänge sind in den Anweisungen unverändert; Zeitunterschiede unter 30 % liegen im Rauschen
+der Messung. Die vorhandene Last durch wiederholte Sperrabfragen (B-01 bis B-04) ist nicht Gegenstand von K1.
+
+| Weiterer berührter Vorgang | vor K1 | nach K1 |
+|---|---|---|
+| `originals export` eines Originals (ganzer Befehl, fünf Läufe) | 0,15 bis 0,20 s | 0,16 bis 0,20 s |
+| Entscheidung je Modellanfrage (Wächter mit Ersatzverbindung, 200 Anfragen) | keine Entscheidung je Anfrage | 0,6 ms bei einem, 3,3 ms bei zehn Originalen; lokaler Endpunkt 0,8 und 3,2 ms |
+| Prozessprüfung eines lokalen Endpunkts (`lsof`, je Anfrage zweimal) | – | rund 27 ms je Aufruf auf dieser Maschine |
+| Laufnachweis für 200 Anfragen schreiben | – | 9 bis 14 ms |
+
+**Nicht gemessen:** Fallpaket, Vergleichsseiten, Abdeckungsseite und FtM-Export (der synthetische Datensatz
+enthält keine Fälle); der mittlere und der große Datensatz; das Zielgerät.
+
+*Zahl der Tests* (von `pytest` gesammelt, einschließlich der je nach Umgebung übersprungenen): vor K1 (`6056165`) 2.058, mit diesem Stand 2.550. Die Ergebnisse der Läufe stehen in der PR-Beschreibung.
+
+*Abnahme auf dem MacBook: Befehle und erwartete Ergebnisse.* Vorbereitung; die Abnahme selbst führt der
+Eigentümer durch. Chrome und, für Schritt 5, eine lokale Modelllaufzeit (Ollama) werden vorausgesetzt.
+
+```bash
+# 1. Stand holen und Umgebung herstellen
+git fetch origin claude/awesome-heisenberg-r3kgb3 && git checkout FETCH_HEAD
+uv sync --locked
+
+# 2. Ein zweites Dateisystem für die Tests über Dateisystemgrenzen (RAM-Laufwerk, 128 MB)
+DEV=$(hdiutil attach -nomount ram://262144 | tr -d '[:space:]')
+diskutil erasevolume HFS+ oi-ram "$DEV"
+export OI_TEST_OTHER_FS=/Volumes/oi-ram
+
+# 3. Ganze Suite, mit Gründen für Übersprungenes
+uv run --locked pytest -q -rs
+
+# 4. Die Tests, auf die es auf diesem Gerät ankommt, einzeln
+uv run --locked pytest -q -rs tests/test_output_writer.py
+uv run --locked pytest -q -rs tests/test_case_package.py -k "chrome"
+uv run --locked pytest -q -rs tests/test_k1_model_ways.py -k "real_local_runtime or redirect or killed_analysis"
+
+# 5. Eine echte lokale Laufzeit (Bereich mit der strengen Stufe; MODELL durch ein vorhandenes Modell ersetzen)
+uv run open-intelligence workspace create abnahme --protection keine_externe_ki --actor "Name"
+uv run open-intelligence workspace register-model-runtime abnahme --base-url http://127.0.0.1:11434/v1 \
+  --runtime ollama --model MODELL --actor "Name"
+uv run open-intelligence originals import notiz.txt --title "Notiz" --author "Name" --date 2026-11 \
+  --workspace abnahme --actor "Name"
+uv run open-intelligence originals list --workspace abnahme --actor "Name"
+OI_MODEL_BASE_URL=http://127.0.0.1:11434/v1 OI_MODEL=MODELL uv run open-intelligence analyze-original KENNUNG \
+  --max-chunks 1 --workspace abnahme --actor "Name" --json
+
+# 6. Aufräumen
+hdiutil detach /Volumes/oi-ram
+```
+
+| Schritt | Erwartet |
+|---|---|
+| 3 | kein Fehlschlag. Übersprungen nur: Tests, die Docling und lokale Modelle brauchen (ohne die Gruppe `documents`), Tests für Linux-Werkzeuge. **Nicht** übersprungen: »needs a second file system« |
+| 4, Schreiber | alle bestanden, keiner mit »needs a second file system« übersprungen (im macOS-Workflow auf dem Runner grün; hier auf dem eigenen Gerät und Dateisystem) |
+| 4, Chrome | `test_a_real_chrome_prints_…` **bestanden, nicht übersprungen**: Chrome druckt das PDF, obwohl die Seite ein Bild im Netz nennt; danach kein `oi-*` und kein `*org.chromium*` mehr unter `/tmp`. Scheitert er, ist das der Befund »kurzer Verweis genügt unter macOS nicht« oder »Chrome schreibt außerhalb«; dann bitte die Ausgabe zurückgeben |
+| 4, Modellwege | bestanden. Beim Test mit der echten Schleifenadresse ist die Prozessprüfung je nach Gerät »passed«, »not checked« oder »failed«, nie »passed« ohne Prüfung |
+| 5 | Ausgang 0 oder 3 (teilweise). In der Ausgabe: `disclosure.endpoint_class` = `local`, `external_transmission` = `false`; `runs[-1].state` = `proven`; `runs[-1].proof.local_verification` enthält die Prüfungen. Bei `keine_externe_ki` wird nur gesendet, wenn die Prozessprüfung bestanden ist: Lauscht Ollama unter einem anderen Prozessnamen als `ollama`, lehnt der Befehl mit dem gefundenen Namen ab; dann mit diesem Namen neu eintragen. Ohne `--allow-external` und ohne Eintrag in `OI_TRUSTED_MODEL_ENDPOINTS` |
+| 5, Gegenprobe | dieselbe Zeile mit `OI_MODEL_BASE_URL=http://127.0.0.1:11435/v1` (nicht eingetragen): Ablehnung »counts as an external service«, nichts gesendet |
+
+Die Abnahme prüft, was auf Linux und im Runner nicht geprüft werden kann: das Dateisystem des Geräts (APFS, ein
+zweites Laufwerk), Chrome unter macOS und eine echte lokale Laufzeit mit der Prozessprüfung des Geräts.
+
+*Verbleibende Grenzen von K1 nach diesen Arbeiten* (zusätzlich zu den in den früheren Nachträgen genannten, die
+weiter gelten):
+
+- Chrome unter macOS ist nicht untersucht; die Umlenkung der Seitenanfragen und die Ablage sind Einstellungen,
+  keine erzwungene Isolation.
+- Ein Dateisystem ohne harte Verweise erhält keinen Laufnachweis; Modellläufe sind dort nicht speicherbar.
+- Der Dateiname eines ungültigen Dokuments erscheint in der Ausgabe von Docling auf dem Terminal.
+- Die Messwerte stammen vom kleinen Datensatz auf einer virtuellen Maschine; Fallwege sind nicht gemessen.
+
+*Vor der endgültigen Abnahme von K1 offen:* die abschließende unabhängige Code- und Architekturprüfung und die
+Abnahme auf dem MacBook des Eigentümers.
 
 ## Anhang E: Bekannte Schwachstellen der Abhängigkeiten (Abfrage vom 28.11.2026)
 
