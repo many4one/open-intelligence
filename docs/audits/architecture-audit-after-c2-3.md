@@ -2935,6 +2935,59 @@ Bereinigungsschritt).
   den Vermerk »no proof« (wie im vorigen Nachtrag: kein Nachweis bei Abbruch).
 - Die zweite Prozessprüfung findet einen Wechsel erst, nachdem die Anfrage gesendet ist.
 
+**Nachtrag K1, Restkorrekturen zu Prüfpunkt 3 nach der Codeprüfung (29.11.2026).** Geprüfter Stand `aed2ea9`.
+Die fünf Korrekturen des vorigen Nachtrags sind weitgehend angenommen. Entscheidungen des Eigentümers zu den
+dort vorgelegten Punkten: reines HTTP für wörtliche Loopback-Adressen angenommen (nicht eingetragene Endpunkte
+bleiben extern); Vorschlagsobjekte einschließlich `rendering` angenommen; die Markierungsdatei angenommen, sofern
+die Einmaligkeit auch bei unklarem Transaktionsausgang hält; **nicht nachgewiesene Analysezwischenstände nicht
+angenommen**; die dokumentierten Grenzen der lokalen Prozessidentität für K1 angenommen. Vier Restkorrekturen,
+15 neue Tests (`tests/test_k1_model_ways.py`, Abschnitt »review of `aed2ea9`«), vor den Änderungen gegen den Code
+von `aed2ea9` ausgeführt: 12 rot, 3 grün.
+
+| Rest | Auf `aed2ea9` | Behebung |
+|---|---|---|
+| R1 Dateisystemfehler beim Laufnachweis | **Bestätigt (Verhalten).** `record_run` ließ jeden Fehler des Dateisystems (`mkdir`, `open`, `write`, `flush`, `fsync`) als `OSError` durch; die Befehle fingen nur die Ablehnung der Entscheidung. `analyze-original` und `report` endeten mit einer unbehandelten Ausnahme; die Analysedatei behielt den Auszug als analysiert. Der Nachweis wurde unmittelbar unter seinem Namen geschrieben: Nach einem gescheiterten `fsync` stand dort eine vollständige, nach einem abgebrochenen Schreiben eine halbe Datei. **Gegenbeleg:** Eine halbe Nachweisdatei wurde schon auf `aed2ea9` nicht als Nachweis gelesen (`read_run` verlangt gültiges JSON mit allen Feldern) | Der Nachweis wird unter einem anderen Namen (`<Lauf>.unfertig`) geschrieben und synchronisiert und erst dann unter seinen Namen verlinkt (schlägt fehl, wenn es den Namen gibt). Scheitert ein Schritt, steht am Ort des Nachweises nichts, die unfertige Datei wird entfernt, und `record_run` gibt eine Ablehnung zurück, die beide Befehle wie jede andere behandeln: gescheitert, kein Ergebnis, Zahl der gesendeten Anfragen genannt. Auf einem Dateisystem ohne harte Verweise wird nach einer Existenzprüfung umbenannt |
+| R2 Bewertungen früherer Befunde | **Bestätigt (Verhalten).** Lauf 1 extrahiert einen Befund (nachgewiesen). Lauf 2 setzt fort und bewertet ihn; sein Nachweis scheitert. Die Bewertung aus Lauf 2 blieb im Befund aus Lauf 1 stehen (die Korrektur des vorigen Nachtrags verwarf nur Auszüge und Befunde des laufenden Laufs) | Zu Beginn eines Laufs wird der nachgewiesene Stand festgehalten. Scheitert der Nachweis, wird genau dieser Stand gespeichert, ergänzt um den Vermerk des Laufs (`state: "no proof"`, `requests_sent`) und die Auszüge des Laufs als »no proof«. Befunde, Bewertungen, Verbrauch und Angaben zur Übermittlung früherer Läufe bleiben unverändert (Test mit drei Läufen: nachgewiesen, ohne Nachweis, erneut mit Nachweis) |
+| R3 Abbruch und Wiederaufnahme | **Bestätigt (Verhalten).** Jede Zwischenspeicherung zeigte den Auszug als analysiert, ununterscheidbar von einem abgeschlossenen Lauf. Endete der Prozess nach der Antwort und vor dem Nachweis, blieb das so stehen; die Wiederaufnahme hielt den Auszug für erledigt und fragte nicht mehr. **Gegenbeleg:** Bewertungen eines abgebrochenen Laufs standen auch auf `aed2ea9` nicht in der Datei (sie wurden erst nach dem Nachweis gespeichert) | Solange ein Lauf keinen Nachweis hat, steht auf der obersten Ebene der Analysedatei nur, was frühere Läufe nachgewiesen haben; was der laufende Lauf bringt, steht ab der ersten Speicherung unter `provisional` mit dem Vermerk »provisional: not proven«. Mit dem Nachweis wird der Stand des Laufs zur Analyse. Die Wiederaufnahme verwirft `provisional`, vermerkt »ended without proof« und fragt die Auszüge erneut. Andere Leser der Analysedateien (`graph import`, Prüfoberfläche) lesen die oberste Ebene und sehen damit nur Nachgewiesenes |
+| R4 Einmaligkeit bei unklarem Ausgang | **Bestätigt (Verhalten):** Die Markierung wurde nach jedem Fehler zurückgenommen, auch nach einem Fehler **nach** erfolgreichem Commit; der Nachweis war dann wieder frei, obwohl ein Lauf auf ihm gespeichert war. Der Test »Fehler beim Commit« ist auf `aed2ea9` ebenfalls rot, belegt aber nur die geänderte Regel (dort wurde nach dem Zurückrollen freigegeben), keinen Fehler | Die Markierung wird **nie** zurückgenommen (`release_run` ist entfernt). Sie wird als letzter Schritt in der speichernden Transaktion gesetzt, wenn nur noch der Commit aussteht. Fehler davor: sicher zurückgerollt, keine Markierung. Ab diesem Schritt: gespeichert oder Ausgang ungewiss, die Markierung bleibt |
+
+*Was die 15 Tests auf `aed2ea9` zeigen:* am Verhalten rot sind R1 (fünf Schritte für die Analyse, zwei für den
+Bericht), R2, R3 (Abbruch) und R4 (Fehler nach dem Commit). Nur an der Schnittstelle oder an der geänderten Regel
+rot, kein Verhaltensbeleg: `test_what_a_run_saves_before_its_proof_is_marked_provisional` (das Feld gab es nicht)
+und R4 »Fehler beim Commit«. Grün schon dort: halber Nachweis ist kein Nachweis; Bewertungen eines abgebrochenen
+Laufs werden nicht übernommen; ein Fehler vor dem Commit verbraucht den Nachweis nicht.
+
+*Fehlerpfade der Markierung (R4), vollständig:*
+
+| Wo der Fehler auftritt | Transaktion | Markierung | Folge |
+|---|---|---|---|
+| Vor dem Setzen (Prüfung der Vorschläge, Fall gelöscht, »wörtlich«, Fehler beim Einfügen) | sicher zurückgerollt | nicht gesetzt | Nachweis bleibt verwendbar |
+| Beim Setzen: ein anderer hat sie schon gesetzt | zurückgerollt | die des anderen bleibt | abgelehnt (»used for a stored run already«) |
+| Beim Setzen: Dateisystemfehler beim Anlegen | zurückgerollt | nicht gesetzt | abgelehnt; Nachweis bleibt verwendbar |
+| Beim Commit | Ausgang für den Aufrufer ungewiss | bleibt | Nachweis verbraucht; der Vermerk des gescheiterten Versuchs sagt, dass der Ausgang ungewiss ist |
+| Nach erfolgreichem Commit (Freigabe der Sperre, Rückgabe) | gespeichert | bleibt | Nachweis verbraucht, Lauf gespeichert, kein zweiter |
+| Prozessende zwischen Setzen und Commit | nicht gespeichert | bleibt | Nachweis verbraucht ohne Ergebnis; der Modelllauf muss wiederholt werden |
+
+»Abrupter Prozessabbruch« ist in den Tests ein Ende des Befehls an der Stelle des Nachweises durch eine
+Ausnahme, die nichts abfängt; danach wird nichts mehr geschrieben, die Datei ist also die der letzten
+Zwischenspeicherung. Ein Abbruch mitten im Schreiben der Analysedatei ändert daran nichts: Sie wird unter einem
+anderen Namen geschrieben und ersetzt die alte in einem Schritt.
+
+*Grenzen, die bleiben:*
+
+- Ein Nachweis kann verbraucht sein, ohne dass ein Lauf gespeichert ist (Fehler beim Commit, Prozessende). Das
+  ist gewollt geschlossen gescheitert; es gibt keinen Befehl, der eine Markierung aufhebt.
+- Nach einem Fehler beim oder nach dem Commit wird der Versuch als gescheitert vermerkt, obwohl der Lauf
+  gespeichert sein kann; der Vermerk sagt das.
+- Scheitert der Nachweis oder endet der Prozess, sind die Anfragen des Laufs gesendet. Nach gescheitertem
+  Nachweis nennt die Analysedatei ihre Zahl; nach einem Prozessende steht dort nur, dass ein Lauf ohne Nachweis
+  endete, nicht wie viele Anfragen er gesendet hat.
+- Nach einem Prozessende kann eine Datei `<Lauf>.unfertig` am Ort der Nachweise zurückbleiben. Sie trägt keinen
+  Namen eines Nachweises und wird nie als einer gelesen.
+- Der Nachweis wird nach dem Verlinken nicht noch einmal mit dem Verzeichnis synchronisiert; ein Stromausfall
+  unmittelbar danach kann ihn kosten. Dann fehlt er, und ohne ihn wird nichts gespeichert.
+- Analysedateien aus der Zeit vor dieser Korrektur tragen keinen Vermerk; sie gelten wie bisher.
+
 *Noch nicht Teil von K1 und vor der endgültigen Abnahme offen (Auftrag, Arbeitspakete 7 bis 9):* das
 Chrome-Profil für den PDF-Druck in der Zwischenablage und die Untersuchung von Chrome, Docling (Office-Formate)
 und den Fehlerpfaden; Messwerte vor und nach; die Abnahme auf dem MacBook des Eigentümers.

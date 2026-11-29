@@ -1285,6 +1285,7 @@ class KnowledgeStore:
         claims of origin ``model`` with their quote evidence. Proposals are never confirmed. If the
         run failed, or storing any proposal fails, no proposal is stored and the run is recorded as
         failed; existing knowledge is never touched. Returns {run, claims, outcome}."""
+        marked: list = []
         if run.get("outcome", "ok") == "ok":
             try:
                 seen = self._seen(*{p.get("case", "") for p in proposals})
@@ -1295,7 +1296,7 @@ class KnowledgeStore:
                     for item, (version, _) in zip(proposal.get("evidence") or [], evidence):
                         self.check_case_document(proposal.get("case", ""), version["original_sha256"],
                                             item.get("pointer", ""))
-                with self._using_proof(run), self._transaction_for(seen) as db:
+                with self._transaction_for(seen) as db:
                     run_id = self._insert_run(db, run, actor)
                     claims = []
                     for proposal, evidence in prepared:
@@ -1311,27 +1312,23 @@ class KnowledgeStore:
                             self._insert_quote(db, claim, version, check, item.get("direction", "supports"),
                                                actor, None)
                         claims.append(claim)
+                    # Last step, with everything written and only the commit left: the proof of the run is
+                    # marked as used, once and for good (``protection.use_run``). An error before this point
+                    # rolls back and sets no mark; from here on the proof stays used whatever happens.
+                    used = ((run.get("configuration") or {}).get("run_proof") or {}).get("run")
+                    if used:
+                        protection.use_run(self.ctx, used, self.authority.actor)
+                        marked.append(used)
                 return {"run": run_id, "claims": claims, "outcome": "ok"}
             except (KnowledgeError, StoreError, source_text.OriginalError, sqlite3.DatabaseError) as error:
-                run = {**run, "outcome": "failed", "detail": f"not stored: {error}"}
+                detail = f"not stored: {error}"
+                if marked:   # the error came at or after the commit
+                    detail = (f"error while the run was stored: {error}. Whether it was stored is not certain; "
+                              "the proof of the run stays used and stores no further result")
+                run = {**run, "outcome": "failed", "detail": detail}
         with self._transaction() as db:
             run_id = self._insert_run(db, {**run, "outcome": "failed"}, actor)
         return {"run": run_id, "claims": [], "outcome": "failed"}
-
-    @contextlib.contextmanager
-    def _using_proof(self, run: dict):
-        """Around the transaction that stores a run with a proof: the proof is marked as used once
-        (``protection.use_run``, an exclusively created file: of any number of callers one succeeds), and the
-        mark is taken back if the transaction does not commit."""
-        used = ((run.get("configuration") or {}).get("run_proof") or {}).get("run")
-        if used:
-            protection.use_run(self.ctx, used, self.authority.actor)
-        try:
-            yield
-        except BaseException:
-            if used:
-                protection.release_run(self.ctx, used)
-            raise
 
     def _external_permitted(self, run: dict, proposals: list[dict]) -> dict:
         """What a model run must bring before anything of it is stored (ADR-079, way 15), and the run as it is
@@ -1344,7 +1341,7 @@ class KnowledgeStore:
 
         - The proof is read from this workspace. A caller's statement, a proof of another workspace or of
           another run, and the proof of a run with a stand-in for the adapter (synthetic) are refused. A proof
-          is used once: that is held by ``_using_proof`` when the run is stored.
+          is used once: ``propose`` marks it as used as the last step before the commit (``protection.use_run``).
         - The answer is one the run received: its SHA-256 is that of an answered request of the proof.
         - **Each proposal is one the answer holds, whole:** a proposal object of the answer with the same
           wording, kind, rendering and evidence (original, quote, direction). Strings that stand somewhere in

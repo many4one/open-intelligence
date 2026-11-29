@@ -37,6 +37,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from enum import Enum
+import errno
 import hashlib
 import ipaddress
 import json
@@ -826,15 +827,39 @@ def record_run(ctx, authority, run: str, requests) -> dict:
                      "proof of network isolation. A request of unknown transmission was permitted and begun; "
                      "it may have reached its endpoint."}
     text = json.dumps(proof, indent=1, ensure_ascii=False, sort_keys=True) + "\n"
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # The proof appears at its place only whole: it is written and synchronized under another name and then
+    # linked to its name (which fails if the name exists: a run is recorded once). Whatever fails on the way
+    # (the directory, opening, writing, flushing, synchronizing, linking), nothing stands at the place of the
+    # proof, the unfinished file is removed, and the caller gets a refusal, never half a proof.
+    unfinished = path.with_suffix(".unfertig")
     try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
-    except FileExistsError:
-        raise refused("this run was recorded already") from None
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(text)
-        handle.flush()
-        os.fsync(handle.fileno())
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if os.path.lexists(path):
+            raise refused("this run was recorded already")
+        unfinished.unlink(missing_ok=True)
+        fd = os.open(unfinished, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            os.link(unfinished, path)
+        except FileExistsError:
+            raise refused("this run was recorded already") from None
+        except OSError as error:
+            if error.errno not in (errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP):
+                raise
+            if os.path.lexists(path):     # a file system without hard links: the name of a run is a random id
+                raise refused("this run was recorded already") from None
+            os.rename(unfinished, path)
+    except OSError as error:
+        raise refused("the proof of the run could not be written "
+                      f"({type(error).__name__}, errno {error.errno})") from None
+    finally:
+        try:
+            unfinished.unlink(missing_ok=True)
+        except OSError:
+            pass                         # it has another name than a proof and is never read as one
     with _REGISTER:
         for entry in entries:
             _REDEEMED.pop(entry["permit"], None)      # a request belongs to one run
@@ -867,26 +892,28 @@ def read_run(ctx, run: str) -> dict:
 def use_run(ctx, run: str, by: str) -> None:
     """Mark the proof of a run as used by a stored result, **once**: a marker file next to the proof, created
     exclusively. Of any number of callers at the same time, in this process or another, exactly one creates
-    it; every other one, and every later one, is refused. Called inside the transaction that stores the
-    result, before its commit; ``release_run`` takes the mark back if that transaction fails.
+    it; every other one, and every later one, is refused.
 
-    If the process ends between the mark and the commit, the mark stays and the proof cannot be used again:
-    nothing was stored on it, and nothing will be (fail closed)."""
+    **The mark is never taken back.** It is set as the last step inside the transaction that stores the
+    result, when everything is written and only the commit is left. From then on the outcome is either
+    "stored" or not certain (an error at or after the commit, the end of the process), and in both the proof
+    stays used. An error before that step sets no mark. So a proof can be used up without a stored result
+    (fail closed: the model run has to be made again), but never be used twice.
+
+    The mark is the existence of the file; what is written into it is a note for a person."""
     read_run(ctx, run)                                   # there is such a proof, of this workspace
     marker = _run_path(ctx, run).with_suffix(".verwendet")
     try:
         fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
     except FileExistsError:
         raise refused("the proof of this run was used for a stored run already") from None
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(json.dumps({"run": run, "used_by": str(by)[:200]}) + "\n")
-        handle.flush()
-        os.fsync(handle.fileno())
-
-
-def release_run(ctx, run: str) -> None:
-    """Take back the mark of ``use_run`` after the transaction that set it failed."""
+    except OSError as error:
+        raise refused("the proof of the run could not be marked as used; nothing is stored on it "
+                      f"({type(error).__name__}, errno {error.errno})") from None
     try:
-        _run_path(ctx, run).with_suffix(".verwendet").unlink(missing_ok=True)
-    except (OSError, StoreError):
-        pass
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps({"run": run, "used_by": str(by)[:200]}) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+    except OSError:
+        pass                                             # the mark stands; only its note is incomplete

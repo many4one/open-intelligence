@@ -15,6 +15,7 @@ Prompts, document text and the API key are never logged.
 import argparse
 from collections import Counter
 import contextlib
+import copy
 import json
 import os
 from pathlib import Path
@@ -337,8 +338,13 @@ def main(argv) -> int:
     previous = _latest_session(directory, key, ctx.scope) if args.resume else None
     source_scope = {"scope": retrieval.scope,
                     "restrictions": retrieval.describe()["restrictions"]}
+    ended = None
     if previous:
         path, record = previous
+        # What a run saved before its proof stands under "provisional" and is no result (ADR-079, section 12):
+        # a continuation starts from what earlier runs proved and takes nothing of it up. The excerpts of that
+        # run are open again, its assessments are gone.
+        ended = record.pop("provisional", None)
         record["scope"] = ctx.scope  # from before scopes: only resumable in public, from a public original
         record["source"].update(source_scope)
         done = set(record["coverage"]["excerpts_analyzed"])
@@ -369,22 +375,39 @@ def main(argv) -> int:
             "limitations": ["Quotation verification establishes source integrity only.",
                             "Semantic support, where assessed, is a model judgment on the cited passage, not proof.",
                             "Findings are what the source reports, not verified facts; no independent corroboration."]}
+    if isinstance(ended, dict):
+        record["runs"].append({"started_at": ended.get("started_at"), "state": "ended without proof",
+                               "note": "this run ended before its proof was recorded; nothing of it is kept"})
+    # ``proven``: the analysis as the runs before this one proved it. Until this run has its proof, that is
+    # what the file says at its top level; what this run brings is written under "provisional" only.
+    proven = copy.deepcopy(record)
     run = {"started_at": engine.now(), "actor": authority.actor, "excerpts_requested": [i + 1 for i in todo]}
     record["runs"].append(run)
     budget = engine.Budget(args.budget_usd)
 
-    def persist():
-        record["coverage"] = engine.coverage(prepared, ranges, record["excerpts"], args.chunk_chars)
-        record["summary"] = summarize(record["findings"])
+    def derive(state):
+        state["coverage"] = engine.coverage(prepared, ranges, state["excerpts"], args.chunk_chars)
+        state["summary"] = summarize(state["findings"])
         prices = _price_table(config, support_config)
         for part in ("extraction", "support"):
-            record["usage"][part] = _totals(record["usage"][part], prices)
-        record["usage"]["total_estimated_cost_usd"] = (
-            None if any(record["usage"][p]["estimated_cost_usd"] is None and record["usage"][p]["by_model"]
+            state["usage"][part] = _totals(state["usage"][part], prices)
+        state["usage"]["total_estimated_cost_usd"] = (
+            None if any(state["usage"][p]["estimated_cost_usd"] is None and state["usage"][p]["by_model"]
                         for p in ("extraction", "support"))
-            else round(sum(record["usage"][p]["estimated_cost_usd"] or 0 for p in ("extraction", "support")), 6))
-        record["updated_at"] = engine.now()
-        if not _save(path, record, ctx, retrieval, authority):
+            else round(sum(state["usage"][p]["estimated_cost_usd"] or 0 for p in ("extraction", "support")), 6))
+        state["updated_at"] = engine.now()
+        return state
+
+    def persist(final=None):
+        """Save the analysis. During the run (``final`` is None): the proven state, with the state of this run
+        marked as provisional and not proven beside it. At the end: ``final`` alone."""
+        derive(record)
+        if final is None:
+            final = {**derive(proven), "provisional": {
+                "state": "provisional: not proven. The run that brought this has no proof yet; nothing of it "
+                         "is a result of the analysis",
+                "started_at": run["started_at"], "record": record}}
+        if not _save(path, final, ctx, retrieval, authority):
             deleted.append(True)
 
     deleted = []
@@ -427,16 +450,17 @@ def main(argv) -> int:
         # Without its proof this is no analysed run (ADR-079, section 12): what the requests of this run
         # brought is not kept as a result, the excerpts of this run stay open, and the record says how many
         # requests went out. A request that is out cannot be called back, so that is said, not hidden.
+        # Everything this run changed is discarded, also what it assessed of findings of earlier runs: the
+        # file gets the proven state again, with a note of this run.
         sent = guard.sent()
         run.update(proof=None, state="no proof", requests_sent=sent,
                    proof_error=str(error.detail or error.code)[:300])
-        mine = {str(i + 1) for i in todo}
-        for number in mine & set(record["excerpts"]):
-            record["excerpts"][number] = {
+        proven["runs"].append(run)
+        for number in sorted({str(i + 1) for i in todo} & set(record["excerpts"])):
+            proven["excerpts"][number] = {
                 "chunk": int(number), "status": "no proof",
                 "error": "the proof of the run that analysed this excerpt could not be recorded"}
-        record["findings"][:] = [f for f in record["findings"] if str(f.get("chunk")) not in mine]
-        persist()
+        persist(derive(proven))
         print(f"The proof of this run could not be recorded: {error.detail or error.code}. "
               f"{sent['answered'] + sent['unknown']} request(s) of this run may have reached the endpoint "
               f"({sent['answered']} answered, {sent['unknown']} without a known outcome). Nothing of this run is "
@@ -448,7 +472,7 @@ def main(argv) -> int:
         "endpoint_classes": proof["endpoint_classes"], "external": proof["external"],
         "unknown_transmissions": proof["unknown_transmissions"], "synthetic": proof["synthetic"],
         "local_verification": proof["local_verification"]}
-    persist()
+    persist(record)
     if deleted:
         print("The original was deleted while it was analysed; the analysis result was not kept.", file=sys.stderr)
         return FAILED

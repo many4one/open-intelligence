@@ -54,7 +54,7 @@ INVENTORY = {
     "data/blocks.py": {"database": 1},
     "data/claim_index.py": {"database": 2, "write": 1},
     "data/original_store.py": {"database": 1, "write": 7},
-    "data/protection.py": {"write": 5},
+    "data/protection.py": {"write": 7},
     "data/output.py": {"write": 35},
     "data/releases.py": {"write": 4},
     "data/scope.py": {"write": 7},

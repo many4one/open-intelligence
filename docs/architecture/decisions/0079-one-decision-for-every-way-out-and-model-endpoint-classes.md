@@ -306,9 +306,11 @@ implementation order said differently.
    rendering and evidence: original, quote, direction, pointer; strings that stand somewhere in the answer on
    their own cover nothing, and one object of the answer covers one proposal); originals that are among
    those the requests were decided for. **A proof is used once, structurally:** storing a run on it creates a
-   marker file next to the proof exclusively, inside the storing transaction; of any number of callers one
-   creates it. If the process ends between the mark and the commit, the proof stays used and nothing is
-   stored on it. Whether the run was external is taken from the proof. That a run
+   marker file next to the proof exclusively; of any number of callers one creates it. The mark is set as the
+   last step inside the storing transaction, when only the commit is left, and it is **never taken back**: an
+   error before that step rolls back for certain and sets no mark; from that step on the outcome is "stored"
+   or not certain (an error at or after the commit, the end of the process), and in both the proof stays
+   used. A proof can so be used up without a stored result (the model run has to be made again), never twice. Whether the run was external is taken from the proof. That a run
    names no original is no exception. Only a run without proposals and without inputs is a bare record.
 6. **The process at the port** passes only if exactly one process listens for the connected address at the
    port and its full name is exactly the registered one. Several that could answer, a name that is only
@@ -330,12 +332,20 @@ implementation order said differently.
 10. **No result without the proof of its run.** If the proof cannot be recorded, the command fails: an
    analysis keeps nothing of that run as a result and leaves its excerpts open, a report is neither written nor
    exported. It says how many requests went out (answered, and without a known outcome): they may have
-   reached the endpoint.
+   reached the endpoint. This holds for a refusal of the decision module and for every error of the file
+   system alike. **A proof stands at its place only whole:** it is written and synchronized under another
+   name and then linked to its name; whatever fails on the way, nothing stands at the place of the proof.
 11. **One class of the endpoint.** Every command takes the class from the decision's own derivation
    (`endpoint_class`): for the check before a run, for what is collected, for the record and for what the
    operator is told. Plain HTTP is accepted for a listed endpoint and for a literal loopback address (the
    connection ends on this machine); whether a loopback endpoint is local is still decided by its
    registration alone.
+12. **What a run has not proved is provisional** (owner, review of `aed2ea9`). While an analysis runs, its
+   file holds at the top level what earlier runs proved, and what this run brings only under `provisional`,
+   marked as not proven, from its first save on. With the proof the state of the run becomes the analysis.
+   Without it (the proof fails, or the process ends before it) nothing of the run is kept: not its excerpts,
+   not its findings, not its assessments of findings of earlier runs. A continuation drops `provisional`,
+   notes that a run ended without proof, and asks again.
 
 ## Consequences
 

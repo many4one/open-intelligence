@@ -9,6 +9,7 @@ import hashlib
 import http.server
 import json
 import logging
+import os
 import shutil
 import threading
 
@@ -984,3 +985,315 @@ def test_a_configuration_that_only_mentions_a_proof_does_not_use_it_up(root, mon
     assert bare["outcome"] == "ok"
     result = store.propose(run, [dict(said["proposals"][0])], actor="tester")
     assert result["outcome"] == "ok", store.model_run(result["run"])["detail"]
+
+
+# == review of ``aed2ea9`` ============================================================================
+# R1: real errors of the file system while the proof is written
+
+GUTACHTEN = ("Gutachten. Die Musterbank AG zahlte im Jahr 2025 eine Strafe. " + "Weiterer Text des Gutachtens. " * 30).encode()
+FOUND = {"entities": [], "relationships": [], "claims": [{
+    "statement": "Die Musterbank AG zahlte eine Strafe", "subject": "Musterbank AG", "date": None,
+    "quote": "Die Musterbank AG zahlte im Jahr 2025 eine Strafe"}]}
+
+
+def chat(payload) -> tuple:
+    return 200, {}, json.dumps({"choices": [{"message": {"content": json.dumps(payload)}, "finish_reason": "stop"}],
+                                "model": "m"}).encode()
+
+
+def analysis(root, monkeypatch, capsys, made, answers, *extra):
+    """One run of ``analyze-original`` over ``made`` with the real adapter; (exit code or the exception that
+    ended it, what was printed, the network, the analysis file as it stands)."""
+    from open_intelligence.ai import cli as ai_cli
+    net = Net(monkeypatch, answers=list(answers))
+    for name, value in (("OI_MODEL_BASE_URL", EXTERNAL), ("OI_MODEL", "m"), ("OI_MODEL_API_KEY", KEY)):
+        monkeypatch.setenv(name, value)
+    try:
+        code = ai_cli.main([made.retrieval_id, "--max-chunks", "1", "--actor", "tester", "--store", str(root),
+                            "--workspace", "offen", "--allow-external", *extra])
+    except BaseException as error:       # an abrupt end (the tests of R3) or an error nothing handled
+        code = error
+    said = capsys.readouterr()
+    (saved,) = [json.loads(p.read_text()) for p in (context(root, "offen").directory / "analyses").glob("*.json")]
+    return code, said, net, saved
+
+
+def file_system_fails_at(monkeypatch, ctx, step):
+    """A real error of the file system at one step of writing the proof of a run (``OSError``, as the system
+    raises it), only for files of the proofs."""
+    import errno
+    runs = ctx.directory / protection.RUNS
+    full = OSError(errno.ENOSPC, "No space left on device")
+    if step == "mkdir":
+        runs.parent.mkdir(parents=True, exist_ok=True)
+        runs.write_text("no directory")                      # the place of the proofs is a file: mkdir fails
+        return
+    real_open, real_fdopen, real_fsync, mine = os.open, os.fdopen, os.fsync, set()
+
+    def opening(path, flags, *more, **options):
+        if protection.RUNS not in str(path):
+            return real_open(path, flags, *more, **options)
+        if step == "open":
+            raise full
+        fd = real_open(path, flags, *more, **options)
+        mine.add(fd)
+        return fd
+
+    def fdopening(fd, *more, **options):
+        handle = real_fdopen(fd, *more, **options)
+        if fd not in mine or step not in ("write", "flush"):
+            return handle
+
+        class Failing:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *error):
+                handle.close()
+
+            def __getattr__(self, name):
+                return getattr(handle, name)
+
+            def write(self, text):
+                if step == "write":
+                    handle.write(text[:len(text) // 2])      # half of it is in the file
+                    handle.flush()
+                    raise full
+                return handle.write(text)
+
+            def flush(self):
+                raise full
+        return Failing()
+
+    def fsyncing(fd):
+        if fd in mine and step == "fsync":
+            raise full                                       # the whole text is in the file, not known to be kept
+        return real_fsync(fd)
+    monkeypatch.setattr(os, "open", opening)
+    monkeypatch.setattr(os, "fdopen", fdopening)
+    monkeypatch.setattr(os, "fsync", fsyncing)
+
+
+def proofs(root) -> list:
+    """Every file of the place of the proofs that reads as a proof of a run."""
+    ctx, found = context(root, "offen"), []
+    runs = ctx.directory / protection.RUNS
+    for path in runs.glob("*.json") if runs.is_dir() else ():
+        try:
+            found.append(protection.read_run(ctx, path.stem))
+        except StoreError:
+            pass
+    return found
+
+
+@pytest.mark.parametrize("step", ["mkdir", "open", "write", "flush", "fsync"])
+def test_a_file_system_error_while_the_proof_is_written_is_no_successful_analysis(root, monkeypatch, capsys, step):
+    """Review of ``aed2ea9``, R1: the commands handled only a refusal of the decision module. A real error of
+    the file system ended ``analyze-original`` with an unhandled exception, the excerpt stayed stored as
+    analysed, and after a failed ``fsync`` (or a write cut short) a file stood at the place of the proof."""
+    from open_intelligence.cli_common import FAILED
+    made = original(root, "offen", GUTACHTEN, name="g.txt")
+    file_system_fails_at(monkeypatch, context(root, "offen"), step)
+    code, said, net, saved = analysis(root, monkeypatch, capsys, made, [chat(FOUND)])
+    assert len(net.posted) == 1 and code == FAILED, code
+    assert "proof of this run could not be recorded" in said.err and "may have reached" in said.err
+    assert proofs(root) == [], "nothing at the place of the proofs reads as a proof"
+    runs = context(root, "offen").directory / protection.RUNS
+    assert not runs.is_dir() or list(runs.iterdir()) == [], "nothing unfinished is left behind"
+    assert saved["findings"] == [] and saved["coverage"]["excerpts_analyzed"] == [] and "provisional" not in saved
+    assert saved["runs"][-1]["state"] == "no proof" and saved["runs"][-1]["requests_sent"] == {"answered": 1, "unknown": 0}
+
+
+@pytest.mark.parametrize("step", ["mkdir", "fsync"])
+def test_a_file_system_error_while_the_proof_is_written_is_no_report(tmp_path, monkeypatch, capsys, step):
+    import test_reports
+    from test_documents import process, store
+    root = tmp_path / "store"
+    monkeypatch.setenv("OI_MODEL_BASE_URL", test_reports.LOCAL)
+    monkeypatch.setenv("OI_MODEL", "fake-27b")
+    monkeypatch.setenv("OI_TRUSTED_MODEL_ENDPOINTS", test_reports.LOCAL)
+    monkeypatch.delenv("OI_EMBEDDING_MODEL", raising=False)
+    monkeypatch.setattr(test_reports.report_cli, "MODEL_FACTORY", lambda config: test_reports.FakeModel(config))
+    for content, name, kind in ((test_reports.HTML, "antwort.html", "text/html"),
+                                (test_reports.LDA, "filing.json", "application/json")):
+        assert process(root, store(root, None, content, name=name, content_type=kind).retrieval_id).status == "indexed"
+    ctx = context(root, None)
+    runs = ctx.directory / protection.RUNS
+    file_system_fails_at(monkeypatch, ctx, step)
+    out = tmp_path / "export"
+    try:
+        code = test_reports.run(root, test_reports.QUESTION, "--out-dir", str(out))
+    except OSError as error:
+        code = error
+    said = capsys.readouterr()
+    assert code not in (0, None) and not isinstance(code, OSError), code
+    assert "proof of this run could not be recorded" in said.err and not out.exists()
+    reports = ctx.directory / "reports"
+    assert not reports.exists() or not any(p.name.startswith("report.") for f in reports.iterdir() for p in f.iterdir())
+    assert not runs.is_dir() or list(runs.glob("*.json")) == []
+
+
+def test_half_a_proof_is_no_proof(root, monkeypatch):
+    """A file at the place of a proof that holds only the beginning of one (a write that was cut short) is
+    refused, and so is a result that names it."""
+    ctx, made, proof, reply = a_run(root, "offen", monkeypatch)
+    path = ctx.directory / protection.RUNS / f"{proof['run']}.json"
+    whole = path.read_text()
+    path.write_text(whole[:len(whole) // 2])
+    with pytest.raises(StoreError):
+        protection.read_run(ctx, proof["run"])
+    store = KnowledgeStore(ctx, WITH_CONSENT)
+    result = store.propose({"provider": "extern", "model": "m", "external": True, "inputs": [made.sha256],
+                            "proof": proof["run"], "result": reply.text}, proposal(made.sha256), actor="tester")
+    assert result["outcome"] == "failed" and store.claims() == []
+
+
+# R2: a run without its proof changes nothing of what earlier runs proved
+
+def judged(record, verdict="supported") -> tuple:
+    return chat({"verdicts": [{"id": f"{f['id']}.{n}", "verdict": verdict, "reason": "judged"}
+                              for f in record["findings"] for n in range(1, 6)]})
+
+
+def test_assessments_of_earlier_findings_by_a_run_without_proof_are_discarded(root, monkeypatch, capsys):
+    """Review of ``aed2ea9``, R2. Run 1 extracts a finding and has its proof. Run 2 continues the analysis and
+    assesses that finding; its proof cannot be recorded. On ``aed2ea9`` the assessment of run 2 stayed in the
+    finding of run 1."""
+    from open_intelligence.cli_common import FAILED
+    made = original(root, "offen", GUTACHTEN, name="g.txt")
+    code, said, net, first = analysis(root, monkeypatch, capsys, made, [chat(FOUND)])
+    assert code == 0 and len(first["findings"]) == 1 and first["findings"][0]["evidence"]["verified"]
+    assert first["findings"][0]["semantic_support"]["status"] == "not_assessed"
+    with monkeypatch.context() as patch:
+        proof_cannot_be_written(patch)
+        code, said, net, second = analysis(root, patch, capsys, made, [judged(first)], "--resume", "--assess-support")
+    assert code == FAILED and len(net.posted) == 1, said.err        # the assessment was asked for and answered
+    assert second["findings"] == first["findings"] and second["excerpts"] == first["excerpts"]
+    assert second["usage"] == first["usage"] and second["disclosure"] == first["disclosure"]
+    assert second["runs"][0] == first["runs"][0] and second["runs"][-1]["state"] == "no proof"
+    assert second["runs"][-1]["requests_sent"] == {"answered": 1, "unknown": 0} and "provisional" not in second
+    # with its proof, the same continuation is kept
+    code, said, net, third = analysis(root, monkeypatch, capsys, made, [judged(first)], "--resume", "--assess-support")
+    assert code == 0 and third["findings"][0]["semantic_support"]["status"] == "supported"
+    assert third["runs"][-1]["state"] == "proven"
+
+
+# R3: what a run has not proved yet is stored as provisional, and never taken up as a result
+
+def test_what_a_run_saves_before_its_proof_is_marked_provisional(root, monkeypatch, capsys):
+    """Review of ``aed2ea9``, R3: every save during a run showed the excerpt as analysed, like a finished one."""
+    import copy
+    from open_intelligence.ai import cli as ai_cli
+    made = original(root, "offen", GUTACHTEN, name="g.txt")
+    real, saves = ai_cli._save, []
+
+    def saving(path, record, *more, **options):
+        saves.append(copy.deepcopy(record))
+        return real(path, record, *more, **options)
+    monkeypatch.setattr(ai_cli, "_save", saving)
+    code, said, net, saved = analysis(root, monkeypatch, capsys, made, [chat(FOUND)])
+    assert code == 0 and len(saves) >= 2
+    for before in saves[:-1]:
+        assert "not proven" in before["provisional"]["state"]
+        assert before["findings"] == [] and before["coverage"]["excerpts_analyzed"] == []   # nothing counts yet
+        assert before["provisional"]["record"]["coverage"]["excerpts_analyzed"] == [1]
+    assert "provisional" not in saves[-1] and saves[-1]["coverage"]["excerpts_analyzed"] == [1]
+    assert saved["runs"][-1]["state"] == "proven" and len(saved["findings"]) == 1
+
+
+def test_a_run_that_ends_abruptly_before_its_proof_leaves_no_result_and_is_not_taken_up(root, monkeypatch, capsys):
+    """The process ends after the answer and before the proof: nothing more is written, so the file is what the
+    last save of the run left. On ``aed2ea9`` that was an analysed excerpt with its findings; a continuation
+    took it for done and asked nothing."""
+    made = original(root, "offen", GUTACHTEN, name="g.txt")
+    with monkeypatch.context() as patch:
+        def ends(self):
+            raise KeyboardInterrupt
+        patch.setattr(ModelGuard, "finish", ends)
+        ended, said, net, left = analysis(root, patch, capsys, made, [chat(FOUND)])
+    assert isinstance(ended, KeyboardInterrupt) and len(net.posted) == 1
+    assert left["findings"] == [] and left["coverage"]["excerpts_analyzed"] == [] and left["coverage"]["complete"] is False
+    assert "not proven" in left["provisional"]["state"] and proofs(root) == []
+    code, said, net, again = analysis(root, monkeypatch, capsys, made, [chat(FOUND)], "--resume")
+    assert code == 0 and len(net.posted) == 1, "the excerpt is asked again"
+    assert again["analysis_id"] == left["analysis_id"] and "provisional" not in again
+    assert [run.get("state") for run in again["runs"]] == ["ended without proof", "proven"]
+    assert len(again["findings"]) == 1 and again["coverage"]["excerpts_analyzed"] == [1]
+
+
+def test_assessments_of_a_run_that_ended_abruptly_are_not_taken_up(root, monkeypatch, capsys):
+    made = original(root, "offen", GUTACHTEN, name="g.txt")
+    code, said, net, first = analysis(root, monkeypatch, capsys, made, [chat(FOUND)])
+    with monkeypatch.context() as patch:
+        def ends(self):
+            raise KeyboardInterrupt
+        patch.setattr(ModelGuard, "finish", ends)
+        ended, said, net, left = analysis(root, patch, capsys, made, [judged(first, "unsupported")], "--resume",
+                                          "--assess-support")
+    assert isinstance(ended, KeyboardInterrupt) and len(net.posted) == 1
+    assert left["findings"] == first["findings"]                       # as run 1 proved them
+    code, said, net, again = analysis(root, monkeypatch, capsys, made, [judged(first)], "--resume", "--assess-support")
+    assert code == 0 and len(net.posted) == 1 and again["findings"][0]["semantic_support"]["status"] == "supported"
+
+
+# R4: the mark of a used proof stays unless it is certain that nothing was stored
+
+@pytest.mark.parametrize("fails", ["after the commit", "at the commit"])
+def test_the_mark_of_a_used_proof_stays_when_the_outcome_of_storing_is_not_certain(root, monkeypatch, fails):
+    """Review of ``aed2ea9``, R4: the mark was taken back after every error, also one that came after the
+    transaction was committed. The proof was then free again, although a run was stored on it."""
+    import contextlib
+    import sqlite3
+    ctx, made, proof, reply = a_run(root, "offen", monkeypatch)
+    store = KnowledgeStore(ctx, WITH_CONSENT)
+    run = {"provider": "extern", "model": "m", "external": True, "inputs": [made.sha256], "proof": proof["run"],
+           "result": reply.text}
+    real, real_use, storing = KnowledgeStore._transaction, protection.use_run, []
+
+    def use(*args, **options):                                  # the transaction that stores the run on the proof
+        real_use(*args, **options)
+        storing.append(True)
+
+    @contextlib.contextmanager
+    def failing(self):
+        if fails == "after the commit":
+            with real(self) as db:
+                yield db
+            if storing:
+                raise OSError(5, "Input/output error")          # committed; then something fails
+            return
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            yield db
+            if not storing:
+                db.execute("COMMIT")
+                return
+            db.execute("ROLLBACK")                              # the commit fails; the caller only sees its error
+            raise sqlite3.OperationalError("disk I/O error")
+    with monkeypatch.context() as patch:
+        patch.setattr(KnowledgeStore, "_transaction", failing)
+        patch.setattr(protection, "use_run", use)
+        try:
+            store.propose(run, proposal(made.sha256), actor="tester")
+        except (OSError, sqlite3.OperationalError):
+            pass                              # the record of the failed attempt could not be stored either
+    marker = ctx.directory / protection.RUNS / f"{proof['run']}.verwendet"
+    assert marker.is_file(), "the outcome is not certain: the proof stays used"
+    stored_before = len(store.claims())
+    assert stored_before == (1 if fails == "after the commit" else 0)
+    again = store.propose(run, proposal(made.sha256), actor="tester")
+    assert again["outcome"] == "failed" and "used for a stored run already" in store.model_run(again["run"])["detail"]
+    assert len(store.claims()) == stored_before
+
+
+def test_the_mark_of_a_used_proof_is_not_set_when_nothing_is_stored_for_certain(root, monkeypatch):
+    """An error before the commit is attempted (here: the model's proposal claims to be verbatim) rolls the
+    transaction back for certain; the proof is not used up by it."""
+    ctx, made, proof, reply = a_run(root, "offen", monkeypatch)
+    store = KnowledgeStore(ctx, WITH_CONSENT)
+    run = {"provider": "extern", "model": "m", "external": True, "inputs": [made.sha256], "proof": proof["run"],
+           "result": reply.text}
+    refused_one = store.propose(run, [{**proposal(made.sha256)[0], "rendering": "woertlich"}], actor="tester")
+    assert refused_one["outcome"] == "failed"
+    assert not (ctx.directory / protection.RUNS / f"{proof['run']}.verwendet").exists()
+    assert store.propose(run, proposal(made.sha256), actor="tester")["outcome"] == "ok"

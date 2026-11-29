@@ -406,7 +406,9 @@ process at the port is looked at before the request and again after the answer; 
 not used and the proof says "not verified" (the request itself is out by then). **Without the proof of its
 run there is no result:** if the proof cannot be recorded, the command fails, an analysis keeps nothing of
 that run and leaves its excerpts open, a report is neither written nor exported, and the message says how many
-requests may have reached the endpoint.
+requests may have reached the endpoint. While an analysis runs, its file shows what earlier runs proved; what the
+running one brings stands under `provisional` and counts only once its proof is recorded. A run that ends
+before that leaves nothing: `--resume` asks its excerpts again.
 
 ### Cases: collect documents under a question, generate the order
 
