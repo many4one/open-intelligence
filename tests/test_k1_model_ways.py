@@ -1952,6 +1952,9 @@ def test_a_run_is_not_recorded_when_the_last_synchronization_fails(root, monkeyp
         with pytest.raises(StoreError) as caught:
             protection.record_run(ctx, WITH_CONSENT, "a" * 32, [request])
     assert len(count) >= 3 and "not recorded again" in str(caught.value.detail)
+    # here the proof was taken back: the message says that what was written is no proof, and that is so
+    assert "what was written is no proof" in str(caught.value.detail)
+    assert "may still read as a proof" not in str(caught.value.detail)
     with pytest.raises(StoreError):
         protection.read_run(ctx, "a" * 32)
     with pytest.raises(StoreError):
@@ -2049,7 +2052,12 @@ def test_when_the_last_synchronization_the_withdrawal_and_the_new_companion_all_
         patch.setattr(os, "link", link)
         with pytest.raises(StoreError) as caught:
             protection.record_run(ctx, WITH_CONSENT, "a" * 32, [request])
-    assert len(count) >= 3 and "not recorded" in str(caught.value.detail)
+    said = str(caught.value.detail)
+    assert len(count) >= 3 and "the run is not recorded" in said
+    # the refusal says what is the case: the run is refused, and a file is left that may still read as a proof.
+    # It does not claim that nothing readable is left (as the message did until the final review).
+    assert "may still read as a proof" in said and "although this run was refused" in said
+    assert "what was written is no proof" not in said and "not recorded again" in said
     # what holds: the run is refused, and its requests are not recorded for another run or once more
     for run in ("b" * 32, "a" * 32):
         with pytest.raises(StoreError):

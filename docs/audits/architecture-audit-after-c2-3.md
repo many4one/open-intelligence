@@ -3506,14 +3506,26 @@ auf `03957db` grün: Er belegt keinen behobenen Fehler, sondern den Stand, einsc
 - **Schwere:** niedrig. Keine Vertraulichkeit, keine Einmaligkeit und keine Herkunft ist betroffen; betroffen ist
   die Übereinstimmung zwischen gemeldetem Ergebnis und dem, was im Speicher steht.
 
-*Eine Ungenauigkeit im Produktivcode, die bleibt:* Die Ablehnung in diesem Zweig sagt »what was written is no
-proof«. Im Dreifachfehler stimmt das nicht. Ich habe sie nicht geändert (keine Änderung am Produktivcode ohne
-gesonderte Begründung) und lege sie zur Entscheidung vor: die Meldung in diesem einen Fall durch eine ersetzen,
-die sagt, dass eine Datei stehen geblieben ist, die als Nachweis gelesen werden kann. Ein Verfahren, das die
-Lücke schließt, gibt es innerhalb von K1 nicht, ohne etwas Neues einzuführen (etwa ein dauerhaftes Verzeichnis
-abgelehnter Kennungen); das gehört, wenn gewollt, zum Sicherungs- und Wiederherstellungskonzept (Schritt D).
+*Entscheidung des Eigentümers nach der Nachprüfung von `98c7164` (30.11.2026):*
 
-*Vor dem Merge von K1 offen:* die abschließende unabhängige Codeprüfung. Bis dahin kein Merge und kein Beginn von
+1. **Die Fehlermeldung ist berichtigt.** Im Mehrfachfehler sagte die Ablehnung »what was written is no proof«,
+   und das stimmte nicht. Jetzt sagt sie für genau diesen Fall, dass der Lauf abgelehnt ist, dass die Datei weder
+   entfernt noch als unbestätigt markiert werden konnte, dass sie am Ort des Nachweises stehen geblieben ist und
+   sich weiter als Nachweis lesen kann, obwohl der Lauf abgelehnt wurde, und dass die Anfragen des Laufs nicht
+   erneut nachgewiesen werden. In den anderen Fällen (Nachweis zurückgenommen oder wieder als unbestätigt
+   markiert) bleibt die bisherige Meldung, und dort stimmt sie. Geändert ist nur der Wortlaut dieser einen
+   Ablehnung; am Verhalten ist nichts geändert.
+2. **Die Lücke ist nicht behoben.** Der Test prüft jetzt zusätzlich den Wortlaut der Meldung (gegen den vorigen
+   Code rot: dort stand die falsche Aussage) und hält weiter fest, dass die Datei als Nachweis gelesen wird.
+3. **Das Restrisiko ist für den gegenwärtigen Entwicklungsbetrieb akzeptiert.** Seine Behandlung ist verbindlich
+   in Schritt D aufzunehmen (Sicherungs-, Wiederherstellungs- und Konsistenzkonzept, `docs/plan.md`), zusammen mit
+   den Grenzen bei Stromausfällen und Wiederherstellungen aus dem Nachtrag »letzte Auflage vor dem Merge«.
+4. **Die persönliche MacBook-Abnahme auf `03957db` bleibt gültig:** Es ist keine funktionale Änderung erfolgt.
+5. **Unverändert Voraussetzung:** die verbindliche Netzisolation vor dem produktiven Einsatz mit vertraulichen
+   Dokumenten.
+
+*Vor dem Merge von K1 offen:* die kurze unabhängige Prüfung des Diffs dieses letzten Commits und die Freigabe des
+Eigentümers. Bis dahin kein Merge und kein Beginn von
 K2, K3 oder C2.4.
 
 ## Anhang E: Bekannte Schwachstellen der Abhängigkeiten (Abfrage vom 28.11.2026)

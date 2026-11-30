@@ -375,7 +375,11 @@ implementation order said differently.
    file the call created itself is ever removed. The removal of the unfinished file, which confirms the
    proof, is synchronized as well, and the proof is then read as every reader reads it: only then is the
    run recorded. If that last synchronization fails, the run is not recorded (owner, last condition before
-   the merge of K1). `record_run` takes the used
+   the merge of K1). **A remaining gap, accepted for development operation** (owner, 30 November 2026): if
+   in that case the proof can be neither removed nor marked as unconfirmed, the run is refused and its
+   requests are not recorded again, but the file may still read as a proof; the refusal says exactly that.
+   Its content is true and it is used at most once. Handling this is bound to step D (backup, restore and
+   consistency concept). `record_run` takes the used
    permits out of the register one by one under its lock before anything is written, so a permit gets into
    the proof of one run only, also with two calls at once, and gives them back if the call fails. The mark
    of a used proof is synchronized with its directory before the commit that relies on it.

@@ -904,17 +904,25 @@ def _record_run(ctx, authority, run: str, requests, reserved: dict) -> dict:
             if read_run(ctx, run)["proof_sha256"] != hashlib.sha256(text.encode("utf-8")).hexdigest():
                 raise ValueError("another file stands at the name of the proof")
         except (OSError, StoreError, ValueError) as error:
+            left = False
             try:
                 os.unlink(path)
             except OSError:
                 try:
                     os.link(path, unfinished)        # cannot be taken back: marked as not confirmed again
                 except OSError:
-                    pass
+                    left = True                      # neither: nothing more can be done to the file
             try:
                 _sync_directory(path.parent)
             except OSError:
                 pass
+            if left:
+                # Said as it is: the run is refused, but the file may go on reading as a proof (Anhang D).
+                raise refused("the run is not recorded: its proof could not be confirmed as kept "
+                              f"({type(error).__name__}). The file written for it could be neither removed nor "
+                              "marked as unconfirmed; it is left at the place of the proof and may still read "
+                              "as a proof, although this run was refused. The requests of this run are not "
+                              "recorded again") from None
             raise refused("the proof of the run could not be confirmed as kept "
                           f"({type(error).__name__}); the run is not recorded, what was written is no proof, "
                           "and the requests of this run are not recorded again") from None

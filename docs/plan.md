@@ -328,8 +328,11 @@ löst und die dort verbindlich umgesetzt werden:
   eine gemeinsame Stelle, über die jeder Aufruf nach außen geht und die Autorität, Quellbedingungen jedes
   beteiligten Originals und die Schutzstufe des Bereichs prüft, bevor Inhalt das Gerät verlässt
   (ADR-039). Heute prüft `knowledge` dies beim Speichern eines Laufs (#147).
-- **Laufnachweise in Sicherung und Wiederherstellung** (Restrisiko aus K1, zur Entscheidung des Eigentümers,
-  30.11.2026): Ob ein Laufnachweis gilt und ob er verwendet ist, hängt an Dateien neben ihm (`.unfertig`,
+- **Laufnachweise in Sicherung, Wiederherstellung und Konsistenzprüfung** (Restrisiko aus K1; vom Eigentümer
+  am 30.11.2026 für den gegenwärtigen Entwicklungsbetrieb akzeptiert, **verbindlich in Schritt D zu behandeln**).
+  Dazu gehört auch der Mehrfachfehler beim Bestätigen eines Laufnachweises: Ein abgelehnter Lauf kann eine Datei
+  hinterlassen, die sich weiter als Nachweis liest (Anhang D des Audits, Nachtrag »Mehrfachfehler«).
+  Im Einzelnen: Ob ein Laufnachweis gilt und ob er verwendet ist, hängt an Dateien neben ihm (`.unfertig`,
   `.verwendet`) und daran, dass er genau einen Namen hat. Das Entfernen der Begleitdatei ist nicht garantiert
   dauerhaft; Sicherungsprogramme mit harten Verweisen oder eine Wiederherstellung älterer Stände ändern, welche
   Nachweise gelten. Im Sicherungs- und Wiederherstellungskonzept (Schritt D) zu berücksichtigen (Anhang D des
