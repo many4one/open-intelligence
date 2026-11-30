@@ -184,10 +184,12 @@ STORE_FILES: tuple[tuple[str, str, str], ...] = (
     ("deletions/kennung", NONE, "Löschkennung (E-3): 128 Bit Zufall"),
     ("deletions/.kennung.<id>.neu", NONE, "Löschkennung beim Schreiben (data/scope.py)"),
     ("ausgaben/<id>.epoche", NONE, "Identität der Löschkennung (E-3)"),
+    ("ausgaben/.<id>.epoche.<id>.neu", NONE, "Identität der Löschkennung beim Schreiben (data/output.py)"),
     # files with content, and their intermediate states with the same content
     ("deletions/<id>.json", WORDING, "Löschjournal: Kennungen, SHA-256, Zeit, Bedienperson (E-4)"),
     ("deletions/.<id>.*.tmp", WORDING, "Löschjournal beim Schreiben (acquisition/deletion.py: _record)"),
     ("ausgaben/<id>.ziel", WORDING, "Ort eines unterbrochenen Kopierens: absoluter Pfad, von der Bedienperson gewählt"),
+    ("ausgaben/.<id>.ziel.<id>.neu", WORDING, "Ort eines unterbrochenen Kopierens beim Schreiben (data/output.py)"),
     ("ausgaben/<id>/**", CONTENT, "Inhalt einer Ausgabe"),
     ("research_releases/<id>.json", WORDING, "Recherchefreigabe: Empfänger, Zweck, Bedienperson"),
     ("research_releases/.<id>.json.<id>.tmp", WORDING, "Recherchefreigabe beim Schreiben (data/releases.py)"),
@@ -228,7 +230,8 @@ INTERMEDIATE_FILES: dict[str, str] = {
     "ai/cli.py": "analyses/.<name>.<hex>.tmp: the analysis (CONTENT)",
     "reports/store.py": "reports/<run>/.report.json.<pid>.tmp: the report (CONTENT)",
     "data/protection.py": "modell-laeufe/<run>.<hex>.unfertig: the proof under its own name (WORDING)",
-    "data/output.py": "ausgaben/.<uid>.lock.neu: an empty lock file (NONE); ausgaben/<uid>/geprueft: content (CONTENT)",
+    "data/output.py": "ausgaben/.<uid>.lock.neu: an empty lock file (NONE); ausgaben/<uid>/geprueft: content (CONTENT); "
+                      "ausgaben/.<uid>.epoche.<hex>.neu (NONE) and .<uid>.ziel.<hex>.neu (WORDING): records being written",
     "review/gitsync.py": "outside every store: the git working copy of the frozen gold review (not part of a store)",
 }
 

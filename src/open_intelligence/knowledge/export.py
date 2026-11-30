@@ -250,6 +250,11 @@ class Exporter:
                     obstacles.append("the source marks were not bound to a case at approval; approve again")
                 elif case and case != bound_case:
                     obstacles.append(f"the approval is bound to case {bound_case}, not {case}")
+                elif not _same_case(self.k.ctx, bound_case, bound.get("incarnation", 0)):
+                    # An approval written before the incarnation was bound counts as one of the case's first
+                    # incarnation: it holds only while no case of the name was ever deleted (N21, #192).
+                    obstacles.append(f"case {bound_case} was deleted and made again since the approval; the source "
+                                     "marks belong to the earlier case; approve again")
                 else:
                     resolved, found = marks_module.resolve(self.k, raw["body"], bound_case)
                     obstacles += found
@@ -444,11 +449,11 @@ class Exporter:
         the KERN files next to it; not recorded, not a release. An internal working output (ADR-079): decided
         for the workspace's level and its blocks, and put out by the writer, which overwrites nothing."""
         out = Path(out)
-        subject = self.articles.output_subject(slug, number)
-        page = self._preview_page(subject, slug, number, "kern/")
         out.parent.mkdir(parents=True, exist_ok=True)
         try:
-            with output.staging(self.k.ctx) as stage:
+            with output.staging(self.k.ctx) as stage:   # before the first read of what goes out (E-3)
+                subject = self.articles.output_subject(slug, number)
+                page = self._preview_page(subject, slug, number, "kern/")
                 (stage.path / out.name).write_text(page, encoding="utf-8")
                 stage.release(self.k.authority, subject, Output.INTERNAL, "preview (not released)", out,
                               single=out.name)
@@ -467,11 +472,12 @@ class Exporter:
     def preview_response(self, slug: str, *, number: int | None = None, assets: str = "kern/") -> bytes:
         """The preview page as the bytes of a response to the operator's browser. The decision is made for
         these bytes, after the page was built: a block or a stricter level set while it was built refuses."""
-        subject = self.articles.output_subject(slug, number)
-        body = self._preview_page(subject, slug, number, assets).encode("utf-8")
         try:
+            since = output.begin(self.k.ctx)       # before the first read of what goes out (E-3)
+            subject = self.articles.output_subject(slug, number)
+            body = self._preview_page(subject, slug, number, assets).encode("utf-8")
             return output.respond(self.k.ctx, self.k.authority, subject, Output.INTERNAL, "preview (not released)",
-                                  body)[0]
+                                  body, since=since)[0]
         except StoreError as error:
             if error.code != "protection":
                 raise
@@ -514,17 +520,20 @@ class Exporter:
             raise KnowledgeError("the export folder must lie outside the store")
         if out_dir.exists() and (not out_dir.is_dir() or any(out_dir.iterdir())):
             raise KnowledgeError(f"{out_dir} exists and is not an empty folder")
-        check = self.preflight(slug, purpose=purpose, number=number, case=case, progress=progress)
-        if check["obstacles"]:
-            raise ExportError(check["obstacles"])
-        if progress:
-            progress("Dateien schreiben", 1, 1)
-        raw = check["version"]
-        subject = self.articles.output_subject(slug, raw["number"], purpose=purpose)
-        shown, _ = subject.shown()
-        page = self._page(raw, shown, check, preview=False)  # assets in the folder's own kern/
         out_dir.parent.mkdir(parents=True, exist_ok=True)
-        with output.staging(self.k.ctx) as stage:   # in the store; a failure leaves neither a folder nor a record
+        # The staging comes first, before the preflight reads anything (E-3): an original deleted from here on
+        # refuses the release; one deleted before is gone from everything read. A failure leaves neither a
+        # folder nor a record.
+        with output.staging(self.k.ctx) as stage:
+            check = self.preflight(slug, purpose=purpose, number=number, case=case, progress=progress)
+            if check["obstacles"]:
+                raise ExportError(check["obstacles"])
+            if progress:
+                progress("Dateien schreiben", 1, 1)
+            raw = check["version"]
+            subject = self.articles.output_subject(slug, raw["number"], purpose=purpose)
+            shown, _ = subject.shown()
+            page = self._page(raw, shown, check, preview=False)  # assets in the folder's own kern/
             return self._write(stage, subject, out_dir, slug, raw, page, check, purpose, actor)
 
     def _write(self, stage, subject, out_dir: Path, slug: str, raw: dict, page: str, check: dict, purpose: str,
@@ -579,7 +588,10 @@ class Exporter:
         (stage.path / "manifest.json").write_text(text, encoding="utf-8")
         manifest_sha = digest(text.encode("utf-8"))
         try:
-            with self.k._transaction() as db:
+            # The locks of the release first (target, then the shared deletion lock), then the transaction that
+            # records the export: no lock of a lower rank is waited for while the database is held (#192, 5.3).
+            # The record is written under the shared deletion lock, after the identity is compared (N5).
+            with stage.locked(out_dir), self.k._transaction() as db:
                 export_id = db.execute("INSERT INTO exports (article, version, purpose, out_dir, manifest_sha256, "
                                        "manifest, at, actor) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                                        (article["id"], raw["id"], purpose, str(out_dir), manifest_sha, text,
@@ -722,6 +734,15 @@ class Exporter:
                                 f"({state['protection']}, then {item['protection']})")
                 shares_hit.add(item["share"])
         return affected, self._affected_passages(slug, number, claims_hit, marks_hit, shares_hit)
+
+
+def _same_case(ctx, name: str, incarnation) -> bool:
+    """Whether the case ``name`` exists now as the incarnation an approval was bound to."""
+    from open_intelligence.cases.store import CaseStore
+    try:
+        return isinstance(incarnation, int) and CaseStore(ctx).incarnation(name) == incarnation
+    except CaseError:
+        return False
 
 
 def release(stage, authority, subject, purpose: str, out_dir: Path) -> dict:

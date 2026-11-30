@@ -236,11 +236,13 @@ def build(store, name: str, out: Path, *, recipient: str, purpose: str, actor: s
     previous = _earlier_names(Path(keep_names_from)) if keep_names_from else None
     # The subject is made before anything of the case is read: it is bound to the case as it is now, and the
     # decision refuses if a document leaves the case, or is exchanged, while the package is made.
-    subject = store.output_subject(name)
-    order_bytes = (json.dumps(store.order(name, workspace=workspace), indent=1, ensure_ascii=False) + "\n").encode()
     out.parent.mkdir(parents=True, exist_ok=True)
-    # Made in a staging inside the store (ADR-079): nothing lies in ``out`` before the decision.
+    # Made in a staging inside the store (ADR-079): nothing lies in ``out`` before the decision. The staging comes
+    # before anything of the case is read (E-3), the subject right after it, bound to the case as it is then.
     with output.staging(store.ctx) as stage:
+        subject = store.output_subject(name)
+        order_bytes = (json.dumps(store.order(name, workspace=workspace), indent=1, ensure_ascii=False)
+                       + "\n").encode()
         note, full, permitted = _build(store, name, stage.path, order_bytes, recipient=recipient, purpose=purpose,
                                        actor=actor, store_root=store_root, workspace=workspace, full_text=full_text,
                                        hosting=hosting, reports=parsed, pdf=pdf, previous=previous,
@@ -257,7 +259,8 @@ def build(store, name: str, out: Path, *, recipient: str, purpose: str, actor: s
         try:
             # In the transaction that records the release: the decision for exactly these files, their move
             # into ``out``, then the commit. A refusal records nothing and moves nothing.
-            with store.recording_release(name, note, actor=actor):
+            # the locks of the release first, then the transaction of the case database (#192, 5.3)
+            with stage.locked(out), store.recording_release(name, note, actor=actor):
                 stage.release(authority, subject, Output.THIRD_PARTY, f"package for {recipient}: {purpose}", out)
         except BaseException as error:
             # No release was recorded. Whatever of the package reached ``out`` is taken back by the writer (only
@@ -522,11 +525,11 @@ def put_out_order(store, name: str, out, *, workspace: str | None, authority) ->
     """The comparison order of a case as the new file ``out``: an output to third parties (it names the
     case's documents, their labels, notes and links), decided and put out by the writer."""
     out = Path(out)
-    subject = store.output_subject(name)       # before the order is read: bound to the case as it is now
-    order = store.order(name, workspace=workspace)
-    text = json.dumps(order, indent=1, ensure_ascii=False) + "\n"
-    subject.made_from([item["sha256"] for role in ("sources", "targets") for item in order[role]])
-    with output.staging(store.ctx) as stage:
+    with output.staging(store.ctx) as stage:     # before anything of the case is read (E-3)
+        subject = store.output_subject(name)     # before the order is read: bound to the case as it is now
+        order = store.order(name, workspace=workspace)
+        text = json.dumps(order, indent=1, ensure_ascii=False) + "\n"
+        subject.made_from([item["sha256"] for role in ("sources", "targets") for item in order[role]])
         (stage.path / out.name).write_text(text, encoding="utf-8")
         return stage.release(authority, subject, Output.THIRD_PARTY, f"comparison order of case {name}", out,
                              single=out.name)

@@ -1100,6 +1100,14 @@ def test_a_last_step_that_fails_leaves_the_complete_output_and_says_so(root, tmp
         for path in [tmp_path / "bericht", *(tmp_path / "bericht").rglob("*")]:
             os.chmod(path, 0o755 if path.is_dir() else 0o644)
     assert not [p for p in (root / output.STAGING).iterdir() if p.is_dir()]     # the staging is gone all the same
+    if step == "fsync of the folder":
+        # K2 (#192, 5.5; justified change of this test): with every fsync failing, the removal of the staging is
+        # not proven, so its markers stay (its lock and its deletion identity, no content) until a sweep without
+        # the fault removes them; nothing of the content stays.
+        left = [p.name for p in (root / output.STAGING).iterdir() if not TARGET_LOCK.fullmatch(p.name)]
+        assert left and all(name.endswith((".lock", ".epoche")) for name in left), left
+        swept = output.sweep(context(root, "offen"))
+        assert swept.left == [] and swept.running == []
 
 
 def test_taking_back_and_refusing_say_what_became_of_a_directory(root, tmp_path, monkeypatch):

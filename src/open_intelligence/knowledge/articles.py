@@ -551,10 +551,12 @@ class Articles:
     def markdown_response(self, slug: str, number: int | None = None, *, with_comments: bool = False) -> bytes:
         """The working copy as the bytes of a response to the operator's browser, decided for these bytes
         after they were made."""
-        subject = self.output_subject(slug, number)
-        body = self._working_copy(subject, slug, number, with_comments).encode("utf-8")
         try:
-            return output.respond(self.k.ctx, self.k.authority, subject, Output.INTERNAL, INTERNAL_EXPORT, body)[0]
+            since = output.begin(self.k.ctx)       # before the first read of what goes out (E-3)
+            subject = self.output_subject(slug, number)
+            body = self._working_copy(subject, slug, number, with_comments).encode("utf-8")
+            return output.respond(self.k.ctx, self.k.authority, subject, Output.INTERNAL, INTERNAL_EXPORT, body,
+                                  since=since)[0]
         except StoreError as error:
             if error.code != "protection":
                 raise
@@ -564,10 +566,10 @@ class Articles:
         """The working copy as the new file ``out``: decided, then put out by the writer (nothing is
         overwritten)."""
         out = Path(out)
-        subject = self.output_subject(slug, number)
-        text = self._working_copy(subject, slug, number, with_comments)
         try:
-            with output.staging(self.k.ctx) as stage:
+            with output.staging(self.k.ctx) as stage:   # before the first read of what goes out (E-3)
+                subject = self.output_subject(slug, number)
+                text = self._working_copy(subject, slug, number, with_comments)
                 (stage.path / out.name).write_text(text, encoding="utf-8")
                 stage.release(self.k.authority, subject, Output.INTERNAL, INTERNAL_EXPORT, out, single=out.name)
         except StoreError as error:
@@ -1104,7 +1106,11 @@ class Articles:
                 resolved, obstacles = marks.resolve(self.k, version["body"], bound_case)
                 if obstacles:
                     raise KnowledgeError(f"cannot approve: {obstacles[0]}")
-                binding = {"case": bound_case, "marks": resolved}
+                # The case is bound by name **and** incarnation (N21, #192): a case deleted and made again under
+                # the same name is another case, and an approval of the earlier one never holds for it.
+                from open_intelligence.cases.store import CaseStore
+                binding = {"case": bound_case, "incarnation": CaseStore(self.k.ctx).incarnation(bound_case),
+                           "marks": resolved}
         elif purpose.strip() or case:
             raise KnowledgeError("only an approval states a purpose or a case")
         with self.k._transaction() as db:

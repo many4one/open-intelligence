@@ -210,8 +210,6 @@ def originals(args) -> int:
         target = Path(args.output)
         if target.exists() or target.is_symlink():
             raise SystemExit("output file already exists; choose a new path")
-        holder, retrieval = ctx.find_original(args.id, authority=authority)
-        retrieval, content = holder.read(retrieval.retrieval_id, authority=authority)
         # A copy is the whole original, and the decision is told so (ADR-079, section 11). Two different
         # operations: by default a **personal working copy** for the operator (an internal working output:
         # level and blocks); with --for-third-parties a copy **to hand on** (the operator's consent to
@@ -224,7 +222,9 @@ def originals(args) -> int:
         else:
             asking, way = operator_authority(args.actor, {Operation.READ}), protection.Output.INTERNAL
             purpose = "personal working copy of a stored original (not for passing on)"
-        with output.staging(ctx) as stage:
+        with output.staging(ctx) as stage:             # before the original is read (E-3)
+            holder, retrieval = ctx.find_original(args.id, authority=authority)
+            retrieval, content = holder.read(retrieval.retrieval_id, authority=authority)
             (stage.path / target.name).write_bytes(content)
             record = stage.release(asking, protection.originals_subject([retrieval.sha256],
                                                                         full_text=[retrieval.sha256]),

@@ -416,13 +416,15 @@ class Collections:
         if out_dir.exists() and (not out_dir.is_dir() or any(out_dir.iterdir())):
             raise KnowledgeError(f"{out_dir} exists and is not an empty folder")
         purpose = _line(purpose, "the purpose of an export")
-        check = self.preflight(slug, purpose=purpose, number=number, progress=progress)
-        if check["obstacles"]:
-            raise ExportError(check["obstacles"])
-        version, collection = check["version"], self.collection(slug)
-        subject = self.output_subject(slug, version["number"], purpose=purpose)
         out_dir.parent.mkdir(parents=True, exist_ok=True)
-        with output.staging(self.k.ctx) as stage:   # in the store; a failure leaves neither a folder nor a record
+        # The staging comes first, before the preflight reads anything (E-3); a failure leaves neither a folder
+        # nor a record.
+        with output.staging(self.k.ctx) as stage:
+            check = self.preflight(slug, purpose=purpose, number=number, progress=progress)
+            if check["obstacles"]:
+                raise ExportError(check["obstacles"])
+            version, collection = check["version"], self.collection(slug)
+            subject = self.output_subject(slug, version["number"], purpose=purpose)
             return self._write(stage, subject, out_dir, collection, version, check, purpose, actor)
 
     def output_subject(self, slug: str, number: int | None = None, *, purpose: str):
@@ -475,7 +477,8 @@ class Collections:
         (staging / "manifest.json").write_text(text, encoding="utf-8")
         manifest_sha = digest(text.encode("utf-8"))
         try:
-            with self.k._transaction() as db:
+            # The locks of the release first, then the recording transaction (#192, 5.3; N5).
+            with stage.locked(out_dir), self.k._transaction() as db:
                 export_id = db.execute(
                     "INSERT INTO collection_exports (collection, version, purpose, out_dir, manifest_sha256, manifest, "
                     "at, actor) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",

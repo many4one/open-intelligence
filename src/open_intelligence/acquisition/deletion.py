@@ -305,9 +305,23 @@ def _purge(ctx: ScopeContext, authority, entry: dict, actor: str, bytes_removed:
         result.scopes.append(cleanup)
         if not cleanup.errors:   # every step of this scope ran and proved its result: recorded as done
             _step(result, "journal", lambda: _mark(ctx.root, retrieval_id, f"scope {scope_ctx.scope}"))
+    # The staging of outputs (#192, 5.4): every ended staging goes; a running one was made before this deletion,
+    # its release refuses, and the deletion is complete only once it has ended and is gone.
+    if _step(result, "staging of outputs", lambda: _staging(ctx.root)) is not None:
+        _step(result, "journal", lambda: _mark(ctx.root, retrieval_id, "staging of outputs"))
     if result.complete:
         _step(result, "journal", lambda: _settle(ctx.root, retrieval_id))
     return result
+
+
+def _staging(root) -> list[str]:
+    from open_intelligence.data import output
+    swept = output.remove_for_deletion(root)
+    problems = [f"running output {uid} (made before this deletion; run purge-derived once it has ended)"
+                for uid in swept.running] + [f"{path}: {reason}" for path, reason in swept.left]
+    if problems:
+        raise RuntimeError("; ".join(problems))
+    return swept.removed
 
 
 def purge_derived(ctx: ScopeContext, authority, *, retrieval_id: str, actor: str,

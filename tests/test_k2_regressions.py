@@ -155,7 +155,6 @@ def _staging_left_by_an_ended_process(ctx, text: str) -> Path:
     return stage.directory
 
 
-@not_yet
 def test_n1_a_staging_left_by_an_ended_output_holds_nothing_of_the_original_after_its_deletion(tmp_path):
     root = tmp_path / "store"
     ctx = workspace(root)
@@ -165,7 +164,6 @@ def test_n1_a_staging_left_by_an_ended_output_holds_nothing_of_the_original_afte
     assert files_holding(root / output.STAGING, MARKER) == []
 
 
-@not_yet
 def test_n1_a_deletion_is_not_complete_while_a_running_output_may_hold_the_original(tmp_path):
     root = tmp_path / "store"
     ctx = workspace(root)
@@ -179,7 +177,6 @@ def test_n1_a_deletion_is_not_complete_while_a_running_output_may_hold_the_origi
 
 # -- N2: sealing, deciding and placing run under the deletion lock -----------------------------------
 
-@not_yet
 def test_n2_an_output_is_not_released_while_a_deletion_holds_the_lock(tmp_path):
     root = make_store(tmp_path)
     sha = original(root, "offen", b"Ein Dokument mit Inhalt.").sha256

@@ -501,10 +501,10 @@ def main(argv=None) -> int:
                 if step:
                     print("\n".join(projects.describe_plan(step, done=args.yes)))
         elif args.action == "coverage":
-            subject = store.output_subject(args.name) if args.out else None   # before the coverage is computed
-            cov = coverage.build(store, args.name, authority)
-            if args.out:
-                coverage.put_out(store, args.name, cov, Path(args.out), authority=_handing_on(args), subject=subject)
+            if args.out:   # the staging is made before anything of the case is read (E-3)
+                cov, _ = coverage.put_out(store, args.name, Path(args.out), authority=_handing_on(args))
+            else:
+                cov = coverage.build(store, args.name, authority)
             if args.json:
                 print(json.dumps(cov, indent=1, ensure_ascii=False))
             else:
@@ -519,13 +519,13 @@ def main(argv=None) -> int:
             else:
                 print(json.dumps(store.order(args.name, workspace=args.workspace), indent=1, ensure_ascii=False))
         elif args.action == "compare":
-            subject = store.output_subject(args.name)     # made before the order: bound to the case as it is now
-            raw = (json.dumps(store.order(args.name, workspace=args.workspace), indent=1, ensure_ascii=False)
-                   + "\n").encode("utf-8")
-            return compare_cli.execute(
-                comparison.load_order_bytes(raw, "auftrag.json"), Path(args.out), store=args.store, actor=args.actor,
-                workspace=args.workspace, as_json=args.json, order_bytes=raw,
-                subject=subject)
+            def read_order():   # called once the staging exists (E-3)
+                subject = store.output_subject(args.name)   # made before the order: bound to the case as it is now
+                raw = (json.dumps(store.order(args.name, workspace=args.workspace), indent=1, ensure_ascii=False)
+                       + "\n").encode("utf-8")
+                return comparison.load_order_bytes(raw, "auftrag.json"), raw, subject
+            return compare_cli.execute(read_order, Path(args.out), store=args.store, actor=args.actor,
+                                       workspace=args.workspace, as_json=args.json)
         elif args.action == "package":
             full_text = {}
             for item in args.full_text:

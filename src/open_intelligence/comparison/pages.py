@@ -10,6 +10,7 @@ are listed, not hidden from view).
 
 from __future__ import annotations
 
+import contextlib
 import html
 import json
 from difflib import SequenceMatcher
@@ -474,7 +475,8 @@ INTERNAL_NOTE = ("Interne Arbeitsansicht – nicht zur Weitergabe. Sie zeigt die
                  "Weitergabe an Dritte. Für die Weitergabe ein Auswertungspaket erstellen (case package).")
 
 
-def put_out(ctx, authority, result, out, *, purpose: str, subject=None, order: bytes | None = None) -> list[Path]:
+def put_out(ctx, authority, result, out, *, purpose: str, subject=None, order: bytes | None = None,
+            stage=None) -> list[Path]:
     """Write the pages of a comparison into the new or empty folder ``out`` as the operator's **local view**:
     an internal working output (ADR-079, section 11), made in a staging inside the store, decided for exactly
     its files and moved by the writer.
@@ -483,7 +485,9 @@ def put_out(ctx, authority, result, out, *, purpose: str, subject=None, order: b
     level and its blocks only. It is no output to third parties and is never turned into one: its pages and
     its ``ergebnis.json`` say so, and handing a comparison on is what a package is for (``cases.package``,
     decided with the rules for passing on). ``subject``: a case's subject, made before the comparison ran
-    (default: the documents as stored originals). ``order``: the order as ``auftrag.json`` next to the pages."""
+    (default: the documents as stored originals). ``order``: the order as ``auftrag.json`` next to the pages.
+    ``stage``: the staging the caller made **before** the comparison read anything (E-3); without it, one is
+    made here (only for a result whose reading began under it is that correct; the command line passes it)."""
     from open_intelligence.data import output, protection
     documents = result.documents
     used = [d["sha256"] for d in documents]
@@ -493,7 +497,7 @@ def put_out(ctx, authority, result, out, *, purpose: str, subject=None, order: b
     else:
         subject.made_from(used, full_text=used)
     out = Path(out)
-    with output.staging(ctx) as stage:
+    with (output.staging(ctx) if stage is None else contextlib.nullcontext(stage)) as stage:
         if order is not None:
             (stage.path / "auftrag.json").write_bytes(order)
         written = [path.relative_to(stage.path) for path in render(result, stage.path)]

@@ -119,6 +119,17 @@ def deletion_identity(root) -> tuple[str, int, int]:
     raise ScopeError("the deletion identifier could not be created")
 
 
+def deletions_open(root) -> bool:
+    """Whether a deletion of this store is pending in its journal (an entry that cannot be read counts as one:
+    fail closed). Read under the deletion lock; no output starts and none is released while one is open."""
+    directory = Path(root) / "deletions"
+    if directory.is_symlink():
+        return True
+    if not directory.is_dir():
+        return False
+    return any(path.suffix == ".json" and not path.name.startswith(".") for path in directory.iterdir())
+
+
 def _create_identifier(directory: Path) -> None:
     """Create a first identifier: a new file linked to the name only if none stands there (another reader may
     create one at the same moment; then that one counts)."""
