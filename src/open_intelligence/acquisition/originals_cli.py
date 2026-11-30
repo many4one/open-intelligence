@@ -201,6 +201,12 @@ def originals(args) -> int:
         orphans = [] if args.id else store.orphans()
         for path in orphans:   # bytes no retrieval refers to (B-25): reported, never removed here
             print(f"ORPHAN  {path}  (no retrieval refers to it)")
+        if not args.id:        # files of a kind the content contract does not know (L22): reported, never removed
+            from open_intelligence.data import content_contract
+            unknown = content_contract.unclassified_files(ctx.root)
+            for path in unknown:
+                print(f"UNKNOWN {path}  (a kind of file the content contract does not know)")
+            orphans = orphans + unknown
         print(f"Verified {len(results)} retrieval(s): {len(results) - len(bad)} ok, {len(bad)} failed"
               + (f"; {len(orphans)} file(s) without a retrieval" if orphans else ""))
         return INTEGRITY if bad or orphans else OK if results else NOTHING

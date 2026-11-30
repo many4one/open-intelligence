@@ -275,7 +275,8 @@ def test_lock_files_and_intermediate_states_are_classified_apart(path, expected)
 
 
 def test_every_file_classified_without_content_is_a_lock_file_or_a_random_value():
-    allowed = ("Sperrdatei", "Löschkennung", "Identität der Löschkennung", "eingeordnet in COLUMNS")
+    allowed = ("Sperrdatei", "Löschkennung", "Identität der Löschkennung", "eingeordnet in COLUMNS",
+               "Finder-Metadaten")
     for pattern, cls, note in contract.STORE_FILES + contract.AREA_FILES:
         if cls == contract.NONE:
             assert note.startswith(allowed) or "eingeordnet in COLUMNS" in note, (pattern, note)

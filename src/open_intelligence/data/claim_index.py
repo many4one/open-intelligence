@@ -114,8 +114,12 @@ class ClaimIndex:
                     db.execute("VACUUM")
             except (sqlite3.Error, ValueError):
                 pass
+        removed = False
         for path in (self.path, Path(f"{self.path}-journal"), Path(f"{self.path}-wal"), Path(f"{self.path}-shm")):
             try:
                 os.remove(path)
+                removed = True
             except FileNotFoundError:
                 pass
+        if removed:   # the removal stands after a power failure too, before a deletion counts the step (K2)
+            scopes.fsync_directory(self.path.parent)

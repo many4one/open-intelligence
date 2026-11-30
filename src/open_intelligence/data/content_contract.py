@@ -173,6 +173,10 @@ EXCEPTIONS: dict[tuple[str, str, str], str] = {
 # elements, ``<id>`` 32 hex characters, ``<sha>`` 64 hex characters. ``AREA`` patterns hold for the public area
 # (the store root itself) and for every workspace (``workspaces/<id>/``). The first pattern that matches decides.
 STORE_FILES: tuple[tuple[str, str, str], ...] = (
+    # written by macOS Finder into every folder it shows: the names of the entries of that folder (in a store:
+    # digests, identifiers and the names above), no content of an original
+    ("**/.DS_Store", NONE, "Finder-Metadaten (macOS): Namen der Einträge des Ordners"),
+    (".DS_Store", NONE, "Finder-Metadaten (macOS): Namen der Einträge des Ordners"),
     # lock files: opened for flock only, never written to
     (".deletion.lock", NONE, "Sperrdatei: Löschsperre (data/scope.py)"),
     ("ausgaben/.ziel-*.lock", NONE, "Sperrdatei: Ziel-Sperren (data/output.py)"),
@@ -234,6 +238,20 @@ INTERMEDIATE_FILES: dict[str, str] = {
                       "ausgaben/.<uid>.epoche.<hex>.neu (NONE) and .<uid>.ziel.<hex>.neu (WORDING): records being written",
     "review/gitsync.py": "outside every store: the git working copy of the frozen gold review (not part of a store)",
 }
+
+
+def unclassified_files(root) -> list[str]:
+    """Every file under the store root that no pattern classifies (paths relative to the root). A deletion reports
+    them as not checked and is not complete while one exists (L22); ``originals verify`` lists them."""
+    from pathlib import Path
+    root = Path(root)
+    found = []
+    for path in sorted(root.rglob("*")):
+        if path.is_file() or path.is_symlink():
+            relative = str(path.relative_to(root))
+            if classify_file(relative) is None:
+                found.append(relative)
+    return found
 
 
 def classify_column(database: str, table: str, column: str) -> str | None:

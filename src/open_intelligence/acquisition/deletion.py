@@ -233,6 +233,12 @@ def _knowledge(scope_ctx: ScopeContext, authority, actor: str, sha256: str) -> l
                                                       temporaries=True)
 
 
+def _claim_index(scope_ctx: ScopeContext) -> None:
+    index = scope_ctx.claim_index()
+    if index.path.exists() or index.path.is_symlink():
+        index.clear()
+
+
 def _graph(scope_ctx: ScopeContext, sha256: str, retrieval_id: str, backed: bool) -> dict:
     if not scope_ctx.graph_path.is_file():
         return {}
@@ -266,6 +272,9 @@ def _clean(scope_ctx: ScopeContext, authority, actor: str, sha256: str, retrieva
         _step(cleanup, "case removal notes", lambda: _case_removal_reasons(scope_ctx, sha256))
     if not backed:
         cleanup.knowledge = _step(cleanup, "knowledge", lambda: _knowledge(scope_ctx, authority, actor, sha256)) or []
+        # The claim index is emptied by the block itself; a run that stopped while emptying it would never empty
+        # it again (the text versions are deleted already, so no block runs). So every run empties it (L1).
+        _step(cleanup, "claim index", lambda: _claim_index(scope_ctx))
     cleanup.graph = _step(cleanup, "entity store", lambda: _graph(scope_ctx, sha256, retrieval_id, backed)) or {}
     cleanup.reports = _step(cleanup, "reports", lambda: _reports(scope_ctx, cleanup, actor, sha256,
                                                                  retrieval_id)) or []
@@ -309,9 +318,23 @@ def _purge(ctx: ScopeContext, authority, entry: dict, actor: str, bytes_removed:
     # its release refuses, and the deletion is complete only once it has ended and is gone.
     if _step(result, "staging of outputs", lambda: _staging(ctx.root)) is not None:
         _step(result, "journal", lambda: _mark(ctx.root, retrieval_id, "staging of outputs"))
+    # A file of a kind the content contract does not know may hold anything; it is not checked by any step, so
+    # the deletion is not complete while one exists (L22). It is named, never removed.
+    if _step(result, "files of an unknown kind", lambda: _unknown_files(ctx.root)) is not None:
+        _step(result, "journal", lambda: _mark(ctx.root, retrieval_id, "files of an unknown kind"))
     if result.complete:
         _step(result, "journal", lambda: _settle(ctx.root, retrieval_id))
     return result
+
+
+def _unknown_files(root) -> list[str]:
+    from open_intelligence.data import content_contract
+    unknown = content_contract.unclassified_files(root)
+    if unknown:
+        listed = ", ".join(unknown[:5]) + (f" and {len(unknown) - 5} more" if len(unknown) > 5 else "")
+        raise RuntimeError(f"not checked: {len(unknown)} file(s) of a kind the content contract does not know "
+                           f"({listed}); look at them, remove or classify them, then run purge-derived")
+    return []
 
 
 def _staging(root) -> list[str]:

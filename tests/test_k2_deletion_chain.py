@@ -267,3 +267,129 @@ def test_a_manifest_and_a_text_version_survive_a_power_failure(ctx, monkeypatch)
     KnowledgeStore(ctx, AUTH).add_verbatim_claim(sha256=made.sha256, quote=MARKER, actor=ACTOR)
     assert ctx.directory in synced
     assert ctx.directory / "wissen" / "texte" in synced
+
+
+# -- L22: files of a kind the content contract does not know ------------------------------------------
+
+@pytest.mark.parametrize("place", ["fremd.bin", "workspaces/{ws}/wissen/notiz.txt", "ausgaben/x.tmp",
+                                   "deletions/alt.json.bak", "workspaces/{ws}/modell-laeufe/zettel.txt"])
+def test_l22_a_file_of_an_unknown_kind_keeps_the_deletion_open_and_is_reported(ctx, capsys, place):
+    made = statement(ctx)
+    stray = ctx.root / place.format(ws=ctx.directory.name)
+    stray.parent.mkdir(parents=True, exist_ok=True)
+    stray.write_text(f"irgendetwas, vielleicht {MARKER}")
+    result = delete_original(ctx, AUTH, made.retrieval_id, actor=ACTOR)
+    assert not result.complete and "not checked" in json.dumps(result.as_dict())
+    assert stray.read_text().startswith("irgendetwas")                 # named, never removed
+    assert acquisition_cli.main(["originals", "verify", "--actor", ACTOR, "--store", str(ctx.root),
+                                 "--workspace", "alpha"]) == acquisition_cli.INTEGRITY
+    assert f"UNKNOWN {stray.relative_to(ctx.root)}" in capsys.readouterr().out
+    stray.unlink()
+    assert [r.complete for r in purge_pending(ctx, AUTH, actor=ACTOR)] == [True]
+
+
+# -- L1, L18: a stop at every relevant point, then purge-derived, then no byte of the wording anywhere ----------
+
+def _everywhere(ctx):
+    """The original's wording in the original, its text version, a verbatim claim, the claim index and an
+    ended staging (what a deletion has to reach in AP2; proofs of model runs are AP3)."""
+    from open_intelligence.data import output
+    made = statement(ctx)
+    knowledge = KnowledgeStore(ctx, AUTH)
+    knowledge.add_verbatim_claim(sha256=made.sha256, quote=MARKER, actor=ACTOR)
+    knowledge.rebuild_claim_index()
+    stage = output.Staging(ctx)
+    (stage.path / "index.html").write_text(f"<p>{MARKER}</p>", encoding="utf-8")
+    import fcntl
+    fcntl.flock(stage._lock, fcntl.LOCK_UN)
+    os.close(stage._lock)
+    stage._lock = None
+    assert len(holding(ctx.root, MARKER)) >= 4
+    return made
+
+
+def _stop_once(monkeypatch, owner, name):
+    real, done = getattr(owner, name), []
+
+    def stopping(*args, **kwargs):
+        if not done:
+            done.append(True)
+            raise KeyboardInterrupt(f"the process ends at {name}")
+        return real(*args, **kwargs)
+    monkeypatch.setattr(owner, name, stopping)
+    return done
+
+
+STOPS = {
+    "after the journal entry, before the new identifier": (deletion, "renew_deletion_identity"),
+    "after the commit of the original's deletion, before its file is removed":
+        ("open_intelligence.data.original_store.OriginalStore", "remove_unreferenced"),
+    "after the block is committed, before the text file is removed": (KnowledgeStore, "_text_users"),
+    "after the text file is removed, before the step is recorded": (deletion, "_mark"),
+    "while the free texts are erased": (KnowledgeStore, "_erase_wording"),
+    "while the claim index is emptied": ("open_intelligence.data.claim_index.ClaimIndex", "clear"),
+    "after the knowledge layer, before the entity store (L18)": (deletion, "_graph"),
+    "while the staging of outputs is removed": (deletion, "_staging"),
+}
+
+
+@pytest.mark.parametrize("stop", sorted(STOPS))
+def test_l1_a_deletion_stopped_at_any_point_is_finished_by_purge_derived_and_leaves_no_wording(ctx, monkeypatch,
+                                                                                                 stop):
+    import importlib
+    made = _everywhere(ctx)
+    owner, name = STOPS[stop]
+    if isinstance(owner, str):
+        module, cls = owner.rsplit(".", 1)
+        owner = getattr(importlib.import_module(module), cls)
+    done = _stop_once(monkeypatch, owner, name)
+    with pytest.raises(KeyboardInterrupt):
+        delete_original(ctx, AUTH, made.retrieval_id, actor=ACTOR)
+    assert done, f"{stop}: the point was not reached"
+    monkeypatch.undo()
+    assert len(pending(ctx.root)) == 1
+    results = purge_pending(ctx, AUTH, actor=ACTOR)
+    if stop.startswith("after the journal entry"):
+        # stopped before the original was deleted: nothing was deleted, and purge-derived says so and removes the
+        # entry; the operator deletes it again, which then runs through
+        assert "still stored" in json.dumps(results[0].as_dict()) and pending(ctx.root) == []
+        assert delete_original(ctx, AUTH, made.retrieval_id, actor=ACTOR).complete
+    else:
+        assert [r.complete for r in results] == [True], [r.as_dict() for r in results]
+    assert pending(ctx.root) == []
+    assert holding(ctx.root, MARKER) == [], f"{stop}: the wording stays in these files"
+    assert purge_pending(ctx, AUTH, actor=ACTOR) == []           # and a further run finds nothing to do
+
+
+def test_l18_a_public_original_stopped_between_two_workspaces_is_finished_in_both(tmp_path, monkeypatch):
+    from open_intelligence.acquisition import sources
+    from open_intelligence.data.original_store import OriginalRecord
+    from open_intelligence.acquisition.common import public_restrictions
+    root = tmp_path / "store"
+    for name in ("alpha", "beta"):
+        WorkspaceRegistry(root).create(name, actor=ACTOR, purpose="K2", protection="standard")
+    public = cli_common.context(str(root), None)
+    provider = sorted(sources.PUBLIC_PROVIDERS)[0]
+    made = public.originals().put(OriginalRecord(f"Bericht. {MARKER}. Ende.".encode(), provider, "document", "p.txt",
+                                                 "https://example.test/p", "https://example.test/p",
+                                                 "2026-11-30T10:00:00+00:00", "text/plain", 200, {}),
+                                  restrictions=public_restrictions(), authority=AUTH).retrieval
+    for name in ("alpha", "beta"):
+        KnowledgeStore(cli_common.context(str(root), name), AUTH).add_verbatim_claim(
+            sha256=made.sha256, quote=MARKER, actor=ACTOR)
+    assert len(holding(root, MARKER)) >= 3
+    real, calls = deletion._clean, []
+
+    def stop_at_the_second(*args, **kwargs):
+        calls.append(args[0].label)
+        if len(calls) == 2:
+            raise KeyboardInterrupt("the process ends between two scopes")
+        return real(*args, **kwargs)
+    monkeypatch.setattr(deletion, "_clean", stop_at_the_second)
+    with pytest.raises(KeyboardInterrupt):
+        delete_original(public, AUTH, made.retrieval_id, actor=ACTOR)
+    monkeypatch.undo()
+    [entry] = pending(root)
+    assert any(step.startswith("scope ") for step in entry["steps"])            # the first scope was recorded
+    assert [r.complete for r in purge_pending(public, AUTH, actor=ACTOR)] == [True]
+    assert holding(root, MARKER) == []
