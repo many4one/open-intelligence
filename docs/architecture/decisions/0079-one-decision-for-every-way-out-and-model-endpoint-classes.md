@@ -6,7 +6,8 @@ Decision context: Architecture and code audit II after C2.3 ([report](../../audi
 findings B-01, B-06, B-07, B-08, B-14, B-16, B-22) and the owner's architecture approval of the correction plan
 on 28 November 2026 (decisions E1–E4, binding additions 1–3). Correction step K1 of
 [docs/audits/korrekturplan-vor-c2-4.md](../../audits/korrekturplan-vor-c2-4.md). Accepted by the owner on 28 November 2026 with the
-implementation conditions in section 9. Accepted means decided, not built: the implementation is correction step K1.
+implementation conditions in section 9. Historical note: at acceptance on 28 November 2026 the decision was not yet
+built; it was implemented in correction step K1, merged on 30 November 2026 (PR #190, merge commit `3d3cc43`).
 
 Historical relationship: Amends [ADR-071](0071-workspace-protection-levels-and-one-authorization.md) (one
 authorization for every way out) and [ADR-039](0039-controlled-external-ai-processing.md) (external AI processing). The
