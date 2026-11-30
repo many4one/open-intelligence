@@ -83,7 +83,7 @@ import uuid
 
 from open_intelligence.data import protection
 from open_intelligence.data.protection import Output, refused
-from open_intelligence.data.scope import deletion_identity, deletion_lock, deletions_open
+from open_intelligence.data.scope import ScopeError, deletion_identity as _scope_identity, deletion_lock, deletions_open
 
 STAGING = "ausgaben"          # <store>/ausgaben/<uid>/: inside the store, never in the system's temporary directory
 EPOCH = "epoche"              # <store>/ausgaben/<uid>.epoche: the deletion identity the staging was made under (E-3)
@@ -95,6 +95,15 @@ _NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 _DIRECTORY = getattr(os, "O_DIRECTORY", 0)
 _READ_DIR = os.O_RDONLY | _DIRECTORY | _NOFOLLOW
 _LOG = logging.getLogger("open_intelligence.output")     # paths and reasons only, never content
+
+
+def deletion_identity(root) -> tuple:
+    """The identity of the deletion identifier (``data.scope``); a missing or invalid one refuses the output
+    like every other obstacle of a way out (code ``protection``)."""
+    try:
+        return _scope_identity(root)
+    except ScopeError as error:
+        raise refused(str(error)) from None
 
 
 def _root(ctx) -> Path:

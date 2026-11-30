@@ -541,3 +541,90 @@ def test_r3_a_hidden_directory_whose_removal_was_not_proven_is_proven_by_the_nex
     monkeypatch.undo()
     assert len(synced) >= 2, "the next run did not synchronise the folder the hidden directory was in"
     assert swept.left == [] and not record.exists()
+
+
+# -- L29: the deletion identifier through stops, losses and restores, with running outputs ------------------------
+
+def _running(ctx, target):
+    stage = output.Staging(ctx)
+    (stage.path / "index.html").write_text("<p>Seite</p>", encoding="utf-8")
+    return stage
+
+
+def _release_refused(stage, sha, target):
+    with pytest.raises((StoreError, Exception)) as refused:
+        stage.release(rep.AUTH, originals_subject([sha]), Output.INTERNAL, "Ansicht", target)
+    stage.discard()
+    assert not target.exists()
+    return str(refused.value)
+
+
+@pytest.mark.parametrize("stop", ["after the journal entry", "after the new file, before its folder is synchronised"])
+def test_l29_a_deletion_stopped_while_renewing_releases_no_output_that_began_before(tmp_path, monkeypatch, stop):
+    from open_intelligence.acquisition import deletion as deletion_module
+    from open_intelligence.data import scope as scopes
+    store = workspace(tmp_path)
+    ctx, letter, _, _ = a_case(store, "offen", tmp_path)
+    other = unrelated(ctx)
+    stage = _running(ctx, tmp_path / "aus")
+    real_renew, real_sync = scopes.renew_deletion_identity, scopes.fsync_directory
+    if stop == "after the journal entry":
+        monkeypatch.setattr(deletion_module, "renew_deletion_identity",
+                            lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt("ends before the new file")))
+    else:
+        def sync(directory):
+            if Path(directory).name == scopes.IDENTIFIER_DIRECTORY:
+                raise KeyboardInterrupt("ends after os.replace, before the folder is synchronised")
+            return real_sync(directory)
+        monkeypatch.setattr(scopes, "fsync_directory", sync)
+    with pytest.raises(KeyboardInterrupt):
+        delete_original(ctx, rep.AUTH, other.retrieval_id, actor=rep.ACTOR)
+    monkeypatch.undo()
+    assert len(pending(store)) == 1                       # the deletion is open: nothing is released
+    assert "deleted" in _release_refused(stage, letter.sha256, tmp_path / "aus")
+    before = deletion_identity(store)[0]
+    purge_pending(ctx, rep.AUTH, actor=rep.ACTOR)
+    assert deletion_identity(store)[0] != before and pending(store) == []
+
+
+@pytest.mark.parametrize("restored", ["the file of the identity the output holds", "an older identifier file"])
+def test_l29_a_restored_identifier_file_releases_no_output_that_began_before(tmp_path, restored):
+    from open_intelligence.data import scope as scopes
+    store = workspace(tmp_path)
+    ctx, letter, _, _ = a_case(store, "offen", tmp_path)
+    path = store / scopes.IDENTIFIER_DIRECTORY / scopes.IDENTIFIER
+    older = path.read_bytes()
+    delete_original(ctx, rep.AUTH, unrelated(ctx).retrieval_id, actor=rep.ACTOR)
+    held = path.read_bytes()
+    stage = _running(ctx, tmp_path / "aus")
+    made_under = deletion_identity(store)
+    delete_original(ctx, rep.AUTH, rep.put(ctx, "Noch ein Dokument. " * 4, "zwei.txt", "lobbyregister").retrieval_id,
+                    actor=rep.ACTOR)
+    path.unlink()
+    path.write_bytes(held if restored.startswith("the file") else older)      # put back from a "backup"
+    now = deletion_identity(store)
+    if now == made_under:
+        _release_refused(stage, letter.sha256, tmp_path / "aus")              # not reached unless the inode repeats
+        pytest.skip("the file system gave the restored file the old inode; the procedure (--repair, A6) holds")
+    assert "deleted" in _release_refused(stage, letter.sha256, tmp_path / "aus")
+    # the procedure after every restore: a new identifier under the exclusive lock
+    assert rep.quiet(__import__("open_intelligence.acquisition.cli", fromlist=["main"]).main,
+                     ["originals", "verify", "--repair", *rep.common(store, "offen")])[0] in (0, 3)
+    assert deletion_identity(store)[0] not in (older.decode().strip(), held.decode().strip())
+
+
+def test_l29_no_output_begins_while_the_identifier_is_missing_empty_or_invalid(tmp_path):
+    from open_intelligence.data import scope as scopes
+    store = workspace(tmp_path)
+    ctx, letter, _, _ = a_case(store, "offen", tmp_path)
+    path = store / scopes.IDENTIFIER_DIRECTORY / scopes.IDENTIFIER
+    for state in ("missing", "empty", "not hex", "too short"):
+        if path.exists():
+            path.unlink()
+        if state != "missing":
+            path.write_text({"empty": "", "not hex": "z" * 32, "too short": "ab"}[state])
+        with pytest.raises(StoreError):
+            put_out(store, "offen", letter.sha256, tmp_path / f"aus-{state.replace(' ', '-')}")
+        with pytest.raises((StoreError, Exception)):
+            output.begin(ctx)
+        assert not (tmp_path / f"aus-{state.replace(' ', '-')}").exists()
