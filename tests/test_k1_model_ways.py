@@ -1918,3 +1918,97 @@ def test_a_proof_in_a_directory_without_the_permission_to_list_it_is_not_taken(r
         os.chmod(runs, 0o700)
     if confirmed:
         assert protection.read_run(ctx, "a" * 32)["run"] == "a" * 32
+
+
+# == last condition before the merge (``125160c``): the synchronization after the companion is removed ==
+
+def _failing_directory_sync(monkeypatch, which):
+    """The ``which``-th synchronization of a directory fails (1: the proofs' directory, 2: the one above,
+    3: the proofs' directory after the unfinished companion is removed); every other one works."""
+    import stat
+    real, count = os.fsync, []
+
+    def fsync(fd):
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            count.append(True)
+            if len(count) == which:
+                raise OSError(5, "Input/output error")
+        return real(fd)
+    monkeypatch.setattr(os, "fsync", fsync)
+    return count
+
+
+def test_a_run_is_not_recorded_when_the_last_synchronization_fails(root, monkeypatch):
+    """The proof is linked and its entry synchronized, the unfinished companion is removed, and the
+    synchronization that keeps this removal fails. On ``125160c`` the run was reported as recorded all the
+    same, although after a power failure its proof could stand there as unconfirmed. Now the run is not
+    recorded: no proof is left for any reader, and its requests are not recorded again."""
+    original(root, "offen", TEXT)
+    ctx = context(root, "offen")
+    runs = ctx.directory / protection.RUNS
+    request = used_permit(ctx)
+    with monkeypatch.context() as patch:
+        count = _failing_directory_sync(patch, 3)
+        with pytest.raises(StoreError) as caught:
+            protection.record_run(ctx, WITH_CONSENT, "a" * 32, [request])
+    assert len(count) >= 3 and "not recorded again" in str(caught.value.detail)
+    with pytest.raises(StoreError):
+        protection.read_run(ctx, "a" * 32)
+    with pytest.raises(StoreError):
+        protection.use_run(ctx, "a" * 32, "someone")
+    assert proofs(root) == [] and not (runs / f"{'a' * 32}.json").exists()
+    with pytest.raises(StoreError):                             # its outcome is not certain: the requests stay used
+        protection.record_run(ctx, WITH_CONSENT, "b" * 32, [request])
+
+
+@pytest.mark.parametrize("which", [1, 2, 3])
+def test_no_failed_synchronization_leaves_a_proof_that_reads_as_one(root, monkeypatch, which):
+    """Whichever synchronization fails, the call is refused and nothing reads as a proof afterwards."""
+    original(root, "offen", TEXT)
+    ctx = context(root, "offen")
+    with monkeypatch.context() as patch:
+        _failing_directory_sync(patch, which)
+        with pytest.raises(StoreError):
+            protection.record_run(ctx, WITH_CONSENT, "a" * 32, [used_permit(ctx)])
+    with pytest.raises(StoreError):
+        protection.read_run(ctx, "a" * 32)
+    assert proofs(root) == []
+
+
+def test_a_recorded_run_has_left_a_confirmed_proof(root):
+    """The other direction, checked on the file: when ``record_run`` returns, the proof stands at its name
+    as one file with one name, no unfinished companion beside it, with the bytes whose SHA-256 it returned."""
+    original(root, "offen", TEXT)
+    ctx = context(root, "offen")
+    runs = ctx.directory / protection.RUNS
+    proof = protection.record_run(ctx, WITH_CONSENT, "a" * 32, [used_permit(ctx)])
+    path = runs / f"{'a' * 32}.json"
+    assert [p.name for p in runs.iterdir()] == [path.name] and os.stat(path).st_nlink == 1
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == proof["proof_sha256"]
+    assert protection.read_run(ctx, "a" * 32)["proof_sha256"] == proof["proof_sha256"]
+
+
+def test_a_run_is_not_recorded_when_its_proof_does_not_read_as_confirmed_afterwards(root, monkeypatch):
+    """Every synchronization worked, but what stands at the name does not read as the confirmed proof (here:
+    something gave the file a second name meanwhile). ``record_run`` looks before it reports success."""
+    import stat
+    original(root, "offen", TEXT)
+    ctx = context(root, "offen")
+    runs = ctx.directory / protection.RUNS
+    real, count = os.fsync, []
+
+    def fsync(fd):
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            count.append(True)
+            if len(count) == 3:                                 # after the last synchronization has begun
+                os.link(runs / f"{'a' * 32}.json", runs / "zweiter-name")
+        return real(fd)
+    request = used_permit(ctx)
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", fsync)
+        with pytest.raises(StoreError):
+            protection.record_run(ctx, WITH_CONSENT, "a" * 32, [request])
+    with pytest.raises(StoreError):
+        protection.read_run(ctx, "a" * 32)
+    with pytest.raises(StoreError):
+        protection.record_run(ctx, WITH_CONSENT, "b" * 32, [request])

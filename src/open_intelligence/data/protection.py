@@ -893,10 +893,31 @@ def _record_run(ctx, authority, run: str, requests, reserved: dict) -> dict:
             reserved.update(kept)
             certain_none = True
             raise
+        # The removal of the companion is what confirms the proof, so it has to be kept as well: the directory
+        # is synchronized once more, and then the proof is read the way every reader reads it. Only a proof
+        # that reads as confirmed, with the bytes written here, makes the run recorded. If this last
+        # synchronization fails, or the proof does not read as confirmed, the run is **not** recorded: the
+        # entry is taken back as far as that is possible, and the permits stay out, because it is not certain
+        # what a power failure would leave.
         try:
-            _sync_directory(path.parent)     # the companion's removal: if this is lost, the proof reads as
-        except OSError:                      # unconfirmed later (fail closed); the run is recorded all the same
-            pass
+            _sync_directory(path.parent)
+            if read_run(ctx, run)["proof_sha256"] != hashlib.sha256(text.encode("utf-8")).hexdigest():
+                raise ValueError("another file stands at the name of the proof")
+        except (OSError, StoreError, ValueError) as error:
+            try:
+                os.unlink(path)
+            except OSError:
+                try:
+                    os.link(path, unfinished)        # cannot be taken back: marked as not confirmed again
+                except OSError:
+                    pass
+            try:
+                _sync_directory(path.parent)
+            except OSError:
+                pass
+            raise refused("the proof of the run could not be confirmed as kept "
+                          f"({type(error).__name__}); the run is not recorded, what was written is no proof, "
+                          "and the requests of this run are not recorded again") from None
     except OSError as error:
         raise refused("the proof of the run could not be written "
                       f"({type(error).__name__}, errno {error.errno})") from None

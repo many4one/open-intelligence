@@ -372,7 +372,10 @@ implementation order said differently.
    file itself: the unfinished file is a second name of the same file, so a confirmed proof is a file with
    one name; the directory is listed as well, and a directory that cannot be listed gives no proof. Taking
    an entry back counts only when that removal is synchronized too; otherwise the permits stay used. Only a
-   file the call created itself is ever removed. `record_run` takes the used
+   file the call created itself is ever removed. The removal of the unfinished file, which confirms the
+   proof, is synchronized as well, and the proof is then read as every reader reads it: only then is the
+   run recorded. If that last synchronization fails, the run is not recorded (owner, last condition before
+   the merge of K1). `record_run` takes the used
    permits out of the register one by one under its lock before anything is written, so a permit gets into
    the proof of one run only, also with two calls at once, and gives them back if the call fails. The mark
    of a used proof is synchronized with its directory before the commit that relies on it.

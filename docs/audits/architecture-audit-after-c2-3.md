@@ -3398,6 +3398,53 @@ Verzeichnisrechten **nicht** übersprungen; die Analyse mit `runs[-1].state` = `
 Laufnachweis (Klasse `local`, `external` false); die Gegenprobe »Not sent«. `KENNUNG` und `"Name"` wie bei der
 ersten Abnahme ersetzen. Schreiber und Chrome sind von dieser Korrektur nicht berührt.
 
+**Nachtrag K1, letzte Auflage vor dem Merge (30.11.2026).** Ausgangscommit `125160c`. Entscheidung des
+Eigentümers zum Restrisiko des vorigen Nachtrags: Ein Fehler der letzten Synchronisation, nach dem Entfernen der
+Begleitdatei, darf nicht als erfolgreicher Lauf gemeldet werden. Geändert ist ausschließlich die Fehlerbehandlung
+an dieser Stelle in `record_run`.
+
+| | Auf `125160c` | Jetzt |
+|---|---|---|
+| Letzte Synchronisation scheitert | Der Fehler wurde übergangen und der Lauf als nachgewiesen gemeldet | Der Lauf ist **nicht** nachgewiesen: Der Eintrag des Nachweises wird zurückgenommen (und das Zurücknehmen nach Möglichkeit synchronisiert), `record_run` lehnt ab, die Bescheide bleiben verbraucht. Lässt sich der Eintrag nicht entfernen, bekommt die Datei wieder einen zweiten Namen und gilt damit für jeden Leser als unbestätigt |
+| Erfolg der Synchronisation | ohne Nachprüfung als Erfolg gemeldet | Vor der Erfolgsmeldung wird der Nachweis so gelesen, wie jeder Leser ihn liest (`read_run`: ein Name, keine Begleitdatei, gültiger Inhalt), und seine Prüfsumme mit den geschriebenen Bytes verglichen. Stimmt das nicht, gilt dasselbe wie beim Fehler |
+
+Sechs neue Testfälle (vier Testfunktionen), vor der Änderung gegen `125160c` ausgeführt: drei rot am Verhalten
+(letzte Synchronisation scheitert, zweimal; Nachweis liest sich danach nicht als bestätigt), drei grün (ein Fehler
+der ersten oder zweiten Synchronisation hinterließ schon dort nichts Lesbares; ein erfolgreicher Lauf hinterließ
+schon dort eine Datei mit einem Namen, ohne Begleitdatei, mit der gemeldeten Prüfsumme).
+
+*Was geprüft ist (Punkt 2 der Auflage):*
+
+- **Erfolg hinterlässt einen bestätigten Nachweis:** Nach der Rückkehr von `record_run` steht genau eine Datei
+  im Nachweisverzeichnis, mit einem Namen, deren Bytes die gemeldete Prüfsumme haben, und `read_run` liest sie
+  (Test). `record_run` prüft das selbst, bevor es Erfolg meldet.
+- **Ein Fehler gibt nie einen unbestätigten Nachweis frei:** Für jede der drei Synchronisationen einzeln zum
+  Scheitern gebracht: Ablehnung, und danach liest sich nichts als Nachweis (Test mit drei Fällen). Die Bescheide
+  gehen nur im ersten Fall zurück, wenn die Rücknahme gesichert ist; sonst bleiben sie verbraucht.
+
+*Verbleibende Grenzen bei Stromausfällen und Wiederherstellungen.* Die Zusicherungen von K1 gelten für den
+laufenden Betrieb und für Fehler, die das Programm sieht. Für einen Stromausfall oder eine Wiederherstellung
+gilt Folgendes, und es ist nicht behoben:
+
+| Lage | Was danach gelten kann | Einordnung |
+|---|---|---|
+| Stromausfall, nachdem `record_run` Erfolg gemeldet hat | Der Nachweis steht, bestätigt. Alle Schritte bis dahin sind synchronisiert | zugesichert, soweit das Dateisystem und das Laufwerk `fsync` ehrlich ausführen (ein Laufwerk, das Schreibpuffer trotz `fsync` hält, kann sie verlieren; unter macOS erzwingt erst `F_FULLFSYNC` das Schreiben auf das Medium, das K1 nicht verwendet) |
+| Stromausfall zwischen Verlinken und Bestätigung | Nachweis mit Begleitdatei oder gar nichts: kein Nachweis | geschlossen gescheitert |
+| Letzte Synchronisation gescheitert, Lauf abgelehnt, danach Stromausfall | Das Zurücknehmen des Eintrags ist dann selbst nicht gesichert. Nach dem Ausfall kann die Nachweisdatei wieder dastehen, mit oder ohne Begleitdatei; ohne sie liest sie sich als bestätigter Nachweis, obwohl der Befehl den Lauf abgelehnt und kein Ergebnis gespeichert hat. Ihr Inhalt ist wahr (die Anfragen wurden so entschieden und gesendet); wer ihre Kennung kennt, könnte ein Ergebnis darauf speichern | **Grenze.** Nach einem gescheiterten `fsync` ist kein weiterer Schritt verlässlich dauerhaft |
+| Das Register eingelöster Bescheide | lebt nur im Prozess. Nach Prozessende oder Stromausfall gibt es es nicht mehr; »verbraucht« heißt dann nur noch: kein Prozess kann diese Anfragen erneut nachweisen | so gewollt (keine dauerhaften Berechtigungscaches) |
+| Die Markierung »verwendet« | wird vor dem Datenbank-Commit mit ihrem Verzeichnis synchronisiert. Ein Ausfall zwischen Markierung und Commit hinterlässt einen verbrauchten Nachweis ohne gespeicherten Lauf | geschlossen gescheitert |
+| Wiederherstellung aus einer Sicherung | Stellt eine Sicherung einen älteren Stand her, in dem ein Nachweis noch nicht als verwendet markiert war, die Datenbank aber den gespeicherten Lauf schon enthält (oder umgekehrt), stimmen Markierung und Datenbank nicht überein: Ein Nachweis kann ein zweites Mal verwendbar oder grundlos verbraucht sein. Fehlen Begleitdateien in der Sicherung, liest sich ein unbestätigter Nachweis als bestätigt; legt die Sicherung harte Verweise an, liest sich ein bestätigter als unbestätigt | **Grenze.** K1 kennt keine Sicherung und keine Prüfung nach einer Wiederherstellung; Sicherungs- und Wiederherstellungskonzept, Schritt D (`docs/plan.md`) |
+| Kopie oder Umzug des Speichers auf ein anderes Dateisystem | Eine Kopie, die harte Verweise auflöst, macht aus Nachweis und Begleitdatei zwei Dateien mit je einem Namen; die Begleitdatei steht dann weiter daneben, und das ausdrückliche Lesen des Verzeichnisses hält den Nachweis für unbestätigt | geschlossen gescheitert, solange die Begleitdatei mitkopiert wird |
+
+Damit ist das im vorigen Nachtrag zur Entscheidung gestellte Restrisiko in der Richtung entschieden, die keinen
+Erfolg mit ungesicherter Bestätigung meldet. Die dort beschriebene Folge (ein gemeldeter Erfolg, dessen
+Bestätigung nach einem Ausfall fehlt) besteht nur noch, soweit ein erfolgreich gemeldetes `fsync` nicht hält.
+
+Im Wegeinventar: `data/protection.py` mit neun Schreibstellen.
+
+**Zur MacBook-Abnahme:** Auch diese Änderung betrifft das Schreiben des Laufnachweises. Die Wiederholung der
+betroffenen Prüfungen (Befehle im vorigen Nachtrag) gilt für den endgültigen Commit dieser Auflage.
+
 *Vor dem Merge von K1 offen:* die abschließende unabhängige Codeprüfung. Bis dahin kein Merge und kein Beginn von
 K2, K3 oder C2.4.
 
