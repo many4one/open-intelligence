@@ -20,6 +20,7 @@ from pathlib import Path
 import re
 import sqlite3
 
+from open_intelligence.data import sqlite_schema
 from open_intelligence.data.scope import PROTECTION_LEVELS, ScopeError, WorkspaceRegistry
 
 KNOWLEDGE_DATABASE = "wissen.sqlite3"
@@ -42,7 +43,7 @@ def addressed_to(root, workspace_id: str) -> list[tuple[object, dict]]:
             path = registry.path(workspace.workspace_id) / KNOWLEDGE_DATABASE
             if path.is_symlink() or not path.is_file():
                 continue
-            db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+            db = sqlite_schema.open_read_only(path)
             try:
                 db.row_factory = sqlite3.Row
                 if not db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'shares'").fetchone():

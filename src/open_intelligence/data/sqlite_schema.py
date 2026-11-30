@@ -25,6 +25,21 @@ class Behind(RuntimeError):
     """A database is not at the current schema version and must not be changed here (``reading_only``)."""
 
 
+def open_read_only(path, *, timeout: float = 5) -> sqlite3.Connection:
+    """A connection that can only read the database at ``path`` (``mode=ro``): the one way to open a store's
+    database outside its store class (ADR-080 section 5). It sets the same pragmas as every store connection
+    (``secure_delete``, ``foreign_keys``), so no connection of the package differs in them; a test holds that
+    every ``sqlite3.connect`` of the package goes through a store's own function or this one."""
+    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=timeout)
+    try:
+        db.execute("PRAGMA secure_delete=ON")
+        db.execute("PRAGMA foreign_keys=ON")
+    except BaseException:
+        db.close()
+        raise
+    return db
+
+
 @contextmanager
 def reading_only():
     """Within this block (this thread or task), ``upgrade`` changes no database: one that is not at its target

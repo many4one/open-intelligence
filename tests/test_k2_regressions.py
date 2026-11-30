@@ -42,12 +42,6 @@ _spec.loader.exec_module(rep)
 os.environ.pop("OI_AUDIT_PLAIN", None)
 
 not_yet = pytest.mark.xfail(strict=True, reason="K2: this guarantee does not hold yet")
-with sqlite3.connect(":memory:") as _probe:   # B-11 shows only where SQLite is built without SECURE_DELETE as default
-    SECURE_BY_DEFAULT = _probe.execute("PRAGMA secure_delete").fetchone()[0] == 1
-# Red where the build leaves free pages readable (the Python ``uv`` installs, the target device); where the build
-# overwrites them by default (Ubuntu's SQLite in CI) the test passes already and carries no mark.
-not_yet_without_default = pytest.mark.xfail(not SECURE_BY_DEFAULT, strict=True,
-                                            reason="K2: cases.sqlite3 sets no secure_delete; this SQLite does not by default")
 MARKER = "Der Verband fordert einen Kostendeckel von zwölf Promille"
 
 
@@ -99,7 +93,6 @@ def test_b03_no_wording_of_a_deleted_original_stays_in_any_text_column(tmp_path,
     assert "Wortlaut noch gespeichert" not in said, said
 
 
-@not_yet_without_default
 def test_b11_an_erased_removal_reason_is_not_left_in_the_bytes_of_the_case_database(tmp_path, capsys):
     rep.case_database_remnants(tmp_path)
     said = capsys.readouterr().out
@@ -125,20 +118,19 @@ def _stores(root: Path):
 
 
 @pytest.mark.parametrize("store", ["wissen", "graph", "documents", "index", "aussagenindex",
-                                   pytest.param("cases", marks=not_yet_without_default)])
+                                   "cases"])
 def test_every_store_connection_sets_secure_delete(tmp_path, store):
     with _stores(tmp_path / "store")[store]() as db:
         assert db.execute("PRAGMA secure_delete").fetchone()[0] == 1
 
 
-@not_yet
 def test_every_sqlite_connection_of_the_package_goes_through_a_store_function():
     """ADR-080 section 5: no ``sqlite3.connect`` outside the connection functions of the stores, but the read-only
     exception of the frozen evaluation (F6), which has its own test."""
     package = Path(__file__).resolve().parents[1] / "src" / "open_intelligence"
     allowed = {("knowledge/store.py", "_db"), ("cases/store.py", "_db"), ("graph/store.py", "_db"),
                ("documents/index.py", "_db"), ("data/original_store.py", "_db"), ("data/claim_index.py", "_db"),
-               ("evaluation/comparable.py", None)}
+               ("data/sqlite_schema.py", "open_read_only"), ("evaluation/comparable.py", None)}
     import ast
     found = []
     for path in sorted(package.rglob("*.py")):

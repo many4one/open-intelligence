@@ -56,8 +56,8 @@ class ClaimIndex:
                 raise FileNotFoundError("no claim index in this scope yet")
             db = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, timeout=5, isolation_level=None)
         try:
+            db.execute("PRAGMA secure_delete=ON")       # every connection, reading ones too (ADR-080 section 5)
             if write:
-                db.execute("PRAGMA secure_delete=ON")
                 sqlite_schema.upgrade(db, FORMAT_VERSION, {0: SCHEMA},
                                       unknown=lambda version: ValueError("unsupported claim index format"))
             elif sqlite_schema.version(db) != FORMAT_VERSION:

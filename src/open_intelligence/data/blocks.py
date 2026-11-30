@@ -25,6 +25,7 @@ import os
 from pathlib import Path
 import sqlite3
 
+from open_intelligence.data import sqlite_schema
 from open_intelligence.data.original_store import StoreError
 
 KNOWLEDGE_DATABASE = "wissen.sqlite3"
@@ -52,7 +53,7 @@ def blocked_in(directory) -> set[str]:
     except OSError as error:
         raise StoreError("store_unavailable", f"{unavailable} ({type(error).__name__})") from None
     try:
-        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        db = sqlite_schema.open_read_only(path)
         try:
             if db.execute("PRAGMA user_version").fetchone()[0] == 0 and not db.execute(
                     "SELECT 1 FROM sqlite_master LIMIT 1").fetchone():

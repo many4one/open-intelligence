@@ -564,7 +564,7 @@ def table_digests(path: Path, columns: dict[str, list[str]] | None = None) -> di
     order) and a SHA-256 over the uids, read without writing. It shows that a migration kept every row and
     value and that uids, once given, stay the same. ``columns``: per table, the columns to compare (those
     that existed before a migration that added columns); by default all."""
-    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    db = sqlite_schema.open_read_only(path)
     try:
         version = db.execute("PRAGMA user_version").fetchone()[0]
         tables = {}
@@ -709,13 +709,13 @@ class KnowledgeStore:
         try:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA foreign_keys=ON")
+            db.execute("PRAGMA secure_delete=ON")       # every connection, reading ones too (ADR-080 section 5)
             if self.read_only:
                 if sqlite_schema.version(db) != SCHEMA_VERSION:
                     raise KnowledgeError(f"the knowledge database of {self.ctx.label} is not at the current "
                                          "schema version; it is not changed while only reading")
             else:
                 # Deleted content is overwritten in the database file itself (not in copies, see block()).
-                db.execute("PRAGMA secure_delete=ON")
                 self._upgrade(db)
             yield db
         finally:

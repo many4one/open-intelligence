@@ -329,6 +329,9 @@ class CaseStore:
         try:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA foreign_keys=ON")
+            # Deleted text is overwritten in the database file itself; whether SQLite does that by default
+            # depends on how it was built (B-11, ADR-080 section 5), so it is always set.
+            db.execute("PRAGMA secure_delete=ON")
             sqlite_schema.upgrade(db, SCHEMA_VERSION, MIGRATIONS, unknown=lambda version: CaseError(
                 f"{self.path} has an unknown schema version {version}"))
             yield db

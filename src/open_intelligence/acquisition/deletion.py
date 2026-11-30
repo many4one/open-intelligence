@@ -186,8 +186,12 @@ def _case_members(scope_ctx: ScopeContext, sha256: str) -> list[str]:
     path = scope_ctx.directory / "cases.sqlite3"
     if not path.is_file():
         return []
-    with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as db:
+    from open_intelligence.data.sqlite_schema import open_read_only
+    db = open_read_only(path)
+    try:
         return sorted({r[0] for r in db.execute("SELECT case_name FROM members WHERE sha256 = ?", (sha256,))})
+    finally:
+        db.close()
 
 
 def _case_removal_reasons(scope_ctx: ScopeContext, sha256: str) -> int:
