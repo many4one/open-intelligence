@@ -333,9 +333,10 @@ löst und die dort verbindlich umgesetzt werden:
   Dazu gehört auch der Mehrfachfehler beim Bestätigen eines Laufnachweises: Ein abgelehnter Lauf kann eine Datei
   hinterlassen, die sich weiter als Nachweis liest (Anhang D des Audits, Nachtrag »Mehrfachfehler«).
   Im Einzelnen: Ob ein Laufnachweis gilt und ob er verwendet ist, hängt an Dateien neben ihm (`.unfertig`,
-  `.verwendet`) und daran, dass er genau einen Namen hat. Das Entfernen der Begleitdatei ist nicht garantiert
-  dauerhaft; Sicherungsprogramme mit harten Verweisen oder eine Wiederherstellung älterer Stände ändern, welche
-  Nachweise gelten. Im Sicherungs- und Wiederherstellungskonzept (Schritt D) zu berücksichtigen (Anhang D des
+  `.verwendet`) und daran, dass er genau einen Namen hat. Alle Schritte sind nur so dauerhaft, wie `fsync` es
+  auf dem Gerät ist, und nach einem gescheiterten `fsync` ist kein weiterer Schritt verlässlich dauerhaft;
+  Sicherungsprogramme mit harten Verweisen oder eine Wiederherstellung älterer Stände ändern, welche Nachweise
+  gelten. Im Sicherungs- und Wiederherstellungskonzept (Schritt D) zu berücksichtigen (Anhang D des
   Audits, Nachtrag »Restkorrektur nach der unabhängigen Codeprüfung«).
 - **Vollständige physische Löschung**: Sicherungen, Time Machine, Journale, Dateisystem- und SSD-Reste;
   heute nur logische Löschung plus SQLite `secure_delete` in der Datenbankdatei (#147).
