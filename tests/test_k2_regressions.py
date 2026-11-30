@@ -42,6 +42,12 @@ _spec.loader.exec_module(rep)
 os.environ.pop("OI_AUDIT_PLAIN", None)
 
 not_yet = pytest.mark.xfail(strict=True, reason="K2: this guarantee does not hold yet")
+with sqlite3.connect(":memory:") as _probe:   # B-11 shows only where SQLite is built without SECURE_DELETE as default
+    SECURE_BY_DEFAULT = _probe.execute("PRAGMA secure_delete").fetchone()[0] == 1
+# Red where the build leaves free pages readable (the Python ``uv`` installs, the target device); where the build
+# overwrites them by default (Ubuntu's SQLite in CI) the test passes already and carries no mark.
+not_yet_without_default = pytest.mark.xfail(not SECURE_BY_DEFAULT, strict=True,
+                                            reason="K2: cases.sqlite3 sets no secure_delete; this SQLite does not by default")
 MARKER = "Der Verband fordert einen Kostendeckel von zwölf Promille"
 
 
@@ -93,7 +99,7 @@ def test_b03_no_wording_of_a_deleted_original_stays_in_any_text_column(tmp_path,
     assert "Wortlaut noch gespeichert" not in said, said
 
 
-@not_yet
+@not_yet_without_default
 def test_b11_an_erased_removal_reason_is_not_left_in_the_bytes_of_the_case_database(tmp_path, capsys):
     rep.case_database_remnants(tmp_path)
     said = capsys.readouterr().out
@@ -119,7 +125,7 @@ def _stores(root: Path):
 
 
 @pytest.mark.parametrize("store", ["wissen", "graph", "documents", "index", "aussagenindex",
-                                   pytest.param("cases", marks=not_yet)])
+                                   pytest.param("cases", marks=not_yet_without_default)])
 def test_every_store_connection_sets_secure_delete(tmp_path, store):
     with _stores(tmp_path / "store")[store]() as db:
         assert db.execute("PRAGMA secure_delete").fetchone()[0] == 1
