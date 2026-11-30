@@ -148,8 +148,9 @@ def test_every_file_of_a_filled_store_has_a_classification(tmp_path):
     files = [str(p.relative_to(root)) for p in root.rglob("*") if p.is_file()]
     kinds = {contract.classify_file(f)[1] for f in files if contract.classify_file(f)}
     assert [f for f in files if contract.classify_file(f) is None] == []
-    for expected in ("Originale", "Textfassungen", "Inhalt einer Ausgabe", "Sperre einer Ablage",
-                     "Laufnachweis v1: Freitext im Kern (E-1, E-2)", "Journal: Kennungen, SHA-256, Zeit, Bedienperson (E-4)"):
+    for expected in ("Originale", "Textfassungen", "Inhalt einer Ausgabe", "Sperrdatei einer Ablage (data/output.py)",
+                     "Laufnachweis v1: Freitext im Kern (E-1, E-2)",
+                     "Löschjournal: Kennungen, SHA-256, Zeit, Bedienperson (E-4)"):
         assert expected in kinds, f"the filled store has no file of the kind {expected!r}"
 
 
@@ -246,3 +247,46 @@ def test_no_input_of_the_operator_reaches_a_column_classified_without_content(tm
     planted = sum(needle in _normal(p.read_bytes().decode("utf-8", "replace"))
                   for p in ctx.directory.glob("*.sqlite3"))
     assert planted >= 3, "the canary did not reach the stores; the test would prove nothing"
+
+
+# -- intermediate files and lock files (review of check point 1, R3) ------------------------------------------
+
+H32, H64 = "a" * 32, "b" * 64
+WS = f"workspaces/{H32}/"
+
+
+@pytest.mark.parametrize("path,expected", [
+    # lock files: no content
+    (".deletion.lock", contract.NONE), ("ausgaben/.ziel-07.lock", contract.NONE), (f"ausgaben/{H32}.lock", contract.NONE),
+    (f"ausgaben/.{H32}.lock.neu", contract.NONE), ("research_releases/.releases.lock", contract.NONE),
+    (f"{WS}.workspace.lock", contract.NONE),
+    # intermediate states hold what the finished file holds
+    (f"deletions/.{H32}.4711.tmp", contract.WORDING), (f"research_releases/.{H32}.json.{H32}.tmp", contract.WORDING),
+    (f"{WS}.workspace.json.{H32}.tmp", contract.WORDING), (f"{WS}modell-laeufe/{H32}.0123456789abcdef.unfertig", contract.WORDING),
+    (f"objects/ab/cd/.tmp-{H32}", contract.CONTENT), (f"{WS}objects/ab/cd/.tmp-{H32}", contract.CONTENT),
+    (f"{WS}wissen/texte/.tmp-{H32}", contract.CONTENT), (f"{WS}analyses/.{H32}.json.{H32}.tmp", contract.CONTENT),
+    (f"{WS}reports/20261130T120000Z-frage/.report.json.4711.tmp", contract.CONTENT),
+    # the finished files
+    (f"deletions/{H32}.json", contract.WORDING), (f"research_releases/{H32}.json", contract.WORDING),
+    (f"{WS}workspace.json", contract.WORDING), (f"objects/ab/cd/{H64}", contract.CONTENT),
+])
+def test_lock_files_and_intermediate_states_are_classified_apart(path, expected):
+    assert contract.classify_file(path)[0] == expected, path
+
+
+def test_every_file_classified_without_content_is_a_lock_file_or_a_random_value():
+    allowed = ("Sperrdatei", "Löschkennung", "Identität der Löschkennung", "eingeordnet in COLUMNS")
+    for pattern, cls, note in contract.STORE_FILES + contract.AREA_FILES:
+        if cls == contract.NONE:
+            assert note.startswith(allowed) or "eingeordnet in COLUMNS" in note, (pattern, note)
+
+
+def test_every_way_the_package_writes_an_intermediate_file_is_listed():
+    """A file written under a temporary name holds what the finished file holds. Every module that names such a
+    file (``.tmp``, ``.tmp-``, ``.unfertig``, ``.neu``) must be listed in ``INTERMEDIATE_FILES``."""
+    import re
+    package = Path(__file__).resolve().parents[1] / "src" / "open_intelligence"
+    naming = re.compile(r"""f?["'][^"'\n]*(\.tmp["'{]|\.tmp-|\.unfertig|\.neu["'])""")
+    found = {str(p.relative_to(package)) for p in package.rglob("*.py")
+             if naming.search(p.read_text(encoding="utf-8")) and p.name != "content_contract.py"}
+    assert found == set(contract.INTERMEDIATE_FILES), sorted(found ^ set(contract.INTERMEDIATE_FILES))

@@ -78,14 +78,14 @@ class ErasureContext:
             record = json.loads(value)
         except ValueError:
             record = None
-        if isinstance(record, (dict, list)):           # JSON column: erase inside its strings, keep valid JSON
+        if isinstance(record, (dict, list)):           # JSON column: erase inside its strings, keys too
             def inside(v):
                 if isinstance(v, str):
                     return self.erase(cause, v)
                 if isinstance(v, list):
                     return [inside(x) for x in v]
                 if isinstance(v, dict):
-                    return {k: inside(x) for k, x in v.items()}
+                    return {key: inside(x) for key, x in erase_keys(self, cause, v).items()}
                 return v
             new = inside(record)
             return value if new == record else json.dumps(new, sort_keys=True, ensure_ascii=False)
@@ -110,6 +110,26 @@ class ErasureContext:
             yield
         finally:
             del self.running[cause]
+
+
+def erase_keys(context, cause, mapping: dict) -> dict:
+    """The keys of one JSON object with the deleted wording erased (R2). Keys the erasure does not change keep
+    their names. An erased key that would equal another key of the object gets `` #2``, `` #3``, …: the smallest
+    number that is free, in the order the keys stand in the stored object, so the result is the same every time
+    and no value is lost or merged."""
+    erased = [(key, context.erase(cause, key) if isinstance(key, str) else key) for key in mapping]
+    taken = {new for key, new in erased if new == key}
+    out = {}
+    for key, new in erased:
+        if new != key:
+            number, name = 1, new
+            while name in taken:
+                number += 1
+                name = f"{new} #{number}"
+            new = name
+            taken.add(new)
+        out[new] = mapping[key]
+    return out
 
 
 # -- the candidate DDL -----------------------------------------------------------------------------------
@@ -475,3 +495,40 @@ def test_the_limits_the_triggers_cannot_overcome(db):
                     (str(uuid.uuid4()), db.block, "passages", passage, "text")),
                update("passages", "text", "frei", passage)) is None
     assert run(db, "DROP TRIGGER article_versions_erasable", update("article_versions", "title", "frei", uid)) is None
+
+
+# -- R2: wording in JSON keys ----------------------------------------------------------------------------
+
+def _plant_manifest(db, table, notes: dict) -> tuple[str, str]:
+    uid = uid_of(db, table)
+    record = json.loads(cell(db, table, uid, "manifest"))
+    record["notes"] = notes
+    text = json.dumps(record, ensure_ascii=False)
+    with db.erasure.erasing(db.block, []):      # nothing to erase: plant through a lifted trigger, then put it back
+        sql = db.execute("SELECT sql FROM sqlite_master WHERE name = ?", (f"{table}_erasable",)).fetchone()[0]
+        db.execute(f"DROP TRIGGER {table}_erasable")
+        db.execute(f"UPDATE {table} SET manifest = ? WHERE uid = ?", (text, uid))
+        db.execute(sql)
+    return uid, text
+
+
+@pytest.mark.parametrize("table", ["exports", "collection_exports"])
+def test_r2_keys_of_a_json_column_are_erased_and_collisions_keep_every_value(db, table):
+    notes = {f"Notiz zu: {WORDING}": "erster Wert", f"Notiz zu: {DELETED}": "zweiter Wert",
+             f"Notiz zu: {DELETED} #2": "dritter Wert", "ohne Wortlaut": f"Wert mit {WORDING}"}
+    uid, before = _plant_manifest(db, table, notes)
+    value = erased(db, table, uid, "manifest")
+    assert value == erased(db, table, uid, "manifest"), "the erasure is not deterministic"
+    after = json.loads(value)["notes"]
+    assert WORDING not in value
+    assert after == {f"Notiz zu: {DELETED} #3": "erster Wert", f"Notiz zu: {DELETED}": "zweiter Wert",
+                     f"Notiz zu: {DELETED} #2": "dritter Wert", "ohne Wortlaut": f"Wert mit {DELETED}"}
+    # erasing only the values (today's _erase_wording) is not the derived value and is refused
+    only_values = json.loads(before)
+    only_values["notes"] = {k: v.replace(WORDING, DELETED) for k, v in only_values["notes"].items()}
+    with db.erasure.erasing(db.block, [WORDING]):
+        by_candidate("values erased, key kept", run(db, record(db, table, uid, "manifest",
+                                                               expected=json.dumps(only_values, sort_keys=True,
+                                                                                   ensure_ascii=False))))
+        assert run(db, record(db, table, uid, "manifest"), update(table, "manifest", value, uid)) is None
+    assert json.loads(cell(db, table, uid, "manifest"))["notes"] == after

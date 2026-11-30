@@ -138,7 +138,12 @@ COLUMNS: dict[str, dict[str, dict[str, str]]] = {
     }.items()},
 }
 
-# Free text that is kept, with its reason. Each one is presented for the owner's decision at check point 1 of K2.
+# Free text that is kept, with its reason; accepted by the owner at check point 1 of K2 (30.11.2026) under the
+# condition that these limits are stated (README, "Identifiers are never erased"):
+# - nothing confidential belongs into these identifiers; the system cannot keep it out;
+# - no erasure of wording in them is promised: the recognition of deleted wording never matches a key
+#   (tests/test_k2_content_contract.py::test_the_wording_recognition_never_matches_a_key);
+# - a case name goes only with its case (and stays in case_deletions); a slug stays with its article or collection.
 EXCEPTIONS: dict[tuple[str, str, str], str] = {
     ("wissen.sqlite3", "articles", "slug"): (
         "Kennung des Artikels, von der Bedienperson gewählt, nur aus [a-z0-9-] (articles._SLUG, höchstens 64 "
@@ -168,21 +173,25 @@ EXCEPTIONS: dict[tuple[str, str, str], str] = {
 # elements, ``<id>`` 32 hex characters, ``<sha>`` 64 hex characters. ``AREA`` patterns hold for the public area
 # (the store root itself) and for every workspace (``workspaces/<id>/``). The first pattern that matches decides.
 STORE_FILES: tuple[tuple[str, str, str], ...] = (
-    (".deletion.lock", NONE, "Löschsperre"),
-    ("deletions/<id>.json", WORDING, "Journal: Kennungen, SHA-256, Zeit, Bedienperson (E-4)"),
-    ("deletions/.*", NONE, "Zwischenstand des Journals"),
-    ("deletions/kennung", NONE, "Löschkennung (E-3), Zufallswert"),
-    ("ausgaben/.ziel-*.lock", NONE, "Ziel-Sperren"),
-    ("ausgaben/<id>.lock", NONE, "Sperre einer Ablage"),
-    ("ausgaben/.<id>.lock.neu", NONE, "Sperre einer Ablage beim Anlegen"),
-    ("ausgaben/<id>.ziel", WORDING, "Ort eines unterbrochenen Kopierens: absoluter Pfad, von der Bedienperson gewählt"),
+    # lock files: opened for flock only, never written to
+    (".deletion.lock", NONE, "Sperrdatei: Löschsperre (data/scope.py)"),
+    ("ausgaben/.ziel-*.lock", NONE, "Sperrdatei: Ziel-Sperren (data/output.py)"),
+    ("ausgaben/<id>.lock", NONE, "Sperrdatei einer Ablage (data/output.py)"),
+    ("ausgaben/.<id>.lock.neu", NONE, "Sperrdatei einer Ablage beim Anlegen (data/output.py)"),
+    ("research_releases/.releases.lock", NONE, "Sperrdatei der Recherchefreigaben (data/releases.py)"),
+    ("workspaces/<id>/.workspace.lock", NONE, "Sperrdatei des Manifests (data/scope.py)"),
+    # random values without content
+    ("deletions/kennung", NONE, "Löschkennung (E-3): 128 Bit Zufall"),
     ("ausgaben/<id>.epoche", NONE, "Identität der Löschkennung (E-3)"),
+    # files with content, and their intermediate states with the same content
+    ("deletions/<id>.json", WORDING, "Löschjournal: Kennungen, SHA-256, Zeit, Bedienperson (E-4)"),
+    ("deletions/.<id>.*.tmp", WORDING, "Löschjournal beim Schreiben (acquisition/deletion.py: _record)"),
+    ("ausgaben/<id>.ziel", WORDING, "Ort eines unterbrochenen Kopierens: absoluter Pfad, von der Bedienperson gewählt"),
     ("ausgaben/<id>/**", CONTENT, "Inhalt einer Ausgabe"),
     ("research_releases/<id>.json", WORDING, "Recherchefreigabe: Empfänger, Zweck, Bedienperson"),
-    ("research_releases/.*", NONE, "Sperre und Zwischenstand der Recherchefreigaben"),
+    ("research_releases/.<id>.json.<id>.tmp", WORDING, "Recherchefreigabe beim Schreiben (data/releases.py)"),
     ("workspaces/<id>/workspace.json", WORDING, "Bereichsmanifest: Name, Zweck, Stufe, lokale Laufzeiten"),
-    ("workspaces/<id>/.workspace.lock", NONE, "Sperre des Manifests"),
-    ("workspaces/<id>/.workspace.json.*", WORDING, "Manifest beim Schreiben"),
+    ("workspaces/<id>/.workspace.json.<id>.tmp", WORDING, "Bereichsmanifest beim Schreiben (data/scope.py)"),
 )
 AREA_FILES: tuple[tuple[str, str, str], ...] = (
     ("index.sqlite3", NONE, "Index der Originale: eingeordnet in COLUMNS"),
@@ -192,16 +201,34 @@ AREA_FILES: tuple[tuple[str, str, str], ...] = (
     ("graph.sqlite3", NONE, "Entitätsspeicher: eingeordnet in COLUMNS"),
     ("aussagenindex.sqlite3", NONE, "Aussagenindex: eingeordnet in COLUMNS"),
     ("*.sqlite3-journal", CONTENT, "Rücksetzjournal während einer Transaktion"),
-    ("objects/**", CONTENT, "Originale"),
+    ("objects/*/*/<sha>", CONTENT, "Originale"),
+    ("objects/*/*/.tmp-<id>", CONTENT, "Original beim Schreiben (data/original_store.py)"),
     ("wissen/texte/<sha>.txt", CONTENT, "Textfassungen"),
-    ("wissen/texte/.tmp-*", CONTENT, "Textfassung beim Schreiben"),
+    ("wissen/texte/.tmp-<id>", CONTENT, "Textfassung beim Schreiben (knowledge/store.py: _write_text)"),
     ("analyses/*.json", CONTENT, "Analyseergebnisse"),
-    ("analyses/.*.tmp", CONTENT, "Analyse beim Schreiben"),
-    ("reports/**", CONTENT, "gespeicherte Berichte"),
+    ("analyses/.*.json.<id>.tmp", CONTENT, "Analyse beim Schreiben (ai/cli.py)"),
+    ("reports/*/report.json", CONTENT, "gespeicherter Bericht"),
+    ("reports/*/.report.json.*.tmp", CONTENT, "Bericht beim Schreiben (reports/store.py)"),
+    ("reports/**", CONTENT, "weitere Dateien eines gespeicherten Berichts"),
     ("modell-laeufe/<id>.json", WORDING, "Laufnachweis v1: Freitext im Kern (E-1, E-2)"),
-    ("modell-laeufe/<id>.*.unfertig", WORDING, "Laufnachweis beim Schreiben"),
+    ("modell-laeufe/<id>.*.unfertig", WORDING, "Laufnachweis beim Schreiben (zweiter Name desselben Inhalts)"),
     ("modell-laeufe/<id>.verwendet", WORDING, "Verwendungsmarker mit Bedienperson (E-4)"),
 )
+
+# Every name under which the package writes an intermediate state, and what it holds; a test compares this list
+# with the source (tests/test_k2_content_contract.py), so a new kind of intermediate file needs a line here.
+INTERMEDIATE_FILES: dict[str, str] = {
+    "acquisition/deletion.py": "deletions/.<retrieval_id>.<pid>.tmp: the journal entry (WORDING)",
+    "data/releases.py": "research_releases/.<name>.<hex>.tmp: the release (WORDING)",
+    "data/scope.py": "workspaces/<id>/.workspace.json.<hex>.tmp: the manifest (WORDING)",
+    "data/original_store.py": "objects/../.tmp-<hex>: the original (CONTENT)",
+    "knowledge/store.py": "wissen/texte/.tmp-<hex>: the text version (CONTENT)",
+    "ai/cli.py": "analyses/.<name>.<hex>.tmp: the analysis (CONTENT)",
+    "reports/store.py": "reports/<run>/.report.json.<pid>.tmp: the report (CONTENT)",
+    "data/protection.py": "modell-laeufe/<run>.<hex>.unfertig: the proof under its own name (WORDING)",
+    "data/output.py": "ausgaben/.<uid>.lock.neu: an empty lock file (NONE); ausgaben/<uid>/geprueft: content (CONTENT)",
+    "review/gitsync.py": "outside every store: the git working copy of the frozen gold review (not part of a store)",
+}
 
 
 def classify_column(database: str, table: str, column: str) -> str | None:

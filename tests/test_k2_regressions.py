@@ -303,3 +303,57 @@ def test_f6_the_evaluation_connection_cannot_write(tmp_path, statement):
     finally:
         db.close()
     assert path.read_bytes() == before
+
+
+# -- R2: wording in the keys of JSON columns ------------------------------------------------------------
+
+@not_yet
+def test_r2_wording_in_a_key_of_a_json_column_is_erased(tmp_path):
+    """``_erase_wording`` erases JSON columns inside their strings, but only in values (``{k: erase(v)}``); a key
+    keeps the wording. Keys of manifests are set by the code, keys of ``model_runs.configuration`` by the caller,
+    so wording in a key is technically possible. Shown on a recorded export's manifest (a column of ``WORDING``)."""
+    import json as _json
+    import sqlite3 as _sqlite3
+    measure, build = rep.tiny_store(tmp_path)
+    path = next(p for p in (build.root / "workspaces").rglob("wissen.sqlite3")
+                if _sqlite3.connect(p).execute("SELECT count(*) FROM exports").fetchone()[0])
+    with _sqlite3.connect(path) as db:
+        uid, manifest = db.execute("SELECT uid, manifest FROM exports LIMIT 1").fetchone()
+        record = _json.loads(manifest)
+        record["notes"] = {f"Notiz zu: {MARKER}": "Wert ohne Wortlaut", "anderer Schlüssel": f"Wert mit {MARKER}"}
+        db.execute("UPDATE exports SET manifest = ? WHERE uid = ?", (_json.dumps(record, ensure_ascii=False), uid))
+    ctx = cli_common.context(str(build.root), path.parent.name)
+    knowledge = KnowledgeStore(ctx, rep.AUTH)
+    with knowledge._transaction() as db:
+        knowledge._erase_wording(db, [MARKER])
+    with _sqlite3.connect(path) as db:
+        after = db.execute("SELECT manifest FROM exports WHERE uid = ?", (uid,)).fetchone()[0]
+    assert f"Wert mit {MARKER}" not in after, "values are erased already (control)"
+    assert MARKER not in after, "the wording stays in a key"
+
+
+# -- N21: deleting a case (a guarantee that holds already and must keep holding) ------------------------
+
+def test_n21_an_output_of_a_case_begun_before_its_deletion_is_refused_after_it(tmp_path):
+    """Deleting a case removes every row of the case (ON DELETE CASCADE) but no original. An output bound to the
+    case (``CaseSubject``, bound to its incarnation) that began before the deletion is refused by the decision
+    afterwards; the deletion of a case therefore needs no new deletion identifier (#192, N21)."""
+    from open_intelligence.cases.store import FoundBy
+    root = make_store(tmp_path)
+    ctx = cli_common.context(str(root), "offen")
+    sha = original(root, "offen", b"Ein Dokument des Falls.").sha256
+    cases = CaseStore(ctx)
+    cases.create("fall", title="Titel des Falls", actor="tester")
+    cases.add("fall", sha, role="source", label="Quelle", authority=AUTHORITY, actor="tester",
+              found_by=FoundBy.of("manual"))
+    subject = cases.output_subject("fall")
+    subject.made_from()
+    cases.delete("fall", authority=AUTHORITY, actor="tester")
+    with pytest.raises(StoreError) as refused:
+        protection.decide_output(ctx, AUTHORITY, subject, Output.THIRD_PARTY, PURPOSE,
+                                 files=[("index.html", "0" * 64, 1)], target=None, operation=uuid.uuid4().hex)
+    assert refused.value.code == "protection"
+    assert protection.outstanding() == 0
+    with sqlite3.connect(cases.path) as db:
+        for table in ("cases", "members", "member_removals", "reviews", "searches", "releases", "assignments"):
+            assert db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0, table

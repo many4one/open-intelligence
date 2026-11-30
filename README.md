@@ -184,6 +184,13 @@ uv run open-intelligence originals delete <ID> --confirm --actor "your-name"
      but a paraphrase or summary of the source is still stored. Deleting such claims too is planned in
      the security strand (`docs/plan.md`). The cleanup is therefore not a complete deletion of
      everything that was ever said about the source.
+     **Identifiers are never erased:** the short names of articles and collections (slugs) and the names of
+     cases consist only of lowercase letters, digits and hyphens and are keys of links, addresses, exports and
+     the case checks. The recognition of deleted wording needs spaces between words and never matches them, so
+     nothing in them is erased, whatever they say. Put nothing confidential into these names (a project's
+     secret name, a sentence from a source). A case name stays even after its case is deleted (in the record
+     of deleted cases, which keeps a later case of the same name apart), and an article or a collection keeps
+     its slug (`data/content_contract.py`, `EXCEPTIONS`).
      Derived content stays only where another copy of the same bytes *backs* it: a copy in the same
      partition (for an original of the public area also another public one) that permits reading,
      processing and keeping it. A public copy never backs a workspace's own deletion. Deletions and every write of
