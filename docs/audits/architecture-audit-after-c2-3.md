@@ -3131,7 +3131,9 @@ uv run --locked pytest -q -rs tests/test_output_writer.py
 uv run --locked pytest -q -rs tests/test_case_package.py -k "chrome"
 uv run --locked pytest -q -rs tests/test_k1_model_ways.py -k "real_local_runtime or redirect or killed_analysis"
 
-# 5. Eine echte lokale Laufzeit (Bereich mit der strengen Stufe; MODELL durch ein vorhandenes Modell ersetzen)
+# 5. Eine echte lokale Laufzeit (Bereich mit der strengen Stufe). Vor dem Ausführen ersetzen:
+#    MODELL durch ein vorhandenes Modell (ollama list), "Name" durch den eigenen Namen,
+#    KENNUNG durch die Kennung des Originals aus der Ausgabe von "originals list"
 uv run open-intelligence workspace create abnahme --protection keine_externe_ki --actor "Name"
 uv run open-intelligence workspace register-model-runtime abnahme --base-url http://127.0.0.1:11434/v1 \
   --runtime ollama --model MODELL --actor "Name"
@@ -3259,8 +3261,55 @@ den Reproduktionsversuchen. Am eingefrorenen Modul und am Test ist nichts geänd
 - **Chrome bei `SIGKILL` des übergeordneten Prozesses:** Chrome läuft weiter, der Verweis unter `/tmp` bleibt
   stehen, und der Port, an den die Seitenanfragen gerichtet sind, wird nicht mehr gehalten. Nicht behoben.
 
-*Vor der endgültigen Abnahme von K1 offen:* die abschließende unabhängige Code- und Architekturprüfung und die
-Abnahme auf dem MacBook des Eigentümers.
+**Nachtrag K1, persönliche Abnahme auf dem MacBook: bestanden (30.11.2026).** Durchgeführt vom Eigentümer; hier
+nach seinen Angaben festgehalten, nicht von mir nachgeprüft.
+
+| | |
+|---|---|
+| Datum | 30.11.2026 |
+| Gerät | MacBook Pro M6, Apple Silicon, 32 GB Unified Memory |
+| Geprüfter Commit | `96fcbc58ada7d15d420f26910f6e0de1ab952e1d` (PR 190) |
+| Ganze Suite | 2535 bestanden, 28 erwartet übersprungen, 1 Deprecation-Warnung, kein Fehlschlag, 287,48 s |
+| Zweites Dateisystem | keine Überspringung deswegen |
+| Schreiber (`tests/test_output_writer.py`) | 127 bestanden, 2,69 s |
+| Chrome (`tests/test_case_package.py -k chrome`) | 7 bestanden, 34 abgewählt, 10,37 s |
+| Modellwege (echte Schleifenadresse, Weiterleitung, Prozessabbruch) | 3 bestanden, 101 abgewählt, 2,16 s |
+| Lokale Laufzeit | Ollama, Prozessname `ollama`, lauscht an `127.0.0.1:11434`, OpenAI-kompatible Schnittstelle erreichbar |
+| Echte lokale Verarbeitung | Modell `qwen3:8b`, Arbeitsbereich `abnahme`, Stufe `keine_externe_ki`: erfolgreich |
+| Gegenprobe | nicht eingetragener Endpunkt `http://127.0.0.1:11435/v1`: als externer Dienst erkannt, »Not sent« |
+
+Laufnachweis der echten lokalen Verarbeitung:
+
+| | |
+|---|---|
+| Lauf | `45d784ad04e748468946fc95737e90d1` |
+| SHA-256 des Nachweises | `d2f68d452032fa77ddff17219734b51df235d12a002123887c45b7c91f001e51` |
+| Zustand / Abschluss | `proven` / `completed` |
+| Anfragen | 1 |
+| Endpunktklasse | `local`; `external`: false |
+| Übertragungen unbekannten Verbleibs | 0 |
+| Synthetisch | false |
+| Lokale Prüfung | `not verified: model identity` |
+
+Die Modellidentität ist nicht bestätigt: Die Laufzeit nennt über die OpenAI-kompatible Schnittstelle keine
+Prüfsumme des Modells. Das entspricht der dokumentierten Einschränkung (ADR-079, Abschnitt 10); bei
+`keine_externe_ki` entscheidet die Prozessprüfung, und die war hier bestanden, sonst wäre nicht gesendet worden.
+
+Die anfänglichen Bedienfehler (Platzhalter `MODELL`, `KENNUNG` und `"Name"` in den Befehlen dieses Anhangs nicht
+ersetzt) hat der Eigentümer korrigiert; am Produktivcode war keine Änderung nötig. Die Befehle oben nennen die
+Platzhalter jetzt ausdrücklich als zu ersetzen.
+
+Damit ist auf dem eigenen Gerät geprüft, was im Runner nicht zu prüfen war: das Dateisystem des Geräts mit einem
+zweiten Laufwerk, Chrome unter macOS im PDF-Druck und eine echte lokale Laufzeit mit der Prozessprüfung des
+Geräts. **Nicht dadurch belegt:** dass Chrome unter macOS nichts außerhalb seines Arbeitsverzeichnisses schreibt
+(der Test prüft das PDF und die Reste unter `/tmp`, kein `strace`); die Netzisolation.
+
+**Die bekannten Sicherheitsgrenzen bleiben verbindlich:** keine erzwungene Netzisolation (sie muss vor dem
+produktiven Einsatz mit vertraulichen Dokumenten verbindlich umgesetzt und abgenommen werden) und das Verhalten
+von Chrome bei `SIGKILL` des übergeordneten Prozesses.
+
+*Vor dem Merge von K1 offen:* die abschließende unabhängige Codeprüfung. Bis dahin kein Merge und kein Beginn von
+K2, K3 oder C2.4.
 
 ## Anhang E: Bekannte Schwachstellen der Abhängigkeiten (Abfrage vom 28.11.2026)
 
