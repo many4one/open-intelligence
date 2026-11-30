@@ -3445,6 +3445,74 @@ Im Wegeinventar: `data/protection.py` mit neun Schreibstellen.
 **Zur MacBook-Abnahme:** Auch diese Änderung betrifft das Schreiben des Laufnachweises. Die Wiederholung der
 betroffenen Prüfungen (Befehle im vorigen Nachtrag) gilt für den endgültigen Commit dieser Auflage.
 
+**Nachtrag K1, wiederholte persönliche Abnahme auf dem MacBook: bestanden (30.11.2026).** Durchgeführt vom
+Eigentümer auf dem endgültigen Produktivcode; nach seinen Angaben festgehalten, nicht von mir nachgeprüft.
+
+| | |
+|---|---|
+| Geprüfter Commit | `03957db` |
+| Ganze Suite | 2507 bestanden, 72 übersprungen, kein Fehler |
+| Schreiber mit `OI_TEST_OTHER_FS=/Volumes/oi-ram` | 127 bestanden, keiner übersprungen |
+| Zusammengeführt | 2551 bestanden, 28 erwartet übersprungen, kein Fehler |
+| Gezielte Modellwege | 6 bestanden, 114 abgewählt |
+| Echte lokale Verarbeitung | Ollama, `qwen3:8b`: erfolgreich; Laufstatus `proven` |
+| Laufnachweis | Lauf `6a7aafca5a344d3eba7eaa57d7fe0589`, SHA-256 `30c1934009e65413caf0353eff01836a6f41dfaec62a1edd8bd6307efa5fe903`; eine Anfrage, Klasse `local`, `external` false, keine unbekannten Übertragungen, nicht synthetisch |
+| Gegenprobe | Port 11435: mit »Not sent« verweigert |
+
+Die ganze Suite lief dabei ohne das zweite Dateisystem (daher 72 Übersprungene); die Schreiberprüfungen über
+Dateisystemgrenzen liefen getrennt mit dem RAM-Laufwerk. Zusammen ergibt das dieselben Zahlen wie der Lauf ohne
+root auf `03957db` (2551 bestanden, 28 übersprungen). Die Abnahme vom selben Tag auf `96fcbc5` bleibt oben
+dokumentiert; maßgeblich für den endgültigen Produktivcode ist diese.
+
+**Nachtrag K1, Mehrfachfehler beim Bestätigen des Laufnachweises (30.11.2026).** Offener Punkt der unabhängigen
+Codeprüfung von `03957db`: Die letzte Synchronisation scheitert, das Entfernen der Nachweisdatei scheitert, und
+das Wiederherstellen der Begleitdatei scheitert auch. Geprüft am Code und mit einem Test; **am Produktivcode ist
+nichts geändert.**
+
+*Was dann geschieht* (`record_run`, Fehlerzweig nach der letzten Synchronisation): Die Nachweisdatei ist zu
+diesem Zeitpunkt verlinkt, ihr Eintrag und das Verzeichnis darüber sind synchronisiert, die Begleitdatei ist
+entfernt. Scheitern nun alle drei Schritte, kann das Programm an der Datei nichts mehr ändern.
+
+| | Ergebnis | Belegt durch |
+|---|---|---|
+| `record_run` | lehnt ab; der Befehl speichert kein Ergebnis dieses Laufs (Analyse: »no proof«, Bericht: nichts geschrieben) | Test |
+| Bescheide | bleiben verbraucht: Die Anfragen lassen sich weder für einen anderen Lauf noch erneut für diesen nachweisen | Test |
+| Die Datei | bleibt am Namen des Nachweises stehen, mit einem Namen, ohne Begleitdatei | Test |
+| Leser | **`read_run` liest sie als Nachweis**, obwohl der Lauf abgelehnt wurde | Test (so festgehalten, nicht verhindert) |
+| Inhalt | die Bytes, die dieser Aufruf geschrieben hat: wahre Angaben über entschiedene und gesendete Anfragen | Test (Prüfsumme, Anfrage) |
+| Einmaligkeit | die Datei kann weiter nur für einen gespeicherten Lauf verwendet werden | Test |
+
+`test_when_the_last_synchronization_the_withdrawal_and_the_new_companion_all_fail` hält genau das fest. Er ist
+auf `03957db` grün: Er belegt keinen behobenen Fehler, sondern den Stand, einschließlich der Lücke.
+
+*Einordnung des verbleibenden Risikos.*
+
+- **Was nicht eintritt:** Es verlässt kein Inhalt den Arbeitsbereich; es entsteht kein Nachweis für Anfragen,
+  die nicht entschieden und gesendet wurden; kein Nachweis wird zweimal verwendet; dieselben Anfragen stehen
+  nicht in zwei Nachweisen.
+- **Was eintritt:** Ein Lauf, den der Befehl als gescheitert gemeldet hat, hinterlässt eine Datei, die als
+  bestätigter Nachweis gelesen wird. Wer ihre Kennung und die Antwort des Modells hat, kann darauf Vorschläge in
+  der Wissensschicht speichern (`propose`), die dann als mit Nachweis gespeichert gelten. Die Kennung steht im
+  Analysevermerk des abgelehnten Laufs nicht (dort steht `proof: null`); bekannt ist sie dem Prozess, der sie
+  gezogen hat. Die Aussage »kein Ergebnis ohne vollständigen Laufnachweis« ist dadurch nicht verletzt: Der
+  Nachweis ist vollständig und wahr. Verletzt ist »was `record_run` ablehnt, ist kein Nachweis«.
+- **Dauerhaftigkeit:** Der Eintrag der Datei war vor dem Fehler synchronisiert, sie übersteht also einen
+  Stromausfall. Ob die Begleitdatei danach wieder dasteht (dann wäre sie unbestätigt), ist offen, weil gerade
+  die Synchronisation ihres Entfernens gescheitert ist.
+- **Voraussetzung:** drei Dateisystemfehler hintereinander im selben Verzeichnis (Synchronisieren, Entfernen,
+  Verlinken), während Lesen weiter gelingt. Das ist kein gewöhnlicher Betriebszustand, sondern ein defektes oder
+  nur noch lesbares Dateisystem. In diesem Zustand scheitert in der Regel auch das Speichern selbst (die
+  Datenbank liegt im selben Bereich, die Markierung »verwendet« im selben Verzeichnis).
+- **Schwere:** niedrig. Keine Vertraulichkeit, keine Einmaligkeit und keine Herkunft ist betroffen; betroffen ist
+  die Übereinstimmung zwischen gemeldetem Ergebnis und dem, was im Speicher steht.
+
+*Eine Ungenauigkeit im Produktivcode, die bleibt:* Die Ablehnung in diesem Zweig sagt »what was written is no
+proof«. Im Dreifachfehler stimmt das nicht. Ich habe sie nicht geändert (keine Änderung am Produktivcode ohne
+gesonderte Begründung) und lege sie zur Entscheidung vor: die Meldung in diesem einen Fall durch eine ersetzen,
+die sagt, dass eine Datei stehen geblieben ist, die als Nachweis gelesen werden kann. Ein Verfahren, das die
+Lücke schließt, gibt es innerhalb von K1 nicht, ohne etwas Neues einzuführen (etwa ein dauerhaftes Verzeichnis
+abgelehnter Kennungen); das gehört, wenn gewollt, zum Sicherungs- und Wiederherstellungskonzept (Schritt D).
+
 *Vor dem Merge von K1 offen:* die abschließende unabhängige Codeprüfung. Bis dahin kein Merge und kein Beginn von
 K2, K3 oder C2.4.
 

@@ -2012,3 +2012,55 @@ def test_a_run_is_not_recorded_when_its_proof_does_not_read_as_confirmed_afterwa
         protection.read_run(ctx, "a" * 32)
     with pytest.raises(StoreError):
         protection.record_run(ctx, WITH_CONSENT, "b" * 32, [request])
+
+
+# == the triple failure (independent review of ``03957db``): what is left, and what still holds ==========
+
+def test_when_the_last_synchronization_the_withdrawal_and_the_new_companion_all_fail(root, monkeypatch):
+    """The last synchronization fails; the proof cannot be taken back; it cannot be given a second name
+    either. Nothing more can be done to the file then. **What this test establishes, and what it does not:**
+    ``record_run`` refuses, so no command stores a result of this run, and the requests of the run are not
+    recorded again. But the file is left at the name of the proof with one name and no companion, and it
+    **does read as a proof** for a reader that knows its id. That is the remaining risk, stated in Anhang D;
+    it is not prevented. What it reads is true (the bytes this call wrote, with the entry synchronized
+    before), and it can still be used for one stored run only."""
+    original(root, "offen", TEXT)
+    ctx = context(root, "offen")
+    runs = ctx.directory / protection.RUNS
+    path = runs / f"{'a' * 32}.json"
+    request = used_permit(ctx)
+    real_unlink, real_link = os.unlink, os.link
+    confirmed = []
+
+    def unlink(target, *more, **options):
+        if str(target) == str(path):
+            raise PermissionError(1, "Operation not permitted")       # the proof cannot be taken back
+        if str(target).endswith(".unfertig"):
+            confirmed.append(True)                                     # the companion is gone: from here on
+        return real_unlink(target, *more, **options)
+
+    def link(source, target, **options):
+        if confirmed:
+            raise OSError(31, "Too many links")                        # ... and gets no second name again
+        return real_link(source, target, **options)
+    with monkeypatch.context() as patch:
+        count = _failing_directory_sync(patch, 3)
+        patch.setattr(os, "unlink", unlink)
+        patch.setattr(os, "link", link)
+        with pytest.raises(StoreError) as caught:
+            protection.record_run(ctx, WITH_CONSENT, "a" * 32, [request])
+    assert len(count) >= 3 and "not recorded" in str(caught.value.detail)
+    # what holds: the run is refused, and its requests are not recorded for another run or once more
+    for run in ("b" * 32, "a" * 32):
+        with pytest.raises(StoreError):
+            protection.record_run(ctx, WITH_CONSENT, run, [request])
+    # what is left: one file, one name, no companion
+    assert [p.name for p in runs.iterdir()] == [path.name] and os.stat(path).st_nlink == 1
+    # the remaining risk: it reads as a proof (true content), although the run was refused
+    left = protection.read_run(ctx, "a" * 32)
+    assert left["run"] == "a" * 32 and left["proof_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+    assert left["requests"][0]["request_sha256"] == "1" * 64
+    # and it is still used at most once
+    protection.use_run(ctx, "a" * 32, "someone")
+    with pytest.raises(StoreError):
+        protection.use_run(ctx, "a" * 32, "someone else")
