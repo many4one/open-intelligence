@@ -34,14 +34,12 @@ def _finishes_while_a_deletion_holds_the_lock(root, work) -> bool:
     return meanwhile
 
 
-@not_yet
 def test_n5_the_preflight_waits_for_a_running_deletion(setup, root):
     review_and_approve(setup)
     assert not _finishes_while_a_deletion_holds_the_lock(
         root, lambda: setup["exporter"].preflight("bericht", purpose=PURPOSE))
 
 
-@not_yet
 def test_n5_an_export_is_not_recorded_while_a_deletion_holds_the_lock(setup, root, tmp_path):
     review_and_approve(setup)
     assert not _finishes_while_a_deletion_holds_the_lock(

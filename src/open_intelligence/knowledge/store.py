@@ -2001,24 +2001,28 @@ class KnowledgeStore:
         # the fingerprint stored is the one of the state the claims were read from, taken again afterwards
         # until it stands still, so a fresh index is never behind because of its own build, and a change by
         # someone else during the build is not missed.
-        fingerprint = self.claim_fingerprint()
-        for _ in range(3):
-            usable = self.usable_claims()
-            after = self.claim_fingerprint()
-            if after == fingerprint:
-                break
-            fingerprint = after
-        else:
-            fingerprint = ""  # still changing: stored as behind, the next search builds again
-        rows = [(c["id"], c["text"]) for c in usable]
-        index = self.ctx.claim_index()
-        meta = index.rebuild(rows, fingerprint=fingerprint, protection=self.ctx.protection)
-        # The database and the index are two files: a write between the last reading above and the stored
-        # index cannot be excluded. It is looked for right after storing; if there was one, the index says of
-        # itself that it is behind (no fingerprint), instead of naming a state it may not hold. Every search
-        # compares the fingerprint with the database again in any case (``claim_index_state``).
-        if fingerprint and self.claim_fingerprint() != fingerprint:
-            meta = index.rebuild(rows, fingerprint="", protection=self.ctx.protection)
+        # The build holds the shared deletion lock from reading the claims to storing the index (B-25, ADR-080
+        # 6.3): a deletion runs before it (then its wording is gone from the claims read) or after it (then it
+        # clears the index again, ``block``), never in between, so no erased wording is written back.
+        with deletion_lock(self.ctx.root, exclusive=False):
+            fingerprint = self.claim_fingerprint()
+            for _ in range(3):
+                usable = self.usable_claims()
+                after = self.claim_fingerprint()
+                if after == fingerprint:
+                    break
+                fingerprint = after
+            else:
+                fingerprint = ""  # still changing: stored as behind, the next search builds again
+            rows = [(c["id"], c["text"]) for c in usable]
+            index = self.ctx.claim_index()
+            meta = index.rebuild(rows, fingerprint=fingerprint, protection=self.ctx.protection)
+            # The database and the index are two files: a write between the last reading above and the stored
+            # index cannot be excluded. It is looked for right after storing; if there was one, the index says
+            # of itself that it is behind (no fingerprint), instead of naming a state it may not hold. Every
+            # search compares the fingerprint with the database again in any case (``claim_index_state``).
+            if fingerprint and self.claim_fingerprint() != fingerprint:
+                meta = index.rebuild(rows, fingerprint="", protection=self.ctx.protection)
         return meta
 
     def claim_index_state(self) -> dict:
@@ -2447,8 +2451,17 @@ class KnowledgeStore:
                             subprocess.TimeoutExpired) as error:
                         result, detail = "unavailable", f"could not compute the case: {error}"
             outcomes.append({"evidence": row["id"], "method": method, "result": result, "detail": detail})
-        with self._transaction() as db:
+        # Recorded under the shared deletion lock (ADR-080 6.3, N5): a deletion that ran since the checks above
+        # has blocked the text versions and history references of its original; nothing about their evidence
+        # is written after it (a check of deleted evidence could repeat its wording in ``detail``).
+        with deletion_lock(self.ctx.root, exclusive=False), self._transaction() as db:
+            gone = {item["evidence"] for item in outcomes if self._evidence_deleted(db, item["evidence"])}
+            outcomes = [item if item["evidence"] not in gone else
+                        {**item, "result": "unavailable", "detail": "its original was deleted meanwhile"}
+                        for item in outcomes]
             for item in outcomes:
+                if item["evidence"] in gone:
+                    continue
                 db.execute("INSERT INTO verifications (evidence, method, result, detail, at, actor) "
                            "VALUES (?, ?, ?, ?, ?, ?)",
                            (item["evidence"], item["method"], item["result"], item["detail"], _now(), actor))
@@ -2459,6 +2472,14 @@ class KnowledgeStore:
             if any(item["result"] == "changed" for item in outcomes):
                 self._new_state(db, claim, "evidence invalidated: the computed finding changed")
         return outcomes
+
+    def _evidence_deleted(self, db, evidence_id: int) -> bool:
+        """Whether the text version or history reference a piece of evidence rests on is deleted."""
+        row = db.execute("SELECT text_version, history_ref FROM evidence WHERE id = ?", (evidence_id,)).fetchone()
+        if row is None:
+            return True
+        return (row["text_version"] is not None and self._block(db, "text_version", row["text_version"]) == "deleted") \
+            or (row["history_ref"] is not None and self._block(db, "history_ref", row["history_ref"]) == "deleted")
 
     def _raw_ref(self, ref_id: int) -> dict:
         with self._db() as db:
