@@ -3311,23 +3311,35 @@ von Chrome bei `SIGKILL` des übergeordneten Prozesses.
 **Nachtrag K1, Restkorrektur nach der unabhängigen Codeprüfung (30.11.2026).** Geprüfter Produktivcode
 `96fcbc5` (der Folgecommit `af610fb` enthält nur Dokumentation). Angenommen sind der macOS-Workflow, die
 Auslagerung des sporadischen Git-Tests (Issue 191) und die Dokumentation der Sicherheitsgrenzen. Vier Befunde in
-`data/protection.py`, jeder zuerst am unveränderten Code geprüft. Neun neue Tests; gegen `96fcbc5` waren sechs am
-Verhalten rot, drei grün.
+`data/protection.py`, jeder zuerst am unveränderten Code geprüft. Acht neue Testfunktionen; gegen `96fcbc5` waren
+sechs am Verhalten rot, zwei grün. (Eine frühere Fassung dieses Nachtrags nannte neun Tests und drei grüne; das
+war falsch gezählt.)
 
 | Befund | Am unveränderten Code | Korrektur |
 |---|---|---|
-| R1 (P1) Lesen des Nachweisverzeichnisses | **Bestätigt.** `Path.glob` gibt für ein nicht auflistbares Verzeichnis nichts zurück, ohne Fehler. Ein nie bestätigter Nachweis (Begleitdatei daneben) wurde gelesen und als verwendet markiert, sobald das Verzeichnis nicht auflistbar war | Das Verzeichnis wird ausdrücklich gelesen (`os.listdir`); ein Fehler dabei heißt: kein Nachweis. Das gilt auch für einen bestätigten Nachweis, solange das Verzeichnis nicht auflistbar ist (geschlossen gescheitert) |
+| R1 (P1) Lesen des Nachweisverzeichnisses | **Bestätigt** (zunächst mit einem **simulierten** Verzeichnislesefehler, dann mit echten Rechten, siehe unten)**.** `Path.glob` gibt für ein nicht auflistbares Verzeichnis nichts zurück, ohne Fehler. Ein nie bestätigter Nachweis (Begleitdatei daneben) wurde gelesen und als verwendet markiert, sobald das Verzeichnis nicht auflistbar war | Das Verzeichnis wird ausdrücklich gelesen (`os.listdir`); ein Fehler dabei heißt: kein Nachweis. Das gilt auch für einen bestätigten Nachweis, solange das Verzeichnis nicht auflistbar ist (geschlossen gescheitert) |
 | R2 (P2) Bindung der Leseprüfung an den Nachweis | **Bestätigt, deterministisch nachgestellt.** Erster Schreibversuch verlinkt, Leser sieht die Datei; Versuch scheitert und wird zurückgenommen; Leser sucht die Begleitdatei und findet keine; zweiter Versuch derselben Laufkennung verlinkt seinen unbestätigten Nachweis; Leser liest ihn. Drei Blicke auf den Namen statt einer auf die Datei | Die Datei wird einmal geöffnet und alles an der geöffneten Datei geprüft. Die Begleitdatei ist ein zweiter Name derselben Datei: Ein bestätigter Nachweis hat genau einen Namen (`st_nlink == 1`), geprüft vor und nach dem Lesen an der geöffneten Datei. Ein unbestätigter zweiter Versuch ist eine andere Datei mit zwei Namen und wird abgelehnt, was immer mit den Namen inzwischen geschieht |
 | R3 (P2) Dauerhaftigkeit der Rücknahme | **Bestätigt.** Nach gescheiterter Synchronisation wurde der Eintrag entfernt und die Bescheide sofort zurückgegeben; das Entfernen selbst war nicht gesichert. Nach einem Stromausfall konnte der Nachweis wieder stehen, während seine Anfragen anderswo erneut nachgewiesen waren | Die Rücknahme wird ebenfalls synchronisiert. Nur wenn Entfernen und Synchronisation gelingen, steht sicher kein Nachweis, und die Bescheide gehen zurück. Sonst bleibt die Begleitdatei stehen (was daneben steht oder wieder stehen könnte, ist kein Nachweis), und die Bescheide bleiben verbraucht |
 | R4 (P2) Eigentümerschaft der unfertigen Datei | **Bestätigt.** War der gezogene Name vergeben, scheiterte das exklusive Anlegen, und die Aufräumlogik entfernte die dort stehende fremde Datei. Auch nach einem anderen Fehler beim Anlegen wurde ein Entfernen des Namens versucht | Entfernt wird nur eine Datei, die dieser Aufruf selbst erfolgreich angelegt hat |
 
-*Was die neun Tests auf `96fcbc5` zeigen:* rot am Verhalten sind R1 (zwei Tests), R2, R3 (Rücknahme nicht
+*Was die acht Tests auf `96fcbc5` zeigen:* rot am Verhalten sind R1 (zwei Tests), R2, R3 (Rücknahme nicht
 gesichert) und R4 (zwei Tests). Grün schon dort, als Gegenbelege: Gelingt die Synchronisation der Rücknahme,
 gehen die Bescheide zurück und nichts bleibt stehen; und **ein echter zweiter Prozess, mit `SIGKILL` beendet,
 nachdem der Nachweis verlinkt und bevor sein Verzeichnis synchronisiert ist**, hinterlässt die vollständige
 Nachweisdatei mit ihrer Begleitdatei, und das ist für keinen Leser ein Nachweis
 (`test_a_process_killed_while_it_records_the_proof_leaves_no_proof`). Damit ist der Prozessabbruch an dieser Stelle
 nicht mehr nur im selben Prozess nachgestellt.
+
+*R1: simuliert und mit echten Dateisystemrechten.* Die zwei Tests zu R1 aus der Korrektur **simulieren** den
+Verzeichnislesefehler: Sie lassen `os.scandir` und `os.listdir` für das Nachweisverzeichnis einen
+`PermissionError` auslösen, damit der Test auch als root wirkt. Nach der Codeprüfung von `5e0391e` ist eine
+neunte Testfunktion mit **tatsächlichen** Rechten ergänzt
+(`test_a_proof_in_a_directory_without_the_permission_to_list_it_is_not_taken`, zwei Fälle: unbestätigter und
+bestätigter Nachweis): Das Verzeichnis hat den Modus 0300 (durchsuchbar, nicht lesbar), die Nachweisdatei lässt
+sich über ihren Namen öffnen, das Verzeichnis nicht auflisten. Der Test wird als root übersprungen, weil
+Verzeichnisrechte root nicht binden; er läuft im vollständigen Lauf ohne root, in der CI und im macOS-Workflow.
+Als Benutzer ohne root gegen den Code von `96fcbc5` ausgeführt: beide Fälle rot (der Nachweis wurde gelesen);
+gegen den korrigierten Code: beide grün.
 
 *Geänderte Tests der vorigen Runde, mit Grund:*
 
@@ -3343,10 +3355,21 @@ Im Wegeinventar: `data/protection.py` mit acht Schreibstellen.
 - **Ein Nachweis mit einem zweiten Namen ist keiner.** Legt ein Werkzeug harte Verweise auf Dateien des Speichers
   an (manche Sicherungsprogramme tun das), liest das System den Nachweis nicht mehr, bis der zweite Name
   entfernt ist. Das ist geschlossen gescheitert, kann aber einen gültigen Lauf unbrauchbar machen.
-- Geht das Entfernen der Begleitdatei bei einem Stromausfall verloren (die Synchronisation danach ist ein
-  Versuch, ihr Scheitern kein Fehler des Laufs), steht der Nachweis danach wieder als unbestätigt da. Der Befehl
-  hatte dann schon Erfolg gemeldet; ein später darauf gespeichertes Ergebnis ist nicht betroffen, ein späteres
-  Speichern scheitert.
+- **Restrisiko, zur Entscheidung des Eigentümers: Das Entfernen der Begleitdatei ist nicht garantiert
+  dauerhaft.** Der Nachweis selbst ist nach den zwei Synchronisationen gesichert; erst danach wird die
+  Begleitdatei entfernt, und die Synchronisation dieses Entfernens ist ein Versuch, dessen Scheitern den Lauf
+  nicht scheitern lässt. Geht das Entfernen bei einem Stromausfall verloren, steht die Begleitdatei danach
+  wieder da, und der Nachweis gilt als unbestätigt, obwohl der Befehl Erfolg gemeldet hat. Folgen: Ein Ergebnis,
+  das vor dem Ausfall auf diesem Nachweis gespeichert wurde, bleibt gespeichert; ein späteres Speichern auf
+  diesem Nachweis scheitert; der Modelllauf müsste wiederholt werden. Die Richtung ist geschlossen gescheitert
+  (nie ein unbestätigter Nachweis als gültig), der Preis ist ein möglicherweise verlorener gültiger Lauf.
+  Zur Entscheidung stehen: (a) so belassen; (b) das Scheitern dieser letzten Synchronisation als Scheitern des
+  Laufs behandeln (dann gibt es keinen gemeldeten Erfolg mit ungesicherter Bestätigung, aber mehr abgelehnte
+  Läufe bei Dateisystemfehlern); (c) ein Verfahren, das unbestätigte Nachweise nach einem Ausfall prüft und
+  bestätigt. Dasselbe gilt sinngemäß für **Sicherung und Wiederherstellung**: Ein Sicherungsprogramm, das harte
+  Verweise anlegt oder Begleitdateien und Markierungen (`.unfertig`, `.verwendet`) nicht mit sichert oder alte
+  wieder einspielt, ändert, welche Nachweise gelten und welche als verwendet gelten. Das ist im Sicherungs- und
+  Wiederherstellungskonzept (Schritt D) zu berücksichtigen; in K1 ist es nicht gelöst.
 - Ist das Nachweisverzeichnis nicht auflistbar, gilt kein Nachweis darin, auch kein bestätigter.
 - Nach ungewissem Ausgang bleiben Dateien im Nachweisverzeichnis stehen, die niemand aufräumt.
 - Trifft der gezogene Name der unfertigen Datei auf eine vorhandene (16 zufällige Hex-Zeichen), wird der Lauf
@@ -3355,7 +3378,25 @@ Im Wegeinventar: `data/protection.py` mit acht Schreibstellen.
 **Zur MacBook-Abnahme:** Sie ist auf `96fcbc5` bestanden und bleibt so dokumentiert. Diese Korrektur ändert
 Produktivcode (`data/protection.py`: Schreiben und Lesen des Laufnachweises). Auf dem endgültigen Commit sind
 deshalb die betroffenen Prüfungen erneut lokal durchzuführen: Schritt 4 »Modellwege« und Schritt 5 (echte lokale
-Verarbeitung mit Laufnachweis und Gegenprobe) der Befehle oben, dazu die ganze Suite.
+Verarbeitung mit Laufnachweis und Gegenprobe) der Befehle oben, dazu die ganze Suite. Die Wiederholung führt der
+Eigentümer durch; sie ist hier erst als bestanden vermerkt, wenn er sie gemeldet hat. Der endgültige Commit steht
+in der PR-Beschreibung. Betroffen sind:
+
+```bash
+git fetch origin claude/awesome-heisenberg-r3kgb3 && git checkout FETCH_HEAD && git rev-parse HEAD
+uv sync --locked
+uv run --locked pytest -q -rs
+uv run --locked pytest -q -rs tests/test_k1_model_ways.py -k "real_local_runtime or redirect or killed or without_the_permission"
+OI_MODEL_BASE_URL=http://127.0.0.1:11434/v1 OI_MODEL=qwen3:8b uv run open-intelligence analyze-original KENNUNG \
+  --max-chunks 1 --workspace abnahme --actor "Name" --json
+OI_MODEL_BASE_URL=http://127.0.0.1:11435/v1 OI_MODEL=qwen3:8b uv run open-intelligence analyze-original KENNUNG \
+  --max-chunks 1 --workspace abnahme --actor "Name" --json
+```
+
+Erwartet: kein Fehlschlag in der Suite; die gezielten Tests bestanden, darunter die zwei Fälle mit echten
+Verzeichnisrechten **nicht** übersprungen; die Analyse mit `runs[-1].state` = `proven` und einem neuen
+Laufnachweis (Klasse `local`, `external` false); die Gegenprobe »Not sent«. `KENNUNG` und `"Name"` wie bei der
+ersten Abnahme ersetzen. Schreiber und Chrome sind von dieser Korrektur nicht berührt.
 
 *Vor dem Merge von K1 offen:* die abschließende unabhängige Codeprüfung. Bis dahin kein Merge und kein Beginn von
 K2, K3 oder C2.4.

@@ -328,6 +328,12 @@ löst und die dort verbindlich umgesetzt werden:
   eine gemeinsame Stelle, über die jeder Aufruf nach außen geht und die Autorität, Quellbedingungen jedes
   beteiligten Originals und die Schutzstufe des Bereichs prüft, bevor Inhalt das Gerät verlässt
   (ADR-039). Heute prüft `knowledge` dies beim Speichern eines Laufs (#147).
+- **Laufnachweise in Sicherung und Wiederherstellung** (Restrisiko aus K1, zur Entscheidung des Eigentümers,
+  30.11.2026): Ob ein Laufnachweis gilt und ob er verwendet ist, hängt an Dateien neben ihm (`.unfertig`,
+  `.verwendet`) und daran, dass er genau einen Namen hat. Das Entfernen der Begleitdatei ist nicht garantiert
+  dauerhaft; Sicherungsprogramme mit harten Verweisen oder eine Wiederherstellung älterer Stände ändern, welche
+  Nachweise gelten. Im Sicherungs- und Wiederherstellungskonzept (Schritt D) zu berücksichtigen (Anhang D des
+  Audits, Nachtrag »Restkorrektur nach der unabhängigen Codeprüfung«).
 - **Vollständige physische Löschung**: Sicherungen, Time Machine, Journale, Dateisystem- und SSD-Reste;
   heute nur logische Löschung plus SQLite `secure_delete` in der Datenbankdatei (#147).
 - **Mandantenisolation** nach ADR-060.

@@ -1893,3 +1893,28 @@ def test_a_process_killed_while_it_records_the_proof_leaves_no_proof(tmp_path):
         protection.read_run(ctx, "a" * 32)
     with pytest.raises(StoreError):
         protection.use_run(ctx, "a" * 32, "someone")
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0,
+                    reason="permissions of a directory do not bind root; run as an ordinary user")
+@pytest.mark.parametrize("confirmed", [False, True])
+def test_a_proof_in_a_directory_without_the_permission_to_list_it_is_not_taken(root, confirmed):
+    """R1 with real permissions of the file system (the two tests above simulate the error at the call that
+    lists): the directory of the proofs may be searched but not read (mode 0300), so the proof can be opened
+    by its name and the directory cannot be listed."""
+    ctx, runs, path, _ = _a_proof(root)
+    if not confirmed:
+        os.link(path, runs / f"{'a' * 32}.0123456789abcdef.unfertig")
+    os.chmod(runs, 0o300)
+    try:
+        assert path.read_bytes(), "the file itself can be read"
+        with pytest.raises(PermissionError):
+            os.listdir(runs)
+        with pytest.raises(StoreError):
+            protection.read_run(ctx, "a" * 32)
+        with pytest.raises(StoreError):
+            protection.use_run(ctx, "a" * 32, "someone")
+    finally:
+        os.chmod(runs, 0o700)
+    if confirmed:
+        assert protection.read_run(ctx, "a" * 32)["run"] == "a" * 32
