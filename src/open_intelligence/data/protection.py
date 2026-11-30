@@ -44,6 +44,7 @@ import os
 from pathlib import Path
 import secrets
 import sqlite3
+import stat
 import sys
 import threading
 import time
@@ -847,10 +848,12 @@ def _record_run(ctx, authority, run: str, requests, reserved: dict) -> dict:
     # proof either. In all those cases the permits stay out of the register (``reserved`` is emptied before
     # the link): what is not certain is not recorded a second time.
     unfinished = path.with_name(f"{run}.{secrets.token_hex(8)}.unfertig")
+    made = False                     # the unfinished file is this call's own (it created it, exclusively)
     certain_none = True              # nothing stands at the name of the proof because of this call
     try:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         fd = os.open(unfinished, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        made = True                  # only now: a file that stood at the name is another attempt's, not ours
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(text)
             handle.flush()
@@ -874,24 +877,31 @@ def _record_run(ctx, authority, run: str, requests, reserved: dict) -> dict:
             _sync_directory(path.parent.parent)
             os.unlink(unfinished)
         except OSError as error:
-            # Not known to be kept is not recorded: the entry made here is taken back. If that works, it is
-            # certain that no proof stands, and the permits go back. If not, the file stays with its
-            # unfinished companion (no proof for any reader) and the permits stay out.
+            # Not known to be kept is not recorded: the entry made here is taken back, **and the withdrawal is
+            # synchronized too**. Only if both work is it certain that no proof stands, now and after a power
+            # failure; then the permits go back. Otherwise the unfinished companion stays (what stands or may
+            # stand again beside it is no proof for any reader) and the permits stay out.
             try:
                 os.unlink(path)
+                _sync_directory(path.parent)
             except OSError:
                 raise refused("the proof of the run could not be written "
-                              f"({type(error).__name__}, errno {error.errno}); a file that is not known to be "
-                              "kept stands at the place of the proof and is no proof; the requests of this "
-                              "run are not recorded again") from None
+                              f"({type(error).__name__}, errno {error.errno}); it is not certain whether a file "
+                              "stands at the place of the proof (it is not known to be kept, nor is its "
+                              "withdrawal); it is no proof, and the requests of this run are not recorded "
+                              "again") from None
             reserved.update(kept)
             certain_none = True
             raise
+        try:
+            _sync_directory(path.parent)     # the companion's removal: if this is lost, the proof reads as
+        except OSError:                      # unconfirmed later (fail closed); the run is recorded all the same
+            pass
     except OSError as error:
         raise refused("the proof of the run could not be written "
                       f"({type(error).__name__}, errno {error.errno})") from None
     finally:
-        if certain_none:             # otherwise it stays: it marks what stands beside it as no proof
+        if made and certain_none:    # only its own file, and only where no proof stands that it has to mark
             try:
                 os.unlink(unfinished)
             except OSError:
@@ -904,12 +914,23 @@ def read_run(ctx, run: str) -> dict:
     or if it was written for another workspace or another run (a file copied over from elsewhere)."""
     path = _run_path(ctx, run)
     try:
-        if path.is_symlink() or not path.is_file():
-            raise ValueError("no file")
-        if any(path.parent.glob(f"{run}.*.unfertig")):
-            # still being recorded, or left by a run whose proof was never confirmed as kept: no proof
-            raise ValueError("not recorded")
-        text = path.read_text(encoding="utf-8")
+        # One file, looked at once: it is opened, and everything is asked of that open file. A proof is
+        # confirmed when the unfinished file it was written as is gone. That file is a second name of the
+        # same file, so **the opened file itself says so** (it has one name, not two), whatever happens to
+        # the names meanwhile: a second attempt for the same run that is not confirmed yet is another file,
+        # with two names. The directory is listed as well, and explicitly: if it cannot be listed, it cannot
+        # be said that no unfinished companion stands there, and then there is no proof (fail closed).
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(fd, "rb") as handle:
+            before = os.fstat(handle.fileno())
+            if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+                raise ValueError("not recorded")
+            if any(name.startswith(f"{run}.") and name.endswith(".unfertig") for name in os.listdir(path.parent)):
+                raise ValueError("not recorded")
+            text = handle.read().decode("utf-8")
+            after = os.fstat(handle.fileno())
+            if after.st_nlink != 1 or (after.st_size, after.st_mtime_ns) != (before.st_size, before.st_mtime_ns):
+                raise ValueError("changed while it was read")
         proof = json.loads(text)
     except (OSError, ValueError):
         raise refused("there is no proof of this model run in this workspace") from None

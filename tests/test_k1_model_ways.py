@@ -1438,6 +1438,7 @@ def test_the_directory_of_the_proof_is_synchronized_and_a_failure_there_leaves_n
         if stat.S_ISDIR(os.fstat(fd).st_mode):
             synced.append(os.fstat(fd).st_ino)
             if fail:
+                fail.clear()         # this one fails; the synchronization of the withdrawal after it works
                 raise OSError(5, "Input/output error")
         return real(fd)
     monkeypatch.setattr(os, "fsync", fsync)
@@ -1563,9 +1564,12 @@ def test_a_proof_is_no_proof_for_a_reader_before_its_directory_is_synchronized(r
     synchronization of the directory. On ``4a7a506`` it read a proof there that was not yet known to be kept."""
     original(root, "offen", TEXT)
     ctx = context(root, "offen")
-    seen = []
+    seen, syncs = [], []
 
     def reads():
+        syncs.append(True)
+        if len(syncs) > 2:       # the directory and the one above are synchronized: from then on it is a proof
+            return               # (a third synchronization keeps the removal of the unfinished file)
         try:
             protection.read_run(ctx, "a" * 32)
             seen.append("read as a proof")
@@ -1578,7 +1582,7 @@ def test_a_proof_is_no_proof_for_a_reader_before_its_directory_is_synchronized(r
             seen.append("refused")
     _directory_sync(monkeypatch, reads)
     proof = protection.record_run(ctx, WITH_CONSENT, "a" * 32, [used_permit(ctx)])
-    assert seen and set(seen) == {"refused"}, seen
+    assert len(seen) == 4 and set(seen) == {"refused"}, seen
     assert protection.read_run(ctx, "a" * 32)["proof_sha256"] == proof["proof_sha256"]     # afterwards it is one
 
 
@@ -1645,3 +1649,247 @@ def test_two_first_proofs_at_once_are_both_recorded(root):
         thread.join(30)
     assert outcomes == {run: run for run in requests}, outcomes
     assert sorted(p["run"] for p in proofs(root)) == sorted(requests)
+
+
+# == remaining corrections after the independent review of ``96fcbc5`` ==================================
+
+def _a_proof(root, run="a" * 32):
+    """A recorded proof; (context, directory of the proofs, its path, its bytes)."""
+    original(root, "offen", TEXT)
+    ctx = context(root, "offen")
+    protection.record_run(ctx, WITH_CONSENT, run, [used_permit(ctx)])
+    path = ctx.directory / protection.RUNS / f"{run}.json"
+    return ctx, path.parent, path, path.read_bytes()
+
+
+def _not_listable(monkeypatch, runs):
+    """The directory of the proofs cannot be listed; its files can still be opened by name (as with a
+    directory that may be searched but not read). Done at the calls that list, so that it holds for root too."""
+    real_scandir, real_listdir = os.scandir, os.listdir
+
+    def refuse(real):
+        def call(path=".", *more, **options):
+            if os.path.realpath(os.fspath(path)) == os.path.realpath(runs):
+                raise PermissionError(13, "Permission denied")
+            return real(path, *more, **options)
+        return call
+    monkeypatch.setattr(os, "scandir", refuse(real_scandir))
+    monkeypatch.setattr(os, "listdir", refuse(real_listdir))
+
+
+def test_a_proof_in_a_directory_that_cannot_be_listed_is_not_taken(root, monkeypatch):
+    """R1: the search for an unfinished companion swallowed the error of a directory that cannot be listed and
+    found "none". Here the proof was never confirmed (its companion stands beside it); with the directory not
+    listable, ``96fcbc5`` read it as a proof."""
+    ctx, runs, path, _ = _a_proof(root)
+    os.link(path, runs / f"{'a' * 32}.0123456789abcdef.unfertig")     # as a writer leaves it before the confirmation
+    with pytest.raises(StoreError):
+        protection.read_run(ctx, "a" * 32)
+    _not_listable(monkeypatch, runs)
+    assert path.read_bytes()                                            # the file itself is readable
+    with pytest.raises(StoreError):
+        protection.read_run(ctx, "a" * 32)
+    with pytest.raises(StoreError):
+        protection.use_run(ctx, "a" * 32, "someone")
+
+
+def test_a_confirmed_proof_is_not_taken_either_while_the_directory_cannot_be_listed(root, monkeypatch):
+    """What cannot be established is not taken for the absence of an unfinished companion (fail closed)."""
+    ctx, runs, path, _ = _a_proof(root)
+    assert protection.read_run(ctx, "a" * 32)["run"] == "a" * 32
+    _not_listable(monkeypatch, runs)
+    with pytest.raises(StoreError):
+        protection.read_run(ctx, "a" * 32)
+
+
+def test_a_reader_does_not_get_the_proof_of_a_second_attempt_that_is_not_confirmed(root, monkeypatch):
+    """R2, the interleaving made deterministic. A first attempt to write the proof has linked it; the reader
+    sees that the file is there. The attempt fails and is taken back (proof and companion gone). The reader
+    looks for a companion: none. A second attempt for the same run links its proof, not yet confirmed. The
+    reader reads the file. On ``96fcbc5`` it got the unconfirmed proof of the second attempt, because the
+    three steps looked at the name three times instead of at one file once."""
+    ctx, runs, path, proof = _a_proof(root)
+    first, second = runs / f"{'a' * 32}.1111111111111111.unfertig", runs / f"{'a' * 32}.2222222222222222.unfertig"
+    os.link(path, first)                                       # attempt 1: linked, not confirmed
+    done = []
+
+    def writer_moves_on():
+        if done:
+            return
+        done.append(True)
+        path.unlink()                                          # attempt 1 is taken back
+        first.unlink()
+
+    def second_attempt():
+        if len(done) == 1:
+            done.append(True)
+            second.write_bytes(proof)                          # attempt 2: written, linked, not confirmed
+            os.link(second, path)
+    from pathlib import Path as _Path
+    real_glob, real_listdir, real_scandir = _Path.glob, os.listdir, os.scandir
+
+    def glob(self, pattern, **options):                        # how ``96fcbc5`` looked for the companion
+        if self == runs:
+            writer_moves_on()
+            found = list(real_glob(self, pattern, **options))
+            second_attempt()
+            return iter(found)
+        return real_glob(self, pattern, **options)
+
+    def listing(real):                                         # and every other way to list the directory
+        def call(target=".", *more, **options):
+            if os.path.realpath(os.fspath(target)) != os.path.realpath(runs):
+                return real(target, *more, **options)
+            writer_moves_on()
+            found = real(target, *more, **options)
+            found = list(found) if real is real_listdir else found
+            second_attempt()
+            return found
+        return call
+    monkeypatch.setattr(_Path, "glob", glob)
+    monkeypatch.setattr(os, "listdir", listing(real_listdir))
+    with pytest.raises(StoreError):
+        protection.read_run(ctx, "a" * 32)
+    monkeypatch.undo()
+    with pytest.raises(StoreError):                            # and afterwards: attempt 2 is still not confirmed
+        protection.read_run(ctx, "a" * 32)
+
+
+def test_permits_go_back_only_when_the_withdrawal_of_the_proof_is_known_to_be_kept(root, monkeypatch):
+    """R3: the directory cannot be synchronized after the link; the entry is taken back. On ``96fcbc5`` the
+    permits went back as soon as the entry was removed, although that removal was not known to be kept either:
+    after a power failure the proof could stand again, with its requests recorded once more elsewhere."""
+    import stat
+    original(root, "offen", TEXT)
+    ctx = context(root, "offen")
+    runs = ctx.directory / protection.RUNS
+    real, calls = os.fsync, []
+
+    def fsync(fd):
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            calls.append(True)
+            raise OSError(5, "Input/output error")              # every synchronization of a directory fails
+        return real(fd)
+    request = used_permit(ctx)
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", fsync)
+        with pytest.raises(StoreError) as caught:
+            protection.record_run(ctx, WITH_CONSENT, "a" * 32, [request])
+    assert len(calls) >= 2, "the withdrawal was synchronized too (and failed)"
+    assert "not recorded again" in str(caught.value.detail)
+    assert not (runs / f"{'a' * 32}.json").exists()
+    with pytest.raises(StoreError):
+        protection.read_run(ctx, "a" * 32)
+    with pytest.raises(StoreError):                             # not certain: the requests stay used
+        protection.record_run(ctx, WITH_CONSENT, "b" * 32, [request])
+
+
+def test_permits_go_back_when_the_withdrawal_of_the_proof_is_kept(root, monkeypatch):
+    """The counterpart: the first synchronization fails, the one of the withdrawal works. Then it is certain
+    that no proof stands; nothing is left, and the run can be recorded."""
+    import stat
+    original(root, "offen", TEXT)
+    ctx = context(root, "offen")
+    runs = ctx.directory / protection.RUNS
+    real, calls = os.fsync, []
+
+    def fsync(fd):
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            calls.append(True)
+            if len(calls) == 1:
+                raise OSError(5, "Input/output error")
+        return real(fd)
+    request = used_permit(ctx)
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", fsync)
+        with pytest.raises(StoreError):
+            protection.record_run(ctx, WITH_CONSENT, "a" * 32, [request])
+    assert list(runs.iterdir()) == []
+    assert protection.record_run(ctx, WITH_CONSENT, "a" * 32, [request])["run"] == "a" * 32
+
+
+def test_an_unfinished_file_of_someone_else_at_the_drawn_name_is_not_removed(root, monkeypatch):
+    """R4: the name drawn for the unfinished file is taken. Creating it fails (exclusive), and on ``96fcbc5``
+    the clean-up then removed the file that stood there, which this call had not made."""
+    original(root, "offen", TEXT)
+    ctx = context(root, "offen")
+    runs = ctx.directory / protection.RUNS
+    runs.mkdir(mode=0o700)
+    foreign = runs / f"{'a' * 32}.{'ab' * 8}.unfertig"
+    foreign.write_text("of another attempt")
+    monkeypatch.setattr(protection.secrets, "token_hex", lambda size=8: "ab" * 8)
+    request = used_permit(ctx)
+    with pytest.raises(StoreError):
+        protection.record_run(ctx, WITH_CONSENT, "a" * 32, [request])
+    assert foreign.read_text() == "of another attempt"
+    monkeypatch.undo()
+    foreign.unlink()                                            # with the name free, the run is recorded
+    assert protection.record_run(ctx, WITH_CONSENT, "a" * 32, [request])["run"] == "a" * 32
+
+
+def test_nothing_is_removed_when_the_unfinished_file_could_not_be_made(root, monkeypatch):
+    original(root, "offen", TEXT)
+    ctx = context(root, "offen")
+    runs = ctx.directory / protection.RUNS
+    real_open, real_unlink, removed = os.open, os.unlink, []
+
+    def opening(path, flags, *more, **options):
+        if str(path).endswith(".unfertig"):
+            raise OSError(28, "No space left on device")
+        return real_open(path, flags, *more, **options)
+
+    def unlink(path, *more, **options):
+        removed.append(str(path))
+        return real_unlink(path, *more, **options)
+    monkeypatch.setattr(os, "open", opening)
+    monkeypatch.setattr(os, "unlink", unlink)
+    with pytest.raises(StoreError):
+        protection.record_run(ctx, WITH_CONSENT, "a" * 32, [used_permit(ctx)])
+    assert removed == [] and list(runs.iterdir()) == []
+
+
+KILLED_WHILE_RECORDING = """
+import hashlib, os, signal, stat, sys
+sys.path.insert(0, sys.argv[2])
+from pathlib import Path
+from open_intelligence.cli_common import context
+from open_intelligence.data import protection
+from protection_fixtures import WITH_CONSENT, make_store, original
+root = make_store(Path(sys.argv[1]))
+text = b"Amtlicher Text mit einer Aussage dazu."
+original(root, "offen", text)
+ctx = context(root, "offen")
+endpoint = protection.ModelEndpoint("https://models.example.net/v1", ("203.0.113.5",))
+permit = protection.decide_model_request(ctx, WITH_CONSENT, protection.originals_subject([hashlib.sha256(text).hexdigest()]),
+                                         endpoint, "1" * 64, operation="op", env={})
+protection.redeem(permit, ctx=ctx, authority=WITH_CONSENT, way=permit.way, operation="op", content_sha256="1" * 64,
+                  endpoint=endpoint)
+real = os.fsync
+def fsync(fd):
+    if stat.S_ISDIR(os.fstat(fd).st_mode):          # the proof is linked; its directory is about to be synchronized
+        os.kill(os.getpid(), signal.SIGKILL)
+    return real(fd)
+os.fsync = fsync
+protection.record_run(ctx, WITH_CONSENT, "a" * 32, [{"permit": permit, "transmission": "unknown"}])
+print("recorded")
+"""
+
+
+def test_a_process_killed_while_it_records_the_proof_leaves_no_proof(tmp_path):
+    """A real second process, killed (SIGKILL) at the critical point: the proof is linked to its name, its
+    directory not yet synchronized. No handler and no clean-up runs. What it leaves is no proof for this
+    process or any later one."""
+    import subprocess
+    import sys
+    from pathlib import Path as _Path
+    done = subprocess.run([sys.executable, "-c", KILLED_WHILE_RECORDING, str(tmp_path), str(_Path(__file__).parent)],
+                          capture_output=True, timeout=120)
+    assert done.returncode < 0 and b"recorded" not in done.stdout, (done.returncode, done.stderr[-400:])
+    ctx = context(tmp_path / "store", "offen")
+    left = sorted(p.name for p in (ctx.directory / protection.RUNS).iterdir())
+    assert f"{'a' * 32}.json" in left and len(left) == 2 and any(name.endswith(".unfertig") for name in left), left
+    assert json.loads((ctx.directory / protection.RUNS / f"{'a' * 32}.json").read_text())["run"] == "a" * 32   # whole
+    with pytest.raises(StoreError):
+        protection.read_run(ctx, "a" * 32)
+    with pytest.raises(StoreError):
+        protection.use_run(ctx, "a" * 32, "someone")

@@ -3308,6 +3308,55 @@ Geräts. **Nicht dadurch belegt:** dass Chrome unter macOS nichts außerhalb sei
 produktiven Einsatz mit vertraulichen Dokumenten verbindlich umgesetzt und abgenommen werden) und das Verhalten
 von Chrome bei `SIGKILL` des übergeordneten Prozesses.
 
+**Nachtrag K1, Restkorrektur nach der unabhängigen Codeprüfung (30.11.2026).** Geprüfter Produktivcode
+`96fcbc5` (der Folgecommit `af610fb` enthält nur Dokumentation). Angenommen sind der macOS-Workflow, die
+Auslagerung des sporadischen Git-Tests (Issue 191) und die Dokumentation der Sicherheitsgrenzen. Vier Befunde in
+`data/protection.py`, jeder zuerst am unveränderten Code geprüft. Neun neue Tests; gegen `96fcbc5` waren sechs am
+Verhalten rot, drei grün.
+
+| Befund | Am unveränderten Code | Korrektur |
+|---|---|---|
+| R1 (P1) Lesen des Nachweisverzeichnisses | **Bestätigt.** `Path.glob` gibt für ein nicht auflistbares Verzeichnis nichts zurück, ohne Fehler. Ein nie bestätigter Nachweis (Begleitdatei daneben) wurde gelesen und als verwendet markiert, sobald das Verzeichnis nicht auflistbar war | Das Verzeichnis wird ausdrücklich gelesen (`os.listdir`); ein Fehler dabei heißt: kein Nachweis. Das gilt auch für einen bestätigten Nachweis, solange das Verzeichnis nicht auflistbar ist (geschlossen gescheitert) |
+| R2 (P2) Bindung der Leseprüfung an den Nachweis | **Bestätigt, deterministisch nachgestellt.** Erster Schreibversuch verlinkt, Leser sieht die Datei; Versuch scheitert und wird zurückgenommen; Leser sucht die Begleitdatei und findet keine; zweiter Versuch derselben Laufkennung verlinkt seinen unbestätigten Nachweis; Leser liest ihn. Drei Blicke auf den Namen statt einer auf die Datei | Die Datei wird einmal geöffnet und alles an der geöffneten Datei geprüft. Die Begleitdatei ist ein zweiter Name derselben Datei: Ein bestätigter Nachweis hat genau einen Namen (`st_nlink == 1`), geprüft vor und nach dem Lesen an der geöffneten Datei. Ein unbestätigter zweiter Versuch ist eine andere Datei mit zwei Namen und wird abgelehnt, was immer mit den Namen inzwischen geschieht |
+| R3 (P2) Dauerhaftigkeit der Rücknahme | **Bestätigt.** Nach gescheiterter Synchronisation wurde der Eintrag entfernt und die Bescheide sofort zurückgegeben; das Entfernen selbst war nicht gesichert. Nach einem Stromausfall konnte der Nachweis wieder stehen, während seine Anfragen anderswo erneut nachgewiesen waren | Die Rücknahme wird ebenfalls synchronisiert. Nur wenn Entfernen und Synchronisation gelingen, steht sicher kein Nachweis, und die Bescheide gehen zurück. Sonst bleibt die Begleitdatei stehen (was daneben steht oder wieder stehen könnte, ist kein Nachweis), und die Bescheide bleiben verbraucht |
+| R4 (P2) Eigentümerschaft der unfertigen Datei | **Bestätigt.** War der gezogene Name vergeben, scheiterte das exklusive Anlegen, und die Aufräumlogik entfernte die dort stehende fremde Datei. Auch nach einem anderen Fehler beim Anlegen wurde ein Entfernen des Namens versucht | Entfernt wird nur eine Datei, die dieser Aufruf selbst erfolgreich angelegt hat |
+
+*Was die neun Tests auf `96fcbc5` zeigen:* rot am Verhalten sind R1 (zwei Tests), R2, R3 (Rücknahme nicht
+gesichert) und R4 (zwei Tests). Grün schon dort, als Gegenbelege: Gelingt die Synchronisation der Rücknahme,
+gehen die Bescheide zurück und nichts bleibt stehen; und **ein echter zweiter Prozess, mit `SIGKILL` beendet,
+nachdem der Nachweis verlinkt und bevor sein Verzeichnis synchronisiert ist**, hinterlässt die vollständige
+Nachweisdatei mit ihrer Begleitdatei, und das ist für keinen Leser ein Nachweis
+(`test_a_process_killed_while_it_records_the_proof_leaves_no_proof`). Damit ist der Prozessabbruch an dieser Stelle
+nicht mehr nur im selben Prozess nachgestellt.
+
+*Geänderte Tests der vorigen Runde, mit Grund:*
+
+| Test | Änderung | Grund |
+|---|---|---|
+| `test_the_directory_of_the_proof_is_synchronized_and_a_failure_there_leaves_no_proof` | nur die erste Synchronisation scheitert, die der Rücknahme gelingt | Scheitert auch die, ist der Ausgang nach R3 ungewiss und die Bescheide bleiben verbraucht; das prüft ein eigener neuer Test |
+| `test_a_proof_is_no_proof_for_a_reader_before_its_directory_is_synchronized` | der Leser wird bei den ersten zwei Synchronisationen gefragt (vier Versuche, alle abgelehnt), nicht bei der dritten | Die dritte sichert das Entfernen der Begleitdatei; da ist der Nachweis bestätigt und darf gelesen werden |
+
+Im Wegeinventar: `data/protection.py` mit acht Schreibstellen.
+
+*Grenzen dieser Korrektur:*
+
+- **Ein Nachweis mit einem zweiten Namen ist keiner.** Legt ein Werkzeug harte Verweise auf Dateien des Speichers
+  an (manche Sicherungsprogramme tun das), liest das System den Nachweis nicht mehr, bis der zweite Name
+  entfernt ist. Das ist geschlossen gescheitert, kann aber einen gültigen Lauf unbrauchbar machen.
+- Geht das Entfernen der Begleitdatei bei einem Stromausfall verloren (die Synchronisation danach ist ein
+  Versuch, ihr Scheitern kein Fehler des Laufs), steht der Nachweis danach wieder als unbestätigt da. Der Befehl
+  hatte dann schon Erfolg gemeldet; ein später darauf gespeichertes Ergebnis ist nicht betroffen, ein späteres
+  Speichern scheitert.
+- Ist das Nachweisverzeichnis nicht auflistbar, gilt kein Nachweis darin, auch kein bestätigter.
+- Nach ungewissem Ausgang bleiben Dateien im Nachweisverzeichnis stehen, die niemand aufräumt.
+- Trifft der gezogene Name der unfertigen Datei auf eine vorhandene (16 zufällige Hex-Zeichen), wird der Lauf
+  abgelehnt und kann erneut nachgewiesen werden; es wird kein zweiter Name gezogen.
+
+**Zur MacBook-Abnahme:** Sie ist auf `96fcbc5` bestanden und bleibt so dokumentiert. Diese Korrektur ändert
+Produktivcode (`data/protection.py`: Schreiben und Lesen des Laufnachweises). Auf dem endgültigen Commit sind
+deshalb die betroffenen Prüfungen erneut lokal durchzuführen: Schritt 4 »Modellwege« und Schritt 5 (echte lokale
+Verarbeitung mit Laufnachweis und Gegenprobe) der Befehle oben, dazu die ganze Suite.
+
 *Vor dem Merge von K1 offen:* die abschließende unabhängige Codeprüfung. Bis dahin kein Merge und kein Beginn von
 K2, K3 oder C2.4.
 

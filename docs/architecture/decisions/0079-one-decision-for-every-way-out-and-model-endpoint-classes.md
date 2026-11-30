@@ -368,7 +368,11 @@ implementation order said differently.
    proof that has one is not read. If the synchronization fails, the entry is taken back and the run has no
    proof. If even that fails, or the process ends in between, the file stays with its unfinished companion
    and is no proof, now or later, and the permits of its requests stay used: where it is not certain what
-   became of a proof, nothing is recorded a second time. `record_run` takes the used
+   became of a proof, nothing is recorded a second time. A reader opens the file once and asks the open
+   file itself: the unfinished file is a second name of the same file, so a confirmed proof is a file with
+   one name; the directory is listed as well, and a directory that cannot be listed gives no proof. Taking
+   an entry back counts only when that removal is synchronized too; otherwise the permits stay used. Only a
+   file the call created itself is ever removed. `record_run` takes the used
    permits out of the register one by one under its lock before anything is written, so a permit gets into
    the proof of one run only, also with two calls at once, and gives them back if the call fails. The mark
    of a used proof is synchronized with its directory before the commit that relies on it.
